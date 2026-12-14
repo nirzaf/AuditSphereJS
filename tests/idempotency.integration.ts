@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { acceptPresentedProposalFixture } from './factories/proposal-client.js';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 const isHttpStatus = (status: number) => (error: unknown) => Boolean(error && typeof error === 'object' && 'getStatus' in error && typeof (error as { getStatus?: unknown }).getStatus === 'function' && (error as { getStatus: () => number }).getStatus() === status);
@@ -23,14 +24,16 @@ test('operation idempotency is durable, scoped, authorized and safe under concur
     Object.assign(process.env, env);
     // Deliberately unavailable Redis: the financial command's durable key is PostgreSQL-owned.
     process.env.REDIS_URL = 'redis://127.0.0.1:1';
-    const [{ db }, { issueInvoice, recordInvoicePayment }, { normalizedRequestHash, recordUnknownOperation, startOperation }] = await Promise.all([
-      import('../packages/server/src/platform/db.js'),
-      import('../packages/server/src/modules/practice/invoices.js'),
-      import('../packages/server/src/platform/idempotency.js'),
-    ]);
+    const { db, issueInvoice, recordInvoicePayment, normalizedRequestHash, recordUnknownOperation, startOperation,
+      applyLifecycleCommand, presentProposal, createAcceptanceCase, recordAcceptanceAnswer, completeAcceptanceReview, clearAcceptanceCase } = await import('@auditsphere/server');
     try {
       const firmId = randomUUID(), clientId = randomUUID(), engagementId = randomUUID(), secondEngagementId = randomUUID(), actorId = randomUUID();
-      await db.user.create({ data: { id: actorId, email: 'billing-idempotency@test.local', role: 'BILLING' } });
+      const commercialActorId = randomUUID(), riskPartnerId = randomUUID();
+      await db.user.createMany({ data: [
+        { id: actorId, email: 'billing-idempotency@test.local', role: 'BILLING' },
+        { id: commercialActorId, email: 'commercial-idempotency@example.test', role: 'APPROVER' },
+        { id: riskPartnerId, email: 'risk-idempotency@example.test', role: 'APPROVER' },
+      ] });
       await db.firm.create({ data: { id: firmId, name: 'Idempotency firm' } });
       await db.client.create({ data: { id: clientId, firmId, name: 'Idempotency client' } });
       await db.engagement.createMany({ data: [
@@ -40,10 +43,16 @@ test('operation idempotency is durable, scoped, authorized and safe under concur
       await db.membership.createMany({ data: [
         { userId: actorId, firmId, clientId, engagementId, role: 'BILLING' },
         { userId: actorId, firmId, clientId, engagementId: secondEngagementId, role: 'BILLING' },
+        ...[engagementId, secondEngagementId].flatMap(id => [commercialActorId, riskPartnerId].map(userId =>
+          ({ userId, firmId, clientId, engagementId: id, role: 'APPROVER' as const }))),
       ] });
       await db.roleGrant.createMany({ data: [
         { userId: actorId, capability: 'PRACTICE_MANAGE', firmId, grantedBy: actorId },
         { userId: actorId, capability: 'PRACTICE_POST', firmId, grantedBy: actorId },
+        { userId: commercialActorId, capability: 'COMMERCIAL_MANAGE', firmId, grantedBy: commercialActorId },
+        { userId: commercialActorId, capability: 'LIFECYCLE_COMMAND', firmId, grantedBy: commercialActorId },
+        { userId: riskPartnerId, capability: 'RISK_PARTNER_CLEAR', firmId, grantedBy: riskPartnerId },
+        { userId: riskPartnerId, capability: 'LIFECYCLE_COMMAND', firmId, grantedBy: riskPartnerId },
       ] });
       await db.practiceAccount.createMany({ data: [
         { firmId, code: '100', name: 'Cash and bank', kind: 'ASSET' },
@@ -57,14 +66,33 @@ test('operation idempotency is durable, scoped, authorized and safe under concur
         const proposal = await db.commercialProposal.create({ data: {
           firmId, clientId, engagementId: scopedEngagementId, service: 'Idempotency test audit',
           periodStart: new Date('2025-01-01T00:00:00.000Z'), periodEnd: new Date('2025-12-31T00:00:00.000Z'),
-          totalAmount: '100.00', status: 'ACCEPTED', revision: 1,
-          presentedSnapshot: { revision: 1, totalAmount: '100.00', service: 'Idempotency test audit' },
-          clientResponse: { revision: 1, evidenceRef: 'synthetic-acceptance' }, createdBy: actorId,
+          totalAmount: '100.00', createdBy: commercialActorId,
         } });
-        await db.engagementLetterRecord.create({ data: {
-          firmId, clientId, engagementId: scopedEngagementId, proposalId: proposal.id,
-          letterText: 'Synthetic issued engagement letter', issuedBy: actorId,
-        } });
+        const advanceLifecycle = async (command: string, userId = commercialActorId) => {
+          const { version } = await db.engagement.findUniqueOrThrow({ where: { id: scopedEngagementId }, select: { version: true } });
+          return applyLifecycleCommand(scopedEngagementId, userId, { command, expectedVersion: version, idempotencyKey: randomUUID() });
+        };
+        await advanceLifecycle('OPEN_PROPOSAL');
+        await presentProposal(commercialActorId, scopedEngagementId, proposal.id, { idempotencyKey: randomUUID(), expectedVersion: proposal.revision });
+        await advanceLifecycle('DISPATCH_PROPOSAL');
+        await assert.rejects(issueInvoice(actorId, scopedEngagementId, {
+          idempotencyKey: randomUUID(), kind: 'ADVANCE_50', dueOn: '2026-12-31',
+        }), /exact client-accepted proposal secured by the issued engagement letter/);
+        await acceptPresentedProposalFixture(commercialActorId, scopedEngagementId, proposal.id);
+        await createAcceptanceCase(commercialActorId, scopedEngagementId, { idempotencyKey: randomUUID(), track: 'NEW_CLIENT' });
+        for (const [questionId, answer] of [
+          ['ubo', 'Synthetic ownership verified'], ['aml', 'Synthetic AML cleared'],
+          ['integrity', 'No adverse findings'], ['independence', 'Confirmed'],
+        ]) {
+          await recordAcceptanceAnswer(commercialActorId, scopedEngagementId, {
+            idempotencyKey: randomUUID(), questionId, answer, evidenceRef: `idempotency-fixture-${questionId}.pdf`,
+          });
+        }
+        await completeAcceptanceReview(commercialActorId, scopedEngagementId);
+        await clearAcceptanceCase(riskPartnerId, scopedEngagementId, { idempotencyKey: randomUUID(), reason: 'Synthetic Partner clearance for the invoice idempotency scenario.' });
+        await advanceLifecycle('ISSUE_ENGAGEMENT_LETTER', riskPartnerId);
+        const letter = await db.engagementLetterRecord.findUniqueOrThrow({ where: { engagementId: scopedEngagementId } });
+        assert.equal(letter.proposalId, proposal.id, 'the issued letter pins the specific client-accepted proposal');
       }
 
       const sameKeyAcrossScopes = randomUUID();

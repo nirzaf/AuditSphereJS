@@ -62,3 +62,16 @@ Review result: implementation and tests satisfy the T027 operation-record criter
 Open blockers: no report-release delivery command exists to adopt this API yet; provider reconciliation remains future outbox/notification work (T030/T037). This handoff does not claim live Microsoft provider acceptance or exactly-once email delivery.  
 Next eligible task by dependency order: T028 workflow kernel (while the full execution ledger still has earlier in-review work).  
 Stop after T027; do not implement the next task without assignment.
+
+## 2026-12-14 regression check: exact accepted contract fixture
+
+GitHub Actions build [38050313553](https://github.com/nirzaf/AuditSphereJS/actions/runs/38050313553) failed in `tests/idempotency.integration.ts`: its handcrafted accepted proposal lacked the consumed client credential and exact terms evidence required for invoice issuance. The unchanged case returned the same HTTP 409 against disposable PostgreSQL 18.6 on Ubuntu 26.10. The repaired fixture now presents the proposal, proves the missing-contract rejection, obtains client acceptance through the existing portal fixture, completes independent Partner risk clearance, and records the actual engagement letter. The access, scope, replay, conflict, Redis-unavailable and concurrent payment assertions remain. No business logic, schema, dependency, pipeline check or deployment changed.
+
+| Local check on Node 24.21.0 / pnpm 12.8.1 | Result |
+| --- | --- |
+| Focused idempotency integration | Before: 0 passed, 1 failed with the same conflict; after: 1 passed, 0 failed |
+| `pnpm verify:task -- T027` | Passed: 2 unit tests and both PostgreSQL workflows, 75.86 s |
+| `pnpm verify:affected` | Passed: import boundaries, TypeScript, Angular build, 176 tests in 33 files, 96.61 s |
+| `git diff --check` | Passed |
+
+Local runs used synthetic records and disposable PostgreSQL only. Cold and warm timings are not comparable; hosted verification is separate. No production or Microsoft 365 acceptance is claimed.
