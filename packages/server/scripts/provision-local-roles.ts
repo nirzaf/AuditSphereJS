@@ -94,6 +94,22 @@ try {
   await client.query('GRANT INSERT, UPDATE, DELETE ON "TbRow" TO auditsphere_worker');
   await client.query('GRANT INSERT ON "TbImportRowError" TO auditsphere_worker');
   await client.query('GRANT SELECT ON "Firm", "Client", "Engagement", "TbImport", "TbRow" TO auditsphere_report');
+  // Tables added after the original grant list. Privileges follow the operations the services
+  // issue today: append-only records get SELECT and INSERT, versioned state also gets UPDATE.
+  await client.query('GRANT SELECT, INSERT, UPDATE ON "operation_requests" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT, UPDATE ON "DocumentUploadSession", "DocumentLink" TO auditsphere_api');
+  await client.query('GRANT SELECT, UPDATE ON "DocumentUploadSession" TO auditsphere_worker');
+  await client.query('GRANT SELECT ON "Engagement" TO auditsphere_worker');
+  await client.query('GRANT SELECT ON "TbImportRowError" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "MaterialityInvalidation" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT, UPDATE ON "Lead", "AcceptanceCase" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "ClientContact" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "EngagementInvoiceLine" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT, UPDATE ON "InvoiceNumberSequence" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "PracticeTimeEntryCorrection" TO auditsphere_api');
+  await client.query('GRANT SELECT, UPDATE ON "PortalUser" TO auditsphere_api');
+  await client.query('GRANT SELECT ON "PortalMembership" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT, UPDATE ON "PortalCredentialToken", "PortalSession" TO auditsphere_api');
   let environment = readFileSync('.env', 'utf8');
   for (const [key, value] of Object.entries(settings)) {
     const pattern = new RegExp(`^${key}=.*$`, 'm');
