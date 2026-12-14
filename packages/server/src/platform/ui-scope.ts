@@ -84,3 +84,34 @@ export const uiProfessionalWorkBlocked = (state: string) => !WORK_OPEN_STATES.ha
 export const uiDate = (value: Date | null) => value ? value.toISOString().slice(0, 10) : '';
 /** Engagements recorded before the service route existed show their name in its place. */
 export const uiServiceRoute = (engagement: Pick<UiEngagement, 'serviceRoute' | 'name'>) => engagement.serviceRoute ?? engagement.name;
+
+export type ClientPreparationScope = { clientIds: Set<string>; validUntil: Date | null };
+
+/**
+ * Client-wide engagement preparation authority (source EngagementCreationWorkspace.DraftRoles at
+ * client or firm scope). Here it needs both halves of this application's model: a current
+ * COMMERCIAL_MANAGE grant scoped to the client or to the session firm, never to one engagement,
+ * because an engagement grant cannot show that a successor period is missing; and a membership
+ * on that client whose role permits COMMERCIAL_MANAGE, which supplies the role ceiling
+ * (docs/parity C04).
+ */
+export async function clientPreparationScope(actor: StaffSessionActor, at = new Date()): Promise<ClientPreparationScope | null> {
+  const [identity, memberships, grants] = await Promise.all([
+    db.user.findUnique({ where: { id: actor.userId }, select: { active: true, role: true } }),
+    db.membership.findMany({ where: { userId: actor.userId, firmId: actor.firmId }, select: { clientId: true, role: true } }),
+    activeGrants(db, actor.userId, 'COMMERCIAL_MANAGE', at),
+  ]);
+  if (!identity?.active) return null;
+  const wide = grants.filter(grant => isActive(grant, at) && grant.firmId === actor.firmId && grant.engagementId === null);
+  const clientIds = new Set<string>();
+  let validUntil: Date | null = null;
+  for (const clientId of new Set(memberships.filter(m => roleCapabilityAllowed(m.role, 'COMMERCIAL_MANAGE', identity.role)).map(m => m.clientId))) {
+    const covering = wide.filter(grant => grant.clientId === null || grant.clientId === clientId);
+    if (!covering.length) continue;
+    clientIds.add(clientId);
+    const expiry = covering.some(grant => grant.expiresAt === null) ? null
+      : new Date(Math.max(...covering.map(grant => grant.expiresAt!.getTime())));
+    if (expiry && (!validUntil || expiry < validUntil)) validUntil = expiry;
+  }
+  return clientIds.size ? { clientIds, validUntil } : null;
+}

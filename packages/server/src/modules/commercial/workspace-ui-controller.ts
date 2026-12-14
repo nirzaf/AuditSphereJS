@@ -5,6 +5,7 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
 import { clientWorkspace, engagementWorkspace } from './workspace-ui.js';
 import type { ClientWorkspaceQuery } from './workspace-ui.js';
+import { annualRenewals } from './renewals-ui.js';
 
 type UiRequest = { headers: Record<string, string | string[] | undefined>; staffActor?: StaffSessionActor };
 type UiReply = { header(name: string, value: string): UiReply };
@@ -20,6 +21,14 @@ const guid = (value: string) => {
 @UseGuards(StaffSessionGuard)
 @Controller('api/ui')
 export class WorkspaceUiController {
+  @Get('portfolio/renewals')
+  async renewals(@Req() request: UiRequest, @Query() query: { search?: unknown; status?: unknown; page?: unknown }, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await annualRenewals(request.staffActor!, query);
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
+  }
+
   @Get('clients/:id')
   async client(@Req() request: UiRequest, @Param('id') id: string, @Query() query: ClientWorkspaceQuery, @Res({ passthrough: true }) reply: UiReply) {
     reply.header('cache-control', 'no-store');
