@@ -60,6 +60,22 @@
         "rxjs": "7.8.2",
       },
     },
+    "apps/ui": {
+      "name": "@auditsphere/ui",
+      "version": "0.1.0",
+      "dependencies": {
+        "@angular/cdk": "22.3.3",
+        "@angular/common": "22.3.3",
+        "@angular/compiler": "22.3.3",
+        "@angular/core": "22.3.3",
+        "@angular/forms": "22.3.3",
+        "@angular/material": "22.3.3",
+        "@angular/platform-browser": "22.3.3",
+        "@angular/router": "22.3.3",
+        "rxjs": "7.8.2",
+        "tslib": "2.8.1",
+      },
+    },
     "apps/web": {
       "name": "@auditsphere/web",
       "version": "0.1.0",
@@ -289,6 +305,8 @@
     "@auditsphere/server": ["@auditsphere/server@workspace:packages/server"],
 
     "@auditsphere/testing": ["@auditsphere/testing@workspace:packages/testing"],
+
+    "@auditsphere/ui": ["@auditsphere/ui@workspace:apps/ui"],
 
     "@auditsphere/web": ["@auditsphere/web@workspace:apps/web"],
 

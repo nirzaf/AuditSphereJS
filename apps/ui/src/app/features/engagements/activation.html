@@ -1,0 +1,205 @@
+<nav aria-label="Activation navigation">
+  <a [routerLink]="['/app/engagements', id()]" [queryParams]="returnParams">Engagement details</a>
+</nav>
+<audit-page-header
+  title="Review engagement activation"
+  eyebrow="Partner approval"
+  description="Confirm the exact current engagement and unconditional acceptance. Professional decisions remain separate."
+/>
+<audit-state [loading]="state.loading() || busy()" label="activation review" />
+@if (state.error()) {
+  <section role="alert">
+    <h2>Activation unavailable</h2>
+    <p>{{ state.error() }}</p>
+    <button matButton (click)="refresh()">Retry</button>
+  </section>
+}
+@if (state.data(); as context) {
+  <section aria-label="Activation context">
+    <h2>{{ context.clientName }} · {{ context.serviceRoute }}</h2>
+    <audit-status [value]="context.status" />
+    <dl>
+      <dt>Service profile</dt>
+      <dd>{{ context.serviceProfileId || 'Standard' }}</dd>
+      <dt>Period</dt>
+      <dd>{{ context.periodStart }} to {{ context.periodEnd }}</dd>
+      <dt>Engagement revision</dt>
+      <dd>{{ context.engagementGeneration }}</dd>
+      <dt>Client evaluation revision</dt>
+      <dd>{{ context.clientGeneration }}</dd>
+      <dt>Active holds</dt>
+      <dd>{{ context.activeHolds }}</dd>
+    </dl>
+    <button matButton [disabled]="busy()" (click)="refresh()">Refresh activation context</button>
+  </section>
+  @if (context.activation; as activation) {
+    <section aria-label="Retained activation evidence">
+      <h2>Recorded activation</h2>
+      <dl>
+        <dt>Activated at (UTC)</dt><dd>{{ utcTime(activation.activatedAt) }}</dd>
+        <dt>Acceptance decision</dt><dd><code>{{ activation.acceptanceDecisionId }}</code></dd>
+        <dt>Evaluation generation at activation</dt><dd>{{ activation.clientGeneration }}</dd>
+        <dt>Acceptance path at activation</dt><dd>{{ activation.acceptancePath }}</dd>
+      </dl>
+      <p>This is the retained activation basis. Current acceptance and clearance status are shown separately.</p>
+    </section>
+  }
+  @if (context.decision; as d) {
+    <section aria-label="Acceptance basis">
+      <h2>Current acceptance</h2>
+      <audit-status [value]="d.decision" />
+      <dl>
+        <dt>Path</dt>
+        <dd>{{ d.path }}</dd>
+        <dt>Decision ID</dt>
+        <dd>
+          <code>{{ d.id }}</code>
+        </dd>
+        <dt>Decision revision</dt>
+        <dd>{{ d.generation }}</dd>
+        <dt>Decided</dt>
+        <dd>{{ d.decidedAt ? utcTime(d.decidedAt) : 'Not recorded' }}</dd>
+      </dl>
+    </section>
+  }
+  @if (context.commercial; as commercial) {
+    <section aria-label="Accepted commercial offer">
+      <h2>Accepted commercial offer</h2>
+      <p>The current activation basis links the client's accepted response to this proposal and quotation.</p>
+      <dl>
+        <dt>Proposal revision</dt>
+        <dd>{{ commercial.proposalRevision }}</dd>
+        <dt>Approved quotation revision</dt>
+        <dd>{{ commercial.quotationRevision }}</dd>
+        <dt>Client accepted (UTC)</dt>
+        <dd>{{ utcTime(commercial.acceptedAt) }}</dd>
+      </dl>
+      <details>
+        <summary>Review commercial evidence identities</summary>
+        <dl>
+          <dt>Fee agreement ID</dt>
+          <dd><code>{{ commercial.feeAgreementId }}</code></dd>
+          <dt>Proposal ID</dt>
+          <dd><code>{{ commercial.proposalId }}</code></dd>
+          <dt>Quotation version ID</dt>
+          <dd><code>{{ commercial.quotationVersionId }}</code></dd>
+          <dt>Quotation approval IDs</dt>
+          <dd>
+            @if (commercial.quotationApprovalIds.length) {
+              @for (approvalId of commercial.quotationApprovalIds; track approvalId) {
+                <code>{{ approvalId }}</code>
+              }
+            } @else {
+              <span>No approval identities were returned.</span>
+            }
+          </dd>
+          <dt>Dispatch record ID</dt>
+          <dd><code>{{ commercial.dispatchId }}</code></dd>
+          <dt>Offer SHA-256</dt>
+          <dd><code>{{ commercial.offerSha256 }}</code></dd>
+          <dt>Client response ID</dt>
+          <dd><code>{{ commercial.responseId }}</code></dd>
+        </dl>
+      </details>
+    </section>
+  }
+  @if (context.blockers.length) {
+    <section role="status">
+      <h2>
+        {{ context.status === 'Active' ? 'Engagement already active' : 'Activation blocked' }}
+      </h2>
+      <ul>
+        @for (b of context.blockers; track b.code) {
+          <li>{{ b.message }}</li>
+        }
+      </ul>
+      <p>
+        Return to the engagement for current clearance gates. Resolve acceptance through its
+        authorized checklist.
+      </p>
+      @if (context.status === 'Draft') {
+        <a
+          [routerLink]="['/app/clients', context.clientId, 'assessment']"
+          [queryParams]="{ engagementId: context.engagementId }"
+          >Open the acceptance checklist</a
+        >
+      }
+    </section>
+  }
+  @if (uncertain()) {
+    <section role="alert">
+      <h2>Activation outcome unconfirmed</h2>
+      <p>{{ message() }}</p>
+      <p>
+        Request <code>{{ pending()?.requestId }}</code>
+      </p>
+      <button matButton [disabled]="busy()" (click)="reconcile()">Verify activation receipt</button>
+      @if (absent()) {
+        <button matButton [disabled]="busy()" (click)="reviewAgain()">
+          Inspect prerequisites for same-request review
+        </button>
+      }
+    </section>
+  }
+  @if (context.eligible && !uncertain()) {
+    <section>
+      <h2>Partner review</h2>
+      <p>
+        Activation records the exact current unconditional acceptance and releases the engagement's
+        professional-work block. It does not grant portal access or prove Microsoft workspace
+        provisioning.
+      </p>
+      <button matButton [disabled]="busy()" (click)="prepare()">Prepare activation review</button>
+      @if (preview(); as p) {
+        <form (submit)="$event.preventDefault(); execute()">
+          <p>
+            Review engagement revision {{ context.engagementGeneration }}, client evaluation
+            {{ context.clientGeneration }}, acceptance {{ context.decision?.id }} and zero active
+            holds.
+          </p>
+          <label
+            ><input type="checkbox" [formField]="fields.reviewed" />I reviewed these exact
+            engagement and acceptance prerequisites.</label
+          ><button matButton="filled" type="submit" [disabled]="busy() || !model().reviewed">
+            Confirm engagement activation
+          </button>
+        </form>
+      }
+    </section>
+  }
+  @if (receipt(); as r) {
+    <section aria-label="Activation receipt">
+      <h2>Activation recorded</h2>
+      <dl>
+        <dt>Activation ID</dt>
+        <dd>
+          <code>{{ r.id }}</code>
+        </dd>
+        <dt>Request ID</dt>
+        <dd>
+          <code>{{ r.requestId }}</code>
+        </dd>
+        <dt>Acceptance decision</dt>
+        <dd>
+          <code>{{ r.acceptanceDecisionId }}</code>
+        </dd>
+        <dt>Accepted path</dt>
+        <dd>{{ r.acceptancePath }}</dd>
+        <dt>Client revision</dt>
+        <dd>{{ r.clientGeneration }}</dd>
+        <dt>Engagement revision</dt>
+        <dd>{{ r.engagementGeneration }} → {{ r.resultGeneration }}</dd>
+        <dt>Activated</dt>
+        <dd>{{ utcTime(r.activatedAt) }}</dd>
+      </dl>
+      @if (uncertain()) {
+        <button matButton="filled" [disabled]="busy()" (click)="acknowledge()">
+          Acknowledge activation result
+        </button>
+      }
+    </section>
+  }
+  @if (!uncertain()) {
+    <p role="status">{{ message() }}</p>
+  }
+}

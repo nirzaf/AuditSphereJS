@@ -11,8 +11,8 @@
     "dev:api": "bun --watch apps/api/dist/main.js",
     "dev:worker": "bun --watch apps/worker/dist/main.js",
     "dev:web": "PORT=4200 ng serve web --host 127.0.0.1 --port 4200",
-    "build": "bun --bun run build:server && ng build web",
-    "typecheck": "bun --bun run build:server && tsc -p tsconfig.tests.json --noEmit && ng build web",
+    "build": "bun --bun run build:server && ng build web && ng build ui",
+    "typecheck": "bun --bun run build:server && tsc -p tsconfig.tests.json --noEmit && ng build web && ng build ui",
     "test": "bun scripts/run-bun-tests.mjs",
     "test:e2e": "bun scripts/run-node-test-tool.mjs playwright",
     "test:m365:storage:live": "bun scripts/run-bun-tests.mjs --integration tests/live/m365-storage.acceptance.ts",
@@ -52,7 +52,9 @@
     "db:roles": "bun packages/server/scripts/provision-local-roles.ts",
     "identity:map:entra": "bun packages/server/scripts/map-entra-identity.ts",
     "smoke:linux": "bun scripts/run-linux-smoke.mjs",
-    "build:linux": "bun scripts/build-linux.mjs"
+    "build:linux": "bun scripts/build-linux.mjs",
+    "dev:ui": "PORT=4300 ng serve ui --host 127.0.0.1 --port 4300",
+    "test:ui": "bun --bun node_modules/@angular/cli/bin/ng.js test ui --watch=false"
   },
   "dependencies": {
     "@auditsphere/contracts": "workspace:*",

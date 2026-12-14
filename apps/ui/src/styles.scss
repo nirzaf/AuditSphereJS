@@ -1,0 +1,1331 @@
+// Include theming for Angular Material with `mat.theme()`.
+// This Sass mixin will define CSS variables that are used for styling Angular Material
+// components according to the Material 3 design spec.
+// Learn more about theming and how to use it for your application's
+// custom components at https://material.angular.dev/guide/theming
+@use '@angular/material' as mat;
+
+html {
+  height: 100%;
+  // Reserve the scrollbar gutter so opening dialogs or long tables never shifts the layout.
+  scrollbar-gutter: stable;
+  @include mat.theme(
+    (
+      color: (
+        primary: mat.$azure-palette,
+        tertiary: mat.$blue-palette,
+      ),
+      // The same installed font stack covers the shell and body-mounted Material overlays.
+      // No external font download is required for dialogs, tables or secure provisioning controls.
+      typography: (plain-family: (system-ui, sans-serif), brand-family: (system-ui, sans-serif)),
+      density: 0,
+    )
+  );
+  // Form fields are the densest repeated control in practice workspaces; buttons keep full-size touch targets.
+  @include mat.form-field-density(-3);
+  // Material outline fields share the native controls' radius and outline colours.
+  @include mat.form-field-overrides(
+    (
+      outlined-container-shape: 8px,
+      outlined-outline-color: #8191a5,
+      outlined-hover-outline-color: #5b6c80,
+      outlined-focus-outline-color: #1e4fa8,
+      outlined-label-text-color: #455468,
+      outlined-focus-label-text-color: #1e4fa8,
+    )
+  );
+}
+
+// Design tokens shared by the shell and every page. Component styles reference these with a
+// literal fallback so a component still renders correctly inside a body-mounted overlay.
+// Contrast notes (WCAG 2.2): ink on surface >= 7:1, muted on surface >= 7:1, link on surface
+// >= 6:1, control border on surface >= 3:1 (1.4.11 non-text contrast).
+:root {
+  // Figma-style shell palette. Workspace surfaces remain light; semantic audit states continue
+  // to use their existing component contracts rather than shell colors.
+  --as-shell-dark: #0f172a;
+  --as-shell-raised: #1e293b;
+  --as-shell-border: #64748b;
+  --as-shell-text: #f8fafc;
+  --as-shell-muted: #cbd5e1;
+  --as-shell-active: #1d4ed8;
+  --as-canvas: #f3f6f9;
+  --as-sidebar-expanded-width: 16rem;
+  --as-sidebar-compact-width: 4.5rem;
+  --as-shell-header-height: 4rem;
+  --as-ink: #12385d;
+  --as-ink-soft: #315476;
+  --as-text-muted: #455468;
+  --as-link: #0b5cab;
+  --as-link-hover: #083f78;
+  --as-focus: #075a9c;
+  --as-line: #dfe6ee;
+  --as-line-strong: #c7d2de;
+  // Control outline keeps at least 3:1 against white (WCAG 1.4.11); hover darkens it.
+  --as-control-border: #8191a5;
+  --as-control-border-hover: #5b6c80;
+  --as-radius-control: 8px;
+  --as-surface-raised: #ffffff;
+  --as-surface-sunken: #f6f8fb;
+  --as-surface-nav: #edf3f8;
+  --as-row-hover: #f3f7fc;
+  --as-accent-ink: #1e4fa8;
+  --as-content-max: 96rem;
+  --as-danger: #a1260d;
+  --as-danger-fill: #fdecea;
+  --as-warning-ink: #7a3b00;
+  --as-warning-accent: #b36b00;
+  --as-radius-sm: 6px;
+  --as-radius-md: 10px;
+  --as-radius-lg: 14px;
+  --as-shadow-1: 0 1px 2px rgb(15 39 66 / 5%), 0 1px 1px rgb(15 39 66 / 4%);
+  --as-shadow-2: 0 2px 4px rgb(16 42 67 / 8%), 0 6px 16px rgb(16 42 67 / 10%);
+  --as-ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+body {
+  // Default the application to a light color theme. This can be changed to
+  // `dark` to enable the dark color theme, or to `light dark` to defer to the
+  // user's system settings.
+  color-scheme: light;
+
+  // Set a default background, font and text colors for the application using
+  // Angular Material's system-level CSS variables. Learn more about these
+  // variables at https://material.angular.dev/guide/system-variables
+  background-color: var(--as-canvas);
+  color: var(--mat-sys-on-surface);
+  font: var(--mat-sys-body-medium);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+
+  // Reset the user agent margin.
+  margin: 0;
+  height: 100%;
+}
+app-root {
+  display: block;
+  min-height: 100%;
+}
+/* You can add global styles to this file, and also import other style files */
+
+::selection {
+  background: color-mix(in srgb, var(--mat-sys-primary) 22%, white);
+}
+
+:focus-visible {
+  outline: 3px solid var(--as-focus);
+  outline-offset: 3px;
+}
+button:focus-visible {
+  outline: 3px solid var(--as-focus);
+  outline-offset: 3px;
+}
+
+h1,
+h2,
+h3 {
+  color: var(--as-ink);
+  line-height: 1.25;
+  text-wrap: balance;
+}
+h1 {
+  font-size: clamp(1.5rem, 2.2vw, 1.875rem);
+  letter-spacing: -0.02em;
+  font-weight: 650;
+}
+h2 {
+  font-size: 1.125rem;
+  font-weight: 650;
+  letter-spacing: -0.005em;
+}
+h3 {
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+// Links: the browser default blue is replaced by an accessible token; Material buttons and the
+// shell/navigation components set their own colour with higher specificity.
+a {
+  color: var(--as-link);
+  text-underline-offset: 0.15em;
+  text-decoration-thickness: from-font;
+  transition: color 0.15s var(--as-ease);
+}
+a:hover {
+  color: var(--as-link-hover);
+}
+
+.eyebrow {
+  margin: 0;
+  color: var(--as-accent-ink);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+// Page header: every migrated page opens with <audit-page-header>. Title text sits left; any projected page
+// actions sit right on wide screens and wrap beneath on narrow ones.
+audit-page-header > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.25rem;
+  margin-bottom: 1.25rem;
+  padding: 1.125rem 1.375rem;
+  border: 1px solid var(--as-line);
+  border-radius: var(--as-radius-lg);
+  background: var(--as-surface-raised);
+  box-shadow: var(--as-shadow-1);
+}
+// The page's area icon, matching its sidebar item.
+audit-page-header .page-icon {
+  --nav-icon-size: 1.375rem;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.875rem;
+  height: 2.875rem;
+  border-radius: 0.75rem;
+  background: linear-gradient(135deg, #1d4ed8, #0e7490);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgb(29 78 216 / 22%);
+}
+audit-page-header .page-header-text {
+  flex: 1 1 28rem;
+  min-width: 0;
+}
+audit-page-header .page-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+audit-page-header .page-header-actions:empty {
+  display: none;
+}
+audit-page-header h1 {
+  margin: 0.125rem 0 0.25rem;
+}
+audit-page-header p:not(.eyebrow) {
+  max-width: 75ch;
+  margin: 0;
+  color: var(--as-text-muted);
+  font-size: 0.9375rem;
+}
+
+form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  min-width: 0;
+  gap: 1rem;
+}
+fieldset {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+caption {
+  text-align: left;
+  padding: 0.875rem 0;
+  font-size: 0.9375rem;
+  font-weight: 650;
+  color: var(--as-ink);
+}
+th,
+td {
+  padding: 0.625rem 0.875rem;
+  border-bottom: 1px solid var(--as-line);
+  text-align: left;
+  vertical-align: top;
+}
+thead th {
+  background: var(--as-surface-sunken);
+  border-bottom: 1px solid var(--as-line-strong);
+  color: var(--as-ink-soft);
+  font-size: 0.78125rem;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+tbody th {
+  font-weight: 600;
+  color: var(--as-ink);
+}
+tbody tr {
+  transition: background-color 0.12s var(--as-ease);
+}
+tbody tr:hover td {
+  background: var(--as-row-hover);
+}
+tfoot td,
+tfoot th {
+  background: var(--as-surface-sunken);
+  font-weight: 650;
+}
+.number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.nowrap {
+  white-space: nowrap;
+}
+small {
+  display: block;
+  overflow-wrap: anywhere;
+  color: var(--as-text-muted);
+}
+.table-scroll {
+  overflow-x: auto;
+  position: relative;
+  border: 1px solid var(--as-line);
+  border-radius: var(--as-radius-md);
+  background: var(--as-surface-raised);
+  box-shadow: var(--as-shadow-1);
+}
+.table-scroll caption {
+  padding-inline: 0.875rem;
+}
+.panel .table-scroll {
+  box-shadow: none;
+}
+.table-scroll tbody tr:last-child td {
+  border-bottom: 0;
+}
+nav {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+nav[aria-label='Breadcrumb'] {
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin: 0 0 0.75rem;
+  color: var(--as-text-muted);
+  font-size: 0.8125rem;
+}
+nav[aria-label='Breadcrumb'] a {
+  color: var(--as-link);
+  text-decoration: none;
+}
+nav[aria-label='Breadcrumb'] a:hover {
+  text-decoration: underline;
+}
+.panel {
+  border: 1px solid var(--as-line);
+  border-radius: var(--as-radius-lg);
+  padding: 1.25rem 1.5rem;
+  margin: 1.25rem 0;
+  background: var(--as-surface-raised);
+  box-shadow: var(--as-shadow-1);
+}
+.panel.warning {
+  border-inline-start: 4px solid var(--as-warning-accent);
+}
+.panel h2 {
+  margin-top: 0;
+  font-size: 1.0625rem;
+}
+// A panel's opening title reads as a card header: a divider separates it from the content.
+.panel > h2:first-child {
+  margin: -0.25rem -1.5rem 1rem;
+  padding: 0 1.5rem 0.875rem;
+  border-bottom: 1px solid var(--as-line);
+}
+@media (max-width: 700px) {
+  .panel > h2:first-child { margin-inline: -1rem; padding-inline: 1rem; }
+}
+// Sections focused by in-page tabs show no ring for pointer use; keyboard focus still shows it.
+[tabindex='-1']:focus:not(:focus-visible) {
+  outline: none;
+}
+
+@media (max-width: 700px) {
+  // Keep the icon beside the title on phones; page actions wrap onto their own row.
+  audit-page-header > header { padding: 0.875rem 1rem; gap: 0.625rem 0.75rem; }
+  audit-page-header .page-icon { width: 2.25rem; height: 2.25rem; border-radius: 0.625rem; --nav-icon-size: 1.125rem; }
+  audit-page-header .page-header-text { flex: 1 1 0; }
+  audit-page-header .page-header-actions { flex-basis: 100%; }
+}
+
+// Record header: the identity strip at the top of a record page (title, status and key facts).
+.record-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+  margin: 0 0 1rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--as-line);
+  border-inline-start: 4px solid var(--as-accent-ink);
+  border-radius: var(--as-radius-lg);
+  background: var(--as-surface-raised);
+  box-shadow: var(--as-shadow-1);
+}
+.record-header .record-icon {
+  --nav-icon-size: 1.25rem;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.625rem;
+  background: color-mix(in srgb, var(--as-accent-ink) 10%, white);
+  color: var(--as-accent-ink);
+}
+.record-header .record-title {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+.record-header h2 {
+  margin: 0;
+  font-size: 1.25rem;
+  overflow-wrap: anywhere;
+}
+.record-header .record-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  margin: 0.25rem 0 0;
+  color: var(--as-text-muted);
+  font-size: 0.875rem;
+}
+@media (max-width: 700px) {
+  .record-header { padding: 0.875rem 1rem; }
+  .record-header .record-icon { width: 2.125rem; height: 2.125rem; }
+  .record-header .record-title { flex: 1 1 0; }
+}
+
+// Key figures: a row of quiet tiles, each a short label above one tabular value.
+.portfolio-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: 0.75rem;
+  margin-block: 1rem;
+}
+.portfolio-metrics > article {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  min-width: 0;
+  padding: 1rem 1rem 0.875rem;
+  border: 1px solid var(--as-line);
+  border-radius: var(--as-radius-md);
+  background: var(--as-surface-raised);
+  box-shadow: var(--as-shadow-1);
+}
+// Each tile carries a thin accent so a row of figures reads at a glance.
+.portfolio-metrics > article::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: var(--tile-accent, #1d4ed8);
+}
+.portfolio-metrics > article:nth-child(6n + 2) { --tile-accent: #0e7490; }
+.portfolio-metrics > article:nth-child(6n + 3) { --tile-accent: #b45309; }
+.portfolio-metrics > article:nth-child(6n + 4) { --tile-accent: #7c3aed; }
+.portfolio-metrics > article:nth-child(6n + 5) { --tile-accent: #047857; }
+.portfolio-metrics > article:nth-child(6n + 6) { --tile-accent: #be123c; }
+.portfolio-metrics .tile-icon {
+  --nav-icon-size: 1.125rem;
+  position: absolute;
+  top: 0.875rem;
+  right: 0.875rem;
+  color: var(--tile-accent, #1d4ed8);
+  opacity: 0.85;
+}
+.portfolio-metrics > article:has(.tile-icon) > :is(h2, h3) {
+  padding-inline-end: 1.625rem;
+}
+.portfolio-metrics > article > :is(h2, h3) {
+  margin: 0;
+  color: var(--as-text-muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.portfolio-metrics > article > strong {
+  color: var(--as-ink);
+  font-size: 1.625rem;
+  font-weight: 650;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+// Filter bars: one raised strip of stacked label-over-control fields with their actions aligned to the controls.
+.filter-bar,
+.lead-filters,
+.invoice-filters,
+.pipeline-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem 1rem;
+  margin-block: 0 1.25rem;
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--as-line);
+  border-radius: var(--as-radius-md);
+  background: var(--as-surface-raised);
+  box-shadow: var(--as-shadow-1);
+}
+:is(.filter-bar, .lead-filters, .invoice-filters, .pipeline-filters) > label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+  color: var(--as-ink-soft);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+// View switches (aria-pressed buttons in a nav) read as one segmented control.
+nav:is(.analytics-views, .queue-views, .invoice-sections, .proposal-sections) {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-block: 0.75rem;
+  padding: 3px;
+  border: 1px solid var(--as-line);
+  border-radius: var(--as-radius-md);
+  background: var(--as-surface-sunken);
+}
+nav:is(.analytics-views, .queue-views) button[aria-pressed='true'] {
+  background: var(--as-surface-raised);
+  box-shadow: var(--as-shadow-1);
+  color: var(--as-ink);
+  font-weight: 650;
+}
+.hint {
+  color: var(--as-text-muted);
+  font-size: 0.875rem;
+}
+// A record's headline amounts, kept together in one quiet strip above its sections.
+.amount-strip {
+  display: inline-block;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin-block: 0 0.5rem;
+  padding: 0.625rem 0.875rem;
+  border: 1px solid var(--as-line);
+  border-radius: var(--as-radius-md);
+  background: var(--as-surface-raised);
+  color: var(--as-ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem 1rem;
+  margin: 1rem 0;
+}
+// Entry forms own responsive fields; filter bars and div-based toolbars retain their flex layout.
+form.inline-form:not(:where(.filter-bar, .lead-filters, .invoice-filters, .pipeline-filters)) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  align-items: start;
+
+  > :is(h1, h2, h3, h4, p, section, fieldset, details, nav, .table-scroll, .actions, .workspace-grid) {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+
+  > :is(h1, h2, h3, h4) {
+    margin: 0;
+  }
+
+  > button {
+    justify-self: start;
+    align-self: end;
+  }
+}
+form label,
+.inline-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--as-ink-soft);
+  max-width: 100%;
+  min-width: 0;
+}
+form label > :is(input:not([type='checkbox']):not([type='radio']), select, textarea):not([class*='mat-']),
+.inline-form label > :is(input:not([type='checkbox']):not([type='radio']), select, textarea):not([class*='mat-']) {
+  width: 100%;
+  min-width: 0;
+}
+// Forms whose labels sit beside their controls (label[for] followed by the control) read as an ERP form:
+// label on the left, field on the right; everything else in the form spans the full width.
+form:not(.inline-form):not(:where(.filter-bar, .lead-filters, .invoice-filters, .pipeline-filters)):has(> label[for] + :is(input, select, textarea)) {
+  grid-template-columns: minmax(8rem, 13rem) minmax(0, 1fr);
+  column-gap: 1.25rem;
+  row-gap: 0.75rem;
+  align-items: center;
+
+  > * { grid-column: 1 / -1; }
+  > label[for] {
+    grid-column: 1;
+    margin: 0;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--as-ink-soft);
+  }
+  > :is(input, select, textarea) { grid-column: 2; }
+  > textarea { align-self: start; }
+  > button { justify-self: start; }
+}
+@media (max-width: 700px) {
+  form:not(.inline-form):has(> label[for] + :is(input, select, textarea)) {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0.375rem;
+    > label[for], > :is(input, select, textarea) { grid-column: 1; }
+    > label[for]:not(:first-child) { margin-top: 0.375rem; }
+  }
+}
+
+// Consecutive checkbox or radio options get breathing room without changing other fieldset layouts.
+label:has(> input:is([type='checkbox'], [type='radio'])) + label:has(> input:is([type='checkbox'], [type='radio'])) {
+  margin-top: 0.5rem;
+}
+
+label.checkbox-label,
+form label:has(> input:is([type='checkbox'], [type='radio'])) {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 0.625rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--as-ink);
+  cursor: pointer;
+
+  > input {
+    flex: none;
+    margin-block-start: 0.1rem;
+  }
+}
+.workspace-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  align-items: start;
+  gap: 1rem;
+  min-width: 0;
+}
+.workspace-grid > * {
+  min-width: 0;
+}
+.journal-lines {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  margin: 0;
+  padding: 1rem;
+  border: 1px solid var(--as-line);
+  border-radius: var(--as-radius-md);
+
+  > legend {
+    padding-inline: 0.375rem;
+    color: var(--as-ink);
+    font-weight: 600;
+  }
+
+  > button {
+    justify-self: start;
+  }
+}
+
+// Native controls. Material form fields (class names beginning mat-) keep Material's own styling, aligned to
+// the same radius and colours below. One look for every native text field, select, picker, checkbox and file input.
+input:not([class*='mat-']):not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']),
+select:not([class*='mat-']),
+textarea:not([class*='mat-']) {
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 400;
+  line-height: 1.4;
+  padding: 0.5rem 0.75rem;
+  min-height: 2.5rem;
+  border: 1px solid var(--as-control-border);
+  border-radius: var(--as-radius-control);
+  background-color: var(--as-surface-raised);
+  color: var(--as-ink);
+  max-width: 100%;
+  box-sizing: border-box;
+  box-shadow: 0 1px 1px rgb(15 39 66 / 4%);
+  transition:
+    border-color 0.15s var(--as-ease),
+    box-shadow 0.15s var(--as-ease),
+    background-color 0.15s var(--as-ease);
+}
+// Selects drop the platform arrow for a consistent chevron; multi-selects and list boxes keep their native look.
+select:not([class*='mat-']):not([multiple]):not([size]) {
+  appearance: none;
+  padding-inline-end: 2.25rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23455468' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.625rem center;
+  background-size: 1rem;
+  cursor: pointer;
+}
+select:not([class*='mat-'])::-ms-expand { display: none; }
+input:not([class*='mat-'])::-webkit-calendar-picker-indicator {
+  opacity: 0.6;
+  cursor: pointer;
+  border-radius: 4px;
+}
+input:not([class*='mat-'])::-webkit-calendar-picker-indicator:hover { opacity: 1; }
+input:not([class*='mat-']):not([type='checkbox']):not([type='radio']):not([type='file']):hover:not(:disabled):not(:focus),
+select:not([class*='mat-']):hover:not(:disabled):not(:focus),
+textarea:not([class*='mat-']):hover:not(:disabled):not(:focus) {
+  border-color: var(--as-control-border-hover);
+}
+input:not([class*='mat-']):not([type='checkbox']):not([type='radio']):not([type='file']):focus,
+select:not([class*='mat-']):focus,
+textarea:not([class*='mat-']):focus {
+  border-color: var(--as-accent-ink);
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--as-accent-ink) 18%, transparent);
+}
+// Keyboard focus keeps a visible ring even though the border already changes colour.
+input:not([class*='mat-']):not([type='checkbox']):not([type='radio']):not([type='file']):focus-visible,
+select:not([class*='mat-']):focus-visible,
+textarea:not([class*='mat-']):focus-visible {
+  outline: 2px solid var(--as-focus);
+  outline-offset: 1px;
+}
+// Repeats the base selector's exclusions so the invalid state outranks the base, hover and focus rules.
+:is(input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']), select, textarea):not([class*='mat-']):is([aria-invalid='true'], .ng-invalid.ng-touched):not(:disabled),
+:is(input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']), select, textarea):not([class*='mat-']):is([aria-invalid='true'], .ng-invalid.ng-touched):not(:disabled):hover {
+  border-color: var(--as-danger);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--as-danger) 12%, transparent);
+}
+input:not([class*='mat-']):disabled,
+select:not([class*='mat-']):disabled,
+textarea:not([class*='mat-']):disabled,
+input:not([class*='mat-']):read-only:not([type='checkbox']):not([type='radio']):not([type='file']) {
+  background-color: var(--as-surface-sunken);
+  color: var(--as-text-muted);
+  box-shadow: none;
+}
+:is(input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']), select, textarea):not([class*='mat-']):disabled {
+  border-style: dashed;
+  cursor: not-allowed;
+}
+::placeholder {
+  color: #66768a;
+  opacity: 1;
+}
+textarea:not([class*='mat-']) {
+  min-width: min(28rem, 100%);
+  min-height: 5rem;
+  resize: vertical;
+}
+textarea {
+  resize: vertical;
+}
+
+// Checkboxes and radios: drawn controls with a crisp mark, still native inputs for forms, labels and tests.
+input[type='checkbox']:not([class*='mat-']):not([class*='mdc-']),
+input[type='radio']:not([class*='mat-']):not([class*='mdc-']) {
+  appearance: none;
+  flex: none;
+  display: inline-grid;
+  place-content: center;
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0;
+  border: 1.5px solid var(--as-control-border);
+  border-radius: 0.3125rem;
+  background-color: var(--as-surface-raised);
+  vertical-align: -0.2em;
+  cursor: pointer;
+  transition: background-color 0.12s var(--as-ease), border-color 0.12s var(--as-ease), box-shadow 0.12s var(--as-ease);
+}
+input[type='radio']:not([class*='mat-']):not([class*='mdc-']) {
+  border-radius: 50%;
+}
+input[type='checkbox']:not([class*='mat-']):not([class*='mdc-']):hover:not(:disabled),
+input[type='radio']:not([class*='mat-']):not([class*='mdc-']):hover:not(:disabled) {
+  border-color: var(--as-accent-ink);
+}
+input[type='checkbox']:not([class*='mat-']):not([class*='mdc-']):checked,
+input[type='checkbox']:not([class*='mat-']):not([class*='mdc-']):indeterminate {
+  border-color: var(--as-accent-ink);
+  background-color: var(--as-accent-ink);
+}
+input[type='checkbox']:not([class*='mat-']):not([class*='mdc-']):checked {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+  background-size: 0.75rem;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+input[type='checkbox']:not([class*='mat-']):not([class*='mdc-']):indeterminate {
+  background-image: linear-gradient(white, white);
+  background-size: 0.5rem 2px;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+input[type='radio']:not([class*='mat-']):not([class*='mdc-']):checked {
+  border-color: var(--as-accent-ink);
+  box-shadow: inset 0 0 0 0.25rem var(--as-surface-raised);
+  background-color: var(--as-accent-ink);
+}
+input[type='checkbox']:not([class*='mat-']):not([class*='mdc-']):focus-visible,
+input[type='radio']:not([class*='mat-']):not([class*='mdc-']):focus-visible {
+  outline: 2px solid var(--as-focus);
+  outline-offset: 2px;
+}
+input[type='checkbox']:not([class*='mat-']):not([class*='mdc-']):disabled,
+input[type='radio']:not([class*='mat-']):not([class*='mdc-']):disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+@media (forced-colors: active) {
+  input[type='checkbox']:not([class*='mat-']):not([class*='mdc-']),
+  input[type='radio']:not([class*='mat-']):not([class*='mdc-']) { appearance: auto; }
+}
+
+// File inputs: the picker reads as a secondary button beside the chosen file name.
+input[type='file']:not([class*='mat-']) {
+  max-width: 100%;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 400;
+  color: var(--as-text-muted);
+}
+input[type='file']:not([class*='mat-'])::file-selector-button {
+  margin-inline-end: 0.75rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--as-control-border);
+  border-radius: 999px;
+  background: var(--as-surface-raised);
+  color: var(--as-accent-ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s var(--as-ease), border-color 0.15s var(--as-ease);
+}
+input[type='file']:not([class*='mat-'])::file-selector-button:hover {
+  border-color: var(--as-accent-ink);
+  background: color-mix(in srgb, var(--as-accent-ink) 6%, white);
+}
+
+// Fieldsets group related fields as a light card instead of the browser's grooved border.
+fieldset:not([class*='mat-']):not(.journal-lines) {
+  margin: 0;
+  padding: 0.875rem 1rem 1rem;
+  border: 1px solid var(--as-line);
+  border-radius: var(--as-radius-md);
+  background: color-mix(in srgb, var(--as-surface-sunken) 55%, white);
+}
+fieldset:not([class*='mat-']) > legend {
+  padding-inline: 0.375rem;
+  color: var(--as-ink);
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+.status-chip {
+  display: inline-block;
+  padding: 0.125rem 0.5rem;
+  border-radius: 999px;
+  background: #e3ebf3;
+  color: #12385d;
+  font-size: 0.8125rem;
+  text-transform: capitalize;
+  white-space: nowrap;
+}
+.error-text {
+  color: var(--as-danger);
+}
+// Loading/error block shared by every page: a contained alert instead of bare red text.
+.state-error {
+  color: var(--as-danger);
+  margin: 1rem 0;
+  padding: 0.75rem 1rem;
+  border-inline-start: 4px solid var(--as-danger);
+  border-radius: var(--as-radius-sm);
+  background: var(--as-danger-fill);
+}
+.state-error p {
+  margin: 0;
+}
+.command-result {
+  font-weight: 500;
+}
+.blockers li {
+  color: var(--as-warning-ink);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+dl.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.375rem 1.5rem;
+}
+dl.facts dt {
+  font-weight: 600;
+  color: var(--as-ink-soft);
+}
+dl.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 40rem) {
+  .panel {
+    padding: 1rem;
+  }
+  dl.facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  dl.facts dd:not(:last-child) {
+    margin-block-end: 0.5rem;
+  }
+}
+code {
+  overflow-wrap: anywhere;
+}
+
+// A newly routed page eases in once. Only creation animates, so data refreshes never flicker.
+// The search launcher and its placeholder button are excluded because @defer swaps them in place.
+@keyframes as-page-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+main > :not(router-outlet, audit-global-search, button) {
+  animation: as-page-in 0.2s var(--as-ease) backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .phase-step { border: 1px solid CanvasText; }
+  .phase-step.current { outline: 2px solid Highlight; }
+}
+
+// Printed pages (evidence, schedules, packages) carry content only: no shell chrome or shadows.
+@media print {
+  .app-header,
+  .skip-link,
+  aside,
+  audit-pending-outcomes,
+  audit-global-search {
+    display: none !important;
+  }
+  .workspace {
+    display: block !important;
+  }
+  main {
+    max-width: none;
+    padding: 0;
+  }
+  .panel,
+  .table-scroll {
+    box-shadow: none;
+    break-inside: avoid;
+  }
+  a {
+    color: inherit;
+  }
+}
+
+/* Scoped application shell layout extracted from app.scss */
+app-root {
+  > .app-header {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    display: flex;
+    min-height: 64px;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 0.5rem;
+    box-sizing: border-box;
+    padding: 0.75rem 1.25rem;
+    background: var(--as-shell-dark, #0f172a);
+    color: var(--as-shell-text, #f8fafc);
+    border-bottom: 1px solid var(--as-shell-border, #475569);
+    &:focus-visible,
+    :focus-visible { outline-color: #fff; }
+    audit-global-search mat-form-field {
+      @include mat.form-field-overrides(
+        (
+          outlined-caret-color: var(--as-shell-text),
+          outlined-input-text-color: var(--as-shell-text),
+          outlined-label-text-color: var(--as-shell-muted),
+          outlined-hover-label-text-color: var(--as-shell-text),
+          outlined-focus-label-text-color: var(--as-shell-text),
+          outlined-hover-outline-color: var(--as-shell-muted),
+          outlined-focus-outline-color: var(--as-shell-text),
+        )
+      );
+    }
+    > strong {
+      flex: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.6rem;
+      font-size: 1.125rem;
+      font-weight: 650;
+      letter-spacing: 0.01em;
+    }
+    .brand-mark {
+      display: inline-grid;
+      place-items: center;
+      width: 2.25rem;
+      height: 2.25rem;
+      flex: none;
+      border: 1px solid #60a5fa;
+      border-radius: 0.625rem;
+      background: #1d4ed8;
+      color: white;
+      font-size: 0.875rem;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+    }
+    .workspace-label {
+      flex: none;
+      padding: 0.125rem 0.65rem;
+      border-inline-start: 1px solid var(--as-shell-border, #475569);
+      color: var(--as-shell-muted, #cbd5e1);
+      font-size: 0.75rem;
+      font-weight: 500;
+      letter-spacing: 0.02em;
+    }
+  }
+  .spacer { flex: 1 1 0; min-width: 0; }
+  .shell-button {
+    flex-shrink: 0;
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+    justify-content: center;
+    padding: 0.55rem 0.9rem;
+    border: 1px solid color-mix(in srgb, currentColor 54%, transparent);
+    border-radius: 0.5rem;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    line-height: 1.2;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background-color 0.15s var(--as-ease, ease), border-color 0.15s var(--as-ease, ease), transform 0.1s var(--as-ease, ease);
+    &:hover:not(:disabled) { background: color-mix(in srgb, currentColor 14%, transparent); border-color: currentColor; }
+    &:active:not(:disabled) { transform: scale(0.98); }
+    &:disabled, &[aria-disabled='true'] { cursor: not-allowed; opacity: 0.72; }
+  }
+  .sign-out { gap: 0.4rem; }
+  .shell-primary {
+    background: var(--mat-sys-primary);
+    color: var(--mat-sys-on-primary);
+    &:hover:not(:disabled) { background: color-mix(in srgb, var(--mat-sys-primary) 88%, black); color: var(--mat-sys-on-primary); }
+  }
+  .navigation-toggle { display: none; }
+  .desktop-navigation-toggle { display: inline-flex; width: 44px; height: 44px; padding: 0; flex: none; --nav-icon-size: 1.375rem; }
+  > .workspace {
+    display: grid;
+    grid-template-columns: var(--as-sidebar-expanded-width, 16rem) minmax(0, 1fr);
+    min-height: calc(100vh - var(--as-shell-header-height, 4rem));
+    background: var(--as-canvas, #f1f5f9);
+    transition-property: none;
+    &.nav-compact { grid-template-columns: var(--as-sidebar-compact-width, 4.5rem) minmax(0, 1fr); }
+    &.full-width { grid-template-columns: minmax(0, 1fr); }
+    > aside {
+      position: sticky;
+      top: var(--as-shell-header-height, 4rem);
+      align-self: start;
+      box-sizing: border-box;
+      height: calc(100dvh - var(--as-shell-header-height, 4rem));
+      overflow-y: auto;
+      scrollbar-width: thin;
+      scrollbar-gutter: stable;
+      scrollbar-color: var(--as-shell-border) var(--as-shell-dark);
+      padding: 0.75rem 0.5rem;
+      background: var(--as-shell-dark, #0f172a);
+      border-right: 1px solid var(--as-shell-border, #475569);
+    }
+    > main {
+      min-width: 0;
+      padding: clamp(1rem, 3vw, 2.5rem);
+      max-width: var(--as-content-max, 96rem);
+      scroll-margin-top: 5rem;
+      &:focus { outline: 3px solid var(--as-focus, #075a9c); outline-offset: -3px; }
+    }
+  }
+  .skip-link {
+    position: absolute;
+    left: 1rem;
+    top: -5rem;
+    z-index: 100;
+    background: white;
+    color: var(--as-link, #0b5cab);
+    font-weight: 600;
+    padding: 1rem;
+    border-radius: 0 0 8px 8px;
+    box-shadow: var(--as-shadow-2, 0 2px 8px rgb(16 42 67 / 18%));
+    &:focus { top: 0; }
+  }
+  @media (min-width: 701px) and (max-width: 1100px) {
+    > .app-header .workspace-label { display: none; }
+  }
+  @media (max-width: 700px) {
+    > .workspace {
+      grid-template-columns: minmax(0, 1fr);
+      > aside { display: none; }
+      > main { scroll-margin-top: 0; }
+    }
+    > .app-header {
+      position: static;
+      flex-wrap: wrap;
+      padding: 0.5rem 0.75rem;
+      .workspace-label, .desktop-navigation-toggle { display: none; }
+      .navigation-toggle { display: inline-flex; min-height: 44px; }
+      .sign-out { min-width: 44px; padding-inline: 0.6rem; }
+      .sign-out-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    }
+    audit-global-search, .search-launcher { order: 5; flex: 1 0 100%; max-width: none; }
+  }
+  @media (max-width: 380px) {
+    > .app-header {
+      gap: 0.35rem;
+      padding-inline: 0.5rem;
+      > .brand-wordmark { gap: 0.4rem; font-size: 1rem; }
+      .brand-mark { width: 2rem; height: 2rem; }
+      .shell-button { padding-inline: 0.55rem; font-size: 0.8125rem; }
+    }
+  }
+  @media (forced-colors: active) {
+    > .app-header, > .workspace > aside { border: 1px solid CanvasText; }
+  }
+}
+
+/* Scoped commercial settings styles extracted from settings.scss */
+.settings-page {
+  width: 100%;
+  max-width: 72rem;
+  margin-inline: auto;
+  color: var(--mat-sys-on-surface);
+  .page-header, .section-heading { display: flex; justify-content: space-between; gap: 1.25rem; }
+  .page-header { align-items: flex-end; margin-bottom: 1.5rem; }
+  .page-heading { min-width: 0; }
+  .back-link { display: inline-block; margin-bottom: 1.1rem; color: var(--mat-sys-primary); font-weight: 600; text-underline-offset: 0.2em; }
+  .eyebrow { margin: 0 0 0.35rem; color: var(--mat-sys-primary); font-size: 0.78rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+  .page-header h1, .section-heading h2, .draft-card h2, .confirm-card h2 { margin: 0; }
+  .page-header h1 { line-height: 1.15; }
+  .page-intro, .section-description, .draft-copy p, .state-message p, .confirm-card p, .form-intro { max-width: 68ch; margin: 0.55rem 0 0; line-height: 1.55; }
+  .page-intro, .section-description { color: var(--mat-sys-on-surface-variant); }
+  .refresh-action, .draft-actions button, .confirm-actions button, .form-footer button, .state-warning button { min-height: 44px; }
+  .draft-card, .section-card, .state-message, .confirm-card {
+    min-width: 0;
+    border: 1px solid var(--mat-sys-outline-variant);
+    border-radius: 0.85rem;
+    background: var(--mat-sys-surface);
+  }
+  .draft-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.25rem;
+    margin: 1.5rem 0;
+    padding: 1.25rem 1.5rem;
+    background: var(--mat-sys-surface-container-low);
+    h2 { font-size: 1.05rem; }
+  }
+  .draft-copy p { color: var(--mat-sys-on-surface-variant); }
+  .draft-actions, .confirm-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+  .section-card { margin-block: 1.5rem; padding: clamp(1rem, 2.5vw, 2rem); box-shadow: 0 1px 2px color-mix(in srgb, var(--mat-sys-on-surface) 7%, transparent); }
+  .section-heading {
+    align-items: flex-start;
+    margin-bottom: 1.4rem;
+    h2 { font-size: clamp(1.35rem, 2vw, 1.65rem); line-height: 1.25; }
+  }
+  .section-description { margin-top: 0.55rem; }
+  .version-chip {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    min-height: 2rem;
+    padding: 0.25rem 0.75rem;
+    border: 1px solid var(--mat-sys-outline-variant);
+    border-radius: 999px;
+    background: var(--mat-sys-surface-container-low);
+    color: var(--mat-sys-on-surface-variant);
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+  .settings-form, .rule-form { display: block; min-width: 0; max-width: 100%; margin: 0; }
+  fieldset { display: block; min-width: 0; max-width: 100%; margin: 0; padding: 0; border: 0; }
+  .profile-grid, .rule-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.2rem 1.5rem; }
+  .field {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.45rem;
+    label { display: flex; min-height: 1.5rem; align-items: center; flex-wrap: wrap; gap: 0.45rem; margin: 0; font-size: 0.94rem; font-weight: 650; line-height: 1.4; }
+    small { display: block; max-width: 72ch; color: var(--mat-sys-on-surface-variant); font-size: 0.82rem; line-height: 1.45; }
+  }
+  .required-label { color: var(--mat-sys-on-surface-variant); font-size: 0.75rem; font-weight: 500; }
+  .field-control {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 2.9rem;
+    box-sizing: border-box;
+    padding: 0.7rem 0.8rem;
+    border: 1px solid var(--mat-sys-outline);
+    border-radius: 0.5rem;
+    background: var(--mat-sys-surface);
+    color: var(--mat-sys-on-surface);
+    font: inherit;
+    line-height: 1.45;
+    &:hover:not(:disabled) { border-color: var(--mat-sys-on-surface-variant); }
+    &:focus-visible { border-color: var(--mat-sys-primary); outline: 3px solid color-mix(in srgb, var(--mat-sys-primary) 22%, transparent); outline-offset: 1px; }
+  }
+  textarea.field-control { min-width: 0; min-height: 6rem; resize: vertical; }
+  .color-value { max-width: 15rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .field-wide { grid-column: 1 / -1; }
+  .supporting-content {
+    margin-top: 1.6rem;
+    border-block: 1px solid var(--mat-sys-outline-variant);
+    summary {
+      padding: 1rem 0;
+      cursor: pointer;
+      font-weight: 650;
+      span { display: block; margin-bottom: 0.25rem; }
+      small { display: block; max-width: 72ch; color: var(--mat-sys-on-surface-variant); font-size: 0.82rem; line-height: 1.45; }
+    }
+  }
+  .supporting-grid { padding: 0.25rem 0 1.25rem; }
+  .review-confirmation {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    margin-top: 1.6rem;
+    padding: 1rem;
+    border: 1px solid var(--mat-sys-outline-variant);
+    border-radius: 0.65rem;
+    background: var(--mat-sys-surface-container-low);
+    input[type='checkbox'] { width: 1.25rem; height: 1.25rem; flex: 0 0 auto; margin: 0.1rem 0 0; accent-color: var(--mat-sys-primary); }
+    label { margin: 0; font-weight: 550; line-height: 1.5; cursor: pointer; }
+  }
+  .form-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-top: 1rem;
+    p { max-width: 65ch; margin: 0; color: var(--mat-sys-on-surface-variant); font-size: 0.875rem; line-height: 1.5; }
+  }
+  .approval-section { padding-bottom: 1.5rem; }
+  .approval-heading { margin-bottom: 1.25rem; }
+  .table-scroll {
+    max-width: 100%;
+    overflow-x: auto;
+    border: 1px solid var(--mat-sys-outline-variant);
+    border-radius: 0.65rem;
+    table { width: 100%; min-width: 42rem; border-collapse: collapse; }
+    caption { padding: 0.9rem 1rem; font-weight: 650; text-align: left; }
+    th { background: var(--mat-sys-surface-container-low); color: var(--mat-sys-on-surface-variant); font-size: 0.8rem; font-weight: 700; text-align: left; }
+    th, td { padding: 0.85rem 1rem; border-bottom: 1px solid var(--mat-sys-outline-variant); vertical-align: middle; }
+    tbody tr:last-child td { border-bottom: 0; }
+    td button { min-height: 40px; white-space: nowrap; }
+  }
+  .empty-cell { color: var(--mat-sys-on-surface-variant); }
+  .rule-form {
+    margin-top: 1.75rem !important;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--mat-sys-outline-variant);
+    legend { margin-bottom: 0; font-size: 1.1rem; font-weight: 700; }
+  }
+  .form-intro { margin-bottom: 1.25rem; color: var(--mat-sys-on-surface-variant); font-size: 0.9rem; }
+  .rule-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); align-items: start; }
+  .threshold-control {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    .field-control { max-width: 15rem; }
+    span { color: var(--mat-sys-on-surface-variant); font-weight: 650; }
+  }
+  .rule-review { margin-top: 1.25rem; }
+  .rule-footer { padding-top: 1rem; border-top: 1px solid var(--mat-sys-outline-variant); }
+  .state-message, .confirm-card { margin-block: 1.25rem; padding: 1rem 1.25rem; }
+  .state-message strong { display: block; font-size: 1rem; }
+  .state-readonly, .state-warning { border-inline-start: 4px solid var(--mat-sys-primary); background: var(--mat-sys-surface-container-low); }
+  .state-error {
+    border-inline-start: 4px solid var(--mat-sys-error);
+    strong, p { color: var(--mat-sys-error); }
+  }
+  .state-warning {
+    border-inline-start-color: var(--mat-sys-tertiary);
+    button { margin-top: 1rem; }
+  }
+  .confirm-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.5rem;
+    border-color: var(--mat-sys-error);
+    h2 { font-size: 1.2rem; }
+  }
+  .command-message { margin: 1rem 0 0; padding: 0.75rem 1rem; border-radius: 0.5rem; background: var(--mat-sys-surface-container-low); line-height: 1.5; }
+  button[matButton]:disabled { cursor: not-allowed; }
+  @media (max-width: 52rem) {
+    .page-header, .draft-card, .confirm-card { align-items: flex-start; flex-direction: column; }
+    .draft-card { padding: 1rem; }
+    .draft-actions, .confirm-actions { width: 100%; }
+    .section-heading { align-items: flex-start; }
+  }
+  @media (max-width: 40rem) {
+    .profile-grid { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+    .field-wide { grid-column: auto; }
+    .section-card { padding: 1rem; }
+    .section-heading { flex-direction: column; gap: 0.85rem; }
+    .version-chip { align-self: flex-start; }
+    .form-footer, .rule-footer { align-items: stretch; flex-direction: column; }
+    .form-footer button { width: 100%; }
+    .draft-actions button, .confirm-actions button { flex: 1 1 auto; }
+    .table-scroll th, .table-scroll td { padding: 0.75rem; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .field-control { transition: none; }
+  }
+}

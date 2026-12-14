@@ -47,6 +47,91 @@
           }
         }
       }
+    },
+    "ui": {
+      "projectType": "application",
+      "root": "apps/ui",
+      "sourceRoot": "apps/ui/src",
+      "prefix": "app",
+      "schematics": {
+        "@schematics/angular:component": {
+          "style": "scss"
+        }
+      },
+      "architect": {
+        "build": {
+          "builder": "@angular/build:application",
+          "options": {
+            "browser": "apps/ui/src/main.ts",
+            "deployUrl": "/ui/",
+            "tsConfig": "apps/ui/tsconfig.app.json",
+            "index": "apps/ui/src/index.html",
+            "inlineStyleLanguage": "scss",
+            "outputPath": "dist/ui",
+            "assets": [
+              {
+                "glob": "**/*",
+                "input": "apps/ui/public"
+              }
+            ],
+            "styles": [
+              "apps/ui/src/styles.scss"
+            ]
+          },
+          "configurations": {
+            "production": {
+              "budgets": [
+                {
+                  "type": "initial",
+                  "maximumWarning": "500kB",
+                  "maximumError": "1MB"
+                },
+                {
+                  "type": "anyComponentStyle",
+                  "maximumWarning": "4kB",
+                  "maximumError": "8kB"
+                }
+              ],
+              "outputHashing": "all"
+            },
+            "development": {
+              "optimization": false,
+              "extractLicenses": false,
+              "sourceMap": true
+            }
+          },
+          "defaultConfiguration": "production"
+        },
+        "serve": {
+          "builder": "@angular/build:dev-server",
+          "options": {
+            "proxyConfig": "apps/ui/proxy.json",
+            "servePath": "/ui",
+            "prebundle": false
+          },
+          "configurations": {
+            "production": {
+              "buildTarget": "ui:build:production"
+            },
+            "development": {
+              "buildTarget": "ui:build:development"
+            }
+          },
+          "defaultConfiguration": "development"
+        },
+        "test": {
+          "builder": "@angular/build:unit-test",
+          "options": {
+            "tsConfig": "apps/ui/tsconfig.spec.json",
+            "setupFiles": [
+              "apps/ui/testing/browser-setup.ts"
+            ],
+            "isolate": true,
+            "watch": false,
+            "runnerConfig": "apps/ui/vitest.config.mts"
+          }
+        }
+      }
     }
   }
 }

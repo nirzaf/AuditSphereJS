@@ -1,0 +1,351 @@
+<audit-page-header
+  title="Resource planning"
+  eyebrow="Practice"
+  description="Team availability, skills, certifications and planned allocation by week. Planned and approved-actual utilization are shown separately; over-allocation is flagged, never hidden. Weeks start on Sunday; the working week is Sunday to Thursday."
+/>
+<form class="inline-form filter-bar" [formRoot]="rangeFields" aria-label="Grid range">
+  <label>First week <input type="date" [formField]="rangeFields.start" /></label>
+  <label>Weeks <input type="number" [formField]="rangeFields.weeks" /></label>
+  <button
+    matButton="outlined"
+    type="submit"
+    [disabled]="cmd.busy() || cmd.uncertain() || view.loading()"
+  >
+    Show
+  </button>
+  @if (rangeAttempted() && rangeFields().invalid()) {
+    <p role="alert">Choose a valid date and 1–12 whole weeks.</p>
+  }
+</form>
+<p>Planning edits stay in memory until submitted. Reloading discards unsubmitted edits.</p>
+@if (cmd.uncertain()) {
+  <section aria-label="Planning request recovery">
+    <h2>Planning request requires verification</h2>
+    <p role="alert">
+      Further actions are blocked until the retained request is reconciled and acknowledged. No
+      action is retried automatically.
+    </p>
+    @if (pending(); as request) {
+      <p>
+        Request: <code>{{ request.requestId }}</code>
+      </p>
+      <button matButton="outlined" (click)="verifyReceipt()" [disabled]="cmd.busy()">
+        Verify planning receipt
+      </button>
+    }
+    @if (absent()) {
+      <button matButton="outlined" (click)="acknowledge()" [disabled]="cmd.busy()">
+        Close absent request and reload planning
+      </button>
+    }
+    <button matButton="outlined" (click)="refresh()" [disabled]="cmd.busy() || view.loading()">
+      Refresh authorized planning state
+    </button>
+  </section>
+} @else {
+  <button
+    matButton="outlined"
+    (click)="refresh()"
+    [disabled]="cmd.busy() || view.loading() || !!preview()"
+  >
+    Refresh persisted planning state
+  </button>
+}
+<audit-state [loading]="view.loading()" [error]="view.error()" label="the resource grid" />
+<div [hidden]="!!pending() || cmd.uncertain()">
+  @if (view.data(); as v) {
+    <div class="filter-bar">
+      <label class="resource-filter"
+        >Filter team members by name, department, skill or recorded certificate
+        <input type="search" maxlength="100" [value]="teamFilter()" (input)="teamFilter.set($any($event.target).value)"
+      /></label>
+      <label class="resource-filter-check"><input type="checkbox" [checked]="overAllocatedOnly()" (change)="overAllocatedOnly.set($any($event.target).checked)" /> Only staff with an over-allocated week</label>
+    </div>
+    <p class="resource-filter-scope">
+      Showing {{ visibleRows().length }} of {{ v.grid.rows.length }} team members. Filtering and cell details only change
+      this view; they never save planning data.
+    </p>
+    <div
+      class="table-scroll"
+      role="region"
+      aria-label="Resource grid; scroll horizontally to see all weeks"
+      tabindex="0"
+    >
+      <table aria-label="Resource grid">
+        <thead>
+          <tr>
+            <th scope="col">Team member</th>
+            <th scope="col">Skills and certifications</th>
+            <th scope="col">Target</th>
+            @for (week of weekStarts(v.grid.firstWeek, v.grid.weeks); track week) {
+              <th scope="col">Week of {{ week }}</th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (r of visibleRows(); track r.userId) {
+            <tr [attr.data-user]="r.name">
+              <th scope="row">
+                {{ r.name
+                }}<small>{{ r.department }}{{ r.hasProfile ? '' : ' · no profile' }}</small>
+              </th>
+              <td>
+                @if (r.skills.length) {
+                  <span>{{ r.skills.join(', ') }}</span>
+                }
+                @for (c of r.certifications; track c.id) {
+                  <small [class.error-text]="!c.current"
+                    >{{ c.name }} · Verification recorded separately · {{ c.expiresOn ? (c.current ? 'Not expired' : 'Expired') + ' · expires ' + c.expiresOn : 'Expiry not recorded' }}</small
+                  >
+                  <button matButton type="button" (click)="reviewCertification(c.id)">View verification for {{ c.name }}</button>
+                }
+              </td>
+              <td>{{ r.hasProfile ? whole(r.targetUtilizationPercent) + '%' : '—' }}</td>
+              @for (c of r.weeks; track c.weekStart) {
+                <td
+                  [class.error-text]="c.overAllocated"
+                  [attr.aria-label]="
+                    r.name +
+                    ' week of ' +
+                    c.weekStart +
+                    ': planned ' +
+                    hrs(c.plannedMinutes) +
+                    ' of ' +
+                    hrs(c.capacityMinutes) +
+                    ' hours, approved actual ' +
+                    hrs(c.approvedActualMinutes) +
+                    ' hours' +
+                    (c.overAllocated ? ', over-allocated' : '')
+                  "
+                >
+                  <strong>{{ hrs(c.plannedMinutes) }}</strong> / {{ hrs(c.capacityMinutes) }} h
+                  <small
+                    >{{
+                      c.plannedUtilizationPercent !== null
+                        ? 'planned ' + whole(c.plannedUtilizationPercent) + '%'
+                        : 'no capacity'
+                    }}{{
+                      ' · approved actual ' + hrs(c.approvedActualMinutes) + ' h'
+                    }}{{
+                      c.actualUtilizationPercent !== null
+                        ? ' · billable ' + hrs(c.approvedBillableMinutes) + ' h, ' + whole(c.actualUtilizationPercent) + '% utilised'
+                        : ''
+                    }}</small
+                  >
+                  @if (c.unavailableMinutes > 0) {
+                    <small>{{ hrs(c.unavailableMinutes) }} h unavailable</small>
+                  }
+                  @if (c.overAllocated) {
+                    <small class="error-text">Over-allocated</small>
+                  }
+                  <button matButton type="button" class="cell-detail"
+                    [attr.aria-label]="'Details for ' + r.name + ' week of ' + c.weekStart"
+                    [attr.data-resource-user]="r.userId" [attr.data-resource-week]="c.weekStart"
+                    (click)="inspectCell(r.userId, c.weekStart, $event.currentTarget)">Details</button>
+                </td>
+              }
+            </tr>
+          } @empty {
+            <tr>
+              <td [attr.colspan]="v.grid.weeks + 3">{{ v.grid.rows.length ? 'No team member matches this filter.' : 'No active staff.' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    @if (cellDetail(); as d) {
+      <section class="panel" aria-labelledby="cell-detail-heading">
+        <h2 #cellHeading id="cell-detail-heading" tabindex="-1">{{ d.row.name }} · week of {{ d.week.weekStart }}</h2>
+        <dl class="facts">
+          <dt>Net capacity</dt>
+          <dd>{{ hrs(d.week.capacityMinutes) }} h (weekly capacity less recorded unavailability on working days)</dd>
+          <dt>Recorded unavailability</dt>
+          <dd>{{ hrs(d.week.unavailableMinutes) }} h</dd>
+          <dt>Planned allocation</dt>
+          <dd>{{ hrs(d.week.plannedMinutes) }} h · {{ d.week.plannedUtilizationPercent !== null
+            ? 'planned utilization ' + whole(d.week.plannedUtilizationPercent) + '%' : 'planned utilization unavailable: no net capacity' }}</dd>
+          <dt>Approved actual time, all classifications</dt>
+          <dd>{{ hrs(d.week.approvedActualMinutes) }} h</dd>
+          <dt>Approved billable time</dt>
+          <dd>{{ hrs(d.week.approvedBillableMinutes) }} h · {{ d.week.actualUtilizationPercent !== null
+            ? 'actual billable utilization ' + whole(d.week.actualUtilizationPercent) + '%' : 'actual utilization unavailable: no net capacity' }}</dd>
+        </dl>
+        <h3>Recorded unavailability overlapping this week</h3>
+        <ul>@for (a of d.availability; track a.id) {
+          <li>{{ availabilityLabel(a.kind) }} · {{ a.startDate }} to {{ a.endDate }} · {{ a.minutesPerDay }} minutes per working day</li>
+        } @empty { <li>No recorded unavailability overlaps this week.</li> }</ul>
+        @if (d.week.overAllocated) {
+          <p class="error-text">Over-allocated: planned allocation exceeds net capacity.</p>
+        }
+        <h3>Engagement allocations this week</h3>
+        <ul>
+          @for (a of d.allocations; track a.engagementId + a.phase + (a.riskArea ?? '')) {
+            <li>
+              <a [routerLink]="['/app/engagements', a.engagementId]">{{ a.engagementLabel }}</a> ·
+              {{ a.phase === 'UNASSIGNED' ? 'Legacy phase not assigned' : phaseLabel(a.phase) }} · {{ a.plannedMinutes }} minutes ({{ hrs(a.plannedMinutes) }} hours)
+            </li>
+          } @empty {
+            <li>No allocation recorded for this week.</li>
+          }
+        </ul>
+        <button matButton type="button" (click)="closeCellDetails()">Close details</button>
+      </section>
+    }
+    <section class="panel" aria-labelledby="recorded-availability-heading">
+      <h2 id="recorded-availability-heading">Recorded unavailability in selected range</h2>
+      <p>These saved entries are planning inputs. They do not imply a separate approval decision.</p>
+      @for (staff of v.grid.rows; track staff.userId) {
+        @if (staff.availability.length) {
+          <h3>{{ staff.name }}</h3>
+          <ul>
+            @for (entry of staff.availability; track entry.id) {
+              <li>
+                {{ availabilityLabel(entry.kind) }} · {{ entry.startDate }} to {{ entry.endDate }} ·
+                {{ hrs(entry.minutesPerDay) }} hours per day
+              </li>
+            }
+          </ul>
+        }
+      }
+      @if (!hasAvailability()) {
+        <p>No recorded unavailability overlaps the selected range.</p>
+      }
+    </section>
+    <section class="panel" aria-labelledby="allocations-heading">
+      <h2 id="allocations-heading">Recorded engagement allocations</h2>
+      @for (staff of v.grid.rows; track staff.userId) {
+        @if (staff.allocations.length) {
+          <h3>{{ staff.name }}</h3>
+          <ul>
+            @for (
+              allocation of staff.allocations;
+              track allocation.engagementId + allocation.weekStart
+            ) {
+              <li>
+                {{ allocation.engagementLabel }} · Week of {{ allocation.weekStart }} ·
+                @if (allocation.phase === 'UNASSIGNED') {
+                  Legacy phase not assigned
+                } @else {
+                  {{ phaseLabel(allocation.phase) }}
+                }
+                @if (allocation.riskArea) {
+                  · {{ allocation.riskArea }}
+                } @else {
+                  · No specific risk area
+                }
+                · {{ hrs(allocation.plannedMinutes) }} hours
+              </li>
+            }
+          </ul>
+        }
+      }
+      @if (!hasAllocations()) {
+        <p>No allocations recorded for this range.</p>
+      }
+    </section>
+    <div class="resource-editors">
+      <section class="panel" aria-labelledby="profile-heading">
+        <h2 id="profile-heading">Staff profile</h2>
+        <audit-resource-editor
+          kind="profile"
+          [users]="v.grid.rows"
+          [locked]="locked()"
+          [resetVersion]="versions().profile"
+          (requested)="send('profile', $event)"
+          (dirtyChange)="setDirty('profile', $event)"
+        />
+      </section>
+      <section class="panel" aria-labelledby="certification-heading">
+        <h2 id="certification-heading">Certification</h2>
+        <p>Certification entries are unverified records. Expiry dates do not establish authenticity or professional eligibility.</p>
+        <audit-resource-editor
+          kind="certification"
+          [users]="v.grid.rows"
+          [locked]="locked()"
+          [resetVersion]="versions().certification"
+          (requested)="send('certification', $event)"
+          (dirtyChange)="setDirty('certification', $event)"
+        />
+      </section>
+      <section class="panel" aria-labelledby="availability-heading">
+        <h2 id="availability-heading">Unavailability</h2>
+        <audit-resource-editor
+          kind="availability"
+          [users]="v.grid.rows"
+          [locked]="locked()"
+          [resetVersion]="versions().availability"
+          (requested)="send('availability', $event)"
+          (dirtyChange)="setDirty('availability', $event)"
+        />
+      </section>
+      <section class="panel" aria-labelledby="allocation-heading">
+        <h2 id="allocation-heading">Allocate to an engagement</h2>
+        <p>
+          Only people already staffed on the engagement can be allocated. Set planned hours by work
+          phase and, when useful, a risk-area label. Existing phase-unassigned hours remain visible
+          and continue to count toward capacity. An allocation does not assign an AuditSphere role or
+          change SharePoint permissions.
+        </p>
+        <audit-resource-editor
+          kind="allocation"
+          [users]="v.grid.rows"
+          [engagements]="v.engagements"
+          [locked]="locked()"
+          [resetVersion]="versions().allocation"
+          (requested)="send('allocation', $event)"
+          (dirtyChange)="setDirty('allocation', $event)"
+        />
+      </section>
+    </div>
+  }
+</div>
+@if (preview(); as p) {
+  <section #planningReview tabindex="-1" class="panel" aria-label="Exact planning action review">
+    <h2>Review exact planning action</h2>
+    <p>{{ p.fields.kind }}</p>
+    <p>{{ p.effect }}</p>
+    <dl>
+      @for (item of summary(p); track item.label) {
+        <dt>{{ item.label }}</dt>
+        <dd>{{ item.value }}</dd>
+      }
+    </dl>
+    <form [formRoot]="assentFields">
+      <label
+        ><input type="checkbox" [formField]="assentFields.reviewed" />I reviewed this exact planning
+        action and its effects.</label
+      >
+    </form>
+    <button
+      matButton="filled"
+      (click)="confirmReviewed()"
+      [disabled]="cmd.busy() || !assentModel().reviewed"
+    >
+      Confirm reviewed planning action
+    </button>
+    <button matButton="outlined" (click)="cancelReview()" [disabled]="cmd.busy()">
+      Cancel planning review and edit
+    </button>
+  </section>
+}
+@if (receipt(); as r) {
+  <section class="panel" aria-label="Retained planning receipt">
+    <h2>Retained planning receipt</h2>
+    <p>{{ r.kind }} · {{ r.createdAt }}</p>
+    <p>
+      Request {{ r.requestId }} · Result
+      {{ r.resourceId ?? 'Allocation removed / no remaining allocation' }}
+    </p>
+    <p>{{ r.preview.effect }}</p>
+    <dl>
+      @for (item of summary(r.preview); track item.label) {
+        <dt>{{ item.label }}</dt>
+        <dd>{{ item.value }}</dd>
+      }
+    </dl>
+    <button matButton="filled" (click)="acknowledge()" [disabled]="cmd.busy()">
+      Acknowledge planning receipt
+    </button>
+  </section>
+}
+<audit-command-message [message]="cmd.message()" [failed]="cmd.failed()" />

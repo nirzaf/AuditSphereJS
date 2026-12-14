@@ -1,0 +1,178 @@
+<audit-page-header [title]="deadlinesActive() ? 'Deadlines and exceptions' : renewalsActive() ? 'Annual renewals' : trackerActive() ? 'Client progress tracker' : 'Portfolio'"
+  [eyebrow]="overviewActive() ? 'Practice overview · Current explicit scope' : 'Portfolio'"
+  [description]="trackerActive() ? 'Engagement lifecycle and required work under your current AuditSphere assignments.' :
+    renewalsActive() ? 'See which annual engagements need a next period and open reviewed preparation.' :
+    deadlinesActive() ? 'Check scheduled milestones, overdue work and the items awaiting attention in your current assignments.' :
+      'Clients, engagement activity and recent records under your current AuditSphere assignments.'">
+  @if (overviewActive()) {
+    <button matButton (click)="refreshWorkspace()" [disabled]="view.loading()">Refresh</button>
+  }
+</audit-page-header>
+<nav class="portfolio-views" aria-label="Portfolio views">
+  <a matButton routerLink="/app" [attr.aria-current]="overviewActive() ? 'page' : null">Overview</a>
+  <a matButton routerLink="/app" [queryParams]="{ view: 'progress' }"
+    [attr.aria-current]="trackerActive() ? 'page' : null">Client progress tracker</a>
+  <a matButton routerLink="/app" [queryParams]="{ view: 'renewals' }"
+    [attr.aria-current]="renewalsActive() ? 'page' : null">Annual renewals</a>
+  <a matButton routerLink="/app" [queryParams]="{ view: 'deadlines' }"
+    [attr.aria-current]="deadlinesActive() ? 'page' : null">Deadlines and exceptions</a>
+</nav>
+@if (trackerActive()) {
+  @if (scopedViewAccessCurrent()) {
+    <audit-client-progress-tracker [location]="trackerLocation()" />
+  } @else {
+    <p role="status">Tracker access is being checked or is unavailable.</p>
+    <button matButton type="button" (click)="retryScopedViewAccess()">Retry tracker access</button>
+  }
+} @else if (renewalsActive()) {
+  @if (scopedViewAccessCurrent()) {
+    <audit-annual-renewals [location]="renewalLocation()" />
+  } @else {
+    <p role="status">Renewal access is being checked or is unavailable.</p>
+    <button matButton type="button" (click)="retryScopedViewAccess()">Retry renewal access</button>
+  }
+} @else if (deadlinesActive()) {
+  @if (scopedViewAccessCurrent()) {
+    <audit-deadline-centre [location]="deadlinesLocation()" />
+  } @else {
+    <p role="status">Deadline access is being checked or is unavailable.</p>
+    <button matButton type="button" (click)="retryScopedViewAccess()">Retry deadline access</button>
+  }
+} @else {
+<form (submit)="search($event)">
+  <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Search client name or ID</mat-label>
+    <input matInput [formField]="fields.search" /></mat-form-field>
+  <button matButton="filled" type="submit" [disabled]="fields().invalid()">Search clients</button>
+</form>
+@if (!location()) { <p role="alert">Invalid portfolio filters. <button matButton (click)="go(0, '')">Reset filters</button></p> }
+<audit-state [loading]="view.loading()" [error]="view.error()" label="portfolio" />
+@if (scopeDenied() && !view.error()) { <p role="alert">{{ scopeDeniedMessage }}</p> }
+@if (view.error()) { <h2>Portfolio unavailable</h2><button matButton (click)="refreshWorkspace()">Retry</button> }
+@if (location() && !accessCurrent()) { <p role="status">Portfolio access is being checked or is unavailable.</p> }
+<audit-command-message [message]="message()" [failed]="failed()" />
+@if (workspaceData(); as result) {
+  @if (!result.hasActiveMicrosoftConfiguration) {
+    <aside class="configuration-note" aria-label="Microsoft configuration status">
+      No active Microsoft 365 configuration is recorded. An administrator can review tenant setup.
+      Local portfolio access does not establish external capability verification.
+    </aside>
+  }
+  <section aria-label="Current scope summary" class="portfolio-metrics">
+    <article><span class="tile-icon" aria-hidden="true"><audit-nav-icon name="users-round" /></span><h2>Clients</h2><strong>{{ result.metrics.clients }}</strong></article>
+    <article><span class="tile-icon" aria-hidden="true"><audit-nav-icon name="briefcase-business" /></span><h2>Engagements</h2><strong>{{ result.metrics.engagements }}</strong></article>
+    <article><span class="tile-icon" aria-hidden="true"><audit-nav-icon name="scale" /></span><h2>Open holds</h2><strong>{{ result.metrics.openHolds }}</strong></article>
+    <article><span class="tile-icon" aria-hidden="true"><audit-nav-icon name="activity" /></span><h2>Pending operations</h2><strong>{{ result.metrics.pendingOperations }}</strong></article>
+    <article><span class="tile-icon" aria-hidden="true"><audit-nav-icon name="clipboard-check" /></span><h2>Ready candidates</h2><strong>{{ result.metrics.readyCandidates }}</strong></article>
+    <article><span class="tile-icon" aria-hidden="true"><audit-nav-icon name="file-check-2" /></span><h2>Issued releases</h2><strong>{{ result.metrics.issuedReleases }}</strong></article>
+  </section>
+  <p class="hint">Summary counts cover your current scope and are unaffected by search.</p>
+  <button matButton="outlined" (click)="download()" [disabled]="exporting()">{{ exporting() ? 'Preparing CSV…' : 'Download scoped CSV' }}</button>
+  <p class="hint">Export includes matching clients (up to 1,000) and matching records from the latest {{ result.recentLimit }} candidates and packages in your scope.</p>
+  <audit-portfolio-progress />
+  <h2>Clients in this search</h2>
+  <p class="hint">Search includes archived clients; their existing history remains available within your current authorization.</p>
+  <p role="status">{{ result.clients.total }} clients in this search</p>
+  @if (!result.clients.items.length) { <p>No clients match this search in your current scope.</p> }
+  @else {
+    <div class="table-scroll"><table class="portfolio-clients" aria-label="Authorized clients">
+      <caption>Authorized clients</caption><thead><tr><th>Client</th><th>Record state</th><th>Visible engagements</th></tr></thead>
+      <tbody>@for (client of result.clients.items; track client.id) {
+        <tr [class.selected]="location()?.selected === client.id">
+          <td><strong>{{ client.name }}</strong><small>{{ client.id }}</small>
+            <button #destinationToggle matButton type="button" [attr.aria-label]="'Destinations for ' + client.name" [attr.aria-expanded]="!!choiceFor(client.id)"
+              [attr.aria-controls]="'portfolio-choices-' + client.id"
+              (click)="choiceFor(client.id) ? closeChoices() : openChoices(client.id)">Destinations</button>
+            <div [id]="'portfolio-choices-' + client.id">
+              @if (choiceFor(client.id); as choices) {
+                @if (choices.loading) { <p role="status">Loading destinations…</p> }
+                @if (choices.error) { <p role="alert">{{ choices.error }}</p>
+                  <button matButton type="button" (click)="destinationToggle.focus(); openChoices(client.id)">Retry destinations</button> }
+                @if (choices.page; as page) {
+                  @if (page.canOpenClient) { <p><a [attr.href]="choiceHref('client', client.id)"
+                    (click)="followChoice(client.id, 'client', client.id, $event)" (auxclick)="followChoice(client.id, 'client', client.id, $event)">Open client details</a></p> }
+                  @if (choices.first && !page.hasMore && page.items.length === 0) { <p>No engagement destinations available.</p> }
+                  @else if (choices.first && !page.hasMore && page.items.length === 1) {
+                    <p><a [attr.href]="choiceHref('engagement', page.items[0].engagementId)"
+                      (click)="followChoice(client.id, 'engagement', page.items[0].engagementId, $event)" (auxclick)="followChoice(client.id, 'engagement', page.items[0].engagementId, $event)">
+                      Open {{ page.items[0].serviceRoute || 'engagement' }} · {{ page.items[0].periodStart }} to {{ page.items[0].periodEnd }}</a></p>
+                  } @else {
+                    <ul>@for (item of page.items; track item.engagementId) {
+                      <li><a [attr.href]="choiceHref('engagement', item.engagementId)"
+                        (click)="followChoice(client.id, 'engagement', item.engagementId, $event)" (auxclick)="followChoice(client.id, 'engagement', item.engagementId, $event)">{{ item.serviceRoute || 'Engagement' }} · {{ item.periodStart }} to {{ item.periodEnd }}</a> · {{ item.status }}</li>
+                    }</ul>
+                    @if (page.hasMore) { <p>More destinations are available.</p>
+                      <button matButton type="button" [disabled]="choices.loading" (click)="destinationToggle.focus(); moreChoices(client.id)">More engagements</button> }
+                    @else { <p>End of engagement destinations.</p> }
+                    @if (!choices.first) { <button matButton type="button" [disabled]="choices.loading" (click)="destinationToggle.focus(); openChoices(client.id)">First page</button> }
+                  }
+                }
+              }
+            </div>
+          </td>
+          <td>{{ client.isArchived ? 'Archived' : 'Current' }}</td>
+          <td class="number">{{ client.engagements }}</td>
+        </tr>
+      }</tbody>
+    </table></div>
+  }
+  <nav aria-label="Client pages">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Clients per page</mat-label>
+      <select matNativeControl #size [value]="result.clients.pageSize" (change)="resizePage(size.value)">
+        <option value="10">10</option><option value="25">25</option>
+      </select>
+    </mat-form-field>
+    <button matButton [disabled]="result.clients.page === 0" (click)="go(result.clients.page - 1)">Previous</button>
+    <span>Page {{ result.clients.page + 1 }}</span>
+    <button matButton [disabled]="(result.clients.page + 1) * result.clients.pageSize >= result.clients.total" (click)="go(result.clients.page + 1)">Next</button>
+  </nav>
+  <section class="panel" aria-label="Practice and operational surfaces">
+    <h2>Practice and operational surfaces</h2>
+    <nav class="shortcut-grid" aria-label="Operational shortcuts">
+      <a matButton routerLink="/app/practice/leads">Practice leads</a>
+      <a matButton routerLink="/app/practice/time">Time tracking and approvals</a>
+      <a matButton routerLink="/app/finance">Firm ledger and periods</a>
+      <a matButton routerLink="/app/accounting">Client accounting</a>
+      <a matButton routerLink="/app/consolidation">Group consolidation</a>
+      <a matButton routerLink="/app/operations">Operations and recovery</a>
+      <a matButton routerLink="/app/administration">Firm administration</a>
+    </nav>
+  </section>
+  <section class="panel" aria-label="Recent release candidates">
+    <h2>Recent release candidates</h2>
+    <p class="hint">Search within the latest {{ result.recentLimit }} records; {{ result.candidateTotal }} candidates exist in your current scope.</p>
+    @if (!result.candidates.length) { <p>No release candidates match in this recent window.</p> }
+    @else { <div class="table-scroll"><table><caption>Recent authorized release candidates</caption>
+      <thead><tr><th>Client / candidate</th><th>Target revision</th><th>Status</th><th>Created (local time)</th><th>Inspect</th></tr></thead>
+      <tbody>@for (r of candidates().items; track r.id) { <tr>
+        <td>{{ r.clientName }}<small>{{ r.id }}</small></td><td>{{ r.targetRevision }}</td>
+        <td><audit-status [value]="r.status" /></td><td><time [attr.datetime]="r.createdAt">{{ createdAt(r.createdAt) }}</time></td>
+        <td><a [routerLink]="['/app/releases', r.id]">Open candidate</a></td>
+      </tr> }</tbody>
+    </table></div>
+    <nav aria-label="Recent candidate pages">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Candidates per page</mat-label><select matNativeControl #candidateSize [value]="candidates().pageSize" (change)="recentSize('candidate', candidateSize.value)"><option value="10">10</option><option value="25">25</option></select></mat-form-field>
+      <button matButton [disabled]="candidates().page === 0" (click)="recentPage('candidate', candidates().page - 1)">Previous candidates</button>
+      <span>Page {{ candidates().page + 1 }} · {{ candidates().total }} matches in the recent window</span>
+      <button matButton [disabled]="(candidates().page + 1) * candidates().pageSize >= candidates().total" (click)="recentPage('candidate', candidates().page + 1)">Next candidates</button>
+    </nav> }
+  </section>
+  <section class="panel" aria-label="Recent financial packages">
+    <h2>Recent financial packages</h2>
+    <p class="hint">Search within the latest {{ result.recentLimit }} records; {{ result.packageTotal }} packages exist in your current scope.</p>
+    @if (!result.packages.length) { <p>No financial packages match in this recent window.</p> }
+    @else { <div class="table-scroll"><table><caption>Recent authorized financial packages</caption>
+      <thead><tr><th>Client / package</th><th>Framework / period</th><th>Status</th><th>Inspect</th></tr></thead>
+      <tbody>@for (r of packages().items; track r.id) { <tr>
+        <td>{{ r.clientName }}<small>{{ r.id }}</small></td><td>{{ r.framework }}<small>{{ r.periodStart }} to {{ r.periodEnd }}</small></td>
+        <td><audit-status [value]="r.status" /></td><td><a [routerLink]="['/app/accounting/packages', r.id]">Open package</a></td>
+      </tr> }</tbody>
+    </table></div>
+    <nav aria-label="Recent package pages">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Packages per page</mat-label><select matNativeControl #packageSize [value]="packages().pageSize" (change)="recentSize('package', packageSize.value)"><option value="10">10</option><option value="25">25</option></select></mat-form-field>
+      <button matButton [disabled]="packages().page === 0" (click)="recentPage('package', packages().page - 1)">Previous packages</button>
+      <span>Page {{ packages().page + 1 }} · {{ packages().total }} matches in the recent window</span>
+      <button matButton [disabled]="(packages().page + 1) * packages().pageSize >= packages().total" (click)="recentPage('package', packages().page + 1)">Next packages</button>
+    </nav> }
+  </section>
+}
+}

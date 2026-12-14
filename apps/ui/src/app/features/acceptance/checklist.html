@@ -1,0 +1,537 @@
+<a routerLink="/app">Portfolio</a>
+<h1>{{ assessment()?.targetOpportunity?.process === 'CONTINUANCE' ? 'Client continuance checklist' : 'Client acceptance checklist' }}</h1>
+@if (loading()) {
+  <mat-progress-bar mode="indeterminate" aria-label="Loading acceptance" />
+}
+@if (error()) {
+  <p role="alert">{{ error() }}</p>
+  <button matButton (click)="refresh()">Retry</button>
+}
+<p role="status">{{ commandStatus() }}</p>
+@if (data(); as checklist) {
+  @if (assessment()?.targetOpportunity; as opportunity) {
+    <section aria-label="Opportunity acceptance scope">
+      <h2>{{ opportunity.process === 'CONTINUANCE' ? 'Continuance for this opportunity' : 'Acceptance for this opportunity' }}</h2>
+      <p>{{ opportunity.serviceRoute }} · {{ opportunity.periodStart }} to {{ opportunity.periodEnd }}</p>
+      <p>{{ opportunity.entityScope }}</p>
+      <p>This professional evaluation is linked to the exact opportunity. Additional entities are not included unless expressly named in its scope.</p>
+      <p>Process state: {{ opportunity.state }}</p>
+    </section>
+  }
+  @if (assessment()?.targetEngagement; as target) {
+    <section aria-label="Current-period assessment target">
+      <h2>Current-period professional review</h2>
+      <p>{{ target.serviceRoute }} · {{ target.periodStart }} to {{ target.periodEnd }} · {{ target.id }}</p>
+      @switch (target.state) {
+        @case ('FRESH_EVALUATION_REQUIRED') {
+          <p>A prior professional decision closes this client evaluation. An authorized Manager or Partner must review opening the next evaluation below. Its current-period delta answers start empty; previous answers remain reference evidence.</p>
+        }
+        @case ('EVALUATION_OPEN') {
+          <p>Complete the current evaluation and required specialist reviews. The Partner decision is bound to this exact engagement and service. No previous-period approval or signature is copied.</p>
+        }
+        @case ('DECISION_RECORDED') {
+          <p>A professional decision is recorded for this engagement in the current evaluation. Activation and every other professional gate remain separate.</p>
+        }
+        @default {
+          <p>This evaluation is closed. Review the recorded outcome with the Engagement Partner before preparing further work.</p>
+        }
+      }
+      <p>Opening a continuance review advances the client evaluation generation. It does not create consent, accept the engagement or change historical decisions.</p>
+    </section>
+  }
+  @if (uncertain()) {
+    <section aria-label="Assessment request recovery">
+      <h2>Assessment request requires verification</h2>
+      <p role="alert">
+        Further actions are blocked until this request is reconciled and acknowledged. No action is
+        retried automatically.
+      </p>
+      <p>
+        Request: <code>{{ pending()?.requestId ?? 'Recovery storage unavailable' }}</code>
+      </p>
+      <button matButton [disabled]="busy() || !pending()" (click)="reconcile()">
+        Verify assessment receipt
+      </button>
+      @if (absent()) {
+        <p>
+          No committed receipt was found at verification. Close this reference and reload the
+          evaluation before explicitly reviewing a new action.
+        </p>
+        <button matButton [disabled]="busy()" (click)="acknowledgeAbsent()">
+          Close absent request and reload evaluation
+        </button>
+      }
+      @if (!pending()) {
+        <button matButton [disabled]="busy()" (click)="refresh()">Retry recovery storage</button>
+      }
+    </section>
+  }
+  @if (receipt(); as r) {
+    <section aria-label="Retained assessment receipt">
+      <h2>Retained assessment receipt</h2>
+      <p>
+        {{ r.kind }} · Evaluation {{ r.generation }} → {{ r.resultGeneration }} ·
+        {{ r.createdAt }}
+      </p>
+      <p>Request {{ r.requestId }} · Result {{ r.resourceId }}</p>
+      <p>{{ r.preview.effect }}</p>
+      <dl>
+        @if (r.preview.fields.questionCode) {
+          <dt>Question</dt>
+          <dd>{{ r.preview.fields.questionCode }}</dd>
+          <dt>Previous answer</dt>
+          <dd>{{ r.preview.before.answer ?? 'Not recorded' }}</dd>
+          <dt>Recorded answer</dt>
+          <dd>{{ r.preview.fields.answer }}</dd>
+        }
+        @if (r.preview.fields.area) {
+          <dt>Review area</dt>
+          <dd>{{ r.preview.fields.area }} · {{ r.preview.fields.specialist }}</dd>
+        }
+        @if (r.preview.fields.reviewId) {
+          <dt>Specialist review</dt>
+          <dd>{{ r.preview.fields.reviewId }}</dd>
+          <dt>Recorded result</dt>
+          <dd>{{ r.preview.fields.status }}</dd>
+        }
+        @if (r.preview.fields.decision) {
+          <dt>Decision scope</dt>
+          <dd>{{ r.preview.fields.engagementId ?? 'Client-level acceptance' }}</dd>
+          <dt>Partner decision</dt>
+          <dd>{{ r.preview.fields.serviceRoute }} · {{ r.preview.fields.decision }}</dd>
+          <dt>Rationale</dt>
+          <dd>{{ r.preview.fields.rationale }}</dd>
+        }
+        @if (r.preview.fields.evidence) {
+          <dt>Evidence reference</dt>
+          <dd>{{ r.preview.fields.evidence }}</dd>
+        }
+        @if (r.preview.fields.conditions) {
+          <dt>Conditions</dt>
+          <dd>{{ r.preview.fields.conditions }}</dd>
+        }
+      </dl>
+      @if (r.kind === 'DECISION') {
+        <button matButton [disabled]="busy()" (click)="acknowledgeAndOpenDecision()">Acknowledge receipt and open recorded decision</button>
+      }
+      <button matButton [disabled]="busy()" (click)="acknowledge()">
+        Acknowledge assessment receipt
+      </button>
+    </section>
+  }
+  @if (!uncertain()) {
+    @if (assessment(); as workspace) {
+      <section aria-label="Client assessment profile">
+        <h2>{{ workspace.client.legalName }}</h2>
+        <p>
+          Registration: {{ workspace.client.registrationNumber ?? 'Not recorded' }} · Relationship:
+          {{ workspace.client.status }}
+        </p>
+      </section>
+      @if (workspace.selectedDecision; as selected) {
+        <section
+          [attr.aria-label]="
+            selected.decision === 'Pending' ? 'Decision status' : 'Recorded professional decision'
+          "
+        >
+          <h2>
+            {{ selected.decision === 'Pending' ? 'Decision pending' : 'Recorded decision' }}
+          </h2>
+          <p>
+            {{ selected.decision }} · Evaluation {{ selected.generation }} ·
+            {{ selected.serviceRoute }}
+          </p>
+          <p>
+            Decision path: {{ selected.path }} · Prior decision:
+            {{ selected.priorDecisionId ?? 'None' }}
+          </p>
+          <p>{{ selected.rationale }}</p>
+          @if (selected.conditions) {
+            <p>Conditions: {{ selected.conditions }}</p>
+          }
+          <p>
+            Recorded by {{ selected.decidedBy ?? 'Not recorded' }} ·
+            {{ selected.decidedAt ?? 'Not recorded' }}
+          </p>
+        </section>
+      }
+      @if (workspace.historical || workspace.selectedDecision?.engagementId) {
+        <p role="status">
+          {{
+            workspace.historical
+              ? 'You are viewing a historical professional decision.'
+              : 'You are viewing an engagement-specific professional decision.'
+          }}
+          The questionnaire below describes the current client evaluation; this view is read-only.
+        </p>
+        <a [routerLink]="['/app/clients', checklist.clientId, 'assessment']"
+          >Open current evaluation</a
+        >
+      }
+      <section aria-label="Client workspace status">
+        <h2>Client workspace</h2>
+        @if (workspace.repository; as repository) {
+          <p>{{ repository.logicalKey }} · {{ repository.state }}</p>
+          <p>Last verification: {{ repository.lastVerifiedAt ?? 'Not verified' }}</p>
+          @if (repository.state !== 'READY') {
+            <p role="status">
+              Workspace access is unavailable until acceptance, configuration and verification gates
+              are satisfied. Ask an administrator to review workspace status.
+            </p>
+          }
+        } @else {
+          <p>No client workspace has been recorded.</p>
+        }
+        <p>Document access remains application-mediated and separately authorized.</p>
+      </section>
+      <section aria-label="Evaluation progress">
+        <h2>Evaluation progress</h2>
+        <p>
+          {{ workspace.answered }} of {{ workspace.total }} questions answered ·
+          {{ workspace.clearedReviews }} of {{ workspace.totalReviews }} specialist reviews cleared
+        </p>
+        @if (workspace.total > 0) {
+          <mat-progress-bar
+            mode="determinate"
+            [value]="(100 * workspace.answered) / workspace.total"
+            aria-label="Questions answered"
+          />
+        }
+        @for (section of workspace.sections; track section.section) {
+          <p>{{ section.section }}: {{ section.answered }} of {{ section.total }}</p>
+        }
+      </section>
+      <section aria-label="Specialist review timeline">
+        <h2>Specialist review timeline</h2>
+        @if (workspace.specialistTimeline.length) {
+          <ol>
+            @for (event of workspace.specialistTimeline; track event.id) {
+              <li>
+                <strong>{{ event.action }}</strong> · {{ event.area }} · {{ event.specialist }} ·
+                {{ event.status }} · {{ event.occurredAt }} · by {{ event.actor }}
+                @if (event.evidence) { <p>Evidence: {{ event.evidence }}</p> }
+                @if (event.conditions) { <p>Conditions: {{ event.conditions }}</p> }
+              </li>
+            }
+          </ol>
+        } @else {
+          <p>No reviewed specialist actions have been recorded.</p>
+        }
+      </section>
+    }
+    <p>{{ checklist.path }} · Evaluation {{ checklist.generation }}</p>
+    <p>
+      Current decision: {{ checklist.currentDecision ?? 'Not recorded' }} · Prior decision:
+      {{ checklist.priorDecision ?? 'None' }}
+    </p>
+    <p role="status">
+      {{ checklist.ready ? 'Checklist ready for human decision' : 'Checklist blocked' }}
+    </p>
+    <ul>
+      @for (blocker of checklist.blockers; track $index) {
+        <li>{{ blocker.message }}</li>
+      }
+    </ul>
+
+    @if (checklist.canManageScoring) {
+      <section aria-label="Firm acceptance scoring rules">
+        <h2>Firm scoring rules</h2>
+        <p>Scores use only firm-agreed rules for this questionnaire version. No scoring values or thresholds are supplied by AuditSphere.</p>
+        <p>Required questionnaire codes: {{ questionCodes(checklist) }}</p>
+        @if (!scoringWorkspace()?.active) {
+          <p role="status">No approved rules cover this questionnaire. The evaluation remains Amber until an independent Partner approves a complete rule set.</p>
+        }
+        @if (scoringLoading()) { <p role="status">Loading firm scoring revisions…</p> }
+        @if (scoringMessage()) { <p role="status">{{ scoringMessage() }}</p> }
+        @if (scoringWorkspace(); as scoring) {
+          @for (revision of scoring.revisions; track revision.id) {
+            <article aria-label="Scoring rule revision">
+              <h3>{{ revision.bank }} · {{ revision.templateVersion }} · revision {{ revision.revision }} · {{ revision.status }}</h3>
+              <p>Authored by {{ revision.createdBy }}
+                @if (revision.decidedBy) { · reviewed by {{ revision.decidedBy }} }
+              </p>
+              <p>SHA-256 {{ revision.rulesSha256 }}</p>
+              @if (revision.decisionRationale) { <p>Decision rationale: {{ revision.decisionRationale }}</p> }
+              <details>
+                <summary>Inspect the exact scoring rules</summary>
+                <pre>{{ revision.rulesJson }}</pre>
+              </details>
+              @if (canApproveScoringRevision(revision) && revision.status === 'DRAFT') {
+                <button matButton type="button" [disabled]="scoringBusy() || scoringDecisionIntent() !== null"
+                  (click)="decideScoringRevision(revision.id, 'APPROVE')">Approve scoring rules</button>
+              }
+              @if (checklist.canApproveScoring && scoring.active?.id === revision.id) {
+                <button matButton type="button" [disabled]="scoringBusy() || scoringDecisionIntent() !== null"
+                  (click)="decideScoringRevision(revision.id, 'RETIRE')">Retire active rules</button>
+              }
+              @if (scoringDecisionIntent()?.revisionId === revision.id) {
+                <button matButton type="button" [disabled]="scoringBusy()"
+                  (click)="retryScoringDecision(revision.id)">Retry exact Partner decision</button>
+              }
+            </article>
+          } @empty {
+            <p>No scoring revisions have been configured.</p>
+          }
+        }
+        @if (checklist.canApproveScoring) {
+          <label for="scoring-rationale">Partner decision rationale</label>
+          <textarea id="scoring-rationale" rows="3" maxlength="2000" [value]="scoringRationale()"
+            [disabled]="scoringBusy() || scoringDecisionIntent() !== null"
+            (input)="scoringRationale.set($any($event.target).value)"></textarea>
+          <p>A Partner cannot approve a scoring revision they authored. The API checks this independently.</p>
+        }
+        @if (checklist.canManageScoring) {
+          <h3>Propose a scoring revision</h3>
+          <p>Enter the complete JSON rule document agreed by the firm. Include every listed question and non-overlapping RED, AMBER and GREEN score bands.</p>
+          <label for="scoring-rules-json">Firm-agreed scoring rule document</label>
+          <textarea id="scoring-rules-json" rows="12" maxlength="100000" [value]="scoringRulesJson()"
+            [disabled]="scoringBusy() || scoringCreateIntent() !== null"
+            (input)="scoringRulesJson.set($any($event.target).value)"></textarea>
+          <button matButton type="button" [disabled]="scoringBusy() || scoringCreateIntent() !== null || !scoringRulesJson().trim()"
+            (click)="saveScoringRevision()">Save unapproved scoring revision</button>
+          @if (scoringCreateIntent()) {
+            <button matButton type="button" [disabled]="scoringBusy()" (click)="saveScoringRevision()">Retry exact revision request</button>
+          }
+        }
+      </section>
+    }
+
+    <p>
+      Saved responses remain available when you resume this evaluation. Unsaved edits stay in this tab and are
+      discarded on reload; the Partner decision remains a separate final review.
+    </p>
+    <button matButton [disabled]="busy() || !!preview()" (click)="refresh()">
+      Refresh current evaluation
+    </button>
+    @for (question of checklist.questions; track question.code) {
+      <section [attr.aria-label]="question.code + ' assessment question'">
+        <h2>{{ question.code }} · {{ question.section }}</h2>
+        <p>{{ question.prompt }}</p>
+        <p class="question-context">Category: {{ question.category }}
+          @if (question.requiresEvidence) { <span> · Evidence required</span> }
+          @if (question.escalatesOnChange) { <span> · Key change item</span> }
+        </p>
+        @if (question.priorAnswer) {
+          <p>
+            Prior-cycle answer: {{ question.priorAnswer }}
+            @if (question.priorEvidence) { · Evidence reference: {{ question.priorEvidence }} }
+          </p>
+        }
+        @if (question.answerState === 'UNANSWERED') {
+          <p>Unanswered — this is distinct from a negative answer and is not treated as favourable.</p>
+        } @else if (question.answerState === 'NOT_APPLICABLE') {
+          <p>Not applicable · Reason: {{ question.applicabilityReason }}</p>
+        } @else if (question.answer) {
+          <p>
+            Recorded: {{ question.answer }} · {{ question.evidence }} · Revision
+            {{ question.revision }} · {{ question.answeredBy }}
+          </p>
+        }
+        @if (question.adverse) {
+          <p>Adverse answer: specialist clearance is required.</p>
+        }
+        @if (checklist.canEdit) {
+          <label [for]="question.code + '-response-state'">Response</label>
+          <select [id]="question.code + '-response-state'" [value]="answerState(question)"
+            [disabled]="locked()" (change)="setAnswerState(question, $any($event.target).value)">
+            <option value="UNANSWERED">Unanswered / skip</option>
+            <option value="ANSWERED">Answered</option>
+            <option value="NOT_APPLICABLE">Not applicable</option>
+          </select>
+          @if (answerState(question) === 'ANSWERED') {
+            @if (question.answerType === 'BOOLEAN') {
+              <label [for]="question.code + '-answer'">Answer</label>
+              <select [id]="question.code + '-answer'" [value]="answerValue(question)" [disabled]="locked()"
+                (change)="setAnswerField(question, 'answer', $any($event.target).value)">
+                <option value="">Choose Yes or No</option>
+                <option value="Yes">Yes</option>
+                <option value="No">No</option>
+              </select>
+            } @else {
+              <label [for]="question.code + '-answer'">Answer</label>
+              <textarea [id]="question.code + '-answer'" rows="3" maxlength="2000" [value]="answerValue(question)"
+                [disabled]="locked()" (input)="setAnswerField(question, 'answer', $any($event.target).value)"></textarea>
+            }
+            <label [for]="question.code + '-evidence'">Evidence reference {{ question.requiresEvidence ? '(required before acceptance)' : '(optional)' }}</label>
+            <input [id]="question.code + '-evidence'" maxlength="500" [value]="evidenceValue(question)"
+              [disabled]="locked()" (input)="setAnswerField(question, 'evidence', $any($event.target).value)" />
+          } @else if (answerState(question) === 'NOT_APPLICABLE') {
+            <label [for]="question.code + '-applicability-reason'">Reason this question does not apply</label>
+            <textarea [id]="question.code + '-applicability-reason'" rows="2" maxlength="2000"
+              [value]="applicabilityReasonValue(question)" [disabled]="locked()"
+              (input)="setAnswerField(question, 'applicabilityReason', $any($event.target).value)"></textarea>
+          }
+          <button matButton type="button" [disabled]="!canSaveAnswer(question)" (click)="saveAnswer(question)">
+            Save response
+          </button>
+        }
+      </section>
+    }
+    <h2>Specialist reviews</h2>
+    @for (clearance of checklist.clearances; track clearance.id) {
+      <section [attr.aria-label]="clearance.area + ' specialist review'">
+        <p>
+          {{ clearance.area }} · {{ clearance.specialist }} · {{ clearance.status }} ·
+          {{ clearance.evidence }} · {{ clearance.conditions }}
+        </p>
+        <p>Requested {{ clearance.createdAt }} · Result recorded {{ clearance.clearedAt ?? 'Not cleared' }}</p>
+        @if (checklist.canReview && clearance.status !== 'CLEARED') {
+          <audit-assessment-command-editor
+            [seed]="seed('review-' + clearance.id)"
+            [editorKey]="'review-' + clearance.id"
+            [label]="'Review specialist result for ' + clearance.area"
+            [locked]="locked()"
+            (requested)="prepare($event)"
+            (dirtyChange)="editorChanged('review-' + clearance.id, $event)"
+          />
+        }
+      </section>
+    } @empty {
+      <p>No specialist reviews recorded.</p>
+    }
+    @if (checklist.canEdit) {
+      <h2>Request specialist review</h2>
+      <audit-assessment-command-editor
+        [seed]="seed('request')"
+        editorKey="request"
+        label="Review specialist request"
+        [locked]="locked()"
+        (requested)="prepare($event)"
+        (dirtyChange)="editorChanged('request', $event)"
+      />
+    }
+    <section aria-label="Consolidated evaluation review">
+      <h2>Consolidated evaluation review</h2>
+      <p role="status">Overall status: <strong>{{ checklist.evaluation.status }}</strong></p>
+      @if (checklist.evaluation.status === 'RED') {
+        <p role="alert">Red stops progression. A Partner cannot accept this evaluation; complete a new reviewed evaluation after resolving the underlying issues.</p>
+      } @else if (checklist.evaluation.status === 'AMBER') {
+        <p role="status">Amber holds progression until an authorized Partner records a decision. The evaluation does not advance automatically.</p>
+      } @else {
+        <p role="status">Green permits the normal next workflow stage. Required Partner approval and all other workflow gates still apply.</p>
+      }
+      <p>Score: {{ checklist.evaluation.score ?? 'Not configured' }}
+        @if (checklist.evaluation.ruleSetVersion) { · Rules {{ checklist.evaluation.ruleSetVersion }} }
+      </p>
+      <h3>Reasons</h3>
+      @if (checklist.evaluation.reasons.length) {
+        <ul>@for (reason of checklist.evaluation.reasons; track $index) { <li>{{ reason }}</li> }</ul>
+      } @else { <p>No additional reasons recorded.</p> }
+      <h3>Identified risks</h3>
+      @if (checklist.evaluation.risks.length) {
+        <ul>@for (risk of checklist.evaluation.risks; track $index) { <li>{{ risk }}</li> }</ul>
+      } @else { <p>No adverse questionnaire answers recorded.</p> }
+      <h3>Unanswered questions</h3>
+      @if (checklist.evaluation.unansweredQuestions.length) {
+        <ul>@for (code of checklist.evaluation.unansweredQuestions; track code) { <li>{{ code }}</li> }</ul>
+      } @else { <p>None.</p> }
+      <h3>Missing required evidence</h3>
+      @if (checklist.evaluation.missingEvidence.length) {
+        <ul>@for (code of checklist.evaluation.missingEvidence; track code) { <li>{{ code }}</li> }</ul>
+      } @else { <p>None.</p> }
+    </section>
+    @if (checklist.canDecide) {
+      <h2>Partner decision</h2>
+      <p>
+        This is your professional decision. Checklist readiness does not accept the client
+        automatically.
+      </p>
+      <audit-assessment-command-editor
+        [seed]="seed('decision')"
+        [fixedDecisionScope]="!!assessment()?.targetEngagement || !!assessment()?.targetOpportunity"
+        editorKey="decision"
+        label="Review Partner decision"
+        [locked]="locked()"
+        (requested)="prepare($event)"
+        (dirtyChange)="editorChanged('decision', $event)"
+      />
+    }
+    @if (checklist.canStartContinuance) {
+      <h2>Continuance review</h2>
+      <p>Opening the next evaluation advances the generation and requires fresh delta answers.</p>
+      <audit-assessment-command-editor
+        [seed]="seed('continuance')"
+        editorKey="continuance"
+        label="Review continuance"
+        [locked]="locked()"
+        (requested)="prepare($event)"
+        (dirtyChange)="editorChanged('continuance', $event)"
+      />
+    }
+    @if (preview(); as p) {
+      <section
+        aria-label="Exact assessment action review"
+        class="review"
+        tabindex="-1"
+        id="assessment-action-review"
+      >
+        <h2>Review exact assessment action</h2>
+        <p>{{ p.fields.kind }} · Evaluation {{ p.fields.generation }} · {{ p.before.path }}</p>
+        <p>{{ p.effect }}</p>
+        <dl>
+          @if (p.fields.questionCode) {
+            <dt>Question</dt>
+            <dd>{{ p.fields.questionCode }} · Revision {{ p.fields.revision }}</dd>
+            <dt>Previous answer</dt>
+            <dd>{{ p.before.answer ?? 'Not recorded' }}</dd>
+            <dt>Proposed answer</dt>
+            <dd>{{ p.fields.answer }}</dd>
+          }
+          @if (p.fields.area) {
+            <dt>Review area</dt>
+            <dd>{{ p.fields.area }}</dd>
+            <dt>Specialist</dt>
+            <dd>{{ p.fields.specialist }}</dd>
+          }
+          @if (p.fields.reviewId) {
+            <dt>Specialist review</dt>
+            <dd>{{ p.fields.reviewId }}</dd>
+            <dt>Current result</dt>
+            <dd>{{ p.before.reviewStatus }}</dd>
+            <dt>Proposed result</dt>
+            <dd>{{ p.fields.status }}</dd>
+          }
+          @if (p.fields.decision) {
+            <dt>Decision scope</dt>
+            <dd>{{ p.fields.engagementId ?? 'Client-level acceptance' }}</dd>
+            <dt>Service route</dt>
+            <dd>{{ p.fields.serviceRoute }}</dd>
+            <dt>Partner decision</dt>
+            <dd>{{ p.fields.decision }}</dd>
+            <dt>Rationale</dt>
+            <dd>{{ p.fields.rationale }}</dd>
+          }
+          @if (p.fields.evidence) {
+            <dt>Evidence reference</dt>
+            <dd>{{ p.fields.evidence }}</dd>
+          }
+          @if (p.fields.conditions) {
+            <dt>Conditions</dt>
+            <dd>{{ p.fields.conditions }}</dd>
+          }
+          @if (p.fields.kind === 'CONTINUANCE') {
+            <dt>Current decision</dt>
+            <dd>{{ p.before.decision }}</dd>
+          }
+        </dl>
+        <fieldset [disabled]="busy() || uncertain()">
+          <label
+            ><input
+              type="checkbox"
+              [formField]="confirmationFields.reviewed"
+              (change)="setReviewed($any($event.target).checked)"
+            />
+            I reviewed this exact assessment action and its effects.</label
+          >
+          <button matButton [disabled]="busy() || !reviewed" (click)="execute()">
+            Confirm reviewed assessment action
+          </button>
+          <button matButton [disabled]="busy()" (click)="cancelReview()">
+            Cancel review and edit
+          </button>
+        </fieldset>
+      </section>
+    }
+    <a [routerLink]="['/app/clients', checklist.clientId]">View client profile</a>
+  }
+}

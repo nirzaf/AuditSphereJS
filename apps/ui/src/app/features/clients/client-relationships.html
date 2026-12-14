@@ -1,0 +1,516 @@
+<audit-state [loading]="loading()" label="client hierarchy and routing" />
+
+@if (error()) {
+  <section role="alert" class="relationships-error">
+    <h2>Client relationships unavailable</h2>
+    <p>{{ error() }}</p>
+    <button matButton (click)="load()">Retry</button>
+  </section>
+}
+
+@if (hierarchy(); as h) {
+  <section class="hierarchy-section" aria-label="Organization hierarchy">
+    <div class="hierarchy-header">
+      <h2>Organization hierarchy & legal entity</h2>
+      @if (h.entityType) {
+        <span class="badge entity-type">{{ h.entityType }}</span>
+      }
+    </div>
+
+    @if (hierarchyPaging()) { <p role="status">Loading organization relationship page…</p> }
+    @if (hierarchyPageError()) { <p role="alert">{{ hierarchyPageError() }}</p> }
+
+    <p class="muted">Relationships include retained history. Status is evaluated against the current UTC date and the recorded effective period.</p>
+
+    <div class="legal-entity-card">
+      <dl>
+        <dt>Legal Name</dt>
+        <dd>{{ h.legalName }}</dd>
+        <dt>Registration Number</dt>
+        <dd>{{ clientWorkspace()?.registrationNumber ?? 'Not recorded' }}</dd>
+        <dt>Tax Registration / TIN</dt>
+        <dd>{{ h.taxRegistrationNumber ?? 'Not registered' }}</dd>
+        <dt>Entity Type</dt>
+        <dd>{{ h.entityType ?? 'Standard Corporation' }}</dd>
+        <dt>Jurisdiction</dt>
+        <dd>{{ clientWorkspace()?.jurisdiction ?? 'Not recorded' }}</dd>
+      </dl>
+    </div>
+
+    @if (clientWorkspace()?.canManageContacts) {
+      <section aria-label="Reviewed client profile maintenance">
+        <h3>Client profile maintenance</h3>
+        <p>Changes are reviewed against the current client generation and saved with an immutable receipt.</p>
+        @if (!profileDraft()) {
+          <button matButton type="button" [disabled]="profileBusy() || profileUncertain()" (click)="editClientProfile()">Edit legal entity details</button>
+        }
+        @if (profileBusy()) { <p role="status">Loading or saving the reviewed client profile…</p> }
+        @if (profileMaintenanceError()) { <p role="alert">{{ profileMaintenanceError() }}</p> }
+        @if (profileDraft(); as draft) {
+          <form (ngSubmit)="reviewClientProfile()">
+            <label>Legal name
+              <input name="maintenanceLegalName" required [ngModel]="draft.legalName" (ngModelChange)="setProfileField('legalName', $event)" />
+            </label>
+            <label>Commercial name
+              <input name="maintenanceCommercialName" [ngModel]="draft.commercialName ?? ''" (ngModelChange)="setProfileField('commercialName', $event)" />
+            </label>
+            <label>Registration number
+              <input name="maintenanceRegistrationNumber" [ngModel]="draft.registrationNumber ?? ''" (ngModelChange)="setProfileField('registrationNumber', $event)" />
+            </label>
+            <label>Tax registration number
+              <input name="maintenanceTaxRegistrationNumber" maxlength="64" [ngModel]="draft.taxRegistrationNumber ?? ''" (ngModelChange)="setProfileField('taxRegistrationNumber', $event)" />
+            </label>
+            <label>Entity type
+              <input name="maintenanceEntityType" maxlength="64" [ngModel]="draft.entityType ?? ''" (ngModelChange)="setProfileField('entityType', $event)" />
+            </label>
+            <label>Jurisdiction
+              <input name="maintenanceJurisdiction" [ngModel]="draft.jurisdiction ?? ''" (ngModelChange)="setProfileField('jurisdiction', $event)" />
+            </label>
+            <label>Restricted profile notes
+              <textarea name="maintenanceRestrictedProfile" [ngModel]="draft.restrictedProfile ?? ''" (ngModelChange)="setProfileField('restrictedProfile', $event)"></textarea>
+            </label>
+            <button matButton type="submit" [disabled]="profileBusy() || profileUncertain()">Review profile changes</button>
+            <button matButton type="button" [disabled]="profileBusy() || profileUncertain()" (click)="cancelProfileMaintenance()">Cancel</button>
+          </form>
+        }
+        @if (profilePreview(); as preview) {
+          <section aria-label="Review client profile changes" role="group">
+            <h4>Review profile changes</h4>
+            <p>Current generation: {{ profileMaintenanceState()?.safetyGeneration }}</p>
+            <dl>
+              <dt>Legal name</dt><dd>{{ profileMaintenanceState()?.profile?.legalName }} → {{ profileReviewValue('legalName') }}</dd>
+              <dt>Commercial name</dt><dd>{{ profileMaintenanceState()?.profile?.commercialName ?? 'Not recorded' }} → {{ profileReviewValue('commercialName') }}</dd>
+              <dt>Registration number</dt><dd>{{ profileMaintenanceState()?.profile?.registrationNumber ?? 'Not recorded' }} → {{ profileReviewValue('registrationNumber') }}</dd>
+              <dt>Tax registration number</dt><dd>{{ profileMaintenanceState()?.profile?.taxRegistrationNumber ?? 'Not recorded' }} → {{ profileReviewValue('taxRegistrationNumber') }}</dd>
+              <dt>Entity type</dt><dd>{{ profileMaintenanceState()?.profile?.entityType ?? 'Not recorded' }} → {{ profileReviewValue('entityType') }}</dd>
+              <dt>Jurisdiction</dt><dd>{{ profileMaintenanceState()?.profile?.jurisdiction ?? 'Not recorded' }} → {{ profileReviewValue('jurisdiction') }}</dd>
+              <dt>Restricted profile notes</dt><dd>{{ profileMaintenanceState()?.profile?.restrictedProfile ?? 'Not recorded' }} → {{ profileReviewValue('restrictedProfile') }}</dd>
+            </dl>
+            <label><input type="checkbox" name="profileReviewed" [checked]="profileReviewed()" (change)="profileReviewed.set($any($event.target).checked)" /> I reviewed these exact client profile changes.</label>
+            <button matButton type="button" [disabled]="profileBusy() || !profileReviewed() || !profileReviewIsCurrent()" (click)="saveClientProfile()">Save reviewed profile</button>
+            <button matButton type="button" [disabled]="profileBusy()" (click)="cancelProfileReview()">Edit changes</button>
+            <p>Request {{ preview.requestId }} · basis {{ preview.reviewBasis }}</p>
+          </section>
+        }
+        @if (profileUncertain()) {
+          <section role="alert" aria-label="Profile outcome recovery">
+            <h4>Profile outcome unconfirmed</h4><p>{{ profileMaintenanceMessage() }}</p>
+            <p>Request {{ profilePending()?.requestId }}</p>
+            <button matButton type="button" [disabled]="profileBusy()" (click)="reconcileClientMaintenance('PROFILE')">Check retained profile receipt</button>
+            @if (profileReceipt(); as receipt) {
+              <p>Receipt {{ receipt.id }} · generation {{ receipt.resultGeneration }}</p>
+              <button matButton type="button" [disabled]="profileBusy()" (click)="acknowledgeClientMaintenance('PROFILE')">Acknowledge saved result</button>
+            }
+          </section>
+        }
+        @if (profileReceiptAbsent()) { <p role="status">{{ profileMaintenanceMessage() }}</p> }
+        @if (profileReceipt(); as receipt) { <p role="status">Profile update receipt {{ receipt.id }} · generation {{ receipt.resultGeneration }}</p> }
+      </section>
+
+      <section aria-label="Reviewed contact maintenance">
+        <h3>Client contacts</h3>
+        @if (!clientWorkspace()?.contacts?.length) { <p>No contacts are available on this page.</p> }
+        @for (contact of clientWorkspace()?.contacts ?? []; track contact.id) {
+          <p>{{ contact.name }} · {{ contact.email }} · {{ contact.role }} · {{ contact.primary ? 'Primary' : 'Alternate' }}
+            <button matButton type="button" [disabled]="contactBusy() || contactUncertain()" (click)="editClientContact(contact.id)">Edit contact</button>
+          </p>
+        }
+        @if (contactBusy()) { <p role="status">Loading or saving the reviewed contact…</p> }
+        @if (contactMaintenanceError()) { <p role="alert">{{ contactMaintenanceError() }}</p> }
+        @if (contactDraft(); as draft) {
+          <form (ngSubmit)="reviewClientContact()">
+            <label>Full name<input name="maintenanceContactName" required [ngModel]="draft.fullName" (ngModelChange)="setContactField('fullName', $event)" /></label>
+            <label>Email<input name="maintenanceContactEmail" type="email" required [ngModel]="draft.email" (ngModelChange)="setContactField('email', $event)" /></label>
+            <label>Role<input name="maintenanceContactRole" required [ngModel]="draft.role" (ngModelChange)="setContactField('role', $event)" /></label>
+            <label>Phone<input name="maintenanceContactPhone" maxlength="32" [ngModel]="draft.phone ?? ''" (ngModelChange)="setContactField('phone', $event)" /></label>
+            <label>Title<input name="maintenanceContactTitle" maxlength="100" [ngModel]="draft.title ?? ''" (ngModelChange)="setContactField('title', $event)" /></label>
+            <label>Signatory authority metadata<input name="maintenanceContactAuthority" maxlength="64" [ngModel]="draft.signatoryAuthority ?? ''" (ngModelChange)="setContactField('signatoryAuthority', $event)" /></label>
+            <label>Approved scope metadata<textarea name="maintenanceContactScope" [ngModel]="draft.approvedScope ?? ''" (ngModelChange)="setContactField('approvedScope', $event)"></textarea></label>
+            <label>Valid from (ISO timestamp with explicit offset)
+              <input name="maintenanceContactValidFrom" [ngModel]="draft.validFrom ?? ''" (ngModelChange)="setContactField('validFrom', $event)" />
+            </label>
+            <label>Valid to (ISO timestamp with explicit offset)
+              <input name="maintenanceContactValidTo" [ngModel]="draft.validTo ?? ''" (ngModelChange)="setContactField('validTo', $event)" />
+            </label>
+            <label><input type="checkbox" name="maintenanceContactPrimary" [ngModel]="draft.primary" (ngModelChange)="setContactField('primary', $event)" /> Make this the primary contact</label>
+            <label><input type="checkbox" name="maintenanceContactActive" [ngModel]="draft.isActive" (ngModelChange)="setContactField('isActive', $event)" /> Contact is active</label>
+            <button matButton type="submit" [disabled]="contactBusy() || contactUncertain()">Review contact changes</button>
+            <button matButton type="button" [disabled]="contactBusy() || contactUncertain()" (click)="cancelContactMaintenance()">Cancel</button>
+          </form>
+        }
+        @if (contactPreview(); as preview) {
+          <section aria-label="Review client contact changes" role="group">
+            <h4>Review contact changes</h4><p>Current generation: {{ contactMaintenanceState()?.safetyGeneration }}</p>
+            <dl>
+              <dt>Name</dt><dd>{{ contactMaintenanceState()?.contact?.fullName }} → {{ contactReviewValue('fullName') }}</dd>
+              <dt>Email</dt><dd>{{ contactMaintenanceState()?.contact?.email }} → {{ contactReviewValue('email') }}</dd>
+              <dt>Role</dt><dd>{{ contactMaintenanceState()?.contact?.role }} → {{ contactReviewValue('role') }}</dd>
+              <dt>Primary status</dt><dd>{{ contactMaintenanceState()?.contact?.primary ? 'Primary' : 'Alternate' }} → {{ contactReviewValue('primary') ? 'Primary' : 'Alternate' }}</dd>
+              <dt>Active status</dt><dd>{{ contactMaintenanceState()?.contact?.isActive ? 'Active' : 'Inactive' }} → {{ contactReviewValue('isActive') ? 'Active' : 'Inactive' }}</dd>
+            </dl>
+            @if (preview.replacedPrimary.length) { <h5>Current primary contacts to clear</h5><ul>@for (item of preview.replacedPrimary; track item.id) { <li>{{ item.name }} · {{ item.id }}</li> }</ul> }
+            <h5>Primary contacts after update</h5>@if (!preview.resultPrimary.length) { <p>No primary contact is selected after this update.</p> }
+            <ul>@for (item of preview.resultPrimary; track item.id) { <li>{{ item.name }} · {{ item.id }}</li> }</ul>
+            <label><input type="checkbox" name="contactReviewed" [checked]="contactReviewed()" (change)="contactReviewed.set($any($event.target).checked)" /> I reviewed these exact contact changes and primary-contact effects.</label>
+            <button matButton type="button" [disabled]="contactBusy() || !contactReviewed() || !contactReviewIsCurrent()" (click)="saveClientContact()">Save reviewed contact</button>
+            <button matButton type="button" [disabled]="contactBusy()" (click)="cancelContactReview()">Edit changes</button>
+            <p>Request {{ preview.requestId }} · basis {{ preview.reviewBasis }}</p>
+          </section>
+        }
+        @if (contactUncertain()) {
+          <section role="alert" aria-label="Contact outcome recovery">
+            <h4>Contact outcome unconfirmed</h4><p>{{ contactMaintenanceMessage() }}</p>
+            <p>Request {{ contactPending()?.requestId }}</p>
+            <button matButton type="button" [disabled]="contactBusy()" (click)="reconcileClientMaintenance('CONTACT')">Check retained contact receipt</button>
+            @if (contactReceipt(); as receipt) {
+              <p>Receipt {{ receipt.id }} · generation {{ receipt.resultGeneration }}</p>
+              <button matButton type="button" [disabled]="contactBusy()" (click)="acknowledgeClientMaintenance('CONTACT')">Acknowledge saved result</button>
+            }
+          </section>
+        }
+        @if (contactReceiptAbsent()) { <p role="status">{{ contactMaintenanceMessage() }}</p> }
+        @if (contactReceipt(); as receipt) { <p role="status">Contact update receipt {{ receipt.id }} · generation {{ receipt.resultGeneration }}</p> }
+      </section>
+    }
+
+    <div class="relationship-group">
+      <h3>Parent companies ({{ h.parents.total }})</h3>
+      @if (!h.parents.total) {
+        <p class="muted">No parent entities configured. This entity operates as an independent ultimate parent or standalone client.</p>
+      } @else {
+        <div class="table-scroll">
+          <table>
+            <caption>Parent corporate entities</caption>
+            <thead>
+              <tr><th>Parent Entity</th><th>Ownership %</th><th>Effective Period</th><th>Status</th><th>Inspect</th><th>Actions</th></tr>
+            </thead>
+            <tbody>
+              @for (rel of h.parents.items; track rel.id) {
+                <tr>
+                  <td><strong>{{ rel.primaryClientName }}</strong></td>
+                  <td>{{ rel.ownershipPercentage !== null ? rel.ownershipPercentage + '%' : '—' }}</td>
+                  <td>{{ dateRange(rel.effectiveFrom, rel.effectiveTo) }}</td>
+                  <td><audit-status [value]="rel.effectiveStatus" /></td>
+                  <td><a [routerLink]="['/app/clients', rel.primaryClientId]">View parent client</a></td>
+                  <td>
+                    @if (clientWorkspace()?.canManageContacts && rel.isActive) {
+                      <label>Revocation reason
+                        <input [name]="'relationship-reason-' + rel.id" [(ngModel)]="relationshipReasons[rel.id]" maxlength="1000" />
+                      </label>
+                      <button matButton type="button" (click)="reviewRelationshipRevocation(rel)">Review revocation</button>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        @if (h.parents.total > h.parents.pageSize) {
+          <nav aria-label="Parent company pages">
+            <p>Page {{ h.parents.page + 1 }} of {{ hierarchyPageCount(h.parents.total, h.parents.pageSize) }} · {{ h.parents.total }} authorized relationships</p>
+            <button matButton type="button" [disabled]="hierarchyPaging() || h.parents.page === 0" (click)="changeHierarchyPage('parents', h.parents.page - 1)">Previous parent companies</button>
+            <button matButton type="button" [disabled]="hierarchyPaging() || (h.parents.page + 1) * h.parents.pageSize >= h.parents.total" (click)="changeHierarchyPage('parents', h.parents.page + 1)">Next parent companies</button>
+          </nav>
+        }
+      }
+    </div>
+
+    <div class="relationship-group">
+      <h3>Subsidiaries ({{ h.subsidiaries.total }})</h3>
+      @if (!h.subsidiaries.total) {
+        <p class="muted">No subsidiaries linked to this entity.</p>
+      } @else {
+        <div class="table-scroll">
+          <table>
+            <caption>Controlled corporate subsidiaries</caption>
+            <thead>
+              <tr><th>Subsidiary Entity</th><th>Ownership %</th><th>Effective Period</th><th>Status</th><th>Inspect</th><th>Actions</th></tr>
+            </thead>
+            <tbody>
+              @for (rel of h.subsidiaries.items; track rel.id) {
+                <tr>
+                  <td><strong>{{ rel.relatedClientName }}</strong></td>
+                  <td>{{ rel.ownershipPercentage !== null ? rel.ownershipPercentage + '%' : '—' }}</td>
+                  <td>{{ dateRange(rel.effectiveFrom, rel.effectiveTo) }}</td>
+                  <td><audit-status [value]="rel.effectiveStatus" /></td>
+                  <td><a [routerLink]="['/app/clients', rel.relatedClientId]">View subsidiary</a></td>
+                  <td>
+                    @if (clientWorkspace()?.canManageContacts && rel.isActive) {
+                      <label>Revocation reason
+                        <input [name]="'relationship-reason-' + rel.id" [(ngModel)]="relationshipReasons[rel.id]" maxlength="1000" />
+                      </label>
+                      <button matButton type="button" (click)="reviewRelationshipRevocation(rel)">Review revocation</button>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        @if (h.subsidiaries.total > h.subsidiaries.pageSize) {
+          <nav aria-label="Subsidiary pages">
+            <p>Page {{ h.subsidiaries.page + 1 }} of {{ hierarchyPageCount(h.subsidiaries.total, h.subsidiaries.pageSize) }} · {{ h.subsidiaries.total }} authorized relationships</p>
+            <button matButton type="button" [disabled]="hierarchyPaging() || h.subsidiaries.page === 0" (click)="changeHierarchyPage('subsidiaries', h.subsidiaries.page - 1)">Previous subsidiaries</button>
+            <button matButton type="button" [disabled]="hierarchyPaging() || (h.subsidiaries.page + 1) * h.subsidiaries.pageSize >= h.subsidiaries.total" (click)="changeHierarchyPage('subsidiaries', h.subsidiaries.page + 1)">Next subsidiaries</button>
+          </nav>
+        }
+      }
+    </div>
+
+    <div class="relationship-group">
+      <h3>Affiliates & associates ({{ h.affiliates.total }})</h3>
+      @if (!h.affiliates.total) {
+        <p class="muted">No affiliate entities or joint ventures linked.</p>
+      } @else {
+        <div class="table-scroll">
+          <table>
+            <caption>Affiliated entities</caption>
+            <thead>
+              <tr><th>Affiliated Entity</th><th>Ownership %</th><th>Notes</th><th>Effective Period</th><th>Status</th><th>Inspect</th><th>Actions</th></tr>
+            </thead>
+            <tbody>
+              @for (rel of h.affiliates.items; track rel.id) {
+                <tr>
+                  <td><strong>{{ rel.relatedClientName }}</strong></td>
+                  <td>{{ rel.ownershipPercentage !== null ? rel.ownershipPercentage + '%' : '—' }}</td>
+                  <td>{{ rel.notes ?? '—' }}</td>
+                  <td>{{ dateRange(rel.effectiveFrom, rel.effectiveTo) }}</td>
+                  <td><audit-status [value]="rel.effectiveStatus" /></td>
+                  <td><a [routerLink]="['/app/clients', rel.relatedClientId]">View affiliate</a></td>
+                  <td>
+                    @if (clientWorkspace()?.canManageContacts && rel.isActive) {
+                      <label>Revocation reason
+                        <input [name]="'relationship-reason-' + rel.id" [(ngModel)]="relationshipReasons[rel.id]" maxlength="1000" />
+                      </label>
+                      <button matButton type="button" (click)="reviewRelationshipRevocation(rel)">Review revocation</button>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        @if (h.affiliates.total > h.affiliates.pageSize) {
+          <nav aria-label="Affiliate pages">
+            <p>Page {{ h.affiliates.page + 1 }} of {{ hierarchyPageCount(h.affiliates.total, h.affiliates.pageSize) }} · {{ h.affiliates.total }} authorized relationships</p>
+            <button matButton type="button" [disabled]="hierarchyPaging() || h.affiliates.page === 0" (click)="changeHierarchyPage('affiliates', h.affiliates.page - 1)">Previous affiliates</button>
+            <button matButton type="button" [disabled]="hierarchyPaging() || (h.affiliates.page + 1) * h.affiliates.pageSize >= h.affiliates.total" (click)="changeHierarchyPage('affiliates', h.affiliates.page + 1)">Next affiliates</button>
+          </nav>
+        }
+      }
+    </div>
+
+    @if (clientWorkspace()?.canManageContacts) {
+      <section aria-label="Create client relationship">
+        <h3>Add a client relationship</h3>
+        <p>Choices are limited to clients in your current commercial authorization scope. Relationship creation does not create an accounting consolidation membership.</p>
+        <label>Search authorized clients
+          <input name="relationshipSearch" [ngModel]="relationshipSearch()" (ngModelChange)="relationshipSearch.set($event)" maxlength="100" />
+        </label>
+        <button matButton type="button" [disabled]="relationshipCandidateLoading()" (click)="searchRelationshipCandidates()">Search clients</button>
+        @if (relationshipCandidateLoading()) { <p role="status">Loading authorized client choices…</p> }
+        @if (relationshipCandidateError()) { <p role="alert">{{ relationshipCandidateError() }}</p> }
+        @if (relationshipCandidates().length) {
+          <p>Page {{ relationshipCandidatePage() + 1 }} of {{ relationshipCandidatePageCount() }} · {{ relationshipCandidateTotal() }} authorized choices</p>
+          <button matButton type="button" [disabled]="relationshipCandidateLoading() || relationshipCandidatePage() === 0" (click)="changeRelationshipCandidatePage(relationshipCandidatePage() - 1)">Previous clients</button>
+          <button matButton type="button" [disabled]="relationshipCandidateLoading() || (relationshipCandidatePage() + 1) * 50 >= relationshipCandidateTotal()" (click)="changeRelationshipCandidatePage(relationshipCandidatePage() + 1)">Next clients</button>
+        }
+
+        <form (ngSubmit)="reviewRelationshipCreation()">
+          <label>Related client
+            <select name="relatedClientId" required [(ngModel)]="relationshipDraft.relatedClientId">
+              <option value="">Choose an authorized client</option>
+              @for (candidate of relationshipCandidates(); track candidate.id) {
+                <option [value]="candidate.id">{{ candidate.name }}</option>
+              }
+            </select>
+          </label>
+          <label>Relationship
+            <select name="relationshipKind" required [(ngModel)]="relationshipDraft.relationshipKind">
+              @for (kind of relationshipKinds; track kind.value) { <option [value]="kind.value">{{ kind.label }}</option> }
+            </select>
+          </label>
+          <label>Ownership percentage (optional)
+            <input name="ownershipPercentage" inputmode="decimal" autocomplete="off" [(ngModel)]="relationshipDraft.ownershipPercentage" aria-describedby="ownership-help" />
+          </label>
+          <span id="ownership-help">Enter a percentage from 0 to 100; leave blank when not applicable.</span>
+          <label>Effective from
+            <input name="relationshipEffectiveFrom" type="date" [(ngModel)]="relationshipDraft.effectiveFrom" />
+          </label>
+          <label>Effective to
+            <input name="relationshipEffectiveTo" type="date" [(ngModel)]="relationshipDraft.effectiveTo" />
+          </label>
+          <label>Notes
+            <textarea name="relationshipNotes" [(ngModel)]="relationshipDraft.notes" maxlength="2000"></textarea>
+          </label>
+          <button matButton type="submit" [disabled]="relationshipCandidateLoading() || relationshipCommand.busy() || relationshipCommand.uncertain()">Review relationship</button>
+        </form>
+        @if (relationshipFormError()) { <p role="alert">{{ relationshipFormError() }}</p> }
+        @if (relationshipReview(); as review) {
+          <section aria-label="Review relationship creation" role="group">
+            <h4>Review before creating</h4>
+            <dl>
+              <dt>Current client</dt><dd>{{ h.legalName }}</dd>
+              <dt>Related client</dt><dd>{{ review.relatedClientName }}</dd>
+              <dt>Relationship</dt><dd>{{ relationshipKindLabel(review.relationshipKind) }}</dd>
+              <dt>Ownership</dt><dd>{{ review.ownershipPercentage === null ? 'Not specified' : review.ownershipPercentage + '%' }}</dd>
+              <dt>Effective period</dt><dd>{{ dateRange(review.effectiveFrom || null, review.effectiveTo || null) }}</dd>
+              <dt>Notes</dt><dd>{{ review.notes || 'None' }}</dd>
+            </dl>
+            <label><input type="checkbox" name="relationshipConfirmation" [(ngModel)]="relationshipConfirmation" /> I reviewed both client entities, the relationship, dates, percentage units and notes.</label>
+            <button matButton type="button" (click)="confirmRelationshipCreation()" [disabled]="!relationshipConfirmation || relationshipCommand.busy() || relationshipCommand.uncertain()">Confirm relationship</button>
+            <button matButton type="button" (click)="cancelRelationshipReview()">Edit</button>
+          </section>
+        }
+      </section>
+    }
+
+    @if (relationshipRevokeReview(); as review) {
+      <section aria-label="Review relationship revocation" role="group">
+        <h3>Review relationship revocation</h3>
+        <dl>
+          <dt>Primary entity</dt><dd>{{ review.primaryClientName }}</dd>
+          <dt>Related entity</dt><dd>{{ review.relatedClientName }}</dd>
+          <dt>Relationship</dt><dd>{{ relationshipKindLabel(review.relationshipKind) }}</dd>
+          <dt>Ownership</dt><dd>{{ review.ownershipPercentage !== null ? review.ownershipPercentage + '%' : 'Not specified' }}</dd>
+          <dt>Effective period</dt><dd>{{ dateRange(review.effectiveFrom, review.effectiveTo) }}</dd>
+          <dt>Revocation reason</dt><dd>{{ review.reason }}</dd>
+        </dl>
+        <label><input type="checkbox" name="relationshipRevokeConfirmation" [(ngModel)]="relationshipConfirmation" /> I reviewed the exact relationship and revocation reason.</label>
+        <button matButton type="button" (click)="confirmRelationshipRevocation()" [disabled]="!relationshipConfirmation || relationshipCommand.busy() || relationshipCommand.uncertain()">Confirm revocation</button>
+        <button matButton type="button" (click)="cancelRelationshipReview()">Cancel</button>
+      </section>
+    }
+    <p role="status" aria-live="polite">{{ relationshipCommand.message() }}</p>
+  </section>
+}
+
+@if (clientWorkspace()?.canManageContacts && routings(); as rList) {
+  <section class="routing-section" aria-label="Correspondence routing">
+    <div class="routing-header">
+      <h2>Correspondence routing & signatory directory</h2>
+      <span class="badge purpose-badge">AS-COMP-04 Verified</span>
+    </div>
+
+    <p class="section-explanation">
+      Automated and formal correspondence requires purpose-specific routing (Commercial, Finance, Audit Fieldwork, Completion).
+      Dispatch fails closed unless the effective recipient is unambiguous and active.
+    </p>
+    @if (!rList.length) {
+      <p class="alert-empty">No purpose-specific routing configured. Correspondence dispatch will require explicit manual assignment.</p>
+    } @else {
+      <div class="table-scroll">
+        <table>
+          <caption>Designated correspondence routing</caption>
+          <thead>
+            <tr><th>Purpose</th><th>Designated Contact</th><th>Email</th><th>Role / Title</th><th>Signatory Authority</th><th>Effective Period</th><th>Primary</th><th>Status</th><th>Actions</th></tr>
+          </thead>
+          <tbody>
+            @for (rt of rList; track rt.id) {
+              <tr>
+                <td><span class="badge purpose-tag">{{ rt.purpose }}</span></td>
+                <td><strong>{{ rt.contactName }}</strong></td>
+                <td>{{ rt.contactEmail }}</td>
+                <td>{{ rt.contactRole ?? '—' }} {{ rt.contactTitle ? '(' + rt.contactTitle + ')' : '' }}</td>
+                <td>{{ rt.signatoryAuthority ?? 'None' }}</td>
+                <td>{{ dateRange(rt.effectiveFrom, rt.effectiveTo) }}</td>
+                <td>{{ rt.isPrimaryForPurpose ? 'Primary' : 'Alternate' }}</td>
+                <td><audit-status [value]="rt.isActive ? 'CONTACT ACTIVE' : 'CONTACT DEACTIVATED'" /></td>
+                <td>
+                  <label>Revocation reason
+                    <input [name]="'routing-reason-' + rt.id" [(ngModel)]="routingReasons[rt.id]" maxlength="1000" />
+                  </label>
+                  <button matButton type="button" (click)="reviewRoutingRevocation(rt)">Review revocation</button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+
+    <section aria-label="Assign correspondence routing">
+      <h3>Assign contact routing</h3>
+      <p>Only contacts belonging to this client can be selected. A deactivated contact is refused by the server.</p>
+      @if (clientWorkspace(); as client) {
+        <p>Contact page {{ contactPage() + 1 }} · {{ client.metrics.contacts }} client contacts</p>
+        <button matButton type="button" [disabled]="contactPage() === 0 || loading()" (click)="contactPage.set(contactPage() - 1); load()">Previous contacts</button>
+        <button matButton type="button" [disabled]="(contactPage() + 1) * 50 >= client.metrics.contacts || loading()" (click)="contactPage.set(contactPage() + 1); load()">Next contacts</button>
+        @if (!client.contacts.length) { <p>No contacts are available on this page. Add an active client contact before assigning routing.</p> }
+      }
+      <form (ngSubmit)="reviewRoutingAssignment()">
+        <label>Contact
+          <select name="routingContactId" required [(ngModel)]="routingDraft.clientContactId">
+            <option value="">Choose a client contact</option>
+            @for (contact of clientWorkspace()?.contacts ?? []; track contact.id) {
+              <option [value]="contact.id">{{ contact.name }} · {{ contact.email }} · {{ contact.role }}</option>
+            }
+          </select>
+        </label>
+        <label>Correspondence purpose
+          <select name="routingPurpose" required [(ngModel)]="routingDraft.purpose">
+            @for (purpose of purposes; track purpose.value) { <option [value]="purpose.value">{{ purpose.label }}</option> }
+          </select>
+        </label>
+        <label>Effective from
+          <input name="routingEffectiveFrom" type="date" [(ngModel)]="routingDraft.effectiveFrom" />
+        </label>
+        <label>Effective to
+          <input name="routingEffectiveTo" type="date" [(ngModel)]="routingDraft.effectiveTo" />
+        </label>
+        <label><input type="checkbox" name="routingPrimary" [(ngModel)]="routingDraft.isPrimaryForPurpose" /> Primary recipient for this purpose</label>
+        <button matButton type="submit" [disabled]="loading() || routingCommand.busy() || routingCommand.uncertain()">Review routing</button>
+      </form>
+      @if (routingFormError()) { <p role="alert">{{ routingFormError() }}</p> }
+    </section>
+
+    @if (routingReview(); as review) {
+      <section aria-label="Review routing assignment" role="group">
+        <h3>Review before assigning</h3>
+        <dl>
+          <dt>Client</dt><dd>{{ hierarchy()?.legalName }}</dd>
+          <dt>Contact</dt><dd>{{ review.contactName }} · {{ review.contactEmail }}</dd>
+          <dt>Purpose</dt><dd>{{ review.purpose }}</dd>
+          <dt>Effective period</dt><dd>{{ dateRange(review.effectiveFrom || null, review.effectiveTo || null) }}</dd>
+          <dt>Resolution role</dt><dd>{{ review.isPrimaryForPurpose ? 'Primary recipient' : 'Alternate candidate' }}</dd>
+        </dl>
+        <label><input type="checkbox" name="routingConfirmation" [(ngModel)]="routingConfirmation" /> I reviewed this exact contact, purpose, date range and primary-recipient setting.</label>
+        <button matButton type="button" (click)="confirmRoutingAssignment()" [disabled]="!routingConfirmation || routingCommand.busy() || routingCommand.uncertain()">Confirm assignment</button>
+        <button matButton type="button" (click)="cancelRoutingReview()">Edit</button>
+      </section>
+    }
+
+    @if (routingRevokeReview(); as review) {
+      <section aria-label="Review routing revocation" role="group">
+        <h3>Review routing revocation</h3>
+        <dl>
+          <dt>Client</dt><dd>{{ hierarchy()?.legalName }}</dd>
+          <dt>Contact</dt><dd>{{ review.contactName }} · {{ review.contactEmail }}</dd>
+          <dt>Purpose</dt><dd>{{ review.purpose }}</dd>
+          <dt>Effective period</dt><dd>{{ dateRange(review.effectiveFrom, review.effectiveTo) }}</dd>
+          <dt>Revocation reason</dt><dd>{{ review.reason }}</dd>
+        </dl>
+        <label><input type="checkbox" name="routingRevokeConfirmation" [(ngModel)]="routingConfirmation" /> I reviewed the exact routing record and reason.</label>
+        <button matButton type="button" (click)="confirmRoutingRevocation()" [disabled]="!routingConfirmation || routingCommand.busy() || routingCommand.uncertain()">Confirm revocation</button>
+        <button matButton type="button" (click)="cancelRoutingReview()">Cancel</button>
+      </section>
+    }
+
+    <section aria-label="Recipient resolution">
+      <h3>Current recipient resolution</h3>
+      <label>Purpose
+        <select name="resolutionPurpose" [ngModel]="resolutionPurpose()" (ngModelChange)="resolveRoutingPurpose($event)">
+          @for (purpose of purposes; track purpose.value) { <option [value]="purpose.value">{{ purpose.label }}</option> }
+        </select>
+      </label>
+      @if (routingResolution(); as resolution) {
+        <p role="status"><strong>{{ resolution.purpose }}: {{ resolution.status }}</strong> — {{ resolution.message }}</p>
+        @if (resolution.fullName) { <p>{{ resolution.fullName }} · {{ resolution.email }}</p> }
+      }
+      @if (routingResolutionError()) { <p role="alert">{{ routingResolutionError() }}</p> }
+      <button matButton type="button" (click)="resolveRoutingPurpose(resolutionPurpose())">Refresh resolution</button>
+    </section>
+
+    <p role="status" aria-live="polite">{{ routingCommand.message() }}</p>
+  </section>
+}

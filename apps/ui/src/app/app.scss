@@ -1,0 +1,4 @@
+/* Shell layout styles moved to src/styles.scss under app-root selectors to meet the 4 kB component budget. */
+:host {
+  display: block;
+}

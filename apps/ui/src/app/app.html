@@ -1,0 +1,81 @@
+<a class="skip-link" href="#main" (click)="skipToMain($event)">Skip to main content</a>
+<header class="app-header">
+  <strong class="brand-wordmark"><span class="brand-mark" aria-hidden="true">AS</span><span>AuditSphere</span></strong>
+  @if (session.current() && !publicSetup() && !compact()) {
+    <button type="button" class="shell-button desktop-navigation-toggle"
+      [attr.aria-pressed]="navigationCompact()"
+      aria-label="Compact sidebar navigation"
+      [attr.title]="navigationCompact() ? 'Expand navigation' : 'Compact navigation'"
+      aria-controls="workspace-navigation" (click)="toggleNavigationCompact()">
+      <audit-nav-icon [name]="navigationCompact() ? 'panel-left-open' : 'panel-left-close'" />
+    </button>
+  }
+  <span class="spacer"></span>
+  @if (session.current()?.staff && !publicSetup()) {
+    @defer (on interaction; on idle) {
+      <audit-global-search />
+    } @placeholder {
+      <button class="shell-button search-launcher" aria-label="Search workspace">Search workspace</button>
+    }
+  }
+  <span class="workspace-label">
+    @if (publicSetup()) { Secure setup }
+    @else if (session.current()?.staff) { Firm workspace }
+    @else if (session.current()) { Client portal }
+    @else if (!session.checked()) { Verifying session }
+    @else { Workspace }
+  </span>
+
+  @if (session.current()) {
+    <audit-user-account />
+    <button class="shell-button sign-out" (click)="signOut()">
+      <audit-nav-icon name="log-out" /><span class="sign-out-label">Sign out</span>
+    </button>
+  }
+  @if (session.current() && !publicSetup() && compact()) {
+    <button class="shell-button navigation-toggle" aria-haspopup="dialog"
+      [attr.aria-expanded]="navigationOpen()" [attr.aria-busy]="navigationLoading()"
+      [attr.aria-disabled]="navigationLoading()" (click)="openNavigation()">
+      {{ navigationLoading() ? 'Opening navigation…' : 'Open navigation' }}
+    </button>
+  }
+</header>
+@if (session.current()?.staff && !publicSetup()) {
+  <audit-workspace-context />
+}
+<audit-pending-outcomes />
+<div class="workspace" [class.nav-compact]="navigationCompact() && !compact()"
+  [class.full-width]="!session.current() || publicSetup()">
+  @if (session.current() && !publicSetup() && !compact()) {
+    <aside id="workspace-navigation">
+      <audit-workspace-navigation [compactNavigation]="navigationCompact()" (expandRequested)="expandDesktopNavigation()" />
+    </aside>
+  }
+  <main id="main" tabindex="-1">
+    @if (navigationFailure() && compact()) {
+      <section role="alert"><p>{{ navigationFailure() }}</p>
+        <button class="shell-button" (click)="openNavigation()">Retry navigation</button></section>
+    }
+    @if (signOutFailure()) {
+      <section role="alert">
+        <p>{{ signOutFailure() }}</p>
+        <button class="shell-button" (click)="signOut()">Retry sign-out</button>
+      </section>
+    }
+    @if (publicSetup()) {
+      <router-outlet />
+    } @else if (!session.checked()) {
+      <p role="status">Verifying your session…</p>
+    } @else if (session.current()?.staff) {
+      <router-outlet />
+    } @else if (session.current()) {
+      <router-outlet />
+    } @else {
+      <section role="alert">
+        <h1>Access unavailable</h1>
+        <p>Sign in with your current AuditSphere identity.</p>
+        <a class="shell-button shell-primary" [href]="signInHref">Sign in</a>
+      </section>
+    }
+  </main>
+</div>

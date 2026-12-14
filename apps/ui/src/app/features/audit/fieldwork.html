@@ -1,0 +1,1070 @@
+    <nav aria-label="Breadcrumb"><a routerLink="/app">Portfolio</a> / <a [routerLink]="['/app/engagements', id()]">Engagement</a> / <span>Audit fieldwork</span></nav>
+    @if (statementFocus.line) {
+      <p role="status">Opened from statement line {{ statementFocus.line }}{{ statementFocus.area ? ' (' + statementFocus.area + ')' : '' }}. {{ focusedRisks().length ? focusedRisks().length + ' risk(s) are recorded for this line.' : 'No risk is recorded for this line yet.' }}</p>
+    }
+    <audit-page-header title="Controlled audit fieldwork" eyebrow="Engagement audit" [description]="ws.data()?.canManageFieldwork ? 'Fieldwork procedures, differences, and aggregate conclusion on this engagement.' : 'Review submitted procedure results and resolve review notes for this engagement.'" />
+    <audit-state [loading]="ws.loading()" [error]="ws.error()" label="fieldwork coverage" />
+    @if (ws.data(); as w) {
+      @if (fieldworkSections().length) {
+        <audit-section-tabs [sections]="fieldworkSections()" label="Fieldwork sections" />
+      }
+      <audit-fieldwork-investigations [engagementId]="w.engagementId" />
+      @if (w.canManageFieldwork) {
+        <button #bankCommandTrigger mat-button type="button" aria-controls="bank-reconciliation-command-workspace"
+          [attr.aria-expanded]="bankInspectionOpen()" (click)="openBankInspection($event.currentTarget)">
+          {{ bankCommandPending() ? 'Resume bank reconciliation recovery' : 'Prepare bank reconciliation' }}
+        </button>
+      }
+      @if (w.program) { <p role="status">{{ w.procedures.length }} adopted procedures · {{ count(w, 'APPLICABLE') }} applicable · {{ reviewed(w) }} reviewed</p> }
+      @if (w.canReviewSelections) {
+        <section class="panel" id="fieldwork-manager-review" aria-labelledby="manager-review-summary-heading">
+          <h2 id="manager-review-summary-heading">Manager review and handoff</h2>
+          <audit-state [loading]="managerReview.loading()" [error]="managerReview.error()" label="manager review summary" />
+          @if (managerReview.data(); as summary) {
+            <p role="status">{{ summary.partnerHandoffReady ? 'Ready for Partner handoff' : 'Partner handoff is blocked' }} ·
+              Summary Review Memorandum: {{ summary.summaryReviewMemorandumState.replace('_', ' ').toLowerCase() }}
+              @if (summary.summaryReviewMemorandumVersion !== null) { · version {{ summary.summaryReviewMemorandumVersion }} }
+              @if (summary.summaryReviewMemorandumGeneratedAt) { · generated {{ summary.summaryReviewMemorandumGeneratedAt.slice(0, 10) }} }
+            </p>
+            <div class="table-scroll"><table aria-label="Manager review evidence counts">
+              <thead><tr><th scope="col">Review evidence</th><th scope="col">Count</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">Applicable procedures</th><td>{{ summary.applicableProcedures }}</td></tr>
+                <tr><th scope="row">Procedures needing review</th><td>{{ summary.proceduresNeedingReview }}</td></tr>
+                <tr><th scope="row">Selected item tests needing review</th><td>{{ summary.itemTestsNeedingReview }}</td></tr>
+                <tr><th scope="row">Selections needing review</th><td>{{ summary.selectionsNeedingReview }}</td></tr>
+                <tr><th scope="row">Unresolved review threads</th><td>{{ summary.unresolvedReviewThreads }}</td></tr>
+                <tr><th scope="row">Open confirmations</th><td>{{ summary.openConfirmations }}</td></tr>
+                <tr><th scope="row">Bank reconciliations needing approval</th><td><button #bankInspectionTrigger mat-button type="button" aria-controls="bank-reconciliation-inspection"
+                  [attr.aria-expanded]="bankInspectionOpen()" (click)="openBankInspection($event.currentTarget)">Inspect bank reconciliations ({{ summary.bankReconciliationsNeedingApproval }} needing approval)</button></td></tr>
+                <tr><th scope="row">Unevaluated differences</th><td>{{ summary.unevaluatedDifferences }}</td></tr>
+              </tbody>
+            </table></div>
+            @if (summary.blockers.length) {
+              <h3>Current blockers</h3>
+              <ul>@for (blocker of summary.blockers; track blocker.code) { <li>{{ blocker.label }} <span>({{ blocker.count }})</span></li> }</ul>
+            }
+            @if (bankInspectionOpen()) {
+              <section id="bank-reconciliation-inspection" aria-labelledby="bank-reconciliation-inspection-heading">
+                <h3 #bankInspectionHeading id="bank-reconciliation-inspection-heading" tabindex="-1">Bank reconciliation evidence inspection</h3>
+                <p>Read-only stored evidence. Generation observations reflect this read snapshot; refresh for later changes. Matching input generations do not establish source acceptance, independent approval or completion readiness.</p>
+                <button mat-button type="button" (click)="refreshBankInspection($event.currentTarget)" [disabled]="bankList.loading() || bankDetail.loading()">Refresh bank evidence</button>
+                <button mat-button type="button" (click)="closeBankInspection($event.currentTarget)">Close bank inspection</button>
+                <audit-state [loading]="bankList.loading()" [error]="bankList.error()" label="bank reconciliation list" />
+                @if (bankList.data(); as page) {
+                  <p role="status">{{ page.total }} retained reconciliations · current input generation {{ page.currentInputGeneration ?? 'Unavailable' }}. Approval blockers above remain a separate count.</p>
+                  @if (!page.rows.length) { <p>No reconciliation records on this page.</p> }
+                  @else {
+                    <div class="table-scroll"><table aria-label="Retained bank reconciliations">
+                      <thead><tr><th scope="col">Record / as of</th><th scope="col">Status / generation</th><th scope="col">Stored balances</th><th scope="col">Inspect</th></tr></thead>
+                      <tbody>@for (row of page.rows; track row.id) {
+                        <tr><th scope="row"><code>{{ row.id }}</code><br />{{ row.asOfDate }}</th>
+                          <td>{{ row.status }}<br />{{ bankGenerationLabel(row.generationState) }} · stored {{ row.inputGeneration }}</td>
+                          <td>Ledger <code>{{ row.ledgerBalance }}</code> {{ row.currency }}<br />Statement <code>{{ row.statementBalance }}</code> {{ row.currency }}<br />Residual <code>{{ row.residual }}</code> {{ row.currency }}</td>
+                          <td><button mat-button type="button" [disabled]="bankDetail.loading()" (click)="inspectBank(row.id, $event.currentTarget)" [attr.aria-label]="'Inspect bank reconciliation ' + row.id">Inspect evidence</button></td></tr>
+                      }</tbody>
+                    </table></div>
+                  }
+                  <nav aria-label="Bank reconciliation pages">
+                    <button mat-button type="button" [disabled]="bankList.loading() || page.offset === 0" (click)="bankPage(page.offset - page.limit, $event.currentTarget)">Previous reconciliation page</button>
+                    <span>Page {{ page.offset / page.limit + 1 }} · {{ page.total }} records</span>
+                    <button mat-button type="button" [disabled]="bankList.loading() || page.offset + page.limit >= page.total" (click)="bankPage(page.offset + page.limit, $event.currentTarget)">Next reconciliation page</button>
+                  </nav>
+                  <audit-state [loading]="bankDetail.loading()" [error]="bankDetail.error()" label="bank reconciliation detail" />
+                  @if (bankDetail.data(); as detail) {
+                    @if (detail.reconciliation.id === bankSelection()) {
+                      <h4>Stored reconciliation <code>{{ detail.reconciliation.id }}</code></h4>
+                      <p>{{ detail.reconciliation.status }} · {{ bankGenerationLabel(detail.reconciliation.generationState) }} · as of {{ detail.reconciliation.asOfDate }} · {{ detail.reconciliation.currency }}</p>
+                      <p>Timing items <code>{{ detail.reconciliation.timingItemTotal }}</code> · proposed corrections <code>{{ detail.reconciliation.proposedCorrectionTotal }}</code> · residual <code>{{ detail.reconciliation.residual }}</code></p>
+                      <p>Conclusion: {{ detail.reconciliation.conclusion ?? 'Not retained' }}</p>
+                      <p>Preparer <code>{{ detail.reconciliation.createdByUserId }}</code> · {{ detail.reconciliation.createdAt }}<br />Reviewer <code>{{ detail.reconciliation.reviewedByUserId ?? 'Not reviewed' }}</code> · {{ detail.reconciliation.reviewedAt ?? 'Not retained' }}</p>
+                      <p>Linked procedure <code>{{ detail.reconciliation.procedureId ?? 'Not linked' }}</code></p>
+                      <p>Ledger schedule <code>{{ detail.ledgerScheduleId }}</code> · statement schedule <code>{{ detail.statementScheduleId }}</code></p>
+                      @if (!detail.ledgerSchedule || !detail.statementSchedule) { <p role="status">Some linked schedule evidence is unavailable in this scope. No source values are inferred.</p> }
+                      @for (source of [detail.ledgerSchedule, detail.statementSchedule]; track $index) {
+                        @if (source) {
+                          <h5>{{ $index === 0 ? 'Ledger' : 'Statement' }} source schedule</h5>
+                          <dl>
+                            <dt>Identity / entity / type</dt><dd><code>{{ source.id }}</code> · {{ source.entityIdentifier }} · {{ source.scheduleType }}</dd>
+                            <dt>Status / generation</dt><dd>{{ source.status }} · {{ bankGenerationLabel(source.generationState) }} · stored {{ source.inputGeneration }}</dd>
+                            <dt>As of / period</dt><dd>{{ source.asOfDate ?? 'Not retained' }} · {{ source.periodStart ?? 'Not retained' }} to {{ source.periodEnd ?? 'Not retained' }}</dd>
+                            <dt>Currency / sign convention</dt><dd>{{ source.currency }} · {{ source.signConvention }}</dd>
+                            <dt>Stored control totals / residual / rows</dt><dd><code>{{ source.signedControlTotal }}</code> / <code>{{ source.glControlTotal }}</code> / <code>{{ source.residual }}</code> · {{ source.rowCount }} rows</dd>
+                            <dt>Source receipt</dt><dd>{{ source.sourceReceiptReference || 'Not retained' }}</dd>
+                            <dt>Stored source hash</dt><dd><code>{{ source.sourceHash || 'Not retained' }}</code></dd>
+                            <dt>Import batch / accepted-source decision</dt><dd><code>{{ source.sourceImportBatchId ?? 'Not linked' }}</code> / <code>{{ source.acceptedSourceDecisionId ?? 'Not linked' }}</code></dd>
+                            <dt>Stored accepted-source hash</dt><dd><code>{{ source.acceptedSourceHash || 'Not retained' }}</code></dd>
+                          </dl>
+                        }
+                      }
+                      <h4>Typed reconciling items</h4>
+                      <p role="status">{{ detail.total }} retained items; displaying {{ detail.items.length }} on this page.</p>
+                      <div class="table-scroll"><table aria-label="Stored bank reconciling items">
+                        <thead><tr><th scope="col">Item / type</th><th scope="col">Amount</th><th scope="col">Evidence and source</th></tr></thead>
+                        <tbody>@for (item of detail.items; track item.id) {
+                          <tr><th scope="row">{{ item.stableItemId }} · {{ item.itemType }}<br />{{ item.description }}</th>
+                            <td><code>{{ item.signedAmount }}</code> {{ item.currency }}</td>
+                            <td>{{ item.sourceReference }}<br />{{ item.evidenceReference }}<br />Schedule <code>{{ item.sourceScheduleId ?? 'Not linked' }}</code><br />Proposed journal <code>{{ item.proposedJournalId ?? 'Not linked' }}</code></td></tr>
+                        }</tbody>
+                      </table></div>
+                      <nav aria-label="Bank reconciling item pages">
+                        <button mat-button type="button" [disabled]="bankDetail.loading() || detail.offset === 0" (click)="bankItemsPage(detail.offset - detail.limit, $event.currentTarget)">Previous item page</button>
+                        <span>Page {{ detail.offset / detail.limit + 1 }} · {{ detail.total }} items</span>
+                        <button mat-button type="button" [disabled]="bankDetail.loading() || detail.offset + detail.limit >= detail.total" (click)="bankItemsPage(detail.offset + detail.limit, $event.currentTarget)">Next item page</button>
+                      </nav>
+                    }
+                  }
+                }
+              </section>
+            }
+            <a [routerLink]="['/app/engagements', id(), 'completion']">Open completion and Summary Review Memorandum</a>
+          }
+        </section>
+      }
+      @if (bankInspectionOpen() && (w.canManageFieldwork || w.canReviewSelections)) {
+        <section class="panel" id="bank-reconciliation-command-workspace" aria-labelledby="bank-command-heading">
+          <h2 #bankCommandHeading id="bank-command-heading" tabindex="-1">Bank reconciliation preparation and review</h2>
+          <p>Choose the current independently approved ledger and statement schedules. Source eligibility and command permissions come from the server. The saved preview binds the exact source generation and typed item list.</p>
+          <button mat-button type="button" (click)="closeBankInspection($event.currentTarget)">Close bank command workspace</button>
+          <audit-state [loading]="bankCommandState.loading()" [error]="bankCommandState.error()" label="bank command eligibility and sources" />
+          @if (bankCommandStorageUnavailable()) {
+            <p role="alert" class="error-text">Recovery storage is unavailable. No replacement request can be submitted until the original command identity is recovered.</p>
+          }
+          @if (bankCommandMessage()) { <p [attr.role]="bankCommandFailed() || bankCommandPending() ? 'alert' : 'status'" [class.error-text]="bankCommandFailed() || !!bankCommandPending()">{{ bankCommandMessage() }}</p> }
+          @if (bankCommandReceipt(); as receipt) {
+            <p role="status">{{ receipt.action }} receipt <code>{{ receipt.id }}</code> · reconciliation <code>{{ receipt.bankReconciliationId }}</code> · {{ receipt.result.status }} · residual <code>{{ receipt.result.residual }}</code> {{ receipt.result.currency }}</p>
+          }
+          @if (bankCommandState.data(); as state) {
+            <p role="status">Preparation {{ state.canCreate ? 'available' : 'unavailable' }} · independent review {{ state.canReview ? 'available' : 'unavailable' }} · current generation {{ state.expectedGeneration }}</p>
+            @if (state.blockers.length) { <ul>@for (blocker of state.blockers; track blocker) { <li>{{ blocker }}</li> }</ul> }
+            @if (state.canCreate) {
+              <section aria-labelledby="bank-create-heading">
+                <h3 id="bank-create-heading">Prepare a bank reconciliation</h3>
+                @if (!bankSources('BANK_LEDGER').length || !bankSources('BANK_STATEMENT').length) {
+                  <p role="status">A current approved BANK_LEDGER and BANK_STATEMENT pair is required before preparation.</p>
+                } @else {
+                  <div class="inline-form">
+                    <label>Approved ledger schedule
+                      <select name="bank-ledger-schedule" [ngModel]="bankLedgerScheduleId()" (ngModelChange)="setBankLedgerSchedule($event)" [disabled]="bankCommandBusy() || !!bankCommandPending()">
+                        <option value="">Select a BANK_LEDGER source</option>
+                        @for (source of bankSources('BANK_LEDGER'); track source.id) { <option [value]="source.id">{{ source.entityIdentifier }} · {{ source.asOfDate }} · {{ source.signedControlTotal }} {{ source.currency }}</option> }
+                      </select>
+                    </label>
+                    <label>Approved statement schedule
+                      <select name="bank-statement-schedule" [ngModel]="bankStatementScheduleId()" (ngModelChange)="setBankStatementSchedule($event)" [disabled]="bankCommandBusy() || !!bankCommandPending()">
+                        <option value="">Select a BANK_STATEMENT source</option>
+                        @for (source of bankSources('BANK_STATEMENT'); track source.id) { <option [value]="source.id">{{ source.entityIdentifier }} · {{ source.asOfDate }} · {{ source.signedControlTotal }} {{ source.currency }}</option> }
+                      </select>
+                    </label>
+                    <label>Reconciliation date
+                      <input name="bank-as-of-date" type="date" [ngModel]="bankAsOfDate()" (ngModelChange)="bankAsOfDate.set($event); bankCommandInputChanged()" [disabled]="bankCommandBusy() || !!bankCommandPending()" />
+                    </label>
+                  </div>
+                  <h4>Typed reconciling items</h4>
+                  @for (item of bankItems(); track item.stableItemId; let i = $index) {
+                    <fieldset class="inline-form">
+                      <legend>Item {{ i + 1 }}</legend>
+                      <label>Stable item identity <input [name]="'bank-item-id-' + i" [ngModel]="item.stableItemId" (ngModelChange)="updateBankItem(item, { stableItemId: $event })" maxlength="200" [disabled]="bankCommandBusy() || !!bankCommandPending()" /></label>
+                      <label>Item type
+                        <select [name]="'bank-item-type-' + i" [ngModel]="item.itemType" (ngModelChange)="bankItemTypeChanged(item, $event)" [disabled]="bankCommandBusy() || !!bankCommandPending()">
+                          <option value="LEDGER">Ledger</option><option value="STATEMENT">Statement</option><option value="TIMING">Timing difference</option><option value="PROPOSED_CORRECTION">Proposed correction</option>
+                        </select>
+                      </label>
+                      <label>Signed amount (up to 6 decimals) <input [name]="'bank-item-amount-' + i" [ngModel]="item.signedAmount" (ngModelChange)="updateBankItem(item, { signedAmount: $event })" inputmode="decimal" maxlength="24" [disabled]="bankCommandBusy() || !!bankCommandPending()" /></label>
+                      <label>Description <input [name]="'bank-item-description-' + i" [ngModel]="item.description" (ngModelChange)="updateBankItem(item, { description: $event })" maxlength="1000" [disabled]="bankCommandBusy() || !!bankCommandPending()" /></label>
+                      <label>Source reference <input [name]="'bank-item-source-' + i" [ngModel]="item.sourceReference" (ngModelChange)="updateBankItem(item, { sourceReference: $event })" maxlength="500" [disabled]="bankCommandBusy() || !!bankCommandPending()" /></label>
+                      <label>Evidence reference <input [name]="'bank-item-evidence-' + i" [ngModel]="item.evidenceReference" (ngModelChange)="updateBankItem(item, { evidenceReference: $event })" maxlength="2000" [disabled]="bankCommandBusy() || !!bankCommandPending()" /></label>
+                      @if (item.itemType !== 'PROPOSED_CORRECTION') {
+                        <label>Linked source schedule
+                          <select [name]="'bank-item-schedule-' + i" [ngModel]="item.sourceScheduleId ?? ''" (ngModelChange)="updateBankItem(item, { sourceScheduleId: $event || null })" [disabled]="bankCommandBusy() || !!bankCommandPending()">
+                            <option value="">No schedule link</option>@for (source of state.sources; track source.id) { <option [value]="source.id">{{ source.scheduleType }} · {{ source.entityIdentifier }} · {{ source.asOfDate }}</option> }
+                          </select>
+                        </label>
+                      } @else {
+                        <label>Same-engagement draft journal ID <input [name]="'bank-item-journal-' + i" [ngModel]="item.proposedJournalId ?? ''" (ngModelChange)="updateBankItem(item, { proposedJournalId: $event || null })" maxlength="36" [disabled]="bankCommandBusy() || !!bankCommandPending()" /></label>
+                      }
+                      <button mat-button type="button" (click)="removeBankItem(item)" [disabled]="bankCommandBusy() || !!bankCommandPending()">Remove item</button>
+                    </fieldset>
+                  }
+                  <button mat-button type="button" (click)="addBankItem()" [disabled]="bankCommandBusy() || !!bankCommandPending() || bankItems().length >= 1000">Add typed item</button>
+                  <button mat-button type="button" (click)="prepareBankCreate()" [disabled]="bankCommandBusy() || !!bankCommandPending() || !bankLedgerScheduleId() || !bankStatementScheduleId() || !bankAsOfDate() || !bankItems().length">Preview preparation</button>
+                }
+              </section>
+            }
+            @if (state.record && state.canReview) {
+              <section aria-labelledby="bank-review-heading">
+                <h3 id="bank-review-heading">Independent review of <code>{{ state.record.id }}</code></h3>
+                <p>{{ state.record.status }} · {{ state.record.asOfDate }} · residual <code>{{ state.record.residual }}</code> {{ state.record.currency }} · prepared by <code>{{ state.record.createdByUserId }}</code></p>
+                <div class="inline-form">
+                  <label>Decision <select name="bank-review-decision" [ngModel]="bankReviewDecision()" (ngModelChange)="bankReviewDecision.set($event); bankCommandInputChanged()" [disabled]="bankCommandBusy() || !!bankCommandPending()"><option value="APPROVED">Approve</option><option value="CHANGES_REQUIRED">Return for changes</option></select></label>
+                  <label>Review conclusion <textarea name="bank-review-conclusion" [ngModel]="bankReviewConclusion()" (ngModelChange)="bankReviewConclusion.set($event); bankCommandInputChanged()" maxlength="4000" [disabled]="bankCommandBusy() || !!bankCommandPending()"></textarea></label>
+                </div>
+                <button mat-button type="button" (click)="prepareBankReview()" [disabled]="bankCommandBusy() || !!bankCommandPending() || !bankReviewConclusion().trim()">Preview independent review</button>
+              </section>
+            }
+            @if (bankCommandPreview(); as preview) {
+              <section aria-labelledby="bank-command-preview-heading">
+                <h3 id="bank-command-preview-heading">Exact {{ preview.action.toLowerCase() }} preview</h3>
+                <p>{{ preview.summary }} · basis <code>{{ preview.reviewBasis }}</code> · request <code>{{ preview.requestId }}</code></p>
+                @if (preview.calculated; as totals) { <p>Ledger <code>{{ totals.ledgerBalance }}</code> · statement <code>{{ totals.statementBalance }}</code> · timing <code>{{ totals.timingItemTotal }}</code> · proposed corrections <code>{{ totals.proposedCorrectionTotal }}</code> · residual <code>{{ totals.residual }}</code> {{ totals.currency }}</p> }
+                <label><input type="checkbox" [ngModel]="bankCommandReviewed()" (ngModelChange)="bankCommandReviewed.set($event)" [disabled]="bankCommandBusy()" /> I reviewed this exact source basis, item set and outcome.</label>
+                <button mat-button type="button" (click)="executeBankCommand()" [disabled]="!bankCommandReviewed() || bankCommandBusy()">{{ preview.action === 'CREATE' ? 'Submit bank reconciliation' : 'Submit independent review' }}</button>
+              </section>
+            }
+          }
+          @if (bankCommandPending(); as pending) {
+            <section aria-label="Pending bank command recovery">
+              <p role="alert">Original {{ pending.action.toLowerCase() }} request <code>{{ pending.body.requestId }}</code> is retained for recovery. A missing receipt does not prove the command cannot still commit.</p>
+              <button mat-button type="button" (click)="reconcileBankCommand()" [disabled]="bankCommandBusy()">Look up exact receipt</button>
+              @if (bankCommandAbsent()) { <button mat-button type="button" (click)="retryBankCommandAfterLookup()" [disabled]="bankCommandBusy()">Review saved request for explicit retry</button> }
+            </section>
+          }
+        </section>
+      }
+      @if (w.canManageFieldwork || w.canViewReviewNotes || w.canReviewSelections) {
+      <section class="panel" id="fieldwork-tools" aria-labelledby="fieldwork-tools-heading">
+        <h2 id="fieldwork-tools-heading">{{ w.canManageFieldwork ? 'Fieldwork tools' : 'Procedure review' }}</h2>
+        @if (procedure.procedureReceiptCheckpointProblem()) {
+          <p role="alert" class="error-text">A pending procedure receipt checkpoint is unavailable or invalid. Restore readable tab storage and refresh before sending another fieldwork command.</p>
+        }
+        @if (w.canManageFieldwork) { <a [routerLink]="['/app/engagements',id(),'confirmations']">Confirmation dashboard</a> }
+        <mat-tab-group [selectedIndex]="toolTab()" (selectedIndexChange)="toolTab.set($event)">
+          @if (w.canManageFieldwork || w.canReviewSelections) {
+          <mat-tab label="Source-backed schedules">
+            <p>Capture an exact accepted client listing against selected accepted trial-balance closing controls. Independent reviewers approve or return the retained source capture. This workpaper does not approve the source data or replace professional judgment.</p>
+            @if (w.canManageFieldwork) {
+              <section aria-labelledby="schedule-source-capture-heading">
+                <h3 id="schedule-source-capture-heading">Capture an accepted listing</h3>
+                <audit-state [loading]="sourceIntake.intakeOptions.loading()" [error]="sourceIntake.intakeOptions.error()" label="accepted listing and trial-balance sources" />
+                @if (sourceIntake.intakeOptions.data(); as options) {
+                  <div class="inline-form">
+                    <label>Accepted PBC listing
+                      <select name="schedule-pbc-source" [ngModel]="sourceIntake.capture.pbcReceiptId" (ngModelChange)="sourceIntake.choosePbc($event)" [disabled]="!sourceIntake.canUseCapture() || sourceIntake.intakeOptions.loading()">
+                        <option value="">Select an accepted CSV listing</option>
+                        @for (source of options.pbcSources; track source.receiptId) {
+                          <option [value]="source.receiptId">{{ source.fileName }} · {{ source.periodStart }} to {{ source.periodEnd }} · {{ source.entityScope }}</option>
+                        }
+                      </select>
+                    </label>
+                    <button matButton type="button" (click)="sourceIntake.intakeOptions.reload()" [disabled]="sourceIntake.intakeOptions.loading()">Refresh accepted sources</button>
+                    <nav aria-label="Accepted listing source pages">
+                      <button matButton type="button" (click)="sourceIntake.nextIntakePage('pbc', false)" [disabled]="sourceIntake.intakeOffset().pbc === 0 || sourceIntake.intakeOptions.loading()">Previous listings</button>
+                      <span>Listing page starting at {{ sourceIntake.intakeOffset().pbc + 1 }} · {{ options.pbcSources.length }} shown</span>
+                      <button matButton type="button" (click)="sourceIntake.nextIntakePage('pbc', true)" [disabled]="!options.hasMorePbcSources || sourceIntake.intakeOptions.loading()">Next listings</button>
+                    </nav>
+                    <label>Accepted trial balance
+                      <select name="schedule-tb-source" [ngModel]="sourceIntake.capture.tbDecisionId" (ngModelChange)="sourceIntake.chooseTrialBalance($event)" [disabled]="!sourceIntake.canUseCapture() || sourceIntake.intakeOptions.loading()">
+                        <option value="">Select an accepted native TB closing</option>
+                        @for (source of options.trialBalances; track source.decisionId) {
+                          <option [value]="source.decisionId">{{ source.legalEntityKey }} · {{ source.periodStart }} to {{ source.periodEnd }} · {{ source.currency }} · {{ source.basis ?? 'Basis not recorded' }}</option>
+                        }
+                      </select>
+                    </label>
+                    <nav aria-label="Accepted trial-balance source pages">
+                      <button matButton type="button" (click)="sourceIntake.nextIntakePage('trialBalance', false)" [disabled]="sourceIntake.intakeOffset().trialBalance === 0 || sourceIntake.intakeOptions.loading()">Previous trial balances</button>
+                      <span>Trial-balance page starting at {{ sourceIntake.intakeOffset().trialBalance + 1 }} · {{ options.trialBalances.length }} shown</span>
+                      <button matButton type="button" (click)="sourceIntake.nextIntakePage('trialBalance', true)" [disabled]="!options.hasMoreTrialBalances || sourceIntake.intakeOptions.loading()">Next trial balances</button>
+                    </nav>
+                  </div>
+                }
+                @if (sourceIntake.selectedPbc(); as pbc) {
+                  <p>Selected accepted listing: {{ pbc.fileName }} · {{ pbc.byteCount }} bytes · {{ pbc.periodStart }} to {{ pbc.periodEnd }} · {{ pbc.entityScope }}</p>
+                }
+                @if (sourceIntake.selectedTrialBalance(); as tb) {
+                  <p>Selected accepted TB: {{ tb.legalEntityKey }} · {{ tb.periodStart }} to {{ tb.periodEnd }} · {{ tb.currency }} · dataset revision {{ tb.datasetRevision }} · generation {{ tb.inputGeneration }}</p>
+                }
+                <audit-state [loading]="sourceIntake.sourceHeaders.loading()" [error]="sourceIntake.sourceHeaders.error()" label="verified accepted listing headers" />
+                @if (sourceIntake.sourceHeaders.data(); as headers) {
+                  <fieldset>
+                    <legend>Explicit CSV column mapping · {{ headers.profileVersion }}</legend>
+                    <p>Column names come from the exact verified accepted file. No mapping is inferred.</p>
+                    <div class="inline-form">
+                      <label>Account code *
+                        <select name="schedule-column-account" [ngModel]="sourceIntake.capture.columns.accountCode" (ngModelChange)="sourceIntake.setColumn('accountCode', $event)" [disabled]="!sourceIntake.canUseCapture()"><option value="">Select column</option>@for (header of headers.headers; track header) { <option [value]="header">{{ header }}</option> }</select>
+                      </label>
+                      <label>Description *
+                        <select name="schedule-column-description" [ngModel]="sourceIntake.capture.columns.description" (ngModelChange)="sourceIntake.setColumn('description', $event)" [disabled]="!sourceIntake.canUseCapture()"><option value="">Select column</option>@for (header of headers.headers; track header) { <option [value]="header">{{ header }}</option> }</select>
+                      </label>
+                      <label>Signed amount *
+                        <select name="schedule-column-amount" [ngModel]="sourceIntake.capture.columns.signedAmount" (ngModelChange)="sourceIntake.setColumn('signedAmount', $event)" [disabled]="!sourceIntake.canUseCapture()"><option value="">Select column</option>@for (header of headers.headers; track header) { <option [value]="header">{{ header }}</option> }</select>
+                      </label>
+                      <label>Currency *
+                        <select name="schedule-column-currency" [ngModel]="sourceIntake.capture.columns.currency" (ngModelChange)="sourceIntake.setColumn('currency', $event)" [disabled]="!sourceIntake.canUseCapture()"><option value="">Select column</option>@for (header of headers.headers; track header) { <option [value]="header">{{ header }}</option> }</select>
+                      </label>
+                      <label>Stable row ID
+                        <select name="schedule-column-stable-id" [ngModel]="sourceIntake.capture.columns.stableRowId" (ngModelChange)="sourceIntake.setColumn('stableRowId', $event)" [disabled]="!sourceIntake.canUseCapture()"><option value="">Not supplied</option>@for (header of headers.headers; track header) { <option [value]="header">{{ header }}</option> }</select>
+                      </label>
+                      <label>Transaction date
+                        <select name="schedule-column-transaction-date" [ngModel]="sourceIntake.capture.columns.transactionDate" (ngModelChange)="sourceIntake.setColumn('transactionDate', $event)" [disabled]="!sourceIntake.canUseCapture()"><option value="">Not supplied</option>@for (header of headers.headers; track header) { <option [value]="header">{{ header }}</option> }</select>
+                      </label>
+                      <label>Posting date
+                        <select name="schedule-column-posting-date" [ngModel]="sourceIntake.capture.columns.postingDate" (ngModelChange)="sourceIntake.setColumn('postingDate', $event)" [disabled]="!sourceIntake.canUseCapture()"><option value="">Not supplied</option>@for (header of headers.headers; track header) { <option [value]="header">{{ header }}</option> }</select>
+                      </label>
+                      <label>Delivery date
+                        <select name="schedule-column-delivery-date" [ngModel]="sourceIntake.capture.columns.deliveryDate" (ngModelChange)="sourceIntake.setColumn('deliveryDate', $event)" [disabled]="!sourceIntake.canUseCapture()"><option value="">Not supplied</option>@for (header of headers.headers; track header) { <option [value]="header">{{ header }}</option> }</select>
+                      </label>
+                      <label>Service date
+                        <select name="schedule-column-service-date" [ngModel]="sourceIntake.capture.columns.serviceDate" (ngModelChange)="sourceIntake.setColumn('serviceDate', $event)" [disabled]="!sourceIntake.canUseCapture()"><option value="">Not supplied</option>@for (header of headers.headers; track header) { <option [value]="header">{{ header }}</option> }</select>
+                      </label>
+                    </div>
+                  </fieldset>
+                }
+                <label>Source date
+                  <input type="date" name="schedule-source-date" [ngModel]="sourceIntake.capture.sourceDate" (ngModelChange)="sourceIntake.setSourceDate($event)" [disabled]="!sourceIntake.canUseCapture()" />
+                </label>
+                <audit-state [loading]="sourceIntake.controlAccounts.loading()" [error]="sourceIntake.controlAccounts.error()" label="accepted TB closing control accounts" />
+                @if (sourceIntake.controlAccounts.data(); as controls) {
+                  <p>Select the exact TB accounts that control this listing. Selected accounts persist while paging: {{ sourceIntake.selectedAccounts().length }} selected.</p>
+                  @if (controls.items.length) {
+                    <div class="table-scroll"><table aria-label="Accepted trial-balance control accounts">
+                      <thead><tr><th scope="col">Select</th><th scope="col">Account</th><th scope="col">Closing balance</th><th scope="col">Currency</th></tr></thead>
+                      <tbody>@for (account of controls.items; track account.accountCode) {
+                        <tr><td><input type="checkbox" [checked]="sourceIntake.accountSelected(account.accountCode)" [disabled]="!sourceIntake.canUseCapture()" (change)="sourceIntake.setControlAccount(account.accountCode, $any($event.target).checked)" [attr.aria-label]="'Select control account ' + account.accountCode" /></td>
+                          <th scope="row">{{ account.accountCode }} · {{ account.accountName }}</th><td><code>{{ account.balance }}</code></td><td>{{ account.currency }}</td></tr>
+                      }</tbody>
+                    </table></div>
+                  } @else { <p>No accounts are available in this exact source page.</p> }
+                  <nav aria-label="Trial-balance control account pages">
+                    <button matButton type="button" (click)="sourceIntake.nextControlPage(false)" [disabled]="controls.offset === 0 || sourceIntake.controlAccounts.loading()">Previous accounts</button>
+                    <span>Account page {{ controls.offset / controls.limit + 1 }}</span>
+                    <button matButton type="button" (click)="sourceIntake.nextControlPage(true)" [disabled]="!controls.hasMore || sourceIntake.controlAccounts.loading()">Next accounts</button>
+                  </nav>
+                }
+                <button matButton="filled" type="button" (click)="sourceIntake.previewCapture()" [disabled]="!sourceIntake.canUseCapture()">Preview exact listing and selected closing controls</button>
+                @if (sourceIntake.capturePreview(); as preview) {
+                  <section aria-labelledby="schedule-capture-preview-heading">
+                    <h4 id="schedule-capture-preview-heading">Exact capture preview</h4>
+                    <p>File {{ preview.fileName }} · source date {{ preview.sourceDate }} · {{ preview.rowCount }} rows · {{ preview.currency }} · entity {{ preview.legalEntityKey }}</p>
+                    <dl><dt>Verified source SHA-256</dt><dd><code>{{ preview.rawFileSha256 }}</code></dd>
+                      <dt>Immutable manifest SHA-256</dt><dd><code>{{ preview.manifestHash }}</code></dd>
+                      <dt>Input generation / period revision</dt><dd>{{ preview.inputGeneration }} / {{ preview.periodRevision }}</dd>
+                      <dt>Listing total / selected TB closing / residual</dt><dd><code>{{ preview.signedTotal }}</code> / <code>{{ preview.closingControl }}</code> / <code>{{ preview.residual }}</code></dd>
+                      <dt>Complete account coverage / all reconciled</dt><dd>{{ preview.hasCompleteListingCoverage ? 'Yes' : 'No' }} / {{ preview.allAccountsReconciled ? 'Yes' : 'No' }}</dd>
+                    </dl>
+                    <div class="table-scroll"><table aria-label="Per-account listing and trial-balance reconciliation">
+                      <thead><tr><th scope="col">Account</th><th scope="col">Listing</th><th scope="col">Trial balance</th><th scope="col">Difference</th><th scope="col">Listing rows</th><th scope="col">TB rows</th></tr></thead>
+                      <tbody>@for (account of preview.accounts; track account.accountCode) {
+                        <tr><th scope="row">{{ account.accountCode }}</th><td><code>{{ account.listingAmount }}</code></td><td><code>{{ account.trialBalanceAmount }}</code></td><td><code>{{ account.difference }}</code></td><td>{{ account.listingRowCount }}</td><td>{{ account.trialBalanceRowCount }}</td></tr>
+                      }</tbody>
+                    </table></div>
+                    <label><input type="checkbox" [checked]="sourceIntake.reviewedCapture()" [disabled]="!sourceIntake.capturePreviewMatches() || sourceIntake.busy()" (change)="sourceIntake.setCaptureAssent($any($event.target).checked)" /> I reviewed these exact source identities, mappings, totals, account differences and retained evidence.</label>
+                    <button matButton="filled" type="button" (click)="sourceIntake.recordCapture()" [disabled]="!sourceIntake.canRecordCapture()">Retain this exact source capture</button>
+                  </section>
+                }
+              </section>
+            }
+            @if (w.canReviewSelections) {
+              <section aria-labelledby="schedule-source-review-heading">
+                <h3 id="schedule-source-review-heading">Independent source review</h3>
+                <audit-state [loading]="sourceIntake.reviewCandidates.loading()" [error]="sourceIntake.reviewCandidates.error()" label="captured schedules awaiting independent review" />
+                @if (sourceIntake.reviewCandidates.data(); as candidates) {
+                  <label>Captured schedule awaiting review
+                    <select name="schedule-review-candidate" [ngModel]="sourceIntake.candidate()?.scheduleId ?? ''" (ngModelChange)="sourceIntake.chooseCandidate($event)" [disabled]="!sourceIntake.canUseReview() || sourceIntake.reviewCandidates.loading()">
+                      <option value="">Select an unreviewed captured schedule</option>
+                      @for (candidate of candidates.items; track candidate.scheduleId) {
+                        <option [value]="candidate.scheduleId">{{ candidate.fileName }} · {{ candidate.sourceDate }} · {{ candidate.scheduleStatus }} · {{ candidate.capturedAt.slice(0, 10) }}</option>
+                      }
+                    </select>
+                  </label>
+                  <nav aria-label="Captured schedule review pages">
+                    <button matButton type="button" (click)="sourceIntake.candidatePage(false)" [disabled]="candidates.offset === 0 || sourceIntake.reviewCandidates.loading()">Previous schedules</button>
+                    <span>Review page {{ candidates.offset / candidates.limit + 1 }}</span>
+                    <button matButton type="button" (click)="sourceIntake.candidatePage(true)" [disabled]="!candidates.hasMore || sourceIntake.reviewCandidates.loading()">Next schedules</button>
+                  </nav>
+                }
+                @if (sourceIntake.candidate(); as candidate) {
+                  <p>Schedule <code>{{ candidate.scheduleId }}</code> · {{ candidate.fileName }} · source date {{ candidate.sourceDate }} · captured {{ candidate.capturedAt }}</p>
+                  <div class="inline-form">
+                    <label>Decision
+                      <select name="schedule-review-action" [ngModel]="sourceIntake.review.action" (ngModelChange)="sourceIntake.review.action = $event; sourceIntake.reviewChanged()" [disabled]="!sourceIntake.canUseReview()">
+                        <option value="APPROVE">Approve source capture</option><option value="RETURN">Return for rework</option>
+                      </select>
+                    </label>
+                    <label>Independent review reason *
+                      <textarea name="schedule-review-reason" [(ngModel)]="sourceIntake.review.reason" (ngModelChange)="sourceIntake.reviewChanged()" maxlength="2000" [disabled]="!sourceIntake.canUseReview()"></textarea>
+                    </label>
+                    <label>Evidence reference
+                      <input name="schedule-review-evidence" [(ngModel)]="sourceIntake.review.evidenceReference" (ngModelChange)="sourceIntake.reviewChanged()" maxlength="2000" [disabled]="!sourceIntake.canUseReview()" />
+                    </label>
+                  </div>
+                  <button matButton type="button" (click)="sourceIntake.previewReview()" [disabled]="!sourceIntake.canUseReview()">Preview independent review decision</button>
+                  @if (sourceIntake.reviewPreview(); as preview) {
+                    <section aria-labelledby="schedule-review-preview-heading">
+                      <h4 id="schedule-review-preview-heading">Exact independent-review preview</h4>
+                      <p>Schedule <code>{{ preview.scheduleId }}</code> · capture <code>{{ preview.captureHash }}</code> · current generation {{ preview.inputGeneration }}</p>
+                      <p>Source current: {{ preview.sourceCurrent ? 'Yes' : 'No' }} · Approval allowed: {{ preview.canApprove ? 'Yes' : 'No' }} · State: {{ preview.status }}</p>
+                      @if (preview.sourceFailureCode) { <p role="alert">Source check: {{ preview.sourceFailureCode }}</p> }
+                      <section aria-labelledby="schedule-review-captured-source-heading">
+                        <h5 id="schedule-review-captured-source-heading">Captured source and recalculation evidence</h5>
+                        <p>{{ preview.source.scheduleType }} · {{ preview.source.fileName }} · {{ preview.source.byteCount }} bytes · {{ preview.source.rowCount }} retained rows</p>
+                        <p>Original SHA-256 <code>{{ preview.source.rawFileSha256 }}</code> · parser {{ preview.source.profileVersion }} · source date {{ preview.source.sourceDate }}</p>
+                        <p>Accepted listing receipt <code>{{ preview.source.pbcAcceptanceReceiptId }}</code> · accepted TB decision <code>{{ preview.source.acceptedSourceDecisionId }}</code></p>
+                        <p>TB dataset <code>{{ preview.source.trialBalanceDatasetId }}</code> revision {{ preview.source.datasetRevision }} · period {{ preview.source.periodCode }} ({{ preview.source.periodStart }} to {{ preview.source.periodEnd }}) revision {{ preview.source.periodRevision }}</p>
+                        <p>Book {{ preview.source.bookId ?? 'not recorded' }} · revision {{ preview.source.bookRevision ?? 'not recorded' }} · basis {{ preview.source.basis ?? 'not recorded' }} · entity {{ preview.source.legalEntityKey }} · currency {{ preview.source.currency }}</p>
+                        <p>Control basis {{ preview.source.controlBasis }} · selected accounts {{ preview.source.selectedControlAccountCodes.join(', ') }}</p>
+                        <p>Listing total {{ preview.source.signedTotal }} · TB closing control {{ preview.source.closingControl }} · residual {{ preview.source.residual }} · complete listing {{ preview.source.hasCompleteListingCoverage ? 'Yes' : 'No' }} · all account differences zero {{ preview.source.allAccountsReconciled ? 'Yes' : 'No' }}</p>
+                        <div class="table-scroll" role="region" aria-label="Captured source account tie-outs" tabindex="0">
+                          <table>
+                            <caption>Per-account listing to accepted trial-balance closing tie-out</caption>
+                            <thead><tr><th scope="col">Account</th><th scope="col">Listing</th><th scope="col">TB closing</th><th scope="col">Difference</th><th scope="col">Listing rows</th><th scope="col">TB rows</th></tr></thead>
+                            <tbody>@for (account of preview.source.accounts; track account.accountCode) {
+                              <tr><th scope="row">{{ account.accountCode }}</th><td>{{ account.listingAmount }}</td><td>{{ account.trialBalanceAmount }}</td><td>{{ account.difference }}</td><td>{{ account.listingRowCount }}</td><td>{{ account.trialBalanceRowCount }}</td></tr>
+                            }</tbody>
+                          </table>
+                        </div>
+                      </section>
+                      <section aria-labelledby="schedule-review-original-rows-heading">
+                        <h5 id="schedule-review-original-rows-heading">Retained original listing rows</h5>
+                        <p>Values below are the original accepted file cells, aligned to its recorded headers. They are bound to capture <code>{{ preview.captureHash }}</code>.</p>
+                        <audit-state [loading]="sourceIntake.reviewSourceRows.loading()" [error]="sourceIntake.reviewSourceRows.error()" label="retained listing rows" />
+                        @if (sourceIntake.reviewEvidenceReady()) {
+                          @if (sourceIntake.reviewSourceRows.data(); as rows) {
+                            <div class="table-scroll" role="region" aria-label="Retained original listing rows" tabindex="0">
+                              <table>
+                                <caption>Original source line values · {{ rows.totalRows }} rows · page {{ rows.offset / rows.limit + 1 }}</caption>
+                                <thead><tr><th scope="col">Line</th><th scope="col">Stable row ID</th>@for (header of rows.headers; track $index) { <th scope="col">{{ header }}</th> }</tr></thead>
+                                <tbody>@for (row of rows.items; track row.stableRowId) {
+                                  <tr><th scope="row">{{ row.sourceLineNumber }}</th><td>{{ row.stableRowId }}</td>@for (cell of row.cells; track $index) { <td>{{ cell }}</td> }</tr>
+                                }</tbody>
+                              </table>
+                            </div>
+                            <nav aria-label="Retained source row pages">
+                              <button matButton type="button" (click)="sourceIntake.reviewRowsPage(false)" [disabled]="rows.offset === 0 || sourceIntake.reviewSourceRows.loading()">Previous rows</button>
+                              <span>Rows {{ rows.totalRows === 0 ? 0 : rows.offset + 1 }}–{{ rows.offset + rows.items.length }} of {{ rows.totalRows }}</span>
+                              <button matButton type="button" (click)="sourceIntake.reviewRowsPage(true)" [disabled]="!rows.hasMore || sourceIntake.reviewSourceRows.loading()">Next rows</button>
+                            </nav>
+                          }
+                        }
+                      </section>
+                      <p>Decision: {{ preview.canonicalInput.action }} · {{ preview.canonicalInput.reason }}</p>
+                      @if (preview.canonicalInput.evidenceReference) { <p>Evidence reference: {{ preview.canonicalInput.evidenceReference }}</p> }
+                      <label><input type="checkbox" [checked]="sourceIntake.reviewedDecision()" [disabled]="!sourceIntake.reviewPreviewMatches() || !sourceIntake.reviewEvidenceReady() || sourceIntake.busy()" (change)="sourceIntake.setReviewAssent($any($event.target).checked)" /> I independently reviewed this exact source state and decision.</label>
+                      <button matButton="filled" type="button" (click)="sourceIntake.recordReview()" [disabled]="!sourceIntake.canRecordReview()">{{ preview.canonicalInput.action === 'APPROVE' ? 'Record independent approval' : 'Record return for rework' }}</button>
+                    </section>
+                  }
+                }
+              </section>
+            }
+            @if (sourceIntake.storageProblem()) { <p role="alert">Tab storage is unavailable or inconsistent. No new source command will be sent until the exact pending request identity can be retained and reconciled.</p> }
+            @for (pending of sourceIntake.pending(); track pending.kind) {
+              <section aria-label="Pending source request recovery">
+                <h4>Unresolved {{ pending.kind === 'CAPTURE' ? 'capture' : 'review' }} request</h4>
+                <p>Request <code>{{ pending.reference.requestId }}</code> · hash <code>{{ pending.reference.requestHash }}</code>. An absent receipt does not prove an earlier request cannot still commit.</p>
+                <button matButton type="button" (click)="sourceIntake.recover(pending)" [disabled]="sourceIntake.recoveryBusy()">Check the exact actor-owned receipt</button>
+                @if (pending.absent && pending.intent) {
+                  <button matButton type="button" (click)="sourceIntake.resumePending(pending.kind)" [disabled]="sourceIntake.busy() || sourceIntake.recoveryBusy()">Refresh the exact retained preview for renewed assent</button>
+                }
+              </section>
+            }
+            @if (sourceIntake.message()) { <p [attr.role]="sourceIntake.failed() ? 'alert' : 'status'">{{ sourceIntake.message() }}</p> }
+            @if (sourceIntake.receipt(); as receiptView) {
+              <section aria-label="Verified source command receipt">
+                <h4>Verified original receipt</h4>
+                <p>{{ receiptView.receipt.action }} · {{ receiptView.receipt.status }} · schedule <code>{{ receiptView.receipt.scheduleId }}</code>
+                  @if (receiptView.receipt.reviewId) { · review <code>{{ receiptView.receipt.reviewId }}</code> }
+                </p>
+                <p>Request <code>{{ receiptView.receipt.requestId }}</code> · manifest <code>{{ receiptView.receipt.manifestHash }}</code> · receipt hash <code>{{ receiptView.receiptHash }}</code></p>
+              </section>
+            }
+          </mat-tab>
+          }
+          @if (w.canManageFieldwork || w.canReviewSelections) {
+          <mat-tab label="Sampling">
+            @if (w.canManageFieldwork) {
+            <p>Choose a method variant, preview the exact rows, then confirm to record the selection. Population attributes come from the approved schedule; account, currency, direction and month are not inferred from the amount.</p>
+            <p><strong>Method limits:</strong> MUS is monetary-unit interval selection; systematic and random methods select by row; key item selects above a threshold; stratified combines key items with random selection; attribute strata allocates rows across the selected attribute groups. The deterministic preview does not establish statistical sufficiency, confidence or an error bound. A qualified practitioner remains responsible for the methodology and sample size.</p>
+            <form class="inline-form" (submit)="$event.preventDefault(); previewSampling()">
+              <label>Procedure <select name="sp" [(ngModel)]="sampling.s.procedure" (ngModelChange)="sampling.inputsChanged()"><option value="">Select</option>@for (p of applicable(w); track p.id) { <option [value]="p.id">{{ p.sourceProcedureId }} · {{ p.title }}</option> }</select></label>
+              <label>Approved schedule <select name="ss" [(ngModel)]="sampling.s.schedule" (ngModelChange)="sampling.inputsChanged()"><option value="">Select</option>@for (x of w.schedules; track x.id) { <option [value]="x.id">{{ x.scheduleType }} · {{ x.rowCount }} rows ({{ x.currency }})</option> }</select></label>
+              <label>Method <select name="sm" [(ngModel)]="sampling.s.method" (ngModelChange)="sampling.inputsChanged()">@for (m of w.samplingMethods; track m) { <option [value]="m">{{ sampling.methodLabel(m) }}</option> }</select></label>
+              @if (sampling.s.method === 'MUS') { <label>Interval <input name="si" inputmode="decimal" [(ngModel)]="sampling.s.interval" (ngModelChange)="sampling.inputsChanged()" /></label> }
+              @if (sampling.s.method === 'KEY_ITEM' || sampling.s.method === 'STRATIFIED') { <label>Key-item threshold <input name="sk" inputmode="decimal" [(ngModel)]="sampling.s.key" (ngModelChange)="sampling.inputsChanged()" /></label> }
+              @if (sampling.countBased()) {
+                <label>Sample size <input name="sz" type="number" min="1" [(ngModel)]="sampling.s.size" (ngModelChange)="sampling.inputsChanged()" /></label>
+                <label>Seed <input name="sd" type="number" [(ngModel)]="sampling.s.seed" (ngModelChange)="sampling.inputsChanged()" /></label>
+              }
+              @if (sampling.s.method === 'ATTRIBUTE_STRATA') {
+                <fieldset class="fieldwork-attribute-fields"><legend>Stratify by</legend>
+                  @for (field of sampling.attributeFields; track field.value) {
+                    <label><input type="checkbox" [checked]="sampling.s.attributeFields.includes(field.value)" (change)="sampling.toggleAttributeField(field.value, $any($event.target).checked)" /> {{ field.label }}</label>
+                  }
+                </fieldset>
+              }
+              <label>Rationale <input name="sr" [(ngModel)]="sampling.s.rationale" (ngModelChange)="sampling.inputsChanged()" maxlength="500" /></label>
+              <button #samplingPreviewTrigger matButton="filled" type="submit" [disabled]="fieldworkCommandBlocked() || sampling.samplingBusy()">Preview selection</button>
+            </form>
+            @if (sampling.samplingPreview(); as preview) {
+              <section class="panel" aria-labelledby="sampling-preview-heading">
+                <h3 #samplingPreviewHeading id="sampling-preview-heading" tabindex="-1">Exact selection preview</h3>
+                @if (sampling.previewMatchesInputs()) {
+                  <p role="status">{{ preview.outcome.selectedCount }} of {{ preview.outcome.populationCount }} rows selected · {{ preview.outcome.coveragePercent | money }}% absolute-amount coverage. Review the row identities and strata before recording.</p>
+                } @else { <p role="alert" class="error-text">Sampling inputs changed after this preview. Preview again before recording.</p> }
+                <dl class="facts"><dt>Source digest</dt><dd><code>{{ preview.sourceDigest }}</code></dd><dt>Preview digest</dt><dd><code>{{ preview.previewDigest }}</code></dd></dl>
+                @if (preview.outcome.strata?.length) {
+                  <h4>Attribute strata and allocation</h4>
+                  <div class="table-scroll"><table aria-label="Attribute strata allocation"><thead><tr><th>Stratum</th><th>Population</th><th>Selected</th></tr></thead>
+                    <tbody>@for (stratum of preview.outcome.strata; track stratum.stratumKey) { <tr><td>{{ stratum.stratumKey }}</td><td>{{ stratum.populationCount }}</td><td>{{ stratum.selectedCount }}</td></tr> }</tbody></table></div>
+                }
+                <h4>Selected row identities</h4>
+                <div class="table-scroll"><table aria-label="Exact selected sampling rows"><thead><tr><th>Stable row ID</th><th>Signed amount</th><th>Selection basis</th></tr></thead>
+                  <tbody>@for (item of preview.outcome.items; track item.stableRowId) { <tr><td><code>{{ item.stableRowId }}</code></td><td>{{ item.signedAmount | money }}</td><td>{{ item.inclusionReason }}</td></tr> }</tbody></table></div>
+                <p><small>All selected IDs are shown above. Recording stores the selection, source and selection digests, method version, ordering policy and seed for replay.</small></p>
+                <button matButton="filled" type="button" [disabled]="fieldworkCommandBlocked() || sampling.samplingBusy() || !sampling.previewMatchesInputs()" (click)="sampling.recordSampling()">Record this exact sample</button>
+              </section>
+            }
+            }
+            @if (w.samplingRuns.length) {
+              <div class="table-scroll"><table aria-label="Sampling calculation log">
+                <thead><tr><th>When</th><th>Method</th><th>Parameters</th><th>Selection</th><th>Selected</th><th>Coverage</th><th>Attributes / provenance</th><th>Re-performed</th><th>Execution</th></tr></thead>
+                <tbody>@for (r of w.samplingRuns; track r.id) {
+                  <tr><td>{{ r.createdAt.slice(0, 16).replace('T', ' ') }}</td><td>{{ sampling.methodLabel(r.method) }}</td><td>{{ sampling.parameters(r) }}</td><td>{{ r.selectionStatus }}</td><td>{{ r.selectedCount }} of {{ r.populationCount }}</td>
+                    <td>{{ r.coveragePercent | money }}%</td><td>{{ r.attributeFields.length ? r.attributeFields.join(', ') : '—' }}<br /><small>{{ r.orderingPolicy ?? 'Legacy ordering' }} · {{ r.engineVersion }}</small></td>
+                    <td [class.error-text]="!r.reproduces">{{ r.reproduces ? 'Matches' : 'Source changed' }}</td><td>
+                      <button matButton (click)="sampling.openSampleSet(r.selectionId)" [disabled]="sampling.sampleSetLoading() || sampling.sampleActionBusy()">Open sample set</button>
+                      @if (r.canReviewSelection) {
+                        @if (sampling.sampleSet()?.selectionId !== r.selectionId) {
+                          <small>Open this exact sample set before reviewing it.</small>
+                        }
+                        <label>Review note <input [(ngModel)]="sampling.selectionReviewComment" [name]="'selection-review-' + r.selectionId" /></label>
+                        <button matButton (click)="sampling.reviewSelection(r.selectionId, 'REVIEWED')" [disabled]="fieldworkCommandBlocked() || sampling.sampleActionBusy() || sampling.sampleSet()?.selectionId !== r.selectionId">Approve for execution</button>
+                        <button matButton (click)="sampling.reviewSelection(r.selectionId, 'CHANGES_REQUIRED')" [disabled]="fieldworkCommandBlocked() || sampling.sampleActionBusy() || sampling.sampleSet()?.selectionId !== r.selectionId">Return for changes</button>
+                      } @else if (r.selectionStatus !== 'REVIEWED') {
+                        <small>{{ r.preparedByMe ? 'Independent review required before execution.' : 'Awaiting an authorized selection reviewer.' }}</small>
+                      }
+                    </td></tr> }</tbody>
+              </table></div>
+            } @else { <p role="status">No saved sampling selections are available in this engagement yet.</p> }
+            @if (sampling.sampleSetLoading()) { <p role="status">Loading the selected sample and execution history…</p> }
+            @if (sampling.sampleSetError()) { <p role="alert" class="error-text">{{ sampling.sampleSetError() }}</p> }
+            @if (sampling.sampleSet(); as selected) {
+              <section class="panel" aria-labelledby="sample-execution-heading">
+                <h3 id="sample-execution-heading">Sample execution · {{ selected.method }} · {{ selected.status }}</h3>
+                <p>{{ selected.testedCount }} of {{ selected.totalCount }} items tested · {{ selected.exceptionCount }} exceptions or limitations · {{ selected.selectedCount }} items in this reviewed sample.</p>
+                <p><strong>Rationale:</strong> {{ selected.rationale }}</p>
+                @if (selected.status !== 'REVIEWED') {
+                  <p role="status">Execution is locked until an independent reviewer approves this exact sample.</p>
+                }
+                @for (item of selected.items; track item.selectionItemId) {
+                  @let draft = sampling.itemDraft(item);
+                  @let cut = sampling.evidenceDraft(item);
+                  <article class="panel" [attr.data-sample-item]="item.stableRowId">
+                    <h4>{{ item.stableRowId }} · {{ item.signedAmount | money }} {{ item.currency }}</h4>
+                    <p><strong>Selection basis:</strong> {{ item.inclusionReason }}</p>
+                    @if (item.testRevision > 0) {
+                      <div class="facts" aria-label="Recorded item test">
+                        <p><strong>Current result:</strong> {{ item.testResult }} · revision {{ item.testRevision }}{{ item.testReviewed ? ' · independently reviewed' : ' · review pending' }}</p>
+                        <p><strong>Work performed:</strong> {{ item.testWorkPerformed }}</p>
+                        @if (item.exceptionAmount !== null) { <p><strong>Exception amount:</strong> {{ item.exceptionAmount | money }} {{ item.currency }}</p> }
+                        @if (item.evidenceReferences.length) { <p><strong>Evidence references:</strong> {{ item.evidenceReferences.join(', ') }}</p> }
+                        @if (item.contradictoryEvidence) { <p><strong>Contradictory evidence:</strong> {{ item.contradictoryEvidence }}</p> }
+                        @if (item.followUp) { <p><strong>Required follow-up:</strong> {{ item.followUp }}</p> }
+                        @if (item.testReviewDecision) { <p><strong>Reviewer decision:</strong> {{ item.testReviewDecision }}{{ item.testReviewComment ? ' — ' + item.testReviewComment : '' }}</p> }
+                      </div>
+                    } @else { <p role="status">No execution result recorded.</p> }
+                    @if (item.cutOffRevision > 0 || item.subsequentRevision > 0) {
+                      <div class="facts" aria-label="Recorded cut-off and subsequent-match evidence">
+                        @if (item.cutOffRevision > 0) {
+                          <p><strong>Cut-off test:</strong> {{ item.cutOffIndicator }} · revision {{ item.cutOffRevision }}{{ item.cutOffException ? ' · cut-off exception' : ' · no exception' }}</p>
+                        }
+                        @if (item.subsequentRevision > 0) {
+                          <p><strong>Subsequent match:</strong> {{ item.subsequentState }} · {{ item.matchedAmount | money }} {{ item.currency }} · revision {{ item.subsequentRevision }}</p>
+                        }
+                      </div>
+                    }
+                    @if (selected.status === 'REVIEWED' && w.canManageFieldwork) {
+                      <form class="inline-form" (submit)="$event.preventDefault(); sampling.recordItemTest(item)">
+                        <label>Result <select [(ngModel)]="draft.result" [name]="'result-' + item.selectionItemId"><option value="PASS">Pass</option><option value="EXCEPTION">Exception</option><option value="LIMITATION">Limitation</option></select></label>
+                        <label>Work performed <textarea [(ngModel)]="draft.workPerformed" [name]="'work-' + item.selectionItemId" maxlength="20000" rows="2"></textarea></label>
+                        <label>Evidence references (one per line) <textarea [(ngModel)]="draft.evidenceReferences" [name]="'evidence-' + item.selectionItemId" rows="2"></textarea></label>
+                        @if (draft.result === 'EXCEPTION') { <label>Exception amount <input inputmode="decimal" [(ngModel)]="draft.exceptionAmount" [name]="'amount-' + item.selectionItemId" /></label> }
+                        @if (draft.result !== 'PASS') {
+                          <label>Contradictory evidence <textarea [(ngModel)]="draft.contradictoryEvidence" [name]="'contradiction-' + item.selectionItemId" rows="2"></textarea></label>
+                          <label>Required follow-up <textarea [(ngModel)]="draft.followUp" [name]="'followup-' + item.selectionItemId" rows="2"></textarea></label>
+                        }
+                        <button matButton="filled" type="submit" [disabled]="fieldworkCommandBlocked() || sampling.sampleActionBusy()">{{ item.testRevision ? 'Record a new test revision' : 'Record item test' }}</button>
+                      </form>
+                    }
+                    @if (item.canReviewTest && item.auditItemTestId) {
+                      <div class="inline-form" aria-label="Independent item-test review">
+                        <label>Reviewer note <input [(ngModel)]="draft.reviewerComment" [name]="'test-review-' + item.selectionItemId" /></label>
+                        <button matButton (click)="sampling.reviewItemTest(item.auditItemTestId!, 'REVIEWED', item.selectionItemId)" [disabled]="fieldworkCommandBlocked() || sampling.sampleActionBusy()">Review item test</button>
+                        <button matButton (click)="sampling.reviewItemTest(item.auditItemTestId!, 'CHANGES_REQUIRED', item.selectionItemId)" [disabled]="fieldworkCommandBlocked() || sampling.sampleActionBusy() || !draft.reviewerComment.trim()">Return item test</button>
+                      </div>
+                    }
+                    @if (selected.status === 'REVIEWED' && w.canManageFieldwork && item.testRevision > 0) {
+                      <form class="inline-form" aria-label="Cut-off test evidence" (submit)="$event.preventDefault(); sampling.recordCutOffTest(item)">
+                        <label>Period-end date <input type="date" [(ngModel)]="cut.periodEndDate" [name]="'cutoff-period-' + item.selectionItemId" required /></label>
+                        <label>Transaction date <input type="date" [(ngModel)]="cut.transactionDate" [name]="'cutoff-transaction-' + item.selectionItemId" required /></label>
+                        <label>Document date (optional) <input type="date" [(ngModel)]="cut.documentDate" [name]="'cutoff-document-' + item.selectionItemId" /></label>
+                        <label>Shipping/receiving date (optional) <input type="date" [(ngModel)]="cut.shipReceiveDate" [name]="'cutoff-ship-' + item.selectionItemId" /></label>
+                        <label>Cut-off work performed <textarea [(ngModel)]="cut.workPerformed" [name]="'cutoff-work-' + item.selectionItemId" maxlength="20000" rows="2"></textarea></label>
+                        <label>Cut-off evidence references (one per line) <textarea [(ngModel)]="cut.evidenceReferences" [name]="'cutoff-evidence-' + item.selectionItemId" rows="2"></textarea></label>
+                        <button matButton="filled" type="submit" [disabled]="fieldworkCommandBlocked() || sampling.sampleActionBusy()">{{ item.cutOffRevision > 0 ? 'Record a new cut-off revision' : 'Record cut-off test' }}</button>
+                      </form>
+                      <form class="inline-form" aria-label="Subsequent settlement match" (submit)="$event.preventDefault(); sampling.recordSubsequentMatch(item)">
+                        <label>Matched amount <input inputmode="decimal" [(ngModel)]="cut.matchedAmount" [name]="'match-amount-' + item.selectionItemId" /></label>
+                        <label>Subsequent source entry <input [(ngModel)]="cut.sourceReference" [name]="'match-source-' + item.selectionItemId" maxlength="200" /></label>
+                        <label>Subsequent date (optional) <input type="date" [(ngModel)]="cut.subsequentDate" [name]="'match-date-' + item.selectionItemId" /></label>
+                        <label>Settlement evidence reference <input [(ngModel)]="cut.evidenceReference" [name]="'match-evidence-' + item.selectionItemId" maxlength="2000" /></label>
+                        <label>Unmatched or partial explanation <textarea [(ngModel)]="cut.unmatchedReason" [name]="'match-reason-' + item.selectionItemId" rows="2"></textarea></label>
+                        <button matButton="filled" type="submit" [disabled]="fieldworkCommandBlocked() || sampling.sampleActionBusy()">{{ item.subsequentRevision > 0 ? 'Record a new subsequent-match revision' : 'Record subsequent match' }}</button>
+                      </form>
+                    }
+                  </article>
+                }
+                <p>Showing items {{ sampling.pageStart(selected) }}–{{ sampling.pageEnd(selected) }} of {{ selected.totalCount }}.</p>
+                <div class="actions">
+                  <button matButton (click)="sampling.loadSampleSet(selected.selectionId, selected.page - 1)" [disabled]="sampling.sampleSetLoading() || selected.page <= 1">Previous</button>
+                  <button matButton (click)="sampling.loadSampleSet(selected.selectionId, selected.page + 1)" [disabled]="sampling.sampleSetLoading() || selected.page * selected.pageSize >= selected.totalCount">Next</button>
+                </div>
+              </section>
+            }
+          </mat-tab>
+          }
+          @if (w.canManageFieldwork) {
+          <mat-tab label="Client evidence">
+            <p>Link a received client upload to a procedure. The link pins the provider receipt digest; a superseded version cannot be linked.</p>
+            <form class="inline-form" (submit)="$event.preventDefault(); procedure.linkEvidence()">
+              <label>Procedure <select name="ep" [(ngModel)]="procedure.e.procedure" (ngModelChange)="procedure.selectProcedure($event)"><option value="">Select</option>@for (p of applicable(w); track p.id) { <option [value]="p.id">{{ p.sourceProcedureId }} · {{ p.title }}</option> }</select></label>
+              <label>Received upload <select name="eu" [(ngModel)]="procedure.e.upload"><option value="">Select</option>@for (c of w.evidenceCandidates; track c.uploadIntentId) { <option [value]="c.uploadIntentId">{{ c.requestArea }} · {{ c.fileName }} · {{ c.receivedAt.slice(0, 16).replace('T', ' ') }}{{ c.superseded ? ' (superseded)' : '' }}</option> }</select></label>
+              <label>Note <input name="en" [(ngModel)]="procedure.e.note" maxlength="500" /></label>
+              <button matButton="filled" type="submit" [disabled]="fieldworkCommandBlocked()">Link evidence</button>
+            </form>
+            @if (procedure.review()?.evidence?.length) { <ul aria-label="Linked client evidence">@for (l of procedure.review()!.evidence; track l.linkId) { <li>{{ l.fileName }} <code>{{ l.contentSha256.slice(0, 12) }}</code>{{ l.note ? ' — ' + l.note : '' }}</li> }</ul> }
+          </mat-tab>
+          <mat-tab label="Physical files">
+            <form class="inline-form" (submit)="$event.preventDefault(); procedure.register()">
+              <label>File index <input name="pi" [(ngModel)]="procedure.ph.index" maxlength="40" placeholder="X-1" /></label>
+              <label>Box <input name="pb" [(ngModel)]="procedure.ph.box" maxlength="40" placeholder="Box 3" /></label>
+              <label>Description <input name="pd" [(ngModel)]="procedure.ph.description" maxlength="300" /></label>
+              <label>Location <input name="pl" [(ngModel)]="procedure.ph.location" maxlength="200" /></label>
+              <button matButton="filled" type="submit" [disabled]="fieldworkCommandBlocked()">Register file</button>
+            </form>
+            @for (item of w.physicalItems; track item.id) {
+              <article class="panel" [attr.data-file-index]="item.fileIndex">
+                <p><strong>{{ item.fileIndex }}</strong> · {{ item.boxReference }} · {{ item.description }} — at <em>{{ item.currentLocation }}</em></p>
+                <p><small>History: {{ procedure.history(item.movements) }}</small></p>
+                <p><small>Procedures: {{ item.procedureTitles.length ? item.procedureTitles.join(', ') : 'none' }}</small></p>
+                <div class="inline-form">
+                  <label>Link to procedure <select [(ngModel)]="procedure.ph.linkTarget" [name]="'pt-' + item.id" [attr.aria-label]="'Procedure for ' + item.fileIndex"><option value="">Select</option>@for (p of applicable(w); track p.id) { <option [value]="p.id">{{ p.sourceProcedureId }} · {{ p.title }}</option> }</select></label>
+                  <button matButton (click)="procedure.linkPhysical(item.id)" [disabled]="fieldworkCommandBlocked() || !procedure.ph.linkTarget" [attr.aria-label]="'Link ' + item.fileIndex">Link</button>
+                  <label>Move to <input [(ngModel)]="procedure.ph.moveTo" [name]="'mv-' + item.id" [attr.aria-label]="'New location for ' + item.fileIndex" /></label>
+                  <button matButton (click)="procedure.move(item.id)" [disabled]="fieldworkCommandBlocked()" [attr.aria-label]="'Move ' + item.fileIndex">Record move</button>
+                </div>
+              </article>
+            }
+          </mat-tab>
+          <mat-tab label="Ad hoc steps">
+            <p>Add a step for an unusual risk or transaction. The adopted programme's baseline is untouched; the step must be performed and reviewed before completion.</p>
+            <form class="inline-form" (submit)="$event.preventDefault(); procedure.adHoc()">
+              <label>Title <input name="at" [(ngModel)]="procedure.ah.title" maxlength="300" /></label>
+              <label>Step <textarea name="aw" [(ngModel)]="procedure.ah.wording" maxlength="4000" rows="2"></textarea></label>
+              <label>Why it is needed <input name="ar" [(ngModel)]="procedure.ah.reason" maxlength="500" /></label>
+              <label>Audit area <input name="as" [(ngModel)]="procedure.ah.section" maxlength="100" /></label>
+              <button matButton="filled" type="submit" [disabled]="fieldworkCommandBlocked()">Insert step</button>
+            </form>
+          </mat-tab>
+          }
+          @if (w.canViewReviewNotes) {
+          <mat-tab label="Review notes">
+            <p>Anchor a note to text in the current submitted result. A result cannot be approved while a note is open; the preparer responds and a reviewer resolves.</p>
+            @if (reviewable(w).length) {
+              <label>Procedure <select [(ngModel)]="procedure.e.procedure" name="rp" (ngModelChange)="procedure.selectProcedure($event)"><option value="">Select</option>@for (p of reviewable(w); track p.id) { <option [value]="p.id">{{ p.sourceProcedureId }} · {{ p.title }}</option> }</select></label>
+            } @else { <p role="status">No submitted procedure results are ready for review.</p> }
+            @if (procedure.reviewError()) { <p role="alert" class="error-text">{{ procedure.reviewError() }}</p> }
+            @if (procedure.review()?.currentResult; as r) {
+              <div aria-label="Current submitted result">
+                <p><strong>Revision {{ r.revision }} — work performed:</strong> {{ r.workPerformed }}</p>
+                <p><strong>Conclusion:</strong> {{ r.conclusion }}</p>
+              </div>
+              @if (w.canAddOrResolveReviewNotes) {
+              <form class="inline-form" (submit)="$event.preventDefault(); procedure.addNote(r.id)">
+                <label>Field <select name="nf" [(ngModel)]="procedure.n.field"><option value="WORK_PERFORMED">Work performed</option><option value="CONCLUSION">Conclusion</option></select></label>
+                <label>Quoted text <input name="ne" [(ngModel)]="procedure.n.excerpt" maxlength="500" /></label>
+                <label>Note <input name="nb" [(ngModel)]="procedure.n.body" maxlength="4000" /></label>
+                <button matButton="filled" type="submit" [disabled]="fieldworkCommandBlocked()">Add note</button>
+              </form>
+              }
+            }
+            @for (note of procedure.review()?.notes ?? []; track note.noteId) {
+              <article class="panel" [attr.data-note]="note.excerpt">
+                <p><mark>“{{ note.excerpt }}”</mark> (r{{ note.resultRevision }}, {{ note.field.toLowerCase().replace('_', ' ') }}) — {{ note.body }} <small>{{ note.authorName }}</small> <strong>{{ note.open ? 'Open' : 'Resolved' }}</strong></p>
+                @for (ev of note.events; track ev.id) { <p><small>{{ ev.kind.toLowerCase() }}: {{ ev.body }}</small></p> }
+                <div class="inline-form">
+                  @if (w.canRespondToReviewNotes) {
+                    <label>Reply <input [(ngModel)]="procedure.n.reply" [name]="'nr-' + note.noteId" [attr.aria-label]="'Reply to note on ' + note.excerpt" /></label>
+                    <button matButton (click)="procedure.noteEvent(note.noteId, 'RESPONSE')" [disabled]="fieldworkCommandBlocked()">Respond</button>
+                  }
+                  @if (note.open && w.canAddOrResolveReviewNotes) { <button matButton (click)="procedure.noteEvent(note.noteId, 'RESOLVED')" [disabled]="fieldworkCommandBlocked()" [attr.aria-label]="'Resolve note on ' + note.excerpt">Resolve</button> }
+                </div>
+              </article>
+            }
+          </mat-tab>
+          }
+        </mat-tab-group>
+      </section>
+      }
+
+      @if (w.canManageFieldwork || w.canReviewSelections) {
+        <section class="panel" aria-labelledby="area-summary-heading">
+          <h2 id="area-summary-heading">Audit area summary</h2>
+          <p>Read the procedures, assessments, schedule coverage, testing, confirmations and differences retained for one audit area. Summary figures do not replace professional conclusions or evidence review.</p>
+          <div class="inline-form">
+            <label>Audit area
+              <select name="audit-area-summary" [ngModel]="areaCode()" (ngModelChange)="selectAreaSummary($event)">
+                @for (area of areaOptions; track area[0]) { <option [value]="area[0]">{{ area[1] }}</option> }
+              </select>
+            </label>
+            <button matButton="filled" type="button" (click)="openAreaSummary()" [disabled]="areaSummary.loading()">{{ areaSummaryOpen() ? 'Refresh area summary' : 'Load area summary' }}</button>
+          </div>
+          <audit-state [loading]="areaSummary.loading()" [error]="areaSummary.error()" label="the selected audit area summary" />
+          @if (areaSummary.data(); as summary) {
+            <dl class="facts">
+              <dt>Section</dt><dd>{{ summary.sectionNumber }} · {{ summary.sectionTitle }}</dd>
+              <dt>Procedures applicable / reviewed</dt><dd>{{ summary.applicableProcedureCount }} / {{ summary.reviewedProcedureCount }} of {{ summary.procedureCount }}</dd>
+              <dt>Approved schedules</dt><dd>{{ summary.approvedScheduleCount }} of {{ summary.scheduleCount }}</dd>
+              <dt>Selected / tested / exceptions</dt><dd>{{ summary.selectedItemCount }} / {{ summary.testedItemCount }} / {{ summary.exceptionItemCount }}</dd>
+              <dt>Cut-off exceptions</dt><dd>{{ summary.cutOffExceptionCount }} of {{ summary.cutOffRecordedCount }}</dd>
+              <dt>Subsequent matches</dt><dd>{{ summary.subsequentMatchedCount }} of {{ summary.subsequentRecordedCount }}</dd>
+              <dt>Closed confirmations</dt><dd>{{ summary.confirmationClosedCount }} of {{ summary.confirmationCount }}</dd>
+              <dt>Workpapers reviewed</dt><dd>{{ summary.workpapersReviewed ? 'Yes' : 'No' }}</dd>
+              <dt>Blocking evidence</dt><dd>{{ summary.hasBlockingEvidence ? 'Present' : 'None identified by this summary' }}</dd>
+            </dl>
+            @if (summary.assessments.length) {
+              <h3>Retained area assessments</h3>
+              @for (assessment of summary.assessments; track assessment.assessmentId) {
+                <article class="panel">
+                  <p><strong>{{ assessment.assessmentKind }}</strong> · {{ assessment.status }} · revision {{ assessment.revision }}{{ assessment.preparedByMe ? ' · prepared by you' : '' }}</p>
+                  <p>{{ assessment.conclusion }}</p>
+                  @if (assessment.bookedAmount !== null || assessment.auditedAmount !== null || assessment.residualAmount !== null) {
+                    <p>Booked {{ assessment.bookedAmount ?? 'not recorded' }} · audited {{ assessment.auditedAmount ?? 'not recorded' }} · residual {{ assessment.residualAmount ?? 'not recorded' }} {{ assessment.currency ?? '' }}</p>
+                  }
+                  @if (w.canReviewSelections && assessment.status !== 'REVIEWED' && !assessment.preparedByMe) {
+                    <button matButton="filled" type="button" (click)="send('/api/ui/area-assessments/' + assessment.assessmentId + '/review', {}, 'Area assessment reviewed.', () => areaSummary.reload())"
+                      [disabled]="fieldworkCommandBlocked()">Review this assessment</button>
+                  }
+                </article>
+              }
+            } @else { <p role="status">No area assessments are retained for this area.</p> }
+            @if (summary.differences.length) {
+              <h3>Differences</h3>
+              <ul>@for (difference of summary.differences; track difference.differenceId) {
+                <li>{{ difference.differenceType }} · {{ difference.amount }} {{ difference.currency }} · {{ difference.status }}{{ difference.correctionState ? ' · ' + difference.correctionState : '' }}</li>
+              }</ul>
+            }
+          }
+        </section>
+      }
+
+      @if (w.canManageFieldwork) {
+      <section class="panel" id="fieldwork-program" aria-labelledby="program-heading">
+        <h2 id="program-heading">Versioned audit program</h2>
+        <p>The controlled source catalog contains {{ w.catalogProcedureCount }} procedures across 20 sections. Applicability and evidence status are persisted per engagement.</p>
+        @if (w.program; as p) {
+          <dl class="facts"><dt>Program</dt><dd>{{ p.programCode }} v{{ p.version }}</dd><dt>Source hash</dt><dd><code>{{ p.sourceHash }}</code></dd>
+            <dt>Adopted procedures</dt><dd>{{ w.procedures.length }}</dd><dt>Applicable / reviewed</dt><dd>{{ count(w, 'APPLICABLE') }} / {{ reviewed(w) }}</dd></dl>
+          @if (programOptions.data(); as options) {
+            <p>Controlled baseline {{ options.baselineProcedureCount }} · ad hoc {{ options.adHocProcedureCount }}. The baseline and engagement-added procedures are counted separately.</p>
+            @if (!options.currentAdoptionComplete || options.currentAdoptionBlocker) { <p class="error" role="alert">{{ options.currentAdoptionBlocker ?? 'The current adoption is not verified complete. Review its source and retained procedures before relying on coverage.' }}</p> }
+          }
+          <p class="actions"><a [routerLink]="['/app/engagements', w.engagementId, 'audit-plan']">Open planning</a><a routerLink="/app/audit/library">Program library</a><a [routerLink]="['/app/engagements', w.engagementId, 'completion']">Open completion</a></p>
+        } @else {
+          <p>No published program has been adopted for this engagement.</p>
+          @if (programOptions.data(); as options) {
+            @if (options.currentAdoptionBlocker) { <p class="error" role="alert">{{ options.currentAdoptionBlocker }}</p> }
+            @if (options.options.length) {
+              <label for="published-program-version">Published programme version</label>
+              <select id="published-program-version" [ngModel]="procedure.selectedProgramVersion(options)" (ngModelChange)="procedure.selectedProgramVersionId.set($event)">
+                @for (option of options.options; track option.programVersionId) {
+                  <option [value]="option.programVersionId" [disabled]="!option.eligible">{{ option.programCode }} v{{ option.version }} · {{ option.procedureCount }} procedures{{ option.eligible ? '' : ' · unavailable' }}</option>
+                }
+              </select>
+              @if (procedure.selectedProgram(options); as selected) {
+                <p>Source SHA-256 <code>{{ selected.sourceHash }}</code> · content SHA-256 <code>{{ selected.contentDigest ?? 'unverified' }}</code> · baseline {{ selected.procedureCount }}</p>
+                @if (selected.blocker) { <p role="status">{{ selected.blocker }}</p> }
+                <button matButton="filled" (click)="procedure.adoptProgram(options)" [disabled]="fieldworkCommandBlocked() || !selected.eligible || !!options.currentAdoptionId || !!options.currentAdoptionBlocker">Adopt exact published version {{ selected.version }}</button>
+              }
+            } @else { <p role="status">No published eligible programme is available. A firm-wide owner must publish a reviewed version first.</p> }
+          } @else if (programOptions.loading()) { <p role="status">Loading engagement-scoped published versions…</p> }
+          @else if (programOptions.error()) { <p class="error" role="alert">{{ programOptions.error() }}</p> }
+        }
+      </section>
+
+      @if (w.differences.length) {
+        <section class="panel" id="fieldwork-differences" aria-labelledby="difference-summary-heading">
+          <h2 id="difference-summary-heading">Aggregate differences and reporting assessment</h2>
+          <p>Review gross and signed amounts separately by currency. These totals do not determine materiality or an audit opinion; the engagement team records the professional conclusion.</p>
+          <div class="table-scroll"><table>
+            <thead><tr><th scope="col">Currency</th><th scope="col" class="number">Count</th><th scope="col" class="number">Gross</th><th scope="col" class="number">Signed/net</th><th scope="col" class="number">Unadjusted gross</th><th scope="col" class="number">Unadjusted net</th><th scope="col" class="number">Corrected gross</th></tr></thead>
+            <tbody>@for (d of w.differences; track d.currency) { <tr><td>{{ d.currency }}</td><td class="number">{{ d.differenceCount }}</td><td class="number">{{ d.grossAmount | money }}</td><td class="number">{{ d.signedNetAmount | money }}</td>
+              <td class="number">{{ d.unadjustedGrossAmount | money }}</td><td class="number">{{ d.unadjustedSignedNetAmount | money }}</td><td class="number">{{ d.correctedGrossAmount | money }}</td></tr> }</tbody>
+          </table></div>
+          @if (w.aggregate; as a) {
+            <dl class="facts"><dt>Assessment</dt><dd>{{ a.status }}</dd><dt>Current and independently reviewed</dt><dd>{{ w.aggregateCurrentAndReviewed ? 'Yes' : 'No — refresh the assessment before completion' }}</dd>
+              <dt>Professional conclusion / reporting impact</dt><dd>{{ a.conclusion }}</dd></dl>
+            @if (a.status !== 'REVIEWED' && !a.preparedByMe) { <button matButton="filled" (click)="send('/api/ui/area-assessments/' + a.id + '/review', {}, 'Aggregate conclusion reviewed.')" [disabled]="fieldworkCommandBlocked()">Review aggregate conclusion</button> }
+          }
+          <form (submit)="$event.preventDefault(); aggregate(w)">
+            <label>Required: professional aggregate conclusion and reporting impact <textarea name="agg" [(ngModel)]="aggregateConclusion" maxlength="4000" rows="4" required></textarea></label>
+            <button matButton="filled" type="submit" [disabled]="fieldworkCommandBlocked() || !aggregateConclusion.trim()">Record aggregate conclusion</button>
+          </form>
+        </section>
+      }
+
+      @if (w.program) {
+        <section class="panel" id="fieldwork-procedures" aria-labelledby="coverage-heading">
+          <h2 id="coverage-heading">Procedure applicability and evidence coverage</h2>
+          <p>An applicable procedure cannot be completed from a title alone. Link its financial-statement risk so execution and review use current qualitative risk and mapped FSLI exposure. Submit work, evidence and a current independent review through the guarded commands.</p>
+          <div class="inline-form">
+            <label>Audit section <select name="section" [ngModel]="section() ?? firstSection(w)" (ngModelChange)="section.set($event)">
+              <option [ngValue]="0">All sections</option>
+              @for (g of sections(w); track g.key) { <option [ngValue]="g.key">{{ g.key === -2 ? 'Unclassified' : 'Section ' + g.key }} — {{ g.title }} ({{ g.count }})</option> }</select></label>
+            <span>Showing {{ visible(w).length }} of {{ w.procedures.length }} authorized procedures</span>
+          </div>
+          <div class="table-scroll" role="region" tabindex="0" aria-label="Scrollable procedure coverage"><table>
+            <thead><tr><th scope="col">Source</th><th scope="col">Section</th><th scope="col">Procedure</th><th scope="col">Instructions and provenance</th><th scope="col">Applicability</th><th scope="col">Linked risk</th><th scope="col">Evidence</th><th scope="col">Action</th></tr></thead>
+            <tbody>@for (p of visible(w); track p.id) {
+              <tr [id]="'procedure-' + p.id"><td><code>{{ p.sourceProcedureId }}</code></td><td>{{ p.sourceSectionTitle }}</td><td>{{ p.title }}</td>
+                <td><details><summary>View original and effective wording</summary>
+                  <p><strong>Original source:</strong> {{ p.originalWording ?? 'No controlled source text; see the retained ad-hoc wording history.' }}</p>
+                  <p><strong>Effective instructions:</strong> {{ p.effectiveWording ?? p.title }}</p>
+                  <p><strong>Definition provenance:</strong> {{ p.definitionProvenance }}{{ p.definitionRevision ? ' · revision ' + p.definitionRevision : '' }}</p>
+                </details>
+                @if (w.canManageFieldwork && p.originalWording && p.definitionRevision) {
+                  <button matButton="outlined" type="button" (click)="procedure.beginTailoring(p)"
+                    [disabled]="fieldworkCommandBlocked() || procedure.tailoringBusy() || procedure.tailoringUncertain() || procedure.tailoringProcedureId() !== ''">Tailor effective wording</button>
+                }
+                @if (procedure.tailoringProcedureId() === p.id) {
+                  <form class="stack-form" (submit)="$event.preventDefault(); procedure.submitTailoring()" aria-label="Tailor controlled procedure wording">
+                    <p>The original controlled wording remains unchanged. This creates a new append-only effective definition revision.</p>
+                    <p><strong>Original source:</strong> {{ p.originalWording }}</p>
+                    <p><strong>Current effective wording:</strong> {{ p.effectiveWording ?? p.title }}</p>
+                    <p>Expected definition revision {{ p.definitionRevision }}</p>
+                    <label>Effective title <input name="tailor-title-{{ p.id }}" [(ngModel)]="procedure.tailoringTitle" maxlength="500" required [disabled]="procedure.tailoringBusy() || procedure.tailoringUncertain()" /></label>
+                    <label>Effective instructions <textarea name="tailor-wording-{{ p.id }}" [(ngModel)]="procedure.tailoringWording" maxlength="2000" rows="4" required [disabled]="procedure.tailoringBusy() || procedure.tailoringUncertain()"></textarea></label>
+                    <label>Tailoring rationale <textarea name="tailor-rationale-{{ p.id }}" [(ngModel)]="procedure.tailoringRationale" maxlength="1000" rows="3" required [disabled]="procedure.tailoringBusy() || procedure.tailoringUncertain()"></textarea></label>
+                    @if (procedure.tailoringUncertain()) {
+                      <section class="panel" role="region" aria-label="Uncertain tailoring outcome recovery">
+                        <p role="alert">The result is unknown. The exact request identity and wording are retained. Retry that same command to reconcile it before starting another tailoring change.</p>
+                        @if (procedure.tailoringPending(); as pending) { <p>Command <code>{{ pending.command.commandId }}</code> · expected revision {{ pending.command.expectedDefinitionRevision }}</p> }
+                        <button matButton="filled" type="button" (click)="procedure.recoverTailoring()" [disabled]="fieldworkCommandBlocked('tailoring') || procedure.tailoringBusy()">Retry exact tailoring request</button>
+                      </section>
+                    } @else {
+                      <button matButton="filled" type="submit" [disabled]="fieldworkCommandBlocked() || procedure.tailoringBusy()">Append wording revision</button>
+                      <button matButton="outlined" type="button" (click)="procedure.cancelTailoring()" [disabled]="procedure.tailoringBusy()">Cancel</button>
+                    }
+                    @if (procedure.tailoringMessage()) { <p [attr.role]="procedure.tailoringFailed() || procedure.tailoringUncertain() ? 'alert' : 'status'">{{ procedure.tailoringMessage() }}</p> }
+                  </form>
+                }
+                @if (canEditAdHoc(w, p)) {
+                  @if (adHocEditingId() === p.id) {
+                    <form class="stack-form" (submit)="$event.preventDefault(); saveAdHocEdit(p.id)" aria-label="Edit ad hoc procedure wording">
+                      <p>Only this engagement-added step can be changed. The controlled programme remains unchanged, and each saved edit is retained as a wording revision. Submitted work cannot be reworded.</p>
+                      <label>Ad hoc step wording <textarea [name]="'ad-hoc-wording-' + p.id" [ngModel]="adHocEditWording()" (ngModelChange)="adHocEditWording.set($event)" maxlength="4000" rows="4" required [disabled]="fieldworkCommandBlocked()"></textarea></label>
+                      <button matButton="filled" type="submit" [disabled]="fieldworkCommandBlocked() || !adHocEditWording().trim() || adHocEditWording().trim().length > 4000">Save wording revision</button>
+                      <button matButton="outlined" type="button" (click)="cancelAdHocEdit()" [disabled]="fieldworkCommandBlocked()">Cancel</button>
+                    </form>
+                  } @else {
+                    <button matButton="outlined" type="button" (click)="beginAdHocEdit(p)" [disabled]="fieldworkCommandBlocked()">Edit ad hoc wording</button>
+                  }
+                }
+                </td><td>{{ p.applicabilityStatus }}</td>
+                <td>
+                  @if (w.canManageFieldwork) {
+                    <div class="inline-form">
+                      <label [attr.for]="'risk-link-' + p.id">Financial-statement risk</label>
+                      <select [id]="'risk-link-' + p.id" [name]="'risk-link-' + p.id" [ngModel]="riskSelection(p)"
+                        (ngModelChange)="setRiskSelection(p.id, $event)">
+                        <option value="">No linked risk</option>
+                        @for (risk of w.risks; track risk.id) {
+                          <option [value]="risk.id">{{ risk.area }} · {{ risk.effectiveBand ?? risk.band ?? 'Not assessed' }}{{ risk.significanceDecision === 'SIGNIFICANT' ? ' · Significant' : '' }}{{ risk.blocker ? ' · Review blocked' : '' }}</option>
+                        }
+                      </select>
+                      <button matButton (click)="saveRiskLink(p.id)" [disabled]="cmd.busy() || !riskLink.canPrepare('LINK_PROCEDURE_RISK') || riskSelection(p) === (p.riskId ?? '')">Preview risk link</button>
+                      @if (riskFor(w, p.riskId); as linkedRisk) {
+                        <div class="facts" aria-label="Current procedure risk basis">
+                          <p><strong>{{ linkedRisk.effectiveBand ?? linkedRisk.band ?? 'Unassessed' }} effective risk</strong>
+                            {{ linkedRisk.significanceDecision === 'SIGNIFICANT' ? '· Significant risk' : '' }}</p>
+                          @if (linkedRisk.blocker) { <p role="alert" class="error-text">{{ linkedRisk.blocker }}</p> }
+                          @if (linkedRisk.balance !== null && linkedRisk.currency) {
+                            <p>Mapped FSLI balance: {{ linkedRisk.balance | money }} {{ linkedRisk.currency }}</p>
+                          }
+                          @if (linkedRisk.tolerableError !== null && linkedRisk.planningMateriality !== null && linkedRisk.currency) {
+                            <p>TE {{ linkedRisk.tolerableError | money }} {{ linkedRisk.currency }} · PM {{ linkedRisk.planningMateriality | money }} {{ linkedRisk.currency }}</p>
+                          }
+                          @if (linkedRisk.explanation) { <p>{{ linkedRisk.explanation }}</p> }
+                          <details>
+                            <summary>Risk and planning source revision</summary>
+                            <p>Risk assessment: <code>{{ linkedRisk.riskAssessmentId ?? 'not assessed' }}</code></p>
+                            <p>Materiality assessment / calculation: <code>{{ linkedRisk.materialityAssessmentId ?? 'not available' }}</code> / <code>{{ linkedRisk.materialityCalculationId ?? 'not available' }}</code></p>
+                            <p>Approved mapping: <code>{{ linkedRisk.mappingVersionId ?? 'not available' }}</code>{{ linkedRisk.mappingVersionNumber !== null ? ' · version ' + linkedRisk.mappingVersionNumber : '' }}</p>
+                            <p>Dataset: <code>{{ linkedRisk.datasetId ?? 'not available' }}</code>{{ linkedRisk.datasetDigest ? ' · SHA-256 ' + linkedRisk.datasetDigest : '' }}</p>
+                            <p>FSLI: {{ linkedRisk.destinationCode ?? 'not matched' }}{{ linkedRisk.statementSection ? ' · ' + linkedRisk.statementSection : '' }} · rules {{ linkedRisk.ruleVersion ?? 'unavailable' }}</p>
+                          </details>
+                        </div>
+                      }
+                    </div>
+                  } @else {
+                    @if (riskFor(w, p.riskId); as linkedRisk) {
+                      <div class="facts" aria-label="Current procedure risk basis">
+                        <p><strong>{{ linkedRisk.effectiveBand ?? linkedRisk.band ?? 'Unassessed' }} effective risk</strong>
+                          {{ linkedRisk.significanceDecision === 'SIGNIFICANT' ? '· Significant risk' : '' }}</p>
+                        @if (linkedRisk.blocker) { <p role="alert" class="error-text">{{ linkedRisk.blocker }}</p> }
+                        @if (linkedRisk.balance !== null && linkedRisk.currency) { <p>Mapped FSLI balance: {{ linkedRisk.balance | money }} {{ linkedRisk.currency }}</p> }
+                        @if (linkedRisk.tolerableError !== null && linkedRisk.planningMateriality !== null && linkedRisk.currency) {
+                          <p>TE {{ linkedRisk.tolerableError | money }} {{ linkedRisk.currency }} · PM {{ linkedRisk.planningMateriality | money }} {{ linkedRisk.currency }}</p>
+                        }
+                        @if (linkedRisk.explanation) { <p>{{ linkedRisk.explanation }}</p> }
+                        <details><summary>Risk and planning source revision</summary>
+                          <p>Risk assessment: <code>{{ linkedRisk.riskAssessmentId ?? 'not assessed' }}</code></p>
+                          <p>Materiality assessment / calculation: <code>{{ linkedRisk.materialityAssessmentId ?? 'not available' }}</code> / <code>{{ linkedRisk.materialityCalculationId ?? 'not available' }}</code></p>
+                          <p>Approved mapping: <code>{{ linkedRisk.mappingVersionId ?? 'not available' }}</code>{{ linkedRisk.mappingVersionNumber !== null ? ' · version ' + linkedRisk.mappingVersionNumber : '' }}</p>
+                          <p>Dataset: <code>{{ linkedRisk.datasetId ?? 'not available' }}</code>{{ linkedRisk.datasetDigest ? ' · SHA-256 ' + linkedRisk.datasetDigest : '' }}</p>
+                          <p>FSLI: {{ linkedRisk.destinationCode ?? 'not matched' }}{{ linkedRisk.statementSection ? ' · ' + linkedRisk.statementSection : '' }} · rules {{ linkedRisk.ruleVersion ?? 'unavailable' }}</p>
+                        </details>
+                      </div>
+                    } @else { <small>{{ riskLabel(w, p.riskId) }}</small> }
+                  }
+                </td><td>{{ p.status }}</td>
+                <td>
+                  <strong>{{ p.applicabilityStatus }}</strong>
+                  @if (p.applicabilityStatus === 'PENDING' || p.applicabilityStatus === 'NA_UNVERIFIED' || p.applicabilityStatus === 'APPLICABLE') {
+                    @if (p.applicabilityStatus === 'PENDING' || p.applicabilityStatus === 'NA_UNVERIFIED') {
+                      <button matButton="filled" (click)="procedure.decide(p, 'APPLICABLE')" [disabled]="fieldworkCommandBlocked()">Applicable</button>
+                    } @else { <small>Execute from source workflow</small> }
+                  }
+                  @if (p.canProposeNotApplicable) {
+                    <label [attr.for]="'na-reason-' + p.id">Reason for non-applicability</label>
+                    <textarea [id]="'na-reason-' + p.id" [name]="'na-reason-' + p.id" maxlength="1000"
+                      [ngModel]="procedure.applicabilityReason(p.id)" (ngModelChange)="procedure.setApplicabilityReason(p.id, $event)"></textarea>
+                    <button matButton="filled" (click)="procedure.decide(p, 'PROPOSE_NOT_APPLICABLE')"
+                      [disabled]="fieldworkCommandBlocked() || !procedure.applicabilityReason(p.id).trim()">Propose N/A</button>
+                  }
+                  @if (p.canApproveNotApplicable) {
+                    <p><strong>Pending N/A reason:</strong> {{ p.applicabilityRationale }}</p>
+                    <button matButton="filled" (click)="procedure.decide(p, 'APPROVE_NOT_APPLICABLE')" [disabled]="fieldworkCommandBlocked()">Approve as Partner</button>
+                    <label [attr.for]="'na-return-' + p.id">Reason to return proposal</label>
+                    <textarea [id]="'na-return-' + p.id" [name]="'na-return-' + p.id" maxlength="1000"
+                      [ngModel]="procedure.applicabilityReason(p.id)" (ngModelChange)="procedure.setApplicabilityReason(p.id, $event)"></textarea>
+                    <button matButton (click)="procedure.decide(p, 'RETURN_NOT_APPLICABLE')"
+                      [disabled]="fieldworkCommandBlocked() || !procedure.applicabilityReason(p.id).trim()">Return proposal</button>
+                  }
+                  @if (p.applicabilityStatus === 'NA_UNVERIFIED') {
+                    <p role="status">Historical N/A is unverified against current proposal, Partner and input evidence.</p>
+                  }
+                  @if (w.canManageFieldwork || w.canViewReviewNotes) {
+                    <button matButton (click)="procedure.openProcedure(p)">Open procedure</button>
+                  }
+                  @if (p.applicabilityHistory.length) {
+                    <details><summary>Applicability history (latest 20)</summary>
+                      @for (decision of p.applicabilityHistory; track decision.id) {
+                        <p>Revision {{ decision.revision }} · {{ decision.action }} · {{ decision.occurredAt | date:'medium' }} · {{ decision.actorUserId }}{{ decision.rationale ? ' · ' + decision.rationale : '' }}</p>
+                      }
+                    </details>
+                  }
+                </td></tr> }</tbody>
+          </table></div>
+        </section>
+
+        @if (procedure.procedureSelectedId()) {
+          <section #procedurePanel class="panel" aria-labelledby="procedure-command-heading">
+            <h2 id="procedure-command-heading">Procedure execution and review</h2>
+            @if (procedure.procedureCommandState(); as state) {
+              <p><strong>{{ state.basis.sourceProcedureId }} · {{ state.basis.title }}</strong></p>
+              <p>Applicability {{ state.basis.applicabilityStatus }} · procedure {{ state.basis.procedureStatus }} · definition revision {{ state.basis.definitionRevision }} · input generation {{ state.basis.inputGeneration }}</p>
+              @if (procedure.selectedProcedure(w); as selected) {
+                <details><summary>Source and effective instructions</summary>
+                  <p><strong>Original source:</strong> {{ selected.originalWording ?? 'Retained ad-hoc wording only.' }}</p>
+                  <p><strong>Effective instructions:</strong> {{ selected.effectiveWording ?? selected.title }}</p>
+                  <p><strong>Definition provenance:</strong> {{ selected.definitionProvenance }}{{ selected.definitionRevision ? ' · revision ' + selected.definitionRevision : '' }}</p>
+                </details>
+              }
+              @if (procedure.selectedProcedure(w); as selected) {
+                @if (selected.supportLinks.length) {
+                  <section aria-labelledby="procedure-support-heading">
+                    <h3 id="procedure-support-heading">Supporting tools and manual work</h3>
+                    @for (support of selected.supportLinks; track support.toolKind + ':' + (support.route ?? '')) {
+                      <p>@if (support.route) { <a [routerLink]="support.route">{{ support.label }}</a> } @else { <strong>{{ support.label }}</strong> }
+                        · {{ support.availability }} — {{ support.explanation }}</p>
+                    }
+                  </section>
+                }
+              }
+              @if (state.basis.blockers.length) {
+                <div role="alert" class="error"><p>Current blockers:</p><ul>@for (b of state.basis.blockers; track b) { <li>{{ b }}</li> }</ul></div>
+              }
+              @if (procedure.review(); as r) {
+                @if (r.currentResult; as result) {
+                  <div class="facts"><h3>Frozen submitted result</h3>
+                    <p><strong>Work performed:</strong> {{ result.workPerformed }}</p>
+                    <p><strong>Conclusion:</strong> {{ result.conclusion }}</p>
+                    <p><strong>Evidence digest:</strong> <code>{{ result.evidenceDigest ?? 'legacy/unverified' }}</code></p>
+                    @if (result.submittedEvidenceJson) { <audit-procedure-submitted-evidence [snapshot]="result.submittedEvidenceJson" /><details><summary>Evidence snapshot considered at submission</summary><pre class="submitted-evidence-json">{{ result.submittedEvidenceJson }}</pre></details> }
+                    @if (r.evidence.length || r.physicalEvidence.length) {
+                      <details><summary>Current linked evidence (not the submitted snapshot)</summary>
+                        @for (e of r.evidence; track e.linkId) { <p>{{ e.fileName }} · {{ e.contentSha256 }}</p> }
+                        @for (phys of r.physicalEvidence; track phys.linkId) { <p>{{ phys.fileIndex }} · {{ phys.boxReference }} · {{ phys.currentLocation }}</p> }
+                      </details>
+                    }
+                  </div>
+                }
+              }
+              @if (state.basis.canSubmit) {
+                <form (submit)="$event.preventDefault(); previewProcedure('SUBMIT_RESULT')">
+                  <h3>Record performed work</h3>
+                  <label>Work performed <textarea name="procedure-work" [(ngModel)]="procedure.procedureWork" (ngModelChange)="procedure.procedureInputChanged()" maxlength="100000" rows="4" required></textarea></label>
+                  <label>Conclusion <textarea name="procedure-conclusion" [(ngModel)]="procedure.procedureConclusion" (ngModelChange)="procedure.procedureInputChanged()" maxlength="20000" rows="3" required></textarea></label>
+                  <fieldset><legend>Evidence actually considered</legend>
+                    @if (!(procedure.review()?.evidence?.length) && !(procedure.review()?.physicalEvidence?.length)) { <p>Link received PBC evidence or a physical file in the evidence controls first, or record a complete manual reference below.</p> }
+                    @for (e of procedure.review()?.evidence ?? []; track e.linkId) {
+                      <label><input type="checkbox" [checked]="procedure.procedureSelectedLinks.has(e.linkId)" (change)="procedure.toggleProcedureLink(e.linkId, $any($event.target).checked)" /> {{ e.fileName }} · {{ e.contentSha256 }}</label>
+                    }
+                    @for (phys of procedure.review()?.physicalEvidence ?? []; track phys.linkId) {
+                      <label><input type="checkbox" [checked]="procedure.procedureSelectedPhysical.has(phys.linkId)" (change)="procedure.toggleProcedurePhysical(phys.linkId, $any($event.target).checked)" /> {{ phys.fileIndex }} · {{ phys.boxReference }} · {{ phys.currentLocation }}</label>
+                    }
+                    <label>Manual reference <input name="manual-reference" [(ngModel)]="procedure.procedureManualReference" (ngModelChange)="procedure.procedureInputChanged()" maxlength="500" /></label>
+                    <label>What was observed <textarea name="manual-observation" [(ngModel)]="procedure.procedureObservation" (ngModelChange)="procedure.procedureInputChanged()" maxlength="4000" rows="3"></textarea></label>
+                    <label>Legacy free-text references (one per line) <textarea name="legacy-references" [(ngModel)]="procedure.procedureLegacyReferences" (ngModelChange)="procedure.procedureInputChanged()" rows="2"></textarea></label>
+                  </fieldset>
+                  <button matButton="filled" type="submit" [disabled]="fieldworkCommandBlocked() || procedure.procedureCommandBusy() || !procedure.procedureWork.trim() || !procedure.procedureConclusion.trim()">Preview exact submission</button>
+                </form>
+              }
+              @if (state.basis.canReview) {
+                <section aria-labelledby="procedure-review-action-heading">
+                  <h3 id="procedure-review-action-heading">Independent review</h3>
+                  @if (procedure.review()?.currentResult; as result) { <p>Reviewing result revision {{ result.revision }}. The submitted snapshot above is the evidence considered.</p> }
+                  <label>Decision <select name="procedure-decision" [(ngModel)]="procedure.procedureDecision" (ngModelChange)="procedure.procedureInputChanged()">
+                    <option value="REVIEWED">Reviewed</option><option value="CHANGES_REQUIRED">Changes required</option></select></label>
+                  <label>Review comment (required when returning) <textarea name="procedure-comment" [(ngModel)]="procedure.procedureComment" (ngModelChange)="procedure.procedureInputChanged()" maxlength="20000" rows="3"></textarea></label>
+                  <button matButton="filled" (click)="previewProcedure('REVIEW_RESULT')" [disabled]="fieldworkCommandBlocked() || procedure.procedureCommandBusy() || (procedure.procedureDecision === 'CHANGES_REQUIRED' && !procedure.procedureComment.trim())">Preview exact review</button>
+                </section>
+              }
+              @if (procedure.procedureCommandPreview(); as preview) {
+                <section class="panel" aria-labelledby="procedure-preview-heading">
+                  <h3 #procedurePreviewHeading id="procedure-preview-heading" tabindex="-1">Exact command preview</h3>
+                  <p>{{ preview.action === 'SUBMIT_RESULT' ? 'Submit this exact work and evidence snapshot.' : 'Record this exact independent review.' }}</p>
+                  <p>Request SHA-256 <code>{{ preview.requestHash }}</code></p>
+                  <p>Basis: definition revision {{ preview.basis.definitionRevision }} · input generation {{ preview.basis.inputGeneration }} · current result revision {{ preview.basis.currentResultRevision }}</p>
+                  @if (preview.blockers.length) { <ul role="alert">@for (b of preview.blockers; track b) { <li>{{ b }}</li> }</ul> }
+                  <label><input type="checkbox" [(ngModel)]="procedure.procedureAssent" /> I reviewed this exact procedure, work, evidence and basis.</label>
+                  <button matButton="filled" (click)="procedure.executeProcedureCommand()" [disabled]="fieldworkCommandBlocked() || procedure.procedureCommandBusy() || !procedure.procedureAssent || !preview.canProceed">Record exact outcome</button>
+                </section>
+              }
+              @if (procedure.procedureCommandReceipt(); as receipt) {
+                <p role="status">Recorded {{ receipt.action }} · request <code>{{ receipt.requestId }}</code> · result revision {{ receipt.resultRevision }} · {{ receipt.committedAt | date:'medium' }}{{ receipt.evidenceDigest ? ' · evidence ' + receipt.evidenceDigest : '' }}</p>
+              }
+              @if (procedure.procedureUnknownForSelection(); as pending) {
+                <p role="alert">The outcome is unknown. Keep request <code>{{ pending.requestId }}</code> and check the retained receipt; do not resend a new identity.</p>
+                <button matButton (click)="procedure.recoverProcedureCommand()" [disabled]="procedure.procedureCommandBusy()">Check original outcome</button>
+              }
+              @if (procedure.procedureCommandError()) { <p role="alert" class="error-text">{{ procedure.procedureCommandError() }}</p> }
+            } @else if (procedure.procedureStateLoading() || procedure.procedureCommandBusy()) { <p role="status">Loading exact procedure state…</p> }
+            @else { <p role="alert">{{ procedure.procedureCommandError() || 'Procedure command state is unavailable.' }}</p> }
+          </section>
+        }
+      }
+      }
+    }
+    <audit-planning-command-review [flow]="riskLink" />
+    @if (previousScopeOutcomeUncertain()) { <p role="alert" class="error-text">A request from a prior engagement could not be confirmed. Reopen that engagement and review its saved state before retrying.</p> }
+    <audit-command-message [message]="cmd.message()" [failed]="cmd.failed()" />

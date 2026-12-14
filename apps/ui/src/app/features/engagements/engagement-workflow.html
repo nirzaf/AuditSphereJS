@@ -1,0 +1,237 @@
+<section class="workflow-panel" aria-labelledby="workflow-heading">
+  <div class="workflow-header">
+    <h3 id="workflow-heading">Engagement workflow</h3>
+    <button matButton (click)="load()" [disabled]="loading()">Refresh workflow</button>
+  </div>
+
+  <div class="workflow-loading-status" role="status" aria-live="polite" aria-atomic="true">
+    @if (loading()) {
+      <p>Evaluating engagement progression...</p>
+    }
+  </div>
+  @if (error()) {
+    <p role="alert">{{ error() }}</p>
+  }
+  @if (data(); as report) {
+    <ol class="phase-stepper" role="list" aria-label="Seven workflow phases">
+      @for (phase of report.phases; track phase.index) {
+        <li
+          class="phase-step"
+          [class.completed]="phase.status === 'COMPLETED' || phase.status === 'ARCHIVED'"
+          [class.current]="phase.index === report.currentPhase.index"
+          [class.blocked]="phase.index === report.currentPhase.index && phase.status === 'BLOCKED'"
+          [attr.aria-current]="phase.index === report.currentPhase.index ? 'step' : null"
+        >
+          <span class="phase-number" aria-hidden="true">{{ phase.index }}</span>
+          <span class="phase-text">
+            <span class="phase-label">{{ phase.label }}</span>
+            <span class="phase-status">{{ statusLabel(phase.status) }}</span>
+            @if (phase.operationalDueDate) {
+              <span class="phase-status">Next task due: {{ phase.operationalDueDate }}</span>
+            }
+          </span>
+          <span class="sr-only">Phase {{ phase.index }}</span>
+        </li>
+      }
+    </ol>
+
+    <section class="phase-card" aria-labelledby="milestone-schedule-heading">
+      <div class="phase-meta">
+        <h4 id="milestone-schedule-heading">Saved engagement milestones</h4>
+        <a matButton [routerLink]="['/app/engagements', report.engagementId, 'audit-plan']">Open Audit Plan</a>
+      </div>
+      <p class="canonical-note">
+        Dates are from the saved Audit Plan. The filing cutoff is not independently validated against jurisdictional law;
+        operational task deadlines remain separate.
+      </p>
+      @if (milestonePlanLoading()) {
+        <p role="status">Loading saved milestones...</p>
+      }
+      @if (milestonePlanError()) {
+        <p role="alert">{{ milestonePlanError() }}</p>
+      } @else if (milestonePlan()) {
+        <ul>
+          @for (milestone of scheduledMilestones(); track milestone.label) {
+            <li>Phase {{ milestone.phaseIndex }} · {{ milestone.phaseLabel }} · {{ milestone.label }}: <time [attr.datetime]="milestone.date">{{ milestone.date }}</time></li>
+          }
+        </ul>
+      } @else if (milestonePlanLoaded()) {
+        <p role="status">No saved milestone schedule is recorded. Operational task deadlines are not used as substitutes.</p>
+      }
+    </section>
+
+    <p class="phase-position">
+      Phase {{ report.currentPhase.index }} of {{ report.phases.length }}: {{ report.currentPhase.label }}
+    </p>
+
+    <article class="phase-card" aria-label="Current phase">
+      <div class="phase-meta">
+        <strong>{{ report.currentPhase.label }}</strong>
+        <span class="status-badge" [attr.data-status]="report.currentPhase.status">{{ statusLabel(report.currentPhase.status) }}</span>
+        <span class="role-badge">
+          Responsible: {{ report.responsibleRole }}
+          @if (report.responsibleUsers.length > 0) {
+            ({{ report.responsibleUsers.join(', ') }})
+          } @else if (staffedRole(report.responsibleRole)) {
+            (nobody is staffed at this level)
+          }
+        </span>
+      </div>
+
+      <p class="canonical-note">
+        Current step: {{ report.canonicalLabel }} (stage {{ report.canonicalIndex }} of 11)
+      </p>
+
+      @if (report.archive; as archive) {
+        <div class="archive-block">
+          @if (archive.localArchiveState) {
+            <p><strong>Local archive state:</strong> {{ archive.localArchiveState }}</p>
+          }
+          @if (archive.providerProtectionState; as providerState) {
+            <p>
+              <strong>External provider protection:</strong> {{ providerState }}
+              @if (providerState !== 'OBSERVED') {
+                <span class="provider-warning">Not verified. AuditSphere does not claim provider immutability.</span>
+              }
+            </p>
+          }
+          @if (archive.complianceCountdownDays !== null && archive.localArchiveState !== 'FROZEN') {
+            <p>
+              <strong>Compliance countdown:</strong>
+              @if (archive.complianceCountdownDays > 0) {
+                {{ archive.complianceCountdownDays }} {{ archive.complianceCountdownDays === 1 ? 'day' : 'days' }} until the scheduled freeze.
+              } @else {
+                The scheduled freeze date has been reached. The engagement is archived only when the freeze is committed.
+              }
+            </p>
+          }
+          @if (archive.complianceWarning) {
+            <p class="provider-warning" role="status">{{ archive.complianceWarning }}</p>
+          }
+        </div>
+      }
+
+      @if (report.blockers.length > 0) {
+        <div class="blockers-section">
+          <h4>Blocked until resolved</h4>
+          <ul>
+            @for (blocker of report.blockers; track $index; let i = $index) {
+              <li>
+                {{ blocker }}
+                @if (report.blockerDetails[i]; as detail) {
+                  <div>Responsible role: {{ detail.responsibleRole }}</div>
+                  <div>{{ detail.guidance }}</div>
+                } @else {
+                  <div>Responsible role: Unknown.</div>
+                  <div>Detailed guidance is not available for this blocker.</div>
+                }
+              </li>
+            }
+          </ul>
+        </div>
+      } @else {
+        <p class="no-blockers">No blockers recorded for this phase.</p>
+      }
+
+      <div class="phase-actions">
+        @for (action of report.nextActions; track action.key) {
+          <a matButton [routerLink]="action.href">{{ action.label }}</a>
+        }
+      </div>
+
+      <nav class="workbench-links" aria-label="Workbenches for this phase">
+        <h4>Workbenches for this phase</h4>
+        <ul>
+          @for (link of workbenchLinks(report); track link.key) {
+            <li><a [routerLink]="link.href">{{ link.label }}</a></li>
+          }
+        </ul>
+      </nav>
+    </article>
+
+    <audit-engagement-reminders [engagementId]="report.engagementId" />
+
+    @if (checklistError()) {
+      <p role="alert">{{ checklistError() }}</p>
+    }
+    @if (checklists(); as lists) {
+      <section class="phase-checklists" aria-labelledby="phase-checklists-heading">
+        <h4 id="phase-checklists-heading">Phase checklists</h4>
+        <p class="canonical-note">
+          Operational tasks by phase. Task progress and gate readiness are separate facts: finishing every task does not clear
+          a mandatory gate, and a task cannot record an approval, a payment or a signature.
+        </p>
+        @if (checklistsTruncated()) {
+          <p role="status">This engagement has more tasks than are listed here. Open My work for the full queue.</p>
+        }
+        @for (list of lists; track list.code) {
+          <details [open]="list.index === report.currentPhase.index">
+            <summary>
+              <span class="checklist-title">{{ list.index }}. {{ list.label }}</span>
+              <span class="checklist-progress">
+                @if (list.percent === null) {
+                  No tasks
+                } @else {
+                  Tasks: {{ list.completed }} of {{ list.eligible }} complete ({{ list.percent }}%)
+                }
+              </span>
+              <span class="status-badge" [attr.data-status]="phaseStatus(report, list.index)">Gate: {{ statusLabel(phaseStatus(report, list.index)) }}</span>
+            </summary>
+            @if (list.index === report.currentPhase.index && list.percent === 100 && report.blockers.length > 0) {
+              <p class="provider-warning" role="status">Every task is complete, but this phase is still blocked by a mandatory gate.</p>
+            }
+            @if (list.tasks.length) {
+              <ul class="checklist">
+                @for (task of list.tasks; track task.id) {
+                  <li [class.done]="task.status === 'COMPLETED'" [class.cancelled]="task.status === 'CANCELLED'">
+                    <span class="checklist-state">{{ taskStateLabel(task.status) }}</span>
+                    <span class="checklist-task">{{ task.title }}</span>
+                    <small>{{ task.dueDate ? 'Due ' + task.dueDate : 'No due date' }} · Owner: {{ task.assigneeDisplayName ?? 'Unassigned' }}@if (task.fsliCode) { · FSLI {{ task.fsliCode }} }</small>
+                    @if (taskAssignmentAvailable() && (task.status === 'OPEN' || task.status === 'IN_PROGRESS')) {
+                      <button matButton type="button" (click)="openTaskAssignment(task)" [disabled]="assignmentBusy()">
+                        {{ task.assigneeUserId ? 'Reassign task' : 'Assign task' }}
+                      </button>
+                    }
+                  </li>
+                }
+              </ul>
+            } @else {
+              <p class="no-blockers">No operational task is recorded for this phase.</p>
+            }
+          </details>
+        }
+        <p><a matButton routerLink="/app/work">Open My work</a></p>
+      </section>
+      @if (assignmentTask(); as task) {
+        <section class="phase-checklists" aria-labelledby="task-assignment-heading">
+          <h4 id="task-assignment-heading">{{ task.assigneeUserId ? 'Reassign workflow task' : 'Assign workflow task' }}</h4>
+          <p><strong>Task:</strong> {{ task.title }} ({{ task.id }})</p>
+          <p><strong>Engagement:</strong> {{ report.engagementId }}</p>
+          <p><strong>Current owner:</strong> {{ task.assigneeDisplayName ?? 'Unassigned' }}</p>
+          <label [attr.for]="'workflow-assignee-' + task.id">New owner
+            <select [id]="'workflow-assignee-' + task.id" [value]="assignmentUserId()" (change)="selectTaskAssignee($any($event.target).value)">
+              <option value="">Choose eligible staff</option>
+              @for (option of assigneeOptions(); track option.userId) { <option [value]="option.userId">{{ option.displayName }}</option> }
+            </select>
+          </label>
+          @if (selectedTaskAssignee(); as newOwner) {
+            <p>Confirm {{ task.assigneeUserId ? 'reassign' : 'assign' }} <strong>{{ task.title }}</strong> in engagement
+              <strong>{{ report.engagementId }}</strong> from <strong>{{ task.assigneeDisplayName ?? 'Unassigned' }}</strong>
+              to <strong>{{ newOwner.displayName }}</strong>.</p>
+            <label><input type="checkbox" [checked]="assignmentReviewed()" (change)="assignmentReviewed.set($any($event.target).checked)" /> I reviewed this exact task, engagement, current owner, and new owner.</label>
+            <button matButton="filled" type="button" (click)="saveTaskAssignment()"
+              [disabled]="assignmentBusy() || !assignmentReviewed() || newOwner.userId === task.assigneeUserId">Confirm assignment</button>
+          }
+          <button matButton type="button" (click)="cancelTaskAssignment()" [disabled]="assignmentBusy()">Cancel</button>
+          @if (assignmentMessage()) { <p [attr.role]="assignmentFailed() ? 'alert' : 'status'">{{ assignmentMessage() }}</p> }
+        </section>
+      }
+      @if (taskCreationAvailable()) {
+        <audit-workflow-task-create
+          [engagementId]="report.engagementId"
+          [phases]="report.phases"
+          (created)="onWorkflowTaskCreated()" />
+      }
+    }
+  }
+</section>

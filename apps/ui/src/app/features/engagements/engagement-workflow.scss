@@ -1,0 +1,273 @@
+:host {
+  display: block;
+}
+
+.workflow-panel {
+  padding: 1rem;
+  border: 1px solid var(--as-line, #d8e1eb);
+  border-radius: var(--as-radius-md, 10px);
+  background: var(--as-surface-raised, #fff);
+  margin-block: 1.25rem;
+}
+
+.workflow-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+
+  h3 {
+    margin: 0;
+    font-size: 1.15rem;
+    font-weight: 600;
+  }
+}
+
+// The seven visible phases remain a read-only projection of the server's eleven-stage lifecycle.
+// Grid layout keeps every label/status visible without the prototype's fixed-width ribbon overflow.
+.phase-stepper {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.4rem;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.phase-step {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+  min-height: 3rem;
+  padding: 0.4rem 0.5rem;
+  border-radius: 0.625rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: #f8fafc;
+  color: var(--as-ink, #12385d);
+  border: 1px solid var(--as-line, #d8e1eb);
+
+  &.completed {
+    background: #f0fdf4;
+    border-color: #86efac;
+    color: #166534;
+  }
+
+  &.current {
+    background: #eff6ff;
+    border: 2px solid #2563eb;
+    color: #1e3a8a;
+  }
+
+  &.current.blocked {
+    border-color: #b45309;
+    background: #fffbeb;
+    color: #78350f;
+  }
+
+  // Status is written out as text, so colour is never the only signal.
+  .phase-text {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.2;
+  }
+
+  .phase-status {
+    font-size: 0.7rem;
+    font-weight: 500;
+    line-height: 1.25;
+  }
+
+  .phase-number {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    flex: 0 0 1.5rem;
+    border: 1px solid currentColor;
+    border-radius: 50%;
+    font-size: 0.75rem;
+    background: white;
+  }
+}
+
+.phase-position {
+  margin: 0 0 1rem;
+  font-weight: 600;
+}
+
+.phase-card {
+  padding: 1rem;
+  border-radius: var(--as-radius-sm, 6px);
+  background: var(--mat-sys-surface, #ffffff);
+  border: 1px solid var(--as-line, #d8e1eb);
+}
+
+.phase-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.status-badge {
+  display: inline-block;
+  padding: 0.2rem 0.6rem;
+  border-radius: 0.25rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  background: var(--mat-sys-surface-container, #eeeeee);
+
+  &[data-status='BLOCKED'] {
+    background: #fff3dc;
+    color: #754d13;
+  }
+
+  &[data-status='COMPLETED'],
+  &[data-status='ARCHIVED'] {
+    background: #dff3e5;
+    color: #175d34;
+  }
+}
+
+.role-badge {
+  display: inline-block;
+  padding: 0.2rem 0.6rem;
+  border-radius: 0.25rem;
+  font-size: 0.8rem;
+  font-weight: 500;
+  background: var(--mat-sys-secondary-container, #e8eaf6);
+  color: var(--mat-sys-on-secondary-container, #1a237e);
+}
+
+.canonical-note {
+  margin: 0.25rem 0 0.75rem;
+  font-size: 0.875rem;
+  color: var(--mat-sys-on-surface-variant, #555555);
+}
+
+.archive-block {
+  margin-bottom: 0.75rem;
+  font-size: 0.875rem;
+}
+
+.provider-warning {
+  display: block;
+  margin-top: 0.25rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+  background: #fff8e1;
+  color: #795548;
+  border: 1px solid #ffe082;
+}
+
+.blockers-section {
+  margin-top: 0.75rem;
+
+  h4 {
+    margin: 0 0 0.5rem;
+    font-size: 0.9rem;
+    color: var(--mat-sys-error, #b00020);
+  }
+
+  ul {
+    margin: 0;
+    padding-left: 1.25rem;
+  }
+
+  li {
+    margin-bottom: 0.25rem;
+    font-size: 0.875rem;
+  }
+}
+
+.no-blockers {
+  margin: 0.75rem 0 0;
+  font-size: 0.875rem;
+}
+
+.phase-actions {
+  margin-top: 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+@media (max-width: 600px) {
+  .phase-stepper { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .phase-step {
+    font-size: 0.8rem;
+  }
+}
+
+@media (min-width: 601px) and (max-width: 1199px) {
+  .phase-stepper { grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr)); }
+}
+
+.workbench-links {
+  margin-top: 1rem;
+
+  h4 {
+    margin: 0 0 0.5rem;
+    font-size: 0.9rem;
+  }
+
+  ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.75rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+}
+
+// Checklists show task progress beside, never instead of, each phase's gate status.
+.phase-checklists {
+  margin-top: 1.25rem;
+
+  details {
+    border: 1px solid var(--mat-sys-outline-variant, #e0e0e0);
+    border-radius: 0.5rem;
+    padding: 0.5rem 0.75rem;
+    margin-block: 0.5rem;
+  }
+
+  summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    cursor: pointer;
+  }
+
+  .checklist-title {
+    font-weight: 600;
+  }
+
+  .checklist {
+    list-style: none;
+    margin: 0.5rem 0 0;
+    padding: 0;
+
+    li {
+      display: grid;
+      grid-template-columns: 6rem 1fr;
+      gap: 0 0.75rem;
+      padding-block: 0.35rem;
+    }
+
+    small {
+      grid-column: 2;
+    }
+
+    .cancelled .checklist-task {
+      text-decoration: line-through;
+    }
+  }
+}

@@ -1,0 +1,259 @@
+<nav aria-label="Breadcrumb">
+  <a routerLink="/app" [queryParams]="portfolioNavigation.params()">{{ portfolioNavigation.label() }}</a
+  ><a [routerLink]="['/app/clients', id()]" [queryParams]="returnParams">Client profile</a
+  ><span aria-current="page">Create engagement</span>
+</nav>
+<audit-page-header
+  title="Create blocked engagement"
+  eyebrow="Client service and period"
+  description="Review an exact service, profile and period before creating a draft. Partner activation remains a separate decision."
+/>
+<audit-state [loading]="state.loading() || busy()" label="engagement creation" />
+@if (state.error()) {
+  <section role="alert">
+    <h2>Engagement creation unavailable</h2>
+    <p>{{ state.error() }}</p>
+    <button matButton (click)="refresh()">Retry</button>
+  </section>
+
+}
+@if (state.data(); as context) {
+  <section aria-label="Engagement client context">
+    <h2>{{ context.clientName }}</h2>
+    <p>Client revision {{ context.clientGeneration }}</p>
+    <p>
+      Creation leaves professional work blocked. It grants no Microsoft or portal access and makes
+      no acceptance decision.
+    </p>
+    <button matButton [disabled]="busy()" (click)="refresh()">Refresh creation context</button>
+  </section>
+  @if (annualRequested()) {
+    <section aria-label="Annual engagement preparation">
+      <h2>Prepare next annual period</h2>
+      <audit-state [loading]="annual.loading()" label="annual preparation" />
+      @if (annual.error() || !annualSourceId()) {
+        <p role="alert">Annual source unavailable. Return to the client profile to review manual creation.</p>
+      }
+      @if (annual.data(); as suggestion) {
+        <p>Copied reference: {{ suggestion.sourcePeriodStart }} to {{ suggestion.sourcePeriodEnd }} · {{ suggestion.sourceEngagementId }}</p>
+        <h3>Copied references only</h3>
+        <ul>@for (item of suggestion.copiedReferences; track item) { <li>{{ item }}</li> }</ul>
+        <label for="annual-template-choice">Published task template reference</label>
+        <select id="annual-template-choice"
+          [disabled]="locked() || !!pending() || model().annualSourceEngagementId !== suggestion.sourceEngagementId"
+          (change)="chooseAnnualTemplate($any($event.target).value)">
+          <option value="" [selected]="!model().annualTemplateRevisionId">Choose during current-year task planning</option>
+          @for (template of suggestion.taskTemplateSuggestions; track template.revisionId) {
+            <option [value]="template.revisionId" [selected]="model().annualTemplateRevisionId === template.revisionId">{{ template.name }} · v{{ template.version }}</option>
+          }
+        </select>
+        <p>A single current published revision from a prior plan is suggested when you use the annual reference. Creation records this choice only; current staffing, schedule and task creation need a separate reviewed plan.</p>
+        <h3>Contact suggestions</h3>
+        <p>Active client contacts valid at the proposed period start. Confirm their current authority and routing separately; these suggestions grant no access or consent.</p>
+        <ul>@for (contact of suggestion.contactSuggestions; track contact.id) {
+          <li>{{ contact.name }} · {{ contact.role }} @if (contact.primary) { · Primary contact }</li>
+        } @empty { <li>No eligible contact suggestion is available.</li> }</ul>
+        <h3>Historic mapping references</h3>
+        <p>Approved mappings from the exact source period are references only. New-period source data, allocations and mapping approval require fresh work.</p>
+        @if (suggestion.historicalMappingState === 'RESTRICTED') {
+          <p>Mapping references require accounting read access to the source engagement.</p>
+        } @else {
+          <ul>@for (mapping of suggestion.historicalMappings; track mapping.id) {
+            <li>Version {{ mapping.version }} · {{ mapping.taxonomyVersion }} · {{ mapping.periodStart }} to {{ mapping.periodEnd }} · {{ mapping.id }}</li>
+          } @empty { <li>No approved mapping exists for the source period.</li> }</ul>
+        }
+        <h3>Suggested internal milestones</h3>
+        @if (suggestion.milestoneSuggestionState === 'RESTRICTED') {
+          <p>Source milestone references require planning access.</p>
+        } @else if (suggestion.milestoneSuggestionState === 'AVAILABLE') {
+          <p>These are suggestions, not a saved plan. Creating an engagement does not schedule, activate or approve it.</p>
+          <table aria-label="Suggested internal milestones">
+            <thead>
+              <tr>
+                <th scope="col">Milestone</th>
+                <th scope="col">Prior recorded date</th>
+                <th scope="col">Suggested current-year target</th>
+                <th scope="col">Source plan revision</th>
+                <th scope="col">Required review</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (milestone of suggestion.milestoneSuggestions; track milestone.kind) {
+                <tr>
+                  <th scope="row">
+                    @switch (milestone.kind) {
+                      @case ('FIELDWORK_START') { Fieldwork start }
+                      @case ('DRAFT_REPORT') { Draft report }
+                      @case ('FINAL_REPORT') { Final report }
+                      @case ('STATUTORY_CUTOFF') { Statutory filing cutoff }
+                    }
+                  </th>
+                  <td>{{ milestone.sourceDate }}</td>
+                  <td>{{ milestone.suggestedDate ?? 'Requires current-year input' }}</td>
+                  <td>{{ milestone.sourcePlanRevision }}</td>
+                  <td>{{ milestone.notice }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        } @else if (suggestion.milestoneSuggestionState === 'MISSING') {
+          <p>No prior milestone plan is available for reference.</p>
+        } @else {
+          <p>Prior milestone references are currently unavailable.</p>
+        }
+        <h3>Requires fresh current-period work</h3>
+        <ul>@for (item of suggestion.requiresFreshWork; track item) { <li>{{ item }}</li> }</ul>
+        <p>Suggested period: {{ suggestion.fields.periodStart }} to {{ suggestion.fields.periodEnd }}. No professional approval is copied.</p>
+        <button matButton [disabled]="locked() || dirty() || !!pending()" (click)="useAnnualSuggestion()">Use annual suggestion</button>
+      }
+    </section>
+  }
+  @if (uncertain()) {
+    <section role="alert">
+      <h2>Creation outcome unconfirmed</h2>
+      <p>{{ message() }}</p>
+      <p>
+        Retained request: <code>{{ pending()?.requestId }}</code>
+      </p>
+      <button matButton [disabled]="busy()" (click)="reconcile()">Verify creation receipt</button>
+    </section>
+  }
+  <section aria-label="Engagement details">
+    <h2>Service and period</h2>
+    @if (retainedAnnualFieldsMismatch()) {
+      <p role="status">
+        The annual reference in these retained fields does not match the current route. Your fields were kept.
+        @if (model().annualSourceEngagementId; as sourceId) {
+          <a [routerLink]="['/app/clients', id(), 'engagements', 'new']"
+            [queryParams]="{ annualSourceEngagementId: sourceId }">Return to the retained annual source to review again</a> or
+        }
+        discard them before continuing in this context.
+      </p>
+    }
+    <form (submit)="$event.preventDefault(); prepare()">
+      <label>Service route<input [formField]="fields.serviceRoute" autocomplete="off" /></label>
+      <label>Service profile<input [formField]="fields.serviceProfile" autocomplete="off" /></label>
+      <label>Period start<input type="date" [formField]="fields.periodStart" /></label>
+      <label>Period end<input type="date" [formField]="fields.periodEnd" /></label>
+      @if (!valid() && dirty()) {
+        <p role="status">
+          Enter a service route (2–50 characters), profile (up to 100 characters) and a valid period
+          with start on or before end.
+        </p>
+      }
+      <div class="actions">
+        <button matButton="filled" type="submit" [disabled]="locked() || !valid()">
+          Review engagement</button
+        ><button matButton type="button" [disabled]="busy() || uncertain()" (click)="saveDraft()">
+          Save engagement draft
+        </button>
+        @if (draftAvailable()) {
+          <button matButton type="button" [disabled]="locked()" (click)="restoreDraft()">
+            Restore engagement draft
+          </button>
+        }
+        <button matButton type="button" [disabled]="busy() || uncertain()" (click)="discardDraft()">
+          Discard engagement edits
+        </button>
+      </div>
+    </form>
+    <p class="muted">
+      Tab drafts expire after four hours and require the same identity and client revision. They
+      contain editable fields only, never review assent.
+    </p>
+  </section>
+  @if (preview(); as p) {
+    @if (p.existingEngagementId) {
+      <section aria-label="Existing engagement" class="review" role="region">
+        <h2>Matching engagement already exists</h2>
+        <p>
+          An engagement already uses this service route and period. Inspect the existing shell
+          before taking any further action.
+        </p>
+        <dl>
+          <dt>Service route</dt>
+          <dd>{{ p.fields.serviceRoute }}</dd>
+          <dt>Period</dt>
+          <dd>{{ p.fields.periodStart }} to {{ p.fields.periodEnd }}</dd>
+          @if (p.fields.annualSourceEngagementId) { <dt>Copied annual reference</dt><dd>{{ p.fields.annualSourceEngagementId }} · approvals require fresh work</dd> }
+          @if (p.fields.annualTemplateRevisionId) { <dt>Reviewed task template reference</dt><dd>{{ p.fields.annualTemplateRevisionId }} · task-plan approval remains separate</dd> }
+        </dl>
+        <a [routerLink]="['/app/engagements', p.existingEngagementId]"
+          >Inspect existing engagement</a
+        >
+      </section>
+    } @else {
+      <section aria-label="Reviewed engagement intent" class="review">
+        <h2>Review blocked engagement</h2>
+        <dl>
+          <dt>Service route</dt>
+          <dd>{{ p.fields.serviceRoute }}</dd>
+          <dt>Service profile</dt>
+          <dd>{{ p.fields.serviceProfile }}</dd>
+          <dt>Period</dt>
+          <dd>{{ p.fields.periodStart }} to {{ p.fields.periodEnd }}</dd>
+          @if (p.fields.annualSourceEngagementId) { <dt>Copied annual reference</dt><dd>{{ p.fields.annualSourceEngagementId }} · approvals require fresh work</dd> }
+          @if (p.fields.annualTemplateRevisionId) { <dt>Reviewed task template reference</dt><dd>{{ p.fields.annualTemplateRevisionId }} · task-plan approval remains separate</dd> }
+          <dt>Initial state</dt>
+          <dd>Draft · professional work blocked</dd>
+        </dl>
+        <p>
+          Client revision {{ context.clientGeneration }}. Partner activation requires current
+          unconditional acceptance and no active holds.
+        </p>
+        <label class="check"
+          ><input
+            type="checkbox"
+            [checked]="reviewed()"
+            [disabled]="busy()"
+            (change)="reviewed.set($any($event.target).checked)"
+          />I reviewed this exact client, service, profile and period.</label
+        >
+        <button matButton="filled" [disabled]="!canConfirmCreation()" (click)="execute()">
+          Confirm blocked creation
+        </button>
+      </section>
+    }
+  }
+  @if (receipt(); as r) {
+    <section aria-label="Engagement creation receipt">
+      <h2>Blocked engagement recorded</h2>
+      <dl>
+        <dt>Engagement ID</dt>
+        <dd>{{ r.engagementId }}</dd>
+        <dt>Request ID</dt>
+        <dd>{{ r.requestId }}</dd>
+        <dt>Service route</dt>
+        <dd>{{ r.fields.serviceRoute }}</dd>
+        <dt>Service profile</dt>
+        <dd>{{ r.fields.serviceProfile }}</dd>
+        <dt>Period</dt>
+        <dd>{{ r.fields.periodStart }} to {{ r.fields.periodEnd }}</dd>
+        @if (r.fields.annualSourceEngagementId) { <dt>Copied annual reference</dt><dd>{{ r.fields.annualSourceEngagementId }}</dd> }
+        @if (r.fields.annualTemplateRevisionId) { <dt>Reviewed task template reference</dt><dd>{{ r.fields.annualTemplateRevisionId }}</dd> }
+        <dt>Initial revision</dt>
+        <dd>{{ r.engagementGeneration }}</dd>
+        <dt>Recorded</dt>
+        <dd>{{ utcTime(r.createdAt) }}</dd>
+      </dl>
+      <p>This immutable receipt records creation, not current activation or access authority.</p>
+      @if (uncertain()) {
+        <button matButton="filled" [disabled]="busy()" (click)="acknowledge()">
+          Acknowledge creation result
+        </button>
+      } @else {
+        <a [routerLink]="['/app/engagements', r.engagementId]">Inspect engagement</a>
+        @if (r.fields.annualSourceEngagementId) {
+          <p>Next: an authorized Manager or Partner must select and review a published task template against the new engagement’s staffing and schedule. Prior-year task completion and deadlines are not copied.</p>
+          <a [routerLink]="['/app/engagements', r.engagementId]" [queryParams]="{ templateRevisionId: r.fields.annualTemplateRevisionId }" fragment="engagement-task-plan">Review current-year task plan</a>
+          <a [routerLink]="['/app/engagements', r.engagementId, 'audit-plan']">Review current-year milestone plan</a>
+          <p>An authorized Manager or Partner must also review the current-year checklist. A previous-period acceptance cannot clear this engagement.</p>
+          <a [routerLink]="['/app/clients', r.clientId, 'assessment']" [queryParams]="{ engagementId: r.engagementId }">Review current-year continuance</a>
+        }
+      }
+    </section>
+  }
+  @if (!uncertain()) {
+    <p role="status">{{ message() }}</p>
+  }
+}

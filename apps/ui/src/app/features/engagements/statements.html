@@ -1,0 +1,645 @@
+<audit-page-header
+  title="Financial statements"
+  eyebrow="Engagement review"
+  description="Review statement lines, exact source contributions and supporting procedures on one approved basis."
+/>
+<a matButton [routerLink]="['/app/engagements', id()]">Back to engagement</a>
+<button matButton="outlined" (click)="refresh()" [disabled]="downloading()">
+  Refresh approved basis
+</button>
+@if (!location()) {
+  <p role="alert">Use a valid statement section, bounded filter and page.</p>
+}
+<audit-state [loading]="contexts.loading()" [error]="contexts.error()" label="reporting contexts" />
+@if (contexts.data(); as options) {
+  @if (options.length) {
+    <label for="statement-context">Reporting context</label>
+    <select id="statement-context" #context [value]="location()?.mappingId ?? ''"
+      [disabled]="downloading()" (change)="selectContext(context.value)">
+      <option value="">Use the single eligible context automatically</option>
+      @for (option of options; track option.mappingId) {
+        <option [value]="option.mappingId" [disabled]="!option.eligible">
+          {{ option.periodStart }} to {{ option.periodEnd }} · {{ option.bookId ?? 'No book' }}
+          · {{ option.basis ?? 'No basis' }} · {{ option.currency }} · {{ option.legalEntityKey }}
+          @if (option.blocker) { — {{ option.blocker }} }
+        </option>
+      }
+    </select>
+  }
+}
+<audit-state [loading]="view.loading()" [error]="view.error()" label="statements" />
+<audit-state [error]="detail.error()" label="statement basis" />
+@if (visibleView(); as v) {
+  <section class="panel" aria-label="Approved statement basis">
+    <h2>Approved statement basis</h2>
+    <p>
+      {{ v.basis.periodStart }} to {{ v.basis.periodEnd }} · {{ v.basis.currency }} · Mapping
+      version {{ v.basis.mappingVersion }} · Input generation {{ v.basis.generation }}
+    </p>
+    <p role="status">
+      {{
+        v.balances
+          ? 'The statements reconcile on this approved basis.'
+          : 'The statements do not reconcile; review the mapping.'
+      }}
+    </p>
+    <details class="basis-details">
+      <summary>Technical basis and independent review</summary>
+      <dl>
+        <dt>Dataset / revision</dt>
+        <dd>
+          <code>{{ v.basis.datasetId }}</code> · {{ v.basis.datasetRevision }}
+        </dd>
+        <dt>Source digest</dt>
+        <dd>
+          <code>{{ v.basis.datasetDigest }}</code>
+        </dd>
+        <dt>Mapping / taxonomy</dt>
+        <dd>
+          <a [routerLink]="['/app/accounting/mappings', v.basis.mappingId]">{{
+            v.basis.mappingId
+          }}</a>
+          · {{ v.basis.taxonomyVersion }}
+        </dd>
+        <dt>Exact chart</dt>
+        <dd>{{ v.basis.chartVersionId ?? 'Legacy source has no chart binding' }}</dd>
+        <dt>Independent reviewer / timestamp</dt>
+        <dd>{{ v.basis.reviewerId }} · <time [attr.datetime]="v.basis.reviewedAt" [attr.title]="v.basis.reviewedAt">{{ v.basis.reviewedAt | utcTime }}</time></dd>
+      </dl>
+    </details>
+    <button
+      matButton
+      (click)="inspectSource()"
+      [attr.aria-expanded]="sourceOpen()"
+      [disabled]="stale() || downloading()"
+    >
+      {{ sourceOpen() ? 'Close exact source' : 'Inspect exact trial balance' }}
+    </button>
+    <button matButton="outlined" (click)="export()" [disabled]="stale() || downloading()">
+      Export complete statement contributions
+    </button>
+    <p class="muted">
+      CSV export includes both statements and all contributions, regardless of the visible filter.
+      The server rechecks this exact basis.
+    </p>
+  </section>
+  @if (stale()) {
+    <section class="notice" role="alert">
+      <h2>Statement basis changed</h2>
+      <p>
+        The previous row location is retained, but its old contribution and evidence are hidden.
+        Review the refreshed basis before reopening it.
+      </p>
+      <button matButton="outlined" (click)="useCurrent()">Use refreshed statement basis</button>
+    </section>
+  }
+  <nav class="actions" aria-label="Statement views">
+    <button matButton (click)="section('split')" [attr.aria-pressed]="v.section === 'split'">
+      Split dashboard (P&L & B/S)
+    </button>
+    <button matButton (click)="section('profit')" [attr.aria-pressed]="v.section === 'profit'">
+      Profit or loss
+    </button>
+    <button matButton (click)="section('position')" [attr.aria-pressed]="v.section === 'position'">
+      Financial position
+    </button>
+  </nav>
+  <form class="filters" (submit)="$event.preventDefault(); apply()">
+    <label>Statement line filter <input [formField]="fields.filter" /></label
+    ><button matButton="outlined" type="submit" [disabled]="!fields().valid() || downloading()">
+      Apply statement filter
+    </button>
+  </form>
+  <p class="statement-policy-note muted">
+    {{
+      v.policyNote ??
+        'Variance = Current Year − Prior Year. Percentage variance = (Current Year − Prior Year) / |Prior Year| × 100%. A zero prior denominator produces clearly labelled N/A. Missing prior data is shown as unavailable (—).'
+    }}
+  </p>
+
+  @if (v.section === 'split' || v.section === 'profit' || profitLines().length > 0) {
+    <section class="panel split-section profit-section" aria-label="Statement of profit or loss">
+      <div class="section-header">
+        <h2>Statement of profit or loss (P&L)</h2>
+      </div>
+      @if (profitSummary(); as pSum) {
+        <p class="section-meta">{{ pSum.lineCount }} lines in statement</p>
+      }
+      <div
+        class="table-scroll"
+        tabindex="0"
+        role="region"
+        aria-label="Profit or loss table scroll area"
+      >
+        <table aria-label="Profit or loss statement lines">
+          <caption>
+            Amounts in {{ v.basis.currency }}. Prior comparative figures and variances reconciled
+            to approved financial basis.
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">FSLI Line</th>
+              <th scope="col">Section / Area</th>
+              <th scope="col" class="number">Current Year</th>
+              <th scope="col" class="number">Prior Year</th>
+              <th scope="col" class="number">Variance</th>
+              <th scope="col" class="number">% Variance</th>
+              <th scope="col">Risk Band</th>
+              <th scope="col">Assigned Staff</th>
+              <th scope="col">Review Status</th>
+              <th scope="col">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (l of profitLines(); track l.statementSection + l.destinationCode) {
+              <tr>
+                <th scope="row">
+                  <button
+                    matButton
+                    [attr.aria-label]="
+                      'Inspect line ' + l.destinationCode + ' ' + l.statementSection
+                    "
+                    [attr.aria-expanded]="
+                      location()?.line === l.destinationCode &&
+                      location()?.lineSection === l.statementSection
+                    "
+                    (click)="choose(l.destinationCode, l.statementSection)"
+                    [disabled]="stale() || downloading()"
+                  >
+                    {{ l.destinationCode }}
+                  </button>
+                </th>
+                <td>
+                  <strong>{{ l.statementSection }}</strong>
+                  <small>{{ l.auditArea }}</small>
+                </td>
+                <td class="number">
+                  {{ l.amount | money }}<small>Exact {{ l.amount }}</small>
+                </td>
+                <td class="number">
+                  {{ l.priorAmount !== null ? (l.priorAmount | money) : '—' }}
+                </td>
+                <td class="number">
+                  {{ l.variance !== null ? (l.variance | money) : '—' }}
+                </td>
+                <td class="number">
+                  <span
+                    [class.text-na]="l.percentageVariance === 'N/A'"
+                    [class.text-positive]="
+                      l.percentageVariance && l.percentageVariance.startsWith('+')
+                    "
+                    [class.text-negative]="
+                      l.percentageVariance && l.percentageVariance.startsWith('-')
+                    "
+                  >
+                    {{ l.percentageVariance ?? '—' }}
+                  </span>
+                </td>
+                <td>
+                  @if (location()?.mappingId) {
+                    <span>Not assessed for this selection</span>
+                  } @else {
+                    <span class="risk-badge" [attr.data-band]="l.riskBand">{{ l.riskLabel }}</span>
+                  }
+                  <small>{{ l.riskExplanation }}</small>
+                </td>
+                <td>
+                  <span>{{ l.assignedPerformer }}</span>
+                  <small>Reviewer: {{ l.requiredReviewer }}</small>
+                </td>
+                <td>
+                  <span class="status-badge" [attr.data-status]="l.reviewStatus">{{
+                    l.reviewStatusLabel
+                  }}</span>
+                  <small>{{ l.accountCount }} accounts / {{ l.procedureCount }} procedures</small>
+                </td>
+                <td class="cell-actions">
+                  <a
+                    matButton="outlined"
+                    class="action-btn"
+                    [routerLink]="['/app/engagements', id(), 'analysis', 'new']"
+                    [queryParams]="{
+                      area: l.auditArea,
+                      line: l.destinationCode,
+                      periodStart: v.basis.periodStart,
+                      periodEnd: v.basis.periodEnd,
+                      revision: v.basis.revision,
+                      returnUrl: currentUrl(),
+                    }"
+                    [attr.aria-label]="'Perform analytical review test for ' + l.destinationCode"
+                  >
+                    AR Test
+                  </a>
+                  <a
+                    matButton="outlined"
+                    class="action-btn"
+                    [routerLink]="['/app/engagements', id(), 'audit-fieldwork']"
+                    [queryParams]="{
+                      area: l.auditArea,
+                      line: l.destinationCode,
+                      returnUrl: currentUrl(),
+                    }"
+                    [attr.aria-label]="'Open audit workprogram for ' + l.destinationCode"
+                  >
+                    Audit Workprogram
+                  </a>
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="10">
+                  No profit or loss lines match this filter or basis. This does not mean statement
+                  total is zero.
+                </td>
+              </tr>
+            }
+          </tbody>
+          <tfoot>
+            <tr>
+              <th scope="row" colspan="2">
+                {{ profitSummary()?.totalLabel ?? 'Profit for the period (complete P&L)' }}
+              </th>
+              <td class="number">
+                {{
+                  profitSummary()
+                    ? (profitSummary()!.currentTotal | money)
+                    : (v.total | money)
+                }}<small>Exact {{ profitSummary()?.currentTotal ?? v.total }}</small>
+              </td>
+              <td class="number">
+                {{
+                  profitSummary()?.priorTotal !== null && profitSummary()?.priorTotal !== undefined
+                    ? (profitSummary()!.priorTotal | money)
+                    : '—'
+                }}
+              </td>
+              <td class="number">
+                {{
+                  profitSummary()?.varianceTotal !== null &&
+                  profitSummary()?.varianceTotal !== undefined
+                    ? (profitSummary()!.varianceTotal | money)
+                    : '—'
+                }}
+              </td>
+              <td class="number">
+                {{ profitSummary()?.percentageVarianceTotal ?? '—' }}
+              </td>
+              <td colspan="4"></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </section>
+  }
+
+  @if (v.section === 'split' || v.section === 'position' || positionLines().length > 0) {
+    <section
+      class="panel split-section position-section"
+      aria-label="Statement of financial position"
+    >
+      <div class="section-header">
+        <h2>Statement of financial position (B/S)</h2>
+      </div>
+      @if (positionSummary(); as posSum) {
+        <p class="section-meta">{{ posSum.lineCount }} lines in statement</p>
+      }
+      <div
+        class="table-scroll"
+        tabindex="0"
+        role="region"
+        aria-label="Financial position table scroll area"
+      >
+        <table aria-label="Financial position statement lines">
+          <caption>
+            Amounts in {{ v.basis.currency }}. Prior comparative figures and variances reconciled
+            to approved financial basis.
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">FSLI Line</th>
+              <th scope="col">Section / Area</th>
+              <th scope="col" class="number">Current Year</th>
+              <th scope="col" class="number">Prior Year</th>
+              <th scope="col" class="number">Variance</th>
+              <th scope="col" class="number">% Variance</th>
+              <th scope="col">Risk Band</th>
+              <th scope="col">Assigned Staff</th>
+              <th scope="col">Review Status</th>
+              <th scope="col">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (l of positionLines(); track l.statementSection + l.destinationCode) {
+              <tr>
+                <th scope="row">
+                  <button
+                    matButton
+                    [attr.aria-label]="
+                      'Inspect line ' + l.destinationCode + ' ' + l.statementSection
+                    "
+                    [attr.aria-expanded]="
+                      location()?.line === l.destinationCode &&
+                      location()?.lineSection === l.statementSection
+                    "
+                    (click)="choose(l.destinationCode, l.statementSection)"
+                    [disabled]="stale() || downloading()"
+                  >
+                    {{ l.destinationCode }}
+                  </button>
+                </th>
+                <td>
+                  <strong>{{ l.statementSection }}</strong>
+                  <small>{{ l.auditArea }}</small>
+                </td>
+                <td class="number">
+                  {{ l.amount | money }}<small>Exact {{ l.amount }}</small>
+                </td>
+                <td class="number">
+                  {{ l.priorAmount !== null ? (l.priorAmount | money) : '—' }}
+                </td>
+                <td class="number">
+                  {{ l.variance !== null ? (l.variance | money) : '—' }}
+                </td>
+                <td class="number">
+                  <span
+                    [class.text-na]="l.percentageVariance === 'N/A'"
+                    [class.text-positive]="
+                      l.percentageVariance && l.percentageVariance.startsWith('+')
+                    "
+                    [class.text-negative]="
+                      l.percentageVariance && l.percentageVariance.startsWith('-')
+                    "
+                  >
+                    {{ l.percentageVariance ?? '—' }}
+                  </span>
+                </td>
+                <td>
+                  @if (location()?.mappingId) {
+                    <span>Not assessed for this selection</span>
+                  } @else {
+                    <span class="risk-badge" [attr.data-band]="l.riskBand">{{ l.riskLabel }}</span>
+                  }
+                  <small>{{ l.riskExplanation }}</small>
+                </td>
+                <td>
+                  <span>{{ l.assignedPerformer }}</span>
+                  <small>Reviewer: {{ l.requiredReviewer }}</small>
+                </td>
+                <td>
+                  <span class="status-badge" [attr.data-status]="l.reviewStatus">{{
+                    l.reviewStatusLabel
+                  }}</span>
+                  <small>{{ l.accountCount }} accounts / {{ l.procedureCount }} procedures</small>
+                </td>
+                <td class="cell-actions">
+                  <a
+                    matButton="outlined"
+                    class="action-btn"
+                    [routerLink]="['/app/engagements', id(), 'analysis', 'new']"
+                    [queryParams]="{
+                      area: l.auditArea,
+                      line: l.destinationCode,
+                      periodStart: v.basis.periodStart,
+                      periodEnd: v.basis.periodEnd,
+                      revision: v.basis.revision,
+                      returnUrl: currentUrl(),
+                    }"
+                    [attr.aria-label]="'Perform analytical review test for ' + l.destinationCode"
+                  >
+                    AR Test
+                  </a>
+                  <a
+                    matButton="outlined"
+                    class="action-btn"
+                    [routerLink]="['/app/engagements', id(), 'audit-fieldwork']"
+                    [queryParams]="{
+                      area: l.auditArea,
+                      line: l.destinationCode,
+                      returnUrl: currentUrl(),
+                    }"
+                    [attr.aria-label]="'Open audit workprogram for ' + l.destinationCode"
+                  >
+                    Audit Workprogram
+                  </a>
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="10">
+                  No financial position lines match this filter or basis. This does not mean
+                  statement total is zero.
+                </td>
+              </tr>
+            }
+          </tbody>
+          <tfoot>
+            <tr>
+              <th scope="row" colspan="2">
+                {{
+                  positionSummary()?.totalLabel ??
+                    'Assets less liabilities and equity (complete B/S)'
+                }}
+              </th>
+              <td class="number">
+                {{
+                  positionSummary()
+                    ? (positionSummary()!.currentTotal | money)
+                    : (v.total | money)
+                }}<small>Exact {{ positionSummary()?.currentTotal ?? v.total }}</small>
+              </td>
+              <td class="number">
+                {{
+                  positionSummary()?.priorTotal !== null &&
+                  positionSummary()?.priorTotal !== undefined
+                    ? (positionSummary()!.priorTotal | money)
+                    : '—'
+                }}
+              </td>
+              <td class="number">
+                {{
+                  positionSummary()?.varianceTotal !== null &&
+                  positionSummary()?.varianceTotal !== undefined
+                    ? (positionSummary()!.varianceTotal | money)
+                    : '—'
+                }}
+              </td>
+              <td class="number">
+                {{ positionSummary()?.percentageVarianceTotal ?? '—' }}
+              </td>
+              <td colspan="4">
+                <span class="balance-badge" [attr.data-balanced]="v.balances">
+                  {{
+                    v.balances
+                      ? 'Reconciles (assets − claims = profit before closing)'
+                      : 'Unbalanced mapping'
+                  }}
+                </span>
+              </td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </section>
+  }
+  @if (location()?.line && !stale()) {
+    <h2 #contributionsHeading id="statement-contributions-heading" tabindex="-1">
+      Source contributions
+    </h2>
+    <audit-state
+      [loading]="detail.loading()"
+      [error]="detail.error()"
+      label="statement contributions"
+    />
+    @if (currentDetail(); as d) {
+      <div class="statement-line-workspace" [class.with-evidence]="!!location()?.procedure">
+        <section class="panel" aria-label="Exact account contributions">
+          <h3>Statement line {{ d.destinationCode }}</h3>
+          <p>
+            Complete line total {{ d.lineTotal | money }} {{ d.basis.currency }} · Exact
+            {{ d.lineTotal }} · {{ d.accountCount }} accounts
+          </p>
+          <div
+            class="table-scroll"
+            tabindex="0"
+            role="region"
+            aria-label="Contribution table scroll area"
+          >
+            <table aria-label="Source account contributions">
+              <thead>
+                <tr>
+                  <th scope="col">Account</th>
+                  <th scope="col">Name</th>
+                  <th scope="col" class="number">Contribution</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (a of d.accounts; track a.accountCode) {
+                  <tr>
+                    <th scope="row">{{ a.accountCode }}</th>
+                    <td>{{ a.accountName }}</td>
+                    <td class="number">
+                      {{ a.amount | money }}<small>Exact {{ a.amount }}</small>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <nav class="actions" aria-label="Contribution pages">
+            <button
+              matButton
+              (click)="contributionsHeading.focus(); navigate({ accounts: d.page - 1, procedure: null })"
+              [disabled]="d.page === 1 || downloading()"
+            >
+              Previous contributions</button
+            ><span>Page {{ d.page }} of {{ pages(d.accountCount) }}</span>
+            <button
+              matButton
+              (click)="contributionsHeading.focus(); navigate({ accounts: d.page + 1, procedure: null })"
+              [disabled]="d.page >= pages(d.accountCount) || downloading()"
+            >
+              Next contributions
+            </button>
+          </nav>
+          <h3>Relevant audit procedures</h3>
+          <p>
+            Coverage links do not establish performed work, sufficient evidence or a professional
+            conclusion.
+          </p>
+          @for (p of d.procedures; track p.procedureId) {
+            <article class="procedure">
+              <button
+                matButton
+                (click)="navigate({ procedure: p.procedureId })"
+                [attr.aria-label]="'Inspect procedure ' + p.sourceProcedureId"
+                [disabled]="downloading()"
+              >
+                {{ p.sourceProcedureId }} · {{ p.title }}</button
+              ><audit-status [value]="p.status" />
+            </article>
+          } @empty {
+            <p>
+              No matching procedures are available. Evidence coverage is unavailable, not a zero
+              balance.
+            </p>
+          }
+          <nav class="actions" aria-label="Procedure pages">
+            <button
+              matButton
+              (click)="contributionsHeading.focus(); navigate({ procedures: d.procedurePage - 1, procedure: null })"
+              [disabled]="d.procedurePage === 1 || downloading()"
+            >
+              Previous procedures</button
+            ><span
+              >{{ d.procedureCount }} procedures · Page {{ d.procedurePage }} of
+              {{ pages(d.procedureCount) }}</span
+            >
+            <button
+              matButton
+              (click)="contributionsHeading.focus(); navigate({ procedures: d.procedurePage + 1, procedure: null })"
+              [disabled]="d.procedurePage >= pages(d.procedureCount) || downloading()"
+            >
+              Next procedures
+            </button>
+          </nav>
+        </section>
+        @if (location()?.procedure) {
+          <aside class="panel" aria-label="Supporting procedure evidence">
+            <h2>Supporting procedure evidence</h2>
+            <button matButton (click)="navigate({ procedure: null })">
+              Return to statement line
+            </button>
+            <audit-state
+              [loading]="evidence.loading()"
+              [error]="evidence.error()"
+              label="supporting procedure"
+            />
+            @if (currentEvidence(); as e) {
+              @if (e.currentResult; as r) {
+                <h3>Current result revision {{ r.revision }}</h3>
+                <p class="prose">{{ r.workPerformed }}</p>
+                <p class="prose">{{ r.conclusion ?? 'No conclusion recorded.' }}</p>
+              } @else {
+                <p>No performed-work result is available for this procedure.</p>
+              }
+              @for (f of e.evidence; track f.linkId) {
+                <article>
+                  <a [href]="'/api/pbc/uploads/' + f.uploadIntentId + '/download'">{{
+                    f.fileName
+                  }}</a>
+                  <p>
+                    Exact SHA-256 <code>{{ f.contentSha256 }}</code> · Linked {{ f.linkedAt }}
+                  </p>
+                  @if (f.note) {
+                    <p class="prose">{{ f.note }}</p>
+                  }
+                </article>
+              } @empty {
+                <p>
+                  No linked received files are available. This is missing supporting evidence, not
+                  zero contribution.
+                </p>
+              }
+              <a
+                [routerLink]="['/app/engagements', id(), 'audit-fieldwork']"
+                [fragment]="'procedure-' + e.procedureId"
+                >Open controlled fieldwork</a
+              >
+            }
+          </aside>
+        }
+      </div>
+    }
+  }
+  @if (sourceOpen() && !stale()) {
+    <section class="panel" aria-label="Exact source inspection">
+      <h2>Exact source inspection</h2>
+      <audit-tb-source
+        [datasetId]="v.basis.datasetId"
+        [clientId]="v.basis.clientId"
+        [engagementId]="v.basis.engagementId"
+      />
+    </section>
+  }
+}
+<audit-command-message [message]="message()" [failed]="failed()" />
