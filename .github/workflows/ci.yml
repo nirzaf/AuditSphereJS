@@ -2,9 +2,11 @@ name: Build and test
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
+# Pull requests cancel superseded runs. Pushes to main let the running verification finish
+# (GitHub keeps only the newest pending run), so frequent pushes still get a verified commit.
 concurrency:
   group: verify-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   # Every verification job is read-only, installs from the frozen lockfile with the pinned
   # Bun runtime (no dependency cache, per the T016 supply-chain policy), and receives no
