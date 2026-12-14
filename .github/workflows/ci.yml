@@ -118,6 +118,7 @@ jobs:
             apps/api/tests/staff-ui-session.integration.ts
             apps/api/tests/portfolio-ui.integration.ts
             apps/api/tests/workspace-ui.integration.ts
+            apps/api/tests/ui-account.integration.ts
           id: 4
         - files: |
             apps/api/tests/multipart-plugin.integration.ts

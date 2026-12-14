@@ -148,6 +148,7 @@ model User {
   grants                            RoleGrant[]
   sessionRevocations                IdentitySessionRevocation[]
   staffSessions                     StaffSession[]
+  profile                           UserProfile?
   operationRequests                 OperationRequest[]
   practicePeriodTransitions         PracticePeriod[]                      @relation("PracticePeriodTransitionActor")
   practiceTimeCorrections PracticeTimeEntryCorrection[]
@@ -1784,4 +1785,19 @@ model StaffSession {
   createdAt DateTime  @default(now())
 
   @@index([userId, expiresAt])
+}
+
+/// Optional details the signed-in user keeps for themselves (source UserProfile). Full name and
+/// email stay on User because the identity provider supplies them. Keyed by user, as a user
+/// here can belong to several firms.
+model UserProfile {
+  userId       String    @id @db.Uuid
+  user         User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  position     String?   @db.VarChar(120)
+  gender       String?   @db.VarChar(20)
+  dateOfBirth  DateTime? @db.Date
+  mobileNumber String?   @db.VarChar(24)
+  joinedDate   DateTime? @db.Date
+  revision     BigInt    @default(1)
+  updatedAt    DateTime  @db.Timestamptz(6)
 }

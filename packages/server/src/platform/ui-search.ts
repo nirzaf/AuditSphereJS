@@ -1,0 +1,91 @@
+import { readableUiScope, uiDate, uiEngagementStatus, uiServiceRoute } from './ui-scope.js';
+import type { StaffSessionActor } from './staff-session.js';
+
+/**
+ * Bounded staff navigation search for the ported AuditSphere UI (source GlobalSearchQuery).
+ *
+ * Every hit is a record or page the actor can open now. Clients and engagements come from the
+ * same readable scope as the client and engagement pages. Pages are navigation entries; only
+ * pages whose workspaces this application serves are listed, so a hit never leads to a screen
+ * that cannot load. Record kinds the source also searched (PBC requests, leads, invoices,
+ * technical library, workpapers, financial packages, PBC documents, evidence references) join
+ * as their workspaces are served (docs/parity C01).
+ */
+export type GlobalSearchHit = { kind: string; title: string; detail: string; href: string };
+export type GlobalSearchResult = { term: string; hits: GlobalSearchHit[]; truncated: boolean };
+
+export const SEARCH_MINIMUM_TERM_LENGTH = 2;
+export const SEARCH_MAXIMUM_TERM_LENGTH = 100;
+const PER_KIND = 6;
+const CANDIDATES = 25;
+
+/** Source page entries; `served` marks the workspaces this application serves today. */
+const PAGES: readonly { title: string; href: string; keywords: string; served: boolean }[] = [
+  { title: 'Portfolio', href: '/app', keywords: 'home overview dashboard clients', served: true },
+  { title: 'Practice leads', href: '/app/practice/leads', keywords: 'crm opportunities proposals', served: false },
+  { title: 'Commercial settings', href: '/app/practice/commercial-settings', keywords: 'letterhead approval matrix discount quotation', served: false },
+  { title: 'Practice time & tasks', href: '/app/practice/time', keywords: 'timesheet tasks budget', served: false },
+  { title: 'Firm finance', href: '/app/finance', keywords: 'ledger invoices receipts billing', served: false },
+  { title: 'Client accounting workspace', href: '/app/accounting', keywords: 'periods books chart', served: false },
+  { title: 'Accounting evidence queue', href: '/app/accounting/evidence', keywords: 'reconciliation evidence', served: false },
+  { title: 'COA and mappings', href: '/app/accounting/mappings', keywords: 'chart of accounts taxonomy', served: false },
+  { title: 'Adjustment journals', href: '/app/accounting/journals', keywords: 'adjustments aje', served: false },
+  { title: 'Audit differences', href: '/app/accounting/differences', keywords: 'misstatements', served: false },
+  { title: 'Audit file review', href: '/app/accounting/reviews', keywords: 'financial package reviews statements', served: false },
+  { title: 'Period roll-forward', href: '/app/accounting/rollforward', keywords: 'opening balances', served: false },
+  { title: 'Period restatements', href: '/app/accounting/restatements', keywords: 'ias 8', served: false },
+  { title: 'Currency remeasurement', href: '/app/accounting/remeasurement', keywords: 'fx foreign exchange', served: false },
+  { title: 'Group consolidation', href: '/app/consolidation', keywords: 'group eliminations fx translation', served: false },
+  { title: 'Audit program library', href: '/app/audit/library', keywords: 'procedures program', served: false },
+  { title: 'Operations', href: '/app/operations', keywords: 'durable operations worker', served: false },
+  { title: 'Firm administration', href: '/app/administration', keywords: 'users roles access microsoft 365', served: false },
+  { title: 'Project task progress', href: '/app/administration/project-progress', keywords: 'progress tasks', served: false },
+];
+
+/** Matches the source's .NET Trim, which the UI mirrors. */
+export const searchTrim = (value: string) => value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
+
+const period = (start: string, end: string) => !start && !end ? 'Period not set' : `${start} to ${end}`;
+const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
+
+export async function globalSearch(actor: StaffSessionActor, term: string | undefined): Promise<GlobalSearchResult> {
+  let text = searchTrim(term ?? '');
+  if (text.length < SEARCH_MINIMUM_TERM_LENGTH) return { term: text, hits: [], truncated: false };
+  if (text.length > SEARCH_MAXIMUM_TERM_LENGTH) text = text.slice(0, SEARCH_MAXIMUM_TERM_LENGTH);
+  const scope = await readableUiScope(actor);
+  if (!actor.staff || !scope) return { term: text, hits: [], truncated: false };
+  const lowered = text.toLowerCase();
+  const pending: GlobalSearchHit[] = [];
+
+  const clients = new Map<string, { id: string; name: string; status: string }>();
+  for (const e of scope.engagements) clients.set(e.clientId, { id: e.clientId, name: e.clientName, status: e.clientStatus });
+  const clientHits = [...clients.values()].filter(c => c.name.toLowerCase().includes(lowered))
+    .sort((a, b) => compare(a.name, b.name) || compare(a.id, b.id)).slice(0, CANDIDATES);
+  for (const c of clientHits)
+    pending.push({ kind: 'Client', title: c.name, detail: `${c.status === 'ARCHIVED' ? 'Archived client' : 'Client'} · ${c.status}`, href: `/app/clients/${c.id}` });
+
+  const engagementHits = scope.engagements
+    .filter(e => e.clientName.toLowerCase().includes(lowered) || uiServiceRoute(e).toLowerCase().includes(lowered))
+    .sort((a, b) => compare(a.clientName, b.clientName) || compare(uiDate(b.periodEnd), uiDate(a.periodEnd)) || compare(a.id, b.id))
+    .slice(0, CANDIDATES);
+  for (const e of engagementHits)
+    pending.push({
+      kind: 'Engagement', title: `${e.clientName} — ${uiServiceRoute(e).trim() || 'Engagement'}`,
+      detail: `${period(uiDate(e.periodStart), uiDate(e.periodEnd))} · ${uiEngagementStatus(e.state)}`, href: `/app/engagements/${e.id}`,
+    });
+
+  const needle = text.toLowerCase();
+  for (const page of PAGES.filter(p => p.served && (p.title.toLowerCase().includes(needle) || p.keywords.toLowerCase().includes(needle))).slice(0, PER_KIND + 1))
+    pending.push({ kind: 'Page', title: page.title, detail: 'Page', href: page.href });
+
+  const counts = new Map<string, number>();
+  const hits: GlobalSearchHit[] = [];
+  let truncated = false;
+  for (const hit of pending) {
+    const count = counts.get(hit.kind) ?? 0;
+    if (count === PER_KIND) { truncated = true; continue; }
+    counts.set(hit.kind, count + 1);
+    hits.push(hit);
+  }
+  return { term: text, hits, truncated };
+}
