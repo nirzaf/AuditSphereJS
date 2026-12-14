@@ -9,6 +9,7 @@ import {
   commercialClientDirectorySchema, commercialContactCreatedResultSchema, commercialContactListSchema,
   commercialContactSnapshotSchema, commercialLeadCreatedResultSchema, commercialLeadProfileResultSchema,
   commercialLeadAdvanceResultSchema, commercialLeadListSchema,
+  commercialClientDirectoryItemSchema, commercialContactViewSchema, commercialLeadViewSchema,
   createAcceptanceCaseSchema, recordAcceptanceAnswerSchema, clearAcceptanceCaseSchema, createEngagementSchema,
 } from '@auditsphere/contracts';
 import type { PaginationQuery } from '@auditsphere/contracts';
@@ -67,7 +68,7 @@ export class CommercialController {
 
   @Get('directory')
   @ApiOkResponse({ standardSchema: commercialClientDirectorySchema })
-  @SerializeOptions({ schema: commercialClientDirectorySchema })
+  @SerializeOptions({ schema: commercialClientDirectoryItemSchema })
   async directory(@Param('engagementId') engagementId: string) { return listClientDirectory(engagementId); }
   @Post('clients')
   @ApiCreatedResponse({ standardSchema: commercialClientCreatedResultSchema })
@@ -84,7 +85,7 @@ export class CommercialController {
   setParent(@ReqActor() actorId: string, @Param('engagementId') engagementId: string, @Param('id') id: string, @Body({ schema: setClientParentSchema }) body: unknown) { return setClientParent(actorId, engagementId, id, body); }
   @Get('contacts')
   @ApiOkResponse({ standardSchema: commercialContactListSchema })
-  @SerializeOptions({ schema: commercialContactListSchema })
+  @SerializeOptions({ schema: commercialContactViewSchema })
   contacts(@Param('engagementId') engagementId: string) { return listContacts(engagementId); }
   @Post('contacts')
   @ApiCreatedResponse({ standardSchema: commercialContactCreatedResultSchema })
@@ -96,7 +97,7 @@ export class CommercialController {
   routing(@Param('engagementId') engagementId: string, @Param('category') category: Parameters<typeof resolveRecipient>[1]) { return resolveRecipient(engagementId, category); }
   @Get('leads')
   @ApiOkResponse({ standardSchema: commercialLeadListSchema })
-  @SerializeOptions({ schema: commercialLeadListSchema })
+  @SerializeOptions({ schema: commercialLeadViewSchema })
   leads(@Param('engagementId') engagementId: string) { return listLeads(engagementId); }
   @Post('leads')
   @ApiCreatedResponse({ standardSchema: commercialLeadCreatedResultSchema })

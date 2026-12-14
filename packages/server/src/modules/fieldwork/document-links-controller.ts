@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Post, Query, Req, SerializeOptions, StandardSchemaSerializerInterceptor, StandardSchemaValidationPipe, UseGuards, UseInterceptors, UsePipes } from '@nestjs/common';
 import { ApiBearerAuth, ApiCreatedResponse, ApiDefaultResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
-import { apiProblemSchema, documentLinkCreateSchema, documentLinkRevokeSchema, documentLinkResultSchema, documentLinkRevokedSchema, documentLinksQuerySchema, documentLinksSchema } from '@auditsphere/contracts';
+import { apiProblemSchema, documentLinkCreateSchema, documentLinkRevokeSchema, documentLinkResultSchema, documentLinkRevokedSchema, documentLinksQuerySchema, documentLinkSchema, documentLinksSchema } from '@auditsphere/contracts';
 import { InternalGuard } from '../../platform/auth.js';
 import { linkDocument, listDocumentLinks, revokeDocumentLink } from './document-links.js';
 
@@ -10,7 +10,7 @@ import { linkDocument, listDocumentLinks, revokeDocumentLink } from './document-
 export class DocumentLinksController {
   @Get()
   @ApiOkResponse({ standardSchema: documentLinksSchema })
-  @SerializeOptions({ schema: documentLinksSchema })
+  @SerializeOptions({ schema: documentLinkSchema })
   list(@Param('engagementId') engagementId: string, @Req() req: any, @Query({ schema: documentLinksQuerySchema }) query: { targetImportId?: string }) {
     return listDocumentLinks(engagementId, req.actorId, query.targetImportId);
   }
