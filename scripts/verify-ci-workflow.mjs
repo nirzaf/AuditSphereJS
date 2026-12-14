@@ -61,8 +61,8 @@ assert.doesNotMatch(
 
 // The integration matrix shards must reference files that actually exist, so the shard
 // lists cannot silently rot when suites are added or renamed.
-for (const name of ["unit", "e2e"]) assert.match(section(name), /uses: actions\/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce[\s\S]*?node-version-file: \.node-version[\s\S]*?package-manager-cache: false/, "Browser-related test runners must use the pinned Node fallback");
-for (const name of verifyJobs.filter(name => name !== "unit" && name !== "e2e")) assert.doesNotMatch(section(name), /actions\/setup-node/, "Node is reserved for Angular and Playwright test runners");
+for (const name of ["e2e"]) assert.match(section(name), /uses: actions\/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce[\s\S]*?node-version-file: \.node-version[\s\S]*?package-manager-cache: false/, "The Playwright runner must use the pinned Node fallback");
+for (const name of verifyJobs.filter(name => name !== "e2e")) assert.doesNotMatch(section(name), /actions\/setup-node/, "Node is reserved for the Playwright test runner");
 const integration = section("integration");
 const shardFiles = [...integration.matchAll(/^            (\S+\.ts)$/gm)].map((match) => match[1]);
 assert.ok(shardFiles.length >= 30, "Integration must shard the full suite list");

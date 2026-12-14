@@ -14,10 +14,9 @@ const executable = candidates.find(path => {
 });
 if (!executable) throw new Error(`The ${tool} test runner requires Node ${expected}. Set AUDITSPHERE_NODE_BIN to its executable if PATH is managed.`);
 const entrypoints = {
-  angular: ['node_modules/@angular/cli/bin/ng.js', 'test', 'web', '--watch=false'],
   playwright: ['node_modules/@playwright/test/cli.js', 'test'],
 };
-if (!Object.hasOwn(entrypoints, tool)) throw new Error(`Unknown Node-only test runner: ${tool}`);
+if (!Object.hasOwn(entrypoints, tool)) throw new Error(`Unknown Node-only test runner (only playwright runs on Node): ${tool}`);
 const result = spawnSync(executable, [...entrypoints[tool], ...args], { stdio: 'inherit' });
 if (result.error) throw result.error;
 process.exitCode = result.status ?? 1;
