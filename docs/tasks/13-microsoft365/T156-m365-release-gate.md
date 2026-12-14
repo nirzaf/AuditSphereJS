@@ -54,7 +54,7 @@ Use [the compatibility policy](../../guides/02-compatibility-matrix.md) and [the
 
 - [x] Run credentialed nonproduction tests for enabled SharePoint/OneDrive storage and record the selected-folder permission boundary.
 - [x] Exercise token expiry, consent-denied, throttling and unknown provider outcome using deterministic adapter tests. Deleted-item behavior is covered live for both selected drives. Actual tenant permission revocation was not performed.
-- [x] Confirm business modules still depend on platform interfaces, not direct Graph imports; `pnpm verify:affected` runs the boundary checker.
+- [x] Confirm business modules still depend on platform interfaces, not direct Graph imports; `bun --bun run verify:affected` runs the boundary checker.
 - [x] Record disabled optional integrations as `NOT_APPLICABLE` under the T149-approved scope; no untested integration is marked production-ready.
 
 ## Acceptance criteria and required tests
@@ -76,7 +76,7 @@ Fail without a partial successful business state. Keep committed history and evi
 Once [the verification command contract](../01-foundation/T015-commands.md) exists, run the exact task check:
 
 ```bash
-M365_ACCEPTANCE_ENV_FILE=.env.m365.acceptance pnpm verify:task -- T156
+M365_ACCEPTANCE_ENV_FILE=.env.m365.acceptance bun --bun run verify:task -- T156
 ```
 
 The T156 verifier runs the Graph storage unit suite and the credentialed SharePoint/OneDrive acceptance subset; it fails if the designated private environment is absent. It does not revoke or restore tenant permissions. Consent denial, token-cache expiry, throttling and unknown upload outcome are deterministic adapter fault cases, not live tenant permission changes.

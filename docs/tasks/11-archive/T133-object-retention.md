@@ -67,7 +67,7 @@ Object-retention actions may be irreversible. Test with approved disposable obje
 Once [the verification command contract](../01-foundation/T015-commands.md) exists, run the exact task check:
 
 ```bash
-pnpm verify:task -- T133
+bun --bun run verify:task -- T133
 ```
 
 Before that script exists, record the actual available compile/test/review commands instead. The command above is a **target repository script to implement**, not a claim that an application is included in this ZIP. A verification run must not pass with zero intended tests.

@@ -93,11 +93,11 @@ Process and evidence:
 
 ## Traps
 
-- `bun --bun run verify:task` has no fallback. An ID absent from the recipe map in `scripts/verify-task.mjs` throws `Task T### has no recorded verification recipe. It cannot be verified.` Implementing a task means adding its recipe in the same change, and it must run through pnpm.
+- `bun --bun run verify:task` has no fallback. An ID absent from the recipe map in `scripts/verify-task.mjs` throws `Task T### has no recorded verification recipe. It cannot be verified.` Implementing a task means adding its recipe in the same change, and it must run through Bun.
 - Cross-module access is permitted only through `../<module>/public.js` (`scripts/check-boundaries.mjs`). `commercial` and `practice` already have a `public.ts`; add exports there rather than importing implementation files. `fieldwork`, `governance` and `reporting` have none yet — create it in the same change that first needs it. Browser code may import nothing matching `@auditsphere/server`, `@prisma/` or `packages/server`.
 - Health routes are excluded from the `api/v1` global prefix: `/health`, `/health/live`, `/health/ready`. Everything else is `/api/v1/...`, `/api/docs` exists only outside production, and Angular emits to `dist/web/browser` (what CI packages). `dev:web` proxies `/api`, so browser code uses relative paths.
 - `docs/evidence/<T###>/` and `docs/benchmarks-local.json` are measured history. Append; never overwrite a prior result or reuse an older pass on a new build.
-- Bun 1.4.5 is pinned by `engines` and `packageManager`. Node 26.14.0 LTS is the narrow tooling fallback pinned in `.node-version`. No new package without `docs/guides/02-compatibility-matrix.md` and `docs/guides/03-library-register.md` review.
+- Bun 1.4.5 is pinned by `engines` and `packageManager`. Node 26.15.0 LTS is the narrow tooling fallback pinned in `.node-version`, used only for the Angular Vitest runner and the Playwright CLI. No new package without `docs/guides/02-compatibility-matrix.md` and `docs/guides/03-library-register.md` review.
 - Docker socket and `host.docker.internal` failures on Windows: `docs/runbooks/docker-windows-sockets.md`.
 
 - The execution ledger can lag the code. Before trusting a status, check `git log -- docs/evidence/<T###>` and the task's remaining-work entry. T045, T049 and T079 were implemented on 2026-10-08 while still listed NOT_STARTED.

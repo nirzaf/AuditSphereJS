@@ -15,7 +15,7 @@ The repository already has most layers. This pack adds only what is missing or w
 | 3 | Architecture | `docs/guides/04-architecture-contract.md`, module READMEs `packages/server/src/modules/*/README.md` | Corrections applied in `653fdcb` (pack file removed) (`docs/architecture/ARCHITECTURE.md` is stale) |
 | 4 | Decisions | `docs/decisions/register.json` (D01–D12, all approved defaults), `docs/adr/0001-rustfs.md` | New open decisions DN-01…DN-13 in [02-decisions-needed.md](02-decisions-needed.md) |
 | 5 | Data model | `prisma/schema.prisma`, `prisma/migrations/` | — (executable; read the model you change) |
-| 6 | API contract | `packages/contracts/src/index.ts`, `packages/contracts/openapi.json`, `pnpm contracts:check` | — |
+| 6 | API contract | `packages/contracts/src/index.ts`, `packages/contracts/openapi.json`, `bun --bun run contracts:check` | — |
 | 7 | Non-functional requirements | `docs/guides/12-performance-and-recovery-targets.md` (targets "approval pending") | Proposed numbers to approve in [03-nfr-targets.md](03-nfr-targets.md) |
 | 8 | Agent manual | `AGENTS.md` (root), `docs/AGENTS.md` | Exact corrections applied in `653fdcb` (pack file removed) |
 | 9 | Test strategy / Definition of Done | `docs/guides/07-testing-and-invariants.md`, DoD in `AGENTS.md` | Additions for remaining work in [07-definition-of-done-additions.md](07-definition-of-done-additions.md) |

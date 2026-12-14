@@ -16,7 +16,7 @@ to be recorded as a decision instead of silently rewriting the source requiremen
 
 1. The implementation architecture for this migration is NestJS + Fastify + Angular + PostgreSQL,
    as already established in `docs/guides/04-architecture-contract.md`.
-2. The preserved requirement bytes are not edited to match. `pnpm verify:task -- T001` asserts
+2. The preserved requirement bytes are not edited to match. `bun --bun run verify:task -- T001` asserts
    `docs/requirements/CURRENT.md` is byte-identical to `docs/sources/requirements-current.md`,
    so rewriting the header would break the baseline gate and destroy source evidence.
 3. Source Razor components are a behavioral reference. Workflows, permissions, precision,

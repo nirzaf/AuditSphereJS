@@ -4,7 +4,7 @@
 
 ## Rule for removing a preparation form
 
-A preparation form may be replaced only in the same reviewed task change that delivers its server-backed workflow. The owning task must persist the canonical records listed below, enforce engagement/firm scope and role authorization in the domain service, use optimistic versions and audit append-only decisions, expose the matching contract and UI, add a `pnpm verify:task -- T###` recipe, and pass the affected checks. A connected screen must render server state as authoritative and must not claim a mutation succeeded until the server confirms it.
+A preparation form may be replaced only in the same reviewed task change that delivers its server-backed workflow. The owning task must persist the canonical records listed below, enforce engagement/firm scope and role authorization in the domain service, use optimistic versions and audit append-only decisions, expose the matching contract and UI, add a `bun --bun run verify:task -- T###` recipe, and pass the affected checks. A connected screen must render server state as authoritative and must not claim a mutation succeeded until the server confirms it.
 
 Until those conditions pass review, keep the visible “Session-only preparation; persistence and execution pending” label. Drafts must stay in browser memory or explicitly session-scoped client state; they must not call mutating APIs, send communications, create approvals, bill, sign, release or archive. Never remove the label merely because the form looks complete.
 

@@ -53,7 +53,7 @@ Use [the compatibility policy](../../guides/02-compatibility-matrix.md) and [the
 - [ ] **AC2:** The web dependency graph cannot import packages/server or Prisma.
 - [ ] **AC3:** Exact direct dependency pins and packageManager are present.
 
-Run pnpm typecheck, affected builds and the task-specific smoke tests; prove generated/compiled runtime works.
+Run bun --bun run typecheck, affected builds and the task-specific smoke tests; prove generated/compiled runtime works.
 
 Test both the successful change and the denied/failure path. Keep the test set proportional to the task; use the actual PostgreSQL engine for financial constraints, locking and concurrent-write claims.
 
@@ -66,7 +66,7 @@ Fail without a partial successful business state. Keep committed history and evi
 Once [the verification command contract](T015-commands.md) exists, run the exact task check:
 
 ```bash
-pnpm verify:task -- T007
+bun --bun run verify:task -- T007
 ```
 
 Before that script exists, record the actual available compile/test/review commands instead. The command above is a **target repository script to implement**, not a claim that an application is included in this ZIP. A verification run must not pass with zero intended tests.

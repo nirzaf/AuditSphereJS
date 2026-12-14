@@ -95,7 +95,7 @@ For live T036 acceptance, use the existing nonproduction SharePoint site and cre
 
 ```powershell
 $env:M365_ACCEPTANCE_ENV_FILE = '.env.m365.acceptance'
-pnpm test:m365:template-assets:live
+bun --bun run test:m365:template-assets:live
 ```
 
 The test writes redacted evidence under the ignored `test-results/m365-live/` directory. Do not commit the private environment file or provider tokens. Record only the drive/folder IDs and permission scope in [the current tenant inventory](current-tenant.md), plus the dated test evidence; no signature artwork or client content belongs in this acceptance folder.

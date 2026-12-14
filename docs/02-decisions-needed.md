@@ -162,7 +162,7 @@ Format: context → options → recommendation (engineering view only) → block
 
 Under the repository owner's existing delegation of implementation defaults to Codex, and the user's request to resolve the blockers, the following defaults are recorded in `docs/decisions/register.json`:
 
-- **D26 — Task verification recipes.** Every remaining task requires a non-empty `pnpm verify:task -- T###` recipe before closure. Applied in `docs/07-definition-of-done-additions.md`.
+- **D26 — Task verification recipes.** Every remaining task requires a non-empty `bun --bun run verify:task -- T###` recipe before closure. Applied in `docs/07-definition-of-done-additions.md`.
 - **D27 — Practice phase set.** Time entries may use `PLANNING`, `FIELDWORK`, `REVIEW` or `REPORTING`. This confirms the already-deployed T140 check constraint. T140 is still IN_REVIEW and its UI is still pending.
 - **D28 — Proposal acceptance credential.** Expiry is seven calendar days. A reissued token is single-use and audit-logged for the same still-presented revision; any revision or terms change requires a new presentation.
 - **D29 — Workbook worker timeout.** Use 60 seconds as a provisional kill ceiling. T045 requires same-fixture measurement on the target deployment image before final acceptance; no target image is selected because production deployment was not requested.

@@ -36,4 +36,4 @@ This index lists every item that is blocked, and what each block needs before wo
 2. Evidence is append-only under `docs/evidence/<T###>/`. Add a new section; never overwrite a prior result.
 3. Do not edit `docs/requirements/CURRENT.md`.
 4. Money is decimal (`Decimal6`), never JavaScript arithmetic.
-5. Each task needs a `pnpm verify:task -- T###` recipe, and `pnpm verify:affected` must pass before a change is committed.
+5. Each task needs a `bun --bun run verify:task -- T###` recipe, and `bun --bun run verify:affected` must pass before a change is committed.

@@ -1,6 +1,6 @@
 # AuditSphereJS — Roadmap for the remaining 114 tasks
 
-**Status: PROPOSED.** Built from the dependency table in `docs/guides/01-execution-order.md` and the verified statuses in `00-index.md`. Every milestone ends with `main` building, `pnpm verify:all` passing and the ledger updated. Dates are the owner's to set.
+**Status: PROPOSED.** Built from the dependency table in `docs/guides/01-execution-order.md` and the verified statuses in `00-index.md`. Every milestone ends with `main` building, `bun --bun run verify:all` passing and the ledger updated. Dates are the owner's to set.
 
 ## 1. The shape of the remaining work
 

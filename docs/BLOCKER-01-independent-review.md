@@ -22,7 +22,7 @@ The rule in `AGENTS.md` and the ledger is that an implementer sets IN_REVIEW at 
 
 1. **Assign reviewers.** The owner names one reviewer per task. The reviewer must not be the implementer.
 2. **Read the card, not the handoff.** Read the task card's acceptance criteria and its `CURRENT.md` line ranges. The handoff in `docs/evidence/<T###>/handoff.md` is a claim to check, not proof.
-3. **Re-run the recorded checks.** Run `pnpm verify:task -- T###` and `pnpm verify:affected`. Record the exact output.
+3. **Re-run the recorded checks.** Run `bun --bun run verify:task -- T###` and `bun --bun run verify:affected`. Record the exact output.
 4. **Check the code against each acceptance criterion.** Pay particular attention to:
    - authority and scope on every protected mutation;
    - append-only audit and posted journals (never updated or deleted);

@@ -6,21 +6,21 @@ This is the command contract the foundation tasks were to implement. The reposit
 
 | Command | Contract |
 | :--- | :--- |
-| `pnpm install --frozen-lockfile` | Install the reviewed exact dependency graph under approved script/peer policies. |
-| `pnpm dev` | Start API/web/worker development, using already running isolated data services. |
-| `pnpm build` | Build shared packages and all three application artifacts in dependency order. |
-| `pnpm typecheck` | Separate strict server and Angular-supported checks; never rely only on SWC. |
-| `pnpm lint` | Include browser/server and private-module boundary checks. |
-| `pnpm test:unit` | Pure domain/calculation and supported component tests. |
-| `pnpm test:integration` | Real PostgreSQL/Redis/storage contract and compiled API tests. |
-| `pnpm test:e2e` | Selected role-separated browser journeys in isolated test environment. |
-| `pnpm verify:task -- T049` | Run the tests/checks assigned to that task plus affected compile/contract checks. |
-| `pnpm verify:all` | Run the full mandatory test/build/security/check suite for a release candidate. |
-| `pnpm contracts:generate` | Produce OpenAPI and the single selected browser contract/client surface. |
-| `pnpm contracts:check` | Fail when committed generated artifacts drift from canonical schemas. |
-| `pnpm db:migrate` | Implements the disposable-test intent of `db:migrate:test`, which is **not implemented as a separate command**: it deploys migrations to the single `DATABASE_URL` target, so run it only against the local compose stack. |
-| `pnpm db:seed` | Implements the intent of `db:seed:test`, which is **not implemented as a separate command**: it writes one clearly labelled development fixture into the current target only. |
-| `pnpm dependencies:check` | Record current support/engine/peer/advisory/license results and unresolved issues. |
+| `bun install --frozen-lockfile` | Install the reviewed exact dependency graph under approved script/peer policies. |
+| `bun --bun run dev` | Start API/web/worker development, using already running isolated data services. |
+| `bun --bun run build` | Build shared packages and all three application artifacts in dependency order. |
+| `bun --bun run typecheck` | Separate strict server and Angular-supported checks; never rely only on SWC. |
+| `bun --bun run lint` | Include browser/server and private-module boundary checks. |
+| `bun --bun run test:unit` | Pure domain/calculation and supported component tests. |
+| `bun --bun run test:integration` | Real PostgreSQL/Redis/storage contract and compiled API tests. |
+| `bun --bun run test:e2e` | Selected role-separated browser journeys in isolated test environment. |
+| `bun --bun run verify:task -- T049` | Run the tests/checks assigned to that task plus affected compile/contract checks. |
+| `bun --bun run verify:all` | Run the full mandatory test/build/security/check suite for a release candidate. |
+| `bun --bun run contracts:generate` | Produce OpenAPI and the single selected browser contract/client surface. |
+| `bun --bun run contracts:check` | Fail when committed generated artifacts drift from canonical schemas. |
+| `bun --bun run db:migrate` | Implements the disposable-test intent of `db:migrate:test`, which is **not implemented as a separate command**: it deploys migrations to the single `DATABASE_URL` target, so run it only against the local compose stack. |
+| `bun --bun run db:seed` | Implements the intent of `db:seed:test`, which is **not implemented as a separate command**: it writes one clearly labelled development fixture into the current target only. |
+| `bun --bun run dependencies:check` | Record current support/engine/peer/advisory/license results and unresolved issues. |
 
 Production migration, reset, seeding and cutover are not implicit parts of these commands. Require explicit environment safeguards and authorization for data-changing production operations. Do not ship a command that guesses a production connection from defaults.
 
