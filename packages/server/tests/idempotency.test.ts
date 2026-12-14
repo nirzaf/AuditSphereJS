@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { normalizedRequestHash } from '../src/platform/idempotency.js';
 
 describe('normalized operation request hashes', () => {

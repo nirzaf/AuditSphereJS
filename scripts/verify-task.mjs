@@ -107,13 +107,13 @@ for (const step of tasks[id]) {
     continue;
   }
   if (step === 'ci-workflow' || step === 'install-policy') {
-    const script = step === 'ci-workflow' ? 'verify-ci-workflow.mjs' : 'verify-pnpm-install-policy.mjs';
+    const script = step === 'ci-workflow' ? 'verify-ci-workflow.mjs' : 'verify-bun-install-policy.mjs';
     const result = spawnSync(process.execPath, [`scripts/${script}`], { stdio: 'inherit' });
     if (result.status !== 0) process.exit(result.status || 1);
     continue;
   }
   if (step === 'proposal-acceptance') {
-    const result = spawnSync(process.execPath, ['--import', 'tsx', '--test', 'apps/api/tests/proposal-acceptance.integration.ts'], { stdio: 'inherit' });
+    const result = spawnSync(process.execPath, ['scripts/run-bun-tests.mjs', '--integration', 'apps/api/tests/proposal-acceptance.integration.ts'], { stdio: 'inherit' });
     if (result.status !== 0) process.exit(result.status || 1);
     continue;
   }
@@ -136,12 +136,12 @@ for (const step of tasks[id]) {
     continue;
   }
   if (step === 'tb-fixture-scope') {
-    const result = spawnSync(process.execPath, ['--import', 'tsx', '--test', 'tests/tb-fixtures.integration.ts'], { stdio: 'inherit' });
+    const result = spawnSync(process.execPath, ['scripts/run-bun-tests.mjs', '--integration', 'tests/tb-fixtures.integration.ts'], { stdio: 'inherit' });
     if (result.status !== 0) process.exit(result.status || 1);
     continue;
   }
   if (step === 'pdf-render-runtime') {
-    const result = spawnSync('docker', ['run', '--rm', '--network', 'none', '--read-only', '--tmpfs', '/tmp:rw,nosuid,nodev,size=64m', '--tmpfs', '/home/node/.cache:rw,nosuid,nodev,size=32m', '--pids-limit=128', '--memory=1g', '--cpus=1', '--cap-drop=ALL', '--security-opt=no-new-privileges', '--security-opt', 'seccomp=config/seccomp-chromium.json', 'auditsphere-local:compatibility', 'node', 'scripts/pdf-render-smoke.mjs'], { stdio: 'inherit' });
+    const result = spawnSync('docker', ['run', '--rm', '--network', 'none', '--read-only', '--tmpfs', '/tmp:rw,nosuid,nodev,size=64m', '--tmpfs', '/home/bun/.cache:rw,nosuid,nodev,size=32m', '--pids-limit=128', '--memory=1g', '--cpus=1', '--cap-drop=ALL', '--security-opt=no-new-privileges', '--security-opt', 'seccomp=config/seccomp-chromium.json', 'auditsphere-local:compatibility', 'bun', 'scripts/pdf-render-smoke.mjs'], { stdio: 'inherit' });
     if (result.status !== 0) process.exit(result.status || 1);
     continue;
   }
@@ -161,10 +161,7 @@ for (const step of tasks[id]) {
     continue;
   }
   if (step === 'm365-storage-live') {
-    const executable = process.env.npm_execpath;
-    if (!executable) throw new Error('Run task verification through pnpm verify:task');
-    const javascript = /\.(?:c?js|mjs)$/i.test(executable);
-    const result = spawnSync(javascript ? process.execPath : executable, javascript ? [executable, 'test:m365:storage:live'] : ['test:m365:storage:live'], { stdio: 'inherit' });
+    const result = spawnSync(process.execPath, ['--bun', 'run', 'test:m365:storage:live'], { stdio: 'inherit' });
     if (result.status !== 0) process.exit(result.status || 1);
     continue;
   }
@@ -173,11 +170,10 @@ for (const step of tasks[id]) {
   const integration = { 'api-contracts': 'apps/api/tests/contracts.integration.ts', 'practice-time-entries': 'tests/practice-time-entries.integration.ts', 'trial-balance-staging': 'tests/tb-staging.integration.ts', 'trial-balance-validation': 'tests/tb-validation-progress.integration.ts', 'trial-balance-workbook-import': 'tests/xlsx-import.integration.ts', 'tb-batch-mapping': 'tests/tb-batch-mapping.integration.ts', 'tb-statement-summary': 'tests/tb-statement-summary.integration.ts', 'tb-validation-rules': 'tests/tb-validation.integration.ts', 'tb-statutory-period': 'tests/tb-statutory-period.integration.ts', 'tb-finalize-versions': 'tests/tb-finalize-versions.integration.ts', 'tb-supersession': 'tests/tb-supersession.integration.ts', 'multipart-plugin': 'apps/api/tests/multipart-plugin.integration.ts', 'clamav-real': 'tests/clamav.integration.ts', 'pdf-inspection': 'packages/server/tests/pdf-inspection.integration.ts', 'pdf-renderer': 'packages/server/tests/pdf-renderer.integration.ts', 'document-templates': 'tests/document-templates.integration.ts', 'document-upload': 'apps/api/tests/document-upload.integration.ts', 'xlsx-document-upload': 'tests/xlsx-document-upload.integration.ts', 'document-download': 'apps/api/tests/document-download.integration.ts', 'clock-runtime': 'tests/foundation.integration.ts', 'database-version': 'tests/database.integration.ts', 'local-services': 'tests/local-services.integration.ts', 'rustfs-isolation': 'packages/server/tests/rustfs-isolation.integration.ts', 'unit-of-work': 'tests/unit-of-work.integration.ts', 'audit-chain': 'tests/audit-chain.integration.ts', 'audit-write': 'tests/audit-write.integration.ts', 'audit-read': 'apps/api/tests/audit-read.integration.ts', 'idempotency-postgres': 'tests/idempotency.integration.ts', 'outbox-reconciliation': 'tests/outbox.integration.ts', scheduler: 'tests/scheduler.integration.ts', 'queue-runtime': 'tests/queue-runtime.integration.ts', 'edit-leases': 'apps/api/tests/edit-leases.integration.ts', notifications: 'tests/notifications.integration.ts', realtime: 'apps/api/tests/realtime.integration.ts', authorization: 'tests/authorization.integration.ts', 'commercial-onboarding': 'tests/commercial-onboarding.integration.ts', 'billing-gates': 'tests/billing-gates.integration.ts', 'commercial-crm': 'tests/commercial-crm.integration.ts', risk: 'tests/risk.integration.ts', lifecycle: 'tests/lifecycle.integration.ts', 'materiality-persistence': 'tests/materiality-persistence.integration.ts', 'review-notes': 'tests/review-notes.integration.ts', adjustments: 'tests/adjustments.integration.ts', 'practice-ledger': 'tests/practice-ledger.integration.ts', 'practice-expense-receipts': 'tests/practice-expense-receipts.integration.ts', 'practice-trial-balance': 'tests/practice-trial-balance.integration.ts', 'practice-profit-loss': 'tests/practice-profit-loss.integration.ts', 'practice-rates': 'tests/practice-rates.integration.ts', 'practice-rates-api': 'apps/api/tests/practice-rates-api.integration.ts', taxonomy: 'tests/taxonomy.integration.ts', 'scope-database': 'tests/database.integration.ts', 'scope-repository': 'tests/repository.integration.ts', 'document-version': 'tests/document-version.integration.ts', 'scope-authorization': 'tests/authorization.integration.ts', 'scope-boundary': 'apps/api/tests/auth-boundary.integration.ts', 'identity-boundary': 'apps/api/tests/auth-boundary.integration.ts', 'identity-session': 'packages/server/tests/session-revocation.integration.ts', 'identity-map': 'tests/identity-mapping.integration.ts', 'portal-auth': 'apps/api/tests/portal-auth.integration.ts', 'security-boundary': 'apps/api/tests/security-hardening.integration.ts', 'team-access': 'tests/staff-access.integration.ts', 'acceptance-cases': 'tests/acceptance-cases.integration.ts' }[step];
   if (integration && !existsSync(integration)) throw new Error(`Missing intended test: ${integration}`);
   if (path && !existsSync(path)) throw new Error(`Missing intended test: ${path}`);
-  const args = integration ? ['exec', 'node', '--import', 'tsx', '--test', integration] : path ? ['exec', 'vitest', 'run', path] : [step];
-  const executable = process.env.npm_execpath;
-  if (!executable) throw new Error('Run task verification through pnpm verify:task');
-  const javascript = /\.(?:c?js|mjs)$/i.test(executable);
-  const result = spawnSync(javascript ? process.execPath : executable, javascript ? [executable, ...args] : args, { stdio: 'inherit' });
+  const args = integration ? ['scripts/run-bun-tests.mjs', '--integration', integration]
+    : path ? ['scripts/run-bun-tests.mjs', path] : step === 'audit'
+      ? ['audit', '--audit-level=moderate'] : ['--bun', 'run', step];
+  const result = spawnSync(process.execPath, args, { stdio: 'inherit' });
   if (result.status !== 0) process.exit(result.status || 1);
 }
 console.log(`${id}: recorded checks passed; acceptance review and live-provider evidence are separate.`);

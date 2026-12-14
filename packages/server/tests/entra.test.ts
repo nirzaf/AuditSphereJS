@@ -1,4 +1,4 @@
-import { it, expect } from 'vitest';
+import { it, expect } from 'bun:test';
 import { generateKeyPair, SignJWT, createLocalJWKSet, exportJWK } from 'jose';
 import { EntraIdentity } from '../src/platform/entra.js';
 const tenantId = '11111111-1111-4111-8111-111111111111';

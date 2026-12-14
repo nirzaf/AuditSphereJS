@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect } from 'bun:test';
 import { mappingSchema } from '@auditsphere/contracts';
 
 // The mapping contract no longer hard-codes the seven labels. The approved taxonomy decides which codes are valid

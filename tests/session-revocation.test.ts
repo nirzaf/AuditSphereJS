@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { sessionRevocationCutoff, wasSessionRevoked } from '../packages/server/src/platform/session-revocation.js';
 
 describe('Entra session revocation cutoff', () => {

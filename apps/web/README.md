@@ -16,4 +16,4 @@ Preparation-only forms never submit business commands. Their drafts are kept in 
 
 Angular 22 guidance comes from the pinned CLI MCP (`node scripts/angular-mcp.mjs`). The new component uses default standalone/OnPush, signal inputs/state, native control flow and typed FormRecord controls. The dynamic metadata form uses stable reactive forms; migration to Signal Forms, full AXE coverage and decomposition of the legacy Workspace/Practice components remain open.
 
-Run `pnpm verify:affected`, `pnpm exec ng test web --watch=false` and affected Playwright cases. The test runner explicitly resolves web-owned packages from this package, so shared chunks do not depend on accidental root hoisting. UI tests with intercepted APIs do not establish live provider or business acceptance.
+Run `bun --bun run verify:affected`, `bun --bun run ng test web --watch=false` and affected Playwright cases. The test runner explicitly resolves web-owned packages from this package, so shared chunks do not depend on accidental root hoisting. UI tests with intercepted APIs do not establish live provider or business acceptance.

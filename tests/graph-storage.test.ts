@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, spyOn } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { GraphStorage, configuredGraphStorage, decodeGraphReference } from '../packages/server/src/platform/graph-storage.js';
@@ -179,7 +179,7 @@ describe('Graph evidence storage', () => {
 
   it('requests a fresh token after the cached access token enters its expiry window', async () => {
     const now = 1_800_000_000_000;
-    const systemClock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    const systemClock = spyOn(Date, 'now').mockReturnValue(now);
     let tokenRequests = 0;
     const request = (async (url) => {
       if (String(url).includes('/token')) {

@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { it, expect, vi } from 'vitest';
+import { it, expect, mock } from 'bun:test';
 import { readFile } from 'node:fs/promises';
 import { readConfiguration } from '../packages/server/src/platform/config.js';
 
@@ -39,7 +39,7 @@ it('does not acquire a Graph token when local nonproduction storage is selected'
       S3_ACCESS_KEY: 'test-key', S3_SECRET_KEY: 'test-secret', S3_BUCKET: 'policy-test',
       M365_TENANT_ID: 'tenant', M365_CLIENT_ID: 'client', M365_CLIENT_SECRET: 'secret',
     });
-    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+    globalThis.fetch = mock(async (input: RequestInfo | URL) => {
       requests.push(String(input));
       throw new Error('unexpected outbound fetch');
     }) as typeof fetch;

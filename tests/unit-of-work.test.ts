@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect } from 'bun:test';
 import { isRetryableConflict, backoffDelay } from '@auditsphere/server';
 
 describe('retryable-conflict classification (T024)', () => {

@@ -5,7 +5,7 @@
 // fixtures and reports, per case, whether the destination agrees. Fixtures whose capability has no
 // destination implementation are reported as "destination-absent" rather than silently skipped.
 //
-// Usage: node scripts/migration/differential.mjs   (requires a prior pnpm build:server)
+// Usage: bun scripts/migration/differential.mjs   (requires a prior bun --bun run build:server)
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import path from 'node:path';

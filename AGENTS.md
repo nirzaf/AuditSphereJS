@@ -1,6 +1,6 @@
 # AuditSphereJS — agent entry point
 
-NestJS 12 + Fastify 5 modular monolith, Angular 22 standalone SPA, one PostgreSQL 18 business database behind Prisma 7, one API process and one BullMQ worker, in a single pnpm workspace. Delivery is driven by the preserved v2.1 CURRENT requirements and the 171-task pack under `docs/tasks/`. This file is the index; depth lives in `docs/guides/`.
+NestJS 12 + Fastify 5 modular monolith, Angular 22 standalone SPA, one PostgreSQL 18 business database behind Prisma 7, one API process and one BullMQ worker, in a single Bun workspace. Delivery is driven by the preserved v2.1 CURRENT requirements and the 171-task pack under `docs/tasks/`. This file is the index; depth lives in `docs/guides/`.
 
 ## Read in this order
 
@@ -12,7 +12,7 @@ NestJS 12 + Fastify 5 modular monolith, Angular 22 standalone SPA, one PostgreSQ
 6. [docs/decisions/register.json](docs/decisions/register.json) — applicable decisions; recorded user decisions outrank earlier pending defaults.
 7. [docs/guides/13-execution-ledger.md](docs/guides/13-execution-ledger.md) — task-by-task status, updated only after review.
 
-Token budget: quote the `CURRENT.md` line ranges the task cites instead of loading the whole 41 KB file. Never edit `docs/requirements/CURRENT.md`; `pnpm verify:task -- T001` byte-compares it with `docs/sources/requirements-current.md`.
+Token budget: quote the `CURRENT.md` line ranges the task cites instead of loading the whole 41 KB file. Never edit `docs/requirements/CURRENT.md`; `bun --bun run verify:task -- T001` byte-compares it with `docs/sources/requirements-current.md`.
 
 ## Where things live
 
@@ -24,7 +24,7 @@ Token budget: quote the `CURRENT.md` line ranges the task cites instead of loadi
 | `packages/server/src/modules/<module>/` | Domain services plus `*-controller.ts` for `commercial`, `governance`, `fieldwork`, `reporting`, `practice`. |
 | `packages/server/src/platform/` | Shared mechanisms: money, clock, unit of work, auth/authz, audit chain, leases, storage, repository, config, db, runtime. Flat files, not the nested `platform/<area>/` folders the guide 04 sketch shows. |
 | `packages/server/src/worker.ts` | Outbox relay, queue consumer and import parsing behavior. |
-| `packages/server/src/generated/prisma/` | Generated client and model types. Regenerate with `pnpm db:generate`; never hand-edit. |
+| `packages/server/src/generated/prisma/` | Generated client and model types. Regenerate with `bun --bun run db:generate`; never hand-edit. |
 | `packages/contracts/src/` | Browser-safe transport schemas, enums and generated types, including lifecycle commands. |
 | `prisma/schema.prisma`, `prisma/migrations/` | Business truth and one ordered, reviewed migration history. |
 | `tests/`, `scripts/`, `docs/` | Suites; boundary/verification/contract/compatibility tooling; requirements, guides, decisions, evidence, runbooks. |
@@ -36,33 +36,33 @@ There is no `infra/` directory. `Dockerfile`, `docker-compose.yml`, `.env.exampl
 Bootstrap in order; compose refuses to start without generated credentials.
 
 ```
-pnpm install --frozen-lockfile
-pnpm setup:local      # writes ignored .env, prints nothing
-pnpm infra:up         # postgres, redis (AOF/noeviction), rustfs
-pnpm db:generate && pnpm db:migrate && pnpm db:roles && pnpm db:seed
-pnpm dev              # api :3000, web :4200 proxying /api, worker
+bun install --frozen-lockfile --ignore-scripts
+bun --bun run setup:local      # writes ignored .env, prints nothing
+bun --bun run infra:up         # postgres, redis (AOF/noeviction), rustfs
+bun --bun run db:generate && bun --bun run db:migrate && bun --bun run db:roles && bun --bun run db:seed
+bun --bun run dev              # api :3000, web :4200 proxying /api, worker
 ```
 
 | Command | Use |
 | :--- | :--- |
-| `pnpm verify:affected` | Boundaries, typecheck, unit tests. Minimum before handing work back. |
-| `pnpm verify:all` | Lint, typecheck, unit, integration, e2e. Release-candidate scope. |
-| `pnpm verify:task -- T###` | The recorded checks for one task. |
-| `pnpm lint`, `pnpm boundaries`, `pnpm build`, `pnpm build:server`, `pnpm typecheck` | ESLint, import rules, server `tsc -b` and the Angular production build. |
-| `pnpm contracts:generate`, `pnpm openapi:generate`, `pnpm contracts:check` | Canonical Zod JSON Schemas; OpenAPI generation requires a fresh `pnpm build:server`; contract check fails on schema or OpenAPI drift. |
-| `pnpm dependencies:check` | Advisory, engine, peer and license evidence. |
-| `pnpm build:linux`, `smoke:linux` | Source-fingerprinted compatibility image and its runtime smoke. |
-| `pnpm migration:inventory`, `migration:parity`, `migration:differential` | Legacy-finance parity harness under `docs/migration/`. |
+| `bun --bun run verify:affected` | Boundaries, typecheck, unit tests. Minimum before handing work back. |
+| `bun --bun run verify:all` | Lint, typecheck, unit, integration, e2e. Release-candidate scope. |
+| `bun --bun run verify:task -- T###` | The recorded checks for one task. |
+| `bun --bun run lint`, `bun --bun run boundaries`, `bun --bun run build`, `bun --bun run build:server`, `bun --bun run typecheck` | ESLint, import rules, server `tsc -b` and the Angular production build. |
+| `bun --bun run contracts:generate`, `bun --bun run openapi:generate`, `bun --bun run contracts:check` | Canonical Zod JSON Schemas; OpenAPI generation requires a fresh `bun --bun run build:server`; contract check fails on schema or OpenAPI drift. |
+| `bun --bun run dependencies:check` | Advisory, engine, peer and license evidence. |
+| `bun --bun run build:linux`, `smoke:linux` | Source-fingerprinted compatibility image and its runtime smoke. |
+| `bun --bun run migration:inventory`, `migration:parity`, `migration:differential` | Legacy-finance parity harness under `docs/migration/`. |
 
 ## Which runner picks up which file
 
 | Runner | Scope |
 | :--- | :--- |
-| Vitest (`pnpm test`, `test:unit`) | Only `tests/**/*.test.{ts,mjs}`, `apps/api/tests/**/*.test.ts`, `packages/server/tests/**/*.test.ts` per `vitest.config.ts`. |
+| Bun test (`bun --bun run test`, `test:unit`) | Only `tests/**/*.test.{ts,mjs}`, `apps/api/tests/**/*.test.ts`, `packages/server/tests/**/*.test.ts` via `scripts/run-bun-tests.mjs`. |
 | `ng test web` | `apps/web/src/*.spec.ts` through `@angular/build:unit-test`. |
-| `node --import tsx --test` | The explicit `.integration.ts` list in `package.json`'s `test:integration`. Needs Docker for Testcontainers PostgreSQL. |
-| Playwright (`pnpm test:e2e`) | `tests/e2e` against `http://127.0.0.1:4200`; live journeys self-skip without `RUN_LIVE_E2E=1`. |
-| `pnpm test:m365:storage:live` | `tests/live/m365-storage.acceptance.ts`; real tenant credentials and never part of CI. |
+| `bun scripts/run-bun-tests.mjs --integration` | The explicit `.integration.ts` list in `package.json`'s `test:integration`. Needs Docker for Testcontainers PostgreSQL. |
+| Playwright (`bun --bun run test:e2e`) | `tests/e2e` against `http://127.0.0.1:4200`; live journeys self-skip without `RUN_LIVE_E2E=1`. |
+| `bun --bun run test:m365:storage:live` | `tests/live/m365-storage.acceptance.ts`; real tenant credentials and never part of CI. |
 
 A test file outside these globs is never executed, so name new tests for the runner that owns them.
 
@@ -85,7 +85,7 @@ Authority, concurrency and audit:
 
 Process and evidence:
 - Heavy parsing and rendering belong in workers. Use explicit reviewed migrations.
-- Run pnpm verify:affected. Add meaningful invariant tests and record evidence honestly.
+- Run bun --bun run verify:affected. Add meaningful invariant tests and record evidence honestly.
 - Do not deploy, publish or claim functional acceptance from scaffold tests alone.
 - Do not fabricate external acceptance evidence. Update docs/evidence/T156 with actual verification, without overwriting prior evidence.
 - Keep docs/microsoft365/*.md current in the same change when modifying tenant configuration, Entra/Graph integrations, permissions, repository bindings, credentials or their acceptance tests. Record verification dates and limitations; never document secret values.
@@ -93,11 +93,11 @@ Process and evidence:
 
 ## Traps
 
-- `pnpm verify:task` has no fallback. An ID absent from the recipe map in `scripts/verify-task.mjs` throws `Task T### has no recorded verification recipe. It cannot be verified.` Implementing a task means adding its recipe in the same change, and it must run through pnpm.
+- `bun --bun run verify:task` has no fallback. An ID absent from the recipe map in `scripts/verify-task.mjs` throws `Task T### has no recorded verification recipe. It cannot be verified.` Implementing a task means adding its recipe in the same change, and it must run through pnpm.
 - Cross-module access is permitted only through `../<module>/public.js` (`scripts/check-boundaries.mjs`). `commercial` and `practice` already have a `public.ts`; add exports there rather than importing implementation files. `fieldwork`, `governance` and `reporting` have none yet — create it in the same change that first needs it. Browser code may import nothing matching `@auditsphere/server`, `@prisma/` or `packages/server`.
 - Health routes are excluded from the `api/v1` global prefix: `/health`, `/health/live`, `/health/ready`. Everything else is `/api/v1/...`, `/api/docs` exists only outside production, and Angular emits to `dist/web/browser` (what CI packages). `dev:web` proxies `/api`, so browser code uses relative paths.
 - `docs/evidence/<T###>/` and `docs/benchmarks-local.json` are measured history. Append; never overwrite a prior result or reuse an older pass on a new build.
-- Node `>=24.15.0 <25` and `pnpm@12.8.1` are pinned by `engines`, `packageManager` and `.node-version`. No new package without `docs/guides/02-compatibility-matrix.md` and `docs/guides/03-library-register.md` review.
+- Bun 1.4.5 is pinned by `engines` and `packageManager`. Node 26.14.0 LTS is the narrow tooling fallback pinned in `.node-version`. No new package without `docs/guides/02-compatibility-matrix.md` and `docs/guides/03-library-register.md` review.
 - Docker socket and `host.docker.internal` failures on Windows: `docs/runbooks/docker-windows-sockets.md`.
 
 - The execution ledger can lag the code. Before trusting a status, check `git log -- docs/evidence/<T###>` and the task's remaining-work entry. T045, T049 and T079 were implemented on 2026-10-08 while still listed NOT_STARTED.
@@ -121,7 +121,10 @@ Process and evidence:
 
 ## Definition of done
 
-- Task acceptance criteria checked against real code, with that task's `pnpm verify:task -- T###` plus `pnpm verify:affected` executed.
+- Task acceptance criteria checked against real code, with that task's `bun --bun run verify:task -- T###` plus `bun --bun run verify:affected` executed.
 - Evidence appended in `docs/evidence/<T###>/handoff.md` using `docs/templates/task-handoff.md`: changed files, migrations and contracts, exact commands and output, fixture versions, unresolved decisions, limitations.
 - Contracts, lint and boundaries re-checked after any contract or import change, and the ledger updated only after review; a green scaffold test is not functional acceptance.
 - No merge, deploy, data reset or irreversible provider action without separate authorization. CI verifies and publishes a labelled non-production web asset and deploys nothing; release stays gated by `docs/guides/09-release-checklist.md`.
+
+
+Runtime policy: Bun 1.4.5 runs installation, builds, the API and worker, backend unit/integration tests, browser installation and the compatibility container. Angular 22.3.3 builds under Bun. Its Vitest runner and the Playwright CLI run on pinned Node 26.15.0 LTS because the current runners hit Bun module-loading incompatibilities. Only the unit and browser CI jobs install Node for those tools. No suites are removed.

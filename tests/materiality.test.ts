@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import {
   Decimal6, calculateMateriality, deriveBenchmark, materialityBenchmarks, materialityInputHash, minimumRiskOwnerRank, riskBand, riskRoute,

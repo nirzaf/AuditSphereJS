@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 export function sourceFingerprint() {
-  const paths = ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'Dockerfile', 'angular.json', 'prisma.config.ts', 'tsconfig.json', 'tsconfig.server.json'];
+  const paths = ['package.json', 'bun.lock', 'bunfig.toml', 'Dockerfile', 'angular.json', 'prisma.config.ts', 'tsconfig.json', 'tsconfig.server.json'];
   function visit(base) { for (const item of readdirSync(base, { withFileTypes: true })) {
     if (['node_modules', 'dist', 'generated'].includes(item.name)) continue;
     const path = `${base}/${item.name}`;

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { documentTemplateBlockSchema } from '@auditsphere/contracts';
 import { compileDocumentTemplatePreview, documentTemplateDigest, templatePreviewHtml } from '../src/platform/document-template-compiler.js';

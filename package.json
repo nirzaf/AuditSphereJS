@@ -2,69 +2,69 @@
   "name": "auditsphere",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.8.1",
+  "packageManager": "bun@1.4.5",
   "engines": {
-    "node": ">=24.15.0 <25"
+    "bun": "1.4.5"
   },
   "scripts": {
-    "dev": "pnpm build:server && concurrently -n compile,api,worker,web \"tsc -b --watch\" \"pnpm dev:api\" \"pnpm dev:worker\" \"pnpm dev:web\"",
-    "dev:api": "node --watch apps/api/dist/main.js",
-    "dev:worker": "node --watch apps/worker/dist/main.js",
+    "dev": "bun --bun run build:server && concurrently -n compile,api,worker,web \"tsc -b --watch\" \"bun --bun run dev:api\" \"bun --bun run dev:worker\" \"bun --bun run dev:web\"",
+    "dev:api": "bun --watch apps/api/dist/main.js",
+    "dev:worker": "bun --watch apps/worker/dist/main.js",
     "dev:web": "ng serve web --host 127.0.0.1 --port 4200",
-    "build": "pnpm build:server && ng build web",
-    "typecheck": "pnpm build:server && tsc -p tsconfig.tests.json --noEmit && ng build web",
-    "test": "vitest run",
-    "test:e2e": "playwright test",
-    "test:m365:storage:live": "node --import tsx --test tests/live/m365-storage.acceptance.ts",
-    "test:m365:upload-cleanup:live": "node --import tsx --test tests/live/m365-upload-cleanup.acceptance.ts",
-    "test:m365:template-assets:live": "node --import tsx --test tests/live/m365-template-assets.acceptance.ts",
+    "build": "bun --bun run build:server && ng build web",
+    "typecheck": "bun --bun run build:server && tsc -p tsconfig.tests.json --noEmit && ng build web",
+    "test": "bun scripts/run-bun-tests.mjs",
+    "test:e2e": "bun scripts/run-node-test-tool.mjs playwright",
+    "test:m365:storage:live": "bun scripts/run-bun-tests.mjs --integration tests/live/m365-storage.acceptance.ts",
+    "test:m365:upload-cleanup:live": "bun scripts/run-bun-tests.mjs --integration tests/live/m365-upload-cleanup.acceptance.ts",
+    "test:m365:template-assets:live": "bun scripts/run-bun-tests.mjs --integration tests/live/m365-template-assets.acceptance.ts",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
-    "db:seed": "tsx prisma/seed.ts",
+    "db:seed": "bun prisma/seed.ts",
     "infra:up": "docker compose up -d --wait",
-    "verify:affected": "pnpm boundaries && pnpm typecheck && pnpm test",
-    "boundaries": "node scripts/check-boundaries.mjs",
+    "verify:affected": "bun --bun run boundaries && bun --bun run typecheck && bun --bun run test",
+    "boundaries": "bun scripts/check-boundaries.mjs",
     "build:server": "prisma generate && tsc -b",
-    "test:unit": "vitest run && ng test web --watch=false",
-    "test:web:identity": "ng test web --watch=false --include=apps/web/src/identity.spec.ts",
-    "test:web:practice-rates": "ng test web --watch=false --include=apps/web/src/practice-rates.spec.ts",
-    "test:web:practice-expenses": "ng test web --watch=false --include=apps/web/src/practice-expenses.spec.ts",
-    "test:web:practice-trial-balance": "ng test web --watch=false --include=apps/web/src/practice-trial-balance.spec.ts",
-    "test:web:practice-profit-loss": "ng test web --watch=false --include=apps/web/src/practice-profit-loss.spec.ts",
-    "test:web:module-workspace": "ng test web --watch=false --include=apps/web/src/module-workspace.spec.ts",
-    "test:web:proposal-acceptance": "ng test web --watch=false --include=apps/web/src/portal-proposal.spec.ts",
-    "test:web:document-templates": "ng test web --watch=false --include=apps/web/src/document-templates.spec.ts",
-    "test:web:realtime": "ng test web --watch=false --include=apps/web/src/realtime-client.spec.ts",
-    "test:web:leases": "ng test web --watch=false --include=apps/web/src/workspace.spec.ts",
-    "test:integration": "node --import tsx --test --test-concurrency=1 tests/foundation.integration.ts apps/api/tests/contracts.integration.ts apps/api/tests/multipart-plugin.integration.ts tests/database.integration.ts tests/identity-mapping.integration.ts tests/local-services.integration.ts packages/server/tests/rustfs-isolation.integration.ts tests/lifecycle.integration.ts apps/api/tests/auth-boundary.integration.ts apps/api/tests/portal-auth.integration.ts apps/api/tests/security-hardening.integration.ts apps/api/tests/audit-read.integration.ts tests/authorization.integration.ts tests/staff-access.integration.ts tests/publication.integration.ts tests/repository.integration.ts tests/document-version.integration.ts tests/clamav.integration.ts packages/server/tests/pdf-renderer.integration.ts tests/document-templates.integration.ts apps/api/tests/document-upload.integration.ts apps/api/tests/document-download.integration.ts tests/taxonomy.integration.ts tests/materiality-persistence.integration.ts tests/risk.integration.ts tests/upload-race.integration.ts tests/review-notes.integration.ts tests/adjustments.integration.ts tests/unit-of-work.integration.ts tests/audit-chain.integration.ts tests/audit-write.integration.ts tests/practice-ledger.integration.ts tests/practice-expense-receipts.integration.ts tests/practice-trial-balance.integration.ts tests/practice-profit-loss.integration.ts tests/commercial-onboarding.integration.ts apps/api/tests/proposal-acceptance.integration.ts tests/billing-gates.integration.ts tests/commercial-crm.integration.ts tests/idempotency.integration.ts tests/outbox.integration.ts tests/scheduler.integration.ts tests/queue-runtime.integration.ts tests/notifications.integration.ts apps/api/tests/realtime.integration.ts apps/api/tests/edit-leases.integration.ts tests/tb-fixtures.integration.ts tests/tb-staging.integration.ts tests/tb-validation-progress.integration.ts tests/xlsx-import.integration.ts tests/xlsx-document-upload.integration.ts tests/tb-statutory-period.integration.ts tests/tb-supersession.integration.ts tests/practice-time-entries.integration.ts tests/tb-batch-mapping.integration.ts tests/tb-statement-summary.integration.ts tests/tb-validation.integration.ts tests/tb-finalize-versions.integration.ts tests/acceptance-cases.integration.ts",
-    "lint": "eslint . && pnpm boundaries",
-    "verify:task": "node scripts/verify-task.mjs",
-    "verify:all": "pnpm lint && pnpm typecheck && pnpm test:unit && pnpm test:integration && pnpm test:e2e",
-    "dependencies:check": "node scripts/dependency-evidence.mjs",
-    "migration:inventory": "node scripts/migration/inventory.mjs && node scripts/migration/capability-map.mjs",
-    "migration:parity": "node scripts/migration/parity.mjs",
-    "migration:differential": "node scripts/migration/differential.mjs",
-    "contracts:generate": "node scripts/contracts.mjs generate",
-    "contracts:check": "node scripts/contracts.mjs check",
-    "openapi:generate": "node scripts/openapi.mjs generate",
-    "setup:local": "node scripts/setup-local.mjs",
-    "db:roles": "tsx packages/server/scripts/provision-local-roles.ts",
-    "identity:map:entra": "tsx packages/server/scripts/map-entra-identity.ts",
-    "smoke:linux": "node scripts/run-linux-smoke.mjs",
-    "build:linux": "node scripts/build-linux.mjs"
+    "test:unit": "bun scripts/run-bun-tests.mjs && bun scripts/run-node-test-tool.mjs angular",
+    "test:web:identity": "bun scripts/run-node-test-tool.mjs angular --include=apps/web/src/identity.spec.ts",
+    "test:web:practice-rates": "bun scripts/run-node-test-tool.mjs angular --include=apps/web/src/practice-rates.spec.ts",
+    "test:web:practice-expenses": "bun scripts/run-node-test-tool.mjs angular --include=apps/web/src/practice-expenses.spec.ts",
+    "test:web:practice-trial-balance": "bun scripts/run-node-test-tool.mjs angular --include=apps/web/src/practice-trial-balance.spec.ts",
+    "test:web:practice-profit-loss": "bun scripts/run-node-test-tool.mjs angular --include=apps/web/src/practice-profit-loss.spec.ts",
+    "test:web:module-workspace": "bun scripts/run-node-test-tool.mjs angular --include=apps/web/src/module-workspace.spec.ts",
+    "test:web:proposal-acceptance": "bun scripts/run-node-test-tool.mjs angular --include=apps/web/src/portal-proposal.spec.ts",
+    "test:web:document-templates": "bun scripts/run-node-test-tool.mjs angular --include=apps/web/src/document-templates.spec.ts",
+    "test:web:realtime": "bun scripts/run-node-test-tool.mjs angular --include=apps/web/src/realtime-client.spec.ts",
+    "test:web:leases": "bun scripts/run-node-test-tool.mjs angular --include=apps/web/src/workspace.spec.ts",
+    "test:integration": "bun scripts/run-bun-tests.mjs --integration tests/foundation.integration.ts apps/api/tests/contracts.integration.ts apps/api/tests/multipart-plugin.integration.ts tests/database.integration.ts tests/identity-mapping.integration.ts tests/local-services.integration.ts packages/server/tests/rustfs-isolation.integration.ts tests/lifecycle.integration.ts apps/api/tests/auth-boundary.integration.ts apps/api/tests/portal-auth.integration.ts apps/api/tests/security-hardening.integration.ts apps/api/tests/audit-read.integration.ts tests/authorization.integration.ts tests/staff-access.integration.ts tests/publication.integration.ts tests/repository.integration.ts tests/document-version.integration.ts tests/clamav.integration.ts packages/server/tests/pdf-renderer.integration.ts tests/document-templates.integration.ts apps/api/tests/document-upload.integration.ts apps/api/tests/document-download.integration.ts tests/taxonomy.integration.ts tests/materiality-persistence.integration.ts tests/risk.integration.ts tests/upload-race.integration.ts tests/review-notes.integration.ts tests/adjustments.integration.ts tests/unit-of-work.integration.ts tests/audit-chain.integration.ts tests/audit-write.integration.ts tests/practice-ledger.integration.ts tests/practice-expense-receipts.integration.ts tests/practice-trial-balance.integration.ts tests/practice-profit-loss.integration.ts tests/commercial-onboarding.integration.ts apps/api/tests/proposal-acceptance.integration.ts tests/billing-gates.integration.ts tests/commercial-crm.integration.ts tests/idempotency.integration.ts tests/outbox.integration.ts tests/scheduler.integration.ts tests/queue-runtime.integration.ts tests/notifications.integration.ts apps/api/tests/realtime.integration.ts apps/api/tests/edit-leases.integration.ts tests/tb-fixtures.integration.ts tests/tb-staging.integration.ts tests/tb-validation-progress.integration.ts tests/xlsx-import.integration.ts tests/xlsx-document-upload.integration.ts tests/tb-statutory-period.integration.ts tests/tb-supersession.integration.ts tests/practice-time-entries.integration.ts tests/tb-batch-mapping.integration.ts tests/tb-statement-summary.integration.ts tests/tb-validation.integration.ts tests/tb-finalize-versions.integration.ts tests/acceptance-cases.integration.ts",
+    "lint": "eslint . && bun --bun run boundaries",
+    "verify:task": "bun scripts/verify-task.mjs",
+    "verify:all": "bun --bun run lint && bun --bun run typecheck && bun --bun run test:unit && bun --bun run test:integration && bun --bun run test:e2e",
+    "dependencies:check": "bun scripts/dependency-evidence.mjs",
+    "migration:inventory": "bun scripts/migration/inventory.mjs && bun scripts/migration/capability-map.mjs",
+    "migration:parity": "bun scripts/migration/parity.mjs",
+    "migration:differential": "bun scripts/migration/differential.mjs",
+    "contracts:generate": "bun scripts/contracts.mjs generate",
+    "contracts:check": "bun scripts/contracts.mjs check",
+    "openapi:generate": "bun scripts/openapi.mjs generate",
+    "setup:local": "bun scripts/setup-local.mjs",
+    "db:roles": "bun packages/server/scripts/provision-local-roles.ts",
+    "identity:map:entra": "bun packages/server/scripts/map-entra-identity.ts",
+    "smoke:linux": "bun scripts/run-linux-smoke.mjs",
+    "build:linux": "bun scripts/build-linux.mjs"
   },
   "dependencies": {
     "@auditsphere/contracts": "workspace:*",
     "@auditsphere/server": "workspace:*"
   },
   "devDependencies": {
-    "@angular/build": "22.2.1",
-    "@angular/cli": "22.2.1",
-    "@angular/common": "22.2.1",
-    "@angular/compiler": "22.2.1",
-    "@angular/compiler-cli": "22.2.1",
-    "@angular/core": "22.2.1",
-    "@angular/platform-browser": "22.2.1",
+    "@angular/build": "22.3.1",
+    "@angular/cli": "22.3.1",
+    "@angular/common": "22.3.3",
+    "@angular/compiler": "22.3.3",
+    "@angular/compiler-cli": "22.3.3",
+    "@angular/core": "22.3.3",
+    "@angular/platform-browser": "22.3.3",
     "@nestjs/cli": "12.0.8",
     "@nestjs/schematics": "12.0.6",
     "@playwright/test": "1.58.2",
@@ -84,6 +84,95 @@
     "typescript": "6.0.3",
     "typescript-eslint": "8.71.0",
     "vitest": "4.1.12",
-    "zod": "4.6.6"
+    "zod": "4.6.6",
+    "bun-types": "1.4.5"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "overrides": {
+    "@angular/cli": {
+      "@modelcontextprotocol/server": "2.3.0"
+    },
+    "@eslint/config-array": {
+      "minimatch": "11.0.8"
+    },
+    "@fastify/ajv-compiler": {
+      "fast-uri": "4.2.3"
+    },
+    "@fastify/rate-limit": {
+      "ip-address": "10.7.4"
+    },
+    "@fastify/static": {
+      "glob": "14.0.6"
+    },
+    "@nestjs/cli": {
+      "minimatch": "11.0.8"
+    },
+    "@prisma/config@7.10.0": {
+      "deepmerge-ts": "8.0.2",
+      "effect": "3.22.1"
+    },
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "11.0.8"
+    },
+    "ajv": {
+      "fast-uri": "3.1.9"
+    },
+    "archiver-utils": {
+      "glob": "14.0.6"
+    },
+    "beasties": {
+      "css-what": "8.1.0"
+    },
+    "concurrently": {
+      "shell-quote": "1.12.0"
+    },
+    "css-select": {
+      "css-what": "8.1.0"
+    },
+    "engine.io": {
+      "ws": "8.23.0"
+    },
+    "engine.io-client": {
+      "ws": "8.23.0"
+    },
+    "eslint": {
+      "cross-spawn": "7.1.1",
+      "minimatch": "11.0.8"
+    },
+    "exceljs": {
+      "unzipper": "0.12.5",
+      "uuid": "11.1.1"
+    },
+    "fast-json-stringify": {
+      "fast-uri": "4.2.3"
+    },
+    "foreground-child": {
+      "cross-spawn": "7.1.1"
+    },
+    "glob@14.0.6": {
+      "minimatch": "11.0.8"
+    },
+    "jsdom": {
+      "undici": "8.12.2"
+    },
+    "prisma@7.10.0": {
+      "mysql2": "3.24.5"
+    },
+    "socket.io": {
+      "engine.io": "6.6.13"
+    },
+    "socket.io-adapter": {
+      "ws": "8.23.0"
+    },
+    "testcontainers": {
+      "undici": "8.12.2"
+    },
+    "vite@^8": "8.3.8",
+    "@oxc-parser/binding-wasm32-wasi@0.158.0": {
+      "@napi-rs/wasm-runtime": "1.2.5"
+    }
   }
 }

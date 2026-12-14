@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 const mode = process.argv[2];
 if (!['generate', 'check'].includes(mode)) throw new Error('Expected generate or check');
 const apiPath = resolve('apps/api/dist/main.js');
-if (!existsSync(apiPath)) throw new Error('Compiled API missing; run pnpm build:server before generating/checking OpenAPI');
+if (!existsSync(apiPath)) throw new Error('Compiled API missing; run bun run build:server before generating/checking OpenAPI');
 const requireApi = createRequire(resolve('apps/api/package.json'));
 const { NestFactory } = requireApi('@nestjs/core');
 const { FastifyAdapter } = requireApi('@nestjs/platform-fastify');
@@ -27,7 +27,7 @@ try {
   const output = JSON.stringify(document, null, 2) + '\n';
   const target = 'packages/contracts/openapi.json';
   if (mode === 'generate') writeFileSync(target, output);
-  else if (readFileSync(target, 'utf8') !== output) throw new Error('OpenAPI drift: run pnpm openapi:generate');
+  else if (readFileSync(target, 'utf8') !== output) throw new Error('OpenAPI drift: run bun run openapi:generate');
   console.log(`OpenAPI ${mode === 'check' ? 'matches API decorators' : 'generated from API decorators'}`);
 } finally {
   await app.close();

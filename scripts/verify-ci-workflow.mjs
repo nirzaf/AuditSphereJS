@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 
 const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
-const workspacePolicy = readFileSync("pnpm-workspace.yaml", "utf8");
+const workspacePolicy = readFileSync("bunfig.toml", "utf8");
 
 // Discover top-level jobs (two-space indentation) and slice each job's section.
 const jobNames = [...workflow.matchAll(/^  ([a-z][\w-]*):\s*$/gm)].map((match) => match[1]);
@@ -32,18 +32,18 @@ for (const name of verifyJobs) {
   );
   assert.match(
     job,
-    /pnpm install --frozen-lockfile/,
+    /bun install --frozen-lockfile --ignore-scripts --no-cache/,
     `${name} must reject lockfile drift`,
   );
-  const setupLocal = job.indexOf("pnpm setup:local");
-  const buildServer = job.indexOf("pnpm build:server");
+  const setupLocal = job.indexOf("bun --bun run setup:local");
+  const buildServer = job.indexOf("bun --bun run build:server");
   assert.ok(
     setupLocal !== -1 && buildServer !== -1 && setupLocal < buildServer,
     `${name} must create the ignored local env before Prisma generation`,
   );
   assert.match(
     job,
-    /uses: pnpm\/setup@v3[\s\S]*?version: 12\.8\.1[\s\S]*?runtime: node@24\.21\.0[\s\S]*?install: false[\s\S]*?cache: false/,
+    /uses: oven-sh\/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6[\s\S]*?bun-version: 1\.4\.5/,
     `${name} must set up exact runtimes without installing or restoring a dependency cache`,
   );
   assert.doesNotMatch(
@@ -55,23 +55,25 @@ for (const name of verifyJobs) {
 
 assert.doesNotMatch(
   workflow,
-  /cache:\s*pnpm|package-manager-cache:\s*true|cache:\s*true/,
+  /uses:\s*actions\/cache|package-manager-cache:\s*true|cache:\s*true/,
   "Verification must never restore a dependency cache",
 );
 
 // The integration matrix shards must reference files that actually exist, so the shard
 // lists cannot silently rot when suites are added or renamed.
+for (const name of ["unit", "e2e"]) assert.match(section(name), /uses: actions\/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce[\s\S]*?node-version-file: \.node-version[\s\S]*?package-manager-cache: false/, "Browser-related test runners must use the pinned Node fallback");
+for (const name of verifyJobs.filter(name => name !== "unit" && name !== "e2e")) assert.doesNotMatch(section(name), /actions\/setup-node/, "Node is reserved for Angular and Playwright test runners");
 const integration = section("integration");
 const shardFiles = [...integration.matchAll(/^            (\S+\.ts)$/gm)].map((match) => match[1]);
 assert.ok(shardFiles.length >= 30, "Integration must shard the full suite list");
 assert.match(
   integration,
-  /mapfile -t tests < <\(printf '%s\\n' "\$INTEGRATION_TESTS" \| awk 'NF'\)[\s\S]*?node --import tsx --test "\$\{tests\[@\]\}"/,
+  /mapfile -t tests < <\(printf '%s\\n' "\$INTEGRATION_TESTS" \| awk 'NF'\)[\s\S]*?bun scripts\/run-bun-tests\.mjs --integration "\$\{tests\[@\]\}"/,
   "Integration shard paths must be passed as arguments rather than shell commands",
 );
 assert.match(
   integration,
-  /contains\(matrix\.shard\.files, 'pdf-renderer\.integration\.ts'\)[\s\S]*?pnpm exec playwright install --with-deps chromium/,
+  /contains\(matrix\.shard\.files, 'pdf-renderer\.integration\.ts'\)[\s\S]*?bun --bun run playwright install --with-deps chromium/,
   "The PDF integration shard must install its pinned Chromium runtime",
 );
 const firstShardStart = integration.indexOf("        - files: |");
@@ -96,7 +98,7 @@ for (const file of suiteFiles) {
 const e2e = section("e2e");
 assert.match(
   e2e,
-  /pnpm exec playwright install --with-deps chromium/,
+  /bun --bun run playwright install --with-deps chromium/,
   "The e2e job must install the pinned Chromium runtime",
 );
 assert.match(
@@ -118,27 +120,27 @@ assert.match(
 const image = section("image");
 assert.match(
   image,
-  /pnpm exec playwright install --with-deps chromium[\s\S]*?pnpm verify:task -- T035/,
+  /bun --bun run playwright install --with-deps chromium[\s\S]*?bun --bun run verify:task -- T035/,
   "The image job must install the PDF renderer browser before the T035 gate",
 );
 assert.match(
   image,
-  /pnpm infra:up[\s\S]*?pnpm db:migrate[\s\S]*?pnpm db:roles[\s\S]*?pnpm db:seed[\s\S]*?pnpm smoke:linux/,
+  /bun --bun run infra:up[\s\S]*?bun --bun run db:migrate[\s\S]*?bun --bun run db:roles[\s\S]*?bun --bun run db:seed[\s\S]*?bun --bun run smoke:linux/,
   "The Linux runtime smoke must run against migrated, seeded local services",
 );
 assert.match(
   image,
-  /pnpm exec ng build web[\s\S]*?name: Package verified build[\s\S]*?dist\/web\/browser/,
+  /bun --bun run ng build web[\s\S]*?name: Package verified build[\s\S]*?dist\/web\/browser/,
   "The image job must build the web asset before packaging it",
 );
 assert.match(
   image,
-  /Allow Chromium sandbox user namespaces on Ubuntu 24[\s\S]*?kernel\.apparmor_restrict_unprivileged_userns=0[\s\S]*?pnpm verify:task -- T035/,
+  /Allow Chromium sandbox user namespaces on Ubuntu 24[\s\S]*?kernel\.apparmor_restrict_unprivileged_userns=0[\s\S]*?bun --bun run verify:task -- T035/,
   "The image job must enable sandboxed Chromium on Ubuntu 24 before the T035 gate",
 );
 assert.match(
   image,
-  /pnpm verify:task -- T035/,
+  /bun --bun run verify:task -- T035/,
   "The image job must run the PDF runtime gate",
 );
 assert.match(
@@ -179,25 +181,8 @@ assert.match(
   "Workflow default permissions must be read-only",
 );
 
-assert.match(
-  workspacePolicy,
-  /^strictPeerDependencies:\s*true\s*$/m,
-  "Peer conflicts must fail install",
-);
-assert.match(
-  workspacePolicy,
-  /^engineStrict:\s*true\s*$/m,
-  "Unsupported engines must fail install",
-);
-assert.match(
-  workspacePolicy,
-  /^strictDepBuilds:\s*true\s*$/m,
-  "Unapproved dependency build scripts must fail install",
-);
-assert.match(
-  workspacePolicy,
-  /^allowBuilds:/m,
-  "Install scripts must use the explicit build allowlist",
-);
-
+assert.match(workspacePolicy, /^linker = "isolated"$/m, "Use isolated dependency resolution");
+assert.match(workspacePolicy, /^minimumReleaseAge = 86400$/m, "Keep the dependency age floor");
+assert.match(section("static"), /bun scripts\/verify-bun-install-policy\.mjs/, "Run resolved peer, engine and denied-script checks");
+assert.match(section("static"), /bun audit --audit-level=moderate/, "Retain the mandatory moderate-level security audit");
 console.log("CI workflow security, sharding and clean-install invariants passed.");

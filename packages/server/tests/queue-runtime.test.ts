@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, mock } from 'bun:test';
 import {
   durableQueueJobOptions,
   onceAsync,
@@ -35,10 +35,10 @@ describe('BullMQ runtime policy', () => {
     expect(safeQueueErrorCode(Object.assign(new Error('secret payload'), { code: 'IMPORT_INVALID' }))).toBe('IMPORT_INVALID');
     expect(safeQueueErrorCode(new Error('sensitive failure'))).toBe('QUEUE_JOB_FAILED');
     expect(safeQueueErrorCode(Object.assign(new Error(), { code: 'not safe\nvalue' }))).toBe('QUEUE_JOB_FAILED');
-    const close = vi.fn(async () => undefined);
+    const close = mock(async () => undefined);
     const shutdown = onceAsync(close);
     const listeners = new Map<string, () => void>();
-    const onError = vi.fn();
+    const onError = mock();
     registerWorkerShutdown((signal, listener) => listeners.set(signal, listener), shutdown, onError);
     listeners.get('SIGTERM')?.();
     listeners.get('SIGINT')?.();

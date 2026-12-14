@@ -2,13 +2,13 @@
 
 NestJS 12.1 + Fastify 5.12 API and BullMQ worker · Angular 22.2 standalone SPA (CDK/Material, signals, native control flow) · Prisma 7 on PostgreSQL 18 · Zod 4 browser-safe contracts
 
-One modular monolith for an audit firm: one API process, one worker process, one Angular SPA and one PostgreSQL business database, in a single pnpm workspace.
+One modular monolith for an audit firm: one API process, one worker process, one Angular SPA and one PostgreSQL business database, in a single Bun workspace.
 
 ## Scope and status
 
 **Product.** AuditSphere replaces commercial audit platforms that license by client file — the source specification calls out rigid tiers such as a 130-file limit with steep incremental fees — with an in-house system holding unlimited client entities, historical engagements and working papers at zero subscription penalty. It unifies one lifecycle: commercial capture and versioned proposals, dual-key client acceptance, engagement letters, planning and materiality, fieldwork execution, multi-tier review, the five-part client deliverable, compliance archiving, and internal firm practice management covering ledger, billing, time and profitability. Execution is standardized on International Standards on Auditing — ISA 210, ISA 220 / ISQC 1, ISA 230 with 60-day assembly and regulatory locking, ISA 320, ISA 505, ISA 570, ISA 700 and 705. Qatari Riyal is the primary currency: money is a signed six-decimal decimal string from the browser to the database, never JavaScript floating-point arithmetic.
 
-**Requirements.** [docs/requirements/CURRENT.md](docs/requirements/CURRENT.md) is the preserved v2.1 functional source and is never edited. `pnpm verify:task -- T001` byte-compares it against [docs/sources/requirements-current.md](docs/sources/requirements-current.md) and checks all 82 coverage IDs. That document specifies ASP.NET Core / Blazor; this repository re-implements its business requirements on the stack above.
+**Requirements.** [docs/requirements/CURRENT.md](docs/requirements/CURRENT.md) is the preserved v2.1 functional source and is never edited. `bun --bun run verify:task -- T001` byte-compares it against [docs/sources/requirements-current.md](docs/sources/requirements-current.md) and checks all 82 coverage IDs. That document specifies ASP.NET Core / Blazor; this repository re-implements its business requirements on the stack above.
 
 **Delivery.** Work is decomposed into 171 tasks under [docs/tasks/](docs/tasks/) and ordered by [docs/guides/01-execution-order.md](docs/guides/01-execution-order.md). Consult the three records before judging any capability: [docs/guides/13-execution-ledger.md](docs/guides/13-execution-ledger.md) for per-task status, [docs/IMPLEMENTATION-STATUS.md](docs/IMPLEMENTATION-STATUS.md) for what is built versus presentation-only, and [docs/evidence/](docs/evidence/) for measured proof. Unverified work is recorded as unverified, and a green scaffold test is never claimed as functional acceptance.
 
@@ -63,17 +63,17 @@ Every protected mutation requires engagement scope plus a workflow authorization
 
 ## Quickstart
 
-Node `>=24.15.0 <25` (`.node-version` pins 24.21.0), `pnpm@12.8.1`, and a running Docker Desktop. Bootstrap in order:
+Bun 1.4.5 and Docker are required. For tooling that needs Node, use Node 26.15.0 LTS from `.node-version`. Bootstrap in order:
 
 ```
-pnpm install --frozen-lockfile
-pnpm setup:local      # writes the ignored .env with generated credentials; prints nothing
-pnpm infra:up         # refuses to start without those generated credentials
-pnpm db:generate
-pnpm db:migrate
-pnpm db:roles         # separate API, worker, migration and report credentials
-pnpm db:seed
-pnpm dev              # api :3000, web :4200 proxying /api, worker
+bun install --frozen-lockfile --ignore-scripts
+bun --bun run setup:local      # writes the ignored .env with generated credentials; prints nothing
+bun --bun run infra:up         # refuses to start without those generated credentials
+bun --bun run db:generate
+bun --bun run db:migrate
+bun --bun run db:roles         # separate API, worker, migration and report credentials
+bun --bun run db:seed
+bun --bun run dev              # api :3000, web :4200 proxying /api, worker
 ```
 
 `docker-compose.yml` pins every service by digest and publishes on loopback only: PostgreSQL 18.6 (`:5432`), Redis 8.10 with AOF and `noeviction` (`:6379`), ClamAV 1.5.4 (`:3310`), Mailpit (`:1025`, UI `:8025`), RustFS (`:9000`, console `:9001`). The credentials in `.env.example` are development-only; never expose this environment publicly. If the Docker socket or `host.docker.internal` misbehaves on Windows, see [docs/runbooks/docker-windows-sockets.md](docs/runbooks/docker-windows-sockets.md).
@@ -85,7 +85,7 @@ pnpm dev              # api :3000, web :4200 proxying /api, worker
 - Swagger at `/api/docs`, mounted only outside production.
 - Health routes stay unprefixed; everything else is under `/api/v1/...`. `dev:web` proxies `/api`, so browser code uses relative paths.
 
-Internal identity has two paths: Microsoft Entra MSAL browser sign-in (tenant registration, application configuration and folder grants under [docs/microsoft365/README.md](docs/microsoft365/README.md)), or local token auth when `DEV_AUTH_ENABLED=true`, where the server compares the bearer token with `DEV_AUTH_TOKEN` in constant time. Sign-in is not engagement selection: authenticated `GET /api/v1/me/engagements` returns only memberships covered by a current `ENGAGEMENT_READ` grant, and the user explicitly picks an engagement before any protected workspace renders. `pnpm db:seed` writes one clearly labelled development fixture firm, client, `PREPARER` user and technical validation engagement, and refuses to run when `NODE_ENV=production`.
+Internal identity has two paths: Microsoft Entra MSAL browser sign-in (tenant registration, application configuration and folder grants under [docs/microsoft365/README.md](docs/microsoft365/README.md)), or local token auth when `DEV_AUTH_ENABLED=true`, where the server compares the bearer token with `DEV_AUTH_TOKEN` in constant time. Sign-in is not engagement selection: authenticated `GET /api/v1/me/engagements` returns only memberships covered by a current `ENGAGEMENT_READ` grant, and the user explicitly picks an engagement before any protected workspace renders. `bun --bun run db:seed` writes one clearly labelled development fixture firm, client, `PREPARER` user and technical validation engagement, and refuses to run when `NODE_ENV=production`.
 
 ## Trial Balance ingest
 
@@ -95,15 +95,15 @@ A real import is a UTF-8 CSV whose headers are exactly `code,name,current,prior`
 
 | Command | Scope |
 | :--- | :--- |
-| `pnpm verify:affected` | Boundaries, typecheck and unit tests. Minimum before handing work back. |
-| `pnpm verify:all` | Lint, typecheck, unit including Angular, Testcontainers integration, Playwright e2e. Release-candidate scope. |
-| `pnpm verify:task -- T###` | The recorded checks for one task. An ID with no recipe in `scripts/verify-task.mjs` throws instead of passing vacuously. |
-| `pnpm test:unit` / `test:integration` / `test:e2e` | Vitest plus Angular component suites; real PostgreSQL 18.6 and Redis through Docker; browser journeys, whose credentialed live cases self-skip without `RUN_LIVE_E2E=1`. |
-| `pnpm lint` / `boundaries` / `build` / `build:server` / `typecheck` | ESLint, import-rule checks, server `tsc -b` and the Angular production build. |
-| `pnpm contracts:generate` / `openapi:generate` / `contracts:check` | Canonical Zod JSON Schemas, OpenAPI output (needs a fresh `pnpm build:server`) and the drift gate that fails on schema or OpenAPI drift. |
-| `pnpm dependencies:check` | Advisory, engine, peer and license evidence. |
-| `pnpm build:linux` / `smoke:linux` | Source-fingerprinted compatibility image and its runtime smoke. |
-| `pnpm migration:inventory` / `migration:parity` / `migration:differential` | Legacy-finance feature-parity harness under [docs/migration/](docs/migration/). |
+| `bun --bun run verify:affected` | Boundaries, typecheck and unit tests. Minimum before handing work back. |
+| `bun --bun run verify:all` | Lint, typecheck, unit including Angular, Testcontainers integration, Playwright e2e. Release-candidate scope. |
+| `bun --bun run verify:task -- T###` | The recorded checks for one task. An ID with no recipe in `scripts/verify-task.mjs` throws instead of passing vacuously. |
+| `bun --bun run test:unit` / `test:integration` / `test:e2e` | Bun-native backend tests plus Angular component suites; real PostgreSQL 18.6 and Redis through Docker; browser journeys, whose credentialed live cases self-skip without `RUN_LIVE_E2E=1`. |
+| `bun --bun run lint` / `boundaries` / `build` / `build:server` / `typecheck` | ESLint, import-rule checks, server `tsc -b` and the Angular production build. |
+| `bun --bun run contracts:generate` / `openapi:generate` / `contracts:check` | Canonical Zod JSON Schemas, OpenAPI output (needs a fresh `bun --bun run build:server`) and the drift gate that fails on schema or OpenAPI drift. |
+| `bun --bun run dependencies:check` | Advisory, engine, peer and license evidence. |
+| `bun --bun run build:linux` / `smoke:linux` | Source-fingerprinted compatibility image and its runtime smoke. |
+| `bun --bun run migration:inventory` / `migration:parity` / `migration:differential` | Legacy-finance feature-parity harness under [docs/migration/](docs/migration/). |
 
 [AGENTS.md](AGENTS.md) states which runner picks up which test file; a test outside those globs is never executed. CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs static, unit, integration, e2e, image and web-asset jobs on every push, verifies and publishes a labelled non-production web asset, and deploys nothing. Release stays gated by [docs/guides/09-release-checklist.md](docs/guides/09-release-checklist.md).
 
@@ -138,4 +138,7 @@ Also: [docs/decisions/register.json](docs/decisions/register.json) for recorded 
 
 ## Working a task
 
-Read [docs/IMPLEMENTATION-STATUS.md](docs/IMPLEMENTATION-STATUS.md), then the target `docs/tasks/<phase>/T###-*.md`, then the owning module README, then [docs/guides/04-architecture-contract.md](docs/guides/04-architecture-contract.md). Keep business rules in domain services, never in controllers or Angular components, and never mutate another module's owned tables. Make the smallest sufficient change; add that task's `verify:task` recipe to `scripts/verify-task.mjs` in the same change; run `pnpm verify:affected` and add meaningful invariant tests; append measured results to `docs/evidence/<T###>/handoff.md` without overwriting a prior run; update the ledger only after review. Do not merge, deploy, reset data or take an irreversible provider action without separate authorization, and add no package without the review in [docs/guides/02-compatibility-matrix.md](docs/guides/02-compatibility-matrix.md) and [docs/guides/03-library-register.md](docs/guides/03-library-register.md).
+Read [docs/IMPLEMENTATION-STATUS.md](docs/IMPLEMENTATION-STATUS.md), then the target `docs/tasks/<phase>/T###-*.md`, then the owning module README, then [docs/guides/04-architecture-contract.md](docs/guides/04-architecture-contract.md). Keep business rules in domain services, never in controllers or Angular components, and never mutate another module's owned tables. Make the smallest sufficient change; add that task's `verify:task` recipe to `scripts/verify-task.mjs` in the same change; run `bun --bun run verify:affected` and add meaningful invariant tests; append measured results to `docs/evidence/<T###>/handoff.md` without overwriting a prior run; update the ledger only after review. Do not merge, deploy, reset data or take an irreversible provider action without separate authorization, and add no package without the review in [docs/guides/02-compatibility-matrix.md](docs/guides/02-compatibility-matrix.md) and [docs/guides/03-library-register.md](docs/guides/03-library-register.md).
+
+
+Runtime policy: Bun 1.4.5 runs installation, builds, the API and worker, backend unit/integration tests, browser installation and the compatibility container. Angular 22.3.3 builds under Bun. Its Vitest runner and the Playwright CLI run on pinned Node 26.15.0 LTS because the current runners hit Bun module-loading incompatibilities. Only the unit and browser CI jobs install Node for those tools. No suites are removed.

@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect } from 'bun:test';
 import { parseTrialBalance } from '@auditsphere/server';
 import { mappingSchema, nextState, states, moneySchema } from '@auditsphere/contracts';
 describe('TB validation', () => {

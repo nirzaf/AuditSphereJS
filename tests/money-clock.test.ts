@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect } from 'bun:test';
 import {
   Decimal6, AccountingDate, FixedClock, deadlineAfterCalendarDays, MONEY_SCALE, MAX_INTEGER_DIGITS,
 } from '@auditsphere/server';

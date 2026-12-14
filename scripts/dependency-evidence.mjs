@@ -8,7 +8,7 @@ const candidates = {
   jsdom: 'latest', testcontainers: 'latest', '@testcontainers/postgresql': 'latest',
   eslint: 'latest', 'angular-eslint': 'latest', 'typescript-eslint': 'latest', prettier: 'latest',
   '@fastify/helmet': 'latest', '@fastify/cookie': 'latest', '@fastify/csrf-protection': 'latest',
-  '@fastify/rate-limit': 'latest', 'openapi-typescript': 'latest', pnpm: '12.8.1',
+  '@fastify/rate-limit': 'latest', 'openapi-typescript': 'latest', bun: '1.4.5',
 };
 const selected = { ...manifest.dependencies, ...manifest.devDependencies };
 for (const directory of ['apps', 'packages']) for (const child of readdirSync(directory)) {

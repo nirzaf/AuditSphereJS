@@ -24,5 +24,5 @@ The worker process can cancel a currently active BullMQ job through `Worker.canc
 Trial Balance processor observes its `AbortSignal` between bounded write batches, rolls back the
 active PostgreSQL transaction, marks the operation `CANCELLED`, and leaves no partial rows.
 
-Run `pnpm verify:task -- T031` for the Redis reconnection, bounded producer failure, retained-job,
+Run `bun --bun run verify:task -- T031` for the Redis reconnection, bounded producer failure, retained-job,
 outbox recovery, shutdown, and API event-loop isolation checks.

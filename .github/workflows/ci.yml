@@ -7,7 +7,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   # Every verification job is read-only, installs from the frozen lockfile with the pinned
-  # pnpm/runtime (no dependency cache, per the T016 supply-chain policy), and receives no
+  # Bun runtime (no dependency cache, per the T016 supply-chain policy), and receives no
   # credentials. scripts/verify-ci-workflow.mjs asserts these invariants on every change.
   static:
     runs-on: ubuntu-24.04
@@ -16,23 +16,20 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/setup@v3
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          version: 12.8.1
-          runtime: node@24.21.0
-          install: false
-          cache: false
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm setup:local
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile --ignore-scripts --no-cache
+      - run: bun --bun run setup:local
       - name: Verify CI permission and cache policy
-        run: node scripts/verify-ci-workflow.mjs
+        run: bun scripts/verify-ci-workflow.mjs
       - name: Verify dependency install denial paths
-        run: pnpm exec node scripts/verify-pnpm-install-policy.mjs
-      - run: pnpm build:server
-      - run: pnpm lint
-      - run: pnpm typecheck
-      - run: pnpm contracts:check
-      - run: pnpm audit --audit-level=moderate
+        run: bun scripts/verify-bun-install-policy.mjs
+      - run: bun --bun run build:server
+      - run: bun --bun run lint
+      - run: bun --bun run typecheck
+      - run: bun --bun run contracts:check
+      - run: bun audit --audit-level=moderate
 
   unit:
     runs-on: ubuntu-24.04
@@ -41,16 +38,17 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/setup@v3
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          version: 12.8.1
-          runtime: node@24.21.0
-          install: false
-          cache: false
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm setup:local
-      - run: pnpm build:server
-      - run: pnpm test:unit
+          bun-version: 1.4.5
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: bun install --frozen-lockfile --ignore-scripts --no-cache
+      - run: bun --bun run setup:local
+      - run: bun --bun run build:server
+      - run: bun --bun run test:unit
 
   integration:
     runs-on: ubuntu-24.04
@@ -125,19 +123,16 @@ jobs:
             apps/api/tests/edit-leases.integration.ts
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/setup@v3
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          version: 12.8.1
-          runtime: node@24.21.0
-          install: false
-          cache: false
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm setup:local
-      - run: pnpm build:server
-      - run: pnpm infra:up
-      - run: pnpm db:migrate
-      - run: pnpm db:roles
-      - run: pnpm db:seed
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile --ignore-scripts --no-cache
+      - run: bun --bun run setup:local
+      - run: bun --bun run build:server
+      - run: bun --bun run infra:up
+      - run: bun --bun run db:migrate
+      - run: bun --bun run db:roles
+      - run: bun --bun run db:seed
       - name: Allow Chromium sandbox user namespaces on Ubuntu 24
         if: contains(matrix.shard.files, 'pdf-renderer.integration.ts')
         run: |
@@ -145,11 +140,11 @@ jobs:
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
       - if: contains(matrix.shard.files, 'pdf-renderer.integration.ts')
-        run: pnpm exec playwright install --with-deps chromium
+        run: bun --bun run playwright install --with-deps chromium
       - name: Run integration shard
         run: |
           mapfile -t tests < <(printf '%s\n' "$INTEGRATION_TESTS" | awk 'NF')
-          node --import tsx --test "${tests[@]}"
+          bun scripts/run-bun-tests.mjs --integration "${tests[@]}"
         env:
           INTEGRATION_TESTS: ${{ matrix.shard.files }}
 
@@ -160,20 +155,21 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/setup@v3
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          version: 12.8.1
-          runtime: node@24.21.0
-          install: false
-          cache: false
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm setup:local
-      - run: pnpm build:server
-      - run: pnpm infra:up
-      - run: pnpm db:migrate
-      - run: pnpm db:roles
-      - run: pnpm db:seed
-      - run: pnpm exec playwright install --with-deps chromium
+          bun-version: 1.4.5
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: bun install --frozen-lockfile --ignore-scripts --no-cache
+      - run: bun --bun run setup:local
+      - run: bun --bun run build:server
+      - run: bun --bun run infra:up
+      - run: bun --bun run db:migrate
+      - run: bun --bun run db:roles
+      - run: bun --bun run db:seed
+      - run: bun --bun run playwright install --with-deps chromium
       - name: Allow Chromium sandbox user namespaces on Ubuntu 24
         run: |
           if grep -q "Ubuntu 24" /etc/os-release; then
@@ -181,14 +177,14 @@ jobs:
           fi
       - name: Start compiled local services
         run: |
-          node apps/api/dist/main.js > api.log 2>&1 &
-          node apps/worker/dist/main.js > worker.log 2>&1 &
+          bun apps/api/dist/main.js > api.log 2>&1 &
+          bun apps/worker/dist/main.js > worker.log 2>&1 &
           for attempt in $(seq 1 30); do
             if curl --fail --silent http://127.0.0.1:3000/health/ready; then exit 0; fi
             sleep 1
           done
           exit 1
-      - run: pnpm test:e2e
+      - run: bun --bun run test:e2e
         env:
           RUN_LIVE_E2E: "1"
       - name: Upload diagnostic evidence
@@ -209,28 +205,25 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/setup@v3
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          version: 12.8.1
-          runtime: node@24.21.0
-          install: false
-          cache: false
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm setup:local
-      - run: pnpm build:server
-      - run: pnpm exec playwright install --with-deps chromium
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile --ignore-scripts --no-cache
+      - run: bun --bun run setup:local
+      - run: bun --bun run build:server
+      - run: bun --bun run playwright install --with-deps chromium
       - name: Allow Chromium sandbox user namespaces on Ubuntu 24
         run: |
           if grep -q "Ubuntu 24" /etc/os-release; then
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
-      - run: pnpm verify:task -- T035
-      - run: pnpm infra:up
-      - run: pnpm db:migrate
-      - run: pnpm db:roles
-      - run: pnpm db:seed
-      - run: pnpm smoke:linux
-      - run: pnpm exec ng build web
+      - run: bun --bun run verify:task -- T035
+      - run: bun --bun run infra:up
+      - run: bun --bun run db:migrate
+      - run: bun --bun run db:roles
+      - run: bun --bun run db:seed
+      - run: bun --bun run smoke:linux
+      - run: bun --bun run ng build web
       - name: Package verified build
         run: |
           mkdir -p release

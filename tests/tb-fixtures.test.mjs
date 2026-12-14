@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { parseTrialBalance } from '@auditsphere/server';
 import { assertBalanced, balanceTotals, FSLI_BY_PREFIX, readZipLocalEntries } from '../fixtures/trial-balance/generator.mjs';

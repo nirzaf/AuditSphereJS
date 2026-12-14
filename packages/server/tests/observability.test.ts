@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, mock } from 'bun:test';
 import { currentCorrelationId, createCorrelationId, runWithCorrelationId, validCorrelationId } from '../src/platform/observability/correlation.js';
 import { OperationalMetrics } from '../src/platform/observability/metrics.js';
 import { metricsAuthorized } from '../src/platform/observability/metrics-http.js';
@@ -7,7 +7,7 @@ import { Readiness } from '../src/platform/runtime.js';
 import { db } from '../src/platform/db.js';
 
 describe('operational observability', () => {
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => mock.restore());
 
   it('keeps correlation IDs validated and available through asynchronous work', async () => {
     expect(validCorrelationId('request_123')).toBe(true);
@@ -70,9 +70,9 @@ describe('operational observability', () => {
 
   it('reports PostgreSQL outages as unready and optional Redis outages as degraded with recovery actions', async () => {
     const metrics = new OperationalMetrics(false);
-    const queryRaw = vi.fn().mockRejectedValue(Object.assign(new Error('private connection detail'), { code: 'ECONNREFUSED' }));
+    const queryRaw = mock().mockRejectedValue(Object.assign(new Error('private connection detail'), { code: 'ECONNREFUSED' }));
     const database = { $queryRaw: queryRaw } as unknown as typeof db;
-    const redis = { ping: vi.fn().mockResolvedValue(false), close: vi.fn() };
+    const redis = { ping: mock().mockResolvedValue(false), close: mock() };
     const readiness = new Readiness(database, metrics as never, redis);
     const result = await readiness.check();
     expect(result.status).toBe('unready');

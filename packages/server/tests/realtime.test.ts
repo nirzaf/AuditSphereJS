@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { realtimeInvalidationSchema, realtimeJoinRequestSchema } from '@auditsphere/contracts';
 import { publishRealtimeInvalidation, subscribeRealtimeInvalidations } from '../src/platform/realtime/invalidation.js';
 import { internalEngagementRoom, internalImportRoom, portalEngagementRoom } from '../src/platform/realtime/rooms.js';

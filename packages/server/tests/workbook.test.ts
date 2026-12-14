@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import ExcelJS from 'exceljs';
 import { parseTrialBalance, TrialBalanceValidationError, type TrialBalanceRow } from '../src/modules/fieldwork/parser.js';
 import { MAX_WORKBOOK_UNCOMPRESSED_BYTES, parseTrialBalanceEvidence, parseTrialBalanceWorkbook } from '../src/modules/fieldwork/workbook.js';

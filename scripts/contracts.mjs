@@ -8,7 +8,7 @@ const schemas = Object.fromEntries(Object.entries(contractSchemas).map(([name, s
 const output = JSON.stringify(schemas, null, 2) + '\n';
 const path = 'packages/contracts/schema.json';
 if (mode === 'generate') writeFileSync(path, output);
-else if (readFileSync(path, 'utf8') !== output) throw new Error('Contract schema drift: run pnpm contracts:generate');
+else if (readFileSync(path, 'utf8') !== output) throw new Error('Contract schema drift: run bun run contracts:generate');
 console.log(`Contract schemas ${mode === 'check' ? 'match runtime definitions' : 'generated'}`);
 if (mode === 'check') {
   const openApi = spawnSync(process.execPath, ['scripts/openapi.mjs', 'check'], { stdio: 'inherit' });

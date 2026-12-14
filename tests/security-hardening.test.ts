@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { paginationQuerySchema, trialBalanceRowsQuerySchema } from '@auditsphere/contracts';
 import { ApiProblemExceptionFilter } from '../apps/api/src/problem-filter.js';
 import { BODY_LIMIT_BYTES, MAX_REQUEST_URL_LENGTH, rateLimitPolicyFor, requestEnvelopeViolation, requestRateLimitPolicies } from '../apps/api/src/security-controls.js';

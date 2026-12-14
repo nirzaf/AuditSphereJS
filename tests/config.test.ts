@@ -1,4 +1,4 @@
-import { it, expect } from 'vitest';
+import { it, expect } from 'bun:test';
 import { readConfiguration } from '../packages/server/src/platform/config.js';
 const base = { DATABASE_URL: 'postgresql://localhost/test', REDIS_URL: 'redis://localhost' };
 it('rejects production demo credentials without exposing secrets', () => {

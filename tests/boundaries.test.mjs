@@ -1,4 +1,4 @@
-import { it, expect } from 'vitest';
+import { it, expect } from 'bun:test';
 import { violations } from '../scripts/check-boundaries.mjs';
 it('rejects browser persistence and private cross-module imports', () => {
   expect(violations("import { db } from '@auditsphere/server'", 'web')).toContain('browser imports server persistence');

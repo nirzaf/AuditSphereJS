@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { importWhere, parseImportJob, parseImportOutboxId } from '../src/modules/fieldwork/import-job.js';
 
 describe('scoped trial-balance jobs', () => {

@@ -1,14 +1,14 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { createEditLeaseService } from '../src/platform/leases.js';
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => mock.restore());
 
 describe('advisory edit lease Redis failures', () => {
   it('reports presence unavailable when Redis is closed without creating write authority', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    spyOn(console, 'warn').mockImplementation(() => undefined);
     const redis = {
-      get: vi.fn().mockRejectedValue(new Error('Command timed out')),
-      eval: vi.fn().mockRejectedValue(new Error('Connection is closed.')),
+      get: mock().mockRejectedValue(new Error('Command timed out')),
+      eval: mock().mockRejectedValue(new Error('Connection is closed.')),
     } as unknown as Parameters<typeof createEditLeaseService>[0];
     const leases = createEditLeaseService(redis);
 
@@ -24,8 +24,8 @@ describe('advisory edit lease Redis failures', () => {
 
   it('does not hide malformed Redis script/data errors as a recoverable outage', async () => {
     const redis = {
-      get: vi.fn().mockRejectedValue(new Error('ERR Error compiling script')),
-      eval: vi.fn(),
+      get: mock().mockRejectedValue(new Error('ERR Error compiling script')),
+      eval: mock(),
     } as unknown as Parameters<typeof createEditLeaseService>[0];
     const leases = createEditLeaseService(redis);
 
