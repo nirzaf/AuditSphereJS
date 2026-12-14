@@ -113,6 +113,7 @@ jobs:
             tests/tb-statutory-period.integration.ts
             tests/tb-statement-summary.integration.ts
             tests/acceptance-cases.integration.ts
+            apps/api/tests/staff-ui-session.integration.ts
           id: 4
         - files: |
             apps/api/tests/multipart-plugin.integration.ts
