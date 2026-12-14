@@ -4,6 +4,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-cert
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 COPY package.json bun.lock bunfig.toml .npmrc ./
 COPY apps/api/package.json apps/api/package.json
+COPY apps/ui/package.json apps/ui/package.json
 COPY apps/web/package.json apps/web/package.json
 COPY apps/worker/package.json apps/worker/package.json
 COPY packages/server/package.json packages/server/package.json

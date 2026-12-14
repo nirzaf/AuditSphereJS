@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 
 const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
 const workspacePolicy = readFileSync("bunfig.toml", "utf8");
@@ -206,4 +206,20 @@ assert.match(workspacePolicy, /^linker = "isolated"$/m, "Use isolated dependency
 assert.match(workspacePolicy, /^minimumReleaseAge = 86400$/m, "Keep the dependency age floor");
 assert.match(section("static"), /bun scripts\/verify-bun-install-policy\.mjs/, "Run resolved peer, engine and denied-script checks");
 assert.match(section("static"), /bun audit --audit-level=moderate/, "Retain the mandatory moderate-level security audit");
+// The image installs dependencies from manifests copied before the source tree. A workspace
+// whose package.json is missing there builds locally but fails late in the image job.
+const dockerfile = readFileSync("Dockerfile", "utf8");
+const imageInstall = dockerfile.indexOf("bun install --frozen-lockfile");
+assert.notEqual(imageInstall, -1, "Dockerfile must install with a frozen lockfile");
+for (const root of ["apps", "packages"]) {
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    const manifest = `${root}/${entry.name}/package.json`;
+    if (!entry.isDirectory() || !existsSync(manifest)) continue;
+    const copied = dockerfile.indexOf(`COPY ${manifest} ${manifest}`);
+    assert.ok(
+      copied !== -1 && copied < imageInstall,
+      `Dockerfile must copy ${manifest} before bun install`,
+    );
+  }
+}
 console.log("CI workflow security, sharding and clean-install invariants passed.");
