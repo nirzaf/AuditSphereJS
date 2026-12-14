@@ -132,3 +132,19 @@ export async function firmCommercialAuthority(actor: Pick<StaffSessionActor, 'us
   if (!identity?.active || !roleCapabilityAllowed(identity.role, 'COMMERCIAL_MANAGE', identity.role)) return false;
   return grants.some(grant => isActive(grant, at) && grant.firmId === actor.firmId && grant.clientId === null && grant.engagementId === null);
 }
+
+/**
+ * Client acceptance authority (docs/parity D-P9). The source grants acceptance work by firm role;
+ * here the user's own role is the ceiling and a current grant of the capability must name this
+ * client, or the whole firm, and no single engagement. Callers still check the client is the firm's.
+ */
+export async function clientAcceptanceAuthority(actor: Pick<StaffSessionActor, 'userId' | 'firmId'>, capability: Capability,
+  clientId: string | null, at = new Date(), client: AuthClient = db): Promise<boolean> {
+  const [identity, grants] = await Promise.all([
+    client.user.findUnique({ where: { id: actor.userId }, select: { active: true, role: true } }),
+    activeGrants(client, actor.userId, capability, at),
+  ]);
+  if (!identity?.active || !roleCapabilityAllowed(identity.role, capability, identity.role)) return false;
+  return grants.some(grant => isActive(grant, at) && grant.firmId === actor.firmId && grant.engagementId === null &&
+    (grant.clientId === null || (clientId !== null && grant.clientId === clientId)));
+}

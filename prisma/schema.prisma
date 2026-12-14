@@ -25,6 +25,7 @@ model Firm {
   practiceExpenseReceiptUploads PracticeExpenseReceiptUploadSession[]
   documentTemplates             DocumentTemplate[]
   approvedDocumentAssets        FirmApprovedAsset[]
+  acceptanceScoringRevisions AcceptanceScoringRuleSetRevision[]
 }
 
 /// Client belongs to exactly one firm. Ids are only unique inside their firm so child
@@ -68,6 +69,11 @@ model Client {
   relationshipsAsRelated ClientRelationship[] @relation("ClientRelationshipRelated")
   acceptanceOpportunities Opportunity[]       @relation("OpportunityAcceptanceClient")
   convertedOpportunities  Opportunity[]       @relation("OpportunityPracticeClient")
+  acceptanceResponses     ClientAcceptanceResponse[]
+  acceptanceClearances    ClientAcceptanceClearance[]
+  acceptanceDecisions     ClientAcceptanceDecision[]
+  assessmentReceipts      AssessmentCommandReceipt[]
+  workspaces              ClientWorkspace[]
 
   @@unique([firmId, id])
 }
@@ -199,6 +205,8 @@ model Engagement {
   practiceTimeEntries    PracticeTimeEntry[]
   outboundMessages       OutboundMessage[]
   creation               EngagementCreation?
+  clientAcceptanceClearances ClientAcceptanceClearance[]
+  clientAcceptanceDecisions  ClientAcceptanceDecision[]
 
   @@unique([firmId, clientId, id])
 }
@@ -254,6 +262,12 @@ model User {
   approvedAssetVersionsCreated     FirmApprovedAssetVersion[]           @relation("FirmApprovedAssetVersionCreator")
   approvedAssetApprovals           FirmApprovedAssetApproval[]           @relation("FirmApprovedAssetApprovalActor")
   outboundMessageActions            OutboundMessageAction[]             @relation("OutboundMessageActionActor")
+  clientAcceptanceResponses    ClientAcceptanceResponse[]         @relation("ClientAcceptanceResponseAuthor")
+  clientAcceptanceClearances   ClientAcceptanceClearance[]        @relation("ClientAcceptanceClearanceSpecialist")
+  clientAcceptanceDecisions    ClientAcceptanceDecision[]         @relation("ClientAcceptanceDecisionMaker")
+  assessmentCommandReceipts    AssessmentCommandReceipt[]         @relation("AssessmentCommandReceiptActor")
+  acceptanceScoringRevisions   AcceptanceScoringRuleSetRevision[] @relation("AcceptanceScoringRevisionAuthor")
+  acceptanceScoringDecisions   AcceptanceScoringRuleSetDecision[] @relation("AcceptanceScoringDecisionMaker")
 
   @@unique([tenantId, entraObjectId])
 }
@@ -2091,8 +2105,169 @@ model Opportunity {
   nextAction                   String?
   stage                        String    @default("DISCOVERY") @db.VarChar(20)
   createdAt                    DateTime  @default(now()) @db.Timestamptz(6)
+  acceptanceDecisions ClientAcceptanceDecision[]
 
   @@unique([firmId, id])
   @@index([firmId, leadId, createdAt(sort: Desc), id], map: "Opportunity_lead_idx")
   @@index([firmId, acceptanceClientId], map: "Opportunity_acceptanceClient_idx")
+}
+
+/// Source EvaluationResponse: one immutable recorded answer to a client acceptance question (D-P9).
+model ClientAcceptanceResponse {
+  id                  String   @id @db.Uuid
+  firmId              String   @db.Uuid
+  clientId            String   @db.Uuid
+  bank                String   @db.VarChar(4)
+  questionCode        String   @db.VarChar(100)
+  answer              String   @db.VarChar(2000)
+  answerState         String   @db.VarChar(20)
+  applicabilityReason String?  @db.VarChar(2000)
+  evidenceReference   String?  @db.VarChar(500)
+  generation          BigInt
+  revision            BigInt
+  answeredByUserId    String   @db.Uuid
+  answeredAt          DateTime @db.Timestamptz(6)
+  client              Client   @relation(fields: [firmId, clientId], references: [firmId, id], onDelete: Restrict, map: "ClientAcceptanceResponse_client_fkey")
+  answeredBy          User     @relation("ClientAcceptanceResponseAuthor", fields: [answeredByUserId], references: [id], onDelete: Restrict, map: "ClientAcceptanceResponse_answeredBy_fkey")
+
+  @@unique([firmId, clientId, bank, questionCode, revision], map: "ClientAcceptanceResponse_revision_key")
+  @@index([firmId, clientId, bank, generation], map: "ClientAcceptanceResponse_generation_idx")
+}
+
+/// Source SpecialistClearance: a specialist review of one acceptance area.
+model ClientAcceptanceClearance {
+  id                String      @id @db.Uuid
+  firmId            String      @db.Uuid
+  clientId          String      @db.Uuid
+  engagementId      String?     @db.Uuid
+  area              String      @db.VarChar(100)
+  specialistUserId  String?     @db.Uuid
+  specialistName    String      @db.VarChar(200)
+  status            String      @default("PENDING") @db.VarChar(20)
+  evidenceReference String?     @db.VarChar(500)
+  conditions        String?     @db.VarChar(2000)
+  clearedAt         DateTime?   @db.Timestamptz(6)
+  createdAt         DateTime    @db.Timestamptz(6)
+  client            Client      @relation(fields: [firmId, clientId], references: [firmId, id], onDelete: Restrict, map: "ClientAcceptanceClearance_client_fkey")
+  engagement        Engagement? @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict, map: "ClientAcceptanceClearance_engagement_fkey")
+  specialist        User?       @relation("ClientAcceptanceClearanceSpecialist", fields: [specialistUserId], references: [id], onDelete: Restrict, map: "ClientAcceptanceClearance_specialist_fkey")
+
+  @@unique([firmId, id], map: "ClientAcceptanceClearance_firmId_id_key")
+  @@index([firmId, clientId, area, createdAt], map: "ClientAcceptanceClearance_client_idx")
+}
+
+/// Source AcceptanceDecision: a professional acceptance or continuance decision, or the Pending
+/// row that opens a continuance review. Append-only.
+model ClientAcceptanceDecision {
+  id                        String                     @id @db.Uuid
+  firmId                    String                     @db.Uuid
+  clientId                  String                     @db.Uuid
+  engagementId              String?                    @db.Uuid
+  opportunityId             String?                    @db.Uuid
+  opportunityBasisSha256    String?                    @db.Char(64)
+  decision                  String                     @db.VarChar(30)
+  serviceRoute              String                     @db.VarChar(100)
+  generation                BigInt
+  rationale                 String                     @default("") @db.VarChar(4000)
+  conditions                String?                    @db.VarChar(4000)
+  path                      String                     @db.VarChar(20)
+  priorDecisionId           String?                    @db.Uuid
+  evaluationTemplateVersion String                     @default("") @db.VarChar(200)
+  evaluationSnapshotDigest  String                     @default("") @db.VarChar(64)
+  scoringRuleSetRevisionId  String?                    @db.Uuid
+  decidedByUserId           String?                    @db.Uuid
+  decidedAt                 DateTime?                  @db.Timestamptz(6)
+  createdAt                 DateTime                   @default(now()) @db.Timestamptz(6)
+  client                    Client                     @relation(fields: [firmId, clientId], references: [firmId, id], onDelete: Restrict, map: "ClientAcceptanceDecision_client_fkey")
+  engagement                Engagement?                @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict, map: "ClientAcceptanceDecision_engagement_fkey")
+  opportunity               Opportunity?               @relation(fields: [firmId, opportunityId], references: [firmId, id], onDelete: Restrict, map: "ClientAcceptanceDecision_opportunity_fkey")
+  prior                     ClientAcceptanceDecision?  @relation("ClientAcceptanceDecisionPrior", fields: [firmId, priorDecisionId], references: [firmId, id], onDelete: Restrict, map: "ClientAcceptanceDecision_prior_fkey")
+  successors                ClientAcceptanceDecision[] @relation("ClientAcceptanceDecisionPrior")
+  decidedBy                 User?                      @relation("ClientAcceptanceDecisionMaker", fields: [decidedByUserId], references: [id], onDelete: Restrict, map: "ClientAcceptanceDecision_decidedBy_fkey")
+  workspaces                ClientWorkspace[]
+
+  @@unique([firmId, id], map: "ClientAcceptanceDecision_firmId_id_key")
+  @@index([firmId, clientId, generation, decidedAt], map: "ClientAcceptanceDecision_client_idx")
+  @@index([firmId, opportunityId], map: "ClientAcceptanceDecision_opportunity_idx")
+}
+
+/// Source AssessmentCommandReceipt: append-only evidence of one reviewed assessment command.
+model AssessmentCommandReceipt {
+  id               String   @id @db.Uuid
+  firmId           String   @db.Uuid
+  clientId         String   @db.Uuid
+  actorId          String   @db.Uuid
+  actorEpoch       BigInt
+  requestId        String   @db.Uuid
+  kind             String   @db.VarChar(40)
+  requestHash      String   @db.Char(64)
+  reviewBasis      String   @db.VarChar(200)
+  previewJson      String
+  generation       BigInt
+  resultGeneration BigInt
+  resourceId       String   @db.Uuid
+  createdAt        DateTime @db.Timestamptz(6)
+  client           Client   @relation(fields: [firmId, clientId], references: [firmId, id], onDelete: Restrict, map: "AssessmentCommandReceipt_client_fkey")
+  actor            User     @relation("AssessmentCommandReceiptActor", fields: [actorId], references: [id], onDelete: Restrict, map: "AssessmentCommandReceipt_actor_fkey")
+
+  @@unique([firmId, clientId, requestId], map: "AssessmentCommandReceipt_request_key")
+  @@index([firmId, clientId, createdAt(sort: Desc), id(sort: Desc)], map: "AssessmentCommandReceipt_history_idx")
+}
+
+/// Source AcceptanceScoringRuleSetRevision: a firm-agreed scoring rule document. Append-only.
+model AcceptanceScoringRuleSetRevision {
+  id              String                             @id @db.Uuid
+  firmId          String                             @db.Uuid
+  bank            String                             @db.VarChar(4)
+  templateVersion String                             @db.VarChar(50)
+  revision        Int
+  rulesJson       String
+  rulesSha256     String                             @db.Char(64)
+  requestId       String                             @db.Uuid
+  createdByUserId String                             @db.Uuid
+  createdAt       DateTime                           @db.Timestamptz(6)
+  firm            Firm                               @relation(fields: [firmId], references: [id], onDelete: Restrict, map: "AcceptanceScoringRuleSetRevision_firm_fkey")
+  createdBy       User                               @relation("AcceptanceScoringRevisionAuthor", fields: [createdByUserId], references: [id], onDelete: Restrict, map: "AcceptanceScoringRuleSetRevision_createdBy_fkey")
+  decisions       AcceptanceScoringRuleSetDecision[]
+
+  @@unique([firmId, id], map: "AcceptanceScoringRuleSetRevision_firmId_id_key")
+  @@unique([firmId, requestId], map: "AcceptanceScoringRuleSetRevision_request_key")
+  @@unique([firmId, bank, templateVersion, revision], map: "AcceptanceScoringRuleSetRevision_number_key")
+}
+
+/// Source AcceptanceScoringRuleSetDecision: Partner approval or retirement of a scoring revision.
+model AcceptanceScoringRuleSetDecision {
+  id              String                           @id @db.Uuid
+  firmId          String                           @db.Uuid
+  revisionId      String                           @db.Uuid
+  decision        String                           @db.VarChar(10)
+  requestId       String                           @db.Uuid
+  requestSha256   String                           @db.Char(64)
+  rationale       String                           @db.VarChar(2000)
+  decidedByUserId String                           @db.Uuid
+  decidedAt       DateTime                         @db.Timestamptz(6)
+  revision        AcceptanceScoringRuleSetRevision @relation(fields: [firmId, revisionId], references: [firmId, id], onDelete: Restrict, map: "AcceptanceScoringRuleSetDecision_revision_fkey")
+  decidedBy       User                             @relation("AcceptanceScoringDecisionMaker", fields: [decidedByUserId], references: [id], onDelete: Restrict, map: "AcceptanceScoringRuleSetDecision_decidedBy_fkey")
+
+  @@unique([firmId, requestId], map: "AcceptanceScoringRuleSetDecision_request_key")
+  @@index([firmId, revisionId, decidedAt], map: "AcceptanceScoringRuleSetDecision_revision_idx")
+}
+
+/// Source ClientWorkspace: the client's primary document workspace intent, recorded on an
+/// unconditional acceptance and provisioned by the Microsoft 365 integration (C03).
+model ClientWorkspace {
+  id                   String                   @id @db.Uuid
+  firmId               String                   @db.Uuid
+  clientId             String                   @db.Uuid
+  acceptanceDecisionId String                   @db.Uuid
+  purpose              String                   @default("PRIMARY") @db.VarChar(20)
+  logicalKey           String                   @db.VarChar(200)
+  state                String                   @default("WAITING_FOR_INTEGRATION") @db.VarChar(40)
+  revision             BigInt                   @default(1)
+  lastVerifiedAt       DateTime?                @db.Timestamptz(6)
+  createdAt            DateTime                 @db.Timestamptz(6)
+  client               Client                   @relation(fields: [firmId, clientId], references: [firmId, id], onDelete: Restrict, map: "ClientWorkspace_client_fkey")
+  acceptanceDecision   ClientAcceptanceDecision @relation(fields: [firmId, acceptanceDecisionId], references: [firmId, id], onDelete: Restrict, map: "ClientWorkspace_decision_fkey")
+
+  @@unique([firmId, clientId, purpose], map: "ClientWorkspace_purpose_key")
 }
