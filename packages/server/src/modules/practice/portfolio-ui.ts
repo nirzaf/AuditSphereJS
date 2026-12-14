@@ -111,18 +111,22 @@ export async function workspaceAvailability(actor: StaffSessionActor, at = new D
  */
 const CHOICE_CURSOR_PREFIX = 'pc1.';
 const CHOICE_CURSOR_LIFETIME_MS = 10 * 60_000;
-type ChoiceCursor = { c: string; s: number; a: string; t: string; e: number };
+export type ChoiceCursor = { c: string; s: number; a: string; t: string; e: number };
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-function signCursor(secret: string, cursor: ChoiceCursor): string {
+// An HMAC-SHA256 in unpadded base64url is always 43 characters and may itself contain '_',
+// so the body/MAC boundary is found by length, never by searching for the separator.
+const CHOICE_CURSOR_MAC_LENGTH = 43;
+
+export function signCursor(secret: string, cursor: ChoiceCursor): string {
   const body = Buffer.from(JSON.stringify(cursor)).toString('base64url');
   const mac = createHmac('sha256', secret).update('auditsphere.ui.context-choices.v1:' + body).digest('base64url');
   return CHOICE_CURSOR_PREFIX + body + '_' + mac;
 }
-function readCursor(secret: string, token: string): ChoiceCursor | null {
+export function readCursor(secret: string, token: string): ChoiceCursor | null {
   if (!token.startsWith(CHOICE_CURSOR_PREFIX) || token.length > 600) return null;
-  const rest = token.slice(CHOICE_CURSOR_PREFIX.length), split = rest.lastIndexOf('_');
-  if (split < 1) return null;
+  const rest = token.slice(CHOICE_CURSOR_PREFIX.length), split = rest.length - CHOICE_CURSOR_MAC_LENGTH - 1;
+  if (split < 1 || rest[split] !== '_') return null;
   const body = rest.slice(0, split), mac = Buffer.from(rest.slice(split + 1));
   const expected = Buffer.from(createHmac('sha256', secret).update('auditsphere.ui.context-choices.v1:' + body).digest('base64url'));
   if (mac.length !== expected.length || !timingSafeEqual(mac, expected)) return null;
