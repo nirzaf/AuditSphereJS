@@ -1,0 +1,134 @@
+ setseed 
+---------
+ 
+(1 row)
+
+== BEFORE
+                                      QUERY PLAN                                       
+---------------------------------------------------------------------------------------
+ Aggregate (actual time=20.157..20.158 rows=1.00 loops=1)
+   Buffers: local read=3648
+   ->  Seq Scan on bench_invoice_payment (actual time=0.035..20.135 rows=5.00 loops=1)
+         Filter: ("invoiceId" = '00000000-0000-4000-8000-000000000042'::uuid)
+         Rows Removed by Filter: 199995
+         Buffers: local read=3648
+ Planning:
+   Buffers: shared hit=22
+ Planning Time: 0.157 ms
+ Execution Time: 20.200 ms
+(10 rows)
+
+                                         QUERY PLAN                                         
+--------------------------------------------------------------------------------------------
+ Limit (actual time=11.374..11.376 rows=5.00 loops=1)
+   Buffers: local read=2496
+   ->  Sort (actual time=11.372..11.373 rows=5.00 loops=1)
+         Sort Key: "clearedAt" DESC
+         Sort Method: quicksort  Memory: 26kB
+         Buffers: local read=2496
+         ->  Seq Scan on bench_risk_clearance (actual time=0.037..11.360 rows=5.00 loops=1)
+               Filter: ("engagementId" = '00000000-0000-4000-8000-000000000042'::uuid)
+               Rows Removed by Filter: 99995
+               Buffers: local read=2496
+ Planning:
+   Buffers: shared hit=28
+ Planning Time: 0.171 ms
+ Execution Time: 11.415 ms
+(14 rows)
+
+                                                  QUERY PLAN                                                  
+--------------------------------------------------------------------------------------------------------------
+ Seq Scan on bench_materiality (actual time=12.093..12.094 rows=0.00 loops=1)
+   Filter: (("publicationId" = '00000000-0000-4000-8000-000000000042'::uuid) AND (status = 'APPROVED'::text))
+   Rows Removed by Filter: 90000
+   Buffers: local read=3136
+ Planning:
+   Buffers: shared hit=19
+ Planning Time: 0.105 ms
+ Execution Time: 12.107 ms
+(8 rows)
+
+                                                                 QUERY PLAN                                                                  
+---------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate (actual time=23.671..23.673 rows=1.00 loops=1)
+   Buffers: local read=6458
+   ->  Bitmap Heap Scan on bench_practice_journal (actual time=23.666..23.667 rows=0.00 loops=1)
+         Recheck Cond: (("firmId" = '11111111-1111-4111-8111-111111111111'::uuid) AND (status = 'DRAFT'::text))
+         Filter: ("periodId" = '00000000-0000-4000-8000-000000000042'::uuid)
+         Rows Removed by Filter: 75000
+         Heap Blocks: exact=6383
+         Buffers: local read=6458
+         ->  Bitmap Index Scan on "bench_practice_journal_firmId_status_accountingDate_idx" (actual time=2.771..2.772 rows=75000.00 loops=1)
+               Index Cond: (("firmId" = '11111111-1111-4111-8111-111111111111'::uuid) AND (status = 'DRAFT'::text))
+               Index Searches: 1
+               Buffers: local read=75
+ Planning:
+   Buffers: shared hit=14, local read=1
+ Planning Time: 0.125 ms
+ Execution Time: 23.693 ms
+(16 rows)
+
+== AFTER
+                                                             QUERY PLAN                                                             
+------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate (actual time=0.049..0.049 rows=1.00 loops=1)
+   Buffers: local read=8
+   ->  Index Scan using "bench_invoice_payment_invoiceId_idx" on bench_invoice_payment (actual time=0.021..0.039 rows=5.00 loops=1)
+         Index Cond: ("invoiceId" = '00000000-0000-4000-8000-000000000042'::uuid)
+         Index Searches: 1
+         Buffers: local read=8
+ Planning:
+   Buffers: shared hit=12, local read=1
+ Planning Time: 0.115 ms
+ Execution Time: 0.068 ms
+(10 rows)
+
+                                                              QUERY PLAN                                                               
+---------------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=0.049..0.050 rows=5.00 loops=1)
+   Buffers: local read=8
+   ->  Sort (actual time=0.047..0.048 rows=5.00 loops=1)
+         Sort Key: "clearedAt" DESC
+         Sort Method: quicksort  Memory: 26kB
+         Buffers: local read=8
+         ->  Bitmap Heap Scan on bench_risk_clearance (actual time=0.030..0.043 rows=5.00 loops=1)
+               Recheck Cond: ("engagementId" = '00000000-0000-4000-8000-000000000042'::uuid)
+               Heap Blocks: exact=5
+               Buffers: local read=8
+               ->  Bitmap Index Scan on "bench_risk_clearance_engagementId_clearedAt_idx" (actual time=0.016..0.016 rows=5.00 loops=1)
+                     Index Cond: ("engagementId" = '00000000-0000-4000-8000-000000000042'::uuid)
+                     Index Searches: 1
+                     Buffers: local read=3
+ Planning:
+   Buffers: shared hit=20, local read=1
+ Planning Time: 0.077 ms
+ Execution Time: 0.059 ms
+(18 rows)
+
+                                                           QUERY PLAN                                                            
+---------------------------------------------------------------------------------------------------------------------------------
+ Index Scan using "bench_materiality_publicationId_status_idx" on bench_materiality (actual time=0.018..0.018 rows=0.00 loops=1)
+   Index Cond: (("publicationId" = '00000000-0000-4000-8000-000000000042'::uuid) AND (status = 'APPROVED'::text))
+   Index Searches: 1
+   Buffers: local read=3
+ Planning:
+   Buffers: shared hit=15, local read=1
+ Planning Time: 0.077 ms
+ Execution Time: 0.024 ms
+(8 rows)
+
+                                                                                  QUERY PLAN                                                                                  
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate (actual time=0.017..0.018 rows=1.00 loops=1)
+   Buffers: local read=3
+   ->  Index Only Scan using "bench_practice_journal_firmId_periodId_status_idx" on bench_practice_journal (actual time=0.016..0.016 rows=0.00 loops=1)
+         Index Cond: (("firmId" = '11111111-1111-4111-8111-111111111111'::uuid) AND ("periodId" = '00000000-0000-4000-8000-000000000042'::uuid) AND (status = 'DRAFT'::text))
+         Heap Fetches: 0
+         Index Searches: 1
+         Buffers: local read=3
+ Planning:
+   Buffers: shared hit=13, local read=1
+ Planning Time: 0.061 ms
+ Execution Time: 0.027 ms
+(11 rows)
+

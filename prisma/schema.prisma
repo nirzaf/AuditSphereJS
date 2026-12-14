@@ -918,6 +918,7 @@ model MaterialityAssessment {
   riskBandAssessments RiskBandAssessment[]
 
   @@index([engagementId, calculatedAt])
+  @@index([publicationId, status])
 }
 
 /// Append-only record that a supersession invalidated one approved materiality assessment (D18).
@@ -1161,6 +1162,7 @@ model RiskClearance {
   acceptanceCaseId String?         @db.Uuid
   acceptanceCase   AcceptanceCase? @relation(fields: [acceptanceCaseId], references: [id], onDelete: Restrict)
   reviewVersion    Int?
+  @@index([engagementId, clearedAt(sort: Desc)])
 }
 
 model EngagementLetterRecord {
@@ -1241,6 +1243,7 @@ model InvoicePayment {
   ledgerPosting InvoicePaymentLedgerPosting?
 
   @@unique([id, firmId, engagementId])
+  @@index([invoiceId])
 }
 
 model InvoiceReceipt {
@@ -1468,6 +1471,7 @@ model PracticeJournal {
   @@unique([firmId, reference])
   @@unique([firmId, id])
   @@index([firmId, status, accountingDate], map: "PracticeJournal_firm_status_date_idx")
+  @@index([firmId, periodId, status])
 }
 
 /// Immutable classified recognition metadata pinned to the original firm journal.
