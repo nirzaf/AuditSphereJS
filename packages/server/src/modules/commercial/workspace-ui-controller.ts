@@ -11,6 +11,9 @@ import {
   contactMaintenanceState, executeContactMaintenance, executeProfileMaintenance, lookupContactMaintenance, lookupProfileMaintenance,
   previewContactMaintenance, previewProfileMaintenance, profileMaintenanceState,
 } from './client-maintenance-ui.js';
+import {
+  clientHierarchy, clientHierarchyPages, createClientRelationship, relationshipCandidates, revokeClientRelationship,
+} from './client-relationships-ui.js';
 import { assignClientRouting, clientRoutings, resolveClientRouting, revokeClientRouting } from './client-routing-ui.js';
 import { contactCreationState, executeContactCreation, lookupContactCreation, previewContactCreation } from './client-contact-creation-ui.js';
 import { engagementCreationState, executeEngagementCreation, lookupEngagementCreation, previewEngagementCreation } from './engagement-creation-ui.js';
@@ -200,6 +203,43 @@ export class WorkspaceUiController {
   async revokeRouting(@Req() request: UiRequest, @Param('id') id: string, @Param('routingId') routingId: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
     reply.header('cache-control', 'no-store');
     return revokeClientRouting(request.staffActor!, guid(id), guid(routingId).toLowerCase(), body);
+  }
+
+  @Get('clients/:id/relationship-candidates')
+  async relationshipCandidates(@Req() request: UiRequest, @Param('id') id: string, @Query() query: Record<string, unknown>, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await relationshipCandidates(request.staffActor!, guid(id), query);
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
+  }
+
+  @Get('clients/:id/hierarchy')
+  async hierarchy(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await clientHierarchy(request.staffActor!, guid(id));
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
+  }
+
+  @Get('clients/:id/hierarchy-pages')
+  async hierarchyPages(@Req() request: UiRequest, @Param('id') id: string, @Query() query: Record<string, unknown>, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await clientHierarchyPages(request.staffActor!, guid(id), query);
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
+  }
+
+  @Post('clients/:id/relationships')
+  @HttpCode(200)
+  async createRelationship(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return createClientRelationship(request.staffActor!, guid(id), body);
+  }
+
+  @Delete('clients/:id/relationships/:relationshipId')
+  async revokeRelationship(@Req() request: UiRequest, @Param('id') id: string, @Param('relationshipId') relationshipId: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return revokeClientRelationship(request.staffActor!, guid(id), guid(relationshipId), body);
   }
 
   @Put('clients/:id/archive-state')

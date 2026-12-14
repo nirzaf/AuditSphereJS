@@ -120,6 +120,7 @@ export {
   contactMaintenanceState, previewContactMaintenance, executeContactMaintenance, lookupContactMaintenance, contactMaintenanceFields,
 } from './modules/commercial/client-maintenance-ui.js';
 export { clientRoutings, assignClientRouting, revokeClientRouting, resolveClientRouting, correspondencePurposes } from './modules/commercial/client-routing-ui.js';
+export { clientHierarchy, clientHierarchyPages, relationshipCandidates, createClientRelationship, revokeClientRelationship, relationshipKinds } from './modules/commercial/client-relationships-ui.js';
 export { setClientArchiveState, clientArchiveHistory } from './modules/commercial/client-archive-ui.js';
 export { userProfile, updateUserProfile, normalizeProfile, PROFILE_GENDERS } from './platform/ui-profile.js';
 export { globalSearch, searchTrim, SEARCH_MINIMUM_TERM_LENGTH, SEARCH_MAXIMUM_TERM_LENGTH } from './platform/ui-search.js';
