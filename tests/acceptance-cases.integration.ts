@@ -65,9 +65,30 @@ test('the acceptance questionnaire feeds Key 2 with versioned, segregated, stale
       const acceptanceCase = asRecord(await createAcceptanceCase(userId, engagementId, { idempotencyKey: key(), track: 'NEW_CLIENT' }));
       assert.equal(acceptanceCase.templateVersion, 'NC-1');
       await assert.rejects(completeAcceptanceReview(partnerId, engagementId), /Required answers are missing/);
+      // F01 — a partial answer set stays DRAFT and cannot be cleared through the Partner route.
+      await recordAcceptanceAnswer(partnerId, engagementId, { idempotencyKey: key(), questionId: 'ubo', answer: 'Holding family office', evidenceRef: 'ubo-register.pdf' });
+      const partial = await db.acceptanceCase.findUniqueOrThrow({ where: { engagementId } });
+      assert.equal(partial.status, 'DRAFT', 'recording an answer never completes the review');
+      assert.equal(partial.completedBy, null);
+      await assert.rejects(clearAcceptanceCase(partner2Id, engagementId, { idempotencyKey: key(), reason: 'Clearing an incomplete review must be refused.' }), /must be complete before Partner clearance/);
       await seedAnswers(engagementId);
+      // F01 — even a full answer set must be completed explicitly before clearance.
+      assert.equal((await db.acceptanceCase.findUniqueOrThrow({ where: { engagementId } })).status, 'DRAFT');
+      await assert.rejects(clearAcceptanceCase(partner2Id, engagementId, { idempotencyKey: key(), reason: 'Clearing an uncompleted review must be refused.' }), /must be complete before Partner clearance/);
+      // F01 — the database refuses a completed or cleared status without its evidence.
+      await assert.rejects(db.acceptanceCase.update({ where: { engagementId }, data: { status: 'REVIEW_COMPLETE' } }), /AcceptanceCase_status_evidence_check|check constraint/i);
+      await assert.rejects(db.acceptanceCase.update({ where: { engagementId }, data: { status: 'CLEARED', clearedBy: partner2Id, clearedAt: new Date() } }), /AcceptanceCase_status_evidence_check|check constraint/i);
       const completed = asRecord(await completeAcceptanceReview(partnerId, engagementId));
       assert.equal(completed.status, 'REVIEW_COMPLETE');
+      await assert.rejects(completeAcceptanceReview(userId, engagementId), /already complete/, 'a second completer cannot overwrite the recorded completer');
+      // F01 — an edit after completion reopens the review and erases the completer.
+      await recordAcceptanceAnswer(partnerId, engagementId, { idempotencyKey: key(), questionId: 'integrity', answer: 'No adverse findings after second inquiry' });
+      const reopened = await db.acceptanceCase.findUniqueOrThrow({ where: { engagementId } });
+      assert.equal(reopened.status, 'DRAFT');
+      assert.equal(reopened.reviewVersion, 2, 'a post-completion edit bumps the review version');
+      assert.equal(reopened.completedBy, null);
+      await assert.rejects(clearAcceptanceCase(partner2Id, engagementId, { idempotencyKey: key(), reason: 'Clearing an edited review must be refused.' }), /must be complete before Partner clearance/);
+      await completeAcceptanceReview(partnerId, engagementId);
 
       const proposal = asRecord(await createProposal(userId, engagementId, { idempotencyKey: key(), service: 'External statutory audit', periodStart: '2025-01-01', periodEnd: '2025-12-31', totalAmount: '80000.00' }));
       await lifecycle(engagementId, 'OPEN_PROPOSAL', userId);
@@ -79,14 +100,20 @@ test('the acceptance questionnaire feeds Key 2 with versioned, segregated, stale
       await assert.rejects(clearAcceptanceCase(partnerId, engagementId, { idempotencyKey: key(), reason: 'Self-clearing attempt with a full reason.' }), /cannot self-clear/);
       // T059 AC1 — the authorized partner clears the current version.
       const cleared = asRecord(await clearAcceptanceCase(partner2Id, engagementId, { idempotencyKey: key(), reason: 'ISA 220 acceptance reviewed on NC-1 with evidence.' }));
-      assert.equal(cleared.reviewVersion, 1);
+      assert.equal(cleared.reviewVersion, 2);
+      await assert.rejects(clearAcceptanceCase(partner2Id, engagementId, { idempotencyKey: key(), reason: 'A second clearance of the same version is refused.' }), /must be complete before Partner clearance/);
 
       // T057 AC3 / T059 AC3 — post-clearance edits bump the review version; the stale approval cannot clear the gate.
       await recordAcceptanceAnswer(partnerId, engagementId, { idempotencyKey: key(), questionId: 'integrity', answer: 'Adverse finding discovered; under review' });
       const caseAfterEdit = await db.acceptanceCase.findUniqueOrThrow({ where: { engagementId } });
-      assert.equal(caseAfterEdit.reviewVersion, 2);
-      assert.equal(caseAfterEdit.status, 'REVIEW_COMPLETE');
+      assert.equal(caseAfterEdit.reviewVersion, 3);
+      assert.equal(caseAfterEdit.status, 'DRAFT', 'F01: a post-clearance edit reopens the review as a draft');
+      assert.equal(caseAfterEdit.completedBy, null);
+      assert.equal(caseAfterEdit.clearedBy, null);
       await assert.rejects(lifecycle(engagementId, 'ISSUE_ENGAGEMENT_LETTER'), /Key 2 is stale/);
+      // F01 — the old clearer cannot clear the reopened draft without a fresh completion.
+      await assert.rejects(clearAcceptanceCase(partner2Id, engagementId, { idempotencyKey: key(), reason: 'Re-clearing without a new completion is refused.' }), /must be complete before Partner clearance/);
+      await completeAcceptanceReview(partnerId, engagementId);
       await clearAcceptanceCase(partner2Id, engagementId, { idempotencyKey: key(), reason: 'Re-cleared on NC-1 after the adverse-finding review.' });
       await lifecycle(engagementId, 'ISSUE_ENGAGEMENT_LETTER');
 

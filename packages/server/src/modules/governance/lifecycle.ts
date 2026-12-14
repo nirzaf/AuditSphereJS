@@ -185,6 +185,9 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
         const cited = await client.acceptanceCase.findUnique({ where: { id: key2.acceptanceCaseId } });
         if (!cited || cited.status !== 'CLEARED' || !key2.reviewVersion || cited.reviewVersion !== key2.reviewVersion) {
           fail('PARTNER_RISK_CLEARANCE_STALE', 'Key 2 is stale: the cited acceptance review changed after clearance; re-clear the current review version');
+        } else if (!cited.completedBy || !cited.completedAt || cited.clearedBy !== key2.clearedBy || cited.completedBy === key2.clearedBy) {
+          // F01: Key 2 needs a recorded completer at the cleared version and an independent clearer.
+          fail('PARTNER_RISK_CLEARANCE_STALE', 'Key 2 is not independent: the cited review needs a recorded completer and a different clearing Partner');
         }
         values.key2ClearanceId = key2.id;
       }
