@@ -149,6 +149,27 @@ assert.match(
   "The image job must upload the verified build artifact",
 );
 
+// Background setup (scripts/ci-background.sh) must always be awaited in the same job,
+// before the first step that depends on it, so a failed pull or download fails the job.
+for (const name of verifyJobs) {
+  const job = section(name);
+  for (const match of job.matchAll(/ci-background\.sh start ([a-z][a-z0-9-]*)/g)) {
+    const waitAt = job.indexOf(`ci-background.sh wait ${match[1]}`, match.index);
+    assert.ok(waitAt !== -1, `${name} starts ${match[1]} in the background but never waits for it`);
+    if (match[1] === "infra") {
+      for (const step of ["bun --bun run db:migrate", "bun --bun run smoke:linux", "Run integration shard", "Start compiled local services"]) {
+        const at = job.indexOf(step, match.index);
+        assert.ok(at === -1 || waitAt < at, `${name} must wait for local infrastructure before "${step}"`);
+      }
+    }
+    if (match[1] === "browser") {
+      const firstBrowserUse = ["verify:task -- T035", "Run integration shard", "test:e2e"].map((step) => job.indexOf(step, match.index)).filter((index) => index !== -1);
+      assert.ok(firstBrowserUse.every((index) => waitAt < index), `${name} must wait for Chromium before browser-dependent tests`);
+    }
+  }
+}
+assert.match(section("image"), /name: Package verified build\r?\n        if: github\.event_name != 'pull_request'/, "Packaging only runs where publication can consume it");
+
 const publish = section("publish-web-assets");
 assert.match(
   publish,

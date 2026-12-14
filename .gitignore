@@ -45,3 +45,4 @@ playwright-report/
 test-results/
 __pycache__/
 packages/server/src/generated/
+ci-background/

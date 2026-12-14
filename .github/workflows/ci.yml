@@ -9,9 +9,12 @@ jobs:
   # Every verification job is read-only, installs from the frozen lockfile with the pinned
   # Bun runtime (no dependency cache, per the T016 supply-chain policy), and receives no
   # credentials. scripts/verify-ci-workflow.mjs asserts these invariants on every change.
+  # Speed comes from overlap, not caching: service image pulls and the Chromium download
+  # run in the background (scripts/ci-background.sh) while the server compiles, and every
+  # background task is awaited, with its log and exit status, before anything uses it.
   static:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -33,7 +36,7 @@ jobs:
 
   unit:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -47,76 +50,86 @@ jobs:
       - run: bun --bun run test:unit
 
   integration:
+    name: integration (${{ matrix.shard.id }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     permissions:
       contents: read
     strategy:
       fail-fast: false
+      # Five shards balanced by measured per-file duration (each file starts its own
+      # PostgreSQL container); the browser shard carries less because it installs Chromium.
       matrix:
         shard:
         - files: |
-            tests/foundation.integration.ts
-            tests/database.integration.ts
-            packages/server/tests/rustfs-isolation.integration.ts
-            apps/api/tests/portal-auth.integration.ts
-            tests/authorization.integration.ts
-            tests/repository.integration.ts
-            packages/server/tests/pdf-renderer.integration.ts
-            tests/document-version.integration.ts
-            tests/document-templates.integration.ts
-            tests/taxonomy.integration.ts
-            tests/upload-race.integration.ts
-            tests/unit-of-work.integration.ts
-            tests/practice-ledger.integration.ts
-            tests/practice-trial-balance.integration.ts
-            tests/practice-profit-loss.integration.ts
-            tests/idempotency.integration.ts
-            tests/notifications.integration.ts
-        - files: |
             apps/api/tests/contracts.integration.ts
-            tests/identity-mapping.integration.ts
-            tests/lifecycle.integration.ts
             apps/api/tests/security-hardening.integration.ts
-            tests/staff-access.integration.ts
+            tests/document-version.integration.ts
+            packages/server/tests/pdf-renderer.integration.ts
+            tests/document-templates.integration.ts
+            apps/api/tests/document-download.integration.ts
+            tests/risk.integration.ts
+            tests/audit-write.integration.ts
+            tests/practice-trial-balance.integration.ts
+            tests/idempotency.integration.ts
+          id: browser
+        - files: |
+            tests/database.integration.ts
+            tests/lifecycle.integration.ts
+            apps/api/tests/audit-read.integration.ts
+            tests/review-notes.integration.ts
+            tests/adjustments.integration.ts
+            tests/practice-expense-receipts.integration.ts
+            tests/practice-profit-loss.integration.ts
+            tests/commercial-crm.integration.ts
+            apps/api/tests/realtime.integration.ts
+            tests/tb-validation-progress.integration.ts
+            tests/tb-finalize-versions.integration.ts
+          id: 2
+        - files: |
+            tests/identity-mapping.integration.ts
             apps/api/tests/document-upload.integration.ts
             tests/materiality-persistence.integration.ts
-            tests/review-notes.integration.ts
-            tests/audit-chain.integration.ts
-            tests/practice-expense-receipts.integration.ts
-            tests/outbox.integration.ts
+            tests/upload-race.integration.ts
+            tests/unit-of-work.integration.ts
+            tests/commercial-onboarding.integration.ts
+            apps/api/tests/proposal-acceptance.integration.ts
             tests/scheduler.integration.ts
+            tests/notifications.integration.ts
             tests/tb-fixtures.integration.ts
-            tests/tb-staging.integration.ts
-            tests/tb-validation-progress.integration.ts
-            tests/xlsx-import.integration.ts
-            tests/xlsx-document-upload.integration.ts
-            tests/tb-statutory-period.integration.ts
-            tests/tb-supersession.integration.ts
             tests/tb-batch-mapping.integration.ts
-            tests/tb-statement-summary.integration.ts
             tests/tb-validation.integration.ts
-            tests/tb-finalize-versions.integration.ts
-            tests/practice-time-entries.integration.ts
+          id: 3
+        - files: |
+            tests/foundation.integration.ts
+            apps/api/tests/auth-boundary.integration.ts
+            tests/repository.integration.ts
+            tests/audit-chain.integration.ts
+            tests/practice-ledger.integration.ts
+            tests/billing-gates.integration.ts
+            tests/outbox.integration.ts
+            tests/tb-staging.integration.ts
+            tests/xlsx-import.integration.ts
+            tests/tb-statutory-period.integration.ts
+            tests/tb-statement-summary.integration.ts
+            tests/acceptance-cases.integration.ts
+          id: 4
         - files: |
             apps/api/tests/multipart-plugin.integration.ts
             tests/local-services.integration.ts
-            apps/api/tests/auth-boundary.integration.ts
-            apps/api/tests/audit-read.integration.ts
+            packages/server/tests/rustfs-isolation.integration.ts
+            apps/api/tests/portal-auth.integration.ts
+            tests/authorization.integration.ts
+            tests/staff-access.integration.ts
             tests/publication.integration.ts
             tests/clamav.integration.ts
-            apps/api/tests/document-download.integration.ts
-            tests/risk.integration.ts
-            tests/adjustments.integration.ts
-            tests/audit-write.integration.ts
-            tests/commercial-onboarding.integration.ts
-            apps/api/tests/proposal-acceptance.integration.ts
-            tests/billing-gates.integration.ts
-            tests/commercial-crm.integration.ts
-            tests/acceptance-cases.integration.ts
+            tests/taxonomy.integration.ts
             tests/queue-runtime.integration.ts
-            apps/api/tests/realtime.integration.ts
             apps/api/tests/edit-leases.integration.ts
+            tests/xlsx-document-upload.integration.ts
+            tests/tb-supersession.integration.ts
+            tests/practice-time-entries.integration.ts
+          id: 5
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -124,8 +137,14 @@ jobs:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile --ignore-scripts --no-cache
       - run: bun --bun run setup:local
+      - name: Start local infrastructure in the background
+        run: scripts/ci-background.sh start infra bun --bun run infra:up
+      - name: Start the pinned Chromium install in the background
+        if: contains(matrix.shard.files, 'pdf-renderer.integration.ts')
+        run: scripts/ci-background.sh start browser bun --bun run playwright install --with-deps chromium
       - run: bun --bun run build:server
-      - run: bun --bun run infra:up
+      - name: Wait for local infrastructure
+        run: scripts/ci-background.sh wait infra 300
       - run: bun --bun run db:migrate
       - run: bun --bun run db:roles
       - run: bun --bun run db:seed
@@ -135,8 +154,9 @@ jobs:
           if grep -q "Ubuntu 24" /etc/os-release; then
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
-      - if: contains(matrix.shard.files, 'pdf-renderer.integration.ts')
-        run: bun --bun run playwright install --with-deps chromium
+      - name: Wait for the pinned Chromium install
+        if: contains(matrix.shard.files, 'pdf-renderer.integration.ts')
+        run: scripts/ci-background.sh wait browser 600
       - name: Run integration shard
         run: |
           mapfile -t tests < <(printf '%s\n' "$INTEGRATION_TESTS" | awk 'NF')
@@ -146,7 +166,7 @@ jobs:
 
   e2e:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -160,12 +180,18 @@ jobs:
           package-manager-cache: false
       - run: bun install --frozen-lockfile --ignore-scripts --no-cache
       - run: bun --bun run setup:local
+      - name: Start local infrastructure in the background
+        run: scripts/ci-background.sh start infra bun --bun run infra:up
+      - name: Start the pinned Chromium install in the background
+        run: scripts/ci-background.sh start browser bun --bun run playwright install --with-deps chromium
       - run: bun --bun run build:server
-      - run: bun --bun run infra:up
+      - name: Wait for local infrastructure
+        run: scripts/ci-background.sh wait infra 300
       - run: bun --bun run db:migrate
       - run: bun --bun run db:roles
       - run: bun --bun run db:seed
-      - run: bun --bun run playwright install --with-deps chromium
+      - name: Wait for the pinned Chromium install
+        run: scripts/ci-background.sh wait browser 600
       - name: Allow Chromium sandbox user namespaces on Ubuntu 24
         run: |
           if grep -q "Ubuntu 24" /etc/os-release; then
@@ -191,12 +217,13 @@ jobs:
           path: |
             api.log
             worker.log
+            ci-background/
             test-results/
           retention-days: 7
 
   image:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -206,30 +233,48 @@ jobs:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile --ignore-scripts --no-cache
       - run: bun --bun run setup:local
+      - name: Start local infrastructure in the background
+        run: scripts/ci-background.sh start infra bun --bun run infra:up
+      - name: Start the pinned Chromium install in the background
+        run: scripts/ci-background.sh start browser bun --bun run playwright install --with-deps chromium
       - run: bun --bun run build:server
-      - run: bun --bun run playwright install --with-deps chromium
+      - name: Wait for the pinned Chromium install
+        run: scripts/ci-background.sh wait browser 600
       - name: Allow Chromium sandbox user namespaces on Ubuntu 24
         run: |
           if grep -q "Ubuntu 24" /etc/os-release; then
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
       - run: bun --bun run verify:task -- T035
-      - run: bun --bun run infra:up
+      - name: Wait for local infrastructure
+        run: scripts/ci-background.sh wait infra 300
       - run: bun --bun run db:migrate
       - run: bun --bun run db:roles
       - run: bun --bun run db:seed
       - run: bun --bun run smoke:linux
       - run: bun --bun run ng build web
+      # Packaging only feeds publication on main; pull requests stop after every check above.
       - name: Package verified build
+        if: github.event_name != 'pull_request'
         run: |
-          mkdir -p release
+          mkdir -p release image
           tar -czf release/web.tar.gz -C dist/web/browser .
-          docker save auditsphere-local:compatibility | gzip > release/compatibility-image.tar.gz
-          sha256sum release/* > release/SHA256SUMS
-      - uses: actions/upload-artifact@v6
+          (cd release && sha256sum web.tar.gz > SHA256SUMS)
+          compress="$(command -v pigz || command -v gzip)"
+          docker save auditsphere-local:compatibility | "$compress" -1 > image/compatibility-image.tar.gz
+          (cd image && sha256sum compatibility-image.tar.gz > SHA256SUMS)
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v6
         with:
           name: verified-build-${{ github.sha }}
           path: release/
+          retention-days: 7
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v6
+        with:
+          name: compatibility-image-${{ github.sha }}
+          path: image/
+          compression-level: 0
           retention-days: 7
       - name: Stop local infrastructure
         if: always()
@@ -252,5 +297,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd release
+          sha256sum --check SHA256SUMS
           sha256sum web.tar.gz > web-SHA256SUMS
           gh release create "build-${GITHUB_SHA}" web.tar.gz web-SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Verified web build ${GITHUB_SHA:0:7}" --notes "CI-verified static web assets. API and Microsoft 365 configuration are required for connected workflows. This development build does not represent complete product acceptance. No deployment is performed."
