@@ -107,6 +107,9 @@
     "@fastify/static": {
       "glob": "14.0.6"
     },
+    "@nestjs/platform-fastify@12.1.2": {
+      "fastify": "5.12.6"
+    },
     "@nestjs/cli": {
       "minimatch": "11.0.8"
     },

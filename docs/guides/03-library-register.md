@@ -69,3 +69,5 @@ Use the Angular-generated builder dependencies rather than forcing an arbitrary 
 **Post-freeze dependency change (2026-10-04):** `pdfjs-dist@6.4.299` was added for bounded server-side PDF inspection in T033. Registry engine/license metadata, lock integrity, advisory review, and inspection limits are recorded in [dated evidence](../evidence/T033/pdf-policy-2026-10-04.md). The full T033 and affected-workspace checks are required before this change is considered accepted.
 
 **Post-freeze security correction (2026-10-08):** CI's full advisory audit found `shell-quote@1.9.0` through `concurrently@10.0.5` (GHSA-pqg4-j6r4-53mv). The scoped override to 1.12.0 is recorded in `pnpm-workspace.yaml`; exact npm integrity and audit results are in [T005 security remediation evidence](../evidence/T005/security-remediation.md).
+
+**L06 current pin (2026-12-14):** Fastify 5.12.6 is used by the API and by the Nest Fastify adapter 12.1.2 through a version-scoped Bun override. Review that override when upgrading Nest. Existing API-contract and multipart tests check adapter compatibility.
