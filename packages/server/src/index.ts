@@ -122,6 +122,8 @@ export {
 export { clientRoutings, assignClientRouting, revokeClientRouting, resolveClientRouting, correspondencePurposes } from './modules/commercial/client-routing-ui.js';
 export { clientHierarchy, clientHierarchyPages, relationshipCandidates, createClientRelationship, revokeClientRelationship, relationshipKinds } from './modules/commercial/client-relationships-ui.js';
 export { practiceLeads, createPracticeLead, qualifyPracticeLead, leadStatuses, leadChannels } from './modules/commercial/leads-ui.js';
+export { submitUnlistedServiceRequest, decideUnlistedServiceRequest } from './modules/commercial/unlisted-service-requests-ui.js';
+export { engagementLetterTemplates, resolveEngagementLetterTemplate, defaultEntityScope, isSupportedServiceName } from './modules/commercial/service-routes.js';
 export { setClientArchiveState, clientArchiveHistory } from './modules/commercial/client-archive-ui.js';
 export { userProfile, updateUserProfile, normalizeProfile, PROFILE_GENDERS } from './platform/ui-profile.js';
 export { globalSearch, searchTrim, SEARCH_MINIMUM_TERM_LENGTH, SEARCH_MAXIMUM_TERM_LENGTH } from './platform/ui-search.js';

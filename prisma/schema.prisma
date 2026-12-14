@@ -118,6 +118,7 @@ model Lead {
   createdBy    String   @db.Uuid
   createdAt    DateTime @default(now())
   activities   LeadActivity[]
+  unlistedServiceRequests UnlistedServiceRouteRequest[]
 
   @@unique([firmId, id])
   @@index([firmId, status])
@@ -219,6 +220,8 @@ model User {
   clientRelationshipsRevoked        ClientRelationship[]                  @relation("ClientRelationshipRevokedBy")
   ownedLeads                        Lead[]                                @relation("LeadOwner")
   leadActivities                    LeadActivity[]                        @relation("LeadActivityActor")
+  unlistedServiceRequests           UnlistedServiceRouteRequest[]         @relation("UnlistedServiceRequestSubmitter")
+  unlistedServiceDecisions          UnlistedServiceRouteDecision[]        @relation("UnlistedServiceDecisionMaker")
   clientLifecycleEvents             ClientLifecycleEvent[]
   operationRequests                 OperationRequest[]
   practicePeriodTransitions         PracticePeriod[]                      @relation("PracticePeriodTransitionActor")
@@ -2007,4 +2010,48 @@ model ClientRelationship {
   revocationReason    String?
 
   @@index([firmId, relatedClientId])
+}
+
+/// Request for a service outside the supported catalogue (source UnlistedServiceRouteRequest); retained, never changed.
+model UnlistedServiceRouteRequest {
+  id                            String   @id @db.Uuid
+  firmId                        String   @db.Uuid
+  leadId                        String   @db.Uuid
+  lead                          Lead     @relation(fields: [firmId, leadId], references: [firmId, id], onDelete: Restrict)
+  requestId                     String   @db.Uuid
+  requestSha256                 String   @db.Char(64)
+  requestedServiceName          String   @db.VarChar(100)
+  serviceSummary                String   @db.VarChar(4000)
+  prospectiveLegalName          String   @db.VarChar(300)
+  prospectiveRegistrationNumber String?  @db.VarChar(64)
+  prospectiveJurisdiction       String?  @db.VarChar(100)
+  entityScope                   String   @db.VarChar(10000)
+  periodStart                   DateTime @db.Date
+  periodEnd                     DateTime @db.Date
+  submittedByUserId             String   @db.Uuid
+  submittedBy                   User     @relation("UnlistedServiceRequestSubmitter", fields: [submittedByUserId], references: [id], onDelete: Restrict)
+  submittedAt                   DateTime @default(now()) @db.Timestamptz(6)
+  decision                      UnlistedServiceRouteDecision?
+
+  @@unique([firmId, requestId])
+  @@unique([firmId, id])
+  @@index([firmId, leadId, submittedAt(sort: Desc), id(sort: Desc)], map: "UnlistedServiceRouteRequest_lead_idx")
+}
+
+/// The one final review of an unlisted service request (source UnlistedServiceRouteDecision).
+model UnlistedServiceRouteDecision {
+  id                    String                      @id @db.Uuid
+  firmId                String                      @db.Uuid
+  serviceRouteRequestId String                      @db.Uuid
+  serviceRequest        UnlistedServiceRouteRequest @relation(fields: [firmId, serviceRouteRequestId], references: [firmId, id], onDelete: Restrict)
+  requestId             String                      @db.Uuid
+  requestSha256         String                      @db.Char(64)
+  decision              String                      @db.VarChar(30)
+  rationale             String                      @db.VarChar(2000)
+  decidedByUserId       String                      @db.Uuid
+  decidedBy             User                        @relation("UnlistedServiceDecisionMaker", fields: [decidedByUserId], references: [id], onDelete: Restrict)
+  decidedAt             DateTime                    @default(now()) @db.Timestamptz(6)
+
+  @@unique([firmId, requestId])
+  @@unique([firmId, serviceRouteRequestId], map: "UnlistedServiceRouteDecision_request_key")
 }

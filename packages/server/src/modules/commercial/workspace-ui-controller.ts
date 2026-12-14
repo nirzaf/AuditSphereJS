@@ -14,6 +14,7 @@ import {
 import {
   clientHierarchy, clientHierarchyPages, createClientRelationship, relationshipCandidates, revokeClientRelationship,
 } from './client-relationships-ui.js';
+import { decideUnlistedServiceRequest, submitUnlistedServiceRequest } from './unlisted-service-requests-ui.js';
 import { createPracticeLead, practiceLeads, qualifyPracticeLead } from './leads-ui.js';
 import { assignClientRouting, clientRoutings, resolveClientRouting, revokeClientRouting } from './client-routing-ui.js';
 import { contactCreationState, executeContactCreation, lookupContactCreation, previewContactCreation } from './client-contact-creation-ui.js';
@@ -263,6 +264,20 @@ export class WorkspaceUiController {
   async qualifyLead(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
     reply.header('cache-control', 'no-store');
     await qualifyPracticeLead(request.staffActor!, guid(id));
+  }
+
+  @Post('leads/:id/unlisted-service-requests')
+  @HttpCode(200)
+  async submitUnlistedService(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return submitUnlistedServiceRequest(request.staffActor!, guid(id), body);
+  }
+
+  @Post('unlisted-service-requests/:id/decision')
+  @HttpCode(200)
+  async decideUnlistedService(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return decideUnlistedServiceRequest(request.staffActor!, guid(id), body);
   }
 
   @Put('clients/:id/archive-state')
