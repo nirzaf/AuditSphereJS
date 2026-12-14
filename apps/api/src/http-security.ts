@@ -59,7 +59,8 @@ export function createFastifyAdapter(): FastifyAdapter {
 export async function configureHttpSecurity(app: NestFastifyApplication, config: { NODE_ENV: string; WEB_ORIGIN: string }): Promise<void> {
   await app.register(helmet, { contentSecurityPolicy: config.NODE_ENV === 'production' });
   await app.register(multipart, { limits: { fileSize: 15_000_000, files: 1, fields: 0, parts: 1 } });
-  app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}'] });
+  // /api/ui and /auth are the ported AuditSphere UI's same-origin contract (docs/parity/README.md).
+  app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'auth/{*splat}'] });
   app.useGlobalFilters(new ApiProblemExceptionFilter());
   app.enableShutdownHooks();
   const fastify = app.getHttpAdapter().getInstance();

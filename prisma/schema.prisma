@@ -132,6 +132,7 @@ model Engagement {
 model User {
   id                                String                                @id @default(uuid()) @db.Uuid
   email                             String                                @unique
+  displayName                       String?
   role                              String
   active                            Boolean                               @default(true)
   tenantId                          String?                               @db.Uuid
@@ -139,6 +140,7 @@ model User {
   memberships                       Membership[]
   grants                            RoleGrant[]
   sessionRevocations                IdentitySessionRevocation[]
+  staffSessions                     StaffSession[]
   operationRequests                 OperationRequest[]
   practicePeriodTransitions         PracticePeriod[]                      @relation("PracticePeriodTransitionActor")
   practiceTimeCorrections PracticeTimeEntryCorrection[]
@@ -1757,4 +1759,18 @@ model OperationRequest {
   @@unique([firmId, clientId, engagementId, actorId, action, callerKey], map: "operation_requests_scope_action_key")
   @@index([state, updatedAt], map: "operation_requests_state_updated")
   @@map("operation_requests")
+}
+
+/// Server-side cookie session for the AuditSphere UI (/api/ui, /auth). The opaque token is
+/// stored only as a SHA-256 digest; the XSRF token is derived from the session token.
+model StaffSession {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, expiresAt])
 }
