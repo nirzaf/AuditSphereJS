@@ -311,5 +311,13 @@ jobs:
         run: |
           cd release
           sha256sum --check SHA256SUMS
+          # GitHub refuses (HTTP 403) a release tag that GITHUB_TOKEN would create on a commit
+          # main has already moved past. That commit is still fully verified above; the newer
+          # commit's own run publishes the current build, as when superseded runs were cancelled.
+          tip="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+          if [ "$tip" != "$GITHUB_SHA" ]; then
+            echo "::notice::main moved on to ${tip:0:7}; its own run publishes the current build."
+            exit 0
+          fi
           sha256sum web.tar.gz > web-SHA256SUMS
           gh release create "build-${GITHUB_SHA}" web.tar.gz web-SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Verified web build ${GITHUB_SHA:0:7}" --notes "CI-verified static web assets. API and Microsoft 365 configuration are required for connected workflows. This development build does not represent complete product acceptance. No deployment is performed."
