@@ -97,6 +97,7 @@ jobs:
             apps/api/tests/leads-ui.integration.ts
             apps/api/tests/unlisted-service-requests-ui.integration.ts
             apps/api/tests/opportunities-ui.integration.ts
+            apps/api/tests/client-acceptance-ui.integration.ts
           id: 2
         - files: |
             tests/identity-mapping.integration.ts

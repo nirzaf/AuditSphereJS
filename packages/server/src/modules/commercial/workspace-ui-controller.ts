@@ -15,6 +15,7 @@ import {
   clientHierarchy, clientHierarchyPages, createClientRelationship, relationshipCandidates, revokeClientRelationship,
 } from './client-relationships-ui.js';
 import { createOpportunity, leadWorkspace } from './opportunities-ui.js';
+import { clientAcceptanceWorkspace, recordClientAcceptanceAnswer, recordClientAcceptanceReview, requestClientAcceptanceReview, startClientAcceptanceContinuance } from './client-acceptance-ui.js';
 import { decideUnlistedServiceRequest, submitUnlistedServiceRequest } from './unlisted-service-requests-ui.js';
 import { createPracticeLead, practiceLeads, qualifyPracticeLead } from './leads-ui.js';
 import { assignClientRouting, clientRoutings, resolveClientRouting, revokeClientRouting } from './client-routing-ui.js';
@@ -294,6 +295,42 @@ export class WorkspaceUiController {
   async decideUnlistedService(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
     reply.header('cache-control', 'no-store');
     return decideUnlistedServiceRequest(request.staffActor!, guid(id), body);
+  }
+
+  @Get('clients/:id/acceptance')
+  async acceptance(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await clientAcceptanceWorkspace(request.staffActor!, guid(id));
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
+  }
+
+  @Post('clients/:id/acceptance/answers/:code')
+  @HttpCode(204)
+  async acceptanceAnswer(@Req() request: UiRequest, @Param('id') id: string, @Param('code') code: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    await recordClientAcceptanceAnswer(request.staffActor!, guid(id), code, body);
+  }
+
+  @Post('clients/:id/acceptance/reviews')
+  @HttpCode(204)
+  async acceptanceReviewRequest(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    await requestClientAcceptanceReview(request.staffActor!, guid(id), body);
+  }
+
+  @Post('clients/:id/acceptance/reviews/:reviewId')
+  @HttpCode(204)
+  async acceptanceReviewResult(@Req() request: UiRequest, @Param('id') id: string, @Param('reviewId') reviewId: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    await recordClientAcceptanceReview(request.staffActor!, guid(id), guid(reviewId), body);
+  }
+
+  @Post('clients/:id/acceptance/continuance')
+  @HttpCode(204)
+  async acceptanceContinuance(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    await startClientAcceptanceContinuance(request.staffActor!, guid(id), body);
   }
 
   @Put('clients/:id/archive-state')
