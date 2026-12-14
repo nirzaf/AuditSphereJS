@@ -1,0 +1,86 @@
+{
+  "skills": {
+    "angular-developer": {
+      "commit": "4ff574e61f0a710a353925bb84d1fa2a7012c964",
+      "computedHash": "66c997bf604f471bc99a1c2fdf47b4ec180d612114d9c33bb63eedfbb772327c",
+      "installMode": "copy",
+      "skillPath": "angular-developer/SKILL.md",
+      "source": "angular/skills",
+      "sourceType": "github"
+    },
+    "impeccable": {
+      "commit": "f62fb69834780a3794a15656a1121ed51e915c05",
+      "computedHash": "180833d1412d29feda256a851b0311b89ee3d20741f0f379b8c7e1553eea26b8",
+      "installMode": "copy",
+      "ref": "f62fb69834780a3794a15656a1121ed51e915c05",
+      "skillPath": ".claude/skills/impeccable/SKILL.md",
+      "source": "pbakaus/impeccable",
+      "sourceType": "github"
+    },
+    "nestjs": {
+      "commit": "5e70f0b0b142d79a3da6004b0e6fd09fb8c260d9",
+      "computedHash": "7e8020077ee6b03a9e95b51084a480c1b6ba63b0a6b6f609d2c9773761c76cee",
+      "installMode": "copy",
+      "skillPath": "plugins/nestjs/skills/nestjs/SKILL.md",
+      "source": "nestjs/agent-skills",
+      "sourceType": "github"
+    },
+    "nestjs-auth": {
+      "commit": "5e70f0b0b142d79a3da6004b0e6fd09fb8c260d9",
+      "computedHash": "868f0cd3611dd8d6073e3b3e59fab1ad2c11cecab50c7eb864ea4c0ab383ce1f",
+      "installMode": "copy",
+      "skillPath": "plugins/nestjs/skills/nestjs-auth/SKILL.md",
+      "source": "nestjs/agent-skills",
+      "sourceType": "github"
+    },
+    "nestjs-data": {
+      "commit": "5e70f0b0b142d79a3da6004b0e6fd09fb8c260d9",
+      "computedHash": "56d73232e867fa67a60d668fb923569d9f9d6faaee4b060e1bcc6b1a90ce66df",
+      "installMode": "copy",
+      "skillPath": "plugins/nestjs/skills/nestjs-data/SKILL.md",
+      "source": "nestjs/agent-skills",
+      "sourceType": "github"
+    },
+    "nestjs-feature": {
+      "commit": "5e70f0b0b142d79a3da6004b0e6fd09fb8c260d9",
+      "computedHash": "8831f1049023a69412b23ed5680525f56855ceb911085d9790042e2dbd8e7e78",
+      "installMode": "copy",
+      "skillPath": "plugins/nestjs/skills/nestjs-feature/SKILL.md",
+      "source": "nestjs/agent-skills",
+      "sourceType": "github"
+    },
+    "nestjs-production": {
+      "commit": "5e70f0b0b142d79a3da6004b0e6fd09fb8c260d9",
+      "computedHash": "434ae7d6f3545cca3a8f5d6579e789d6a0b9c8000d5e43439cf08306103c6db6",
+      "installMode": "copy",
+      "skillPath": "plugins/nestjs/skills/nestjs-production/SKILL.md",
+      "source": "nestjs/agent-skills",
+      "sourceType": "github"
+    },
+    "nestjs-testing": {
+      "commit": "5e70f0b0b142d79a3da6004b0e6fd09fb8c260d9",
+      "computedHash": "8fe4c16f00372cb49e98296db2eb029b473065a83492062e781004f9eccc17d5",
+      "installMode": "copy",
+      "skillPath": "plugins/nestjs/skills/nestjs-testing/SKILL.md",
+      "source": "nestjs/agent-skills",
+      "sourceType": "github"
+    },
+    "playwright-cli": {
+      "commit": "08f3db174ac08d6145de6de675a1837315724b27",
+      "computedHash": "96f6387ae279535deef88f8cb397c60b5bc4a3902c7f987e1b44920f746cd277",
+      "installMode": "copy",
+      "skillPath": "skills/playwright-cli/SKILL.md",
+      "source": "microsoft/playwright-cli",
+      "sourceType": "github"
+    },
+    "web-design-guidelines": {
+      "commit": "18e8440f8e9eebe072fe1617bf19af957e942a97",
+      "computedHash": "5994e4cfd86144903d2ba750f862b9e36af15e3297aac983679e347b99f6cb71",
+      "installMode": "copy",
+      "skillPath": "skills/web-design-guidelines/SKILL.md",
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

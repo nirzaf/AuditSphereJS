@@ -2,8 +2,8 @@
 // Minimal Model Context Protocol stdio client for the Angular CLI MCP server.
 //
 // Usage:
-//   node scripts/angular-mcp.mjs tools-list
-//   node scripts/angular-mcp.mjs call <toolName> '<jsonArgs>'
+//   bun scripts/angular-mcp.mjs tools-list
+//   bun scripts/angular-mcp.mjs call <toolName> '<jsonArgs>'
 //
 // The server is `ng mcp` from the workspace-pinned @angular/cli. Nothing is written by the client.
 

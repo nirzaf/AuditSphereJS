@@ -3,3 +3,6 @@ packages/server/tests/fixtures/*.html text eol=lf
 tests/fixtures/*.html text eol=lf
 fixtures/trial-balance/generated/*.csv text eol=lf
 fixtures/trial-balance/generated/manifest.json text eol=lf
+
+# Vendored agent skills stay byte-identical to their pinned upstream copies.
+.claude/skills/** -text

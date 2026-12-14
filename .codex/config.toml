@@ -1,6 +1,6 @@
 # Angular MCP uses the installed, lockfile-pinned CLI for this trusted project.
 [mcp_servers.angular-cli]
-command = "node"
-args = ["node_modules/@angular/cli/bin/ng.js", "mcp"]
+command = "bun"
+args = ["--bun", "node_modules/@angular/cli/bin/ng.js", "mcp"]
 startup_timeout_sec = 30
 tool_timeout_sec = 180

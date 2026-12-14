@@ -28,6 +28,7 @@ Token budget: quote the `CURRENT.md` line ranges the task cites instead of loadi
 | `packages/contracts/src/` | Browser-safe transport schemas, enums and generated types, including lifecycle commands. |
 | `prisma/schema.prisma`, `prisma/migrations/` | Business truth and one ordered, reviewed migration history. |
 | `tests/`, `scripts/`, `docs/` | Suites; boundary/verification/contract/compatibility tooling; requirements, guides, decisions, evidence, runbooks. |
+| `.claude/skills/`, `skills-lock.json` | Pinned, vendored agent skills; provenance and selection in `docs/guides/15-agent-skills.md`. |
 
 There is no `infra/` directory. `Dockerfile`, `docker-compose.yml`, `.env.example`, `.env.production.example` and `scripts/setup-local.mjs` fill that role.
 
@@ -51,6 +52,7 @@ bun --bun run dev              # api :3000, web :4200 proxying /api, worker
 | `bun --bun run lint`, `bun --bun run boundaries`, `bun --bun run build`, `bun --bun run build:server`, `bun --bun run typecheck` | ESLint, import rules, server `tsc -b` and the Angular production build. |
 | `bun --bun run contracts:generate`, `bun --bun run openapi:generate`, `bun --bun run contracts:check` | Canonical Zod JSON Schemas; OpenAPI generation requires a fresh `bun --bun run build:server`; contract check fails on schema or OpenAPI drift. |
 | `bun --bun run dependencies:check` | Advisory, engine, peer and license evidence. |
+| `bun --bun run skills:check`, `skills:restore` | Verify the pinned agent skills (runs inside `lint`); restore them from `skills-lock.json`. |
 | `bun --bun run build:linux`, `smoke:linux` | Source-fingerprinted compatibility image and its runtime smoke. |
 | `bun --bun run migration:inventory`, `migration:parity`, `migration:differential` | Legacy-finance parity harness under `docs/migration/`. |
 
@@ -65,6 +67,17 @@ bun --bun run dev              # api :3000, web :4200 proxying /api, worker
 | `bun --bun run test:m365:storage:live` | `tests/live/m365-storage.acceptance.ts`; real tenant credentials and never part of CI. |
 
 A test file outside these globs is never executed, so name new tests for the runner that owns them.
+
+## Agent skills
+
+Skills are guidance, never authority: this file, `docs/requirements/CURRENT.md`, module READMEs and recorded decisions win on any conflict. Pick by task:
+
+- Angular UI code: `angular-developer` (plus the Angular CLI MCP server below).
+- NestJS endpoints, DTOs, guards, config: `nestjs-feature`, `nestjs-auth`, `nestjs-production`; tests: `nestjs-testing` mapped onto Bun test. For persistence use only the Prisma parts of `nestjs-data`.
+- Checking a running app in a browser: `playwright-cli`. The `tests/e2e` suite remains the CI gate.
+- UI review: `web-design-guidelines`, then `impeccable` limited to `audit`, `polish`, `harden` and `clarify`. AuditSphere's existing design is fixed; never restyle, add palettes or fonts, or run its redesign commands.
+
+Do not install skills from other sources or a second copy elsewhere (`.agents/skills`, `skills/`); `skills:check` fails on both.
 
 ## Non-negotiable rules
 
@@ -89,7 +102,7 @@ Process and evidence:
 - Do not deploy, publish or claim functional acceptance from scaffold tests alone.
 - Do not fabricate external acceptance evidence. Update docs/evidence/T156 with actual verification, without overwriting prior evidence.
 - Keep docs/microsoft365/*.md current in the same change when modifying tenant configuration, Entra/Graph integrations, permissions, repository bindings, credentials or their acceptance tests. Record verification dates and limitations; never document secret values.
-- For Angular work, use the workspace-pinned Angular CLI MCP server: call list_projects and get_best_practices before changes, search_documentation for version-specific APIs, and run affected Angular build/tests. If native MCP tools are unavailable, use scripts/angular-mcp.mjs. Follow Angular 22 guidance, including default standalone/OnPush, signal inputs/state, native control flow, typed boundaries and accessible templates. Record remaining deviations honestly; MCP guidance is not functional acceptance.
+- For Angular work, use the workspace-pinned Angular CLI MCP server: call list_projects and get_best_practices before changes, search_documentation for version-specific APIs, and run affected Angular build/tests. If native MCP tools are unavailable, use `bun scripts/angular-mcp.mjs` (Claude Code loads the server from `.mcp.json`, Codex from `.codex/config.toml`, both under Bun). Follow Angular 22 guidance, including default standalone/OnPush, signal inputs/state, native control flow, typed boundaries and accessible templates. Record remaining deviations honestly; MCP guidance is not functional acceptance.
 
 ## Traps
 
