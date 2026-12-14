@@ -6,6 +6,7 @@ import { withUnitOfWork, lockForUpdate } from '../../platform/unit-of-work.js';
 import { issuePortalInvitation } from '../../platform/portal-auth.js';
 import { consumeProposalCredential, credentialDigest, issueProposalCredential, invalidProposalCredential, proposalPortalIdentity } from '../../platform/proposal-credentials.js';
 import { hasCurrentPresentedTerms, proposalTerms, proposalTermsDigest } from './proposal-evidence.js';
+import { effectiveContact } from './contacts.js';
 
 export async function issueProposalAcceptance(actorId: string, engagementId: string, proposalId: string, input: unknown) {
   const parsed = issueProposalAcceptanceSchema.safeParse(input);
@@ -37,7 +38,7 @@ export async function issueProposalAcceptance(actorId: string, engagementId: str
     }, include: { portalUser: { select: { email: true, mustChangePassword: true, passwordHash: true } } } });
     if (!target) throw invalidProposalCredential();
     const recipient = await tx.clientContact.findFirst({ where: { firmId: engagement.firmId, clientId: engagement.clientId,
-      role: 'MANAGING_DIRECTOR', isPrimary: true, email: target.portalUser.email } });
+      role: 'MANAGING_DIRECTOR', isPrimary: true, ...effectiveContact(new Date()), email: target.portalUser.email } });
     if (!recipient) throw new ConflictException('Assign the client primary Managing Director contact to this portal membership before issuing acceptance');
     const credential = await issueProposalCredential(tx, { portalUserId: target.portalUserId, portalMembershipId: target.id,
       proposalId, proposalRevision: proposal.revision, termsDigest: proposalTermsDigest(proposal) });
@@ -83,7 +84,7 @@ export async function acceptPortalProposal(sessionToken: string, csrfToken: stri
       return commercialProposalActionResultSchema.parse(receipt.result);
     }
     const recipient = await tx.clientContact.findFirst({ where: { firmId: proposal.firmId, clientId: proposal.clientId,
-      role: 'MANAGING_DIRECTOR', isPrimary: true, email: membership.portalUser.email } });
+      role: 'MANAGING_DIRECTOR', isPrimary: true, ...effectiveContact(new Date()), email: membership.portalUser.email } });
     if (!recipient) throw invalidProposalCredential();
     if (proposal.status !== 'PRESENTED' || proposal.revision !== parsed.data.expectedVersion
       || !hasCurrentPresentedTerms(proposal)) throw invalidProposalCredential();

@@ -80,6 +80,14 @@ model ClientContact {
   isPrimary Boolean  @default(false)
   /// The client's primary contact as the source UI means it (one per client); independent of dispatch roles.
   clientPrimary Boolean @default(false)
+  phone              String?   @db.VarChar(32)
+  title              String?   @db.VarChar(100)
+  signatoryAuthority String?   @db.VarChar(64)
+  approvedScope      String?
+  validFrom          DateTime? @db.Timestamptz(6)
+  validTo            DateTime? @db.Timestamptz(6)
+  /// An inactive or not-yet-effective contact receives no dispatch or acceptance (source routing).
+  isActive           Boolean   @default(true)
   createdBy String   @db.Uuid
   createdAt DateTime @default(now())
   creation  ClientContactCreation?

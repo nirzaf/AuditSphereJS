@@ -58,11 +58,22 @@ export async function resolveRecipient(engagementId: string, category: (typeof d
   const engagement = await loadEngagement(db, engagementId);
   const role = documentCategoryRole[category];
   const contact = await db.clientContact.findFirst({
-    where: { firmId: engagement.firmId, clientId: engagement.clientId, role, isPrimary: true },
+    where: { firmId: engagement.firmId, clientId: engagement.clientId, role, isPrimary: true, ...effectiveContact(new Date()) },
     orderBy: { createdAt: 'asc' },
   });
   if (!contact) {
     throw new ConflictException(`Dispatch blocked: no primary ${role} contact is configured for this client (category ${category})`);
   }
   return { contactId: contact.id, clientId: contact.clientId, name: contact.name, email: contact.email, role, resolvedAt: new Date().toISOString() };
+}
+
+/**
+ * Only an active contact inside its effective window receives a document or an acceptance request,
+ * as the source routing requires (source ContactIsEffectiveAt).
+ */
+export function effectiveContact(at: Date) {
+  return {
+    isActive: true,
+    AND: [{ OR: [{ validFrom: null }, { validFrom: { lte: at } }] }, { OR: [{ validTo: null }, { validTo: { gte: at } }] }],
+  };
 }
