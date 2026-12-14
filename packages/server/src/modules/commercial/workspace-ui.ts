@@ -2,6 +2,7 @@ import { db } from '../../platform/db.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { clientPreparationScope, readableUiScope, uiDate, uiEngagementStatus, uiProfessionalWorkBlocked, uiServiceRoute } from '../../platform/ui-scope.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
+import { clientArchiveHistory } from './client-archive-ui.js';
 
 /**
  * Client workspace read for the ported AuditSphere UI (source: WorkspaceQuery.Client.cs).
@@ -9,11 +10,12 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
  * Differences from the source, recorded in docs/parity C04:
  * - A client opens through a readable engagement in it (platform/ui-scope.ts); the source also
  *   accepted client-scoped role grants on their own.
- * - Lifecycle revision and portal intent have no counterpart yet, so they read as '0' and null.
- *   The safety generation is Client.inputGeneration. Archive state follows Client.status.
- * - Contact maintenance and archiving are not served through /api/ui yet, so canManageContacts and
- *   canManageArchive are false and the UI hides them. canCreateEngagement follows the client
- *   preparation scope that engagement creation itself requires.
+ * - Portal intent has no counterpart yet and reads as null. The safety generation is
+ *   Client.inputGeneration; the lifecycle revision and last archive time come from the client's
+ *   archive history (client-archive-ui.ts), and the archive state follows Client.status.
+ * - Contact maintenance is not served through /api/ui yet, so canManageContacts is false and the UI
+ *   hides it. canManageArchive and canCreateEngagement follow the client preparation scope that
+ *   both commands require.
  */
 const PAGE_SIZES = new Set([10, 25, 50]);
 const pageNumber = (value: unknown): number | null => {
@@ -36,7 +38,7 @@ export async function clientWorkspace(actor: StaffSessionActor, clientId: string
   if (!scope) throw new UiError(403, 'scope.denied');
   const client = await db.client.findFirst({ where: { id: clientId, firmId: actor.firmId }, select: { id: true, name: true, status: true, createdAt: true, inputGeneration: true } });
   if (!client) throw new UiError(403, 'scope.denied');
-  const [contactTotal, contacts, preparation] = await Promise.all([
+  const [contactTotal, contacts, preparation, archive] = await Promise.all([
     db.clientContact.count({ where: { firmId: actor.firmId, clientId } }),
     db.clientContact.findMany({
       where: { firmId: actor.firmId, clientId },
@@ -45,13 +47,15 @@ export async function clientWorkspace(actor: StaffSessionActor, clientId: string
       select: { id: true, name: true, email: true, role: true, isPrimary: true },
     }),
     clientPreparationScope(actor),
+    clientArchiveHistory(db, actor.firmId, clientId),
   ]);
   const engagements = [...scope.engagements].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return {
     id: client.id, name: client.name, status: client.status, commercialName: null, registrationNumber: null, jurisdiction: null,
-    createdAt: client.createdAt.toISOString(), isArchived: client.status === 'ARCHIVED', lastArchivedAt: null,
-    lifecycleRevision: '0', safetyGeneration: client.inputGeneration.toString(), canManageContacts: false, canManageArchive: false,
-    canCreateEngagement: !!preparation?.clientIds.has(clientId),
+    createdAt: client.createdAt.toISOString(), isArchived: client.status === 'ARCHIVED',
+    lastArchivedAt: archive.lastArchivedAt?.toISOString() ?? null, lifecycleRevision: archive.revision.toString(),
+    safetyGeneration: client.inputGeneration.toString(), canManageContacts: false,
+    canManageArchive: !!preparation?.clientIds.has(clientId), canCreateEngagement: !!preparation?.clientIds.has(clientId),
     metrics: { engagements: engagements.length, workBlocked: engagements.filter(e => uiProfessionalWorkBlocked(e.state)).length, contacts: contactTotal },
     paging: { engagementPage, engagementPageSize, contactPage, contactPageSize },
     engagements: engagements.slice(engagementPage * engagementPageSize, engagementPage * engagementPageSize + engagementPageSize).map(e => ({

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { StaffSessionGuard, staffStillSignedIn } from '../../platform/staff-session-controller.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
@@ -6,6 +6,7 @@ import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
 import { clientWorkspace, engagementWorkspace } from './workspace-ui.js';
 import type { ClientWorkspaceQuery } from './workspace-ui.js';
 import { annualRenewals } from './renewals-ui.js';
+import { setClientArchiveState } from './client-archive-ui.js';
 import { engagementCreationState, executeEngagementCreation, lookupEngagementCreation, previewEngagementCreation } from './engagement-creation-ui.js';
 
 type UiRequest = { headers: Record<string, string | string[] | undefined>; staffActor?: StaffSessionActor };
@@ -74,5 +75,13 @@ export class WorkspaceUiController {
     const view = await lookupEngagementCreation(request.staffActor!, guid(id), guid(requestId), requestHash);
     await staffStillSignedIn(request, request.staffActor!);
     return view;
+  }
+
+  @Put('clients/:id/archive-state')
+  async archiveState(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const state = await setClientArchiveState(request.staffActor!, guid(id), body);
+    await staffStillSignedIn(request, request.staffActor!);
+    return state;
   }
 }

@@ -52,6 +52,7 @@ model Client {
   mappingMemoryEntries MappingMemoryEntry[]
   roleGrants           RoleGrant[]
   contacts             ClientContact[]
+  lifecycleEvents      ClientLifecycleEvent[]
 
   @@unique([firmId, id])
 }
@@ -154,6 +155,7 @@ model User {
   staffSessions                     StaffSession[]
   profile                           UserProfile?
   engagementCreations               EngagementCreation[]
+  clientLifecycleEvents             ClientLifecycleEvent[]
   operationRequests                 OperationRequest[]
   practicePeriodTransitions         PracticePeriod[]                      @relation("PracticePeriodTransitionActor")
   practiceTimeCorrections PracticeTimeEntryCorrection[]
@@ -1827,4 +1829,20 @@ model EngagementCreation {
   createdAt            DateTime   @db.Timestamptz(6)
 
   @@unique([firmId, actorId, requestId])
+}
+
+/// Append-only archive and restore history of a client (source ClientLifecycleEvent). The latest
+/// revision is the client's archive revision; Client.status carries the resulting state.
+model ClientLifecycleEvent {
+  id         String   @id @default(uuid()) @db.Uuid
+  firmId     String   @db.Uuid
+  clientId   String   @db.Uuid
+  client     Client   @relation(fields: [firmId, clientId], references: [firmId, id], onDelete: Restrict)
+  revision   BigInt
+  eventKind  String   @db.VarChar(20)
+  actorId    String   @db.Uuid
+  actor      User     @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  occurredAt DateTime @db.Timestamptz(6)
+
+  @@unique([clientId, revision])
 }

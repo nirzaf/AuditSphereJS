@@ -4,6 +4,7 @@ import { db } from '../../platform/db.js';
 import { requireCapability, type Scope } from '../../platform/authorization.js';
 import { createClientSchema, setClientParentSchema, updateClientProfileSchema } from '@auditsphere/contracts';
 import { loadEngagement } from './proposals.js';
+import { appendClientLifecycleEvent } from './client-archive-ui.js';
 
 /**
  * T052: scoped client legal profiles and the organizational hierarchy. Similar legal names
@@ -48,6 +49,10 @@ export async function updateClientProfile(actorId: string, engagementId: string,
     if (!client) throw new NotFoundException('Client not found');
     if (!Object.keys(body).some(key => key !== 'idempotencyKey' && body[key as keyof typeof body] !== undefined)) {
       throw new BadRequestException('At least one profile field is required');
+    }
+    // An archive or restore through the profile keeps the archive revision the UI fences on.
+    if (body.status && body.status !== client.status && (body.status === 'ARCHIVED' || client.status === 'ARCHIVED')) {
+      await appendClientLifecycleEvent(tx, engagement.firmId, clientId, actorId, body.status === 'ARCHIVED');
     }
     const updated = await tx.client.update({
       where: { id: clientId },

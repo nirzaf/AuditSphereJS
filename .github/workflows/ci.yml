@@ -121,6 +121,7 @@ jobs:
             apps/api/tests/ui-account.integration.ts
             apps/api/tests/renewals-ui.integration.ts
             apps/api/tests/engagement-creation-ui.integration.ts
+            apps/api/tests/client-archive-ui.integration.ts
           id: 4
         - files: |
             apps/api/tests/multipart-plugin.integration.ts
