@@ -39,6 +39,34 @@ minimumReleaseAgeExclude:
 
 # Reviewed security overrides: Prisma 7.10 CLI config API and generation are tested.
 overrides:
+  # Security baseline: update only the affected transitive toolchain packages.
+  'foreground-child>cross-spawn': 7.1.1
+  '@prisma/config@7.10.0>effect': 3.22.1
+  'eslint>cross-spawn': 7.1.1
+  '@angular/cli>@modelcontextprotocol/server': 2.3.0
+  'beasties>css-what': 8.1.0
+  'css-select>css-what': 8.1.0
+  'socket.io>engine.io': 6.6.13
+  'ajv>fast-uri': 3.1.9
+  '@fastify/ajv-compiler>fast-uri': 4.2.3
+  'fast-json-stringify>fast-uri': 4.2.3
+  '@fastify/rate-limit>ip-address': 10.7.4
+  'jsdom>undici': 8.12.2
+  'testcontainers>undici': 8.12.2
+  'vite@>=8.0.0 <8.3.3': 8.3.3
+  'engine.io>ws': 8.23.0
+  'engine.io-client>ws': 8.23.0
+  'socket.io-adapter>ws': 8.23.0
+  '@angular/cli>zod': 4.6.6
+  '@angular/forms>zod': 4.6.6
+  '@fastify/static>glob': 14.0.6
+  'archiver-utils>glob': 14.0.6
+  'glob@14.0.6>minimatch': 11.0.8
+  'eslint>minimatch': 11.0.8
+  '@eslint/config-array>minimatch': 11.0.8
+  '@nestjs/cli>minimatch': 11.0.8
+  '@typescript-eslint/typescript-estree>minimatch': 11.0.8
+  'exceljs>unzipper': 0.12.5
   '@prisma/config@7.10.0>deepmerge-ts': 8.0.2
   'prisma@7.10.0>mysql2': 3.24.5
   # CI audit 2026-10-08: concurrently@10.0.5 allows shell-quote 1.9.0, which is affected by GHSA-pqg4-j6r4-53mv.
