@@ -1,6 +1,6 @@
 import { db } from '../../platform/db.js';
 import { UiError } from '../../platform/ui-errors.js';
-import { readableUiScope, uiDate, uiEngagementStatus, uiProfessionalWorkBlocked, uiServiceRoute } from '../../platform/ui-scope.js';
+import { clientPreparationScope, readableUiScope, uiDate, uiEngagementStatus, uiProfessionalWorkBlocked, uiServiceRoute } from '../../platform/ui-scope.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 
 /**
@@ -9,10 +9,11 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
  * Differences from the source, recorded in docs/parity C04:
  * - A client opens through a readable engagement in it (platform/ui-scope.ts); the source also
  *   accepted client-scoped role grants on their own.
- * - Lifecycle revision, safety generation and portal intent have no counterpart yet, so they read
- *   as '0', '0' and null. Archive state follows Client.status.
- * - Contact maintenance, archiving and engagement creation are not served through /api/ui yet, so
- *   canManageContacts, canManageArchive and canCreateEngagement are false and the UI hides them.
+ * - Lifecycle revision and portal intent have no counterpart yet, so they read as '0' and null.
+ *   The safety generation is Client.inputGeneration. Archive state follows Client.status.
+ * - Contact maintenance and archiving are not served through /api/ui yet, so canManageContacts and
+ *   canManageArchive are false and the UI hides them. canCreateEngagement follows the client
+ *   preparation scope that engagement creation itself requires.
  */
 const PAGE_SIZES = new Set([10, 25, 50]);
 const pageNumber = (value: unknown): number | null => {
@@ -33,9 +34,9 @@ export async function clientWorkspace(actor: StaffSessionActor, clientId: string
 
   const scope = await readableUiScope(actor, 'ENGAGEMENT_READ', new Date(), clientId);
   if (!scope) throw new UiError(403, 'scope.denied');
-  const client = await db.client.findFirst({ where: { id: clientId, firmId: actor.firmId }, select: { id: true, name: true, status: true, createdAt: true } });
+  const client = await db.client.findFirst({ where: { id: clientId, firmId: actor.firmId }, select: { id: true, name: true, status: true, createdAt: true, inputGeneration: true } });
   if (!client) throw new UiError(403, 'scope.denied');
-  const [contactTotal, contacts] = await Promise.all([
+  const [contactTotal, contacts, preparation] = await Promise.all([
     db.clientContact.count({ where: { firmId: actor.firmId, clientId } }),
     db.clientContact.findMany({
       where: { firmId: actor.firmId, clientId },
@@ -43,12 +44,14 @@ export async function clientWorkspace(actor: StaffSessionActor, clientId: string
       skip: contactPage * contactPageSize, take: contactPageSize,
       select: { id: true, name: true, email: true, role: true, isPrimary: true },
     }),
+    clientPreparationScope(actor),
   ]);
   const engagements = [...scope.engagements].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return {
     id: client.id, name: client.name, status: client.status, commercialName: null, registrationNumber: null, jurisdiction: null,
     createdAt: client.createdAt.toISOString(), isArchived: client.status === 'ARCHIVED', lastArchivedAt: null,
-    lifecycleRevision: '0', safetyGeneration: '0', canManageContacts: false, canManageArchive: false, canCreateEngagement: false,
+    lifecycleRevision: '0', safetyGeneration: client.inputGeneration.toString(), canManageContacts: false, canManageArchive: false,
+    canCreateEngagement: !!preparation?.clientIds.has(clientId),
     metrics: { engagements: engagements.length, workBlocked: engagements.filter(e => uiProfessionalWorkBlocked(e.state)).length, contacts: contactTotal },
     paging: { engagementPage, engagementPageSize, contactPage, contactPageSize },
     engagements: engagements.slice(engagementPage * engagementPageSize, engagementPage * engagementPageSize + engagementPageSize).map(e => ({

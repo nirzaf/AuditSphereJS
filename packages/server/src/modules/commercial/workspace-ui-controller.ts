@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Query, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { StaffSessionGuard, staffStillSignedIn } from '../../platform/staff-session-controller.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
@@ -6,6 +6,7 @@ import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
 import { clientWorkspace, engagementWorkspace } from './workspace-ui.js';
 import type { ClientWorkspaceQuery } from './workspace-ui.js';
 import { annualRenewals } from './renewals-ui.js';
+import { engagementCreationState, executeEngagementCreation, lookupEngagementCreation, previewEngagementCreation } from './engagement-creation-ui.js';
 
 type UiRequest = { headers: Record<string, string | string[] | undefined>; staffActor?: StaffSessionActor };
 type UiReply = { header(name: string, value: string): UiReply };
@@ -41,6 +42,36 @@ export class WorkspaceUiController {
   async engagement(@Req() request: UiRequest, @Param('id') id: string, @Query() query: { holdPage?: unknown; holdPageSize?: unknown }, @Res({ passthrough: true }) reply: UiReply) {
     reply.header('cache-control', 'no-store');
     const view = await engagementWorkspace(request.staffActor!, guid(id), query);
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
+  }
+
+  @Get('clients/:id/engagement-creation')
+  async creationState(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await engagementCreationState(request.staffActor!, guid(id));
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
+  }
+
+  @Post('clients/:id/engagement-creation/preview')
+  @HttpCode(200)
+  async creationPreview(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return { value: await previewEngagementCreation(request.staffActor!, guid(id), body) };
+  }
+
+  @Post('clients/:id/engagement-creation')
+  @HttpCode(200)
+  async creationExecute(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return { value: await executeEngagementCreation(request.staffActor!, guid(id), body) };
+  }
+
+  @Get('clients/:id/engagement-creation/receipts/:requestId')
+  async creationReceipt(@Req() request: UiRequest, @Param('id') id: string, @Param('requestId') requestId: string, @Query('requestHash') requestHash: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await lookupEngagementCreation(request.staffActor!, guid(id), guid(requestId), requestHash);
     await staffStillSignedIn(request, request.staffActor!);
     return view;
   }

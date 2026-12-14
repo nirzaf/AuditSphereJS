@@ -1,0 +1,199 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { Module } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import { FastifyAdapter } from '@nestjs/platform-fastify';
+import { PostgreSqlContainer } from '@testcontainers/postgresql';
+
+const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
+
+test('engagement creation previews, creates one blocked draft and recovers its receipt', { timeout: 120_000 }, async () => {
+  const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_creation').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
+  let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
+  let disconnect: (() => Promise<void>) | undefined;
+  try {
+    const uri = container.getConnectionUri();
+    const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-creation-token', AUTH_PROVIDER: 'development' };
+    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 45_000, stdio: 'pipe' });
+    Object.assign(process.env, env);
+    const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController, updateClientProfile } = await import('@auditsphere/server');
+    disconnect = () => db.$disconnect();
+
+    const firmId = randomUUID(), otherFirm = randomUUID();
+    await db.firm.create({ data: { id: firmId, name: 'Creation firm' } });
+    await db.firm.create({ data: { id: otherFirm, name: 'Other firm' } });
+    await db.user.create({ data: { id: fixtureUser, email: 'partner@example.test', role: 'APPROVER' } });
+    await db.roleGrant.create({ data: { userId: fixtureUser, capability: 'PRACTICE_READ', firmId, grantedBy: fixtureUser, reason: 'session firm' } });
+    const alpha = (await db.client.create({ data: { firmId, name: 'Alpha Trading' } })).id;
+    const beta = (await db.client.create({ data: { firmId, name: 'Beta Engagement Only' } })).id;
+    const foreign = (await db.client.create({ data: { firmId: otherFirm, name: 'Foreign client' } })).id;
+    const existing = async (clientId: string, route: string, start: string, end: string) => {
+      const id = (await db.engagement.create({ data: { firmId, clientId, name: route, serviceRoute: route, serviceProfileId: 'standard', periodStart: new Date(`${start}T00:00:00Z`), periodEnd: new Date(`${end}T00:00:00Z`) } })).id;
+      await db.membership.create({ data: { userId: fixtureUser, firmId, clientId, engagementId: id, role: 'APPROVER' } });
+      return id;
+    };
+    const alpha2025 = await existing(alpha, 'StatutoryAudit', '2025-01-01', '2025-12-31');
+    const betaAudit = await existing(beta, 'StatutoryAudit', '2025-01-01', '2025-12-31');
+    await db.roleGrant.create({ data: { userId: fixtureUser, capability: 'COMMERCIAL_MANAGE', firmId, clientId: alpha, grantedBy: fixtureUser, reason: 'client-wide' } });
+    await db.roleGrant.create({ data: { userId: fixtureUser, capability: 'COMMERCIAL_MANAGE', firmId, clientId: beta, engagementId: betaAudit, grantedBy: fixtureUser, reason: 'one engagement' } });
+
+    app = await NestFactory.create((() => {
+      class CreationModule {}
+      Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController], providers: [StaffSessionGuard] })(CreationModule);
+      return CreationModule;
+    })(), new FastifyAdapter(), { logger: false });
+    app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'auth/{*splat}'] });
+    await app.listen(0, '127.0.0.1');
+    const address = app.getHttpServer().address();
+    assert.ok(address && typeof address === 'object');
+    const origin = `http://127.0.0.1:${address.port}`;
+    const signIn = await fetch(`${origin}/auth/sign-in`, { redirect: 'manual' });
+    const jar = new Map(signIn.headers.getSetCookie().map(line => line.split(';')[0].split('=') as [string, string]));
+    const cookie = `auditsphere_session=${jar.get('auditsphere_session')}; XSRF-TOKEN=${jar.get('XSRF-TOKEN')}`;
+    const base = (clientId: string) => `${origin}/api/ui/clients/${clientId}/engagement-creation`;
+    const get = (url: string) => fetch(url, { headers: { cookie } });
+    const post = (url: string, body: unknown, xsrf = true) => fetch(url, {
+      method: 'POST', body: JSON.stringify(body),
+      headers: { cookie, 'content-type': 'application/json', ...(xsrf ? { 'x-xsrf-token': jar.get('XSRF-TOKEN')! } : {}) },
+    });
+    // The client page advertises creation and the client's generation.
+    await db.roleGrant.create({ data: { userId: fixtureUser, capability: 'ENGAGEMENT_READ', firmId, clientId: alpha, grantedBy: fixtureUser, reason: 'client read' } });
+    const page = await (await get(`${origin}/api/ui/clients/${alpha}`)).json();
+    assert.equal(page.canCreateEngagement, true);
+    assert.equal(page.safetyGeneration, '1');
+    const denied = { code: 'scope.denied', message: 'This engagement creation workspace is unavailable.' };
+
+    // State: a review basis for a client with client-wide preparation authority only.
+    const stateResponse = await get(base(alpha));
+    assert.equal(stateResponse.status, 200);
+    assert.equal(stateResponse.headers.get('cache-control'), 'no-store');
+    const state = await stateResponse.json();
+    assert.deepEqual(Object.keys(state), ['clientId', 'clientName', 'clientGeneration', 'reviewBasis']);
+    assert.equal(state.clientId, alpha);
+    assert.equal(state.clientName, 'Alpha Trading');
+    assert.equal(state.clientGeneration, '1');
+    assert.match(state.reviewBasis, /^[0-9a-f]{64}$/);
+    for (const clientId of [beta, foreign, randomUUID()]) {
+      const response = await get(base(clientId));
+      assert.equal(response.status, 403, 'an engagement-scoped grant, a foreign client or an unknown client stays unavailable');
+      assert.deepEqual(await response.json(), denied);
+    }
+
+    // Preview: canonical trimmed fields and a request hash, without creating anything.
+    const requestId = randomUUID();
+    const fields = { serviceRoute: ' StatutoryAudit ', serviceProfile: ' standard ', periodStart: '2026-01-01', periodEnd: '2026-12-31' };
+    const canonical = { serviceRoute: 'StatutoryAudit', serviceProfile: 'standard', periodStart: '2026-01-01', periodEnd: '2026-12-31' };
+    const request = { requestId, reviewBasis: state.reviewBasis, fields, reviewed: false };
+    assert.equal((await post(`${base(alpha)}/preview`, request, false)).status, 403, 'a preview needs the XSRF token');
+    const previewResponse = await post(`${base(alpha)}/preview`, request);
+    assert.equal(previewResponse.status, 200);
+    const { value: preview } = await previewResponse.json();
+    assert.deepEqual(preview, { clientId: alpha, requestId, reviewBasis: state.reviewBasis, requestHash: preview.requestHash, fields: canonical, existingEngagementId: null });
+    assert.match(preview.requestHash, /^[0-9a-f]{64}$/);
+    assert.equal(await db.engagement.count({ where: { clientId: alpha } }), 1, 'a preview creates nothing');
+
+    // Invalid intent, a stale basis, an overlap and unported annual preparation are refused.
+    for (const bad of [
+      { ...fields, serviceRoute: 'A' },
+      { ...fields, serviceProfile: '   ' },
+      { ...fields, periodStart: '2026-02-30' },
+      { ...fields, periodStart: '2027-01-01' },
+      { ...fields, serviceRoute: 'Audit\u0007' },
+      { ...fields, extra: 'x' },
+    ]) {
+      const response = await post(`${base(alpha)}/preview`, { ...request, fields: bad });
+      assert.equal(response.status, 400);
+      assert.deepEqual(await response.json(), { code: 'request.invalid', message: 'Enter a service route, profile and valid period before review.' });
+    }
+    const stale = await post(`${base(alpha)}/preview`, { ...request, reviewBasis: 'a'.repeat(64) });
+    assert.equal(stale.status, 409);
+    assert.equal((await stale.json()).code, 'generation.stale');
+    const overlap = await post(`${base(alpha)}/preview`, { ...request, fields: { ...fields, periodStart: '2025-07-01', periodEnd: '2026-06-30' } });
+    assert.equal(overlap.status, 409);
+    assert.equal((await overlap.json()).code, 'engagement.period-overlap');
+    const annual = await post(`${base(alpha)}/preview`, { ...request, fields: { ...fields, annualSourceEngagementId: alpha2025 } });
+    assert.equal(annual.status, 400);
+    assert.equal((await annual.json()).code, 'request.invalid');
+    const matching = await post(`${base(alpha)}/preview`, { ...request, fields: { ...fields, periodStart: '2025-01-01', periodEnd: '2025-12-31' } });
+    assert.equal((await matching.json()).value.existingEngagementId, alpha2025, 'an exact service-period match is shown, not created again');
+
+    // Execute: needs explicit review and the previewed hash, then creates one blocked draft.
+    const execute = { ...request, reviewed: true, expectedRequestHash: preview.requestHash };
+    for (const bad of [{ ...execute, reviewed: false }, { ...execute, expectedRequestHash: 'b'.repeat(64) }, { ...execute, fields: { ...fields, periodEnd: '2026-11-30' } }]) {
+      const response = await post(base(alpha), bad);
+      assert.equal(response.status, 400);
+      assert.deepEqual(await response.json(), { code: 'request.invalid', message: 'Preview and explicitly confirm the exact blocked engagement intent.' });
+    }
+    const created = await post(base(alpha), execute);
+    assert.equal(created.status, 200);
+    const { value: receipt } = await created.json();
+    assert.deepEqual(Object.keys(receipt), ['id', 'clientId', 'engagementId', 'actorId', 'requestId', 'requestHash', 'reviewBasis', 'clientGeneration', 'engagementGeneration', 'fields', 'createdAt']);
+    assert.equal(receipt.clientId, alpha);
+    assert.equal(receipt.actorId, fixtureUser);
+    assert.equal(receipt.requestId, requestId);
+    assert.equal(receipt.requestHash, preview.requestHash);
+    assert.equal(receipt.reviewBasis, state.reviewBasis);
+    assert.equal(receipt.clientGeneration, '1');
+    assert.equal(receipt.engagementGeneration, '1');
+    assert.deepEqual(receipt.fields, canonical);
+    const engagement = await db.engagement.findUniqueOrThrow({ where: { id: receipt.engagementId } });
+    assert.equal(engagement.state, 'LEAD_INGESTION', 'the new engagement is a blocked draft');
+    assert.equal(engagement.serviceRoute, 'StatutoryAudit');
+    assert.equal(engagement.serviceProfileId, 'standard');
+    assert.equal(engagement.periodStart?.toISOString().slice(0, 10), '2026-01-01');
+    assert.equal(engagement.createdAt.toISOString(), receipt.createdAt);
+    assert.equal(await db.membership.count({ where: { engagementId: engagement.id } }), 0, 'creation grants no membership');
+    assert.equal(await db.roleGrant.count({ where: { engagementId: engagement.id } }), 0, 'creation grants no authority');
+    const audit = await db.auditEvent.findFirstOrThrow({ where: { engagementId: engagement.id } });
+    assert.equal(audit.action, 'ENGAGEMENT_CREATED');
+    assert.equal(audit.correlationId, requestId);
+
+    // A retry returns the same receipt; a changed intent cannot reuse the request.
+    const retry = await post(base(alpha), execute);
+    assert.equal(retry.status, 200);
+    assert.deepEqual((await retry.json()).value, receipt);
+    assert.equal(await db.engagement.count({ where: { clientId: alpha } }), 2);
+    const lookup = await get(`${base(alpha)}/receipts/${requestId}?requestHash=${preview.requestHash}`);
+    assert.equal(lookup.status, 200);
+    assert.deepEqual(await lookup.json(), { found: true, receipt });
+    const conflict = await get(`${base(alpha)}/receipts/${requestId}?requestHash=${'c'.repeat(64)}`);
+    assert.equal(conflict.status, 409);
+    assert.equal((await conflict.json()).code, 'idempotency.conflict');
+    assert.deepEqual(await (await get(`${base(alpha)}/receipts/${randomUUID()}?requestHash=${'c'.repeat(64)}`)).json(), { found: false, receipt: null });
+    assert.equal((await get(`${base(alpha)}/receipts/${requestId}?requestHash=short`)).status, 403);
+
+    // A second request for the same service period now meets the created engagement.
+    const secondId = randomUUID();
+    const second = await (await post(`${base(alpha)}/preview`, { ...request, requestId: secondId })).json();
+    assert.equal(second.value.existingEngagementId, receipt.engagementId);
+    const duplicate = await post(base(alpha), { ...request, requestId: secondId, reviewed: true, expectedRequestHash: second.value.requestHash });
+    assert.equal(duplicate.status, 409);
+    assert.equal((await duplicate.json()).code, 'engagement.conflict');
+
+    // Receipts are immutable.
+    await assert.rejects(db.engagementCreation.updateMany({ where: { requestId }, data: { reviewBasis: 'd'.repeat(64) } }));
+
+    // Changing the client's maintained details stales the reviewed basis.
+    await updateClientProfile(fixtureUser, alpha2025, alpha, { idempotencyKey: randomUUID(), legalName: 'Alpha Trading W.L.L.' });
+    const after = await (await get(base(alpha))).json();
+    assert.equal(after.clientGeneration, '2');
+    assert.notEqual(after.reviewBasis, state.reviewBasis);
+    const outdated = await post(`${base(alpha)}/preview`, { ...request, requestId: randomUUID() });
+    assert.equal(outdated.status, 409);
+    assert.equal((await outdated.json()).code, 'generation.stale');
+
+    // Revoking the client-wide grant closes the workspace.
+    await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: 'COMMERCIAL_MANAGE' }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+    const revoked = await get(base(alpha));
+    assert.equal(revoked.status, 403);
+    assert.deepEqual(await revoked.json(), denied);
+  } finally {
+    await app?.close();
+    await disconnect?.();
+    await container.stop();
+  }
+});

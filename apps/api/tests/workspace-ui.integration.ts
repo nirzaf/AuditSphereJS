@@ -68,7 +68,7 @@ test('the ported UI client, engagement and context-choice reads stay inside the 
     const view = await client.json();
     assert.deepEqual({ ...view, createdAt: 'x', contacts: view.contacts.map((c: { name: string; primary: boolean }) => [c.name, c.primary]) }, {
       id: clientId, name: 'Harbour Logistics', status: 'ACTIVE', commercialName: null, registrationNumber: null, jurisdiction: null, createdAt: 'x',
-      isArchived: false, lastArchivedAt: null, lifecycleRevision: '0', safetyGeneration: '0',
+      isArchived: false, lastArchivedAt: null, lifecycleRevision: '0', safetyGeneration: '1',
       canManageContacts: false, canManageArchive: false, canCreateEngagement: false,
       metrics: { engagements: 3, workBlocked: 2, contacts: 3 },
       paging: { engagementPage: 0, engagementPageSize: 10, contactPage: 0, contactPageSize: 10 },
@@ -81,6 +81,10 @@ test('the ported UI client, engagement and context-choice reads stay inside the 
       portalIntent: null,
     });
     assert.ok(!view.engagements.some((e: { id: string }) => e.id === ungranted), 'a membership without a grant is not listed');
+    // A client-wide preparation grant does not lift a preparer's role ceiling, so creation stays hidden.
+    const preparation = await db.roleGrant.create({ data: { userId: fixtureUser, capability: 'COMMERCIAL_MANAGE', firmId, clientId, grantedBy: fixtureUser, reason: 'client-wide preparation' } });
+    assert.equal((await (await get(`/api/ui/clients/${clientId}`)).json()).canCreateEngagement, false);
+    await db.roleGrant.update({ where: { id: preparation.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
     assert.equal((await get(`/api/ui/clients/${clientId}?contactPageSize=7`)).status, 400, 'page sizes are 10, 25 or 50');
     assert.equal((await get(`/api/ui/clients/${otherClientId}`)).status, 403, 'a client without a readable engagement is refused');
     assert.deepEqual(await (await get(`/api/ui/clients/${otherClientId}`)).json(), { code: 'scope.denied' });

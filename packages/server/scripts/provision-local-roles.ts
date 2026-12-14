@@ -112,6 +112,7 @@ try {
   await client.query('GRANT SELECT, INSERT, UPDATE ON "PortalCredentialToken", "PortalSession" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT, UPDATE ON "StaffSession" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT, UPDATE ON "UserProfile" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "EngagementCreation" TO auditsphere_api');
   let environment = readFileSync('.env', 'utf8');
   for (const [key, value] of Object.entries(settings)) {
     const pattern = new RegExp(`^${key}=.*$`, 'm');

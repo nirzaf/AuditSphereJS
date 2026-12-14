@@ -113,6 +113,7 @@ export { PortfolioUiController } from './modules/practice/portfolio-ui-controlle
 export { WorkspaceUiController } from './modules/commercial/workspace-ui-controller.js';
 export { UiAccountController } from './platform/ui-profile-controller.js';
 export { annualRenewals, RENEWAL_PAGE_SIZE, RENEWAL_LOOKAHEAD_DAYS, RENEWAL_STATUSES } from './modules/commercial/renewals-ui.js';
+export { engagementCreationState, previewEngagementCreation, executeEngagementCreation, lookupEngagementCreation, canonicalFields as canonicalEngagementCreationFields, PERIOD_OVERLAP_MESSAGE } from './modules/commercial/engagement-creation-ui.js';
 export { userProfile, updateUserProfile, normalizeProfile, PROFILE_GENDERS } from './platform/ui-profile.js';
 export { globalSearch, searchTrim, SEARCH_MINIMUM_TERM_LENGTH, SEARCH_MAXIMUM_TERM_LENGTH } from './platform/ui-search.js';
 export { clientWorkspace, engagementWorkspace } from './modules/commercial/workspace-ui.js';

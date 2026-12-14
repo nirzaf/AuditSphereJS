@@ -57,6 +57,7 @@ export async function updateClientProfile(actorId: string, engagementId: string,
         legalForm: body.legalForm ?? undefined,
         address: body.address ?? undefined,
         status: body.status ?? undefined,
+        inputGeneration: { increment: 1 },
       },
     });
     await tx.auditEvent.create({ data: { engagementId, actorId, action: 'CLIENT_PROFILE_UPDATED', payload: { clientId, fields: Object.keys(body).filter(k => k !== 'idempotencyKey') } } });
@@ -84,7 +85,7 @@ export async function setClientParent(actorId: string, engagementId: string, cli
         cursor = row?.parentClientId ?? null;
       }
     }
-    const updated = await tx.client.update({ where: { id: clientId }, data: { parentClientId: body.parentClientId } });
+    const updated = await tx.client.update({ where: { id: clientId }, data: { parentClientId: body.parentClientId, inputGeneration: { increment: 1 } } });
     await tx.auditEvent.create({ data: { engagementId, actorId, action: 'CLIENT_PARENT_SET', payload: { clientId, parentClientId: body.parentClientId } } });
     return { id: updated.id, parentClientId: updated.parentClientId };
   });

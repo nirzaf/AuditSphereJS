@@ -39,6 +39,9 @@ model Client {
   legalForm            String?
   address              String?
   status               String               @default("ACTIVE")
+  /// Source ClientSafetyState.InputGeneration: advances when the client's maintained details change,
+  /// so a reviewed engagement-creation basis goes stale with them.
+  inputGeneration      BigInt               @default(1)
   parentClientId       String?              @db.Uuid
   parent               Client?              @relation("ClientHierarchy", fields: [parentClientId], references: [id], onDelete: Restrict)
   children             Client[]             @relation("ClientHierarchy")
@@ -132,6 +135,7 @@ model Engagement {
   invoices               EngagementInvoice[]
   practiceTimeEntries    PracticeTimeEntry[]
   outboundMessages       OutboundMessage[]
+  creation               EngagementCreation?
 
   @@unique([firmId, clientId, id])
 }
@@ -149,6 +153,7 @@ model User {
   sessionRevocations                IdentitySessionRevocation[]
   staffSessions                     StaffSession[]
   profile                           UserProfile?
+  engagementCreations               EngagementCreation[]
   operationRequests                 OperationRequest[]
   practicePeriodTransitions         PracticePeriod[]                      @relation("PracticePeriodTransitionActor")
   practiceTimeCorrections PracticeTimeEntryCorrection[]
@@ -1800,4 +1805,26 @@ model UserProfile {
   joinedDate   DateTime? @db.Date
   revision     BigInt    @default(1)
   updatedAt    DateTime  @db.Timestamptz(6)
+}
+
+/// Immutable receipt of a reviewed engagement creation from the ported UI (source EngagementCreation).
+/// One row per actor request; a retry with the same request returns this receipt.
+model EngagementCreation {
+  id                   String     @id @default(uuid()) @db.Uuid
+  firmId               String     @db.Uuid
+  clientId             String     @db.Uuid
+  engagementId         String     @unique @db.Uuid
+  engagement           Engagement @relation(fields: [engagementId], references: [id], onDelete: Restrict)
+  actorId              String     @db.Uuid
+  actor                User       @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  actorGeneration      String     @db.VarChar(64)
+  requestId            String     @db.Uuid
+  requestHash          String     @db.Char(64)
+  reviewBasis          String     @db.Char(64)
+  clientGeneration     BigInt
+  engagementGeneration BigInt
+  fields               Json
+  createdAt            DateTime   @db.Timestamptz(6)
+
+  @@unique([firmId, actorId, requestId])
 }
