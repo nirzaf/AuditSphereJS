@@ -94,6 +94,7 @@ jobs:
             apps/api/tests/client-contact-maintenance-ui.integration.ts
             apps/api/tests/client-routing-ui.integration.ts
             apps/api/tests/client-relationships-ui.integration.ts
+            apps/api/tests/leads-ui.integration.ts
           id: 2
         - files: |
             tests/identity-mapping.integration.ts

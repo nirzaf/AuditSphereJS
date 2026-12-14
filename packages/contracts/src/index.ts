@@ -1006,7 +1006,7 @@ export const commercialClientDirectoryItemSchema = z.object({
 export const commercialClientDirectorySchema = z.array(commercialClientDirectoryItemSchema);
 
 /** T054: multi-channel lead intake with gated profile-to-proposal progression. */
-export const leadSources = ['PHONE', 'WHATSAPP', 'EMAIL', 'WEB', 'REFERRAL'] as const;
+export const leadSources = ['PHONE', 'WHATSAPP', 'EMAIL', 'WEB', 'REFERRAL', 'IN_PERSON'] as const;
 export const createLeadSchema = z.object({
   idempotencyKey: z.uuid(),
   source: z.enum(leadSources),

@@ -116,3 +116,19 @@ export async function clientPreparationScope(actor: Pick<StaffSessionActor, 'use
   }
   return clientIds.size ? { clientIds, validUntil } : null;
 }
+
+/**
+ * Firm-wide commercial authority (the source's commercial roles with RequireFirmWide), used where
+ * the subject belongs to the firm rather than to a client, such as leads. It needs an active user
+ * whose own role permits COMMERCIAL_MANAGE and a current COMMERCIAL_MANAGE grant on the session firm
+ * that names no client or engagement.
+ */
+export async function firmCommercialAuthority(actor: Pick<StaffSessionActor, 'userId' | 'firmId'>, at = new Date(),
+  client: AuthClient = db): Promise<boolean> {
+  const [identity, grants] = await Promise.all([
+    client.user.findUnique({ where: { id: actor.userId }, select: { active: true, role: true } }),
+    activeGrants(client, actor.userId, 'COMMERCIAL_MANAGE', at),
+  ]);
+  if (!identity?.active || !roleCapabilityAllowed(identity.role, 'COMMERCIAL_MANAGE', identity.role)) return false;
+  return grants.some(grant => isActive(grant, at) && grant.firmId === actor.firmId && grant.clientId === null && grant.engagementId === null);
+}

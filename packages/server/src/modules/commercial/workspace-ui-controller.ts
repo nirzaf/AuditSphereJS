@@ -14,6 +14,7 @@ import {
 import {
   clientHierarchy, clientHierarchyPages, createClientRelationship, relationshipCandidates, revokeClientRelationship,
 } from './client-relationships-ui.js';
+import { createPracticeLead, practiceLeads, qualifyPracticeLead } from './leads-ui.js';
 import { assignClientRouting, clientRoutings, resolveClientRouting, revokeClientRouting } from './client-routing-ui.js';
 import { contactCreationState, executeContactCreation, lookupContactCreation, previewContactCreation } from './client-contact-creation-ui.js';
 import { engagementCreationState, executeEngagementCreation, lookupEngagementCreation, previewEngagementCreation } from './engagement-creation-ui.js';
@@ -240,6 +241,28 @@ export class WorkspaceUiController {
   async revokeRelationship(@Req() request: UiRequest, @Param('id') id: string, @Param('relationshipId') relationshipId: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
     reply.header('cache-control', 'no-store');
     return revokeClientRelationship(request.staffActor!, guid(id), guid(relationshipId), body);
+  }
+
+  @Get('leads')
+  async leads(@Req() request: UiRequest, @Query() query: Record<string, unknown>, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await practiceLeads(request.staffActor!, query);
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
+  }
+
+  @Post('leads')
+  @HttpCode(200)
+  async createLead(@Req() request: UiRequest, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return createPracticeLead(request.staffActor!, body);
+  }
+
+  @Post('leads/:id/qualify')
+  @HttpCode(204)
+  async qualifyLead(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    await qualifyPracticeLead(request.staffActor!, guid(id));
   }
 
   @Put('clients/:id/archive-state')

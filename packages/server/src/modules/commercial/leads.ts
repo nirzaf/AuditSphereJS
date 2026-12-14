@@ -27,7 +27,7 @@ export async function createLead(actorId: string, engagementId: string, input: u
   return db.$transaction(async tx => {
     await requireCapability(tx, actorId, 'COMMERCIAL_MANAGE', scopeOf(engagement));
     const duplicate = await tx.lead.findFirst({
-      where: { firmId: engagement.firmId, legalName: body.legalName.trim().replace(/\s+/g, ' '), status: { notIn: ['REJECTED', 'CONVERTED'] } },
+      where: { firmId: engagement.firmId, legalName: body.legalName.trim().replace(/\s+/g, ' '), status: { notIn: ['REJECTED', 'CONVERTED', 'UNQUALIFIED', 'LOST'] } },
       orderBy: { createdAt: 'asc' },
       select: { id: true },
     });

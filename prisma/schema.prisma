@@ -111,10 +111,37 @@ model Lead {
   duplicateOfId String? @db.Uuid
   duplicateOf  Lead?    @relation("LeadDuplicates", fields: [duplicateOfId], references: [id], onDelete: SetNull)
   duplicates   Lead[]   @relation("LeadDuplicates")
+  /// Source Lead.OwnerUserId and ConsentRestrictions (lead workbench, D-P7).
+  ownerUserId  String?  @db.Uuid
+  owner        User?    @relation("LeadOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  consentRestrictions String?
   createdBy    String   @db.Uuid
   createdAt    DateTime @default(now())
+  activities   LeadActivity[]
 
+  @@unique([firmId, id])
   @@index([firmId, status])
+}
+
+/// Append-only lead activity (source LeadActivityEvent); a trigger refuses update and delete.
+model LeadActivity {
+  id               String   @id @default(uuid()) @db.Uuid
+  firmId           String   @db.Uuid
+  leadId           String   @db.Uuid
+  lead             Lead     @relation(fields: [firmId, leadId], references: [firmId, id], onDelete: Restrict)
+  action           String   @db.VarChar(64)
+  occurredAt       DateTime @default(now()) @db.Timestamptz(6)
+  actorUserId      String?  @db.Uuid
+  actor            User?    @relation("LeadActivityActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+  fromState        String?  @db.VarChar(40)
+  toState          String?  @db.VarChar(40)
+  sourceChannel    String?  @db.VarChar(40)
+  ownerUserId      String?  @db.Uuid
+  opportunityId    String?  @db.Uuid
+  serviceRoute     String?  @db.VarChar(100)
+  proposalId       String?  @db.Uuid
+  proposalRevision BigInt?
+  clientId         String?  @db.Uuid
 }
 
 /// Engagement is scoped to a firm and one of that firm's clients. The composite foreign
@@ -190,6 +217,8 @@ model User {
   clientContactRoutingsRevoked      ClientContactRouting[]                @relation("ClientContactRoutingRevokedBy")
   clientRelationshipsCreated        ClientRelationship[]                  @relation("ClientRelationshipCreatedBy")
   clientRelationshipsRevoked        ClientRelationship[]                  @relation("ClientRelationshipRevokedBy")
+  ownedLeads                        Lead[]                                @relation("LeadOwner")
+  leadActivities                    LeadActivity[]                        @relation("LeadActivityActor")
   clientLifecycleEvents             ClientLifecycleEvent[]
   operationRequests                 OperationRequest[]
   practicePeriodTransitions         PracticePeriod[]                      @relation("PracticePeriodTransitionActor")

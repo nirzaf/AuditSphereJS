@@ -27964,7 +27964,8 @@
                           "WHATSAPP",
                           "EMAIL",
                           "WEB",
-                          "REFERRAL"
+                          "REFERRAL",
+                          "IN_PERSON"
                         ]
                       },
                       "legalName": {
@@ -28137,7 +28138,8 @@
                       "WHATSAPP",
                       "EMAIL",
                       "WEB",
-                      "REFERRAL"
+                      "REFERRAL",
+                      "IN_PERSON"
                     ]
                   },
                   "legalName": {
@@ -28189,7 +28191,8 @@
                         "WHATSAPP",
                         "EMAIL",
                         "WEB",
-                        "REFERRAL"
+                        "REFERRAL",
+                        "IN_PERSON"
                       ]
                     },
                     "status": {
