@@ -89,6 +89,7 @@ jobs:
             tests/tb-finalize-versions.integration.ts
             apps/api/tests/staff-oidc-sign-in.integration.ts
             apps/api/tests/client-contact-creation-ui.integration.ts
+            tests/first-approver.integration.ts
           id: 2
         - files: |
             tests/identity-mapping.integration.ts

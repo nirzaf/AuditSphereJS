@@ -4,6 +4,7 @@ import { Prisma } from '../generated/prisma/client.js';
 import { assignEngagementStaffSchema, revokeEngagementStaffSchema } from '@auditsphere/contracts';
 import { db } from './db.js';
 import { requireCapability, requireStaffRole, roleCapabilityAllowed, type Scope } from './authorization.js';
+import { clientPreparationScope } from './ui-scope.js';
 
 type AssignmentResult = {
   userId: string;
@@ -29,6 +30,29 @@ async function authorizeTeamChange(tx: Prisma.TransactionClient, actorId: string
   await requireStaffRole(tx, actorId, ['APPROVER'], 'Team assignment changes', scope);
 }
 
+type TeamAuthority = 'ENGAGEMENT_APPROVER' | 'CLIENT_PREPARATION';
+
+/**
+ * A newly created engagement has no members, so nobody holds the approver assignment that team
+ * changes need (docs/parity D-P5). The user chose that someone with client-wide preparation
+ * authority (the authority that creates engagements) adds the first approver. That path opens
+ * only for an APPROVER assignment while the engagement, locked by the caller, has no APPROVER
+ * membership at all; every other team change still needs the assigned engagement approver.
+ */
+async function authorizeAssignment(tx: Prisma.TransactionClient, actorId: string, scope: Scope, role: string, idempotencyKey: string): Promise<TeamAuthority> {
+  if (role === 'APPROVER') {
+    const approvers = await tx.membership.count({ where: { engagementId: scope.engagementId, role: 'APPROVER' } });
+    // A retry of the preparer's own committed first assignment still reaches its receipt.
+    const ownRetry = approvers > 0 && await tx.commandReceipt.count({ where: { key: idempotencyKey, actorId, engagementId: scope.engagementId } }) > 0;
+    if (approvers === 0 || ownRetry) {
+      const preparation = await clientPreparationScope({ userId: actorId, firmId: scope.firmId }, new Date(), tx);
+      if (preparation?.clientIds.has(scope.clientId)) return 'CLIENT_PREPARATION';
+    }
+  }
+  await authorizeTeamChange(tx, actorId, scope);
+  return 'ENGAGEMENT_APPROVER';
+}
+
 function replayReceipt(receipt: { actorId: string; engagementId: string; hash: string; result: Prisma.JsonValue }, actorId: string, engagementId: string, hash: string) {
   if (receipt.hash !== hash || receipt.actorId !== actorId || receipt.engagementId !== engagementId) {
     throw new ConflictException('Idempotency key reused');
@@ -38,8 +62,9 @@ function replayReceipt(receipt: { actorId: string; engagementId: string; hash: s
 
 /**
  * Replace an engagement membership role and its direct engagement-scoped grants atomically.
- * Only the assigned engagement approver can manage a team, and every grant is finite, reasoned,
- * and constrained by the target membership role's capability ceiling.
+ * The assigned engagement approver manages a team; a client-wide preparer may add the first
+ * approver (see authorizeAssignment). Every grant is finite, reasoned, and constrained by the
+ * target membership role's capability ceiling.
  */
 export async function assignEngagementStaff(actorId: string, engagementId: string, input: unknown) {
   const parsed = assignEngagementStaffSchema.safeParse(input);
@@ -55,7 +80,7 @@ export async function assignEngagementStaff(actorId: string, engagementId: strin
     return await db.$transaction(async (tx) => {
       const engagement = await loadEngagementForUpdate(tx, engagementId);
       const scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId };
-      await authorizeTeamChange(tx, actorId, scope);
+      const authority = await authorizeAssignment(tx, actorId, scope, body.role, body.idempotencyKey);
 
       const receipt = await tx.commandReceipt.findUnique({ where: { key: body.idempotencyKey } });
       if (receipt) return replayReceipt(receipt, actorId, engagementId, requestHash);
@@ -119,8 +144,8 @@ export async function assignEngagementStaff(actorId: string, engagementId: strin
         data: {
           engagementId,
           actorId,
-          action: 'ENGAGEMENT_STAFF_ASSIGNED',
-          payload: { ...result, previousRole: existing?.role ?? null, replacedGrantCount: replaced.count, reason: body.reason },
+          action: authority === 'CLIENT_PREPARATION' ? 'ENGAGEMENT_FIRST_APPROVER_ASSIGNED' : 'ENGAGEMENT_STAFF_ASSIGNED',
+          payload: { ...result, authority, previousRole: existing?.role ?? null, replacedGrantCount: replaced.count, reason: body.reason },
         },
       });
       await tx.commandReceipt.create({

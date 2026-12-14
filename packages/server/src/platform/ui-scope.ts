@@ -1,6 +1,6 @@
 import { db } from './db.js';
 import { activeGrants, grantCoversScope, isActive, roleCapabilityAllowed } from './authorization.js';
-import type { Capability } from './authorization.js';
+import type { AuthClient, Capability } from './authorization.js';
 import type { StaffSessionActor } from './staff-session.js';
 
 /**
@@ -95,11 +95,12 @@ export type ClientPreparationScope = { clientIds: Set<string>; validUntil: Date 
  * on that client whose role permits COMMERCIAL_MANAGE, which supplies the role ceiling
  * (docs/parity C04).
  */
-export async function clientPreparationScope(actor: StaffSessionActor, at = new Date()): Promise<ClientPreparationScope | null> {
+export async function clientPreparationScope(actor: Pick<StaffSessionActor, 'userId' | 'firmId'>, at = new Date(),
+  client: AuthClient = db): Promise<ClientPreparationScope | null> {
   const [identity, memberships, grants] = await Promise.all([
-    db.user.findUnique({ where: { id: actor.userId }, select: { active: true, role: true } }),
-    db.membership.findMany({ where: { userId: actor.userId, firmId: actor.firmId }, select: { clientId: true, role: true } }),
-    activeGrants(db, actor.userId, 'COMMERCIAL_MANAGE', at),
+    client.user.findUnique({ where: { id: actor.userId }, select: { active: true, role: true } }),
+    client.membership.findMany({ where: { userId: actor.userId, firmId: actor.firmId }, select: { clientId: true, role: true } }),
+    activeGrants(client, actor.userId, 'COMMERCIAL_MANAGE', at),
   ]);
   if (!identity?.active) return null;
   const wide = grants.filter(grant => isActive(grant, at) && grant.firmId === actor.firmId && grant.engagementId === null);
