@@ -17,5 +17,7 @@ Runtime policy: Bun 1.4.5 runs installation, builds, the API and worker, backend
 
 The supply-chain policy forbids restoring dependency caches, so CI speed comes from overlap and balance instead. `scripts/ci-background.sh` starts `infra:up` and the Chromium install in the background while `build:server` compiles, and every job waits for each background task (printing its log and failing with its exit status) before the first step that needs it; `scripts/verify-ci-workflow.mjs` enforces that ordering. Integration runs in five shards balanced by measured per-file duration; each file still runs in its own process against its own PostgreSQL container, so per-file isolation is unchanged. When you add an integration suite, put it in the lightest shard (the policy checker fails if any suite is unassigned).
 
+The image job also starts `build:linux` in the background right after setup. T035 still runs every step, but its own `build:linux` then reuses the warm BuildKit layers instead of building on the critical path. Every workspace `package.json` must be copied in the `Dockerfile` before `bun install`; the policy checker fails in the static job when one is missing, rather than late in the image job.
+
 Measured baseline before this change (run 49352251072, commit 8a3be37, all on Bun): 6m22s wall clock for the full push pipeline, with the image job at 4m37s and the publisher spending 77s downloading the compatibility image it never uses. Record later measurements in `docs/benchmarks-ci.md`.
 

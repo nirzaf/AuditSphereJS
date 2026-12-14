@@ -62,7 +62,7 @@ bun --bun run dev              # api :3000, web :4200 proxying /api, worker
 | :--- | :--- |
 | Bun test (`bun --bun run test`, `test:unit`) | Only `tests/**/*.test.{ts,mjs}`, `apps/api/tests/**/*.test.ts`, `packages/server/tests/**/*.test.ts` via `scripts/run-bun-tests.mjs`. |
 | `ng test web` | `apps/web/src/*.spec.ts` through `@angular/build:unit-test`. |
-| `bun scripts/run-bun-tests.mjs --integration` | The explicit `.integration.ts` list in `package.json`'s `test:integration`. Needs Docker for Testcontainers PostgreSQL. |
+| `bun scripts/run-bun-tests.mjs --integration` | The explicit `.integration.ts` list in `package.json`'s `test:integration`. Needs Docker for Testcontainers PostgreSQL. A new suite also goes in the lightest CI shard in `.github/workflows/ci.yml`; run `bun scripts/verify-ci-workflow.mjs` before pushing. |
 | Playwright (`bun --bun run test:e2e`) | `tests/e2e` against `http://127.0.0.1:4200`; live journeys self-skip without `RUN_LIVE_E2E=1`. |
 | `bun --bun run test:m365:storage:live` | `tests/live/m365-storage.acceptance.ts`; real tenant credentials and never part of CI. |
 
