@@ -94,11 +94,11 @@ type Reader = Pick<typeof db, 'client' | 'clientContact'>;
 async function readState(reader: Reader, actor: StaffSessionActor, clientId: string): Promise<ContactCreationState | null> {
   const client = await reader.client.findFirst({ where: { id: clientId, firmId: actor.firmId }, select: { name: true, inputGeneration: true } });
   if (!client) return null;
-  if (client.inputGeneration >= MAX_GENERATION) throw new UiError(409, 'gate.blocked', 'Client revision capacity is exhausted. Contact an administrator.');
+  if (client.inputGeneration >= MAX_GENERATION) throw new UiError(400, 'gate.blocked', 'Client revision capacity is exhausted. Contact an administrator.');
   const currentPrimary = await reader.clientContact.findMany({
     where: { firmId: actor.firmId, clientId, clientPrimary: true }, orderBy: { id: 'asc' }, take: 51, select: { id: true, name: true },
   });
-  if (currentPrimary.length > 50) throw new UiError(409, 'gate.blocked', 'The primary contact set requires administrator review.');
+  if (currentPrimary.length > 50) throw new UiError(400, 'gate.blocked', 'The primary contact set requires administrator review.');
   const safetyGeneration = client.inputGeneration.toString();
   const reviewBasis = sha256({ firmId: actor.firmId, clientId, name: client.name, generation: safetyGeneration, primary: currentPrimary });
   return { clientId, clientName: client.name, safetyGeneration, reviewBasis, currentPrimary };

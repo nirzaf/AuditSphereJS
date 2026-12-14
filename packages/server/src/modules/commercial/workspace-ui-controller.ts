@@ -7,6 +7,7 @@ import { clientWorkspace, engagementWorkspace } from './workspace-ui.js';
 import type { ClientWorkspaceQuery } from './workspace-ui.js';
 import { annualRenewals } from './renewals-ui.js';
 import { setClientArchiveState } from './client-archive-ui.js';
+import { executeProfileMaintenance, lookupProfileMaintenance, previewProfileMaintenance, profileMaintenanceState } from './client-maintenance-ui.js';
 import { contactCreationState, executeContactCreation, lookupContactCreation, previewContactCreation } from './client-contact-creation-ui.js';
 import { engagementCreationState, executeEngagementCreation, lookupEngagementCreation, previewEngagementCreation } from './engagement-creation-ui.js';
 
@@ -104,6 +105,36 @@ export class WorkspaceUiController {
   async contactReceipt(@Req() request: UiRequest, @Param('id') id: string, @Param('requestId') requestId: string, @Query('requestHash') requestHash: unknown, @Res({ passthrough: true }) reply: UiReply) {
     reply.header('cache-control', 'no-store');
     const view = await lookupContactCreation(request.staffActor!, guid(id), guid(requestId), requestHash);
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
+  }
+
+  @Get('clients/:id/profile-maintenance')
+  async profileState(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await profileMaintenanceState(request.staffActor!, guid(id));
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
+  }
+
+  @Post('clients/:id/profile-maintenance/preview')
+  @HttpCode(200)
+  async profilePreview(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return { value: await previewProfileMaintenance(request.staffActor!, guid(id), body) };
+  }
+
+  @Post('clients/:id/profile-maintenance')
+  @HttpCode(200)
+  async profileExecute(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return { value: await executeProfileMaintenance(request.staffActor!, guid(id), body) };
+  }
+
+  @Get('clients/:id/profile-maintenance/receipts/:requestId')
+  async profileReceipt(@Req() request: UiRequest, @Param('id') id: string, @Param('requestId') requestId: string, @Query('requestHash') requestHash: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await lookupProfileMaintenance(request.staffActor!, guid(id), guid(requestId), requestHash);
     await staffStillSignedIn(request, request.staffActor!);
     return view;
   }

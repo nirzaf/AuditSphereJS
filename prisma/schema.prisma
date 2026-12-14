@@ -38,6 +38,13 @@ model Client {
   taxId                String?
   legalForm            String?
   address              String?
+  /// Source PracticeClient.CommercialName, RegistrationNumber, Jurisdiction and RestrictedProfile,
+  /// maintained through the reviewed profile workspace (legalName, taxId and legalForm carry the
+  /// source LegalName, TaxRegistrationNumber and EntityType).
+  commercialName       String?
+  registrationNumber   String?
+  jurisdiction         String?
+  restrictedProfile    String?
   status               String               @default("ACTIVE")
   /// Source ClientSafetyState.InputGeneration: advances when the client's maintained details change,
   /// so a reviewed engagement-creation basis goes stale with them.
@@ -53,6 +60,7 @@ model Client {
   roleGrants           RoleGrant[]
   contacts             ClientContact[]
   lifecycleEvents      ClientLifecycleEvent[]
+  maintenanceReceipts  ClientMaintenanceReceipt[]
 
   @@unique([firmId, id])
 }
@@ -165,6 +173,7 @@ model User {
   profile                           UserProfile?
   engagementCreations               EngagementCreation[]
   clientContactCreations            ClientContactCreation[]
+  clientMaintenanceReceipts         ClientMaintenanceReceipt[]
   clientLifecycleEvents             ClientLifecycleEvent[]
   operationRequests                 OperationRequest[]
   practicePeriodTransitions         PracticePeriod[]                      @relation("PracticePeriodTransitionActor")
@@ -1878,4 +1887,30 @@ model ClientContactCreation {
   createdAt          DateTime      @db.Timestamptz(6)
 
   @@unique([firmId, actorId, requestId])
+}
+
+/// Immutable receipt of one reviewed client maintenance change (source ClientMaintenanceReceipt):
+/// the exact before and after details, the client generation it advanced, and the actor's request
+/// identity, so a retry or a lost response recovers the same outcome.
+model ClientMaintenanceReceipt {
+  id                 String   @id @default(uuid()) @db.Uuid
+  firmId             String   @db.Uuid
+  clientId           String   @db.Uuid
+  client             Client   @relation(fields: [firmId, clientId], references: [firmId, id], onDelete: Restrict)
+  contactId          String?  @db.Uuid
+  operationKind      String   @db.VarChar(16)
+  actorId            String   @db.Uuid
+  actor              User     @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  actorGeneration    String   @db.VarChar(64)
+  requestId          String   @db.Uuid
+  requestHash        String   @db.Char(64)
+  reviewBasis        String   @db.Char(64)
+  previousGeneration BigInt
+  resultGeneration   BigInt
+  beforeJson         String
+  afterJson          String
+  createdAt          DateTime @db.Timestamptz(6)
+
+  @@unique([firmId, actorId, requestId])
+  @@index([firmId, clientId])
 }

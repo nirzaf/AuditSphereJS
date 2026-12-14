@@ -36,7 +36,7 @@ export async function clientWorkspace(actor: StaffSessionActor, clientId: string
 
   const scope = await readableUiScope(actor, 'ENGAGEMENT_READ', new Date(), clientId);
   if (!scope) throw new UiError(403, 'scope.denied');
-  const client = await db.client.findFirst({ where: { id: clientId, firmId: actor.firmId }, select: { id: true, name: true, status: true, createdAt: true, inputGeneration: true } });
+  const client = await db.client.findFirst({ where: { id: clientId, firmId: actor.firmId }, select: { id: true, name: true, status: true, createdAt: true, inputGeneration: true, commercialName: true, registrationNumber: true, jurisdiction: true } });
   if (!client) throw new UiError(403, 'scope.denied');
   const [contactTotal, contacts, preparation, archive] = await Promise.all([
     db.clientContact.count({ where: { firmId: actor.firmId, clientId } }),
@@ -51,7 +51,7 @@ export async function clientWorkspace(actor: StaffSessionActor, clientId: string
   ]);
   const engagements = [...scope.engagements].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return {
-    id: client.id, name: client.name, status: client.status, commercialName: null, registrationNumber: null, jurisdiction: null,
+    id: client.id, name: client.name, status: client.status, commercialName: client.commercialName, registrationNumber: client.registrationNumber, jurisdiction: client.jurisdiction,
     createdAt: client.createdAt.toISOString(), isArchived: client.status === 'ARCHIVED',
     lastArchivedAt: archive.lastArchivedAt?.toISOString() ?? null, lifecycleRevision: archive.revision.toString(),
     safetyGeneration: client.inputGeneration.toString(), canManageContacts: !!preparation?.clientIds.has(clientId),
