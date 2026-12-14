@@ -7,6 +7,10 @@ import {
   resolveStaffSession, revokeStaffSession, staffXsrfMatches, staffXsrfToken,
 } from './staff-session.js';
 import type { StaffSessionActor } from './staff-session.js';
+import {
+  ACCESS_NOT_ASSIGNED_PAGE, STAFF_OIDC_STATE_COOKIE, beginStaffOidcSignIn, clearedStaffOidcStateCookie, completeStaffOidcSignIn,
+  staffOidcConfig, staffOidcStateCookie,
+} from './staff-oidc.js';
 
 type UiRequest = { method?: string; headers: Record<string, string | string[] | undefined>; actorId?: string; staffActor?: StaffSessionActor; staffSessionToken?: string };
 type UiReply = {
@@ -106,20 +110,47 @@ export class StaffSessionController {
 @Controller('auth')
 export class StaffSignInController {
   /**
-   * Development identity sign-in, as in the source application: signs in the seeded fixture
-   * identity and returns to a same-origin destination. Production Microsoft sign-in (server-side
-   * OIDC code flow) is not yet ported, so it answers 503 rather than pretending to work.
+   * Starts sign-in, as in the source application. With the development identity enabled it signs
+   * in the seeded fixture identity; otherwise, when Microsoft web sign-in is configured, it starts
+   * the OIDC authorization code flow; with neither, it answers 503 rather than pretending to work.
    */
   @Get('sign-in')
   async signIn(@Query('returnUrl') returnUrl: unknown, @Res() reply: UiReply) {
     reply.header('cache-control', 'no-store');
-    if (!developmentIdentityEnabled())
-      return reply.code(503).header('content-type', 'application/problem+json')
-        .send(JSON.stringify({ title: 'Microsoft sign-in is not configured for this deployment.', status: 503 }));
+    if (!developmentIdentityEnabled()) {
+      const config = staffOidcConfig();
+      if (!config)
+        return reply.code(503).header('content-type', 'application/problem+json')
+          .send(JSON.stringify({ title: 'Microsoft sign-in is not configured for this deployment.', status: 503 }));
+      const started = beginStaffOidcSignIn(config, returnUrl);
+      return reply.header('set-cookie', staffOidcStateCookie(started.stateCookie)).redirect(started.location, 302);
+    }
     let session: Awaited<ReturnType<typeof createStaffSession>>;
     try { session = await createStaffSession(fixtureUser); }
     catch { return reply.code(503).header('content-type', 'application/problem+json').send(JSON.stringify({ title: 'The configured development identity is unavailable.', status: 503 })); }
     return reply.header('set-cookie', sessionCookies(session.sessionToken, session.expiresAt)).redirect(localReturnUrl(returnUrl), 302);
   }
-}
 
+  /** Microsoft returns here with the authorization code; the one-time state cookie is always cleared. */
+  @Get('signin-oidc')
+  async signInCallback(@Req() request: UiRequest, @Query() query: Record<string, unknown>, @Res() reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const config = developmentIdentityEnabled() ? null : staffOidcConfig();
+    const failed = (cookies: string[]) => reply.header('set-cookie', cookies).code(401).header('content-type', 'text/plain; charset=utf-8')
+      .send('Microsoft sign-in could not be completed. Please try again.');
+    if (!config) return failed([clearedStaffOidcStateCookie()]);
+    const outcome = await completeStaffOidcSignIn(config, cookieFromHeader(header(request, 'cookie'), STAFF_OIDC_STATE_COOKIE), query);
+    if (outcome.kind === 'not-assigned') return reply.header('set-cookie', clearedStaffOidcStateCookie()).redirect('/auth/access-not-assigned', 302);
+    if (outcome.kind === 'failed') return failed([clearedStaffOidcStateCookie()]);
+    let session: Awaited<ReturnType<typeof createStaffSession>>;
+    try { session = await createStaffSession(outcome.userId); }
+    catch { return reply.header('set-cookie', clearedStaffOidcStateCookie()).redirect('/auth/access-not-assigned', 302); }
+    return reply.header('set-cookie', [...sessionCookies(session.sessionToken, session.expiresAt), clearedStaffOidcStateCookie()])
+      .redirect(outcome.returnUrl, 302);
+  }
+
+  @Get('access-not-assigned')
+  accessNotAssigned(@Res() reply: UiReply) {
+    return reply.header('cache-control', 'no-store').code(403).header('content-type', 'text/html; charset=utf-8').send(ACCESS_NOT_ASSIGNED_PAGE);
+  }
+}

@@ -16,6 +16,8 @@ Use a private local environment file or server secret manager. Preserve database
 | `ENTRA_BROWSER_CLIENT_ID` | SPA application/client UUID |
 | `ENTRA_BROWSER_API_SCOPE` | `api://<API client UUID>/access_as_user` |
 | `ENTRA_BROWSER_REDIRECT_URI` | Exact SPA redirect, locally `http://localhost:4200` |
+| `ENTRA_WEB_CLIENT_ID`, `ENTRA_WEB_CLIENT_SECRET` | Confidential web application used by the staff UI's server-side Microsoft sign-in (authorization code with PKCE); set all three `ENTRA_WEB_*` values together or none, in which case `/auth/sign-in` answers 503 |
+| `ENTRA_WEB_REDIRECT_URI` | Exact web redirect ending in `/auth/signin-oidc`; HTTPS, or `http://localhost`/`127.0.0.1` outside production. The callback maps the `tid`/`oid` claims to an existing active user only and never creates one |
 | `WEB_ORIGIN` | Matching frontend origin; production requires HTTPS |
 | `STORAGE_PROVIDER` | `graph` |
 | `M365_CLIENT_ID` | Separate storage application/client UUID, not the SPA/API UUID |
