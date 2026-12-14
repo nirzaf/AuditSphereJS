@@ -162,6 +162,10 @@ for (const name of verifyJobs) {
         assert.ok(at === -1 || waitAt < at, `${name} must wait for local infrastructure before "${step}"`);
       }
     }
+    if (match[1] === "image") {
+      const t035 = job.indexOf("verify:task -- T035", match.index);
+      assert.ok(t035 === -1 || waitAt < t035, `${name} must finish the background image build before T035`);
+    }
     if (match[1] === "browser") {
       const firstBrowserUse = ["verify:task -- T035", "Run integration shard", "test:e2e"].map((step) => job.indexOf(step, match.index)).filter((index) => index !== -1);
       assert.ok(firstBrowserUse.every((index) => waitAt < index), `${name} must wait for Chromium before browser-dependent tests`);

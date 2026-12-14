@@ -241,9 +241,15 @@ jobs:
         run: scripts/ci-background.sh start infra bun --bun run infra:up
       - name: Start the pinned Chromium install in the background
         run: scripts/ci-background.sh start browser bun --bun run playwright install --with-deps chromium
+      # Warms the local BuildKit cache, so the build:linux step inside T035 below reuses every
+      # layer instead of building the image on the critical path. T035 still runs in full.
+      - name: Start the compatibility image build in the background
+        run: scripts/ci-background.sh start image bun --bun run build:linux
       - run: bun --bun run build:server
       - name: Wait for the pinned Chromium install
         run: scripts/ci-background.sh wait browser 600
+      - name: Wait for the compatibility image build
+        run: scripts/ci-background.sh wait image 900
       - name: Allow Chromium sandbox user namespaces on Ubuntu 24
         run: |
           if grep -q "Ubuntu 24" /etc/os-release; then
