@@ -10,7 +10,7 @@
     "dev": "bun --bun run build:server && concurrently -n compile,api,worker,web \"tsc -b --watch\" \"bun --bun run dev:api\" \"bun --bun run dev:worker\" \"bun --bun run dev:web\"",
     "dev:api": "bun --watch apps/api/dist/main.js",
     "dev:worker": "bun --watch apps/worker/dist/main.js",
-    "dev:web": "ng serve web --host 127.0.0.1 --port 4200",
+    "dev:web": "PORT=4200 ng serve web --host 127.0.0.1 --port 4200",
     "build": "bun --bun run build:server && ng build web",
     "typecheck": "bun --bun run build:server && tsc -p tsconfig.tests.json --noEmit && ng build web",
     "test": "bun scripts/run-bun-tests.mjs",
