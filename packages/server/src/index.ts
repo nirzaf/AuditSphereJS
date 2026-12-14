@@ -108,4 +108,6 @@ export { installRealtimeRedisAdapter } from './platform/realtime/redis-transport
 export { StaffSessionController, StaffSignInController, StaffSessionGuard } from './platform/staff-session-controller.js';
 export { createStaffSession, resolveStaffSession, revokeStaffSession, staffXsrfToken, localReturnUrl, STAFF_SESSION_COOKIE, STAFF_XSRF_COOKIE } from './platform/staff-session.js';
 export type { StaffSessionActor } from './platform/staff-session.js';
-export { UiErrorFilter } from './platform/ui-errors.js';
+export { UiError, UiErrorFilter } from './platform/ui-errors.js';
+export { PortfolioUiController } from './modules/practice/portfolio-ui-controller.js';
+export { portfolioWorkspace, portfolioExport, workspaceAvailability, csvCell, PORTFOLIO_RECENT_LIMIT, PORTFOLIO_EXPORT_CLIENT_LIMIT } from './modules/practice/portfolio-ui.js';

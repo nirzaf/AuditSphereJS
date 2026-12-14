@@ -1,5 +1,10 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException } from '@nestjs/common';
 
+/** The UI's own refusal shape: { code, message? } with the source application's status codes. */
+export class UiError extends HttpException {
+  constructor(status: number, code: string, message?: string) { super(message ? { code, message } : { code }, status); }
+}
+
 const CODE_BY_STATUS: Record<number, string> = {
   400: 'request.invalid', 401: 'session.unavailable', 403: 'access.denied', 404: 'not.found', 409: 'state.conflict',
   413: 'request.too-large', 422: 'request.invalid', 429: 'rate.limited',

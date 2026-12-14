@@ -1,5 +1,5 @@
-import { CanActivate, Controller, ExecutionContext, Get, HttpException, Injectable, Post, Query, Req, Res, UseFilters } from '@nestjs/common';
-import { UiErrorFilter } from './ui-errors.js';
+import { CanActivate, Controller, ExecutionContext, Get, Injectable, Post, Query, Req, Res, UseFilters } from '@nestjs/common';
+import { UiError, UiErrorFilter } from './ui-errors.js';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { fixtureUser } from './auth.js';
 import {
@@ -23,10 +23,6 @@ const header = (request: UiRequest, name: string) => {
 const secure = () => process.env.NODE_ENV === 'production' ? '; Secure' : '';
 const developmentIdentityEnabled = () => process.env.AUTH_PROVIDER !== 'entra' && process.env.NODE_ENV !== 'production' && process.env.DEV_AUTH_ENABLED === 'true';
 
-/** The UI's own error shape: { code, message? } with the source application's status codes. */
-class UiError extends HttpException {
-  constructor(status: number, code: string, message?: string) { super(message ? { code, message } : { code }, status); }
-}
 const sessionUnavailable = () => new UiError(401, 'session.unavailable');
 
 function sessionCookies(sessionToken: string, expiresAt: Date): string[] {
