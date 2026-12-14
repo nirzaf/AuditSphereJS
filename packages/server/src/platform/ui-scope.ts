@@ -1,0 +1,86 @@
+import { db } from './db.js';
+import { activeGrants, grantCoversScope, isActive, roleCapabilityAllowed } from './authorization.js';
+import type { Capability } from './authorization.js';
+import type { StaffSessionActor } from './staff-session.js';
+
+/**
+ * Read scope for the ported AuditSphere UI.
+ *
+ * This application authorizes per engagement: an engagement is readable when the user holds a
+ * current membership on it inside the session firm, the membership role permits the capability,
+ * and a current grant for that capability covers it. A client is visible through its readable
+ * engagements. The source application also opened clients through client- or firm-scoped role
+ * grants alone; here such a grant has no membership, hence no role ceiling, and authorizes
+ * nothing, so those clients stay hidden (docs/parity C04).
+ */
+export type UiEngagement = {
+  id: string;
+  clientId: string;
+  clientName: string;
+  clientStatus: string;
+  name: string;
+  state: string;
+  serviceRoute: string | null;
+  serviceProfileId: string | null;
+  periodStart: Date | null;
+  periodEnd: Date | null;
+  createdAt: Date;
+  membershipRole: string;
+};
+export type UiScope = { engagements: UiEngagement[]; validUntil: Date | null };
+
+export async function readableUiScope(actor: StaffSessionActor, capability: Capability = 'ENGAGEMENT_READ', at = new Date(), clientId?: string): Promise<UiScope | null> {
+  const [identity, memberships, grants] = await Promise.all([
+    db.user.findUnique({ where: { id: actor.userId }, select: { active: true, role: true } }),
+    db.membership.findMany({
+      where: { userId: actor.userId, firmId: actor.firmId, ...(clientId ? { clientId } : {}) },
+      select: {
+        role: true,
+        engagement: {
+          select: {
+            id: true, firmId: true, clientId: true, name: true, state: true, serviceRoute: true, serviceProfileId: true,
+            periodStart: true, periodEnd: true, createdAt: true, client: { select: { name: true, status: true } },
+          },
+        },
+      },
+    }),
+    activeGrants(db, actor.userId, capability, at),
+  ]);
+  if (!identity?.active) return null;
+  let validUntil: Date | null = null;
+  const engagements: UiEngagement[] = [];
+  for (const { role, engagement } of memberships) {
+    if (engagement.firmId !== actor.firmId || !roleCapabilityAllowed(role, capability, identity.role)) continue;
+    const scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
+    const covering = grants.filter(grant => isActive(grant, at) && grantCoversScope(grant, scope));
+    if (!covering.length) continue;
+    // The engagement stays readable until its longest-lived covering grant expires.
+    const expiry = covering.some(grant => grant.expiresAt === null) ? null
+      : new Date(Math.max(...covering.map(grant => grant.expiresAt!.getTime())));
+    if (expiry && (!validUntil || expiry < validUntil)) validUntil = expiry;
+    engagements.push({
+      id: engagement.id, clientId: engagement.clientId, clientName: engagement.client.name, clientStatus: engagement.client.status,
+      name: engagement.name, state: engagement.state, serviceRoute: engagement.serviceRoute, serviceProfileId: engagement.serviceProfileId,
+      periodStart: engagement.periodStart, periodEnd: engagement.periodEnd, createdAt: engagement.createdAt, membershipRole: role,
+    });
+  }
+  return engagements.length ? { engagements, validUntil } : null;
+}
+
+/** Lifecycle states in which professional work may proceed: after activation, before the file is closed. */
+const WORK_OPEN_STATES = new Set(['PORTAL_ACTIVE_PLANNING', 'FIELDWORK_EXECUTION', 'MANAGERIAL_REVIEW', 'PARTNER_APPROVAL', 'DELIVERABLE_RELEASE']);
+
+/**
+ * The source engagement status vocabulary (Draft, Active, Completed, Closed) derived from this
+ * application's lifecycle state. Pre-activation states read as Draft, as the source keeps an
+ * engagement in Draft until Partner activation.
+ */
+export function uiEngagementStatus(state: string): 'Draft' | 'Active' | 'Completed' | 'Closed' {
+  if (state === 'ARCHIVED_READ_ONLY') return 'Closed';
+  if (state === 'COMPLIANCE_COUNTDOWN') return 'Completed';
+  return WORK_OPEN_STATES.has(state) ? 'Active' : 'Draft';
+}
+export const uiProfessionalWorkBlocked = (state: string) => !WORK_OPEN_STATES.has(state);
+export const uiDate = (value: Date | null) => value ? value.toISOString().slice(0, 10) : '';
+/** Engagements recorded before the service route existed show their name in its place. */
+export const uiServiceRoute = (engagement: Pick<UiEngagement, 'serviceRoute' | 'name'>) => engagement.serviceRoute ?? engagement.name;

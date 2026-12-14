@@ -92,6 +92,13 @@ model Engagement {
   clientId               String                  @db.Uuid
   period                 String?                 @db.VarChar(40)
   name                   String
+  /// Source-parity service and period identity (AuditSphere Engagement.ServiceRoute, PeriodStart, PeriodEnd).
+  /// Nullable for engagements recorded before the UI port; new engagement creation sets all three.
+  serviceRoute           String?                 @db.VarChar(50)
+  serviceProfileId       String?                 @db.VarChar(100)
+  periodStart            DateTime?               @db.Date
+  periodEnd              DateTime?               @db.Date
+  createdAt              DateTime                @default(now())
   currency               String                  @default("QAR")
   state                  String                  @default("LEAD_INGESTION")
   version                Int                     @default(1)

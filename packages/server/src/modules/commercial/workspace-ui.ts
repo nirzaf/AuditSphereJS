@@ -1,0 +1,89 @@
+import { db } from '../../platform/db.js';
+import { UiError } from '../../platform/ui-errors.js';
+import { readableUiScope, uiDate, uiEngagementStatus, uiProfessionalWorkBlocked, uiServiceRoute } from '../../platform/ui-scope.js';
+import type { StaffSessionActor } from '../../platform/staff-session.js';
+
+/**
+ * Client workspace read for the ported AuditSphere UI (source: WorkspaceQuery.Client.cs).
+ *
+ * Differences from the source, recorded in docs/parity C04:
+ * - A client opens through a readable engagement in it (platform/ui-scope.ts); the source also
+ *   accepted client-scoped role grants on their own.
+ * - Lifecycle revision, safety generation and portal intent have no counterpart yet, so they read
+ *   as '0', '0' and null. Archive state follows Client.status.
+ * - Contact maintenance, archiving and engagement creation are not served through /api/ui yet, so
+ *   canManageContacts, canManageArchive and canCreateEngagement are false and the UI hides them.
+ */
+const PAGE_SIZES = new Set([10, 25, 50]);
+const pageNumber = (value: unknown): number | null => {
+  if (value === undefined) return null;
+  return typeof value === 'string' && /^(0|[1-9][0-9]{0,5})$/.test(value) ? Number(value) : NaN;
+};
+
+export type ClientWorkspaceQuery = { engagementPage?: unknown; engagementPageSize?: unknown; contactPage?: unknown; contactPageSize?: unknown };
+
+export async function clientWorkspace(actor: StaffSessionActor, clientId: string, query: ClientWorkspaceQuery) {
+  const raw = [query.engagementPage, query.engagementPageSize, query.contactPage, query.contactPageSize].map(pageNumber);
+  // Older UI builds call without paging and receive the original bounded window, as in the source.
+  const legacy = raw.every(value => value === null);
+  const [engagementPage, engagementPageSize, contactPage, contactPageSize] = legacy ? [0, 100, 0, 100] : [raw[0] ?? 0, raw[1] ?? 10, raw[2] ?? 0, raw[3] ?? 10];
+  if ([engagementPage, engagementPageSize, contactPage, contactPageSize].some(Number.isNaN) || engagementPage > 10000 || contactPage > 10000 ||
+      (!legacy && (!PAGE_SIZES.has(engagementPageSize) || !PAGE_SIZES.has(contactPageSize))))
+    throw new UiError(400, 'request.invalid');
+
+  const scope = await readableUiScope(actor, 'ENGAGEMENT_READ', new Date(), clientId);
+  if (!scope) throw new UiError(403, 'scope.denied');
+  const client = await db.client.findFirst({ where: { id: clientId, firmId: actor.firmId }, select: { id: true, name: true, status: true, createdAt: true } });
+  if (!client) throw new UiError(403, 'scope.denied');
+  const [contactTotal, contacts] = await Promise.all([
+    db.clientContact.count({ where: { firmId: actor.firmId, clientId } }),
+    db.clientContact.findMany({
+      where: { firmId: actor.firmId, clientId },
+      orderBy: [{ isPrimary: 'desc' }, { name: 'asc' }, { id: 'asc' }],
+      skip: contactPage * contactPageSize, take: contactPageSize,
+      select: { id: true, name: true, email: true, role: true, isPrimary: true },
+    }),
+  ]);
+  const engagements = [...scope.engagements].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return {
+    id: client.id, name: client.name, status: client.status, commercialName: null, registrationNumber: null, jurisdiction: null,
+    createdAt: client.createdAt.toISOString(), isArchived: client.status === 'ARCHIVED', lastArchivedAt: null,
+    lifecycleRevision: '0', safetyGeneration: '0', canManageContacts: false, canManageArchive: false, canCreateEngagement: false,
+    metrics: { engagements: engagements.length, workBlocked: engagements.filter(e => uiProfessionalWorkBlocked(e.state)).length, contacts: contactTotal },
+    paging: { engagementPage, engagementPageSize, contactPage, contactPageSize },
+    engagements: engagements.slice(engagementPage * engagementPageSize, engagementPage * engagementPageSize + engagementPageSize).map(e => ({
+      id: e.id, serviceRoute: uiServiceRoute(e), status: uiEngagementStatus(e.state), periodStart: uiDate(e.periodStart), periodEnd: uiDate(e.periodEnd),
+      professionalWorkBlocked: uiProfessionalWorkBlocked(e.state),
+    })),
+    contacts: contacts.map(c => ({ id: c.id, name: c.name, email: c.email, role: c.role, primary: c.isPrimary })),
+    portalIntent: null,
+  };
+}
+
+/**
+ * Engagement workspace read (source: WorkspaceQuery.Engagement.cs). Holds, activation and
+ * accounting preparation are not ported yet: hold metrics read as zero and canActivate and
+ * canPrepareAccounting are false. The client profile opens whenever the engagement is readable,
+ * because that is the rule the client workspace uses here.
+ */
+export async function engagementWorkspace(actor: StaffSessionActor, engagementId: string, query: { holdPage?: unknown; holdPageSize?: unknown }) {
+  const page = pageNumber(query.holdPage), size = pageNumber(query.holdPageSize);
+  const legacy = page === null && size === null;
+  const holdPage = page ?? 0, holdPageSize = legacy ? 100 : size ?? 10;
+  if (Number.isNaN(holdPage) || Number.isNaN(holdPageSize) || holdPage > 10000 || (!legacy && !PAGE_SIZES.has(holdPageSize)))
+    throw new UiError(400, 'request.invalid');
+  const scope = await readableUiScope(actor, 'ENGAGEMENT_READ', new Date());
+  const engagement = scope?.engagements.find(e => e.id === engagementId);
+  if (!engagement) throw new UiError(403, 'scope.denied');
+  const row = await db.engagement.findFirst({ where: { id: engagementId, firmId: actor.firmId }, select: { version: true } });
+  if (!row) throw new UiError(403, 'scope.denied');
+  return {
+    id: engagement.id, clientId: engagement.clientId, clientName: engagement.clientName,
+    serviceRoute: uiServiceRoute(engagement), serviceProfileId: engagement.serviceProfileId ?? '',
+    status: uiEngagementStatus(engagement.state), periodStart: uiDate(engagement.periodStart), periodEnd: uiDate(engagement.periodEnd),
+    createdAt: engagement.createdAt.toISOString(), generation: String(row.version),
+    professionalWorkBlocked: uiProfessionalWorkBlocked(engagement.state),
+    canActivate: false, canViewClientProfile: true, canPrepareAccounting: false,
+    holdMetrics: { total: 0, active: 0, released: 0 }, paging: { holdPage, holdPageSize }, holds: [],
+  };
+}

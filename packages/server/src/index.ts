@@ -105,9 +105,12 @@ export type { RealtimePrincipal, AuthorizedRealtimeJoin } from './platform/realt
 export { publishRealtimeInvalidation, subscribeRealtimeInvalidations } from './platform/realtime/invalidation.js';
 export { internalEngagementRoom, internalImportRoom, portalEngagementRoom } from './platform/realtime/rooms.js';
 export { installRealtimeRedisAdapter } from './platform/realtime/redis-transport.js';
-export { StaffSessionController, StaffSignInController, StaffSessionGuard } from './platform/staff-session-controller.js';
+export { StaffSessionController, StaffSignInController, StaffSessionGuard, staffStillSignedIn } from './platform/staff-session-controller.js';
 export { createStaffSession, resolveStaffSession, revokeStaffSession, staffXsrfToken, localReturnUrl, STAFF_SESSION_COOKIE, STAFF_XSRF_COOKIE } from './platform/staff-session.js';
 export type { StaffSessionActor } from './platform/staff-session.js';
 export { UiError, UiErrorFilter } from './platform/ui-errors.js';
 export { PortfolioUiController } from './modules/practice/portfolio-ui-controller.js';
-export { portfolioWorkspace, portfolioExport, workspaceAvailability, csvCell, PORTFOLIO_RECENT_LIMIT, PORTFOLIO_EXPORT_CLIENT_LIMIT } from './modules/practice/portfolio-ui.js';
+export { WorkspaceUiController } from './modules/commercial/workspace-ui-controller.js';
+export { clientWorkspace, engagementWorkspace } from './modules/commercial/workspace-ui.js';
+export { readableUiScope, uiEngagementStatus, uiProfessionalWorkBlocked } from './platform/ui-scope.js';
+export { portfolioWorkspace, portfolioExport, portfolioContextChoices, workspaceAvailability, csvCell, PORTFOLIO_RECENT_LIMIT, PORTFOLIO_EXPORT_CLIENT_LIMIT } from './modules/practice/portfolio-ui.js';

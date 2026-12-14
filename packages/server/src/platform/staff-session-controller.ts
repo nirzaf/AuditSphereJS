@@ -61,6 +61,16 @@ export class StaffSessionGuard implements CanActivate {
   }
 }
 
+/**
+ * As in the source, a UI read re-resolves the session after it runs, so a revocation that lands
+ * during the read never returns data to the revoked session.
+ */
+export async function staffStillSignedIn(request: UiRequest, actor: StaffSessionActor): Promise<void> {
+  const current = await resolveStaffSession(cookieFromHeader(header(request, 'cookie'), STAFF_SESSION_COOKIE));
+  if (!current || current.userId !== actor.userId || current.firmId !== actor.firmId || current.generation !== actor.generation)
+    throw sessionUnavailable();
+}
+
 @ApiExcludeController()
 @UseFilters(UiErrorFilter)
 @Controller('api/ui')

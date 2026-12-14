@@ -1,57 +1,24 @@
-import { db } from '../../platform/db.js';
-import { activeGrants, grantCoversScope, isActive, roleCapabilityAllowed } from '../../platform/authorization.js';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { readableUiScope, uiDate, uiEngagementStatus, uiServiceRoute } from '../../platform/ui-scope.js';
+import type { UiScope } from '../../platform/ui-scope.js';
 import { UiError } from '../../platform/ui-errors.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 
 /**
  * Portfolio and workspace-availability reads for the ported AuditSphere UI (source:
  * AuditSphereOps.Application/Practice/PortfolioQuery*.cs and WorkspaceAvailabilityQuery.cs).
- *
- * Visibility follows this application's authorization model rather than the source's role
- * names: an engagement is visible when the user holds a current membership on it inside the
- * session firm, the membership role permits ENGAGEMENT_READ and a current ENGAGEMENT_READ grant
- * covers it. A client is visible when one of its engagements is. The source also listed clients
- * reachable only through a client- or firm-scoped grant; here a grant without a membership has no
- * role ceiling and authorizes nothing, so such clients stay hidden (recorded in docs/parity).
+ * Visibility is the readable UI scope (platform/ui-scope.ts).
  */
 export const PORTFOLIO_RECENT_LIMIT = 25;
 export const PORTFOLIO_EXPORT_CLIENT_LIMIT = 1000;
 const AVAILABILITY_WINDOW_MS = 30_000;
 
-type VisibleEngagement = { id: string; clientId: string; clientName: string; clientStatus: string };
-type PortfolioScope = { engagements: VisibleEngagement[]; validUntil: Date | null };
-
 const scopeDenied = () => new UiError(403, 'scope.denied', 'Access unavailable.');
-
-async function portfolioScope(actor: StaffSessionActor, at = new Date()): Promise<PortfolioScope | null> {
-  const [identity, memberships, grants] = await Promise.all([
-    db.user.findUnique({ where: { id: actor.userId }, select: { active: true, role: true } }),
-    db.membership.findMany({
-      where: { userId: actor.userId, firmId: actor.firmId },
-      select: { role: true, engagement: { select: { id: true, firmId: true, clientId: true, client: { select: { name: true, status: true } } } } },
-    }),
-    activeGrants(db, actor.userId, 'ENGAGEMENT_READ', at),
-  ]);
-  if (!identity?.active) return null;
-  let validUntil: Date | null = null;
-  const engagements: VisibleEngagement[] = [];
-  for (const { role, engagement } of memberships) {
-    if (engagement.firmId !== actor.firmId || !roleCapabilityAllowed(role, 'ENGAGEMENT_READ', identity.role)) continue;
-    const scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
-    const covering = grants.filter(grant => isActive(grant, at) && grantCoversScope(grant, scope));
-    if (!covering.length) continue;
-    // The engagement stays visible until its longest-lived covering grant expires.
-    const expiry = covering.some(grant => grant.expiresAt === null) ? null
-      : new Date(Math.max(...covering.map(grant => grant.expiresAt!.getTime())));
-    if (expiry && (!validUntil || expiry < validUntil)) validUntil = expiry;
-    engagements.push({ id: engagement.id, clientId: engagement.clientId, clientName: engagement.client.name, clientStatus: engagement.client.status });
-  }
-  return engagements.length ? { engagements, validUntil } : null;
-}
+const portfolioScope = (actor: StaffSessionActor, at = new Date()) => readableUiScope(actor, 'ENGAGEMENT_READ', at);
 
 type PortfolioClient = { id: string; name: string; engagements: number; isArchived: boolean };
 
-function visibleClients(scope: PortfolioScope): PortfolioClient[] {
+function visibleClients(scope: UiScope): PortfolioClient[] {
   const byId = new Map<string, PortfolioClient>();
   for (const engagement of scope.engagements) {
     const row = byId.get(engagement.clientId) ?? { id: engagement.clientId, name: engagement.clientName, engagements: 0, isArchived: engagement.clientStatus === 'ARCHIVED' };
@@ -132,5 +99,67 @@ export async function workspaceAvailability(actor: StaffSessionActor, at = new D
   return {
     userId: actor.userId, firmId: actor.firmId, generation: actor.generation, staff: actor.staff,
     destinations, tasks: 'not_enabled' as const, reviews: 'not_enabled' as const, templates: 'not_enabled' as const, validForMs,
+  };
+}
+
+/**
+ * Context choices for the workspace context picker (source: PortfolioQuery.ContextChoices.cs):
+ * the readable engagements of one visible client, in id order, with an opaque continuation.
+ * The continuation is bound to the session (HMAC keyed by the session secret), the client, the
+ * page size and a stamp of the readable scope, so a scope change between pages answers 409
+ * scope.changed instead of mixing two views.
+ */
+const CHOICE_CURSOR_PREFIX = 'pc1.';
+const CHOICE_CURSOR_LIFETIME_MS = 10 * 60_000;
+type ChoiceCursor = { c: string; s: number; a: string; t: string; e: number };
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+function signCursor(secret: string, cursor: ChoiceCursor): string {
+  const body = Buffer.from(JSON.stringify(cursor)).toString('base64url');
+  const mac = createHmac('sha256', secret).update('auditsphere.ui.context-choices.v1:' + body).digest('base64url');
+  return CHOICE_CURSOR_PREFIX + body + '_' + mac;
+}
+function readCursor(secret: string, token: string): ChoiceCursor | null {
+  if (!token.startsWith(CHOICE_CURSOR_PREFIX) || token.length > 600) return null;
+  const rest = token.slice(CHOICE_CURSOR_PREFIX.length), split = rest.lastIndexOf('_');
+  if (split < 1) return null;
+  const body = rest.slice(0, split), mac = Buffer.from(rest.slice(split + 1));
+  const expected = Buffer.from(createHmac('sha256', secret).update('auditsphere.ui.context-choices.v1:' + body).digest('base64url'));
+  if (mac.length !== expected.length || !timingSafeEqual(mac, expected)) return null;
+  try {
+    const value = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as ChoiceCursor;
+    return typeof value.c === 'string' && typeof value.s === 'number' && typeof value.a === 'string' && GUID.test(value.a) &&
+      typeof value.t === 'string' && typeof value.e === 'number' ? value : null;
+  } catch { return null; }
+}
+
+export async function portfolioContextChoices(actor: StaffSessionActor, sessionSecret: string, query: { clientId?: unknown; pageSize?: unknown; cursor?: unknown }, at = new Date()) {
+  const clientId = typeof query.clientId === 'string' ? query.clientId.toLowerCase() : '';
+  const pageSize = integer(query.pageSize, 25);
+  if (!GUID.test(clientId) || clientId === '00000000-0000-0000-0000-000000000000' || pageSize === null || pageSize < 1 || pageSize > 100)
+    throw new UiError(400, 'request.invalid', 'Invalid context choices request.');
+  let after: string | null = null, expectedStamp: string | null = null;
+  if (query.cursor !== undefined) {
+    const cursor = typeof query.cursor === 'string' ? readCursor(sessionSecret, query.cursor) : null;
+    if (!cursor || cursor.c !== clientId || cursor.s !== pageSize || cursor.e <= at.getTime())
+      throw new UiError(400, 'request.invalid', 'Invalid context continuation.');
+    after = cursor.a; expectedStamp = cursor.t;
+  }
+  const scope = await readableUiScope(actor, 'ENGAGEMENT_READ', at, clientId);
+  if (!scope) throw new UiError(403, 'scope.denied', 'Context unavailable.');
+  const engagements = [...scope.engagements].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const stamp = createHash('sha256').update(engagements.map(e => e.id).join(',')).digest('hex');
+  if (expectedStamp !== null && expectedStamp !== stamp) throw new UiError(409, 'scope.changed', 'Context changed; start again.');
+  const remaining = engagements.filter(e => after === null || e.id > after);
+  const items = remaining.slice(0, pageSize);
+  const hasMore = remaining.length > pageSize;
+  const validForMs = Math.min(30_000, Math.floor((scope.validUntil?.getTime() ?? Infinity) - at.getTime()));
+  if (validForMs <= 0) throw new UiError(409, 'scope.changed', 'Context changed; start again.');
+  return {
+    clientId, clientName: engagements[0].clientName, canOpenClient: true, pageSize,
+    items: items.map(e => ({ engagementId: e.id, serviceRoute: uiServiceRoute(e), periodStart: uiDate(e.periodStart), periodEnd: uiDate(e.periodEnd), status: uiEngagementStatus(e.state) })),
+    hasMore,
+    nextCursor: hasMore ? signCursor(sessionSecret, { c: clientId, s: pageSize, a: items[items.length - 1].id, t: stamp, e: at.getTime() + CHOICE_CURSOR_LIFETIME_MS }) : null,
+    validForMs,
   };
 }
