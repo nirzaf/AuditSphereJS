@@ -5,7 +5,7 @@ import {
   practiceFirmTrialBalanceDetailQuerySchema, practiceFirmTrialBalanceDetailSchema, practiceFirmTrialBalanceQuerySchema, practiceFirmTrialBalanceSchema, practiceRateAdministrationSchema,
 } from '@auditsphere/contracts';
 import type { PracticeFirmProfitLossDetailQuery, PracticeFirmProfitLossQuery, PracticeFirmTrialBalanceDetailQuery, PracticeFirmTrialBalanceQuery } from '@auditsphere/contracts';
-import { InternalGuard } from '../../platform/auth.js';
+import { InternalIdentityGuard } from '../../platform/auth.js';
 import { ReqActor } from '../../platform/request-actor.js';
 import { firmProfitLossAccountForActor, firmProfitLossForActor } from './profit-loss.js';
 import { firmTrialBalanceAccountForActor, firmTrialBalanceForActor } from './trial-balance.js';
@@ -20,7 +20,7 @@ import { toPracticeRateAdministrationView } from './practice-response.js';
 @ApiTags('Practice firm')
 @ApiBearerAuth()
 @ApiDefaultResponse({ standardSchema: apiProblemSchema })
-@UseGuards(InternalGuard)
+@UseGuards(InternalIdentityGuard)
 @UsePipes(new StandardSchemaValidationPipe())
 @UseInterceptors(StandardSchemaSerializerInterceptor)
 @Controller('firm/practice')
