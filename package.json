@@ -11,7 +11,7 @@
     "dev:api": "bun --watch apps/api/dist/main.js",
     "dev:worker": "bun --watch apps/worker/dist/main.js",
     "dev:web": "PORT=4200 ng serve web --host 127.0.0.1 --port 4200",
-    "build": "bun --bun run build:server && ng build web && ng build ui",
+    "build": "bun --bun run build:server && bun --bun run --parallel \"ng build web\" \"ng build ui\"",
     "typecheck": "bun --bun run build:server && tsc -p tsconfig.tests.json --noEmit && ng build web && ng build ui",
     "test": "bun scripts/run-bun-tests.mjs",
     "test:e2e": "bun scripts/run-node-test-tool.mjs playwright",
