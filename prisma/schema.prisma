@@ -64,10 +64,19 @@ model ClientContact {
   client    Client   @relation(fields: [firmId, clientId], references: [firmId, id], onDelete: Restrict)
   name      String
   email     String
-  role      String
+  /// Dispatch routing role (MANAGING_DIRECTOR, CFO_FD, AUDIT_LIAISON); null for a contact that routes nothing.
+  role      String?
+  /// The source's free-text contact role, as entered in the UI.
+  contactRole String?
+  /// Primary for its routing role; used by document dispatch (one per client and role).
   isPrimary Boolean  @default(false)
+  /// The client's primary contact as the source UI means it (one per client); independent of dispatch roles.
+  clientPrimary Boolean @default(false)
   createdBy String   @db.Uuid
   createdAt DateTime @default(now())
+  creation  ClientContactCreation?
+
+  @@unique([firmId, clientId, id])
 }
 
 model Lead {
@@ -155,6 +164,7 @@ model User {
   staffSessions                     StaffSession[]
   profile                           UserProfile?
   engagementCreations               EngagementCreation[]
+  clientContactCreations            ClientContactCreation[]
   clientLifecycleEvents             ClientLifecycleEvent[]
   operationRequests                 OperationRequest[]
   practicePeriodTransitions         PracticePeriod[]                      @relation("PracticePeriodTransitionActor")
@@ -1845,4 +1855,27 @@ model ClientLifecycleEvent {
   occurredAt DateTime @db.Timestamptz(6)
 
   @@unique([clientId, revision])
+}
+
+/// Append-only receipt of a reviewed client contact creation (source ClientContactCreation). It grants
+/// no identity, portal access or Microsoft access; the contact email is never an identity binding.
+model ClientContactCreation {
+  id                 String        @id @default(uuid()) @db.Uuid
+  firmId             String        @db.Uuid
+  clientId           String        @db.Uuid
+  contactId          String        @unique @db.Uuid
+  contact            ClientContact @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  actorId            String        @db.Uuid
+  actor              User          @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  actorGeneration    String        @db.VarChar(64)
+  requestId          String        @db.Uuid
+  requestHash        String        @db.Char(64)
+  reviewBasis        String        @db.Char(64)
+  previousGeneration BigInt
+  resultGeneration   BigInt
+  fields             Json
+  previousPrimary    Json
+  createdAt          DateTime      @db.Timestamptz(6)
+
+  @@unique([firmId, actorId, requestId])
 }

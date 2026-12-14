@@ -40,10 +40,11 @@ export async function addContact(actorId: string, engagementId: string, input: u
 export async function listContacts(engagementId: string) {
   const engagement = await loadEngagement(db, engagementId);
   const contacts = await db.clientContact.findMany({
-    where: { firmId: engagement.firmId }, orderBy: { createdAt: 'asc' },
+    // Routing contacts only: a contact created in the UI without a routing role addresses no document (D-P6).
+    where: { firmId: engagement.firmId, role: { not: null } }, orderBy: { createdAt: 'asc' },
     select: { id: true, clientId: true, name: true, email: true, role: true, isPrimary: true, createdAt: true },
   });
-  return contacts.map(contact => ({ ...contact, createdAt: contact.createdAt.toISOString() }));
+  return contacts.map(contact => ({ ...contact, role: contact.role!, createdAt: contact.createdAt.toISOString() }));
 }
 
 export type ContactSnapshot = { contactId: string; clientId: string; name: string; email: string; role: string; resolvedAt: string };
@@ -63,5 +64,5 @@ export async function resolveRecipient(engagementId: string, category: (typeof d
   if (!contact) {
     throw new ConflictException(`Dispatch blocked: no primary ${role} contact is configured for this client (category ${category})`);
   }
-  return { contactId: contact.id, clientId: contact.clientId, name: contact.name, email: contact.email, role: contact.role, resolvedAt: new Date().toISOString() };
+  return { contactId: contact.id, clientId: contact.clientId, name: contact.name, email: contact.email, role, resolvedAt: new Date().toISOString() };
 }

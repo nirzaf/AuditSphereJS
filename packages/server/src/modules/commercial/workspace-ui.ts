@@ -13,9 +13,9 @@ import { clientArchiveHistory } from './client-archive-ui.js';
  * - Portal intent has no counterpart yet and reads as null. The safety generation is
  *   Client.inputGeneration; the lifecycle revision and last archive time come from the client's
  *   archive history (client-archive-ui.ts), and the archive state follows Client.status.
- * - Contact maintenance is not served through /api/ui yet, so canManageContacts is false and the UI
- *   hides it. canManageArchive and canCreateEngagement follow the client preparation scope that
- *   both commands require.
+ * - canManageContacts, canManageArchive and canCreateEngagement follow the client preparation scope
+ *   that their commands require. A contact's "primary" is the client-level primary contact
+ *   (ClientContact.clientPrimary), not a document-dispatch routing primary (decision D-P6).
  */
 const PAGE_SIZES = new Set([10, 25, 50]);
 const pageNumber = (value: unknown): number | null => {
@@ -42,9 +42,9 @@ export async function clientWorkspace(actor: StaffSessionActor, clientId: string
     db.clientContact.count({ where: { firmId: actor.firmId, clientId } }),
     db.clientContact.findMany({
       where: { firmId: actor.firmId, clientId },
-      orderBy: [{ isPrimary: 'desc' }, { name: 'asc' }, { id: 'asc' }],
+      orderBy: [{ clientPrimary: 'desc' }, { name: 'asc' }, { id: 'asc' }],
       skip: contactPage * contactPageSize, take: contactPageSize,
-      select: { id: true, name: true, email: true, role: true, isPrimary: true },
+      select: { id: true, name: true, email: true, role: true, contactRole: true, clientPrimary: true },
     }),
     clientPreparationScope(actor),
     clientArchiveHistory(db, actor.firmId, clientId),
@@ -54,7 +54,7 @@ export async function clientWorkspace(actor: StaffSessionActor, clientId: string
     id: client.id, name: client.name, status: client.status, commercialName: null, registrationNumber: null, jurisdiction: null,
     createdAt: client.createdAt.toISOString(), isArchived: client.status === 'ARCHIVED',
     lastArchivedAt: archive.lastArchivedAt?.toISOString() ?? null, lifecycleRevision: archive.revision.toString(),
-    safetyGeneration: client.inputGeneration.toString(), canManageContacts: false,
+    safetyGeneration: client.inputGeneration.toString(), canManageContacts: !!preparation?.clientIds.has(clientId),
     canManageArchive: !!preparation?.clientIds.has(clientId), canCreateEngagement: !!preparation?.clientIds.has(clientId),
     metrics: { engagements: engagements.length, workBlocked: engagements.filter(e => uiProfessionalWorkBlocked(e.state)).length, contacts: contactTotal },
     paging: { engagementPage, engagementPageSize, contactPage, contactPageSize },
@@ -62,7 +62,7 @@ export async function clientWorkspace(actor: StaffSessionActor, clientId: string
       id: e.id, serviceRoute: uiServiceRoute(e), status: uiEngagementStatus(e.state), periodStart: uiDate(e.periodStart), periodEnd: uiDate(e.periodEnd),
       professionalWorkBlocked: uiProfessionalWorkBlocked(e.state),
     })),
-    contacts: contacts.map(c => ({ id: c.id, name: c.name, email: c.email, role: c.role, primary: c.isPrimary })),
+    contacts: contacts.map(c => ({ id: c.id, name: c.name, email: c.email, role: c.contactRole ?? c.role ?? '', primary: c.clientPrimary })),
     portalIntent: null,
   };
 }

@@ -7,6 +7,7 @@ import { clientWorkspace, engagementWorkspace } from './workspace-ui.js';
 import type { ClientWorkspaceQuery } from './workspace-ui.js';
 import { annualRenewals } from './renewals-ui.js';
 import { setClientArchiveState } from './client-archive-ui.js';
+import { contactCreationState, executeContactCreation, lookupContactCreation, previewContactCreation } from './client-contact-creation-ui.js';
 import { engagementCreationState, executeEngagementCreation, lookupEngagementCreation, previewEngagementCreation } from './engagement-creation-ui.js';
 
 type UiRequest = { headers: Record<string, string | string[] | undefined>; staffActor?: StaffSessionActor };
@@ -73,6 +74,36 @@ export class WorkspaceUiController {
   async creationReceipt(@Req() request: UiRequest, @Param('id') id: string, @Param('requestId') requestId: string, @Query('requestHash') requestHash: unknown, @Res({ passthrough: true }) reply: UiReply) {
     reply.header('cache-control', 'no-store');
     const view = await lookupEngagementCreation(request.staffActor!, guid(id), guid(requestId), requestHash);
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
+  }
+
+  @Get('clients/:id/contact-creation')
+  async contactState(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await contactCreationState(request.staffActor!, guid(id));
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
+  }
+
+  @Post('clients/:id/contact-creation/preview')
+  @HttpCode(200)
+  async contactPreview(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return { value: await previewContactCreation(request.staffActor!, guid(id), body) };
+  }
+
+  @Post('clients/:id/contact-creation')
+  @HttpCode(200)
+  async contactExecute(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return { value: await executeContactCreation(request.staffActor!, guid(id), body) };
+  }
+
+  @Get('clients/:id/contact-creation/receipts/:requestId')
+  async contactReceipt(@Req() request: UiRequest, @Param('id') id: string, @Param('requestId') requestId: string, @Query('requestHash') requestHash: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await lookupContactCreation(request.staffActor!, guid(id), guid(requestId), requestHash);
     await staffStillSignedIn(request, request.staffActor!);
     return view;
   }

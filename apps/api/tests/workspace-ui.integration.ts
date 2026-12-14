@@ -44,8 +44,9 @@ test('the ported UI client, engagement and context-choice reads stay inside the 
     await db.roleGrant.create({ data: { userId: fixtureUser, capability: 'ENGAGEMENT_READ', firmId, clientId, engagementId: closed, grantedBy: fixtureUser, reason: 'fixture' } });
     await db.clientContact.createMany({ data: [
       { firmId, clientId, name: 'Zara Finance', email: 'zara@harbour.example', role: 'CFO_FD', isPrimary: false, createdBy: fixtureUser },
-      { firmId, clientId, name: 'Yusuf Owner', email: 'yusuf@harbour.example', role: 'MANAGING_DIRECTOR', isPrimary: true, createdBy: fixtureUser },
-      { firmId, clientId, name: 'Adel Accounts', email: 'adel@harbour.example', role: 'AUDIT_LIAISON', isPrimary: false, createdBy: fixtureUser },
+      { firmId, clientId, name: 'Yusuf Owner', email: 'yusuf@harbour.example', role: 'MANAGING_DIRECTOR', isPrimary: true, clientPrimary: true, createdBy: fixtureUser },
+      // A dispatch routing primary is not the client's primary contact (D-P6).
+      { firmId, clientId, name: 'Adel Accounts', email: 'adel@harbour.example', role: 'AUDIT_LIAISON', isPrimary: true, createdBy: fixtureUser },
     ] });
 
     app = await NestFactory.create((() => {
