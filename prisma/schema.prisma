@@ -61,6 +61,7 @@ model Client {
   contacts             ClientContact[]
   lifecycleEvents      ClientLifecycleEvent[]
   maintenanceReceipts  ClientMaintenanceReceipt[]
+  contactRoutings      ClientContactRouting[]
 
   @@unique([firmId, id])
 }
@@ -91,6 +92,7 @@ model ClientContact {
   createdBy String   @db.Uuid
   createdAt DateTime @default(now())
   creation  ClientContactCreation?
+  routings  ClientContactRouting[]
 
   @@unique([firmId, clientId, id])
 }
@@ -182,6 +184,8 @@ model User {
   engagementCreations               EngagementCreation[]
   clientContactCreations            ClientContactCreation[]
   clientMaintenanceReceipts         ClientMaintenanceReceipt[]
+  clientContactRoutingsCreated      ClientContactRouting[]                @relation("ClientContactRoutingCreatedBy")
+  clientContactRoutingsRevoked      ClientContactRouting[]                @relation("ClientContactRoutingRevokedBy")
   clientLifecycleEvents             ClientLifecycleEvent[]
   operationRequests                 OperationRequest[]
   practicePeriodTransitions         PracticePeriod[]                      @relation("PracticePeriodTransitionActor")
@@ -1921,4 +1925,28 @@ model ClientMaintenanceReceipt {
 
   @@unique([firmId, actorId, requestId])
   @@index([firmId, clientId])
+}
+
+/// Purpose-specific correspondence routing (source ClientContactRouting). Retained history: a row is
+/// only ever demoted from primary or revoked (migration 202612140011 trigger).
+model ClientContactRouting {
+  id                  String    @id @default(uuid()) @db.Uuid
+  firmId              String    @db.Uuid
+  clientId            String    @db.Uuid
+  client              Client    @relation(fields: [firmId, clientId], references: [firmId, id], onDelete: Restrict)
+  clientContactId     String    @db.Uuid
+  contact             ClientContact @relation(fields: [clientContactId], references: [id], onDelete: Restrict) /// enforced in SQL as the composite (firmId, clientId, clientContactId) scope key
+  purpose             String    @db.VarChar(32)
+  effectiveFrom       DateTime? @db.Date
+  effectiveTo         DateTime? @db.Date
+  isPrimaryForPurpose Boolean
+  createdBy           String    @db.Uuid
+  creator             User      @relation("ClientContactRoutingCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  createdAt           DateTime  @default(now()) @db.Timestamptz(6)
+  revokedBy           String?   @db.Uuid
+  revoker             User?     @relation("ClientContactRoutingRevokedBy", fields: [revokedBy], references: [id], onDelete: Restrict)
+  revokedAt           DateTime? @db.Timestamptz(6)
+  revocationReason    String?
+
+  @@index([clientContactId])
 }

@@ -92,6 +92,7 @@ jobs:
             tests/first-approver.integration.ts
             apps/api/tests/client-profile-maintenance-ui.integration.ts
             apps/api/tests/client-contact-maintenance-ui.integration.ts
+            apps/api/tests/client-routing-ui.integration.ts
           id: 2
         - files: |
             tests/identity-mapping.integration.ts

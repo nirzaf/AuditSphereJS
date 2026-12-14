@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { StaffSessionGuard, staffStillSignedIn } from '../../platform/staff-session-controller.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
@@ -11,6 +11,7 @@ import {
   contactMaintenanceState, executeContactMaintenance, executeProfileMaintenance, lookupContactMaintenance, lookupProfileMaintenance,
   previewContactMaintenance, previewProfileMaintenance, profileMaintenanceState,
 } from './client-maintenance-ui.js';
+import { assignClientRouting, clientRoutings, resolveClientRouting, revokeClientRouting } from './client-routing-ui.js';
 import { contactCreationState, executeContactCreation, lookupContactCreation, previewContactCreation } from './client-contact-creation-ui.js';
 import { engagementCreationState, executeEngagementCreation, lookupEngagementCreation, previewEngagementCreation } from './engagement-creation-ui.js';
 
@@ -170,6 +171,35 @@ export class WorkspaceUiController {
     const view = await lookupContactMaintenance(request.staffActor!, guid(id), guid(contactId), guid(requestId), requestHash);
     await staffStillSignedIn(request, request.staffActor!);
     return view;
+  }
+
+  @Get('clients/:id/routings')
+  async routings(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await clientRoutings(request.staffActor!, guid(id));
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
+  }
+
+  @Get('clients/:id/routings/resolve')
+  async resolveRouting(@Req() request: UiRequest, @Param('id') id: string, @Query() query: Record<string, unknown>, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await resolveClientRouting(request.staffActor!, guid(id), query);
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
+  }
+
+  @Post('clients/:id/routings')
+  @HttpCode(200)
+  async assignRouting(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return assignClientRouting(request.staffActor!, guid(id), body);
+  }
+
+  @Delete('clients/:id/routings/:routingId')
+  async revokeRouting(@Req() request: UiRequest, @Param('id') id: string, @Param('routingId') routingId: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return revokeClientRouting(request.staffActor!, guid(id), guid(routingId).toLowerCase(), body);
   }
 
   @Put('clients/:id/archive-state')
