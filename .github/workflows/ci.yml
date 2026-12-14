@@ -116,6 +116,7 @@ jobs:
             tests/tb-statement-summary.integration.ts
             tests/acceptance-cases.integration.ts
             apps/api/tests/staff-ui-session.integration.ts
+            apps/api/tests/portfolio-ui.integration.ts
           id: 4
         - files: |
             apps/api/tests/multipart-plugin.integration.ts
