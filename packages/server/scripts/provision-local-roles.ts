@@ -122,6 +122,7 @@ try {
   await client.query('GRANT UPDATE ("revokedAt", "revokedBy", "revocationReason") ON "ClientRelationship" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "LeadActivity" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "UnlistedServiceRouteRequest", "UnlistedServiceRouteDecision" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "Opportunity" TO auditsphere_api');
   await client.query('GRANT UPDATE ("name", "email", "contactRole", "phone", "title", "signatoryAuthority", "approvedScope", "validFrom", "validTo", "isActive") ON "ClientContact" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "ClientMaintenanceReceipt" TO auditsphere_api');
   let environment = readFileSync('.env', 'utf8');

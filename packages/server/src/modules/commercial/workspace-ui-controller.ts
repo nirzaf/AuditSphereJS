@@ -14,6 +14,7 @@ import {
 import {
   clientHierarchy, clientHierarchyPages, createClientRelationship, relationshipCandidates, revokeClientRelationship,
 } from './client-relationships-ui.js';
+import { createOpportunity, leadWorkspace } from './opportunities-ui.js';
 import { decideUnlistedServiceRequest, submitUnlistedServiceRequest } from './unlisted-service-requests-ui.js';
 import { createPracticeLead, practiceLeads, qualifyPracticeLead } from './leads-ui.js';
 import { assignClientRouting, clientRoutings, resolveClientRouting, revokeClientRouting } from './client-routing-ui.js';
@@ -264,6 +265,21 @@ export class WorkspaceUiController {
   async qualifyLead(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
     reply.header('cache-control', 'no-store');
     await qualifyPracticeLead(request.staffActor!, guid(id));
+  }
+
+  @Get('leads/:id')
+  async lead(@Req() request: UiRequest, @Param('id') id: string, @Query() query: Record<string, unknown>, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await leadWorkspace(request.staffActor!, guid(id), query);
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
+  }
+
+  @Post('leads/:id/opportunities')
+  @HttpCode(200)
+  async createOpportunity(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return createOpportunity(request.staffActor!, guid(id), body);
   }
 
   @Post('leads/:id/unlisted-service-requests')

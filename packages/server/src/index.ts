@@ -123,6 +123,7 @@ export { clientRoutings, assignClientRouting, revokeClientRouting, resolveClient
 export { clientHierarchy, clientHierarchyPages, relationshipCandidates, createClientRelationship, revokeClientRelationship, relationshipKinds } from './modules/commercial/client-relationships-ui.js';
 export { practiceLeads, createPracticeLead, qualifyPracticeLead, leadStatuses, leadChannels } from './modules/commercial/leads-ui.js';
 export { submitUnlistedServiceRequest, decideUnlistedServiceRequest } from './modules/commercial/unlisted-service-requests-ui.js';
+export { createOpportunity, leadWorkspace } from './modules/commercial/opportunities-ui.js';
 export { engagementLetterTemplates, resolveEngagementLetterTemplate, defaultEntityScope, isSupportedServiceName } from './modules/commercial/service-routes.js';
 export { setClientArchiveState, clientArchiveHistory } from './modules/commercial/client-archive-ui.js';
 export { userProfile, updateUserProfile, normalizeProfile, PROFILE_GENDERS } from './platform/ui-profile.js';

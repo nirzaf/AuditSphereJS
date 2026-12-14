@@ -46,6 +46,8 @@ model Client {
   jurisdiction         String?
   restrictedProfile    String?
   status               String               @default("ACTIVE")
+  /// Source PracticeClient.Status: PROSPECT from discovery until professional acceptance, then ACCEPTED (D-P8).
+  commercialStatus     String               @default("ACCEPTED") @db.VarChar(16)
   /// Source ClientSafetyState.InputGeneration: advances when the client's maintained details change,
   /// so a reviewed engagement-creation basis goes stale with them.
   inputGeneration      BigInt               @default(1)
@@ -64,6 +66,8 @@ model Client {
   contactRoutings      ClientContactRouting[]
   relationshipsAsPrimary ClientRelationship[] @relation("ClientRelationshipPrimary")
   relationshipsAsRelated ClientRelationship[] @relation("ClientRelationshipRelated")
+  acceptanceOpportunities Opportunity[]       @relation("OpportunityAcceptanceClient")
+  convertedOpportunities  Opportunity[]       @relation("OpportunityPracticeClient")
 
   @@unique([firmId, id])
 }
@@ -119,6 +123,7 @@ model Lead {
   createdAt    DateTime @default(now())
   activities   LeadActivity[]
   unlistedServiceRequests UnlistedServiceRouteRequest[]
+  opportunities Opportunity[]
 
   @@unique([firmId, id])
   @@index([firmId, status])
@@ -222,6 +227,8 @@ model User {
   leadActivities                    LeadActivity[]                        @relation("LeadActivityActor")
   unlistedServiceRequests           UnlistedServiceRouteRequest[]         @relation("UnlistedServiceRequestSubmitter")
   unlistedServiceDecisions          UnlistedServiceRouteDecision[]        @relation("UnlistedServiceDecisionMaker")
+  opportunityScopeConfirmations     Opportunity[]                         @relation("OpportunityScopeConfirmedBy")
+  ownedOpportunities                Opportunity[]                         @relation("OpportunityOwner")
   clientLifecycleEvents             ClientLifecycleEvent[]
   operationRequests                 OperationRequest[]
   practicePeriodTransitions         PracticePeriod[]                      @relation("PracticePeriodTransitionActor")
@@ -2054,4 +2061,38 @@ model UnlistedServiceRouteDecision {
 
   @@unique([firmId, requestId])
   @@unique([firmId, serviceRouteRequestId], map: "UnlistedServiceRouteDecision_request_key")
+}
+
+/// A commercial opportunity raised from a qualified lead (source Opportunity); retained, never deleted.
+model Opportunity {
+  id                           String    @id @db.Uuid
+  firmId                       String    @db.Uuid
+  leadId                       String    @db.Uuid
+  lead                         Lead      @relation(fields: [firmId, leadId], references: [firmId, id], onDelete: Restrict)
+  /// The canonical prospect under professional evaluation.
+  acceptanceClientId           String?   @db.Uuid
+  acceptanceClient             Client?   @relation("OpportunityAcceptanceClient", fields: [firmId, acceptanceClientId], references: [firmId, id], onDelete: Restrict)
+  discoveryIdentitySha256      String?   @db.Char(64)
+  /// Set only after client terms are accepted and the opportunity converts.
+  practiceClientId             String?   @db.Uuid
+  practiceClient               Client?   @relation("OpportunityPracticeClient", fields: [firmId, practiceClientId], references: [firmId, id], onDelete: Restrict)
+  serviceRoute                 String    @db.VarChar(100)
+  entityScope                  String    @db.VarChar(10000)
+  periodStart                  DateTime  @db.Date
+  periodEnd                    DateTime  @db.Date
+  expectedFee                  Decimal?  @db.Decimal(19, 6)
+  currency                     String?   @db.Char(3)
+  entityScopeConfirmedByUserId String?   @db.Uuid
+  entityScopeConfirmedBy       User?     @relation("OpportunityScopeConfirmedBy", fields: [entityScopeConfirmedByUserId], references: [id], onDelete: Restrict)
+  entityScopeConfirmedAt       DateTime? @db.Timestamptz(6)
+  probability                  Decimal?  @db.Decimal(9, 6)
+  ownerUserId                  String?   @db.Uuid
+  owner                        User?     @relation("OpportunityOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  nextAction                   String?
+  stage                        String    @default("DISCOVERY") @db.VarChar(20)
+  createdAt                    DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@unique([firmId, id])
+  @@index([firmId, leadId, createdAt(sort: Desc), id], map: "Opportunity_lead_idx")
+  @@index([firmId, acceptanceClientId], map: "Opportunity_acceptanceClient_idx")
 }

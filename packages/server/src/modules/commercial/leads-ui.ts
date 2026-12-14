@@ -14,6 +14,9 @@ import { UiError } from '../../platform/ui-errors.js';
  * QUALIFIED, REJECTED as UNQUALIFIED. Channels are stored as the v1 codes and shown as the source's
  * names. Every create and qualification appends a LeadActivity row.
  */
+export const uiLeadStatus = (stored: string) => uiStatus(stored);
+export const leadChannelName = (code: string) => channelName(code);
+export const qualifiedLeadStates: readonly string[] = ['QUALIFIED', 'PROPOSAL_ENTRY', 'CONVERTED'];
 export const leadStatuses = ['NEW', 'QUALIFIED', 'UNQUALIFIED', 'LOST'] as const;
 type LeadStatus = typeof leadStatuses[number];
 const storedStatuses: Record<LeadStatus, string[]> = {
@@ -186,7 +189,7 @@ export async function qualifyPracticeLead(actor: StaffSessionActor, leadId: stri
     if (!storedStatuses.NEW.includes(lead.status)) throw new UiError(400, 'protected-state.denied');
     await tx.lead.update({ where: { id: leadId }, data: { status: 'QUALIFIED' } });
     await tx.leadActivity.create({
-      data: { firmId: actor.firmId, leadId, action: 'LEAD_QUALIFIED', actorUserId: actor.userId, fromState: 'NEW', toState: 'QUALIFIED' },
+      data: { firmId: actor.firmId, leadId, action: 'LEAD_QUALIFIED', occurredAt: new Date(), actorUserId: actor.userId, fromState: 'NEW', toState: 'QUALIFIED' },
     });
   });
 }
