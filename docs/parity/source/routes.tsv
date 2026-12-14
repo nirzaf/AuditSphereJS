@@ -1,0 +1,109 @@
+path	title	feature	component	guard
+setup/microsoft365	Initial administrator setup	admin/bootstrap	InstallationBootstrap	
+app/administration/microsoft365/tenant-connection	Microsoft tenant connection	admin/tenant	TenantConnection	staffGuard
+app/administration/microsoft365		-> app/administration/microsoft365/tenant-connection		
+app/administration/users	Users & Access	admin/access	UserAccess	staffGuard
+app/administration/oversight-access	Oversight access	admin/oversight-access	OversightAccessHistory	staffGuard
+app/administration	Administration	admin/overview	AdministrationOverview	staffGuard
+portal/accounting/journals/:id	Journal management response	accounting/journal-management	JournalManagement	clientGuard
+portal/accounting/packages/:id	Management review	portal/package	ClientFinancialPackage	clientGuard
+portal/requests/:id	Document request	portal/request	ClientPbcRequest	clientGuard
+portal	Client portal	portal/home	ClientPortalHome	clientGuard
+app/consolidation	Group consolidation	consolidation/overview	ConsolidationOverview	staffGuard
+app/consolidation/scopes/:id	Consolidation scope workspace	consolidation/scope-workspace	ConsolidationScopeWorkspace	staffGuard
+app/consolidation/advanced/:id	Advanced consolidation	consolidation/advanced	AdvancedConsolidation	staffGuard
+app/operations	Operations	admin/operations	Operations	staffGuard
+app/administration/project-progress	Project task progress	admin/progress	ProjectProgress	staffGuard
+app/overview		-> app		
+app/assessments/:id/decision	Client acceptance	acceptance/assessment-route	AssessmentRoute	staffGuard
+app/assessments/:id	Client acceptance	acceptance/assessment-route	AssessmentRoute	staffGuard
+app/audit/library	Audit program library	audit/library	AuditProgramLibrary	staffGuard
+app/audit/populations/:id	Population	audit/records	PopulationRecord	staffGuard
+app/audit/workpapers/:id	Workpaper	audit/workpaper	WorkpaperEditor	staffGuard
+app/findings/:id	Finding	audit/records	FindingRecord	staffGuard
+app/reviews/:id	Review point	audit/records	ReviewPointRecord	staffGuard
+app/releases/:id	Release candidate	audit/records	ReleaseCandidate	staffGuard
+app/engagements/:id/archive	Engagement archive	audit/engagement-archive-handoff	EngagementArchiveHandoff	staffGuard
+app/records/archives/:id	Records archive	audit/records	ArchiveRecord	staffGuard
+app/finance	Firm ledger	finance/ledger	FirmLedger	staffGuard
+app/finance/fee-agreements	Fee settlements	finance/fee-settlements	FeeSettlements	staffGuard
+app/finance/fee-agreements/:id	Fee settlement	finance/fee-settlements	FeeAgreementDetailRoute	staffGuard
+app/finance/invoices	Firm invoices	finance/invoices	FirmInvoices	staffGuard
+app/finance/receivables-aging	Firm receivables ageing	finance/receivables-aging	FirmReceivablesAging	staffGuard
+app/finance/end-of-service	End-of-service provision	finance/end-of-service	EndOfServiceProvision	staffGuard
+app/practice/invoices/:id	Invoice	finance/invoice	InvoiceDetail	staffGuard
+app/accounting/clients/:clientId/operational-opening-balances	Native successor opening	accounting/operational-opening-balances	NativeSuccessorOpeningPage	staffGuard
+app/accounting/clients/:clientId/statement-layouts	Statement layouts	accounting/statement-layouts	StatementLayoutSetup	staffGuard
+app/accounting/clients/:clientId/native-sources/new	Capture native trial balance source	accounting/native-source	NativeSourcePage	staffGuard
+app/accounting/clients/:clientId/native-sources/:datasetId/general-ledger	Capture native general ledger source	accounting/native-ledger-source	NativeLedgerSourcePage	staffGuard
+app/accounting/clients/:clientId/native-gl-sources/:importBatchId	Retained native general ledger source	accounting/native-ledger-source	NativeLedgerSourcePage	staffGuard
+app/accounting/clients/:clientId/native-sources/:datasetId	Retained native trial balance source	accounting/native-source	NativeSourcePage	staffGuard
+app/accounting/currency-configuration	FX rates & policies	accounting/currency-configuration	CurrencyConfiguration	staffGuard
+app/accounting/remeasurement	Currency remeasurement	accounting/remeasurement	CurrencyRemeasurement	staffGuard
+app/accounting/gl-sources/:id/completeness	General ledger completeness	accounting/gl-completeness	GeneralLedgerCompleteness	staffGuard
+app/accounting/gl-sources/:id/acceptance	General ledger source acceptance	accounting/source-acceptance	SourceAcceptance	staffGuard
+app/accounting/sources/:id/acceptance	Source acceptance	accounting/source-acceptance	SourceAcceptance	staffGuard
+app/accounting/sources/:id/journal-draft	Prepare journal	accounting/journal-create	JournalCreate	staffGuard
+app/accounting/evidence	Accounting evidence	accounting/evidence	AccountingEvidence	staffGuard
+app/accounting/reconciliations/:id/prepare/:kind	Prepare valuation	accounting/valuation-preparation	ValuationPreparation	staffGuard
+app/accounting/reconciliations/:id	Reconciliation evidence	accounting/reconciliation	ReconciliationReview	staffGuard
+app/accounting/evidence/:kind/:id	Analysis evidence	accounting/analysis-review	AnalysisReview	staffGuard
+app/accounting/evidence/:kind/:id/actions	Review accounting evidence	accounting/evidence-actions	EvidenceActions	staffGuard
+app/accounting/rollforward	Period roll-forward	accounting/rollforward	PeriodRollforward	staffGuard
+app/accounting/restatements	Period restatements	accounting/restatements	PeriodRestatements	staffGuard
+app/accounting/packages/:id	Financial statement package	accounting/package	FinancialPackage	staffGuard
+app/accounting/reviews	Audit file review	accounting/reviews	PackageReviews	staffGuard
+app/accounting/mappings/:id/edit	Prepare mapping version	accounting/mapping-draft	MappingDraft	staffGuard
+app/accounting/mappings/:id/approval	Independent mapping review	accounting/mapping-approval	MappingApproval	staffGuard
+app/accounting/mappings/:id	Accounting mapping	accounting/mapping	MappingWorkbench	staffGuard
+app/accounting/periods/:id	Accounting period	accounting/period	AccountingPeriodRecord	staffGuard
+app/accounting/mappings	Mappings	accounting/records	AccountingRecords	staffGuard
+app/accounting/journals/:id/management	Journal management evidence	accounting/journal-management	JournalManagement	staffGuard
+app/accounting/journals/:id	Adjustment journal	accounting/journal	AdjustmentJournal	staffGuard
+app/accounting/journals	Adjustment journals	accounting/records	AccountingRecords	staffGuard
+app/accounting/sources/:id/adjustment-plan	Prepare adjustment plan	accounting/plan-command	PlanCommand	staffGuard
+app/accounting/adjustment-plans/:id/finalize	Finalize adjustment plan	accounting/plan-command	PlanCommand	staffGuard
+app/accounting/adjustment-plans/:id	Adjustment plan eligibility	accounting/adjustment-plans	AdjustmentPlanReview	staffGuard
+app/accounting/adjustment-plans	Adjustment plan review	accounting/adjustment-plans	AdjustmentPlanQueue	staffGuard
+app/accounting/differences	Audit differences	accounting/records	AccountingRecords	staffGuard
+app/engagements/:id/pbc	PBC requests	engagements/pbc	PbcInbox	staffGuard
+app/engagements/:id/completion	Engagement completion	audit/completion	EngagementCompletion	staffGuard
+app/completion/:id	Engagement completion	audit/completion	EngagementCompletion	staffGuard
+app/engagements/:id/confirmations	Confirmations	audit/confirmations	Confirmations	staffGuard
+app/engagements/:id/audit-fieldwork	Audit fieldwork	audit/fieldwork	AuditFieldwork	staffGuard
+app/engagements/:id/audit-plan	Audit plan	audit/plan	AuditPlan	staffGuard
+app/audit/plans/:id	Audit plan	audit/plan	AuditPlan	staffGuard
+app/practice/time	Time & work records	practice/time	PracticeTime	staffGuard
+app/profile	My profile	profile/profile	UserProfilePage	staffGuard
+app/work	My work	practice/work-queue	WorkflowWorkQueue	staffGuard
+app/practice/workflow-templates	Workflow templates	practice/workflow-templates	WorkflowTemplates	staffGuard
+app/practice/reminder-rules	Reminder rules	practice/reminder-rules	WorkflowReminderRules	staffGuard
+app/practice/rate-cards	Charge-out rates	practice/rate-cards	PracticeRateCards	staffGuard
+app/engagements/:id/general-ledger/upload	General ledger upload	engagements/gl-upload	GeneralLedgerUpload	staffGuard
+app/engagements/:id/general-ledger	General ledger	engagements/general-ledger	GeneralLedger	staffGuard
+app/engagements/:id/tb-intake	Trial balance intake	engagements/tb-intake	TrialBalanceIntake	staffGuard
+app/practice/resources	Resource planning	practice/resources	ResourcePlanning	staffGuard
+app/engagements/:id/financial-package	Build financial package	engagements/financial-package-build	FinancialPackageBuild	staffGuard
+app/engagements/:id/statements	Financial statements	engagements/statements	StatementDrillDown	staffGuard
+app/practice/analytics	Practice analytics	practice/analytics	PracticeAnalytics	staffGuard
+app/library/:id	Technical library	library/library	TechnicalLibrary	staffGuard
+app/library	Technical library	library/library	TechnicalLibrary	staffGuard
+app/finance/books	Firm books	finance/books	FirmBooks	staffGuard
+app/accounting	Accounting	accounting/workspace	AccountingWorkspace	staffGuard
+app/practice/commercial-settings	Commercial settings	commercial/settings	CommercialSettings	staffGuard
+app/practice/leads/:id	Opportunities	commercial/opportunities	Opportunities	staffGuard
+app/practice/proposals/:id/client-conversion	Convert prospect	commercial/client-conversion	ClientConversion	staffGuard
+app/practice/proposals/:id	Proposal	commercial/proposal	ProposalDetail	staffGuard
+app/practice/pipeline	Opportunity pipeline	commercial/pipeline	CommercialPipeline	staffGuard
+app/practice/leads	Leads	commercial/leads	Leads	staffGuard
+app/clients/:id/assessment	Acceptance	acceptance/checklist	AcceptanceChecklist	staffGuard
+app/engagements/:id/activation	Review activation	engagements/activation	EngagementActivationReview	staffGuard
+app/engagements/:id/analysis/new	Prepare analytical review	accounting/analytical-preparation	AnalyticalPreparation	staffGuard
+app/engagements/:id/reconciliation/new	Prepare reconciliation	accounting/reconciliation-create	ReconciliationCreate	staffGuard
+app/engagements/:id/specialists/new	Prepare specialist schedule	accounting/specialist-preparation	SpecialistPreparation	staffGuard
+app/engagements/:id	Engagement	engagements/engagement	EngagementDetail	staffGuard
+app/clients/:id/engagements/new	Create blocked engagement	clients/engagement-create	EngagementCreate	staffGuard
+app/clients/:id/contacts/new	Add client contact	clients/contact-create	ContactCreate	staffGuard
+app/clients/:id	Client profile	clients/client	ClientDetail	staffGuard
+app	Portfolio	portfolio/portfolio	Portfolio	staffGuard
+		-> app		
