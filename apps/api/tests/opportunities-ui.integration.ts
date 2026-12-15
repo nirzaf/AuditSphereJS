@@ -25,7 +25,7 @@ test('discovery opens opportunities on prospect clients and the lead workspace s
     const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-opportunities-token', AUTH_PROVIDER: 'development' };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
-    const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController } = await import('@auditsphere/server');
+    const { db, fixtureUser, opportunityBasisSha256, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
 
     const firmId = randomUUID(), otherFirm = randomUUID();
@@ -173,6 +173,34 @@ test('discovery opens opportunities on prospect clients and the lead workspace s
     const newest = updated.opportunities[0];
     const rest = await workspace(gulf, `opportunityBeforeCreatedAt=${encodeURIComponent(newest.createdAt)}&opportunityBeforeId=${newest.id}`);
     assert.deepEqual(rest.opportunities.map((o: { id: string }) => o.id), [second.requestId, first.requestId]);
+
+    // Acceptance standing follows the client acceptance decisions on each exact opportunity.
+    const standing = async () => Object.fromEntries((await workspace(gulf)).opportunities.map((o: Record<string, unknown>) =>
+      [o.id, [o.acceptanceProcess, o.acceptanceStatus, o.canPrepareCommercial]]));
+    const prospectRow = await db.client.findUniqueOrThrow({ where: { id: prospect.id } });
+    const harborClient = (await db.opportunity.findUniqueOrThrow({ where: { id: harbor.requestId } })).acceptanceClientId!;
+    const decided = { decidedByUserId: fixtureUser, decidedAt: new Date() };
+    const record = (data: Record<string, unknown>) => db.clientAcceptanceDecision.create({
+      data: { id: randomUUID(), firmId, path: 'NEW_CLIENT', generation: prospectRow.inputGeneration, ...data } as never });
+    await record({ clientId: harborClient, opportunityId: harbor.requestId, serviceRoute: 'AgreedUponProcedures', decision: 'Pending',
+      generation: (await db.client.findUniqueOrThrow({ where: { id: harborClient } })).inputGeneration });
+    await record({ clientId: prospect.id, serviceRoute: 'FinancialStatementAudit', decision: 'Accepted', ...decided });
+    const secondRow = await db.opportunity.findUniqueOrThrow({ where: { id: second.requestId } });
+    await record({ clientId: prospect.id, opportunityId: second.requestId, serviceRoute: 'InternalAudit', decision: 'Accepted',
+      opportunityBasisSha256: opportunityBasisSha256(secondRow, prospectRow), ...decided });
+    assert.deepEqual(await standing(), {
+      [harbor.requestId]: ['CLIENT_ACCEPTANCE', 'PENDING_ACCEPTANCE', false],
+      [second.requestId]: ['CONTINUANCE', 'ACCEPTED', true],
+      [first.requestId]: ['CONTINUANCE', 'CONTINUANCE_REQUIRED', false],
+    });
+    await record({ clientId: harborClient, opportunityId: harbor.requestId, serviceRoute: 'AgreedUponProcedures', decision: 'Declined',
+      generation: (await db.client.findUniqueOrThrow({ where: { id: harborClient } })).inputGeneration, ...decided });
+    await db.client.update({ where: { id: prospect.id }, data: { inputGeneration: prospectRow.inputGeneration + 1n } });
+    assert.deepEqual(await standing(), {
+      [harbor.requestId]: ['CLIENT_ACCEPTANCE', 'DECLINED', false],
+      [second.requestId]: ['CONTINUANCE', 'STALE_ACCEPTANCE', false],
+      [first.requestId]: ['CONTINUANCE', 'CONTINUANCE_REQUIRED', false],
+    });
 
     // Unlisted service requests and their reviews appear on the lead.
     const unlisted = await post(`leads/${gulf}/unlisted-service-requests`, {

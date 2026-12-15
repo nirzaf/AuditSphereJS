@@ -6,6 +6,7 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { leadChannelName, qualifiedLeadStates, uiLeadStatus } from './leads-ui.js';
 import { engagementLetterTemplates, resolveEngagementLetterTemplate } from './service-routes.js';
+import { opportunityAcceptanceStanding } from './client-acceptance-ui.js';
 
 /**
  * Discovery and the lead workspace (source PracticeCrmService.CreateOpportunityAsync and
@@ -15,10 +16,8 @@ import { engagementLetterTemplates, resolveEngagementLetterTemplate } from './se
  * with the same legal name (or the same registration number in the same jurisdiction), or a new
  * client recorded as a PROSPECT (decision D-P8). Pricing is never taken at discovery.
  *
- * Acceptance standing comes from client acceptance decisions, which arrive with C06; until then no
- * decision exists, so every opportunity reads PENDING_ACCEPTANCE and cannot be prepared commercially,
- * as the source computes for an opportunity without decisions. Proposals for opportunities arrive with
- * the proposal port, so no opportunity has one yet.
+ * Acceptance standing comes from the client acceptance decisions on each exact opportunity (C06).
+ * Proposals for opportunities arrive with the proposal port, so no opportunity has one yet.
  */
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMPTY_GUID = '00000000-0000-0000-0000-000000000000';
@@ -181,11 +180,12 @@ export async function leadWorkspace(actor: StaffSessionActor, leadId: string, qu
       where: { id: { in: userIds }, OR: [{ grants: { some: { firmId: actor.firmId } } }, { memberships: { some: { firmId: actor.firmId } } }] },
       select: { id: true, displayName: true, email: true },
     });
-    return { lead, opportunityRows, activityRows, activity, requests, hasGap: !created, names: new Map(users.map(u => [u.id, u.displayName ?? u.email])) };
+    const standing = await opportunityAcceptanceStanding(tx, actor.firmId, opportunityRows.slice(0, 100));
+    return { lead, opportunityRows, activityRows, activity, requests, standing, hasGap: !created, names: new Map(users.map(u => [u.id, u.displayName ?? u.email])) };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   if (!(await firmCommercialAuthority(actor))) throw denied();
 
-  const { lead, opportunityRows, activityRows, activity, requests, hasGap, names } = view;
+  const { lead, opportunityRows, activityRows, activity, requests, standing, hasGap, names } = view;
   const name = (id: string | null, missing: string) => (id && names.get(id)) || missing;
   return {
     id: lead.id, name: lead.legalName, status: uiLeadStatus(lead.status), source: leadChannelName(lead.source), ownerUserId: lead.ownerUserId,
@@ -194,7 +194,7 @@ export async function leadWorkspace(actor: StaffSessionActor, leadId: string, qu
       id: o.id, serviceRoute: o.serviceRoute, entityScope: o.entityScope, stage: o.stage,
       expectedFee: o.expectedFee === null ? null : o.expectedFee.toString(), currency: o.currency,
       periodStart: day(o.periodStart), periodEnd: day(o.periodEnd), proposalId: null, revision: '0', createdAt: o.createdAt.toISOString(),
-      acceptanceClientId: o.acceptanceClientId, acceptanceProcess: 'CLIENT_ACCEPTANCE', acceptanceStatus: 'PENDING_ACCEPTANCE', canPrepareCommercial: false,
+      acceptanceClientId: o.acceptanceClientId, ...standing.get(o.id)!,
     })),
     history: activity.map(a => ({
       id: a.id, action: a.action, occurredAt: a.occurredAt.toISOString(), actorName: name(a.actorUserId, 'Actor unavailable'), actorUserId: a.actorUserId,

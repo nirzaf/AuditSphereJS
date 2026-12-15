@@ -126,7 +126,7 @@ export { submitUnlistedServiceRequest, decideUnlistedServiceRequest } from './mo
 export { createOpportunity, leadWorkspace } from './modules/commercial/opportunities-ui.js';
 export { canonicalFields as canonicalAssessmentFields, clientAssessmentWorkspace, executeAssessmentCommand, lookupAssessmentReceipt, previewAssessmentCommand, resolveAssessmentRoute } from './modules/commercial/client-assessment-ui.js';
 export { acceptanceQuestionBanks } from './modules/commercial/acceptance-questions.js';
-export { clientAcceptanceWorkspace, recordClientAcceptanceDecision, isCurrentUnconditionalAcceptance, recordClientAcceptanceAnswer, requestClientAcceptanceReview, recordClientAcceptanceReview, startClientAcceptanceContinuance } from './modules/commercial/client-acceptance-ui.js';
+export { clientAcceptanceWorkspace, recordClientAcceptanceDecision, isCurrentUnconditionalAcceptance, opportunityBasisSha256, recordClientAcceptanceAnswer, requestClientAcceptanceReview, recordClientAcceptanceReview, startClientAcceptanceContinuance } from './modules/commercial/client-acceptance-ui.js';
 export { engagementLetterTemplates, resolveEngagementLetterTemplate, defaultEntityScope, isSupportedServiceName } from './modules/commercial/service-routes.js';
 export { setClientArchiveState, clientArchiveHistory } from './modules/commercial/client-archive-ui.js';
 export { userProfile, updateUserProfile, normalizeProfile, PROFILE_GENDERS } from './platform/ui-profile.js';

@@ -489,6 +489,48 @@ export async function isCurrentUnconditionalAcceptance(client: Client, firmId: s
 
 const ordinal = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
+export type OpportunityAcceptanceStanding = { acceptanceProcess: 'CLIENT_ACCEPTANCE' | 'CONTINUANCE'; acceptanceStatus: string; canPrepareCommercial: boolean };
+
+/**
+ * Each opportunity's acceptance standing on a commercial page (source CommercialWorkspaceQuery.LeadAsync):
+ * the newest decision on that exact opportunity at the client's current generation, else its newest
+ * decision at any generation; commercial preparation only on a current unconditional acceptance of the
+ * exact opportunity basis. A client and route with an earlier acceptance read as continuance.
+ */
+export async function opportunityAcceptanceStanding(client: Client, firmId: string, opportunities: readonly (BasisOpportunity & { acceptanceClientId: string | null })[]): Promise<Map<string, OpportunityAcceptanceStanding>> {
+  const clientIds = [...new Set(opportunities.map(o => o.acceptanceClientId).filter((id): id is string => id !== null))];
+  const routes = [...new Set(opportunities.map(o => o.serviceRoute))];
+  const [prospects, decisions, priors] = await Promise.all([
+    client.client.findMany({ where: { firmId, id: { in: clientIds } }, select: clientBasisSelect }),
+    client.clientAcceptanceDecision.findMany({ where: { firmId, opportunityId: { in: opportunities.map(o => o.id) } } }),
+    client.clientAcceptanceDecision.findMany({
+      where: { firmId, clientId: { in: clientIds }, serviceRoute: { in: routes }, decision: { in: ['Accepted', 'AcceptedWithConditions'] } },
+      distinct: ['clientId', 'serviceRoute'], select: { clientId: true, serviceRoute: true },
+    }),
+  ]);
+  const prospectById = new Map(prospects.map(c => [c.id, c]));
+  // Decided before pending, then newest decision first, then the higher id.
+  const newest = (a: typeof decisions[number], b: typeof decisions[number]) =>
+    Number(b.decidedAt !== null) - Number(a.decidedAt !== null) || (b.decidedAt?.getTime() ?? 0) - (a.decidedAt?.getTime() ?? 0) || ordinal(b.id, a.id);
+  const standing = new Map<string, OpportunityAcceptanceStanding>();
+  for (const o of opportunities) {
+    const prospect = o.acceptanceClientId ? prospectById.get(o.acceptanceClientId) : undefined;
+    const history = decisions.filter(d => d.opportunityId === o.id && d.clientId === o.acceptanceClientId).sort(newest);
+    const current = prospect ? history.find(d => d.generation === prospect.inputGeneration) : undefined;
+    const latest = current ?? history[0];
+    const stale = latest !== undefined && latest.generation !== prospectById.get(latest.clientId)?.inputGeneration;
+    const hasPrior = priors.some(p => p.clientId === o.acceptanceClientId && p.serviceRoute === o.serviceRoute);
+    const canPrepare = prospect !== undefined && current !== undefined && current.decision === 'Accepted' && current.conditions === null &&
+      current.decidedByUserId !== null && current.decidedAt !== null && current.opportunityBasisSha256 === opportunityBasisSha256(o, prospect);
+    const status = canPrepare ? 'ACCEPTED' : stale ? 'STALE_ACCEPTANCE' : ({
+      Pending: 'PENDING_ACCEPTANCE', Declined: 'DECLINED', Deferred: 'DEFERRED', AcceptedWithConditions: 'CONDITIONAL', Accepted: 'STALE_ACCEPTANCE',
+    } as Record<string, string>)[latest?.decision ?? ''] ?? (hasPrior ? 'CONTINUANCE_REQUIRED' : 'PENDING_ACCEPTANCE');
+    standing.set(o.id, { acceptanceProcess: hasPrior ? 'CONTINUANCE' : 'CLIENT_ACCEPTANCE', acceptanceStatus: status, canPrepareCommercial: canPrepare });
+  }
+  return standing;
+}
+
+
 function normalizeDecision(value: string): string | null {
   switch (value.trim().toUpperCase()) {
     case 'ACCEPTED': return 'Accepted';
