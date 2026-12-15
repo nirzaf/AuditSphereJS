@@ -102,6 +102,7 @@ jobs:
             apps/api/tests/acceptance-scoring-ui.integration.ts
             apps/api/tests/pricing-policy-ui.integration.ts
             apps/api/tests/commercial-settings-ui.integration.ts
+            apps/api/tests/rate-cards-ui.integration.ts
           id: 2
         - files: |
             tests/identity-mapping.integration.ts

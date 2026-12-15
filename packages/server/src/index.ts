@@ -140,3 +140,4 @@ export { acceptanceScoringWorkspace, createScoringRevision, decideScoringRevisio
 export { activeApprovalRules, approvalRulesRevision, commercialSettingsWorkspace, deactivateApprovalRule, latestCommercialProfile, saveApprovalRule, saveCommercialProfile } from './modules/commercial/commercial-settings-ui.js';
 export { isRenderablePng, readPngSize } from './platform/png.js';
 export { activePricingPolicy, approvePricingPolicy, normalizePolicyCurrency, pricingPolicyWorkspace, savePricingPolicy, submitPricingPolicy } from './modules/commercial/pricing-policy-ui.js';
+export { approveRateCard, initializeSteRateBaseline, rateCardWorkspace, saveRateCard, steCanonicalRole, STE_RATES, STE_RATE_ACTIVITY, STE_RATE_CURRENCY, STE_RATE_POLICY_VERSION } from './modules/practice/rate-cards-ui.js';

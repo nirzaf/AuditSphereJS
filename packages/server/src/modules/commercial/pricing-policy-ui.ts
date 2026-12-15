@@ -4,7 +4,7 @@ import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { firmCommercialAuthority } from '../../platform/ui-scope.js';
 import { UiError } from '../../platform/ui-errors.js';
-import { decimalInput, exact, fitsScale, minorText, roundTo, storedMinor } from './decimal-input.js';
+import { decimalInput, exact, fitsScale, minorText, roundTo, storedMinor } from '../../platform/decimal-input.js';
 
 /**
  * Firm pricing basis and limits (source FirmPricingPolicyService, STE 4.1.2 / AS-PAR-009; docs/parity D-P10):

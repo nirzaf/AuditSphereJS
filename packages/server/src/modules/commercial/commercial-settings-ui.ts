@@ -5,7 +5,7 @@ import { isRenderablePng, readPngSize } from '../../platform/png.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { firmCommercialAuthority } from '../../platform/ui-scope.js';
 import { UiError } from '../../platform/ui-errors.js';
-import { decimalInput, fitsScale, minorText, roundTo } from './decimal-input.js';
+import { decimalInput, fitsScale, minorText, roundTo } from '../../platform/decimal-input.js';
 
 /**
  * Commercial settings (source CommercialSettingsQuery, CommercialDocumentService.SaveProfileAsync and

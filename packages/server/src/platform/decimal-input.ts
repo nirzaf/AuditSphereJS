@@ -1,5 +1,5 @@
-import type { Prisma } from '../../generated/prisma/client.js';
-import { roundHalfEvenDiv } from '../../platform/decimal6.js';
+import type { Prisma } from '../generated/prisma/client.js';
+import { roundHalfEvenDiv } from './decimal6.js';
 
 /** Exact decimal text helpers for the source's commercial settings inputs and their "0.######" rendering. */
 /** An exact decimal as parsed text: digits and an optional point, no sign, exponent, separator or space (source DecimalInput). */

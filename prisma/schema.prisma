@@ -27,6 +27,7 @@ model Firm {
   approvedDocumentAssets        FirmApprovedAsset[]
   acceptanceScoringRevisions AcceptanceScoringRuleSetRevision[]
   pricingPolicies FirmPricingPolicy[]
+  rateCardVersions RateCardVersion[]
   commercialProfiles FirmCommercialProfile[]
   commercialApprovalRules CommercialApprovalRule[]
 }
@@ -273,6 +274,8 @@ model User {
   acceptanceScoringDecisions   AcceptanceScoringRuleSetDecision[] @relation("AcceptanceScoringDecisionMaker")
   pricingPoliciesAuthored      FirmPricingPolicy[]                @relation("FirmPricingPolicyAuthor")
   pricingPoliciesApproved      FirmPricingPolicy[]                @relation("FirmPricingPolicyApprover")
+  rateCardsAuthored            RateCardVersion[]                  @relation("RateCardVersionAuthor")
+  rateCardsApproved            RateCardVersion[]                  @relation("RateCardVersionApprover")
   commercialProfilesAuthored   FirmCommercialProfile[]            @relation("FirmCommercialProfileAuthor")
   commercialRulesAuthored      CommercialApprovalRule[]           @relation("CommercialApprovalRuleAuthor")
 
@@ -2347,4 +2350,27 @@ model CommercialApprovalRule {
   @@unique([firmId, id], map: "CommercialApprovalRule_firmId_id_key")
   @@unique([firmId, kind, thresholdPercent, version], map: "CommercialApprovalRule_version_key")
   @@index([firmId, active], map: "CommercialApprovalRule_active_idx")
+}
+
+/// Source RateCardVersion (STE 4.5.1, docs/parity D-P11): a versioned charge-out rate per role, activity
+/// and currency, effective only once a different firm-wide approver approves it.
+model RateCardVersion {
+  id               String    @id @db.Uuid
+  firmId           String    @db.Uuid
+  version          BigInt
+  role             String
+  activity         String
+  currency         String    @db.Char(3)
+  ratePerHour      Decimal   @db.Decimal(19, 6)
+  status           String    @default("DRAFT") @db.VarChar(20)
+  createdByUserId  String    @db.Uuid
+  createdAt        DateTime  @db.Timestamptz(6)
+  approvedByUserId String?   @db.Uuid
+  approvedAt       DateTime? @db.Timestamptz(6)
+  firm             Firm      @relation(fields: [firmId], references: [id], onDelete: Restrict, map: "RateCardVersion_firm_fkey")
+  createdBy        User      @relation("RateCardVersionAuthor", fields: [createdByUserId], references: [id], onDelete: Restrict, map: "RateCardVersion_createdBy_fkey")
+  approvedBy       User?     @relation("RateCardVersionApprover", fields: [approvedByUserId], references: [id], onDelete: Restrict, map: "RateCardVersion_approvedBy_fkey")
+
+  @@unique([firmId, id], map: "RateCardVersion_firmId_id_key")
+  @@unique([firmId, role, activity, currency, version], map: "RateCardVersion_slot_version_key")
 }

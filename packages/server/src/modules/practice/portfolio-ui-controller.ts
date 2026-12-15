@@ -1,10 +1,18 @@
-import { Body, Controller, Get, HttpCode, Post, Query, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { StaffSessionGuard, staffStillSignedIn as stillSignedIn } from '../../platform/staff-session-controller.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
 import { portfolioContextChoices, portfolioExport, portfolioWorkspace, workspaceAvailability } from './portfolio-ui.js';
 import type { PortfolioWorkspaceQuery } from './portfolio-ui.js';
+import { approveRateCard, initializeSteRateBaseline, rateCardWorkspace, saveRateCard } from './rate-cards-ui.js';
+
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** The source routes declare {id:guid}; any other segment matches no route. */
+const guid = (value: string) => {
+  if (!GUID.test(value)) throw new UiError(404, 'not.found');
+  return value.toLowerCase();
+};
 
 type UiRequest = { headers: Record<string, string | string[] | undefined>; staffActor?: StaffSessionActor; staffSessionToken?: string };
 type UiReply = { header(name: string, value: string): UiReply; code(status: number): UiReply; send(value?: unknown): unknown };
@@ -57,5 +65,34 @@ export class PortfolioUiController {
       .header('content-disposition', `attachment; filename="${file.fileName}"`)
       .header('x-portfolio-clients', String(file.clientCount))
       .send(file.csv);
+  }
+  @Get('practice/rate-cards')
+  async rateCards(@Req() request: UiRequest, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    const view = await rateCardWorkspace(actor);
+    await stillSignedIn(request, actor);
+    return view;
+  }
+
+  @Post('practice/rate-cards')
+  @HttpCode(200)
+  async saveRateCard(@Req() request: UiRequest, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return saveRateCard(actorOf(request), body);
+  }
+
+  @Post('practice/rate-cards/ste-baseline')
+  @HttpCode(200)
+  async steRateBaseline(@Req() request: UiRequest, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return initializeSteRateBaseline(actorOf(request));
+  }
+
+  @Post('practice/rate-cards/:id/approve')
+  @HttpCode(200)
+  async approveRateCard(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return approveRateCard(actorOf(request), guid(id));
   }
 }
