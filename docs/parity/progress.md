@@ -434,3 +434,7 @@ All eight staff planning actions now have target execution paths. [Procedure lin
 ## 2026-12-16 · C14 configuration
 
 Eight currency operations and review panel checks passed locally. See docs/evidence/C14/handoff.md for revisions, migration rehearsal, permissions and visual coverage. Remeasurement and full replacement acceptance remain open.
+
+## 2026-12-16 · C14 remeasurement calculation
+
+The two source hash vectors and both midpoint directions match. See docs/evidence/C14/handoff.md. The HTTP matrix remains unchanged pending scoped workflow integration.
