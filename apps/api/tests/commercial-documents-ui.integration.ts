@@ -28,7 +28,7 @@ function documentText(bytes: Buffer) {
   throw new Error('no main document part');
 }
 
-test('a brief quotation is generated once per approved quotation, listed and downloaded by staff', { timeout: 180_000 }, async () => {
+test('brief quotations and comprehensive proposals are generated once per approved quotation, listed and downloaded by staff', { timeout: 180_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_documents').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
@@ -156,7 +156,7 @@ test('a brief quotation is generated once per approved quotation, listed and dow
     assert.equal(stored.sha256Hex, createHash('sha256').update(stored.bytes).digest('hex'));
     const text = documentText(Buffer.from(stored.bytes));
     for (const expected of ['Pat &amp; Partners', 'QUOTATION', reference, 'Gulf Trading WLL (attention Noor Haddad)', 'Service: FinancialStatementAudit',
-      'Period: 01/01/2026 to 12/31/2026', 'Fieldwork in February', 'Tax filings', '10.5', '750.00', '7,875.00', 'Subtotal (hours × rate)',
+      'Period: 2026-01-01 to 2026-12-31', 'Fieldwork in February', 'Tax filings', '10.5', '750.00', '7,875.00', 'Subtotal (hours × rate)',
       'Complexity factor × 1.1', '+787.50', 'Risk premium 5%', '+433.12', 'Discount 0%', '0.00', 'Total fee (QAR)', '9,095.62',
       'The agreed fee is 9,095.62 QAR.', '50% (4,547.81 QAR) is payable in advance to activate the engagement and is recorded manually on receipt.', 'We look forward to working with you.'])
       assert.ok(text.includes(expected), `${expected} in ${JSON.stringify(text)}`);
@@ -203,6 +203,47 @@ test('a brief quotation is generated once per approved quotation, listed and dow
     workspace = await ok(await get(`proposals/${untimed}/documents`));
     assert.deepEqual([workspace.quotationBlockers, workspace.documents], [['Add an estimated execution timeline in a new proposal revision before generating a new brief quotation.'], []]);
     await failure(await post(`proposals/${untimed}/documents/quotation`, body({ quotationId: third })), 400, 'gate.blocked');
+
+    // The comprehensive proposal needs reviewed team CVs, a timeline and all three profile chapters.
+    const tender = (overrides: Record<string, unknown> = {}) => ({ quotationId: third, profileVersion: '1', reviewed: true, teamCvs: ' Pat Partner, FCA ', timeline: ' Fieldwork in March ', ...overrides });
+    await failure(await post(`proposals/${untimed}/documents/tender`, tender({ reviewed: false })), 400, 'request.invalid');
+    for (const blankInput of [tender({ teamCvs: ' ' }), tender({ timeline: null }), tender({ teamCvs: undefined })])
+      await failure(await post(`proposals/${untimed}/documents/tender`, blankInput), 400, 'commercial.invalid');
+    await failure(await post(`proposals/${untimed}/documents/tender`, tender()), 400, 'gate.blocked');
+    await db.firmCommercialProfile.create({ data: {
+      id: randomUUID(), firmId, version: 2n, legalName: 'Pat & Partners', address: 'West Bay, Doha', contactEmail: 'office@pat.example', contactPhone: '+974 4000 0000',
+      accentColorHex: '#0F4C81', closingText: 'We look forward to working with you.', firmHistoryAndRegistrations: 'Founded 2001.', industryCredentials: 'Trading sector.',
+      auditMethodology: 'Risk-based audit approach.', createdByUserId: fixtureUser, createdAt: new Date(),
+    } });
+    await failure(await post(`proposals/${untimed}/documents/tender`, tender()), 400, 'revision.stale');
+    await failure(await post(`proposals/${untimed}/documents/tender`, tender({ profileVersion: '2', quotationId: randomUUID() })), 400, 'revision.stale');
+    workspace = await ok(await get(`proposals/${untimed}/documents`));
+    assert.deepEqual([workspace.profileVersion, workspace.tenderBlockers], ['2', []]);
+    const { id: tenderId } = await ok(await post(`proposals/${untimed}/documents/tender`, tender({ profileVersion: '2' })));
+    assert.deepEqual(await ok(await post(`proposals/${untimed}/documents/tender`, tender({ profileVersion: '2', teamCvs: 'Pat Partner, FCA' }))), { id: tenderId });
+    await failure(await post(`proposals/${untimed}/documents/tender`, tender({ profileVersion: '2', teamCvs: 'Casey Colleague, CPA' })), 400, 'revision.stale');
+    const tendered = await db.commercialDocument.findUniqueOrThrow({ where: { id: tenderId } });
+    const tenderReference = `${untimed.replaceAll('-', '')}-R1`;
+    assert.deepEqual([tendered.kind, tendered.templateVersion, tendered.profileVersion, tendered.fileName, tendered.quotationVersionId],
+      ['COMPREHENSIVE_PROPOSAL', 'COMMERCIAL-TENDER-v1', 2n, `ComprehensiveProposal-${tenderReference}.docx`, third]);
+    const [inputHash] = server.readDocxCustomProperties(tendered.bytes)!;
+    assert.deepEqual({ ...inputHash, value: undefined }, { formatId: '{D5CDD505-2E9C-101B-9397-08002B2CF9AE}', propertyId: 2, name: 'AuditSphereTenderInputSha256', value: undefined });
+    assert.match(inputHash.value, /^[0-9a-f]{64}$/);
+    const chapters = documentText(Buffer.from(tendered.bytes));
+    for (const expected of ['COMPREHENSIVE PROPOSAL', tenderReference, 'Gulf Trading WLL', '1. Firm profile, history and commercial registrations', 'Founded 2001.',
+      '2. Assigned Engagement Partner and audit team CVs', 'Pat Partner, FCA', '3. Industry credentials and portfolio evidence', 'Trading sector.',
+      '4. Audit methodology', 'Risk-based audit approach.', `Service: FinancialStatementAudit. Scope: ${scope}.`, '5. Fee schedule and deliverables timeline',
+      'Period: 2026-01-01 to 2026-12-31. Agreed fee: 9,095.62 QAR.', 'Advance 50%: 4,547.81 QAR; final balance: 4,547.81 QAR.', 'Audit report', 'Fieldwork in March'])
+      assert.ok(chapters.includes(expected), `${expected} in ${JSON.stringify(chapters)}`);
+    workspace = await ok(await get(`proposals/${untimed}/documents`));
+    assert.deepEqual(workspace.documents.map((d: { id: string; kind: string }) => [d.id, d.kind]), [[tenderId, 'COMPREHENSIVE_PROPOSAL']]);
+
+    // A stored proposal whose package no longer carries the reviewed-input hash is unverifiable, so it is never returned.
+    await db.$executeRawUnsafe('ALTER TABLE "CommercialDocument" DISABLE TRIGGER USER');
+    const bare = Buffer.from(server.renderDocx([{ kind: 'paragraph', runs: [{ text: 'Replaced' }] }]));
+    await db.commercialDocument.update({ where: { id: tenderId }, data: { bytes: bare, sha256Hex: createHash('sha256').update(bare).digest('hex') } });
+    await db.$executeRawUnsafe('ALTER TABLE "CommercialDocument" ENABLE TRIGGER USER');
+    await failure(await post(`proposals/${untimed}/documents/tender`, tender({ profileVersion: '2' })), 400, 'revision.stale');
   } finally {
     await app?.close();
     await disconnect?.();

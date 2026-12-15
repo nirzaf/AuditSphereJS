@@ -1,12 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
-import { DOCX_CONTENT_TYPE } from '../../platform/docx.js';
+import { DOCX_CONTENT_TYPE, readDocxCustomProperties } from '../../platform/docx.js';
 import { firmCommercialAuthority } from '../../platform/ui-scope.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import {
-  invariantShortDate, money, n2, optionalPlaces, QUOTATION_TEMPLATE, renderCommercialDocx, signed, type DocumentSection,
+  money, n2, optionalPlaces, QUOTATION_TEMPLATE, renderCommercialDocx, signed, type DocumentSection,
 } from './commercial-document-renderer.js';
 import { field, lockFirm, netTrim, proposalWorkspace, record } from './proposals-ui.js';
 import { latestQuotation, QUOTATION_APPROVED } from './quotation-evidence.js';
@@ -32,6 +32,8 @@ export const QUOTATION_TIMELINE_REQUIRED = 'Add an estimated execution timeline 
 const GUID_D = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMPTY_GUID = '00000000-0000-0000-0000-000000000000';
 const MAX_LONG = 9223372036854775807n;
+/** The source stores a proposal period as the validated yyyy-MM-dd text and prints that text. */
+const isoDay = (date: Date) => date.toISOString().slice(0, 10);
 
 const authorized = (actor: StaffSessionActor, client: Client = db) => firmCommercialAuthority(actor, new Date(), client);
 const refuse = (code: string) => new UiError(code === 'scope.denied' ? 403 : 400, code);
@@ -122,7 +124,7 @@ function documentInput(payload: unknown) {
   if (![teamCvs, timeline].every(x => x === undefined || x === null || typeof x === 'string')) throw invalid();
   if (!reviewed || quotationId === EMPTY_GUID || !/^\d+$/.test(profileVersion) || BigInt(profileVersion) > MAX_LONG || BigInt(profileVersion) < 1n
       || (typeof teamCvs === 'string' && teamCvs.length > 16000) || (typeof timeline === 'string' && timeline.length > 8000)) throw invalid();
-  return { quotationId: quotationId.toLowerCase(), profileVersion: BigInt(profileVersion) };
+  return { quotationId: quotationId.toLowerCase(), profileVersion: BigInt(profileVersion), reviewed, teamCvs: typeof teamCvs === 'string' ? teamCvs : '', timeline: typeof timeline === 'string' ? timeline : '' };
 }
 
 /** POST /proposals/{id}/documents/quotation (source GenerateBriefQuotationAsync): available before client acceptance. */
@@ -168,7 +170,7 @@ export async function generateBriefQuotation(actor: StaffSessionActor, proposalI
       const sections: (DocumentSection | null)[] = [
         { heading: 'Engagement', paragraphs: [
           `Service: ${opportunity.serviceRoute}`, `Entity scope: ${opportunity.entityScope}`,
-          `Period: ${invariantShortDate(proposal.periodStart)} to ${invariantShortDate(proposal.periodEnd)}`, `Service profile: ${proposal.serviceProfileId}`] },
+          `Period: ${isoDay(proposal.periodStart)} to ${isoDay(proposal.periodEnd)}`, `Service profile: ${proposal.serviceProfileId}`] },
         { heading: 'Scope of work', paragraphs: [proposal.scope] },
         { heading: 'Deliverables', paragraphs: [proposal.deliverables] },
         blank(proposal.timeline) ? null : { heading: 'Timeline', paragraphs: [proposal.timeline] },
@@ -200,6 +202,142 @@ export async function generateBriefQuotation(actor: StaffSessionActor, proposalI
         data: {
           id, firmId: actor.firmId, proposalId: proposal.id, quotationVersionId: quotation.id, kind: DOCUMENT_QUOTATION,
           templateVersion: QUOTATION_TEMPLATE, profileVersion: profile.version, fileName: `Quotation-${reference}.docx`,
+          contentType: DOCX_CONTENT_TYPE, bytes: Buffer.from(bytes), sha256Hex: sha256(bytes), createdByUserId: actor.userId, createdAt: now,
+        },
+      });
+      return { id };
+    });
+  } catch (error) {
+    if (error instanceof UiError) throw error;
+    if (error instanceof Prisma.PrismaClientKnownRequestError) throw refuse('commercial.conflict');
+    throw error;
+  }
+}
+
+const DOCUMENT_TENDER = 'COMPREHENSIVE_PROPOSAL';
+export const TENDER_TEMPLATE = 'COMMERCIAL-TENDER-v1';
+const TENDER_INPUT_PROPERTY = 'AuditSphereTenderInputSha256';
+const CUSTOM_PROPERTY_FORMAT = '{D5CDD505-2E9C-101B-9397-08002B2CF9AE}';
+
+/**
+ * System.Text.Json's default string encoding: printable ASCII stays as it is except the HTML-sensitive characters,
+ * the two-character escapes are used where they exist, and everything else is a \uXXXX escape of its UTF-16 units.
+ */
+const JSON_SHORT: Record<number, string> = { 0x08: '\\b', 0x09: '\\t', 0x0a: '\\n', 0x0c: '\\f', 0x0d: '\\r', 0x5c: '\\\\' };
+export function jsonString(value: string) {
+  let out = '"';
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (JSON_SHORT[code]) out += JSON_SHORT[code];
+    else if (code >= 0x20 && code <= 0x7e && !'"&\'+<>`'.includes(value[i])) out += value[i];
+    else out += `\\u${code.toString(16).toUpperCase().padStart(4, '0')}`;
+  }
+  return `${out}"`;
+}
+
+/**
+ * The reviewed inputs of a comprehensive proposal, hashed in the source's record order and serializer shape
+ * (source TenderInputHash, schema version 1): generation time and actor are excluded so a replay verifies.
+ */
+function tenderInputHash(fields: [string, string | number | bigint | null | { decimal: string }][]) {
+  const json = `{${fields.map(([key, value]) => `"${key}":${value === null ? 'null' : typeof value === 'string' ? jsonString(value)
+    : typeof value === 'object' ? value.decimal : value.toString()}`).join(',')}}`;
+  return createHash('sha256').update(json, 'utf8').digest('hex');
+}
+
+/** The single input-hash property of a stored comprehensive proposal, or null when it is missing or malformed. */
+function storedTenderInputHash(bytes: Uint8Array) {
+  const matches = (readDocxCustomProperties(bytes) ?? []).filter(p => p.name.toLowerCase() === TENDER_INPUT_PROPERTY.toLowerCase());
+  if (matches.length !== 1) return null;
+  const [property] = matches;
+  if (property.name !== TENDER_INPUT_PROPERTY || property.propertyId < 2 || property.formatId.toLowerCase() !== CUSTOM_PROPERTY_FORMAT.toLowerCase()) return null;
+  return /^[0-9a-fA-F]{64}$/.test(property.value) ? property.value : null;
+}
+
+/**
+ * POST /proposals/{id}/documents/tender (source GenerateTenderAsync): five reviewed chapters tied to one approved
+ * price revision. The reviewed team CVs and timeline are part of the document's identity, so asking again with
+ * different inputs for the same quotation is refused as stale rather than returning a document that does not
+ * match them.
+ */
+export async function generateTender(actor: StaffSessionActor, proposalId: string, payload: unknown): Promise<{ id: string }> {
+  const input = documentInput(payload);
+  if (!(await authorized(actor))) throw refuse('scope.denied');
+  if (!input.reviewed || blank(input.teamCvs) || blank(input.timeline)) throw refuse('commercial.invalid');
+  try {
+    return await db.$transaction(async tx => {
+      if (!(await lockFirm(tx, actor.firmId))) throw refuse('gate.blocked');
+      if (!(await authorized(actor, tx))) throw refuse('scope.denied');
+      const proposal = await tx.opportunityProposal.findFirst({ where: { firmId: actor.firmId, id: proposalId } });
+      if (!proposal) throw refuse('scope.denied');
+      const quotation = await tx.quotationVersion.findFirst({ where: { firmId: actor.firmId, proposalId }, orderBy: [{ revision: 'desc' }] });
+      if (!quotation || quotation.status !== QUOTATION_APPROVED || !sameAmount(quotation.fee, proposal.fee)) throw refuse('gate.blocked');
+      if (input.quotationId !== quotation.id) throw refuse('revision.stale');
+      const profile = await latestProfile(tx, actor.firmId);
+      if (profile?.version !== input.profileVersion) throw refuse('revision.stale');
+      const previous = await tx.commercialDocument.findFirst({ where: { firmId: actor.firmId, quotationVersionId: quotation.id, kind: DOCUMENT_TENDER } });
+      const profileReady = ![profile.firmHistoryAndRegistrations, profile.industryCredentials, profile.auditMethodology].some(blank);
+      const opportunity = await tx.opportunity.findFirst({ where: { firmId: actor.firmId, id: proposal.opportunityId } });
+      const lead = opportunity && await tx.lead.findFirst({ where: { firmId: actor.firmId, id: opportunity.leadId } });
+      if (!opportunity || !lead) throw refuse('scope.denied');
+      let clientName = lead.legalName;
+      if (proposal.practiceClientId) {
+        const client = await tx.client.findFirst({ where: { firmId: actor.firmId, id: proposal.practiceClientId }, select: { name: true, legalName: true } });
+        if (!client) throw refuse('scope.denied');
+        clientName = client.legalName ?? client.name;
+      }
+      const fee = quotation.fee;
+      const advance = fee.mul('0.5').toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_EVEN);
+      const balance = fee.minus(advance);
+      const reference = `${proposalId.replaceAll('-', '').toLowerCase()}-R${quotation.revision}`;
+      const teamCvs = netTrim(input.teamCvs), timeline = netTrim(input.timeline);
+      const periodStart = isoDay(proposal.periodStart), periodEnd = isoDay(proposal.periodEnd);
+      const inputHash = tenderInputHash([
+        ['SchemaVersion', 1], ['TemplateVersion', TENDER_TEMPLATE], ['FirmId', actor.firmId.toLowerCase()], ['ProposalId', proposal.id],
+        ['ProposalRevision', proposal.revision], ['QuotationVersionId', quotation.id], ['QuotationRevision', quotation.revision],
+        ['ProfileId', profile.id], ['ProfileVersion', profile.version], ['LogoSha256Hex', profile.logoSha256Hex],
+        ['FirmLegalName', profile.legalName], ['FirmAddress', profile.address], ['ContactEmail', profile.contactEmail],
+        ['ContactPhone', profile.contactPhone], ['AccentColorHex', profile.accentColorHex], ['ClosingText', profile.closingText],
+        ['FirmHistoryAndRegistrations', profile.firmHistoryAndRegistrations], ['IndustryCredentials', profile.industryCredentials],
+        ['AuditMethodology', profile.auditMethodology], ['ServiceRoute', opportunity.serviceRoute], ['ClientName', clientName],
+        ['Reference', reference], ['ProposalScope', proposal.scope], ['PeriodStart', periodStart], ['PeriodEnd', periodEnd],
+        ['Fee', { decimal: fee.toFixed(6) }], ['Currency', quotation.currency], ['Advance', { decimal: advance.toFixed(2) }],
+        ['Balance', { decimal: balance.toFixed(6) }], ['Deliverables', proposal.deliverables], ['AssignedTeamCvs', teamCvs],
+        ['DeliverablesTimeline', timeline],
+      ]);
+
+      if (previous) {
+        // Verify the bytes before reading the package's input-hash property.
+        if (previous.bytes.length === 0 || previous.sha256Hex.toLowerCase() !== sha256(previous.bytes)
+            || previous.proposalId !== proposalId || previous.templateVersion !== TENDER_TEMPLATE || !profileReady
+            || previous.profileVersion !== profile.version || storedTenderInputHash(previous.bytes)?.toLowerCase() !== inputHash)
+          // The source explains: the existing proposal is unverifiable or its reviewed inputs changed; a new quotation
+          // revision is needed before revised content, and the saved document stays available. Its wire carries the code only.
+          throw refuse('revision.stale');
+        return { id: previous.id };
+      }
+      if (!profileReady) throw refuse('gate.blocked');
+      const now = new Date();
+      const money2 = (value: Prisma.Decimal) => n2(value.toFixed(6));
+      const sections: DocumentSection[] = [
+        { heading: '1. Firm profile, history and commercial registrations', paragraphs: [profile.firmHistoryAndRegistrations] },
+        { heading: '2. Assigned Engagement Partner and audit team CVs', paragraphs: [teamCvs] },
+        { heading: '3. Industry credentials and portfolio evidence', paragraphs: [profile.industryCredentials] },
+        { heading: '4. Audit methodology', paragraphs: [profile.auditMethodology, `Service: ${opportunity.serviceRoute}. Scope: ${proposal.scope}.`] },
+        { heading: '5. Fee schedule and deliverables timeline', paragraphs: [
+          `Period: ${periodStart} to ${periodEnd}. Agreed fee: ${money2(fee)} ${quotation.currency}.`,
+          `Advance 50%: ${money2(advance)} ${quotation.currency}; final balance: ${money2(balance)} ${quotation.currency}.`,
+          proposal.deliverables, timeline] },
+      ];
+      const bytes = renderCommercialDocx(
+        { profile, title: 'Comprehensive proposal', reference, date: now, addressedTo: clientName, sections, signatureBlock: false },
+        [{ formatId: CUSTOM_PROPERTY_FORMAT, propertyId: 2, name: TENDER_INPUT_PROPERTY, value: inputHash }],
+      );
+      const id = randomUUID();
+      await tx.commercialDocument.create({
+        data: {
+          id, firmId: actor.firmId, proposalId: proposal.id, quotationVersionId: quotation.id, kind: DOCUMENT_TENDER,
+          templateVersion: TENDER_TEMPLATE, profileVersion: profile.version, fileName: `ComprehensiveProposal-${reference}.docx`,
           contentType: DOCX_CONTENT_TYPE, bytes: Buffer.from(bytes), sha256Hex: sha256(bytes), createdByUserId: actor.userId, createdAt: now,
         },
       });

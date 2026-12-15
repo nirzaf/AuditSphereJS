@@ -1,4 +1,4 @@
-import { crc32, deflateRawSync } from 'node:zlib';
+import { crc32, deflateRawSync, inflateRawSync } from 'node:zlib';
 
 /**
  * A minimal WordprocessingML (.docx) writer for the source's data-driven commercial documents (source
@@ -124,11 +124,98 @@ export function zip(entries: { name: string; data: Uint8Array }[]): Uint8Array {
   return new Uint8Array(Buffer.concat([...locals, directory, end]));
 }
 
-export function renderDocx(blocks: DocxBlock[]): Uint8Array {
+/** A custom document property, as the Open XML SDK writes one (docProps/custom.xml, a text value). */
+export type DocxCustomProperty = { formatId: string; propertyId: number; name: string; value: string };
+const CUSTOM_PROPERTIES_TYPE = 'application/vnd.openxmlformats-officedocument.custom-properties+xml';
+const CUSTOM_PROPERTIES_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/custom-properties';
+
+export function renderDocx(blocks: DocxBlock[], custom: DocxCustomProperty[] = []): Uint8Array {
   const utf8 = (text: string) => new Uint8Array(Buffer.from(text, 'utf8'));
+  if (custom.length === 0)
+    return zip([
+      { name: '[Content_Types].xml', data: utf8(CONTENT_TYPES) },
+      { name: '_rels/.rels', data: utf8(PACKAGE_RELS) },
+      { name: 'word/document.xml', data: utf8(documentXml(blocks)) },
+    ]);
+  for (const property of custom)
+    if (!/^\{[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}\}$/.test(property.formatId) || !Number.isInteger(property.propertyId)
+        || property.propertyId < 2 || property.name.length === 0) throw new Error('A custom document property is malformed.');
+  const types = CONTENT_TYPES.replace('</Types>', `<Override PartName="/docProps/custom.xml" ContentType="${CUSTOM_PROPERTIES_TYPE}"/></Types>`);
+  const rels = PACKAGE_RELS.replace('</Relationships>', `<Relationship Id="R2" Type="${CUSTOM_PROPERTIES_REL}" Target="docProps/custom.xml"/></Relationships>`);
+  const properties = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">' +
+    custom.map(c => `<property fmtid="${c.formatId}" pid="${c.propertyId}" name="${xmlText(c.name)}"><vt:lpwstr>${xmlText(c.value)}</vt:lpwstr></property>`).join('') +
+    '</Properties>';
   return zip([
-    { name: '[Content_Types].xml', data: utf8(CONTENT_TYPES) },
-    { name: '_rels/.rels', data: utf8(PACKAGE_RELS) },
+    { name: '[Content_Types].xml', data: utf8(types) },
+    { name: '_rels/.rels', data: utf8(rels) },
     { name: 'word/document.xml', data: utf8(documentXml(blocks)) },
+    { name: 'docProps/custom.xml', data: utf8(properties) },
   ]);
+}
+
+const MAX_ENTRIES = 64, MAX_PART = 16 * 1024 * 1024;
+
+/** The entries of a ZIP archive, read through its central directory; null when the archive is malformed. */
+export function unzip(bytes: Uint8Array): Map<string, Buffer> | null {
+  try {
+    const data = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const end = data.length - 22;
+    if (end < 0 || data.readUInt32LE(end) !== 0x06054b50 || data.readUInt16LE(end + 20) !== 0) return null;
+    const count = data.readUInt16LE(end + 10);
+    if (count > MAX_ENTRIES) return null;
+    let at = data.readUInt32LE(end + 16);
+    const files = new Map<string, Buffer>();
+    for (let i = 0; i < count; i++) {
+      if (at + 46 > end || data.readUInt32LE(at) !== 0x02014b50) return null;
+      const method = data.readUInt16LE(at + 10), crc = data.readUInt32LE(at + 16), size = data.readUInt32LE(at + 20), length = data.readUInt32LE(at + 24);
+      const nameLength = data.readUInt16LE(at + 28), local = data.readUInt32LE(at + 42);
+      if (length > MAX_PART || (method !== 0 && method !== 8) || local + 30 > end || data.readUInt32LE(local) !== 0x04034b50) return null;
+      const name = data.subarray(at + 46, at + 46 + nameLength).toString('utf8');
+      const start = local + 30 + data.readUInt16LE(local + 26) + data.readUInt16LE(local + 28);
+      if (start + size > end || files.has(name)) return null;
+      const raw = data.subarray(start, start + size);
+      const body = method === 8 ? inflateRawSync(raw, { maxOutputLength: MAX_PART }) : Buffer.from(raw);
+      if (body.length !== length || (crc32(body) >>> 0) !== crc) return null;
+      files.set(name, body);
+      at += 46 + nameLength + data.readUInt16LE(at + 30) + data.readUInt16LE(at + 32);
+    }
+    return files;
+  } catch {
+    return null;
+  }
+}
+
+const unescapeXml = (text: string) => text.includes('&') && /&(?!(?:amp|lt|gt|quot|apos);)/.test(text) ? null
+  : text.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&apos;', "'").replaceAll('&amp;', '&');
+
+/**
+ * The custom document properties of a package written by renderDocx, found through the package relationship.
+ * Returns null for anything renderDocx would not have written: a property that is not a single text value, a
+ * missing or extra relationship, or a malformed archive.
+ */
+export function readDocxCustomProperties(bytes: Uint8Array): DocxCustomProperty[] | null {
+  const files = unzip(bytes);
+  const rels = files?.get('_rels/.rels')?.toString('utf8');
+  if (!files || !rels) return null;
+  const targets = [...rels.matchAll(/<Relationship\s+Id="[^"]*"\s+Type="([^"]*)"\s+Target="([^"]*)"\s*\/>/g)].filter(m => m[1] === CUSTOM_PROPERTIES_REL);
+  if (targets.length === 0) return [];
+  if (targets.length !== 1) return null;
+  const xml = files.get(targets[0][2].replace(/^\//, ''))?.toString('utf8');
+  if (!xml) return null;
+  const body = /^<\?xml [^?]*\?><Properties xmlns="http:\/\/schemas\.openxmlformats\.org\/officeDocument\/2006\/custom-properties" xmlns:vt="http:\/\/schemas\.openxmlformats\.org\/officeDocument\/2006\/docPropsVTypes">(.*)<\/Properties>$/s.exec(xml)?.[1];
+  if (body === undefined) return null;
+  const property = /<property fmtid="([^"]*)" pid="(\d{1,9})" name="([^"]*)"><vt:lpwstr>([^<]*)<\/vt:lpwstr><\/property>/y;
+  const result: DocxCustomProperty[] = [];
+  let at = 0;
+  while (at < body.length) {
+    property.lastIndex = at;
+    const match = property.exec(body);
+    if (!match) return null;
+    const name = unescapeXml(match[3]), value = unescapeXml(match[4]);
+    if (name === null || value === null) return null;
+    result.push({ formatId: match[1], propertyId: Number(match[2]), name, value });
+    at = property.lastIndex;
+  }
+  return result;
 }

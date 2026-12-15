@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { crc32, inflateRawSync } from 'node:zlib';
-import { renderDocx, xmlText, zip } from '../packages/server/src/platform/docx.js';
+import { readDocxCustomProperties, renderDocx, unzip as readZip, xmlText, zip } from '../packages/server/src/platform/docx.js';
+import { jsonString } from '../packages/server/src/modules/commercial/commercial-documents-ui.js';
 import {
-  invariantShortDate, longDate, n2, optionalPlaces, renderCommercialDocx, signed,
+  longDate, n2, optionalPlaces, renderCommercialDocx, signed,
 } from '../packages/server/src/modules/commercial/commercial-document-renderer.js';
 
 /** Reads a ZIP through its central directory, checking every entry's size and CRC. */
@@ -81,7 +82,6 @@ test('amounts and dates are formatted as the source formats them in the invarian
   assert.equal(signed('0.000000'), '0.00');
   assert.equal(signed('0.001000'), '+0.00');
   assert.equal(longDate(new Date('2026-12-05T23:59:00Z')), '05 December 2026');
-  assert.equal(invariantShortDate(new Date('2026-01-31T00:00:00Z')), '01/31/2026');
 });
 
 test('a branded commercial document carries the profile, the sections, the fee table and the closing text', () => {
@@ -101,4 +101,30 @@ test('a branded commercial document carries the profile, the sections, the fee t
   ]);
   assert.match(xml, /<w:shd w:val="clear" w:color="auto" w:fill="1A2B3C"\/>/);
   assert.match(xml, /<w:jc w:val="right"\/><\/w:pPr><w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"\/><w:sz w:val="19"\/><\/w:rPr><w:t xml:space="preserve">7,875.00/);
+});
+
+test('custom document properties round-trip, and anything else reads as unverifiable', () => {
+  const property = { formatId: '{D5CDD505-2E9C-101B-9397-08002B2CF9AE}', propertyId: 2, name: 'Input & <hash>', value: 'a'.repeat(64) };
+  const bytes = renderDocx([{ kind: 'paragraph', runs: [{ text: 'x' }] }], [property]);
+  const files = unzip(bytes);
+  assert.deepEqual([...files.keys()], ['[Content_Types].xml', '_rels/.rels', 'word/document.xml', 'docProps/custom.xml']);
+  for (const xml of files.values()) parse(xml.toString('utf8'));
+  assert.match(files.get('[Content_Types].xml')!.toString(), /PartName="\/docProps\/custom.xml" ContentType="application\/vnd.openxmlformats-officedocument.custom-properties\+xml"/);
+  assert.deepEqual(readDocxCustomProperties(bytes), [property]);
+  assert.deepEqual(readDocxCustomProperties(renderDocx([{ kind: 'paragraph', runs: [{ text: 'x' }] }])), []);
+  assert.deepEqual([...readZip(bytes)!.keys()], [...files.keys()]);
+  const corrupt = new Uint8Array(bytes);
+  corrupt[Buffer.from(bytes).readUInt32LE(bytes.length - 6) - 3] ^= 0xff; // inside the last part's compressed data
+  assert.equal(readDocxCustomProperties(corrupt), null);
+  assert.equal(readDocxCustomProperties(new Uint8Array([1, 2, 3])), null);
+  assert.throws(() => renderDocx([], [{ ...property, propertyId: 1 }]));
+  assert.throws(() => renderDocx([], [{ ...property, formatId: 'nope' }]));
+});
+
+test('reviewed inputs serialize strings as System.Text.Json does by default', () => {
+  assert.equal(jsonString('Plain text 123'), '"Plain text 123"');
+  assert.equal(jsonString('a"b\\c/d'), '"a\\u0022b\\\\c/d"');
+  assert.equal(jsonString("<&'+`>"), '"\\u003C\\u0026\\u0027\\u002B\\u0060\\u003E"');
+  assert.equal(jsonString('\n\r\t\b\f\u0001'), '"\\n\\r\\t\\b\\f\\u0001"');
+  assert.equal(jsonString('Café 😀'), '"Caf\\u00E9 \\uD83D\\uDE00"');
 });

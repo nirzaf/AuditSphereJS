@@ -1,4 +1,4 @@
-import { renderDocx, type DocxBlock, type DocxParagraph } from '../../platform/docx.js';
+import { renderDocx, type DocxBlock, type DocxCustomProperty, type DocxParagraph } from '../../platform/docx.js';
 import { netTrim } from './proposals-ui.js';
 
 /**
@@ -19,9 +19,6 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 /** "dd MMMM yyyy" in the invariant culture, from the UTC date. */
 export const longDate = (date: Date) =>
   `${String(date.getUTCDate()).padStart(2, '0')} ${MONTHS[date.getUTCMonth()]} ${String(date.getUTCFullYear()).padStart(4, '0')}`;
-/** DateOnly.ToString() in the invariant culture (MM/dd/yyyy), from a stored date. */
-export const invariantShortDate = (date: Date) =>
-  `${String(date.getUTCMonth() + 1).padStart(2, '0')}/${String(date.getUTCDate()).padStart(2, '0')}/${String(date.getUTCFullYear()).padStart(4, '0')}`;
 
 /** Splits a decimal text into sign, whole digits and fraction digits. */
 function parts(text: string) {
@@ -65,7 +62,7 @@ export function signed(amount: string) {
 
 const SLATE = '526176';
 
-export function renderCommercialDocx(model: CommercialDocumentModel): Uint8Array {
+export function renderCommercialDocx(model: CommercialDocumentModel, custom: DocxCustomProperty[] = []): Uint8Array {
   const accent = model.profile.accentColorHex.replace(/^#/, '').toUpperCase();
   const p = (text: string, options: Omit<DocxParagraph, 'kind' | 'runs'> & { bold?: boolean; size?: number; color?: string | null } = {}): DocxParagraph => ({
     kind: 'paragraph', spaceBefore: options.spaceBefore ?? 0, spaceAfter: options.spaceAfter ?? 80,
@@ -101,5 +98,5 @@ export function renderCommercialDocx(model: CommercialDocumentModel): Uint8Array
     blocks.push(p(`For ${model.profile.legalName}: ______________________________   Date: ______________`, { size: 20, spaceAfter: 200, spaceBefore: 200 }));
     blocks.push(p(`For ${model.addressedTo}: ______________________________   Date: ______________`, { size: 20, spaceAfter: 80 }));
   }
-  return renderDocx(blocks);
+  return renderDocx(blocks, custom);
 }
