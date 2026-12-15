@@ -18,6 +18,7 @@ import { reconciliationContext, reconciliationState, reconciliationLookup, prepa
 import { prepareValuation, valuationLookup, valuationState } from './valuation-preparation.js';
 import { inspectReconciliation } from './reconciliation-inspection.js';
 import { accountingEvidenceQueue } from './accounting-evidence-queue.js';
+import { inspectJournalRisk } from './journal-risk-inspection.js';
 import { inspectValuation } from './valuation-inspection.js';
 import { inspectSpecialist } from './specialist-inspection.js';
 import { specialistContext, specialistState, specialistLookup, prepareSpecialist } from './specialist-preparation.js';
@@ -242,6 +243,7 @@ export class PeriodIntakeController {
   inspectAnalysis(@Req() req: Request, @Param('kind') kind: string, @Param('id') id: string, @Query('page') page: string,
     @Res({ passthrough: true }) reply: Reply) {
     return this.respond(req, reply, async () => {
+      if (kind === 'JOURNAL_RISK') return inspectJournalRisk(req.staffActor, guid(id), page);
       if (kind === 'SPECIALIST') return inspectSpecialist(req.staffActor, guid(id), page);
       return inspectValuation(req.staffActor, guid(id), kind, page);
     });

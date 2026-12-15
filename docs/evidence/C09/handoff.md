@@ -220,3 +220,13 @@ Base a6799b6 against 6213c33. Fieldwork now reads reconciliations, ECL, inventor
 - Both browsers used NestJS. Independent .NET HTTP comparison, the 20,000 row boundary at scale, analytical reviews, journal risk and linked procedure results remain open.
 
 Correction for 357bad8. The original standalone API run finished before the stop request reached it. Its final output confirms one pass, zero failures in 198.89 seconds including startup. The separate 72.97-second browser-enabled run remains the functional comparison.
+
+### 2026-12-15 · C13 historical journal-risk flags
+
+Base c709a4c against 6213c33. Fieldwork reads retained flags through their scoped ledger batch. Migration 051 preserves missing transaction references for explicit historical warnings. No public contract change. Roll back the service separately while retaining the additive table.
+
+- bun scripts/parity/rehearse-upgrade.ts passed 108 to 142 migrations, replay, role grants and isolated restore of two synthetic firms.
+- bun --bun run build:server and RUN_INTAKE_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts passed. Integration took 73.79 seconds. Checked missing transaction, score above 100, exact six-place score, self-review, immutable history, revoked access, page bounds and actor-specific review basis. Four browser journeys passed. Both Angular builds opened a queued flag and showed the missing original digest warning and decision authority. Rationale panels matched at 390 and 1440 px.
+- The byte-compared implementation snapshot excluding untracked .agents/ passed verify:affected (296 Bun tests and both Angular builds), lint, contracts:check, bun scripts/verify-ci-workflow.ts and test:ui for analysis-review and evidence (8 tests).
+
+Both browsers used NestJS. Fixtures map a source transaction to a ledger line in its batch. Real migration mapping, independent .NET service comparison, new indicators and procedure review remain open.

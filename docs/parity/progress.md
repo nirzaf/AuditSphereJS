@@ -352,3 +352,7 @@ Target main 88423d9a06574493c1769cf0865beec6d5b869f8 and source master 6213c33cc
 ## 2026-12-15 · C13 accounting evidence queue
 
 Target a6799b64a83c87c178920e527427d7d6383a0f29 and source 6213c33cc9b7ce82fc17ce6837830517d51fb7c6. The matrix lists 297 HTTP candidates across 970 rows. The queue exposes four kinds of retained evidence. Analytical review, journal risk flags and audit-result links remain open. See [C09 evidence](../evidence/C09/handoff.md).
+
+## 2026-12-15 · C13 journal-risk inspection
+
+Target c709a4c305f0a32d8f540efa0bf7883613d7340f against source 6213c33cc9b7ce82fc17ce6837830517d51fb7c6. The existing queue and analysis endpoints now include historical journal-risk flags. The matrix remains partial pending analytical reviews, procedure links and independent decisions. See [C09 checks](../evidence/C09/handoff.md).

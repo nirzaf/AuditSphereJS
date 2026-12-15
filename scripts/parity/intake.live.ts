@@ -728,6 +728,16 @@ test('Compare specialist calculations and recover a lost schedule receipt', asyn
     }
     await compare('Account-area evidence', 'accounting-evidence');
     for (const { page } of pages) {
+      await page.getByRole('combobox', { name: 'Rows per page' }).selectOption('50');
+      await page.locator('a[href$="/JOURNAL_RISK/' + process.env['INTAKE_RISK'] + '"]').click();
+      await expect(page.getByText('87.123456 SCORE')).toBeVisible();
+      await expect(page.getByText(/The flag has no retained source digest/)).toBeVisible();
+      await expect(page.getByText(/A journal-risk indicator is not a fraud conclusion/)).toBeVisible();
+      await page.mouse.move(0, 0);
+    }
+    await compare('Methodology, evidence and rationale', 'journal-risk-details', true);
+    for (const { page } of pages) await page.getByRole('link', { name: /Back to accounting evidence/ }).click();
+    for (const { page } of pages) {
       await page.locator('a[href$="/ECL/' + process.env['INTAKE_ECL'] + '"]').click();
       await expect(page.getByText('13.500000 QAR', { exact: true })).toBeVisible();
     }

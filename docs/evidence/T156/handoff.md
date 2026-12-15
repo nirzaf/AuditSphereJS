@@ -147,3 +147,7 @@ The [C09 evidence](../C09/handoff.md) records the two responsive workflow handof
 ### 2026-12-15 · Accounting evidence queue
 
 [C13 checks](../C09/handoff.md) cover scoped API results and browser navigation for the four supported evidence kinds. Linked audit results and two further evidence kinds are outstanding.
+
+### 2026-12-15 · Journal-risk flags
+
+[C13 evidence](../C09/handoff.md) records historical inspection, source warnings and browser comparisons. No live conversion or autonomous risk decision was performed.

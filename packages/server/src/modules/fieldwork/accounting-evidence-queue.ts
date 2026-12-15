@@ -4,8 +4,8 @@ import { blocked, denied, journalAccess } from './period-journal.js';
 
 type Evidence = {
   clientId: string; engagementId: string; evidenceId: string; periodCode: string;
-  kind: 'RECONCILIATION' | 'ECL' | 'INVENTORY' | 'SPECIALIST';
-  area: string; status: string; reference: string; inputGeneration: bigint; currentGeneration: bigint;
+  kind: 'RECONCILIATION' | 'ECL' | 'INVENTORY' | 'SPECIALIST' | 'JOURNAL_RISK';
+  area: string; status: string; reference: string; inputGeneration: bigint | null; currentGeneration: bigint;
 };
 
 const maximum = 20000;
@@ -35,6 +35,11 @@ export async function accountingEvidenceQueue(actor: StaffSessionActor) {
       SELECT s."firmId", s."clientId", s."engagementId", s."periodId", s.id, 'SPECIALIST', s.area, 'DRAFT',
         s."inputGeneration", s.fields->>'evidenceReference'
       FROM "SpecialistSchedule" s JOIN permitted USING ("firmId", "clientId", "engagementId")
+      UNION ALL
+      SELECT b."firmId", b."clientId", b."engagementId", b."periodId", f.id, 'JOURNAL_RISK', f."ruleCode",
+        f.status, NULL::bigint, f."evidenceReference"
+      FROM "ClientLedgerBatch" b JOIN permitted USING ("firmId", "clientId", "engagementId")
+      JOIN "RetainedJournalRisk" f ON f."batchId" = b.id
       LIMIT ${maximum + 1}
     ), generations AS MATERIALIZED (
       SELECT c.id, c."inputGeneration"
@@ -55,14 +60,14 @@ export async function accountingEvidenceQueue(actor: StaffSessionActor) {
   return records.map(r => {
     const engagement = current.get(r.engagementId);
     if (engagement?.clientId !== r.clientId || typeof r.reference !== 'string') throw denied();
-    const inputGeneration = Number(r.inputGeneration), currentGeneration = Number(r.currentGeneration);
-    if (!Number.isSafeInteger(inputGeneration) || !Number.isSafeInteger(currentGeneration))
+    const inputGeneration = r.inputGeneration === null ? null : Number(r.inputGeneration), currentGeneration = Number(r.currentGeneration);
+    if ((inputGeneration !== null && !Number.isSafeInteger(inputGeneration)) || !Number.isSafeInteger(currentGeneration))
       throw blocked('Input generation exceeds the supported range.');
     return { kind: r.kind, area: r.area, clientName: engagement.clientName,
       engagementName: engagement.serviceRoute || engagement.name, periodCode: r.periodCode, status: r.status,
       inputGeneration, currentGeneration, linkStatus: r.kind === 'RECONCILIATION' ? 'SOURCE_REVIEW_REQUIRED' : 'LINK_PENDING',
       workpaperId: null, reference: r.reference, isStale: inputGeneration !== currentGeneration,
-      isTerminal: r.status === 'APPROVED' || r.status === 'REJECTED', evidenceId: r.evidenceId };
+      isTerminal: r.kind === 'JOURNAL_RISK' ? ['CLEARED', 'NOT_AN_ISSUE'].includes(r.status) : r.status === 'APPROVED' || r.status === 'REJECTED', evidenceId: r.evidenceId };
   }).sort((a, b) => a.clientName.localeCompare(b.clientName, 'en') || a.periodCode.localeCompare(b.periodCode, 'en') ||
     a.kind.localeCompare(b.kind, 'en') || a.evidenceId.localeCompare(b.evidenceId));
 }

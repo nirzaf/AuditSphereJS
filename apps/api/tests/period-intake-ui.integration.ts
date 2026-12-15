@@ -58,7 +58,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, PeriodIntakeController, StatementLayoutController, FinancialPackageController,
       createStaffSession, staffXsrfToken, validatePendingPeriods, calculatePendingProofs } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
-    const evidenceId = randomUUID(), stockId = randomUUID();
+    const evidenceId = randomUUID(), stockId = randomUUID(), riskId = randomUUID();
     const firmId = randomUUID(), clientId = randomUUID(), engagementId = randomUUID(), other = randomUUID();
     await db.firm.create({ data: { id: firmId, name: 'Intake fixture' } });
     await db.client.create({ data: { id: clientId, firmId, name: 'Export fixture' } });
@@ -1484,10 +1484,38 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
           assert.match(inspectedStock.blockers.join(' '), /explicitly stale/);
           assert.doesNotMatch(inspectedStock.blockers.join(' '), /No substitute/);
           await assert.rejects(db.retainedValuation.update({ where: { id: stockId }, data: { status: 'APPROVED' } }));
+          const flaggedLine = await db.clientLedgerLine.findFirstOrThrow({ where: { batchId: ledgerBatch.id } });
+          const risk = { id: riskId, batchId: ledgerBatch.id, transactionId: flaggedLine.id, ruleCode: 'MANUAL',
+            reason: 'Manual entry', selectedForTesting: true, managementExplanation: 'Year-end accrual',
+            corroborationReference: 'Schedule A', disposition: 'Reviewed by management', status: 'CLEARED',
+            score: '87.123456', evidenceReference: 'Ledger test', createdByUserId: fixtureUser, createdAt,
+            reviewedByUserId: fixtureUser, reviewedAt: createdAt };
+          const missing = randomUUID();
+          await db.retainedJournalRisk.createMany({ data: [risk, { ...risk, id: missing, transactionId: randomUUID(),
+            score: '100.000001', status: 'OPEN' }] });
+          const riskUrl = analysis + 'JOURNAL_RISK/';
+          const flag = await ok(await read(riskUrl + riskId));
+          assert.equal(flag.amounts[0].value, risk.score);
+          assert.equal(flag.source.id, ledgerBatch.id);
+          assert.equal(flag.source.currentDigest, ledgerBatch.normalizedDatasetDigest);
+          assert.equal(flag.source.retainedDigest, null);
+          assert.equal(flag.inputsCurrent, false);
+          assert.match(flag.blockers.join(' '), /no retained source digest.*independent retained reviewer/);
+          assert.doesNotMatch(flag.blockers.join(' '), /flagged transaction are unavailable/);
+          assert.notEqual((await ok(await read(riskUrl + riskId, reviewer))).reviewBasis, flag.reviewBasis);
+          assert.equal((await read(riskUrl + riskId + '?page=20')).status, 400);
+          assert.equal((await read(riskUrl + randomUUID())).status, 403);
+          const broken = await ok(await read(riskUrl + missing));
+          assert.match(broken.blockers.join(' '), /unsupported inputs.*flagged transaction are unavailable/);
+          await assert.rejects(db.retainedJournalRisk.update({ where: { id: riskId }, data: { score: '0' } }));
           const queueUrl = packageServer.origin + queuePath;
           const queue = await ok(await read(queueUrl));
           assert.deepEqual(await ok(await read(queueUrl, reviewer)), queue);
           const byId = (id: string) => queue.find((x: { evidenceId: string }) => x.evidenceId === id);
+          assert.equal(byId(riskId).isTerminal, true);
+          assert.equal(byId(riskId).inputGeneration, null);
+          assert.equal(byId(riskId).isStale, true);
+          assert.equal(byId(missing).isTerminal, false);
           assert.equal(byId(hidden), undefined);
           assert.equal(byId(hiddenId), undefined);
           assert.equal(byId(reconciliationId).linkStatus, 'SOURCE_REVIEW_REQUIRED');
@@ -1679,7 +1707,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
             const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts',
               ...(cashPackage ? ['--grep', '^.*Independent cash review and replay$', '--output', 'dist/parity-cash-review'] : [])], {
               env: { ...process.env, INTAKE_CASH_PACKAGE: cashPackage, SPECIALIST_FIXTURE_ORIGIN: specialistBrowser.origin,
-                INTAKE_ECL: evidenceId, INTAKE_STOCK: stockId,
+                INTAKE_RISK: riskId, INTAKE_ECL: evidenceId, INTAKE_STOCK: stockId,
                 INTAKE_FIXTURE_ORIGIN: browser.origin, PLAN_FIXTURE_ORIGIN: planBrowser.origin, INTAKE_FIXTURE_ID: engagementId, INTAKE_PERIOD: first.id, INTAKE_CLIENT: clientId, INTAKE_ACCEPTED_GL: ledgerBatch.id,
                 INTAKE_REVIEWED_PACKAGE: reviewedPackageId, INTAKE_ACCEPTED_TB: sourceId, INTAKE_MAPPING_TARGET: second, INTAKE_MAPPING_ID: mappingId, INTAKE_COMPLETE_GL: imported }, stdio: 'inherit',
             });
@@ -1761,6 +1789,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       assert.equal((await read(proofServer.origin + '/api/ui/accounting/evidence/ECL/' + evidenceId)).status, 403);
       assert.equal((await read(proofServer.origin + queuePath)).status, 403);
       assert.equal((await read(proofServer.origin + queuePath, reviewer)).status, 403);
+      assert.equal((await read(proofServer.origin + queuePath + '/JOURNAL_RISK/' + riskId)).status, 403);
       const revokedListing = proofServer.origin + '/api/ui/accounting/periods/' + first.id + '/evidence/specialist-schedules';
       assert.equal((await read(revokedListing.split('/evidence/')[0]!)).status, 403);
       assert.equal((await read(revokedListing.replace('/specialist-schedules', ''))).status, 403);

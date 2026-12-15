@@ -3703,6 +3703,7 @@ model ClientLedgerDimension {
 
 /// External client GL evidence. Row content is immutable after the single staging-to-sealed transition.
 model ClientLedgerBatch {
+  riskFlags RetainedJournalRisk[]
   packageLinks PackageCashLineage[]
   proofs ClientLedgerProof[]
   bookId                  String? @db.Uuid
@@ -4671,4 +4672,25 @@ model RetainedValuation {
   reviewedAt DateTime? @db.Timestamptz(6)
   reconciliation RetainedReconciliation @relation(fields: [firmId, reconciliationId], references: [firmId, id], onDelete: Restrict, onUpdate: NoAction)
   @@index([firmId, reconciliationId, kind])
+}
+
+model RetainedJournalRisk {
+  id String @id @db.Uuid
+  batchId String @db.Uuid
+  transactionId String @db.Uuid
+  ruleCode String @db.VarChar(100)
+  reason String
+  score Decimal @db.Decimal(19,6)
+  selectedForTesting Boolean
+  managementExplanation String
+  corroborationReference String
+  status String @db.VarChar(100)
+  disposition String
+  evidenceReference String
+  createdByUserId String? @db.Uuid
+  reviewedByUserId String? @db.Uuid
+  createdAt DateTime @db.Timestamptz(6)
+  reviewedAt DateTime? @db.Timestamptz(6)
+  batch ClientLedgerBatch @relation(fields: [batchId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  @@index([batchId, transactionId])
 }
