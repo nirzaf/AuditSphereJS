@@ -111,3 +111,7 @@ The [C10 digest run](../C10/handoff.md) matched six .NET outputs and all 58 scre
 ## 2026-12-15 · Specialist preparation
 
 The [C10 specialist run](../C10/handoff.md) verified the corrected period selection, asset preview, receipt recovery and stale save against an isolated NestJS fixture. All 62 screenshot pairs matched after explicitly selecting the intended period on the reference page. Independent specialist approval remains open.
+
+### 2026-12-15 · Specialist inspection
+
+Four disposable intake journeys passed, including six new screenshot pairs covering retained amounts, generation provenance and the independent review blocker. [C10 evidence](../C10/handoff.md) records the shared service and outstanding approval and identity checks. No release or production operation.

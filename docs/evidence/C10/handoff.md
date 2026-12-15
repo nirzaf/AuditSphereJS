@@ -138,3 +138,14 @@ Target base 2ab426a63503644e49ca2fa43a931b2efc175b99. Reference master cc146bdf4
 - Tracked snapshot verify:affected passed 291 Bun tests and both Angular builds. Lint, contracts:check and verify-ci-workflow.ts passed. The upgrade rehearsal passed 108 through 136 migrations, replay, provisioning, privilege checks and isolated restore of two synthetic firms.
 
 Preparation uses scoped adjustment management authority, planning/fieldwork editability, local generation and actor-bound hash conventions. Cross-runtime request hash interchange, independent specialist evidence review, schedule components in packages, live identity and release acceptance remain open. A retained preparation remains a draft.
+
+### 2026-12-15 · Specialist evidence inspection
+
+Compared source cc146bdf4ff9c03e74a6d7a5c76453063ddd6092 AccountingAnalysisReviewQuery and retained projections with target a7c4d86529670e715bb2e583b874db6988d4955e. Added the SPECIALIST read route, profile facts, exact replay and actor, epoch, period and page binding. No migration, OpenAPI or write changes. The generic five-kind matrix row remains open.
+
+- bun test packages/server/tests/specialist-calculation.test.ts passed three tests including the ratio unit and a one-micro-unit mismatch.
+- bun --bun run build:server and RUN_INTAKE_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts passed twice on disposable PostgreSQL. Checked scope denial for unavailable IDs, reviewer and preparer access, inspection basis separation, page limits, amounts and missing procedure review. The second run included page and period status/revision binding.
+- Four Playwright journeys passed. Both Angular builds read the same NestJS service. Six added screenshot pairs matched for asset amounts, provenance and blockers at 390 and 1440 px. Other profiles lack individual browser evidence.
+- Tracked snapshot verify:affected passed both Angular builds and 292 Bun tests. Lint, contracts:check and bun scripts/verify-ci-workflow.ts passed. Existing untracked .agents/ left intact outside the snapshot.
+
+The target retains drafts only. No procedure result, independent decision or approval eligibility is inferred. Cross-runtime digest interchange, procedure lifecycle, other evidence kinds, independent actions and package approval remain open.

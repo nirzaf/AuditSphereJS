@@ -692,6 +692,8 @@ test('Compare specialist calculations and recover a lost schedule receipt', asyn
     await target.getByRole('button', { name: 'Check retained receipt' }).click();
     await expect(target.getByRole('heading', { name: 'Retained schedule receipt' })).toBeVisible();
     await expect(target.getByText('Tie out register · 189.999999 QAR')).toBeVisible();
+    const inspection = await target.getByRole('link', { name: 'Inspect specialist evidence and independent review' }).getAttribute('href');
+    if (!inspection) throw new Error('Missing retained evidence link');
     await target.getByRole('button', { name: 'Acknowledge retained receipt' }).click();
     await reference.getByRole('checkbox').check();
     const stale = reference.waitForResponse(r => r.url() === endpoint && r.request().method() === 'POST');
@@ -703,5 +705,14 @@ test('Compare specialist calculations and recover a lost schedule receipt', asyn
       await page.evaluate(() => document.fonts.ready.then(() => true));
     }
     await compare('Retained schedule revisions', 'asset-revisions', true);
+    for (const { page } of pages) {
+      await page.goto(new URL(inspection, page.url()).href);
+      await expect(page.getByText('189.999999 QAR', { exact: true }).first()).toBeVisible();
+      await expect(page.getByText(/A same-engagement audit procedure result/)).toBeVisible();
+      await page.evaluate(() => document.fonts.ready.then(() => true));
+    }
+    await compare('Retained amounts and inputs', 'asset-amounts', true);
+    await compare('Source and input provenance', 'asset-provenance', true);
+    await compare('Current verification blockers', 'asset-blockers', true);
   } finally { await context.close(); }
 });

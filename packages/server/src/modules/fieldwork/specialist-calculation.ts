@@ -12,7 +12,7 @@ const date = z.iso.date().refine(v => !v.startsWith('0000')).nullish();
 export const specialistArea = z.string().trim().toUpperCase().pipe(z.enum([
   'ASSETS', 'PAYROLL', 'LOANS', 'EQUITY', 'RELATED_PARTIES', 'TAX', 'FORECAST',
 ]));
-const fields = z.strictObject({
+export const specialistFields = z.strictObject({
   clientId: id, engagementId: id, periodId: id, area: specialistArea, methodologyVersion: text(100),
   openingAmount: amount, additionsAmount: amount, disposalsAmount: amount, depreciationAmount: amount,
   impairmentAmount: amount, interestAmount: amount, currentPortion: amount, nonCurrentPortion: amount,
@@ -28,7 +28,7 @@ const fields = z.strictObject({
   forecastOwner: reference, forecastHorizonEnd: date, forecastCashInputAmount: optional, forecastDebtInputAmount: optional,
   forecastSensitivityReference: reference, forecastSensitivityResult: text(4000).nullish(),
 });
-const command = z.strictObject({ requestId: id, reviewBasis: hash, fields, supersedesScheduleId: id.nullable(),
+const command = z.strictObject({ requestId: id, reviewBasis: hash, fields: specialistFields, supersedesScheduleId: id.nullable(),
   reason: text(4000), reviewed: z.boolean() });
 const invalid = (message: string) => new UiError(400, 'accounting.reconciliation-rejected', message);
 export function specialistRequest(body: unknown) {
@@ -42,7 +42,7 @@ function required(value: string | null | undefined, signed = false) {
   if (!value || (!signed && money(value).minor < 0n)) throw invalid('Provide the required amounts for this schedule.');
   return money(value);
 }
-type Fields = z.infer<typeof fields>;
+type Fields = z.infer<typeof specialistFields>;
 function calculate(f: Fields) {
   const opening = money(f.openingAmount), additions = money(f.additionsAmount);
   switch (f.area) {

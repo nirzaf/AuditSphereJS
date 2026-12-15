@@ -1,6 +1,9 @@
 import { expect, test } from 'bun:test';
 import { specialistAmounts, specialistRequest } from '../src/modules/fieldwork/specialist-calculation.js';
 
+import { Prisma } from '../src/generated/prisma/client.js';
+import { specialistFacts } from '../src/modules/fieldwork/specialist-inspection.js';
+
 const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const common = { clientId: id, engagementId: id, periodId: id, methodologyVersion: '2025', assumptionsHash: 'a'.repeat(64),
   evidenceReference: 'EV', openingAmount: '10', additionsAmount: '2', disposalsAmount: '1', depreciationAmount: '0.000001',
@@ -36,4 +39,16 @@ test('reject missing profile evidence, imbalances, invalid precision and result 
   expect(() => calculate('LOANS', { loanMaturityDate: '2027-02-28', loanRepaymentAmount: '2', loanCovenantReference: 'L' })).toThrow();
   for (const openingAmount of ['0.0000001', '9999999999999.999999', 10, '1e6'])
     expect(() => calculate('RELATED_PARTIES', { openingAmount, relatedPartyDisclosureReference: 'R' })).toThrow();
+});
+
+test('inspection distinguishes a tax ratio from money and flags a one-micro-unit discrepancy', () => {
+  const fields = { ...common, area: 'TAX', taxJurisdiction: 'QA', taxRuleVersion: '1', taxRate: '0.5',
+    taxBaseAmount: '20', taxReturnEvidenceReference: 'R', taxPaymentEvidenceReference: 'P', taxCorrespondenceReference: 'C' };
+  const row = { ...fields, fields, managementAmount: new Prisma.Decimal(10),
+    calculatedAmount: new Prisma.Decimal(10), difference: new Prisma.Decimal(0) };
+  const facts = specialistFacts(row);
+  expect(facts.blockers).toEqual([]);
+  expect(facts.amounts.find(a => a.key === 'TAX_RATE')).toMatchObject({ unit: 'RATIO', value: '0.500000' });
+  expect(specialistFacts({ ...row, difference: new Prisma.Decimal('0.000001') }).blockers).toHaveLength(1);
+  expect(() => specialistFacts({ ...row, area: 'ASSETS' })).toThrow();
 });

@@ -316,3 +316,7 @@ On 6173940, added immutable FX identities and source digest recomputation. Six .
 ## 2026-12-15 · C10 specialist preparation
 
 On 2ab426a, implemented seven specialist profiles with actor-scoped immutable preparation receipts and corrected the displayed reporting period. Eight calculation examples matched .NET and four browser journeys passed. The matrix reports 279 HTTP candidates across 970 rows. [C10 evidence](../evidence/C10/handoff.md) distinguishes preparation from review.
+
+## 2026-12-15 · C10 retained specialist inputs
+
+Added read-only inspection on a7c4d86. The two Angular builds matched on amounts, provenance and blockers. [C10 evidence](../evidence/C10/handoff.md) tracks the missing audit procedure lifecycle and independent actions. The generic evidence route remains unverified across kinds.

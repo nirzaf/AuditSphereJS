@@ -33,7 +33,7 @@
 | M3-06 | PBC and controlled confirmations | M3 | [L520](../requirements/CURRENT.md#L520) | C18 | AC-23 | Unverified |
 | M3-07 | Review points and completion | M3 | [L509](../requirements/CURRENT.md#L509) | C19 | AC-22, AC-24 | Unverified |
 | M3-08 | Group consolidation without component mutation | M3 | [L485](../requirements/CURRENT.md#L485) | C15 | AC-36, AC-37, AC-38 | Unverified |
-| M4-01 | Complete financial statement package | M4 | [L264](../requirements/CURRENT.md#L264) | C10 | AC-16, AC-26, AC-27, AC-29, AC-38 | [Allocation and layout vectors, publication, package calculation digests, worker-built drafts, GL and FX digests, independent cash decisions, replay and specialist preparation](../evidence/C10/handoff.md), full package approval and release unverified |
+| M4-01 | Complete financial statement package | M4 | [L264](../requirements/CURRENT.md#L264) | C10 | AC-16, AC-26, AC-27, AC-29, AC-38 | [Allocation and layout vectors, publication, package calculation digests, worker-built drafts, GL and FX digests, independent cash decisions, replay, specialist preparation and retained input inspection](../evidence/C10/handoff.md), full package approval and release unverified |
 | M4-02 | Output formats and version identity | M4 | [L539](../requirements/CURRENT.md#L539) | C20 | AC-28 | Unverified |
 | M4-03 | Prerequisites before report signing | M4 | [L286](../requirements/CURRENT.md#L286) | C20 | AC-23, AC-25 | Unverified |
 | M4-04 | Opinion and report construction | M4 | [L529](../requirements/CURRENT.md#L529) | C20 | AC-26, AC-52 | Unverified |

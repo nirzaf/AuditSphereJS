@@ -14,6 +14,7 @@ import { maxLedgerBytes } from './ledger-csv.js';
 import { ledgerCatalogue, ledgerSource, ledgerJournal } from './ledger-source.js';
 import { readAcceptance, acceptPeriodSource } from './period-acceptance.js';
 import { approveMappingVersion, mappingRecords, mappingWorkbench, approveMapping, createPeriodMapping, mappingEditor, mappingMemory, mappingReceipt, previewMapping, readMappingApproval, submitMapping } from './period-mapping.js';
+import { inspectSpecialist } from './specialist-inspection.js';
 import { specialistContext, specialistState, specialistLookup, prepareSpecialist } from './specialist-preparation.js';
 import { packageInputs, scheduleSources } from './package-inputs.js';
 import { planOptions, planQueue, planReview, planHistory } from './adjustment-plan.js';
@@ -193,6 +194,12 @@ export class PeriodIntakeController {
   @Get('engagements/:id/financial-package-inputs')
   packageInputs(@Req() req: Request, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(req, reply, () => packageInputs(req.staffActor, guid(id)));
+  }
+
+  @Get('accounting/evidence/SPECIALIST/:id')
+  inspectSpecialist(@Req() req: Request, @Param('id') id: string, @Query('page') page: string,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => inspectSpecialist(req.staffActor, guid(id), page));
   }
 
   @Get('engagements/:id/specialist-preparation')
