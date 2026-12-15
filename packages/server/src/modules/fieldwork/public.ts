@@ -4,3 +4,4 @@ export { periodHandoffs, periodRecordScope } from './period-evidence.js';
 export { planningSources } from './planning-source.js';
 export { planningPapers } from './workpaper-record.js';
 export { accountingGeneration } from './period-acceptance.js';
+export { procedureRiskState, appendProcedureRisk } from './procedure-workpaper.js';

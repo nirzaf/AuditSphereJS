@@ -663,18 +663,28 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     const identifyUrl = planningUrl + 'state?action=CREATE_RISK';
     assert.equal((await read(identifyUrl)).status, 403);
     const riskGrant = await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'RISK_MANAGE' } });
-    const planningBrowser = async (assessment: boolean | 'route' = false) => {
+    const journeys = {
+      context: ['Select the reviewed audit planning context', 'dist/parity-planning'],
+      assessment: ['Review an account risk band', 'dist/parity-assessment'],
+      routing: ['Review red risk routing', 'dist/parity-routing'],
+      link: ['Review procedure risk links', 'dist/parity-link'],
+    } as const;
+    const planningBrowser = async (journey: keyof typeof journeys = 'context') => {
       if (process.env['RUN_PLANNING_BROWSER'] !== '1') return;
-      await new Promise<void>((done, reject) => {
-        const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts',
-          '--grep', assessment === 'route' ? 'Review red risk routing' : assessment ? 'Review an account risk band' : 'Select the reviewed audit planning context',
-          '--output', assessment === 'route' ? 'dist/parity-routing' : assessment ? 'dist/parity-assessment' : 'dist/parity-planning'], {
-          env: { ...process.env, PLANNING_FIXTURE: '1', PLANNING_OWNER_ID: reviewerId, INTAKE_FIXTURE_ORIGIN: planningServer.origin, INTAKE_FIXTURE_ID: engagementId,
-            INTAKE_MAPPING_ID: mappingId }, stdio: 'inherit',
+      // Each browser journey signs in against its own rate-limited test application.
+      const browserServer = await listen();
+      const [name, output] = journeys[journey];
+      try {
+        await new Promise<void>((done, reject) => {
+          const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts',
+            '--grep', name, '--output', output], {
+            env: { ...process.env, PLANNING_FIXTURE: '1', PLANNING_OWNER_ID: reviewerId, INTAKE_FIXTURE_ORIGIN: browserServer.origin,
+              INTAKE_FIXTURE_ID: engagementId, INTAKE_MAPPING_ID: mappingId }, stdio: 'inherit',
+          });
+          child.once('error', reject);
+          child.once('exit', code => code === 0 ? done() : reject(new Error('Planning browser verification failed')));
         });
-        child.once('error', reject);
-        child.once('exit', code => code === 0 ? done() : reject(new Error('Planning browser verification failed')));
-      });
+      } finally { await browserServer.application.close(); }
     };
     await planningBrowser();
     {
@@ -864,7 +874,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         { accountCode: '001', significant: true, fraudRisk: false }), /reviewed audit plan/);
       if (process.env['RUN_PLANNING_BROWSER'] === '1') {
         const browserGrant = await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'RISK_MANAGE' } });
-        try { await planningBrowser(true); }
+        try { await planningBrowser('assessment'); }
         finally { await db.roleGrant.update({ where: { id: browserGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } }); }
       }
       const routingUrl = (action: string) => planningUrl + 'state?action=' + action + '&riskId=' + identifiedId;
@@ -909,12 +919,53 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         try {
           for (const capability of ['RISK_MANAGE', 'RISK_PARTNER_CLEAR'] as const)
             temporary.push((await db.roleGrant.create({ data: { ...grant, engagementId, capability } })).id);
-          await planningBrowser('route');
+          await planningBrowser('routing');
         } finally {
           await db.roleGrant.updateMany({ where: { id: { in: temporary } }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
           await db.membership.update({ where: calculatorMember, data: { role: 'REVIEWER' } });
         }
       }
+      const procedureId = randomUUID(), foreignProcedure = randomUUID();
+      for (const [id, file] of [[procedureId, engagementId], [foreignProcedure, other]] as const) {
+        await db.retainedAuditProcedure.create({ data: { id, firmId, clientId, engagementId: file,
+          procedureCode: 'BANK-71', status: 'PLANNED', currentResultRevision: 0 } });
+        await db.retainedProcedureDefinition.create({ data: { procedureId: id, title: 'Bank deposits',
+          effectiveTitle: 'Confirm deposits', effectiveWording: 'Trace bank confirmation', definitionRevision: 1,
+          policyGeneration: 1n, applicabilityStatus: 'APPLICABLE' } });
+      }
+      const linkQuery = planningUrl + 'state?action=LINK_PROCEDURE_RISK&procedureId=' + procedureId;
+      assert.equal((await read(linkQuery, partner)).status, 403);
+      assert.equal((await read(linkQuery.replace(procedureId, foreignProcedure))).status, 403);
+      assert.equal((await read(linkQuery + '&riskId=' + randomUUID())).status, 403);
+      await assert.rejects(db.procedureRiskLink.create({ data: { procedureId: foreignProcedure, actorId: fixtureUser,
+        riskId: identifiedId, revision: 1n } }), /identified risk in its engagement/);
+      const prepareLink = async (riskId: string | null, expectedRiskId: string | null) => {
+        const state = decodePlanningState(await ok(await read(linkQuery + (riskId ? '&riskId=' + riskId : ''))), 'procedure');
+        assert.equal(state.procedure?.riskId, expectedRiskId);
+        assert.equal(state.procedure?.resultRevision, '0');
+        const fields = decodePlanningFields({ action: 'LINK_PROCEDURE_RISK', linkProcedureRisk: {
+          procedureId, riskId, expectedRiskId } }, 'link');
+        const draft = { requestId: randomUUID(), fields, reviewed: false, expectedRequestHash: null, reviewBasis: state.reviewBasis };
+        const preview = decodePlanningPreview((await ok(await write(planningUrl + 'preview', draft))).value, 'link');
+        assert.equal(preview.materialityOutcome, null);
+        return { ...draft, reviewed: true, expectedRequestHash: preview.requestHash };
+      };
+      const attach = await prepareLink(identifiedId, null);
+      const staleLink = await prepareLink(identifiedId, null);
+      const [attached, retry] = await Promise.all([write(actions, attach).then(ok), write(actions, attach).then(ok)]);
+      assert.deepEqual(attached, retry);
+      const linked = decodePlanningReceipt(attached.value, 'attached');
+      assert.equal(linked.result.procedure?.riskId, identifiedId);
+      assert.equal((await write(actions, staleLink)).status, 409);
+      const detach = await prepareLink(null, identifiedId);
+      const removed = decodePlanningReceipt((await ok(await write(actions, detach))).value, 'removed');
+      assert.equal(removed.result.procedure?.riskId, null);
+      assert.equal((await write(actions, staleLink)).status, 409);
+      const lookupLink = planningUrl + 'receipts/' + attach.requestId + '?requestHash=' + attach.expectedRequestHash;
+      assert.deepEqual(decodePlanningLookup(await ok(await read(lookupLink)), 'link recovery').receipt, linked);
+      assert.equal(await db.procedureRiskLink.count({ where: { procedureId } }), 2);
+      assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PROCEDURE_RISK_LINK_CHANGED' } }), 2);
+      if (process.env['RUN_PLANNING_BROWSER'] === '1') await planningBrowser('link');
       const legacyView = (await currentRisks(engagementId)).find(row => row.riskId === identifiedId);
       assert.equal(legacyView?.description, 'See the audit plan for the full risk description.');
       await assert.rejects(assessRiskBand(reviewerId, engagementId, identifiedId,

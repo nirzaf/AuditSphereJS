@@ -136,6 +136,16 @@ describe('Eight reviewed audit planning actions', () => {
     const delayed = deferred<unknown>(); api.command.mockReturnValueOnce(delayed.promise); const executing = flow.execute(); await flow.execute(); expect(api.command.mock.calls.filter(c => c[0].endsWith('/actions'))).toHaveLength(1);
     delayed.resolve({ ok: false, unknown: true, message: 'unknown' }); await executing; await flow.execute(); expect(api.command.mock.calls.filter(c => c[0].endsWith('/actions'))).toHaveLength(1);
   });
+  it('binds a procedure risk receipt to the reviewed result revision and status', () => {
+    const fields = { action: 'LINK_PROCEDURE_RISK', linkProcedureRisk: { procedureId: d, riskId: c, expectedRiskId: null } };
+    const saved = receipt(preview({ requestId: d, fields }));
+    expect(decodePlanningReceipt(saved, '').result.procedure?.riskId).toBe(c);
+    for (const patch of [{ riskId: null }, { procedureId: a }, { resultRevision: '1' }, { status: 'SUBMITTED' }]) {
+      const result = { ...saved.result, procedure: { ...saved.result.procedure, ...patch } };
+      expect(() => decodePlanningReceipt({ ...saved, result }, '')).toThrow();
+    }
+  });
+
   it('rejects a changed account, judgement or actor in a reviewed band receipt', () => {
     const fields = { action: 'ASSESS_RISK', assessRisk: { riskId: c, accountCode: '001', likelihood: 3,
       magnitude: 3, fraud: false, criticalEstimate: true, rationale: 'Manual estimate' } };

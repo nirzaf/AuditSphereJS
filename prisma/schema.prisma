@@ -316,6 +316,7 @@ model Engagement {
 }
 
 model User {
+  procedureRiskLinks ProcedureRiskLink[]
   roundingDecisions MaterialityAssessment[]
   specialistSchedules SpecialistSchedule[]
   cashReviews PackageCashReview[]
@@ -1237,6 +1238,7 @@ model PracticeTimeEntryCorrection {
 
 /// One engagement risk. Its band is an append-only assessment series; the newest is current.
 model RiskItem {
+  procedureRiskLinks ProcedureRiskLink[]
   id           String                @id @default(uuid()) @db.Uuid
   firmId       String                @db.Uuid
   clientId     String                @db.Uuid
@@ -4772,7 +4774,20 @@ model RetainedProcedureDefinition {
   policyGeneration BigInt
 }
 
+model ProcedureRiskLink {
+  procedureId String @db.Uuid
+  revision BigInt
+  riskId String? @db.Uuid
+  actorId String @db.Uuid
+  createdAt DateTime @default(now())
+  procedure RetainedAuditProcedure @relation(fields: [procedureId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  risk RiskItem? @relation(fields: [riskId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  @@id([procedureId, revision])
+}
+
 model RetainedAuditProcedure {
+  procedureRiskLinks ProcedureRiskLink[]
   definition RetainedProcedureDefinition?
   id String @id @db.Uuid
   firmId String @db.Uuid

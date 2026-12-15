@@ -229,3 +229,7 @@ See [the reviewed-period evidence](../T086/handoff.md#2026-12-16--c16-reviewed-r
 ## 2026-12-16 · C16 risk decisions
 
 [Scope, baseline, commands, migration and rollback](../T087/handoff.md#2026-12-16--reviewed-assessment-independent-clearance-and-assignment). T087 and T088 passed with the independent Partner requirement. Three target Chromium journeys passed against disposable data. Procedure linkage, cross-system comparisons and release acceptance remain open.
+
+## 2026-12-16 · Procedure links
+
+[Verification and rollback](../C17/handoff.md#2026-12-16--reviewed-procedure-risk-links) cover the eighth planning command on retained procedures. T087, API, database, Angular and Chromium checks passed. Full fieldwork parity and release qualification remain open.

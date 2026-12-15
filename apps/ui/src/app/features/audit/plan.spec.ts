@@ -13,7 +13,7 @@ const id3 = '33333333-3333-4333-8333-333333333333';
 const id4 = '44444444-4444-4444-8444-444444444444';
 const hash64 = 'b'.repeat(64);
 const fieldworkPayload = { engagementId: id1, canManageFieldwork: true, procedures: [
-  { id: id4, sourceProcedureId: 'AWP-01-01', title: 'Inspect revenue evidence', applicabilityStatus: 'APPLICABLE', status: 'PLANNED', workpaperId: null },
+  { id: id4, sourceProcedureId: 'AWP-01-01', title: 'Inspect revenue evidence', applicabilityStatus: 'APPLICABLE', status: 'PLANNED', riskId: null, workpaperId: null },
 ] };
 
 /** A complete audit-plan payload as the API returns it for a Manager with a draft calculation. */

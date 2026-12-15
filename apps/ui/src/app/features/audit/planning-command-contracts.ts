@@ -66,7 +66,8 @@ export const decodePlanningReceipt: Decoder<ReturnType<typeof receiptShape>> = (
         result.risk.assessmentRationale !== f.assessRisk.rationale))) ||
     f.assignRiskOwner && (result.risk?.riskId !== f.assignRiskOwner.riskId || result.risk?.assessmentId !== f.assignRiskOwner.expectedAssessmentId || result.risk?.ownerUserId !== f.assignRiskOwner.ownerUserId || result.risk?.ownerAssignmentId !== result.resultId) ||
     f.clearRisk && (result.risk?.riskId !== f.clearRisk.riskId || result.risk?.assessmentId !== f.clearRisk.expectedAssessmentId || result.risk?.clearanceId !== result.resultId || result.risk?.clearedByUserId !== r.actorId || result.risk?.clearanceNote !== f.clearRisk.note) ||
-    f.linkProcedureRisk && (result.procedure?.procedureId !== f.linkProcedureRisk.procedureId || result.resultId !== f.linkProcedureRisk.procedureId || result.procedure?.riskId !== f.linkProcedureRisk.riskId)) throw new Error(`${path}: receipt result differs from reviewed target`);
+    f.linkProcedureRisk && (result.procedure?.procedureId !== f.linkProcedureRisk.procedureId || result.resultId !== f.linkProcedureRisk.procedureId || result.procedure?.riskId !== f.linkProcedureRisk.riskId ||
+      result.procedure.status !== p.state.procedure?.status || result.procedure.resultRevision !== p.state.procedure?.resultRevision)) throw new Error(`${path}: receipt result differs from reviewed target`);
   return r;
 };
 export const decodePlanningLookup = obj({ found: bool, receipt: nullable(decodePlanningReceipt) });

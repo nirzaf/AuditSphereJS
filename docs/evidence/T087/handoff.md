@@ -137,3 +137,7 @@ On macOS arm64, Bun 1.4.5, synthetic PostgreSQL fixtures and the pinned Playwrig
 - `RUN_PLANNING_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts` passed in 28.23 s. Checked rejected inputs, missing permission, stale and duplicate requests, self-clearance at the database, derived manager grade and recovered receipts. Chromium exercised context, identification, assessment at 390 and 1440 px, red clearance and assignment with reload. New routing checks cover the target only.
 - `bun scripts/parity/rehearse-upgrade.ts` passed 108 to 153, replay, grants, 30 table checks and two-firm restore.
 - On a tracked snapshot excluding the existing untracked .agents directory, `bun --bun run verify:affected` (316 Bun tests and both Angular builds), `bun --bun run lint`, `bun --bun run contracts:check`, `bun scripts/verify-ci-workflow.ts` and `bun audit` passed. Audit checked 992 packages with no findings.
+
+## 2026-12-16 · Procedure links
+
+[Verification and rollback](../C17/handoff.md#2026-12-16--reviewed-procedure-risk-links) cover the eighth planning command on retained procedures. T087, API, database, Angular and Chromium checks passed. Full fieldwork parity and release qualification remain open.

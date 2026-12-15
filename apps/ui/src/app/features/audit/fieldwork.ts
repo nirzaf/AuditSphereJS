@@ -8,6 +8,7 @@ import { Api, CommandState, routeGuid } from '../../core/api';
 import { decodeBankReconciliationCommandLookup, decodeBankReconciliationCommandPreview, decodeBankReconciliationCommandReceipt,
   decodeBankReconciliationCommandState, decodeBankReconciliationDetail, decodeBankReconciliationPage,
   decodeAreaSummary, decodeFieldwork, decodeManagerReview, decodeProgramOptions, focusRisks, type Fieldwork } from './fieldwork-contracts';
+import { decodePlan, workpaperFieldwork } from './plan-contracts';
 import { SessionService } from '../../core/session';
 import { PlanningCommandState } from './planning-command-state';
 import { PlanningCommandReview } from './planning-command-review';
@@ -75,7 +76,20 @@ function bankCommandPending(raw: unknown): PendingBankCommand | null {
   imports: [DatePipe, FormsModule, RouterLink, MatButtonModule, MatTabsModule, PlanningCommandReview, ProcedureSubmittedEvidence, SectionTabs,
     FieldworkInvestigations, ...SHARED],
   templateUrl: './fieldwork.html',
-  styles: '.submitted-evidence-json { white-space:pre-wrap; overflow-wrap:anywhere; max-inline-size:100%; }',
+  styles: `
+    .submitted-evidence-json { white-space:pre-wrap; overflow-wrap:anywhere; max-inline-size:100%; }
+    @media (max-width: 48rem) {
+      .procedure-links, .procedure-links tbody, .procedure-links tr, .procedure-links td {
+        display: block;
+        min-inline-size: 0;
+        overflow-wrap: anywhere;
+      }
+      .procedure-links thead { position: absolute; clip-path: inset(50%); inline-size: 1px; block-size: 1px; overflow: hidden; }
+      .procedure-links td[data-label]::before { content: attr(data-label) ' · '; font-weight: 600; }
+      .procedure-links .inline-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; margin: 0; }
+      .procedure-links select { min-inline-size: 0; inline-size: 100%; }
+    }
+  `,
 })
 export class AuditFieldwork {
   readonly areaOptions = [
@@ -99,8 +113,35 @@ export class AuditFieldwork {
   readonly id = routeGuid();
   readonly statementFocus = { line: this.route.snapshot?.queryParamMap.get('line') ?? null, area: this.route.snapshot?.queryParamMap.get('area') ?? null };
   readonly focusedRisks = computed(() => focusRisks(this.ws.data()?.risks ?? [], this.statementFocus.line));
-  readonly ws = this.api.resource(() => (this.id() ? `/api/ui/engagements/${this.id()}/fieldwork` : null), decodeFieldwork,
+  private readonly workspace = this.api.resource(() => (this.id() ? `/api/ui/engagements/${this.id()}/fieldwork` : null),
+    (raw, path) => {
+      const limited = raw && typeof raw === 'object' && 'limitedFieldwork' in raw && raw.limitedFieldwork === true;
+      const result = limited ? { ...workpaperFieldwork(raw, path), limitedFieldwork: true as const }
+        : decodeFieldwork(raw, path);
+      if (result.engagementId !== this.id()) throw new Error('Wrong fieldwork scope');
+      return result;
+    },
     'Fieldwork unavailable: an authorized internal engagement scope is required.');
+  readonly ws = { ...this.workspace, data: computed(() => {
+    const response = this.workspace.data();
+    return response && !('limitedFieldwork' in response) ? response : null;
+  }) };
+  readonly retained = computed(() => {
+    const response = this.workspace.data();
+    return response && 'limitedFieldwork' in response ? response : null;
+  });
+  readonly riskPlan = this.api.resource(() => this.retained()?.canManageFieldwork && this.retained()?.engagementId === this.id()
+    ? `/api/ui/engagements/${this.id()}/audit-plan` : null, (raw, path) => {
+      const plan = decodePlan(raw, path);
+      if (plan.engagementId !== this.id()) throw new Error('Wrong risk register scope');
+      return plan;
+    });
+  readonly linkWorkspace = computed(() => {
+    const retained = this.retained(), plan = this.riskPlan.data();
+    if (!retained || !plan || retained.engagementId !== plan.engagementId) return this.ws.data();
+    return { ...retained, canManageFieldwork: retained.canManageFieldwork && !plan.professionalWorkBlocked,
+      risks: plan.routing.filter(r => r.identified).map(r => ({ ...r, id: r.riskId })) };
+  });
   readonly fieldworkSections = computed(() => {
     const workspace = this.ws.data();
     const sections: PageSection[] = [];
@@ -188,8 +229,8 @@ export class AuditFieldwork {
       return detail;
     }, 'The selected bank reconciliation is unavailable in your current reviewer scope.');
   readonly cmd = new CommandState(this.api);
-  readonly riskLink = new PlanningCommandState(() => this.id(), () => this.ws.data(),
-    () => !!this.ws.data()?.canManageFieldwork && !this.ws.loading() && !this.ws.error(),
+  readonly riskLink = new PlanningCommandState(() => this.id(), this.linkWorkspace,
+    () => !!this.linkWorkspace()?.canManageFieldwork && !this.ws.loading() && !this.ws.error(),
     () => this.otherFieldworkCommandBlocked(), () => this.ws.reload(), ['LINK_PROCEDURE_RISK']);
   readonly section = signal<number | null>(null);
   readonly toolTab = signal(0);
@@ -239,7 +280,7 @@ export class AuditFieldwork {
       untracked(() => { this.riskLinkSelections.clear(); this.riskLinkBases.clear(); });
     });
     effect(() => {
-      const w = this.ws.data();
+      const w = this.linkWorkspace();
       untracked(() => {
         if (!w) return;
         if (!w.canManageFieldwork) this.riskLinkSelections.clear();
@@ -657,7 +698,7 @@ export class AuditFieldwork {
 
   count(w: Fieldwork, status: string): number { return w.procedures.filter((p) => p.applicabilityStatus === status).length; }
   reviewed(w: Fieldwork): number { return w.procedures.filter((p) => p.evidenceState === 'REVIEWED_CURRENT').length; }
-  riskSelection(p: Fieldwork['procedures'][number]): string { return this.riskLinkSelections.get(p.id) ?? p.riskId ?? ''; }
+  riskSelection(p: Pick<Fieldwork['procedures'][number], 'id' | 'riskId'>): string { return this.riskLinkSelections.get(p.id) ?? p.riskId ?? ''; }
   setRiskSelection(procedureId: string, riskId: string): void { this.riskLink.inputChanged(); this.riskLinkSelections.set(procedureId, riskId); }
   riskLabel(w: Fieldwork, riskId: string | null): string {
     if (!riskId) return 'No risk linked';
@@ -666,7 +707,7 @@ export class AuditFieldwork {
   }
   riskFor(w: Fieldwork, riskId: string | null) { return riskId ? w.risks.find((x) => x.id === riskId) : undefined; }
   async saveRiskLink(procedureId: string): Promise<void> {
-    const w = this.ws.data(), p = w?.procedures.find(p => p.id === procedureId);
+    const w = this.linkWorkspace(), p = w?.procedures.find(p => p.id === procedureId);
     if (!w?.canManageFieldwork || !p || this.cmd.busy() || this.cmd.uncertain()) return;
     const riskId = this.riskSelection(p);
     if (riskId === (p.riskId ?? '') || (riskId && !w.risks.some(r => r.id === riskId))) return;

@@ -49,3 +49,18 @@ An explicit direct write to either legacy result route returns request.invalid, 
 ## 2026-12-16 · Planning procedure and paper reads
 
 [Planning checks](../T086/handoff.md) exercised the current procedure association before and after opening a paper, the IN_PROGRESS transition, lossless revision 9007199254740993, unrelated paper exclusion, draft privacy and 403 after revocation. The retained definitions feed the plan. Full program selection, result decisions and completion parity remain open.
+
+## 2026-12-16 · Reviewed procedure risk links
+
+Base 839dff557ee7f01320c42a4b5e4343489cbd2e35 on main and read-only master a4bbafa0c5ab2568253fb2d74de1727f8c56166a, both dated 16 December in Qatar. Compared AuditPlanningCommandWorkspace.cs, AuditProgramService.LinkRiskAsync and the fieldwork selector. The reference replaces the procedure risk ID. The target retains the imported procedure and appends a scoped link revision, including explicit unlink. No existing imported link data was inferred. Imported link migration remains open.
+
+Governance authorizes FIELDWORK_WRITE and ENGAGEMENT_READ through the staff planning flow. Fieldwork reads the effective procedure status and exact result revision under the engagement lock. The basis includes the link revision to reject stale previews even after a link is removed. Migration 202612160063_procedure_risk permits the action, enforces same-engagement identified risk, contiguous revisions and immutable rows. The new history, audit event and receipt commit together. Roll back application readers and writers together, retain the new table and history and reconcile links before resuming prior readers.
+
+The fieldwork endpoint marks its retained subset explicitly. Angular displays the source risk control on the audit-fieldwork route and loads identified choices from the plan. The full source workspace remains separate. No complete programme, independent review, sampling or pixel equivalence claim.
+
+Local macOS arm64, Bun 1.4.5, disposable synthetic data, pinned Playwright runner:
+
+- `bun --bun run db:generate` and `bun scripts/parity/rehearse-upgrade.ts` passed 108 to 154 migrations, replay, API grants and isolated two-firm restore.
+- `bun --bun run verify:task -- T087` passed. `bun --bun run test:ui --include='**/audit/plan.spec.ts' --include='**/audit/fieldwork.spec.ts' --include='**/audit/planning-command-state.spec.ts'` passed 116 tests after restoring the full resource shape. Receipt tests reject changed result revision or status.
+- `bun --bun run build:server`, `bun --bun run ng build ui` and `RUN_PLANNING_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts` passed. Final integration took 35.55 s. The API rejected missing authority, foreign procedures and stale previews. PostgreSQL rejected a cross-engagement link. Concurrent identical submissions produced one revision and receipt. Retrieval after unlink returned the original receipt. Four Chromium journeys passed. The fourth linked, replaced and unlinked a risk with reviewed confirmation and reload. Screenshots and control bounds checked at 390 and 1440 px. Earlier HTTP 429 during synthetic sign-in led to independent rate-limited browser test applications. No production limits changed.
+- Tracked snapshot excluding existing untracked .agents passed `bun --bun run verify:affected` (316 tests and both Angular builds), `bun --bun run lint`, `bun --bun run contracts:check`, `bun scripts/verify-ci-workflow.ts` and `bun audit` (992 packages, no findings).

@@ -4,6 +4,37 @@
     }
     <audit-page-header title="Controlled audit fieldwork" eyebrow="Engagement audit" [description]="ws.data()?.canManageFieldwork ? 'Fieldwork procedures, differences, and aggregate conclusion on this engagement.' : 'Review submitted procedure results and resolve review notes for this engagement.'" />
     <audit-state [loading]="ws.loading()" [error]="ws.error()" label="fieldwork coverage" />
+    @if (retained(); as register) {
+      <section class="panel" aria-labelledby="retained-heading">
+        <h2 id="retained-heading">Procedure risk links</h2>
+        <p>Only retained procedures and their risk links are available here. Evidence and review coverage are unavailable.</p>
+        <audit-state [loading]="riskPlan.loading()" [error]="riskPlan.error()" label="identified risks" />
+        @if (linkWorkspace(); as w) {
+          <div class="table-scroll"><table class="procedure-links" aria-label="Procedure risk links">
+            <thead><tr><th scope="col">Source</th><th scope="col">Procedure</th><th scope="col">Applicability</th><th scope="col">Linked risk</th></tr></thead>
+            <tbody>
+              @for (p of register.procedures; track p.id) {
+                <tr><td data-label="Source">{{ p.sourceProcedureId }}</td><td data-label="Procedure">{{ p.title }} · {{ p.status }}</td><td data-label="Applicability">{{ p.applicabilityStatus }}</td>
+                  <td>
+                    <div class="inline-form">
+                      <label [attr.for]="'risk-link-' + p.id">Financial-statement risk</label>
+                      <select [id]="'risk-link-' + p.id" [name]="'risk-link-' + p.id" [ngModel]="riskSelection(p)"
+                        [disabled]="!w.canManageFieldwork" (ngModelChange)="setRiskSelection(p.id, $event)">
+                        <option value="">No linked risk</option>
+                        @for (risk of w.risks; track risk.id) {
+                          <option [value]="risk.id">{{ risk.area }} · {{ risk.band ?? 'Not assessed' }}{{ risk.significanceDecision === 'SIGNIFICANT' ? ' · Significant' : '' }}</option>
+                        }
+                      </select>
+                      <button matButton (click)="saveRiskLink(p.id)" [disabled]="!riskLink.canPrepare('LINK_PROCEDURE_RISK') || riskSelection(p) === (p.riskId ?? '')">Preview risk link</button>
+                    </div>
+                  </td>
+                </tr>
+              } @empty { <tr><td colspan="4">No authorized procedures are available in this engagement.</td></tr> }
+            </tbody>
+          </table></div>
+        } @else if (!register.canManageFieldwork) { <p role="status">Your current access does not permit changing procedure risk links.</p> }
+      </section>
+    }
     @if (ws.data(); as w) {
       @if (fieldworkSections().length) {
         <audit-section-tabs [sections]="fieldworkSections()" label="Fieldwork sections" />

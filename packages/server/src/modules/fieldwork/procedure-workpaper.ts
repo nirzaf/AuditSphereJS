@@ -66,14 +66,17 @@ export async function planningProcedures(actor: StaffSessionActor, engagementId:
     if (!await planningCapability(tx, actor.userId, 'ENGAGEMENT_READ', scope)) throw denied();
     const write = await planningCapability(tx, actor.userId, 'FIELDWORK_WRITE', scope);
     const finalize = await planningCapability(tx, actor.userId, 'FIELDWORK_FINALIZE', scope);
-    if (!write && !finalize) return { engagementId, canManageFieldwork: false, procedures: [] };
+    if (!write && !finalize) return { limitedFieldwork: true, engagementId, canManageFieldwork: false, procedures: [] };
     const rows = await tx.$queryRaw<{ id: string; sourceProcedureId: string; title: string; applicabilityStatus: string;
-      status: string; workpaperId: string | null }[]>`
+      status: string; riskId: string | null; workpaperId: string | null }[]>`
       SELECT p.id, p."procedureCode" AS "sourceProcedureId", d."effectiveTitle" AS title, d."applicabilityStatus",
-             s.status, paper.id AS "workpaperId"
+             s.status, link."riskId", paper.id AS "workpaperId"
       FROM "RetainedAuditProcedure" p
       JOIN "RetainedProcedureDefinition" d ON d."procedureId" = p.id
       JOIN "CurrentAuditProcedure" s ON s.id = p.id
+      LEFT JOIN LATERAL (
+        SELECT l."riskId" FROM "ProcedureRiskLink" l WHERE l."procedureId" = p.id ORDER BY l.revision DESC LIMIT 1
+      ) link ON true
       LEFT JOIN LATERAL (
         SELECT w.id FROM "RetainedWorkpaper" w LEFT JOIN "RetainedWorkpaperContent" c ON c."workpaperId" = w.id
         WHERE w."procedureId" = p.id ORDER BY (c.record->>'createdAt')::timestamptz DESC NULLS FIRST, w.id LIMIT 1
@@ -82,6 +85,26 @@ export async function planningProcedures(actor: StaffSessionActor, engagementId:
       ORDER BY p."procedureCode", p.id LIMIT 5001`;
     if (rows.length > 5000) throw blocked('Narrow the procedure register before planning.');
     await requireIntakeScope(tx, actor, engagementId, false);
-    return { engagementId, canManageFieldwork: write, procedures: rows };
+    return { limitedFieldwork: true, engagementId, canManageFieldwork: write, procedures: rows };
   });
+}
+
+// Called under the planning engagement lock. Include link history in the review basis
+// even when a subsequent unlink has restored the previous risk value.
+export async function procedureRiskState(tx: Prisma.TransactionClient, scope: Scope, procedureId: string) {
+  const stage = (await procedureStages(tx, scope, [procedureId])).get(procedureId);
+  if (!stage) throw denied();
+  const latest = await tx.procedureRiskLink.findFirst({ where: { procedureId }, orderBy: { revision: 'desc' } });
+  return { revision: String(latest?.revision ?? 0), procedure: { procedureId, riskId: latest?.riskId ?? null,
+    status: stage.status, resultRevision: String(stage.currentResultRevision) } };
+}
+
+export async function appendProcedureRisk(tx: Prisma.TransactionClient, scope: Scope, actorId: string,
+  reviewed: Awaited<ReturnType<typeof procedureRiskState>>, riskId: string | null) {
+  const { procedureId, riskId: previousRiskId, resultRevision } = reviewed.procedure;
+  const revision = BigInt(reviewed.revision) + 1n;
+  await tx.procedureRiskLink.create({ data: { procedureId, revision, actorId, riskId } });
+  await tx.auditEvent.create({ data: { engagementId: scope.engagementId, actorId, action: 'PROCEDURE_RISK_LINK_CHANGED',
+    payload: { procedureId, previousRiskId, riskId, resultRevision, revision: String(revision) } } });
+  return { ...reviewed.procedure, riskId };
 }

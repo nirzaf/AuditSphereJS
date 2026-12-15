@@ -426,3 +426,7 @@ Next persist calculations directly against the reviewed PeriodMapping and Period
 ### 2026-12-16 · C16 reviewed risk decisions
 
 Seven of eight planning commands now execute on the target. [Risk verification](../evidence/T087/handoff.md#2026-12-16--reviewed-assessment-independent-clearance-and-assignment) covers balance-based bands, clearance and staffing. Next verify procedure ownership, revision binding and LINK_PROCEDURE_RISK. Explicit account selection and D05 remain differences from the source.
+
+### 2026-12-16 · C16 and C17 procedure risk links
+
+All eight staff planning actions now have target execution paths. [Procedure link evidence](../evidence/C17/handoff.md#2026-12-16--reviewed-procedure-risk-links) covers stale decisions, scope, receipts, link replacement and removal. The full fieldwork workspace, controlled programme adoption, independent procedure review and comparison with migrated records remain open.

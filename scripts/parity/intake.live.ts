@@ -1127,3 +1127,56 @@ if (process.env['PLANNING_FIXTURE']) test('Review red risk routing', async ({ br
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 });
+
+if (process.env['PLANNING_FIXTURE']) test('Review procedure risk links', async ({ browser }, info) => {
+  const origin = process.env['INTAKE_FIXTURE_ORIGIN']!, id = process.env['INTAKE_FIXTURE_ID']!;
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) throw new Error('Local planning fixture required');
+  const context = await browser.newContext({ reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
+  try {
+    expect((await context.request.get(origin + '/auth/sign-in', { maxRedirects: 0 })).status()).toBe(302);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', e => errors.push(e.name));
+    page.on('response', r => {
+      if (r.url().startsWith(origin + '/api/ui/engagements/' + id + '/') && r.status() >= 400) errors.push(String(r.status()));
+    });
+    await serveBuild(page, resolve('dist/ui/browser'), origin);
+    await page.goto(origin + '/ui/app/engagements/' + id + '/audit-fieldwork');
+    const row = page.getByRole('row').filter({ hasText: 'BANK-71' });
+    const select = row.getByLabel('Financial-statement risk');
+    const preview = row.getByRole('button', { name: 'Preview risk link' });
+    await expect(select).toHaveValue('');
+    for (const area of ['Cash deposits', 'النقد', '']) {
+      await expect(preview).toBeDisabled();
+      const option = area ? await select.locator('option').filter({ hasText: area }).getAttribute('value') : '';
+      if (option === null) throw new Error('Missing risk');
+      await select.selectOption(option);
+      await preview.click();
+      const review = page.getByRole('region', { name: 'Exact planning preview' });
+      await expect(review).toContainText('result revision 0');
+      if (area) await expect(review).toContainText(area);
+      const submit = review.getByRole('button', { name: 'Confirm reviewed planning action' });
+      await expect(submit).toBeDisabled();
+      await review.getByRole('checkbox').check();
+      await submit.click();
+      await expect(page.getByRole('region', { name: 'Verified planning receipt' })).toContainText('LINK_PROCEDURE_RISK');
+      await page.reload();
+      await expect(select).toHaveValue(option);
+      if (area === 'Cash deposits') {
+        for (const width of [390, 1440]) {
+          await page.setViewportSize({ width, height: 1000 });
+          await expect(row).toBeVisible();
+          expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+          for (const control of [select, preview]) {
+            const bounds = await control.boundingBox();
+            if (!bounds) throw new Error('Risk link control missing');
+            expect(bounds.x).toBeGreaterThanOrEqual(0);
+            expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+          }
+          await page.getByRole('region', { name: 'Procedure risk links' }).screenshot({ path: info.outputPath('link-' + width + '.png') });
+        }
+      }
+    }
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});
