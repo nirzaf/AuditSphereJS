@@ -10,6 +10,7 @@ import { allocateReceipt, billingCommandReceipt, issueCreditNote, recordReceipt 
 import { requestAllocationReversal, reviewAllocationReversal } from './allocation-reversals.js';
 import { reviewInvoicePaymentTerms, submitInvoicePaymentTerms } from './invoice-payment-terms.js';
 import { invoiceWorkbench, invoiceWorkspace } from './invoice-workspace.js';
+import { receivablesAgingExport, receivablesAgingView } from './receivables-aging.js';
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The source routes declare {id:guid}; any other segment matches no route. */
@@ -20,6 +21,7 @@ const guid = (value: string) => {
 
 type UiRequest = { headers: Record<string, string | string[] | undefined>; staffActor?: StaffSessionActor };
 type UiReply = { header(name: string, value: string): UiReply };
+type UiRawReply = { code(status: number): UiRawReply; header(name: string, value: string): UiRawReply; send(body: string): unknown };
 
 const actorOf = (request: UiRequest): StaffSessionActor => {
   if (!request.staffActor) throw new UiError(401, 'session.unavailable', 'Sign in again.');
@@ -90,6 +92,34 @@ export class FinanceUiController {
     const actor = actorOf(request);
     const invoiceId = guid(id);
     return read(request, actor, () => invoiceWorkspace(actor, invoiceId, query));
+  }
+
+  /** Source GET /finance/receivables-aging: the first asOf value, as the source endpoint reads it. */
+  @Get('finance/receivables-aging')
+  async receivablesAging(@Req() request: UiRequest, @Query('asOf') asOf: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    return read(request, actor, () => receivablesAgingView(actor, asOf));
+  }
+
+  /** Source POST /finance/receivables-aging/export: a CSV file; scope.denied answers 403 and any other refusal 400. */
+  @Post('finance/receivables-aging/export')
+  @HttpCode(200)
+  async receivablesAgingExport(@Req() request: UiRequest, @Body() body: unknown, @Res() reply: UiRawReply) {
+    const actor = actorOf(request);
+    let file: Awaited<ReturnType<typeof receivablesAgingExport>>;
+    try {
+      file = await receivablesAgingExport(actor, body);
+    } catch (error) {
+      if (error instanceof BillingRefusal) throw new UiError(error.code === 'scope.denied' ? 403 : 400, error.code, error.message);
+      throw error;
+    }
+    await stillSignedIn(request, actor);
+    return reply.code(200).header('cache-control', 'no-store')
+      .header('content-type', 'text/csv; charset=utf-8')
+      .header('content-disposition', `attachment; filename="${file.fileName}"`)
+      .header('x-receivables-as-of', file.asOfDate)
+      .send(file.csv);
   }
 
   @Post('finance/profile')

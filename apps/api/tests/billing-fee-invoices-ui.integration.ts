@@ -526,6 +526,67 @@ test('finance issues, reviews, posts and sends the advance invoice of an accepte
     // Workbench reads need firm-wide finance authority; a client-scoped grant is not enough.
     await assert.rejects(server.invoiceWorkbench(actor(colleague)), refused('scope.denied'));
 
+    // Firm receivables ageing reads every posted firm invoice as of a UTC date, with exact settlement figures.
+    const today = new Date().toISOString().slice(0, 10);
+    const clientRow = await db.client.findUniqueOrThrow({ where: { id: clientId }, select: { legalName: true, name: true } });
+    const legalName = clientRow.legalName ?? clientRow.name;
+    const engagementRow = agreement.engagementId ? await db.engagement.findUniqueOrThrow({ where: { id: agreement.engagementId } }) : null;
+    const engagementName = engagementRow?.serviceRoute && engagementRow.periodStart && engagementRow.periodEnd
+      ? `${engagementRow.serviceRoute} · ${engagementRow.periodStart.toISOString().slice(0, 10)}–${engagementRow.periodEnd.toISOString().slice(0, 10)}` : null;
+    const outstanding = total.minus(35).toFixed(6);
+    const aging = await ok(await get(`finance/receivables-aging?asOf=${today}`));
+    assert.equal(aging.asOfDate, today);
+    assert.match(aging.dateBasis, /^UTC invoice posting/);
+    assert.match(aging.bucketPolicy, /Currency totals are never combined\.$/);
+    assert.deepEqual(aging.rows, [{
+      invoiceId, clientId, legalClientName: legalName, engagementId: agreement.engagementId, engagementName, invoiceType: 'ADVANCE', invoiceNumber: number,
+      dueDate: '2027-03-31', originalAmount: total.toFixed(6), appliedReceipts: '40.000000', reversedReceipts: '15.000000', appliedCredits: '10.000000', outstanding,
+      daysOverdue: 0, bucket: 'CURRENT_NOT_YET_DUE', currency: 'QAR', paymentTermsStatus: 'APPROVED',
+      financeRecipients: ['Mona Saleh <mona@gulf.example>', 'Noor Haddad <noor@gulf.example>'],
+    }]);
+    const subtotalOf = (key: Record<string, unknown>) => ({ ...key, currency: 'QAR', invoiceCount: 1, originalAmount: total.toFixed(6), appliedReceipts: '40.000000',
+      reversedReceipts: '15.000000', appliedCredits: '10.000000', outstanding });
+    assert.deepEqual(aging.clientCurrencySubtotals, [subtotalOf({ clientId, legalClientName: legalName, engagementId: null, engagementName: null })]);
+    assert.deepEqual(aging.engagementCurrencySubtotals, agreement.engagementId
+      ? [subtotalOf({ clientId, legalClientName: legalName, engagementId: agreement.engagementId, engagementName })] : []);
+    assert.deepEqual(aging.currencySubtotals, [subtotalOf({ clientId: null, legalClientName: null, engagementId: null, engagementName: null })]);
+    // Days overdue use calendar dates; the buckets follow the source policy.
+    const later = await server.receivablesAging(financeManager, '2027-04-15');
+    assert.deepEqual([later.rows[0].daysOverdue, later.rows[0].bucket], [15, 'OVERDUE_1_30']);
+    assert.deepEqual([server.agingBucket('2027-03-31', '2027-07-01', later.rows[0].outstanding), server.agingBucket(null, '2027-07-01', later.rows[0].outstanding),
+      server.agingBucket('2027-03-31', '2027-05-30', later.rows[0].outstanding), server.agingBucket('2027-03-31', '2027-06-29', later.rows[0].outstanding),
+      server.daysOverdue('2027-03-31', '2027-03-30'), server.daysOverdue(null, '2027-03-30')],
+      ['OVERDUE_OVER_90', 'UNDATED_REVIEW_REQUIRED', 'OVERDUE_31_60', 'OVERDUE_61_90', 0, null]);
+    // Before the invoice was posted there is nothing to age.
+    const before = await server.receivablesAging(financeManager, '2026-01-01');
+    assert.deepEqual([before.rows, before.clientCurrencySubtotals, before.engagementCurrencySubtotals, before.currencySubtotals], [[], [], [], []]);
+    await failure(await get('finance/receivables-aging?asOf=2026-02-30'), 400, 'finance.as-of-invalid');
+    for (const asOf of [undefined, '', 'nope', '2026-1-01', '2026-13-01', '0000-01-01', '2026-01-01T00:00:00Z', 20260101])
+      assert.equal(server.parseAsOfDate(asOf), null, String(asOf));
+    assert.equal(server.parseAsOfDate(['2026-01-01', 'nope']), '2026-01-01');
+    await assert.rejects(server.receivablesAging(financeManager, '9999-12-31'), refused('finance.as-of-invalid'));
+    await assert.rejects(server.receivablesAgingView(financeManager, 'nope'), refused('finance.as-of-invalid'));
+    // Ageing needs firm-wide finance authority; a client-scoped grant is not enough.
+    await assert.rejects(server.receivablesAging(actor(colleague), today), refused('scope.denied'));
+    // The CSV export carries the rows and every subtotal, with the report date in a header.
+    const exported = await post('finance/receivables-aging/export', { asOfDate: today });
+    assert.equal(exported.status, 200, await exported.clone().text());
+    assert.deepEqual([exported.headers.get('content-type'), exported.headers.get('content-disposition'), exported.headers.get('x-receivables-as-of'), exported.headers.get('cache-control')],
+      ['text/csv; charset=utf-8', `attachment; filename="firm-receivables-aging-${today}.csv"`, today, 'no-store']);
+    const csv = (await exported.text()).split('\r\n');
+    assert.equal(csv.length, (agreement.engagementId ? 5 : 4) + 1);
+    assert.equal(csv.at(-1), '');
+    assert.match(csv[0], /^As of date,Invoice ID,Legal client,/);
+    assert.equal(csv[1], [`"${today}"`, `"${invoiceId}"`, `"${legalName}"`, `"${clientId}"`, `"${engagementName ?? ''}"`, `"${agreement.engagementId ?? ''}"`, '"ADVANCE"',
+      `"${number}"`, '"2027-03-31"', total.toFixed(6), '40.000000', '15.000000', '10.000000', outstanding, '"0"', '"CURRENT_NOT_YET_DUE"', '"QAR"', '"APPROVED"',
+      '"Mona Saleh <mona@gulf.example>; Noor Haddad <noor@gulf.example>"'].join(','));
+    assert.match(csv[2], /^"[^"]+","CLIENT CURRENCY TOTAL",/);
+    assert.match(csv.at(-2)!, new RegExp(`^"${today}","CURRENCY TOTAL","","","","","","","",${total.toFixed(6).replace('.', '\\.')},`));
+    await failure(await post('finance/receivables-aging/export', { asOfDate: '2026/01/01' }), 400, 'finance.as-of-invalid');
+    await failure(await post('finance/receivables-aging/export', { asOfDate: today }, false), 403, 'csrf.invalid');
+    await assert.rejects(server.receivablesAgingExport(actor(colleague), { asOfDate: today }), refused('scope.denied'));
+    await assert.rejects(server.receivablesAgingExport(financeManager, { asOfDate: 20260101 }), refused('finance.as-of-invalid'));
+
     // The billing record is protected history.
     await assert.rejects(db.billingInvoice.update({ where: { id: invoiceId }, data: { status: 'DRAFT' } }));
     await assert.rejects(db.billingInvoice.update({ where: { id: invoiceId }, data: { total: '1' } }));
