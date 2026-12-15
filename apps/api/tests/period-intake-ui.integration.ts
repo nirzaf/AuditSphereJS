@@ -869,6 +869,66 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       assert.equal(await db.auditEvent.count({ where: { action: 'LEDGER_PROOF_APPROVED', engagementId } }), 1);
       assert.equal(await db.auditEvent.count({ where: { action: 'LEDGER_PROOF_COMPLETED', engagementId } }), 2);
       await assert.rejects(db.clientLedgerProofReview.delete({ where: { proofId: balancedId } }));
+      const journalServer = await listen();
+      const journalRoot = journalServer.origin + '/api/ui/datasets/' + sourceId + '/journal-drafts';
+      const manage = await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ADJUSTMENT_MANAGE' } });
+      const post = await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ADJUSTMENT_POST', userId: reviewerId } });
+      try {
+        const inPlanning = await ok(await read(journalRoot));
+        assert.equal(inPlanning.canCreate, false);
+        await db.engagement.update({ where: { id: engagementId }, data: { state: 'FIELDWORK_EXECUTION', version: { increment: 1 } } });
+        const context = await ok(await read(journalRoot));
+        assert.equal(context.canCreate, true);
+        assert.equal(context.datasetId, sourceId);
+        assert.equal((await ok(await read(journalRoot.replace(sourceId, second)))).canCreate, false);
+        assert.equal((await ok(await read(journalRoot, reviewer))).canCreate, false);
+        const entry = { requestId: randomUUID(), reviewBasis: context.reviewBasis, journalNumber: 'AJ-001',
+          purpose: 'REPORTING_ADJUSTMENT', origin: 'AUDIT_PROPOSED', reason: 'Reconcile cash', evidenceReference: 'AJ-100',
+          lines: [{ accountCode: '001', debit: '10.000001', credit: '0' }, { accountCode: '002', debit: '0', credit: '10.000001' }] };
+        const previewEntry = (extra = {}) => write(journalRoot + '/preview', { ...entry, reviewed: false, ...extra });
+        assert.equal((await previewEntry({ reviewBasis: inPlanning.reviewBasis })).status, 409);
+        for (const invalid of [{ accountCode: 'firm-account' }, { debit: '1e1' }, { debit: '-10' },
+          { debit: '10.0000001' }, { credit: '1' }, { debit: '10' }]) {
+          const bad = { lines: [{ ...entry.lines[0], ...invalid }, entry.lines[1]] };
+          const refused = (await ok(await previewEntry(bad))).value;
+          assert.equal(refused.canProceed, false);
+          assert.equal(refused.errors.length, 1);
+          assert.equal((await write(journalRoot, { ...entry, ...bad })).status, 400);
+        }
+        assert.equal((await write(journalRoot, entry, reviewer)).status, 403);
+        assert.equal((await write(journalRoot, { ...entry, reviewed: false })).status, 400);
+        const planned = (await ok(await previewEntry())).value;
+        assert.equal(planned.totalDebit, '10.000001');
+        assert.equal(planned.totalCredit, '10.000001');
+        const receipt = journalRoot + '/receipts/' + entry.requestId + '?requestHash=' + planned.requestHash;
+        assert.deepEqual(await ok(await read(receipt)), { found: false, receipt: null });
+        const race = await Promise.all([write(journalRoot, entry).then(ok), write(journalRoot, entry).then(ok)]);
+        assert.deepEqual(race[0], race[1]);
+        assert.deepEqual(await ok(await read(receipt)), { found: true, receipt: race[0].value });
+        assert.deepEqual(await ok(await read(receipt, reviewer)), { found: false, receipt: null });
+        assert.equal((await read(receipt.replace(planned.requestHash, '0'.repeat(64)))).status, 409);
+        assert.equal((await write(journalRoot, { ...entry, reason: 'Different reason' })).status, 409);
+        const journalId = race[0].value.journalId;
+        const journalList = journalServer.origin + '/api/ui/accounting/journals';
+        const journalUrl = journalList + '/' + journalId;
+        assert.equal((await ok(await read(journalList, reviewer)))[0].id, journalId);
+        const review = await ok(await read(journalUrl + '/workspace', reviewer));
+        assert.equal(review.history[0].id, race[0].value.id);
+        assert.equal(review.revision, 1);
+        assert.equal(review.totalDebit, '10.000001');
+        assert.equal((await read(journalUrl + '/workspace?historyPage=2')).status, 400);
+        assert.equal((await read(journalUrl + '/history/' + randomUUID())).status, 403);
+        const history = await ok(await read(journalUrl + '/history/' + race[0].value.id, reviewer));
+        assert.deepEqual(history.after.lines, planned.lines);
+        assert.equal(history.before.status, 'NOT_CREATED');
+        const retained = await db.periodJournalCreation.findUniqueOrThrow({ where: { journalId } });
+        assert.deepEqual(retained.originalLines, planned.lines);
+        assert.equal(retained.decisionId, accepted);
+        assert.equal(await db.adjustmentJournal.count({ where: { engagementId, status: 'DRAFT' } }), 1);
+        await assert.rejects(db.periodJournalCreation.delete({ where: { journalId } }));
+        const { postAdjustmentJournal } = await import('@auditsphere/server');
+        await assert.rejects(postAdjustmentJournal(reviewerId, engagementId, journalId, { expectedVersion: 1 }), /source-bound/);
+      } finally { await journalServer.application.close(); }
       if (process.env['RUN_INTAKE_BROWSER'] === '1') {
         await ok(await create('2027'));
         // Give the browser scenario its own upload budget without changing production rate limits.
@@ -894,6 +954,8 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       assert.equal((await ok(await read(evidencePage('completeness')))).items[0].status, 'REJECTED');
       assert.equal((await ok(await read(evidencePage('completeness') + '?page=2'))).items.length, 0);
       // Revoke after enqueue. The real worker role must re-evaluate the preparer's grants.
+      await db.roleGrant.updateMany({ where: { id: { in: [manage.id, post.id] } }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+      assert.equal((await read(journalRoot.replace(journalServer.origin, proofServer.origin))).status, 403);
       const booked = await db.clientLedgerBatch.findFirstOrThrow({ where: { engagementId, bookId: localBook } });
       const lastPlan = await ok(await read(planUrl(booked.id, opening)));
       const pendingId = (await ok(await prepare(booked.id, opening, lastPlan.revision))).value;

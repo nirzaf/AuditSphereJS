@@ -308,6 +308,7 @@ model Engagement {
 }
 
 model User {
+  periodJournalCreations PeriodJournalCreation[]
   layoutsPrepared StatementLayout[] @relation("LayoutAuthor")
   layoutsPublished StatementLayout[] @relation("LayoutPublisher")
   layoutReceipts StatementLayoutReceipt[]
@@ -1333,6 +1334,8 @@ model ReviewNote {
 /// A client audit adjustment. Drafts are editable; a posted journal is immutable and is corrected
 /// only by a reversal journal. This is the client's book, never the firm's own ledger.
 model AdjustmentJournal {
+  periodSource PeriodJournalCreation?
+  @@unique([firmId, clientId, engagementId, id], map: "adjustment_scope_key")
   id                String                  @id @default(uuid()) @db.Uuid
   firmId            String                  @db.Uuid
   clientId          String                  @db.Uuid
@@ -3573,6 +3576,7 @@ model PeriodDatasetRow {
 
 /// Immutable reviewer receipt for an external trial balance. The period fixes basis and raw splits have no book.
 model PeriodSourceDecision {
+  journals PeriodJournalCreation[]
   mappings PeriodMapping[]
   @@unique([firmId, clientId, engagementId, id], map: "period_selection_scope_key")
   id                String   @id @default(uuid()) @db.Uuid
@@ -3946,4 +3950,33 @@ model StatementLayoutReceipt {
 
   @@unique([firmId, clientId, actorId, requestId], map: "statement_layout_request")
   @@unique([layoutVersionId, revision])
+}
+
+model PeriodJournalCreation {
+  id                 String @id @db.Uuid
+  firmId             String @db.Uuid
+  clientId           String @db.Uuid
+  engagementId       String @db.Uuid
+  journalId          String @unique @db.Uuid
+  decisionId         String @db.Uuid
+  actorId            String @db.Uuid
+  actorEpoch         String @db.VarChar(19)
+  requestId          String @db.Uuid
+  requestHash        String @db.Char(64)
+  reviewBasis        String @db.Char(64)
+  purpose            String @db.VarChar(40)
+  origin             String @db.VarChar(40)
+  reason             String @db.VarChar(4000)
+  evidenceReference  String @db.VarChar(2000)
+  supersedesId       String? @db.Uuid
+  supersedesRevision Int?
+  originalLines      Json
+  createdAt          DateTime @db.Timestamptz(6)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  journal AdjustmentJournal @relation(fields: [firmId, clientId, engagementId, journalId], references: [firmId, clientId, engagementId, id], onDelete: Restrict, onUpdate: NoAction, map: "period_journal_owner")
+  decision PeriodSourceDecision @relation(fields: [firmId, clientId, engagementId, decisionId], references: [firmId, clientId, engagementId, id], onDelete: Restrict, onUpdate: NoAction, map: "period_journal_decision")
+
+  @@unique([firmId, clientId, engagementId, journalId], map: "period_journal_scope_key")
+  @@unique([firmId, actorId, requestId])
+  @@index([decisionId])
 }

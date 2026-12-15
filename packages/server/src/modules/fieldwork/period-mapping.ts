@@ -9,9 +9,9 @@ import { Decimal6 } from '../../platform/decimal6.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { readableUiScope } from '../../platform/ui-scope.js';
-import { lockStaffSession, requireStaffSession } from '../../platform/staff-session-lock.js';
+import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import { accountingGeneration } from './period-acceptance.js';
-import { requireIntakeScope } from './period-ui.js';
+import { lockPeriodWork, requireIntakeScope } from './period-ui.js';
 import { allocationError, editorPage, mappingDigest, mappingPurpose, planMapping, readIntent, reviewedMapping, type Allocation } from './mapping-plan.js';
 
 type Tx = Prisma.TransactionClient;
@@ -120,7 +120,7 @@ export async function createPeriodMapping(actor: StaffSessionActor, datasetId: s
   const scope = await locate(db, actor, datasetId);
   const { firmId, clientId, engagementId } = scope;
   return db.$transaction(async tx => {
-    await lockMapping(tx, actor, scope);
+    await lockPeriodWork(tx, actor, scope);
     await requireIntakeScope(tx, actor, engagementId, true);
     const dataset = await tx.periodDataset.findFirstOrThrow({ where: { ...scope, id: datasetId },
       select: { period: true, book: true, decision: true, bookId: true, currency: true, normalizedDatasetDigest: true } });
@@ -179,16 +179,6 @@ export async function createPeriodMapping(actor: StaffSessionActor, datasetId: s
     await requireIntakeScope(tx, actor, engagementId, true);
     return { value: id };
   }, { timeout: 15000 });
-}
-
-async function lockMapping(tx: Tx, actor: StaffSessionActor, scope: Awaited<ReturnType<typeof locate>>) {
-  const { firmId, clientId, engagementId } = scope;
-  await tx.$queryRaw`SELECT id FROM "Firm" WHERE id = ${firmId}::uuid FOR SHARE`;
-  await tx.$queryRaw`SELECT id FROM "Client" WHERE id = ${clientId}::uuid AND "firmId" = ${firmId}::uuid FOR UPDATE`;
-  await tx.$queryRaw`SELECT id FROM "Engagement" WHERE id = ${engagementId}::uuid AND "firmId" = ${firmId}::uuid FOR UPDATE`;
-  await lockStaffSession(tx, actor);
-  await tx.$queryRaw`SELECT "userId" FROM "Membership" WHERE "userId" = ${actor.userId}::uuid AND "firmId" = ${firmId}::uuid FOR SHARE`;
-  await tx.$queryRaw`SELECT id FROM "RoleGrant" WHERE "userId" = ${actor.userId}::uuid AND "firmId" = ${firmId}::uuid AND "revokedAt" IS NULL FOR SHARE`;
 }
 
 async function approvalView(tx: Tx, actor: StaffSessionActor, mappingId: string) {
@@ -250,7 +240,7 @@ export async function approveMapping(actor: StaffSessionActor, id: string, body:
   if (!assent.success) throw stale();
   const { scope } = await approvalView(db, actor, id);
   return db.$transaction(async tx => {
-    await lockMapping(tx, actor, scope);
+    await lockPeriodWork(tx, actor, scope);
     const { value } = await approvalView(tx, actor, id);
     if (actor.userId === value.preparerId || !await hasCapability(tx, actor.userId, 'FIELDWORK_FINALIZE', scope)) throw denied();
     if (value.revision !== assent.data.revision || version !== undefined && value.version !== version) throw stale();
@@ -387,7 +377,7 @@ export async function submitMapping(actor: StaffSessionActor, id: string, body: 
   const intent = readIntent(parsed.data.intent);
   const { requestId } = intent;
   return db.$transaction(async tx => {
-    await lockMapping(tx, actor, scope);
+    await lockPeriodWork(tx, actor, scope);
     await requireIntakeScope(tx, actor, scope.engagementId, true);
     await mappingScope(tx, actor, id);
     // A request ID is unique per firm and author, including across different client locks.

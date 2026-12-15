@@ -16,7 +16,7 @@ import type { PaginationQuery } from '@auditsphere/contracts';
  * freezes posted journals and their lines.
  */
 const scopeOf = (engagement: { firmId: string; clientId: string; id: string }): Scope => ({ firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id });
-const adjustmentEditableStates = ['FIELDWORK_EXECUTION', 'MANAGERIAL_REVIEW'];
+export const adjustmentEditableStates = ['FIELDWORK_EXECUTION', 'MANAGERIAL_REVIEW'];
 function assertAdjustmentEditable(state: string) {
   if (!adjustmentEditableStates.includes(state)) throw new ConflictException('Client audit adjustments are frozen outside fieldwork and managerial review');
 }
@@ -73,8 +73,9 @@ export async function postAdjustmentJournal(actorId: string, engagementId: strin
     const engagement = await loadEngagement(tx, engagementId);
     await requireCapability(tx, actorId, 'ADJUSTMENT_POST', scopeOf(engagement));
     assertAdjustmentEditable(engagement.state);
-    const journal = await tx.adjustmentJournal.findFirst({ where: { id: journalId, engagementId, firmId: engagement.firmId, clientId: engagement.clientId }, include: { lines: true } });
+    const journal = await tx.adjustmentJournal.findFirst({ where: { id: journalId, engagementId, firmId: engagement.firmId, clientId: engagement.clientId }, include: { lines: true, periodSource: { select: { id: true } } } });
     if (!journal) throw new NotFoundException('Adjustment journal not found');
+    if (journal.periodSource) throw new ConflictException('Use the source-bound journal review workflow');
     if (journal.status !== 'DRAFT') throw new ConflictException('Only a draft adjustment can be posted');
     if (journal.createdBy === actorId) throw new ForbiddenException('The preparer cannot post their own adjustment');
     const totals = lineTotals(journal.lines);
@@ -126,7 +127,7 @@ export async function adjustedBalances(actorId: string, engagementId: string) {
   const [rows, journals] = await Promise.all([
     db.publishedBalanceRow.findMany({ where: { publicationId: publication.id }, orderBy: { position: 'asc' } }),
     db.adjustmentJournal.findMany({
-      where: { engagementId, status: { in: ['POSTED', 'REVERSED'] } },
+      where: { engagementId, periodSource: null, status: { in: ['POSTED', 'REVERSED'] } },
       orderBy: [{ createdAt: 'asc' }, { reference: 'asc' }],
       select: { reference: true, lines: { select: { fsli: true, debit: true, credit: true } } },
     }),

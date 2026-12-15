@@ -268,3 +268,7 @@ Handoff recheck on 2026-12-15 confirmed source master `cc146bdf4ff9c03e74a6d7a5c
 ## 2026-12-15 · Adjustment reversal correction
 
 [Hosted run 49557760994](https://github.com/nirzaf/AuditSphereJS/actions/runs/49557760994) passed all ten jobs and verified both assets for ccc3057dbb6ee4c40d60de2985f8e7abb3cb362a. [C11](../evidence/C11/handoff.md) corrects the balance projection after reversal and retains both references. The inventory is unchanged. Next bind client adjustments to an exact accepted source before plan selection and finalization.
+
+## 2026-12-15 · Exact-source journal drafts
+
+[Hosted run 49558728058](https://github.com/nirzaf/AuditSphereJS/actions/runs/49558728058) passed all ten jobs and verified both assets for 182e2a700923bd6f58bfdb44971c58acb054b8f4. [C11](../evidence/C11/handoff.md) adds the draft context, preview, save, receipt, queue, workspace and creation history, bringing the inventory to 230 HTTP candidates across 970 rows. Next implement immutable revision history for journal edits, submission, return, independent posting and source reflection before finalizing plans.

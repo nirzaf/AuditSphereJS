@@ -60,6 +60,16 @@ export async function createReportingPeriod(actor: StaffSessionActor, clientId: 
   });
 }
 
+export async function lockPeriodWork(tx: Tx, actor: StaffSessionActor, scope: IntakeScope) {
+  const { firmId, clientId, engagementId } = scope;
+  await tx.$queryRaw`SELECT id FROM "Firm" WHERE id = ${firmId}::uuid FOR SHARE`;
+  await tx.$queryRaw`SELECT id FROM "Client" WHERE id = ${clientId}::uuid AND "firmId" = ${firmId}::uuid FOR UPDATE`;
+  await tx.$queryRaw`SELECT id FROM "Engagement" WHERE id = ${engagementId}::uuid AND "firmId" = ${firmId}::uuid FOR UPDATE`;
+  await lockStaffSession(tx, actor);
+  await tx.$queryRaw`SELECT "userId" FROM "Membership" WHERE "userId" = ${actor.userId}::uuid AND "firmId" = ${firmId}::uuid FOR SHARE`;
+  await tx.$queryRaw`SELECT id FROM "RoleGrant" WHERE "userId" = ${actor.userId}::uuid AND "firmId" = ${firmId}::uuid AND "revokedAt" IS NULL FOR SHARE`;
+}
+
 export async function requireIntakeScope(tx: Tx, actor: StaffSessionActor, id: string, writing: boolean, kind = 'trial-balance'): Promise<IntakeScope> {
   if (writing) await requireStaffSession(tx, actor);
   const membership = await tx.membership.findFirst({

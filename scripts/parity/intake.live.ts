@@ -300,5 +300,65 @@ test('Compare intake and recover a reviewed import in both Angular builds', asyn
   await expect(editor.getByRole('region', { name: 'Retained statement layout result' })).toContainText(layoutRequest);
   await editor.getByRole('button', { name: 'Acknowledge exact retained result' }).click();
   await expect(editor.getByLabel('Label', { exact: true }).first()).toHaveValue('Current cash assets');
+  const datasetId = process.env['INTAKE_ACCEPTED_TB'];
+  for (const { page } of pages) {
+    await page.goto(`${origin}/ui/app/accounting/sources/${datasetId}/journal-draft`);
+    const sourceContext = page.getByRole('region', { name: 'Journal creation source context' });
+    await expect(sourceContext).toContainText('2025-01-01 to 2025-12-31');
+    const form = page.getByRole('region', { name: 'New journal editor' });
+    await form.getByLabel('Journal number').fill('AJ-LIVE');
+    await form.getByLabel('New journal rationale').fill('Cash reclassification');
+    await form.getByLabel('New journal evidence reference').fill('AJ-201');
+    await form.getByLabel('New account 1').fill('001');
+    await form.getByLabel('New account 2').fill('002');
+    await form.getByLabel('New debit 1').fill('5.000001');
+    await form.getByLabel('New credit 2').fill('5.000000');
+    const preview = form.getByRole('button', { name: 'Preview new journal' });
+    await preview.click();
+    const panel = page.getByRole('region', { name: 'New journal creation review' });
+    await expect(panel).toContainText('Unbalanced journal cannot be posted.');
+    await form.getByLabel('New credit 2').fill('5.000001');
+    await preview.click();
+    await expect(panel).toContainText('debit 5.000001 · credit 5.000001 QAR');
+    await expect(panel.getByRole('button', { name: 'Create reviewed journal draft' })).toBeDisabled();
+    await page.mouse.move(0, 0);
+    await page.evaluate(() => document.fonts.ready.then(() => true));
+  }
+  await compareLedger('New journal creation review', 'journal-preview');
+  await editor.getByRole('checkbox', { name: /I reviewed the exact source/ }).check();
+  let createdJournal = '';
+  await editor.route(`${origin}/api/ui/datasets/${datasetId}/journal-drafts`, async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    const response = await route.fetch();
+    expect(response.status()).toBe(200);
+    createdJournal = (await response.json()).value.journalId;
+    await route.abort();
+  }, { times: 1 });
+  await editor.getByRole('button', { name: 'Create reviewed journal draft' }).click();
+  const reconcile = editor.getByRole('button', { name: 'Check persisted creation receipt' });
+  await expect(reconcile).toBeEnabled();
+  expect(createdJournal).toBeTruthy();
+  await editor.reload();
+  await reconcile.click();
+  const savedJournal = editor.getByRole('region', { name: 'Retained journal creation' });
+  await expect(savedJournal).toContainText('AJ-201');
+  await editor.getByRole('button', { name: 'Acknowledge retained creation receipt' }).click();
+  await expect(savedJournal.getByRole('link', { name: 'Open created journal draft' })).toHaveAttribute('href',
+    new RegExp('/accounting/journals/' + createdJournal + '$'));
+  await savedJournal.getByRole('link', { name: 'Open created journal draft' }).click();
+  await reference.page.goto(origin + '/ui/app/accounting/journals');
+  await reference.page.getByRole('row').filter({ hasText: 'AJ-LIVE' }).getByRole('link', { name: 'Open journal' }).click();
+  for (const { page } of pages) {
+    await expect(page.getByRole('region', { name: 'Exact journal context' })).toContainText('AJ-LIVE');
+    await expect(page.getByRole('region', { name: 'Current journal lines' })).toContainText('5.000001');
+    await page.getByRole('button', { name: /Inspect retained revision/ }).click();
+    const evidence = page.getByRole('region', { name: 'Retained journal revision evidence' });
+    await expect(evidence).toContainText('Before creation');
+    await expect(evidence).toContainText('Cash reclassification · AJ-201');
+    await expect(evidence).toContainText('5.000001');
+    await page.mouse.move(0, 0);
+    await page.evaluate(() => document.fonts.ready.then(() => true));
+  }
+  await compareLedger('Retained journal revision evidence', 'journal-history');
   await context.close();
 });

@@ -31,11 +31,13 @@ const externalLedger = path => /^\/api\/ui\/engagements\/\{id\}\/general-ledger(
 const periodEvidence = path => path === '/api/ui/accounting/clients/{id}/books' ||
   /^\/api\/ui\/accounting\/periods\/\{id\}\/evidence\/(period-references|books|trial-balances|general-ledgers|completeness)$/.test(path);
 const ledgerProof = path => /^\/api\/ui\/(gl-sources\/\{id\}\/completeness(?:\/plan)?|gl-completeness\/\{id\}(?:\/review)?)$/.test(path);
+const periodJournal = path => path.startsWith('/api/ui/datasets/{id}/journal-drafts') ||
+  ['/api/ui/accounting/journals', '/api/ui/accounting/journals/{id}/workspace', '/api/ui/accounting/journals/{id}/history/{eventId}'].includes(path);
 const periodMapping = path => path.startsWith('/api/ui/accounting/clients/{clientId}/statement-layouts') ||
   /^\/api\/ui\/accounting\/mappings\/\{id\}\/(?:approve|approval|editor|draft|draft-preview|draft-receipts\/\{requestId\})$/.test(path) ||
   ['/api/ui/accounting/mappings', '/api/ui/accounting/mappings/{id}', '/api/ui/datasets/{id}/mapping-memory', '/api/ui/datasets/{id}/draft-mapping'].includes(path);
 function suite(path) {
-  if (periodMapping(path) || ledgerProof(path)) return 'period-intake';
+  if (periodJournal(path) || periodMapping(path) || ledgerProof(path)) return 'period-intake';
   if (periodEvidence(path)) return 'period-intake';
   if (externalLedger(path) || path === '/api/ui/gl-sources/{id}/acceptance') return 'period-intake';
   if (clientChart(path)) return 'period-intake';
@@ -73,6 +75,7 @@ function evidence(path, method) {
     return 'Partial - docs/evidence/C07/handoff.md and docs/evidence/T064/handoff.md';
   if (path === '/api/ui/engagements/{id}/onboarding-readiness') return 'Partial - docs/evidence/C07/handoff.md and apps/api/tests/engagement-letter-terms-ui.integration.ts';
   if (path === '/api/ui/engagements/{id}/activate') return 'Blocked activation only - docs/evidence/C07/handoff.md';
+  if (periodJournal(path)) return 'Partial - docs/evidence/C11/handoff.md';
   if (periodMapping(path)) return 'Partial - docs/evidence/C10/handoff.md';
   if (suite(path) === 'period-intake') return 'Partial - docs/evidence/C09/handoff.md';
   if (['fee-payments', 'billing-fee-invoices', 'proposal-dispatch'].includes(suite(path))) return 'Partial - docs/evidence/C07/handoff.md';
@@ -95,7 +98,8 @@ for (const [path, title] of sourceRoutes) {
       : path === 'app/practice/leads/:id' ? 'Review scripts/parity/acceptance.visual.ts'
       : ['app/engagements/:id', 'app/engagements/:id/activation'].includes(path) ? 'Review scripts/parity/activation.live.ts and docs/evidence/C07/handoff.md'
       : path === 'app/clients/:id' ? 'Review scripts/parity/activation.live.ts and docs/evidence/C04/handoff.md'
-      : ['app/accounting/clients/:clientId/statement-layouts', 'app/accounting/mappings', 'app/accounting/mappings/:id', 'app/accounting/mappings/:id/edit', 'app/accounting/mappings/:id/approval',
+      : ['app/accounting/sources/:id/journal-draft', 'app/accounting/journals', 'app/accounting/journals/:id',
+        'app/accounting/clients/:clientId/statement-layouts', 'app/accounting/mappings', 'app/accounting/mappings/:id', 'app/accounting/mappings/:id/edit', 'app/accounting/mappings/:id/approval',
         'app/engagements/:id/tb-intake', 'app/accounting/sources/:id/acceptance',
         'app/accounting/gl-sources/:id/completeness', 'app/engagements/:id/general-ledger', 'app/engagements/:id/general-ledger/upload', 'app/accounting/gl-sources/:id/acceptance'].includes(path) ? 'Review scripts/parity/intake.live.ts'
       : routes.has(path) ? 'Review rendered workflow' : 'No literal path found',
@@ -109,6 +113,8 @@ for (const [path, title] of sourceRoutes) {
       : path === 'app/engagements/:id/general-ledger/upload' ? 'Review, seal, replay and preview screenshots - docs/evidence/C09/handoff.md'
       : path === 'app/engagements/:id/tb-intake' ? 'Upload and source review - docs/evidence/C09/handoff.md'
       : ['app/accounting/sources/:id/acceptance', 'app/accounting/gl-sources/:id/acceptance'].includes(path) ? 'Receipt only - docs/evidence/C09/handoff.md'
+      : path === 'app/accounting/sources/:id/journal-draft' ? 'Draft preview and receipt recovery - docs/evidence/C11/handoff.md'
+      : ['app/accounting/journals', 'app/accounting/journals/:id'].includes(path) ? 'Queue and retained creation only - docs/evidence/C11/handoff.md'
       : path === 'app/accounting/clients/:clientId/statement-layouts' ? 'Draft edit and receipt recovery - docs/evidence/C10/handoff.md'
       : path === 'app/accounting/mappings' ? 'Scoped queue to version 2 - docs/evidence/C10/handoff.md'
       : path === 'app/accounting/mappings/:id' ? 'Prior comparison and report impact - docs/evidence/C10/handoff.md'

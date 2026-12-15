@@ -41,3 +41,7 @@ Review result: pending
 Open blockers: independent review of the card acceptance criteria.
 Next eligible task by dependency order: not assigned.
 Stop after this task; do not implement the next one without assignment.
+
+## 2026-12-15 · Accepted dataset binding
+
+[Source-bound adjustment drafts](../C11/handoff.md) retain original source account codes, exact lines and evidence. Migration 202612150034_period_journal ties the creation event to the approved period decision. No posted balances change on proposal. Full approval, plan and difference workflows remain incomplete.

@@ -140,10 +140,10 @@ HTTP	api/ui/accounting	POST	/api/ui/accounting/evidence/{kind}/{id}/actions		No 
 HTTP	api/ui/accounting	POST	/api/ui/accounting/evidence/{kind}/{id}/preview		No literal handler found	Unverified
 HTTP	api/ui/accounting	GET	/api/ui/accounting/evidence/{kind}/{id}/procedure-results		No literal handler found	Unverified
 HTTP	api/ui/accounting	GET	/api/ui/accounting/evidence/{kind}/{id}/receipts/{requestId}		No literal handler found	Unverified
-HTTP	api/ui/accounting	GET	/api/ui/accounting/journals		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/journals	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C11/handoff.md
 HTTP	api/ui/accounting	GET	/api/ui/accounting/journals/{id}		No literal handler found	Unverified
 HTTP	api/ui/accounting	POST	/api/ui/accounting/journals/{id}/actions		No literal handler found	Unverified
-HTTP	api/ui/accounting	GET	/api/ui/accounting/journals/{id}/history/{eventId}		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/journals/{id}/history/{eventId}	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C11/handoff.md
 HTTP	api/ui/accounting	POST	/api/ui/accounting/journals/{id}/instructions		No literal handler found	Unverified
 HTTP	api/ui/accounting	GET	/api/ui/accounting/journals/{id}/management		No literal handler found	Unverified
 HTTP	api/ui/accounting	POST	/api/ui/accounting/journals/{id}/management		No literal handler found	Unverified
@@ -153,7 +153,7 @@ HTTP	api/ui/accounting	POST	/api/ui/accounting/journals/{id}/post		No literal ha
 HTTP	api/ui/accounting	POST	/api/ui/accounting/journals/{id}/preview		No literal handler found	Unverified
 HTTP	api/ui/accounting	GET	/api/ui/accounting/journals/{id}/receipts/{requestId}		No literal handler found	Unverified
 HTTP	api/ui/accounting	POST	/api/ui/accounting/journals/{id}/source-reflection		No literal handler found	Unverified
-HTTP	api/ui/accounting	GET	/api/ui/accounting/journals/{id}/workspace		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/journals/{id}/workspace	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C11/handoff.md
 HTTP	api/ui/accounting	POST	/api/ui/accounting/journals/{id}/workspace/instructions		No literal handler found	Unverified
 HTTP	api/ui/accounting	GET	/api/ui/accounting/mappings	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
 HTTP	api/ui/accounting	GET	/api/ui/accounting/mappings/{id}	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
@@ -395,10 +395,10 @@ HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/adjustment-plans/preview		No lit
 HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/adjustment-plans/receipts/{requestId}		No literal handler found	Unverified
 HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/currency-review		No literal handler found	Unverified
 HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/draft-mapping	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
-HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/journal-drafts		No literal handler found	Unverified
-HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/journal-drafts		No literal handler found	Unverified
-HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/journal-drafts/preview		No literal handler found	Unverified
-HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/journal-drafts/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/journal-drafts	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C11/handoff.md
+HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/journal-drafts	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C11/handoff.md
+HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/journal-drafts/preview	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C11/handoff.md
+HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/journal-drafts/receipts/{requestId}	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C11/handoff.md
 HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/mapping-memory	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
 HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/source	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C09/handoff.md
 HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/source/acceptance	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C09/handoff.md
@@ -905,7 +905,7 @@ Angular	Currency remeasurement	GET	app/accounting/remeasurement	apps/ui/src/app/
 Angular	General ledger completeness	GET	app/accounting/gl-sources/:id/completeness	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Approved review region - docs/evidence/C09/handoff.md
 Angular	General ledger source acceptance	GET	app/accounting/gl-sources/:id/acceptance	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Receipt only - docs/evidence/C09/handoff.md
 Angular	Source acceptance	GET	app/accounting/sources/:id/acceptance	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Receipt only - docs/evidence/C09/handoff.md
-Angular	Prepare journal	GET	app/accounting/sources/:id/journal-draft	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Prepare journal	GET	app/accounting/sources/:id/journal-draft	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Draft preview and receipt recovery - docs/evidence/C11/handoff.md
 Angular	Accounting evidence	GET	app/accounting/evidence	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Prepare valuation	GET	app/accounting/reconciliations/:id/prepare/:kind	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Reconciliation evidence	GET	app/accounting/reconciliations/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
@@ -921,8 +921,8 @@ Angular	Accounting mapping	GET	app/accounting/mappings/:id	apps/ui/src/app/app.r
 Angular	Accounting period	GET	app/accounting/periods/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Mappings	GET	app/accounting/mappings	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Scoped queue to version 2 - docs/evidence/C10/handoff.md
 Angular	Journal management evidence	GET	app/accounting/journals/:id/management	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Adjustment journal	GET	app/accounting/journals/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Adjustment journals	GET	app/accounting/journals	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Adjustment journal	GET	app/accounting/journals/:id	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Queue and retained creation only - docs/evidence/C11/handoff.md
+Angular	Adjustment journals	GET	app/accounting/journals	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Queue and retained creation only - docs/evidence/C11/handoff.md
 Angular	Prepare adjustment plan	GET	app/accounting/sources/:id/adjustment-plan	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Finalize adjustment plan	GET	app/accounting/adjustment-plans/:id/finalize	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Adjustment plan eligibility	GET	app/accounting/adjustment-plans/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified

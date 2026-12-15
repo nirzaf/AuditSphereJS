@@ -75,3 +75,7 @@ The two Angular builds opened the second version from the queue and displayed th
 ## 2026-12-15 · Statement layout editing
 
 Both builds opened the validated second version and displayed the explicit predecessor. The author could edit the label, could not publish independently and had to review before saving. The target recovered the exact retained request after a lost acknowledgement and reload. See [C10](../C10/handoff.md) for the tested regions and verification limits.
+
+## 2026-12-15 · Journal creation
+
+[C11](../C11/handoff.md) records both UI builds exercising imbalance correction, exact totals, queue navigation and history. Target recovery after losing a successful creation response reopened the exact journal. No Angular changes or provider operations.
