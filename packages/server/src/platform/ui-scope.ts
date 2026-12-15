@@ -29,10 +29,10 @@ export type UiEngagement = {
 };
 export type UiScope = { engagements: UiEngagement[]; validUntil: Date | null };
 
-export async function readableUiScope(actor: StaffSessionActor, capability: Capability = 'ENGAGEMENT_READ', at = new Date(), clientId?: string): Promise<UiScope | null> {
+export async function readableUiScope(actor: StaffSessionActor, capability: Capability = 'ENGAGEMENT_READ', at = new Date(), clientId?: string, client: AuthClient = db): Promise<UiScope | null> {
   const [identity, memberships, grants] = await Promise.all([
-    db.user.findUnique({ where: { id: actor.userId }, select: { active: true, role: true } }),
-    db.membership.findMany({
+    client.user.findUnique({ where: { id: actor.userId }, select: { active: true, role: true } }),
+    client.membership.findMany({
       where: { userId: actor.userId, firmId: actor.firmId, ...(clientId ? { clientId } : {}) },
       select: {
         role: true,
@@ -44,7 +44,7 @@ export async function readableUiScope(actor: StaffSessionActor, capability: Capa
         },
       },
     }),
-    activeGrants(db, actor.userId, capability, at),
+    activeGrants(client, actor.userId, capability, at),
   ]);
   if (!identity?.active) return null;
   let validUntil: Date | null = null;

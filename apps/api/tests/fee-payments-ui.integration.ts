@@ -497,7 +497,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       // Keep the event loop free to serve the same Nest application to the pinned Playwright CLI.
       await new Promise<void>((done, reject) => {
         const child = spawn(process.execPath, ['scripts/run-node-test-tool.mjs', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
-          env: { ...process.env, ACTIVATION_FIXTURE_ORIGIN: origin, ACTIVATION_FIXTURE_ID: engagementId }, stdio: 'inherit',
+          env: { ...process.env, ACTIVATION_FIXTURE_ORIGIN: origin, ACTIVATION_FIXTURE_ID: engagementId, ACTIVATION_CLIENT_ID: clientId }, stdio: 'inherit',
         });
         child.once('error', reject);
         child.once('exit', code => code === 0 ? done() : reject(new Error('Activation browser verification failed')));
@@ -563,7 +563,22 @@ test('finance records partial and full fee milestone payments with a voucher for
     const reversal = (await ok(await post(`finance/allocations/${allocation.id}/reversals`, {
       amount: '0.01', reference: 'Recall 42', reason: 'Payment recalled by the bank', expectedRevision: 0, reviewed: true,
     }))).value;
+    // Offboarding reads the current allocated balance, never the historical PAID flag.
+    const assess = async () => ok(await get(`clients/${clientId}/offboarding-readiness`));
+    const cashPending = await assess();
+    assert.equal(cashPending.sections[1].items[2].count, 0);
+    assert.equal(cashPending.sections[2].items[0].count, 1);
+    assert.match(cashPending.sections[2].items[0].detail, /PLANNED 1 .*PAID 1/);
     await server.reviewAllocationReversal(actor(checker), reversal, { approve: true, reason: 'Bank recall confirmed', reviewed: true });
+    const cashRecalled = await assess();
+    assert.notEqual(cashRecalled.readinessDigest, cashPending.readinessDigest);
+    assert.equal(cashRecalled.sections[1].items[2].detail, 'QAR 1 receipt(s), 0.01 unapplied');
+    assert.equal(cashRecalled.sections[2].items[0].count, 2);
+    assert.match(cashRecalled.sections[2].items[0].detail, /INVOICED 1 \(0\.01 owner-calculated outstanding/);
+    await failure(await post(`clients/${clientId}/offboarding-closeout`, {
+      requestKey: randomUUID(), dispositionNotes: 'Before the recall', expectedRevision: cashPending.archiveRevision,
+      expectedReadinessDigest: cashPending.readinessDigest, acknowledgedActionItems: [],
+    }), 409, 'generation.stale');
     await db.user.update({ where: { id: fixtureUser }, data: { role: 'APPROVER' } });
     assert.deepEqual(await db.portalMembership.findUnique({ where: { id: current.id } }), current);
     await assert.rejects(server.assertPortalUploadAllowed(liaison.id, engagementId), deniedUpload);

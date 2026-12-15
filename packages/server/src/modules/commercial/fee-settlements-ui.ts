@@ -171,30 +171,35 @@ async function settlementMilestones(tx: Prisma.TransactionClient, agreement: Agr
 /** GET /finance/fee-agreements/{id} (source FeeSettlementWorkspaceQuery.GetAsync): one agreement's finance workspace. */
 export async function feeSettlementWorkspace(actor: StaffSessionActor, agreementId: string): Promise<FeeAgreementWorkspace> {
   const scope = await financeScope(actor);
-  const view = await db.$transaction(async tx => {
-    const agreement = await tx.engagementFeeAgreement.findFirst({
-      where: { firmId: actor.firmId, id: agreementId, ...(scope.firmWide ? {} : { practiceClientId: { in: scope.clientIds } }) },
-      include: { milestones: { orderBy: [{ kind: 'asc' }, { id: 'asc' }], take: 3 } },
-    });
-    if (!agreement || !(await clientFinance(actor, agreement.practiceClientId, tx))) throw unavailable();
-    const client = await tx.client.findFirst({ where: { firmId: actor.firmId, id: agreement.practiceClientId }, select: { name: true, legalName: true } });
-    if (!client) throw unavailable();
-    if (agreement.engagementId !== null && !(await tx.engagement.findFirst({
-      where: { firmId: actor.firmId, id: agreement.engagementId, clientId: agreement.practiceClientId }, select: { id: true },
-    }))) throw reconciliation();
-    if (agreement.milestones.length !== 2 || !['ADVANCE', 'BALANCE'].every(kind => agreement.milestones.filter(m => m.kind === kind).length === 1) ||
-        agreement.currency.trim() === '') throw reconciliation();
-
-    const { items, orphanAdvanceInvoice } = await settlementMilestones(tx, agreement);
-    let preparation: AdvanceInvoicePreparation = await advancePreparation(tx, agreement, items.find(item => item.kind === 'ADVANCE')?.invoiceStatus ?? null);
-    if (orphanAdvanceInvoice) preparation = { state: 'BLOCKED', message: ORPHAN_ADVANCE_MESSAGE, reconciliationRequired: true };
-    return {
-      proposalId: agreement.proposalId, agreementId: agreement.id, clientId: agreement.practiceClientId, engagementId: agreement.engagementId,
-      fee: agreement.agreedFee.toFixed(6), currency: agreement.currency, advancePercent: agreement.advancePercent.toFixed(4),
-      canCreate: false, canFinance: true, releaseRecorded: false, creationBlockers: [], milestones: items, engagements: [],
-      advancePreparation: preparation, clientName: client.legalName ?? client.name,
-    } satisfies FeeAgreementWorkspace;
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  const view = await db.$transaction(tx => feeSettlementSnapshot(tx, actor, agreementId, scope),
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   if (!(await clientFinance(actor, view.clientId))) throw unavailable();
   return view;
+}
+
+/** Reuse the exact invoice reconciliation inside a larger client assessment snapshot. */
+export async function feeSettlementSnapshot(tx: Prisma.TransactionClient, actor: StaffSessionActor, agreementId: string,
+  scope: FinanceScope): Promise<FeeAgreementWorkspace & { clientId: string; agreementId: string }> {
+  const agreement = await tx.engagementFeeAgreement.findFirst({
+    where: { firmId: actor.firmId, id: agreementId, ...(scope.firmWide ? {} : { practiceClientId: { in: scope.clientIds } }) },
+    include: { milestones: { orderBy: [{ kind: 'asc' }, { id: 'asc' }], take: 3 } },
+  });
+  if (!agreement || !(await clientFinance(actor, agreement.practiceClientId, tx))) throw unavailable();
+  const client = await tx.client.findFirst({ where: { firmId: actor.firmId, id: agreement.practiceClientId }, select: { name: true, legalName: true } });
+  if (!client) throw unavailable();
+  if (agreement.engagementId !== null && !(await tx.engagement.findFirst({
+    where: { firmId: actor.firmId, id: agreement.engagementId, clientId: agreement.practiceClientId }, select: { id: true },
+  }))) throw reconciliation();
+  if (agreement.milestones.length !== 2 || !['ADVANCE', 'BALANCE'].every(kind => agreement.milestones.filter(m => m.kind === kind).length === 1) ||
+      agreement.currency.trim() === '') throw reconciliation();
+
+  const { items, orphanAdvanceInvoice } = await settlementMilestones(tx, agreement);
+  let preparation: AdvanceInvoicePreparation = await advancePreparation(tx, agreement, items.find(item => item.kind === 'ADVANCE')?.invoiceStatus ?? null);
+  if (orphanAdvanceInvoice) preparation = { state: 'BLOCKED', message: ORPHAN_ADVANCE_MESSAGE, reconciliationRequired: true };
+  return {
+    proposalId: agreement.proposalId, agreementId: agreement.id, clientId: agreement.practiceClientId, engagementId: agreement.engagementId,
+    fee: agreement.agreedFee.toFixed(6), currency: agreement.currency, advancePercent: agreement.advancePercent.toFixed(4),
+    canCreate: false, canFinance: true, releaseRecorded: false, creationBlockers: [], milestones: items, engagements: [],
+    advancePreparation: preparation, clientName: client.legalName ?? client.name,
+  } satisfies FeeAgreementWorkspace;
 }

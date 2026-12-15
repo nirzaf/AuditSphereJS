@@ -323,9 +323,9 @@ HTTP	api/ui/clients	GET	/api/ui/clients/{id}/engagement-creation/receipts/{reque
 HTTP	api/ui/clients	POST	/api/ui/clients/{id}/engagements		No literal handler found	Unverified
 HTTP	api/ui/clients	GET	/api/ui/clients/{id}/hierarchy	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/clients	GET	/api/ui/clients/{id}/hierarchy-pages	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/clients	POST	/api/ui/clients/{id}/offboarding-closeout		No literal handler found	Unverified
-HTTP	api/ui/clients	POST	/api/ui/clients/{id}/offboarding-closeout/recovery		No literal handler found	Unverified
-HTTP	api/ui/clients	GET	/api/ui/clients/{id}/offboarding-readiness		No literal handler found	Unverified
+HTTP	api/ui/clients	POST	/api/ui/clients/{id}/offboarding-closeout	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-archive-ui.integration.ts	Partial - docs/evidence/C04/handoff.md
+HTTP	api/ui/clients	POST	/api/ui/clients/{id}/offboarding-closeout/recovery	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-archive-ui.integration.ts	Partial - docs/evidence/C04/handoff.md
+HTTP	api/ui/clients	GET	/api/ui/clients/{id}/offboarding-readiness	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-archive-ui.integration.ts	Partial - docs/evidence/C04/handoff.md
 HTTP	api/ui/clients	GET	/api/ui/clients/{id}/profile-maintenance	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/clients	POST	/api/ui/clients/{id}/profile-maintenance	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/clients	POST	/api/ui/clients/{id}/profile-maintenance/preview	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
@@ -966,6 +966,6 @@ Angular	Prepare specialist schedule	GET	app/engagements/:id/specialists/new	apps
 Angular	Engagement	GET	app/engagements/:id	apps/ui/src/app/app.routes.ts	Review scripts/parity/activation.live.ts and docs/evidence/C07/handoff.md	Readiness panel only - docs/evidence/C07/handoff.md
 Angular	Create blocked engagement	GET	app/clients/:id/engagements/new	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Add client contact	GET	app/clients/:id/contacts/new	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Client profile	GET	app/clients/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Client profile	GET	app/clients/:id	apps/ui/src/app/app.routes.ts	Review scripts/parity/activation.live.ts and docs/evidence/C04/handoff.md	Offboarding review only - docs/evidence/C04/handoff.md
 Angular	Portfolio	GET	app	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular		GET		apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified

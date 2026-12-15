@@ -15,3 +15,7 @@ The directory endpoint now returns an explicit client/contact projection with IS
 ## 2026-12-15 · Firm and engagement scope
 
 The CRM directory now limits nested contacts and profiles to the authorized client for scoped readers. The firm-wide manager retains the organizational tree. Client creation verifies the parent belongs to the same firm. Profile and parent changes check the target, in addition to checking the engagement used to enter the workspace. [T053](../T053/handoff.md) describes the shared code and fixtures. `bun --bun run verify:task -- T052` exited 0 with one PostgreSQL 18.6 integration test in 86.36 seconds. No migration or external action.
+
+## 2026-12-15 · Offboarding extension
+
+[Client offboarding](../C04/handoff.md) adds a separate retained review on the client profile. `bun --bun run verify:task -- T052` passed the build and the PostgreSQL commercial CRM regression, 1/1 in 132.66 s. The client archive and fee-payment tests cover the extension, including browser recovery. Missing evidence sources are described in C04.

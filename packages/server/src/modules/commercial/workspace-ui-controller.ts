@@ -9,6 +9,8 @@ import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
 import { clientWorkspace, engagementWorkspace } from './workspace-ui.js';
 import type { ClientWorkspaceQuery } from './workspace-ui.js';
 import { annualRenewals } from './renewals-ui.js';
+import { clientOffboardingReadiness } from './client-offboarding-readiness.js';
+import { offboardingReview } from './client-offboarding-closeout.js';
 import { setClientArchiveState } from './client-archive-ui.js';
 import {
   contactMaintenanceState, executeContactMaintenance, executeProfileMaintenance, lookupContactMaintenance, lookupProfileMaintenance,
@@ -927,6 +929,32 @@ export class WorkspaceUiController {
   async acceptanceContinuance(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
     reply.header('cache-control', 'no-store');
     await startClientAcceptanceContinuance(request.staffActor!, guid(id), body);
+  }
+
+  @Get('clients/:id/offboarding-readiness')
+  async offboardingReadiness(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await clientOffboardingReadiness(request.staffActor!, guid(id));
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
+  }
+
+  @Post('clients/:id/offboarding-closeout')
+  @HttpCode(200)
+  async recordOffboarding(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const result = await offboardingReview(request.staffActor!, guid(id), body, false);
+    await staffStillSignedIn(request, request.staffActor!);
+    return result;
+  }
+
+  @Post('clients/:id/offboarding-closeout/recovery')
+  @HttpCode(200)
+  async recoverOffboarding(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const result = await offboardingReview(request.staffActor!, guid(id), body, true);
+    await staffStillSignedIn(request, request.staffActor!);
+    return result;
   }
 
   @Put('clients/:id/archive-state')

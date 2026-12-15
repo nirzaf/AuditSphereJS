@@ -11,14 +11,14 @@ import { PostgreSqlContainer } from '@testcontainers/postgresql';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
-test('client archive state is fenced by revision, reversible and recorded as append-only history', { timeout: 120_000 }, async () => {
+test('client archive state is fenced by revision, reversible and recorded as append-only history', { timeout: process.platform === 'win32' ? 360_000 : 120_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_archive').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
   try {
     const uri = container.getConnectionUri();
     const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-archive-token', AUTH_PROVIDER: 'development' };
-    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 45_000, stdio: 'pipe' });
+    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
     const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController, updateClientProfile } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
@@ -75,6 +75,57 @@ test('client archive state is fenced by revision, reversible and recorded as app
     assert.equal(before.lastArchivedAt, null);
     assert.equal((await page(beta)).canManageArchive, false, 'an engagement-scoped preparation grant cannot archive the client');
 
+    const readiness = (id: string) => get(`${origin}/api/ui/clients/${id}/offboarding-readiness`);
+    const endpoint = (id: string) => `${origin}/api/ui/clients/${id}/offboarding-closeout`;
+    assert.equal((await readiness(beta)).status, 403);
+    assert.equal((await readiness(foreign)).status, 403);
+    const response = await readiness(alpha);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const view = await response.json();
+    assert.equal(view.archiveRevision, '0');
+    assert.equal(view.overallState, 'ACTION_REQUIRED');
+    assert.match(view.readinessDigest, /^[a-f0-9]{64}$/);
+    assert.equal((await (await readiness(alpha)).json()).readinessDigest, view.readinessDigest);
+    assert.deepEqual(view.sections[0].items[0], {
+      key: 'OPEN_ENGAGEMENTS', state: 'ACTION_REQUIRED', label: 'Engagements not closed', count: 1, detail: 'Draft 1',
+    });
+    for (const section of view.sections.slice(1)) {
+      assert.equal(section.ownerRoute, null);
+      for (const item of section.items) assert.deepEqual([item.state, item.count], ['UNKNOWN', null]);
+    }
+    const request = { requestKey: randomUUID(), dispositionNotes: '  Needs finance review.  ', expectedRevision: '0',
+      expectedReadinessDigest: view.readinessDigest, acknowledgedActionItems: ['OPEN_ENGAGEMENTS'], archiveClientOnCloseout: false };
+    const review = (body: unknown) => post(endpoint(alpha), body);
+    const recover = (body: unknown) => post(endpoint(alpha) + '/recovery', body);
+    assert.equal((await post(endpoint(alpha), request, false)).status, 403);
+    assert.equal((await post(endpoint(beta), request)).status, 403);
+    assert.equal((await post(endpoint(foreign), request)).status, 403);
+    assert.equal((await recover(request)).status, 409, 'absence alone is not proof');
+    assert.equal((await review({ ...request, archiveClientOnCloseout: true })).status, 409);
+    assert.equal((await review({ ...request, expectedReadinessDigest: '0'.repeat(64) })).status, 409);
+    for (const patch of [{ dispositionNotes: '  ' }, { requestKey: 'no' }, { acknowledgedActionItems: ['OPEN_TASKS'] },
+      { acknowledgedActionItems: ['OPEN_ENGAGEMENTS', 'OPEN_ENGAGEMENTS'] }])
+      assert.equal((await review({ ...request, ...patch })).status, 400);
+    assert.equal(await db.clientOffboardingRecord.count(), 0);
+
+    const reviews = await Promise.all([review(request), review(request)]);
+    assert.deepEqual(reviews.map(r => r.status), [200, 200]);
+    const receipt = await reviews[0]!.json();
+    assert.deepEqual(await reviews[1]!.json(), receipt);
+    assert.equal(receipt.status, 'BLOCKED_DECISION');
+    assert.equal(receipt.dispositionNotes, 'Needs finance review.');
+    assert.equal(receipt.decidedByUserId, fixtureUser);
+    assert.equal(receipt.readinessDigest, view.readinessDigest);
+    assert.equal(await db.clientOffboardingRecord.count(), 1);
+    assert.equal(await db.clientLifecycleEvent.count(), 0);
+    assert.deepEqual(await page(alpha), before);
+    assert.equal((await review({ ...request, dispositionNotes: 'Different' })).status, 409);
+    assert.equal((await recover({ ...request, acknowledgedActionItems: [] })).status, 409);
+    await assert.rejects(db.clientOffboardingRecord.update({ where: { id: receipt.recordId }, data: { dispositionNotes: 'Edited' } }));
+    await assert.rejects(db.clientOffboardingRecord.delete({ where: { id: receipt.recordId } }));
+    const obsolete = { ...request, requestKey: randomUUID() };
+
     assert.equal((await put(alpha, { isArchived: true, expectedRevision: '0' }, false)).status, 403, 'archiving needs the XSRF token');
     for (const bad of [{ isArchived: 'yes', expectedRevision: '0' }, { isArchived: true, expectedRevision: 0 }, { isArchived: true, expectedRevision: '-1' }, { isArchived: true }]) {
       const response = await put(alpha, bad);
@@ -94,6 +145,17 @@ test('client archive state is fenced by revision, reversible and recorded as app
     assert.equal(state.isArchived, true);
     assert.equal(state.revision, '1');
     assert.ok(Number.isFinite(Date.parse(state.lastArchivedAt)));
+    assert.equal((await review(obsolete)).status, 409);
+    assert.deepEqual(await (await review(request)).json(), receipt);
+    const committed = await (await recover(request)).json();
+    assert.equal(committed.outcome, 'COMMITTED_RECEIPT');
+    assert.equal(committed.currentArchiveRevision, '1');
+    assert.deepEqual(committed.receipt, receipt);
+    const absent = await (await recover(obsolete)).json();
+    assert.equal(absent.outcome, 'SUPERSEDED_WITHOUT_COMMIT');
+    assert.equal(absent.receipt, null);
+    assert.equal(absent.currentArchiveRevision, '1');
+    assert.equal(await db.clientOffboardingRecord.count(), 1);
     const after = await page(alpha);
     assert.equal(after.isArchived, true);
     assert.equal(after.status, 'ARCHIVED');

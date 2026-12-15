@@ -25,6 +25,7 @@ const sourceRoutes = inventoryRows(read('docs/parity/source/routes.tsv'),
 validateAreas(operations, summary.operationsByArea);
 // Point reviewers to the focused tests. Execution results belong to the dated handoff.
 function suite(path) {
+  if (path.startsWith('/api/ui/clients/{id}/offboarding-')) return 'client-archive';
   if (path === '/api/ui/engagements/{id}/onboarding-readiness' || path.startsWith('/api/ui/engagements/{id}/activat') ||
       ['/api/ui/fee-agreements/{id}/advance-payment', '/api/ui/fee-agreements/{id}/engagement'].includes(path)) return 'fee-payments';
   if (path.startsWith('/api/ui/clients/{id}/engagement-creation')) return 'engagement-creation';
@@ -39,6 +40,7 @@ function suite(path) {
 }
 // A dated scenario is narrower than a full endpoint contract. Avoid turning presence into a pass.
 function evidence(path, method) {
+  if (suite(path) === 'client-archive') return 'Partial - docs/evidence/C04/handoff.md';
   if (method === 'POST' && ['/api/ui/clients/{id}/engagement-creation', '/api/ui/engagements/{id}/activation-review'].includes(path))
     return 'Partial - docs/evidence/C07/handoff.md and docs/evidence/T064/handoff.md';
   if (path === '/api/ui/engagements/{id}/onboarding-readiness') return 'Partial - docs/evidence/C07/handoff.md and apps/api/tests/engagement-letter-terms-ui.integration.ts';
@@ -62,10 +64,12 @@ for (const [path, title] of sourceRoutes) {
   matrix.push(['Angular', title, 'GET', path, routes.has(path) ? 'apps/ui/src/app/app.routes.ts' : '',
     ['app/clients/:id/assessment', 'app/practice/leads/:id'].includes(path) ? 'Review scripts/parity/acceptance.visual.ts'
       : ['app/engagements/:id', 'app/engagements/:id/activation'].includes(path) ? 'Review scripts/parity/activation.live.ts and docs/evidence/C07/handoff.md'
+      : path === 'app/clients/:id' ? 'Review scripts/parity/activation.live.ts and docs/evidence/C04/handoff.md'
       : routes.has(path) ? 'Review rendered workflow' : 'No literal path found',
     path === 'app/engagements/:id/activation' ? 'Live review and recovery - docs/evidence/C07/handoff.md'
       : path === 'app/engagements/:id' ? 'Readiness panel only - docs/evidence/C07/handoff.md'
       : ['app/clients/:id/assessment', 'app/practice/leads/:id'].includes(path) ? 'Fixture screenshots - docs/evidence/C06/handoff.md'
+      : path === 'app/clients/:id' ? 'Offboarding review only - docs/evidence/C04/handoff.md'
       : 'Unverified'].join('\t'));
 }
 const output = 'docs/parity/matrix.tsv';

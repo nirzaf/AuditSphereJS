@@ -1,3 +1,4 @@
+import { jsonText } from '../../platform/dotnet-json.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
@@ -89,24 +90,6 @@ export function g29(fixed6: string): string {
   const trimmed = fraction.replace(/0+$/, '');
   if (whole === '0' && /^0{5}[1-9]$/.test(fraction)) return `${fraction[5]}E-06`;
   return trimmed ? `${whole}.${trimmed}` : whole;
-}
-
-/** System.Text.Json's default encoder: ASCII only, with HTML-sensitive characters escaped. */
-function jsonText(value: string): string {
-  let out = '"';
-  for (const ch of value) {
-    const code = ch.codePointAt(0)!;
-    if (ch === '\\') out += '\\\\';
-    else if (ch === '\n') out += '\\n';
-    else if (ch === '\r') out += '\\r';
-    else if (ch === '\t') out += '\\t';
-    else if (ch === '\b') out += '\\b';
-    else if (ch === '\f') out += '\\f';
-    else if (code < 0x20 || code > 0x7e || '"&\'+<>`'.includes(ch)) {
-      for (let i = 0; i < ch.length; i++) out += '\\u' + ch.charCodeAt(i).toString(16).toUpperCase().padStart(4, '0');
-    } else out += ch;
-  }
-  return out + '"';
 }
 
 export type ProposalRevisionInput = {

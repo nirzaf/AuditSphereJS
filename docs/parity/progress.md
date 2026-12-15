@@ -130,3 +130,8 @@ The [CRM check](../evidence/T053/handoff.md) exercises engagement and firm grant
 
 - [57ab41b](https://github.com/nirzaf/AuditSphereJS/actions/runs/49504005400) and [4d52560](https://github.com/nirzaf/AuditSphereJS/actions/runs/49504832989) passed all ten jobs, including the image build and web publication. The latter includes `fbb6f1c` and the static parity check.
 - [Upgrade and restore](../evidence/C26/handoff.md) verified migrations 108 to 111 on PostgreSQL 18.6, replay, grants for four tables and restore of the original synthetic records into a second database. The remaining deployment and .NET migration work stays open.
+
+## 2026-12-15 · C04 client offboarding
+
+- [d2643b1](https://github.com/nirzaf/AuditSphereJS/actions/runs/49506224308) passed all ten jobs on main, including web publication. The local upgrade rehearsal now covers 112 migrations and five privilege checks.
+- [Offboarding evidence](../evidence/C04/handoff.md) covers three source HTTP operations, the blocked review, concurrent replay, recovery, one-cent payment reversal and two Chromium widths. The matrix now has 143 matching literal HTTP patterns out of 862 source operations and 108 Angular routes. Missing task, PBC, time, access and retention evidence remains unknown.

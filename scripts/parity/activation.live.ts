@@ -95,5 +95,45 @@ test('Partner compares the review, activates and recovers a lost confirmation', 
   await page.getByRole('button', { name: 'Acknowledge activation result' }).click();
   expect(decisionId).toBeTruthy();
   await expect(page.getByRole('region', { name: 'Retained activation evidence' })).toContainText(decisionId!, { timeout: 20_000 });
+  const clientId = process.env['ACTIVATION_CLIENT_ID'];
+  if (!clientId) throw new Error('Local client required');
+  for (const browserPage of pages) {
+    await browserPage.goto(`${origin}/ui/app/clients/${clientId}`);
+    await browserPage.getByRole('button', { name: 'Check offboarding readiness' }).click({ timeout: 20_000 });
+    await expect(browserPage.getByRole('region', { name: 'Record a blocked review' })).toBeVisible({ timeout: 20_000 });
+    await browserPage.evaluate(() => document.fonts.ready.then(() => true));
+  }
+  for (const width of [390, 1440]) {
+    const images = [];
+    for (const [index, browserPage] of pages.entries()) {
+      await browserPage.setViewportSize({ width, height: 3000 });
+      const panel = browserPage.getByRole('region', { name: 'Offboarding readiness' });
+      await panel.evaluate(element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      const assessment = panel.getByRole('status');
+      await expect(assessment).toContainText('Assessed');
+      const path = info.outputPath(`offboarding-${index ? 'target' : 'source'}-${width}.png`);
+      // Independently fetched snapshots have distinct UTC timestamps. Mask only the live status line.
+      images.push(await panel.screenshot({ path, animations: 'disabled', caret: 'hide', mask: [assessment] }));
+    }
+    expect.soft(images[0].equals(images[1]), `offboarding at ${width}px`).toBe(true);
+  }
+  const review = page.getByRole('region', { name: 'Record a blocked review' });
+  const notes = review.getByRole('textbox');
+  const disposition = 'Awaiting independent records and finance review.';
+  await notes.fill(disposition);
+  const closeout = `${origin}/api/ui/clients/${clientId}/offboarding-closeout`;
+  await page.route(closeout, async route => {
+    const response = await route.fetch();
+    expect(response.status()).toBe(200);
+    expect((await response.json()).status).toBe('BLOCKED_DECISION');
+    return route.abort('connectionfailed');
+  }, { times: 1 });
+  await review.getByRole('button', { name: 'Record blocked review' }).click();
+  await expect(review.getByRole('button', { name: 'Check original review outcome' })).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: 'Check offboarding readiness' }).click();
+  await notes.fill(disposition);
+  await review.getByRole('button', { name: 'Check original review outcome' }).click();
+  await expect(review.getByRole('status')).toContainText('BLOCKED_DECISION', { timeout: 15_000 });
   await context.close();
 });
