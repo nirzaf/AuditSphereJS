@@ -37,3 +37,8 @@ export function cashLineage(schedules: Pick<Schedules, 'cashAccountCodes' | 'cas
   const resolved = movements.filter(m => m.resolved).length;
   return { movements, unexplained, resolved, passed: resolved === movements.length && unexplained === 0 };
 }
+
+export function cashReviewIntentHash(decision: 'APPROVED' | 'RETURNED', reason: string, linkDigest: string, previousId: string | null) {
+  return dotnetJsonHash({ Version: 'cash-flow-source-review-intent.v2', Decision: decision, Reason: reason,
+    LinkDigest: linkDigest, ExpectedPreviousReviewId: previousId });
+}

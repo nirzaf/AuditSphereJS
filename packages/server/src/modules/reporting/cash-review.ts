@@ -8,14 +8,15 @@ import type { StaffSessionActor as Actor } from '../../platform/staff-session.js
 import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { lockPeriodWork, requireIntakeScope, selectedPackageLedger } from '../fieldwork/public.js';
+import { cashReviewIntentHash } from './cash-lineage.js';
 import { invalidPackage, readPackageRequest } from './package-request.js';
 
 type Tx = Prisma.TransactionClient;
 const denied = () => new UiError(403, 'scope.denied');
 const stale = () => new UiError(409, 'revision.stale', 'Reload the source links and latest decision before reviewing.');
 const input = z.strictObject({ requestId: z.uuid().toLowerCase().refine(v => v !== '00000000-0000-0000-0000-000000000000'),
-  decision: z.enum(['APPROVED', 'RETURNED']), reason: z.string().trim().max(2000).refine(v => !v.includes('\0')).nullish(),
-  expectedLinkDigest: z.string().regex(/^[a-f\d]{64}$/i).toLowerCase(), expectedPreviousReviewId: z.uuid().toLowerCase().nullable() });
+  decision: z.string().trim().toUpperCase().pipe(z.enum(['APPROVED', 'RETURNED'])), reason: z.string().trim().max(2000).refine(v => !v.includes('\0')).nullish(),
+  expectedLinkDigest: z.string().trim().regex(/^[a-f\d]{64}$/i).toLowerCase(), expectedPreviousReviewId: z.uuid().toLowerCase().nullable() });
 
 async function inspect(tx: Tx, actor: Actor, id: string, writing: boolean) {
   if (!actor.staff) throw denied();
@@ -69,13 +70,17 @@ export async function decideCashReview(actor: Actor, packageId: string, body: un
     throw invalidPackage('Identify the reviewed links and latest decision. Give a reason for returning a draft.');
   const { requestId, decision, expectedPreviousReviewId: previousId, expectedLinkDigest: linkDigest } = parsed.data;
   const reason = parsed.data.reason ?? '';
-  const requestHash = dotnetJsonHash({ packageId, decision, reason, previousId, linkDigest });
+  const requestHash = cashReviewIntentHash(decision, reason, linkDigest, previousId);
   const actorId = actor.userId;
   return db.$transaction(async tx => {
     const { scope, view, complete, canReview, sequence } = await inspect(tx, actor, packageId, true);
-    const prior = await tx.packageCashReview.findUnique({ where: { actorId_requestId: { actorId, requestId } } });
+    const prior = await tx.packageCashReview.findUnique({ where: { packageId_requestId: { packageId, requestId } } });
     if (prior) {
-      if (prior.packageId !== packageId || prior.requestHash !== requestHash) throw new UiError(409, 'idempotency.conflict');
+      // Migration 042 stored a JS-specific digest. Retain exact replay without rewriting prior decisions.
+      const legacy = dotnetJsonHash({ packageId, decision, reason, previousId, linkDigest });
+      if (prior.actorId !== actorId || prior.previousId !== previousId ||
+        (prior.requestHash !== requestHash && prior.requestHash !== legacy))
+        throw new UiError(409, 'idempotency.conflict');
       return { value: prior.id };
     }
     if (!canReview) throw invalidPackage('Independent review of current accepted source links is required.');

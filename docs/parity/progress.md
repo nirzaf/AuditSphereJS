@@ -304,3 +304,7 @@ On 2b9be7a, added accepted general ledger allocations, cash event reconciliation
 ## 2026-12-15 · C10 cash review browser states
 
 On a2ef8ec, extended the live intake fixture to retain unlinked coverage and compare pending and returned cash source reviews. All 52 screenshot pairs matched across 390 and 1440 px against the shared test API. See docs/evidence/C10/handoff.md for limitations.
+
+## 2026-12-15 · C10 independent cash decisions
+
+On 86e9f28, corrected a reproduced cross-reviewer request collision and added recovery of prior JS receipts. Independent browser decisions and the PostgreSQL upgrade rehearsal passed. [C10 evidence](../evidence/C10/handoff.md) records the 58 screenshot pairs, replay checks and outstanding digest work.

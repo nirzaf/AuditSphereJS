@@ -574,3 +574,68 @@ test('Compare exact adjustment plan selection, recovery and finalization', async
   await compareLedger('Cash-flow source review', 'package-cash-returned');
   await context.close();
 });
+
+// The parent runs this phase separately with the same development sign-in and a different package preparer.
+if (process.env['INTAKE_CASH_PACKAGE']) test('Independent cash review and replay', async ({ browser }, info) => {
+  const origin = process.env['PLAN_FIXTURE_ORIGIN'];
+  const source = process.env['AUDITSPHERE_REFERENCE_BUILD'];
+  const id = process.env['INTAKE_CASH_PACKAGE'];
+  if (!origin || !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) || !source || !id) throw new Error('Local review fixture required');
+  const context = await browser.newContext({ reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
+  const endpoint = origin + '/api/ui/accounting/packages/' + id + '/cash-flow-source-review';
+  const review = (page: Page) => page.getByRole('region', { name: 'Cash-flow source review' });
+  const submit = (page: Page) => review(page).getByRole('button', { name: 'Record source decision' });
+  const decide = async (page: Page, status: number) => {
+    const result = page.waitForResponse(r => r.url() === endpoint && r.request().method() === 'POST');
+    await submit(page).click();
+    const response = await result;
+    expect(response.status()).toBe(status);
+    return response.request().postDataJSON();
+  };
+  try {
+    expect((await context.request.get(origin + '/auth/sign-in', { maxRedirects: 0 })).status()).toBe(302);
+    const pages: { page: Page }[] = [];
+    for (const root of [resolve(source), resolve('dist/ui/browser')]) {
+      const page = await context.newPage();
+      await serveBuild(page, root, origin);
+      await page.goto(origin + '/ui/app/accounting/packages/' + id);
+      await expect(submit(page)).toBeEnabled();
+      await page.evaluate(() => document.fonts.ready.then(() => true));
+      pages.push({ page });
+    }
+    const [{ page: reference }, { page: target }] = pages;
+    const compare = compareRegions(pages, info);
+    await compare('Cash-flow source review', 'independent-ready');
+    const approved = 'Approved by an independent reviewer against the current accepted general ledger.';
+    // Lose only the acknowledgement after the API commits. Reload must retain the exact original request.
+    let original: unknown;
+    await target.route(endpoint, async route => {
+      original = route.request().postDataJSON();
+      expect((await route.fetch()).status()).toBe(200);
+      await route.abort();
+    }, { times: 1 });
+    await submit(target).click();
+    await expect(review(target)).toContainText(approved);
+    await target.reload();
+    await expect(review(target)).toContainText(approved);
+    expect(await decide(target, 200)).toEqual(original);
+    await expect(review(target).locator('tbody tr')).toHaveCount(1);
+    // The reference tab still has the original decision fence. Its stale approval must not append another row.
+    await decide(reference, 409);
+    await expect(review(reference)).toContainText(approved);
+    await compare('Cash-flow source review', 'independent-approved');
+    await review(target).getByRole('combobox', { name: 'Decision' }).selectOption('RETURNED');
+    await decide(target, 400);
+    await expect(review(target).locator('tbody tr')).toHaveCount(1);
+    await review(target).getByRole('textbox', { name: 'Reason' }).fill('Reconcile the receipt');
+    await decide(target, 200);
+    for (const { page } of pages) {
+      await page.reload();
+      await expect(review(page)).toContainText('Not approved for the current accepted general ledger.');
+      await expect(review(page).locator('tbody tr')).toHaveCount(2);
+      await expect(review(page).locator('tbody tr').first()).toContainText('Reconcile the receipt');
+      await page.evaluate(() => document.fonts.ready.then(() => true));
+    }
+    await compare('Cash-flow source review', 'independent-returned');
+  } finally { await context.close(); }
+});

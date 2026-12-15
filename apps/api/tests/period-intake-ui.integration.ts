@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
@@ -878,6 +878,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       await assert.rejects(db.clientLedgerProofReview.delete({ where: { proofId: balancedId } }));
       let revokedRequest: object;
       let reviewedPackageId: string;
+      let independentPackageId: string | undefined;
       const journalServer = await listen();
       const journalRoot = journalServer.origin + '/api/ui/datasets/' + sourceId + '/journal-drafts';
       const manage = await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ADJUSTMENT_MANAGE' } });
@@ -1211,7 +1212,8 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         const cashLeg = schedule.lines.find((l: { accountCode: string }) => l.accountCode === '001');
         const rejectedOp = (await ok(await queuePackage(link(cashLeg.lineId)))).value;
         const missingOp = (await ok(await queuePackage(link(randomUUID())))).value;
-        processPackages(3);
+        const legacyOp = (await ok(await queuePackage({ ...link(counterpart.lineId), templateVersion: 'legacy' }))).value;
+        processPackages(4);
         for (const failed of [rejectedOp, missingOp]) {
           const result = await ok(await read(poll.replace(op, failed)));
           assert.equal(result.status, 'DEAD_LETTER');
@@ -1238,6 +1240,16 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         assert.equal((await decide({ ...approveCash, expectedLinkDigest: 'f'.repeat(64) })).status, 409);
         const decisions = await Promise.all([decide(approveCash).then(ok), decide(approveCash).then(ok)]);
         assert.deepEqual(decisions[0], decisions[1]);
+        assert.deepEqual(await ok(await decide({ ...approveCash, decision: ' approved ', reason: '  ',
+          expectedLinkDigest: ' ' + current.linkDigest.toUpperCase() + ' ' })), decisions[0]);
+        const competing = await db.roleGrant.create({ data: { ...grant, engagementId, userId: secondReviewer, capability: 'ADJUSTMENT_POST' } });
+        try {
+          const competingIntent = { ...approveCash, decision: 'RETURNED', reason: 'Conflicting review', expectedPreviousReviewId: decisions[0].value };
+          assert.equal((await ok(await read(reviewUrl, otherReviewer))).canReview, true);
+          assert.equal((await decide(competingIntent, otherReviewer)).status, 409);
+        } finally {
+          await db.roleGrant.update({ where: { id: competing.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+        }
         assert.equal((await ok(await read(reviewUrl))).approved, true);
         assert.equal((await decide({ ...approveCash, reason: 'changed' })).status, 409);
         assert.equal((await decide({ ...approveCash, requestId: randomUUID() })).status, 409);
@@ -1250,6 +1262,34 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         assert.deepEqual(await ok(await decide(approveCash)), decisions[0]);
         await assert.rejects(db.packageCashReview.delete({ where: { id: cashReturn.value } }));
         await assert.rejects(db.packageCashLineage.delete({ where: { packageId: linkedStatus.packageId } }));
+        // Simulate a retained 042 receipt. The same request identifier on a different package is independent.
+        const legacyPackage = (await ok(await read(poll.replace(op, legacyOp)))).packageId;
+        const legacyUrl = reviewPath(legacyPackage);
+        const legacyDigest = (await ok(await read(legacyUrl, reviewer))).linkDigest;
+        const legacyHash = createHash('sha256').update(JSON.stringify({ packageId: legacyPackage, decision: 'APPROVED',
+          reason: '', previousId: null, linkDigest: legacyDigest })).digest('hex');
+        const legacyReceipt = await db.packageCashReview.create({ data: { id: randomUUID(), actorId: reviewerId, packageId: legacyPackage,
+          requestId: approveCash.requestId, requestHash: legacyHash, sequence: 1, decision: 'APPROVED', reason: '', linkDigest: legacyDigest } });
+        const recover = (previous: string | null) => fetch(legacyUrl, { method: 'POST', headers: { ...reviewer, 'content-type': 'application/json' },
+          body: JSON.stringify({ ...approveCash, expectedLinkDigest: legacyDigest, expectedPreviousReviewId: previous }) });
+        assert.deepEqual(await ok(await recover(null)), { value: legacyReceipt.id });
+        assert.equal((await recover(legacyReceipt.id)).status, 409);
+        assert.equal(await db.packageCashReview.count({ where: { packageId: legacyPackage } }), 1);
+        if (process.env['RUN_INTAKE_BROWSER'] === '1') {
+          // Build as a distinct fixture staff member so the normal development sign-in can review it.
+          const prepare = await db.roleGrant.create({ data: { ...grant, engagementId, userId: reviewerId, capability: 'ADJUSTMENT_MANAGE' } });
+          try {
+            const operation = await ok(await queuePackage(link(counterpart.lineId), reviewer));
+            processPackages(1);
+            const separate = await ok(await read(poll.replace(op, operation.value), reviewer));
+            assert.equal(separate.status, 'COMPLETED');
+            assert.notEqual(separate.packageId, reviewedPackageId);
+            independentPackageId = separate.packageId;
+            assert.equal((await ok(await read(reviewPath(separate.packageId), reviewer))).canReview, false);
+          } finally {
+            await db.roleGrant.update({ where: { id: prepare.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+          }
+        }
         revokedRequest = { ...packageRequest, templateVersion: 'revoked' };
       } finally { await journalServer.application.close(); }
       if (process.env['RUN_INTAKE_BROWSER'] === '1') {
@@ -1266,15 +1306,35 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
             DATABASE_URL: workerUrl.href, WORKER_DATABASE_URL: workerUrl.href, MIGRATION_DATABASE_URL: '' } });
           const finished = new Promise<number | null>(done => worker.once('exit', done));
           // Keep the event loop free to serve the same Nest application to the pinned Playwright CLI.
-          await new Promise<void>((done, reject) => {
-            const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
-              env: { ...process.env, INTAKE_FIXTURE_ORIGIN: browser.origin, PLAN_FIXTURE_ORIGIN: planBrowser.origin, INTAKE_FIXTURE_ID: engagementId, INTAKE_PERIOD: first.id, INTAKE_CLIENT: clientId, INTAKE_ACCEPTED_GL: ledgerBatch.id,
+          const runBrowser = (cashPackage?: string) => new Promise<void>((done, reject) => {
+            const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts',
+              ...(cashPackage ? ['--grep', '^.*Independent cash review and replay$', '--output', 'dist/parity-cash-review'] : [])], {
+              env: { ...process.env, INTAKE_CASH_PACKAGE: cashPackage, INTAKE_FIXTURE_ORIGIN: browser.origin, PLAN_FIXTURE_ORIGIN: planBrowser.origin, INTAKE_FIXTURE_ID: engagementId, INTAKE_PERIOD: first.id, INTAKE_CLIENT: clientId, INTAKE_ACCEPTED_GL: ledgerBatch.id,
                 INTAKE_REVIEWED_PACKAGE: reviewedPackageId, INTAKE_ACCEPTED_TB: sourceId, INTAKE_MAPPING_TARGET: second, INTAKE_MAPPING_ID: mappingId, INTAKE_COMPLETE_GL: imported }, stdio: 'inherit',
             });
             child.once('error', reject);
             child.once('exit', code => code === 0 ? done() : reject(new Error('Intake browser verification failed')));
-          }).finally(() => { if (worker.exitCode === null) worker.kill(); });
+          });
+          await runBrowser().finally(() => { if (worker.exitCode === null) worker.kill(); });
           assert.equal(await finished, 0);
+          assert.ok(independentPackageId);
+          const member = { userId_engagementId: { userId: fixtureUser, engagementId } };
+          await db.membership.update({ where: member, data: { role: 'REVIEWER' } });
+          const reviewGrant = await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ADJUSTMENT_POST' } });
+          try {
+            await runBrowser(independentPackageId);
+            const history = await db.packageCashReview.findMany({ where: { packageId: independentPackageId }, orderBy: { sequence: 'asc' } });
+            assert.deepEqual(history.map(r => [r.actorId, r.decision, r.previousId]), [
+              [fixtureUser, 'APPROVED', null], [fixtureUser, 'RETURNED', history[0]?.id],
+            ]);
+            for (const row of history) {
+              assert.equal(await db.auditEvent.count({ where: { engagementId, actorId: fixtureUser, action: 'PACKAGE_CASH_' + row.decision,
+                payload: { path: ['id'], equals: row.id } } }), 1);
+            }
+          } finally {
+            await db.roleGrant.update({ where: { id: reviewGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+            await db.membership.update({ where: member, data: { role: 'PREPARER' } });
+          }
         } finally { await Promise.all([browser.application.close(), planBrowser.application.close()]); }
         assert.equal(await db.periodDataset.count(), 6);
         assert.equal(await validatePendingPeriods(), 1);

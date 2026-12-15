@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { cashLineage } from '../src/modules/reporting/cash-lineage.js';
+import { cashLineage, cashReviewIntentHash } from '../src/modules/reporting/cash-lineage.js';
 
 const line = { id: 'line', journalId: 'journal', journal: 'J+1', postingDate: '2025-01-01', accountCode: '003', amount: '-10.000001' };
 const ledger = { batchId: 'batch', sourceHash: 'hash', currency: 'QAR', lines: [line], events: [{ journalId: 'journal', amount: '10.000001' }] };
@@ -33,4 +33,11 @@ test('noncash allocations retain their sign and require a journal without cash l
   expect(cashLineage(noncash, { ...ledger, events: [] }).passed).toBe(true);
   expect(() => cashLineage(noncash, ledger)).toThrow();
   expect(() => cashLineage(schedules(movement('10', '-10')), { ...ledger, events: [] })).toThrow();
+});
+
+test('cash review intent matches .NET with and without a predecessor and escapes HTML-sensitive text', () => {
+  expect(cashReviewIntentHash('RETURNED', 'Recheck + verify & balance', 'a'.repeat(64), 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'))
+    .toBe('2b591ce6dd551f7b7ee7baba0e9e0fdd3d6452c098663c72d31439b6696e18ce');
+  expect(cashReviewIntentHash('APPROVED', '', 'b'.repeat(64), null))
+    .toBe('a842036884838176bd81a26d904fade5dc34d0cf1202814ad8bc859cfa8ff88c');
 });

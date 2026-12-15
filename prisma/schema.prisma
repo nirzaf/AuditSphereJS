@@ -4160,7 +4160,7 @@ model PackageCashReview {
   actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
   lineage PackageCashLineage @relation(fields: [packageId], references: [packageId], onDelete: Restrict, onUpdate: NoAction)
   @@unique([packageId, sequence])
-  @@unique([actorId, requestId])
+  @@unique([packageId, requestId])
 }
 
 /// Practice workflow templates (source WorkflowTemplateService, migration 202612150039). The one-open and

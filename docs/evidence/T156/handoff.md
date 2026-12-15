@@ -99,3 +99,7 @@ The [C11 intake run](../C11/handoff.md) compared both Angular builds' exact subm
 ## 2026-12-15 · Financial package draft
 
 The [C10 browser run](../C10/handoff.md) exercised the Angular build form, worker result and retained draft in both builds. Chromium verified that the target now acknowledges supplied schedules even when the draft requires review. Totals and validation sections matched at 390 and 1440 pixels. Adjacent source review and presentation panels remain unverified.
+
+## 2026-12-15 · C10 independent review
+
+The [cash review fixture](../C10/handoff.md) verified approval replay after a lost response, stale refusal, required return reasons, persisted history and audit counts. All 58 screenshot pairs matched against the shared NestJS fixture. No live provider or release acceptance is inferred.
