@@ -51,6 +51,8 @@ function setPortalCookies(reply: PortalReply, sessionToken: string, csrfToken: s
   const maxAge = Math.max(0, Math.floor((expiresAt.getTime() - Date.now()) / 1000));
   reply.header('set-cookie', [
     `${PORTAL_SESSION_COOKIE}=${encodeURIComponent(sessionToken)}; Path=/api/v1/portal; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`,
+    `${PORTAL_SESSION_COOKIE}=${encodeURIComponent(sessionToken)}; Path=/api/ui/portal; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure}`,
+    `${PORTAL_SESSION_COOKIE}=${encodeURIComponent(sessionToken)}; Path=/api/commercial/documents; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure}`,
     `${PORTAL_SOCKET_SESSION_COOKIE}=${encodeURIComponent(sessionToken)}; Path=/socket.io; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure}`,
     `auditsphere_portal_csrf=${encodeURIComponent(csrfToken)}; Path=/; SameSite=Strict; Max-Age=${maxAge}${secure}`,
     `auditsphere_portal_csrf=; Path=/api/v1/portal; SameSite=Strict; Max-Age=0${secure}`,
@@ -61,6 +63,8 @@ function clearPortalCookies(reply: PortalReply): void {
   const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
   reply.header('set-cookie', [
     `${PORTAL_SESSION_COOKIE}=; Path=/api/v1/portal; HttpOnly; SameSite=Lax; Max-Age=0${secure}`,
+    `${PORTAL_SESSION_COOKIE}=; Path=/api/ui/portal; HttpOnly; SameSite=Strict; Max-Age=0${secure}`,
+    `${PORTAL_SESSION_COOKIE}=; Path=/api/commercial/documents; HttpOnly; SameSite=Strict; Max-Age=0${secure}`,
     `${PORTAL_SOCKET_SESSION_COOKIE}=; Path=/socket.io; HttpOnly; SameSite=Strict; Max-Age=0${secure}`,
     `auditsphere_portal_csrf=; Path=/api/v1/portal; SameSite=Strict; Max-Age=0${secure}`,
     `auditsphere_portal_csrf=; Path=/; SameSite=Strict; Max-Age=0${secure}`,

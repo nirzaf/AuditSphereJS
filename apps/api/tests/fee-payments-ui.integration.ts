@@ -76,7 +76,8 @@ test('finance records partial and full fee milestone payments with a voucher for
 
     app = await NestFactory.create<NestFastifyApplication>((() => {
       class BillingModule {}
-      Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, FinanceUiController], providers: [StaffSessionGuard] })(BillingModule);
+      Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, FinanceUiController,
+        server.PortalFinanceController, server.CommercialDocumentDownloadController], providers: [StaffSessionGuard] })(BillingModule);
       return BillingModule;
     })(), createFastifyAdapter(), { logger: false });
     await configureHttpSecurity(app as NestFastifyApplication, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
@@ -547,9 +548,56 @@ test('finance records partial and full fee milestone payments with a voucher for
     const invited = await portalStatus();
     assert.deepEqual([invited.state, invited.contactHasClientAccess], ['INVITED', true]);
     await server.assertPortalUploadAllowed(portal.id, engagementId);
+    // Staff credentials alone never grant the client finance view. An unpaid sibling does not widen it.
+    const portalGet = (token: string, path = '/api/ui/portal/finance') => fetch(origin + path, {
+      headers: { cookie: 'auditsphere_portal_session=' + token },
+    });
+    await failure(await get('portal/finance'), 401, 'session.unavailable');
+    const openFinance = async (membershipId: string) => {
+      const invitation = await server.issuePortalInvitation(membershipId);
+      const pending = await server.redeemPortalInvitation(invitation.token);
+      await failure(await portalGet(pending.sessionToken), 401, 'session.unavailable');
+      const ready = await server.completePortalFirstLogin(pending.sessionToken, pending.csrfToken, randomBytes(20).toString('hex') + 'Tt3');
+      return ready.sessionToken;
+    };
+    const clientToken = await openFinance(staged.id);
+    const clientFinance = await ok(await portalGet(clientToken));
+    assert.equal(clientFinance.agreements.length, 1);
+    const bill = clientFinance.agreements[0];
+    assert.deepEqual([bill.agreementId, bill.engagementId, bill.agreedFee, bill.outstandingBalance],
+      [agreement.id, engagementId, '20000.000000', '10000.000000']);
+    assert.equal(bill.invoices.length, 1);
+    const advanceView = bill.invoices[0];
+    assert.deepEqual([advanceView.invoiceId, advanceView.cashApplied, advanceView.outstandingAmount, advanceView.collectionStatus, advanceView.agingStatus],
+      [invoiceId, '10000.000000', '0.000000', 'PAID', 'SETTLED']);
+    const download = '/api/commercial/documents/' + settlement.id + '/download';
+    assert.deepEqual(bill.receipts.map((r: { receiptId: string; appliedAmount: string; downloadUrl: string }) =>
+      [r.receiptId, r.appliedAmount, r.downloadUrl]), [[paid.id, '0.010000', download], [first.id, '9999.990000', download]]);
+    const receiptsPath = '/api/ui/portal/finance/agreements/' + agreement.id + '/receipts?pageSize=1';
+    const newest = await ok(await portalGet(clientToken, receiptsPath));
+    assert.equal(newest.hasMore, true);
+    assert.deepEqual(newest.receipts, [bill.receipts[0]]);
+    const older = await ok(await portalGet(clientToken, receiptsPath + '&cursor=' + newest.nextCursor));
+    assert.deepEqual(older.receipts, [bill.receipts[1]]);
+    assert.equal(older.nextCursor, null);
+    await failure(await portalGet(clientToken, receiptsPath + '&pageSize=50'), 400, 'request.invalid');
+    await failure(await portalGet(clientToken, receiptsPath.replace(agreement.id, randomUUID()) + '&cursor=' + newest.nextCursor), 400, 'request.invalid');
+    await failure(await portalGet(clientToken, receiptsPath.replace(agreement.id, randomUUID())), 403, 'scope.denied');
+    const receiptFile = await portalGet(clientToken, download);
+    assert.equal(receiptFile.status, 200);
+    assert.equal(receiptFile.headers.get('cache-control'), 'no-store');
+    assert.equal(sha256(new Uint8Array(await receiptFile.arrayBuffer())), settlement.sha256Hex);
+    await failure(await portalGet(clientToken, download.replace(settlement.id, voucher.id)), 403, 'scope.denied');
     await db.portalMembership.update({ where: { id: staged.id }, data: { releasedAt: new Date() } });
     assert.equal((await portalStatus()).contactHasClientAccess, false);
     await assert.rejects(server.assertPortalUploadAllowed(portal.id, engagementId), /Portal uploads are not available for this engagement/);
+    assert.deepEqual((await ok(await portalGet(clientToken))).agreements, []);
+    await failure(await portalGet(clientToken, download), 403, 'scope.denied');
+    const participant = await db.portalUser.create({ data: { email: 'accounts@gulf.example' } });
+    const participantGrant = await db.portalMembership.create({ data: {
+      firmId, clientId, engagementId, portalUserId: participant.id, advanceClearedAt: new Date(),
+    } });
+    const participantToken = await openFinance(participantGrant.id);
     // The operational grant stays open throughout the recall. Test both new and outstanding invitations.
     const liaison = await db.portalUser.create({ data: { email: 'liaison@gulf.example', mustChangePassword: false } });
     const current = await db.portalMembership.create({ data: {
@@ -565,11 +613,15 @@ test('finance records partial and full fee milestone payments with a voucher for
     }))).value;
     // Offboarding reads the current allocated balance, never the historical PAID flag.
     const assess = async () => ok(await get(`clients/${clientId}/offboarding-readiness`));
+    assert.deepEqual((await ok(await portalGet(participantToken))).agreements, [bill]);
     const cashPending = await assess();
     assert.equal(cashPending.sections[1].items[2].count, 0);
     assert.equal(cashPending.sections[2].items[0].count, 1);
     assert.match(cashPending.sections[2].items[0].detail, /PLANNED 1 .*PAID 1/);
     await server.reviewAllocationReversal(actor(checker), reversal, { approve: true, reason: 'Bank recall confirmed', reviewed: true });
+    assert.deepEqual((await ok(await portalGet(participantToken))).agreements, []);
+    await failure(await portalGet(participantToken, receiptsPath), 403, 'scope.denied');
+    await failure(await portalGet(participantToken, download), 403, 'scope.denied');
     const cashRecalled = await assess();
     assert.notEqual(cashRecalled.readinessDigest, cashPending.readinessDigest);
     assert.equal(cashRecalled.sections[1].items[2].detail, 'QAR 1 receipt(s), 0.01 unapplied');

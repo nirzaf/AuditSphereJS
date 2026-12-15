@@ -73,6 +73,12 @@ test('client portal invitation, first reset, session isolation and payment gate 
     const sessionCookie = cookieHeaders.find((value) => value.startsWith('auditsphere_portal_session='));
     const socketSessionCookie = cookieHeaders.find((value) => value.startsWith('auditsphere_portal_socket='));
     const csrfCookie = cookieHeaders.find((value) => value.startsWith('auditsphere_portal_csrf='));
+    for (const path of ['/api/ui/portal', '/api/commercial/documents']) {
+      const scoped = cookieHeaders.find(value => value.startsWith('auditsphere_portal_session=') && value.includes('Path=' + path + ';'));
+      assert.ok(scoped, 'missing session cookie for ' + path);
+      assert.ok(scoped.includes('HttpOnly; SameSite=Strict') && scoped.includes('Secure'));
+      assert.equal(scoped.split(';')[0], sessionCookie?.split(';')[0]);
+    }
     assert.ok(sessionCookie?.includes('HttpOnly'));
     assert.ok(sessionCookie?.includes('Secure'), 'the session cookie is Secure under the production setting');
     assert.ok(socketSessionCookie, 'login issues a dedicated Socket.IO session cookie');
@@ -149,6 +155,17 @@ test('client portal invitation, first reset, session isolation and payment gate 
     await assert.rejects(assertPortalUploadAllowed(identity.identity.id, unpaid.id), /not available/);
     await assert.rejects(authorizeRealtimeJoin({ kind: 'portal', userId: identity.identity.id },
       { engagementId: unpaid.id, resource: { type: 'engagement' } }), /Realtime room access denied/);
+    const loginCsrf = login.headers.getSetCookie().find(value => value.startsWith('auditsphere_portal_csrf='));
+    assert.ok(loginCsrf);
+    const logout = await fetch(`${origin}/api/v1/portal/auth/logout`, { method: 'POST', headers: {
+      origin, cookie: loginSession.split(';')[0] + '; ' + loginCsrf.split(';')[0], 'x-csrf-token': loginCsrf.split(';')[0]!.split('=')[1]!,
+    } });
+    assert.equal(logout.status, 201);
+    for (const path of ['/api/v1/portal', '/api/ui/portal', '/api/commercial/documents']) {
+      assert.ok(logout.headers.getSetCookie().some(v => v.startsWith('auditsphere_portal_session=;') &&
+        v.includes('Path=' + path + ';') && v.includes('Max-Age=0')));
+    }
+    await assert.rejects(resolvePortalSession(loginSession.split(';')[0]!.split('=')[1]!), /invalid or expired/);
     const unknownAccountLogin = await fetch(`${origin}/api/v1/portal/auth/login`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ email: 'unknown@example.test', password: 'FourthLongPassword123' }) });
     const wrongPasswordLogin = await fetch(`${origin}/api/v1/portal/auth/login`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ email: 'client@example.test', password: 'WrongPassword123' }) });
     assert.equal(unknownAccountLogin.status, 401);

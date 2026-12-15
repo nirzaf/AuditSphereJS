@@ -1,6 +1,6 @@
 surface	area	method	path	target candidate	verification	scenario evidence
 HTTP		GET	/		No literal handler found	Unverified
-HTTP	api/commercial/documents	GET	/api/commercial/documents/{documentId}/download	modules/commercial/commercial-document-download-controller.ts	Review behavior	Unverified
+HTTP	api/commercial/documents	GET	/api/commercial/documents/{documentId}/download	modules/commercial/commercial-document-download-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial - docs/evidence/T020/handoff.md
 HTTP	api/deliverable-bundles/{bundleId}	GET	/api/deliverable-bundles/{bundleId}/download		No literal handler found	Unverified
 HTTP	api/deliverables/{deliverableId}	GET	/api/deliverables/{deliverableId}/download		No literal handler found	Unverified
 HTTP	api/pbc/uploads	POST	/api/pbc/uploads/{uploadId}/chunks/{chunkIndex}		No literal handler found	Unverified
@@ -717,8 +717,8 @@ HTTP	api/ui/portal	POST	/api/ui/portal/documents/{id}/acknowledge		No literal ha
 HTTP	api/ui/portal	POST	/api/ui/portal/documents/{id}/comment		No literal handler found	Unverified
 HTTP	api/ui/portal	GET	/api/ui/portal/documents/{id}/comment-receipts/{requestId}		No literal handler found	Unverified
 HTTP	api/ui/portal	POST	/api/ui/portal/documents/{id}/signed-representation		No literal handler found	Unverified
-HTTP	api/ui/portal	GET	/api/ui/portal/finance		No literal handler found	Unverified
-HTTP	api/ui/portal	GET	/api/ui/portal/finance/agreements/{agreementId}/receipts		No literal handler found	Unverified
+HTTP	api/ui/portal	GET	/api/ui/portal/finance	modules/commercial/portal-finance-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial - docs/evidence/T020/handoff.md
+HTTP	api/ui/portal	GET	/api/ui/portal/finance/agreements/{agreementId}/receipts	modules/commercial/portal-finance-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial - docs/evidence/T020/handoff.md
 HTTP	api/ui/portal	POST	/api/ui/portal/first-sign-in		No literal handler found	Unverified
 HTTP	api/ui/portal	GET	/api/ui/portal/requests/{id}		No literal handler found	Unverified
 HTTP	api/ui/portal	POST	/api/ui/portal/requests/{id}/delegations		No literal handler found	Unverified

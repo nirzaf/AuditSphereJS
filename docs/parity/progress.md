@@ -203,3 +203,8 @@ The [CRM check](../evidence/T053/handoff.md) exercises engagement and firm grant
 - Synced Claude's `dbcd3de` C22 end-of-service changes and migration `202612150026`. Cloud development paused after this commit. Codex now owns C24 portal finance reads and the remaining phases until the owner resumes parallel development. The next migration is `202612150027`.
 - [C06 tests](../evidence/C06/handoff.md) cover the latest source policy at `583595d6`. Amber continues to be visible through preview. The reviewed Partner command succeeded for the sole pending policy after evidence was supplied.
 - [3ed771c CI](https://github.com/nirzaf/AuditSphereJS/actions/runs/49522153138) passed all jobs including publication. GitHub superseded the queued `e96ca29` run when `dbcd3de` arrived. The parser remains included in the combined build.
+
+## 2026-12-15 · CI timing and C24 portal billing
+
+- [Combined end-of-service and GL parser run](https://github.com/nirzaf/AuditSphereJS/actions/runs/49523393201) and [acceptance and rebalanced CI run](https://github.com/nirzaf/AuditSphereJS/actions/runs/49524314793) each passed all ten jobs including web asset publication. The latter ran 100 integration files in five jobs lasting 153, 135, 204, 130 and 151 seconds, compared with the previous 369-second longest job on [cd3b08d](https://github.com/nirzaf/AuditSphereJS/actions/runs/49521229541).
+- [C24 finance](../evidence/T020/handoff.md) adds the agreement and receipt pages and the client branch of the official settlement download. 178 HTTP candidates. The target's current release, advance, session and membership checks apply even to direct download requests. No screenshots claimed for the portal.

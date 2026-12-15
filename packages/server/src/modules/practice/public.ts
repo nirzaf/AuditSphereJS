@@ -69,3 +69,4 @@ export {
 } from './fee-milestone-billing.js';
 export type { InvoicePayment, InvoiceSourceBinding } from './fee-milestone-billing.js';
 export { offboardingFinance } from './offboarding-finance.js';
+export { portalMilestoneBilling } from './portal-billing.js';

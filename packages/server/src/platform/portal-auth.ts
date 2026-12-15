@@ -245,3 +245,41 @@ export async function assertPortalUploadAllowed(portalUserId: string, engagement
   if (!await hasOperationalPortalAccess(portalUserId, engagementId))
     throw new ForbiddenException('Portal uploads are not available for this engagement');
 }
+
+/** The portal has no firm switcher. Never pool a participant's memberships across tenants. */
+async function financeIdentity(tx: TransactionClient, token: string) {
+  if (!token) throw credentialError();
+  const session = await tx.portalSession.findFirst({
+    where: { tokenHash: digest(token), revokedAt: null, expiresAt: { gt: new Date() }, mustChangePassword: false,
+      portalUser: { active: true, mustChangePassword: false } },
+    select: { id: true, portalUserId: true, expiresAt: true },
+  });
+  if (!session) throw credentialError();
+  const memberships = await tx.portalMembership.findMany({
+    where: { portalUserId: session.portalUserId, engagement: operationalEngagement, advanceClearedAt: { not: null },
+      releasedAt: null, revokedAt: null, archivedAt: null },
+    select: { id: true, version: true, firmId: true, clientId: true, engagementId: true, advanceClearedAt: true },
+    orderBy: { id: 'asc' },
+  });
+  if (new Set(memberships.map(m => m.firmId)).size > 1) throw new ForbiddenException('Finance documents unavailable.');
+  const grants = [];
+  for (const m of memberships) {
+    if (await commercialOnboardingCleared(tx, m)) grants.push(m);
+  }
+  return { session, grants };
+}
+
+export type PortalFinanceGrant = Awaited<ReturnType<typeof financeIdentity>>['grants'][number];
+
+/** Bind the snapshot to the exact session and current activation evidence, then fence a concurrent recall. */
+export async function portalFinanceSnapshot<T>(token: string, read: (tx: TransactionClient, grants: PortalFinanceGrant[]) => Promise<T>) {
+  const options = { isolationLevel: 'RepeatableRead' as const, timeout: 30_000 };
+  const { identity, result } = await db.$transaction(async tx => {
+    const identity = await financeIdentity(tx, token);
+    const result = await read(tx, identity.grants);
+    return { identity, result };
+  }, options);
+  const current = await db.$transaction(tx => financeIdentity(tx, token), options);
+  if (JSON.stringify(identity) !== JSON.stringify(current)) throw new ForbiddenException('Finance documents unavailable.');
+  return result;
+}

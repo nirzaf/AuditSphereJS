@@ -190,3 +190,4 @@ export { createTrialBalanceImportProcessor } from './modules/fieldwork/import-wo
 export { createTrialBalanceImportOutbox } from './platform/outbox.js';
 export { PeriodIntakeController } from './modules/fieldwork/period-ui-controller.js';
 export { validatePendingPeriods } from './modules/fieldwork/period-validation.js';
+export { PortalFinanceController } from './modules/commercial/portal-finance-controller.js';
