@@ -1573,6 +1573,39 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
             resultId: r.id, linkedByUserId: fixtureUser, linkedAt: createdAt }));
           await db.retainedAuditProcedure.createMany({ data: procedures });
           await db.retainedWorkpaper.createMany({ data: papers });
+          {
+            const url = (i: number) => proofServer.origin + '/api/ui/audit/workpapers/' + papers[i]!.id;
+            const workpaperId = papers[25]!.id;
+            const at = createdAt.toISOString();
+            const record = { index: 'A-12', title: 'Revenue', objective: 'Occurrence', templateVersion: '1',
+              procedure: 'Trace invoices', linkedProcedureTitle: 'Revenue testing', revision: '9007199254740993',
+              status: 'SUBMITTED', workPerformed: 'Traced sample', conclusion: 'Agreed', createdAt: at, submittedAt: at,
+              submissions: ['9007199254740992', '9007199254740993'].map(revision => ({ revision, submittedAt: at, conclusion: null })),
+              evidence: [{ linkId: randomUUID(), uploadIntentId: randomUUID(), fileName: 'invoice.pdf',
+                contentSha256: 'b'.repeat(64), note: null, linkedAt: at }], physicalEvidence: ['A (12) — Shelf 3'] };
+            await db.retainedWorkpaperContent.createMany({ data: [25, 29].map(i => ({
+              workpaperId: papers[i]!.id, policyGeneration: 3n, record })) });
+            await db.retainedWorkpaperDraft.create({ data: { workpaperId, ownerUserId: fixtureUser, record: {
+              lifecycle: 'ACTIVE', draftId: randomUUID(), baseWorkpaperRevision: '1', baseInputGeneration: '1',
+              basePolicyGeneration: '3', draftRevision: '7', workPerformed: 'Private notes', conclusion: 'Pending',
+              lastSaveId: randomUUID(), lastSavedAt: at } } });
+            const view = await ok(await read(url(25)));
+            assert.equal(view.draft.lifecycle, 'TARGET_CHANGED');
+            assert.equal(view.draft.workPerformed, 'Private notes');
+            assert.equal(view.submissions[0].revision, record.revision);
+            assert.deepEqual(view.evidence, record.evidence);
+            assert.deepEqual(view.physicalEvidence, record.physicalEvidence);
+            assert.equal((await read(url(29))).status, 403);
+            assert.equal((await read(url(24))).status, 403);
+            const access = await db.roleGrant.create({ data: { ...grant, engagementId, userId: reviewerId, capability: 'FIELDWORK_WRITE' } });
+            const shared = await ok(await read(url(25), reviewer));
+            assert.equal(shared.draft.lifecycle, 'NONE');
+            assert.equal(shared.draft.workPerformed, record.workPerformed);
+            assert.equal(JSON.stringify(shared).includes('Private notes'), false);
+            await db.roleGrant.update({ where: { id: access.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+            assert.equal((await read(url(25), reviewer)).status, 403);
+            await assert.rejects(db.retainedWorkpaperContent.delete({ where: { workpaperId } }));
+          }
           await db.retainedProcedureResult.createMany({ data: results });
           await db.retainedAccountingLink.createMany({ data: links.filter((_, i) => i !== 26) });
           const firstLinks = await ok(await read(analytical + analyticalId));

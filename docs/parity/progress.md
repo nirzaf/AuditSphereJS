@@ -368,3 +368,7 @@ Target 975498ca54456ed9c1a02f99248a94041f9f6305 against source 6213c33cc9b7ce82f
 ## 2026-12-15 · C13 accounting evidence actions
 
 Target 094614ee6fd3b2d91fc2186ade90b8462b7a576b against source 6213c33cc9b7ce82fc17ce6837830517d51fb7c6. Four partial operations bring the matrix to 302 HTTP candidates across 970 rows. [C09 checks](../evidence/C09/handoff.md) distinguish native links and decisions from retained procedure metadata. Native workpaper and procedure lifecycle and historical conversion remain open.
+
+## 2026-12-15 · C13 linked workpaper inspection
+
+Target f325fac852283c1a932492e21dd7ec148b25fde6 against source 6213c33cc9b7ce82fc17ce6837830517d51fb7c6. The matrix lists 303 HTTP candidates across 970 rows. [C17 evidence](../evidence/C17/handoff.md) covers retained workpaper records and draft isolation. Native editing and submission remain open.

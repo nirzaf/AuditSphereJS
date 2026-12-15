@@ -265,13 +265,17 @@ test('Compare intake and recover a reviewed import in both Angular builds', asyn
   }
   await compareLedger('Typed statement layout editor', 'layout-edit');
   let layoutRequest = '';
-  await editor.route(origin + '/api/ui' + layoutPath + '/drafts', async route => {
+  const saveUrl = origin + '/api/ui' + layoutPath + '/drafts';
+  await editor.route(saveUrl, async route => {
     const result = await route.fetch();
     expect(result.status()).toBe(200);
     layoutRequest = (await result.json()).value.requestId;
     await route.abort();
   }, { times: 1 });
-  await editor.getByRole('button', { name: 'Save reviewed draft' }).click();
+  await Promise.all([
+    editor.waitForEvent('requestfailed', request => request.url() === saveUrl && request.method() === 'POST'),
+    editor.getByRole('button', { name: 'Save reviewed draft' }).click(),
+  ]);
   const checkReceipt = editor.getByRole('button', { name: 'Check retained receipt' });
   await expect(checkReceipt).toBeVisible();
   expect(layoutRequest).toBeTruthy();

@@ -163,3 +163,7 @@ The [C09 evidence](../C09/handoff.md) records the two responsive workflow handof
 ### 2026-12-15 · Native accounting decisions
 
 [C13 evidence](../C09/handoff.md) records serializable links and decisions, exact retries, blocked approval and browser recovery after loss of a committed response. No live data was changed.
+
+## 2026-12-15 · C17 retained workpapers
+
+[API, migration, restore and browser regression evidence](../C17/handoff.md). Draft privacy was exercised over HTTP. Workpaper browser acceptance, historical migration and live policy generation remain open.

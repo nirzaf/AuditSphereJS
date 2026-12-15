@@ -49,7 +49,7 @@ const periodMapping = (path: string) => ['/api/ui/accounting/packages/builds', '
   ['/api/ui/accounting/mappings', '/api/ui/accounting/mappings/{id}', '/api/ui/datasets/{id}/mapping-memory', '/api/ui/datasets/{id}/draft-mapping'].includes(path);
 function suite(path: string) {
   if (periodJournal(path) || periodMapping(path) || ledgerProof(path)) return 'period-intake';
-  if (periodEvidence(path)) return 'period-intake';
+  if (periodEvidence(path) || path === '/api/ui/audit/workpapers/{id}') return 'period-intake';
   if (externalLedger(path) || path === '/api/ui/gl-sources/{id}/acceptance') return 'period-intake';
   if (clientChart(path)) return 'period-intake';
   if (portalFinance(path)) return 'fee-payments';
@@ -74,6 +74,7 @@ function evidence(path: string, method: string) {
     return 'Reviewed evidence formats and deferral - docs/evidence/C06/handoff.md';
   if (ledgerProof(path))
     return 'Partial - external v2 proof and independent review - docs/evidence/C09/handoff.md';
+  if (path === '/api/ui/audit/workpapers/{id}') return 'Partial - retained content and own draft - docs/evidence/C17/handoff.md';
   if (periodEvidence(path)) return 'Partial - reporting books and scoped evidence - docs/evidence/C09/handoff.md';
   if (clientChart(path)) return 'Partial - chart publication and dimensions - docs/evidence/C09/handoff.md';
   if (portalFinance(path)) return 'Partial - docs/evidence/T020/handoff.md';

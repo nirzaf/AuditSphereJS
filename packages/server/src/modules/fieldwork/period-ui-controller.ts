@@ -1,3 +1,4 @@
+import { workpaperRecord } from './workpaper-record.js';
 import { evidenceState, evidenceLookup, evidenceCommand } from './evidence-actions.js';
 import { inspectAnalysis, procedureResults } from './procedure-links.js';
 import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
@@ -270,6 +271,11 @@ export class PeriodIntakeController {
   evidenceState(@Req() req: Request, @Param('kind') kind: string, @Param('id') id: string,
     @Query('page') page: string, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(req, reply, () => evidenceState(req.staffActor, kind, guid(id), page));
+  }
+
+  @Get('audit/workpapers/:id')
+  workpaper(@Req() req: Request, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => workpaperRecord(req.staffActor, guid(id)));
   }
 
   @Get('accounting/evidence/:kind/:id/procedure-results')

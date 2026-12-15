@@ -278,7 +278,7 @@ HTTP	api/ui/audit	GET	/api/ui/audit/library/{versionId}/sections/{section}		No l
 HTTP	api/ui/audit	POST	/api/ui/audit/library/versions/{versionId}/publish		No literal handler found	Unverified
 HTTP	api/ui/audit	POST	/api/ui/audit/library/versions/prepare		No literal handler found	Unverified
 HTTP	api/ui/audit	GET	/api/ui/audit/populations/{id}		No literal handler found	Unverified
-HTTP	api/ui/audit	GET	/api/ui/audit/workpapers/{id}		No literal handler found	Unverified
+HTTP	api/ui/audit	GET	/api/ui/audit/workpapers/{id}	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - retained content and own draft - docs/evidence/C17/handoff.md
 HTTP	api/ui/audit	POST	/api/ui/audit/workpapers/{id}/commands/actions		No literal handler found	Unverified
 HTTP	api/ui/audit	POST	/api/ui/audit/workpapers/{id}/commands/prepare-save		No literal handler found	Unverified
 HTTP	api/ui/audit	POST	/api/ui/audit/workpapers/{id}/commands/preview		No literal handler found	Unverified
