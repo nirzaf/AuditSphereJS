@@ -87,13 +87,19 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
           rows: { create: [{ position: 0, code: '100', name: 'Cash', fsli: 'Cash', current: '2000000', prior: '0' },
             { position: 1, code: '400', name: 'Sales', fsli: 'Revenue', current: '-2000000', prior: '0' }] } } });
       };
+      const { materialityInputHash, materialityPolicyVersion, Decimal6 } = await import('@auditsphere/server');
+      let calculatedAt = Date.now();
       const seedAssessment = async (publicationId: string, digestChar: string, approvedBy: string | null = reviewerId, currency = 'QAR') => {
         return db.materialityAssessment.create({ data: {
           firmId, clientId, engagementId, publicationId, taxonomyVersionId: taxonomy.id,
           benchmarkKind: 'REVENUE', sourceLineCount: 1, currency,
           benchmarkAmount: '2000000.000000', planningMateriality: '20000.000000', tolerableError: '15000.000000', sadThreshold: '1000.000000',
           ratePercent: '1.000000', performancePercent: '75.000000', trivialPercent: '5.000000',
-          policyVersion: 'STE-MATERIALITY-2026.1', inputHash: digestChar.repeat(64), status: approvedBy ? 'APPROVED' : 'DRAFT', calculatedBy: actorId, approvedBy, approvedAt: approvedBy ? new Date() : null,
+          calculatedAt: new Date(++calculatedAt), rawPlanningMateriality: '20000', policyVersion: materialityPolicyVersion,
+          inputHash: materialityInputHash({ mappingVersionId: taxonomy.id, datasetDigest: digestChar.repeat(64), kind: 'REVENUE',
+            benchmarkAmount: Decimal6.from('2000000'), normalization: [], rawPlanningMateriality: Decimal6.from('20000'),
+            planningMateriality: Decimal6.from('20000'), ratePercent: Decimal6.from('1'), performancePercent: Decimal6.from('75'), trivialPercent: Decimal6.from('5') }),
+          status: approvedBy ? 'APPROVED' : 'DRAFT', calculatedBy: actorId, approvedBy, approvedAt: approvedBy ? new Date() : null,
         } });
       };
       const publication1 = await seedPublication(1, importId, 'c');
@@ -107,15 +113,19 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       await seedAssessment(publication2.id, 'd');
       const ready = async () => (await engagementIdentity(engagementId)).readiness.planning.ready;
       assert.equal(await ready(), true);
-      await seedAssessment(publication2.id, 'e', null);
+      await seedAssessment(publication2.id, 'd', null);
       assert.equal(await ready(), false);
       await assert.rejects(applyLifecycleCommand(engagementId, reviewerId, {
         command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('01') }), /latest calculation/);
-      await seedAssessment(publication2.id, 'f', actorId);
+      await seedAssessment(publication2.id, 'd', actorId);
       assert.equal(await ready(), false);
-      await seedAssessment(publication2.id, 'a', reviewerId, 'USD');
+      await seedAssessment(publication2.id, 'd', reviewerId, 'USD');
       assert.equal(await ready(), false);
       await seedAssessment(publication2.id, 'b');
+      assert.equal(await ready(), false, 'An approval hashed against another dataset cannot authorize fieldwork');
+      await assert.rejects(applyLifecycleCommand(engagementId, reviewerId, {
+        command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('01') }), /stale/i);
+      await seedAssessment(publication2.id, 'd');
       assert.equal(await ready(), true);
 
       const started = await applyLifecycleCommand(engagementId, reviewerId, { command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('01') });

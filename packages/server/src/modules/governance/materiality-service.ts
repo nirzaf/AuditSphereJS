@@ -64,7 +64,7 @@ export async function calculateMaterialityAssessment(actorId: string, engagement
     const adjustments = body.normalizationAdjustments ?? [];
     if (adjustments.length > 0 && body.benchmarkKind !== 'PROFIT_BEFORE_TAX') throw new BadRequestException('Only profit before tax can be normalized');
     for (const adjustment of adjustments) {
-      if (adjustment.approvedBy === actorId) throw new ForbiddenException(`The calculator cannot approve the adjustment "${adjustment.description}"`);
+      if (adjustment.approvedBy.toLowerCase() === actorId.toLowerCase()) throw new ForbiddenException(`The calculator cannot approve the adjustment "${adjustment.description}"`);
       if (!(await hasCapability(tx, adjustment.approvedBy, 'MATERIALITY_APPROVE', firmScope(engagement)))) {
         throw new BadRequestException(`The approver of "${adjustment.description}" does not hold materiality approval authority on this engagement`);
       }
@@ -128,11 +128,12 @@ export async function approveMaterialityAssessment(actorId: string, engagementId
     const assessment = await tx.materialityAssessment.findFirst({ where: { id: assessmentId, engagementId } });
     if (!assessment) throw new NotFoundException('Materiality assessment not found');
     if (assessment.status !== 'DRAFT') throw new ConflictException('Only a draft materiality assessment can be approved');
-    if (assessment.calculatedBy === actorId) throw new ForbiddenException('The calculator cannot approve their own materiality assessment');
-    const { assessment: newest, publication: latest, current } = await planningBasis(tx, engagementId);
+    if (assessment.calculatedBy === actorId.toLowerCase()) throw new ForbiddenException('The calculator cannot approve their own materiality assessment');
+    const { assessment: newest, publication: latest, policyCurrent, current } = await planningBasis(tx, engagementId);
     if (!latest || latest.id !== assessment.publicationId) throw new ConflictException('A newer accepted balance version exists; recalculate materiality before approving');
     if (latest.sourceImport.status === 'SUPERSEDED') throw new ConflictException('The balance version this assessment cites was superseded; recalculate on the active version');
     if (newest?.id !== assessmentId) throw new ConflictException('A newer materiality calculation exists; review the latest assessment');
+    if (!policyCurrent) throw new ConflictException('The saved materiality inputs or thresholds do not reconcile to the current policy; recalculate before approval');
     if (!current) throw new ConflictException('The mapped balances or currency no longer match the assessment');
     const changed = await tx.materialityAssessment.updateMany({ where: { id: assessmentId, status: 'DRAFT' }, data: { status: 'APPROVED', approvedBy: actorId, approvedAt: new Date() } });
     if (changed.count !== 1) throw new ConflictException('Materiality assessment changed; reload before approving');
@@ -144,15 +145,14 @@ export async function approveMaterialityAssessment(actorId: string, engagementId
 }
 
 export async function latestMaterialityAssessment(engagementId: string) {
-  const assessment = await db.materialityAssessment.findFirst({ where: { engagementId }, orderBy: assessmentOrder, include: { invalidation: { select: { id: true } } } });
+  const { assessment, publication: latest, current } = await planningBasis(db, engagementId);
   if (!assessment) throw new NotFoundException('No materiality assessment has been calculated for this engagement');
-  const latest = await db.balancePublication.findFirst({ where: { engagementId }, orderBy: { sequence: 'desc' } });
   const decimal = (value: { toFixed: (n: number) => string }) => value.toFixed(6);
   return {
     ...assessment,
     benchmarkAmount: decimal(assessment.benchmarkAmount), planningMateriality: decimal(assessment.planningMateriality),
     tolerableError: decimal(assessment.tolerableError), sadThreshold: decimal(assessment.sadThreshold),
-    stale: !latest || latest.id !== assessment.publicationId,
+    stale: !current,
     invalidated: assessment.invalidation !== null,
     currentPublicationId: latest?.id ?? null,
   };
@@ -160,6 +160,6 @@ export async function latestMaterialityAssessment(engagementId: string) {
 
 export async function listMaterialityAssessments(engagementId: string, page: PaginationQuery = { offset: 0, limit: 50 }) {
   const assessments = await db.materialityAssessment.findMany({ where: { engagementId }, orderBy: assessmentOrder, skip: page.offset, take: page.limit, include: { invalidation: { select: { id: true } } } });
-  const latest = await db.balancePublication.findFirst({ where: { engagementId }, orderBy: { sequence: 'desc' } });
-  return assessments.map((assessment) => ({ ...assessment, stale: !latest || latest.id !== assessment.publicationId, invalidated: assessment.invalidation !== null }));
+  const head = await planningBasis(db, engagementId);
+  return assessments.map((assessment) => ({ ...assessment, stale: !head.current || head.assessment?.id !== assessment.id, invalidated: assessment.invalidation !== null }));
 }

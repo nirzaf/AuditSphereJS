@@ -20,7 +20,7 @@ test('materiality assessments bind a published version, enforce segregation of d
     const uri = container.getConnectionUri();
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env: { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri }, timeout: 45_000, stdio: 'pipe' });
     Object.assign(process.env, { NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri });
-    const { db, createTaxonomyVersion, approveTaxonomyVersion, approveImportMapping, publishBalances, supersede, calculateMaterialityAssessment, approveMaterialityAssessment, latestMaterialityAssessment } = await import('@auditsphere/server');
+    const { db, createTaxonomyVersion, approveTaxonomyVersion, approveImportMapping, publishBalances, supersede, calculateMaterialityAssessment, approveMaterialityAssessment, latestMaterialityAssessment, listMaterialityAssessments } = await import('@auditsphere/server');
     try {
       await db.firm.create({ data: { id: firmId, name: 'Materiality firm' } });
       await db.client.create({ data: { id: clientId, firmId, name: 'Materiality client' } });
@@ -131,6 +131,7 @@ test('materiality assessments bind a published version, enforce segregation of d
       const storedNormalized = await db.materialityAssessment.findUniqueOrThrow({ where: { id: normalized.assessmentId } });
       assert.equal((storedNormalized.normalizationAdjustments as Array<{ approvedBy: string }>)[0].approvedBy, partnerId);
       await assert.rejects(calculateMaterialityAssessment(preparerId, engagementId, { benchmarkKind: 'PROFIT_BEFORE_TAX', ratePercent: '5', performancePercent: '75', trivialPercent: '3', normalizationAdjustments: [{ ...adjustment, approvedBy: preparerId }], idempotencyKey: randomUUID() }), /cannot approve the adjustment/);
+      await assert.rejects(calculateMaterialityAssessment(preparerId, engagementId, { benchmarkKind: 'PROFIT_BEFORE_TAX', ratePercent: '5', performancePercent: '75', trivialPercent: '3', normalizationAdjustments: [{ ...adjustment, approvedBy: preparerId.toUpperCase() }], idempotencyKey: randomUUID() }), /cannot approve the adjustment/);
       await assert.rejects(calculateMaterialityAssessment(preparerId, engagementId, { benchmarkKind: 'PROFIT_BEFORE_TAX', ratePercent: '5', performancePercent: '75', trivialPercent: '3', normalizationAdjustments: [{ ...adjustment, approvedBy: noAuthorityId }], idempotencyKey: randomUUID() }), /does not hold materiality approval authority/);
       await assert.rejects(calculateMaterialityAssessment(preparerId, engagementId, { benchmarkKind: 'REVENUE', ratePercent: '1', performancePercent: '75', trivialPercent: '5', normalizationAdjustments: [adjustment], idempotencyKey: randomUUID() }), /Only profit before tax/);
       await assert.rejects(calculateMaterialityAssessment(preparerId, engagementId, { benchmarkKind: 'PROFIT_BEFORE_TAX', ratePercent: '5', performancePercent: '75', trivialPercent: '3', roundedPlanningMateriality: '60000', idempotencyKey: randomUUID() }), /at most 5.000000%/);
@@ -139,6 +140,34 @@ test('materiality assessments bind a published version, enforce segregation of d
       const constrained = { firmId, clientId, engagementId, publicationId: second.publicationId, taxonomyVersionId: taxonomy.id, benchmarkKind: 'REVENUE', sourceLineCount: 1, currency: 'QAR', benchmarkAmount: '2000000.000000', planningMateriality: '30000.000000', tolerableError: '15000.000000', sadThreshold: '1000.000000', ratePercent: '1.000000', performancePercent: '75.000000', trivialPercent: '5.000000', policyVersion: 'STE-MATERIALITY-2026.2', inputHash: 'b'.repeat(64), calculatedBy: preparerId };
       await assert.rejects(db.materialityAssessment.create({ data: { ...constrained, rawPlanningMateriality: '20000.000000' } }), /materiality_rounding_check/);
       await assert.rejects(db.materialityAssessment.create({ data: { ...constrained, rawPlanningMateriality: null, normalizationAdjustments: [adjustment] } }), /materiality_normalization_check/);
+
+      // The effective thresholds include independently authorized normalization and practical rounding.
+      const approvalKey = randomUUID();
+      const approveNormalized = () => approveMaterialityAssessment(partnerId, engagementId, normalized.assessmentId, { idempotencyKey: approvalKey });
+      const accepted = await approveNormalized();
+      assert.equal((accepted as { status: string }).status, 'APPROVED');
+      assert.equal((await latestMaterialityAssessment(engagementId)).stale, false);
+      const [older] = await listMaterialityAssessments(engagementId, { offset: 1, limit: 1 });
+      assert.equal(older?.id, recalculated.assessmentId);
+      assert.equal(older?.stale, true);
+      let timestamp = Date.now();
+      for (const invalid of [
+        { policyVersion: 'STE-MATERIALITY-2026.1' }, { inputHash: '0'.repeat(64) },
+        { tolerableError: '43124.999999' }, { sadThreshold: '1725.000001' },
+        { normalizationAdjustments: [{ ...adjustment, amount: '99999' }] },
+        { normalizationAdjustments: [{ ...adjustment, approvedBy: preparerId }] },
+      ]) {
+        const draft = await db.materialityAssessment.create({ data: {
+          ...storedNormalized, id: randomUUID(), calculatedAt: new Date(++timestamp), normalizationAdjustments: [adjustment], ...invalid,
+        } });
+        const idempotencyKey = randomUUID();
+        await assert.rejects(approveMaterialityAssessment(partnerId, engagementId, draft.id, { idempotencyKey }), /current policy/);
+        assert.equal((await db.materialityAssessment.findUniqueOrThrow({ where: { id: draft.id } })).status, 'DRAFT');
+        assert.equal((await latestMaterialityAssessment(engagementId)).stale, true);
+        assert.equal(await db.commandReceipt.count({ where: { key: idempotencyKey } }), 0);
+      }
+      assert.deepEqual(await approveNormalized(), accepted);
+      assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'MATERIALITY_APPROVED' } }), 2);
 
       // An approved assessment is frozen; assessments are never deleted.
       await assert.rejects(db.$executeRaw`UPDATE "MaterialityAssessment" SET "planningMateriality" = 1 WHERE id = ${recalculated.assessmentId}::uuid`, /immutable/);

@@ -1,4 +1,31 @@
-import type { Prisma } from '../../generated/prisma/client.js';
+import type { MaterialityAssessment, Prisma } from '../../generated/prisma/client.js';
+
+import { calculateMaterialitySchema } from '@auditsphere/contracts';
+import { Decimal6 } from '../../platform/decimal6.js';
+import { calculateMateriality, materialityInputHash, materialityPolicyVersion, roundingPolicyMessage, validateMateriality } from './materiality.js';
+
+// Replay the recorded calculation for both new approvals and historical approvals in use.
+function matchesPolicy(saved: MaterialityAssessment, datasetDigest: string) {
+  if (saved.policyVersion !== materialityPolicyVersion || !saved.rawPlanningMateriality || saved.sourceLineCount < 1) return false;
+  const kind = saved.benchmarkKind;
+  const adjustments = calculateMaterialitySchema.shape.normalizationAdjustments.safeParse(saved.normalizationAdjustments ?? []);
+  if (!adjustments.success || !adjustments.data || (adjustments.data.length && kind !== 'PROFIT_BEFORE_TAX') ||
+      adjustments.data.some(item => item.approvedBy.toLowerCase() === saved.calculatedBy)) return false;
+  const normalization = adjustments.data.map(item => ({ description: item.description, amount: Decimal6.from(item.amount) }));
+  const benchmarkAmount = Decimal6.from(saved.benchmarkAmount.toFixed(6));
+  const ratePercent = Decimal6.from(saved.ratePercent.toFixed(6));
+  const performancePercent = Decimal6.from(saved.performancePercent.toFixed(6));
+  const trivialPercent = Decimal6.from(saved.trivialPercent.toFixed(6));
+  const planningMateriality = Decimal6.from(saved.planningMateriality.toFixed(6));
+  if (!benchmarkAmount.isPositive() || validateMateriality(kind, ratePercent, performancePercent, trivialPercent) ||
+      roundingPolicyMessage(Decimal6.percentOf(benchmarkAmount, ratePercent), planningMateriality)) return false;
+  const figures = calculateMateriality(benchmarkAmount, saved.sourceLineCount, ratePercent, performancePercent, trivialPercent, planningMateriality);
+  return saved.rawPlanningMateriality.equals(figures.rawPlanningMateriality.toFixed(6)) &&
+    saved.tolerableError.equals(figures.tolerableError.toFixed(6)) && saved.sadThreshold.equals(figures.sadThreshold.toFixed(6)) &&
+    saved.inputHash === materialityInputHash({ mappingVersionId: saved.taxonomyVersionId, datasetDigest, kind,
+      benchmarkAmount, normalization, rawPlanningMateriality: figures.rawPlanningMateriality, planningMateriality,
+      ratePercent, performancePercent, trivialPercent });
+}
 
 // Select the latest assessment before evaluating approval. A replacement draft suspends
 // reliance on the previous thresholds even when the published balances did not change.
@@ -21,6 +48,7 @@ export async function planningBasis(tx: Prisma.TransactionClient, engagementId: 
     mapping.rowCount === publication.rowCount && publication.rowCount > 0;
   const totals = matched ? await tx.publishedBalanceRow.aggregate({ where: { publicationId: publication.id },
     _count: true, _sum: { current: true } }) : null;
-  const current = !!publication && !!totals && totals._count === publication.rowCount && totals._sum.current?.isZero() === true;
-  return { assessment, publication, independent, current, ready: independent && current };
+  const policyCurrent = !!assessment && !!publication && matchesPolicy(assessment, publication.digest);
+  const current = policyCurrent && !!publication && !!totals && totals._count === publication.rowCount && totals._sum.current?.isZero() === true;
+  return { assessment, publication, independent, policyCurrent, current, ready: independent && current };
 }

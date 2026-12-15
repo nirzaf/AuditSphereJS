@@ -386,3 +386,7 @@ Target 1ec6668414c58bba6e7e15c0306af8259998e3ff against source 6213c33cc9b7ce82f
 Target 76a9baa against source 433671ac1c75954eae3d2bdac0cfd3413705529a, ProcedureRiskBandEvaluator and AuditPlanningService. Governance and commercial readiness now select the latest assessment before checking independent approval, currency, mapping, finalized publication, row count and zero Decimal sum. Risk assessment reads published balances. Replacement drafts suspend reliance and old risk decisions require reassessment. No migration or contract change.
 
 Bun 1.4.5 on macOS with disposable PostgreSQL passed verify:task T087 and T088, including replacement and self-approval cases. The tb-supersession integration initially hit ECONNREFUSED on local port 9000 and passed after starting isolated RustFS and Redis. The staged snapshot passed frozen install, verify:affected (296 Bun tests), lint, contracts:check and workflow validation. No browser or live-provider acceptance. Full policy equivalence and C17 procedure commands remain open. Roll back this slice by reverting its commit.
+
+## 2026-12-15 · C16 materiality policy replay
+
+Target 027c985863be2325d0652da964fbe1f5051c21ee against source 433671ac1c75954eae3d2bdac0cfd3413705529a. [T088 evidence](../evidence/T088/handoff.md) covers current-policy checks before approval, risk reliance and fieldwork. No routes changed. A separately recorded manager rounding decision, historical authority verification and paired application journeys remain open.
