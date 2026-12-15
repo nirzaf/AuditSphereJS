@@ -418,3 +418,7 @@ Next persist calculations directly against the reviewed PeriodMapping and Period
 ### 2026-12-16 · C16 staff risk identification
 
 [Reviewed creation](../evidence/T087/handoff.md#2026-12-16--c16-staff-risk-identification) now persists the source risk narrative and significance separately from any later band. Baseline e50dcca passed all 15 hosted jobs. Both forms matched at 390 and 1440 pixels against one Nest API. Next reconcile the source assessment fields with the approved balance-based policy. Require an exact account for TE and PM comparisons, preserve significant and critical overrides, and carry the assessment ID into owner and independent Partner commands.
+
+### 2026-12-16 · Independent C16 source run
+
+[Reference and target API evidence](../evidence/T087/handoff.md#2026-12-16--independent-planning-api-comparison) covers source a4bbafa and target baseline 4c7aa1e. Both APIs preserved the same maximum-length multiline risk input. Source tests identified missing context on target previews. The target now includes available mapping and staff options and invalidates reviewed commands on changed accounting inputs. Four of eight staff planning actions have target execution paths. Next implement reviewed risk assessment with explicit account selection, qualitative inputs, critical override and no regression to score multiplication.

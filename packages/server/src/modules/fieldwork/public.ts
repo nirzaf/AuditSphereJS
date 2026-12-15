@@ -3,3 +3,4 @@ export { packageContext, packageStatement, packageLedger, selectedPackageLedger 
 export { periodHandoffs, periodRecordScope } from './period-evidence.js';
 export { planningSources } from './planning-source.js';
 export { planningPapers } from './workpaper-record.js';
+export { accountingGeneration } from './period-acceptance.js';

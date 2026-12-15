@@ -6,7 +6,7 @@ import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { runUnitOfWork, type TransactionClient as Tx } from '../../platform/unit-of-work.js';
 import { planningPapers, planningSources } from '../fieldwork/public.js';
-import { planningStaff } from '../practice/public.js';
+import { planningTeam } from './planning-team.js';
 import { evaluatePracticalRounding, planningPolicy, riskBandRuleVersion, riskRoute } from './materiality.js';
 import { sourceView } from './period-materiality.js';
 import { planningBasis } from './planning-basis.js';
@@ -17,17 +17,7 @@ const denied = () => new UiError(403, 'scope.denied', 'Access denied.');
 const overflow = () => new UiError(400, 'gate.blocked', 'The plan exceeds its review limit.');
 
 async function peopleAndRisks(tx: Tx, scope: Scope, approvedId?: string) {
-  const members = await tx.membership.findMany({ where: { ...scope, role: { not: 'BILLING' }, user: { active: true } },
-    select: { role: true, userId: true, user: { select: { displayName: true } } }, orderBy: { userId: 'asc' }, take: 501 });
-  if (members.length > 500) throw overflow();
-  const names = new Map(members.map(m => [m.userId, m.user.displayName || m.userId]));
-  const grades = await planningStaff(tx, scope.firmId, members.map(m => m.userId));
-  const byUser = new Map(grades.map(g => [g.userId, g]));
-  const team = members.flatMap(m => {
-    const g = byUser.get(m.userId);
-    return !g ? [] : [{ assignmentId: g.id, userId: m.userId, name: names.get(m.userId)!, level: g.grade,
-      levelLabel: g.grade.replaceAll('_', ' '), authorizationRole: m.role, certified: g.certified }];
-  });
+  const { team, names } = await planningTeam(tx, scope);
   const items = await tx.riskItem.findMany({ where: scope, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 2001,
     include: { assessments: { orderBy: [{ assessedAt: 'desc' }, { id: 'desc' }], take: 1,
       include: { clearances: true, assignments: { orderBy: [{ assignedAt: 'desc' }, { id: 'desc' }], take: 1 } } } } });

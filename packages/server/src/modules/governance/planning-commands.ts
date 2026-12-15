@@ -8,7 +8,8 @@ import type { StaffSessionActor as Actor } from '../../platform/staff-session.js
 import { lockStaffSession, requireStaffSession } from '../../platform/staff-session-lock.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { runUnitOfWork, type TransactionClient as Tx } from '../../platform/unit-of-work.js';
-import { planningSources } from '../fieldwork/public.js';
+import { planningTeam } from './planning-team.js';
+import { accountingGeneration, planningSources } from '../fieldwork/public.js';
 import { periodProposal, savePeriodAssessment, sourceView } from './period-materiality.js';
 import { isAuditManagerAt } from '../practice/public.js';
 import { evaluatePracticalRounding, materialityBenchmarks } from './materiality.js';
@@ -110,8 +111,11 @@ async function state(tx: Tx, actor: Actor, { scope, engagement }: Context, inten
   const blockers: string[] = [];
   if (engagement.client.status === 'ARCHIVED' || !['PORTAL_ACTIVE_PLANNING','FIELDWORK_EXECUTION'].includes(engagement.state) ||
     await tx.engagementHold.count({ where: { ...scope, releasedAt: null } })) blockers.push('Professional work is blocked.');
-  const selected = intent === 'CALCULATE_MATERIALITY'
-    ? (await planningSources(tx, scope, actor.userId, expected?.mappingId ?? undefined)).selected : null;
+  // All reviewed actions show the available source. Only calculation accepts an explicit selection.
+  const { selected } = await planningSources(tx, scope, actor.userId, expected?.mappingId ?? undefined);
+  const { team } = await planningTeam(tx, scope);
+  const owners = team.map(({ userId, name, level }) => ({ userId, name, staffingLevel: level }));
+  const { inputGeneration } = await accountingGeneration(tx, scope);
   const view = sourceView(selected);
   if (expected?.mappingId && (!view || view.datasetId !== expected.expectedDatasetId ||
       String(view.mappingVersion) !== expected.expectedMappingVersion || view.datasetDigest !== expected.expectedDatasetDigest)) throw stale();
@@ -123,9 +127,9 @@ async function state(tx: Tx, actor: Actor, { scope, engagement }: Context, inten
   } else if (materiality?.state !== 'DRAFT') blockers.push('The current source-bound draft is required.');
   if (intent === 'APPROVE_MATERIALITY' && (materiality?.preparedByUserId === actor.userId || materiality?.roundedByUserId === actor.userId))
     blockers.push('Independent Partner approval is required.');
-  const reviewBasis = dotnetJsonHash({ scope, engagement, actor: actor.userId, epoch: actor.generation, intent, materiality, blockers, ...(source && { source, explicit: !!expected?.mappingId }) });
+  const reviewBasis = dotnetJsonHash({ scope, engagement, actor: actor.userId, epoch: actor.generation, intent, materiality, blockers, inputGeneration, owners, ...(source && { source, explicit: !!expected?.mappingId }) });
   return { selected, view, current: { engagementId: scope.engagementId, clientId: scope.clientId, action: intent, reviewBasis, canProceed: !blockers.length,
-    blockers, materiality, source, owners: [], risk: null, procedure: null } };
+    blockers, materiality, source, owners, risk: null, procedure: null } };
 }
 
 export function planningState(actor: Actor, id: string, query: unknown) {

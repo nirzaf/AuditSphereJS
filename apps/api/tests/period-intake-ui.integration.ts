@@ -679,16 +679,22 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         await import('../../ui/src/app/features/audit/planning-command-contracts.js');
       const riskState = decodePlanningState(await ok(await read(identifyUrl)), 'identify');
       assert.equal(riskState.canProceed, true);
+      assert.equal(riskState.source?.datasetId, sourceId);
+      assert.equal(riskState.source?.mappingVersion, '1');
+      assert.equal(riskState.source?.datasetDigest, planView.materialitySource!.datasetDigest);
       assert.equal((await read(identifyUrl + '&assessmentId=' + randomUUID())).status, 400);
-      const identified = { area: 'Receivables', assertion: 'Existence', description: 'Unconfirmed balances'.padEnd(4000, '.'),
-        drivers: 'Late payments', significanceDecision: 'SIGNIFICANT', response: 'Independent confirmations', controlsConsidered: 'Monthly reconciliation' };
+      // Same boundary case as AuditPlanningCommandReceiptApiTests.ArabicMultilineCanonicalPreviewAndReceiptRemainExactOverHttp.
+      const narrative = 'مراجعة\r\n\t' + 'ع'.repeat(3991);
+      assert.equal(narrative.length, 4000);
+      const identified = { area: 'النقد', assertion: 'الوجود', description: narrative,
+        drivers: narrative, significanceDecision: 'SIGNIFICANT', response: narrative, controlsConsidered: narrative };
       const riskInput = { requestId: randomUUID(), reviewBasis: riskState.reviewBasis, reviewed: false, expectedRequestHash: null,
         fields: decodePlanningFields({ action: 'CREATE_RISK', createRisk: identified }, 'risk') };
       const riskPreview = (patch: object) => write(planningUrl + 'preview', { ...riskInput,
         fields: { ...riskInput.fields, createRisk: { ...identified, ...patch } } });
       for (const patch of [{ assertion: ' ' }, { drivers: '' }, { response: 'x'.repeat(4001) }, { severity: 'Normal' }, { significanceDecision: 'RED' }])
         assert.equal((await riskPreview(patch)).status, 400);
-      const reviewedRisk = decodePlanningPreview((await ok(await riskPreview({ area: ' Receivables ' }))).value, 'risk');
+      const reviewedRisk = decodePlanningPreview((await ok(await riskPreview({ area: ' ' + identified.area + ' ' }))).value, 'risk');
       assert.equal(reviewedRisk.materialityOutcome, null);
       assert.deepEqual(reviewedRisk.canonicalInput.createRisk, identified);
       assert.equal(await db.riskItem.count({ where: { engagementId, title: identified.area } }), 0);
@@ -703,6 +709,8 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       assert.equal(await db.auditEvent.count({ where: auditFilter }), beforeRisk + 1);
       const riskReceipt = decodePlanningReceipt(savedRisk.value, 'risk');
       const identifiedId = riskReceipt.result.resultId;
+      assert.equal(riskReceipt.result.risk?.description, narrative);
+      assert.equal(riskReceipt.preview.canonicalInput.createRisk?.controlsConsidered, narrative);
       assert.equal(riskReceipt.result.risk?.controlsConsidered, identified.controlsConsidered);
       assert.equal(riskReceipt.result.risk?.band, null);
       const recoveryUrl = planningUrl + 'receipts/' + riskInput.requestId + '?requestHash=' + reviewedRisk.requestHash;
@@ -768,11 +776,16 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       assert.equal(current.latestCalculation?.state, 'DRAFT');
       assert.equal((await write(actions, { ...action, requestId: randomUUID() })).status, 409);
       await db.roleGrant.create({ data: { ...grant, userId: reviewerId, engagementId, capability: 'MATERIALITY_MANAGE' } });
+      const beforeStaffChange = decodePlanningState(await ok(await read(exactUrl)), 'before grade');
       await db.practiceStaffGradeAssignment.create({ data: { firmId, userId: reviewerId, grade: 'AUDIT_MANAGER',
         effectiveFrom: new Date('2020-01-01'), assignedBy: fixtureUser } });
+      assert.equal((await write(planningUrl + 'preview', { ...input, requestId: randomUUID(),
+        reviewBasis: beforeStaffChange.reviewBasis })).status, 409);
       const decide = async (headers: typeof xsrf, id: string, fields: ReturnType<typeof decodePlanningFields>) => {
         const current = decodePlanningState(await ok(await read(planningUrl + 'state?action=' + fields.action + '&assessmentId=' + id, headers)), 'state');
         assert.equal(current.canProceed, true);
+        assert.equal(current.source?.datasetId, sourceId);
+        assert.equal(current.owners.find(o => o.userId === reviewerId)?.staffingLevel, 'AUDIT_MANAGER');
         const body = { fields, requestId: randomUUID(), reviewBasis: current.reviewBasis, reviewed: false, expectedRequestHash: null };
         const review = decodePlanningPreview((await ok(await write(planningUrl + 'preview', body, headers))).value, 'decision');
         return decodePlanningReceipt((await ok(await write(actions, { ...body, fields: review.canonicalInput,
@@ -902,9 +915,14 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     assert.equal(glReview.selected, null);
     assert.notEqual(glReview.revision, glReview2.revision);
     assert.equal((await approveGL(glReview.revision, otherReviewer)).status, 409);
+    const beforeLedger = await ok(await read(identifyUrl, reviewer));
     const results = await Promise.all([approveGL(glReview.revision), approveGL(glReview2.revision, otherReviewer)]);
     assert.deepEqual(results.map(r => r.status).sort(), [200, 400]);
     const decisionId = (await ok(results.find(r => r.status === 200)!)).value;
+    const afterLedger = await ok(await read(identifyUrl, reviewer));
+    assert.deepEqual(afterLedger.source, beforeLedger.source);
+    assert.deepEqual(afterLedger.owners, beforeLedger.owners);
+    assert.notEqual(afterLedger.reviewBasis, beforeLedger.reviewBasis);
     const glAccepted = await inspectGL();
     assert.equal(glAccepted.receipt.id, decisionId);
     assert.equal(glAccepted.receipt.evidenceReference, 'Independent GL workpaper 420');

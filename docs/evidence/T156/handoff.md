@@ -221,3 +221,7 @@ See [the reviewed-period evidence](../T086/handoff.md#2026-12-16--c16-reviewed-r
 ### 2026-12-16 · Staff risk identification
 
 [Risk evidence](../T087/handoff.md#2026-12-16--c16-staff-risk-identification) records migration rehearsal, scope and revocation, idempotency, input immutability, downgrade prevention, screenshot comparisons and rollback. No independent .NET persistence or release acceptance.
+
+### 2026-12-16 · C16 planning context
+
+[Independent API evidence](../T087/handoff.md#2026-12-16--independent-planning-api-comparison) records the source build, 13 source tests, target task checks, shared Arabic fixture and review invalidation. Four target reviewed commands remain open.
