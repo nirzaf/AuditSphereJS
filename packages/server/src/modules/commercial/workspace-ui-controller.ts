@@ -25,6 +25,7 @@ import { commercialSettingsWorkspace, deactivateApprovalRule, saveApprovalRule, 
 import { clientAssessmentWorkspace, executeAssessmentCommand, lookupAssessmentReceipt, previewAssessmentCommand, resolveAssessmentRoute } from './client-assessment-ui.js';
 import { decideUnlistedServiceRequest, submitUnlistedServiceRequest } from './unlisted-service-requests-ui.js';
 import { createPracticeLead, practiceLeads, qualifyPracticeLead } from './leads-ui.js';
+import { commercialPipeline } from './pipeline-ui.js';
 import { assignClientRouting, clientRoutings, resolveClientRouting, revokeClientRouting } from './client-routing-ui.js';
 import { contactCreationState, executeContactCreation, lookupContactCreation, previewContactCreation } from './client-contact-creation-ui.js';
 import { engagementCreationState, executeEngagementCreation, lookupEngagementCreation, previewEngagementCreation } from './engagement-creation-ui.js';
@@ -251,6 +252,14 @@ export class WorkspaceUiController {
   async revokeRelationship(@Req() request: UiRequest, @Param('id') id: string, @Param('relationshipId') relationshipId: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
     reply.header('cache-control', 'no-store');
     return revokeClientRelationship(request.staffActor!, guid(id), guid(relationshipId), body);
+  }
+
+  @Get('pipeline')
+  async pipeline(@Req() request: UiRequest, @Query() query: Record<string, unknown>, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await commercialPipeline(request.staffActor!, query);
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
   }
 
   @Get('leads')
