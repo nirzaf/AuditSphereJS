@@ -41,3 +41,7 @@ Review result: pending
 Open blockers: independent review of the card acceptance criteria.
 Next eligible task by dependency order: not assigned.
 Stop after this task; do not implement the next one without assignment.
+
+## 2026-12-15 · Reversal projection
+
+[Regression evidence](../C11/handoff.md) documents the failing 850 QAR result before the change and passing 1,000 QAR result afterwards. `bun --bun run verify:task -- T104` and `bun --bun run verify:task -- T103` passed. This projection does not fulfill the immutable snapshot or approval UI requirements on its own.

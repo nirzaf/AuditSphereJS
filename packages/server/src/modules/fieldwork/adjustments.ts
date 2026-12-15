@@ -115,8 +115,8 @@ export async function reverseAdjustmentJournal(actorId: string, engagementId: st
 
 /**
  * Derived adjusted balances: the latest published version plus the net effect of every posted
- * adjustment, grouped by FSLI. This is a projection, not a stored snapshot: drafts and reversed
- * originals are excluded, and each reversal journal offsets its original.
+ * adjustment, grouped by FSLI. A reversed original was posted and must contribute its signed
+ * lines alongside the opposite entries in its reversal. Drafts have no financial effect.
  */
 export async function adjustedBalances(actorId: string, engagementId: string) {
   const engagement = await loadEngagement(db, engagementId);
@@ -125,7 +125,11 @@ export async function adjustedBalances(actorId: string, engagementId: string) {
   if (!publication) throw new ConflictException('Publish an accepted balance version before reviewing adjusted balances');
   const [rows, journals] = await Promise.all([
     db.publishedBalanceRow.findMany({ where: { publicationId: publication.id }, orderBy: { position: 'asc' } }),
-    db.adjustmentJournal.findMany({ where: { engagementId, status: 'POSTED' }, orderBy: { createdAt: 'asc' }, select: { id: true, reference: true, lines: { select: { fsli: true, debit: true, credit: true } } } }),
+    db.adjustmentJournal.findMany({
+      where: { engagementId, status: { in: ['POSTED', 'REVERSED'] } },
+      orderBy: [{ createdAt: 'asc' }, { reference: 'asc' }],
+      select: { reference: true, lines: { select: { fsli: true, debit: true, credit: true } } },
+    }),
   ]);
   const amounts = new Map<string, { published: Decimal6; adjustment: Decimal6 }>();
   const entryFor = (fsli: string) => {

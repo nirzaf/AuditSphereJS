@@ -264,3 +264,7 @@ Handoff recheck on 2026-12-15 confirmed source master `cc146bdf4ff9c03e74a6d7a5c
 ## 2026-12-15 · Statement layouts
 
 [Hosted run 49555927086](https://github.com/nirzaf/AuditSphereJS/actions/runs/49555927086) passed all ten jobs and verified both published assets for 085c5133e0147aee1ccae7a5cd8d805aa4aa5825. Five [C10 layout](../evidence/C10/handoff.md) handlers bring the inventory to 223 HTTP candidates across 970 rows. FinancialPackageBuildInputsQuery and the Angular build form require a finalized adjustment plan on the exact approved mapping dataset. The next package prerequisite is therefore C11 adjustment plan creation and finalization, including journal eligibility and reconciliation.
+
+## 2026-12-15 · Adjustment reversal correction
+
+[Hosted run 49557760994](https://github.com/nirzaf/AuditSphereJS/actions/runs/49557760994) passed all ten jobs and verified both assets for ccc3057dbb6ee4c40d60de2985f8e7abb3cb362a. [C11](../evidence/C11/handoff.md) corrects the balance projection after reversal and retains both references. The inventory is unchanged. Next bind client adjustments to an exact accepted source before plan selection and finalization.

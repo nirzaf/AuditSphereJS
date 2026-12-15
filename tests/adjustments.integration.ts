@@ -118,12 +118,15 @@ test('adjustment journals stay balanced, separate from the firm ledger, and post
         { publicationId: publication.id, position: 1, code: '5000', name: 'Operating expenses', fsli: 'Operating expenses', current: '1000.000000', prior: '0.000000' },
       ] });
 
-      // Only the posted reversal of ADJ-1 exists, so the adjustment total nets to zero.
+      // A balanced journal can still distort individual lines. Check both sides after reversal.
       const before = await adjustedBalances(reviewerId, engagementId);
       assert.equal(before.totals.publishedCurrent, '0.000000');
       assert.equal(before.totals.adjustmentNet, '0.000000');
       assert.equal(before.totals.adjustedCurrent, '0.000000');
-      assert.deepEqual(before.includedJournalReferences, ['ADJ-1-REV']);
+      const prior = Object.fromEntries(before.items.map(item => [item.fsli, item]));
+      assert.equal(prior['Operating expenses'].adjustedCurrent, '1000.000000');
+      assert.equal(prior['Trade payables'].adjustedCurrent, '0.000000');
+      assert.deepEqual(before.includedJournalReferences, ['ADJ-1', 'ADJ-1-REV']);
 
       const live = await createAdjustmentJournal(preparerId, engagementId, { reference: 'ADJ-3', memo: 'Accrue the audit fee adjustment', lines: [
         { accountCode: '5000', fsli: 'Operating expenses', debit: '200.000000' },
@@ -132,25 +135,28 @@ test('adjustment journals stay balanced, separate from the firm ledger, and post
       await postAdjustmentJournal(reviewerId, engagementId, live.journalId, { expectedVersion: 1 });
       const adjusted = await adjustedBalances(reviewerId, engagementId);
       const byFsli = Object.fromEntries(adjusted.items.map((item) => [item.fsli, item]));
-      // ADJ-1-REV contributes -150 expenses / +150 payables; ADJ-3 adds +200 / -200.
+      // ADJ-1 and its reversal cancel, leaving only the new 200 accrual.
       assert.equal(byFsli['Operating expenses'].publishedCurrent, '1000.000000');
-      assert.equal(byFsli['Operating expenses'].adjustmentNet, '50.000000');
-      assert.equal(byFsli['Operating expenses'].adjustedCurrent, '1050.000000');
-      assert.equal(byFsli['Trade payables'].adjustmentNet, '-50.000000');
-      assert.equal(byFsli['Trade payables'].adjustedCurrent, '-50.000000');
+      assert.equal(byFsli['Operating expenses'].adjustmentNet, '200.000000');
+      assert.equal(byFsli['Operating expenses'].adjustedCurrent, '1200.000000');
+      assert.equal(byFsli['Trade payables'].adjustmentNet, '-200.000000');
+      assert.equal(byFsli['Trade payables'].adjustedCurrent, '-200.000000');
       assert.equal(byFsli['Revenue'].adjustedCurrent, '-1000.000000');
       assert.equal(adjusted.totals.adjustmentNet, '0.000000');
       assert.equal(adjusted.totals.adjustedCurrent, '0.000000');
       assert.ok(adjusted.includedJournalReferences.includes('ADJ-3'));
       assert.ok(!adjusted.includedJournalReferences.includes('ADJ-2'), 'drafts are excluded from adjusted balances');
 
-      // Reversing ADJ-3 brings the adjusted balances back to the reversal-only state.
+      // Reversing ADJ-3 brings the adjusted balances back to the original published amounts.
       await reverseAdjustmentJournal(reviewerId, engagementId, live.journalId, { expectedVersion: 2 });
       const reverted = await adjustedBalances(reviewerId, engagementId);
       const revertedByFsli = Object.fromEntries(reverted.items.map((item) => [item.fsli, item]));
       assert.equal(reverted.totals.adjustmentNet, '0.000000');
-      // ADJ-1-REV credits 150 and ADJ-3-REV credits a further 200 against operating expenses.
-      assert.equal(revertedByFsli['Operating expenses'].adjustedCurrent, '650.000000');
+      assert.equal(revertedByFsli['Operating expenses'].adjustedCurrent, '1000.000000');
+      assert.equal(revertedByFsli['Trade payables'].adjustedCurrent, '0.000000');
+      assert.deepEqual(reverted.items, before.items);
+      assert.deepEqual(reverted.includedJournalReferences, ['ADJ-1', 'ADJ-1-REV', 'ADJ-3', 'ADJ-3-REV']);
+      assert.equal(await db.publishedBalanceRow.count({ where: { publicationId: publication.id, current: '1000.000000' } }), 1);
 
       const all = await listAdjustmentJournals(engagementId);
       assert.equal(all.length, 6);
