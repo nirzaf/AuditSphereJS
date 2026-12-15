@@ -16,7 +16,9 @@ const header = 'code,name,current,prior\n';
 type Snapshot = { position: number; code: string; name: string; current: string; prior: string; fsli: string | null; sourceLine: number | null; rawValues: unknown; version: number };
 
 test('T043 staging keeps re-imports isolated, retries batch-scoped and traces every staged balance to its source row', { timeout: process.platform === 'win32' ? 480_000 : 180_000 }, async () => {
-  const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_tb_staging').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
+  const container = await new PostgreSqlContainer('postgres:18.6')
+    .withStartupTimeout(process.platform === 'win32' ? 240_000 : 120_000)
+    .withDatabase('auditsphere_tb_staging').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   try {
     const uri = container.getConnectionUri();
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env: { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri }, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
