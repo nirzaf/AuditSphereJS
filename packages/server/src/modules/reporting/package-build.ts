@@ -5,6 +5,7 @@ import type { StaffSessionActor as Actor } from '../../platform/staff-session.js
 import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { lockPeriodWork, packageContext, requireIntakeScope } from '../fieldwork/public.js';
+import { packageValidationStatus } from './package-validation.js';
 import { invalidPackage, packageRequestHash, readPackageRequest } from './package-request.js';
 
 export const BUILD_PACKAGE = 'BuildFinancialPackage.v1';
@@ -74,7 +75,7 @@ export async function packageDetail(actor: Actor, id: string) {
   const { framework, periodStart, periodEnd, templateVersion, supplementaryInformation: s } = readPackageRequest(result.build.request);
   const { currency, calculationHash, supplementaryHash, validations, statementTotals, cashFlow } = result;
   await readable(actor, engagementId);
-  return { id, engagementId, comparativePackageId: null, status: 'REVIEW_REQUIRED', framework, periodStart, periodEnd, currency,
+  return { id, engagementId, comparativePackageId: null, status: packageValidationStatus(supplementaryHash, validations), framework, periodStart, periodEnd, currency,
     templateVersion, calculationHash, supplementaryHash, revision: 1, cashBeginning: s?.cashBeginning ?? null,
     cashEnding: s?.cashEnding ?? null, cashAccountCodes: s?.cashAccountCodes ?? [], openingCashEvidenceReferences: s?.openingCashEvidenceReferences ?? [],
     closingCashEvidenceReferences: s?.closingCashEvidenceReferences ?? [], validations, statementTotals, cashFlow,

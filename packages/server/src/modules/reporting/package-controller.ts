@@ -3,6 +3,7 @@ import { ApiExcludeController } from '@nestjs/swagger';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { StaffSessionGuard, staffStillSignedIn } from '../../platform/staff-session-controller.js';
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
+import { periodRecord } from './period-record.js';
 import { cashReview, decideCashReview } from './cash-review.js';
 import { enqueuePackage, packageDetail, packageStatus } from './package-build.js';
 
@@ -34,6 +35,12 @@ export class FinancialPackageController {
   @Header('cache-control', 'no-store')
   status(@Req() req: Request, @Param('engagementId') engagement: string, @Param('operationId') operation: string) {
     return this.respond(req, packageStatus(req.staffActor, guid(engagement), guid(operation)));
+  }
+
+  @Get('accounting/periods/:id')
+  @Header('cache-control', 'no-store')
+  period(@Req() req: Request, @Param('id') id: string) {
+    return this.respond(req, periodRecord(req.staffActor, guid(id)));
   }
 
   @Get('accounting/packages/:packageId')

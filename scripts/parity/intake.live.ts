@@ -714,5 +714,17 @@ test('Compare specialist calculations and recover a lost schedule receipt', asyn
     await compare('Retained amounts and inputs', 'asset-amounts', true);
     await compare('Source and input provenance', 'asset-provenance', true);
     await compare('Current verification blockers', 'asset-blockers', true);
+    for (const { page } of pages) {
+      await page.goto(origin + '/ui/app/accounting/periods/' + period);
+      await expect(page.getByRole('link', { name: 'Open mapping', exact: true })).toHaveAttribute('href',
+        '/ui/app/accounting/mappings/' + process.env['INTAKE_MAPPING_ID']);
+      await expect(page.getByRole('link', { name: 'Open package', exact: true })).toBeVisible();
+      const refresh = page.waitForResponse(r => r.url() === origin + '/api/ui/accounting/periods/' + period);
+      await page.getByRole('button', { name: 'Refresh period', exact: true }).click();
+      expect((await refresh).status()).toBe(200);
+      await expect(page.getByRole('heading', { name: 'Workflow handoffs' })).toBeVisible();
+      await page.evaluate(() => document.fonts.ready.then(() => true));
+    }
+    await compare('Workflow handoffs', 'period-handoffs', true);
   } finally { await context.close(); }
 });

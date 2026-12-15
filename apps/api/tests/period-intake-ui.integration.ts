@@ -226,10 +226,10 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     assert.equal(bookPage.pageSize, 25);
     assert.equal((await read(evidencePage('books?page=0'))).status, 400);
     assert.equal((await read(evidencePage('books', randomUUID()))).status, 403);
-    const linked = await ok(await read(evidencePage('period-references')));
-    assert.equal(linked.items[0].relation, 'SUBSEQUENT');
-    assert.equal(linked.items[0].periodCode, '2026');
-    assert.equal((await ok(await read(evidencePage('period-references', linked.items[0].id)))).items[0].relation, 'PRIOR');
+    const periodLinks = await ok(await read(evidencePage('period-references')));
+    assert.equal(periodLinks.items[0].relation, 'SUBSEQUENT');
+    assert.equal(periodLinks.items[0].periodCode, '2026');
+    assert.equal((await ok(await read(evidencePage('period-references', periodLinks.items[0].id)))).items[0].relation, 'PRIOR');
     const waitingTB = await ok(await read(evidencePage('trial-balances')));
     assert.equal(waitingTB.items[0].validationStatus, 'Pending');
     assert.equal(waitingTB.items[0].latestAcceptanceReceiptId, null);
@@ -816,7 +816,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       await assert.rejects(db.backgroundOperation.update({ where: { id: operationId }, data: { result: {} } }));
 
       // Bind two single-period imports to matching books and prove the positive roll-forward path.
-      const currentBook = (await ok(await addBook({ periodId: linked.items[0].id }))).id;
+      const currentBook = (await ok(await addBook({ periodId: periodLinks.items[0].id }))).id;
       const intake = async (file: string, bookId: string, claim?: { revision: string; fileSha256: string }, gl = false) => {
         const form = new FormData();
         form.set('file', new Blob([file], { type: 'text/csv' }), 'Book.csv');
@@ -1259,6 +1259,12 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         const poll = inputs.replace('financial-package-inputs', 'financial-package-builds/' + op);
         assert.equal((await read(poll, reviewer)).status, 403);
         assert.equal((await read(poll.replace(engagementId, other))).status, 403);
+        const recordPath = packageServer.origin + '/api/ui/accounting/periods/' + first.id;
+        const pendingRecord = await ok(await read(recordPath));
+        assert.equal(pendingRecord.book, 'Local');
+        assert.equal(pendingRecord.packageId, null);
+        assert.equal(pendingRecord.mappingId, null);
+        assert.equal((await read(recordPath.replace(first.id, randomUUID()))).status, 403);
         const waiting = await ok(await read(poll));
         assert.deepEqual(waiting, { operationId: op, status: 'PENDING', attemptCount: 0, createdAt: waiting.createdAt, completedAt: null, packageId: null });
         await assert.rejects(db.financialPackageBuild.update({ where: { operationId: op }, data: { request: {} } }));
@@ -1269,6 +1275,14 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         assert.equal(built.status, 'COMPLETED');
         assert.equal(built.attemptCount, 1);
         const detail = await ok(await read(packages + '/' + built.packageId, reviewer));
+        const record = await ok(await read(recordPath, reviewer));
+        assert.equal(record.packageId, built.packageId);
+        assert.equal(record.mappingId, mappingId);
+        assert.equal(record.packageLabel, 'REVIEW_REQUIRED · v1 · QAR');
+        assert.equal(record.mappingLabel, 'APPROVED · v1');
+        const following = await ok(await read(recordPath.replace(first.id, periodLinks.items[0].id)));
+        assert.equal(following.packageId, null);
+        assert.equal(following.priorPeriodId, first.id);
         assert.equal(detail.status, 'REVIEW_REQUIRED');
         assert.equal(detail.canReview, false);
         assert.equal(detail.cashEnding, raw.debits);
@@ -1443,7 +1457,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         assert.equal(await db.periodDataset.count(), 6);
         assert.equal(await validatePendingPeriods(), 1);
       }
-      const evidence = await ok(await read(evidencePage('completeness', linked.items[0].id)));
+      const evidence = await ok(await read(evidencePage('completeness', periodLinks.items[0].id)));
       assert.equal(evidence.totalCount, 1);
       const { firmId: _, clientId: __, periodId: ___, ...expectedProof } = final.bridge;
       assert.deepEqual(evidence.items, [expectedProof]);
@@ -1459,6 +1473,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       assert.equal(deniedBuild.errorCode, 'package.authority-changed');
       assert.equal(deniedBuild.result, null);
       const revokedListing = proofServer.origin + '/api/ui/accounting/periods/' + first.id + '/evidence/specialist-schedules';
+      assert.equal((await read(revokedListing.split('/evidence/')[0]!)).status, 403);
       assert.equal((await read(revokedListing)).status, 403);
       assert.equal((await read(revokedListing, reviewer)).status, 403);
       assert.equal((await read(journalRoot.replace(journalServer.origin, proofServer.origin))).status, 403);

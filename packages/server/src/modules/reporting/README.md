@@ -20,3 +20,9 @@ Functional source is docs/requirements/CURRENT.md with decisions in docs/decisio
 Reporting owns immutable FinancialPackageBuild requests and FinancialPackage drafts. A staff preparer queues an approved mapping and finalized plan for the same accepted dataset. Identical requests for the same preparer and input generation recover the operation ID. Only the initiator can poll the redacted status. The fieldwork public facade checks scope and freshness and reconstructs adjusted balances and mapping allocations. The worker checks authority and generation again before saving the draft, operation outcome and service audit together. An unallocated movement keeps the package in REVIEW_REQUIRED. Approved presentation, independent source review and release are separate gates.
 
 Run `bun test packages/server/tests/package-calculation.test.ts` and the period-intake suite above. Reprovision local roles after migration 038.
+
+## Period records and package validation
+
+The period record uses a repeatable-read snapshot, the fieldwork period scope and the most recent completed package for an authorized engagement and exact reporting period. Its mapping comes from the same build. The API rechecks the scope before returning. PBC and work task handoffs still require their own retained records.
+
+Package detail and period labels share the eleven required build checks from FinancialPackageValidationReadiness. Missing supplementary evidence or a missing, duplicate or failed required check keeps the package in REVIEW_REQUIRED. VALIDATED describes only the retained build. It confers no permission to review, approve or release.

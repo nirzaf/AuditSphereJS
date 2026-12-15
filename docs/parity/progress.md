@@ -324,3 +324,7 @@ Added read-only inspection on a7c4d86. The two Angular builds matched on amounts
 ## 2026-12-15 · C09 specialist history
 
 On 097f00a, added the scoped period specialist schedule page and shared its retained identity checks with C10 inspection. The matrix lists 280 HTTP candidates across 970 rows. [C09 evidence](../evidence/C09/handoff.md) records API scope, tests and missing period navigation.
+
+## 2026-12-15 · C09 period detail and C10 validation
+
+On b20affe, implemented the [period record](../evidence/C09/handoff.md) and [shared validation status](../evidence/C10/handoff.md). The matrix records 281 HTTP candidates across 970 rows. Remaining work includes the nine-category evidence index, PBC and task records, independent decisions and source-backed package approval.

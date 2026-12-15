@@ -147,3 +147,11 @@ The target also limits rows to readable engagements with preparation or posting 
 
 - bun --bun run build:server and RUN_INTAKE_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts passed on disposable PostgreSQL. Two revisions, UUID ordering, exact money, predecessor identity, hidden internal fields, reviewer access, missing period, invalid page, empty second page and post-revocation denial for both actors were checked. Four existing browser journeys passed against the same service.
 - A tracked snapshot with byte-compared code passed verify:affected (292 Bun tests and both Angular builds), lint, contracts:check and bun scripts/verify-ci-workflow.ts. The untracked .agents/ directory remained outside the snapshot.
+
+### 2026-12-15 · Exact period record
+
+Compared AccountingPeriodRecordQuery at cc146bdf4ff9c03e74a6d7a5c76453063ddd6092 against b20affea50994bee3befd58160dc82aafd6d69ff. Added the read-only reporting period route, client and engagement scope recheck, first reporting book and latest visible completed package with its approved mapping. No migration or public OpenAPI change.
+
+- RUN_INTAKE_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts passed in 72.98 s on disposable PostgreSQL. Checked a pending build, completed package and mapping, separate subsequent period, unknown ID, reviewer read and revoked authority. The first run exposed a shadowed variable in the new assertion. The second matched both refresh buttons. Renamed the fixture and matched the exact accessible name.
+- Four Playwright journeys passed. Both Angular builds opened the period route, rendered the package link and correct mapping URL and refreshed with HTTP 200. Two workflow handoff screenshot pairs matched at 390 and 1440 px. Both builds used NestJS. The separate evidence index remains unavailable. PBC and work task handoffs are absent in target storage. No browser acceptance for those capabilities or the complete page.
+- Byte-checked tracked code passed verify:affected including 293 Bun tests and both Angular builds. Lint, contracts:check and bun scripts/verify-ci-workflow.ts passed. The pre-existing untracked .agents/ directory stayed outside the snapshot.

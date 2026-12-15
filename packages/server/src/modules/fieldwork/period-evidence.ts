@@ -45,7 +45,7 @@ type Tx = Prisma.TransactionClient;
 type Category = 'period-references' | 'books' | 'trial-balances' | 'general-ledgers' | 'completeness' | 'specialist-schedules';
 const pageSize = 25;
 
-async function resolveScope(tx: Tx, actor: StaffSessionActor, periodId: string, kind: Category) {
+async function resolveScope(tx: Tx, actor: StaffSessionActor, periodId: string, kind: Category | 'record') {
   const { firmId } = actor;
   const period = await tx.clientReportingPeriod.findFirst({ where: { firmId, id: periodId } });
   if (!period) throw denied();
@@ -55,7 +55,7 @@ async function resolveScope(tx: Tx, actor: StaffSessionActor, periodId: string, 
   const scope = await readableUiScope(actor, 'ENGAGEMENT_READ', now, clientId, tx);
   if (!scope?.engagements.length) throw denied();
   let engagements = scope.engagements.map(e => e.id);
-  if (kind === 'specialist-schedules') {
+  if (kind === 'specialist-schedules' || kind === 'record') {
     if (!actor.staff) throw denied();
     await requireStaffSession(tx, actor);
     const prepare = await readableUiScope(actor, 'ADJUSTMENT_MANAGE', now, clientId, tx);
@@ -165,4 +165,8 @@ export async function periodEvidence(actor: StaffSessionActor, periodId: string,
   const current = await resolveScope(db, actor, periodId, kind);
   if (JSON.stringify(scope) !== JSON.stringify(current)) throw new UiError(409, 'generation.stale');
   return response;
+}
+
+export function periodRecordScope(tx: Tx, actor: StaffSessionActor, periodId: string) {
+  return resolveScope(tx, actor, periodId, 'record');
 }

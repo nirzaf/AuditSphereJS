@@ -149,3 +149,7 @@ Compared source cc146bdf4ff9c03e74a6d7a5c76453063ddd6092 AccountingAnalysisRevie
 - Tracked snapshot verify:affected passed both Angular builds and 292 Bun tests. Lint, contracts:check and bun scripts/verify-ci-workflow.ts passed. Existing untracked .agents/ left intact outside the snapshot.
 
 The target retains drafts only. No procedure result, independent decision or approval eligibility is inferred. Cross-runtime digest interchange, procedure lifecycle, other evidence kinds, independent actions and package approval remain open.
+
+### 2026-12-15 · Package validation state
+
+Source cc146bdf4ff9c03e74a6d7a5c76453063ddd6092 FinancialPackageValidationReadiness.Evaluate and FinancialStatementService.Package set the build status from the supplementary input and eleven canonical checks. Target b20affea50994bee3befd58160dc82aafd6d69ff returned REVIEW_REQUIRED unconditionally. The period record and package detail now share package-validation.ts. The focused Bun test exercised all eleven missing, duplicate, failed and malformed cases plus a complete population and missing supplementary evidence (46 assertions). A positive result is a build status only. Worker-built positive validation, native input currency, independent approval and release still need separate evidence.
