@@ -1,3 +1,4 @@
+import { evidenceState, evidenceLookup, evidenceCommand } from './evidence-actions.js';
 import { inspectAnalysis, procedureResults } from './procedure-links.js';
 import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
@@ -241,6 +242,34 @@ export class PeriodIntakeController {
   inspectAnalysis(@Req() req: Request, @Param('kind') kind: string, @Param('id') id: string, @Query('page') page: string,
     @Res({ passthrough: true }) reply: Reply) {
     return this.respond(req, reply, () => inspectAnalysis(req.staffActor, kind, guid(id), page));
+  }
+
+  @Post('accounting/evidence/:kind/:id/actions')
+  @HttpCode(200)
+  saveEvidence(@Req() req: Request, @Param('kind') kind: string, @Param('id') id: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => evidenceCommand(req.staffActor, kind, guid(id), body, true));
+  }
+
+  @Post('accounting/evidence/:kind/:id/preview')
+  @HttpCode(200)
+  previewEvidence(@Req() req: Request, @Param('kind') kind: string, @Param('id') id: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => evidenceCommand(req.staffActor, kind, guid(id), body, false));
+  }
+
+  @Get('accounting/evidence/:kind/:id/receipts/:requestId')
+  @HttpCode(200)
+  evidenceLookup(@Req() req: Request, @Param('kind') kind: string, @Param('id') id: string,
+    @Param('requestId') requestId: string, @Query('requestHash') hash: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => evidenceLookup(req.staffActor, kind, guid(id), guid(requestId), hash));
+  }
+
+  @Get('accounting/evidence/:kind/:id/actions')
+  @HttpCode(200)
+  evidenceState(@Req() req: Request, @Param('kind') kind: string, @Param('id') id: string,
+    @Query('page') page: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => evidenceState(req.staffActor, kind, guid(id), page));
   }
 
   @Get('accounting/evidence/:kind/:id/procedure-results')

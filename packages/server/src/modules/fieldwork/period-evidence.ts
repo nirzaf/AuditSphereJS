@@ -176,14 +176,20 @@ export async function periodEvidence(actor: StaffSessionActor, periodId: string,
         select: { id: true, engagementId: true, revision: true, supersedesScheduleId: true, area: true,
           methodologyVersion: true, managementAmount: true, calculatedAmount: true, difference: true,
           fields: true, actorId: true, createdAt: true } });
+      const reviews = await tx.accountingEvidenceAction.findMany({ where: { firmId, clientId, kind: 'SPECIALIST',
+        action: 'REVIEW', OR: rows.map(r => ({ evidenceId: r.id, engagementId: r.engagementId })) },
+        select: { evidenceId: true, decision: true, reason: true, actorId: true, createdAt: true } });
+      const decisions = new Map(reviews.map(r => [r.evidenceId, r]));
       return result(await tx.specialistSchedule.count({ where }), rows.map(r => {
+        const review = decisions.get(r.id);
         const { assumptionsHash, evidenceReference } = retainedProfile({ ...r, clientId, periodId });
         return { id: r.id, engagementId: r.engagementId, revision: String(r.revision),
           supersedesScheduleId: r.supersedesScheduleId, area: r.area, methodologyVersion: r.methodologyVersion,
           managementAmount: r.managementAmount.toFixed(6), calculatedAmount: r.calculatedAmount.toFixed(6),
           difference: r.difference.toFixed(6), assumptionsHash, evidenceReference,
-          reviewConclusion: '', status: 'DRAFT',
-          createdByUserId: r.actorId, reviewedByUserId: null, createdAt: r.createdAt.toISOString(), reviewedAt: null };
+          reviewConclusion: review?.reason ?? '', status: review?.decision ?? 'DRAFT',
+          createdByUserId: r.actorId, reviewedByUserId: review?.actorId ?? null, createdAt: r.createdAt.toISOString(),
+          reviewedAt: review?.createdAt.toISOString() ?? null };
       }));
     }
     if (kind === 'completeness') {

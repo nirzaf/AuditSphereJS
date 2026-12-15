@@ -249,6 +249,7 @@ model EngagementHold {
 /// Engagement is scoped to a firm and one of that firm's clients. The composite foreign
 /// key means an engagement cannot point at another firm's client.
 model Engagement {
+  accountingActions AccountingEvidenceAction[]
   retainedProcedures RetainedAuditProcedure[]
   analyticalReviews RetainedAnalyticalReview[]
   retainedTasks RetainedPeriodTask[]
@@ -4770,6 +4771,7 @@ model RetainedProcedureResult {
 }
 
 model RetainedAccountingLink {
+  receipt AccountingEvidenceAction?
   id String @id @db.Uuid
   evidenceKind String @db.VarChar(20)
   evidenceId String @db.Uuid
@@ -4778,4 +4780,30 @@ model RetainedAccountingLink {
   linkedAt DateTime @db.Timestamptz(6)
   result RetainedProcedureResult @relation(fields: [resultId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   @@unique([evidenceKind, evidenceId, resultId])
+}
+
+model AccountingEvidenceAction {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  kind String @db.VarChar(20)
+  evidenceId String @db.Uuid
+  actorId String @db.Uuid
+  actorEpoch String
+  requestId String @db.Uuid
+  requestHash String @db.Char(64)
+  reviewBasis String @db.Char(64)
+  action String @db.VarChar(10)
+  resultId String? @db.Uuid
+  linkId String? @unique @db.Uuid
+  decision String @db.VarChar(30)
+  reason String @db.VarChar(4000)
+  evidenceReference String @db.VarChar(2000)
+  beforeJson String
+  createdAt DateTime @db.Timestamptz(6)
+  engagement Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict, onUpdate: NoAction)
+  link RetainedAccountingLink? @relation(fields: [linkId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  @@unique([firmId, actorId, requestId])
+  @@index([firmId, kind, evidenceId, createdAt])
 }

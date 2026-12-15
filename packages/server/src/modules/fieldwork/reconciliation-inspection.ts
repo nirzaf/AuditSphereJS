@@ -1,5 +1,6 @@
 import type { Prisma } from '../../generated/prisma/client.js';
-import { db } from '../../platform/db.js';
+import { db as root } from '../../platform/db.js';
+import type { Prisma as Database } from '../../generated/prisma/client.js';
 import type { StaffSessionActor as Actor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { uiDate } from '../../platform/ui-scope.js';
@@ -101,17 +102,17 @@ async function project(tx: Prisma.TransactionClient, actor: Actor, id: string, p
     manifest: summary.manifest, revision: period.revision, status: period.status, bookRevision: book?.revision, bookStatus: book?.status }) };
 }
 
-export async function inspectReconciliation(actor: Actor, id: string, raw: unknown = '0') {
+export async function inspectReconciliation(actor: Actor, id: string, raw: unknown = '0', db: Database.TransactionClient = root) {
   if (!actor.staff || typeof raw !== 'string' || !/^\d{1,3}$/.test(raw) || Number(raw) >= 800) throw denied();
   const header = await db.retainedReconciliation.findFirst({ where: { firmId: actor.firmId, id },
     select: { engagementId: true, clientId: true } });
   if (!header) throw denied();
   const { engagementId, clientId } = header;
-  await authorizeEvidence(actor, engagementId, clientId);
-  const inspect = () => db.$transaction(tx => project(tx, actor, id, Number(raw), engagementId, clientId),
+  await authorizeEvidence(actor, engagementId, clientId, db);
+  const inspect = () => db !== root ? project(db, actor, id, Number(raw), engagementId, clientId) : root.$transaction(tx => project(tx, actor, id, Number(raw), engagementId, clientId),
     { isolationLevel: 'RepeatableRead', timeout: 15000 });
   const first = await inspect(), current = await inspect();
-  await authorizeEvidence(actor, engagementId, clientId);
+  await authorizeEvidence(actor, engagementId, clientId, db);
   if (first.reviewBasis !== current.reviewBasis) throw new UiError(409, 'generation.stale');
   return current;
 }

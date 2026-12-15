@@ -1,5 +1,6 @@
 import type { RetainedValuation } from '../../generated/prisma/client.js';
-import { db } from '../../platform/db.js';
+import { db as root } from '../../platform/db.js';
+import type { Prisma as Database } from '../../generated/prisma/client.js';
 import type { StaffSessionActor as Actor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { uiDate } from '../../platform/ui-scope.js';
@@ -59,14 +60,14 @@ function facts(row: RetainedValuation, total: string) {
   ] };
 }
 
-export async function inspectValuation(actor: Actor, id: string, kind: string, page: unknown = '0') {
+export async function inspectValuation(actor: Actor, id: string, kind: string, page: unknown = '0', db: Database.TransactionClient = root) {
   if (!actor.staff || !valuationKind.safeParse(kind).success) throw denied();
   if (typeof page !== 'string' || !/^(?:[0-9]|1[0-9])$/.test(page))
     throw new UiError(400, 'accounting.reconciliation-rejected', 'Select a supported evidence identity and link page.');
   const row = await db.retainedValuation.findFirst({ where: { id, firmId: actor.firmId, kind } });
   if (!row) throw denied();
   // Both retained records are immutable. The reconciliation reader rechecks scope and the live source.
-  const rec = await inspectReconciliation(actor, row.reconciliationId);
+  const rec = await inspectReconciliation(actor, row.reconciliationId, '0', db);
   const { clientId, clientName, engagementId, engagementName, periodId, periodCode, basis, currency, area, currentGeneration } = rec;
   const { status, version, createdByUserId, createdAt, reviewedByUserId, reviewedAt } = row;
   const { proposedJournalId } = row;
@@ -77,7 +78,7 @@ export async function inspectValuation(actor: Actor, id: string, kind: string, p
       ...(rec.sourceKind === 'TRIAL_BALANCE' && rec.sourceId ? { periodSource: { decision: { datasetId: rec.sourceId } } } : {}) },
     select: { id: true, status: true, version: true } });
   if (proposedJournalId && !journal) throw denied();
-  if (journal) await authorizeEvidence(actor, engagementId, clientId);
+  if (journal) await authorizeEvidence(actor, engagementId, clientId, db);
   const inputGeneration = Number(row.inputGeneration);
   const { amounts, details, blockers } = facts(row, rec.sourceTotal);
   if (status === 'STALE') blockers.push('This evidence is explicitly stale. Prepare a new revision before relying on it.');

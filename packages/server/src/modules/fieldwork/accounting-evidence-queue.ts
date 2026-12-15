@@ -56,10 +56,13 @@ export async function accountingEvidenceQueue(actor: StaffSessionActor) {
             WHERE p."firmId" = c."firmId" AND p."clientId" = c.id) AS generation
       FROM "Client" c WHERE c."firmId" = ${actor.firmId}::uuid AND c.id IN (SELECT "clientId" FROM evidence)
     )
-    SELECT e."clientId", e."engagementId", e."evidenceId", p."periodCode", e.kind, e.area, e.status,
+    SELECT e."clientId", e."engagementId", e."evidenceId", p."periodCode", e.kind, e.area, coalesce(decision.decision,e.status) AS status,
       e.reference, e."inputGeneration", g.generation AS "currentGeneration", link."workpaperId", link.status AS "linkedStatus"
     FROM evidence e JOIN generations g ON g.id = e."clientId"
     JOIN "ClientReportingPeriod" p ON p."firmId" = e."firmId" AND p."clientId" = e."clientId" AND p.id = e."periodId"
+    LEFT JOIN "AccountingEvidenceAction" decision ON decision."firmId" = e."firmId"
+      AND decision."clientId" = e."clientId" AND decision."engagementId" = e."engagementId"
+      AND decision.kind = e.kind AND decision."evidenceId" = e."evidenceId" AND decision.action = 'REVIEW'
     LEFT JOIN LATERAL (
       SELECT r."workpaperId", r.status FROM "RetainedAccountingLink" l
       JOIN "RetainedProcedureResult" r ON r.id = l."resultId"

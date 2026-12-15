@@ -31,13 +31,13 @@ try {
   await client.query('GRANT UPDATE ("importState") ON "PeriodDataset" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "StatementLayout", "StatementLayoutReceipt" TO auditsphere_api');
   await client.query('GRANT UPDATE (status, revision, lines, "lineCount", "layoutHash", "publisherId", "publishedAt", "publishReason") ON "StatementLayout" TO auditsphere_api');
-  await client.query('GRANT SELECT, INSERT ON "SpecialistSchedule", "AdjustmentPlan", "AdjustedSnapshot", "PeriodJournalAction", "JournalReflection", "PeriodJournalCreation", "PeriodMapping", "PeriodMappingAllocation", "PeriodMappingReview", "ClientLedgerProof", "ClientLedgerProofReview" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "AccountingEvidenceAction", "RetainedAccountingLink", "SpecialistSchedule", "AdjustmentPlan", "AdjustedSnapshot", "PeriodJournalAction", "JournalReflection", "PeriodJournalCreation", "PeriodMapping", "PeriodMappingAllocation", "PeriodMappingReview", "ClientLedgerProof", "ClientLedgerProofReview" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "FinancialPackageBuild", "PackageCashReview" TO auditsphere_api');
   await client.query('GRANT SELECT ON "FinancialPackage", "PackageCashLineage" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "FinancialPackage", "PackageCashLineage" TO auditsphere_worker');
   await client.query('GRANT SELECT ON "FinancialPackageBuild", "PeriodMapping", "PeriodMappingAllocation", "PeriodMappingReview", "ClientLedgerChart", "ClientReportingBook", "PeriodSourceDecision", "ClientLedgerDecision", "AdjustmentPlan", "AdjustedSnapshot" TO auditsphere_worker');
   await client.query('GRANT SELECT (id, "journalId", sequence) ON "JournalReflection" TO auditsphere_worker');
-  await client.query('GRANT SELECT ON "RetainedPeriodTask", "RetainedPbcRequest", "RetainedReconciliation", "RetainedReconciliationProof", "RetainedReconciliationItem", "RetainedReconciliationPreparation", "RetainedValuationPreparation", "RetainedValuation", "RetainedJournalRisk", "RetainedAnalyticalReview", "RetainedAuditProcedure", "RetainedWorkpaper", "RetainedProcedureResult", "RetainedAccountingLink" TO auditsphere_api');
+  await client.query('GRANT SELECT ON "RetainedPeriodTask", "RetainedPbcRequest", "RetainedReconciliation", "RetainedReconciliationProof", "RetainedReconciliationItem", "RetainedReconciliationPreparation", "RetainedValuationPreparation", "RetainedValuation", "RetainedJournalRisk", "RetainedAnalyticalReview", "RetainedAuditProcedure", "RetainedWorkpaper", "RetainedProcedureResult" TO auditsphere_api');
   await client.query('GRANT SELECT ON "ClientLedgerProof", "ClientLedgerBatch", "ClientLedgerJournal", "ClientLedgerLine", "ClientReportingPeriod" TO auditsphere_worker');
   await client.query('GRANT SELECT (id, active, role) ON "User" TO auditsphere_worker');
   await client.query('GRANT SELECT ("userId", "engagementId", "clientId", "firmId", role) ON "Membership" TO auditsphere_worker');

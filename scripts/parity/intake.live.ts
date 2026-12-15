@@ -746,6 +746,15 @@ test('Compare specialist calculations and recover a lost schedule receipt', asyn
       await page.mouse.move(0, 0);
     }
     await compare('Audit procedure links', 'analysis-links', true);
+    for (const { page } of pages) {
+      await page.getByRole('link', { name: 'Link or independently review this evidence' }).click();
+      await expect(page.getByText(/1 retained native actions/)).toBeVisible();
+      await expect(page.getByText(/A human review is already retained/)).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Preview exact action' })).toHaveCount(0);
+      await page.mouse.move(0, 0);
+    }
+    await compare('Immutable native action history', 'analytical-history', true);
+    for (const { page } of pages) await page.getByRole('link', { name: /Back to exact evidence/ }).click();
     for (const { page } of pages) await page.getByRole('link', { name: /Back to accounting evidence/ }).click();
     for (const { page } of pages) {
       await page.getByRole('combobox', { name: 'Rows per page' }).selectOption('50');
@@ -761,6 +770,27 @@ test('Compare specialist calculations and recover a lost schedule receipt', asyn
       await page.locator('a[href$="/ECL/' + process.env['INTAKE_ECL'] + '"]').click();
       await expect(page.getByText('13.500000 QAR', { exact: true })).toBeVisible();
     }
+    const actionUrl = origin + '/api/ui/accounting/evidence/INVENTORY/' + process.env['INTAKE_STOCK'] + '/actions';
+    await target.goto(origin + '/ui/app/accounting/evidence/INVENTORY/' + process.env['INTAKE_STOCK'] + '/actions');
+    const candidates = target.getByRole('combobox', { name: 'Procedure result' });
+    await expect(candidates).toBeVisible();
+    await candidates.selectOption({ index: 1 });
+    await target.getByLabel('Reason / human conclusion').fill('Inventory procedure selected');
+    await target.getByLabel('Evidence / corroboration reference').fill('WP-INVENTORY');
+    await target.getByRole('button', { name: 'Preview exact action' }).click();
+    const recordAction = target.getByRole('button', { name: 'Record reviewed action' });
+    await expect(recordAction).toBeDisabled();
+    await target.getByRole('checkbox', { name: /I reviewed this exact source/ }).check();
+    await target.route(actionUrl, async route => {
+      expect(route.request().method()).toBe('POST');
+      expect((await route.fetch()).status()).toBe(200);
+      await route.abort();
+    }, { times: 1 });
+    await recordAction.click();
+    await target.getByRole('button', { name: 'Check retained receipt' }).click();
+    await expect(target.getByRole('heading', { name: 'Retained action receipt' })).toBeVisible();
+    await target.getByRole('button', { name: 'Acknowledge retained action' }).click();
+    await expect(target.getByText(/1 retained native actions/)).toBeVisible();
     for (const { page } of pages) {
       await page.goto(origin + '/ui/app/accounting/periods/' + period);
       await expect(page.getByRole('link', { name: 'Open mapping', exact: true })).toHaveAttribute('href',

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Prisma, type RetainedAnalyticalReview } from '../../generated/prisma/client.js';
-import { db } from '../../platform/db.js';
+import { db as root } from '../../platform/db.js';
+import type { Prisma as Database } from '../../generated/prisma/client.js';
 import { Decimal6 } from '../../platform/decimal6.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
@@ -38,14 +39,14 @@ function replay(a: RetainedAnalyticalReview, hash: string | null) {
     !!a.measure && !!a.denominatorBasis && !!a.formulaVersion;
 }
 
-async function read(actor: StaffSessionActor, id: string, page: number) {
+async function read(actor: StaffSessionActor, id: string, page: number, db: Database.TransactionClient) {
   const a = await db.retainedAnalyticalReview.findFirst({ where: { id, firmId: actor.firmId },
     include: { period: { select: { currency: true, periodCode: true, basis: true, revision: true, status: true } },
       comparison: { select: { currency: true, periodCode: true } },
       engagement: { select: { serviceRoute: true, name: true, client: { select: { name: true } } } } } });
   if (!a) throw denied();
   const { clientId, engagementId, periodId, engagement, period, area, status, createdAt, createdByUserId, reviewedAt, reviewedByUserId } = a;
-  const scope = await authorizeEvidence(actor, engagementId, clientId);
+  const scope = await authorizeEvidence(actor, engagementId, clientId, db);
   const { inputGeneration: currentGeneration } = await accountingGeneration(db, scope);
   const inputGeneration = Number(a.inputGeneration);
   const replayDigest = /^[a-f0-9]{64}$/i.test(a.inputHash) ? a.inputHash.toLowerCase() : null;
@@ -82,13 +83,13 @@ async function read(actor: StaffSessionActor, id: string, page: number) {
     page,   reviewBasis: digest({ actor: actor.userId, epoch: actor.generation, a, currentGeneration, page }) };
 }
 
-export async function inspectAnalytical(actor: StaffSessionActor, id: string, page: unknown = '0') {
+export async function inspectAnalytical(actor: StaffSessionActor, id: string, page: unknown = '0', db: Database.TransactionClient = root) {
   if (!actor.staff) throw denied();
   if (typeof page !== 'string' || !/^(?:[0-9]|1[0-9])$/.test(page))
     throw new UiError(400, 'accounting.reconciliation-rejected', 'Select a supported evidence identity and link page.');
-  const first = await read(actor, id, Number(page));
-  const current = await read(actor, id, Number(page));
+  const first = await read(actor, id, Number(page), db);
+  const current = await read(actor, id, Number(page), db);
   if (first.reviewBasis !== current.reviewBasis) throw new UiError(409, 'revision.stale');
-  await authorizeEvidence(actor, current.engagementId, current.clientId);
+  await authorizeEvidence(actor, current.engagementId, current.clientId, db);
   return current;
 }

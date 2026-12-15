@@ -1,4 +1,5 @@
-import { db } from '../../platform/db.js';
+import { db as root } from '../../platform/db.js';
+import type { Prisma as Database } from '../../generated/prisma/client.js';
 import { Decimal6 } from '../../platform/decimal6.js';
 import { hasCapability } from '../../platform/authorization.js';
 import type { StaffSessionActor as Actor } from '../../platform/staff-session.js';
@@ -108,7 +109,7 @@ export function specialistFacts(row: RetainedProfile & Pick<SpecialistSchedule, 
   return { amounts, details, assumptionsDigest: f.assumptionsHash, blockers };
 }
 
-export async function authorizeEvidence(actor: Actor, engagementId: string, clientId?: string) {
+export async function authorizeEvidence(actor: Actor, engagementId: string, clientId?: string, db: Database.TransactionClient = root) {
   if (!actor.staff) throw denied();
   await requireStaffSession(db, actor);
   const scope = await requireIntakeScope(db, actor, engagementId, false);
@@ -117,13 +118,13 @@ export async function authorizeEvidence(actor: Actor, engagementId: string, clie
   return scope;
 }
 
-async function inspect(actor: Actor, id: string, page: number) {
+async function inspect(actor: Actor, id: string, page: number, db: Database.TransactionClient) {
   const row = await db.specialistSchedule.findFirst({ where: { id, firmId: actor.firmId },
     include: { period: { select: { periodCode: true, basis: true, currency: true, status: true, revision: true } },
       engagement: { select: { name: true, serviceRoute: true, client: { select: { name: true } } } } } });
   if (!row) throw denied();
   const { clientId, engagementId, periodId, area, createdAt, engagement } = row;
-  const scope = await authorizeEvidence(actor, engagementId, clientId);
+  const scope = await authorizeEvidence(actor, engagementId, clientId, db);
   const { inputGeneration: currentGeneration } = await accountingGeneration(db, scope);
   const inputGeneration = Number(row.inputGeneration);
   const currentChecksPass = inputGeneration > 0 && inputGeneration === currentGeneration;
@@ -142,14 +143,14 @@ async function inspect(actor: Actor, id: string, page: number) {
     reviewBasis: digest({ actor: actor.userId, epoch: actor.generation, row, currentGeneration, page }) };
 }
 
-export async function inspectSpecialist(actor: Actor, id: string, page: unknown = '0') {
+export async function inspectSpecialist(actor: Actor, id: string, page: unknown = '0', db: Database.TransactionClient = root) {
   if (!actor.staff) throw denied();
   if (typeof page !== 'string' || !/^(?:[0-9]|1[0-9])$/.test(page))
     throw new UiError(400, 'accounting.reconciliation-rejected', 'Select a supported evidence identity and link page.');
-  const first = await inspect(actor, id, Number(page));
-  const second = await inspect(actor, id, Number(page));
+  const first = await inspect(actor, id, Number(page), db);
+  const second = await inspect(actor, id, Number(page), db);
   if (first.reviewBasis !== second.reviewBasis)
     throw new UiError(409, 'revision.stale', 'The evidence or its inputs changed during inspection. Refresh before review.');
-  await authorizeEvidence(actor, second.engagementId, second.clientId);
+  await authorizeEvidence(actor, second.engagementId, second.clientId, db);
   return second;
 }

@@ -1,11 +1,12 @@
-import { db } from '../../platform/db.js';
+import { db as root } from '../../platform/db.js';
+import type { Prisma as Database } from '../../generated/prisma/client.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { accountingGeneration } from './period-acceptance.js';
 import { denied, digest } from './period-journal.js';
 import { authorizeEvidence } from './specialist-inspection.js';
 
-async function read(actor: StaffSessionActor, id: string, page: number) {
+async function read(actor: StaffSessionActor, id: string, page: number, db: Database.TransactionClient) {
   const flag = await db.retainedJournalRisk.findFirst({ where: { id, batch: { firmId: actor.firmId } },
     include: { batch: { select: { id: true, clientId: true, engagementId: true, periodId: true, currency: true,
       importState: true, normalizedDatasetDigest: true, period: { select: { currency: true, periodCode: true,
@@ -14,7 +15,7 @@ async function read(actor: StaffSessionActor, id: string, page: number) {
   if (!flag) throw denied();
   const { batch, ruleCode, status, createdAt, createdByUserId, reviewedAt, reviewedByUserId } = flag;
   const { clientId, engagementId, periodId, period, engagement } = batch;
-  const scope = await authorizeEvidence(actor, engagementId, clientId);
+  const scope = await authorizeEvidence(actor, engagementId, clientId, db);
   const { inputGeneration: currentGeneration } = await accountingGeneration(db, scope);
   const line = await db.clientLedgerLine.findFirst({ where: { id: flag.transactionId, batchId: batch.id },
     select: { id: true, stableLineId: true, functionalAmount: true } });
@@ -51,13 +52,13 @@ async function read(actor: StaffSessionActor, id: string, page: number) {
     reviewBasis: digest({ actor: actor.userId, epoch: actor.generation, flag, line, currentGeneration, page }) };
 }
 
-export async function inspectJournalRisk(actor: StaffSessionActor, id: string, page: unknown = '0') {
+export async function inspectJournalRisk(actor: StaffSessionActor, id: string, page: unknown = '0', db: Database.TransactionClient = root) {
   if (!actor.staff) throw denied();
   if (typeof page !== 'string' || !/^(?:[0-9]|1[0-9])$/.test(page))
     throw new UiError(400, 'accounting.reconciliation-rejected', 'Select a supported evidence identity and link page.');
-  const first = await read(actor, id, Number(page));
-  const current = await read(actor, id, Number(page));
+  const first = await read(actor, id, Number(page), db);
+  const current = await read(actor, id, Number(page), db);
   if (first.reviewBasis !== current.reviewBasis) throw new UiError(409, 'revision.stale');
-  await authorizeEvidence(actor, current.engagementId, current.clientId);
+  await authorizeEvidence(actor, current.engagementId, current.clientId, db);
   return current;
 }

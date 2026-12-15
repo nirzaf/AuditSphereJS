@@ -57,12 +57,15 @@ export async function specialistContext(actor: Actor, engagementId: string) {
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 100,
     select: { id: true, periodId: true, area: true, revision: true, supersedesScheduleId: true,
       methodologyVersion: true, calculatedAmount: true, createdAt: true } });
+  const reviews = await db.accountingEvidenceAction.findMany({ where: { ...scope, kind: 'SPECIALIST', action: 'REVIEW',
+    evidenceId: { in: rows.map(r => r.id) } }, select: { evidenceId: true, decision: true } });
+  const decisions = new Map(reviews.map(r => [r.evidenceId, r.decision]));
   await authority(db, actor, scope);
   return { engagementId, clientId, clientName: e.client.name,
     engagementName: e.serviceRoute && e.periodEnd ? e.serviceRoute + ' ' + date(e.periodEnd) : e.name,
     periods: periods.map(p => ({ id: p.id, code: p.periodCode, startDate: date(p.startDate), endDate: date(p.endDate),
       currency: p.currency, status: p.status, revision: Number(p.revision), ...blockers(p.status) })),
-    schedules: rows.map(r => ({ ...r, periodCode: codes.get(r.periodId), status: 'DRAFT',
+    schedules: rows.map(r => ({ ...r, periodCode: codes.get(r.periodId), status: decisions.get(r.id) ?? 'DRAFT',
       calculatedAmount: r.calculatedAmount.toFixed(6), createdAt: r.createdAt.toISOString() })) };
 }
 

@@ -1210,6 +1210,18 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
           assert.equal((await read(listing + '?page=0')).status, 400);
           assert.equal((await read(listing.replace(first.id, randomUUID()))).status, 403);
           assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'SPECIALIST_SCHEDULE_PREPARED' } }), 2);
+          const reviewUrl = packageServer.origin + queuePath + '/SPECIALIST/' + successor.id + '/actions';
+          const allowedReview = await ok(await read(reviewUrl, reviewer));
+          assert.deepEqual(allowedReview.decisions, ['CHANGES_REQUIRED', 'REJECTED']);
+          const specialistDecision = { action: 'REVIEW', decision: 'CHANGES_REQUIRED', resultId: null, resultBasis: null,
+            requestId: randomUUID(), reviewBasis: allowedReview.reviewBasis, reason: 'Explain the residual',
+            evidenceReference: 'WP-ASSET', reviewed: true };
+          assert.equal((await (await write(reviewUrl, { ...specialistDecision, decision: 'APPROVED' }, reviewer)).json()).code, 'gate.blocked');
+          await ok(await write(reviewUrl, specialistDecision, reviewer));
+          const revised = (await ok(await read(listing))).items.find((item: { id: string }) => item.id === successor.id);
+          assert.equal(revised.reviewedByUserId, reviewerId);
+          assert.equal(revised.reviewConclusion, specialistDecision.reason);
+          assert.equal((await ok(await read(root))).schedules[0].status, 'CHANGES_REQUIRED');
           await assert.rejects(db.specialistSchedule.delete({ where: { id: one.value.scheduleId } }));
           await assert.rejects(db.specialistSchedule.update({ where: { id: one.value.scheduleId }, data: { reason: 'replace' } }));
         }
@@ -1581,12 +1593,60 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
           assert.equal(eligible.filter(x => x.currentIndependentReview).length, 2);
           assert.equal((await read(resultsUrl + '?page=20')).status, 400);
           await assert.rejects(db.retainedAccountingLink.delete({ where: { id: linkIds[0]! } }));
+          const actionServer = await listen();
+          try {
+            const base = actionServer.origin + queuePath + '/ANALYTICAL/';
+            const target = base + analyticalId, actions = target + '/actions';
+            const state = await ok(await read(actions, reviewer));
+            assert.deepEqual(state.decisions, ['APPROVED', 'CHANGES_REQUIRED', 'REJECTED']);
+            assert.equal((await ok(await read(actions))).canReview, false);
+            assert.equal((await read(actions + '?page=40')).status, 400);
+            const decision = { action: 'REVIEW', decision: 'APPROVED', resultId: null, resultBasis: null,
+              requestId: randomUUID(), reviewBasis: state.reviewBasis, reason: 'Movement independently verified',
+              evidenceReference: 'WP-REV', reviewed: true };
+            assert.equal((await write(actions, decision)).status, 403);
+            assert.equal((await write(actions, { ...decision, reviewed: false }, reviewer)).status, 400);
+            const preview = (await ok(await write(target + '/preview', decision, reviewer))).value;
+            assert.equal(preview.canProceed, true);
+            const freeze = await db.engagementHold.create({ data: { ...scope, id: randomUUID(),
+              kind: 'PROFESSIONAL', reason: 'Review hold', createdAt: new Date() } });
+            assert.equal((await ok(await read(actions, reviewer))).canReview, false);
+            assert.equal((await (await write(actions, decision, reviewer)).json()).code, 'gate.blocked');
+            await db.engagementHold.update({ where: { id: freeze.id }, data: { releasedAt: new Date() } });
+            const approvals = await Promise.all([write(actions, decision, reviewer).then(ok), write(actions, decision, reviewer).then(ok)]);
+            assert.deepEqual(approvals[0], approvals[1]);
+            const saved = approvals[0].value;
+            assert.equal(saved.requestHash, preview.requestHash);
+            const lookup = target + '/receipts/' + decision.requestId + '?requestHash=' + preview.requestHash;
+            assert.deepEqual(await ok(await read(lookup, reviewer)), { found: true, receipt: saved });
+            assert.deepEqual(await ok(await read(lookup)), { found: false, receipt: null });
+            assert.equal((await write(actions, { ...decision, reason: 'Changed' }, reviewer)).status, 409);
+            const retainedState = await ok(await read(actions));
+            assert.equal(retainedState.canLink, false);
+            assert.deepEqual(retainedState.history, [saved]);
+            assert.equal((await ok(await read(target))).status, 'APPROVED');
+            assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'ACCOUNTING_EVIDENCE_REVIEW' } }), 2);
+            await assert.rejects(db.accountingEvidenceAction.delete({ where: { id: saved.id } }));
+            const pending = base + wrongRatio;
+            const picker = await ok(await read(pending + '/procedure-results'));
+            const option = picker.rows.find((r: { status: string }) => r.status === 'SUBMITTED');
+            const link = { ...decision, action: 'LINK', decision: '', requestId: randomUUID(), reviewBasis: picker.reviewBasis,
+              resultId: option.resultId, resultBasis: option.resultBasis };
+            assert.equal((await write(pending + '/preview', { ...link, resultBasis: '0'.repeat(64) })).status, 409);
+            assert.equal((await ok(await write(pending + '/preview', link))).value.canProceed, true);
+            const linked = (await ok(await write(pending + '/actions', link))).value;
+            assert.equal((await ok(await read(pending))).links[0].id, linked.linkId);
+            assert.equal((await write(pending + '/actions', { ...link, requestId: randomUUID() })).status, 409);
+            assert.deepEqual((await ok(await read(pending + '/actions', reviewer))).decisions, []);
+          } finally { await actionServer.application.close(); }
           const queueUrl = packageServer.origin + queuePath;
           const queue = await ok(await read(queueUrl));
           assert.deepEqual(await ok(await read(queueUrl, reviewer)), queue);
           const byId = (id: string) => queue.find((x: { evidenceId: string }) => x.evidenceId === id);
           assert.equal(byId(analyticalId).linkStatus, 'REVIEWED_RESULT');
           assert.equal(byId(analyticalId).workpaperId, papers[25]!.id);
+          assert.equal(byId(analyticalId).status, 'APPROVED');
+          assert.equal(byId(wrongRatio).linkStatus, 'LINKED_PENDING_REVIEW');
           assert.equal(byId(analyticalId).reference, reviewRow.explanation);
           assert.equal(byId(analyticalId).kind, 'ANALYTICAL');
           assert.equal(byId(riskId).isTerminal, true);

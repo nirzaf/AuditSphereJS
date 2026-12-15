@@ -250,3 +250,13 @@ Base 975498c against 6213c33. Migration 053 retains scoped procedure, workpaper,
 - Byte-compared implementation excluding existing untracked .agents/ passed verify:affected (296 Bun tests and both Angular builds), lint, contracts:check, bun scripts/verify-ci-workflow.ts and 20 Angular evidence, analysis-review and evidence-actions tests.
 
 Browser comparison used synthetic retained metadata and one NestJS backend. The selection API was exercised directly. Live import, .NET HTTP equivalence, workpaper content, action state, new links and review writes remain unverified.
+
+### 2026-12-15 · C13 native accounting actions
+
+Base 094614e against 6213c33. Migration 054 adds immutable accounting receipts, a unique review per evidence identity and API-only insert access for links and actions. Existing observations remain unchanged. State, preview, confirmation, history and lookup use the staff UI transport. Authorization maps review to ADJUSTMENT_POST. Each successful command commits a before view, decision or link and after-view audit event together. No public OpenAPI change.
+
+- bun scripts/parity/rehearse-upgrade.ts passed 108 to 145 migrations, replay, role checks and isolated restore.
+- bun --bun run build:server and RUN_INTAKE_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts passed. Final integration took 77.75 seconds. Verified blocked self-approval, denied approval without procedure review, specialist changes requested, hold after preview, missing assent, competing identical approvals, one audit record per decision, actor-only lookup, conflicting intent, stale selection, immutable history and link persistence. Browser tests inspected an approved review, compared action history at 390 and 1440 px, selected a result, previewed a link, required assent, lost the response after commit and recovered the receipt. The first journal-reversal screenshot comparison differed. Two subsequent complete runs passed unchanged at that assertion. Cause unconfirmed.
+- Byte-compared staged implementation excluding untracked .agents/ passed verify:affected (296 Bun tests, both Angular builds), lint, contracts:check, bun scripts/verify-ci-workflow.ts and 20 Angular tests covering actions, review and queue.
+
+Both browser builds used NestJS and disposable synthetic data. The source stores changed status on mutable records. The target overlays append-only decisions. Historical conversion, native procedure execution, direct .NET HTTP comparison and production rollout remain open. Before rollback stop writers and reconcile committed decisions. Older readers cannot display the action overlay. Preserve the tables and audit trail.
