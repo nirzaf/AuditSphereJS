@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { crc32, inflateRawSync } from 'node:zlib';
 import { readDocxCustomProperties, renderDocx, unzip as readZip, xmlText, zip } from '../packages/server/src/platform/docx.js';

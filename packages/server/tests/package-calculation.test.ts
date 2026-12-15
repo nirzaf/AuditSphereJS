@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test } from 'bun:test';
 import { calculateStatement } from '../src/modules/reporting/package-calculation.js';
 import { packageRequestHash, readPackageRequest } from '../src/modules/reporting/package-request.js';
 import { UiError } from '../src/platform/ui-errors.js';

@@ -11,3 +11,7 @@ Wall clock is from run start to the last job's completion on GitHub-hosted `ubun
 | 2026-12-14 | 49357853544 | f17a169 | Same layout, next main push | 4m18s after its queued wait (6m11s including the wait) | 3m56s (image) | Image job varies 3m11s to 3m56s with runner contention; packaging and upload add 25s to 38s that pull requests skip |
 | 2026-12-14 | 49363244190 | fd0e8d1 | Publisher skips commits main has moved past; context-cursor fix | 4m21s | 4m01s (image) | The growing apps/ui build pushed the background image build to about 2m25s |
 | 2026-12-14 | 49364469818 | 44b03f6 | Web and ui Angular builds run in parallel inside the image build | 3m25s of job time (5m20s including a queued wait behind the previous run) | 3m12s (image); every other job 1m57s or less | A pull request skips packaging and upload (29s), so its longest job is about 2m43s |
+| 2026-12-15 | 49569715138 | 5e2cec9 | First Bun optimization baseline | 4m04s | 3m39s (image) | 100 integration files |
+| 2026-12-15 | 49572496566 | c7b03d8 | Baseline with workflow templates | 6m40s | 6m13s (image) | Image waited 264s for Chromium |
+| 2026-12-15 | 49574518375 | 6a871f6 | Production image dependencies, extracted browser bundle, seven integration shards | 3m15s | 2m53s (image) | Image waited 11s for Chromium. All 101 suites assigned once |
+| 2026-12-15 | 49575285288 | 092a3b1 | Same optimization with reminder rules | 4m00s | 3m39s (image) | 102 integration files. See [step timings](evidence/T016/bun-hosted-20261215.md) |

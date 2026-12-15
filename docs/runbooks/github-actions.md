@@ -2,7 +2,7 @@
 
 The Build and test workflow runs on pushes, pull requests and manual dispatch. It installs locked dependencies, provisions isolated PostgreSQL/Redis/RustFS fixtures, migrates and provisions database roles, compiles before seeding, runs unit/integration/browser tests, checks contracts and dependency advisories, builds the Linux image and exercises its runtime against real services.
 
-Every verification job runs `bun --bun run setup:local` after install and before `bun --bun run build:server`. Prisma's project config requires `DATABASE_URL` even for client generation, so the setup creates an ignored, disposable `.env` on the fresh runner; jobs that use services start infrastructure only after the build. Integration shards pass their multiline file list as an argument array. The PDF-renderer, document-version and document-template suites stay together in the browser-enabled shard, which installs Chromium and applies the Ubuntu 24 AppArmor user-namespace setting required by sandboxed Chromium. The image gate installs the same browser and starts migrated, seeded PostgreSQL/Redis/RustFS before T035 and the Linux runtime smoke, then builds Angular before packaging its public asset. The CI policy checker enforces this ordering, safe shard invocation and complete integration-suite assignment.
+Every verification job runs `bun --bun run setup:local` after install and before `bun --bun run build:server`. Prisma's project config requires `DATABASE_URL` even for client generation, so the setup creates an ignored, disposable `.env` on the fresh runner; jobs that use services start infrastructure only after the build. Integration shards pass their multiline file list as an argument array. The PDF-renderer, document-version and document-template suites stay together in the browser-enabled shard, which installs Chromium and applies the Ubuntu 24 AppArmor user-namespace setting required by sandboxed Chromium. The image gate installs the same browser and starts migrated, seeded PostgreSQL/Redis/RustFS before T035 and the Linux runtime smoke, then extracts the Angular bundle from that exact tested image for publication. The CI policy checker enforces this ordering, safe shard invocation and complete integration-suite assignment.
 
 Successful push runs publish two seven-day artifacts: `verified-build-<sha>` (the Angular build and its SHA256 checksum, the only thing the publisher downloads) and `compatibility-image-<sha>` (the compatibility container image, `pigz -1` compressed, with its checksum). Pull-request runs execute every check but skip packaging, which only feeds publication. Successful main-branch runs also create public prereleases with static web assets and their checksum file, as requested by the user. Diagnostic service logs and browser test outputs are retained even after failures; local fixture infrastructure is stopped afterward. Private generated environment files are never uploaded.
 
@@ -15,7 +15,7 @@ Runtime policy: Bun 1.4.5 runs installation, builds, the API and worker, backend
 
 ## Speed without caches (2026-12-14)
 
-The supply-chain policy forbids restoring dependency caches, so CI speed comes from overlap and balance instead. `scripts/ci-background.sh` starts `infra:up` and the Chromium install in the background while `build:server` compiles, and every job waits for each background task (printing its log and failing with its exit status) before the first step that needs it; `scripts/verify-ci-workflow.mjs` enforces that ordering. Integration runs in five shards balanced by measured per-file duration; each file still runs in its own process against its own PostgreSQL container, so per-file isolation is unchanged. When you add an integration suite, put it in the lightest compatible shard and in the package script. The policy checker rejects duplicate entries and differences between the two lists in either direction.
+The supply-chain policy forbids restoring dependency caches, so CI speed comes from overlap and balance instead. `scripts/ci-background.sh` starts `infra:up` and the Chromium install in the background while `build:server` compiles, and every job waits for each background task (printing its log and failing with its exit status) before the first step that needs it; `scripts/verify-ci-workflow.ts` enforces that ordering. Integration runs in seven shards balanced by measured per-file duration; each file still runs in its own process against its own PostgreSQL container, so per-file isolation is unchanged. When you add an integration suite, put it in the lightest compatible shard and in the package script. The policy checker rejects duplicate entries and differences between the two lists in either direction.
 
 On 2026-12-15 [run 49521229541](https://github.com/nirzaf/AuditSphereJS/actions/runs/49521229541) measured 369 seconds in shard 2, compared with 96, 114, 176 and 125 seconds in the other four. The rebalance moved 27 suites with a combined 185.76 seconds of measured test time to the browser, third and fifth shards. All 100 suites present at this change remain assigned once. Check actual elapsed times on subsequent builds before using these figures for future scheduling.
 
@@ -29,13 +29,13 @@ Measured baseline before this change (run 49352251072, commit 8a3be37, all on Bu
 The [baseline run](https://github.com/nirzaf/AuditSphereJS/actions/runs/49476431240) failed on main at `4f1511dff46f6ce4da1c79912edaf62fd49400ab`. The publish job skipped. Reproduce the affected checks from a locked install with a disposable test database and Docker available.
 
 ```sh
-bun scripts/verify-ci-workflow.mjs
-bun scripts/verify-bun-install-policy.mjs
+bun scripts/verify-ci-workflow.ts
+bun scripts/verify-bun-install-policy.ts
 bun --bun run verify:affected
 bun --bun run contracts:check
 bun --bun run db:typed-sql:check
 bun audit --audit-level=moderate
-bun scripts/run-bun-tests.mjs --integration apps/api/tests/proposal-dispatch-ui.integration.ts
+bun scripts/run-bun-tests.ts --integration apps/api/tests/proposal-dispatch-ui.integration.ts
 bun --bun run build:linux
 ```
 
@@ -47,7 +47,7 @@ A local rerun produces evidence for the working tree. Check the GitHub Actions r
 
 ## Parity register
 
-The static job runs `bun --bun run parity:check` through lint. This uses the checked-in source inventory and requires no source credentials. For a count mismatch, duplicate operation or invalid route, inspect the inventory against the pinned source first. For a stale matrix, run `bun scripts/parity/matrix.mjs`, review affected scenarios and commit the resulting changes with the code. The check compares literal route candidates and recorded scenario references. There is no functional coverage threshold.
+The static job runs `bun --bun run parity:check` through lint. This uses the checked-in source inventory and requires no source credentials. For a count mismatch, duplicate operation or invalid route, inspect the inventory against the pinned source first. For a stale matrix, run `bun scripts/parity/matrix.ts`, review affected scenarios and commit the resulting changes with the code. The check compares literal route candidates and recorded scenario references. There is no functional coverage threshold.
 
 ## Recovering a web publication after a GitHub outage
 
@@ -55,4 +55,10 @@ On 2026-12-15 [run 49531004249](https://github.com/nirzaf/AuditSphereJS/actions/
 
 The publisher now checks the local checksum before any write. It checks the main tip, release receipt and existing tag before retrying creation. It waits 5, 15 and 30 seconds between observations and makes at most three creation attempts. After a successful create it only reads. A matching prerelease must have exactly two matching SHA-256 digests and the correct commit and tag. A conflicting tag, draft, unexpected file or digest mismatch stops the job. Inspect these cases manually without overwriting published bytes. A newer main tip retains the prior skip behavior. No production deployment is performed.
 
-Run `bash scripts/test-web-publisher.sh` from the repository root under Linux or WSL. It extracts the workflow shell block and exercises eleven offline cases, including a failed create, response loss, conflicting tags, failed lookups, supersession and tampering. The read-only static job runs the same test. `bun scripts/verify-ci-workflow.mjs` checks the job boundaries and release safeguards.
+Run `bash scripts/test-web-publisher.sh` from the repository root under Linux or WSL. It extracts the workflow shell block and exercises eleven offline cases, including a failed create, response loss, conflicting tags, failed lookups, supersession and tampering. The read-only static job runs the same test. `bun scripts/verify-ci-workflow.ts` checks the job boundaries and release safeguards.
+
+### Bun verification and affected UI tests
+
+The static job compiles the server once before lint and the two strict type checks. Angular builds use separate output directories. The unit job always runs backend and web tests. It also runs the Angular UI suite for UI, shared package, workspace, configuration and unknown changes. The diff uses the PR base or push predecessor and includes both sides of renames. Missing history selects the full suite. This extra selection never filters an existing gate.
+
+The compatibility image installs frozen production dependencies and only the Chromium headless shell needed by the PDF renderer. BuildKit runs that stage alongside the full build. After T035 and Linux smoke, extract the browser directory from the image and check its index before packaging. Do not rebuild a different release bundle. Keep the permission boundary between read-only verification and the publisher. A rollback should restore the Dockerfile, workflow and policy assertions together.

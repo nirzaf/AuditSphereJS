@@ -3,13 +3,25 @@
   "compilerOptions": {
     "composite": false,
     "declaration": false,
-    "noEmit": true
+    "resolveJsonModule": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true
   },
   "include": [
     "tests/**/*.ts",
     "apps/api/tests/**/*.ts",
     "packages/server/tests/**/*.ts",
     "scripts/**/*.ts",
-    "prisma/seed.ts"
+    "fixtures/**/*.ts",
+    "prisma/seed.ts",
+    "packages/server/scripts/**/*.ts",
+    "*.config.ts"
+  ],
+  "exclude": [
+    "scripts/verify-bun-install-policy.ts",
+    "scripts/run-bun-tests.ts",
+    "scripts/dependency-evidence.ts",
+    "scripts/verify-tooling.ts",
+    "packages/server/scripts/benchmark-runtime.ts"
   ]
 }

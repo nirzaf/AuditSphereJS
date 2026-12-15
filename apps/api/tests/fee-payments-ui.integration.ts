@@ -503,7 +503,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       const browser = await listen();
       try {
         await new Promise<void>((done, reject) => {
-          const child = spawn(process.execPath, ['scripts/run-node-test-tool.mjs', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
+          const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
             env: { ...process.env, ACTIVATION_FIXTURE_ORIGIN: browser.origin, ACTIVATION_FIXTURE_ID: engagementId, ACTIVATION_CLIENT_ID: clientId }, stdio: 'inherit',
           });
           child.once('error', reject);

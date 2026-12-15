@@ -16,7 +16,7 @@ Source master reached `583595d6e5177eb8818f7283083c1e1c895f937e` during C09. Com
 
 Source master advanced to `cc146bdf4ff9c03e74a6d7a5c76453063ddd6092` from `583595d6` during the reporting-book pass at JS main `955f549e21fde05524793461b171bda47b2e5815`. The three commits change six test files and no runtime or Angular code. The corrected parent pagination direction agrees with `client-relationships-ui.ts` and its Beta parent assertion. Inspection of the scoped acceptance fixtures and both services confirms that evidence is shared by client, bank, question and generation within the firm. JS checks route and assignment scope and freezes that generation after a decision. See [C06](../evidence/C06/handoff.md) for limits. Mapping allocation immutability and historical questionnaire-bank migration tests remain separate parity checks.
 
-Use the [control crosswalk](requirements-crosswalk.md), [HTTP and route matrix](matrix.tsv) [C05/C06 verification notes](../evidence/C06/handoff.md) and [C07 activation evidence](../evidence/C07/handoff.md) together. Run `bun --bun run parity:check` to compare the checked-in matrix and inventory without modifying them. It validates source counts, operation totals per area and unique method/path or route keys. Regenerate the matrix with `bun scripts/parity/matrix.mjs` after refreshing the inventory or changing route coverage. Review the diff before committing. It compares literal decorators and path patterns, misses dynamic registration and cannot verify business semantics. The 188 matched HTTP patterns include incomplete features. Remaining rows require direct implementation review.
+Use the [control crosswalk](requirements-crosswalk.md), [HTTP and route matrix](matrix.tsv) [C05/C06 verification notes](../evidence/C06/handoff.md) and [C07 activation evidence](../evidence/C07/handoff.md) together. Run `bun --bun run parity:check` to compare the checked-in matrix and inventory without modifying them. It validates source counts, operation totals per area and unique method/path or route keys. Regenerate the matrix with `bun scripts/parity/matrix.ts` after refreshing the inventory or changing route coverage. Review the diff before committing. It compares literal decorators and path patterns, misses dynamic registration and cannot verify business semantics. The 188 matched HTTP patterns include incomplete features. Remaining rows require direct implementation review.
 
 ## 1. Owner direction
 
@@ -35,7 +35,7 @@ Use the [control crosswalk](requirements-crosswalk.md), [HTTP and route matrix](
 | Angular code | ~81,000 lines of feature/core TypeScript (`source/summary.json`) | ~2,400 lines |
 | Backend code | ~155,000 lines of C# outside migrations | ~12,500 lines of TypeScript outside generated code |
 
-Counts are inventory, not completeness. Regenerate the source side with `bun scripts/parity/source-inventory.mjs <AuditSphere checkout>`.
+Counts are inventory, not completeness. Regenerate the source side with `bun scripts/parity/source-inventory.ts <AuditSphere checkout>`.
 
 ## 3. How identical UI is achieved
 

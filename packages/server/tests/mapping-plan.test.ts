@@ -1,5 +1,5 @@
 import { mappingReport } from '../src/modules/fieldwork/mapping-workbench.js';
-import { test } from 'node:test';
+import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { allocationError, editorPage, packageLines, planMapping, reviewedMapping, type MappingBase } from '../src/modules/fieldwork/mapping-plan.js';
 import { UiError } from '../src/platform/ui-errors.js';

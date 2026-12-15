@@ -30,7 +30,7 @@ Token budget: quote the `CURRENT.md` line ranges the task cites instead of loadi
 | `tests/`, `scripts/`, `docs/` | Suites; boundary/verification/contract/compatibility tooling; requirements, guides, decisions, evidence, runbooks. |
 | `.claude/skills/`, `skills-lock.json` | Pinned, vendored agent skills; provenance and selection in `docs/guides/15-agent-skills.md`. |
 
-There is no `infra/` directory. `Dockerfile`, `docker-compose.yml`, `.env.example`, `.env.production.example` and `scripts/setup-local.mjs` fill that role.
+There is no `infra/` directory. `Dockerfile`, `docker-compose.yml`, `.env.example`, `.env.production.example` and `scripts/setup-local.ts` fill that role.
 
 ## Commands that exist
 
@@ -60,9 +60,9 @@ bun --bun run dev              # api :3000, web :4200 proxying /api, worker
 
 | Runner | Scope |
 | :--- | :--- |
-| Bun test (`bun --bun run test`, `test:unit`) | Only `tests/**/*.test.{ts,mjs}`, `apps/api/tests/**/*.test.ts`, `packages/server/tests/**/*.test.ts` via `scripts/run-bun-tests.mjs`. |
+| Bun test (`bun --bun run test`, `test:unit`) | Only `tests/**/*.test.ts`, `apps/api/tests/**/*.test.ts`, `packages/server/tests/**/*.test.ts` via `scripts/run-bun-tests.ts`. |
 | `ng test web` | `apps/web/src/*.spec.ts` through `@angular/build:unit-test`. |
-| `bun scripts/run-bun-tests.mjs --integration` | The explicit `.integration.ts` list in `package.json`'s `test:integration`. Needs Docker for Testcontainers PostgreSQL. A new suite also goes in the lightest CI shard in `.github/workflows/ci.yml`; run `bun scripts/verify-ci-workflow.mjs` before pushing. |
+| `bun scripts/run-bun-tests.ts --integration` | The explicit `.integration.ts` list in `package.json`'s `test:integration`. Needs Docker for Testcontainers PostgreSQL. A new suite also goes in the lightest CI shard in `.github/workflows/ci.yml`; run `bun scripts/verify-ci-workflow.ts` before pushing. |
 | Playwright (`bun --bun run test:e2e`) | `tests/e2e` against `http://127.0.0.1:4200`; live journeys self-skip without `RUN_LIVE_E2E=1`. |
 | `bun --bun run test:m365:storage:live` | `tests/live/m365-storage.acceptance.ts`; real tenant credentials and never part of CI. |
 
@@ -102,12 +102,12 @@ Process and evidence:
 - Do not deploy, publish or claim functional acceptance from scaffold tests alone.
 - Do not fabricate external acceptance evidence. Update docs/evidence/T156 with actual verification, without overwriting prior evidence.
 - Keep docs/microsoft365/*.md current in the same change when modifying tenant configuration, Entra/Graph integrations, permissions, repository bindings, credentials or their acceptance tests. Record verification dates and limitations; never document secret values.
-- For Angular work, use the workspace-pinned Angular CLI MCP server: call list_projects and get_best_practices before changes, search_documentation for version-specific APIs, and run affected Angular build/tests. If native MCP tools are unavailable, use `bun scripts/angular-mcp.mjs` (Claude Code loads the server from `.mcp.json`, Codex from `.codex/config.toml`, both under Bun). Follow Angular 22 guidance, including default standalone/OnPush, signal inputs/state, native control flow, typed boundaries and accessible templates. Record remaining deviations honestly; MCP guidance is not functional acceptance.
+- For Angular work, use the workspace-pinned Angular CLI MCP server: call list_projects and get_best_practices before changes, search_documentation for version-specific APIs, and run affected Angular build/tests. If native MCP tools are unavailable, use `bun scripts/angular-mcp.ts` (Claude Code loads the server from `.mcp.json`, Codex from `.codex/config.toml`, both under Bun). Follow Angular 22 guidance, including default standalone/OnPush, signal inputs/state, native control flow, typed boundaries and accessible templates. Record remaining deviations honestly; MCP guidance is not functional acceptance.
 
 ## Traps
 
-- `bun --bun run verify:task` has no fallback. An ID absent from the recipe map in `scripts/verify-task.mjs` throws `Task T### has no recorded verification recipe. It cannot be verified.` Implementing a task means adding its recipe in the same change, and it must run through Bun.
-- Cross-module access is permitted only through `../<module>/public.js` (`scripts/check-boundaries.mjs`). `commercial` and `practice` already have a `public.ts`; add exports there rather than importing implementation files. `fieldwork`, `governance` and `reporting` have none yet — create it in the same change that first needs it. Browser code may import nothing matching `@auditsphere/server`, `@prisma/` or `packages/server`.
+- `bun --bun run verify:task` has no fallback. An ID absent from the recipe map in `scripts/verify-task.ts` throws `Task T### has no recorded verification recipe. It cannot be verified.` Implementing a task means adding its recipe in the same change, and it must run through Bun.
+- Cross-module access is permitted only through `../<module>/public.js` (`scripts/check-boundaries.ts`). `commercial` and `practice` already have a `public.ts`; add exports there rather than importing implementation files. `fieldwork`, `governance` and `reporting` have none yet — create it in the same change that first needs it. Browser code may import nothing matching `@auditsphere/server`, `@prisma/` or `packages/server`.
 - Health routes are excluded from the `api/v1` global prefix: `/health`, `/health/live`, `/health/ready`. Everything else is `/api/v1/...`, `/api/docs` exists only outside production, and Angular emits to `dist/web/browser` (what CI packages). `dev:web` proxies `/api`, so browser code uses relative paths.
 - `docs/evidence/<T###>/` and `docs/benchmarks-local.json` are measured history. Append; never overwrite a prior result or reuse an older pass on a new build.
 - Bun 1.4.5 is pinned by `engines` and `packageManager`. Node 26.15.0 LTS is the narrow tooling fallback pinned in `.node-version`, used only for the Playwright CLI. No new package without `docs/guides/02-compatibility-matrix.md` and `docs/guides/03-library-register.md` review.
@@ -141,3 +141,11 @@ Process and evidence:
 
 
 Runtime policy: Bun 1.4.5 runs installation, builds, the API and worker, backend unit/integration tests, browser installation and the compatibility container. Angular 22.3.3 builds and runs its Vitest unit tests under Bun (`apps/web/vitest.config.mts` pins `zod` to the contracts package's copy, which fixed the export loss seen in T016). Only the Playwright CLI runs on pinned Node 26.15.0 LTS, because Playwright 1.58.2 always loads TypeScript config and specs through a Node module-loader hook (`*.esm.preflight`) that Bun does not provide. Only the browser CI job installs Node. No suites are removed.
+
+## Runtime and performance standards
+
+- Use the exact Bun pin, isolated workspaces and one root `bun.lock`. Install with `bun install --frozen-lockfile --ignore-scripts`. CI verification also uses `--no-cache`. Review runtime, lockfile, image digest and workflow pins together.
+- Write first-party tools, fixtures and tests in strict TypeScript. Run them directly with Bun. Include new entry points in the owning TypeScript project. Keep Bun ambient types in `tsconfig.tools.json` for native tooling. Run `bun --bun run typecheck` from a clean checkout. Only use `typecheck:built` immediately after a successful server build at the same revision.
+- Prefer `bun:test` for backend tests. Keep fresh processes for integration files and keep Angular CLI, Vitest and the pinned Playwright runner for their respective suites. Use the official Angular CLI guidance described above and NestJS modules, explicit providers, validation pipes and guards. Preserve TypeScript decorator metadata and test compiled dependency injection.
+- Choose native Bun APIs when representative measurements show a benefit and compatibility tests pass. Retain compatible Node APIs where they are clearer or equally effective. Keep Prisma transactions, BullMQ delivery semantics, decimal strings and cryptographic byte output intact. Avoid parallel implementations and extra build wrappers.
+- Record the baseline SHA, commands, fixture, environment, sampling method, security and functional results, elapsed time and rollback in the change evidence. Reject regressions. Keep CI clean-install checks, sandboxing, independent isolation and publication permissions intact. Document each runtime exception with its reason and removal test.

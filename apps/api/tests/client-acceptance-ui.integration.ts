@@ -348,7 +348,7 @@ test('client acceptance answers, specialist reviews and continuance follow the s
     assert.equal((await evaluation()).status, 'AMBER');
     if (process.env['RUN_EVIDENCE_BROWSER'] === '1') {
       await new Promise<void>((done, reject) => {
-        const child = spawn(process.execPath, ['scripts/run-node-test-tool.mjs', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
+        const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
           env: { ...process.env, EVIDENCE_FIXTURE_ID: sibling, EVIDENCE_FIXTURE_ORIGIN: origin }, stdio: 'inherit',
         });
         child.once('error', reject);

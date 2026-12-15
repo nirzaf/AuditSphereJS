@@ -10,7 +10,7 @@ concurrency:
 jobs:
   # Every verification job is read-only, installs from the frozen lockfile with the pinned
   # Bun runtime (no dependency cache, per the T016 supply-chain policy), and receives no
-  # credentials. scripts/verify-ci-workflow.mjs asserts these invariants on every change.
+  # credentials. scripts/verify-ci-workflow.ts asserts these invariants on every change.
   # Speed comes from overlap, not caching: service image pulls and the Chromium download
   # run in the background (scripts/ci-background.sh) while the server compiles, and every
   # background task is awaited, with its log and exit status, before anything uses it.
@@ -27,11 +27,11 @@ jobs:
       - run: bun install --frozen-lockfile --ignore-scripts --no-cache
       - run: bun --bun run setup:local
       - name: Verify CI permission and cache policy
-        run: bun scripts/verify-ci-workflow.mjs
+        run: bun scripts/verify-ci-workflow.ts
       - name: Exercise publication recovery offline
         run: bash scripts/test-web-publisher.sh
       - name: Verify dependency install denial paths
-        run: bun scripts/verify-bun-install-policy.mjs
+        run: bun scripts/verify-bun-install-policy.ts
       - run: bun --bun run build:server
       - run: bun --bun run lint
       - run: bun --bun run typecheck:built
@@ -47,6 +47,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.5
@@ -54,6 +56,11 @@ jobs:
       - run: bun --bun run setup:local
       - run: bun --bun run build:server
       - run: bun --bun run test:unit
+      - run: bun scripts/generate-tb-fixtures.ts --check
+      - name: Test affected Angular UI and shared dependencies
+        env:
+          UI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: bun scripts/ui-affected.ts
 
   integration:
     name: integration (${{ matrix.shard.id }})
@@ -213,7 +220,7 @@ jobs:
       - name: Run integration shard
         run: |
           mapfile -t tests < <(printf '%s\n' "$INTEGRATION_TESTS" | awk 'NF')
-          bun scripts/run-bun-tests.mjs --integration "${tests[@]}"
+          bun scripts/run-bun-tests.ts --integration "${tests[@]}"
         env:
           INTEGRATION_TESTS: ${{ matrix.shard.files }}
 

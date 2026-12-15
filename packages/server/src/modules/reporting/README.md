@@ -11,7 +11,7 @@ Reporting owns client statement layouts and their command receipts. The broader 
 
 Reporting uses platform services and browser-safe contracts. It may not access another module's internals or mutate another module's owned records. It publishes and consumes no events yet.
 
-Run `bun test packages/server/tests/statement-layout.test.ts` and `bun scripts/run-bun-tests.mjs --integration apps/api/tests/period-intake-ui.integration.ts`. The optional live comparison uses RUN_INTAKE_BROWSER=1 and the builds described in docs/parity/handoff/CONTINUE.md. See docs/evidence/C10/handoff.md for verification limits.
+Run `bun test packages/server/tests/statement-layout.test.ts` and `bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts`. The optional live comparison uses RUN_INTAKE_BROWSER=1 and the builds described in docs/parity/handoff/CONTINUE.md. See docs/evidence/C10/handoff.md for verification limits.
 
 Functional source is docs/requirements/CURRENT.md with decisions in docs/decisions/register.json.
 

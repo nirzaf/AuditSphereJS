@@ -12,7 +12,7 @@ domain tests**, not invented.
   executed in this workspace.** The fixtures are characterization inputs; a difference between the
   two stacks is only proven once both stacks actually run them (MIG-003).
 - `tests/characterization.test.ts` validates the fixture format, provenance and internal arithmetic
-  consistency. `scripts/migration/differential.mjs` runs the destination calculators that exist and
+  consistency. `scripts/migration/differential.ts` runs the destination calculators that exist and
   writes `docs/migration/03-differential-report.md`. Materiality, sampling, quotation and contract
   contribution are all implemented in the destination and currently report **53/53 checks matched**;
   no extracted family is destination-absent.

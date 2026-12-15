@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { inspectReadability } from '../../../packages/server/src/platform/pdf-readability.js';
 import { alteredDocument, docx, jpeg, png } from './question-file-fixture.js';

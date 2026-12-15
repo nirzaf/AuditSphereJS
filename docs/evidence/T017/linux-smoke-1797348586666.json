@@ -1,0 +1,14 @@
+{
+  "runtime": "1.4.5",
+  "nodeApiVersion": "v26.3.0",
+  "platform": "linux",
+  "architecture": "arm64",
+  "checks": [
+    "compiled Nest DI and PostgreSQL readiness",
+    "PostgreSQL NUMERIC transaction",
+    "Fastify plugins and denied rate limit",
+    "BullMQ job against Redis",
+    "Socket.IO websocket handshake",
+    "Linux Chromium PDF executable"
+  ]
+}

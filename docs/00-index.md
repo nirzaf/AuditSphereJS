@@ -61,7 +61,7 @@ Work done on 2026-10-08, recorded here so that agents skip it:
 
 ## 4. Completed — do not re-implement
 
-These are DONE or NOT_APPLICABLE in `docs/guides/13-execution-ledger.md`. Each has a ledger evidence note; most also have `docs/evidence/<ID>/` and a recipe in `scripts/verify-task.mjs` (T005, T010 and T011 have no recipe; T007, T008, T010–T012, T014, T015 and T066 have no evidence folder). Agents may read their code as patterns; they must not reopen them except through a correction story.
+These are DONE or NOT_APPLICABLE in `docs/guides/13-execution-ledger.md`. Each has a ledger evidence note; most also have `docs/evidence/<ID>/` and a recipe in `scripts/verify-task.ts` (T005, T010 and T011 have no recipe; T007, T008, T010–T012, T014, T015 and T066 have no evidence folder). Agents may read their code as patterns; they must not reopen them except through a correction story.
 
 | ID | Phase | Status | Task |
 | --- | --- | --- | --- |

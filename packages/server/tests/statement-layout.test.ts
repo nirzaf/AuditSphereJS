@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { Decimal6 } from '../src/platform/decimal6.js';
 import { evaluateLayout, layoutHash, layoutLines, presentationReady, validateLayout } from '../src/modules/reporting/statement-layout.js';

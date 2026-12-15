@@ -14,6 +14,6 @@ Connected commands use shared contract schemas before submission. Money remains 
 
 Preparation-only forms never submit business commands. Their drafts are kept in memory, scoped by engagement and screen, including structured lines, cleared on access-token changes and discarded on reload. They are not durable client records. No client data is preloaded before connecting and explicitly loading records.
 
-Angular 22 guidance comes from the pinned CLI MCP (`node scripts/angular-mcp.mjs`). The new component uses default standalone/OnPush, signal inputs/state, native control flow and typed FormRecord controls. The dynamic metadata form uses stable reactive forms; migration to Signal Forms, full AXE coverage and decomposition of the legacy Workspace/Practice components remain open.
+Angular 22 guidance comes from the pinned CLI MCP (`bun scripts/angular-mcp.ts`). The new component uses default standalone/OnPush, signal inputs/state, native control flow and typed FormRecord controls. The dynamic metadata form uses stable reactive forms; migration to Signal Forms, full AXE coverage and decomposition of the legacy Workspace/Practice components remain open.
 
 Run `bun --bun run verify:affected`, `bun --bun run ng test web --watch=false` and affected Playwright cases. The test runner explicitly resolves web-owned packages from this package, so shared chunks do not depend on accidental root hoisting. UI tests with intercepted APIs do not establish live provider or business acceptance.

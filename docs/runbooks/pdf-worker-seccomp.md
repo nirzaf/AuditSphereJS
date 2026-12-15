@@ -14,10 +14,10 @@ The profile is not used alone. The verified invocation also runs as image user `
 The generated profile is verified against the pinned upstream bytes and the exact reviewed transformations:
 
 ```powershell
-node scripts/verify-chromium-seccomp.mjs
+bun scripts/verify-chromium-seccomp.ts
 pnpm verify:task -- T035
 ```
 
-To update the baseline, pin a reviewed Moby profiles commit, refresh the upstream source and hash in `scripts/verify-chromium-seccomp.mjs`, then regenerate with `node scripts/verify-chromium-seccomp.mjs --write`. Review every upstream syscall change and rerun the real Chromium container smoke before accepting the update.
+To update the baseline, pin a reviewed Moby profiles commit, refresh the upstream source and hash in `scripts/verify-chromium-seccomp.ts`, then regenerate with `bun scripts/verify-chromium-seccomp.ts --write`. Review every upstream syscall change and rerun the real Chromium container smoke before accepting the update.
 
 The current local Docker Desktop 29.8.1 Linux engine and GitHub's Ubuntu runner have passed the constrained smoke. Linux hosts that restrict unprivileged user namespaces through AppArmor or kernel policy need the host's documented user-namespace setting enabled for this dedicated worker. The application deployment target is still unselected; production kernel, AppArmor, Docker/container-runtime and orchestration acceptance remain release gates. This file does not select a production host or claim production acceptance.

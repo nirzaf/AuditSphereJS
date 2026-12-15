@@ -30,7 +30,7 @@ COPY --from=build /app/packages/server/dist ./packages/server/dist
 COPY --from=build /app/apps/api/dist ./apps/api/dist
 COPY --from=build /app/apps/worker/dist ./apps/worker/dist
 COPY --from=build /app/dist ./dist
-COPY scripts/compatibility-smoke.mjs scripts/pdf-render-smoke.mjs ./scripts/
+COPY scripts/compatibility-smoke.ts scripts/pdf-render-smoke.ts ./scripts/
 ENV NODE_ENV=production HOST=0.0.0.0
 USER bun
 CMD ["bun", "apps/api/dist/main.js"]

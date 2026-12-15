@@ -60,3 +60,7 @@ Reviewer: Codex self-review
 Review result: AC1–AC3 pass; package and CI integration test discovery are registered.
 Open blockers: T045 XLSX parser, T046 mapping suggestions/history, and the later row-editor workflow remain open.
 Next eligible work: T043 after its T033 and T024 prerequisites are confirmed DONE; otherwise continue the dependency-ready task order.
+
+### 2026-12-15 — Retain the existing v1 fixture bytes on Bun 1.4.5
+
+The original generator and its TypeScript port produced identical bytes under the same settings. Both failed the previous exact check on balance-5000.xlsx. Every uncompressed ZIP part matched. Raw DEFLATE level 8 reproduced each of the 15 original compressed entries. With this option, bun scripts/generate-tb-fixtures.ts --check passed on macOS and Linux arm64 for 10 files and 5,381,703 bytes, including the original manifest and all digests. No fixture was regenerated. CI now runs this check alongside the parser tests.

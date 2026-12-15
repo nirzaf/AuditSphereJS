@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { calculateAdjustmentPlan } from '../src/modules/fieldwork/adjustment-calculation.js';
 import { UiError } from '../src/platform/ui-errors.js';
