@@ -11,7 +11,7 @@ import { readableUiScope } from '../../platform/ui-scope.js';
 import { lockIntakeSession, requireIntakeSession } from './intake-session.js';
 import { accountingGeneration } from './period-acceptance.js';
 import { requireIntakeScope } from './period-ui.js';
-import { allocationError, mappingDigest, type Allocation } from './mapping-plan.js';
+import { allocationError, editorPage, mappingDigest, mappingPurpose, planMapping, readIntent, reviewedMapping, type Allocation } from './mapping-plan.js';
 
 type Tx = Prisma.TransactionClient;
 const denied = () => new UiError(403, 'scope.denied');
@@ -229,5 +229,134 @@ export async function approveMapping(actor: StaffSessionActor, id: string, body:
     const result = await approvalView(tx, actor, id);
     if (!await hasCapability(tx, actor.userId, 'FIELDWORK_FINALIZE', scope)) throw denied();
     return { value: result.value };
+  }, { timeout: 15000 });
+}
+
+async function mappingScope(tx: Tx, actor: StaffSessionActor, id: string) {
+  const record = await tx.periodMapping.findFirst({ where: { id, firmId: actor.firmId },
+    select: { decision: { select: { datasetId: true } } } });
+  if (!record) throw denied();
+  return locate(tx, actor, record.decision.datasetId);
+}
+
+// The version and generation are monotonic. Re-read the context after assembling the bounded
+// source so a concurrent source selection or draft cannot leave a stale editor marked editable.
+async function draftBase(tx: Tx, actor: StaffSessionActor, id: string) {
+  const scope = await mappingScope(tx, actor, id);
+  const { firmId, clientId, engagementId } = scope;
+  const m = await tx.periodMapping.findFirstOrThrow({ where: { ...scope, id },
+    include: { chart: true, taxonomy: true, decision: { include: { dataset: { select: {
+      book: true, period: true, normalizedDatasetDigest: true, currency: true,
+    } } } }, allocations: { take: 5001, orderBy: [{ sourceAccountCode: 'asc' }, { destinationCode: 'asc' }] } } });
+  const { chart, taxonomy, decision } = m;
+  const { datasetId, dataset, entity } = decision;
+  const { book, period } = dataset;
+  const context = async () => {
+    const { client, inputGeneration } = await accountingGeneration(tx, scope);
+    const latest = await tx.periodMapping.findFirstOrThrow({ where: scope, orderBy: { version: 'desc' }, select: { version: true } });
+    const active = await tx.periodSourceDecision.findFirst({ where: { ...scope, periodId: period.id, currency: dataset.currency,
+      entity, dataset: { bookId: book?.id ?? null } }, orderBy: { generation: 'desc' }, select: { id: true } });
+    const engagement = await tx.engagement.findFirstOrThrow({ where: { firmId, clientId, id: engagementId },
+      select: { state: true, version: true, holds: { where: { releasedAt: null }, select: { id: true }, orderBy: { id: 'asc' } } } });
+    const write = await hasCapability(tx, actor.userId, 'FIELDWORK_WRITE', scope);
+    let blocker: string | null = null;
+    if (!write || !canEditTrialBalance(engagement.state) || client.status === 'ARCHIVED' || engagement.holds.length)
+      blocker = 'Current preparer authority and an open engagement are required.';
+    else if (active?.id !== decision.id || dataset.normalizedDatasetDigest !== decision.sourceIdentityHash)
+      blocker = 'The mapping no longer refers to the selected trial balance.';
+    else if (!['DRAFT', 'ACTIVE'].includes(period.status) || book && !['DRAFT', 'ACTIVE'].includes(book.status))
+      blocker = 'The reporting period or book is closed.';
+    else if (chart.status !== 'APPROVED' || taxonomy.status !== 'APPROVED' || chart.effectiveFrom > period.startDate ||
+      chart.effectiveTo && chart.effectiveTo < period.endDate) blocker = 'The chart or taxonomy is no longer applicable.';
+    const revision = mappingDigest({ ...scope, userId: actor.userId, epoch: actor.generation, id, inputGeneration,
+      base: m.reviewRevision, selection: active?.id, latest, engagement, blocker, taxonomy: taxonomy.id,
+      chart: chart.publicationDigest, period: String(period.revision), book: book?.id ?? null });
+    return { revision, inputGeneration, latest: latest.version, blocker };
+  };
+  const initial = await context();
+  const rows = await tx.periodDatasetRow.findMany({ where: { datasetId }, orderBy: { accountCode: 'asc' }, take: 20001,
+    select: { accountCode: true, accountName: true, amount: true, currency: true } });
+  const lines = await tx.taxonomyLine.findMany({ where: { taxonomyVersionId: taxonomy.id }, orderBy: { code: 'asc' }, take: 5001 });
+  const current = await context();
+  if (initial.revision !== current.revision) throw stale();
+  await locate(tx, actor, datasetId);
+  const accounts = rows.map(row => ({ ...row, amount: row.amount.toFixed(6) }));
+  const allocations = m.allocations.map(({ sourceAccountCode, destinationCode, statementSection, fraction, rationale, auditArea, residualPolicy }) =>
+    ({ sourceAccountCode, destinationCode, statementSection, fraction: fraction.toFixed(6), rationale, auditArea, residualPolicy }));
+  const destinations = lines.map(l => ({ code: l.code, name: l.label, statementSection: l.statementSection }));
+  const base = { ...scope, userId: actor.userId, baseMappingId: id, ...current, accounts, allocations, destinations };
+  const details = { clientId, engagementId, datasetId, baseMappingId: id, baseVersion: m.version,
+    inputGeneration: current.inputGeneration, taxonomyVersion: taxonomy.name, chartVersionId: chart.id,
+    periodStart: period.startDate.toISOString().slice(0, 10), periodEnd: period.endDate.toISOString().slice(0, 10) };
+  return { base, details, decisionId: m.decisionId, taxonomyId: m.taxonomyId };
+}
+
+export async function mappingEditor(actor: StaffSessionActor, id: string, query: Record<string, unknown>) {
+  const parsed = z.object({ page: z.string().regex(/^\d{1,4}$/).default('1'), search: z.string().max(80).default('') }).safeParse(query);
+  if (!parsed.success) throw new UiError(400, 'mapping.invalid');
+  const { base, details } = await draftBase(db, actor, id);
+  return { ...details, ...editorPage(base, Number(parsed.data.page), parsed.data.search) };
+}
+
+export async function previewMapping(actor: StaffSessionActor, id: string, body: unknown) {
+  const { base } = await draftBase(db, actor, id);
+  return { value: planMapping(base, body).preview };
+}
+
+async function retainedDraft(tx: Tx, actor: StaffSessionActor, id: string, requestId: string) {
+  const stored = await tx.periodMapping.findFirst({
+    where: { firmId: actor.firmId, createdByUserId: actor.userId, requestId },
+    select: { id: true, baseMappingId: true, version: true, requestHash: true, reviewRevision: true, createdAt: true,
+      review: { select: { mappingId: true } } },
+  });
+  if (!stored) return null;
+  if (stored.baseMappingId !== id) throw new UiError(409, 'idempotency.conflict');
+  return { revision: stored.reviewRevision, receipt: { baseMappingId: id, requestId, mappingId: stored.id,
+    version: stored.version, status: stored.review ? 'APPROVED' : 'DRAFT', requestHash: stored.requestHash,
+    createdBy: actor.userId, createdAt: stored.createdAt.toISOString() } };
+}
+
+export async function mappingReceipt(actor: StaffSessionActor, id: string, requestId: string) {
+  await mappingScope(db, actor, id);
+  const stored = await retainedDraft(db, actor, id, requestId);
+  await mappingScope(db, actor, id);
+  return stored?.receipt ?? null;
+}
+
+export async function submitMapping(actor: StaffSessionActor, id: string, body: unknown) {
+  const scope = await mappingScope(db, actor, id);
+  const parsed = z.object({ reviewed: z.literal(true), revision: z.string().regex(/^[0-9a-f]{64}$/), intent: z.unknown() }).safeParse(body);
+  if (!parsed.success) throw new UiError(400, 'mapping.invalid');
+  const intent = readIntent(parsed.data.intent);
+  const { requestId } = intent;
+  return db.$transaction(async tx => {
+    await lockMapping(tx, actor, scope);
+    await requireIntakeScope(tx, actor, scope.engagementId, true);
+    await mappingScope(tx, actor, id);
+    // A request ID is unique per firm and author, including across different client locks.
+    const key = `mapping:${actor.firmId}:${actor.userId}:${requestId.toLowerCase()}`;
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0)) IS NULL AS locked`;
+    const existing = await retainedDraft(tx, actor, id, requestId);
+    if (existing) {
+      const hash = mappingPurpose({ firmId: actor.firmId, userId: actor.userId, baseMappingId: id }, intent);
+      if (existing.revision !== parsed.data.revision || existing.receipt.requestHash !== hash)
+        throw new UiError(409, 'idempotency.conflict');
+      return { value: existing.receipt };
+    }
+    const { base, details, decisionId, taxonomyId } = await draftBase(tx, actor, id);
+    const { allocations, preview } = reviewedMapping(base, parsed.data);
+    const mappingId = randomUUID();
+    const version = base.latest + 1;
+    await tx.periodMapping.create({ data: { ...scope, id: mappingId, version, decisionId, taxonomyId, chartId: details.chartVersionId,
+      baseMappingId: id, generation: BigInt(base.inputGeneration), requestId, requestHash: preview.requestHash,
+      reviewRevision: preview.revision, createdByUserId: actor.userId, createdAt: new Date(), allocationCount: allocations.length } });
+    await tx.periodMappingAllocation.createMany({ data: allocations.map(a => ({ ...a, mappingId })) });
+    await tx.auditEvent.create({ data: { engagementId: scope.engagementId, actorId: actor.userId, action: 'PERIOD_MAPPING_CREATED',
+      resourceType: 'PeriodMapping', resourceId: mappingId, resourceVersion: version, payload: { baseMappingId: id,
+        requestHash: preview.requestHash, reviewRevision: preview.revision, changedAccountCount: preview.changedAccountCount } } });
+    await requireIntakeScope(tx, actor, scope.engagementId, true);
+    const stored = await retainedDraft(tx, actor, id, requestId);
+    if (!stored) throw stale();
+    return { value: stored.receipt };
   }, { timeout: 15000 });
 }

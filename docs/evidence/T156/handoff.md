@@ -63,3 +63,7 @@ The first run without network escalation failed before reaching Graph because th
 ## 2026-12-15 · UTC rendering and mapping regression
 
 Angular CLI MCP list_projects and get_best_practices ran against angular.json. Bun on this Mac rendered a combined en-GB date and clock with “at” where the tested UI requires a comma. Five assertions failed and two workers timed out during concurrent builds. Shared UTC date and time formatting now joins the date and 24-hour clock explicitly. After the change `bun --bun run test:ui` passed 2,290 tests across 201 files and `bun --bun node_modules/@angular/cli/bin/ng.js build ui` passed. The source build was prepared separately from cc146bdf using a disposable copy of AuditSphereOps.Ui. See [C10](../C10/handoff.md) for mapping coverage. No live tenant or deployment involved.
+
+## 2026-12-15 · Split editor
+
+The existing Angular editor ran against the new period mapping API. [C10](../C10/handoff.md) records reference and target source-account captures, keyboard editing, reviewed creation, loss of the response and recovery on reload. This exercise used synthetic data and no external storage.

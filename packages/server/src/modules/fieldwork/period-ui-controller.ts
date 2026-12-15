@@ -13,7 +13,7 @@ import { ledgerUpload } from './ledger-upload.js';
 import { maxLedgerBytes } from './ledger-csv.js';
 import { ledgerCatalogue, ledgerSource, ledgerJournal } from './ledger-source.js';
 import { readAcceptance, acceptPeriodSource } from './period-acceptance.js';
-import { approveMapping, createPeriodMapping, mappingMemory, readMappingApproval } from './period-mapping.js';
+import { approveMapping, createPeriodMapping, mappingEditor, mappingMemory, mappingReceipt, previewMapping, readMappingApproval, submitMapping } from './period-mapping.js';
 import { readPeriodSource, exportPeriodSource } from './period-source.js';
 import { createReportingPeriod, periodUpload, periodWorkspace, type IntakeForm } from './period-ui.js';
 
@@ -181,6 +181,29 @@ export class PeriodIntakeController {
   @HttpCode(200)
   acceptLedger(@Req() request: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => acceptPeriodSource(request.staffActor, guid(id), body, 'GL'));
+  }
+
+  @Get('accounting/mappings/:id/editor')
+  editor(@Req() request: Request, @Param('id') id: string, @Query() query: Record<string, unknown>, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => mappingEditor(request.staffActor, guid(id), query));
+  }
+
+  @Post('accounting/mappings/:id/draft-preview')
+  @HttpCode(200)
+  draftPreview(@Req() request: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => previewMapping(request.staffActor, guid(id), body));
+  }
+
+  @Post('accounting/mappings/:id/draft')
+  @HttpCode(200)
+  createDraft(@Req() request: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => submitMapping(request.staffActor, guid(id), body));
+  }
+
+  @Get('accounting/mappings/:id/draft-receipts/:requestId')
+  draftReceipt(@Req() request: Request, @Param('id') id: string, @Param('requestId') requestId: string,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => mappingReceipt(request.staffActor, guid(id), guid(requestId)));
   }
 
   @Get('accounting/mappings/:id/approval')

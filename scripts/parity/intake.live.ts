@@ -206,5 +206,47 @@ test('Compare intake and recover a reviewed import in both Angular builds', asyn
     await page.evaluate(() => document.fonts.ready.then(() => true));
   }
   await compareLedger('Exact version and applicability', 'mapping-approval');
+  for (const { page } of pages) {
+    await page.goto(`${origin}/ui/app/accounting/mappings/${mapping}/edit`);
+    const edit = page.getByRole('button', { name: 'Edit 001' });
+    await expect(edit).toBeEnabled();
+    await edit.press('F2');
+    await expect(page.getByLabel('Destination 1', { exact: true })).toHaveValue('CASH');
+    await page.getByLabel('Fraction 1').fill('0.6');
+    await page.getByLabel('Rationale 1').fill('Retained share');
+    await page.getByRole('button', { name: 'Add destination split' }).click();
+    await page.getByLabel('Destination 2', { exact: true }).selectOption('CAP');
+    await page.getByLabel('Fraction 2').fill('0.4');
+    await page.getByLabel('Rationale 2').fill('Review allocation');
+    await page.getByRole('button', { name: 'Stage account change' }).click();
+    await expect(page.getByRole('button', { name: 'Review complete mapping batch' })).toBeEnabled();
+    await page.evaluate(() => document.fonts.ready.then(() => true));
+  }
+  await compareLedger('Source accounts', 'mapping-editor');
+  const editor = target.page;
+  await editor.getByRole('button', { name: 'Review complete mapping batch' }).click();
+  const after = editor.getByRole('region', { name: 'Exact before and after allocations' });
+  await expect(after).toContainText('0.600000');
+  await expect(after).toContainText('0.400000');
+  const save = editor.getByRole('button', { name: 'Create reviewed mapping version' });
+  await expect(save).toBeDisabled();
+  await editor.getByRole('checkbox', { name: /reviewed these exact account changes/ }).check();
+  let created = '';
+  await editor.route(`${origin}/api/ui/accounting/mappings/${mapping}/draft`, async route => {
+    const result = await route.fetch();
+    expect(result.status()).toBe(200);
+    created = (await result.json()).value.mappingId;
+    await route.abort('connectionfailed');
+  }, { times: 1 });
+  await save.click();
+  const recover = editor.getByRole('button', { name: 'Read creation receipt' });
+  await expect(recover).toBeVisible();
+  expect(created).toBeTruthy();
+  await editor.reload();
+  await recover.click();
+  const retained = editor.getByRole('region', { name: 'Retained mapping creation' });
+  await expect(retained).toContainText(created);
+  await expect(retained).toContainText('Version 3');
+  await editor.getByRole('button', { name: 'I reviewed the retained creation' }).click();
   await context.close();
 });
