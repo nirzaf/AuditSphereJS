@@ -18,3 +18,7 @@ Functional source: docs/requirements/CURRENT.md (unchanged v2.1). Decision defau
 The commercial command checks the current Partner decision and period or the independent acceptance-case clearance. It invokes `ensureEngagementDirectory` through the governance facade inside the same transaction. Creation after a prior decision and activation of an older draft also check for a missing directory. The engagement ID identifies the immutable receipt. Its five category rows must be complete at commit. A retry preserves the original authority, provider, prefixes and single audit event.
 
 Only the local object store uses the logical category prefix for new uploads. Existing upload sessions keep their keys. The receipt records the initial Graph binding state for later recovery. It neither provisions remote folders nor grants a portal membership.
+
+### Legacy portal gate (T073)
+
+The lifecycle command rechecks the issued letter, exact accepted proposal and both independent approvals after confirming a single receipted and fully settled advance. The same evidence resolver drives preview and commit. A paid invoice by itself cannot move the engagement into planning. This command handles the engagement lifecycle. Issuing an external invitation requires verified contact authority and a separate delivery record.

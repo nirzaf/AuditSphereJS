@@ -7,7 +7,7 @@ import { lifecycleCommandSchema, lifecycleCommands, lifecycleTerminalOutcomes } 
 import { requireCapability, requireStaffRole, type StaffRole } from '../../platform/authorization.js';
 import { withUnitOfWork, type UnitOfWork } from '../../platform/unit-of-work.js';
 import { advanceInvoiceEvidence, finalInvoiceEvidence } from '../practice/public.js';
-import { hasClientAcceptanceEvidence } from '../commercial/public.js';
+import { acceptedInvoiceContract, hasClientAcceptanceEvidence } from '../commercial/public.js';
 
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 
@@ -171,9 +171,31 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
     if (!presented) fail('PROPOSAL_NOT_PRESENTED', 'Present a proposal revision before dispatching it to the client');
     else values.presentedProposals = presented;
   }
-  if (command === 'ISSUE_ENGAGEMENT_LETTER') {
+  if (command === 'ACTIVATE_PORTAL') {
+    const invoice = await advanceInvoiceEvidence(client, engagement.id);
+    if (!invoice) fail('ADVANCE_INVOICE_MISSING', 'Issue the 50% advance invoice before activating the portal');
+    else {
+      if (!invoice.settled || Decimal6.from(invoice.paidToDate).compare(Decimal6.from(invoice.amount)) !== 0) fail('ADVANCE_PAYMENT_MISSING', 'Record the full 50% advance payment before activating the portal');
+      else values.advanceInvoiceId = invoice.invoiceId;
+      if (!invoice.receiptId) fail('ADVANCE_RECEIPT_MISSING', 'Issue the official advance receipt before activating the portal');
+      else values.advanceReceiptId = invoice.receiptId;
+      if (!unmet.length) {
+        const contract = await acceptedInvoiceContract(client, {
+          firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id,
+        });
+        if (!contract || contract.proposalId !== invoice.proposalId || contract.proposalRevision !== invoice.proposalRevision ||
+            contract.currency !== invoice.currency || Decimal6.from(contract.totalAmount).compare(Decimal6.from(invoice.contractFee)) !== 0)
+          fail('CLIENT_ACCEPTANCE_STALE', 'The receipted advance must match the issued letter and the accepted proposal revision');
+        else values.advanceProposalId = contract.proposalId;
+      }
+    }
+  }
+  // Both approvals must still be valid when the paid engagement enters planning.
+  if (command === 'ISSUE_ENGAGEMENT_LETTER' || (command === 'ACTIVATE_PORTAL' && unmet.length === 0)) {
     const key1 = await client.commercialProposal.findFirst({ where: { engagementId: engagement.id, status: 'ACCEPTED', clientResponse: { not: Prisma.DbNull } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] });
     if (!key1) fail('CLIENT_ACCEPTANCE_MISSING', 'Key 1 is missing: the client must accept the exact presented proposal revision with evidence');
+    else if (command === 'ACTIVATE_PORTAL' && values.advanceProposalId !== key1.id)
+      fail('CLIENT_ACCEPTANCE_STALE', 'The advance does not cover the current proposal');
     else values.key1ProposalId = key1.id;
     const key2 = await client.riskClearance.findFirst({ where: { engagementId: engagement.id }, orderBy: { clearedAt: 'desc' } });
     if (!key2) fail('PARTNER_RISK_CLEARANCE_MISSING', 'Key 2 is missing: Partner risk clearance (ISA 220) must be recorded');
@@ -200,16 +222,6 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
       if (!snapshot || !response || snapshot.revision !== key1.revision || response.revision !== key1.revision || !await hasClientAcceptanceEvidence(client, key1)) {
         fail('CLIENT_ACCEPTANCE_STALE', 'The accepted proposal evidence does not match its presented revision; re-present and re-accept before issuing the letter');
       }
-    }
-  }
-  if (command === 'ACTIVATE_PORTAL') {
-    const invoice = await advanceInvoiceEvidence(client, engagement.id);
-    if (!invoice) fail('ADVANCE_INVOICE_MISSING', 'Issue the 50% advance invoice before activating the portal');
-    else {
-      if (Decimal6.from(invoice.paidToDate).compare(Decimal6.from(invoice.amount)) < 0) fail('ADVANCE_PAYMENT_MISSING', 'Record the full 50% advance payment before activating the portal');
-      else values.advanceInvoiceId = invoice.invoiceId;
-      if (!invoice.receiptId) fail('ADVANCE_RECEIPT_MISSING', 'Issue the official advance receipt before activating the portal');
-      else values.advanceReceiptId = invoice.receiptId;
     }
   }
   if (command === 'START_FIELDWORK' || command === 'SUBMIT_FOR_REVIEW') {

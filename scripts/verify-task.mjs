@@ -33,6 +33,7 @@ const tasks = {
   T069: ['build:server', 'contracts:check', 'commercial-onboarding', 'billing-gates', 'idempotency-postgres', 'api-contracts'],
   T063: ['build:server', 'commercial-onboarding', 'billing-gates'],
   T064: ['build:server', 'acceptance-cases', 'directory-activation'],
+  T073: ['build:server', 'commercial-onboarding', 'portal-auth'],
   T065: ['build:server', 'commercial-onboarding', 'billing-gates'],
   T070: ['build:server', 'commercial-onboarding', 'billing-gates'],
   T071: ['build:server', 'commercial-onboarding', 'billing-gates'],

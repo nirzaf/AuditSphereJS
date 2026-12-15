@@ -16,3 +16,5 @@ Functional source: docs/requirements/CURRENT.md (unchanged v2.1). Decision defau
 ### Invoice-payment journal integrity
 
 Each recorded invoice payment has one immutable `InvoicePaymentLedgerPosting` relation to a posted firm journal. The journal must debit account 100 cash/bank and credit account 120 receivables for the exact amount on the UTC payment date. PostgreSQL requires the posting link at transaction commit and rejects link edits or direct payment inserts without one. This supports a payment against one invoice; multi-invoice allocation and cleared-payment state remain separate workflow requirements.
+
+The public advance evidence reader returns a single non-void advance with its contract revision, amount, currency, paid total and receipt. It rejects ambiguous invoices and recalculates the advance with the same decimal rounding as issuance. Governance verifies those facts against the letter and current approvals before admitting planning.

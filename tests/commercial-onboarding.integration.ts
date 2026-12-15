@@ -19,7 +19,7 @@ test('the commercial onboarding spine enforces the dual-key and advance gates en
     const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
-    const { db, createProposal, presentProposal, acceptProposal, createAcceptanceCase, recordAcceptanceAnswer, completeAcceptanceReview, clearAcceptanceCase, recordRiskClearance, dualKeyStatus, approveFirmPostingPolicy, issueInvoice, voidInvoice, listInvoices, recordInvoicePayment, issueInvoiceReceipt, applyLifecycleCommand } = await import('@auditsphere/server');
+    const { db, UnitOfWork, createProposal, presentProposal, acceptProposal, createAcceptanceCase, recordAcceptanceAnswer, completeAcceptanceReview, clearAcceptanceCase, recordRiskClearance, dualKeyStatus, approveFirmPostingPolicy, issueInvoice, voidInvoice, listInvoices, recordInvoicePayment, issueInvoiceReceipt, applyLifecycleCommand } = await import('@auditsphere/server');
     try {
       const firmId = randomUUID(), clientId = randomUUID(), engagementId = randomUUID(), userId = randomUUID(), partnerId = randomUUID(), billingId = randomUUID();
       await db.user.createMany({ data: [
@@ -193,7 +193,25 @@ test('the commercial onboarding spine enforces the dual-key and advance gates en
       await assert.rejects(voidInvoice(billingId, engagementId, reissued.id, { idempotencyKey: key(), reason: 'Cannot void a settled invoice.' }), /only an issued, unpaid invoice/i);
       await assert.rejects(lifecycle('ACTIVATE_PORTAL', billingId), /official advance receipt/);
       await issueInvoiceReceipt(billingId, engagementId, reissued.id, key());
-      await lifecycle('ACTIVATE_PORTAL', billingId);
+      const beforeActivation = await db.engagement.findUniqueOrThrow({ where: { id: engagementId } });
+      const activation = { command: 'ACTIVATE_PORTAL', expectedVersion: beforeActivation.version, idempotencyKey: key() };
+      // Simulate a changed review after the letter was issued. The rejected attempt rolls back
+      // the fixture change as well, preserving the recorded clearance for the successful retry.
+      await assert.rejects(db.$transaction(async tx => {
+        await tx.acceptanceCase.updateMany({ where: { engagementId }, data: { reviewVersion: { increment: 1 } } });
+        return applyLifecycleCommand(engagementId, billingId, activation, new UnitOfWork(tx));
+      }, { timeout: 30_000 }), /PARTNER_RISK_CLEARANCE_STALE/);
+      assert.equal(await db.commandReceipt.count({ where: { key: activation.idempotencyKey } }), 0);
+      assert.deepEqual(await db.engagement.findUnique({ where: { id: engagementId } }), beforeActivation);
+      const [firstActivation, replayedActivation] = await Promise.all([
+        applyLifecycleCommand(engagementId, billingId, activation),
+        applyLifecycleCommand(engagementId, billingId, activation),
+      ]);
+      assert.deepEqual(firstActivation, replayedActivation);
+      const transitions = await db.engagementTransition.findMany({ where: { engagementId, command: 'ACTIVATE_PORTAL' } });
+      assert.equal(transitions.length, 1);
+      assert.equal((transitions[0].evidence as Record<string, unknown>)['key1ProposalId'], proposal.id);
+      assert.equal((transitions[0].evidence as Record<string, unknown>)['advanceInvoiceId'], reissued.id);
       assert.equal((await db.engagement.findUnique({ where: { id: engagementId } }))?.state, 'PORTAL_ACTIVE_PLANNING');
 
       // Final amount is the remaining half; same-key retries replay and different keys conflict.

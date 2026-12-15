@@ -116,3 +116,8 @@ The [CRM check](../evidence/T053/handoff.md) exercises engagement and firm grant
 
 - [81533c3](https://github.com/nirzaf/AuditSphereJS/actions/runs/49501921404) passed all ten jobs including publication on main.
 - [Portal checks](../evidence/T020/handoff.md) cover the membership and current payment gate for invitation issuance, redemption, upload authorization and realtime joins. M1-05 and SEC-01 have partial evidence. Microsoft identity and site provisioning, retries and the full PBC portal remain open.
+
+## 2026-12-15 · Planning admission and current approval checks
+
+- The legacy lifecycle [T073 checks](../evidence/T073/handoff.md) reject a changed Partner review after full settlement and require the advance to match the issued letter's contract. A duplicate command returns one retained outcome. The separate reviewed UI activation remains covered under C07. No new literal UI operation was added.
+- [ce841a1](https://github.com/nirzaf/AuditSphereJS/actions/runs/49503658224) passed ten hosted jobs and published its development web assets. The CRM and portal checks address specific authorization cases. Production recovery is still unverified.

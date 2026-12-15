@@ -6,6 +6,11 @@ type PracticeReadClient = typeof db | Prisma.TransactionClient;
 
 export type AdvanceInvoiceEvidence = {
   invoiceId: string;
+  proposalId: string;
+  proposalRevision: number;
+  contractFee: string;
+  currency: string;
+  settled: boolean;
   amount: string;
   paidToDate: string;
   receiptId: string | null;
@@ -13,14 +18,23 @@ export type AdvanceInvoiceEvidence = {
 
 /** Practice-owned advance invoice evidence for the Governance portal-activation gate. */
 export async function advanceInvoiceEvidence(client: PracticeReadClient, engagementId: string): Promise<AdvanceInvoiceEvidence | null> {
-  const invoice = await client.engagementInvoice.findFirst({
+  const invoices = await client.engagementInvoice.findMany({
     where: { engagementId, kind: 'ADVANCE_50', status: { not: 'VOID' } },
-    orderBy: { number: 'asc' },
-    select: { id: true, amount: true, payments: { select: { amount: true } }, receipt: { select: { id: true } } },
+    orderBy: { number: 'asc' }, take: 2,
+    select: { id: true, status: true, proposalId: true, proposalRevision: true, contractFee: true, currency: true, amount: true, payments: { select: { amount: true } }, receipt: { select: { id: true } } },
   });
-  if (!invoice) return null;
+  if (invoices.length !== 1) return null;
+  const [invoice] = invoices;
+  const fee = Decimal6.from(invoice.contractFee.toString());
+  const expected = fee.multiplyRound2(Decimal6.from('0.5')).roundQar();
+  if (!expected.isPositive() || expected.compare(Decimal6.from(invoice.amount.toString())) !== 0) return null;
   return {
     invoiceId: invoice.id,
+    proposalId: invoice.proposalId,
+    proposalRevision: invoice.proposalRevision,
+    contractFee: fee.toFixed(2),
+    currency: invoice.currency,
+    settled: invoice.status === 'PAID',
     amount: Decimal6.from(invoice.amount.toString()).toFixed(2),
     paidToDate: Decimal6.sum(invoice.payments.map(payment => Decimal6.from(payment.amount.toString()))).toFixed(2),
     receiptId: invoice.receipt?.id ?? null,
