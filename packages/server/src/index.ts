@@ -111,6 +111,7 @@ export type { StaffSessionActor } from './platform/staff-session.js';
 export { UiError, UiErrorFilter } from './platform/ui-errors.js';
 export { PortfolioUiController } from './modules/practice/portfolio-ui-controller.js';
 export { FinanceUiController } from './modules/practice/finance-ui-controller.js';
+export { allocateReceipt, billingCommandReceipt, issueCreditNote, recordReceipt } from './modules/practice/billing-commands.js';
 export { approveFinanceProfile, approveInvoice, createFinanceProfileDraft, postInvoice, profileDraftBasis, readFinanceProfile, sendInvoice, submitInvoice } from './modules/practice/billing.js';
 export { WorkspaceUiController } from './modules/commercial/workspace-ui-controller.js';
 export { UiAccountController } from './platform/ui-profile-controller.js';

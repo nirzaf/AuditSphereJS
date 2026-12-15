@@ -50,7 +50,7 @@ function syntheticPdf(label: string) {
   return Buffer.from(parts.join(''), 'ascii');
 }
 
-test('finance issues, reviews, posts and sends the advance invoice of an accepted fee agreement under maker/checker control', { timeout: 240_000 }, async () => {
+test('finance issues, reviews, posts and sends the advance invoice of an accepted fee agreement, then records receipts, allocations and credit notes', { timeout: 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_billing').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
@@ -288,6 +288,76 @@ test('finance issues, reviews, posts and sends the advance invoice of an accepte
     // The milestone keeps its invoice: a repeat issue returns it.
     assert.deepEqual(await ok(await advanceInvoice({ reviewed: true })), { id: invoiceId });
 
+    // Receipts carry an exact request identity: a replay returns the retained outcome, a changed intent conflicts.
+    const receipts = `finance/billing-accounts/${account.id}/receipts`;
+    const receiptBody = (body: Record<string, unknown> = {}) => ({ requestId: firstReceipt, amount: '100.50', reference: ' Bank transfer 1 ', reviewed: true, receivedAt: '2026-12-14T09:30:00.000Z', ...body });
+    const firstReceipt = randomUUID();
+    for (const invalid of [{ requestId: undefined }, { requestId: 'nope' }, { requestId: '00000000-0000-0000-0000-000000000000' }])
+      await failure(await post(receipts, receiptBody(invalid)), 400, 'billing.command-invalid');
+    for (const invalid of [{ amount: '1e3' }, { amount: '1,000' }, { amount: 100 }, { amount: ' 1' }, { reference: ' ' }, { reference: 'x'.repeat(201) }, { reviewed: false },
+      { receivedAt: '2026-12-14T09:30:00Z' }, { receivedAt: '2026-02-30T09:30:00.000Z' }, { amount: '99999999999999' }])
+      await failure(await post(receipts, receiptBody(invalid)), 400, 'billing.invalid');
+    for (const amount of ['0', '-5', '1.0000001']) {
+      const response = await post(receipts, receiptBody({ amount }));
+      assert.equal(response.status, 400);
+      assert.deepEqual(await response.json(), { code: 'billing.invalid', message: 'Receipt amount must be positive and have at most 6 decimals.' });
+    }
+    await failure(await post(receipts, receiptBody(), false), 403, 'csrf.invalid');
+    await failure(await post(`finance/billing-accounts/${randomUUID()}/receipts`, receiptBody()), 403, 'scope.denied');
+    assert.equal((await post('finance/billing-accounts/nope/receipts', receiptBody())).status, 404);
+    const { value: receiptId } = await ok(await post(receipts, receiptBody()));
+    assert.deepEqual(await ok(await post(receipts, receiptBody({ amount: '100.500000' }))), { value: receiptId });
+    await failure(await post(receipts, receiptBody({ amount: '100.51' })), 409, 'idempotency.conflict');
+    const receipt = await db.billingReceipt.findUniqueOrThrow({ where: { id: receiptId } });
+    assert.deepEqual([receipt.amount.toFixed(2), receipt.currency, receipt.reference, receipt.status, receipt.recordedByUserId, receipt.receivedAt.toISOString()],
+      ['100.50', 'QAR', 'Bank transfer 1', 'RECORDED', fixtureUser, '2026-12-14T09:30:00.000Z']);
+    const lookup = await ok(await get(`finance/commands/receipts/${firstReceipt}`));
+    assert.deepEqual([lookup.requestId, lookup.action, lookup.outcome.action, lookup.outcome.resultId, lookup.outcome.receiptId, lookup.outcome.invoiceId, lookup.outcome.amount],
+      [firstReceipt, 'RECORD_RECEIPT', 'RECORD_RECEIPT', receiptId, receiptId, null, '100.5']);
+    assert.match(lookup.requestHash, /^[0-9a-f]{64}$/);
+    await failure(await get(`finance/commands/receipts/${randomUUID()}`), 403, 'scope.denied');
+    await failure(await get('finance/commands/receipts/00000000-0000-0000-0000-000000000000'), 400, 'billing.command-invalid');
+    assert.equal((await get('finance/commands/receipts/nope')).status, 404);
+    // Another finance user's request ids are their own.
+    const checkerRequest = randomUUID();
+    const checkerReceipt = await server.recordReceipt(actor(checker), account.id, { requestId: checkerRequest, amount: '5', reference: 'Cash', reviewed: true });
+    await failure(await get(`finance/commands/receipts/${checkerRequest}`), 403, 'scope.denied');
+    assert.equal((await server.billingCommandReceipt(actor(checker), checkerRequest)).outcome.resultId, checkerReceipt);
+
+    // An allocation applies part of a receipt to the posted invoice, within both balances.
+    const allocations = `finance/receipts/${receiptId}/allocations`;
+    const firstAllocation = randomUUID();
+    const allocationBody = (body: Record<string, unknown> = {}) => ({ requestId: firstAllocation, invoiceId, amount: '40', reviewed: true, ...body });
+    for (const invalid of [{ invoiceId: 'nope' }, { amount: 'forty' }, { reviewed: false }])
+      await failure(await post(allocations, allocationBody(invalid)), 400, 'billing.invalid');
+    await failure(await post(allocations, allocationBody({ invoiceId: randomUUID() })), 403, 'scope.denied');
+    await failure(await post(allocations, allocationBody({ amount: '100.51' })), 400, 'billing.over-allocation');
+    const allocated = (await ok(await post(allocations, allocationBody()))).value;
+    assert.deepEqual([allocated.receiptId, allocated.invoiceId, allocated.amount], [receiptId, invoiceId, '40']);
+    assert.deepEqual((await ok(await post(allocations, allocationBody()))).value, allocated);
+    await failure(await post(allocations, allocationBody({ amount: '41' })), 409, 'idempotency.conflict');
+    // The pair is allocated once; a further amount from the same receipt to the same invoice conflicts.
+    await failure(await post(allocations, allocationBody({ requestId: randomUUID(), amount: '1' })), 409, 'idempotency.conflict');
+    view = await workspace();
+    assert.deepEqual([advanceItem().allocated, advanceItem().outstanding, advanceItem().state],
+      [advanceMilestone.amount.minus(advanceMilestone.amount.minus(40)).toFixed(6), advanceMilestone.amount.minus(40).toFixed(6), 'INVOICED']);
+
+    // A finance manager credits part of the unsettled value under a unique note number.
+    const credits = `finance/invoices/${invoiceId}/credit-notes`;
+    const creditBody = (body: Record<string, unknown> = {}) => ({ requestId: randomUUID(), noteNumber: 'CN-001', amount: '10', reason: 'Agreed discount', reviewed: true, ...body });
+    for (const invalid of [{ noteNumber: ' ' }, { noteNumber: 'x'.repeat(65) }, { reason: '' }, { reason: 'x'.repeat(1001) }, { reviewed: false }])
+      await failure(await post(credits, creditBody(invalid)), 400, 'billing.invalid');
+    await failure(await post(credits, creditBody({ amount: advanceMilestone.amount.minus(40).plus('0.000001').toFixed(6) })), 400, 'billing.over-credit');
+    await assert.rejects(server.issueCreditNote(actor(checker), invoiceId, creditBody()), refused('scope.denied'));
+    const creditRequest = randomUUID();
+    const { value: creditId } = await ok(await post(credits, creditBody({ requestId: creditRequest })));
+    assert.deepEqual(await ok(await post(credits, creditBody({ requestId: creditRequest }))), { value: creditId });
+    await failure(await post(credits, creditBody()), 400, 'billing.duplicate');
+    await failure(await post(`finance/invoices/${randomUUID()}/credit-notes`, creditBody()), 403, 'scope.denied');
+    assert.equal((await ok(await get(`finance/commands/receipts/${creditRequest}`))).outcome.invoiceId, invoiceId);
+    const note = await db.billingCreditNote.findUniqueOrThrow({ where: { id: creditId } });
+    assert.deepEqual([note.noteNumber, note.amount.toFixed(2), note.status, note.currency], ['CN-001', '10.00', 'ISSUED', 'QAR']);
+
     // The billing record is protected history.
     await assert.rejects(db.billingInvoice.update({ where: { id: invoiceId }, data: { status: 'DRAFT' } }));
     await assert.rejects(db.billingInvoice.update({ where: { id: invoiceId }, data: { total: '1' } }));
@@ -297,6 +367,10 @@ test('finance issues, reviews, posts and sends the advance invoice of an accepte
     await assert.rejects(db.billingAccount.update({ where: { id: account.id }, data: { currency: 'USD' } }));
     await assert.rejects(db.firmFinanceProfile.deleteMany({ where: { id: draft.id } }));
     await assert.rejects(db.feeMilestone.update({ where: { id: advanceMilestone.id }, data: { invoiceId: null } }));
+    await assert.rejects(db.billingReceipt.update({ where: { id: receiptId }, data: { reference: 'Edited' } }));
+    await assert.rejects(db.billingReceiptAllocation.deleteMany({ where: { receiptId } }));
+    await assert.rejects(db.billingCreditNote.update({ where: { id: creditId }, data: { amount: '1' } }));
+    await assert.rejects(db.billingCommandReceipt.updateMany({ where: { requestId: firstReceipt }, data: { outcomeJson: '{}' } }));
 
     // A revoked finance grant ends finance authority at once.
     await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: { in: ['PRACTICE_MANAGE', 'PRACTICE_POST'] } }, data: { revokedAt: new Date(), revokedBy: colleague } });

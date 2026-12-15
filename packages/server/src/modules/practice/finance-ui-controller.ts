@@ -6,6 +6,7 @@ import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
 import {
   approveFinanceProfile, approveInvoice, BillingRefusal, createFinanceProfileDraft, postInvoice, readFinanceProfile, sendInvoice, submitInvoice,
 } from './billing.js';
+import { allocateReceipt, billingCommandReceipt, issueCreditNote, recordReceipt } from './billing-commands.js';
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The source routes declare {id:guid}; any other segment matches no route. */
@@ -37,7 +38,8 @@ async function command<T>(work: () => Promise<T>): Promise<{ value: T }> {
 }
 
 /**
- * Firm finance routes (source UiEndpoints.Finance): the maker/checker finance profile and the invoice status commands.
+ * Firm finance routes (source UiEndpoints.Finance): the maker/checker finance profile, the invoice status commands, and
+ * receipts, receipt allocations and credit notes with their retained command receipts.
  * Every command is a CSRF-checked POST answered without caching.
  */
 @ApiExcludeController()
@@ -111,5 +113,47 @@ export class FinanceUiController {
     const actor = actorOf(request);
     const invoiceId = guid(id);
     return command(async () => { await sendInvoice(actor, invoiceId); return true; });
+  }
+
+  @Post('finance/billing-accounts/:id/receipts')
+  @HttpCode(200)
+  async receipt(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    const accountId = guid(id);
+    return command(() => recordReceipt(actor, accountId, body));
+  }
+
+  @Post('finance/receipts/:id/allocations')
+  @HttpCode(200)
+  async allocation(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    const receiptId = guid(id);
+    return command(() => allocateReceipt(actor, receiptId, body));
+  }
+
+  @Post('finance/invoices/:id/credit-notes')
+  @HttpCode(200)
+  async creditNote(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    const invoiceId = guid(id);
+    return command(() => issueCreditNote(actor, invoiceId, body));
+  }
+
+  @Get('finance/commands/receipts/:requestId')
+  async commandReceipt(@Req() request: UiRequest, @Param('requestId') requestId: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    const id = guid(requestId);
+    try {
+      const view = await billingCommandReceipt(actor, id);
+      await stillSignedIn(request, actor);
+      return view;
+    } catch (error) {
+      if (error instanceof BillingRefusal) throw new UiError(statusFor(error.code), error.code, error.message);
+      throw error;
+    }
   }
 }

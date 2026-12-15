@@ -25,8 +25,8 @@ type Client = Tx | typeof db;
 export class BillingRefusal extends Error {
   constructor(readonly code: string, message: string) { super(message); }
 }
-const refusal = (code: string, message: string) => new BillingRefusal(code, message);
-const denied = () => refusal('scope.denied', 'Access denied.');
+export const refusal = (code: string, message: string) => new BillingRefusal(code, message);
+export const denied = () => refusal('scope.denied', 'Access denied.');
 
 export const FEE_MILESTONE_SOURCE = 'FEE_MILESTONE';
 export const INVOICE_DRAFT = 'DRAFT';
@@ -52,37 +52,37 @@ export async function financeAuthority(actor: Pick<StaffSessionActor, 'userId' |
   return false;
 }
 
-async function requireFinance(tx: Client, actor: StaffSessionActor, role: FinanceRole, clientId: string | null) {
+export async function requireFinance(tx: Client, actor: StaffSessionActor, role: FinanceRole, clientId: string | null) {
   if (!(await financeAuthority(actor, role, clientId, tx))) throw denied();
 }
 
 /** Source MoneyPolicy.Normalize: banker's rounding to six decimals. */
 export const normalizeMoney = (value: Prisma.Decimal) => value.toDecimalPlaces(MONEY_SCALE, Prisma.Decimal.ROUND_HALF_EVEN);
-const exactMoney = (value: Prisma.Decimal) => normalizeMoney(value).equals(value);
+export const exactMoney = (value: Prisma.Decimal) => normalizeMoney(value).equals(value);
 
-async function lockFirm(tx: Tx, firmId: string) {
+export async function lockFirm(tx: Tx, firmId: string) {
   const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Firm" WHERE id = ${firmId}::uuid FOR UPDATE`;
   if (rows.length !== 1) throw refusal('gate.blocked', 'Firm safety state is unavailable.');
 }
 
-async function lockClient(tx: Tx, firmId: string, clientId: string) {
+export async function lockClient(tx: Tx, firmId: string, clientId: string) {
   const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Client" WHERE id = ${clientId}::uuid AND "firmId" = ${firmId}::uuid FOR UPDATE`;
   if (rows.length !== 1) throw refusal('gate.blocked', 'Client safety state is unavailable.');
 }
 
-async function lockAccount(tx: Tx, firmId: string, accountId: string) {
+export async function lockAccount(tx: Tx, firmId: string, accountId: string) {
   const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "BillingAccount" WHERE id = ${accountId}::uuid AND "firmId" = ${firmId}::uuid FOR UPDATE`;
   if (rows.length !== 1) return null;
   return tx.billingAccount.findFirst({ where: { firmId, id: accountId } });
 }
 
-async function lockInvoice(tx: Tx, firmId: string, invoiceId: string) {
+export async function lockInvoice(tx: Tx, firmId: string, invoiceId: string) {
   const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "BillingInvoice" WHERE id = ${invoiceId}::uuid AND "firmId" = ${firmId}::uuid FOR UPDATE`;
   if (rows.length !== 1) return null;
   return tx.billingInvoice.findFirst({ where: { firmId, id: invoiceId } });
 }
 
-const isUniqueViolation = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+export const isUniqueViolation = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
 
 /**
  * Source CreateBillingAccountAsync, inside the caller's transaction: returns the client's account, creating it in the
