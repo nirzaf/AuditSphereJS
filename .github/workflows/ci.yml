@@ -34,7 +34,7 @@ jobs:
         run: bun scripts/verify-bun-install-policy.mjs
       - run: bun --bun run build:server
       - run: bun --bun run lint
-      - run: bun --bun run typecheck
+      - run: bun --bun run typecheck:built
       - run: bun --bun run contracts:check
       - name: Verify the committed TypedSQL snapshot against a migrated PostgreSQL
         run: bun --bun run db:typed-sql:check
@@ -63,121 +63,125 @@ jobs:
       contents: read
     strategy:
       fail-fast: false
-      # Five shards balanced by measured per-file duration (each file starts its own
+      # Seven shards balanced by run 49569715138 per-file duration (each file starts its own
       # PostgreSQL container); the browser shard carries less because it installs Chromium.
       matrix:
         shard:
         - files: |
-            apps/api/tests/contracts.integration.ts
-            apps/api/tests/security-hardening.integration.ts
-            tests/document-version.integration.ts
+            apps/api/tests/firm-end-of-service-ui.integration.ts
+            apps/api/tests/pricing-policy-ui.integration.ts
+            apps/api/tests/renewals-ui.integration.ts
             packages/server/tests/pdf-renderer.integration.ts
+            tests/acceptance-cases.integration.ts
+            tests/commercial-onboarding.integration.ts
             tests/document-templates.integration.ts
-            apps/api/tests/document-download.integration.ts
-            tests/risk.integration.ts
-            tests/audit-write.integration.ts
-            tests/practice-trial-balance.integration.ts
-            tests/idempotency.integration.ts
-            apps/api/tests/staff-oidc-sign-in.integration.ts
-            apps/api/tests/client-contact-creation-ui.integration.ts
-            tests/first-approver.integration.ts
-            apps/api/tests/client-profile-maintenance-ui.integration.ts
-            apps/api/tests/client-contact-maintenance-ui.integration.ts
-            apps/api/tests/client-routing-ui.integration.ts
-            apps/api/tests/client-relationships-ui.integration.ts
-            apps/api/tests/leads-ui.integration.ts
-            apps/api/tests/unlisted-service-requests-ui.integration.ts
-            apps/api/tests/opportunities-ui.integration.ts
+            tests/document-version.integration.ts
+            tests/foundation.integration.ts
+            tests/tb-statement-summary.integration.ts
+            tests/xlsx-import.integration.ts
           id: browser
         - files: |
-            tests/database.integration.ts
-            tests/lifecycle.integration.ts
-            apps/api/tests/audit-read.integration.ts
-            tests/review-notes.integration.ts
-            tests/adjustments.integration.ts
-            tests/practice-expense-receipts.integration.ts
-            tests/practice-profit-loss.integration.ts
-            tests/commercial-crm.integration.ts
-            apps/api/tests/realtime.integration.ts
-            tests/tb-validation-progress.integration.ts
-            tests/tb-finalize-versions.integration.ts
-            apps/api/tests/fee-payments-ui.integration.ts
-            apps/api/tests/firm-ledger-ui.integration.ts
-            apps/api/tests/firm-books-ui.integration.ts
-            apps/api/tests/firm-trial-balance-ui.integration.ts
-            apps/api/tests/firm-end-of-service-ui.integration.ts
-            apps/api/tests/workflow-templates-ui.integration.ts
-            tests/typed-sql-pilot.integration.ts
+            apps/api/tests/client-relationships-ui.integration.ts
+            apps/api/tests/commercial-documents-ui.integration.ts
+            apps/api/tests/engagement-creation-ui.integration.ts
+            apps/api/tests/engagement-letter-ui.integration.ts
+            apps/api/tests/leads-ui.integration.ts
+            apps/api/tests/period-intake-ui.integration.ts
+            apps/api/tests/proposal-acceptance.integration.ts
+            apps/api/tests/proposal-dispatch-ui.integration.ts
+            apps/api/tests/proposal-quotation-guards.integration.ts
+            apps/api/tests/staff-oidc-sign-in.integration.ts
+            tests/notifications.integration.ts
+            tests/scheduler.integration.ts
+            tests/tb-fixtures.integration.ts
+            tests/tb-validation.integration.ts
           id: 2
         - files: |
-            tests/identity-mapping.integration.ts
-            apps/api/tests/document-upload.integration.ts
-            tests/materiality-persistence.integration.ts
-            tests/upload-race.integration.ts
-            tests/unit-of-work.integration.ts
-            tests/commercial-onboarding.integration.ts
-            apps/api/tests/proposal-acceptance.integration.ts
-            tests/scheduler.integration.ts
-            tests/notifications.integration.ts
-            apps/api/tests/period-intake-ui.integration.ts
-            tests/tb-fixtures.integration.ts
-            tests/tb-batch-mapping.integration.ts
-            tests/tb-validation.integration.ts
-            apps/api/tests/client-acceptance-ui.integration.ts
-            apps/api/tests/client-assessment-ui.integration.ts
-            apps/api/tests/acceptance-scoring-ui.integration.ts
-            apps/api/tests/pricing-policy-ui.integration.ts
-            apps/api/tests/commercial-settings-ui.integration.ts
-            apps/api/tests/rate-cards-ui.integration.ts
-            apps/api/tests/proposal-quotation-guards.integration.ts
+            apps/api/tests/client-routing-ui.integration.ts
+            apps/api/tests/fee-payments-ui.integration.ts
             apps/api/tests/proposals-quotations-ui.integration.ts
-            apps/api/tests/commercial-documents-ui.integration.ts
+            apps/api/tests/ui-account.integration.ts
+            apps/api/tests/unlisted-service-requests-ui.integration.ts
+            tests/first-approver.integration.ts
+            tests/idempotency.integration.ts
+            tests/local-services.integration.ts
+            tests/materiality-persistence.integration.ts
+            tests/outbox.integration.ts
+            tests/publication.integration.ts
+            tests/repository.integration.ts
+            tests/tb-finalize-versions.integration.ts
+            tests/tb-statutory-period.integration.ts
           id: 3
         - files: |
-            tests/foundation.integration.ts
             apps/api/tests/auth-boundary.integration.ts
-            tests/repository.integration.ts
-            tests/audit-chain.integration.ts
-            tests/practice-ledger.integration.ts
-            tests/billing-gates.integration.ts
-            tests/outbox.integration.ts
-            tests/tb-staging.integration.ts
-            tests/xlsx-import.integration.ts
-            tests/tb-statutory-period.integration.ts
-            tests/tb-statement-summary.integration.ts
-            tests/acceptance-cases.integration.ts
-            apps/api/tests/staff-ui-session.integration.ts
-            apps/api/tests/portfolio-ui.integration.ts
-            apps/api/tests/workspace-ui.integration.ts
-            apps/api/tests/ui-account.integration.ts
-            apps/api/tests/renewals-ui.integration.ts
-            apps/api/tests/engagement-creation-ui.integration.ts
             apps/api/tests/client-archive-ui.integration.ts
+            apps/api/tests/client-profile-maintenance-ui.integration.ts
+            apps/api/tests/firm-trial-balance-ui.integration.ts
+            apps/api/tests/opportunities-ui.integration.ts
+            apps/api/tests/portal-auth.integration.ts
+            apps/api/tests/signature-specimens-ui.integration.ts
+            tests/adjustments.integration.ts
+            tests/audit-chain.integration.ts
+            tests/authorization.integration.ts
+            tests/database.integration.ts
+            tests/practice-expense-receipts.integration.ts
+            tests/practice-trial-balance.integration.ts
+            tests/tb-validation-progress.integration.ts
           id: 4
         - files: |
-            apps/api/tests/multipart-plugin.integration.ts
-            tests/local-services.integration.ts
-            packages/server/tests/rustfs-isolation.integration.ts
-            apps/api/tests/portal-auth.integration.ts
-            tests/authorization.integration.ts
-            tests/staff-access.integration.ts
-            tests/publication.integration.ts
-            tests/clamav.integration.ts
-            tests/taxonomy.integration.ts
-            tests/queue-runtime.integration.ts
+            apps/api/tests/acceptance-scoring-ui.integration.ts
+            apps/api/tests/client-acceptance-ui.integration.ts
+            apps/api/tests/client-assessment-ui.integration.ts
+            apps/api/tests/contracts.integration.ts
+            apps/api/tests/document-upload.integration.ts
             apps/api/tests/edit-leases.integration.ts
-            tests/xlsx-document-upload.integration.ts
-            tests/tb-supersession.integration.ts
-            tests/practice-time-entries.integration.ts
-            apps/api/tests/proposal-dispatch-ui.integration.ts
             apps/api/tests/pipeline-ui.integration.ts
-            apps/api/tests/client-conversion-ui.integration.ts
-            apps/api/tests/fee-agreements-ui.integration.ts
-            apps/api/tests/signature-specimens-ui.integration.ts
-            apps/api/tests/engagement-letter-ui.integration.ts
-            apps/api/tests/engagement-letter-terms-ui.integration.ts
-            apps/api/tests/billing-fee-invoices-ui.integration.ts
+            apps/api/tests/rate-cards-ui.integration.ts
+            apps/api/tests/workspace-ui.integration.ts
+            tests/audit-write.integration.ts
+            tests/clamav.integration.ts
+            tests/risk.integration.ts
+            tests/taxonomy.integration.ts
+            tests/tb-batch-mapping.integration.ts
+            tests/typed-sql-pilot.integration.ts
+            tests/unit-of-work.integration.ts
           id: 5
+        - files: |
+            apps/api/tests/audit-read.integration.ts
+            apps/api/tests/billing-fee-invoices-ui.integration.ts
+            apps/api/tests/client-contact-creation-ui.integration.ts
+            apps/api/tests/client-conversion-ui.integration.ts
+            apps/api/tests/firm-ledger-ui.integration.ts
+            apps/api/tests/staff-ui-session.integration.ts
+            packages/server/tests/rustfs-isolation.integration.ts
+            tests/billing-gates.integration.ts
+            tests/commercial-crm.integration.ts
+            tests/lifecycle.integration.ts
+            tests/practice-ledger.integration.ts
+            tests/queue-runtime.integration.ts
+            tests/review-notes.integration.ts
+            tests/staff-access.integration.ts
+            tests/tb-supersession.integration.ts
+            apps/api/tests/workflow-templates-ui.integration.ts
+          id: 6
+        - files: |
+            apps/api/tests/client-contact-maintenance-ui.integration.ts
+            apps/api/tests/commercial-settings-ui.integration.ts
+            apps/api/tests/document-download.integration.ts
+            apps/api/tests/engagement-letter-terms-ui.integration.ts
+            apps/api/tests/fee-agreements-ui.integration.ts
+            apps/api/tests/firm-books-ui.integration.ts
+            apps/api/tests/multipart-plugin.integration.ts
+            apps/api/tests/portfolio-ui.integration.ts
+            apps/api/tests/realtime.integration.ts
+            apps/api/tests/security-hardening.integration.ts
+            tests/identity-mapping.integration.ts
+            tests/practice-profit-loss.integration.ts
+            tests/practice-time-entries.integration.ts
+            tests/tb-staging.integration.ts
+            tests/upload-race.integration.ts
+            tests/xlsx-document-upload.integration.ts
+          id: 7
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -306,12 +310,17 @@ jobs:
       - run: bun --bun run db:roles
       - run: bun --bun run db:seed
       - run: bun --bun run smoke:linux
-      - run: bun --bun run ng build web
       # Packaging only feeds publication on main; pull requests stop after every check above.
       - name: Package verified build
         if: github.event_name != 'pull_request'
         run: |
           mkdir -p release image
+          # Use the exact Angular bundle that passed the image gate for this SHA.
+          container="$(docker create auditsphere-local:compatibility)"
+          trap 'docker rm "$container" >/dev/null' EXIT
+          mkdir -p dist/web/browser
+          docker cp "$container:/app/dist/web/browser/." dist/web/browser/
+          test -s dist/web/browser/index.html
           tar -czf release/web.tar.gz -C dist/web/browser .
           (cd release && sha256sum web.tar.gz > SHA256SUMS)
           compress="$(command -v pigz || command -v gzip)"

@@ -90,6 +90,9 @@ assert.match(
 const declared = new Set(shardFiles);
 assert.equal(declared.size, shardFiles.length, "Each integration suite must be assigned to exactly one CI shard");
 const packageScripts = JSON.parse(readFileSync("package.json", "utf8")).scripts;
+assert.match(section("static"), /run: bun --bun run build:server[\s\S]*?run: bun --bun run typecheck:built/);
+assert.equal(packageScripts.typecheck, "bun --bun run build:server && bun --bun run typecheck:built");
+assert.match(packageScripts["typecheck:built"], /tsc -p tsconfig.tests.json --noEmit && ng build web && ng build ui/);
 const suiteFiles = packageScripts["test:integration"].split(" ").filter((file) => file.endsWith(".ts"));
 assert.equal(new Set(suiteFiles).size, suiteFiles.length, "Duplicate suite in test:integration");
 for (const file of declared) {
@@ -135,8 +138,8 @@ assert.match(
 );
 assert.match(
   image,
-  /bun --bun run ng build web[\s\S]*?name: Package verified build[\s\S]*?dist\/web\/browser/,
-  "The image job must build the web asset before packaging it",
+  /verify:task -- T035[\s\S]*?smoke:linux[\s\S]*?name: Package verified build[\s\S]*?docker create auditsphere-local:compatibility[\s\S]*?docker cp "\$container:\/app\/dist\/web\/browser\/\."[\s\S]*?test -s dist\/web\/browser\/index.html[\s\S]*?tar -czf release\/web.tar.gz -C dist\/web\/browser/,
+  "Package only the Angular output extracted from the verified image",
 );
 assert.match(
   image,
@@ -231,6 +234,8 @@ if (generatedExclusion >= 0) {
   }
 }
 assert.ok(existsSync("packages/server/src/typed-sql/generated/sql.ts"), "TypedSQL snapshot missing from checkout");
+assert.match(dockerfile, /bun --bun run build\s+[\s\S]*COPY --from=build \/app\/dist .\/dist/);
+assert.match(dockerfile, /FROM manifests AS compatibility[\s\S]*bun install --frozen-lockfile --ignore-scripts --production/);
 const imageInstall = dockerfile.indexOf("bun install --frozen-lockfile");
 assert.notEqual(imageInstall, -1, "Dockerfile must install with a frozen lockfile");
 for (const root of ["apps", "packages"]) {

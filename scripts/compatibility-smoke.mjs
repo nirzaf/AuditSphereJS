@@ -37,7 +37,7 @@ try {
   try { await events.waitUntilReady(); const job = await queue.add('smoke', { value: 41 }); assert.equal(await job.waitUntilFinished(events, 15_000), 42); }
   finally { await worker.close(); await events.close(); await queue.obliterate({ force: true }); await queue.close(); }
   results.checks.push('BullMQ job against Redis');
-  const { Server } = await load('socket.io'); const { io } = await import('socket.io-client');
+  const { Server } = await load('socket.io'); const { io } = await load('socket.io-client', createRequire(new URL('../apps/web/package.json', import.meta.url)));
   const transport = createServer(); const socketServer = new Server(transport);
   await new Promise(resolve => transport.listen(0, '127.0.0.1', resolve));
   const client = io(`http://127.0.0.1:${transport.address().port}`, { transports: ['websocket'], reconnection: false, timeout: 5000 });

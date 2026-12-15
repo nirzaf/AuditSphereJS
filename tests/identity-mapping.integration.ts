@@ -48,10 +48,10 @@ test('Entra identity mapping binds only an existing active user and never provis
       const cliObjectId = randomUUID();
       const cliArgs = ['--local-user-id', cliUserId, '--tenant-id', cliTenantId, '--object-id', cliObjectId];
       const cliEnv = { ...process.env, M365_TENANT_ID: cliTenantId };
-      const dryRun = execFileSync(process.execPath, ['--import', 'tsx', 'packages/server/scripts/map-entra-identity.ts', ...cliArgs], { env: cliEnv, encoding: 'utf8', timeout: 30_000, stdio: 'pipe' });
+      const dryRun = execFileSync(process.execPath, ['packages/server/scripts/map-entra-identity.ts', ...cliArgs], { env: cliEnv, encoding: 'utf8', timeout: 30_000, stdio: 'pipe' });
       assert.match(dryRun, /Dry run valid.*no database change made/);
       assert.equal((await db.user.findUniqueOrThrow({ where: { id: cliUserId } })).tenantId, null, 'CLI default must not modify the user');
-      const applied = execFileSync(process.execPath, ['--import', 'tsx', 'packages/server/scripts/map-entra-identity.ts', ...cliArgs, '--apply'], { env: cliEnv, encoding: 'utf8', timeout: 30_000, stdio: 'pipe' });
+      const applied = execFileSync(process.execPath, ['packages/server/scripts/map-entra-identity.ts', ...cliArgs, '--apply'], { env: cliEnv, encoding: 'utf8', timeout: 30_000, stdio: 'pipe' });
       assert.match(applied, /Mapped Entra identity.*No memberships or role grants were created/);
       const cliUser = await db.user.findUniqueOrThrow({ where: { id: cliUserId } });
       assert.equal(cliUser.tenantId, cliTenantId);
