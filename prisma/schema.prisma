@@ -249,6 +249,7 @@ model EngagementHold {
 /// Engagement is scoped to a firm and one of that firm's clients. The composite foreign
 /// key means an engagement cannot point at another firm's client.
 model Engagement {
+  analyticalReviews RetainedAnalyticalReview[]
   retainedTasks RetainedPeriodTask[]
   retainedRequests RetainedPbcRequest[]
   retainedReconciliations RetainedReconciliation[]
@@ -3504,6 +3505,8 @@ model ClientOffboardingRecord {
 
 /// Reporting dates and basis belong to the audit client, independent of firm ledger periods.
 model ClientReportingPeriod {
+  analyticalReviews RetainedAnalyticalReview[] @relation("AnalyticalPeriod")
+  analyticalComparisons RetainedAnalyticalReview[] @relation("AnalyticalComparison")
   retainedTasks RetainedPeriodTask[]
   retainedReconciliations RetainedReconciliation[]
   specialistSchedules SpecialistSchedule[]
@@ -4693,4 +4696,38 @@ model RetainedJournalRisk {
   reviewedAt DateTime? @db.Timestamptz(6)
   batch ClientLedgerBatch @relation(fields: [batchId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   @@index([batchId, transactionId])
+}
+
+model RetainedAnalyticalReview {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  periodId String @db.Uuid
+  comparisonPeriodId String? @db.Uuid
+  inputGeneration BigInt
+  area String @db.VarChar(100)
+  measure String
+  currentAmount Decimal @db.Decimal(19,6)
+  priorAmount Decimal @db.Decimal(19,6)
+  budgetAmount Decimal? @db.Decimal(19,6)
+  ratio Decimal? @db.Decimal(19,6)
+  currency String @db.Char(3)
+  denominatorBasis String
+  formulaVersion String
+  movementFlags String
+  seasonalityExplanation String
+  inputSnapshotJson String
+  inputHash String @db.VarChar(64)
+  explanation String
+  reviewConclusion String
+  status String @db.VarChar(100)
+  createdByUserId String @db.Uuid
+  reviewedByUserId String? @db.Uuid
+  createdAt DateTime @db.Timestamptz(6)
+  reviewedAt DateTime? @db.Timestamptz(6)
+  engagement Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict, onUpdate: NoAction)
+  period ClientReportingPeriod @relation("AnalyticalPeriod", fields: [firmId, clientId, periodId], references: [firmId, clientId, id], onDelete: Restrict, onUpdate: NoAction)
+  comparison ClientReportingPeriod? @relation("AnalyticalComparison", fields: [firmId, clientId, comparisonPeriodId], references: [firmId, clientId, id], onDelete: Restrict, onUpdate: NoAction)
+  @@index([firmId, engagementId, periodId])
 }

@@ -4,7 +4,7 @@ import { blocked, denied, journalAccess } from './period-journal.js';
 
 type Evidence = {
   clientId: string; engagementId: string; evidenceId: string; periodCode: string;
-  kind: 'RECONCILIATION' | 'ECL' | 'INVENTORY' | 'SPECIALIST' | 'JOURNAL_RISK';
+  kind: 'RECONCILIATION' | 'ECL' | 'INVENTORY' | 'SPECIALIST' | 'JOURNAL_RISK' | 'ANALYTICAL';
   area: string; status: string; reference: string; inputGeneration: bigint | null; currentGeneration: bigint;
 };
 
@@ -40,6 +40,10 @@ export async function accountingEvidenceQueue(actor: StaffSessionActor) {
         f.status, NULL::bigint, f."evidenceReference"
       FROM "ClientLedgerBatch" b JOIN permitted USING ("firmId", "clientId", "engagementId")
       JOIN "RetainedJournalRisk" f ON f."batchId" = b.id
+      UNION ALL
+      SELECT a."firmId", a."clientId", a."engagementId", a."periodId", a.id, 'ANALYTICAL', a.area, a.status,
+        a."inputGeneration", a.explanation
+      FROM "RetainedAnalyticalReview" a JOIN permitted USING ("firmId", "clientId", "engagementId")
       LIMIT ${maximum + 1}
     ), generations AS MATERIALIZED (
       SELECT c.id, c."inputGeneration"

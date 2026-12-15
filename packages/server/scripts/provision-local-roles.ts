@@ -37,7 +37,7 @@ try {
   await client.query('GRANT SELECT, INSERT ON "FinancialPackage", "PackageCashLineage" TO auditsphere_worker');
   await client.query('GRANT SELECT ON "FinancialPackageBuild", "PeriodMapping", "PeriodMappingAllocation", "PeriodMappingReview", "ClientLedgerChart", "ClientReportingBook", "PeriodSourceDecision", "ClientLedgerDecision", "AdjustmentPlan", "AdjustedSnapshot" TO auditsphere_worker');
   await client.query('GRANT SELECT (id, "journalId", sequence) ON "JournalReflection" TO auditsphere_worker');
-  await client.query('GRANT SELECT ON "RetainedPeriodTask", "RetainedPbcRequest", "RetainedReconciliation", "RetainedReconciliationProof", "RetainedReconciliationItem", "RetainedReconciliationPreparation", "RetainedValuationPreparation", "RetainedValuation", "RetainedJournalRisk" TO auditsphere_api');
+  await client.query('GRANT SELECT ON "RetainedPeriodTask", "RetainedPbcRequest", "RetainedReconciliation", "RetainedReconciliationProof", "RetainedReconciliationItem", "RetainedReconciliationPreparation", "RetainedValuationPreparation", "RetainedValuation", "RetainedJournalRisk", "RetainedAnalyticalReview" TO auditsphere_api');
   await client.query('GRANT SELECT ON "ClientLedgerProof", "ClientLedgerBatch", "ClientLedgerJournal", "ClientLedgerLine", "ClientReportingPeriod" TO auditsphere_worker');
   await client.query('GRANT SELECT (id, active, role) ON "User" TO auditsphere_worker');
   await client.query('GRANT SELECT ("userId", "engagementId", "clientId", "firmId", role) ON "Membership" TO auditsphere_worker');

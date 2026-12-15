@@ -151,3 +151,7 @@ The [C09 evidence](../C09/handoff.md) records the two responsive workflow handof
 ### 2026-12-15 · Journal-risk flags
 
 [C13 evidence](../C09/handoff.md) records historical inspection, source warnings and browser comparisons. No live conversion or autonomous risk decision was performed.
+
+### 2026-12-15 · Analytical input replay
+
+[C13 evidence](../C09/handoff.md) covers historical replay, decimal precision and browser inspection. No live conversion or approval was performed.

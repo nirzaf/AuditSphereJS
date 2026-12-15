@@ -58,7 +58,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, PeriodIntakeController, StatementLayoutController, FinancialPackageController,
       createStaffSession, staffXsrfToken, validatePendingPeriods, calculatePendingProofs } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
-    const evidenceId = randomUUID(), stockId = randomUUID(), riskId = randomUUID();
+    const evidenceId = randomUUID(), stockId = randomUUID(), riskId = randomUUID(), analyticalId = randomUUID();
     const firmId = randomUUID(), clientId = randomUUID(), engagementId = randomUUID(), other = randomUUID();
     await db.firm.create({ data: { id: firmId, name: 'Intake fixture' } });
     await db.client.create({ data: { id: clientId, firmId, name: 'Export fixture' } });
@@ -1508,10 +1508,50 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
           const broken = await ok(await read(riskUrl + missing));
           assert.match(broken.blockers.join(' '), /unsupported inputs.*flagged transaction are unavailable/);
           await assert.rejects(db.retainedJournalRisk.update({ where: { id: riskId }, data: { score: '0' } }));
+          const snapshot = (prior: string) => {
+            const inputSnapshotJson = JSON.stringify({ ClientId: clientId, EngagementId: engagementId, PeriodId: periodId,
+              ComparisonPeriodId: alternate.periodId, Area: 'SALES', Measure: 'Revenue', CurrentAmount: 'CURRENT',
+              PriorAmount: 'PRIOR', BudgetAmount: null, Currency: 'QAR', DenominatorBasis: 'Absolute prior',
+              FormulaVersion: 'v1', MovementFlags: ['UP'], SeasonalityExplanation: 'None', Explanation: 'Seasonal sales' })
+              .replace('"CURRENT"', '9999999999999.999999').replace('"PRIOR"', prior);
+            return { inputSnapshotJson, inputHash: createHash('sha256').update(inputSnapshotJson).digest('hex') };
+          };
+          const reviewRow = { ...scope, id: analyticalId, periodId, comparisonPeriodId: alternate.periodId,
+            inputGeneration: BigInt(inspected.currentGeneration), area: 'SALES', measure: 'Revenue',
+            currentAmount: '9999999999999.999999', priorAmount: '-9999999999999.999999', ratio: '2', currency: 'QAR',
+            denominatorBasis: 'Absolute prior', formulaVersion: 'v1', movementFlags: 'UP', seasonalityExplanation: 'None',
+            explanation: 'Seasonal sales', reviewConclusion: '', status: 'DRAFT', createdByUserId: fixtureUser, createdAt,
+            ...snapshot('-9999999999999.999999') };
+          const changed = randomUUID(), noPrior = randomUUID(), corrupt = randomUUID(), wrongRatio = randomUUID();
+          await db.retainedAnalyticalReview.createMany({ data: [reviewRow,
+            { ...reviewRow, id: changed, currentAmount: '9999999999999.999998' },
+            { ...reviewRow, id: noPrior, priorAmount: '0', ratio: null, ...snapshot('0') },
+            { ...reviewRow, id: corrupt, inputHash: '0'.repeat(64), status: 'STALE' },
+            { ...reviewRow, id: wrongRatio, ratio: '2.000001' }] });
+          const analytical = analysis + 'ANALYTICAL/';
+          const exact = await ok(await read(analytical + analyticalId));
+          assert.equal(exact.replayMatchesInputs, true);
+          assert.equal(exact.inputsCurrent, true);
+          assert.equal(exact.hasCurrentReviewedProcedure, false);
+          assert.equal(exact.amounts[0].value, reviewRow.currentAmount);
+          assert.equal(exact.amounts[3].value, '2.000000');
+          assert.notEqual((await ok(await read(analytical + analyticalId, reviewer))).reviewBasis, exact.reviewBasis);
+          for (const key of [changed, corrupt, wrongRatio]) {
+            const invalid = await ok(await read(analytical + key));
+            assert.equal(invalid.replayMatchesInputs, false);
+            assert.equal(invalid.inputsCurrent, false);
+          }
+          const insufficient = await ok(await read(analytical + noPrior));
+          assert.equal(insufficient.replayMatchesInputs, true);
+          assert.equal(insufficient.amounts[3].value, null);
+          assert.match(insufficient.blockers.join(' '), /no zero ratio/);
+          await assert.rejects(db.retainedAnalyticalReview.delete({ where: { id: analyticalId } }));
           const queueUrl = packageServer.origin + queuePath;
           const queue = await ok(await read(queueUrl));
           assert.deepEqual(await ok(await read(queueUrl, reviewer)), queue);
           const byId = (id: string) => queue.find((x: { evidenceId: string }) => x.evidenceId === id);
+          assert.equal(byId(analyticalId).reference, reviewRow.explanation);
+          assert.equal(byId(analyticalId).kind, 'ANALYTICAL');
           assert.equal(byId(riskId).isTerminal, true);
           assert.equal(byId(riskId).inputGeneration, null);
           assert.equal(byId(riskId).isStale, true);
@@ -1707,7 +1747,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
             const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts',
               ...(cashPackage ? ['--grep', '^.*Independent cash review and replay$', '--output', 'dist/parity-cash-review'] : [])], {
               env: { ...process.env, INTAKE_CASH_PACKAGE: cashPackage, SPECIALIST_FIXTURE_ORIGIN: specialistBrowser.origin,
-                INTAKE_RISK: riskId, INTAKE_ECL: evidenceId, INTAKE_STOCK: stockId,
+                INTAKE_ANALYTICAL: analyticalId, INTAKE_RISK: riskId, INTAKE_ECL: evidenceId, INTAKE_STOCK: stockId,
                 INTAKE_FIXTURE_ORIGIN: browser.origin, PLAN_FIXTURE_ORIGIN: planBrowser.origin, INTAKE_FIXTURE_ID: engagementId, INTAKE_PERIOD: first.id, INTAKE_CLIENT: clientId, INTAKE_ACCEPTED_GL: ledgerBatch.id,
                 INTAKE_REVIEWED_PACKAGE: reviewedPackageId, INTAKE_ACCEPTED_TB: sourceId, INTAKE_MAPPING_TARGET: second, INTAKE_MAPPING_ID: mappingId, INTAKE_COMPLETE_GL: imported }, stdio: 'inherit',
             });
@@ -1790,6 +1830,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       assert.equal((await read(proofServer.origin + queuePath)).status, 403);
       assert.equal((await read(proofServer.origin + queuePath, reviewer)).status, 403);
       assert.equal((await read(proofServer.origin + queuePath + '/JOURNAL_RISK/' + riskId)).status, 403);
+      assert.equal((await read(proofServer.origin + queuePath + '/ANALYTICAL/' + analyticalId)).status, 403);
       const revokedListing = proofServer.origin + '/api/ui/accounting/periods/' + first.id + '/evidence/specialist-schedules';
       assert.equal((await read(revokedListing.split('/evidence/')[0]!)).status, 403);
       assert.equal((await read(revokedListing.replace('/specialist-schedules', ''))).status, 403);

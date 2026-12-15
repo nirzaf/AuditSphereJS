@@ -230,3 +230,13 @@ Base c709a4c against 6213c33. Fieldwork reads retained flags through their scope
 - The byte-compared implementation snapshot excluding untracked .agents/ passed verify:affected (296 Bun tests and both Angular builds), lint, contracts:check, bun scripts/verify-ci-workflow.ts and test:ui for analysis-review and evidence (8 tests).
 
 Both browsers used NestJS. Fixtures map a source transaction to a ledger line in its batch. Real migration mapping, independent .NET service comparison, new indicators and procedure review remain open.
+
+### 2026-12-15 · C13 retained analytical review
+
+Base 24da1b1 against 6213c33. Migration 052 adds immutable, scoped analytical observations and comparison-period references. The fieldwork reader verifies original JSON bytes, typed inputs, currency, generation and signed movement over absolute prior. Roll back the service separately and preserve retained rows. No public contract change.
+
+- bun scripts/parity/rehearse-upgrade.ts passed 108 to 143 migrations, replay, role provisioning and two-firm isolated restore.
+- bun --bun run build:server and RUN_INTAKE_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts passed. Integration took 73.72 seconds. Verified a near-limit amount and one-millionth mismatch, negative and zero prior, null budget, changed digest, wrong ratio, actor-specific basis, revoked access and immutable history. Four browser journeys passed. Both Angular builds opened the queued review, displayed the six-place amount and ratio and rendered byte-identical replay panels at 390 and 1440 px.
+- Byte-compared implementation snapshot excluding untracked .agents/ passed verify:affected, both Angular builds, lint, contracts:check, bun scripts/verify-ci-workflow.ts and eight Angular analysis-review and evidence tests.
+
+Both browser builds used NestJS and synthetic records. Source-system import, independent .NET HTTP comparison, native preparation and procedure approval remain open.
