@@ -14,7 +14,9 @@ import { maxLedgerBytes } from './ledger-csv.js';
 import { ledgerCatalogue, ledgerSource, ledgerJournal } from './ledger-source.js';
 import { readAcceptance, acceptPeriodSource } from './period-acceptance.js';
 import { approveMappingVersion, mappingRecords, mappingWorkbench, approveMapping, createPeriodMapping, mappingEditor, mappingMemory, mappingReceipt, previewMapping, readMappingApproval, submitMapping } from './period-mapping.js';
-import { createPeriodJournal, journalQueue, journalWorkspace, journalHistory, journalReceipt, journalSource, previewJournal } from './period-journal.js';
+import { journalWorkspace, journalHistory } from './journal-review.js';
+import { previewAction, executeAction, actionLookup, reconcileJournal } from './journal-actions.js';
+import { createPeriodJournal, journalQueue, journalReceipt, journalSource, previewJournal } from './period-journal.js';
 import { readPeriodSource, exportPeriodSource } from './period-source.js';
 import { createReportingPeriod, periodUpload, periodWorkspace, type IntakeForm } from './period-ui.js';
 
@@ -199,6 +201,30 @@ export class PeriodIntakeController {
   journalEvent(@Req() req: Request, @Param('id') id: string, @Param('eventId') event: string,
     @Res({ passthrough: true }) reply: Reply) {
     return this.respond(req, reply, () => journalHistory(req.staffActor, guid(id), guid(event)));
+  }
+
+  @Post('accounting/journals/:id/preview')
+  @HttpCode(200)
+  previewAction(@Req() req: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => previewAction(req.staffActor, guid(id), body));
+  }
+
+  @Post('accounting/journals/:id/actions')
+  @HttpCode(200)
+  executeAction(@Req() req: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => executeAction(req.staffActor, guid(id), body));
+  }
+
+  @Post('accounting/journals/:id/source-reflection')
+  @HttpCode(200)
+  reconcileJournal(@Req() req: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => reconcileJournal(req.staffActor, guid(id), body));
+  }
+
+  @Get('accounting/journals/:id/receipts/:requestId')
+  actionReceipt(@Req() req: Request, @Param('id') id: string, @Param('requestId') request: string,
+    @Query('requestHash') hash: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => actionLookup(req.staffActor, guid(id), guid(request), hash));
   }
 
   @Get('datasets/:id/journal-drafts')

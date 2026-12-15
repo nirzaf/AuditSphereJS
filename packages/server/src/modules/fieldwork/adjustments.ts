@@ -95,8 +95,9 @@ export async function reverseAdjustmentJournal(actorId: string, engagementId: st
     const engagement = await loadEngagement(tx, engagementId);
     await requireCapability(tx, actorId, 'ADJUSTMENT_POST', scopeOf(engagement));
     assertAdjustmentEditable(engagement.state);
-    const original = await tx.adjustmentJournal.findFirst({ where: { id: journalId, engagementId, firmId: engagement.firmId, clientId: engagement.clientId }, include: { lines: { orderBy: { position: 'asc' } }, reversedBy: true } });
+    const original = await tx.adjustmentJournal.findFirst({ where: { id: journalId, engagementId, firmId: engagement.firmId, clientId: engagement.clientId }, include: { lines: { orderBy: { position: 'asc' } }, periodSource: { select: { id: true } }, reversedBy: true } });
     if (!original) throw new NotFoundException('Adjustment journal not found');
+    if (original.periodSource) throw new ConflictException('Use the source-bound journal review workflow');
     if (original.reversedBy) throw new ConflictException('This adjustment has already been reversed');
     if (original.status !== 'POSTED') throw new ConflictException('Only a posted adjustment can be reversed');
     if (original.createdBy === actorId) throw new ForbiddenException('The preparer cannot reverse their own adjustment');
@@ -174,7 +175,8 @@ export async function listAdjustmentJournals(engagementId: string, options: { st
 
 export async function adjustmentJournalDetail(engagementId: string, journalId: string) {
   await loadEngagement(db, engagementId);
-  const journal = await db.adjustmentJournal.findFirst({ where: { id: journalId, engagementId }, include: { lines: { orderBy: { position: 'asc' } } } });
+  const journal = await db.adjustmentJournal.findFirst({ where: { id: journalId, engagementId }, include: { periodSource: { select: { id: true } }, lines: { orderBy: { position: 'asc' } } } });
   if (!journal) throw new NotFoundException('Adjustment journal not found');
-  return { ...journal, lines: journal.lines.map((line) => ({ ...line, debit: line.debit.toFixed(6), credit: line.credit.toFixed(6) })) };
+  const { periodSource, ...detail } = journal;
+  return { ...detail, lines: journal.lines.filter(line => !periodSource || line.draftRevision === journal.version).map((line) => ({ ...line, debit: line.debit.toFixed(6), credit: line.credit.toFixed(6) })) };
 }

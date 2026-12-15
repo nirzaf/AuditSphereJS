@@ -32,7 +32,9 @@ const periodEvidence = path => path === '/api/ui/accounting/clients/{id}/books' 
   /^\/api\/ui\/accounting\/periods\/\{id\}\/evidence\/(period-references|books|trial-balances|general-ledgers|completeness)$/.test(path);
 const ledgerProof = path => /^\/api\/ui\/(gl-sources\/\{id\}\/completeness(?:\/plan)?|gl-completeness\/\{id\}(?:\/review)?)$/.test(path);
 const periodJournal = path => path.startsWith('/api/ui/datasets/{id}/journal-drafts') ||
-  ['/api/ui/accounting/journals', '/api/ui/accounting/journals/{id}/workspace', '/api/ui/accounting/journals/{id}/history/{eventId}'].includes(path);
+  ['/api/ui/accounting/journals', '/api/ui/accounting/journals/{id}/workspace', '/api/ui/accounting/journals/{id}/history/{eventId}',
+    '/api/ui/accounting/journals/{id}/preview', '/api/ui/accounting/journals/{id}/actions',
+    '/api/ui/accounting/journals/{id}/receipts/{requestId}', '/api/ui/accounting/journals/{id}/source-reflection'].includes(path);
 const periodMapping = path => path.startsWith('/api/ui/accounting/clients/{clientId}/statement-layouts') ||
   /^\/api\/ui\/accounting\/mappings\/\{id\}\/(?:approve|approval|editor|draft|draft-preview|draft-receipts\/\{requestId\})$/.test(path) ||
   ['/api/ui/accounting/mappings', '/api/ui/accounting/mappings/{id}', '/api/ui/datasets/{id}/mapping-memory', '/api/ui/datasets/{id}/draft-mapping'].includes(path);
@@ -114,7 +116,7 @@ for (const [path, title] of sourceRoutes) {
       : path === 'app/engagements/:id/tb-intake' ? 'Upload and source review - docs/evidence/C09/handoff.md'
       : ['app/accounting/sources/:id/acceptance', 'app/accounting/gl-sources/:id/acceptance'].includes(path) ? 'Receipt only - docs/evidence/C09/handoff.md'
       : path === 'app/accounting/sources/:id/journal-draft' ? 'Draft preview and receipt recovery - docs/evidence/C11/handoff.md'
-      : ['app/accounting/journals', 'app/accounting/journals/:id'].includes(path) ? 'Queue and retained creation only - docs/evidence/C11/handoff.md'
+      : ['app/accounting/journals', 'app/accounting/journals/:id'].includes(path) ? 'Queue, retained creation and submission - docs/evidence/C11/handoff.md'
       : path === 'app/accounting/clients/:clientId/statement-layouts' ? 'Draft edit and receipt recovery - docs/evidence/C10/handoff.md'
       : path === 'app/accounting/mappings' ? 'Scoped queue to version 2 - docs/evidence/C10/handoff.md'
       : path === 'app/accounting/mappings/:id' ? 'Prior comparison and report impact - docs/evidence/C10/handoff.md'

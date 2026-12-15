@@ -1,6 +1,4 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { isDeepStrictEqual } from 'node:util';
-import { Decimal6 } from '../../platform/decimal6.js';
 import { readableUiScope } from '../../platform/ui-scope.js';
 import type { PeriodJournalCreation, Prisma } from '../../generated/prisma/client.js';
 import { hasCapability } from '../../platform/authorization.js';
@@ -16,13 +14,13 @@ import { lockPeriodWork, requireIntakeScope } from './period-ui.js';
 type Tx = Prisma.TransactionClient;
 type Actor = StaffSessionActor;
 type Draft = ReturnType<typeof readJournalDraft>;
-const denied = () => new UiError(403, 'scope.denied');
-const stale = () => new UiError(409, 'revision.stale', 'Refresh the exact source before preparing this journal.');
-const conflict = () => new UiError(409, 'idempotency.conflict');
-const blocked = (message: string) => new UiError(400, 'gate.blocked', message);
-const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value, (_, v) => typeof v === 'bigint' ? String(v) : v)).digest('hex');
+export const denied = () => new UiError(403, 'scope.denied');
+export const stale = () => new UiError(409, 'revision.stale', 'Refresh the exact source before preparing this journal.');
+export const conflict = () => new UiError(409, 'idempotency.conflict');
+export const blocked = (message: string) => new UiError(400, 'gate.blocked', message);
+export const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value, (_, v) => typeof v === 'bigint' ? String(v) : v)).digest('hex');
 
-async function source(tx: Tx, actor: Actor, datasetId: string) {
+export async function source(tx: Tx, actor: Actor, datasetId: string) {
   await requireStaffSession(tx, actor);
   const dataset = await tx.periodDataset.findFirst({ where: { id: datasetId, firmId: actor.firmId, importState: 'SEALED' },
     select: { engagementId: true, clientId: true, decision: true, period: true, book: true, currency: true, revision: true,
@@ -32,7 +30,8 @@ async function source(tx: Tx, actor: Actor, datasetId: string) {
   const scope = await requireIntakeScope(tx, actor, engagementId, false);
   if (scope.clientId !== clientId) throw denied();
   const manage = await hasCapability(tx, actor.userId, 'ADJUSTMENT_MANAGE', scope);
-  if (!manage && !await hasCapability(tx, actor.userId, 'ADJUSTMENT_POST', scope)) throw denied();
+  const post = await hasCapability(tx, actor.userId, 'ADJUSTMENT_POST', scope);
+  if (!manage && !post) throw denied();
   const entity = dataset.rows[0].entity;
   const current = await tx.periodSourceDecision.findFirst({ where: { ...scope, periodId: period.id, currency, entity,
     dataset: { bookId: book?.id ?? null } }, orderBy: { generation: 'desc' }, select: { id: true } });
@@ -40,21 +39,22 @@ async function source(tx: Tx, actor: Actor, datasetId: string) {
     select: { state: true, version: true, client: { select: { status: true } },
       holds: { where: { releasedAt: null }, select: { id: true }, orderBy: { id: 'asc' } } } });
   let blocker: string | null = null;
-  if (!manage) blocker = 'Current scoped preparer authority is required.';
-  else if (!adjustmentEditableStates.includes(engagement.state) || engagement.client.status === 'ARCHIVED' || engagement.holds.length)
+  if (!adjustmentEditableStates.includes(engagement.state) || engagement.client.status === 'ARCHIVED' || engagement.holds.length)
     blocker = 'The engagement is not open for client audit adjustments.';
   else if (!decision || decision.id !== current?.id || decision.sourceIdentityHash !== datasetDigest)
     blocker = 'Use the currently selected, independently accepted trial balance.';
   else if (period.currency !== currency || !['ACTIVE', 'DRAFT'].includes(period.status) ||
     book && (book.currency !== currency || book.basis.toUpperCase() !== period.basis.toUpperCase() || !['ACTIVE', 'DRAFT'].includes(book.status)))
     blocker = 'The reporting period or book is closed or unavailable.';
+  const stateBlocker = blocker;
+  if (!manage) blocker = 'Current scoped preparer authority is required.';
   const value = { datasetId, clientId, engagementId, datasetRevision: Number(dataset.revision), datasetDigest,
     periodId: period.id, periodCode: period.periodCode, periodStart: period.startDate.toISOString().slice(0, 10),
     periodEnd: period.endDate.toISOString().slice(0, 10), bookId: book?.id ?? null, bookCode: book?.code ?? '',
     currency, basis: period.basis, entity, canCreate: blocker === null, blocker };
-  const reviewBasis = digest({ ...scope, userId: actor.userId, generation: actor.generation, value, engagement,
+  const reviewBasis = digest({ ...scope, userId: actor.userId, generation: actor.generation, value, engagement, post, stateBlocker,
     periodRevision: period.revision, bookRevision: book?.revision, current, decision: decision?.id });
-  return { scope, decision, manage, value: { ...value, reviewBasis } };
+  return { scope, decision, manage, post, stateBlocker, value: { ...value, reviewBasis } };
 }
 
 export async function journalSource(actor: Actor, datasetId: string) {
@@ -89,7 +89,7 @@ export async function previewJournal(actor: Actor, datasetId: string, body: unkn
   return { value: (await preview(db, actor, datasetId, readJournalDraft(body))).value };
 }
 
-function receipt(row: PeriodJournalCreation) {
+export function receipt(row: PeriodJournalCreation) {
   const { id, requestId, requestHash, journalId, actorId, reason, evidenceReference, createdAt } = row;
   return { id, requestId, requestHash, journalId, resultJournalId: journalId, actorId, reason, evidenceReference,
     action: 'CREATE', oldRevision: 0, newRevision: 1, oldStatus: 'NOT_CREATED', newStatus: 'Draft', createdAt: createdAt.toISOString() };
@@ -98,7 +98,11 @@ function receipt(row: PeriodJournalCreation) {
 async function lookup(tx: Tx, actor: Actor, datasetId: string, requestId: string, requestHash: string) {
   const row = await tx.periodJournalCreation.findFirst({ where: { firmId: actor.firmId, actorId: actor.userId, requestId },
     include: { decision: { select: { datasetId: true } } } });
-  if (!row) return null;
+  if (!row) {
+    const where = { firmId: actor.firmId, actorId: actor.userId, requestId };
+    if (await tx.periodJournalAction.findFirst({ where }) || await tx.journalReflection.findFirst({ where })) throw conflict();
+    return null;
+  }
   if (row.requestHash !== requestHash || row.decision.datasetId !== datasetId) throw conflict();
   if (row.actorEpoch !== actor.generation) throw stale();
   return receipt(row);
@@ -159,6 +163,7 @@ export async function journalQueue(actor: Actor) {
   const rows = await db.periodJournalCreation.findMany({
     where: { firmId: actor.firmId, engagementId: { in: [...allowed.keys()] } },
     select: { journalId: true, purpose: true, engagementId: true, clientId: true,
+      actions: { orderBy: { sequence: 'desc' }, take: 1, select: { newStatus: true } },
       journal: { select: { reference: true, status: true, version: true } },
       decision: { select: { currency: true, dataset: { select: { period: { select: { periodCode: true } } } } } } },
     orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], take: 1000,
@@ -169,42 +174,6 @@ export async function journalQueue(actor: Actor) {
     if (engagement?.clientId !== r.clientId) throw denied();
     return { id: r.journalId, journalNumber: r.journal.reference, clientName: engagement.clientName, engagementName: engagement.name,
       purpose: r.purpose, periodCode: r.decision.dataset.period.periodCode, currency: r.decision.currency,
-      status: r.journal.status === 'DRAFT' ? 'Draft' : r.journal.status, revision: r.journal.version };
+      status: r.actions[0]?.newStatus ?? 'Draft', revision: r.journal.version };
   });
-}
-
-async function retainedCreation(actor: Actor, journalId: string) {
-  const row = await db.periodJournalCreation.findFirst({ where: { firmId: actor.firmId, journalId },
-    include: { decision: { select: { datasetId: true } }, journal: { select: { reference: true, status: true, version: true,
-      lines: { orderBy: { position: 'asc' }, take: 501, select: { accountCode: true, debit: true, credit: true } } } } } });
-  if (!row) throw denied();
-  const context = await journalSource(actor, row.decision.datasetId);
-  const lines = row.journal.lines.map(l => ({ accountCode: l.accountCode, debit: l.debit.toFixed(6), credit: l.credit.toFixed(6) }));
-  if (row.journal.version !== 1 || row.journal.status !== 'DRAFT' || lines.length > 500 ||
-    !isDeepStrictEqual(lines, row.originalLines)) throw stale();
-  return { row, context, lines };
-}
-
-export async function journalWorkspace(actor: Actor, journalId: string, page: string) {
-  if (page !== '1') throw new UiError(400, 'journal.invalid');
-  const { row, context, lines } = await retainedCreation(actor, journalId);
-  const { clientId, engagementId, datasetId, datasetRevision, datasetDigest, periodId, periodStart, periodEnd, bookId, currency } = context;
-  return { journalId, clientId, engagementId, journalNumber: row.journal.reference, status: 'Draft', revision: row.journal.version,
-    reviewBasis: digest({ source: context.reviewBasis, journalId, revision: row.journal.version, request: row.requestHash }),
-    datasetId, datasetRevision, datasetDigest, periodId, periodStart, periodEnd, bookId, currency, purpose: row.purpose, origin: row.origin,
-    reason: row.reason, evidenceReference: row.evidenceReference, returnReason: null, preparerId: row.actorId,
-    supersedesId: row.supersedesId, reversalOfId: null, lines,
-    totalDebit: Decimal6.sum(lines.map(l => Decimal6.fromInput(l.debit))).toFixed(),
-    totalCredit: Decimal6.sum(lines.map(l => Decimal6.fromInput(l.credit))).toFixed(),
-    blocker: 'The retained creation is available for inspection. Independent journal actions are not available yet.',
-    canEdit: false, canSubmit: false, canPost: false, canReturn: false, canReverse: false, canReconcileReflection: false,
-    historyCount: 1, historyPage: 1, history: [receipt(row)], managementDecision: null, sourceReflection: null, postBlocker: null };
-}
-
-export async function journalHistory(actor: Actor, journalId: string, eventId: string) {
-  const { row, lines } = await retainedCreation(actor, journalId);
-  if (row.id !== eventId) throw denied();
-  return { receipt: receipt(row), management: null,
-    before: { journalId, revision: 0, status: 'NOT_CREATED', reason: '', evidenceReference: '', lines: [] },
-    after: { journalId, revision: 1, status: 'Draft', reason: row.reason, evidenceReference: row.evidenceReference, lines } };
 }

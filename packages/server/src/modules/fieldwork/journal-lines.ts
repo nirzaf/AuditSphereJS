@@ -43,6 +43,31 @@ export function checkJournalLines(accounts: ReadonlySet<string>, rows: ReturnTyp
       lines.push({ accountCode, debit: dr.toFixed(), credit: cr.toFixed() });
     }
   }
+  if (rows.length < 2) errors.push('A journal needs at least two lines.');
   if (!errors.length && !debit.equals(credit)) errors.push('Unbalanced journal cannot be posted.');
   return { lines, errors, totalDebit: debit.toFixed(), totalCredit: credit.toFixed() };
+}
+
+const intent = z.object({
+  requestId: id, reviewBasis: z.string().regex(/^[a-f0-9]{64}$/),
+  action: z.enum(['UPDATE', 'SUBMIT', 'RETURN', 'POST']),
+  reason: required(4000), evidenceReference: required(2000), reversalNumber: z.literal(''),
+  lines: z.array(input.shape.lines.element).max(500), reviewed: z.boolean(),
+}).refine(r => r.action === 'UPDATE' || !r.lines.length);
+const reflection = z.object({
+  requestId: id, reviewBasis: z.string().regex(/^[a-f0-9]{64}$/),
+  state: z.enum(['NOT_REFLECTED', 'REFLECTED', 'PARTIALLY_REFLECTED', 'NOT_APPLICABLE']),
+  evidence: z.string().trim().max(2000).refine(s => !s.includes('\0')),
+}).refine(r => !['REFLECTED', 'PARTIALLY_REFLECTED'].includes(r.state) || !!r.evidence);
+
+export function readIntent(body: unknown) {
+  const result = intent.safeParse(body);
+  if (!result.success) throw new UiError(400, 'journal.invalid', 'Choose a supported action, exact review, reason, evidence and bounded lines.');
+  return result.data;
+}
+
+export function readReflection(body: unknown) {
+  const result = reflection.safeParse(body);
+  if (!result.success) throw new UiError(400, 'journal.invalid', 'Provide the reflection state and source posting evidence.');
+  return result.data;
 }

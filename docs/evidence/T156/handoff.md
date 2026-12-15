@@ -79,3 +79,7 @@ Both builds opened the validated second version and displayed the explicit prede
 ## 2026-12-15 · Journal creation
 
 [C11](../C11/handoff.md) records both UI builds exercising imbalance correction, exact totals, queue navigation and history. Target recovery after losing a successful creation response reopened the exact journal. No Angular changes or provider operations.
+
+## 2026-12-15 · Journal action preview
+
+The [C11 intake run](../C11/handoff.md) compared both Angular builds' exact submission preview at 390 and 1440 pixels. Confirm remained disabled until assent. The target submitted AJ-LIVE, and the reference refreshed from the same Nest API. Both showed the submitted timeline and withheld further preparer actions. No reviewer UI or .NET server acceptance is inferred.

@@ -45,3 +45,7 @@ Stop after this task; do not implement the next one without assignment.
 ## 2026-12-15 · Reversal projection
 
 [Regression evidence](../C11/handoff.md) documents the failing 850 QAR result before the change and passing 1,000 QAR result afterwards. `bun --bun run verify:task -- T104` and `bun --bun run verify:task -- T103` passed. This projection does not fulfill the immutable snapshot or approval UI requirements on its own.
+
+## 2026-12-15 · Source-bound journal workflow
+
+The [C11 action evidence](../C11/handoff.md) covers migration 035, scoped command previews and receipts, preserved draft revisions, independent posting and reflection. Both `bun --bun run verify:task -- T103` and `bun --bun run verify:task -- T104` passed for the existing journal service. The PostgreSQL period-intake suite exercised the new workflow separately. Management decisions and source-bound reversal drafts are outstanding.

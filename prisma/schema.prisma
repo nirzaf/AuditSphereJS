@@ -308,6 +308,8 @@ model Engagement {
 }
 
 model User {
+  periodJournalActions PeriodJournalAction[]
+  journalReflections JournalReflection[]
   periodJournalCreations PeriodJournalCreation[]
   layoutsPrepared StatementLayout[] @relation("LayoutAuthor")
   layoutsPublished StatementLayout[] @relation("LayoutPublisher")
@@ -1359,6 +1361,7 @@ model AdjustmentJournal {
 }
 
 model AdjustmentJournalLine {
+  draftRevision Int @default(1)
   id          String            @id @default(uuid()) @db.Uuid
   journalId   String            @db.Uuid
   journal     AdjustmentJournal @relation(fields: [journalId], references: [id])
@@ -1368,7 +1371,7 @@ model AdjustmentJournalLine {
   debit       Decimal           @default(0) @db.Decimal(28, 6)
   credit      Decimal           @default(0) @db.Decimal(28, 6)
 
-  @@unique([journalId, position])
+  @@unique([journalId, draftRevision, position])
 }
 
 model CommercialProposal {
@@ -3953,6 +3956,8 @@ model StatementLayoutReceipt {
 }
 
 model PeriodJournalCreation {
+  actions PeriodJournalAction[]
+  reflections JournalReflection[]
   id                 String @id @db.Uuid
   firmId             String @db.Uuid
   clientId           String @db.Uuid
@@ -3979,4 +3984,53 @@ model PeriodJournalCreation {
   @@unique([firmId, clientId, engagementId, journalId], map: "period_journal_scope_key")
   @@unique([firmId, actorId, requestId])
   @@index([decisionId])
+}
+
+model PeriodJournalAction {
+  id                String @id @db.Uuid
+  firmId            String @db.Uuid
+  clientId          String @db.Uuid
+  engagementId      String @db.Uuid
+  journalId         String @db.Uuid
+  sequence          Int
+  requestId         String @db.Uuid
+  requestHash       String @db.Char(64)
+  reviewBasis       String @db.Char(64)
+  action            String @db.VarChar(12)
+  actorId           String @db.Uuid
+  actorEpoch        String @db.VarChar(19)
+  oldStatus         String @db.VarChar(12)
+  newStatus         String @db.VarChar(12)
+  oldRevision       Int
+  newRevision       Int
+  reason            String @db.VarChar(4000)
+  evidenceReference String @db.VarChar(2000)
+  createdAt         DateTime @db.Timestamptz(6)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  creation PeriodJournalCreation @relation(fields: [firmId, clientId, engagementId, journalId], references: [firmId, clientId, engagementId, journalId], onDelete: Restrict, onUpdate: NoAction, map: "journal_action_source")
+
+  @@unique([firmId, actorId, requestId])
+  @@unique([journalId, sequence])
+  @@index([journalId, action, newRevision])
+}
+
+model JournalReflection {
+  id                String @id @db.Uuid
+  firmId            String @db.Uuid
+  clientId          String @db.Uuid
+  engagementId      String @db.Uuid
+  journalId         String @db.Uuid
+  sequence          Int
+  revision          Int
+  requestId         String @db.Uuid
+  requestHash       String @db.Char(64)
+  actorId           String @db.Uuid
+  state             String @db.VarChar(24)
+  evidence          String @db.VarChar(2000)
+  createdAt         DateTime @db.Timestamptz(6)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  creation PeriodJournalCreation @relation(fields: [firmId, clientId, engagementId, journalId], references: [firmId, clientId, engagementId, journalId], onDelete: Restrict, onUpdate: NoAction, map: "reflection_journal_source")
+
+  @@unique([firmId, actorId, requestId])
+  @@unique([journalId, sequence])
 }

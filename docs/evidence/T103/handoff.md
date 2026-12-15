@@ -45,3 +45,7 @@ Stop after this task; do not implement the next one without assignment.
 ## 2026-12-15 · Accepted dataset binding
 
 [Source-bound adjustment drafts](../C11/handoff.md) retain original source account codes, exact lines and evidence. Migration 202612150034_period_journal ties the creation event to the approved period decision. No posted balances change on proposal. Full approval, plan and difference workflows remain incomplete.
+
+## 2026-12-15 · Source-bound journal workflow
+
+The [C11 action evidence](../C11/handoff.md) covers migration 035, scoped command previews and receipts, preserved draft revisions, independent posting and reflection. Both `bun --bun run verify:task -- T103` and `bun --bun run verify:task -- T104` passed for the existing journal service. The PostgreSQL period-intake suite exercised the new workflow separately. Management decisions and source-bound reversal drafts are outstanding.

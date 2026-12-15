@@ -360,5 +360,24 @@ test('Compare intake and recover a reviewed import in both Angular builds', asyn
     await page.evaluate(() => document.fonts.ready.then(() => true));
   }
   await compareLedger('Retained journal revision evidence', 'journal-history');
+  for (const { page } of pages) {
+    await page.getByLabel('Journal action', { exact: true }).selectOption('SUBMIT');
+    await page.getByRole('button', { name: 'Preview exact journal action' }).click();
+    const panel = page.getByRole('region', { name: 'Journal action review' });
+    await expect(panel).toContainText('SUBMIT');
+    await expect(panel).toContainText('5.000001');
+    await expect(panel.getByRole('button', { name: 'Confirm reviewed journal action' })).toBeDisabled();
+    await page.mouse.move(0, 0);
+  }
+  await compareLedger('Journal action review', 'journal-submit');
+  const actionPanel = editor.getByRole('region', { name: 'Journal action review' });
+  await actionPanel.getByRole('checkbox').check();
+  await actionPanel.getByRole('button', { name: 'Confirm reviewed journal action' }).click();
+  await expect(editor.getByRole('region', { name: 'Exact journal context' })).toContainText(/submitted/i);
+  await reference.page.reload();
+  for (const { page } of pages) {
+    await expect(page.getByRole('region', { name: 'Journal revision timeline' })).toContainText('SUBMIT');
+    await expect(page.getByRole('region', { name: 'Journal action editor' })).toHaveCount(0);
+  }
   await context.close();
 });
