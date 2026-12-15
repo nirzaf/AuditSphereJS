@@ -20,7 +20,7 @@ test('client acceptance answers, specialist reviews and continuance follow the s
     const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-client-acceptance-token', AUTH_PROVIDER: 'development' };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
-    const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController } = await import('@auditsphere/server');
+    const { db, fixtureUser, acceptanceQuestionBanks, isCurrentUnconditionalAcceptance, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
 
     const firmId = randomUUID(), otherFirm = randomUUID();
@@ -61,7 +61,7 @@ test('client acceptance answers, specialist reviews and continuance follow the s
 
     const grant = (capability: string, clientId: string | null) =>
       db.roleGrant.create({ data: { userId: fixtureUser, capability, firmId, clientId, grantedBy: fixtureUser, reason: 'acceptance' } });
-    const client = (await db.client.create({ data: { firmId, name: 'Gulf Trading WLL' } })).id;
+    const client = (await db.client.create({ data: { firmId, name: 'Gulf Trading WLL', commercialStatus: 'PROSPECT' } })).id;
     const foreign = (await db.client.create({ data: { firmId: otherFirm, name: 'Other Client' } })).id;
     const sheet = async () => {
       const response = await get(`clients/${client}/acceptance`);
@@ -150,9 +150,47 @@ test('client acceptance answers, specialist reviews and continuance follow the s
     // Continuance needs retained accepted evidence; it opens the next generation on the RV bank.
     const continuance = (generation: string) => post(`clients/${client}/acceptance/continuance`, { generation });
     await failure(await continuance('1'), 400, 'gate.blocked');
-    const accepted = randomUUID();
-    await db.clientAcceptanceDecision.create({ data: { id: accepted, firmId, clientId: client, decision: 'Accepted', serviceRoute: 'FinancialStatementAudit',
-      generation: 1n, rationale: 'Accepted after AML clearance.', path: 'NEW_CLIENT', decidedByUserId: fixtureUser, decidedAt: new Date() } });
+
+    // The Partner's decision: authority, request shape, the readiness gate, idempotency and what acceptance sets up.
+    const decide = (body: Record<string, unknown>) => post(`clients/${client}/acceptance/decision`, body);
+    const acceptBody = { serviceRoute: 'FinancialStatementAudit', decision: 'Accepted', rationale: 'Accepted after AML clearance.', generation: '1' };
+    await failure(await decide(acceptBody), 403, 'scope.denied');
+    await grant('RISK_PARTNER_CLEAR', client);
+    const refused = await decide(acceptBody);
+    assert.equal(refused.status, 400);
+    const blocked = await refused.json();
+    assert.equal(blocked.code, 'gate.blocked');
+    assert.match(blocked.message, /^Acceptance is blocked by \d+ outstanding item\(s\) on the new-client checklist\. CE-001 needs a supporting evidence reference before progression\. .* \(\+\d+ more\)$/);
+    await failure(await decide({ ...acceptBody, generation: 'one' }), 400, 'request.invalid');
+    await failure(await decide({ ...acceptBody, rationale: 5 }), 400, 'request.invalid');
+    await failure(await decide({ ...acceptBody, decision: 'Maybe' }), 400, 'acceptance.invalid');
+    await failure(await decide({ ...acceptBody, rationale: '  ' }), 400, 'acceptance.invalid');
+    await failure(await decide({ ...acceptBody, conditions: 'Quarterly KYC refresh.' }), 400, 'acceptance.invalid');
+    await failure(await decide({ ...acceptBody, decision: 'ACCEPTED_WITH_CONDITIONS' }), 400, 'acceptance.invalid');
+    await failure(await decide({ ...acceptBody, generation: '2' }), 400, 'revision.stale');
+    for (const q of acceptanceQuestionBanks.CE.filter(x => x.requiresEvidence && x.code !== 'CE-031')) {
+      const reply = q.answerType === 'TEXT' ? 'Documented' : q.adverseAnswer === 'YES' ? 'No' : 'Yes';
+      const revision = String(question(await sheet(), q.code).revision);
+      const saved = await answer(q.code, { answer: reply, evidence: `EV-${q.code}`, generation: '1', revision });
+      assert.equal(saved.status, 204, `${q.code}: ${await saved.text()}`);
+    }
+    const ready = await sheet();
+    assert.deepEqual([ready.ready, ready.canDecide, ready.evaluation.status], [true, true, 'AMBER']);
+    assert.equal((await decide(acceptBody)).status, 204);
+    assert.equal((await decide({ ...acceptBody, decision: 'accepted', rationale: ' Accepted after AML clearance. ' })).status, 204);
+    await failure(await decide({ ...acceptBody, rationale: 'Another view.' }), 400, 'protected-state.denied');
+    const recorded = await db.clientAcceptanceDecision.findMany({ where: { clientId: client } });
+    assert.equal(recorded.length, 1);
+    const [made] = recorded;
+    const accepted = made!.id;
+    assert.deepEqual([made!.decision, made!.path, made!.generation, made!.conditions, made!.priorDecisionId, made!.decidedByUserId, made!.evaluationTemplateVersion, made!.opportunityId],
+      ['Accepted', 'NEW_CLIENT', 1n, null, null, fixtureUser, 'CE:1.0|NEW_CLIENT', null]);
+    assert.match(made!.evaluationSnapshotDigest, /^[0-9a-f]{64}$/);
+    assert.equal((await db.client.findUnique({ where: { id: client } }))?.commercialStatus, 'ACCEPTED');
+    const workspaces = await db.clientWorkspace.findMany({ where: { clientId: client } });
+    assert.deepEqual(workspaces.map(w => [w.purpose, w.state, w.logicalKey, w.acceptanceDecisionId]),
+      [['PRIMARY', 'WAITING_FOR_INTEGRATION', `client-workspace/${firmId}/${client}`, accepted]]);
+    assert.equal(await isCurrentUnconditionalAcceptance(db, firmId, randomUUID()), false);
     const decided = await sheet();
     assert.deepEqual([decided.currentDecision, decided.canEdit, decided.canReview, decided.canDecide, decided.canStartContinuance], ['Accepted', false, false, false, true]);
     await failure(await answer('CE-001', { answer: 'Yes', evidence: 'REG-1', generation: '1', revision: '0' }), 400, 'protected-state.denied');

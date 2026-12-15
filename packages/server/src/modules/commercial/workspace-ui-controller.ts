@@ -15,7 +15,7 @@ import {
   clientHierarchy, clientHierarchyPages, createClientRelationship, relationshipCandidates, revokeClientRelationship,
 } from './client-relationships-ui.js';
 import { createOpportunity, leadWorkspace } from './opportunities-ui.js';
-import { clientAcceptanceWorkspace, recordClientAcceptanceAnswer, recordClientAcceptanceReview, requestClientAcceptanceReview, startClientAcceptanceContinuance } from './client-acceptance-ui.js';
+import { clientAcceptanceWorkspace, recordClientAcceptanceDecision, recordClientAcceptanceAnswer, recordClientAcceptanceReview, requestClientAcceptanceReview, startClientAcceptanceContinuance } from './client-acceptance-ui.js';
 import { decideUnlistedServiceRequest, submitUnlistedServiceRequest } from './unlisted-service-requests-ui.js';
 import { createPracticeLead, practiceLeads, qualifyPracticeLead } from './leads-ui.js';
 import { assignClientRouting, clientRoutings, resolveClientRouting, revokeClientRouting } from './client-routing-ui.js';
@@ -324,6 +324,13 @@ export class WorkspaceUiController {
   async acceptanceReviewResult(@Req() request: UiRequest, @Param('id') id: string, @Param('reviewId') reviewId: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
     reply.header('cache-control', 'no-store');
     await recordClientAcceptanceReview(request.staffActor!, guid(id), guid(reviewId), body);
+  }
+
+  @Post('clients/:id/acceptance/decision')
+  @HttpCode(204)
+  async acceptanceDecision(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    await recordClientAcceptanceDecision(request.staffActor!, guid(id), body);
   }
 
   @Post('clients/:id/acceptance/continuance')

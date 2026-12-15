@@ -402,3 +402,167 @@ export async function startClientAcceptanceContinuance(actor: StaffSessionActor,
     return next;
   });
 }
+
+type BasisOpportunity = { firmId: string; id: string; leadId: string; discoveryIdentitySha256: string | null; serviceRoute: string; entityScope: string;
+  periodStart: Date; periodEnd: Date; entityScopeConfirmedByUserId: string | null; entityScopeConfirmedAt: Date | null };
+type BasisClient = { id: string; name: string; legalName: string | null; registrationNumber: string | null; jurisdiction: string | null };
+
+/**
+ * The exact opportunity and prospect identity an acceptance decision was made on (source
+ * OpportunityAcceptanceGate.BasisSha256). Any later change to them makes the decision stale.
+ */
+export function opportunityBasisSha256(opportunity: BasisOpportunity, client: BasisClient): string {
+  return sha256(JSON.stringify({
+    FirmId: opportunity.firmId, Id: opportunity.id, LeadId: opportunity.leadId, DiscoveryIdentitySha256: opportunity.discoveryIdentitySha256,
+    ClientId: client.id, LegalName: client.legalName ?? client.name, RegistrationNumber: client.registrationNumber, Jurisdiction: client.jurisdiction,
+    ServiceRoute: opportunity.serviceRoute, EntityScope: opportunity.entityScope,
+    PeriodStart: opportunity.periodStart.toISOString().slice(0, 10), PeriodEnd: opportunity.periodEnd.toISOString().slice(0, 10),
+    EntityScopeConfirmedByUserId: opportunity.entityScopeConfirmedByUserId, EntityScopeConfirmedAt: opportunity.entityScopeConfirmedAt?.toISOString() ?? null,
+  }));
+}
+
+const basisSelect = { firmId: true, id: true, leadId: true, discoveryIdentitySha256: true, serviceRoute: true, entityScope: true, periodStart: true,
+  periodEnd: true, entityScopeConfirmedByUserId: true, entityScopeConfirmedAt: true, acceptanceClientId: true } as const;
+const clientBasisSelect = { id: true, name: true, legalName: true, registrationNumber: true, jurisdiction: true, inputGeneration: true, commercialStatus: true } as const;
+
+/**
+ * The opportunity has a current, unconditional Accepted decision on its exact basis at the client's
+ * current generation (source OpportunityAcceptanceGate.IsCurrentUnconditionalAsync). Fails closed.
+ */
+export async function isCurrentUnconditionalAcceptance(client: Client, firmId: string, opportunityId: string): Promise<boolean> {
+  const opportunity = await client.opportunity.findFirst({
+    where: { firmId, id: opportunityId, acceptanceClientId: { not: null }, discoveryIdentitySha256: { not: null },
+      entityScopeConfirmedByUserId: { not: null }, entityScopeConfirmedAt: { not: null } },
+    select: basisSelect,
+  });
+  if (!opportunity?.acceptanceClientId || !/^[0-9a-fA-F]{64}$/.test(opportunity.discoveryIdentitySha256 ?? '')) return false;
+  const prospect = await client.client.findFirst({ where: { firmId, id: opportunity.acceptanceClientId }, select: clientBasisSelect });
+  if (!prospect) return false;
+  const decision = await client.clientAcceptanceDecision.findFirst({
+    where: { firmId, clientId: prospect.id, opportunityId: opportunity.id, engagementId: null, serviceRoute: opportunity.serviceRoute,
+      generation: prospect.inputGeneration, decision: { not: 'Pending' } },
+    orderBy: [{ decidedAt: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }],
+  });
+  return decision !== null && decision.decision === 'Accepted' && decision.conditions === null && decision.decidedByUserId !== null &&
+    decision.decidedAt !== null && decision.opportunityBasisSha256 === opportunityBasisSha256(opportunity, prospect);
+}
+
+const ordinal = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+function normalizeDecision(value: string): string | null {
+  switch (value.trim().toUpperCase()) {
+    case 'ACCEPTED': return 'Accepted';
+    case 'ACCEPTED_WITH_CONDITIONS': case 'ACCEPTEDWITHCONDITIONS': return 'AcceptedWithConditions';
+    case 'DECLINED': return 'Declined';
+    case 'DEFERRED': return 'Deferred';
+    default: return null;
+  }
+}
+
+export type DecisionRequest = { serviceRoute: string; decision: string; rationale: string; conditions: string | null; generation: bigint;
+  engagementId?: string | null; opportunityId?: string | null };
+
+/**
+ * Records the Partner's professional decision (source AcceptanceDecisionService.RecordAsync) inside
+ * the caller's transaction, after the client row is locked. Idempotent for the same decision.
+ */
+export async function recordDecisionLocked(tx: Prisma.TransactionClient, actor: StaffSessionActor, clientId: string, request: DecisionRequest,
+  generation: bigint): Promise<string> {
+  const decision = normalizeDecision(request.decision);
+  const rationale = request.rationale.trim(), conditions = request.conditions?.trim() ? request.conditions.trim() : null;
+  const serviceRoute = request.serviceRoute.trim();
+  const engagementId = request.engagementId ?? null, opportunityId = request.opportunityId ?? null;
+  if (!serviceRoute || serviceRoute.length > 100 || !rationale || rationale.length > 4000 || (conditions?.length ?? 0) > 4000 || request.generation < 1n || !decision)
+    throw refuse('acceptance.invalid');
+  if (decision === 'AcceptedWithConditions' && !conditions) throw refuse('acceptance.invalid');
+  if (decision === 'Accepted' && conditions) throw refuse('acceptance.invalid');
+  if (generation !== request.generation) throw refuse('revision.stale');
+  const prospect = await tx.client.findFirst({ where: { firmId: actor.firmId, id: clientId }, select: clientBasisSelect });
+  if (!prospect) throw refuse('scope.denied');
+  if (engagementId) {
+    const engagement = await tx.engagement.findFirst({ where: { firmId: actor.firmId, clientId, id: engagementId }, select: { serviceRoute: true } });
+    if (!engagement || engagement.serviceRoute !== serviceRoute) throw refuse('scope.denied');
+  }
+  let opportunity: (BasisOpportunity & { acceptanceClientId: string | null }) | null = null;
+  if (opportunityId) {
+    if (engagementId) throw refuse('acceptance.invalid');
+    opportunity = await tx.opportunity.findFirst({
+      where: { firmId: actor.firmId, id: opportunityId, acceptanceClientId: clientId, serviceRoute,
+        entityScopeConfirmedByUserId: { not: null }, entityScopeConfirmedAt: { not: null } },
+      select: basisSelect,
+    });
+    if (!opportunity) throw refuse('scope.denied');
+  }
+  const existing = await tx.clientAcceptanceDecision.findFirst({
+    where: { firmId: actor.firmId, clientId, engagementId, serviceRoute, opportunityId, generation: request.generation, decision: { not: 'Pending' } },
+    orderBy: { decidedAt: { sort: 'desc', nulls: 'last' } },
+  });
+  if (existing) {
+    if (existing.decision === decision && existing.rationale === rationale && existing.conditions === conditions) return existing.id;
+    throw refuse('protected-state.denied');
+  }
+  // The path, questions, evidence rules and clearances come from stored records at the locked
+  // generation; the request carries no path and cannot choose an easier checklist.
+  const checklist = await loadChecklist(tx, actor.firmId, clientId, engagementId, generation, serviceRoute, opportunityId);
+  if (checklist.path === 'CONTINUANCE' &&
+      !(await hasCurrentContinuance(tx, actor.firmId, clientId, generation, serviceRoute, opportunityId, engagementId)))
+    throw new UiError(400, 'gate.blocked', 'Start the current continuance review before recording its professional decision.');
+  if (checklist.currentDecision) throw refuse('protected-state.denied');
+  const accepting = decision === 'Accepted' || decision === 'AcceptedWithConditions';
+  if (accepting && checklist.evaluation.status === 'RED')
+    throw new UiError(400, 'gate.blocked', 'Red evaluation status stops progression. Record a non-acceptance decision or complete a new reviewed evaluation.');
+  if (accepting && !checklist.ready) {
+    const shown = checklist.blockers.slice(0, 3).map(x => x.message).join(' ');
+    const more = checklist.blockers.length > 3 ? ` (+${checklist.blockers.length - 3} more)` : '';
+    throw new UiError(400, 'gate.blocked', `Acceptance is blocked by ${checklist.blockers.length} outstanding item(s) on the ` +
+      `${checklist.path === 'CONTINUANCE' ? 'continuance' : 'new-client'} checklist. ${shown}${more}`);
+  }
+
+  const templateVersion = checklist.items.length === 0 ? 'NONE'
+    : [...new Set(checklist.items.map(x => `${x.question.bank}:${x.question.templateVersion}`))].sort().concat(checklist.path).join('|');
+  const snapshot = JSON.stringify({
+    Path: checklist.path,
+    Evaluation: { ...evaluationView(checklist.evaluation) },
+    Answers: checklist.items.filter(x => x.answer).sort((a, b) => ordinal(a.question.bank, b.question.bank) || ordinal(a.question.code, b.question.code))
+      .map(x => ({ Bank: x.question.bank, Code: x.question.code, Revision: x.answer!.revision, State: x.answer!.state, Answer: x.answer!.answer,
+        EvidenceReference: x.answer!.evidenceReference, ApplicabilityReason: x.answer!.applicabilityReason })),
+  });
+  const id = randomUUID();
+  const now = new Date();
+  await tx.clientAcceptanceDecision.create({
+    data: {
+      id, firmId: actor.firmId, clientId, engagementId, decision, serviceRoute, opportunityId: opportunity?.id ?? null,
+      opportunityBasisSha256: opportunity ? opportunityBasisSha256(opportunity, prospect) : null, generation, rationale, conditions,
+      path: checklist.path, priorDecisionId: checklist.priorDecision?.id ?? null, evaluationTemplateVersion: templateVersion,
+      evaluationSnapshotDigest: sha256(snapshot), scoringRuleSetRevisionId: checklist.evaluation.ruleSetRevisionId,
+      decidedByUserId: actor.userId, decidedAt: now,
+    },
+  });
+  if (decision === 'Accepted') {
+    // Acceptance records professional eligibility; it never demotes a client that is already accepted.
+    if (prospect.commercialStatus === 'PROSPECT') await tx.client.update({ where: { id: clientId }, data: { commercialStatus: 'ACCEPTED' } });
+    const workspace = await tx.clientWorkspace.findFirst({ where: { firmId: actor.firmId, clientId, purpose: 'PRIMARY' }, select: { id: true } });
+    if (!workspace) {
+      await tx.clientWorkspace.create({
+        data: { id: randomUUID(), firmId: actor.firmId, clientId, acceptanceDecisionId: id, purpose: 'PRIMARY',
+          logicalKey: `client-workspace/${actor.firmId}/${clientId}`, state: 'WAITING_FOR_INTEGRATION', createdAt: now },
+      });
+    }
+  }
+  return id;
+}
+
+/** POST /clients/{id}/acceptance/decision (source RecordAsync from the acceptance workspace). Success has no body. */
+export async function recordClientAcceptanceDecision(actor: StaffSessionActor, clientId: string, payload: unknown): Promise<void> {
+  const input = body(payload);
+  const generation = counter(input['generation'], 1n);
+  if (generation === null || !['serviceRoute', 'decision', 'rationale', 'conditions'].every(k => optionalText(input[k])) ||
+      typeof input['serviceRoute'] !== 'string' || typeof input['decision'] !== 'string' || typeof input['rationale'] !== 'string')
+    throw new UiError(400, 'request.invalid');
+  if (!normalizeDecision(input['decision'] as string) || !(input['serviceRoute'] as string).trim() || !(input['rationale'] as string).trim())
+    throw refuse('acceptance.invalid');
+  await guarded(actor, clientId, 'RISK_PARTNER_CLEAR', (tx, current) => recordDecisionLocked(tx, actor, clientId, {
+    serviceRoute: input['serviceRoute'] as string, decision: input['decision'] as string, rationale: input['rationale'] as string,
+    conditions: (input['conditions'] as string | null | undefined) ?? null, generation,
+  }, current));
+}
