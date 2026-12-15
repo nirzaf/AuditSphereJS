@@ -889,3 +889,55 @@ test('Compare specialist calculations and recover a lost schedule receipt', asyn
     await compare('Current source and period', 'reconciliation-preparation', true);
   } finally { await context.close(); }
 });
+
+test('Workpaper autosave survives reload and exact reviewed submission freezes the saved draft', async ({ browser }, info) => {
+  const origin = process.env['WORKPAPER_FIXTURE_ORIGIN'];
+  const id = process.env['INTAKE_WORKPAPER'];
+  const source = process.env['AUDITSPHERE_REFERENCE_BUILD'];
+  if (!origin || !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) || !id || !source) throw new Error('Local workpaper required');
+  const context = await browser.newContext({ reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
+  try {
+    expect((await context.request.get(origin + '/auth/sign-in', { maxRedirects: 0 })).status()).toBe(302);
+    const pages: Page[] = [];
+    for (const root of [resolve(source), resolve('dist/ui/browser')]) {
+      const page = await context.newPage();
+      await serveBuild(page, root, origin);
+      await page.goto(origin + '/ui/app/audit/workpapers/' + id);
+      await expect(page.getByLabel('Linked digital evidence')).toContainText('invoice.pdf');
+      await expect(page.getByLabel('Linked physical evidence')).toContainText('Shelf 3');
+      await expect(page.getByLabel('Work performed', { exact: true })).toBeEditable();
+      await page.evaluate(() => document.fonts.ready.then(() => true));
+      pages.push(page);
+    }
+    const [reference, target] = pages as [Page, Page];
+    for (const width of [390, 1440]) {
+      const images = [];
+      for (const [i, page] of pages.entries()) {
+        await page.setViewportSize({ width, height: 950 });
+        const region = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Working content' }) });
+        images.push(await region.screenshot({ animations: 'disabled', path: info.outputPath('workpaper-' + i + '-' + width + '.png') }));
+      }
+      expect(images[0].equals(images[1])).toBe(true);
+    }
+    await reference.getByLabel('Work performed', { exact: true }).fill('Agreed invoice to the ledger');
+    await reference.getByLabel('Conclusion', { exact: true }).fill('No exception');
+    await expect(reference.getByText(/^Saved at /)).toBeVisible();
+    await target.reload();
+    await expect(target.getByLabel('Work performed', { exact: true })).toHaveValue('Agreed invoice to the ledger');
+    await target.getByRole('button', { name: 'Submit for review' }).click();
+    const confirm = target.getByRole('button', { name: 'Confirm reviewed workpaper action' });
+    await expect(confirm).toBeDisabled();
+    await target.getByRole('checkbox', { name: /I reviewed this exact workpaper/ }).check();
+    await confirm.click();
+    await expect(target.getByRole('heading', { name: 'Submitted content' })).toBeVisible();
+    for (const page of pages) {
+      await page.reload();
+      await expect(page.getByRole('heading', { name: 'Submitted content' })).toBeVisible();
+      const history = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Submission history' }) });
+      await expect(history.locator('tbody tr')).toHaveCount(1);
+      await expect(history.locator('tbody td').first()).toHaveText('9007199254740994');
+      await expect(history.locator('tbody td').last()).toHaveText('No exception');
+      await expect(page.getByRole('button', { name: 'Save draft' })).toHaveCount(0);
+    }
+  } finally { await context.close(); }
+});

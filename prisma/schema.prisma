@@ -4747,7 +4747,26 @@ model RetainedAuditProcedure {
   @@index([firmId, clientId, engagementId])
 }
 
+model WorkpaperCommand {
+  sequence BigInt
+  workpaperId String @db.Uuid
+  content RetainedWorkpaperContent @relation(fields: [workpaperId], references: [workpaperId], onDelete: Restrict, onUpdate: NoAction)
+  firmId String @db.Uuid
+  actorId String @db.Uuid
+  actorEpoch String
+  requestId String @db.Uuid
+  requestHash String @db.Char(64)
+  action String
+  draft Json
+  submission Json?
+  receipt Json
+  @@unique([firmId, actorId, requestId])
+  @@index([workpaperId, actorId, sequence])
+  @@id([workpaperId, sequence])
+}
+
 model RetainedWorkpaperContent {
+  commands WorkpaperCommand[]
   workpaperId String @id @db.Uuid
   workpaper RetainedWorkpaper @relation(fields: [workpaperId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   policyGeneration BigInt

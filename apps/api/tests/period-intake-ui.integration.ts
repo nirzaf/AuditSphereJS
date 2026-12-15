@@ -59,6 +59,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       createStaffSession, staffXsrfToken, validatePendingPeriods, calculatePendingProofs } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
     const evidenceId = randomUUID(), stockId = randomUUID(), riskId = randomUUID(), analyticalId = randomUUID();
+    const browserPaper = randomUUID();
     const firmId = randomUUID(), clientId = randomUUID(), engagementId = randomUUID(), other = randomUUID();
     await db.firm.create({ data: { id: firmId, name: 'Intake fixture' } });
     await db.client.create({ data: { id: clientId, firmId, name: 'Export fixture' } });
@@ -1602,6 +1603,69 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
             assert.equal(shared.draft.lifecycle, 'NONE');
             assert.equal(shared.draft.workPerformed, record.workPerformed);
             assert.equal(JSON.stringify(shared).includes('Private notes'), false);
+            const workingId = randomUUID();
+            for (const id of [workingId, browserPaper]) await db.retainedAuditProcedure.create({ data: { ...scope, id: randomUUID(), procedureCode: 'TEST-' + id,
+              status: 'IN_PROGRESS', currentResultRevision: 0, papers: { create: { id, content: { create: {
+                policyGeneration: 3n, record: { ...record, status: 'WORKING', submittedAt: null, submissions: [],
+                  workPerformed: null, conclusion: null } } } } } } });
+            const paper = proofServer.origin + '/api/ui/audit/workpapers/' + workingId;
+            const commands = paper + '/commands/';
+            const state = async () => ok(await read(commands + 'state'));
+            const initial = await state();
+            assert.equal(initial.canSaveDraft, true);
+            const save = { expectedDraftRevision: '0', baseWorkpaperRevision: record.revision,
+              baseInputGeneration: initial.workpaper.inputGeneration, basePolicyGeneration: '3',
+              workPerformed: '  Agreed records  ', conclusion: 'Verified' };
+            const intent = { requestId: randomUUID(), reviewed: false,
+              fields: { action: 'SAVE_DRAFT', save, discard: null, submit: null } };
+            const prepare = async (input: object) => (await ok(await write(commands + 'prepare-save', input))).value;
+            const prepared = await prepare(intent);
+            assert.equal(prepared.canonicalInput.save.workPerformed, 'Agreed records');
+            const execute = (input: object) => write(commands + 'actions', input);
+            const dispatch = { ...intent, expectedRequestHash: prepared.requestHash };
+            const [a, b] = await Promise.all([execute(dispatch).then(ok), execute(dispatch).then(ok)]);
+            assert.deepEqual(a, b);
+            const firstSave = a.value;
+            assert.equal(firstSave.commandEvent.after.draft?.draftRevision, '1');
+            assert.equal((await execute({ ...dispatch, fields: { ...intent.fields, save: { ...save, conclusion: 'Changed' } } })).status, 409);
+            assert.equal((await write(commands + 'prepare-save', { ...intent, requestId: randomUUID() })).status, 409);
+            const lookup = commands + 'receipts/' + intent.requestId + '?requestHash=' + prepared.requestHash;
+            assert.equal((await ok(await read(lookup, reviewer))).found, false);
+            assert.equal((await ok(await read(paper, reviewer))).draft.workPerformed, '');
+            const discard = { requestId: randomUUID(), reviewBasis: (await state()).reviewBasis,
+              fields: { action: 'DISCARD_DRAFT', discard: { expectedDraftRevision: '1' }, save: null, submit: null } };
+            const preview = async (input: object) => (await ok(await write(commands + 'preview', input))).value;
+            const finalDiscard = { ...discard, expectedRequestHash: (await preview(discard)).requestHash };
+            assert.equal((await execute({ ...finalDiscard, reviewed: false })).status, 400);
+            assert.equal((await ok(await execute(finalDiscard))).value.commandEvent.after.draft.lifecycle, 'DISCARDED');
+            assert.equal((await ok(await read(paper))).draft.lifecycle, 'DISCARDED');
+            const restart = { ...intent, requestId: randomUUID() };
+            const next = await prepare(restart);
+            await ok(await execute({ ...restart, expectedRequestHash: next.requestHash }));
+            const ready = await state();
+            assert.equal(ready.workpaper.draft?.draftRevision, '2');
+            assert.equal(ready.canSubmit, true);
+            const submit = { expectedRevision: record.revision, expectedDraftRevision: '2', draftSaveId: restart.requestId,
+              workPerformed: 'Agreed records', conclusion: 'Verified' };
+            const freeze = { requestId: randomUUID(), reviewBasis: ready.reviewBasis,
+              fields: { action: 'SUBMIT', submit, discard: null, save: null } };
+            assert.equal((await write(commands + 'preview', { ...freeze, fields: { ...freeze.fields,
+              submit: { ...submit, draftSaveId: intent.requestId } } })).status, 409);
+            const final = { ...freeze, expectedRequestHash: (await preview(freeze)).requestHash };
+            const hold = await db.engagementHold.create({ data: { ...scope, id: randomUUID(),
+              kind: 'PROFESSIONAL', reason: 'Workpaper hold', createdAt: new Date() } });
+            assert.equal((await state()).canSubmit, false);
+            assert.equal((await execute(final)).status, 409);
+            await db.engagementHold.update({ where: { id: hold.id }, data: { releasedAt: new Date() } });
+            const published = (await ok(await execute(final))).value;
+            assert.equal(published.commandEvent.after.revision, '9007199254740994');
+            assert.deepEqual((await ok(await execute(final))).value, published);
+            assert.equal((await state()).canSaveDraft, false);
+            assert.equal((await ok(await read(paper, reviewer))).submissions[0].conclusion, 'Verified');
+            assert.deepEqual((await ok(await read(lookup))).receipt, firstSave);
+            assert.deepEqual((await ok(await write(commands + 'recover', intent))).value.receipt, firstSave);
+            assert.equal(await db.workpaperCommand.count({ where: { workpaperId: workingId } }), 4);
+            await assert.rejects(db.workpaperCommand.deleteMany({ where: { workpaperId: workingId } }));
             await db.roleGrant.update({ where: { id: access.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
             assert.equal((await read(url(25), reviewer)).status, 403);
             await assert.rejects(db.retainedWorkpaperContent.delete({ where: { workpaperId } }));
@@ -1864,6 +1928,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         const browser = await listen();
         const planBrowser = await listen();
         const specialistBrowser = await listen();
+        const paperBrowser = await listen();
         try {
           // Process the unlinked and linked submissions under the actual worker grants on the disposable database.
           const worker = spawn(process.execPath, ['-e', [
@@ -1878,7 +1943,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
               ...(cashPackage ? ['--grep', '^.*Independent cash review and replay$', '--output', 'dist/parity-cash-review'] : [])], {
               env: { ...process.env, INTAKE_CASH_PACKAGE: cashPackage, SPECIALIST_FIXTURE_ORIGIN: specialistBrowser.origin,
                 INTAKE_ANALYTICAL: analyticalId, INTAKE_RISK: riskId, INTAKE_ECL: evidenceId, INTAKE_STOCK: stockId,
-                INTAKE_FIXTURE_ORIGIN: browser.origin, PLAN_FIXTURE_ORIGIN: planBrowser.origin, INTAKE_FIXTURE_ID: engagementId, INTAKE_PERIOD: first.id, INTAKE_CLIENT: clientId, INTAKE_ACCEPTED_GL: ledgerBatch.id,
+                WORKPAPER_FIXTURE_ORIGIN: paperBrowser.origin, INTAKE_WORKPAPER: browserPaper, INTAKE_FIXTURE_ORIGIN: browser.origin, PLAN_FIXTURE_ORIGIN: planBrowser.origin, INTAKE_FIXTURE_ID: engagementId, INTAKE_PERIOD: first.id, INTAKE_CLIENT: clientId, INTAKE_ACCEPTED_GL: ledgerBatch.id,
                 INTAKE_REVIEWED_PACKAGE: reviewedPackageId, INTAKE_ACCEPTED_TB: sourceId, INTAKE_MAPPING_TARGET: second, INTAKE_MAPPING_ID: mappingId, INTAKE_COMPLETE_GL: imported }, stdio: 'inherit',
             });
             child.once('error', reject);
@@ -1904,7 +1969,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
             await db.roleGrant.update({ where: { id: reviewGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
             await db.membership.update({ where: member, data: { role: 'PREPARER' } });
           }
-        } finally { await Promise.all([browser.application.close(), planBrowser.application.close(), specialistBrowser.application.close()]); }
+        } finally { await Promise.all([browser.application.close(), planBrowser.application.close(), specialistBrowser.application.close(), paperBrowser.application.close()]); }
         assert.equal(await db.periodDataset.count(), 6);
         assert.equal(await validatePendingPeriods(), 1);
       }

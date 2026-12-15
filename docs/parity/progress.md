@@ -372,3 +372,7 @@ Target 094614ee6fd3b2d91fc2186ade90b8462b7a576b against source 6213c33cc9b7ce82f
 ## 2026-12-15 · C13 linked workpaper inspection
 
 Target f325fac852283c1a932492e21dd7ec148b25fde6 against source 6213c33cc9b7ce82fc17ce6837830517d51fb7c6. The matrix lists 303 HTTP candidates across 970 rows. [C17 evidence](../evidence/C17/handoff.md) covers retained workpaper records and draft isolation. Native editing and submission remain open.
+
+## 2026-12-15 · C17 workpaper commands
+
+Target 9b675ae260805825bcaf01e57f792c1832f7affd against source 6213c33cc9b7ce82fc17ce6837830517d51fb7c6. Six command routes bring the matrix to 309 HTTP candidates across 970 rows. [Tests and gaps](../evidence/C17/handoff.md) include browser autosave, confirmation, submission and reload. Procedure advancement and legacy callers remain open.

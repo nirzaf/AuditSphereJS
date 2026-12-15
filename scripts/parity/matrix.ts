@@ -28,6 +28,8 @@ const portalFinance = (path: string) => path === '/api/commercial/documents/{doc
   path === '/api/ui/portal/finance' || path === '/api/ui/portal/finance/agreements/{agreementId}/receipts';
 const clientChart = (path: string) => /^\/api\/ui\/accounting\/clients\/\{id\}\/(charts(?:\/|$)|dimensions$)/.test(path);
 const externalLedger = (path: string) => /^\/api\/ui\/engagements\/\{id\}\/general-ledger(?:\/(?:preview|import|reconcile|\{batchId\}(?:\/journal)?))?$/.test(path);
+const workpaperEvidence = (path: string) => path === '/api/ui/audit/workpapers/{id}' ||
+  path.startsWith('/api/ui/audit/workpapers/{id}/commands/');
 const periodEvidence = (path: string) => path === '/api/ui/accounting/evidence' ||
   path === '/api/ui/accounting/evidence/{kind}/{id}' || path.startsWith('/api/ui/accounting/evidence/{kind}/{id}/') ||
   path.startsWith('/api/ui/accounting/reconciliations/{id}/valuation-preparation/{kind}') ||
@@ -49,7 +51,7 @@ const periodMapping = (path: string) => ['/api/ui/accounting/packages/builds', '
   ['/api/ui/accounting/mappings', '/api/ui/accounting/mappings/{id}', '/api/ui/datasets/{id}/mapping-memory', '/api/ui/datasets/{id}/draft-mapping'].includes(path);
 function suite(path: string) {
   if (periodJournal(path) || periodMapping(path) || ledgerProof(path)) return 'period-intake';
-  if (periodEvidence(path) || path === '/api/ui/audit/workpapers/{id}') return 'period-intake';
+  if (periodEvidence(path) || workpaperEvidence(path)) return 'period-intake';
   if (externalLedger(path) || path === '/api/ui/gl-sources/{id}/acceptance') return 'period-intake';
   if (clientChart(path)) return 'period-intake';
   if (portalFinance(path)) return 'fee-payments';
@@ -74,7 +76,7 @@ function evidence(path: string, method: string) {
     return 'Reviewed evidence formats and deferral - docs/evidence/C06/handoff.md';
   if (ledgerProof(path))
     return 'Partial - external v2 proof and independent review - docs/evidence/C09/handoff.md';
-  if (path === '/api/ui/audit/workpapers/{id}') return 'Partial - retained content and own draft - docs/evidence/C17/handoff.md';
+  if (workpaperEvidence(path)) return 'Partial - workpaper inspection, drafts and submission - docs/evidence/C17/handoff.md';
   if (periodEvidence(path)) return 'Partial - reporting books and scoped evidence - docs/evidence/C09/handoff.md';
   if (clientChart(path)) return 'Partial - chart publication and dimensions - docs/evidence/C09/handoff.md';
   if (portalFinance(path)) return 'Partial - docs/evidence/T020/handoff.md';
@@ -110,13 +112,14 @@ for (const [path, title] of sourceRoutes) {
       : path === 'app/practice/leads/:id' ? 'Review scripts/parity/acceptance.visual.ts'
       : ['app/engagements/:id', 'app/engagements/:id/activation'].includes(path) ? 'Review scripts/parity/activation.live.ts and docs/evidence/C07/handoff.md'
       : path === 'app/clients/:id' ? 'Review scripts/parity/activation.live.ts and docs/evidence/C04/handoff.md'
-      : ['app/accounting/packages/:id', 'app/engagements/:id/financial-package', 'app/accounting/sources/:id/adjustment-plan', 'app/accounting/adjustment-plans', 'app/accounting/adjustment-plans/:id',
+      : ['app/audit/workpapers/:id', 'app/accounting/packages/:id', 'app/engagements/:id/financial-package', 'app/accounting/sources/:id/adjustment-plan', 'app/accounting/adjustment-plans', 'app/accounting/adjustment-plans/:id',
         'app/accounting/adjustment-plans/:id/finalize', 'app/accounting/sources/:id/journal-draft', 'app/accounting/journals', 'app/accounting/journals/:id',
         'app/accounting/clients/:clientId/statement-layouts', 'app/accounting/mappings', 'app/accounting/mappings/:id', 'app/accounting/mappings/:id/edit', 'app/accounting/mappings/:id/approval',
         'app/engagements/:id/tb-intake', 'app/accounting/sources/:id/acceptance',
         'app/accounting/gl-sources/:id/completeness', 'app/engagements/:id/general-ledger', 'app/engagements/:id/general-ledger/upload', 'app/accounting/gl-sources/:id/acceptance'].includes(path) ? 'Review scripts/parity/intake.live.ts'
       : routes.has(path) ? 'Review rendered workflow' : 'No literal path found',
     path === 'app/engagements/:id/activation' ? 'Live review and recovery - docs/evidence/C07/handoff.md'
+      : path === 'app/audit/workpapers/:id' ? 'Partial - autosave and reviewed submission - docs/evidence/C17/handoff.md'
       : path === 'app/engagements/:id' ? 'Readiness panel only - docs/evidence/C07/handoff.md'
       : path === 'app/clients/:id/assessment' ? 'Live deferral and later attachment - docs/evidence/C06/handoff.md'
       : path === 'app/practice/leads/:id' ? 'Fixture screenshots - docs/evidence/C06/handoff.md'

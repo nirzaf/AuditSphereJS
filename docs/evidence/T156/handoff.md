@@ -167,3 +167,7 @@ The [C09 evidence](../C09/handoff.md) records the two responsive workflow handof
 ## 2026-12-15 · C17 retained workpapers
 
 [API, migration, restore and browser regression evidence](../C17/handoff.md). Draft privacy was exercised over HTTP. Workpaper browser acceptance, historical migration and live policy generation remain open.
+
+## 2026-12-15 · C17 workpaper commands
+
+[Command, restore and browser evidence](../C17/handoff.md) covers actor-owned autosave, receipt recovery and frozen submissions on an existing paper. Native procedure publication, historical conversion and independent backend comparison remain open.

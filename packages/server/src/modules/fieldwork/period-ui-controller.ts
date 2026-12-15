@@ -1,3 +1,4 @@
+import { workpaperCommand, workpaperLookup, workpaperState } from './workpaper-commands.js';
 import { workpaperRecord } from './workpaper-record.js';
 import { evidenceState, evidenceLookup, evidenceCommand } from './evidence-actions.js';
 import { inspectAnalysis, procedureResults } from './procedure-links.js';
@@ -271,6 +272,41 @@ export class PeriodIntakeController {
   evidenceState(@Req() req: Request, @Param('kind') kind: string, @Param('id') id: string,
     @Query('page') page: string, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(req, reply, () => evidenceState(req.staffActor, kind, guid(id), page));
+  }
+
+  @Get('audit/workpapers/:id/commands/state')
+  workpaperState(@Req() req: Request, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => workpaperState(req.staffActor, guid(id)));
+  }
+
+  @Get('audit/workpapers/:id/commands/receipts/:requestId')
+  workpaperLookup(@Req() req: Request, @Param('id') id: string, @Param('requestId') requestId: string,
+    @Query('requestHash') hash: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => workpaperLookup(req.staffActor, guid(id), guid(requestId), hash));
+  }
+
+  @Post('audit/workpapers/:id/commands/prepare-save')
+  @HttpCode(200)
+  workpaperPrepareSave(@Req() req: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => workpaperCommand(req.staffActor, guid(id), body, 'prepare-save'));
+  }
+
+  @Post('audit/workpapers/:id/commands/preview')
+  @HttpCode(200)
+  workpaperPreview(@Req() req: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => workpaperCommand(req.staffActor, guid(id), body, 'preview'));
+  }
+
+  @Post('audit/workpapers/:id/commands/actions')
+  @HttpCode(200)
+  workpaperActions(@Req() req: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => workpaperCommand(req.staffActor, guid(id), body, 'actions'));
+  }
+
+  @Post('audit/workpapers/:id/commands/recover')
+  @HttpCode(200)
+  workpaperRecover(@Req() req: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => workpaperCommand(req.staffActor, guid(id), body, 'recover'));
   }
 
   @Get('audit/workpapers/:id')
