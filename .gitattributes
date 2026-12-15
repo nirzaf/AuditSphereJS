@@ -6,3 +6,11 @@ fixtures/trial-balance/generated/manifest.json text eol=lf
 
 # Vendored agent skills stay byte-identical to their pinned upstream copies.
 .claude/skills/** -text
+
+# Contract verification byte-compares the generators’ LF output on every platform.
+packages/contracts/schema.json text eol=lf
+packages/contracts/openapi.json text eol=lf
+
+# Keep SQL text and generated query strings identical on Linux and Windows.
+prisma/sql/*.sql text eol=lf
+packages/server/src/typed-sql/generated/** text eol=lf

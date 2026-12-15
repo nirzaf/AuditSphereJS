@@ -10,4 +10,7 @@ dist
 test-results
 playwright-report
 **/generated
+# Prisma generates the runtime client during build. TypedSQL is a committed, database-derived input.
+!packages/server/src/typed-sql/generated
+!packages/server/src/typed-sql/generated/**
 docs

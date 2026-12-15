@@ -21,3 +21,24 @@ The image job also starts `build:linux` in the background right after setup. T03
 
 Measured baseline before this change (run 49352251072, commit 8a3be37, all on Bun): 6m22s wall clock for the full push pipeline, with the image job at 4m37s and the publisher spending 77s downloading the compatibility image it never uses. Record later measurements in `docs/benchmarks-ci.md`.
 
+
+## Local verification of the 2026-12-15 failures
+
+The [baseline run](https://github.com/nirzaf/AuditSphereJS/actions/runs/49476431240) failed on main at `4f1511dff46f6ce4da1c79912edaf62fd49400ab`. The publish job skipped. Reproduce the affected checks from a locked install with a disposable test database and Docker available.
+
+```sh
+bun scripts/verify-ci-workflow.mjs
+bun scripts/verify-bun-install-policy.mjs
+bun --bun run verify:affected
+bun --bun run contracts:check
+bun --bun run db:typed-sql:check
+bun audit --audit-level=moderate
+bun scripts/run-bun-tests.mjs --integration apps/api/tests/proposal-dispatch-ui.integration.ts
+bun --bun run build:linux
+```
+
+The TypedSQL query implementations and index in `packages/server/src/typed-sql/generated` must enter the Docker context. The generated Prisma runtime client remains excluded. The fingerprint includes both the query snapshot and the Docker ignore rules. The comparison normalizes line endings and compares just the generated star exports in sorted order. A changed module path, query body or duplicate export still fails. If the queries or schema change, regenerate with `bun --bun run db:typed-sql` against a disposable database, then review all generated differences.
+
+The proposal dispatch test asserts that both new payment references are null on a proposal notification. This distinguishes the frozen proposal offer from later payment vouchers and settlement receipts. Integration test startup on Windows can take longer through a WSL Docker engine. The longer Windows migration deadlines do not change Linux runner limits.
+
+A local rerun produces evidence for the working tree. Check the GitHub Actions run for the actual commit before reporting a passing hosted build.

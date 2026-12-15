@@ -119,8 +119,13 @@ describe('Statement presentation contract', () => {
 
 describe('Statement presentation screen', () => {
   afterEach(() => {
-    TestBed.inject(HttpTestingController).verify({ ignoreCancelled: true });
-    TestBed.resetTestingModule();
+    try {
+      TestBed.inject(HttpTestingController).verify({ ignoreCancelled: true });
+    } finally {
+      TestBed.resetTestingModule();
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    }
   });
 
   it('shows the draft, pins the displayed layout, and downloads bytes bound to the saved revision', async () => {
@@ -158,6 +163,14 @@ describe('Statement presentation screen', () => {
       displayPolicy: 'whole units', status: 'UNAPPROVED_DRAFT', revisionHash: hash64, snapshotSha256Hex: hash64,
       createdAt: '2026-10-12T00:00:00Z', sourceIsCurrent: true, artifactFormats: [], predecessorRevisionId: null,
     };
+    // jsdom has no browser download manager. Observe the exact Blob and the link instead.
+    const create = vi.fn(() => 'blob:statement');
+    const revoke = vi.fn();
+    vi.stubGlobal('URL', class extends URL {
+      static override createObjectURL = create;
+      static override revokeObjectURL = revoke;
+    });
+    const clicked = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
     const download = fixture.componentInstance.download('xlsx');
     const pinsUrl = `/api/ui/accounting/packages/${id}/presentation/pins`;
     const createPin = await vi.waitFor(() => http.expectOne(pinsUrl));
@@ -165,6 +178,8 @@ describe('Statement presentation screen', () => {
     createPin.flush({ value: pin });
     const refreshedPins = await vi.waitFor(() => http.expectOne(pinsUrl));
     refreshedPins.flush([pin]);
+    fixture.detectChanges();
+    http.expectOne(`${pinsUrl}/${revisionId}/content-review`).flush(null, { status: 403, statusText: 'Forbidden' });
     const exported = await vi.waitFor(() => http.expectOne(`/api/ui/accounting/packages/${id}/presentation/pins/${revisionId}/artifacts`));
     expect(exported.request.body).toEqual({ format: 'xlsx' });
     exported.flush(new Blob(['x']), { headers: {
@@ -173,7 +188,10 @@ describe('Statement presentation screen', () => {
       'X-Statement-Presentation-SHA256': hash64,
     } });
     await download;
+    expect(create).toHaveBeenCalledWith(expect.any(Blob));
+    expect(clicked).toHaveBeenCalledOnce();
     (await vi.waitFor(() => http.expectOne(pinsUrl))).flush([{ ...pin, artifactFormats: ['xlsx'] }]);
+    await vi.waitFor(() => expect(revoke).toHaveBeenCalledWith('blob:statement'), { timeout: 3000 });
     fixture.destroy();
   });
 

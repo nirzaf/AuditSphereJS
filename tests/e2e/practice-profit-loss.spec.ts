@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test';
-import 'dotenv/config';
+// Both responsive cases use a self-contained development connection fixture.
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/v1/engagements/*/imports', route => route.fulfill({ json: [] }));
+});
 
 const report = {
   currency: 'QAR',
@@ -18,7 +21,7 @@ test('Practice Profit and Loss stays usable at phone, tablet, and desktop widths
   await page.route('**/api/v1/identity/config', route => route.fulfill({ json: { provider: 'development' } }));
   await page.route('**/api/v1/firm/practice/reports/profit-loss**', route => route.fulfill({ json: report }));
   await page.goto('/?module=Practice&view=profit-loss');
-  await page.getByLabel('Local development access token').fill(process.env.DEV_AUTH_TOKEN!);
+  await page.getByLabel('Local development access token').fill('profit-loss-layout-fixture');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await expect(page.locator('p.notice[role="status"]')).toContainText('Connected');
 
@@ -47,7 +50,7 @@ test('Practice access recovery stays readable and contained on narrow screens', 
     json: { error: { code: 'FORBIDDEN', status: 403, message: 'Firm-wide Practice reporting access is missing.', correlationId: 'e2e-support-403' } },
   }));
   await page.goto('/?module=Practice&view=profit-loss');
-  await page.getByLabel('Local development access token').fill(process.env.DEV_AUTH_TOKEN!);
+  await page.getByLabel('Local development access token').fill('profit-loss-layout-fixture');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await expect(page.locator('p.notice[role="status"]')).toContainText('Connected');
   await page.getByRole('button', { name: 'Load report' }).click();

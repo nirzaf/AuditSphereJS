@@ -11,14 +11,14 @@ import { PostgreSqlContainer } from '@testcontainers/postgresql';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
-test('a reviewed proposal is dispatched once with a frozen recipient and the exact rendered quotation, and answered once by that recipient', { timeout: 180_000 }, async () => {
+test('a reviewed proposal is dispatched once with a frozen recipient and the exact rendered quotation, and answered once by that recipient', { timeout: process.platform === 'win32' ? 360_000 : 180_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_dispatch').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
   try {
     const uri = container.getConnectionUri();
     const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-dispatch-token', AUTH_PROVIDER: 'development' };
-    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 45_000, stdio: 'pipe' });
+    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
     const server = await import('@auditsphere/server');
     const { db, fixtureUser, opportunityBasisSha256, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController } = server;
@@ -124,6 +124,7 @@ test('a reviewed proposal is dispatched once with a frozen recipient and the exa
     const notification = await db.commercialNotification.findFirstOrThrow({ where: { proposalId: gulf.proposalId } });
     assert.deepEqual({ ...notification, id: undefined, createdAt: undefined }, {
       id: undefined, firmId, kind: 'PROPOSAL', proposalId: gulf.proposalId, practiceClientId: null, quotationVersionId: gulf.quotationId, documentId,
+      feeMilestoneId: null, receiptId: null,
       offerSha256: document.sha256Hex, recipientContactId: null, recipientRoutingId: null, recipientAuthorityBasis: 'PROSPECT_PRIMARY_CONTACT',
       recipient: 'Noor@Gulf.example', subject: 'Proposal revision 1 — Gulf Trading WLL (FinancialStatementAudit)',
       body: 'Dear Noor Haddad,\n\nPlease find our proposal revision 1 for FinancialStatementAudit covering 2026-01-01 to 2026-12-31, fee 9,095.62 QAR.\n\n' +

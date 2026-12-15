@@ -213,6 +213,16 @@ assert.match(section("static"), /bun audit --audit-level=moderate/, "Retain the 
 // The image installs dependencies from manifests copied before the source tree. A workspace
 // whose package.json is missing there builds locally but fails late in the image job.
 const dockerfile = readFileSync("Dockerfile", "utf8");
+// The image builds offline after dependency installation. Its committed query module has to
+// survive the general exclusion of generated output, even on a clean checkout.
+const contextRules = readFileSync(".dockerignore", "utf8").split(/\r?\n/).map(line => line.trim());
+const generatedExclusion = contextRules.lastIndexOf("**/generated");
+if (generatedExclusion >= 0) {
+  for (const rule of ["!packages/server/src/typed-sql/generated", "!packages/server/src/typed-sql/generated/**"]) {
+    assert.ok(contextRules.lastIndexOf(rule) > generatedExclusion, `Docker context must restore ${rule.slice(1)}`);
+  }
+}
+assert.ok(existsSync("packages/server/src/typed-sql/generated/sql.ts"), "TypedSQL snapshot missing from checkout");
 const imageInstall = dockerfile.indexOf("bun install --frozen-lockfile");
 assert.notEqual(imageInstall, -1, "Dockerfile must install with a frozen lockfile");
 for (const root of ["apps", "packages"]) {

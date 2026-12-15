@@ -11,6 +11,7 @@
 //
 // TYPED_SQL_DATABASE_URL points at a PostgreSQL to migrate and introspect; without it a
 // postgres:18.6 Testcontainers database is started and removed.
+import { comparableSnapshot } from './typed-sql-snapshot.mjs';
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -29,7 +30,8 @@ function files(root) {
   return new Map(readdirSync(root, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile())
     .map(entry => {
       const path = join(entry.parentPath, entry.name);
-      return [path.slice(root.length + 1), readFileSync(path, 'utf8')];
+      const name = path.slice(root.length + 1);
+      return [name, comparableSnapshot(name, readFileSync(path, 'utf8'))];
     }));
 }
 
