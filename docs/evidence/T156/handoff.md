@@ -233,3 +233,7 @@ See [the reviewed-period evidence](../T086/handoff.md#2026-12-16--c16-reviewed-r
 ## 2026-12-16 · Procedure links
 
 [Verification and rollback](../C17/handoff.md#2026-12-16--reviewed-procedure-risk-links) cover the eighth planning command on retained procedures. T087, API, database, Angular and Chromium checks passed. Full fieldwork parity and release qualification remain open.
+
+## 2026-12-16 · C14 configuration
+
+Eight currency operations and review panel checks passed locally. See docs/evidence/C14/handoff.md for revisions, migration rehearsal, permissions and visual coverage. Remeasurement and full replacement acceptance remain open.

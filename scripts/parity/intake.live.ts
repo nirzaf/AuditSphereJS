@@ -1180,3 +1180,57 @@ if (process.env['PLANNING_FIXTURE']) test('Review procedure risk links', async (
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 });
+
+if (process.env['CURRENCY_FIXTURE_ORIGIN']) test('Compare reviewed currency configuration', async ({ browser }, info) => {
+  const origin = process.env['CURRENCY_FIXTURE_ORIGIN']!, source = process.env['AUDITSPHERE_REFERENCE_BUILD'];
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) || !source) throw new Error('Local currency fixture and reference build required');
+  const context = await browser.newContext({ reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
+  try {
+    expect((await context.request.get(origin + '/auth/sign-in', { maxRedirects: 0 })).status()).toBe(302);
+    const errors: string[] = [], pages: Page[] = [];
+    for (const root of [resolve(source), resolve('dist/ui/browser')]) {
+      const page = await context.newPage();
+      page.on('pageerror', e => errors.push(e.name));
+      page.on('response', r => {
+        if (r.url().startsWith(origin + '/api/ui/accounting/currency-configuration') && r.status() >= 400) errors.push(String(r.status()));
+      });
+      await serveBuild(page, root, origin);
+      await page.goto(origin + '/ui/app/accounting/currency-configuration');
+      await page.getByRole('button', { name: 'Open CHECK-FX' }).click();
+      await expect(page.getByRole('cell', { name: '3.700001' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Approve rate set' })).toBeDisabled();
+      await page.evaluate(() => document.fonts.ready.then(() => true));
+      pages.push(page);
+    }
+    for (const page of pages) await page.mouse.move(0, 0);
+    await compareRegions(pages.map(page => ({ page })), info)('Rate set CHECK-FX · version 1', 'currency', true);
+    const target = pages[1]!;
+    await target.getByLabel('I independently reviewed this exact rate set', { exact: false }).check();
+    await target.getByRole('button', { name: 'Approve rate set' }).click();
+    await expect(target.getByRole('button', { name: 'Open CHECK-FX' }).locator('xpath=ancestor::tr')).toContainText(/approved/i);
+    await target.getByRole('button', { name: 'New rate set' }).click();
+    await target.getByLabel('Code', { exact: true }).fill('BROWSER-FX');
+    await target.getByLabel('Rate source').fill('Synthetic daily close');
+    const reviewed = target.getByLabel('I reviewed the exact inputs', { exact: false });
+    await reviewed.check();
+    await target.getByRole('button', { name: 'Create draft' }).click();
+    await expect(target.getByRole('heading', { name: /Rate set BROWSER-FX/ })).toBeVisible();
+    await target.getByLabel('From currency').fill('USD');
+    await target.getByLabel('To currency').fill('QAR');
+    await target.getByLabel('Observation date').fill('2026-12-31');
+    const add = target.getByRole('button', { name: 'Add observation' });
+    await target.getByLabel('Exact DIRECT rate').fill('0.0000001');
+    await reviewed.check();
+    await expect(add).toBeDisabled();
+    await target.getByLabel('Exact DIRECT rate').fill('0.000001');
+    await expect(reviewed).not.toBeChecked();
+    await reviewed.check();
+    await add.click();
+    await expect(target.getByRole('cell', { name: '0.000001' })).toBeVisible();
+    await target.reload();
+    await target.getByRole('button', { name: 'Open BROWSER-FX' }).click();
+    await expect(target.getByRole('cell', { name: '0.000001' })).toBeVisible();
+    await expect(target.getByRole('button', { name: 'Approve rate set' })).toHaveCount(0);
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});

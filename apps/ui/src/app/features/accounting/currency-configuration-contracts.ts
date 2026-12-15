@@ -11,7 +11,7 @@ import {
   oneOf,
   sha256,
   str,
-} from '../../core/decode';
+} from '../../core/decode.js';
 const meta = {
   id: guid,
   firmId: guid,

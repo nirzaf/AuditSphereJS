@@ -430,3 +430,7 @@ Seven of eight planning commands now execute on the target. [Risk verification](
 ### 2026-12-16 · C16 and C17 procedure risk links
 
 All eight staff planning actions now have target execution paths. [Procedure link evidence](../evidence/C17/handoff.md#2026-12-16--reviewed-procedure-risk-links) covers stale decisions, scope, receipts, link replacement and removal. The full fieldwork workspace, controlled programme adoption, independent procedure review and comparison with migrated records remain open.
+
+## 2026-12-16 · C14 configuration
+
+Eight currency operations and review panel checks passed locally. See docs/evidence/C14/handoff.md for revisions, migration rehearsal, permissions and visual coverage. Remeasurement and full replacement acceptance remain open.

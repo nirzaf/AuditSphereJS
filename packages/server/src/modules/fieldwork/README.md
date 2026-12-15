@@ -62,3 +62,7 @@ planningSources resolves reviewed mappings by reporting period, book, basis, cur
 The planningSources facade exposes validated allocations for governance. An active finalized import blocks competing period calculations. Explicit stale selections conflict, while replay returns no eligible source so historical assessments remain visible as stale.
 
 Fieldwork owns ProcedureRiskLink. The reviewed planning transaction holds the engagement lock and appends the next link revision through the fieldwork facade. A null risk explicitly removes a link. Never mutate the retained procedure to change a link. The latest revision supplies the current risk and binds the review even when a previous value recurs. The limitedFieldwork response describes retained procedures only.
+
+## Currency configuration
+
+Fieldwork owns CurrencyConfiguration, CurrencyObservation and CurrencyApproval. Firm-scoped writes require CURRENCY_CONFIGURE and independent approval binds reviewed content. Store exact six-place rates, append security events and preserve approved records. See docs/evidence/C14/handoff.md for verification and limits.

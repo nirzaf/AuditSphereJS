@@ -1078,7 +1078,7 @@
                   },
                   "capabilities": {
                     "minItems": 1,
-                    "maxItems": 25,
+                    "maxItems": 26,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -1088,6 +1088,7 @@
                         "FIELDWORK_FINALIZE",
                         "TB_PUBLISH",
                         "MAPPING_APPROVE",
+                        "CURRENCY_CONFIGURE",
                         "TAXONOMY_MANAGE",
                         "MATERIALITY_MANAGE",
                         "MATERIALITY_APPROVE",
@@ -1173,6 +1174,7 @@
                           "FIELDWORK_FINALIZE",
                           "TB_PUBLISH",
                           "MAPPING_APPROVE",
+                          "CURRENCY_CONFIGURE",
                           "TAXONOMY_MANAGE",
                           "MATERIALITY_MANAGE",
                           "MATERIALITY_APPROVE",

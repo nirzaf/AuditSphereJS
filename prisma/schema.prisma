@@ -11,6 +11,7 @@ datasource db {
 
 /// Firm is the top ownership boundary. Firm data must never be visible across firms.
 model Firm {
+  currencyConfigurations CurrencyConfiguration[]
   id                            String                                @id @default(uuid()) @db.Uuid
   name                          String
   createdAt                     DateTime                              @default(now())
@@ -316,6 +317,9 @@ model Engagement {
 }
 
 model User {
+  currencyConfigurations CurrencyConfiguration[]
+  currencyObservations CurrencyObservation[]
+  currencyApprovals CurrencyApproval[]
   procedureRiskLinks ProcedureRiskLink[]
   roundingDecisions MaterialityAssessment[]
   specialistSchedules SpecialistSchedule[]
@@ -4910,4 +4914,48 @@ model PlanningReceipt {
   action String
   receipt Json
   @@id([firmId, actorId, requestId])
+}
+
+model CurrencyConfiguration {
+  id String @id @default(uuid()) @db.Uuid
+  firmId String @db.Uuid
+  firm Firm @relation(fields: [firmId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  kind String
+  code String @db.VarChar(100)
+  createdByUserId String @db.Uuid
+  creator User @relation(fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  createdAt DateTime @default(now())
+  version Int?
+  source String? @db.VarChar(2000)
+  effectiveFrom DateTime? @db.Date
+  effectiveTo DateTime? @db.Date
+  functionalCurrency String?
+  presentationCurrency String?
+  observations CurrencyObservation[]
+  approval CurrencyApproval?
+  @@unique([firmId, kind, code])
+}
+
+model CurrencyObservation {
+  id String @id @default(uuid()) @db.Uuid
+  configurationId String @db.Uuid
+  configuration CurrencyConfiguration @relation(fields: [configurationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  fromCurrency String
+  toCurrency String
+  rateDate DateTime @db.Date
+  rateType String
+  rate Decimal @db.Decimal(18,6)
+  createdByUserId String @db.Uuid
+  creator User @relation(fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  createdAt DateTime @default(now())
+  @@unique([configurationId, rateDate, fromCurrency, toCurrency, rateType], map: "currency_observation_unique")
+}
+
+model CurrencyApproval {
+  configurationId String @id @db.Uuid
+  configuration CurrencyConfiguration @relation(fields: [configurationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  approvedByUserId String @db.Uuid
+  approver User @relation(fields: [approvedByUserId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  approvedAt DateTime @default(now())
+  revision String
 }

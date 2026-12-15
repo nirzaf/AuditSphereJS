@@ -1,3 +1,4 @@
+import { currencyCatalogue, currencyDetail, createCurrencyConfiguration, addCurrencyRate, approveCurrencyConfiguration } from './currency-configuration.js';
 import { procedureWorkpaper, planningProcedures } from './procedure-workpaper.js';
 import { workpaperCommand, workpaperLookup, workpaperState } from './workpaper-commands.js';
 import { workpaperRecord } from './workpaper-record.js';
@@ -89,6 +90,59 @@ export class PeriodIntakeController {
     const result = await operation();
     await staffStillSignedIn(request, request.staffActor);
     return result;
+  }
+
+  @Get('accounting/currency-configuration')
+  currencyCatalogue(@Req() request: Request,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => currencyCatalogue(request.staffActor));
+  }
+
+  @Get('accounting/currency-configuration/sets/:id')
+  currencySet(@Req() request: Request, @Param('id') id: string,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => currencyDetail(request.staffActor, 'SET', guid(id)));
+  }
+
+  @Get('accounting/currency-configuration/policies/:id')
+  currencyPolicy(@Req() request: Request, @Param('id') id: string,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => currencyDetail(request.staffActor, 'POLICY', guid(id)));
+  }
+
+  @Post('accounting/currency-configuration/sets')
+  @HttpCode(200)
+  createCurrencySet(@Req() request: Request, @Body() body: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => createCurrencyConfiguration(request.staffActor, 'SET', body));
+  }
+
+  @Post('accounting/currency-configuration/policies')
+  @HttpCode(200)
+  createCurrencyPolicy(@Req() request: Request, @Body() body: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => createCurrencyConfiguration(request.staffActor, 'POLICY', body));
+  }
+
+  @Post('accounting/currency-configuration/sets/:id/rates')
+  @HttpCode(200)
+  addCurrencyRate(@Req() request: Request, @Param('id') id: string, @Body() body: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => addCurrencyRate(request.staffActor, guid(id), body));
+  }
+
+  @Post('accounting/currency-configuration/sets/:id/approve')
+  @HttpCode(200)
+  approveCurrencySet(@Req() request: Request, @Param('id') id: string, @Body() body: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => approveCurrencyConfiguration(request.staffActor, 'SET', guid(id), body));
+  }
+
+  @Post('accounting/currency-configuration/policies/:id/approve')
+  @HttpCode(200)
+  approveCurrencyPolicy(@Req() request: Request, @Param('id') id: string, @Body() body: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => approveCurrencyConfiguration(request.staffActor, 'POLICY', guid(id), body));
   }
 
   @Get('accounting/clients/:id/charts')

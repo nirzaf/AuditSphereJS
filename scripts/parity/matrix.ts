@@ -51,6 +51,7 @@ const periodMapping = (path: string) => ['/api/ui/accounting/packages/builds', '
   /^\/api\/ui\/accounting\/mappings\/\{id\}\/(?:approve|approval|editor|draft|draft-preview|draft-receipts\/\{requestId\})$/.test(path) ||
   ['/api/ui/accounting/mappings', '/api/ui/accounting/mappings/{id}', '/api/ui/datasets/{id}/mapping-memory', '/api/ui/datasets/{id}/draft-mapping'].includes(path);
 function suite(path: string) {
+  if (path.startsWith('/api/ui/accounting/currency-configuration')) return 'currency-configuration';
   if (periodJournal(path) || periodMapping(path) || ledgerProof(path)) return 'period-intake';
   if (periodEvidence(path) || workpaperEvidence(path) || refusedProcedureWrite(path)) return 'period-intake';
   if (externalLedger(path) || path === '/api/ui/gl-sources/{id}/acceptance') return 'period-intake';
@@ -73,6 +74,7 @@ function suite(path: string) {
 }
 // A dated scenario is narrower than a full endpoint contract. Avoid turning presence into a pass.
 function evidence(path: string, method: string) {
+  if (suite(path) === 'currency-configuration') return 'Partial - docs/evidence/C14/handoff.md';
   if (path.startsWith('/api/ui/clients/{id}/acceptance/') && path.includes('/evidence'))
     return 'Reviewed evidence formats and deferral - docs/evidence/C06/handoff.md';
   if (ledgerProof(path))
@@ -117,7 +119,7 @@ for (const [path, title] of sourceRoutes) {
       : path === 'app/clients/:id' ? 'Review scripts/parity/activation.live.ts and docs/evidence/C04/handoff.md'
       : ['app/audit/workpapers/:id', 'app/accounting/packages/:id', 'app/engagements/:id/financial-package', 'app/accounting/sources/:id/adjustment-plan', 'app/accounting/adjustment-plans', 'app/accounting/adjustment-plans/:id',
         'app/accounting/adjustment-plans/:id/finalize', 'app/accounting/sources/:id/journal-draft', 'app/accounting/journals', 'app/accounting/journals/:id',
-        'app/accounting/clients/:clientId/statement-layouts', 'app/accounting/mappings', 'app/accounting/mappings/:id', 'app/accounting/mappings/:id/edit', 'app/accounting/mappings/:id/approval',
+        'app/accounting/clients/:clientId/statement-layouts', 'app/accounting/currency-configuration', 'app/accounting/mappings', 'app/accounting/mappings/:id', 'app/accounting/mappings/:id/edit', 'app/accounting/mappings/:id/approval',
         'app/engagements/:id/tb-intake', 'app/accounting/sources/:id/acceptance',
         'app/accounting/gl-sources/:id/completeness', 'app/engagements/:id/general-ledger', 'app/engagements/:id/general-ledger/upload', 'app/accounting/gl-sources/:id/acceptance'].includes(path) ? 'Review scripts/parity/intake.live.ts'
       : routes.has(path) ? 'Review rendered workflow' : 'No literal path found',
@@ -140,6 +142,7 @@ for (const [path, title] of sourceRoutes) {
       : path === 'app/accounting/mappings' ? 'Scoped queue to version 2 - docs/evidence/C10/handoff.md'
       : path === 'app/accounting/mappings/:id' ? 'Prior comparison and report impact - docs/evidence/C10/handoff.md'
       : path === 'app/accounting/mappings/:id/edit' ? 'Split preview, creation and receipt recovery - docs/evidence/C10/handoff.md'
+      : path === 'app/accounting/currency-configuration' ? 'Reviewed set panel only - docs/evidence/C14/handoff.md'
       : path === 'app/accounting/mappings/:id/approval' ? 'Retained approval panel only - docs/evidence/C10/handoff.md'
       : 'Unverified'].join('\t'));
 }

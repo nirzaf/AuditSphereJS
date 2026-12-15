@@ -1,0 +1,11 @@
+# Currency configuration · 2026-12-16 · partial
+
+Target main 20891f606f63beb63745c3fc0ea9225811a0f9bd, read-only master a4bbafa0c5ab2568253fb2d74de1727f8c56166a. The reference passed 12 currency API and 3 calculator cases. Eight configuration operations cover the catalogue, detail, draft creation and approval for policies and sets, plus observations. Five remeasurement operations remain open. See D-P31 for differences.
+
+## Reproduction and results
+
+- Bun 1.4.5 on macOS arm64. After db:generate and build:server, `bun scripts/parity/rehearse-upgrade.ts` passed migrations 108 through 155, replay, grants, 30 table checks and isolated restore with two synthetic firms.
+- `bun --bun run test:ui --include='**/accounting/currency-configuration.spec.ts'` passed 8 tests. After ng build ui, `RUN_CURRENCY_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/currency-configuration-ui.integration.ts` passed in 10.65 s with disposable PostgreSQL and a local reference build. Covered scope, CSRF, racing creation, decimal precision, independent review, revoked access and immutable history. Authorization, resource planning and workflow templates integration files also passed separately.
+- Chromium compared reference and target Angular review panels against the same NestJS fixture. After parking the pointer outside the rows to avoid incidental hover, PNG pairs matched exactly at 390 and 1440 px (SHA-256 prefixes 5aa0915e471f and bd9bab801db5 respectively). Target exercised approval, fresh assent, rejection of a seventh decimal, persistence of 0.000001 across reload and self-approval denial. Independent full-stack visual comparison and remaining screens are open.
+- In a staged snapshot excluding untracked local skills, `bun --bun run verify:affected` passed both Angular builds, type checks and 316 Bun tests. Lint passed. Initial contract drift from the additional capability was corrected with contracts:generate and openapi:generate. contracts:check, bun scripts/verify-ci-workflow.ts and bun audit passed (992 packages).
+- Rollback requires stopping new writes and withdrawing any issued configuration grants before returning to the previous application. Retain migration 202612160064_currency_configuration, approval history and security events. No production deployment or real firm migration tested.
