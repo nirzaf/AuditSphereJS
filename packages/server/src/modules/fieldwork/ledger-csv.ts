@@ -104,7 +104,7 @@ function decodeRow(row: string[], columns: Map<string, number>, n: number) {
 }
 
 // Approximate ordinal ignore-case without locale-specific comparison or multi-letter expansions.
-function codeKey(value: string) {
+export function codeKey(value: string) {
   return Array.from(value, ch => {
     const upper = ch.toUpperCase();
     return ch === 'ı' || upper.length !== ch.length ? ch : upper;

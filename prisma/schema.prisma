@@ -39,6 +39,8 @@ model Firm {
 /// records can carry a composite (firmId, clientId) reference and the database itself
 /// rejects cross-firm relationships.
 model Client {
+  ledgerCharts ClientLedgerChart[]
+  ledgerDimensions ClientLedgerDimension[]
   reportingPeriods ClientReportingPeriod[]
   offboardingRecords ClientOffboardingRecord[]
   questionEvidence AcceptanceQuestionEvidence[]
@@ -304,6 +306,11 @@ model Engagement {
 }
 
 model User {
+  chartsPrepared ClientLedgerChart[] @relation("ClientChartPreparer")
+  chartsPublished ClientLedgerChart[] @relation("ClientChartPublisher")
+  clientLedgerAccounts ClientLedgerAccount[]
+  clientLedgerAliases ClientLedgerAlias[]
+  clientLedgerDimensions ClientLedgerDimension[]
   sourceDecisions PeriodSourceDecision[]
   reportingPeriods ClientReportingPeriod[]
   periodDatasets PeriodDataset[]
@@ -3565,4 +3572,85 @@ model PeriodSourceDecision {
 
   @@unique([firmId, clientId, generation], map: "period_source_decision_generation")
   @@index([firmId, clientId, engagementId, periodId, currency, entity, generation], map: "period_source_selection_idx")
+}
+
+/// Client chart and dimensions for external accounting sources. Firm accounts remain in practice.
+model ClientLedgerChart {
+  id                String   @id @default(uuid()) @db.Uuid
+  firmId            String   @db.Uuid
+  clientId          String   @db.Uuid
+  version           Int
+  sourceScope       String   @db.VarChar(200)
+  effectiveFrom     DateTime @db.Date
+  effectiveTo       DateTime? @db.Date
+  status            String   @default("DRAFT") @db.VarChar(20)
+  createdByUserId   String   @db.Uuid
+  createdAt         DateTime @db.Timestamptz(6)
+  publishedByUserId String?  @db.Uuid
+  publishedAt       DateTime? @db.Timestamptz(6)
+  publicationDigest String?  @db.Char(64)
+  client            Client @relation(fields: [firmId, clientId], references: [firmId, id], onDelete: Restrict)
+  preparedBy        User @relation("ClientChartPreparer", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  publishedBy       User? @relation("ClientChartPublisher", fields: [publishedByUserId], references: [id], onDelete: Restrict)
+  accounts          ClientLedgerAccount[]
+
+  @@unique([firmId, clientId, id])
+  @@unique([firmId, clientId, version])
+}
+
+model ClientLedgerAccount {
+  id              String  @id @db.Uuid
+  firmId          String  @db.Uuid
+  clientId        String  @db.Uuid
+  chartId         String  @db.Uuid
+  stableIdentity  String  @db.VarChar(200)
+  accountCode     String  @db.VarChar(100)
+  accountName     String  @db.VarChar(200)
+  accountType     String  @db.VarChar(50)
+  normalBalance   String  @db.VarChar(6)
+  isPosting       Boolean
+  parentAccountId String? @db.Uuid
+  status          String  @default("ACTIVE") @db.VarChar(20)
+  createdByUserId String  @db.Uuid
+  createdAt       DateTime @db.Timestamptz(6)
+  chart           ClientLedgerChart @relation(fields: [firmId, clientId, chartId], references: [firmId, clientId, id], onDelete: Restrict)
+  createdBy       User @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+  parent          ClientLedgerAccount? @relation("ClientAccountParent", fields: [firmId, clientId, chartId, parentAccountId], references: [firmId, clientId, chartId, id], onDelete: Restrict, onUpdate: NoAction)
+  children        ClientLedgerAccount[] @relation("ClientAccountParent")
+  aliases         ClientLedgerAlias[]
+
+  @@unique([firmId, clientId, chartId, id])
+  @@index([chartId, parentAccountId])
+}
+
+model ClientLedgerAlias {
+  id              String   @id @default(uuid()) @db.Uuid
+  firmId          String   @db.Uuid
+  clientId        String   @db.Uuid
+  chartId         String   @db.Uuid
+  clientAccountId String   @db.Uuid
+  sourceSystem    String   @db.VarChar(100)
+  aliasCode       String   @db.VarChar(100)
+  aliasName       String   @db.VarChar(200)
+  createdByUserId String   @db.Uuid
+  createdAt       DateTime @db.Timestamptz(6)
+  account         ClientLedgerAccount @relation(fields: [firmId, clientId, chartId, clientAccountId], references: [firmId, clientId, chartId, id], onDelete: Restrict, map: "ClientLedgerAlias_account_fkey")
+  createdBy       User @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+
+  @@index([firmId, clientId, chartId, clientAccountId])
+}
+
+model ClientLedgerDimension {
+  id              String   @id @default(uuid()) @db.Uuid
+  firmId          String   @db.Uuid
+  clientId        String   @db.Uuid
+  dimensionType   String   @db.VarChar(32)
+  code            String   @db.VarChar(100)
+  name            String   @db.VarChar(300)
+  status          String   @default("ACTIVE") @db.VarChar(20)
+  revision        Int      @default(1)
+  createdByUserId String   @db.Uuid
+  createdAt       DateTime @db.Timestamptz(6)
+  client          Client @relation(fields: [firmId, clientId], references: [firmId, id], onDelete: Restrict)
+  createdBy       User @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
 }

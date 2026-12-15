@@ -3,6 +3,10 @@ import { ApiExcludeController } from '@nestjs/swagger';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { StaffSessionGuard, staffStillSignedIn } from '../../platform/staff-session-controller.js';
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
+import {
+  clientCharts, createClientChart, chartAccounts, addChartAccounts, chartAliases, addChartAliases,
+  reviewClientChart, publishClientChart, clientDimensions, addClientDimensions,
+} from './client-chart.js';
 import { readAcceptance, acceptPeriodSource } from './period-acceptance.js';
 import { readPeriodSource, exportPeriodSource } from './period-source.js';
 import { createReportingPeriod, periodUpload, periodWorkspace, type IntakeForm } from './period-ui.js';
@@ -60,6 +64,71 @@ export class PeriodIntakeController {
     const result = await operation();
     await staffStillSignedIn(request, request.staffActor);
     return result;
+  }
+
+  @Get('accounting/clients/:id/charts')
+  clientCharts(@Req() request: Request, @Param('id') id: string,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => clientCharts(request.staffActor, guid(id)));
+  }
+
+  @Post('accounting/clients/:id/charts')
+  @HttpCode(200)
+  createClientChart(@Req() request: Request, @Param('id') id: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => createClientChart(request.staffActor, guid(id), body));
+  }
+
+  @Get('accounting/clients/:id/charts/:chartId/accounts')
+  chartAccounts(@Req() request: Request, @Param('id') id: string, @Param('chartId') chartId: string,
+    @Query() query: Record<string, unknown>, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => chartAccounts(request.staffActor, guid(id), guid(chartId), query));
+  }
+
+  @Post('accounting/clients/:id/charts/:chartId/accounts')
+  @HttpCode(204)
+  addChartAccounts(@Req() request: Request, @Param('id') id: string, @Param('chartId') chartId: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => addChartAccounts(request.staffActor, guid(id), guid(chartId), body));
+  }
+
+  @Get('accounting/clients/:id/charts/:chartId/aliases')
+  chartAliases(@Req() request: Request, @Param('id') id: string, @Param('chartId') chartId: string,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => chartAliases(request.staffActor, guid(id), guid(chartId)));
+  }
+
+  @Post('accounting/clients/:id/charts/:chartId/aliases')
+  @HttpCode(204)
+  addChartAliases(@Req() request: Request, @Param('id') id: string, @Param('chartId') chartId: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => addChartAliases(request.staffActor, guid(id), guid(chartId), body));
+  }
+
+  @Get('accounting/clients/:id/charts/:chartId/publication')
+  reviewClientChart(@Req() request: Request, @Param('id') id: string, @Param('chartId') chartId: string,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => reviewClientChart(request.staffActor, guid(id), guid(chartId)));
+  }
+
+  @Post('accounting/clients/:id/charts/:chartId/publish')
+  @HttpCode(204)
+  publishClientChart(@Req() request: Request, @Param('id') id: string, @Param('chartId') chartId: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => publishClientChart(request.staffActor, guid(id), guid(chartId), body));
+  }
+
+  @Get('accounting/clients/:id/dimensions')
+  clientDimensions(@Req() request: Request, @Param('id') id: string,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => clientDimensions(request.staffActor, guid(id)));
+  }
+
+  @Post('accounting/clients/:id/dimensions')
+  @HttpCode(204)
+  addClientDimensions(@Req() request: Request, @Param('id') id: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => addClientDimensions(request.staffActor, guid(id), body));
   }
 
   @Get('datasets/:id/source/acceptance')

@@ -208,3 +208,8 @@ The [CRM check](../evidence/T053/handoff.md) exercises engagement and firm grant
 
 - [Combined end-of-service and GL parser run](https://github.com/nirzaf/AuditSphereJS/actions/runs/49523393201) and [acceptance and rebalanced CI run](https://github.com/nirzaf/AuditSphereJS/actions/runs/49524314793) each passed all ten jobs including web asset publication. The latter ran 100 integration files in five jobs lasting 153, 135, 204, 130 and 151 seconds, compared with the previous 369-second longest job on [cd3b08d](https://github.com/nirzaf/AuditSphereJS/actions/runs/49521229541).
 - [C24 finance](../evidence/T020/handoff.md) adds the agreement and receipt pages and the client branch of the official settlement download. 178 HTTP candidates. The target's current release, advance, session and membership checks apply even to direct download requests. No screenshots claimed for the portal.
+
+## 2026-12-15 · Client chart publication
+
+- [Portal finance](https://github.com/nirzaf/AuditSphereJS/actions/runs/49526697680) passed all ten hosted jobs including web publication at `20c119e`.
+- [C12 prerequisites](../evidence/C09/handoff.md) on migration `202612150027` cover account hierarchies, source aliases, active dimension codes and independent chart publication. The client GL remains distinct from practice accounting. The matrix now includes 188 HTTP candidates. The next change is scoped external ledger intake and inspection.

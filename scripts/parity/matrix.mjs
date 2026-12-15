@@ -26,7 +26,9 @@ validateAreas(operations, summary.operationsByArea);
 // Point reviewers to the focused tests. Execution results belong to the dated handoff.
 const portalFinance = path => path === '/api/commercial/documents/{documentId}/download' ||
   path === '/api/ui/portal/finance' || path === '/api/ui/portal/finance/agreements/{agreementId}/receipts';
+const clientChart = path => /^\/api\/ui\/accounting\/clients\/\{id\}\/(charts(?:\/|$)|dimensions$)/.test(path);
 function suite(path) {
+  if (clientChart(path)) return 'period-intake';
   if (portalFinance(path)) return 'fee-payments';
   if (['/api/ui/datasets/{id}/source', '/api/ui/datasets/{id}/source/export', '/api/ui/datasets/{id}/source/acceptance'].includes(path)) return 'period-intake';
   if (path.startsWith('/api/ui/engagements/{id}/tb-intake') || path === '/api/ui/accounting/clients/{id}/periods') return 'period-intake';
@@ -45,6 +47,7 @@ function suite(path) {
 }
 // A dated scenario is narrower than a full endpoint contract. Avoid turning presence into a pass.
 function evidence(path, method) {
+  if (clientChart(path)) return 'Partial - chart publication and dimensions - docs/evidence/C09/handoff.md';
   if (portalFinance(path)) return 'Partial - docs/evidence/T020/handoff.md';
   if (method === 'POST' && /^\/api\/ui\/engagements\/\{id\}\/general-ledger\/(import|preview)$/.test(path))
     return 'CSV parser only - docs/evidence/C09/handoff.md';

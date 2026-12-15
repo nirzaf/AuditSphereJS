@@ -105,16 +105,16 @@ HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/statement-layo
 HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/statement-layouts/receipts/{requestId}		No literal handler found	Unverified
 HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{id}		No literal handler found	Unverified
 HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/books		No literal handler found	Unverified
-HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{id}/charts		No literal handler found	Unverified
-HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/charts		No literal handler found	Unverified
-HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{id}/charts/{chartId}/accounts		No literal handler found	Unverified
-HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/charts/{chartId}/accounts		No literal handler found	Unverified
-HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{id}/charts/{chartId}/aliases		No literal handler found	Unverified
-HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/charts/{chartId}/aliases		No literal handler found	Unverified
-HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{id}/charts/{chartId}/publication		No literal handler found	Unverified
-HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/charts/{chartId}/publish		No literal handler found	Unverified
-HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{id}/dimensions		No literal handler found	Unverified
-HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/dimensions		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{id}/charts	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - chart publication and dimensions - docs/evidence/C09/handoff.md
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/charts	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - chart publication and dimensions - docs/evidence/C09/handoff.md
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{id}/charts/{chartId}/accounts	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - chart publication and dimensions - docs/evidence/C09/handoff.md
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/charts/{chartId}/accounts	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - chart publication and dimensions - docs/evidence/C09/handoff.md
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{id}/charts/{chartId}/aliases	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - chart publication and dimensions - docs/evidence/C09/handoff.md
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/charts/{chartId}/aliases	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - chart publication and dimensions - docs/evidence/C09/handoff.md
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{id}/charts/{chartId}/publication	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - chart publication and dimensions - docs/evidence/C09/handoff.md
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/charts/{chartId}/publish	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - chart publication and dimensions - docs/evidence/C09/handoff.md
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{id}/dimensions	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - chart publication and dimensions - docs/evidence/C09/handoff.md
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/dimensions	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - chart publication and dimensions - docs/evidence/C09/handoff.md
 HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/opening-bridges/{bridgeId}/approve		No literal handler found	Unverified
 HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/periods	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C09/handoff.md
 HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/periods/{periodId}/close		No literal handler found	Unverified
