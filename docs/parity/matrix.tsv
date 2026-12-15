@@ -555,8 +555,8 @@ HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/financial-package-inputs		N
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/general-ledger		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/general-ledger/{batchId}		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/general-ledger/{batchId}/journal		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/general-ledger/import		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/general-ledger/preview		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/general-ledger/import		No literal handler found	CSV parser only - docs/evidence/C09/handoff.md
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/general-ledger/preview		No literal handler found	CSV parser only - docs/evidence/C09/handoff.md
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/general-ledger/reconcile		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/holding-letter/dispatch		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/journal-risk/analyze		No literal handler found	Unverified

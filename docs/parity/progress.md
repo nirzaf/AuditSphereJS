@@ -187,3 +187,8 @@ The [CRM check](../evidence/T053/handoff.md) exercises engagement and firm grant
 - Synced through [cd3b08d](https://github.com/nirzaf/AuditSphereJS/commit/cd3b08dec38a602aaab3d063ee5aea6bd6502353) including C22 firm expenses and trial balance. `202612150025_period_source_acceptance` follows `202612150024_firm_expenses`. C22 retains `202612150026` for the end-of-service work.
 - [C09 verification](../evidence/C09/handoff.md) includes separate importer and reviewer identities, concurrent acceptance, refusal cases and the retained receipt in both Angular builds. The combined inventory has 172 HTTP candidates and 108 route entries. Technical validation, independent source acceptance and mapping approval remain distinct.
 - Codex is continuing the C09 client GL profile and its C12 chart and dimension prerequisites under fieldwork. No migration is required for the parser. The next client accounting migration is planned as `202612150027` after a shared-head check. Client accounting is isolated from C22 firm books.
+
+## 2026-12-15 · C09 GL parser and source refresh
+
+- [External client ledger parser tests](../evidence/C09/handoff.md) pass. The matrix marks only parser evidence on preview and import. No new endpoint or schema change. C22 can continue on `202612150026`.
+- The source advanced to `583595d6e5177eb8818f7283083c1e1c895f937e` while target main was `3ed771cbb9d342369eab2981feb6bff497971e76`. Codex is applying its C06 acceptance policy and Angular contract change before continuing the C09 chart prerequisite.
