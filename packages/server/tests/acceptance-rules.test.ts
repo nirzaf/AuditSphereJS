@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { acceptanceQuestionBanks, acceptanceTemplates } from '../src/modules/commercial/acceptance-questions.js';
 import {
-  answerFor, answerMap, bankFor, evaluate, isAdverse, normalizeBoolean, parseRuleDocument, ruleSetCovers, showDecimal, summarize,
+  answerFor, answerMap, bankFor, evaluate, hasOnlyPendingQuestionPolicyBlockers, isAdverse, normalizeBoolean, parseRuleDocument, ruleSetCovers, showDecimal, summarize,
   type ChecklistAnswer, type ChecklistClearance, type ChecklistItem,
 } from '../src/modules/commercial/acceptance-rules.js';
 import { Decimal6 } from '../src/platform/decimal6.js';
@@ -79,6 +79,24 @@ describe('client acceptance rules', () => {
     expect(evaluate(rv, answerMap(favourable(rv)), [], attached).map(b => b.kind)).toEqual(['question-policy-pending']);
     expect(isAdverse(ce.find(q => q.code === 'CE-093')!, answer('CE-093', 'No'))).toBe(false);
     expect(evaluate(ce, answerMap(favourable(ce)), [])).toHaveLength(21);
+  });
+
+  it('reserves a pending workbook policy for the Partner without overriding any other blocker or Red', () => {
+    const answers = favourable(rv);
+    const pending = evaluate(rv, answerMap(answers), [], attached);
+    expect(hasOnlyPendingQuestionPolicyBlockers(pending)).toBe(true);
+    expect(hasOnlyPendingQuestionPolicyBlockers([])).toBe(false);
+    expect(hasOnlyPendingQuestionPolicyBlockers(evaluate(rv, answerMap(answers), []))).toBe(false);
+    expect(hasOnlyPendingQuestionPolicyBlockers(evaluate(rv, answerMap(answers), [
+      { area: 'AML', status: 'PENDING', evidenceReference: null, clearedAt: null },
+    ], attached))).toBe(false);
+    const green = rules(rv, [['0', '1', 'RED'], ['2', '3', 'AMBER'], ['4', '1000', 'GREEN']]);
+    const summary = summarize(rv, items(rv, answers), [], green, '1');
+    expect(summary.score).not.toBeNull();
+    expect(summary.status).toBe('AMBER');
+    expect(summary.reasons.join(' ')).toContain('RV-016 still needs a firm questionnaire-policy decision');
+    const red = answers.map(a => a.code === 'RV-023' ? answer(a.code, 'No') : a);
+    expect(summarize(rv, items(rv, red), pending, green, '1').status).toBe('RED');
   });
 
   it('needs a cleared review of the area, with evidence, recorded at or after an adverse answer', () => {

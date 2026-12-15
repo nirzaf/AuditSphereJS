@@ -112,6 +112,11 @@ export function evaluate(
   return blockers;
 }
 
+// Only an authorized Partner decision may resolve this hold. Never infer readiness from an empty list.
+export function hasOnlyPendingQuestionPolicyBlockers(blockers: readonly AcceptanceBlocker[]): boolean {
+  return blockers.length > 0 && blockers.every(x => x.kind === 'question-policy-pending');
+}
+
 /**
  * Evaluates only against an approved firm rule revision. An absent, incomplete or non-covering rule
  * set is Amber; unanswered questions never contribute points and can never turn a score Green.
@@ -176,8 +181,11 @@ export function summarize(
   if (missingEvidence.length > 0) reasons.push(`${missingEvidence.length} required evidence reference(s) are missing.`);
   const unresolved = blockers.filter(x => x.kind === 'adverse-uncleared' || x.kind === 'clearance-open');
   if (unresolved.length > 0) reasons.push(`${unresolved.length} adverse-answer or specialist-clearance item(s) remain unresolved.`);
-  const pending = blockers.filter(x => x.kind === 'question-policy-pending').length;
-  if (pending) reasons.push(`${pending} question(s) still need a firm decision on their questionnaire requirement.`);
+  const pending = questions.filter(q => q.questionRequirement === 'PENDING_DECISION').map(q => q.code).sort(ordinal);
+  if (pending.length) {
+    if (status !== 'RED') status = 'AMBER';
+    reasons.push(pending.join(', ') + ' still needs a firm questionnaire-policy decision; an authorized Partner decision is required before progression.');
+  }
   if (status === 'AMBER' && !reasons.some(x => x.includes('Partner review'))) reasons.push('Partner decision is required before progression.');
   return { status, score, ruleSetVersion, ruleSetRevisionId, reasons, risks, unansweredQuestions: unanswered, missingEvidence };
 }

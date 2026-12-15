@@ -304,8 +304,8 @@ HTTP	api/ui/clients	POST	/api/ui/clients/{id}/acceptance/reviews/{reviewId}	modu
 HTTP	api/ui/clients	GET	/api/ui/clients/{id}/annual-engagement/{sourceEngagementId}		No literal handler found	Unverified
 HTTP	api/ui/clients	PUT	/api/ui/clients/{id}/archive-state	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/clients	GET	/api/ui/clients/{id}/assessment	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-assessment-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
-HTTP	api/ui/clients	POST	/api/ui/clients/{id}/assessment/commands	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-assessment-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
-HTTP	api/ui/clients	POST	/api/ui/clients/{id}/assessment/preview	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-assessment-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
+HTTP	api/ui/clients	POST	/api/ui/clients/{id}/assessment/commands	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-assessment-ui.integration.ts	Partial - RV-016 Partner decision - docs/evidence/C06/handoff.md
+HTTP	api/ui/clients	POST	/api/ui/clients/{id}/assessment/preview	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-assessment-ui.integration.ts	Partial - RV-016 Partner decision - docs/evidence/C06/handoff.md
 HTTP	api/ui/clients	GET	/api/ui/clients/{id}/assessment/receipts/{requestId}	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-assessment-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
 HTTP	api/ui/clients	GET	/api/ui/clients/{id}/contact-creation	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/clients	POST	/api/ui/clients/{id}/contact-creation	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified

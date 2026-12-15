@@ -13,14 +13,14 @@ import { PostgreSqlContainer } from '@testcontainers/postgresql';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
-test('reviewed client assessment actions publish receipts and the assessment workspace follows the source', { timeout: 180_000 }, async () => {
-  const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_client_assessment').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
+test('reviewed client assessment actions publish receipts and the assessment workspace follows the source', { timeout: process.platform === 'win32' ? 420_000 : 180_000 }, async () => {
+  const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_client_assessment').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).withStartupTimeout(process.platform === 'win32' ? 240_000 : 120_000).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
   try {
     const uri = container.getConnectionUri();
     const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-client-assessment-token', AUTH_PROVIDER: 'development' };
-    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 45_000, stdio: 'pipe' });
+    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
     const { db, fixtureUser, acceptanceQuestionBanks, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
@@ -176,7 +176,7 @@ test('reviewed client assessment actions publish receipts and the assessment wor
     await failure(await preview({ requestId: randomUUID(), fields: decision }), 403, 'scope.denied');
     await grant('RISK_PARTNER_CLEAR', client);
     const blocked = await failure(await preview({ requestId: randomUUID(), fields: decision }), 400, 'gate.blocked');
-    assert.equal(blocked.message, 'Resolve the checklist blockers before acceptance.');
+    assert.equal(blocked.message, 'Resolve required evidence and specialist blockers before acceptance.');
     const upload = questionUpload(origin, client, cookie, jar.get('XSRF-TOKEN')!);
     const attachment = await upload('CE-001');
     assert.equal(attachment.status, 200, await attachment.text());
@@ -206,6 +206,26 @@ test('reviewed client assessment actions publish receipts and the assessment wor
     assert.deepEqual([renewal.checklist.generation, renewal.checklist.path, renewal.selectedDecision], ['2', 'CONTINUANCE', null]);
     const earlier = await workspace(`?decisionId=${accepted}`);
     assert.deepEqual([earlier.historical, earlier.selectedDecision.id, earlier.checklist.canEdit, earlier.checklist.canStartContinuance], [true, accepted, false, false]);
+
+    // RV-016 alone can go to the Partner. Missing evidence must still stop preview.
+    const annual = { ...decision, generation: '2', rationale: 'Partner reviewed the outstanding RV-016 policy.' };
+    await failure(await preview({ requestId: randomUUID(), fields: annual }), 400, 'gate.blocked');
+    await db.acceptanceQuestionEvidence.createMany({
+      data: acceptanceQuestionBanks.RV.filter(q => q.requiresEvidence)
+        .map(q => ({ ...prerequisiteEvidence(firmId, client, fixtureUser, q.code), bank: 'RV', generation: 2n })),
+    });
+    const amber = (await workspace()).checklist;
+    assert.equal(amber.ready, false);
+    assert.equal(amber.evaluation.status, 'AMBER');
+    assert.match(amber.evaluation.reasons.join(' '), /RV-016 still needs a firm questionnaire-policy decision/);
+    assert.deepEqual(amber.blockers.map((b: { kind: string }) => b.kind), ['question-policy-pending']);
+    const acceptance = await reviewed(annual);
+    assert.equal(acceptance.preview.before.ready, false);
+    assert.equal(acceptance.receipt.generation, '2');
+    const retained = await workspace();
+    assert.equal(retained.selectedDecision.id, acceptance.receipt.resourceId);
+    assert.equal(retained.selectedDecision.decision, 'Accepted');
+    assert.equal(retained.checklist.canDecide, false);
 
     // Losing the read grant closes the workspace and the route.
     await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: 'ENGAGEMENT_READ' }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });

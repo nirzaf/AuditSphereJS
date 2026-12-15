@@ -4,7 +4,7 @@ import { db } from '../../platform/db.js';
 import type { Capability } from '../../platform/authorization.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
-import { normalizeBoolean } from './acceptance-rules.js';
+import { hasOnlyPendingQuestionPolicyBlockers, normalizeBoolean } from './acceptance-rules.js';
 import {
   ACCEPTED_DECISIONS, MAX_ACCEPTANCE_COUNTER, acceptanceAuthorityFor, acceptanceStaffActive, checklistView, hasCurrentContinuance, loadChecklist,
   recordAnswerLocked, recordDecisionLocked, recordReviewLocked, requestReviewLocked, startContinuanceLocked,
@@ -228,8 +228,9 @@ async function build(tx: Tx, actor: StaffSessionActor, clientId: string, request
     review = await tx.clientAcceptanceClearance.findFirst({
       where: { firmId: actor.firmId, clientId, engagementId: null, area: f.area!, status: { not: 'CLEARED' } }, orderBy: { id: 'asc' } });
   const accepting = f.kind === 'DECISION' && ACCEPTED_DECISIONS.includes(f.decision ?? '');
-  if (accepting && !checklist.ready) throw failure('gate.blocked', 'Resolve the checklist blockers before acceptance.');
   if (accepting && checklist.evaluation.status === 'RED') throw failure('gate.blocked', 'Red evaluation status stops progression.');
+  if (accepting && !checklist.ready && !hasOnlyPendingQuestionPolicyBlockers(checklist.blockers))
+    throw failure('gate.blocked', 'Resolve required evidence and specialist blockers before acceptance.');
   if (f.kind === 'CONTINUANCE') {
     const accepted = await tx.clientAcceptanceDecision.count({ where: { firmId: actor.firmId, clientId, generation: { lte: generation },
       decision: { in: ACCEPTED_DECISIONS }, ...(f.serviceRoute !== null ? { serviceRoute: f.serviceRoute } : {}) } });

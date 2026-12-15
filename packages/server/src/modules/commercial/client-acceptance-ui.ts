@@ -8,7 +8,7 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { acceptanceQuestionBanks, type AcceptanceQuestion } from './acceptance-questions.js';
 import {
-  answerMap, bankFor, evaluate, isAdverse, normalizeBoolean, parseRuleDocument, ruleSetCovers, summarize,
+  answerMap, bankFor, evaluate, hasOnlyPendingQuestionPolicyBlockers, isAdverse, normalizeBoolean, parseRuleDocument, ruleSetCovers, summarize,
   type AcceptanceBlocker, type AcceptancePath, type AnswerState, type ChecklistAnswer, type ChecklistItem, type EvaluationSummary,
   type ScoringRuleDocument,
 } from './acceptance-rules.js';
@@ -604,7 +604,7 @@ export async function recordDecisionLocked(tx: Prisma.TransactionClient, actor: 
   const accepting = decision === 'Accepted' || decision === 'AcceptedWithConditions';
   if (accepting && checklist.evaluation.status === 'RED')
     throw new UiError(400, 'gate.blocked', 'Red evaluation status stops progression. Record a non-acceptance decision or complete a new reviewed evaluation.');
-  if (accepting && !checklist.ready) {
+  if (accepting && !checklist.ready && !hasOnlyPendingQuestionPolicyBlockers(checklist.blockers)) {
     const shown = checklist.blockers.slice(0, 3).map(x => x.message).join(' ');
     const more = checklist.blockers.length > 3 ? ` (+${checklist.blockers.length - 3} more)` : '';
     throw new UiError(400, 'gate.blocked', `Acceptance is blocked by ${checklist.blockers.length} outstanding item(s) on the ` +

@@ -197,3 +197,9 @@ The [CRM check](../evidence/T053/handoff.md) exercises engagement and firm grant
 
 - Done: `GET /api/ui/finance/end-of-service`, the treatment record and confirm commands and the multipart accrual command (`practice/firm-end-of-service.ts`, `practice/firm-end-of-service-input.ts`), with the draft, replay and posting gates in `practice/firm-ledger.ts` and migration `202612150026_firm_end_of_service` (treatment and accrual tables with append-only triggers and the posting guard on `FirmPosting`). Checked by `apps/api/tests/firm-end-of-service-ui.integration.ts` in CI shard 2. Deviations are D-P27.
 - Next: portal finance reads (C24). Codex plans `202612150027` for client accounting, so the next free C22 migration is `202612150028`, after a shared-head check.
+
+## 2026-12-15 · C06 Partner policy decision
+
+- Synced Claude's `dbcd3de` C22 end-of-service changes and migration `202612150026`. Cloud development paused after this commit. Codex now owns C24 portal finance reads and the remaining phases until the owner resumes parallel development. The next migration is `202612150027`.
+- [C06 tests](../evidence/C06/handoff.md) cover the latest source policy at `583595d6`. Amber continues to be visible through preview. The reviewed Partner command succeeded for the sole pending policy after evidence was supplied.
+- [3ed771c CI](https://github.com/nirzaf/AuditSphereJS/actions/runs/49522153138) passed all jobs including publication. GitHub superseded the queued `e96ca29` run when `dbcd3de` arrived. The parser remains included in the combined build.

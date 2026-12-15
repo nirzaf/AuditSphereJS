@@ -44,6 +44,8 @@ function suite(path) {
 function evidence(path, method) {
   if (method === 'POST' && /^\/api\/ui\/engagements\/\{id\}\/general-ledger\/(import|preview)$/.test(path))
     return 'CSV parser only - docs/evidence/C09/handoff.md';
+  if (method === 'POST' && ['/api/ui/clients/{id}/assessment/preview', '/api/ui/clients/{id}/assessment/commands'].includes(path))
+    return 'Partial - RV-016 Partner decision - docs/evidence/C06/handoff.md';
   if (suite(path) === 'client-archive') return 'Partial - docs/evidence/C04/handoff.md';
   if (method === 'POST' && ['/api/ui/clients/{id}/engagement-creation', '/api/ui/engagements/{id}/activation-review'].includes(path))
     return 'Partial - docs/evidence/C07/handoff.md and docs/evidence/T064/handoff.md';
