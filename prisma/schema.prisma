@@ -80,6 +80,8 @@ model Client {
   workspaces              ClientWorkspace[]
   opportunityProposals    OpportunityProposal[]  @relation("OpportunityProposalClient")
   commercialNotifications CommercialNotification[] @relation("CommercialNotificationClient")
+  clientConversions       ClientConversion[]
+  portalIntents           ClientPortalIntent[]
 
   @@unique([firmId, id])
 }
@@ -112,6 +114,7 @@ model ClientContact {
   creation  ClientContactCreation?
   routings  ClientContactRouting[]
   commercialNotifications CommercialNotification[]
+  portalIntents           ClientPortalIntent[]
 
   @@unique([firmId, clientId, id])
 }
@@ -214,6 +217,7 @@ model Engagement {
   creation               EngagementCreation?
   clientAcceptanceClearances ClientAcceptanceClearance[]
   clientAcceptanceDecisions  ClientAcceptanceDecision[]
+  portalIntents              ClientPortalIntent[]
 
   @@unique([firmId, clientId, id])
 }
@@ -286,6 +290,7 @@ model User {
   quotationVersionsAuthored    QuotationVersion[]                 @relation("QuotationVersionAuthor")
   commercialDocumentsAuthored  CommercialDocument[]               @relation("CommercialDocumentAuthor")
   proposalResponsesRecorded    ProposalResponseRecord[]           @relation("ProposalResponseRecorder")
+  clientConversions            ClientConversion[]                 @relation("ClientConversionActor")
   quotationApprovals           QuotationApproval[]                @relation("QuotationApprovalActor")
   quotationApprovalRevocations QuotationApprovalRevocation[]      @relation("QuotationApprovalRevoker")
 
@@ -2431,6 +2436,8 @@ model OpportunityProposal {
   documents         CommercialDocument[]
   notifications     CommercialNotification[]
   responseRecords   ProposalResponseRecord[]
+  clientConversions ClientConversion[]
+  portalIntents     ClientPortalIntent[]
 
   @@unique([firmId, id], map: "OpportunityProposal_firmId_id_key")
   @@unique([firmId, opportunityId, revision], map: "OpportunityProposal_revision_key")
@@ -2586,4 +2593,48 @@ model ProposalResponseRecord {
 
   @@unique([firmId, id], map: "ProposalResponseRecord_firmId_id_key")
   @@unique([firmId, proposalId], map: "ProposalResponseRecord_proposal_key")
+}
+
+/// Source ClientConversion: the immutable receipt of one reviewed accepted-proposal conversion, keyed by
+/// the actor's request (migration 202612150009 trigger: insert-only, naming the proposal's client link).
+model ClientConversion {
+  id              String              @id @db.Uuid
+  firmId          String              @db.Uuid
+  proposalId      String              @unique(map: "ClientConversion_proposal_key") @db.Uuid
+  proposal        OpportunityProposal @relation(fields: [firmId, proposalId], references: [firmId, id], onDelete: Restrict, map: "ClientConversion_proposal_fkey")
+  clientId        String              @db.Uuid
+  client          Client              @relation(fields: [firmId, clientId], references: [firmId, id], onDelete: Restrict, map: "ClientConversion_client_fkey")
+  actorId         String              @db.Uuid
+  actor           User                @relation("ClientConversionActor", fields: [actorId], references: [id], onDelete: Restrict, map: "ClientConversion_actor_fkey")
+  actorGeneration String              @db.VarChar(64)
+  requestId       String              @db.Uuid
+  requestHash     String              @db.Char(64)
+  reviewBasis     String              @db.Char(64)
+  previewJson     String
+  createdAt       DateTime            @db.Timestamptz(6)
+
+  @@unique([firmId, actorId, requestId], map: "ClientConversion_request_key")
+  @@index([firmId, clientId], map: "ClientConversion_client_idx")
+}
+
+/// Source ClientPortalIntent: recorded once per client at conversion for its primary contact. It grants
+/// nothing; professional acceptance and activation come later (migration 202612150009 trigger: retained,
+/// recipient and source immutable).
+model ClientPortalIntent {
+  id                    String              @id @db.Uuid
+  firmId                String              @db.Uuid
+  clientId              String              @db.Uuid
+  client                Client              @relation(fields: [firmId, clientId], references: [firmId, id], onDelete: Restrict, map: "ClientPortalIntent_client_fkey")
+  clientContactId       String              @db.Uuid
+  clientContact         ClientContact       @relation(fields: [firmId, clientId, clientContactId], references: [firmId, clientId, id], onDelete: Restrict, map: "ClientPortalIntent_contact_fkey")
+  recipientEmail        String              @db.VarChar(320)
+  sourceProposalId      String              @db.Uuid
+  sourceProposal        OpportunityProposal @relation(fields: [firmId, sourceProposalId], references: [firmId, id], onDelete: Restrict, map: "ClientPortalIntent_proposal_fkey")
+  state                 String              @default("AWAITING_ACCEPTANCE") @db.VarChar(20)
+  activatedEngagementId String?             @db.Uuid
+  activatedEngagement   Engagement?         @relation(fields: [activatedEngagementId], references: [id], onDelete: Restrict, map: "ClientPortalIntent_engagement_fkey")
+  createdAt             DateTime            @db.Timestamptz(6)
+  updatedAt             DateTime            @db.Timestamptz(6)
+
+  @@unique([firmId, clientId], map: "ClientPortalIntent_client_key")
 }

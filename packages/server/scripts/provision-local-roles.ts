@@ -129,12 +129,13 @@ try {
   await client.query('GRANT SELECT, INSERT ON "FirmCommercialProfile" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT, UPDATE ("active") ON "CommercialApprovalRule" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT, UPDATE ("status", "approvedByUserId", "approvedAt") ON "RateCardVersion" TO auditsphere_api');
-  await client.query('GRANT UPDATE ("stage", "expectedFee", "currency") ON "Opportunity" TO auditsphere_api');
+  await client.query('GRANT UPDATE ("stage", "expectedFee", "currency", "practiceClientId") ON "Opportunity" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT, UPDATE ("status", "fee", "approvedByUserId", "approvedAt", "practiceClientId", "sentAt", "sentOfferSha256", "responseAt", "responseReason", "responseOfferSha256", "respondentName", "respondentEmail", "responseEvidenceReference", "responseChannel") ON "OpportunityProposal" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT, UPDATE ("status", "approvedAt", "validUntil") ON "QuotationVersion" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "QuotationApproval", "QuotationApprovalRevocation" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "CommercialDocument" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "CommercialNotification", "ProposalResponseRecord" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "ClientConversion", "ClientPortalIntent" TO auditsphere_api');
   await client.query('GRANT UPDATE ("name", "email", "contactRole", "phone", "title", "signatoryAuthority", "approvedScope", "validFrom", "validTo", "isActive") ON "ClientContact" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "ClientMaintenanceReceipt" TO auditsphere_api');
   let environment = readFileSync('.env', 'utf8');

@@ -26,6 +26,7 @@ import { clientAssessmentWorkspace, executeAssessmentCommand, lookupAssessmentRe
 import { decideUnlistedServiceRequest, submitUnlistedServiceRequest } from './unlisted-service-requests-ui.js';
 import { createPracticeLead, practiceLeads, qualifyPracticeLead } from './leads-ui.js';
 import { commercialPipeline } from './pipeline-ui.js';
+import { clientConversionState, executeClientConversion, lookupClientConversion, previewClientConversion } from './client-conversion-ui.js';
 import { assignClientRouting, clientRoutings, resolveClientRouting, revokeClientRouting } from './client-routing-ui.js';
 import { contactCreationState, executeContactCreation, lookupContactCreation, previewContactCreation } from './client-contact-creation-ui.js';
 import { engagementCreationState, executeEngagementCreation, lookupEngagementCreation, previewEngagementCreation } from './engagement-creation-ui.js';
@@ -333,6 +334,36 @@ export class WorkspaceUiController {
   async recordProposalResponse(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
     reply.header('cache-control', 'no-store');
     await recordProposalResponse(request.staffActor!, guid(id), body);
+  }
+
+  @Get('proposals/:id/client-conversion')
+  async conversionState(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await clientConversionState(request.staffActor!, guid(id));
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
+  }
+
+  @Post('proposals/:id/client-conversion/preview')
+  @HttpCode(200)
+  async conversionPreview(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return { value: await previewClientConversion(request.staffActor!, guid(id), body) };
+  }
+
+  @Post('proposals/:id/client-conversion')
+  @HttpCode(200)
+  async conversionExecute(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return { value: await executeClientConversion(request.staffActor!, guid(id), body) };
+  }
+
+  @Get('proposals/:id/client-conversion/receipts/:requestId')
+  async conversionReceipt(@Req() request: UiRequest, @Param('id') id: string, @Param('requestId') requestId: string, @Query('requestHash') requestHash: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await lookupClientConversion(request.staffActor!, guid(id), guid(requestId), requestHash);
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
   }
 
   @Get('proposals/:id/quotation')
