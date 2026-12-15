@@ -123,6 +123,12 @@ export {
 } from './modules/practice/firm-ledger.js';
 export type { FirmAccountRequest, JournalDraftRequest, JournalEvidence, JournalLineRequest } from './modules/practice/firm-ledger.js';
 export { readJournalForm } from './modules/practice/firm-ledger-input.js';
+export {
+  FIRM_EXPENSE_CATEGORIES, MAX_EXPENSE_EVIDENCE_BYTES, MAX_EXPENSE_REVIEW_COMMENT_LENGTH, firmBooksWorkspace, firmExpenseCreationHash,
+  lookupFirmExpenseCreation, postFirmExpense, recordFirmExpense, reviewFirmExpense, submitFirmExpense,
+} from './modules/practice/firm-books.js';
+export type { FirmExpenseRequest } from './modules/practice/firm-books.js';
+export { expenseReviewInput, readExpenseForm } from './modules/practice/firm-books-input.js';
 export { approveFinanceProfile, approveInvoice, createFinanceProfileDraft, postInvoice, profileDraftBasis, readFinanceProfile, sendInvoice, submitInvoice } from './modules/practice/billing.js';
 export { WorkspaceUiController } from './modules/commercial/workspace-ui-controller.js';
 export { UiAccountController } from './platform/ui-profile-controller.js';

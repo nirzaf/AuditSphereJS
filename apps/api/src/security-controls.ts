@@ -42,8 +42,8 @@ const UI_PNG_UPLOAD_ROUTE = /^\/api\/ui\/(?:signatures|firm-seal)$/;
 const UI_SIGNED_LETTER_UPLOAD_ROUTE =
   /^\/api\/ui\/proposals\/(?:[0-9a-f-]{36}|:id)\/documents\/(?:[0-9a-f-]{36}|:documentId)\/acceptance\/(?:[0-9a-f-]{36}|:acceptanceId)\/signed-pdf$/i;
 
-/** The firm manual journal with its supporting document (source UiEndpoints.Finance POST /finance/journals, a FileUpload-class route). */
-const UI_FIRM_JOURNAL_UPLOAD_ROUTE = /^\/api\/ui\/finance\/journals$/;
+/** The firm manual journal and the firm expense with their source documents (source POST /finance/journals and POST /finance/books/expenses, FileUpload-class routes). */
+const UI_FIRM_JOURNAL_UPLOAD_ROUTE = /^\/api\/ui\/finance\/(?:journals|books\/expenses)$/;
 
 const UI_QUESTION_UPLOAD_ROUTE =
   /^\/api\/ui\/clients\/(?:[0-9a-f-]{36}|:id)\/acceptance\/answers\/(?:(?:CE|RV)-[0-9]{3}|:code)\/evidence$/i;

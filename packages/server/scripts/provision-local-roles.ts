@@ -29,6 +29,8 @@ try {
   await client.query('GRANT SELECT, INSERT ON "FirmAccount", "FirmPeriod", "FirmJournal", "FirmJournalLine", "FirmPosting", "FirmPostingLine", "LedgerSourceLink", "LedgerPostingReceipt", "PeriodCloseDecision" TO auditsphere_api');
   await client.query('GRANT UPDATE (status, revision, "closedAt") ON "FirmPeriod" TO auditsphere_api');
   await client.query('GRANT UPDATE (status, "approvedByUserId", "approvedAt", "postedAt") ON "FirmJournal" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "FirmExpense" TO auditsphere_api');
+  await client.query('GRANT UPDATE (status, "journalId", "reviewedByUserId", "reviewedAt", "reviewComment", "postingId") ON "FirmExpense" TO auditsphere_api');
   for (const grant of schedulerRoleGrants) await client.query(grant);
   await client.query('GRANT SELECT, INSERT ON "AuditEvent", "EngagementTransition" TO auditsphere_api');
   // API commands create durable operation intent in the same business transaction; workers

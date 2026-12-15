@@ -3164,6 +3164,41 @@ model PeriodCloseDecision {
   @@index([firmId, periodId, decisionKind, decidedAt], map: "PeriodCloseDecision_period_idx")
 }
 
+/// Source FirmExpense: a firm operating expense with its source document, prepared by a finance manager, reviewed by
+/// a different finance reviewer and posted as a balanced EXPENSE journal. The partial unique index on the creation
+/// reference (firmId, preparedByUserId, createRequestId WHERE createRequestId IS NOT NULL) and the retention trigger are
+/// in migration 202612150023.
+model FirmExpense {
+  id                  String    @id @db.Uuid
+  firmId              String    @db.Uuid
+  expenseDate         DateTime  @db.Date
+  category            String
+  payee               String
+  description         String
+  amount              Decimal   @db.Decimal(18, 2)
+  currency            String
+  expenseAccountId    String    @db.Uuid
+  paymentAccountId    String    @db.Uuid
+  evidenceFileName    String
+  evidenceContentType String
+  evidenceContent     Bytes
+  evidenceSha256      String
+  createRequestId     String?   @db.Uuid
+  createRequestHash   String?   @db.VarChar(64)
+  status              String    @default("DRAFT")
+  preparedByUserId    String    @db.Uuid
+  reviewedByUserId    String?   @db.Uuid
+  reviewedAt          DateTime? @db.Timestamptz(6)
+  reviewComment       String?
+  journalId           String?   @db.Uuid
+  postingId           String?   @db.Uuid
+  createdAt           DateTime  @db.Timestamptz(6)
+
+  @@unique([firmId, id], map: "FirmExpense_firmId_id_key")
+  @@index([firmId, expenseDate], map: "FirmExpense_firmId_expenseDate_idx")
+  @@index([firmId, journalId], map: "FirmExpense_journal_idx")
+}
+
 /// Source BillingAccount: one per practice client, in one currency. Append-only.
 model BillingAccount {
   id        String   @id @db.Uuid

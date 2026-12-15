@@ -214,162 +214,229 @@ async function approvedProfileCurrency(client: Tx | typeof db, firmId: string): 
 
 /** Source CreateFirmJournalDraftAsync: a DRAFT journal in an open period, idempotent by its source identity. */
 export async function createFirmJournalDraft(actor: Actor, request: JournalDraftRequest): Promise<string> {
-  const validation = journalError(request);
-  if (validation) throw refusal('ledger.invalid', validation);
-  const periodId = lookupId(request.periodId);
-  const period = await db.firmPeriod.findFirst({ where: { firmId: actor.firmId, id: periodId }, select: { id: true } });
-  if (!period) throw denied();
-  await requireLedger(db, actor, 'MANAGER');
-  if ((await approvedProfileCurrency(db, actor.firmId)) !== request.currency.trim().toUpperCase())
-    throw refusal('gate.blocked', 'An approved finance profile in the journal currency is required.');
-  const sourceKind = upper(request.sourceKind);
-  const sourceKey = request.sourceKey.trim();
-  const purpose = upper(request.postingPurpose);
-  const journalNumber = request.journalNumber.trim();
   try {
-    return await db.$transaction(async tx => {
-      await lockFirm(tx, actor.firmId);
-      const locked = await lockPeriod(tx, actor.firmId, periodId);
-      if (!locked) throw denied();
-      // Re-evaluate current grants after the firm and period locks, before replay or mutation.
-      await requireLedger(tx, actor, 'MANAGER');
-      if (locked.status !== PERIOD_OPEN) throw refusal('gate.blocked', 'A closed period cannot receive a journal draft.');
-      const existingSource = await tx.firmJournal.findFirst({
-        where: { firmId: actor.firmId, sourceKind, sourceKey, sourceRevision: BigInt(request.sourceRevision), postingPurpose: purpose },
-        omit: { supportingEvidenceContent: true },
-      });
-      if (existingSource) {
-        const existingLines = await tx.firmJournalLine.findMany({ where: { firmId: actor.firmId, journalId: existingSource.id } });
-        if (matchesRequest(existingSource, existingLines, { ...request, periodId }, sourceKind, purpose)) return existingSource.id;
-        throw refusal('idempotency.conflict', 'This journal source is already bound to a different saved journal.');
-      }
-      if (await tx.firmJournal.findFirst({ where: { firmId: actor.firmId, journalNumber }, select: { id: true } }))
-        throw refusal('ledger.duplicate', 'Journal or source identity is already used.');
-      const accountIds = [...new Set(request.lines.map(l => l.firmAccountId.toLowerCase()))];
-      const accounts = new Map((await tx.firmAccount.findMany({ where: { firmId: actor.firmId, id: { in: accountIds } } })).map(a => [a.id, a]));
-      if (accounts.size !== accountIds.length) throw refusal('scope.denied', 'A journal account is outside the firm scope.');
-      if ([...accounts.values()].some(a => !a.postingAllowed)) throw refusal('gate.blocked', 'A journal uses an account that is not open for posting.');
-      const accountOf = (line: JournalLineRequest) => accounts.get(line.firmAccountId.toLowerCase())!;
-      if (purpose === 'PARTNER_DRAWING' &&
-          (request.lines.some(l => l.debit.gt(0) && accountOf(l).accountType !== 'EQUITY') ||
-           request.lines.some(l => l.credit.gt(0) && accountOf(l).accountType !== 'ASSET') ||
-           !request.lines.some(l => l.debit.gt(0)) || !request.lines.some(l => l.credit.gt(0))))
-        throw refusal('ledger.drawing-accounts-invalid', 'Partner drawings must debit equity accounts and credit asset accounts such as cash.');
-      const id = uuidv7();
-      const now = new Date();
-      const evidence = request.evidence;
-      await tx.firmJournal.create({ data: {
-        id, firmId: actor.firmId, periodId: locked.id, journalNumber, sourceKind, sourceKey, sourceRevision: BigInt(request.sourceRevision),
-        postingPurpose: purpose, currency: request.currency.trim().toUpperCase(), createdByUserId: actor.userId, createdAt: now,
-        ...(evidence ? {
-          supportingEvidenceFileName: safeEvidenceFileName(evidence.fileName), supportingEvidenceContentType: evidence.contentType.trim(),
-          supportingEvidenceContent: new Uint8Array(evidence.content), supportingEvidenceSha256: sha256(evidence.content),
-          supportingEvidenceUploadedByUserId: actor.userId, supportingEvidenceUploadedAt: now,
-        } : {}),
-      } });
-      await tx.firmJournalLine.createMany({ data: request.lines.map((line, index) => ({
-        id: uuidv7(), firmId: actor.firmId, journalId: id, firmAccountId: line.firmAccountId.toLowerCase(), lineNumber: index + 1,
-        description: line.description.trim(), debit: line.debit, credit: line.credit,
-      })) });
-      return id;
-    });
+    return await db.$transaction(tx => createFirmJournalDraftIn(tx, actor, request));
   } catch (error) {
     if (isUniqueViolation(error)) throw refusal('ledger.duplicate', 'Journal or source identity is already used.');
     throw error;
   }
 }
 
-/** Source ResolveExpenseJournalAsync for the generic path: expense journals move only through the expense workflow. */
-function requireNotExpense(journal: Pick<JournalRow, 'sourceKind'>) {
-  if (journal.sourceKind.toUpperCase() === 'EXPENSE') throw refusal('protected-state.denied', 'Use the firm expense workflow for this journal.');
+/**
+ * The draft command inside a transaction the caller owns, as the source runs it inside the expense transaction. A
+ * unique violation aborts that transaction; the outermost caller turns it into ledger.duplicate.
+ */
+export async function createFirmJournalDraftIn(tx: Tx, actor: Actor, request: JournalDraftRequest): Promise<string> {
+  const validation = journalError(request);
+  if (validation) throw refusal('ledger.invalid', validation);
+  const periodId = lookupId(request.periodId);
+  const period = await tx.firmPeriod.findFirst({ where: { firmId: actor.firmId, id: periodId }, select: { id: true } });
+  if (!period) throw denied();
+  await requireLedger(tx, actor, 'MANAGER');
+  if ((await approvedProfileCurrency(tx, actor.firmId)) !== request.currency.trim().toUpperCase())
+    throw refusal('gate.blocked', 'An approved finance profile in the journal currency is required.');
+  const sourceKind = upper(request.sourceKind);
+  const sourceKey = request.sourceKey.trim();
+  const purpose = upper(request.postingPurpose);
+  const journalNumber = request.journalNumber.trim();
+  await lockFirm(tx, actor.firmId);
+  const locked = await lockPeriod(tx, actor.firmId, periodId);
+  if (!locked) throw denied();
+  // Re-evaluate current grants after the firm and period locks, before replay or mutation.
+  await requireLedger(tx, actor, 'MANAGER');
+  if (locked.status !== PERIOD_OPEN) throw refusal('gate.blocked', 'A closed period cannot receive a journal draft.');
+  const existingSource = await tx.firmJournal.findFirst({
+    where: { firmId: actor.firmId, sourceKind, sourceKey, sourceRevision: BigInt(request.sourceRevision), postingPurpose: purpose },
+    omit: { supportingEvidenceContent: true },
+  });
+  if (existingSource) {
+    const existingLines = await tx.firmJournalLine.findMany({ where: { firmId: actor.firmId, journalId: existingSource.id } });
+    if (matchesRequest(existingSource, existingLines, { ...request, periodId }, sourceKind, purpose)) return existingSource.id;
+    throw refusal('idempotency.conflict', 'This journal source is already bound to a different saved journal.');
+  }
+  if (await tx.firmJournal.findFirst({ where: { firmId: actor.firmId, journalNumber }, select: { id: true } }))
+    throw refusal('ledger.duplicate', 'Journal or source identity is already used.');
+  const accountIds = [...new Set(request.lines.map(l => l.firmAccountId.toLowerCase()))];
+  const accounts = new Map((await tx.firmAccount.findMany({ where: { firmId: actor.firmId, id: { in: accountIds } } })).map(a => [a.id, a]));
+  if (accounts.size !== accountIds.length) throw refusal('scope.denied', 'A journal account is outside the firm scope.');
+  if ([...accounts.values()].some(a => !a.postingAllowed)) throw refusal('gate.blocked', 'A journal uses an account that is not open for posting.');
+  const accountOf = (line: JournalLineRequest) => accounts.get(line.firmAccountId.toLowerCase())!;
+  if (purpose === 'PARTNER_DRAWING' &&
+      (request.lines.some(l => l.debit.gt(0) && accountOf(l).accountType !== 'EQUITY') ||
+       request.lines.some(l => l.credit.gt(0) && accountOf(l).accountType !== 'ASSET') ||
+       !request.lines.some(l => l.debit.gt(0)) || !request.lines.some(l => l.credit.gt(0))))
+    throw refusal('ledger.drawing-accounts-invalid', 'Partner drawings must debit equity accounts and credit asset accounts such as cash.');
+  const id = uuidv7();
+  const now = new Date();
+  const evidence = request.evidence;
+  await tx.firmJournal.create({ data: {
+    id, firmId: actor.firmId, periodId: locked.id, journalNumber, sourceKind, sourceKey, sourceRevision: BigInt(request.sourceRevision),
+    postingPurpose: purpose, currency: request.currency.trim().toUpperCase(), createdByUserId: actor.userId, createdAt: now,
+    ...(evidence ? {
+      supportingEvidenceFileName: safeEvidenceFileName(evidence.fileName), supportingEvidenceContentType: evidence.contentType.trim(),
+      supportingEvidenceContent: new Uint8Array(evidence.content), supportingEvidenceSha256: sha256(evidence.content),
+      supportingEvidenceUploadedByUserId: actor.userId, supportingEvidenceUploadedAt: now,
+    } : {}),
+  } });
+  await tx.firmJournalLine.createMany({ data: request.lines.map((line, index) => ({
+    id: uuidv7(), firmId: actor.firmId, journalId: id, firmAccountId: line.firmAccountId.toLowerCase(), lineNumber: index + 1,
+    description: line.description.trim(), debit: line.debit, credit: line.credit,
+  })) });
+  return id;
 }
 
-async function transitionJournal(actor: Actor, journalIdInput: string, expected: readonly string[], next: string,
-  role: 'MANAGER' | 'REVIEWER', forbidPreparer: boolean): Promise<void> {
-  const journalId = lookupId(journalIdInput);
-  const journal = await db.firmJournal.findFirst({ where: { firmId: actor.firmId, id: journalId }, select: { periodId: true } });
-  if (!journal) throw denied();
-  await requireLedger(db, actor, role);
-  await db.$transaction(async tx => {
-    await lockFirm(tx, actor.firmId);
-    const period = await lockPeriod(tx, actor.firmId, journal.periodId);
-    const locked = await lockJournal(tx, actor.firmId, journalId);
-    if (!period || !locked) throw denied();
-    await requireLedger(tx, actor, role);
-    requireNotExpense(locked);
-    if (locked.status === next) return;
-    if (period.status !== PERIOD_OPEN || !expected.includes(locked.status))
-      throw refusal('protected-state.denied', 'The journal or period is not in the required state.');
-    if (forbidPreparer && locked.createdByUserId === actor.userId)
-      throw refusal('protected-state.denied', 'Journal preparers cannot approve their own journal.');
-    const lines = await tx.firmJournalLine.findMany({ where: { firmId: actor.firmId, journalId } });
-    const balance = balanceError(lines);
-    if (balance) throw refusal('ledger.unbalanced', balance);
-    const changed = await tx.firmJournal.updateMany({
-      where: { firmId: actor.firmId, id: journalId, status: { in: [...expected] } },
-      data: next === JOURNAL_APPROVED ? { status: next, approvedByUserId: actor.userId, approvedAt: new Date() } : { status: next },
-    });
-    if (changed.count !== 1) throw refusal('ledger.conflict', 'The journal state changed; reload the journal.');
+const EXPENSE_STATUS_FOR_JOURNAL: Record<string, string> = {
+  [JOURNAL_DRAFT]: 'DRAFT', [JOURNAL_REVIEW_REQUIRED]: 'SUBMITTED', [JOURNAL_APPROVED]: 'APPROVED', [JOURNAL_POSTED]: 'POSTED',
+};
+type ExpenseBinding = { id: string; expenseDate: Date; status: string; currency: string; expenseAccountId: string; paymentAccountId: string;
+  amount: Prisma.Decimal; preparedByUserId: string; reviewedByUserId: string | null; reviewedAt: Date | null; postingId: string | null };
+type PeriodRow = NonNullable<Awaited<ReturnType<typeof lockPeriod>>>;
+
+/**
+ * Source ResolveExpenseJournalAsync. Without an expense, a journal that is an EXPENSE source or that an expense links
+ * moves only through the firm expense workflow. With one, the locked journal must be that expense's only journal, in
+ * the matching state, period and currency, with exactly its two lines, and, once approved, approved by the expense's
+ * independent reviewer.
+ */
+async function resolveExpenseJournal(tx: Tx, journal: JournalRow, period: PeriodRow, expenseId: string | null): Promise<ExpenseBinding | null> {
+  const links: ExpenseBinding[] = await tx.firmExpense.findMany({
+    where: { firmId: journal.firmId, journalId: journal.id }, take: 2,
+    select: { id: true, expenseDate: true, status: true, currency: true, expenseAccountId: true, paymentAccountId: true, amount: true,
+      preparedByUserId: true, reviewedByUserId: true, reviewedAt: true, postingId: true },
   });
+  if (expenseId === null) {
+    if (journal.sourceKind.toUpperCase() === 'EXPENSE' || links.length > 0)
+      throw refusal('protected-state.denied', 'Use the firm expense workflow for this journal.');
+    return null;
+  }
+  const binding = links.length === 1 ? links[0]! : null;
+  if (!binding || binding.id !== expenseId || binding.status !== EXPENSE_STATUS_FOR_JOURNAL[journal.status] ||
+      journal.sourceKind !== 'EXPENSE' || journal.sourceKey !== binding.id || journal.sourceRevision !== 1n ||
+      journal.periodId !== period.id || journal.currency !== binding.currency ||
+      binding.expenseDate.toISOString().slice(0, 7) !== period.periodCode)
+    throw refusal('protected-state.denied', 'The journal does not match the retained expense source and state.');
+  if ((binding.status === 'APPROVED' || binding.status === 'POSTED') &&
+      (binding.reviewedByUserId === null || binding.reviewedByUserId === binding.preparedByUserId ||
+       binding.reviewedByUserId === journal.createdByUserId || binding.reviewedByUserId !== journal.approvedByUserId ||
+       binding.reviewedAt === null || journal.approvedAt === null))
+    throw refusal('protected-state.denied', 'The journal does not match the independent expense review.');
+  const lines = await tx.firmJournalLine.findMany({ where: { firmId: journal.firmId, journalId: journal.id }, take: 3 });
+  if (lines.length !== 2 ||
+      !lines.some(l => l.firmAccountId === binding.expenseAccountId && l.debit.equals(binding.amount) && l.credit.isZero()) ||
+      !lines.some(l => l.firmAccountId === binding.paymentAccountId && l.debit.isZero() && l.credit.equals(binding.amount)))
+    throw refusal('protected-state.denied', 'The journal lines do not match the retained expense.');
+  return binding;
+}
+
+type TransitionRule = { expected: readonly string[]; next: string; role: 'MANAGER' | 'REVIEWER'; forbidPreparer: boolean; validateBalanced: boolean };
+const SUBMIT: TransitionRule = { expected: [JOURNAL_DRAFT], next: JOURNAL_REVIEW_REQUIRED, role: 'MANAGER', forbidPreparer: false, validateBalanced: true };
+const APPROVE: TransitionRule = { expected: [JOURNAL_REVIEW_REQUIRED], next: JOURNAL_APPROVED, role: 'REVIEWER', forbidPreparer: true, validateBalanced: true };
+const CANCEL: TransitionRule = { expected: [JOURNAL_REVIEW_REQUIRED, JOURNAL_APPROVED], next: JOURNAL_CANCELLED, role: 'REVIEWER', forbidPreparer: false, validateBalanced: false };
+
+/** Source TransitionJournalAsync, inside the caller's transaction. */
+async function transitionJournalIn(tx: Tx, actor: Actor, journalIdInput: string, rule: TransitionRule, expenseId: string | null): Promise<void> {
+  const journalId = lookupId(journalIdInput);
+  const journal = await tx.firmJournal.findFirst({ where: { firmId: actor.firmId, id: journalId }, select: { periodId: true } });
+  if (!journal) throw denied();
+  await requireLedger(tx, actor, rule.role);
+  await lockFirm(tx, actor.firmId);
+  const period = await lockPeriod(tx, actor.firmId, journal.periodId);
+  const locked = await lockJournal(tx, actor.firmId, journalId);
+  if (!period || !locked) throw denied();
+  // Re-evaluate current grants after all mutation locks, including replay.
+  await requireLedger(tx, actor, rule.role);
+  const binding = await resolveExpenseJournal(tx, locked, period, expenseId);
+  if (locked.status === rule.next && binding === null) return;
+  if (period.status !== PERIOD_OPEN || !rule.expected.includes(locked.status))
+    throw refusal('protected-state.denied', 'The journal or period is not in the required state.');
+  if (rule.forbidPreparer && locked.createdByUserId === actor.userId)
+    throw refusal('protected-state.denied', 'Journal preparers cannot approve their own journal.');
+  if (rule.validateBalanced) {
+    const balance = balanceError(await tx.firmJournalLine.findMany({ where: { firmId: actor.firmId, journalId } }));
+    if (balance) throw refusal('ledger.unbalanced', balance);
+  }
+  const changed = await tx.firmJournal.updateMany({
+    where: { firmId: actor.firmId, id: journalId, status: { in: [...rule.expected] } },
+    data: rule.next === JOURNAL_APPROVED ? { status: rule.next, approvedByUserId: actor.userId, approvedAt: new Date() } : { status: rule.next },
+  });
+  if (changed.count !== 1) throw refusal('ledger.conflict', 'The journal state changed; reload the journal.');
 }
 
 /** Source SubmitFirmJournalAsync: a finance manager sends a balanced draft for review. */
 export const submitFirmJournal = (actor: Actor, journalId: string) =>
-  transitionJournal(actor, journalId, [JOURNAL_DRAFT], JOURNAL_REVIEW_REQUIRED, 'MANAGER', false);
+  db.$transaction(tx => transitionJournalIn(tx, actor, journalId, SUBMIT, null));
 
 /** Source ApproveFirmJournalAsync: a finance reviewer other than the preparer approves a balanced journal. */
 export const approveFirmJournal = (actor: Actor, journalId: string) =>
-  transitionJournal(actor, journalId, [JOURNAL_REVIEW_REQUIRED], JOURNAL_APPROVED, 'REVIEWER', true);
+  db.$transaction(tx => transitionJournalIn(tx, actor, journalId, APPROVE, null));
+
+/** Source SubmitExpenseJournalAsync, ApproveExpenseJournalAsync and CancelExpenseJournalAsync: only inside the expense transaction. */
+export const submitExpenseJournalIn = (tx: Tx, actor: Actor, expenseId: string, journalId: string) =>
+  transitionJournalIn(tx, actor, journalId, SUBMIT, expenseId);
+export const approveExpenseJournalIn = (tx: Tx, actor: Actor, expenseId: string, journalId: string) =>
+  transitionJournalIn(tx, actor, journalId, APPROVE, expenseId);
+export const cancelExpenseJournalIn = (tx: Tx, actor: Actor, expenseId: string, journalId: string) =>
+  transitionJournalIn(tx, actor, journalId, CANCEL, expenseId);
 
 const sourceRequestKey = (journal: Pick<JournalRow, 'sourceKind' | 'sourceKey' | 'sourceRevision' | 'postingPurpose'>) =>
   `${journal.sourceKind}:${journal.sourceKey}:${journal.sourceRevision}:${journal.postingPurpose}`;
 
 /** Source PostFirmJournalAsync: copies an approved, balanced journal into an immutable posting; replays return it. */
 export async function postFirmJournal(actor: Actor, journalIdInput: string): Promise<string> {
-  const journalId = lookupId(journalIdInput);
-  const journal = await db.firmJournal.findFirst({ where: { firmId: actor.firmId, id: journalId }, select: { periodId: true } });
-  if (!journal) throw denied();
-  await requireLedger(db, actor, 'MANAGER');
   try {
-    return await db.$transaction(async tx => {
-      await lockFirm(tx, actor.firmId);
-      const period = await lockPeriod(tx, actor.firmId, journal.periodId);
-      const locked = await lockJournal(tx, actor.firmId, journalId);
-      if (!period || !locked) throw denied();
-      await requireLedger(tx, actor, 'MANAGER');
-      requireNotExpense(locked);
-      if (locked.status === JOURNAL_POSTED) {
-        const existing = await tx.firmPosting.findFirst({ where: { firmId: actor.firmId, journalId }, select: { id: true } });
-        if (!existing) throw refusal('protected-state.denied', 'The retained posting does not match the journal source.');
-        return existing.id;
-      }
-      if (period.status !== PERIOD_OPEN) throw refusal('gate.blocked', 'The fiscal period is closed.');
-      if (locked.status !== JOURNAL_APPROVED) throw refusal('protected-state.denied', 'Only an approved journal can be posted.');
-      if ((await approvedProfileCurrency(tx, actor.firmId)) !== locked.currency.toUpperCase())
-        throw refusal('gate.blocked', 'An approved finance profile in the journal currency is required.');
-      const lines = await tx.firmJournalLine.findMany({ where: { firmId: actor.firmId, journalId }, orderBy: { lineNumber: 'asc' } });
-      const balance = balanceError(lines);
-      if (balance) throw refusal('ledger.unbalanced', balance);
-      const source = { firmId: actor.firmId, sourceKind: locked.sourceKind, sourceKey: locked.sourceKey, sourceRevision: locked.sourceRevision, postingPurpose: locked.postingPurpose };
-      if (await tx.ledgerSourceLink.findFirst({ where: source, select: { id: true } }))
-        throw refusal('ledger.duplicate', 'The source identity already has a posting.');
-      const postingId = uuidv7();
-      const postedAt = new Date();
-      await tx.firmPosting.create({ data: { id: postingId, firmId: actor.firmId, periodId: period.id, journalId, currency: locked.currency, postedByUserId: actor.userId, postedAt } });
-      await tx.firmPostingLine.createMany({ data: lines.map((line, index) => ({
-        id: uuidv7(), firmId: actor.firmId, postingId, firmAccountId: line.firmAccountId, lineNumber: index + 1, debit: line.debit, credit: line.credit,
-      })) });
-      await tx.ledgerSourceLink.create({ data: { id: uuidv7(), ...source, postingId, createdAt: postedAt } });
-      const requestKey = sourceRequestKey(locked);
-      await tx.ledgerPostingReceipt.create({ data: { id: uuidv7(), firmId: actor.firmId, postingId, requestKey, requestDigest: sha256(requestKey), createdAt: postedAt } });
-      const updated = await tx.firmJournal.updateMany({ where: { firmId: actor.firmId, id: journalId, status: JOURNAL_APPROVED }, data: { status: JOURNAL_POSTED, postedAt } });
-      if (updated.count !== 1) throw refusal('ledger.conflict', 'The journal state changed; reload the journal.');
-      return postingId;
-    });
+    return await db.$transaction(tx => postJournalIn(tx, actor, journalIdInput, null));
   } catch (error) {
     if (isUniqueViolation(error)) throw refusal('ledger.conflict', 'The posting identity changed; reload the journal.');
     throw error;
   }
+}
+
+/** Source PostExpenseJournalAsync: only inside the expense transaction. */
+export const postExpenseJournalIn = (tx: Tx, actor: Actor, expenseId: string, journalId: string) =>
+  postJournalIn(tx, actor, journalId, expenseId);
+
+/** Source PostJournalAsync, inside the caller's transaction. */
+async function postJournalIn(tx: Tx, actor: Actor, journalIdInput: string, expenseId: string | null): Promise<string> {
+  const journalId = lookupId(journalIdInput);
+  const journal = await tx.firmJournal.findFirst({ where: { firmId: actor.firmId, id: journalId }, select: { periodId: true } });
+  if (!journal) throw denied();
+  await requireLedger(tx, actor, 'MANAGER');
+  await lockFirm(tx, actor.firmId);
+  const period = await lockPeriod(tx, actor.firmId, journal.periodId);
+  const locked = await lockJournal(tx, actor.firmId, journalId);
+  if (!period || !locked) throw denied();
+  // Re-evaluate current grants after all mutation locks, including replay.
+  await requireLedger(tx, actor, 'MANAGER');
+  const binding = await resolveExpenseJournal(tx, locked, period, expenseId);
+  const source = { firmId: actor.firmId, sourceKind: locked.sourceKind, sourceKey: locked.sourceKey, sourceRevision: locked.sourceRevision, postingPurpose: locked.postingPurpose };
+  if (locked.status === JOURNAL_POSTED) {
+    const existing = await tx.firmPosting.findFirst({ where: { firmId: actor.firmId, journalId }, select: { id: true, periodId: true, currency: true } });
+    if (!existing || (binding !== null && (binding.postingId !== existing.id || existing.periodId !== period.id || existing.currency !== locked.currency ||
+        !(await tx.ledgerSourceLink.findFirst({ where: { ...source, postingId: existing.id }, select: { id: true } })))))
+      throw refusal('protected-state.denied', 'The retained posting does not match the journal source.');
+    return existing.id;
+  }
+  if (period.status !== PERIOD_OPEN) throw refusal('gate.blocked', 'The fiscal period is closed.');
+  if (locked.status !== JOURNAL_APPROVED) throw refusal('protected-state.denied', 'Only an approved journal can be posted.');
+  if ((await approvedProfileCurrency(tx, actor.firmId)) !== locked.currency.toUpperCase())
+    throw refusal('gate.blocked', 'An approved finance profile in the journal currency is required.');
+  const lines = await tx.firmJournalLine.findMany({ where: { firmId: actor.firmId, journalId }, orderBy: { lineNumber: 'asc' } });
+  const balance = balanceError(lines);
+  if (balance) throw refusal('ledger.unbalanced', balance);
+  if (await tx.ledgerSourceLink.findFirst({ where: source, select: { id: true } }))
+    throw refusal('ledger.duplicate', 'The source identity already has a posting.');
+  const postingId = uuidv7();
+  const postedAt = new Date();
+  await tx.firmPosting.create({ data: { id: postingId, firmId: actor.firmId, periodId: period.id, journalId, currency: locked.currency, postedByUserId: actor.userId, postedAt } });
+  await tx.firmPostingLine.createMany({ data: lines.map((line, index) => ({
+    id: uuidv7(), firmId: actor.firmId, postingId, firmAccountId: line.firmAccountId, lineNumber: index + 1, debit: line.debit, credit: line.credit,
+  })) });
+  await tx.ledgerSourceLink.create({ data: { id: uuidv7(), ...source, postingId, createdAt: postedAt } });
+  const requestKey = sourceRequestKey(locked);
+  await tx.ledgerPostingReceipt.create({ data: { id: uuidv7(), firmId: actor.firmId, postingId, requestKey, requestDigest: sha256(requestKey), createdAt: postedAt } });
+  const updated = await tx.firmJournal.updateMany({ where: { firmId: actor.firmId, id: journalId, status: JOURNAL_APPROVED }, data: { status: JOURNAL_POSTED, postedAt } });
+  if (updated.count !== 1) throw refusal('ledger.conflict', 'The journal state changed; reload the journal.');
+  return postingId;
 }
 
 /** Source ReverseFirmPostingAsync: a reviewer posts the mirror of a posting into an open period, once per posting. */

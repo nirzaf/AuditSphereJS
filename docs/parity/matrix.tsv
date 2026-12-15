@@ -609,12 +609,12 @@ HTTP	api/ui/finance	POST	/api/ui/finance/accounts	modules/practice/finance-ui-co
 HTTP	api/ui/finance	POST	/api/ui/finance/allocation-reversals/{id}/review	modules/practice/finance-ui-controller.ts	Review apps/api/tests/billing-fee-invoices-ui.integration.ts	Partial - docs/evidence/C07/handoff.md
 HTTP	api/ui/finance	POST	/api/ui/finance/allocations/{id}/reversals	modules/practice/finance-ui-controller.ts	Review apps/api/tests/billing-fee-invoices-ui.integration.ts	Partial - docs/evidence/C07/handoff.md
 HTTP	api/ui/finance	POST	/api/ui/finance/billing-accounts/{id}/receipts	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/finance	GET	/api/ui/finance/books		No literal handler found	Unverified
-HTTP	api/ui/finance	POST	/api/ui/finance/books/expenses		No literal handler found	Unverified
-HTTP	api/ui/finance	POST	/api/ui/finance/books/expenses/{id}/post		No literal handler found	Unverified
-HTTP	api/ui/finance	POST	/api/ui/finance/books/expenses/{id}/review		No literal handler found	Unverified
-HTTP	api/ui/finance	POST	/api/ui/finance/books/expenses/{id}/submit		No literal handler found	Unverified
-HTTP	api/ui/finance	GET	/api/ui/finance/books/expenses/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/finance	GET	/api/ui/finance/books	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/books/expenses	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/books/expenses/{id}/post	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/books/expenses/{id}/review	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/books/expenses/{id}/submit	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/finance	GET	/api/ui/finance/books/expenses/receipts/{requestId}	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/finance	GET	/api/ui/finance/books/trial-balance		No literal handler found	Unverified
 HTTP	api/ui/finance	POST	/api/ui/finance/books/trial-balance/export		No literal handler found	Unverified
 HTTP	api/ui/finance	GET	/api/ui/finance/commands/receipts/{requestId}	modules/practice/finance-ui-controller.ts	Review behavior	Unverified

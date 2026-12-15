@@ -19,6 +19,8 @@ import {
 import {
   firmAccountInput, firmPeriodInput, journalActionInput, readJournalForm, reasonInput, reversePostingInput, type JournalUploadRequest,
 } from './firm-ledger-input.js';
+import { firmBooksWorkspace, lookupFirmExpenseCreation, postFirmExpense, recordFirmExpense, reviewFirmExpense, submitFirmExpense } from './firm-books.js';
+import { expenseReviewInput, readExpenseForm } from './firm-books-input.js';
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The source routes declare {id:guid}; any other segment matches no route. */
@@ -374,6 +376,71 @@ export class FinanceUiController {
       const input = reversePostingInput(body);
       return reverseFirmPosting(actor, postingId, input.periodId, input.reason);
     });
+  }
+
+  /** Source GET /finance/books: posting accounts, one page of firm expenses or one exact expense, and what the reader may do. */
+  @Get('finance/books')
+  async books(@Req() request: UiRequest, @Query() query: Record<string, unknown>, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    const page = query['expensePage'];
+    const expenseId = query['expenseId'];
+    // Source binding: int? and Guid? query values; a value that does not bind is a bad request.
+    if ((page !== undefined && (typeof page !== 'string' || !/^[+-]?\d{1,9}$/.test(page.trim()))) ||
+        (expenseId !== undefined && (typeof expenseId !== 'string' || !GUID.test(expenseId))))
+      throw new UiError(400, 'request.invalid', 'The request is invalid.');
+    return read(request, actor, () => firmBooksWorkspace(actor, page === undefined ? 1 : Number(page), expenseId === undefined ? null : expenseId));
+  }
+
+  /** Source POST /finance/books/expenses: a multipart form with the expense fields, its creation reference and the source document. */
+  @Post('finance/books/expenses')
+  @HttpCode(200)
+  async recordExpense(@Req() request: UiRequest & JournalUploadRequest, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    return command(async () => recordFirmExpense(actor, await readExpenseForm(request)));
+  }
+
+  /** Source GET /finance/books/expenses/receipts/{requestId}: whether the preparer's creation reference recorded an expense. */
+  @Get('finance/books/expenses/receipts/:requestId')
+  async expenseReceipt(@Req() request: UiRequest, @Param('requestId') requestId: string, @Query('requestHash') requestHash: unknown,
+    @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    const id = guid(requestId);
+    if (typeof requestHash !== 'string') throw new UiError(400, 'request.invalid', 'The request is invalid.');
+    return read(request, actor, () => lookupFirmExpenseCreation(actor, id, requestHash));
+  }
+
+  @Post('finance/books/expenses/:id/submit')
+  @HttpCode(200)
+  async submitExpense(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    const expenseId = guid(id);
+    return command(async () => { await submitFirmExpense(actor, expenseId); return true; });
+  }
+
+  @Post('finance/books/expenses/:id/review')
+  @HttpCode(200)
+  async reviewExpense(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    const expenseId = guid(id);
+    return command(async () => {
+      const input = expenseReviewInput(body);
+      await reviewFirmExpense(actor, expenseId, input.approve, input.comment);
+      return true;
+    });
+  }
+
+  @Post('finance/books/expenses/:id/post')
+  @HttpCode(200)
+  async postExpense(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    const expenseId = guid(id);
+    return command(() => postFirmExpense(actor, expenseId));
   }
 
   @Get('finance/commands/receipts/:requestId')
