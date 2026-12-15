@@ -1,3 +1,4 @@
+import { mappingReport } from './mapping-workbench.js';
 import { canEditTrialBalance } from './trial-balance-state.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -32,15 +33,41 @@ async function locate(tx: Tx, actor: StaffSessionActor, id: string) {
   return scope;
 }
 
-async function proposals(tx: Tx, actor: StaffSessionActor, datasetId: string) {
-  const { firmId, clientId } = await locate(tx, actor, datasetId);
+async function mappingAccess(tx: Tx, actor: StaffSessionActor, clientId?: string) {
   const permitted = new Set<string>();
   for (const capability of ['FIELDWORK_WRITE', 'FIELDWORK_FINALIZE'] as const) {
     const scope = await readableUiScope(actor, capability, new Date(), clientId, tx);
     for (const engagement of scope?.engagements ?? []) permitted.add(engagement.id);
   }
   const readable = await readableUiScope(actor, 'ENGAGEMENT_READ', new Date(), clientId, tx);
-  const allowed = readable?.engagements.filter(e => permitted.has(e.id)).map(e => e.id) ?? [];
+  return new Map(readable?.engagements.filter(e => permitted.has(e.id)).map(e => [e.id, e]));
+}
+
+export async function mappingRecords(actor: StaffSessionActor) {
+  await requireIntakeSession(db, actor);
+  const access = await mappingAccess(db, actor);
+  if (!access.size) throw denied();
+  const rows = await db.periodMapping.findMany({
+    where: { firmId: actor.firmId, engagementId: { in: [...access.keys()] } },
+    select: { id: true, clientId: true, engagementId: true, generation: true, version: true,
+      review: { select: { mappingId: true } }, decision: { select: { dataset: { select: { period: true } } } } },
+    orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], take: 1000,
+  });
+  const current = await mappingAccess(db, actor);
+  if (!current.size) throw denied();
+  return rows.map(m => {
+    const engagement = current.get(m.engagementId);
+    if (engagement?.clientId !== m.clientId) throw denied();
+    const period = m.decision.dataset.period;
+    return { id: m.id, clientName: engagement.clientName, engagementName: engagement.name,
+      periodStart: period.startDate.toISOString().slice(0, 10), periodEnd: period.endDate.toISOString().slice(0, 10),
+      version: m.version, generation: Number(m.generation) + (m.review ? 1 : 0), hasChart: true, status: m.review ? 'APPROVED' : 'DRAFT' };
+  });
+}
+
+async function proposals(tx: Tx, actor: StaffSessionActor, datasetId: string) {
+  const { firmId, clientId } = await locate(tx, actor, datasetId);
+  const allowed = [...(await mappingAccess(tx, actor, clientId)).keys()];
   const prior = await tx.periodMapping.findFirst({
     where: { firmId, clientId, engagementId: { in: allowed }, decision: { datasetId: { not: datasetId } }, review: { isNot: null } },
     orderBy: [{ review: { reviewedAt: 'desc' } }, { version: 'desc' }, { id: 'asc' }],
@@ -211,7 +238,14 @@ export async function readMappingApproval(actor: StaffSessionActor, id: string) 
   return final.value;
 }
 
-export async function approveMapping(actor: StaffSessionActor, id: string, body: unknown) {
+export async function approveMappingVersion(actor: StaffSessionActor, id: string, body: unknown) {
+  const parsed = z.object({ version: z.number().int().positive() }).safeParse(body);
+  if (!parsed.success) throw new UiError(400, 'mapping.invalid');
+  await approveMapping(actor, id, body, parsed.data.version);
+  return { value: true };
+}
+
+export async function approveMapping(actor: StaffSessionActor, id: string, body: unknown, version?: number) {
   const assent = z.object({ reviewed: z.literal(true), revision: z.string().regex(/^[0-9a-f]{64}$/) }).safeParse(body);
   if (!assent.success) throw stale();
   const { scope } = await approvalView(db, actor, id);
@@ -219,7 +253,7 @@ export async function approveMapping(actor: StaffSessionActor, id: string, body:
     await lockMapping(tx, actor, scope);
     const { value } = await approvalView(tx, actor, id);
     if (actor.userId === value.preparerId || !await hasCapability(tx, actor.userId, 'FIELDWORK_FINALIZE', scope)) throw denied();
-    if (value.revision !== assent.data.revision) throw stale();
+    if (value.revision !== assent.data.revision || version !== undefined && value.version !== version) throw stale();
     if (value.blocker) throw blocked(value.blocker);
     await tx.periodMappingReview.create({ data: { mappingId: id, reviewedByUserId: actor.userId,
       reviewRevision: value.revision, reviewedAt: new Date() } });
@@ -245,7 +279,7 @@ async function draftBase(tx: Tx, actor: StaffSessionActor, id: string) {
   const scope = await mappingScope(tx, actor, id);
   const { firmId, clientId, engagementId } = scope;
   const m = await tx.periodMapping.findFirstOrThrow({ where: { ...scope, id },
-    include: { chart: true, taxonomy: true, decision: { include: { dataset: { select: {
+    include: { chart: true, taxonomy: true, review: true, decision: { include: { dataset: { select: {
       book: true, period: true, normalizedDatasetDigest: true, currency: true,
     } } } }, allocations: { take: 5001, orderBy: [{ sourceAccountCode: 'asc' }, { destinationCode: 'asc' }] } } });
   const { chart, taxonomy, decision } = m;
@@ -288,7 +322,30 @@ async function draftBase(tx: Tx, actor: StaffSessionActor, id: string) {
   const details = { clientId, engagementId, datasetId, baseMappingId: id, baseVersion: m.version,
     inputGeneration: current.inputGeneration, taxonomyVersion: taxonomy.name, chartVersionId: chart.id,
     periodStart: period.startDate.toISOString().slice(0, 10), periodEnd: period.endDate.toISOString().slice(0, 10) };
-  return { base, details, decisionId: m.decisionId, taxonomyId: m.taxonomyId };
+  return { base, details, decisionId: m.decisionId, taxonomyId: m.taxonomyId, chart,
+    generation: Number(m.generation) + (m.review ? 1 : 0), status: m.review ? 'APPROVED' : 'DRAFT' };
+}
+
+export async function mappingWorkbench(actor: StaffSessionActor, id: string) {
+  const { base, details, chart, generation, status } = await draftBase(db, actor, id);
+  const { clientId, engagementId, datasetId, periodStart, periodEnd, baseVersion, taxonomyVersion } = details;
+  const prior = await db.periodMapping.findFirst({
+    where: { firmId: actor.firmId, clientId, engagementId, version: { lt: baseVersion } },
+    orderBy: { version: 'desc' },
+    select: { id: true, version: true, review: { select: { mappingId: true } },
+      allocations: { take: 5001, orderBy: [{ sourceAccountCode: 'asc' }, { destinationCode: 'asc' }] } },
+  });
+  if (base.accounts.length > 20000 || base.allocations.length > 5000 || base.destinations.length > 5000 ||
+    prior && prior.allocations.length > 5000) throw blocked('The mapping exceeds the interactive workbench limit.');
+  const allocations = base.allocations.map(({ sourceAccountCode, destinationCode, statementSection, fraction, rationale }) =>
+    ({ sourceAccountCode, destinationCode, statementSection, fraction, rationale }));
+  const previous = prior?.allocations.map(l => ({ ...l, fraction: l.fraction.toFixed(6) })) ?? null;
+  const report = mappingReport(base.accounts, base.destinations, allocations, previous);
+  await mappingScope(db, actor, id);
+  return { id, status, datasetId, chartLabel: `v${chart.version} · ${chart.sourceScope} · ${chart.status}`,
+    taxonomyVersion, taxonomyScope: 'BASE · base none', periodStart, periodEnd, version: baseVersion, generation,
+    priorMappingId: prior?.id ?? null, priorVersion: prior?.version ?? null, priorStatus: prior ? prior.review ? 'APPROVED' : 'DRAFT' : null,
+    priorAllocationCount: previous?.length ?? 0, ...report, allocations };
 }
 
 export async function mappingEditor(actor: StaffSessionActor, id: string, query: Record<string, unknown>) {

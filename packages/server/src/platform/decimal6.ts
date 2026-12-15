@@ -52,6 +52,11 @@ export class Decimal6 {
   add(other: Decimal6): Decimal6 { return new Decimal6(this.minor + other.minor); }
   subtract(other: Decimal6): Decimal6 { return new Decimal6(this.minor - other.minor); }
   multiply(other: Decimal6): Decimal6 { return new Decimal6(roundHalfEvenDiv(this.minor * other.minor, UNIT)); }
+  /** Keep all twelve fractional places until the complete destination total is known. */
+  static sumProducts(pairs: readonly (readonly [Decimal6, Decimal6])[]): Decimal6 {
+    const product = pairs.reduce((sum, [a, b]) => sum + a.minor * b.minor, 0n);
+    return new Decimal6(roundHalfEvenDiv(product, UNIT));
+  }
   negate(): Decimal6 { return new Decimal6(-this.minor); }
   abs(): Decimal6 { return this.minor < 0n ? this.negate() : this; }
   isZero(): boolean { return this.minor === 0n; }

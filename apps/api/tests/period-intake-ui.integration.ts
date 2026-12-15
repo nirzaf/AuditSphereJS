@@ -534,9 +534,15 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     assert.equal((await write(approvalUrl, { revision: preparerView.revision }, reviewer)).status, 409);
     assert.equal((await write(approvalUrl, { revision: partnerView.revision, reviewed: false }, reviewer)).status, 409);
     const approveDraft = () => write(approvalUrl, { revision: partnerView.revision }, reviewer);
-    const decisions = await Promise.all([approveDraft(), approveDraft()]);
+    const legacy = approvalUrl.replace(/approval$/, 'approve');
+    const approveVersion = (version: number) => write(legacy, { revision: partnerView.revision, version }, reviewer);
+    assert.equal((await approveVersion(0)).status, 400);
+    assert.equal((await approveVersion(2)).status, 409);
+    const decisions = await Promise.all([approveVersion(1), approveDraft()]);
     assert.deepEqual(decisions.map(d => d.status).sort(), [200, 409]);
-    const approved = (await ok(decisions.find(d => d.status === 200)!)).value;
+    const outcome = (await ok(decisions.find(d => d.status === 200)!)).value;
+    const approved = await ok(await read(approvalUrl, reviewer));
+    assert.deepEqual(outcome, decisions[0]!.status === 200 ? true : approved);
     assert.equal(approved.status, 'APPROVED');
     assert.equal(approved.reviewerId, reviewerId);
     assert.deepEqual(await ok(await read(approvalUrl, reviewer)), approved);
@@ -548,6 +554,12 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     assert.equal(proposed.proposals[0].allocations[0].fraction, '1.000000');
     assert.equal((await ok(await read(memoryUrl))).sourceMappingVersionId, null);
     const editorRoot = origin + '/api/ui/accounting/mappings/' + mappingId;
+    const queue = origin + '/api/ui/accounting/mappings';
+    assert.equal((await read(queue + '/' + randomUUID())).status, 403);
+    const firstMapping = await ok(await read(editorRoot));
+    assert.equal(firstMapping.priorMappingId, null);
+    assert.deepEqual(firstMapping.comparison, []);
+    assert.equal(firstMapping.generation, approved.mappingGeneration);
     const editor = await ok(await read(editorRoot + '/editor?page=1&search=Cash'));
     assert.equal(editor.sourceAccountCount, 2);
     assert.equal(editor.filteredCount, 1);
@@ -578,6 +590,21 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     assert.equal(await ok(await read(receiptUrl, reviewer)), null);
     assert.equal((await write(previewUrl, intent)).status, 409);
     assert.equal((await write(draftUrl, { ...confirm, revision: '0'.repeat(64) })).status, 409);
+    const records = await ok(await read(queue, reviewer));
+    assert.deepEqual(records.map((m: { id: string }) => m.id), [receipt.mappingId, mappingId]);
+    assert.equal(records[0].status, 'DRAFT');
+    assert.equal(records[1].status, 'APPROVED');
+    const detail = await ok(await read(queue + '/' + receipt.mappingId, reviewer));
+    assert.equal(detail.priorMappingId, mappingId);
+    assert.equal(detail.priorStatus, 'APPROVED');
+    assert.deepEqual(detail.splits, [{ accountCode: '001', destinationCount: 2, totalFraction: '1.000000' }]);
+    assert.deepEqual(detail.comparison[0], { sourceAccountCode: '001', prior: 'CASH (100.00%)',
+      current: 'CAP (30.00%); CASH (70.00%)', status: 'CHANGED' });
+    assert.equal(detail.comparison[1].status, 'UNCHANGED');
+    assert.deepEqual(detail.impacts, [
+      { destinationCode: 'CAP', statementSection: 'EQUITY', amount: '-6999999999999.999999', sourceCount: 2 },
+      { destinationCode: 'CASH', statementSection: 'ASSETS', amount: '6999999999999.999999', sourceCount: 1 },
+    ]);
     const copy = await ok(await read(editorRoot.replace(mappingId, receipt.mappingId) + '/editor'));
     assert.deepEqual(copy.accounts[0].allocations.map((a: { fraction: string }) => a.fraction), ['0.300000', '0.700000']);
     assert.equal(copy.accounts[1].allocations[0].destinationCode, 'CAP');
@@ -806,6 +833,8 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     } finally { await proofServer.application.close(); }
     assert.equal((await upload('import', csv, review)).status, 403);
     assert.equal((await create('2028')).status, 403);
+    assert.equal((await read(queue)).status, 403);
+    assert.equal((await read(editorRoot)).status, 403);
     assert.equal((await read(receiptUrl)).status, 403);
     assert.equal((await write(draftUrl, confirm)).status, 403);
     assert.equal((await read(nextMemory)).status, 403);

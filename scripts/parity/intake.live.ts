@@ -154,10 +154,13 @@ test('Compare intake and recover a reviewed import in both Angular builds', asyn
     await page.getByRole('button', { name: 'Import reviewed GL file' }).click();
     const response = await submitted;
     expect(response.status()).toBe(200);
-    const { value } = await response.json();
-    if (retainedId) expect(value.importBatchId).toBe(retainedId);
-    retainedId = value.importBatchId;
     await expect(page.getByText(/The exact GL source is sealed and retained/)).toBeVisible();
+    const sealed = page.getByRole('region', { name: 'Exact source preview and receipt' })
+      .locator('dd').filter({ hasText: / · SEALED$/ });
+    await expect(sealed).toHaveText(/^[0-9a-f-]{36} · SEALED$/i);
+    const batchId = (await sealed.innerText()).split(' · ')[0]!;
+    if (retainedId) expect(batchId).toBe(retainedId);
+    retainedId = batchId;
     await page.goto(ledger);
     await page.getByRole('button', { name: 'Inspect ledger ' + retainedId }).click();
     await expect(page.getByText('GL-2027 / 20')).toBeVisible();
@@ -206,6 +209,18 @@ test('Compare intake and recover a reviewed import in both Angular builds', asyn
     await page.evaluate(() => document.fonts.ready.then(() => true));
   }
   await compareLedger('Exact version and applicability', 'mapping-approval');
+  for (const { page } of pages) {
+    await page.goto(`${origin}/ui/app/accounting/mappings`);
+    await expect(page.getByText('2 mapping versions shown · 2 chart-bound')).toBeVisible();
+    await page.getByRole('row').filter({ hasText: 'v2 · gen' }).getByRole('link', { name: 'Open mapping' }).click();
+    await expect(page.getByRole('region', { name: 'Mapping lineage' }).getByRole('link', { name: 'v1' }))
+      .toHaveAttribute('href', new RegExp('/accounting/mappings/' + mapping + '$'));
+    await expect(page.getByRole('region', { name: 'Current and prior allocation comparison' })).toContainText('CAP (30.00%); CASH (70.00%)');
+    await expect(page.getByRole('region', { name: 'Report impact' })).toContainText('EQUITY');
+    await page.evaluate(() => document.fonts.ready.then(() => true));
+  }
+  await compareLedger('Current and prior allocation comparison', 'mapping-comparison');
+  await compareLedger('Report impact', 'mapping-impact');
   for (const { page } of pages) {
     await page.goto(`${origin}/ui/app/accounting/mappings/${mapping}/edit`);
     const edit = page.getByRole('button', { name: 'Edit 001' });

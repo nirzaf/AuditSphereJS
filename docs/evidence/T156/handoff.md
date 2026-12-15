@@ -67,3 +67,7 @@ Angular CLI MCP list_projects and get_best_practices ran against angular.json. B
 ## 2026-12-15 · Split editor
 
 The existing Angular editor ran against the new period mapping API. [C10](../C10/handoff.md) records reference and target source-account captures, keyboard editing, reviewed creation, loss of the response and recovery on reload. This exercise used synthetic data and no external storage.
+
+## 2026-12-15 · Mapping queue and workbench
+
+The two Angular builds opened the second version from the queue and displayed the first approved version as its predecessor. [C10](../C10/handoff.md) includes the comparison and report impact captures. After Chromium lost access to a GL response body on a repeat run, the test now reads the actual sealed receipt ID in each UI, checks replay returns the same ID and opens that exact ledger. Both builds passed on rerun.

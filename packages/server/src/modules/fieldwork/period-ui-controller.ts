@@ -13,7 +13,7 @@ import { ledgerUpload } from './ledger-upload.js';
 import { maxLedgerBytes } from './ledger-csv.js';
 import { ledgerCatalogue, ledgerSource, ledgerJournal } from './ledger-source.js';
 import { readAcceptance, acceptPeriodSource } from './period-acceptance.js';
-import { approveMapping, createPeriodMapping, mappingEditor, mappingMemory, mappingReceipt, previewMapping, readMappingApproval, submitMapping } from './period-mapping.js';
+import { approveMappingVersion, mappingRecords, mappingWorkbench, approveMapping, createPeriodMapping, mappingEditor, mappingMemory, mappingReceipt, previewMapping, readMappingApproval, submitMapping } from './period-mapping.js';
 import { readPeriodSource, exportPeriodSource } from './period-source.js';
 import { createReportingPeriod, periodUpload, periodWorkspace, type IntakeForm } from './period-ui.js';
 
@@ -181,6 +181,22 @@ export class PeriodIntakeController {
   @HttpCode(200)
   acceptLedger(@Req() request: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => acceptPeriodSource(request.staffActor, guid(id), body, 'GL'));
+  }
+
+  @Get('accounting/mappings')
+  mappings(@Req() request: Request, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => mappingRecords(request.staffActor));
+  }
+
+  @Get('accounting/mappings/:id')
+  mapping(@Req() request: Request, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => mappingWorkbench(request.staffActor, guid(id)));
+  }
+
+  @Post('accounting/mappings/:id/approve')
+  @HttpCode(200)
+  approveVersion(@Req() request: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => approveMappingVersion(request.staffActor, guid(id), body));
   }
 
   @Get('accounting/mappings/:id/editor')

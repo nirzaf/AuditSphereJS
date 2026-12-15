@@ -1,3 +1,4 @@
+import { mappingReport } from '../src/modules/fieldwork/mapping-workbench.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { allocationError, editorPage, packageLines, planMapping, reviewedMapping, type MappingBase } from '../src/modules/fieldwork/mapping-plan.js';
@@ -120,4 +121,34 @@ test('C10 creation requires assent to the exact author, proposed changes and ret
   assert.throws(() => reviewedMapping(base, { ...request, intent: changed }), refused(409));
   const blocked = planMapping(base, changed);
   assert.throws(() => reviewedMapping(base, { ...request, intent: changed, revision: blocked.preview.revision }), refused(400));
+});
+
+test('workbench rounds destination totals once while the package assigns the residual on each source', () => {
+  const accounts = [line('01', '0.000001'), line('02', '0.000001')];
+  const allocations = accounts.flatMap(a => ['A', 'B'].map(destinationCode =>
+    ({ ...prior, sourceAccountCode: a.accountCode, destinationCode, fraction: '0.5' })));
+  const report = mappingReport(accounts, destinations, allocations, [prior, { ...prior, sourceAccountCode: '03' }]);
+  assert.deepEqual(report.impacts.map(i => i.amount), ['0.000001', '0.000001']);
+  assert.deepEqual(report.comparison.map(c => c.status), ['CHANGED', 'NEW', 'REMOVED']);
+  assert.deepEqual(packageLines({ ...base, accounts, allocations }).map(l => l.amount),
+    ['0.000000', '0.000001', '0.000000', '0.000001']);
+});
+
+test('workbench suggests only best name-token matches and never allocates a suggestion', () => {
+  const accounts = [line('01', '1', 'Bank/Cash (BANK)'), line('02', '-1', 'Other'), line('03', '0', 'Bank')];
+  const nodes = ['Z', 'F', 'E', 'D', 'C', 'B', 'A'].map(code =>
+    ({ code, name: code === 'A' ? 'Cash' : 'cash-bank', statementSection: 'ASSETS' }));
+  const report = mappingReport(accounts, nodes, [], null);
+  assert.equal(report.unmapped.length, 2);
+  assert.equal(report.suggestions.length, 1);
+  assert.equal(report.suggestions[0]!.state, 'AMBIGUOUS · REVIEW');
+  assert.deepEqual(report.suggestions[0]!.candidates.map(c => c.code), ['B', 'C', 'D', 'E', 'F']);
+  assert.deepEqual(report.impacts, []);
+});
+
+test('workbench labels follow .NET custom format midpoints independently of monetary rounding', () => {
+  const report = mappingReport([line('01', '0.010000')], destinations,
+    [{ ...prior, fraction: '0.999950' }, { ...prior, destinationCode: 'A', fraction: '0.000050' }], []);
+  assert.equal(report.comparison[0]!.current, 'A (0.01%); B (100.00%)');
+  assert.deepEqual(report.impacts.map(i => i.amount), ['0.000000', '0.010000']);
 });
