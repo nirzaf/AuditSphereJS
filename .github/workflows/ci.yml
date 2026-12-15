@@ -47,8 +47,6 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 2
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.5
@@ -57,10 +55,29 @@ jobs:
       - run: bun --bun run build:server
       - run: bun --bun run test:unit
       - run: bun scripts/generate-tb-fixtures.ts --check
+
+  ui:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile --ignore-scripts --no-cache
+      - run: bun --bun run setup:local
       - name: Test affected Angular UI and shared dependencies
         env:
           UI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: bun scripts/ui-affected.ts
+        run: bun scripts/ui-affected.ts ${{ matrix.shard }}
 
   integration:
     name: integration (${{ matrix.shard.id }})
@@ -353,7 +370,7 @@ jobs:
 
   publish-web-assets:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: [static, unit, integration, e2e, image]
+    needs: [static, unit, ui, integration, e2e, image]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

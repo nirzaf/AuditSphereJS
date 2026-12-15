@@ -17,7 +17,7 @@ const section = (name: string) => {
   return workflow.slice(start, next ? next.index : workflow.length);
 };
 
-const expectedJobs = ["static", "unit", "integration", "e2e", "image"];
+const expectedJobs = ["static", "unit", "ui", "integration", "e2e", "image"];
 for (const job of expectedJobs) assert.ok(jobNames.includes(job), `Missing verification job: ${job}`);
 assert.ok(jobNames.includes("publish-web-assets"), "Missing publish-web-assets job");
 const verifyJobs = jobNames.filter((name) => name !== "publish-web-assets");
@@ -37,7 +37,10 @@ for (const name of verifyJobs) {
   );
   const setupLocal = job.indexOf("bun --bun run setup:local");
   const buildServer = job.indexOf("bun --bun run build:server");
-  assert.ok(
+  if (name === "ui") {
+    assert.ok(setupLocal !== -1 && setupLocal < job.indexOf("bun scripts/ui-affected.ts"));
+    assert.doesNotMatch(job, /build:server|db:generate|prisma generate/);
+  } else assert.ok(
     setupLocal !== -1 && buildServer !== -1 && setupLocal < buildServer,
     `${name} must create the ignored local env before Prisma generation`,
   );
@@ -93,7 +96,8 @@ const packageScripts: Record<string, string> = JSON.parse(readFileSync("package.
 assert.match(section("static"), /run: bun --bun run build:server[\s\S]*?run: bun --bun run typecheck:built/);
 assert.equal(packageScripts.typecheck, "bun --bun run build:server && bun --bun run typecheck:built");
 assert.match(packageScripts["typecheck:built"], /tsc -p tsconfig.tests.json --noEmit && tsc -p tsconfig.tools.json --noEmit && bun --bun run --parallel "ng build web" "ng build ui"/);
-assert.match(section("unit"), /run: bun --bun run test:unit[\s\S]*?run: bun scripts\/generate-tb-fixtures\.ts --check[\s\S]*?run: bun scripts\/ui-affected\.ts/);
+assert.match(section("unit"), /run: bun --bun run test:unit[\s\S]*?run: bun scripts\/generate-tb-fixtures\.ts --check/);
+assert.match(section("ui"), /fail-fast: false[\s\S]*?shard: \[1, 2, 3\][\s\S]*?run: bun scripts\/ui-affected\.ts \$\{\{ matrix\.shard \}\}/);
 const integrationCommand = "bun scripts/run-bun-tests.ts --integration ";
 assert.ok(packageScripts["test:integration"].startsWith(integrationCommand));
 const suiteFiles = packageScripts["test:integration"].slice(integrationCommand.length).trim().split(/\s+/);
@@ -190,7 +194,7 @@ assert.match(section("image"), /name: Package verified build\r?\n        if: git
 const publish = section("publish-web-assets");
 assert.match(
   publish,
-  /^    needs: \[static, unit, integration, e2e, image\]\s*$/m,
+  /^    needs: \[static, unit, ui, integration, e2e, image\]\s*$/m,
   "Publication must wait for every verification job",
 );
 assert.match(
