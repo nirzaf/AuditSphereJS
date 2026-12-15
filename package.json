@@ -47,6 +47,7 @@
     "verify:task": "bun scripts/verify-task.mjs",
     "verify:all": "bun --bun run lint && bun --bun run typecheck && bun --bun run test:unit && bun --bun run test:integration && bun --bun run test:e2e",
     "dependencies:check": "bun scripts/dependency-evidence.mjs",
+    "migration:rehearse": "bun scripts/parity/rehearse-upgrade.mjs",
     "migration:inventory": "bun scripts/migration/inventory.mjs && bun scripts/migration/capability-map.mjs",
     "migration:parity": "bun scripts/migration/parity.mjs",
     "migration:differential": "bun scripts/migration/differential.mjs",

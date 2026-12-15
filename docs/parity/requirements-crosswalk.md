@@ -49,9 +49,9 @@
 | SEC-01 | Session identity and authorization coverage | Shared | [L57](../requirements/CURRENT.md#L57) | C01 | AC-06, AC-10, AC-43, AC-44 | [Partial portal checks](../evidence/T020/handoff.md) |
 | SEC-02 | Microsoft 365 and SharePoint boundaries | Shared | [L454](../requirements/CURRENT.md#L454) | C03 | AC-46 | Unverified |
 | SEC-03 | Document privacy and safe handling | Shared | [L499](../requirements/CURRENT.md#L499) | C18 | AC-33, AC-47 | Unverified |
-| OPS-01 | Deployment and configuration | Shared | [L68](../requirements/CURRENT.md#L68) | C26 | AC-49, AC-53 | Unverified |
+| OPS-01 | Deployment and configuration | Shared | [L68](../requirements/CURRENT.md#L68) | C26 | AC-49, AC-53 | [Partial build and role checks](../evidence/C26/handoff.md) |
 | OPS-02 | Proposed operating envelope | Shared | [L68](../requirements/CURRENT.md#L68) | C26 | AC-48 | Unverified |
-| OPS-03 | Backup restore and durable evidence | Shared | [L548](../requirements/CURRENT.md#L548) | C26 | AC-49 | Unverified |
+| OPS-03 | Backup restore and durable evidence | Shared | [L548](../requirements/CURRENT.md#L548) | C26 | AC-49 | [Synthetic PostgreSQL restore only](../evidence/C26/handoff.md) |
 | OPS-04 | Monitoring and support actions | Shared | [L68](../requirements/CURRENT.md#L68) | C26 | AC-48 | Unverified |
 | UX-01 | Usability and accessibility | Shared | [L42](../requirements/CURRENT.md#L42) | C01 | AC-11, AC-47, AC-51 | [Partial checks](progress.md) |
 | WF-01 | Planning & Risk Assessment | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 9 procedures | Unverified |

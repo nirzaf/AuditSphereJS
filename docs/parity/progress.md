@@ -125,3 +125,8 @@ The [CRM check](../evidence/T053/handoff.md) exercises engagement and firm grant
 ## 2026-12-15 · Matrix verification
 
 `bun --bun run parity:check` is part of static CI through lint. It checks both source inventories against the source summary and compares all generated rows to the committed file without rewriting evidence. Three focused tests cover mismatches, duplicate keys, the empty Angular redirect and Windows line endings. The combined affected check passed 215 tests across 42 files. The inventory remains 862 HTTP operations and 108 routes. No status is promoted based on these checks.
+
+## 2026-12-15 · Isolated migration rehearsal
+
+- [57ab41b](https://github.com/nirzaf/AuditSphereJS/actions/runs/49504005400) and [4d52560](https://github.com/nirzaf/AuditSphereJS/actions/runs/49504832989) passed all ten jobs, including the image build and web publication. The latter includes `fbb6f1c` and the static parity check.
+- [Upgrade and restore](../evidence/C26/handoff.md) verified migrations 108 to 111 on PostgreSQL 18.6, replay, grants for four tables and restore of the original synthetic records into a second database. The remaining deployment and .NET migration work stays open.
