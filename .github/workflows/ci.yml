@@ -109,6 +109,7 @@ jobs:
             apps/api/tests/proposal-dispatch-ui.integration.ts
             apps/api/tests/pipeline-ui.integration.ts
             apps/api/tests/client-conversion-ui.integration.ts
+            apps/api/tests/fee-agreements-ui.integration.ts
           id: 2
         - files: |
             tests/identity-mapping.integration.ts

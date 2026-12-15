@@ -82,6 +82,7 @@ model Client {
   commercialNotifications CommercialNotification[] @relation("CommercialNotificationClient")
   clientConversions       ClientConversion[]
   portalIntents           ClientPortalIntent[]
+  feeAgreements           EngagementFeeAgreement[]
 
   @@unique([firmId, id])
 }
@@ -218,6 +219,7 @@ model Engagement {
   clientAcceptanceClearances ClientAcceptanceClearance[]
   clientAcceptanceDecisions  ClientAcceptanceDecision[]
   portalIntents              ClientPortalIntent[]
+  feeAgreements              EngagementFeeAgreement[]
 
   @@unique([firmId, clientId, id])
 }
@@ -291,6 +293,7 @@ model User {
   commercialDocumentsAuthored  CommercialDocument[]               @relation("CommercialDocumentAuthor")
   proposalResponsesRecorded    ProposalResponseRecord[]           @relation("ProposalResponseRecorder")
   clientConversions            ClientConversion[]                 @relation("ClientConversionActor")
+  feeAgreementsCreated         EngagementFeeAgreement[]           @relation("EngagementFeeAgreementCreator")
   quotationApprovals           QuotationApproval[]                @relation("QuotationApprovalActor")
   quotationApprovalRevocations QuotationApprovalRevocation[]      @relation("QuotationApprovalRevoker")
 
@@ -2438,6 +2441,7 @@ model OpportunityProposal {
   responseRecords   ProposalResponseRecord[]
   clientConversions ClientConversion[]
   portalIntents     ClientPortalIntent[]
+  feeAgreements     EngagementFeeAgreement[]
 
   @@unique([firmId, id], map: "OpportunityProposal_firmId_id_key")
   @@unique([firmId, opportunityId, revision], map: "OpportunityProposal_revision_key")
@@ -2473,6 +2477,7 @@ model QuotationVersion {
   approvals            QuotationApproval[]
   documents            CommercialDocument[]
   notifications        CommercialNotification[]
+  feeAgreements        EngagementFeeAgreement[]
 
   @@unique([firmId, id], map: "QuotationVersion_firmId_id_key")
   @@unique([firmId, proposalId, revision], map: "QuotationVersion_revision_key")
@@ -2637,4 +2642,48 @@ model ClientPortalIntent {
   updatedAt             DateTime            @db.Timestamptz(6)
 
   @@unique([firmId, clientId], map: "ClientPortalIntent_client_key")
+}
+
+/// Source EngagementFeeAgreement: one per accepted, converted proposal, carrying the approved quotation's fee
+/// and a 50% advance (migration 202612150010 trigger: the agreed terms are immutable, the engagement links once).
+model EngagementFeeAgreement {
+  id                 String              @id @db.Uuid
+  firmId             String              @db.Uuid
+  proposalId         String              @db.Uuid
+  proposal           OpportunityProposal @relation(fields: [firmId, proposalId], references: [firmId, id], onDelete: Restrict, map: "EngagementFeeAgreement_proposal_fkey")
+  quotationVersionId String              @db.Uuid
+  quotationVersion   QuotationVersion    @relation(fields: [firmId, quotationVersionId], references: [firmId, id], onDelete: Restrict, map: "EngagementFeeAgreement_quotation_fkey")
+  practiceClientId   String              @db.Uuid
+  practiceClient     Client              @relation(fields: [firmId, practiceClientId], references: [firmId, id], onDelete: Restrict, map: "EngagementFeeAgreement_client_fkey")
+  engagementId       String?             @db.Uuid
+  engagement         Engagement?         @relation(fields: [firmId, practiceClientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict, map: "EngagementFeeAgreement_engagement_fkey")
+  currency           String              @db.Char(3)
+  agreedFee          Decimal             @db.Decimal(19, 6)
+  advancePercent     Decimal             @db.Decimal(9, 4)
+  createdByUserId    String              @db.Uuid
+  createdBy          User                @relation("EngagementFeeAgreementCreator", fields: [createdByUserId], references: [id], onDelete: Restrict, map: "EngagementFeeAgreement_creator_fkey")
+  createdAt          DateTime            @db.Timestamptz(6)
+  milestones         FeeMilestone[]
+
+  @@unique([firmId, id], map: "EngagementFeeAgreement_firmId_id_key")
+  @@unique([firmId, proposalId], map: "EngagementFeeAgreement_proposal_key")
+  @@index([firmId, practiceClientId], map: "EngagementFeeAgreement_client_idx")
+}
+
+/// Source FeeMilestone: the ADVANCE and BALANCE amounts of an agreement. Invoices and receipts are recorded by the
+/// billing port; the migration 202612150010 trigger keeps the amount, invoice and receipt immutable once set.
+model FeeMilestone {
+  id          String                 @id @db.Uuid
+  firmId      String                 @db.Uuid
+  agreementId String                 @db.Uuid
+  agreement   EngagementFeeAgreement @relation(fields: [firmId, agreementId], references: [firmId, id], onDelete: Restrict, map: "FeeMilestone_agreement_fkey")
+  kind        String                 @db.VarChar(20)
+  amount      Decimal                @db.Decimal(19, 6)
+  state       String                 @default("PLANNED") @db.VarChar(20)
+  invoiceId   String?                @db.Uuid
+  receiptId   String?                @db.Uuid
+  paidAt      DateTime?              @db.Timestamptz(6)
+  createdAt   DateTime               @db.Timestamptz(6)
+
+  @@unique([firmId, agreementId, kind], map: "FeeMilestone_kind_key")
 }

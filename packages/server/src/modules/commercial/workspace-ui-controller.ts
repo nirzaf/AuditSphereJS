@@ -27,6 +27,7 @@ import { decideUnlistedServiceRequest, submitUnlistedServiceRequest } from './un
 import { createPracticeLead, practiceLeads, qualifyPracticeLead } from './leads-ui.js';
 import { commercialPipeline } from './pipeline-ui.js';
 import { clientConversionState, executeClientConversion, lookupClientConversion, previewClientConversion } from './client-conversion-ui.js';
+import { createFeeAgreement, feeAgreementWorkspace, linkFeeAgreementEngagement } from './fee-agreements-ui.js';
 import { assignClientRouting, clientRoutings, resolveClientRouting, revokeClientRouting } from './client-routing-ui.js';
 import { contactCreationState, executeContactCreation, lookupContactCreation, previewContactCreation } from './client-contact-creation-ui.js';
 import { engagementCreationState, executeEngagementCreation, lookupEngagementCreation, previewEngagementCreation } from './engagement-creation-ui.js';
@@ -364,6 +365,28 @@ export class WorkspaceUiController {
     const view = await lookupClientConversion(request.staffActor!, guid(id), guid(requestId), requestHash);
     await staffStillSignedIn(request, request.staffActor!);
     return view;
+  }
+
+  @Get('proposals/:id/fee-agreement')
+  async feeAgreement(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await feeAgreementWorkspace(request.staffActor!, guid(id));
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
+  }
+
+  @Post('proposals/:id/fee-agreement')
+  @HttpCode(200)
+  async createFeeAgreement(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return createFeeAgreement(request.staffActor!, guid(id), body);
+  }
+
+  @Post('fee-agreements/:id/engagement')
+  @HttpCode(204)
+  async linkFeeAgreement(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    await linkFeeAgreementEngagement(request.staffActor!, guid(id), body);
   }
 
   @Get('proposals/:id/quotation')
