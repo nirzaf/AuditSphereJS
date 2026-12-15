@@ -1603,6 +1603,35 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
             assert.equal(shared.draft.lifecycle, 'NONE');
             assert.equal(shared.draft.workPerformed, record.workPerformed);
             assert.equal(JSON.stringify(shared).includes('Private notes'), false);
+            const procedureUrl = (id: string) => proofServer.origin + '/api/ui/procedures/' + id;
+            const open = (id: string) => write(procedureUrl(id) + '/workpaper', {});
+            const planned = randomUUID();
+            const stage = async (id: string) => (await db.$queryRaw<{ status: string; currentResultRevision: bigint }[]>`
+              SELECT status, "currentResultRevision" FROM "CurrentAuditProcedure" WHERE id = ${id}::uuid`)[0]!;
+            await db.retainedAuditProcedure.create({ data: { ...scope, id: planned, status: 'PLANNED',
+              procedureCode: 'REV-100', currentResultRevision: 0 } });
+            assert.equal((await open(planned)).status, 400);
+            assert.equal((await open(procedures[29]!.id)).status, 403);
+            assert.equal((await ok(await open(procedures[25]!.id))).value, workpaperId);
+            await db.retainedProcedureDefinition.create({ data: { procedureId: planned, title: 'Revenue',
+              effectiveTitle: 'Cutoff', effectiveWording: 'Trace the final invoice', definitionRevision: 2,
+              policyGeneration: 3n, applicabilityStatus: 'APPLICABLE' } });
+            const [opened, repeated] = await Promise.all([open(planned).then(ok), open(planned).then(ok)]);
+            assert.equal(opened.value, repeated.value);
+            assert.equal(await db.retainedWorkpaper.count({ where: { procedureId: planned } }), 1);
+            assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'WORKPAPER_CREATED' } }), 1);
+            assert.deepEqual(await stage(planned), { status: 'IN_PROGRESS', currentResultRevision: 0n });
+            const createdUrl = proofServer.origin + '/api/ui/audit/workpapers/' + opened.value;
+            const created = await ok(await read(createdUrl));
+            assert.equal(created.title, 'Cutoff');
+            assert.equal(created.objective, 'Procedure REV-100: Cutoff');
+            assert.equal(created.procedure, 'Trace the final invoice');
+            assert.equal(created.linkedProcedureTitle, 'Revenue');
+            assert.equal(created.revision, '1');
+            assert.equal(created.draft.basePolicyGeneration, '3');
+            assert.equal((await (await write(procedureUrl(planned) + '/results', {})).json()).code, 'request.invalid');
+            assert.equal((await (await write(proofServer.origin + '/api/ui/procedure-results/' + randomUUID() + '/review', {})).json()).code,
+              'request.invalid');
             const workingId = randomUUID();
             for (const id of [workingId, browserPaper]) await db.retainedAuditProcedure.create({ data: { ...scope, id: randomUUID(), procedureCode: 'TEST-' + id,
               status: 'IN_PROGRESS', currentResultRevision: 0, papers: { create: { id, content: { create: {
@@ -1655,10 +1684,33 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
             const hold = await db.engagementHold.create({ data: { ...scope, id: randomUUID(),
               kind: 'PROFESSIONAL', reason: 'Workpaper hold', createdAt: new Date() } });
             assert.equal((await state()).canSubmit, false);
+            assert.equal((await open(planned)).status, 400);
             assert.equal((await execute(final)).status, 409);
             await db.engagementHold.update({ where: { id: hold.id }, data: { releasedAt: new Date() } });
             const published = (await ok(await execute(final))).value;
             assert.equal(published.commandEvent.after.revision, '9007199254740994');
+            assert.deepEqual(await stage(initial.workpaper.procedureId),
+              { status: 'SUBMITTED', currentResultRevision: 9007199254740994n });
+            assert.equal(await db.retainedProcedureResult.count({ where: { procedureId: initial.workpaper.procedureId } }), 0);
+            const native = createdUrl + '/commands/';
+            const nativeSave = { ...intent, requestId: randomUUID(), fields: { ...intent.fields, save: {
+              ...save, baseWorkpaperRevision: '1', baseInputGeneration: created.draft.baseInputGeneration } } };
+            const saveHash = (await ok(await write(native + 'prepare-save', nativeSave))).value.requestHash;
+            await ok(await write(native + 'actions', { ...nativeSave, expectedRequestHash: saveHash }));
+            const nativeState = await ok(await read(native + 'state'));
+            const nativeSubmit = { ...freeze, requestId: randomUUID(), reviewBasis: nativeState.reviewBasis,
+              fields: { ...freeze.fields, submit: { ...submit, expectedRevision: '1', expectedDraftRevision: '1',
+                draftSaveId: nativeSave.requestId } } };
+            const submitHash = (await ok(await write(native + 'preview', nativeSubmit))).value.requestHash;
+            await ok(await write(native + 'actions', { ...nativeSubmit, expectedRequestHash: submitHash }));
+            assert.deepEqual(await stage(planned), { status: 'SUBMITTED', currentResultRevision: 2n });
+            assert.equal((await ok(await open(planned))).value, opened.value);
+            // A retained result with a coincident revision must not become eligible via a paper submission.
+            await db.retainedProcedureResult.create({ data: { id: randomUUID(), procedureId: planned,
+              workpaperId: opened.value, revision: 2, inputGeneration: reviewRow.inputGeneration,
+              status: 'SUBMITTED', preparedByUserId: fixtureUser } });
+            assert.equal((await ok(await read(resultsUrl))).count, 0);
+            assert.equal((await ok(await open(initial.workpaper.procedureId))).value, workingId);
             assert.deepEqual((await ok(await execute(final))).value, published);
             assert.equal((await state()).canSaveDraft, false);
             assert.equal((await ok(await read(paper, reviewer))).submissions[0].conclusion, 'Verified');

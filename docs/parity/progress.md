@@ -376,3 +376,7 @@ Target f325fac852283c1a932492e21dd7ec148b25fde6 against source 6213c33cc9b7ce82f
 ## 2026-12-15 · C17 workpaper commands
 
 Target 9b675ae260805825bcaf01e57f792c1832f7affd against source 6213c33cc9b7ce82fc17ce6837830517d51fb7c6. Six command routes bring the matrix to 309 HTTP candidates across 970 rows. [Tests and gaps](../evidence/C17/handoff.md) include browser autosave, confirmation, submission and reload. Procedure advancement and legacy callers remain open.
+
+## 2026-12-15 · C13/C17 procedure workpapers
+
+Target 1ec6668414c58bba6e7e15c0306af8259998e3ff against source 6213c33cc9b7ce82fc17ce6837830517d51fb7c6. The 312 HTTP candidates in 970 rows include two deliberate direct-write refusals. [C17 evidence](../evidence/C17/handoff.md) distinguishes native workpaper creation and advancement from procedure result submission and independent review.

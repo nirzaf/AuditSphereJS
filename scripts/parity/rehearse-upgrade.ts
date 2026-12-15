@@ -97,7 +97,7 @@ try {
     assert.deepEqual(migrated.slice(0, split), before.migrations);
     assert.deepEqual(migrated.map(m => m.migration_name), ids);
     assert.deepEqual(await snapshot(client), before.rows);
-    for (const table of ['WorkpaperCommand', 'AccountingEvidenceAction', 'RetainedAccountingLink', 'AcceptanceQuestionEvidence', 'EngagementActivation', 'EngagementDirectory', 'EngagementDirectoryCategory', 'ClientOffboardingRecord',
+    for (const table of ['RetainedWorkpaper', 'RetainedWorkpaperContent', 'WorkpaperCommand', 'AccountingEvidenceAction', 'RetainedAccountingLink', 'AcceptanceQuestionEvidence', 'EngagementActivation', 'EngagementDirectory', 'EngagementDirectoryCategory', 'ClientOffboardingRecord',
       'ClientLedgerProof', 'ClientLedgerProofReview', 'ClientLedgerBatch', 'ClientLedgerJournal', 'ClientLedgerLine', 'ClientLedgerDecision',
       'ClientLedgerChart', 'ClientLedgerAccount', 'ClientLedgerAlias', 'ClientLedgerDimension',
       'ClientReportingBook', 'ClientReportingPeriod', 'PeriodDataset', 'PeriodDatasetRow', 'PeriodSourceDecision', 'FirmExpense', 'FirmAccount', 'FirmPeriod', 'FirmJournal', 'FirmJournalLine',
@@ -117,7 +117,7 @@ try {
       has_column_privilege('auditsphere_api','"ClientLedgerChart"','publicationDigest','UPDATE') AS publish,
       has_column_privilege('auditsphere_api','"ClientLedgerChart"','sourceScope','UPDATE') AS edit`);
     assert.deepEqual(charts.rows[0], { publish: true, edit: false });
-    for (const table of ['RetainedPeriodTask', 'RetainedPbcRequest', 'RetainedReconciliation', 'RetainedReconciliationProof', 'RetainedReconciliationItem', 'RetainedReconciliationPreparation', 'RetainedValuationPreparation', 'RetainedValuation', 'RetainedJournalRisk', 'RetainedAnalyticalReview', 'RetainedAuditProcedure', 'RetainedWorkpaper', 'RetainedWorkpaperContent', 'RetainedWorkpaperDraft', 'RetainedProcedureResult']) {
+    for (const table of ['RetainedPeriodTask', 'RetainedPbcRequest', 'RetainedReconciliation', 'RetainedReconciliationProof', 'RetainedReconciliationItem', 'RetainedReconciliationPreparation', 'RetainedValuationPreparation', 'RetainedValuation', 'RetainedJournalRisk', 'RetainedAnalyticalReview', 'RetainedAuditProcedure', 'RetainedProcedureDefinition', 'CurrentAuditProcedure', 'RetainedWorkpaperDraft', 'RetainedProcedureResult']) {
       const access = await client.query(`SELECT
         has_table_privilege('auditsphere_api', $1::text, 'SELECT') AS readable,
         has_table_privilege('auditsphere_api', $1::text, 'INSERT,UPDATE,DELETE,TRUNCATE') AS writable,

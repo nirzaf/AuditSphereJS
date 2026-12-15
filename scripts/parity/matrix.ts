@@ -28,8 +28,9 @@ const portalFinance = (path: string) => path === '/api/commercial/documents/{doc
   path === '/api/ui/portal/finance' || path === '/api/ui/portal/finance/agreements/{agreementId}/receipts';
 const clientChart = (path: string) => /^\/api\/ui\/accounting\/clients\/\{id\}\/(charts(?:\/|$)|dimensions$)/.test(path);
 const externalLedger = (path: string) => /^\/api\/ui\/engagements\/\{id\}\/general-ledger(?:\/(?:preview|import|reconcile|\{batchId\}(?:\/journal)?))?$/.test(path);
+const refusedProcedureWrite = (path: string) => ['/api/ui/procedures/{id}/results', '/api/ui/procedure-results/{id}/review'].includes(path);
 const workpaperEvidence = (path: string) => path === '/api/ui/audit/workpapers/{id}' ||
-  path.startsWith('/api/ui/audit/workpapers/{id}/commands/');
+  path.startsWith('/api/ui/audit/workpapers/{id}/commands/') || path === '/api/ui/procedures/{id}/workpaper';
 const periodEvidence = (path: string) => path === '/api/ui/accounting/evidence' ||
   path === '/api/ui/accounting/evidence/{kind}/{id}' || path.startsWith('/api/ui/accounting/evidence/{kind}/{id}/') ||
   path.startsWith('/api/ui/accounting/reconciliations/{id}/valuation-preparation/{kind}') ||
@@ -51,7 +52,7 @@ const periodMapping = (path: string) => ['/api/ui/accounting/packages/builds', '
   ['/api/ui/accounting/mappings', '/api/ui/accounting/mappings/{id}', '/api/ui/datasets/{id}/mapping-memory', '/api/ui/datasets/{id}/draft-mapping'].includes(path);
 function suite(path: string) {
   if (periodJournal(path) || periodMapping(path) || ledgerProof(path)) return 'period-intake';
-  if (periodEvidence(path) || workpaperEvidence(path)) return 'period-intake';
+  if (periodEvidence(path) || workpaperEvidence(path) || refusedProcedureWrite(path)) return 'period-intake';
   if (externalLedger(path) || path === '/api/ui/gl-sources/{id}/acceptance') return 'period-intake';
   if (clientChart(path)) return 'period-intake';
   if (portalFinance(path)) return 'fee-payments';
@@ -76,6 +77,8 @@ function evidence(path: string, method: string) {
     return 'Reviewed evidence formats and deferral - docs/evidence/C06/handoff.md';
   if (ledgerProof(path))
     return 'Partial - external v2 proof and independent review - docs/evidence/C09/handoff.md';
+  if (refusedProcedureWrite(path)) return 'Direct write refusal only - docs/evidence/C17/handoff.md';
+  if (path === '/api/ui/procedures/{id}/workpaper') return 'Partial - controlled workpaper creation and reopen - docs/evidence/C17/handoff.md';
   if (workpaperEvidence(path)) return 'Partial - workpaper inspection, drafts and submission - docs/evidence/C17/handoff.md';
   if (periodEvidence(path)) return 'Partial - reporting books and scoped evidence - docs/evidence/C09/handoff.md';
   if (clientChart(path)) return 'Partial - chart publication and dimensions - docs/evidence/C09/handoff.md';

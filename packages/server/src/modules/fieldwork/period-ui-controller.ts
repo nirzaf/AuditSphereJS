@@ -1,3 +1,4 @@
+import { procedureWorkpaper } from './procedure-workpaper.js';
 import { workpaperCommand, workpaperLookup, workpaperState } from './workpaper-commands.js';
 import { workpaperRecord } from './workpaper-record.js';
 import { evidenceState, evidenceLookup, evidenceCommand } from './evidence-actions.js';
@@ -307,6 +308,22 @@ export class PeriodIntakeController {
   @HttpCode(200)
   workpaperRecover(@Req() req: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(req, reply, () => workpaperCommand(req.staffActor, guid(id), body, 'recover'));
+  }
+
+  @Post('procedures/:id/workpaper')
+  @HttpCode(200)
+  procedureWorkpaper(@Req() req: Request, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => procedureWorkpaper(req.staffActor, guid(id)));
+  }
+
+  @Post('procedures/:id/results')
+  directProcedureResult() {
+    throw new UiError(400, 'request.invalid', 'Use the procedure command preview and actions routes; direct result writes are no longer accepted.');
+  }
+
+  @Post('procedure-results/:id/review')
+  directProcedureReview() {
+    throw new UiError(400, 'request.invalid', 'Use the procedure command preview and actions routes; direct review writes are no longer accepted.');
   }
 
   @Get('audit/workpapers/:id')

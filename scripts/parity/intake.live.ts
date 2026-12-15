@@ -390,7 +390,11 @@ function compareRegions(pages: { page: Page }[], info: TestInfo) {
         const region = sectionHeading
           ? page.locator('section').filter({ has: page.getByRole('heading', { name, exact: true }) })
           : page.getByRole('region', { name, exact: true });
-        await region.evaluate(element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+        await region.evaluate(async element => {
+          element.scrollIntoView({ block: 'center', behavior: 'instant' });
+          // Allow the scrolled tiles to paint at the final viewport before clipping the exact region.
+          await new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+        });
         images.push(await region.screenshot({ animations: 'disabled',
           path: info.outputPath(`${kind}-${index ? 'target' : 'reference'}-${width}.png`) }));
       }

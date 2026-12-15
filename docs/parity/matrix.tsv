@@ -779,18 +779,18 @@ HTTP	api/ui/practice	POST	/api/ui/practice/workflow-templates/{templateId}/revis
 HTTP	api/ui/practice	POST	/api/ui/practice/workflow-templates/{templateId}/revisions/{revisionId}/publish	modules/practice/workflow-templates-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/practice	POST	/api/ui/practice/workflow-templates/{templateId}/revisions/{revisionId}/review	modules/practice/workflow-templates-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/practice	POST	/api/ui/practice/workflow-templates/drafts	modules/practice/workflow-templates-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/procedure-results	POST	/api/ui/procedure-results/{id}/review		No literal handler found	Unverified
+HTTP	api/ui/procedure-results	POST	/api/ui/procedure-results/{id}/review	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Direct write refusal only - docs/evidence/C17/handoff.md
 HTTP	api/ui/procedures	POST	/api/ui/procedures/{id}/applicability		No literal handler found	Unverified
 HTTP	api/ui/procedures	POST	/api/ui/procedures/{id}/commands/actions		No literal handler found	Unverified
 HTTP	api/ui/procedures	POST	/api/ui/procedures/{id}/commands/preview		No literal handler found	Unverified
 HTTP	api/ui/procedures	GET	/api/ui/procedures/{id}/commands/receipts/{requestId}		No literal handler found	Unverified
 HTTP	api/ui/procedures	GET	/api/ui/procedures/{id}/commands/state		No literal handler found	Unverified
 HTTP	api/ui/procedures	POST	/api/ui/procedures/{id}/evidence		No literal handler found	Unverified
-HTTP	api/ui/procedures	POST	/api/ui/procedures/{id}/results		No literal handler found	Unverified
+HTTP	api/ui/procedures	POST	/api/ui/procedures/{id}/results	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Direct write refusal only - docs/evidence/C17/handoff.md
 HTTP	api/ui/procedures	GET	/api/ui/procedures/{id}/review		No literal handler found	Unverified
 HTTP	api/ui/procedures	POST	/api/ui/procedures/{id}/risk		No literal handler found	Unverified
 HTTP	api/ui/procedures	POST	/api/ui/procedures/{id}/tailor		No literal handler found	Unverified
-HTTP	api/ui/procedures	POST	/api/ui/procedures/{id}/workpaper		No literal handler found	Unverified
+HTTP	api/ui/procedures	POST	/api/ui/procedures/{id}/workpaper	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - controlled workpaper creation and reopen - docs/evidence/C17/handoff.md
 HTTP	api/ui/proposals	GET	/api/ui/proposals/{id}	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/proposals	GET	/api/ui/proposals/{id}/client-conversion	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/proposals	POST	/api/ui/proposals/{id}/client-conversion	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified

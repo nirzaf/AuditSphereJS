@@ -171,3 +171,7 @@ The [C09 evidence](../C09/handoff.md) records the two responsive workflow handof
 ## 2026-12-15 · C17 workpaper commands
 
 [Command, restore and browser evidence](../C17/handoff.md) covers actor-owned autosave, receipt recovery and frozen submissions on an existing paper. Native procedure publication, historical conversion and independent backend comparison remain open.
+
+## 2026-12-15 · Procedure workpaper advancement
+
+[C17 synthetic checks](../C17/handoff.md) cover controlled creation, concurrent reopen, submission and exclusion of coincident revisions from accounting eligibility. Procedure result commands and independent review remain open.

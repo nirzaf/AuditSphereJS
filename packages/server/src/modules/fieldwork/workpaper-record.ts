@@ -1,3 +1,4 @@
+import { procedureStages } from './procedure-workpaper.js';
 import { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { db as root } from '../../platform/db.js';
@@ -30,7 +31,7 @@ const submitted = z.strictObject({ revision, submittedAt: instant, workPerformed
 export async function loadPaper(actor: StaffSessionActor, id: string, db: Prisma.TransactionClient) {
   if (!actor.staff) throw denied();
   const paper = await db.retainedWorkpaper.findFirst({ where: { id, procedure: { firmId: actor.firmId } },
-    select: { procedureId: true, procedure: { select: { clientId: true, engagementId: true, status: true } } } });
+    select: { procedureId: true, procedure: { select: { clientId: true, engagementId: true } } } });
   if (!paper) throw denied();
   const { engagementId, clientId } = paper.procedure;
   async function authorize(tx: Prisma.TransactionClient) {
@@ -69,6 +70,8 @@ export async function loadPaper(actor: StaffSessionActor, id: string, db: Prisma
   const changed = d && (d.baseWorkpaperRevision !== value.revision || d.baseInputGeneration !== baseInputGeneration ||
     d.basePolicyGeneration !== basePolicyGeneration);
   if (start?.sequence !== (await head())?.sequence) throw new UiError(409, 'revision.stale', 'The paper changed during inspection.');
+  const stage = (await procedureStages(db, { firmId: actor.firmId, clientId, engagementId }, [paper.procedureId])).get(paper.procedureId);
+  if (!stage) throw denied();
   await authorize(db);
   const { index, title, revision, status, workPerformed, conclusion, submittedAt } = value;
   const workpaper = { workpaperId: id, clientId, engagementId, index, title, procedureId: paper.procedureId,
@@ -81,7 +84,7 @@ export async function loadPaper(actor: StaffSessionActor, id: string, db: Prisma
     { workpaperId: id, draftId: null, baseWorkpaperRevision: value.revision, baseInputGeneration, basePolicyGeneration,
       draftRevision: '0', workPerformed: value.workPerformed ?? '', conclusion: value.conclusion ?? '',
       lastSaveId: '00000000-0000-0000-0000-000000000000', lastSavedAt: null, lifecycle: d?.lifecycle ?? 'NONE' } };
-  return { view, workpaper, changed, procedureStatus: paper.procedure.status };
+  return { view, workpaper, changed, procedureStatus: stage.status };
 }
 
 export async function workpaperRecord(actor: StaffSessionActor, id: string) {

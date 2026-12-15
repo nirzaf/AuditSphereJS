@@ -4734,7 +4734,20 @@ model RetainedAnalyticalReview {
   @@index([firmId, engagementId, periodId])
 }
 
+/// Verified effective wording at the current retained definition revision.
+model RetainedProcedureDefinition {
+  procedureId String @id @db.Uuid
+  procedure RetainedAuditProcedure @relation(fields: [procedureId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  title String
+  effectiveTitle String
+  effectiveWording String
+  applicabilityStatus String
+  definitionRevision Int
+  policyGeneration BigInt
+}
+
 model RetainedAuditProcedure {
+  definition RetainedProcedureDefinition?
   id String @id @db.Uuid
   firmId String @db.Uuid
   clientId String @db.Uuid

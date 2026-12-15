@@ -66,7 +66,7 @@ export async function accountingEvidenceQueue(actor: StaffSessionActor) {
     LEFT JOIN LATERAL (
       SELECT r."workpaperId", r.status FROM "RetainedAccountingLink" l
       JOIN "RetainedProcedureResult" r ON r.id = l."resultId"
-      JOIN "RetainedAuditProcedure" a ON a.id = r."procedureId"
+      JOIN "CurrentAuditProcedure" a ON a.id = r."procedureId"
       WHERE l."evidenceKind" = e.kind AND l."evidenceId" = e."evidenceId"
         AND a."firmId" = e."firmId" AND a."clientId" = e."clientId" AND a."engagementId" = e."engagementId"
       ORDER BY (r.status = 'REVIEWED' AND a.status = r.status AND a."currentResultRevision" = r.revision

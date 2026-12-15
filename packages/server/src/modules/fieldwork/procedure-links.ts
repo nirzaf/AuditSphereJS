@@ -1,3 +1,4 @@
+import { procedureStages } from './procedure-workpaper.js';
 import { db as root } from '../../platform/db.js';
 import type { Prisma as Database } from '../../generated/prisma/client.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
@@ -22,12 +23,17 @@ export async function inspectAnalysis(actor: StaffSessionActor, kind: string, id
     where: { evidenceKind: kind, evidenceId: id, result: { workpaper: { procedure: { firmId: actor.firmId, clientId, engagementId } } } },
     include: { result: { include: { workpaper: { include: { procedure: true } } } } }, orderBy: { id: 'asc' }, take: 501 });
   if (complete.length > 500) throw blocked('The complete audit-link set exceeds the supported inspection bound. No partial eligibility is shown.');
+  const stages = await procedureStages(db, { firmId: actor.firmId, clientId, engagementId },
+    [...new Set(complete.map(link => link.result.procedureId))]);
+  // Keep outstanding review hashes valid for unchanged imported procedures.
+  const advanced = [...stages.values()].filter(stage => stage.workpaperSubmitted);
   const all = complete.map(({ id, resultId, result, linkedByUserId, linkedAt }) => {
-    const { status, workpaperId, workpaper: { procedure } } = result;
+    const { status, workpaperId } = result;
+    const procedure = stages.get(result.procedureId);
     const inputGeneration = Number(result.inputGeneration);
     return { id, resultId, workpaperId, status, inputGeneration, linkedByUserId, linkedAt,
       isCurrentReviewedResult: independent(result) && inputGeneration === currentGeneration &&
-        procedure.status === 'REVIEWED' && procedure.currentResultRevision === result.revision };
+        procedure?.status === 'REVIEWED' && procedure.currentResultRevision === BigInt(result.revision) };
   });
   const hasCurrentReviewedProcedure = all.some(x => x.isCurrentReviewedResult);
   if (!hasCurrentReviewedProcedure) v.blockers.push('A same-engagement audit procedure result with an independent current-generation review is not linked.');
@@ -43,7 +49,7 @@ export async function inspectAnalysis(actor: StaffSessionActor, kind: string, id
   });
   return { ...v, details, status: review?.decision ?? v.status, reviewedByUserId: review?.actorId ?? v.reviewedByUserId,
     reviewedAt: review?.createdAt ?? v.reviewedAt, links: all.slice(page * 25, (page + 1) * 25), linkCount: all.length,
-    hasMore: all.length > (page + 1) * 25, hasCurrentReviewedProcedure, reviewBasis: digest({ basis: v.reviewBasis, complete, review }) };
+    hasMore: all.length > (page + 1) * 25, hasCurrentReviewedProcedure, reviewBasis: digest({ basis: v.reviewBasis, complete, stages: advanced.length ? advanced : undefined, review }) };
 }
 
 export async function procedureResults(actor: StaffSessionActor, kind: string, id: string, raw: unknown = '0', db: Database.TransactionClient = root) {
@@ -78,8 +84,8 @@ export function eligibleResults(db: Database.TransactionClient, actor: StaffSess
       AND l."evidenceId" = ${id}::uuid
     ) AS "alreadyLinked"
     FROM "RetainedProcedureResult" r JOIN "RetainedWorkpaper" w ON w.id = r."workpaperId" AND w."procedureId" = r."procedureId"
-    JOIN "RetainedAuditProcedure" p ON p.id = w."procedureId"
+    JOIN "CurrentAuditProcedure" p ON p.id = w."procedureId"
     WHERE p."firmId" = ${actor.firmId}::uuid AND p."clientId" = ${clientId}::uuid AND p."engagementId" = ${engagementId}::uuid
       AND r."inputGeneration" = ${currentGeneration} AND r.status IN ('SUBMITTED','REVIEWED')
-      AND p.status = r.status AND p."currentResultRevision" = r.revision ORDER BY r.id LIMIT 501`;
+      AND NOT p."workpaperSubmitted" AND p.status = r.status AND p."currentResultRevision" = r.revision ORDER BY r.id LIMIT 501`;
 }
