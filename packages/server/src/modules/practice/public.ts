@@ -38,3 +38,6 @@ export async function finalInvoiceEvidence(client: PracticeReadClient, engagemen
   });
   return invoice ? { invoiceId: invoice.id, number: invoice.number, status: invoice.status } : null;
 }
+
+/** The STE charge-out baseline role for a name (source SteChargeOutRateBaseline.CanonicalRole), for quotation rate lookup. */
+export { steCanonicalRole } from './rate-cards-ui.js';

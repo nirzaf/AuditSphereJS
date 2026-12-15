@@ -15,6 +15,8 @@ import {
   clientHierarchy, clientHierarchyPages, createClientRelationship, relationshipCandidates, revokeClientRelationship,
 } from './client-relationships-ui.js';
 import { createOpportunity, leadWorkspace } from './opportunities-ui.js';
+import { proposalWorkspace, reviewProposal, reviseProposal } from './proposals-ui.js';
+import { approveQuotation, previewQuotation, quotationWorkspace, revokeQuotationApproval, saveQuotation, submitQuotation } from './quotations-ui.js';
 import { clientAcceptanceWorkspace, recordClientAcceptanceDecision, recordClientAcceptanceAnswer, recordClientAcceptanceReview, requestClientAcceptanceReview, startClientAcceptanceContinuance } from './client-acceptance-ui.js';
 import { acceptanceScoringWorkspace, createScoringRevision, decideScoringRevision } from './acceptance-scoring-ui.js';
 import { approvePricingPolicy, pricingPolicyWorkspace, savePricingPolicy, submitPricingPolicy } from './pricing-policy-ui.js';
@@ -285,6 +287,73 @@ export class WorkspaceUiController {
   async createOpportunity(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
     reply.header('cache-control', 'no-store');
     return createOpportunity(request.staffActor!, guid(id), body);
+  }
+
+  @Post('opportunities/:id/proposals')
+  @HttpCode(200)
+  async reviseProposal(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return reviseProposal(request.staffActor!, guid(id), body);
+  }
+
+  @Get('proposals/:id')
+  async proposal(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await proposalWorkspace(request.staffActor!, guid(id));
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
+  }
+
+  @Post('proposals/:id/review')
+  @HttpCode(204)
+  async reviewProposal(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    await reviewProposal(request.staffActor!, guid(id));
+  }
+
+  @Get('proposals/:id/quotation')
+  async quotation(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await quotationWorkspace(request.staffActor!, guid(id));
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
+  }
+
+  @Post('proposals/:id/quotation/preview')
+  @HttpCode(200)
+  async previewQuotation(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await previewQuotation(request.staffActor!, guid(id), body);
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
+  }
+
+  @Post('proposals/:id/quotation')
+  @HttpCode(200)
+  async saveQuotation(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return saveQuotation(request.staffActor!, guid(id), body);
+  }
+
+  @Post('quotations/:id/submit')
+  @HttpCode(204)
+  async submitQuotation(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    await submitQuotation(request.staffActor!, guid(id));
+  }
+
+  @Post('quotations/:id/approve')
+  @HttpCode(204)
+  async approveQuotation(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    await approveQuotation(request.staffActor!, guid(id), body);
+  }
+
+  @Post('quotations/approvals/:id/revoke')
+  @HttpCode(204)
+  async revokeQuotationApproval(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    await revokeQuotationApproval(request.staffActor!, guid(id), body);
   }
 
   @Post('leads/:id/unlisted-service-requests')

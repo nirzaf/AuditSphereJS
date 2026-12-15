@@ -1,0 +1,395 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { Prisma } from '../../generated/prisma/client.js';
+import { db } from '../../platform/db.js';
+import { mailAddress } from '../../platform/mail-address.js';
+import { firmCommercialAuthority } from '../../platform/ui-scope.js';
+import type { StaffSessionActor } from '../../platform/staff-session.js';
+import { UiError } from '../../platform/ui-errors.js';
+import { isCurrentUnconditionalAcceptance } from './client-acceptance-ui.js';
+import { resolveClientRouting, type RecipientResolution } from './client-routing-ui.js';
+import { latestQuotation, QUOTATION_APPROVED, requiredApprovalsStand, storedRequirements } from './quotation-evidence.js';
+
+/**
+ * Opportunity proposals in the source wire shape (source PracticeCrmService.ReviseProposalAsync and ApproveProposalAsync,
+ * CommercialWorkspaceQuery.ProposalAsync): POST /api/ui/opportunities/{id}/proposals, GET /api/ui/proposals/{id} and
+ * POST /api/ui/proposals/{id}/review. Every revision is a new row; the previous one is superseded and kept.
+ *
+ * Proposal dispatch, client responses and commercial documents arrive with their own port, so a workspace here always
+ * reports no dispatch, no response and an unrendered quotation artifact, and the dispatch preview never allows queueing.
+ */
+type Client = Prisma.TransactionClient | typeof db;
+
+export const PROPOSAL_DRAFT = 'DRAFT';
+export const PROPOSAL_INTERNAL_REVIEW = 'INTERNAL_REVIEW';
+const PROPOSAL_ACCEPTED = 'ACCEPTED';
+const PROPOSAL_SUPERSEDED = 'SUPERSEDED';
+const MAX_TIMELINE = 4000;
+const GUID_D = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const EMPTY_GUID = '00000000-0000-0000-0000-000000000000';
+const MAX_LONG = 9223372036854775807n;
+/** .NET string.Trim(): Unicode white space at both ends. */
+const WS = '\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000';
+const EDGES = new RegExp(`^[${WS}]+|[${WS}]+$`, 'g');
+export const netTrim = (value: string) => value.replace(EDGES, '');
+const blank = (value: string | null | undefined) => value === null || value === undefined || netTrim(value).length === 0;
+const day = (date: Date) => date.toISOString().slice(0, 10);
+
+/** The source binds JSON bodies case-insensitively (web defaults). */
+export function field(body: Record<string, unknown>, name: string): unknown {
+  if (name in body) return body[name];
+  const lower = name.toLowerCase();
+  const key = Object.keys(body).find(k => k.toLowerCase() === lower);
+  return key === undefined ? undefined : body[key];
+}
+export const record = (value: unknown): Record<string, unknown> | null =>
+  value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+/** long.TryParse(text, NumberStyles.None): digits only, within a signed 64-bit value. */
+export function longText(value: unknown): bigint | null {
+  if (typeof value !== 'string' || !/^\d+$/.test(value)) return null;
+  const parsed = BigInt(value);
+  return parsed <= MAX_LONG ? parsed : null;
+}
+
+export async function lockFirm(tx: Prisma.TransactionClient, firmId: string) {
+  const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Firm" WHERE id = ${firmId}::uuid FOR UPDATE`;
+  return rows.length === 1;
+}
+const authorized = (actor: StaffSessionActor, client: Client = db) => firmCommercialAuthority(actor, new Date(), client);
+
+function isoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && day(date) === value && value >= '0001-01-01';
+}
+
+/** Exact fee text: digits with an optional point (decimal.TryParse with AllowDecimalPoint), kept as typed. */
+type ExactFee = { whole: string; fraction: string };
+function feeText(value: unknown): ExactFee | null {
+  if (typeof value !== 'string' || !/^(\d+\.?\d*|\.\d+)$/.test(value)) return null;
+  const [whole, fraction = ''] = value.split('.');
+  const significant = whole.replace(/^0+/, '');
+  // .NET decimal holds at most 28 to 29 significant integer digits; anything larger fails to parse there.
+  if (significant.length > 28) return null;
+  return { whole: significant || '0', fraction };
+}
+/** The fee as numeric(19, 6) text, or null when it has more than six decimals or thirteen integer digits. */
+function storedFee(fee: ExactFee): string | null {
+  const fraction = fee.fraction.replace(/0+$/, '');
+  if (fraction.length > 6 || fee.whole.length > 13) return null;
+  return `${fee.whole}.${fraction.padEnd(6, '0')}`;
+}
+/** decimal.ToString("G29") for a value of at most six decimals: no trailing zeros, scientific below 0.00001. */
+export function g29(fixed6: string): string {
+  const [whole, fraction] = fixed6.split('.');
+  const trimmed = fraction.replace(/0+$/, '');
+  if (whole === '0' && /^0{5}[1-9]$/.test(fraction)) return `${fraction[5]}E-06`;
+  return trimmed ? `${whole}.${trimmed}` : whole;
+}
+
+/** System.Text.Json's default encoder: ASCII only, with HTML-sensitive characters escaped. */
+function jsonText(value: string): string {
+  let out = '"';
+  for (const ch of value) {
+    const code = ch.codePointAt(0)!;
+    if (ch === '\\') out += '\\\\';
+    else if (ch === '\n') out += '\\n';
+    else if (ch === '\r') out += '\\r';
+    else if (ch === '\t') out += '\\t';
+    else if (ch === '\b') out += '\\b';
+    else if (ch === '\f') out += '\\f';
+    else if (code < 0x20 || code > 0x7e || '"&\'+<>`'.includes(ch)) {
+      for (let i = 0; i < ch.length; i++) out += '\\u' + ch.charCodeAt(i).toString(16).toUpperCase().padStart(4, '0');
+    } else out += ch;
+  }
+  return out + '"';
+}
+
+export type ProposalRevisionInput = {
+  expectedRevision: bigint; serviceProfile: string; scope: string; exclusions: string; deliverables: string; dependencies: string;
+  fee: ExactFee; currency: string; periodStart: string; periodEnd: string; requestId: string | null; timeline: string;
+};
+
+/** Source ComputeProposalCreateRequestHash: the canonical request fingerprint of an idempotent revision. */
+export function proposalRequestHash(actor: Pick<StaffSessionActor, 'firmId' | 'userId'>, opportunityId: string, input: ProposalRevisionInput, fixed6: string): string {
+  const parts: [string, string][] = [
+    ['FirmId', jsonText(actor.firmId.toLowerCase())], ['ActorUserId', jsonText(actor.userId.toLowerCase())],
+    ['RequestId', jsonText(input.requestId!.toLowerCase())], ['OpportunityId', jsonText(opportunityId.toLowerCase())],
+    ['ExpectedRevision', input.expectedRevision.toString()], ['ServiceProfileId', jsonText(netTrim(input.serviceProfile))],
+    ['Scope', jsonText(netTrim(input.scope))], ['Exclusions', jsonText(netTrim(input.exclusions))],
+    ['Deliverables', jsonText(netTrim(input.deliverables))], ['Dependencies', jsonText(netTrim(input.dependencies))],
+    ['Fee', jsonText(g29(fixed6))], ['Currency', jsonText(netTrim(input.currency).toUpperCase())],
+    ['PeriodStart', jsonText(netTrim(input.periodStart))], ['PeriodEnd', jsonText(netTrim(input.periodEnd))],
+  ];
+  // Written only when a timeline is offered, so a revision created without one keeps its identity.
+  if (!blank(input.timeline)) parts.push(['Timeline', jsonText(netTrim(input.timeline))]);
+  const canonical = '{' + parts.map(([key, value]) => `"${key}":${value}`).join(',') + '}';
+  return createHash('sha256').update(canonical, 'utf8').digest('hex');
+}
+
+/** The source endpoint's shape checks: anything outside them is request.invalid before the service runs. */
+function parseRevision(payload: unknown): ProposalRevisionInput {
+  const invalid = () => new UiError(400, 'request.invalid');
+  const body = record(payload);
+  if (!body) throw invalid();
+  const str = (name: string) => {
+    const value = field(body, name);
+    return typeof value === 'string' ? value : value === undefined || value === null ? null : undefined;
+  };
+  const expectedRevision = longText(field(body, 'expectedRevision'));
+  const fee = feeText(field(body, 'fee'));
+  const serviceProfile = str('serviceProfile'), scope = str('scope'), exclusions = str('exclusions'), deliverables = str('deliverables');
+  const dependencies = str('dependencies'), currency = str('currency'), periodStart = str('periodStart'), periodEnd = str('periodEnd');
+  const timeline = str('timeline'), requestIdRaw = field(body, 'requestId');
+  let requestId: string | null = null;
+  if (requestIdRaw !== undefined && requestIdRaw !== null) {
+    if (typeof requestIdRaw !== 'string' || !GUID_D.test(requestIdRaw) || requestIdRaw === EMPTY_GUID) throw invalid();
+    requestId = requestIdRaw.toLowerCase();
+  }
+  if (expectedRevision === null || fee === null || serviceProfile === undefined || blank(serviceProfile) || serviceProfile!.length > 100 ||
+      scope === undefined || blank(scope) || scope!.length > 10_000 || exclusions === undefined || exclusions === null || exclusions.length > 10_000 ||
+      deliverables === undefined || blank(deliverables) || deliverables!.length > 10_000 ||
+      dependencies === undefined || dependencies === null || dependencies.length > 10_000 ||
+      timeline === undefined || (timeline?.length ?? 0) > MAX_TIMELINE ||
+      currency === undefined || currency === null || currency.length !== 3 ||
+      periodStart === undefined || periodStart === null || periodStart.length !== 10 ||
+      periodEnd === undefined || periodEnd === null || periodEnd.length !== 10) throw invalid();
+  return {
+    expectedRevision, fee, serviceProfile: serviceProfile!, scope: scope!, exclusions, deliverables: deliverables!, dependencies,
+    currency, periodStart, periodEnd, requestId, timeline: timeline ?? '',
+  };
+}
+
+/** Source ValidateProposal. Returns the stored fee text, or throws crm.invalid. */
+function validateRevision(input: ProposalRevisionInput): string {
+  const invalid = () => new UiError(400, 'crm.invalid');
+  if (blank(input.serviceProfile) || blank(input.scope) || blank(input.deliverables) || blank(input.periodStart) || blank(input.periodEnd)) throw invalid();
+  // The source accepts any Unicode letter; a currency column holds ISO 4217 letters, so only A to Z pass here (a documented deviation, docs/parity progress C05).
+  if (netTrim(input.currency).length !== 3 || !/^[A-Za-z]{3}$/.test(input.currency)) throw invalid();
+  const fee = storedFee(input.fee);
+  if (fee === null) throw invalid();
+  if (netTrim(input.timeline).length > MAX_TIMELINE) throw invalid();
+  const start = netTrim(input.periodStart), end = netTrim(input.periodEnd);
+  if (!isoDate(start) || !isoDate(end) || start > end) throw invalid();
+  return fee;
+}
+
+/** POST /opportunities/{id}/proposals: a new draft revision of the opportunity's proposal. */
+export async function reviseProposal(actor: StaffSessionActor, opportunityId: string, payload: unknown): Promise<{ id: string }> {
+  const input = parseRevision(payload);
+  const fee = validateRevision(input);
+  // The revise endpoint answers 409 for an idempotency conflict and 400 for every other refusal, scope included.
+  const refuse = (code: string) => new UiError(code === 'idempotency.conflict' ? 409 : 400, code);
+  if (!(await authorized(actor))) throw refuse('scope.denied');
+
+  return db.$transaction(async tx => {
+    if (!(await lockFirm(tx, actor.firmId))) throw refuse('gate.blocked');
+    if (!(await authorized(actor, tx))) throw refuse('scope.denied');
+    const requestHash = input.requestId ? proposalRequestHash(actor, opportunityId, input, fee) : null;
+    if (input.requestId) {
+      const prior = await tx.opportunityProposal.findUnique({ where: { id: input.requestId } });
+      if (prior) {
+        const matches = prior.firmId === actor.firmId && prior.opportunityId === opportunityId && prior.preparedByUserId === actor.userId &&
+          prior.revision === input.expectedRevision + 1n && prior.createRequestHash === requestHash;
+        if (matches) return { id: prior.id };
+        throw refuse('idempotency.conflict');
+      }
+    }
+    const locked = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM "Opportunity" WHERE "firmId" = ${actor.firmId}::uuid AND id = ${opportunityId}::uuid FOR UPDATE`;
+    const opportunity = locked.length ? await tx.opportunity.findFirst({ where: { firmId: actor.firmId, id: opportunityId } }) : null;
+    if (!opportunity) throw refuse('scope.denied');
+    if (opportunity.stage === 'LOST' || opportunity.stage === 'WON') throw refuse('gate.blocked');
+    if (!(await isCurrentUnconditionalAcceptance(tx, actor.firmId, opportunity.id))) throw refuse('gate.blocked');
+    const scope = netTrim(input.scope), periodStart = netTrim(input.periodStart), periodEnd = netTrim(input.periodEnd);
+    if (scope !== opportunity.entityScope || periodStart !== day(opportunity.periodStart) || periodEnd !== day(opportunity.periodEnd)) throw refuse('revision.stale');
+    const previous = await tx.opportunityProposal.findFirst({ where: { firmId: actor.firmId, opportunityId }, orderBy: { revision: 'desc' } });
+    if (input.expectedRevision !== (previous?.revision ?? 0n)) throw refuse('revision.stale');
+    if (previous?.status === PROPOSAL_ACCEPTED || opportunity.practiceClientId !== null) throw refuse('gate.blocked');
+
+    // The source records the prior status after it has already been superseded, so its history always reads SUPERSEDED.
+    // The revision event here records the state the previous revision actually left (docs/parity progress, C05).
+    const fromState = previous?.status ?? null;
+    if (previous && previous.status !== PROPOSAL_SUPERSEDED)
+      await tx.opportunityProposal.update({ where: { id: previous.id }, data: { status: PROPOSAL_SUPERSEDED } });
+    const id = input.requestId ?? randomUUID();
+    const revision = (previous?.revision ?? 0n) + 1n;
+    const createdAt = new Date();
+    const currency = netTrim(input.currency).toUpperCase();
+    await tx.opportunityProposal.create({
+      data: {
+        id, firmId: actor.firmId, opportunityId, practiceClientId: opportunity.practiceClientId, revision, status: PROPOSAL_DRAFT,
+        serviceProfileId: netTrim(input.serviceProfile), scope, exclusions: netTrim(input.exclusions), deliverables: netTrim(input.deliverables),
+        dependencies: netTrim(input.dependencies), timeline: netTrim(input.timeline), fee, currency,
+        periodStart: opportunity.periodStart, periodEnd: opportunity.periodEnd, supersedesId: previous?.id ?? null,
+        preparedByUserId: actor.userId, createRequestHash: requestHash, createdAt,
+      },
+    });
+    await tx.opportunity.update({ where: { id: opportunity.id }, data: { stage: 'PROPOSAL', expectedFee: fee, currency } });
+    await tx.leadActivity.create({
+      data: {
+        firmId: actor.firmId, leadId: opportunity.leadId, action: 'PROPOSAL_REVISION_CREATED', occurredAt: createdAt, actorUserId: actor.userId,
+        fromState, toState: PROPOSAL_DRAFT, opportunityId, serviceRoute: opportunity.serviceRoute, proposalId: id, proposalRevision: revision,
+      },
+    });
+    return { id };
+  });
+}
+
+/** POST /proposals/{id}/review: an independent reviewer moves a draft into internal review. */
+export async function reviewProposal(actor: StaffSessionActor, proposalId: string): Promise<void> {
+  const refuse = (code: string) => new UiError(code === 'scope.denied' ? 403 : 400, code);
+  if (!(await authorized(actor))) throw refuse('scope.denied');
+  await db.$transaction(async tx => {
+    if (!(await lockFirm(tx, actor.firmId))) throw refuse('gate.blocked');
+    if (!(await authorized(actor, tx))) throw refuse('scope.denied');
+    const proposal = await tx.opportunityProposal.findFirst({ where: { id: proposalId, firmId: actor.firmId } });
+    if (!proposal) throw refuse('scope.denied');
+    if (proposal.status === PROPOSAL_INTERNAL_REVIEW) return;
+    if (proposal.status !== PROPOSAL_DRAFT) throw refuse('protected-state.denied');
+    if (!(await isCurrentUnconditionalAcceptance(tx, actor.firmId, proposal.opportunityId))) throw refuse('gate.blocked');
+    if (!proposal.preparedByUserId || proposal.preparedByUserId === actor.userId) throw refuse('protected-state.denied');
+    // A calculated quotation is authoritative for the fee: approved, every required approval standing, and equal to it.
+    const quotation = await latestQuotation(tx, actor.firmId, proposal.id);
+    if (quotation && (quotation.status !== QUOTATION_APPROVED || !quotation.fee.equals(proposal.fee) ||
+        !(await requiredApprovalsStand(tx, actor.firmId, quotation.id, storedRequirements(quotation.requiredApprovals))))) throw refuse('gate.blocked');
+    const approvedAt = new Date();
+    await tx.opportunityProposal.update({
+      where: { id: proposal.id }, data: { status: PROPOSAL_INTERNAL_REVIEW, approvedByUserId: actor.userId, approvedAt },
+    });
+    const opportunity = await tx.opportunity.findFirstOrThrow({ where: { firmId: actor.firmId, id: proposal.opportunityId } });
+    await tx.leadActivity.create({
+      data: {
+        firmId: actor.firmId, leadId: opportunity.leadId, action: 'PROPOSAL_REVIEWED', occurredAt: approvedAt, actorUserId: actor.userId,
+        fromState: PROPOSAL_DRAFT, toState: PROPOSAL_INTERNAL_REVIEW, opportunityId: opportunity.id, serviceRoute: opportunity.serviceRoute,
+        proposalId: proposal.id, proposalRevision: proposal.revision,
+      },
+    });
+  });
+}
+
+type DispatchPreview = {
+  purpose: string; resolutionStatus: string; recipientName: string | null; recipientEmail: string | null; authorityBasis: string | null;
+  resolvedAsOf: string; quotationStatus: string; quotationValidUntil: string | null; artifactStatus: string; offerSha256: string | null;
+  canQueue: boolean; message: string;
+};
+
+const RESOLUTION: Record<RecipientResolution['status'], string> = {
+  Resolved: 'RESOLVED', NoRecipient: 'NO_RECIPIENT', Ambiguous: 'AMBIGUOUS', Overridden: 'OVERRIDDEN', Denied: 'DENIED',
+};
+
+async function dispatchPreview(client: Prisma.TransactionClient, actor: StaffSessionActor, proposal: { id: string; status: string },
+  clientId: string | null, lead: { legalName: string; contactName: string | null; contactEmail: string | null }, now: Date): Promise<DispatchPreview> {
+  let status: string, name: string | null, email: string | null, basis: string | null, message: string | null;
+  if (clientId) {
+    let resolution: RecipientResolution | null = null;
+    try {
+      resolution = await resolveClientRouting(actor, clientId, { purpose: 'COMMERCIAL', asOfDate: day(now) });
+    } catch (error) {
+      if (!(error instanceof UiError) || error.getStatus() !== 403) throw error;
+      const response = error.getResponse() as { message?: string };
+      status = 'DENIED'; name = null; email = null; basis = null; message = response.message ?? null;
+    }
+    if (resolution) {
+      status = RESOLUTION[resolution.status]; name = resolution.fullName; email = resolution.email; message = resolution.message;
+      basis = resolution.status === 'Resolved' ? 'CLIENT_COMMERCIAL_ROUTING' : null;
+      if (resolution.status === 'Resolved') {
+        const trimmedName = name === null ? null : netTrim(name), trimmedEmail = email === null ? null : netTrim(email);
+        const address = trimmedEmail ? mailAddress(trimmedEmail) : null;
+        if (!resolution.clientContactId || !resolution.routingId || blank(trimmedName) || trimmedName!.length > 200 ||
+            blank(trimmedEmail) || trimmedEmail!.length > 320 || !address) {
+          status = 'INVALID_RECIPIENT'; basis = null;
+          message = 'The designated commercial contact must have valid authority, name and email details.';
+        } else {
+          name = trimmedName; email = address;
+        }
+      }
+    }
+  } else {
+    name = netTrim(lead.contactName ?? lead.legalName);
+    const raw = netTrim(lead.contactEmail ?? '');
+    const address = raw ? mailAddress(raw) : null;
+    if (blank(name) || blank(raw)) {
+      status = 'NO_RECIPIENT'; email = null; basis = null; message = 'Record a valid prospect primary contact before dispatch.';
+    } else if (name.length > 200 || raw.length > 320 || !address) {
+      status = 'INVALID_RECIPIENT'; email = null; basis = null; message = 'The prospect primary contact must have a valid name and email address.';
+    } else {
+      status = 'RESOLVED'; email = address; basis = 'PROSPECT_PRIMARY_CONTACT';
+      message = 'The prospect primary contact will be frozen when the proposal is dispatched.';
+    }
+  }
+  const quotation = await latestQuotation(client, actor.firmId, proposal.id);
+  const stands = quotation?.status === QUOTATION_APPROVED &&
+    await requiredApprovalsStand(client, actor.firmId, quotation.id, storedRequirements(quotation.requiredApprovals));
+  const expired = !!quotation?.validUntil && quotation.validUntil < now;
+  const quotationStatus = !quotation ? 'MISSING' : quotation.status !== QUOTATION_APPROVED ? 'NOT_APPROVED' : expired ? 'EXPIRED'
+    : !stands ? 'APPROVAL_REVOKED' : quotation.validUntil === null ? 'NO_EXPIRY' : 'CURRENT';
+  // No rendered commercial document exists until the commercial documents port, so nothing can be queued yet.
+  const artifactStatus = 'NOT_GENERATED';
+  const blockers: string[] = [];
+  if (status! !== 'RESOLVED') blockers.push(message! ?? 'A current commercial recipient is required.');
+  if (['MISSING', 'NOT_APPROVED', 'EXPIRED', 'APPROVAL_REVOKED'].includes(quotationStatus))
+    blockers.push(`The quotation state is ${quotationStatus.toLowerCase().replaceAll('_', ' ')}.`);
+  blockers.push(`The rendered quotation state is ${artifactStatus.toLowerCase().replaceAll('_', ' ')}.`);
+  if (proposal.status !== PROPOSAL_INTERNAL_REVIEW) blockers.push('The proposal must pass independent internal review before dispatch.');
+  return {
+    purpose: 'COMMERCIAL', resolutionStatus: status!, recipientName: name!, recipientEmail: email!, authorityBasis: basis!, resolvedAsOf: day(now),
+    quotationStatus, quotationValidUntil: quotation?.validUntil?.toISOString() ?? null, artifactStatus, offerSha256: null, canQueue: false,
+    message: blockers.length === 0 ? 'Preview only. The server rechecks recipient, quotation and artifact before dispatch.' : blockers.join(' '),
+  };
+}
+
+export type ProposalWorkspaceView = Awaited<ReturnType<typeof readProposal>>;
+
+/** Source ReadWithinSnapshotAsync: the authorized proposal projection inside one RepeatableRead snapshot. */
+async function readProposal(actor: StaffSessionActor, proposalId: string) {
+  const denied = () => new UiError(403, 'scope.denied');
+  return db.$transaction(async tx => {
+    const now = new Date();
+    if (!(await authorized(actor, tx))) throw denied();
+    const p = await tx.opportunityProposal.findFirst({ where: { firmId: actor.firmId, id: proposalId } });
+    if (!p) throw denied();
+    const opportunity = await tx.opportunity.findFirst({ where: { firmId: actor.firmId, id: p.opportunityId } });
+    if (!opportunity) throw denied();
+    const lead = await tx.lead.findFirst({ where: { firmId: actor.firmId, id: opportunity.leadId } });
+    if (!lead) throw denied();
+    const versions = await tx.opportunityProposal.findMany({
+      where: { firmId: actor.firmId, opportunityId: p.opportunityId }, orderBy: { revision: 'desc' }, take: 100,
+    });
+    const ownerId = opportunity.ownerUserId ?? lead.ownerUserId;
+    const involved = [...new Set([ownerId, p.preparedByUserId, p.approvedByUserId].filter((id): id is string => id !== null))];
+    // Names come only from users of the session firm, so no other firm's user is named.
+    const users = await tx.user.findMany({
+      where: { id: { in: involved }, OR: [{ grants: { some: { firmId: actor.firmId } } }, { memberships: { some: { firmId: actor.firmId } } }] },
+      select: { id: true, displayName: true, email: true },
+    });
+    const names = new Map(users.map(u => [u.id, u.displayName ?? u.email]));
+    const name = (id: string | null, fallback: string) => (id && names.get(id)) || fallback;
+    const clientId = p.practiceClientId ?? opportunity.practiceClientId;
+    const preview = await dispatchPreview(tx, actor, p, clientId, lead, now);
+    return {
+      id: p.id, opportunityId: p.opportunityId, leadName: lead.legalName, serviceRoute: opportunity.serviceRoute, entityScope: opportunity.entityScope,
+      stage: opportunity.stage, revision: p.revision.toString(), status: p.status, serviceProfile: p.serviceProfileId, scope: p.scope,
+      exclusions: p.exclusions, deliverables: p.deliverables, dependencies: p.dependencies, fee: p.fee.toFixed(6), currency: p.currency,
+      periodStart: day(p.periodStart), periodEnd: day(p.periodEnd), responseReason: null, clientId,
+      canApprove: p.preparedByUserId !== null && p.preparedByUserId !== actor.userId && p.status === PROPOSAL_DRAFT,
+      ownerName: name(ownerId, 'Not assigned'),
+      authorName: p.preparedByUserId ? name(p.preparedByUserId, 'Author unavailable') : 'Not recorded (legacy proposal)',
+      reviewerName: p.approvedByUserId ? name(p.approvedByUserId, 'Reviewer unavailable') : 'Not recorded',
+      approvedAt: p.approvedAt?.toISOString() ?? null, sentAt: null, responseAt: null, supersedesId: p.supersedesId,
+      sentOfferSha256: null, dispatchState: null, dispatchedAt: null, dispatchRecipient: null, responseOfferSha256: null,
+      respondentName: null, respondentEmail: null, responseEvidenceReference: null,
+      versions: versions.map(v => ({
+        id: v.id, revision: v.revision.toString(), status: v.status, fee: v.fee.toFixed(6), currency: v.currency,
+        createdAt: v.createdAt.toISOString(), sentAt: null, responseAt: null,
+      })),
+      responseChannel: null, timeline: p.timeline, responseAuthorityBasis: null, responseRecordedByName: null, dispatchPreview: preview,
+    };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+}
+
+/** GET /proposals/{id} (source ProposalAsync): the projection, reauthorized after the snapshot closes. Every refusal is scope.denied. */
+export async function proposalWorkspace(actor: StaffSessionActor, proposalId: string): Promise<ProposalWorkspaceView> {
+  const view = await readProposal(actor, proposalId);
+  if (!(await authorized(actor))) throw new UiError(403, 'scope.denied');
+  return view;
+}
