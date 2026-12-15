@@ -69,7 +69,7 @@ export async function packageDetail(actor: Actor, id: string) {
   const { engagementId } = header.build;
   const scope = await readable(actor, engagementId);
   const result = await db.financialPackage.findFirst({ where: { id, build: { ...scope, operation: { state: 'COMPLETED' } } },
-    omit: { lines: true }, include: { build: { select: { request: true } } } });
+    omit: { lines: true, cashEvidence: true }, include: { build: { select: { request: true } } } });
   if (!result) throw denied();
   const { framework, periodStart, periodEnd, templateVersion, supplementaryInformation: s } = readPackageRequest(result.build.request);
   const { currency, calculationHash, supplementaryHash, validations, statementTotals, cashFlow } = result;

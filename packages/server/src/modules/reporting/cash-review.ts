@@ -8,6 +8,7 @@ import type { StaffSessionActor as Actor } from '../../platform/staff-session.js
 import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { lockPeriodWork, requireIntakeScope, selectedPackageLedger } from '../fieldwork/public.js';
+import { cashDigests, storedCash } from './cash-digest.js';
 import { cashReviewIntentHash } from './cash-lineage.js';
 import { invalidPackage, readPackageRequest } from './package-request.js';
 
@@ -29,7 +30,8 @@ async function inspect(tx: Tx, actor: Actor, id: string, writing: boolean) {
   const reviewer = await hasCapability(tx, actor.userId, 'ADJUSTMENT_POST', scope);
   if (!reviewer && (writing || !await hasCapability(tx, actor.userId, 'ADJUSTMENT_MANAGE', scope))) throw denied();
   const data = await tx.financialPackage.findFirst({ where: { id, build: { ...scope, operation: { state: 'COMPLETED' } } },
-    select: { build: { select: { actorId: true, request: true, requestHash: true, mapping: { select: { decision: { select: {
+    select: { createdAt: true, currency: true, calculationHash: true, cashFlow: true, cashEvidence: true,
+      build: { select: { actorId: true, generation: true, request: true, requestHash: true, mapping: { select: { decision: { select: {
       periodId: true, currency: true, entity: true, dataset: { select: { bookId: true } } } } } } } },
       lineage: { include: { reviews: { orderBy: { sequence: 'desc' }, take: 50 } } } } });
   if (!data) throw denied();
@@ -38,6 +40,18 @@ async function inspect(tx: Tx, actor: Actor, id: string, writing: boolean) {
   const ledger = await selectedPackageLedger(tx, scope, { ...source, bookId: dataset.bookId });
   const s = readPackageRequest(build.request).supplementaryInformation;
   const fx = s?.fxCashAssessment;
+  // Drafts created before migration 044 have no persisted FX identities. Preserve their original review fences.
+  let linkDigest = lineage?.linkDigest ?? dotnetJsonHash({ id, requestHash: build.requestHash });
+  if (data.cashEvidence !== null) {
+    const stored = storedCash.safeParse({ cashFlow: data.cashFlow, movements: lineage?.movements ?? [], evidence: data.cashEvidence });
+    if (!stored.success) throw stale();
+    const { evidence, cashFlow, movements } = stored.data;
+    const derived = cashDigests({ id, clientId: scope.clientId, engagementId: scope.engagementId, actorId: build.actorId,
+      generation: build.generation, currency: data.currency, calculationHash: data.calculationHash, createdAt: data.createdAt,
+      cashFlow, movements, batchId: lineage?.batchId ?? null, ...evidence }, s);
+    if (derived.effectDigest !== evidence.effectDigest || lineage && derived.linkDigest !== lineage.linkDigest) throw stale();
+    linkDigest = derived.linkDigest;
+  }
   const current = !!lineage && ledger?.batchId === lineage.batchId && ledger.sourceHash === lineage.sourceHash;
   const latest = lineage?.reviews[0];
   const movements = s?.cashFlowLines.length ?? 0;
@@ -48,12 +62,12 @@ async function inspect(tx: Tx, actor: Actor, id: string, writing: boolean) {
   const canReview = reviewer && current && !!engagement && build.actorId !== actor.userId;
   const view = { financialPackageId: id, movements, resolvedMovements: current ? lineage.resolved : 0,
     sourceLinks: lineage?.sourceLinks ?? 0, currentSourceImportBatchId: ledger?.batchId ?? null,
-    approved: complete && latest?.decision === 'APPROVED', canReview: canReview && !!fx,
+    approved: complete && latest?.decision === 'APPROVED' && latest.linkDigest === linkDigest, canReview: canReview && !!fx,
     fxAssessmentState: fx?.state ?? null, fxAssessmentEvidenceReference: fx?.evidenceReference ?? null,
     fxAssessmentRationale: fx?.rationale ?? null, fxAssessmentMatchesEffects: !!fx,
     reviews: lineage?.reviews.map(r => ({ id: r.id, decision: r.decision, reason: r.reason, reviewedByUserId: r.actorId,
       reviewedAt: r.reviewedAt.toISOString(), sourceImportBatchId: lineage.batchId })) ?? [],
-    linkDigest: lineage?.linkDigest ?? dotnetJsonHash({ id, requestHash: build.requestHash }), latestReviewId: latest?.id ?? null };
+    linkDigest, latestReviewId: latest?.id ?? null };
   return { scope, view, complete, canReview, sequence: (latest?.sequence ?? 0) + 1 };
 }
 

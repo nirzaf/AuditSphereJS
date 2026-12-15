@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { db } from '../../platform/db.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { cashLineage } from './cash-lineage.js';
-import { dotnetJsonHash } from '../../platform/dotnet-json.js';
+import { cashDigests } from './cash-digest.js';
 import { packageContext, packageLedger, packageStatement } from '../fieldwork/public.js';
 import { BUILD_PACKAGE } from './package-build.js';
 import { calculateStatement } from './package-calculation.js';
@@ -45,13 +45,17 @@ async function calculateOne() {
         movementDate: m.movementDate, activityCode: m.activityCode.toUpperCase(), sourceReferences: m.sourceReferences,
         classificationRationale: m.classificationRationale }));
       if ((await packageContext(tx, scope, actorId, request)).generation !== generation) return fail('package.stale');
-      const id = randomUUID();
-      await tx.financialPackage.create({ data: { id, operationId, ...calculated, currency: source.currency, lines: source.lines, cashFlow } });
+      const id = randomUUID(), createdAt = new Date();
+      const effectIds = (s?.fxCashEffects ?? []).map(() => randomUUID());
+      const assessmentId = s?.fxCashAssessment ? randomUUID() : null;
+      const { linkDigest, effectDigest } = cashDigests({ id, clientId, engagementId, generation, calculationHash, actorId,
+        currency: source.currency, createdAt, cashFlow, assessmentId, effectIds, batchId: ledger?.batchId ?? null,
+        movements: lineage?.movements ?? [] }, s);
+      await tx.financialPackage.create({ data: { id, operationId, ...calculated, currency: source.currency, lines: source.lines,
+        cashFlow, createdAt, cashEvidence: { assessmentId, effectIds, effectDigest } } });
       if (ledger && lineage) {
         const { batchId, sourceHash } = ledger;
         const { movements, resolved, unexplained } = lineage;
-        const linkDigest = dotnetJsonHash({ version: 'package-cash-links.js.v1', id, actorId, requestHash: build.requestHash,
-          calculationHash, batchId, sourceHash, movementIds: cashFlow.map(m => m.id), movements, unexplained });
         await tx.packageCashLineage.create({ data: { packageId: id, batchId, sourceHash, linkDigest, movements, resolved,
           unexplained, sourceLinks: ids.length } });
       }

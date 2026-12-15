@@ -4117,6 +4117,7 @@ model FinancialPackageBuild {
 
 /// Immutable draft. Later decisions and presentation versions are separate records.
 model FinancialPackage {
+  cashEvidence Json?
   lineage PackageCashLineage?
   id String @id @db.Uuid
   operationId String @unique @db.Uuid

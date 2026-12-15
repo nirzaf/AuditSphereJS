@@ -879,6 +879,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       let revokedRequest: object;
       let reviewedPackageId: string;
       let independentPackageId: string | undefined;
+      let packageServer: Awaited<ReturnType<typeof listen>> | undefined;
       const journalServer = await listen();
       const journalRoot = journalServer.origin + '/api/ui/datasets/' + sourceId + '/journal-drafts';
       const manage = await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ADJUSTMENT_MANAGE' } });
@@ -1128,7 +1129,9 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         assert.equal((await choose()).status, 409);
         await ok(await write(linkedUrl + '/source-reflection', { requestId: randomUUID(), state: 'NOT_REFLECTED', evidence: 'GL-2025 line 2',
           reviewBasis: (await ok(await read(linkedUrl + '/workspace', reviewer))).reviewBasis }, reviewer));
-        const inputs = journalServer.origin + '/api/ui/engagements/' + engagementId + '/financial-package-inputs';
+        // Isolate the package journey from the journal fixture's request budget. Both use production rate limits.
+        packageServer = await listen();
+        const inputs = packageServer.origin + '/api/ui/engagements/' + engagementId + '/financial-package-inputs';
         const buildOptions = await ok(await read(inputs));
         assert.deepEqual(buildOptions.mappings, [{ id: mappingId, version: 1, datasetId: sourceId }]);
         assert.deepEqual(buildOptions.plans, [{ id: empty, baseDatasetId: sourceId, resultHash: raw.resultHash }]);
@@ -1154,7 +1157,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         assert.equal((await read(exactSource.replace(engagementId, other))).status, 403);
         const mismatch = buildOptions.periods.find((p: { periodCode: string }) => p.periodCode === '2026');
         assert.equal((await read(exactSource.replace(first.id, mismatch.id))).status, 400);
-        const packages = journalServer.origin + '/api/ui/accounting/packages';
+        const packages = packageServer.origin + '/api/ui/accounting/packages';
         const enqueue = packages + '/builds';
         const queuePackage = (body: object, headers = xsrf) => fetch(enqueue, {
           method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body),
@@ -1213,7 +1216,28 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         const rejectedOp = (await ok(await queuePackage(link(cashLeg.lineId)))).value;
         const missingOp = (await ok(await queuePackage(link(randomUUID())))).value;
         const legacyOp = (await ok(await queuePackage({ ...link(counterpart.lineId), templateVersion: 'legacy' }))).value;
-        processPackages(4);
+        const fxSource = link(counterpart.lineId);
+        const fxOp = (await ok(await queuePackage({ ...fxSource, supplementaryInformation: {
+          ...fxSource.supplementaryInformation, cashBeginning: '9999999999998.999998',
+          fxCashEffects: [{ currencyPair: 'usd/qar', amount: '1.2', evidenceReference: 'FX+1' },
+            { currencyPair: 'EUR/QAR', amount: '-0.2', evidenceReference: 'FX+2' }],
+          fxCashAssessment: { state: 'EFFECTS_RECORDED', evidenceReference: 'FX+3', rationale: 'Two currency pairs' },
+        } }))).value;
+        processPackages(5);
+        const fxStatus = await ok(await read(poll.replace(op, fxOp)));
+        assert.equal(fxStatus.status, 'COMPLETED');
+        const fxReview = await ok(await read(reviewPath(fxStatus.packageId), reviewer));
+        assert.equal(fxReview.fxAssessmentState, 'EFFECTS_RECORDED');
+        assert.equal(fxReview.fxAssessmentMatchesEffects, true);
+        assert.equal(fxReview.canReview, true);
+        const fxRecord = await db.financialPackage.findUniqueOrThrow({ where: { id: fxStatus.packageId },
+          select: { cashEvidence: true, lineage: { select: { linkDigest: true } } } });
+        assert.equal(fxReview.linkDigest, fxRecord.lineage?.linkDigest);
+        const fxEvidence = fxRecord.cashEvidence as { effectIds: string[]; assessmentId: string; effectDigest: string };
+        assert.equal(new Set([...fxEvidence.effectIds, fxEvidence.assessmentId]).size, 3);
+        assert.match(fxEvidence.effectDigest, /^[a-f0-9]{64}$/);
+        assert.equal((await ok(await read(reviewPath(fxStatus.packageId)))).linkDigest, fxReview.linkDigest);
+        await assert.rejects(db.financialPackage.update({ where: { id: fxStatus.packageId }, data: { cashEvidence: {} } }));
         for (const failed of [rejectedOp, missingOp]) {
           const result = await ok(await read(poll.replace(op, failed)));
           assert.equal(result.status, 'DEAD_LETTER');
@@ -1291,7 +1315,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
           }
         }
         revokedRequest = { ...packageRequest, templateVersion: 'revoked' };
-      } finally { await journalServer.application.close(); }
+      } finally { await Promise.all([journalServer.application.close(), packageServer?.application.close()]); }
       if (process.env['RUN_INTAKE_BROWSER'] === '1') {
         await ok(await create('2027'));
         // Give the browser scenario its own upload budget without changing production rate limits.

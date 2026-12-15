@@ -308,3 +308,7 @@ On a2ef8ec, extended the live intake fixture to retain unlinked coverage and com
 ## 2026-12-15 · C10 independent cash decisions
 
 On 86e9f28, corrected a reproduced cross-reviewer request collision and added recovery of prior JS receipts. Independent browser decisions and the PostgreSQL upgrade rehearsal passed. [C10 evidence](../evidence/C10/handoff.md) records the 58 screenshot pairs, replay checks and outstanding digest work.
+
+## 2026-12-15 · C10 retained FX evidence
+
+On 6173940, added immutable FX identities and source digest recomputation. Six .NET 11 values matched and the PostgreSQL/browser and migration rehearsals passed. [C10 evidence](../evidence/C10/handoff.md) describes the tested inputs and specialist schedule gap.

@@ -103,3 +103,7 @@ The [C10 browser run](../C10/handoff.md) exercised the Angular build form, worke
 ## 2026-12-15 · C10 independent review
 
 The [cash review fixture](../C10/handoff.md) verified approval replay after a lost response, stale refusal, required return reasons, persisted history and audit counts. All 58 screenshot pairs matched against the shared NestJS fixture. No live provider or release acceptance is inferred.
+
+## 2026-12-15 · Cash digest regression
+
+The [C10 digest run](../C10/handoff.md) matched six .NET outputs and all 58 screenshot pairs after storing FX evidence. This was an isolated synthetic run with no live provider or release acceptance.
