@@ -9,7 +9,7 @@ type DownloadRequest = { headers: Record<string, string | string[] | undefined>;
 type DownloadReply = { header(name: string, value: string): DownloadReply; send(payload: Buffer): unknown };
 
 /** RFC 6266 content disposition with an ASCII fallback, as ASP.NET's Results.File writes it. */
-function disposition(fileName: string) {
+export function disposition(fileName: string) {
   const ascii = fileName.replace(/[^\x20-\x7e]|["\\]/g, '_');
   return `attachment; filename=${/[\s;,]/.test(ascii) ? `"${ascii}"` : ascii}; filename*=UTF-8''${encodeURIComponent(fileName)}`;
 }

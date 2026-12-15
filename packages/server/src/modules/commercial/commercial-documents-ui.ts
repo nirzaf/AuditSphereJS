@@ -16,6 +16,7 @@ import { field, lockFirm, netTrim, proposalWorkspace, record } from './proposals
 import { currentSignatureSpecimen, latestFirmSeal } from './signature-specimens-ui.js';
 import { latestQuotation, QUOTATION_APPROVED } from './quotation-evidence.js';
 import { readLines } from './quotations-ui.js';
+import { letterTermsWorkspace } from './engagement-letter-terms-ui.js';
 import { resolveEngagementLetterTemplate } from './service-routes.js';
 
 /**
@@ -49,17 +50,6 @@ const latestProfile = (client: Client, firmId: string) =>
   client.firmCommercialProfile.findFirst({ where: { firmId }, orderBy: { version: 'desc' } });
 /** Decimal(19,6) comparison by value, as the source compares decimals. */
 const sameAmount = (a: Prisma.Decimal, b: Prisma.Decimal) => a.equals(b);
-
-/** The letter's terms when no engagement letter can be generated yet (source EngagementLetterTermsService). */
-function letterTerms(status: 'NOT_GENERATED' | 'STALE', blocker: string) {
-  return {
-    status, documentId: null, documentSha256: null, authorizationEvidenceId: null, authorizedAt: null, dispatchRecordId: null,
-    recipientName: null, recipientEmail: null, recipientAuthorityBasis: null, dispatchedAt: null, acceptanceEvidenceId: null,
-    acceptedAt: null, channel: null, evidenceReference: null, blocker, canRecordAuthorization: false, canRecordDispatch: false,
-    canRecordAcceptance: false, dispatchChannel: null, dispatchEvidenceReference: null, signedPdfEvidence: null,
-    canUploadSignedPdf: false, canVerifySignedPdf: false,
-  };
-}
 
 /** GET /proposals/{id}/documents: blockers per document kind and the metadata of every generated document. */
 export async function documentsWorkspace(actor: StaffSessionActor, proposalId: string) {
@@ -106,10 +96,7 @@ export async function documentsWorkspace(actor: StaffSessionActor, proposalId: s
     where: { firmId: actor.firmId, quotationVersionId: quotation.id, kind: DOCUMENT_QUOTATION }, select: { id: true },
   })))) quotationBlockers.push(QUOTATION_TIMELINE_REQUIRED);
   await proposalWorkspace(actor, proposalId).catch(() => { throw denied(); });
-  const letters = await db.commercialDocument.count({ where: { firmId: actor.firmId, proposalId, kind: DOCUMENT_ENGAGEMENT_LETTER } });
-  const terms = letters === 0
-    ? letterTerms('NOT_GENERATED', 'Generate the engagement letter from the current accepted offer and unconditional Partner clearance.')
-    : letterTerms('STALE', 'Terms workflow is unavailable for this proposal.');
+  const terms = await letterTermsWorkspace(actor, proposal);
   return {
     proposalId, quotationId: quotation?.id ?? null, profileVersion: profile?.version.toString() ?? null, firmName: profile?.legalName ?? null,
     history: profile?.firmHistoryAndRegistrations ?? null, credentials: profile?.industryCredentials ?? null, methodology: profile?.auditMethodology ?? null,

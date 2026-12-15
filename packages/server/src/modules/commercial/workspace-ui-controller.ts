@@ -28,6 +28,11 @@ import { createPracticeLead, practiceLeads, qualifyPracticeLead } from './leads-
 import { commercialPipeline } from './pipeline-ui.js';
 import { clientConversionState, executeClientConversion, lookupClientConversion, previewClientConversion } from './client-conversion-ui.js';
 import { createFeeAgreement, feeAgreementWorkspace, linkFeeAgreementEngagement } from './fee-agreements-ui.js';
+import {
+  MAX_SIGNED_LETTER_PDF_BYTES, recordLetterAcceptance, recordLetterAuthorization, recordLetterDispatch, signedLetterPdf, uploadSignedLetterPdf,
+  verifySignedLetterPdf,
+} from './engagement-letter-terms-ui.js';
+import { disposition } from './commercial-document-download-controller.js';
 import { MAX_SIGNATURE_BYTES, registerFirmSeal, registerSignature } from './signature-specimens-ui.js';
 import type { UploadFilePart } from '../../platform/document-uploads.js';
 import { assignClientRouting, clientRoutings, resolveClientRouting, revokeClientRouting } from './client-routing-ui.js';
@@ -39,6 +44,8 @@ type UiReply = { header(name: string, value: string): UiReply };
 type UiUploadRequest = UiRequest & {
   isMultipart(): boolean;
   file(options?: { limits?: { fileSize?: number; files?: number; fields?: number; parts?: number }; throwFileSizeLimit?: boolean }): Promise<(UploadFilePart & { fieldname: string }) | undefined>;
+  parts(options?: { limits?: { fileSize?: number; files?: number; fields?: number; parts?: number; fieldSize?: number }; throwFileSizeLimit?: boolean }):
+    AsyncIterableIterator<(UploadFilePart & { type: 'file'; fieldname: string; filename: string }) | { type: 'field'; fieldname: string; value: unknown }>;
 };
 /**
  * Source ReadUploadAsync: the one multipart "file" field, read whole up to the limit; null when the body is not
@@ -61,6 +68,36 @@ async function readUpload(request: UiUploadRequest, maxBytes: number): Promise<B
   }
   if (part.fieldname !== 'file' || part.file.truncated || size <= 0 || size > maxBytes) return null;
   return Buffer.concat(chunks, size);
+}
+/**
+ * The signed engagement letter upload (source ReadUploadAsync plus ReadFormAsync): the one "file" part, read whole up
+ * to the limit, and the one "letterSha256" text field. Null when the body is not multipart, carries any other part, or
+ * the file is empty or over the limit (the excess is never kept).
+ */
+async function readSignedPdfUpload(request: UiUploadRequest, maxBytes: number): Promise<{ fileName: string; bytes: Buffer; letterSha256: string } | null> {
+  if (!request.isMultipart()) return null;
+  let file: { fileName: string; bytes: Buffer } | null = null;
+  let letterSha256 = '';
+  try {
+    for await (const part of request.parts({ limits: { fileSize: maxBytes, files: 1, fields: 1, parts: 2, fieldSize: 256 }, throwFileSizeLimit: false })) {
+      if (part.type === 'field') {
+        if (part.fieldname !== 'letterSha256' || typeof part.value !== 'string') return null;
+        letterSha256 = part.value;
+        continue;
+      }
+      const chunks: Buffer[] = [];
+      let size = 0;
+      for await (const chunk of part.file) {
+        size += chunk.byteLength;
+        if (size <= maxBytes) chunks.push(Buffer.from(chunk));
+      }
+      if (part.fieldname !== 'file' || part.file.truncated || size <= 0 || size > maxBytes) return null;
+      file = { fileName: part.filename ?? '', bytes: Buffer.concat(chunks, size) };
+    }
+  } catch {
+    return null;
+  }
+  return file ? { ...file, letterSha256 } : null;
 }
 /** Matches the source's {id:guid} route constraint: anything else is not a route. */
 const guid = (value: string) => {
@@ -486,6 +523,66 @@ export class WorkspaceUiController {
   async generateEngagementLetterDocument(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
     reply.header('cache-control', 'no-store');
     return generateEngagementLetter(request.staffActor!, guid(id), body);
+  }
+
+  @Post('proposals/:id/documents/:documentId/authorization')
+  @HttpCode(200)
+  async authorizeEngagementLetter(@Req() request: UiRequest, @Param('id') id: string, @Param('documentId') documentId: string, @Body() body: unknown,
+    @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return recordLetterAuthorization(request.staffActor!, guid(id), guid(documentId), body);
+  }
+
+  @Post('proposals/:id/documents/:documentId/dispatch')
+  @HttpCode(200)
+  async dispatchEngagementLetter(@Req() request: UiRequest, @Param('id') id: string, @Param('documentId') documentId: string, @Body() body: unknown,
+    @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return recordLetterDispatch(request.staffActor!, guid(id), guid(documentId), body);
+  }
+
+  @Post('proposals/:id/documents/:documentId/acceptance')
+  @HttpCode(200)
+  async acceptEngagementLetter(@Req() request: UiRequest, @Param('id') id: string, @Param('documentId') documentId: string, @Body() body: unknown,
+    @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return recordLetterAcceptance(request.staffActor!, guid(id), guid(documentId), body);
+  }
+
+  @Post('proposals/:id/documents/:documentId/acceptance/:acceptanceId/signed-pdf')
+  @HttpCode(200)
+  async uploadSignedEngagementLetter(@Req() request: UiUploadRequest, @Param('id') id: string, @Param('documentId') documentId: string,
+    @Param('acceptanceId') acceptanceId: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const [proposalId, letterId, acceptanceEvidenceId] = [guid(id), guid(documentId), guid(acceptanceId)];
+    const upload = await readSignedPdfUpload(request, MAX_SIGNED_LETTER_PDF_BYTES);
+    if (!upload) throw new UiError(400, 'request.invalid');
+    const result = await uploadSignedLetterPdf(request.staffActor!, proposalId, letterId, acceptanceEvidenceId, upload);
+    await staffStillSignedIn(request, request.staffActor!);
+    return result;
+  }
+
+  @Post('proposals/:id/documents/:documentId/acceptance/:acceptanceId/signed-pdfs/:pdfId/verification')
+  @HttpCode(200)
+  async verifySignedEngagementLetter(@Req() request: UiRequest, @Param('id') id: string, @Param('documentId') documentId: string,
+    @Param('acceptanceId') acceptanceId: string, @Param('pdfId') pdfId: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const result = await verifySignedLetterPdf(request.staffActor!, guid(id), guid(documentId), guid(acceptanceId), guid(pdfId), body);
+    await staffStillSignedIn(request, request.staffActor!);
+    return result;
+  }
+
+  @Get('proposals/:id/documents/:documentId/acceptance/:acceptanceId/signed-pdfs/:pdfId')
+  async signedEngagementLetter(@Req() request: UiRequest, @Param('id') id: string, @Param('documentId') documentId: string,
+    @Param('acceptanceId') acceptanceId: string, @Param('pdfId') pdfId: string,
+    @Res() reply: { header(name: string, value: string): { header(name: string, value: string): unknown }; send(payload: Buffer): unknown }) {
+    const file = await signedLetterPdf(request.staffActor!, guid(id), guid(documentId), guid(acceptanceId), guid(pdfId));
+    await staffStillSignedIn(request, request.staffActor!);
+    reply.header('cache-control', 'no-store');
+    reply.header('x-content-type-options', 'nosniff');
+    reply.header('content-type', 'application/pdf');
+    reply.header('content-disposition', disposition(file.fileName));
+    return reply.send(file.content);
   }
 
   @Post('quotations/:id/submit')

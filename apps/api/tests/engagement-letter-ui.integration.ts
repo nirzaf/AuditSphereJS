@@ -228,7 +228,7 @@ test('a firm-wide Partner generates one signed and sealed engagement letter from
     assert.equal((await ok(await get(`proposals/${gulf.proposalId}/fee-agreement`))).advancePreparation.state, 'AWAITING_ENGAGEMENT_TERMS_ACCEPTANCE');
     const workspace = await ok(await get(`proposals/${gulf.proposalId}/documents`));
     assert.equal(workspace.documents.filter((d: { kind: string }) => d.kind === 'ENGAGEMENT_LETTER').length, 1);
-    assert.equal(workspace.terms.status, 'STALE');
+    assert.equal(workspace.terms.status, 'GENERATED');
 
     // Asking again returns the same letter; a replaced signature does not change an issued letter.
     assert.deepEqual(await ok(await generate(gulf.proposalId, input(gulf.quotationId))), { id: letter.id });

@@ -86,6 +86,7 @@ model Client {
   portalIntents           ClientPortalIntent[]
   feeAgreements           EngagementFeeAgreement[]
 
+  correspondenceDispatches CorrespondenceDispatchRecord[]
   @@unique([firmId, id])
 }
 
@@ -119,6 +120,7 @@ model ClientContact {
   commercialNotifications CommercialNotification[]
   portalIntents           ClientPortalIntent[]
 
+  correspondenceDispatches CorrespondenceDispatchRecord[]
   @@unique([firmId, clientId, id])
 }
 
@@ -301,6 +303,11 @@ model User {
   signatureSpecimens                  SignatureSpecimen[]                   @relation("SignatureSpecimenOwner")
   firmSealsRegistered                 FirmSealSpecimen[]                    @relation("FirmSealSpecimenRegistrar")
 
+  correspondenceDispatched CorrespondenceDispatchRecord[] @relation("CorrespondenceDispatchedBy")
+  engagementLettersAuthorized EngagementLetterAuthorization[] @relation("EngagementLetterAuthorizedBy")
+  engagementLetterAcceptancesRecorded EngagementLetterAcceptance[] @relation("EngagementLetterAcceptanceRecordedBy")
+  engagementLetterSignedPdfsUploaded EngagementLetterSignedPdf[] @relation("EngagementLetterSignedPdfUploadedBy")
+  engagementLetterSignedPdfsVerified EngagementLetterSignedPdfVerification[] @relation("EngagementLetterSignedPdfVerifiedBy")
   @@unique([tenantId, entraObjectId])
 }
 
@@ -2038,6 +2045,8 @@ model ClientContactRouting {
   revocationReason    String?
   commercialNotifications CommercialNotification[]
 
+  correspondenceDispatches CorrespondenceDispatchRecord[]
+  @@unique([firmId, clientId, id, clientContactId], map: "ClientContactRouting_contact_scope_key")
   @@index([clientContactId])
 }
 
@@ -2550,6 +2559,8 @@ model CommercialDocument {
 
   notifications      CommercialNotification[]
 
+  letterAuthorizations EngagementLetterAuthorization[] @relation("EngagementLetterAuthorizations")
+  letterAcceptances EngagementLetterAcceptance[] @relation("EngagementLetterAcceptances")
   @@unique([firmId, id], map: "CommercialDocument_firmId_id_key")
   @@index([firmId, proposalId, kind, createdAt], map: "CommercialDocument_proposal_idx")
   @@index([firmId, acceptanceDecisionId], map: "CommercialDocument_acceptanceDecision_idx")
@@ -2738,4 +2749,127 @@ model FirmSealSpecimen {
 
   @@unique([firmId, id], map: "FirmSealSpecimen_firmId_id_key")
   @@unique([firmId, version], map: "FirmSealSpecimen_version_key")
+}
+
+/// Manual correspondence dispatch evidence (source CorrespondenceDispatchRecord). Append-only (trigger
+/// guard_engagement_letter_terms_evidence); the composite firm, client, contact and routing scope keys are enforced in SQL.
+model CorrespondenceDispatchRecord {
+  id                        String    @id @db.Uuid
+  firmId                    String    @db.Uuid
+  clientId                  String    @db.Uuid
+  client                    Client    @relation(fields: [firmId, clientId], references: [firmId, id], onDelete: Restrict)
+  engagementId              String?   @db.Uuid
+  purpose                   String    @db.VarChar(32)
+  recipientContactId        String    @db.Uuid
+  recipientContact          ClientContact @relation(fields: [recipientContactId], references: [id], onDelete: Restrict)
+  recipientRoutingId        String?   @db.Uuid
+  recipientRouting          ClientContactRouting? @relation(fields: [recipientRoutingId], references: [id], onDelete: Restrict)
+  recipientAuthorityBasis   String?   @db.VarChar(64)
+  recipientName             String
+  recipientEmail            String
+  documentType              String    @db.VarChar(64)
+  documentReference         String    @db.VarChar(200)
+  documentRevision          BigInt
+  documentSha256            String    @db.Char(64)
+  wasOverridden             Boolean
+  overriddenByUserId        String?   @db.Uuid
+  overrideReason            String?
+  dispatchedByUserId        String    @db.Uuid
+  dispatchedBy              User      @relation("CorrespondenceDispatchedBy", fields: [dispatchedByUserId], references: [id], onDelete: Restrict)
+  dispatchedAt              DateTime  @db.Timestamptz(6)
+  dispatchChannel           String?   @db.VarChar(20)
+  dispatchEvidenceReference String?   @db.VarChar(1000)
+  acceptances               EngagementLetterAcceptance[]
+
+  @@unique([firmId, id], map: "CorrespondenceDispatchRecord_firmId_id_key")
+  @@unique([firmId, clientId, id, recipientContactId], map: "CorrespondenceDispatchRecord_recipient_scope_key")
+  @@index([firmId, clientId, dispatchedAt], map: "CorrespondenceDispatchRecord_client_dispatchedAt_idx")
+  @@index([firmId, engagementId], map: "CorrespondenceDispatchRecord_engagement_idx")
+  @@index([firmId, clientId, documentType, documentReference], map: "CorrespondenceDispatchRecord_document_idx")
+}
+
+/// A Partner's authorization to issue one exact engagement letter (source EngagementLetterAuthorizationEvidence). Append-only.
+model EngagementLetterAuthorization {
+  id                   String   @id @db.Uuid
+  firmId               String   @db.Uuid
+  commercialDocumentId String   @db.Uuid
+  document             CommercialDocument @relation("EngagementLetterAuthorizations", fields: [firmId, commercialDocumentId], references: [firmId, id], onDelete: Restrict)
+  letterSha256         String   @db.Char(64)
+  authorizedByUserId   String   @db.Uuid
+  authorizedBy         User     @relation("EngagementLetterAuthorizedBy", fields: [authorizedByUserId], references: [id], onDelete: Restrict)
+  authorizedAt         DateTime @db.Timestamptz(6)
+  requestHash          String   @db.Char(64)
+
+  @@unique([firmId, commercialDocumentId], map: "EngagementLetterAuthorization_document_key")
+  @@unique([firmId, authorizedByUserId, requestHash], map: "EngagementLetterAuthorization_request_key")
+}
+
+/// The client's recorded response to one exact dispatched engagement letter (source EngagementLetterAcceptanceEvidence). Append-only.
+model EngagementLetterAcceptance {
+  id                       String   @id @db.Uuid
+  firmId                   String   @db.Uuid
+  clientId                 String   @db.Uuid
+  commercialDocumentId     String   @db.Uuid
+  document                 CommercialDocument @relation("EngagementLetterAcceptances", fields: [firmId, commercialDocumentId], references: [firmId, id], onDelete: Restrict)
+  dispatchRecordId         String   @db.Uuid
+  dispatch                 CorrespondenceDispatchRecord @relation(fields: [firmId, clientId, dispatchRecordId, respondentContactId], references: [firmId, clientId, id, recipientContactId], onDelete: Restrict)
+  respondentContactId      String   @db.Uuid
+  letterSha256             String   @db.Char(64)
+  respondentName           String   @db.VarChar(200)
+  respondentEmail          String   @db.VarChar(320)
+  respondentAuthorityBasis String   @db.VarChar(1000)
+  evidenceReference        String   @db.VarChar(1000)
+  channel                  String   @db.VarChar(20)
+  acceptedAt               DateTime @db.Timestamptz(6)
+  recordedByUserId         String   @db.Uuid
+  recordedBy               User     @relation("EngagementLetterAcceptanceRecordedBy", fields: [recordedByUserId], references: [id], onDelete: Restrict)
+  recordedAt               DateTime @db.Timestamptz(6)
+  requestHash              String   @db.Char(64)
+  signedPdfs               EngagementLetterSignedPdf[]
+
+  @@unique([firmId, clientId, id], map: "EngagementLetterAcceptance_scope_key")
+  @@unique([firmId, commercialDocumentId], map: "EngagementLetterAcceptance_document_key")
+  @@unique([firmId, recordedByUserId, requestHash], map: "EngagementLetterAcceptance_request_key")
+  @@index([firmId, clientId, dispatchRecordId, respondentContactId], map: "EngagementLetterAcceptance_dispatch_idx")
+}
+
+/// A signed PDF retained for a signed-letter response (source EngagementLetterSignedPdfEvidence). Append-only.
+model EngagementLetterSignedPdf {
+  id               String   @id @db.Uuid
+  firmId           String   @db.Uuid
+  clientId         String   @db.Uuid
+  acceptanceId     String   @db.Uuid
+  acceptance       EngagementLetterAcceptance @relation(fields: [firmId, clientId, acceptanceId], references: [firmId, clientId, id], onDelete: Restrict)
+  fileName         String   @db.VarChar(255)
+  content          Bytes
+  contentSha256    String   @db.Char(64)
+  uploadedByUserId String   @db.Uuid
+  uploadedBy       User     @relation("EngagementLetterSignedPdfUploadedBy", fields: [uploadedByUserId], references: [id], onDelete: Restrict)
+  uploadedAt       DateTime @db.Timestamptz(6)
+  verifications    EngagementLetterSignedPdfVerification[]
+
+  @@unique([firmId, clientId, acceptanceId, id], map: "EngagementLetterSignedPdf_scope_key")
+  @@unique([firmId, acceptanceId, contentSha256], map: "EngagementLetterSignedPdf_hash_key")
+  @@index([uploadedByUserId], map: "EngagementLetterSignedPdf_uploader_idx")
+}
+
+/// A Partner's verification of one retained signed PDF (source EngagementLetterSignedPdfVerification). Append-only.
+model EngagementLetterSignedPdfVerification {
+  id               String   @id @db.Uuid
+  firmId           String   @db.Uuid
+  clientId         String   @db.Uuid
+  acceptanceId     String   @db.Uuid
+  signedPdfId      String   @db.Uuid
+  signedPdf        EngagementLetterSignedPdf @relation(fields: [firmId, clientId, acceptanceId, signedPdfId], references: [firmId, clientId, acceptanceId, id], onDelete: Restrict)
+  letterSha256     String   @db.Char(64)
+  signedPdfSha256  String   @db.Char(64)
+  verifiedByUserId String   @db.Uuid
+  verifiedBy       User     @relation("EngagementLetterSignedPdfVerifiedBy", fields: [verifiedByUserId], references: [id], onDelete: Restrict)
+  verifiedAt       DateTime @db.Timestamptz(6)
+  reason           String   @db.VarChar(2000)
+  requestHash      String   @db.Char(64)
+
+  @@unique([firmId, acceptanceId], map: "EngagementLetterSignedPdfVerification_acceptance_key")
+  @@unique([firmId, verifiedByUserId, requestHash], map: "EngagementLetterSignedPdfVerification_request_key")
+  @@index([firmId, clientId, acceptanceId, signedPdfId], map: "EngagementLetterSignedPdfVerification_evidence_idx")
 }

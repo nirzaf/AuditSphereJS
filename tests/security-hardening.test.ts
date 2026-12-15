@@ -32,6 +32,12 @@ describe('HTTP security envelope', () => {
     expect(requestEnvelopeViolation('POST', '/api/ui/signatures?x=1', headers)).toMatchObject({ status: 415 });
     expect(requestEnvelopeViolation('POST', '/api/ui/signatures/extra', headers)).toMatchObject({ status: 415 });
     expect(requestEnvelopeViolation('POST', '/api/ui/firm-seal', { ...headers, 'content-type': 'multipart/form-data' })).toMatchObject({ status: 415 });
+    const signedLetter = '/api/ui/proposals/11111111-1111-4111-8111-111111111111/documents/22222222-2222-4222-8222-222222222222/acceptance/33333333-3333-4333-8333-333333333333/signed-pdf';
+    expect(requestEnvelopeViolation('POST', signedLetter, headers)).toBeNull();
+    expect(requestEnvelopeViolation('PUT', signedLetter, headers)).toMatchObject({ status: 415 });
+    expect(requestEnvelopeViolation('POST', `${signedLetter}?x=1`, headers)).toMatchObject({ status: 415 });
+    expect(requestEnvelopeViolation('POST', signedLetter.replace('/signed-pdf', '/signed-pdfs'), headers)).toMatchObject({ status: 415 });
+    expect(requestEnvelopeViolation('POST', '/api/ui/proposals/:id/documents/:documentId/acceptance/:acceptanceId/signed-pdf', headers)).toMatchObject({ status: 415 });
   });
 
   it('assigns independent, progressively bounded budgets to credentials, uploads, expensive reads and normal traffic', () => {
@@ -40,6 +46,8 @@ describe('HTTP security envelope', () => {
     expect(rateLimitPolicyFor('POST', '/api/v1/engagements/:engagementId/imports').key).toBe('uploads');
     expect(rateLimitPolicyFor('POST', '/api/ui/signatures').key).toBe('uploads');
     expect(rateLimitPolicyFor('POST', '/api/ui/firm-seal').key).toBe('uploads');
+    expect(rateLimitPolicyFor('POST', '/api/ui/proposals/:id/documents/:documentId/acceptance/:acceptanceId/signed-pdf').key).toBe('uploads');
+    expect(rateLimitPolicyFor('POST', '/api/ui/proposals/:id/documents/:documentId/acceptance').key).toBe('general');
     expect(rateLimitPolicyFor('GET', '/api/v1/engagements/:engagementId/imports/:id/rows').key).toBe('expensive-reads');
     expect(rateLimitPolicyFor('GET', '/api/v1/engagements/:engagementId/lifecycle').key).toBe('general');
     expect(requestRateLimitPolicies.credentials.max).toBeLessThan(requestRateLimitPolicies.uploads.max);
