@@ -7,6 +7,7 @@ import {
   clientCharts, createClientChart, chartAccounts, addChartAccounts, chartAliases, addChartAliases,
   reviewClientChart, publishClientChart, clientDimensions, addClientDimensions,
 } from './client-chart.js';
+import { createReportingBook, periodEvidence } from './period-evidence.js';
 import { ledgerUpload } from './ledger-upload.js';
 import { maxLedgerBytes } from './ledger-csv.js';
 import { ledgerCatalogue, ledgerSource, ledgerJournal } from './ledger-source.js';
@@ -172,6 +173,37 @@ export class PeriodIntakeController {
       .header('x-dataset-id', datasetId)
       .header('x-dataset-revision', String(result.revision));
     return result.csv;
+  }
+
+  @Post('accounting/clients/:id/books')
+  @HttpCode(200)
+  createBook(@Req() request: Request, @Param('id') id: string, @Body() body: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => createReportingBook(request.staffActor, guid(id), body));
+  }
+
+  @Get('accounting/periods/:id/evidence/period-references')
+  periodReferences(@Req() request: Request, @Param('id') id: string, @Query() query: Record<string, unknown>,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => periodEvidence(request.staffActor, guid(id), 'period-references', query));
+  }
+
+  @Get('accounting/periods/:id/evidence/books')
+  periodBooks(@Req() request: Request, @Param('id') id: string, @Query() query: Record<string, unknown>,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => periodEvidence(request.staffActor, guid(id), 'books', query));
+  }
+
+  @Get('accounting/periods/:id/evidence/trial-balances')
+  periodTrialBalances(@Req() request: Request, @Param('id') id: string, @Query() query: Record<string, unknown>,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => periodEvidence(request.staffActor, guid(id), 'trial-balances', query));
+  }
+
+  @Get('accounting/periods/:id/evidence/general-ledgers')
+  periodLedgers(@Req() request: Request, @Param('id') id: string, @Query() query: Record<string, unknown>,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => periodEvidence(request.staffActor, guid(id), 'general-ledgers', query));
   }
 
   @Post('accounting/clients/:id/periods')

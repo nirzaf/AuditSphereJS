@@ -38,7 +38,13 @@ async function assess(tx: Tx, actor: StaffSessionActor, scope: IntakeScope, file
   const periods = await tx.clientReportingPeriod.findMany({ where: { firmId, clientId, periodCode }, take: 2 });
   const period = periods[0];
   if (!period || periods.length !== 1) throw new LedgerRefusal("The file's reporting period is unavailable for this client.");
-  if (bookCode) throw new LedgerRefusal("The file's reporting book is unavailable for this client period.");
+  const book = bookCode ? await tx.clientReportingBook.findFirst({
+    where: { firmId, clientId, periodId: period.id, code: bookCode },
+    select: { id: true, revision: true, code: true, basis: true, status: true, currency: true, inclusionRule: true },
+  }) : null;
+  const bookId = book?.id ?? null;
+  if (book && book.currency !== currency) throw new LedgerRefusal('The GL currency does not match the selected reporting book.');
+  if (bookCode && !book) throw new LedgerRefusal("The file's reporting book is unavailable for this client period.");
   const periodId = period.id;
   const chart = await tx.clientLedgerChart.findFirst({
     where: { firmId, clientId, status: 'APPROVED', effectiveFrom: { lte: period.endDate },
@@ -60,10 +66,10 @@ async function assess(tx: Tx, actor: StaffSessionActor, scope: IntakeScope, file
       startDate: uiDate(period.startDate), endDate: uiDate(period.endDate) },
     chart: { status: chart.status, effectiveFrom: uiDate(chart.effectiveFrom), effectiveTo: uiDate(chart.effectiveTo) || null,
       accounts: chart.accounts.map(a => ({ code: a.accountCode, isPosting: a.isPosting, status: a.status })) },
-    dimensions, book: null,
+    dimensions, book,
   });
   const existing = await tx.clientLedgerBatch.findFirst({ where: { ...scope, rawFileSha256: fileSha256 } });
-  if (existing && (existing.periodId !== periodId || existing.entity !== entity || existing.currency !== currency ||
+  if (existing && (existing.periodId !== periodId || existing.bookId !== bookId || existing.entity !== entity || existing.currency !== currency ||
       existing.normalizedDatasetDigest !== normalizedDatasetDigest || existing.profileVersion !== GL_PROFILE))
     throw new UiError(409, 'idempotency.conflict', 'The exact file already has a different persisted source context. Resolve it before another import.');
   const equivalent = !existing && await tx.clientLedgerBatch.count({ where: { ...scope, periodId, normalizedDatasetDigest } });
@@ -77,10 +83,11 @@ async function assess(tx: Tx, actor: StaffSessionActor, scope: IntakeScope, file
     state: engagement.state, version: engagement.version, clientGeneration: String(engagement.client.inputGeneration), frozen,
     fileSha256, normalizedDatasetDigest, periodId, periodCode, start: period.startDate, end: period.endDate,
     currency, basis: period.basis, status: period.status, periodRevision: String(period.revision),
+    book: book ? { ...book, revision: String(book.revision) } : null,
     chartId: chart.id, digest: chart.publicationDigest, dimensions,
   })).digest('hex');
   return { chartId: chart.id, review: {
-    clientId, engagementId, periodId, periodCode, bookId: null, bookCode, entity, currency, fileSha256, revision,
+    clientId, engagementId, periodId, periodCode, bookId, bookCode, entity, currency, fileSha256, revision,
     ...summarize(file), lineCount, importBatchId: existing?.id ?? null, importState: existing?.importState ?? null,
     sourceHash: existing?.normalizedDatasetDigest ?? null, canImport: !blocker, blocker,
   } };
@@ -91,7 +98,7 @@ async function persist(tx: Tx, actor: StaffSessionActor, scope: IntakeScope, fil
   const { chartId, review } = plan;
   const id = randomUUID();
   await tx.clientLedgerBatch.create({ data: {
-    ...scope, id, chartId, periodId: review.periodId, entity: file.entity, currency: file.currency,
+    ...scope, id, chartId, periodId: review.periodId, bookId: review.bookId, entity: file.entity, currency: file.currency,
     rawFileSha256: file.fileSha256, normalizedDatasetDigest: file.normalizedDatasetDigest,
     profileVersion: GL_PROFILE, parserVersion: GL_PROFILE, reviewRevision: review.revision,
     journalCount: review.journalCount, rowCount: review.lineCount, importedAt: new Date(), importedByUserId: actor.userId,
@@ -110,7 +117,7 @@ async function persist(tx: Tx, actor: StaffSessionActor, scope: IntakeScope, fil
   await tx.clientLedgerBatch.update({ where: { id }, data: { importState: 'SEALED' } });
   await tx.auditEvent.create({ data: {
     engagementId: scope.engagementId, actorId: actor.userId, action: 'CLIENT_LEDGER_SEALED', resourceType: 'ClientLedgerBatch',
-    resourceId: id, resourceVersion: 1, payload: { clientId: scope.clientId, periodId: review.periodId, chartId,
+    resourceId: id, resourceVersion: 1, payload: { clientId: scope.clientId, periodId: review.periodId, bookId: review.bookId, chartId,
       revision: review.revision, fileSha256: file.fileSha256, sourceHash: file.normalizedDatasetDigest,
       journalCount: review.journalCount, rowCount: review.lineCount },
   } });

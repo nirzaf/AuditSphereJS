@@ -27,7 +27,7 @@ function date(raw: unknown) {
   if (Number.isNaN(value.getTime()) || uiDate(value) !== raw) throw invalid();
   return value;
 }
-async function requireClientWrite(tx: Tx, actor: StaffSessionActor, clientId: string) {
+export async function requireClientWrite(tx: Tx, actor: StaffSessionActor, clientId: string) {
   const at = new Date();
   if (!await clientAcceptanceAuthority(actor, 'FIELDWORK_WRITE', clientId, at, tx)
       || !await readableUiScope(actor, 'FIELDWORK_WRITE', at, clientId, tx)) throw denied();

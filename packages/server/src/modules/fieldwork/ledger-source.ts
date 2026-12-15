@@ -45,7 +45,7 @@ export function ledgerCatalogue(actor: StaffSessionActor, engagementId: string, 
     ], { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
     return { clientId: scope.clientId, engagementId, totalCount, page, pageSize,
       items: rows.map(b => ({ id: b.id, originKind: 'EXTERNAL', periodId: b.periodId, periodCode: b.period.periodCode,
-        bookId: null, entity: b.entity, currency: b.currency, rowCount: b.rowCount, sourceHash: b.normalizedDatasetDigest,
+        bookId: b.bookId, entity: b.entity, currency: b.currency, rowCount: b.rowCount, sourceHash: b.normalizedDatasetDigest,
         importedAt: b.importedAt.toISOString() })) };
   });
 }
@@ -60,7 +60,7 @@ async function sourceContext(scope: IntakeScope, batchId: string) {
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   return {
     batchId, clientId: scope.clientId, engagementId: scope.engagementId, periodId: batch.periodId,
-    periodCode: batch.period.periodCode, bookId: null, entity: batch.entity, currency: batch.currency,
+    periodCode: batch.period.periodCode, bookId: batch.bookId, entity: batch.entity, currency: batch.currency,
     importState: batch.importState, rawFileSha256: batch.rawFileSha256, originKind: 'EXTERNAL',
     unavailableMetadata: [], canAnalyzeJournalRisk: false, sourceHash: batch.normalizedDatasetDigest,
     profileVersion: batch.profileVersion, parserVersion: batch.parserVersion,

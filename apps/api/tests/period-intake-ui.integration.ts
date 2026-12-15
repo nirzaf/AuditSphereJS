@@ -172,11 +172,37 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     const write = (url: string, body: object, headers = xsrf) => fetch(url, {
       method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ reviewed: true, ...body }),
     });
+    const evidencePage = (kind: string, period = first.id) => `${origin}/api/ui/accounting/periods/${period}/evidence/${kind}`;
+    assert.equal((await read(evidencePage('books'))).status, 403);
     assert.equal((await read(charts)).status, 403);
     assert.equal((await read(charts, reviewer)).status, 403);
     const chartGrant = (userId: string, capability: string) => db.roleGrant.create({ data: { ...grant, userId, capability } });
     await chartGrant(fixtureUser, 'ENGAGEMENT_READ');
     await chartGrant(reviewerId, 'ENGAGEMENT_READ');
+    const bookInput = { periodId: first.id, code: 'Local', basis: 'Accrual', inclusionRule: 'Statutory', currency: 'qar' };
+    const addBook = (extra = {}, headers = xsrf) => write(books + '/books', { ...bookInput, ...extra }, headers);
+    assert.equal((await addBook({}, reviewer)).status, 403);
+    assert.equal((await addBook({ reviewed: false })).status, 400);
+    assert.equal((await addBook({ code: ' ' })).status, 400);
+    assert.equal((await addBook({ currency: 'q9r' })).status, 400);
+    assert.equal((await addBook({ periodId: randomUUID() })).status, 403);
+    const bookRace = await Promise.all([addBook(), addBook()]);
+    assert.deepEqual(bookRace.map(r => r.status).sort(), [200, 400]);
+    const localBook = (await ok(bookRace.find(r => r.status === 200)!)).id;
+    const bookPage = await ok(await read(evidencePage('books'), reviewer));
+    assert.deepEqual(bookPage.items, [{ id: localBook, code: 'Local', basis: 'Accrual', inclusionRule: 'Statutory',
+      currency: 'QAR', status: 'DRAFT', revision: '1' }]);
+    assert.equal(bookPage.pageSize, 25);
+    assert.equal((await read(evidencePage('books?page=0'))).status, 400);
+    assert.equal((await read(evidencePage('books', randomUUID()))).status, 403);
+    const linked = await ok(await read(evidencePage('period-references')));
+    assert.equal(linked.items[0].relation, 'SUBSEQUENT');
+    assert.equal(linked.items[0].periodCode, '2026');
+    assert.equal((await ok(await read(evidencePage('period-references', linked.items[0].id)))).items[0].relation, 'PRIOR');
+    const waitingTB = await ok(await read(evidencePage('trial-balances')));
+    assert.equal(waitingTB.items[0].validationStatus, 'Pending');
+    assert.equal(waitingTB.items[0].latestAcceptanceReceiptId, null);
+    await assert.rejects(db.clientReportingBook.update({ where: { id: localBook }, data: { code: 'changed' } }));
     assert.deepEqual((await ok(await read(charts))).items, []);
     const input = { latestVersion: '0', sourceScope: 'ERP', effectiveFrom: '2025-01-01' };
     assert.equal((await write(charts, { ...input, reviewed: false })).status, 400);
@@ -343,6 +369,36 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       await assert.rejects(db.clientLedgerLine.create({ data: { ...line, id: randomUUID(), stableLineId: 'extra' } }));
       await assert.rejects(db.clientLedgerLine.update({ where: { id: line.id }, data: { accountCode: 'changed' } }));
       await assert.rejects(db.clientLedgerBatch.delete({ where: { id: batchId } }));
+      const withBook = glCsv.replaceAll('J-', 'LOCAL-').split('\n')
+        .map((line, i) => line + (i ? ',Local' : ',BookCode')).join('\n');
+      assert.equal((await send('preview', withBook.replaceAll(',Local', ',Unknown'))).status, 400);
+      const bookReview = (await ok(await send('preview', withBook))).value;
+      assert.equal(bookReview.bookId, localBook);
+      const attached = (await ok(await send('import', withBook, bookReview))).value;
+      assert.equal(attached.bookId, localBook);
+      assert.equal((await ok(await read(root + '/' + attached.importBatchId))).context.bookId, localBook);
+      const ledgers = await ok(await read(evidencePage('general-ledgers')));
+      assert.equal(ledgers.totalCount, 2);
+      const byBook = ledgers.items.find((b: { bookId: string | null }) => b.bookId === localBook);
+      assert.equal(byBook.normalizedDatasetDigest, attached.sourceHash);
+      assert.equal(byBook.status, 'SEALED');
+      assert.equal(byBook.latestAcceptanceReceiptId, null);
+      assert.equal(byBook.receiptReference, 'GL CSV v1 file SHA-256 ' + attached.fileSha256);
+      // The same client and period have another engagement whose population must stay private.
+      await db.membership.create({ data: { ...assignment, userId: secondReviewer, engagementId: other, role: 'REVIEWER' } });
+      await db.roleGrant.create({ data: { ...grant, engagementId: other, userId: secondReviewer, capability: 'FIELDWORK_WRITE' } });
+      const separate = await listen();
+      try {
+        const otherUrl = `${separate.origin}/api/ui/engagements/${other}/general-ledger`;
+        const otherPlan = (await ok(await send('preview', glCsv, undefined, otherUrl, otherReviewer))).value;
+        const privateSource = (await ok(await send('import', glCsv, otherPlan, otherUrl, otherReviewer))).value;
+        const restricted = await ok(await read(evidencePage('general-ledgers')));
+        assert.equal(restricted.totalCount, 2);
+        assert.equal(restricted.items.some((b: { id: string }) => b.id === privateSource.importBatchId), false);
+        const all = await ok(await read(evidencePage('general-ledgers'), otherReviewer));
+        assert.equal(all.totalCount, 3);
+        assert.equal(all.items.some((b: { id: string }) => b.id === privateSource.importBatchId), true);
+      } finally { await separate.application.close(); }
     } finally { await glServer.application.close(); }
     const acceptance = (id: string) => `${origin}/api/ui/datasets/${id}/source/acceptance`;
     const readReview = (id = sourceId, headers = reviewer) => fetch(acceptance(id), { headers });
@@ -367,7 +423,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     }
     assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PERIOD_DATASET_VALIDATED' } }), 2);
     assert.deepEqual((await ok(await upload('import', csv, review))).value, observed);
-    const ledgerBatch = await db.clientLedgerBatch.findFirstOrThrow({ where: { engagementId } });
+    const ledgerBatch = await db.clientLedgerBatch.findFirstOrThrow({ where: { engagementId, bookId: null } });
     const ledgerDecision = `${origin}/api/ui/gl-sources/${ledgerBatch.id}/acceptance`;
     const inspectGL = (headers = reviewer) => read(ledgerDecision, headers).then(ok);
     const approveGL = (revision: string, headers = reviewer, extra = {}) =>
@@ -446,6 +502,13 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     assert.equal(glAccepted.selected.trialBalanceDatasetId, null);
     const inspected = await ok(await read(`${origin}/api/ui/engagements/${engagementId}/general-ledger/${ledgerBatch.id}`));
     assert.deepEqual(inspected.context.selected, glAccepted.selected);
+    const tbEvidence = (await ok(await read(evidencePage('trial-balances')))).items[0];
+    assert.equal(tbEvidence.validationStatus, 'Accepted');
+    assert.equal(tbEvidence.controlTotal, '0.000000');
+    assert.equal(tbEvidence.latestAcceptanceReceiptId, accepted);
+    const glEvidence = (await ok(await read(evidencePage('general-ledgers')))).items;
+    assert.equal(glEvidence.find((b: { id: string }) => b.id === ledgerBatch.id).latestAcceptanceReceiptId, decisionId);
+    assert.equal(glEvidence.find((b: { bookId: string | null }) => b.bookId === localBook).latestAcceptanceReceiptId, null);
     const tbAgain = await ok(await readReview());
     assert.equal(tbAgain.selected.decisionId, accepted);
     assert.equal(tbAgain.selected.inputGeneration, glAccepted.inputGeneration);

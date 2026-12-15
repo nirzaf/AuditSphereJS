@@ -223,3 +223,8 @@ The [CRM check](../evidence/T053/handoff.md) exercises engagement and firm grant
 
 - [Run 49531004249](https://github.com/nirzaf/AuditSphereJS/actions/runs/49531004249) for `ac73e15` passed the nine verification jobs. GitHub returned HTTP 500 during publication. A publisher-only rerun succeeded and the resulting tag and both asset digests were checked. [Recovery notes](../runbooks/github-actions.md) cover the bounded retry in `096f164`.
 - [C09](../evidence/C09/handoff.md) now covers independent external GL acceptance, receipt immutability, separate TB and GL selections and cross-source stale decisions. The matrix lists 196 candidate HTTP handlers. The GL receipt matched in two Angular builds at both widths. Period books and opening evidence remain prerequisites for completeness work.
+
+## 2026-12-15 · Reporting books and evidence
+
+- [CI recovery](https://github.com/nirzaf/AuditSphereJS/actions/runs/49532251286) passed all jobs and reported the newer main commit. [The next run](https://github.com/nirzaf/AuditSphereJS/actions/runs/49532485016) passed all ten jobs. The updated publisher confirmed both assets for `955f549` on GitHub.
+- [C09 and C12](../evidence/C09/handoff.md) add reviewed book creation and four period evidence pages, bringing the matrix to 201 HTTP candidates. The GL completeness v2 calculator matches an independent .NET decimal fixture. The next workflow needs a durable operation, reviewable proof and separate decision.

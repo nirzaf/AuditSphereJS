@@ -307,6 +307,7 @@ model Engagement {
 }
 
 model User {
+  reportingBooks ClientReportingBook[]
   ledgerDecisions ClientLedgerDecision[]
   ledgerImports ClientLedgerBatch[]
   chartsPrepared ClientLedgerChart[] @relation("ClientChartPreparer")
@@ -3477,6 +3478,7 @@ model ClientOffboardingRecord {
 
 /// Reporting dates and basis belong to the audit client, independent of firm ledger periods.
 model ClientReportingPeriod {
+  books ClientReportingBook[]
   ledgerImports ClientLedgerBatch[]
   datasets        PeriodDataset[]
   priorPeriod     ClientReportingPeriod?  @relation("ClientPeriodSequence", fields: [firmId, clientId, priorPeriodId], references: [firmId, clientId, id], onDelete: Restrict, onUpdate: NoAction)
@@ -3663,6 +3665,8 @@ model ClientLedgerDimension {
 
 /// External client GL evidence. Row content is immutable after the single staging-to-sealed transition.
 model ClientLedgerBatch {
+  bookId                  String? @db.Uuid
+  book                    ClientReportingBook? @relation(fields: [firmId, clientId, periodId, bookId], references: [firmId, clientId, periodId, id], onDelete: Restrict, map: "client_gl_book_fk")
   decision ClientLedgerDecision?
   id                      String   @id @db.Uuid
   firmId                  String   @db.Uuid
@@ -3755,4 +3759,26 @@ model ClientLedgerDecision {
 
   @@unique([firmId, clientId, generation], map: "client_gl_decision_generation")
   @@index([firmId, clientId, engagementId, periodId, generation], map: "client_gl_selection")
+}
+
+/// Client accounting book. Period and book scope are checked together on every GL import.
+model ClientReportingBook {
+  id              String @id @default(uuid()) @db.Uuid
+  firmId          String @db.Uuid
+  clientId        String @db.Uuid
+  periodId        String @db.Uuid
+  code            String @db.VarChar(50)
+  basis           String @db.VarChar(50)
+  inclusionRule   String @db.VarChar(100)
+  currency        String @db.Char(3)
+  status          String @default("DRAFT") @db.VarChar(20)
+  revision        BigInt @default(1)
+  createdByUserId String @db.Uuid
+  createdAt       DateTime @db.Timestamptz(6)
+  period          ClientReportingPeriod @relation(fields: [firmId, clientId, periodId], references: [firmId, clientId, id], onDelete: Restrict)
+  createdBy       User @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+  ledgerImports   ClientLedgerBatch[]
+
+  @@unique([firmId, clientId, periodId, code], map: "client_reporting_book_code")
+  @@unique([firmId, clientId, periodId, id], map: "client_reporting_book_scope")
 }

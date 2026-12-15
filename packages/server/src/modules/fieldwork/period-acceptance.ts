@@ -70,7 +70,7 @@ async function reviewLedger(tx: Tx, actor: StaffSessionActor, scope: Scope, batc
   else if (!['DRAFT', 'ACTIVE'].includes(period.status)) blocker = 'The source reporting period is unavailable or closed.';
   const value = {
     importBatchId: batchId, originKind: 'EXTERNAL', clientId, engagementId, periodId: period.id, periodCode: period.periodCode,
-    bookId: null, currency: batch.currency, entity: batch.entity, importState: 'SEALED', rowCount: batch.rowCount, rawFileSha256,
+    bookId: batch.bookId, currency: batch.currency, entity: batch.entity, importState: 'SEALED', rowCount: batch.rowCount, rawFileSha256,
     sourceHash, profileVersion: batch.profileVersion, parserVersion: batch.parserVersion, importedByUserId,
     importedAt: batch.importedAt.toISOString(), inputGeneration, receipt: decision ? receipt(decision) : null,
     selected, canAccept: blocker === null, blocker,

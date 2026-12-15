@@ -42,12 +42,14 @@ async function checkCurrent(actor: StaffSessionActor, dataset: Source) {
 }
 
 const resultShape = z.object({
-  datasetId: z.uuid(), revision: z.string(), balanced: z.boolean(), validationStatus: z.enum(['Accepted', 'Rejected']),
+  datasetId: z.uuid(), revision: z.string(), controlTotal: z.string().regex(/^-?\d+\.\d{6}$/), balanced: z.boolean(), validationStatus: z.enum(['Accepted', 'Rejected']),
   issues: z.array(z.object({ id: z.uuid(), rowKey: z.string(), severity: z.literal('ERROR'), code: z.string(),
     message: z.string(), createdAt: z.iso.datetime() })),
 });
-function validation(dataset: Source) {
-  if (dataset.operation.state !== 'COMPLETED') return { issues: [], balanced: false, validationStatus: 'Pending' };
+export function validation(dataset: Pick<Source, 'id' | 'revision'> & {
+  operation: Pick<Source['operation'], 'state' | 'result'>;
+}) {
+  if (dataset.operation.state !== 'COMPLETED') return { issues: [], balanced: false, validationStatus: 'Pending', controlTotal: '0.000000' };
   const result = resultShape.parse(dataset.operation.result);
   if (result.datasetId !== dataset.id || result.revision !== dataset.revision.toString()) throw stale();
   return result;

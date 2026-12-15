@@ -28,7 +28,10 @@ const portalFinance = path => path === '/api/commercial/documents/{documentId}/d
   path === '/api/ui/portal/finance' || path === '/api/ui/portal/finance/agreements/{agreementId}/receipts';
 const clientChart = path => /^\/api\/ui\/accounting\/clients\/\{id\}\/(charts(?:\/|$)|dimensions$)/.test(path);
 const externalLedger = path => /^\/api\/ui\/engagements\/\{id\}\/general-ledger(?:\/(?:preview|import|reconcile|\{batchId\}(?:\/journal)?))?$/.test(path);
+const periodEvidence = path => path === '/api/ui/accounting/clients/{id}/books' ||
+  /^\/api\/ui\/accounting\/periods\/\{id\}\/evidence\/(period-references|books|trial-balances|general-ledgers)$/.test(path);
 function suite(path) {
+  if (periodEvidence(path)) return 'period-intake';
   if (externalLedger(path) || path === '/api/ui/gl-sources/{id}/acceptance') return 'period-intake';
   if (clientChart(path)) return 'period-intake';
   if (portalFinance(path)) return 'fee-payments';
@@ -49,6 +52,9 @@ function suite(path) {
 }
 // A dated scenario is narrower than a full endpoint contract. Avoid turning presence into a pass.
 function evidence(path, method) {
+  if (method === 'POST' && path === '/api/ui/gl-sources/{id}/completeness')
+    return 'Calculation only - docs/evidence/C09/handoff.md';
+  if (periodEvidence(path)) return 'Partial - reporting books and scoped evidence - docs/evidence/C09/handoff.md';
   if (clientChart(path)) return 'Partial - chart publication and dimensions - docs/evidence/C09/handoff.md';
   if (portalFinance(path)) return 'Partial - docs/evidence/T020/handoff.md';
   if (path === '/api/ui/gl-sources/{id}/acceptance') return 'Partial - external GL decision - docs/evidence/C09/handoff.md';
