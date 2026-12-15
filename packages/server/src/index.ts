@@ -113,6 +113,7 @@ export { PortfolioUiController } from './modules/practice/portfolio-ui-controlle
 export { FinanceUiController } from './modules/practice/finance-ui-controller.js';
 export { allocateReceipt, billingCommandReceipt, issueCreditNote, recordReceipt } from './modules/practice/billing-commands.js';
 export { requestAllocationReversal, reviewAllocationReversal } from './modules/practice/allocation-reversals.js';
+export { reviewInvoicePaymentTerms, submitInvoicePaymentTerms } from './modules/practice/invoice-payment-terms.js';
 export { approveFinanceProfile, approveInvoice, createFinanceProfileDraft, postInvoice, profileDraftBasis, readFinanceProfile, sendInvoice, submitInvoice } from './modules/practice/billing.js';
 export { WorkspaceUiController } from './modules/commercial/workspace-ui-controller.js';
 export { UiAccountController } from './platform/ui-profile-controller.js';

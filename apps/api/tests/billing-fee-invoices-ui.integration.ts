@@ -412,6 +412,48 @@ test('finance issues, reviews, posts and sends the advance invoice of an accepte
     await assert.rejects(db.billingReceiptAllocationReversal.update({ where: { id: firstReversal }, data: { amount: '1' } }));
     await assert.rejects(db.billingReceiptAllocationReversal.deleteMany({ where: { id: secondReversal } }));
 
+    // A finance manager proposes evidence-backed payment terms for the invoice, and a different finance reviewer decides them.
+    const terms = `finance/invoices/${invoiceId}/payment-terms`;
+    const termsBody = (body: Record<string, unknown> = {}) => ({ dueDate: '2027-01-31', basis: ' contractual_due_date ', termsDescription: 'Net 30 from invoice date',
+      evidenceReference: 'Engagement letter clause 7.2', expectedRevision: 0, reviewed: true, ...body });
+    for (const invalid of [{ dueDate: undefined }, { dueDate: '2027-02-30' }, { dueDate: '31/01/2027' }, { dueDate: '2027-01-31T00:00:00Z' }, { basis: 'NET_30' }, { basis: undefined },
+      { termsDescription: ' ' }, { termsDescription: 'x'.repeat(301) }, { evidenceReference: '' }, { evidenceReference: 'x'.repeat(501) },
+      { evidenceReference: 'https://files.example/letter.pdf' }, { evidenceReference: '\\\\share\\letter.pdf' }, { evidenceReference: 'Letter?v=2' }, { evidenceReference: 'Letter#7' },
+      { reviewed: false }, { expectedRevision: -1 }, { expectedRevision: 0.5 }])
+      await failure(await post(terms, termsBody(invalid)), 400, 'billing.terms-invalid');
+    await failure(await post(terms, termsBody(), false), 403, 'csrf.invalid');
+    assert.equal((await post('finance/invoices/nope/payment-terms', termsBody())).status, 404);
+    await failure(await post(`finance/invoices/${randomUUID()}/payment-terms`, termsBody()), 403, 'scope.denied');
+    await assert.rejects(server.submitInvoicePaymentTerms(actor(checker), invoiceId, termsBody()), refused('scope.denied'));
+    await failure(await post(terms, termsBody({ expectedRevision: 1 })), 409, 'revision.stale');
+    const { value: firstTerms } = await ok(await post(terms, termsBody()));
+    assert.deepEqual(await ok(await post(terms, termsBody())), { value: firstTerms });
+    await failure(await post(terms, termsBody({ dueDate: '2027-02-28' })), 400, 'gate.blocked');
+    const pendingTerms = await db.billingInvoicePaymentTermsRevision.findUniqueOrThrow({ where: { id: firstTerms } });
+    assert.deepEqual([pendingTerms.revision, pendingTerms.dueDate.toISOString().slice(0, 10), pendingTerms.basis, pendingTerms.termsDescription, pendingTerms.status],
+      [1n, '2027-01-31', 'CONTRACTUAL_DUE_DATE', 'Net 30 from invoice date', 'PENDING_REVIEW']);
+
+    const termsReview = (id: string) => `finance/invoice-payment-terms/${id}/review`;
+    const termsDecision = { approve: true, reason: 'Matches the signed letter', reviewed: true };
+    for (const invalid of [{ reason: '' }, { reason: 'x'.repeat(1001) }, { reviewed: false }])
+      await failure(await post(termsReview(firstTerms), { ...termsDecision, ...invalid }), 400, 'billing.terms-invalid');
+    assert.equal((await post(termsReview('nope'), termsDecision)).status, 404);
+    await failure(await post(termsReview(randomUUID()), termsDecision), 403, 'scope.denied');
+    await failure(await post(termsReview(firstTerms), termsDecision), 400, 'gate.blocked');
+    await assert.rejects(server.reviewInvoicePaymentTerms(actor(colleague), firstTerms, termsDecision), refused('scope.denied'));
+    await server.reviewInvoicePaymentTerms(actor(checker), firstTerms, termsDecision);
+    await server.reviewInvoicePaymentTerms(actor(checker), firstTerms, termsDecision);
+    await assert.rejects(server.reviewInvoicePaymentTerms(actor(checker), firstTerms, { ...termsDecision, reason: 'Changed my mind' }), refused('gate.blocked'));
+    const approvedTerms = await db.billingInvoicePaymentTermsRevision.findUniqueOrThrow({ where: { id: firstTerms } });
+    assert.deepEqual([approvedTerms.status, approvedTerms.reviewedByUserId, approvedTerms.reviewReason], ['APPROVED', checker, 'Matches the signed letter']);
+    // The next proposal names revision 1; a rejected proposal leaves the approved terms in force.
+    await failure(await post(terms, termsBody({ dueDate: '2027-02-28' })), 409, 'revision.stale');
+    const { value: secondTerms } = await ok(await post(terms, termsBody({ dueDate: '2027-02-28', basis: 'REVIEWED_TERMS_SNAPSHOT', expectedRevision: 1 })));
+    await server.reviewInvoicePaymentTerms(actor(checker), secondTerms, { approve: false, reason: 'No signed variation', reviewed: true });
+    assert.equal((await db.billingInvoicePaymentTermsRevision.findUniqueOrThrow({ where: { id: secondTerms } })).status, 'REJECTED');
+    await assert.rejects(db.billingInvoicePaymentTermsRevision.update({ where: { id: firstTerms }, data: { dueDate: new Date('2027-03-01') } }));
+    await assert.rejects(db.billingInvoicePaymentTermsRevision.deleteMany({ where: { id: secondTerms } }));
+
     // The billing record is protected history.
     await assert.rejects(db.billingInvoice.update({ where: { id: invoiceId }, data: { status: 'DRAFT' } }));
     await assert.rejects(db.billingInvoice.update({ where: { id: invoiceId }, data: { total: '1' } }));

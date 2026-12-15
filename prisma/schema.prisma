@@ -3050,6 +3050,28 @@ model BillingReceiptAllocationReversal {
   @@unique([firmId, receiptAllocationId, revision], map: "BillingReceiptAllocationReversal_revision_key")
 }
 
+/// Source InvoicePaymentTermsRevision: an evidence-backed due date proposed by a finance manager and decided once by a
+/// different finance reviewer.
+model BillingInvoicePaymentTermsRevision {
+  id                String    @id @db.Uuid
+  firmId            String    @db.Uuid
+  invoiceId         String    @db.Uuid
+  revision          BigInt
+  dueDate           DateTime  @db.Date
+  basis             String    @db.VarChar(32)
+  termsDescription  String    @db.VarChar(300)
+  evidenceReference String    @db.VarChar(500)
+  status            String    @default("PENDING_REVIEW") @db.VarChar(20)
+  submittedByUserId String    @db.Uuid
+  submittedAt       DateTime  @db.Timestamptz(6)
+  reviewedByUserId  String?   @db.Uuid
+  reviewedAt        DateTime? @db.Timestamptz(6)
+  reviewReason      String?   @db.VarChar(1000)
+
+  @@unique([firmId, id], map: "BillingInvoicePaymentTermsRevision_firmId_id_key")
+  @@unique([firmId, invoiceId, revision], map: "BillingInvoicePaymentTermsRevision_revision_key")
+}
+
 /// Source BillingCommandReceipt: actor-scoped idempotent replay of receipt, allocation and credit-note commands.
 model BillingCommandReceipt {
   id              String   @id @db.Uuid
