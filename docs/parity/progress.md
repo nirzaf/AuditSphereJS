@@ -52,3 +52,10 @@ Append-only. Newest last. Each entry names the commit, what changed, and how it 
 - 2026-12-15: invoice payment terms (source InvoicePaymentTermsService, migration 202612150016) — maker/checker proposal and review routes under api/ui/finance with numbered revisions and one pending at a time (D-P20). Covered in billing-fee-invoices-ui integration.
 - 2026-12-15: firm invoice workbench and invoice workspace reads (source BillingWorkbenchQuery and BillingInvoiceWorkspaceQuery) — `GET /api/ui/finance/invoices` and `/finance/invoices/{id}` (D-P21). Covered in billing-fee-invoices-ui integration.
 - 2026-12-15: finance fee-settlement queue and workspace reads served (commercial/fee-settlements-ui.ts), checked by fee-payments-ui.integration.
+- 2026-12-15: automatic fee invoice drafting (source AutomaticFeeInvoiceHandler and AutomaticFeeInvoiceDiscovery, migration 202612150017) — worker policy off by default, durable `FeeInvoiceDraftOperation`, advance preparation states AWAITING_AUTOMATION/QUEUED/BLOCKED (D-P16, D-P22). Covered in fee-payments-ui integration.
+
+## Hand-off: what is next (kept current at each push)
+- C07 remainder: financial-package **release** (source ReleaseService / FeeAgreementService.HasFinancialPackageReleaseAsync). Until it lands, `releaseRecorded` reads false, the balance invoice is gate.blocked and automatic drafting never queues a balance.
+- Possibly next in finance: receivables ageing (source FirmReceivablesAgingQuery, UI `features/finance/receivables-aging.ts`) and the portal finance reads that use approved payment terms.
+- Then C08 offboarding, Phases 3 to 7, and retiring apps/web (see the capability table above for each row's status).
+- Conventions for new work: integration tests go in CI shard 2 (`bun scripts/verify-ci-workflow.mjs`); keep each integration test under the 180 requests/minute UI rate limit by calling server functions directly for invalid-input loops; never run `prisma format`; money stays Decimal or decimal strings; audit and evidence tables are append-only with database guards.

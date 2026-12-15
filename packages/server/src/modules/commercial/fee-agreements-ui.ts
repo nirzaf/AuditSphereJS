@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
+import { feeInvoiceAutomationPolicy } from '../../platform/fee-invoice-automation-config.js';
 import { commercialFeeMilestoneLock } from '../../typed-sql/generated/sql.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
@@ -92,12 +93,23 @@ export async function advancePreparation(client: Client, agreement: Agreement | 
     state: 'AWAITING_ENGAGEMENT_TERMS_ACCEPTANCE', reconciliationRequired: false,
     message: 'Review and record client acceptance of the exact Engagement Letter terms pinned to this fee agreement before preparing the advance invoice.',
   };
-  // The source's automatic advance-invoice drafting worker is not ported (docs/parity D-P16), so no drafting operation can
-  // exist and drafting is reported as disabled, the source's state when AutomaticFeeInvoices:Enabled is off (its default).
-  return {
-    state: 'PENDING_AUTOMATION_DISABLED', reconciliationRequired: false,
-    message: 'Advance-invoice preparation is pending: automatic drafting is disabled, so Finance must prepare the draft manually.',
+  // Automatic drafting (D-P16): a blocked operation reads BLOCKED, any other unfinished one QUEUED, and otherwise the policy
+  // decides. The policy counts only for the firm it names; the source's API reads one global flag.
+  const statuses = (await client.feeInvoiceDraftOperation.findMany({ where: { firmId: agreement.firmId, milestoneId: advance.id }, select: { status: true } }))
+    .map(row => row.status);
+  if (statuses.some(status => status === 'AUTHORIZATION_BLOCKED' || status === 'BLOCKED' || status === 'DEAD_LETTER')) return {
+    state: 'BLOCKED', reconciliationRequired: false,
+    message: 'Automatic drafting was blocked. Finance must resolve the blocker before the draft can be retried.',
   };
+  if (statuses.some(status => status !== 'COMPLETED'))
+    return { state: 'QUEUED', reconciliationRequired: false, message: 'The advance invoice draft is queued. Queued is not yet a draft.' };
+  const policy = feeInvoiceAutomationPolicy();
+  return policy.enabled && policy.firmId === agreement.firmId.toLowerCase()
+    ? { state: 'AWAITING_AUTOMATION', reconciliationRequired: false, message: 'Automatic drafting is enabled and will create one advance invoice draft.' }
+    : {
+      state: 'PENDING_AUTOMATION_DISABLED', reconciliationRequired: false,
+      message: 'Advance-invoice preparation is pending: automatic drafting is disabled, so Finance must prepare the draft manually.',
+    };
 }
 
 export type Milestone = Agreement['milestones'][number];
@@ -296,6 +308,49 @@ const amountText = (value: Prisma.Decimal) => {
 };
 
 /**
+ * The body of source IssueInvoiceAsync inside the caller's transaction: takes the firm lock, rechecks the actor's
+ * finance authority for the agreement's client, and drafts the milestone's invoice once (a repeat returns the linked
+ * invoice). Refusals are UiError or BillingRefusal; the automatic drafting worker (D-P16) calls it with its finance identity.
+ */
+export async function draftFeeMilestoneInvoice(tx: Prisma.TransactionClient, actor: StaffSessionActor, agreementId: string,
+  kind: 'ADVANCE' | 'BALANCE'): Promise<string> {
+  if (!(await lockFirm(tx, actor.firmId))) throw feeInvoiceFailure('gate.blocked');
+  const agreement = await tx.engagementFeeAgreement.findFirst({ where: { firmId: actor.firmId, id: agreementId }, include: { milestones: true } });
+  if (!agreement) throw feeInvoiceFailure('scope.denied');
+  if (!(await finance(actor, agreement.practiceClientId, tx))) throw feeInvoiceFailure('scope.denied');
+  const rows = await tx.$queryRawTyped(commercialFeeMilestoneLock(actor.firmId, agreementId, kind));
+  const milestone = rows.length === 1 ? await tx.feeMilestone.findFirst({ where: { firmId: actor.firmId, id: rows[0].id } }) : null;
+  if (!milestone) throw feeInvoiceFailure('gate.blocked');
+  if (milestone.invoiceId !== null) return milestone.invoiceId;
+  if (!(await hasAcceptedTermsForFeeAgreement(tx, agreement))) throw feeInvoiceFailure('gate.blocked');
+  if (kind === 'BALANCE') {
+    const advance = agreement.milestones.find(m => m.kind === 'ADVANCE');
+    if (!advance || !(await isCurrentlyPaid(tx, agreement, advance))) throw feeInvoiceFailure('gate.blocked');
+    // Source HasFinancialPackageReleaseAsync: no release record exists here yet, so none is issued on the engagement.
+    throw feeInvoiceFailure('gate.blocked');
+  }
+  // A draft whose milestone link was never written keeps its source allocation: relink it.
+  let invoiceId = await invoiceForSource(tx, actor.firmId, FEE_MILESTONE_SOURCE, milestone.id);
+  if (invoiceId === null) {
+    const account = await billingAccountForClient(tx, actor.firmId, agreement.practiceClientId);
+    let accountId: string;
+    if (!account) accountId = await ensureBillingAccount(tx, actor, agreement.practiceClientId, agreement.currency);
+    else if (account.currency.toUpperCase() !== agreement.currency.toUpperCase()) throw feeInvoiceFailure('gate.blocked');
+    else accountId = account.id;
+    const percent = kind === 'ADVANCE' ? agreement.advancePercent : new Prisma.Decimal(100).minus(agreement.advancePercent);
+    const description = `${kind === 'ADVANCE' ? 'Advance' : 'Balance'} fee (${percentText(percent)}% of agreed fee ${amountText(agreement.agreedFee)} ${agreement.currency})`;
+    // The full agreement identity keeps the number stable and unique across agreements.
+    const invoiceNumber = `AGR-${agreement.id.replaceAll('-', '').toUpperCase()}-${kind === 'ADVANCE' ? 'ADV' : 'BAL'}`;
+    invoiceId = await createInvoiceDraft(tx, actor, {
+      billingAccountId: accountId, invoiceNumber,
+      lines: [{ description, quantity: new Prisma.Decimal(1), unitPrice: milestone.amount, sourceKind: FEE_MILESTONE_SOURCE, sourceId: milestone.id, sourceRevision: 1 }],
+    });
+  }
+  await tx.feeMilestone.update({ where: { id: milestone.id }, data: { invoiceId, state: 'INVOICED' }, select: { id: true } });
+  return invoiceId;
+}
+
+/**
  * POST /fee-agreements/{id}/advance-invoice and /balance-invoice {reviewed} (source IssueInvoiceAsync): drafts the
  * milestone's invoice once, through Practice billing, and links it to the milestone. Repeating the request returns the
  * same invoice. The balance needs the advance currently paid and an issued financial-package release on the linked
@@ -307,42 +362,7 @@ export async function issueFeeInvoice(actor: StaffSessionActor, agreementId: str
     const first = await db.engagementFeeAgreement.findFirst({ where: { firmId: actor.firmId, id: agreementId } });
     if (!first) throw feeInvoiceFailure('scope.denied');
     if (!(await finance(actor, first.practiceClientId))) throw feeInvoiceFailure('scope.denied');
-    const id = await db.$transaction(async tx => {
-      if (!(await lockFirm(tx, actor.firmId))) throw feeInvoiceFailure('gate.blocked');
-      const agreement = await tx.engagementFeeAgreement.findFirst({ where: { firmId: actor.firmId, id: agreementId }, include: { milestones: true } });
-      if (!agreement) throw feeInvoiceFailure('scope.denied');
-      if (!(await finance(actor, agreement.practiceClientId, tx))) throw feeInvoiceFailure('scope.denied');
-      const rows = await tx.$queryRawTyped(commercialFeeMilestoneLock(actor.firmId, agreementId, kind));
-      const milestone = rows.length === 1 ? await tx.feeMilestone.findFirst({ where: { firmId: actor.firmId, id: rows[0].id } }) : null;
-      if (!milestone) throw feeInvoiceFailure('gate.blocked');
-      if (milestone.invoiceId !== null) return milestone.invoiceId;
-      if (!(await hasAcceptedTermsForFeeAgreement(tx, agreement))) throw feeInvoiceFailure('gate.blocked');
-      if (kind === 'BALANCE') {
-        const advance = agreement.milestones.find(m => m.kind === 'ADVANCE');
-        if (!advance || !(await isCurrentlyPaid(tx, agreement, advance))) throw feeInvoiceFailure('gate.blocked');
-        // Source HasFinancialPackageReleaseAsync: no release record exists here yet, so none is issued on the engagement.
-        throw feeInvoiceFailure('gate.blocked');
-      }
-      // A draft whose milestone link was never written keeps its source allocation: relink it.
-      let invoiceId = await invoiceForSource(tx, actor.firmId, FEE_MILESTONE_SOURCE, milestone.id);
-      if (invoiceId === null) {
-        const account = await billingAccountForClient(tx, actor.firmId, agreement.practiceClientId);
-        let accountId: string;
-        if (!account) accountId = await ensureBillingAccount(tx, actor, agreement.practiceClientId, agreement.currency);
-        else if (account.currency.toUpperCase() !== agreement.currency.toUpperCase()) throw feeInvoiceFailure('gate.blocked');
-        else accountId = account.id;
-        const percent = kind === 'ADVANCE' ? agreement.advancePercent : new Prisma.Decimal(100).minus(agreement.advancePercent);
-        const description = `${kind === 'ADVANCE' ? 'Advance' : 'Balance'} fee (${percentText(percent)}% of agreed fee ${amountText(agreement.agreedFee)} ${agreement.currency})`;
-        // The full agreement identity keeps the number stable and unique across agreements.
-        const invoiceNumber = `AGR-${agreement.id.replaceAll('-', '').toUpperCase()}-${kind === 'ADVANCE' ? 'ADV' : 'BAL'}`;
-        invoiceId = await createInvoiceDraft(tx, actor, {
-          billingAccountId: accountId, invoiceNumber,
-          lines: [{ description, quantity: new Prisma.Decimal(1), unitPrice: milestone.amount, sourceKind: FEE_MILESTONE_SOURCE, sourceId: milestone.id, sourceRevision: 1 }],
-        });
-      }
-      await tx.feeMilestone.update({ where: { id: milestone.id }, data: { invoiceId, state: 'INVOICED' }, select: { id: true } });
-      return invoiceId;
-    });
+    const id = await db.$transaction(tx => draftFeeMilestoneInvoice(tx, actor, agreementId, kind));
     return { id };
   } catch (error) {
     if (error instanceof BillingRefusal) throw feeInvoiceFailure(error.code);

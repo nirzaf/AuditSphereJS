@@ -13,6 +13,8 @@ import { createTrialBalanceImportProcessor } from './modules/fieldwork/import-wo
 import { dispatchPendingOutbox } from './platform/outbox.js';
 import { createScheduledDeadlineProcessor, enqueueDueDeadlines } from './platform/scheduler.js';
 import { configuredGraphMailProvider, dispatchPendingNotifications } from './platform/notifications.js';
+import { feeInvoiceAutomationPolicy } from './platform/fee-invoice-automation-config.js';
+import { feeInvoiceDiscovery, runFeeInvoiceDrafts } from './modules/commercial/fee-invoice-drafting.js';
 import { RuntimeModule, Readiness, OPERATIONAL_METRICS } from './platform/runtime.js';
 import { CLOCK } from './platform/clock.js';
 import { readConfiguration } from './platform/config.js';
@@ -208,6 +210,23 @@ export async function runWorker() {
   const notificationTimer = setInterval(() => { void dispatchNotificationsOnce(); }, 2_000);
   void dispatchNotificationsOnce();
 
+  // Automatic fee invoice drafts (docs/parity D-P16), off by default: queue eligible milestones, then draft queued ones.
+  const feePolicy = feeInvoiceAutomationPolicy();
+  const feeDiscovery = feeInvoiceDiscovery();
+  let feeDraftInFlight: Promise<void> | undefined;
+  const draftFeeInvoices = async () => {
+    try {
+      const queued = await feeDiscovery.enqueue(feePolicy);
+      const drafted = await runFeeInvoiceDrafts(feePolicy);
+      if (queued || drafted.completed || drafted.blocked || drafted.retried) console.log('Fee invoice drafts', JSON.stringify({ queued, ...drafted }));
+    } catch {
+      console.error('Fee invoice drafting pass failed; queued operations remain available for the next pass');
+    }
+  };
+  const draftFeeInvoicesOnce = () => feeDraftInFlight ??= draftFeeInvoices().finally(() => { feeDraftInFlight = undefined; });
+  const feeDraftTimer = feePolicy.enabled ? setInterval(() => { void draftFeeInvoicesOnce(); }, 30_000) : undefined;
+  if (feePolicy.enabled) void draftFeeInvoicesOnce();
+
   // Unreferenced uploads are cleaned only after a grace period, and Graph evidence is never deleted.
   const sweepOnce = () => {
     sweepInFlight ??= Promise.all([
@@ -236,7 +255,8 @@ export async function runWorker() {
     clearInterval(deadlineTimer);
     clearInterval(sweepTimer);
     clearInterval(notificationTimer);
-    await Promise.allSettled([relayInFlight, sweepInFlight, notificationInFlight, deadlineScanInFlight].filter((job): job is Promise<void> => !!job));
+    if (feeDraftTimer) clearInterval(feeDraftTimer);
+    await Promise.allSettled([relayInFlight, sweepInFlight, notificationInFlight, deadlineScanInFlight, feeDraftInFlight].filter((job): job is Promise<void> => !!job));
     // close() stops new claims and waits for the current import to reach its transaction boundary.
     await Promise.all([worker.close(), deadlineWorker.close()]);
     await Promise.all([queue.close(), deadlineQueue.close()]);

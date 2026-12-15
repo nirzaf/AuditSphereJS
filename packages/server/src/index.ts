@@ -151,6 +151,8 @@ export { commercialPipeline, PIPELINE_PAGE_SIZE, PIPELINE_STAGES } from './modul
 export { clientConversionState, executeClientConversion, lookupClientConversion, previewClientConversion } from './modules/commercial/client-conversion-ui.js';
 export { advanceAmount, createFeeAgreement, feeAgreementWorkspace, linkFeeAgreementEngagement } from './modules/commercial/fee-agreements-ui.js';
 export { feeSettlementPage, feeSettlementWorkspace } from './modules/commercial/fee-settlements-ui.js';
+export { feeInvoiceDiscovery, runFeeInvoiceDrafts } from './modules/commercial/fee-invoice-drafting.js';
+export { feeInvoiceAutomationPolicy } from './platform/fee-invoice-automation-config.js';
 export { recordFeePayment } from './modules/commercial/fee-payments-ui.js';
 export { MAX_SIGNATURE_BYTES, currentSignatureSpecimen, latestFirmSeal, registerFirmSeal, registerSignature } from './modules/commercial/signature-specimens-ui.js';
 export { isCurrentAcceptedResponse, matchesAcceptedResponse } from './modules/commercial/proposal-response-evidence.js';

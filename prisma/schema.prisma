@@ -3072,6 +3072,32 @@ model BillingInvoicePaymentTermsRevision {
   @@unique([firmId, invoiceId, revision], map: "BillingInvoicePaymentTermsRevision_revision_key")
 }
 
+/// Source AutomaticFeeInvoiceHandler's durable operation (docs/parity D-P16, migration 202612150017): one draft per
+/// milestone and standing authority. Leaves QUEUED once; retained.
+model FeeInvoiceDraftOperation {
+  id             String    @id @db.Uuid
+  firmId         String    @db.Uuid
+  clientId       String    @db.Uuid
+  engagementId   String?   @db.Uuid
+  agreementId    String    @db.Uuid
+  milestoneId    String    @db.Uuid
+  kind           String    @db.VarChar(20)
+  financeUserId  String    @db.Uuid
+  approverUserId String    @db.Uuid
+  idempotencyKey String    @db.VarChar(200)
+  status         String    @default("QUEUED") @db.VarChar(32)
+  attemptCount   Int       @default(0)
+  blockedCode    String?   @db.VarChar(120)
+  invoiceId      String?   @db.Uuid
+  createdAt      DateTime  @db.Timestamptz(6)
+  updatedAt      DateTime  @db.Timestamptz(6)
+  completedAt    DateTime? @db.Timestamptz(6)
+
+  @@unique([firmId, id], map: "FeeInvoiceDraftOperation_firmId_id_key")
+  @@unique([firmId, idempotencyKey], map: "FeeInvoiceDraftOperation_idempotency_key")
+  @@index([firmId, milestoneId], map: "FeeInvoiceDraftOperation_milestone_idx")
+}
+
 /// Source BillingCommandReceipt: actor-scoped idempotent replay of receipt, allocation and credit-note commands.
 model BillingCommandReceipt {
   id              String   @id @db.Uuid

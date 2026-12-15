@@ -206,6 +206,58 @@ test('finance records partial and full fee milestone payments with a voucher for
     const draft = (await ok(await post('finance/profile', { functionalCurrency: 'QAR', profileKind: 'TEST' }))).value;
     await server.approveFinanceProfile(actor(checker), draft.id, { expectedRevision: 1, expectedDraftBasisSha256: draft.draftBasisSha256 });
 
+    // Automatic drafting (D-P16) is off by default and needs explicit, distinct firm, finance and approving Partner identities.
+    assert.equal((await workspace()).advancePreparation.state, 'PENDING_AUTOMATION_DISABLED');
+    const policyEnv = (approver: string) => ({
+      AUTOMATIC_FEE_INVOICES_ENABLED: 'true', AUTOMATIC_FEE_INVOICES_FIRM_ID: firmId, AUTOMATIC_FEE_INVOICES_FINANCE_USER_ID: fixtureUser,
+      AUTOMATIC_FEE_INVOICES_APPROVER_USER_ID: approver,
+    });
+    const policyFor = (approver: string) => server.feeInvoiceAutomationPolicy(policyEnv(approver));
+    assert.deepEqual(server.feeInvoiceAutomationPolicy({}), { enabled: false });
+    for (const env of [{ AUTOMATIC_FEE_INVOICES_ENABLED: 'yes' }, { AUTOMATIC_FEE_INVOICES_ENABLED: 'true' }, policyEnv(fixtureUser),
+      { ...policyEnv(colleague), AUTOMATIC_FEE_INVOICES_FIRM_ID: 'not-a-firm' }])
+      assert.throws(() => server.feeInvoiceAutomationPolicy(env));
+    // A reviewer is no firm-wide Partner, so that standing authority queues nothing.
+    const discovery = server.feeInvoiceDiscovery();
+    assert.equal(await discovery.enqueue(policyFor(checker)), 0);
+    assert.equal(await discovery.enqueue({ enabled: false }), 0);
+    // Switched on for this firm, the advance is awaiting automation and is queued once; the balance waits for the advance and a release.
+    Object.assign(process.env, policyEnv(colleague));
+    assert.equal((await workspace()).advancePreparation.state, 'AWAITING_AUTOMATION');
+    assert.equal(await discovery.enqueue(policyFor(colleague)), 1);
+    assert.equal(await discovery.enqueue(policyFor(colleague)), 0);
+    const queuedOp = await db.feeInvoiceDraftOperation.findFirstOrThrow();
+    assert.deepEqual([queuedOp.kind, queuedOp.status, queuedOp.milestoneId, queuedOp.agreementId, queuedOp.clientId, queuedOp.engagementId, queuedOp.financeUserId, queuedOp.approverUserId, queuedOp.idempotencyKey],
+      ['ADVANCE', 'QUEUED', advanceMilestone.id, agreement.id, clientId, null, fixtureUser, colleague, `auto-fee:${advanceMilestone.id}:${fixtureUser}:${colleague}`]);
+    assert.deepEqual((await workspace()).advancePreparation, { state: 'QUEUED', reconciliationRequired: false, message: 'The advance invoice draft is queued. Queued is not yet a draft.' });
+    // A changed standing authority blocks the queued operation instead of drafting under it.
+    const omar = randomUUID();
+    await db.user.create({ data: { id: omar, email: 'omar@example.test', displayName: 'Omar Partner', role: 'APPROVER' } });
+    await db.roleGrant.create({ data: { userId: omar, capability: 'COMMERCIAL_MANAGE', firmId, grantedBy: fixtureUser, reason: 'firm-wide partner' } });
+    assert.deepEqual(await server.runFeeInvoiceDrafts(policyFor(omar)), { completed: 0, blocked: 1, retried: 0 });
+    const blockedOp = await db.feeInvoiceDraftOperation.findUniqueOrThrow({ where: { id: queuedOp.id } });
+    assert.deepEqual([blockedOp.status, blockedOp.blockedCode, blockedOp.attemptCount, blockedOp.invoiceId], ['AUTHORIZATION_BLOCKED', 'fee-invoice-standing-authority-revoked', 1, null]);
+    assert.equal((await workspace()).advancePreparation.state, 'BLOCKED');
+    assert.equal(await db.billingInvoice.count(), 0);
+    // The new standing authority queues its own operation, which drafts the advance invoice exactly as Finance would.
+    Object.assign(process.env, policyEnv(omar));
+    assert.equal(await discovery.enqueue(policyFor(omar)), 1);
+    assert.deepEqual(await server.runFeeInvoiceDrafts(policyFor(omar)), { completed: 1, blocked: 0, retried: 0 });
+    const draftedOp = await db.feeInvoiceDraftOperation.findFirstOrThrow({ where: { approverUserId: omar } });
+    assert.equal(draftedOp.status, 'COMPLETED');
+    const autoInvoice = await db.billingInvoice.findUniqueOrThrow({ where: { id: draftedOp.invoiceId! } });
+    assert.deepEqual([autoInvoice.status, autoInvoice.invoiceNumber, autoInvoice.total.toFixed(6), autoInvoice.createdByUserId],
+      ['DRAFT', `AGR-${agreement.id.replaceAll('-', '').toUpperCase()}-ADV`, advanceMilestone.amount.toFixed(6), fixtureUser]);
+    const draftedMilestone = await db.feeMilestone.findUniqueOrThrow({ where: { id: advanceMilestone.id } });
+    assert.deepEqual([draftedMilestone.state, draftedMilestone.invoiceId], ['INVOICED', autoInvoice.id]);
+    assert.equal((await workspace()).advancePreparation.state, 'DRAFT_CREATED');
+    assert.equal(await discovery.enqueue(policyFor(omar)), 0);
+    assert.deepEqual(await server.runFeeInvoiceDrafts(policyFor(omar)), { completed: 0, blocked: 0, retried: 0 });
+    // Operations are retained, and a finished one never changes.
+    await assert.rejects(db.feeInvoiceDraftOperation.update({ where: { id: draftedOp.id }, data: { status: 'QUEUED', invoiceId: null, completedAt: null } }));
+    await assert.rejects(db.feeInvoiceDraftOperation.delete({ where: { id: blockedOp.id } }));
+    for (const key of Object.keys(policyEnv(omar))) delete process.env[key];
+
     // A payment is recorded only against the milestone's posted invoice, after an explicit review.
     const pay = (kind: 'advance' | 'balance', body: unknown, xsrf = true) => post(`fee-agreements/${agreement.id}/${kind}-payment`, body, xsrf);
     const payment = (body: Record<string, unknown> = {}) => ({ amount: '1000.25', reference: ' TT-1001 ', reviewed: true, receivedAt: '2026-12-14T09:30:00.000Z', ...body });
