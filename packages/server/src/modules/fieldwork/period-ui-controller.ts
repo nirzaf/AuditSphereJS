@@ -15,6 +15,7 @@ import { ledgerCatalogue, ledgerSource, ledgerJournal } from './ledger-source.js
 import { readAcceptance, acceptPeriodSource } from './period-acceptance.js';
 import { approveMappingVersion, mappingRecords, mappingWorkbench, approveMapping, createPeriodMapping, mappingEditor, mappingMemory, mappingReceipt, previewMapping, readMappingApproval, submitMapping } from './period-mapping.js';
 import { reconciliationContext, reconciliationState, reconciliationLookup, prepareReconciliation } from './reconciliation-preparation.js';
+import { prepareValuation, valuationLookup, valuationState } from './valuation-preparation.js';
 import { inspectReconciliation } from './reconciliation-inspection.js';
 import { inspectSpecialist } from './specialist-inspection.js';
 import { specialistContext, specialistState, specialistLookup, prepareSpecialist } from './specialist-preparation.js';
@@ -196,6 +197,32 @@ export class PeriodIntakeController {
   @Get('engagements/:id/financial-package-inputs')
   packageInputs(@Req() req: Request, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(req, reply, () => packageInputs(req.staffActor, guid(id)));
+  }
+
+  @Get('accounting/reconciliations/:id/valuation-preparation/:kind')
+  valuationState(@Req() req: Request, @Param('id') id: string, @Param('kind') kind: string,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => valuationState(req.staffActor, guid(id), kind));
+  }
+
+  @Post('accounting/reconciliations/:id/valuation-preparation/:kind/preview')
+  @HttpCode(200)
+  previewValuation(@Req() req: Request, @Param('id') id: string, @Param('kind') kind: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => prepareValuation(req.staffActor, guid(id), kind, body, false));
+  }
+
+  @Post('accounting/reconciliations/:id/valuation-preparation/:kind')
+  @HttpCode(200)
+  saveValuation(@Req() req: Request, @Param('id') id: string, @Param('kind') kind: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => prepareValuation(req.staffActor, guid(id), kind, body, true));
+  }
+
+  @Get('accounting/reconciliations/:id/valuation-preparation/:kind/receipts/:requestId')
+  valuationLookup(@Req() req: Request, @Param('id') id: string, @Param('kind') kind: string,
+    @Param('requestId') requestId: string, @Query('requestHash') hash: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => valuationLookup(req.staffActor, guid(id), kind, guid(requestId), hash));
   }
 
   @Get('accounting/reconciliations/:id')

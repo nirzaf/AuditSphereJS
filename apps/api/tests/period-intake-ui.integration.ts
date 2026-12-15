@@ -1388,6 +1388,50 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
           const hidden = randomUUID();
           await db.retainedReconciliation.create({ data: { ...retained, id: hidden, engagementId: other } });
           assert.equal((await read(inspection + hidden)).status, 403);
+          const valuation = url + '/valuation-preparation/';
+          const ecl = valuation + 'ECL', inventory = valuation + 'INVENTORY';
+          const lossState = await ok(await read(ecl));
+          const stockState = await ok(await read(inventory));
+          assert.equal(lossState.canPrepare, false);
+          assert.equal(stockState.canPrepare, false);
+          assert.notEqual(lossState.reviewBasis, stockState.reviewBasis);
+          assert.match(stockState.blockers.join(' '), /complete current source/);
+          assert.equal((await read(valuation + 'OTHER')).status, 403);
+          assert.equal((await read(ecl.replace(reconciliationId, hidden))).status, 403);
+          const common = { methodologyVersion: 'v1', assumptionsHash: 'a'.repeat(64), reason: 'Year end', evidenceReference: 'Ref' };
+          const lossIntent = { requestId: randomUUID(), reviewBasis: lossState.reviewBasis, fields: { ...common,
+            method: 'PROVISION_MATRIX_V1', probabilityOfDefault: '0.25', lossGivenDefault: '0.5', managementOverlay: '1',
+            managementExpectedLoss: '3', bookedAmount: '10' } };
+          const stockIntent = { requestId: randomUUID(), reviewBasis: stockState.reviewBasis, fields: { ...common,
+            method: 'LOWER_COST_NRV_V1', quantity: '2.000001', unitCost: '3', nrvPerUnit: '2.5',
+            obsolescenceReserve: '0.000001', bookAmount: '6' } };
+          assert.equal((await write(ecl + '/preview', { ...lossIntent,
+            fields: { ...lossIntent.fields, probabilityOfDefault: '1e-1' } })).status, 400);
+          const loss = (await ok(await write(ecl + '/preview', lossIntent))).value;
+          assert.equal(loss.calculatedAmount, '13.500000');
+          assert.equal(loss.difference, '3.500000');
+          assert.equal(loss.canProceed, false);
+          const stock = (await ok(await write(inventory + '/preview', stockIntent))).value;
+          assert.equal(stock.difference, '-0.999998');
+          assert.equal(stock.canProceed, false);
+          assert.equal((await write(ecl + '/preview', stockIntent)).status, 400);
+          assert.equal((await write(ecl + '/preview', lossIntent, reviewer)).status, 409);
+          assert.equal((await write(ecl, { ...lossIntent, reviewed: false })).status, 400);
+          assert.equal((await (await write(ecl, lossIntent)).json()).code, 'gate.blocked');
+          assert.equal((await (await write(inventory, stockIntent)).json()).code, 'gate.blocked');
+          assert.equal(await db.retainedValuationPreparation.count(), 0);
+          const check = ecl + '/receipts/' + lossIntent.requestId + '?requestHash=' + loss.requestHash;
+          assert.deepEqual(await ok(await read(check)), { found: false, receipt: null });
+          const evidenceId = randomUUID();
+          await db.retainedValuationPreparation.create({ data: { id: randomUUID(), firmId, reconciliationId,
+            actorId: fixtureUser, requestId: lossIntent.requestId, requestHash: loss.requestHash, evidenceId, kind: 'ECL',
+            reason: common.reason, evidenceReference: common.evidenceReference, createdAt } });
+          const historical = await ok(await read(check));
+          assert.equal(historical.receipt.evidenceId, evidenceId);
+          assert.deepEqual((await ok(await write(ecl, lossIntent))).value, historical.receipt);
+          assert.equal((await write(ecl, { ...lossIntent, fields: { ...lossIntent.fields, reason: 'Changed' } })).status, 409);
+          assert.equal((await read(check.replace('/ECL/', '/INVENTORY/'))).status, 409);
+          assert.deepEqual(await ok(await read(check, reviewer)), { found: false, receipt: null });
           const oversized = randomUUID();
           await db.retainedReconciliation.create({ data: { ...retained, periodId: periodLinks.items[0].id,
             trialBalanceDatasetId: null, id: oversized, revision } });

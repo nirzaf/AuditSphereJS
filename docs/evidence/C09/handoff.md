@@ -189,3 +189,14 @@ Compared ReconciliationPreparationWorkspace and AccountingPreparationAuthorizati
 - bun scripts/parity/rehearse-upgrade.ts passed 108 to 139 migrations, replay, read-only privileges and isolated restore. A byte-compared tracked snapshot passed verify:affected including 293 Bun tests, both Angular builds, lint, contracts:check and bun scripts/verify-ci-workflow.ts. Existing untracked .agents/ remained outside this snapshot.
 
 Historical receipts use synthetic owner-loaded records. Actual migration, independently controlled native AR/AP and bank preparation and valuation remain open. No public OpenAPI change.
+
+### 2026-12-15 · C13 valuation preview and historical receipt replay
+
+Base 4db7b53, source cc146bdf. Fieldwork now serves preparation, preview, confirmation and receipt lookup under the reconciliation for ECL and inventory. No public contract change. Independent control remains unavailable for generic source-only schedules. A confirmation can replay a matching historical receipt but cannot publish a new result.
+
+- bun test packages/server/tests/valuation-calculation.test.ts passed 3 tests and 21 assertions. Seven calculation vectors and one intent hash matched a .NET 11 harness using the source expressions and serializer. This comparison covers only those vectors.
+- bun scripts/parity/rehearse-upgrade.ts passed migration from 108 to 140, replay, grants and isolated restore. Migration 049 stores historical receipts with API read access and no worker access.
+- bun --bun run build:server and RUN_INTAKE_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts passed. A malformed exponent returned 400. Verified stale actor basis, blocked save without receipt, actor isolation, exact replay and conflicts using synthetic records. Four browser journeys passed, including blocked valuation preparation and reference panel comparisons at 390 and 1440 px against the same NestJS service.
+- bun --bun run test:ui --include='**/valuation-preparation.spec.ts' passed 7 tests. Byte-compared tracked implementation passed verify:affected (296 Bun tests and both Angular builds), lint, contracts:check and bun scripts/verify-ci-workflow.ts. Existing untracked .agents/ excluded from the snapshot.
+
+Actual historical import, full .NET service comparison, native control preparation, valuation evidence review and approval remain open.

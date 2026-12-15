@@ -761,6 +761,20 @@ test('Compare specialist calculations and recover a lost schedule receipt', asyn
     }
     await compare('Evidence reuse blocked', 'reconciliation-blockers', true);
     await compare('Latest retained item proof', 'reconciliation-proof', true);
+    for (const kind of ['ECL', 'inventory valuation']) {
+      for (const { page } of pages) {
+        await page.getByRole('link', { name: 'Prepare ' + kind + ' from this reconciliation' }).click();
+        await expect(page.getByRole('heading', { name: 'Preparation blocked' })).toBeVisible();
+        await expect(page.getByText('The complete current source/item proof is required.')).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Preview exact calculation' })).toHaveCount(0);
+        await page.mouse.move(0, 0);
+      }
+      await compare('Exact reconciliation and source', kind === 'ECL' ? 'ecl-state' : 'inventory-state', true);
+      for (const { page } of pages) {
+        await page.getByRole('link', { name: /Back to exact reconciliation/ }).click();
+        await expect(page.getByRole('heading', { name: 'Evidence reuse blocked' })).toBeVisible();
+      }
+    }
     for (const { page } of pages) {
       const tb = process.env['INTAKE_ACCEPTED_TB'], gl = process.env['INTAKE_ACCEPTED_GL'];
       await page.goto(origin + '/ui/app/engagements/' + engagement + '/reconciliation/new?sourceKind=TRIAL_BALANCE&sourceId=' + tb);

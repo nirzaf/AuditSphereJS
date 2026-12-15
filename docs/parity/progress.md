@@ -340,3 +340,7 @@ On 14fc627, linked retained period evidence to scoped reconciliation inspection.
 ## 2026-12-15 · C09 generic reconciliation preparation
 
 On d8b98e3, implemented source selection, mandatory independent-control refusal and actor-specific historical lookup. The matrix lists 291 HTTP candidates across 970 rows. [C09 evidence](../evidence/C09/handoff.md) records the reference selection defect and separate native workflow gaps.
+
+## 2026-12-15 · C13 valuation preparation
+
+From 4db7b53 against cc146bdf, four partial operations bring the matrix to 295 HTTP candidates across 970 rows. [C09 evidence](../evidence/C09/handoff.md) distinguishes decimal preview and historical replay from independent control, new evidence creation and approval.

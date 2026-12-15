@@ -135,3 +135,7 @@ The [C09 evidence](../C09/handoff.md) records the two responsive workflow handof
 ### 2026-12-15 · Reconciliation source picker
 
 [C09 evidence](../C09/handoff.md) records the reproduced reference dropdown defect, tested target correction, generic preparation safeguards and historical lookup. No deployment or external acceptance.
+
+### 2026-12-15 · Valuation preparation
+
+[Focused evidence](../C09/handoff.md) covers generic reconciliation blockers, decimal previews, immutable historical receipts and responsive reference panels. No production data conversion, publication of new valuations, approval or deployment was exercised.
