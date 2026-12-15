@@ -128,6 +128,8 @@ export {
   lookupFirmExpenseCreation, postFirmExpense, recordFirmExpense, reviewFirmExpense, submitFirmExpense,
 } from './modules/practice/firm-books.js';
 export type { FirmExpenseRequest } from './modules/practice/firm-books.js';
+export { exportFirmBooksTrialBalance, firmBooksTrialBalance, isTrialBalancePeriod, MAX_MONTHLY_PROFIT_LOSS_MONTHS, MAX_TRIAL_BALANCE_EXPORT_ACTIVITY_ROWS, TRIAL_BALANCE_ACTIVITY_PAGE_SIZE } from './modules/practice/firm-trial-balance.js';
+export type { FirmTrialBalanceCsvExport, FirmTrialBalanceView } from './modules/practice/firm-trial-balance.js';
 export { expenseReviewInput, readExpenseForm } from './modules/practice/firm-books-input.js';
 export { approveFinanceProfile, approveInvoice, createFinanceProfileDraft, postInvoice, profileDraftBasis, readFinanceProfile, sendInvoice, submitInvoice } from './modules/practice/billing.js';
 export { WorkspaceUiController } from './modules/commercial/workspace-ui-controller.js';

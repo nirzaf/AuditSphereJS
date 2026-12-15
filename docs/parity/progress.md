@@ -175,3 +175,9 @@ The [CRM check](../evidence/T053/handoff.md) exercises engagement and firm grant
 ## 2026-12-15 · Planning and sealed source inspection
 
 [7e05602](https://github.com/nirzaf/AuditSphereJS/actions/runs/49518109437) passed all ten hosted jobs including the integration shard with the intake test and publication. [T043 staging](../evidence/T043/handoff.md) now exercises planning before fieldwork. [C09](../evidence/C09/handoff.md) adds scoped source inspection and revision-checked CSV export. The inventory identifies 168 HTTP candidates and 108 Angular route entries. Validation alone cannot establish source acceptance or approved mapping.
+
+## 2026-12-15 · C22 firm trial balance
+
+- The source firm trial balance is served: `GET /api/ui/finance/books/trial-balance` with opening, movement and closing balances, operating P&L (year-end close, opening balances and reversals of closing postings excluded), the monthly series with prior-year comparatives and 100-line activity pages, and `POST /api/ui/finance/books/trial-balance/export` for the whole report as formula-safe CSV (`packages/server/src/modules/practice/firm-trial-balance.ts`, D-P26). Each read is one repeatable-read snapshot with access checked again afterwards; later pages and the export must present the first page's report identity.
+- `apps/api/tests/firm-trial-balance-ui.integration.ts` (CI shard 2 and `test:integration`) covers the balances, the series, paging, identity changes after a reversal, the 1200-month limit, Partner and reviewer access, and the CSV. No migration.
+- Next: end-of-service treatment, confirmation, accruals and workspace. The next free C22 migration is `202612150026`, after a shared-head check.

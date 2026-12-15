@@ -119,6 +119,7 @@ jobs:
             apps/api/tests/fee-payments-ui.integration.ts
             apps/api/tests/firm-ledger-ui.integration.ts
             apps/api/tests/firm-books-ui.integration.ts
+            apps/api/tests/firm-trial-balance-ui.integration.ts
             tests/typed-sql-pilot.integration.ts
           id: 2
         - files: |

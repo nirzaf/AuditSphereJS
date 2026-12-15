@@ -21,6 +21,7 @@ import {
 } from './firm-ledger-input.js';
 import { firmBooksWorkspace, lookupFirmExpenseCreation, postFirmExpense, recordFirmExpense, reviewFirmExpense, submitFirmExpense } from './firm-books.js';
 import { expenseReviewInput, readExpenseForm } from './firm-books-input.js';
+import { exportFirmBooksTrialBalance, firmBooksTrialBalance } from './firm-trial-balance.js';
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The source routes declare {id:guid}; any other segment matches no route. */
@@ -390,6 +391,54 @@ export class FinanceUiController {
         (expenseId !== undefined && (typeof expenseId !== 'string' || !GUID.test(expenseId))))
       throw new UiError(400, 'request.invalid', 'The request is invalid.');
     return read(request, actor, () => firmBooksWorkspace(actor, page === undefined ? 1 : Number(page), expenseId === undefined ? null : expenseId));
+  }
+
+  /** Source GET /finance/books/trial-balance: the firm trial balance, P&L and one page of activity for a period range. */
+  @Get('finance/books/trial-balance')
+  async trialBalance(@Req() request: UiRequest, @Query() query: Record<string, unknown>, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    const { from, to, activityPage, reportIdentity } = query;
+    // Source binding: required strings, an optional int and an optional string; anything else is a bad request.
+    if (typeof from !== 'string' || typeof to !== 'string' || (reportIdentity !== undefined && typeof reportIdentity !== 'string') ||
+        (activityPage !== undefined && (typeof activityPage !== 'string' || !/^[+-]?\d{1,9}$/.test(activityPage.trim()))))
+      throw new UiError(400, 'request.invalid', 'The request is invalid.');
+    return read(request, actor, () => firmBooksTrialBalance(actor, from.trim(), to.trim(), activityPage === undefined ? 1 : Number(activityPage),
+      false, reportIdentity === undefined ? null : reportIdentity));
+  }
+
+  /** Source POST /finance/books/trial-balance/export: the whole report as CSV for the identity the first page returned. */
+  @Post('finance/books/trial-balance/export')
+  @HttpCode(200)
+  async trialBalanceExport(@Req() request: UiRequest, @Body() body: unknown, @Res() reply: UiRawReply) {
+    const actor = actorOf(request);
+    const input = body !== null && typeof body === 'object' && !Array.isArray(body) ? body as Record<string, unknown> : {};
+    const field = (name: string) => {
+      const value = input[name];
+      if (value === undefined || value === null) return null;
+      if (typeof value !== 'string') throw new UiError(400, 'request.invalid', 'The request is invalid.');
+      return value;
+    };
+    const fromPeriod = field('fromPeriod') ?? '';
+    const toPeriod = field('toPeriod') ?? '';
+    const reportIdentity = field('reportIdentity');
+    let file: Awaited<ReturnType<typeof exportFirmBooksTrialBalance>>;
+    try {
+      file = await exportFirmBooksTrialBalance(actor, fromPeriod, toPeriod, reportIdentity);
+    } catch (error) {
+      if (error instanceof BillingRefusal) throw new UiError(statusFor(error.code), error.code, error.message);
+      throw error;
+    }
+    await stillSignedIn(request, actor);
+    return reply.code(200).header('cache-control', 'no-store')
+      .header('content-type', 'text/csv; charset=utf-8')
+      .header('content-disposition', `attachment; filename="${file.fileName}"`)
+      .header('x-firm-trial-balance-from', fromPeriod)
+      .header('x-firm-trial-balance-to', toPeriod)
+      .header('x-firm-trial-balance-currency', file.currency)
+      .header('x-firm-trial-balance-identity', file.reportIdentity)
+      .header('x-content-type-options', 'nosniff')
+      .send(file.csv);
   }
 
   /** Source POST /finance/books/expenses: a multipart form with the expense fields, its creation reference and the source document. */
