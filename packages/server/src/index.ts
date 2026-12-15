@@ -140,6 +140,19 @@ export {
 } from './modules/practice/workflow-templates.js';
 export type { WorkflowTemplateDraftRequest, WorkflowTemplateStepRequest } from './modules/practice/workflow-templates.js';
 export { workflowTemplateArchiveInput, workflowTemplateDecisionInput, workflowTemplateDraftInput } from './modules/practice/workflow-templates-input.js';
+export { WorkflowReminderRulesUiController } from './modules/practice/workflow-reminder-rules-ui-controller.js';
+export {
+  dotnetUtcInstant, listWorkflowReminderRules, normalizeReminderRule, publishWorkflowReminderRule, resumeWorkflowReminderRule,
+  reviewWorkflowReminderRule, saveWorkflowReminderRuleDraft, suspendWorkflowReminderRule, workflowReminderRuleDigest,
+  workflowReminderRuleHistory, workflowReminderRuleReceipt, workflowReminderRuleRevision,
+} from './modules/practice/workflow-reminder-rules.js';
+export type {
+  WorkflowReminderRuleDecisionRequest, WorkflowReminderRuleDefinitionRequest, WorkflowReminderRuleDraftRequest,
+  WorkflowReminderRuleStateRequest,
+} from './modules/practice/workflow-reminder-rules.js';
+export {
+  parseReminderInstant, workflowReminderRuleDecisionInput, workflowReminderRuleDraftInput, workflowReminderRuleStateInput,
+} from './modules/practice/workflow-reminder-rules-input.js';
 export { expenseReviewInput, readExpenseForm } from './modules/practice/firm-books-input.js';
 export { approveFinanceProfile, approveInvoice, createFinanceProfileDraft, postInvoice, profileDraftBasis, readFinanceProfile, sendInvoice, submitInvoice } from './modules/practice/billing.js';
 export { WorkspaceUiController } from './modules/commercial/workspace-ui-controller.js';

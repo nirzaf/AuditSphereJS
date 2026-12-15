@@ -4232,3 +4232,73 @@ model WorkflowTemplateDecision {
 
   @@index([firmId, templateId, occurredAt])
 }
+
+/// Practice workflow reminder rules (source WorkflowReminderRuleService, migration 202612150040). The one-open and
+/// one-published partial unique indexes and the revision guard live in SQL only.
+model WorkflowReminderRule {
+  id                         String    @id @db.Uuid
+  firmId                     String    @db.Uuid
+  createdByUserId            String    @db.Uuid
+  createdAt                  DateTime  @db.Timestamptz(6)
+  currentPublishedRevisionId String?   @db.Uuid
+  suspendedAt                DateTime? @db.Timestamptz(6)
+  suspendedByUserId          String?   @db.Uuid
+  suspensionReason           String?   @db.VarChar(1000)
+  lastEvaluatedAt            DateTime? @db.Timestamptz(6)
+  lastEvaluationCode         String?   @db.VarChar(100)
+  revision                   BigInt
+
+  @@unique([firmId, id], map: "WorkflowReminderRule_firmId_id_key")
+  @@index([firmId, createdAt, id])
+}
+
+model WorkflowReminderRuleRevision {
+  id                         String    @id @db.Uuid
+  firmId                     String    @db.Uuid
+  ruleId                     String    @db.Uuid
+  version                    Int
+  creationRequestKey         String    @db.Uuid
+  creationRequestDigest      String    @db.VarChar(64)
+  name                       String    @db.VarChar(160)
+  sourceKind                 String    @db.VarChar(24)
+  recipientKind              String    @db.VarChar(32)
+  offsetDays                 Int
+  repeatEveryDays            Int
+  maxScheduledWindowCount    Int?
+  timeZoneId                 String    @db.VarChar(100)
+  quietHoursStart            String    @db.VarChar(5)
+  quietHoursEnd              String    @db.VarChar(5)
+  effectiveFromUtc           DateTime  @db.Timestamptz(6)
+  status                     String    @db.VarChar(24)
+  contentDigest              String    @db.VarChar(64)
+  createdByUserId            String    @db.Uuid
+  lastEditedByUserId         String    @db.Uuid
+  reviewedByUserId           String?   @db.Uuid
+  publishedByUserId          String?   @db.Uuid
+  publishedSessionGeneration String?   @db.VarChar(32)
+  createdAt                  DateTime  @db.Timestamptz(6)
+  updatedAt                  DateTime  @db.Timestamptz(6)
+  reviewedAt                 DateTime? @db.Timestamptz(6)
+  publishedAt                DateTime? @db.Timestamptz(6)
+  revision                   BigInt
+
+  @@unique([firmId, id], map: "WorkflowReminderRuleRevision_firmId_id_key")
+  @@unique([firmId, ruleId, id], map: "WorkflowReminderRuleRevision_firmId_ruleId_id_key")
+  @@unique([firmId, creationRequestKey], map: "WorkflowReminderRuleRevision_firmId_creationRequestKey_key")
+  @@unique([firmId, ruleId, version], map: "WorkflowReminderRuleRevision_firmId_ruleId_version_key")
+  @@index([firmId, ruleId, status])
+}
+
+model WorkflowReminderRuleDecision {
+  id             String   @id @db.Uuid
+  firmId         String   @db.Uuid
+  ruleId         String   @db.Uuid
+  ruleRevisionId String   @db.Uuid
+  kind           String   @db.VarChar(24)
+  contentDigest  String   @db.VarChar(64)
+  rationale      String   @db.VarChar(1000)
+  actorUserId    String   @db.Uuid
+  occurredAt     DateTime @db.Timestamptz(6)
+
+  @@index([firmId, ruleId, occurredAt, id])
+}

@@ -57,6 +57,9 @@ try {
   await client.query('GRANT SELECT, INSERT, DELETE ON "WorkflowTemplateStep", "WorkflowTemplateDependency", "WorkflowTemplateEvidenceRequirement" TO auditsphere_api');
   await client.query('GRANT UPDATE ("archivedAt", "archivedByUserId") ON "WorkflowTemplate" TO auditsphere_api');
   await client.query('GRANT UPDATE (status, name, "serviceRoute", "industryKey", "contentDigest", "lastEditedByUserId", "updatedAt", "reviewedByUserId", "reviewedAt", "publishedByUserId", "publishedAt", revision) ON "WorkflowTemplateRevision" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "WorkflowReminderRule", "WorkflowReminderRuleRevision", "WorkflowReminderRuleDecision" TO auditsphere_api');
+  await client.query('GRANT UPDATE ("currentPublishedRevisionId", "suspendedAt", "suspendedByUserId", "suspensionReason", revision) ON "WorkflowReminderRule" TO auditsphere_api');
+  await client.query('GRANT UPDATE (name, "sourceKind", "recipientKind", "offsetDays", "repeatEveryDays", "maxScheduledWindowCount", "timeZoneId", "quietHoursStart", "quietHoursEnd", "effectiveFromUtc", "contentDigest", status, "lastEditedByUserId", "updatedAt", "reviewedByUserId", "reviewedAt", "publishedByUserId", "publishedSessionGeneration", "publishedAt", revision) ON "WorkflowReminderRuleRevision" TO auditsphere_api');
   for (const grant of schedulerRoleGrants) await client.query(grant);
   await client.query('GRANT SELECT, INSERT ON "AuditEvent", "EngagementTransition" TO auditsphere_api');
   // API commands create durable operation intent in the same business transaction; workers

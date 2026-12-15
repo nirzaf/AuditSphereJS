@@ -509,3 +509,6 @@ export async function archiveWorkflowTemplate(actor: Actor, templateId: string, 
   });
   return true;
 }
+
+/** The workflow experience's shared read and configure authority (source ReadRoles and ConfigureRoles, D-P28). */
+export { canRead as workflowExperienceReadable, canConfigure as workflowExperienceConfigurable };

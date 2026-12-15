@@ -745,14 +745,14 @@ HTTP	api/ui/practice	POST	/api/ui/practice/rate-cards/{id}/approve	modules/pract
 HTTP	api/ui/practice	POST	/api/ui/practice/rate-cards/ste-baseline	modules/practice/portfolio-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/practice	GET	/api/ui/practice/reminder-rules		No literal handler found	Unverified
 HTTP	api/ui/practice	GET	/api/ui/practice/reminder-rules/{ruleId}/executions		No literal handler found	Unverified
-HTTP	api/ui/practice	GET	/api/ui/practice/reminder-rules/{ruleId}/history		No literal handler found	Unverified
-HTTP	api/ui/practice	POST	/api/ui/practice/reminder-rules/{ruleId}/resume		No literal handler found	Unverified
-HTTP	api/ui/practice	GET	/api/ui/practice/reminder-rules/{ruleId}/revisions/{revisionId}		No literal handler found	Unverified
-HTTP	api/ui/practice	POST	/api/ui/practice/reminder-rules/{ruleId}/revisions/{revisionId}/publish		No literal handler found	Unverified
-HTTP	api/ui/practice	POST	/api/ui/practice/reminder-rules/{ruleId}/revisions/{revisionId}/review		No literal handler found	Unverified
-HTTP	api/ui/practice	POST	/api/ui/practice/reminder-rules/{ruleId}/suspend		No literal handler found	Unverified
-HTTP	api/ui/practice	POST	/api/ui/practice/reminder-rules/drafts		No literal handler found	Unverified
-HTTP	api/ui/practice	GET	/api/ui/practice/reminder-rules/drafts/{requestKey}/receipt		No literal handler found	Unverified
+HTTP	api/ui/practice	GET	/api/ui/practice/reminder-rules/{ruleId}/history	modules/practice/workflow-reminder-rules-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/reminder-rules/{ruleId}/resume	modules/practice/workflow-reminder-rules-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/practice	GET	/api/ui/practice/reminder-rules/{ruleId}/revisions/{revisionId}	modules/practice/workflow-reminder-rules-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/reminder-rules/{ruleId}/revisions/{revisionId}/publish	modules/practice/workflow-reminder-rules-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/reminder-rules/{ruleId}/revisions/{revisionId}/review	modules/practice/workflow-reminder-rules-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/reminder-rules/{ruleId}/suspend	modules/practice/workflow-reminder-rules-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/reminder-rules/drafts	modules/practice/workflow-reminder-rules-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/practice	GET	/api/ui/practice/reminder-rules/drafts/{requestKey}/receipt	modules/practice/workflow-reminder-rules-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/practice	GET	/api/ui/practice/resources		No literal handler found	Unverified
 HTTP	api/ui/practice	POST	/api/ui/practice/resources/allocations		No literal handler found	Unverified
 HTTP	api/ui/practice	POST	/api/ui/practice/resources/availability		No literal handler found	Unverified
