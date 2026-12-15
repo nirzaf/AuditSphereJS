@@ -88,3 +88,12 @@ The first API test sent an unrelated reviewed flag from its shared helper. The s
 The package remains REVIEW_REQUIRED. GL and note allocations, specialist schedules and comparatives are refused at enqueue in this slice. The source review, presentation and pin resources used by adjacent panels remain open. Review decisions, render and release are unavailable. The 249 HTTP matches across 970 rows are inventory only.
 
 The byte-compared tracked copy passed verify:affected (256 tests), lint, parity, contracts and the workflow checks. The pre-existing untracked skill copies remain untouched.
+
+## 2026-12-15 · General ledger cash links and independent source review
+
+Target base 2b9be7a59bd8989582c97b40242c850bf1c50e6e on main. Reference master cc146bdf4ff9c03e74a6d7a5c76453063ddd6092, FinancialStatementService.CashFlowSources.cs. Migration 202612150042 adds append-only package lineage and sequenced review records. Apply with role provisioning. Keep the tables and history on application rollback.
+
+- Direct Bun test of packages/server/tests/cash-lineage.test.ts passed all three cases with 11 assertions. The digest fixture uses the independent System.Text.Json result. Split amounts, wrong direction, overdraw by a millionth, missing links, cash legs and unreferenced cash events are covered.
+- Server build and bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts passed one PostgreSQL journey in 33.25 seconds. It exercised rejected and completed worker builds, independent authority, concurrent replay, stale decisions, return and immutable storage.
+- Tracked snapshot verify:affected passed with 286 Bun tests. Lint reported two new routes absent from the matrix. Regenerated the matrix and reviewed the two unverified candidates. Lint, contracts:check and verify-ci-workflow.ts passed afterward.
+- Open work includes browser comparison, native source pairing, specialist components, note links, comparatives and full review digest equivalence. The package link digest is JS-specific. No release or migration acceptance claimed.

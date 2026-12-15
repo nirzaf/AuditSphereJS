@@ -62,5 +62,34 @@ export async function packageStatement(tx: Tx, scope: Scope, actorId: string, se
     allocations: allocationRows.map(a => ({ ...a, fraction: a.fraction.toFixed(6) })),
     destinations: taxonomy.map(t => ({ code: t.code, name: t.label, statementSection: t.statementSection })) });
   return { version: mapping.version, taxonomy: mapping.taxonomy.name, resultHash, periodId, bookId: book?.id ?? null,
-    basis: period.basis, currency, balances: calculated.balances, lines, generation };
+    basis: period.basis, currency, entity: mapping.decision.entity, balances: calculated.balances, lines, generation };
+}
+
+type LedgerSelection = { periodId: string; bookId: string | null; currency: string; entity: string };
+
+export async function selectedPackageLedger(tx: Tx, scope: Scope, source: LedgerSelection) {
+  const { periodId, bookId, currency, entity } = source;
+  const selected = await tx.clientLedgerDecision.findFirst({ where: { ...scope, periodId, batch: { ...scope, periodId, bookId } },
+    orderBy: { generation: 'desc' }, select: { batchId: true, sourceIdentityHash: true, batch: {
+      select: { entity: true, currency: true, importState: true, normalizedDatasetDigest: true } } } });
+  if (!selected || selected.batch.entity !== entity || selected.batch.currency !== currency || selected.batch.importState !== 'SEALED' ||
+    selected.batch.normalizedDatasetDigest !== selected.sourceIdentityHash) return null;
+  return { batchId: selected.batchId, sourceHash: selected.sourceIdentityHash, currency };
+}
+
+export async function packageLedger(tx: Tx, scope: Scope, source: LedgerSelection, cashAccounts: string[], ids: string[]) {
+  const selected = await selectedPackageLedger(tx, scope, source);
+  if (!selected) throw blocked('Use the accepted ledger for the exact package book and period.');
+  const { batchId } = selected;
+  const period = await tx.clientReportingPeriod.findFirstOrThrow({ where: { id: source.periodId, firmId: scope.firmId, clientId: scope.clientId },
+    select: { startDate: true, endDate: true } });
+  const journal = { postingDate: { gte: period.startDate, lte: period.endDate } };
+  const rows = await tx.clientLedgerLine.findMany({ where: { batchId, journal, id: { in: [...new Set(ids)] } },
+    select: { id: true, accountCode: true, functionalAmount: true, journalId: true, journal: { select: { postingDate: true, stableJournalId: true } } } });
+  // Unreferenced cash events also block completeness. Aggregate the entire accepted period in PostgreSQL.
+  const events = await tx.clientLedgerLine.groupBy({ by: ['journalId'], where: { batchId, journal, accountCode: { in: cashAccounts } },
+    _sum: { functionalAmount: true } });
+  return { ...selected, lines: rows.map(l => ({ id: l.id, journalId: l.journalId, journal: l.journal.stableJournalId,
+    postingDate: l.journal.postingDate.toISOString().slice(0, 10), accountCode: l.accountCode, amount: l.functionalAmount.toFixed(6) })),
+    events: events.map(e => ({ journalId: e.journalId, amount: e._sum.functionalAmount!.toFixed(6) })) };
 }

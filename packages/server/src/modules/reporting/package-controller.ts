@@ -3,6 +3,7 @@ import { ApiExcludeController } from '@nestjs/swagger';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { StaffSessionGuard, staffStillSignedIn } from '../../platform/staff-session-controller.js';
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
+import { cashReview, decideCashReview } from './cash-review.js';
 import { enqueuePackage, packageDetail, packageStatus } from './package-build.js';
 
 type Request = { headers: Record<string, string | string[] | undefined>; staffActor: StaffSessionActor };
@@ -39,5 +40,18 @@ export class FinancialPackageController {
   @Header('cache-control', 'no-store')
   detail(@Req() req: Request, @Param('packageId') id: string) {
     return this.respond(req, packageDetail(req.staffActor, guid(id)));
+  }
+
+  @Get('accounting/packages/:packageId/cash-flow-source-review')
+  @Header('cache-control', 'no-store')
+  sources(@Req() req: Request, @Param('packageId') id: string) {
+    return this.respond(req, cashReview(req.staffActor, guid(id)));
+  }
+
+  @Post('accounting/packages/:packageId/cash-flow-source-review')
+  @HttpCode(200)
+  @Header('cache-control', 'no-store')
+  review(@Req() req: Request, @Param('packageId') id: string, @Body() body: unknown) {
+    return this.respond(req, decideCashReview(req.staffActor, guid(id), body));
   }
 }

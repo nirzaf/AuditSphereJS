@@ -32,9 +32,9 @@ try {
   await client.query('GRANT SELECT, INSERT ON "StatementLayout", "StatementLayoutReceipt" TO auditsphere_api');
   await client.query('GRANT UPDATE (status, revision, lines, "lineCount", "layoutHash", "publisherId", "publishedAt", "publishReason") ON "StatementLayout" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "AdjustmentPlan", "AdjustedSnapshot", "PeriodJournalAction", "JournalReflection", "PeriodJournalCreation", "PeriodMapping", "PeriodMappingAllocation", "PeriodMappingReview", "ClientLedgerProof", "ClientLedgerProofReview" TO auditsphere_api');
-  await client.query('GRANT SELECT, INSERT ON "FinancialPackageBuild" TO auditsphere_api');
-  await client.query('GRANT SELECT ON "FinancialPackage" TO auditsphere_api');
-  await client.query('GRANT SELECT, INSERT ON "FinancialPackage" TO auditsphere_worker');
+  await client.query('GRANT SELECT, INSERT ON "FinancialPackageBuild", "PackageCashReview" TO auditsphere_api');
+  await client.query('GRANT SELECT ON "FinancialPackage", "PackageCashLineage" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "FinancialPackage", "PackageCashLineage" TO auditsphere_worker');
   await client.query('GRANT SELECT ON "FinancialPackageBuild", "PeriodMapping", "PeriodMappingAllocation", "PeriodMappingReview", "ClientLedgerChart", "ClientReportingBook", "PeriodSourceDecision", "ClientLedgerDecision", "AdjustmentPlan", "AdjustedSnapshot" TO auditsphere_worker');
   await client.query('GRANT SELECT (id, "journalId", sequence) ON "JournalReflection" TO auditsphere_worker');
   await client.query('GRANT SELECT ON "ClientLedgerProof", "ClientLedgerBatch", "ClientLedgerJournal", "ClientLedgerLine", "ClientReportingPeriod" TO auditsphere_worker');

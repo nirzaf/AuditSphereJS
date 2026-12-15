@@ -296,3 +296,7 @@ C08/C23 reminder rules are served at `/api/ui/practice/reminder-rules` (catalog,
 ## 2026-12-15 · Resource planning
 
 C23 resource planning is served at `/api/ui/practice/resources` (grid, profiles, certifications, availability, allocations, preview, commands, receipts, certification review) from migration `202612150041_resource_planning`. A firm-wide Partner plans; a reviewed command runs once against the exact basis it was previewed on and leaves an append-only receipt that the actor recovers by request hash; a firm-wide Administrator who neither holds nor recorded a certification publishes an append-only decision bound to the source digest. Triggers check every receipt against its resulting resource and current authority, and keep certifications retained. D-P30 records the reversible defaults. Checked by `resource-planning-ui.integration` (CI shard 6) and `resource-planning.test`. Next: time and practice insights (C23).
+
+## 2026-12-15 · C10 cash source review
+
+On 2b9be7a, added accepted general ledger allocations, cash event reconciliation and independent package review. See docs/evidence/C10/handoff.md for the tested scope and remaining differences. The matrix now reports 274 HTTP candidates across 970 inventory rows.

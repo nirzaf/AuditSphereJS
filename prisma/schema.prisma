@@ -308,6 +308,7 @@ model Engagement {
 }
 
 model User {
+  cashReviews PackageCashReview[]
   packageBuilds FinancialPackageBuild[]
   adjustmentPlans AdjustmentPlan[]
   adjustedSnapshots AdjustedSnapshot[]
@@ -3694,6 +3695,7 @@ model ClientLedgerDimension {
 
 /// External client GL evidence. Row content is immutable after the single staging-to-sealed transition.
 model ClientLedgerBatch {
+  packageLinks PackageCashLineage[]
   proofs ClientLedgerProof[]
   bookId                  String? @db.Uuid
   book                    ClientReportingBook? @relation(fields: [firmId, clientId, periodId, bookId], references: [firmId, clientId, periodId, id], onDelete: Restrict, map: "client_gl_book_fk")
@@ -4115,6 +4117,7 @@ model FinancialPackageBuild {
 
 /// Immutable draft. Later decisions and presentation versions are separate records.
 model FinancialPackage {
+  lineage PackageCashLineage?
   id String @id @db.Uuid
   operationId String @unique @db.Uuid
   build FinancialPackageBuild @relation(fields: [operationId], references: [operationId], onDelete: Restrict, onUpdate: NoAction)
@@ -4126,6 +4129,38 @@ model FinancialPackage {
   validations Json
   cashFlow Json
   createdAt DateTime @default(now()) @db.Timestamptz(6)
+}
+
+model PackageCashLineage {
+  packageId String @id @db.Uuid
+  batchId String @db.Uuid
+  sourceHash String @db.Char(64)
+  linkDigest String @db.Char(64)
+  movements Json
+  resolved Int
+  unexplained Int
+  sourceLinks Int
+  package FinancialPackage @relation(fields: [packageId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  batch ClientLedgerBatch @relation(fields: [batchId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  reviews PackageCashReview[]
+}
+
+model PackageCashReview {
+  id String @id @db.Uuid
+  packageId String @db.Uuid
+  sequence Int
+  requestId String @db.Uuid
+  requestHash String @db.Char(64)
+  linkDigest String @db.Char(64)
+  previousId String? @db.Uuid
+  decision String @db.VarChar(10)
+  reason String @db.VarChar(2000)
+  actorId String @db.Uuid
+  reviewedAt DateTime @default(now()) @db.Timestamptz(6)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  lineage PackageCashLineage @relation(fields: [packageId], references: [packageId], onDelete: Restrict, onUpdate: NoAction)
+  @@unique([packageId, sequence])
+  @@unique([actorId, requestId])
 }
 
 /// Practice workflow templates (source WorkflowTemplateService, migration 202612150039). The one-open and

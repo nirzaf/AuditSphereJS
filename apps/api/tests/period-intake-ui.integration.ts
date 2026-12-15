@@ -258,6 +258,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     assert.deepEqual([bank.parentAccountCode, bank.parentAccountId], ['000', page.items[0].id]);
     assert.equal((await read(accountPage + '?page=0')).status, 400);
     assert.equal((await read(accountPage.replace(clientId, randomUUID()))).status, 403);
+    assert.equal((await add([{ ...child, stableIdentity: 'receivable', accountCode: '003', accountName: 'Receivable' }])).status, 204);
     assert.equal((await reviewChart()).canPublish, false);
     const reviewPower = await chartGrant(reviewerId, 'FIELDWORK_FINALIZE');
     const layoutServer = await listen();
@@ -378,7 +379,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         'PeriodCode,Entity,Currency,JournalId,LineId,DocumentNumber,PostingDate,SourceSystem,SourceUser,AccountCode,Debit,Credit,OriginalCurrency,OriginalAmount,FunctionalAmount,Branch,IntercompanyCounterparty,IsManual',
         '2025,HQ,QAR,J-2,B,D-1,2025-05-01,ERP,Staff,001,0,99999999999999.999999,QAR,-99999999999999.999999,-99999999999999.999999,QA,,true',
         '2025,HQ,QAR,J-2,A,D-1,2025-05-01,ERP,Staff,001,99999999999999.999999,0,QAR,99999999999999.999999,99999999999999.999999,QA,IC,true',
-        '2025,HQ,QAR,J-1,D,D-2,2025-01-01,ERP,Staff,001,0,0.000001,QAR,-0.000001,-0.000001,QA,,false',
+        '2025,HQ,QAR,J-1,D,D-2,2025-01-01,ERP,Staff,003,0,0.000001,QAR,-0.000001,-0.000001,QA,,false',
         '2025,HQ,QAR,J-1,C,D-2,2025-01-01,ERP,Staff,001,0.000001,0,USD,0.000003,0.000001,QA,,false',
       ].join('\n');
       const send = (action: string, file = glCsv, receipt?: { revision: string; fileSha256: string },
@@ -1195,6 +1196,58 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         await assert.rejects(db.financialPackage.delete({ where: { id: built.packageId } }));
         await assert.rejects(db.backgroundOperation.update({ where: { id: op }, data: { result: {} } }));
         assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PACKAGE_BUILD_COMPLETED' } }), 1);
+        const reviewPath = (id: string) => packages + '/' + id + '/cash-flow-source-review';
+        const unlinked = await ok(await read(reviewPath(built.packageId), reviewer));
+        assert.equal(unlinked.sourceLinks, 0);
+        assert.equal(unlinked.canReview, false);
+        const counterpart = schedule.lines.find((l: { accountCode: string }) => l.accountCode === '003');
+        const link = (generalLedgerLineId: string) => ({ ...packageRequest, supplementaryInformation: {
+          ...packageRequest.supplementaryInformation,
+          cashFlowLines: [{ ...packageRequest.supplementaryInformation.cashFlowLines[0],
+            sourceAllocations: [{ generalLedgerLineId, signedAmount: '-0.000001' }] }],
+          fxCashAssessment: { state: 'ASSESSED_ZERO', evidenceReference: 'FX-1', rationale: 'No exchange movement' } } });
+        const linkedOp = (await ok(await queuePackage(link(counterpart.lineId)))).value;
+        const cashLeg = schedule.lines.find((l: { accountCode: string }) => l.accountCode === '001');
+        const rejectedOp = (await ok(await queuePackage(link(cashLeg.lineId)))).value;
+        const missingOp = (await ok(await queuePackage(link(randomUUID())))).value;
+        processPackages(3);
+        for (const failed of [rejectedOp, missingOp]) {
+          const result = await ok(await read(poll.replace(op, failed)));
+          assert.equal(result.status, 'DEAD_LETTER');
+          assert.equal(result.packageId, null);
+        }
+        const linkedStatus = await ok(await read(poll.replace(op, linkedOp)));
+        assert.equal(linkedStatus.status, 'COMPLETED');
+        const reviewUrl = reviewPath(linkedStatus.packageId);
+        assert.equal((await ok(await read(reviewUrl))).canReview, false);
+        const current = await ok(await read(reviewUrl, reviewer));
+        assert.equal(current.canReview, true);
+        assert.equal(current.currentSourceImportBatchId, ledgerBatch.id);
+        assert.equal(current.resolvedMovements, 1);
+        assert.equal(current.sourceLinks, 1);
+        assert.equal(current.approved, false);
+        const approveCash = { requestId: randomUUID(), decision: 'APPROVED', reason: null,
+          expectedLinkDigest: current.linkDigest, expectedPreviousReviewId: null };
+        const decide = (body: object, headers = reviewer) => fetch(reviewUrl, {
+          method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body),
+        });
+        assert.equal((await decide(approveCash, xsrf)).status, 403);
+        assert.equal((await decide({ ...approveCash, decision: 'RETURNED' })).status, 400);
+        assert.equal((await decide({ ...approveCash, expectedLinkDigest: 'f'.repeat(64) })).status, 409);
+        const decisions = await Promise.all([decide(approveCash).then(ok), decide(approveCash).then(ok)]);
+        assert.deepEqual(decisions[0], decisions[1]);
+        assert.equal((await ok(await read(reviewUrl))).approved, true);
+        assert.equal((await decide({ ...approveCash, reason: 'changed' })).status, 409);
+        assert.equal((await decide({ ...approveCash, requestId: randomUUID() })).status, 409);
+        const cashReturn = await ok(await decide({ ...approveCash, requestId: randomUUID(), decision: 'RETURNED',
+          expectedPreviousReviewId: decisions[0].value, reason: 'Recheck the evidence' }));
+        const revised = await ok(await read(reviewUrl));
+        assert.equal(revised.approved, false);
+        assert.equal(revised.latestReviewId, cashReturn.value);
+        assert.equal(revised.reviews.length, 2);
+        assert.deepEqual(await ok(await decide(approveCash)), decisions[0]);
+        await assert.rejects(db.packageCashReview.delete({ where: { id: cashReturn.value } }));
+        await assert.rejects(db.packageCashLineage.delete({ where: { packageId: linkedStatus.packageId } }));
         revokedRequest = { ...packageRequest, templateVersion: 'revoked' };
       } finally { await journalServer.application.close(); }
       if (process.env['RUN_INTAKE_BROWSER'] === '1') {

@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { db } from '../../platform/db.js';
 import { UiError } from '../../platform/ui-errors.js';
-import { packageContext, packageStatement } from '../fieldwork/public.js';
+import { cashLineage } from './cash-lineage.js';
+import { dotnetJsonHash } from '../../platform/dotnet-json.js';
+import { packageContext, packageLedger, packageStatement } from '../fieldwork/public.js';
 import { BUILD_PACKAGE } from './package-build.js';
 import { calculateStatement } from './package-calculation.js';
 import { packageRequestHash, readPackageRequest } from './package-request.js';
@@ -31,8 +33,13 @@ async function calculateOne() {
         return fail('package.missing-cash-account');
       const calculated = calculateStatement(request, source);
       const { calculationHash, validations } = calculated;
-      if (s) validations.push({ code: 'CASH_FLOW_SOURCE_LINEAGE', passed: false,
-        detail: 'The cash-flow movements require verification against the complete accepted source population.' });
+      const ids = s?.cashFlowLines.flatMap(m => m.sourceAllocations?.map(a => a.generalLedgerLineId) ?? []) ?? [];
+      const ledger = s && ids.length ? await packageLedger(tx, scope, source, s.cashAccountCodes, ids) : null;
+      const lineage = ledger && s ? cashLineage(s, ledger) : null;
+      if (s) validations.push({ code: 'CASH_FLOW_SOURCE_LINEAGE', passed: lineage?.passed ?? false,
+        detail: lineage?.passed ? 'All movements are allocated and all cash events are explained.'
+          : lineage?.unexplained ? lineage.unexplained + ' cash events in the accepted ledger remain unexplained.'
+          : 'The cash-flow movements require verification against the complete accepted source population.' });
       const cashFlow = (s?.cashFlowLines ?? []).map(m => ({ id: randomUUID(), section: m.section, description: m.description,
         amount: m.amount, isNonCash: m.isNonCash, calculationRole: m.calculationRole ?? null, currency: source.currency,
         movementDate: m.movementDate, activityCode: m.activityCode.toUpperCase(), sourceReferences: m.sourceReferences,
@@ -40,6 +47,14 @@ async function calculateOne() {
       if ((await packageContext(tx, scope, actorId, request)).generation !== generation) return fail('package.stale');
       const id = randomUUID();
       await tx.financialPackage.create({ data: { id, operationId, ...calculated, currency: source.currency, lines: source.lines, cashFlow } });
+      if (ledger && lineage) {
+        const { batchId, sourceHash } = ledger;
+        const { movements, resolved, unexplained } = lineage;
+        const linkDigest = dotnetJsonHash({ version: 'package-cash-links.js.v1', id, actorId, requestHash: build.requestHash,
+          calculationHash, batchId, sourceHash, movementIds: cashFlow.map(m => m.id), movements, unexplained });
+        await tx.packageCashLineage.create({ data: { packageId: id, batchId, sourceHash, linkDigest, movements, resolved,
+          unexplained, sourceLinks: ids.length } });
+      }
       await tx.backgroundOperation.update({ where: { id: operationId }, data: { state: 'COMPLETED', completedAt: new Date(),
         attemptCount: { increment: 1 }, progressRows: source.lines.length, result: { id, calculationHash } } });
       return true;

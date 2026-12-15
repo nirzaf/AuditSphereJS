@@ -14,9 +14,9 @@ export async function enqueuePackage(actor: Actor, body: unknown) {
   if (!actor.staff) throw denied();
   const request = readPackageRequest(body);
   const { mappingVersionId: mappingId, adjustmentPlanId: planId, supplementaryInformation: s } = request;
-  if (s?.comparative || s?.cashFlowLines.some(m => m.scheduleSourceAllocations?.length || m.sourceAllocations?.length) ||
+  if (s?.comparative || s?.cashFlowLines.some(m => m.scheduleSourceAllocations?.length) ||
     s?.noteLines?.some(n => n.sourceAllocations?.length))
-    throw invalidPackage('Source-linked schedules and comparatives require separate verification before building.');
+    throw invalidPackage('Specialist components, note allocations and comparatives require separate verification before building.');
   const requestHash = packageRequestHash(request);
   return db.$transaction(async tx => {
     const scope = await tx.periodMapping.findFirst({ where: { id: mappingId, firmId: actor.firmId },
