@@ -56,10 +56,13 @@ Append-only. Newest last. Each entry names the commit, what changed, and how it 
 
 - 2026-12-15: Firm receivables ageing (C22) ported: report and CSV export routes in `practice/receivables-aging.ts`, behaviour as the source (UTC as-of cutoff, approved-terms due dates, buckets, ambiguous milestone binding refuses, CSV formula guard). The financial-package release was examined first: it needs the workpaper, financial-package and approval models from Phases 3 to 5, so it moves with them.
 
+- 2026-12-15: Approved unbilled time (C22) ported: `GET /api/ui/finance/unbilled-time` in `practice/unbilled-time.ts`, mapped to this application's time model by D-P23. With ageing, the firm receivables page in apps/ui now has both of its reads.
+
 ## Hand-off: what is next (kept current at each push)
 - C07 remainder: financial-package **release** (source ReleaseService / FeeAgreementService.HasFinancialPackageReleaseAsync). Until it lands, `releaseRecorded` reads false, the balance invoice is gate.blocked and automatic drafting never queues a balance.
 - Release depends on models that do not exist yet (source Workpaper, FinancialPackage, Approval, ReleaseCandidate, Release), so port it with Phases 3 to 5, then wire `hasFinancialPackageRelease` in `commercial/fee-invoice-drafting.ts`, the balance gate in `draftFeeMilestoneInvoice`, and `releaseRecorded` in both fee workspaces.
-- Next in finance: the portal finance reads that use approved payment terms (source ClientPortalFinanceQuery, which reuses `agingBucket` from `practice/receivables-aging.ts`), invoice cancellation (then add the cancelled-after-cutoff case to ageing), and C08 offboarding readiness, which reads ageing per client (`agingForSnapshot`).
+- Next in finance: the portal finance reads that use approved payment terms (source ClientPortalFinanceQuery, which reuses `agingBucket` from `practice/receivables-aging.ts`), and C08 offboarding readiness, which reads ageing per client (`agingForSnapshot`).
+- Remaining finance reads the UI calls and the server does not serve yet: `/finance` (workspace), `/finance/accounts`, `/finance/books` (expenses, trial balance and its export), `/finance/journals`, `/finance/periods`, `/finance/end-of-service` (accruals, treatment). Several have older equivalents under `/api/v1` (`practice/ledger*.ts`, `trial-balance.ts`, `expense-receipts.ts`) to build on.
 - Then C08 offboarding, Phases 3 to 7, and retiring apps/web (see the capability table above for each row's status).
 - Conventions for new work: integration tests go in CI shard 2 (`bun scripts/verify-ci-workflow.mjs`); keep each integration test under the 180 requests/minute UI rate limit by calling server functions directly for invalid-input loops; never run `prisma format`; money stays Decimal or decimal strings; audit and evidence tables are append-only with database guards.
 

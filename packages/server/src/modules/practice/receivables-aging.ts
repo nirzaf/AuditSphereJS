@@ -8,8 +8,8 @@ import { FEE_MILESTONE_SOURCE, financeAuthority, refusal } from './billing.js';
  * FirmReceivablesAgingPolicy): every posted firm invoice aged on a UTC as-of date for a firm-wide finance manager or
  * reviewer. Historical balances use the immutable posting, receipt, allocation, reversal-review and credit dates; the due
  * date is the last independently approved payment-terms revision reviewed before the cutoff. Currency totals are never
- * combined. The source also ages a CANCELLED invoice cancelled after the cutoff; invoice cancellation is not ported yet
- * (no cancellation date is stored), so no such invoice can exist here.
+ * combined. The source also ages a CANCELLED invoice cancelled after the cutoff; the source has no command that cancels an
+ * invoice and no cancellation date is stored here, so no such invoice can exist yet.
  */
 const MAX_INVOICES = 10_000;
 const MAX_TERMS_REVISIONS = 50_000;

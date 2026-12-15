@@ -587,6 +587,58 @@ test('finance issues, reviews, posts and sends the advance invoice of an accepte
     await assert.rejects(server.receivablesAgingExport(actor(colleague), { asOfDate: today }), refused('scope.denied'));
     await assert.rejects(server.receivablesAgingExport(financeManager, { asOfDate: 20260101 }), refused('finance.as-of-invalid'));
 
+    // Unbilled time observes retained time and its billing-source reservations for firm-wide finance users.
+    const rateCard = (await db.practiceRateCard.create({ data: { firmId, grade: 'AUDIT_SENIOR', currency: 'QAR', hourlyRate: '300', effectiveFrom: new Date('2026-01-01T00:00:00Z'), createdBy: fixtureUser } })).id;
+    const gradeAssignment = (await db.practiceStaffGradeAssignment.create({ data: { firmId, userId: fixtureUser, grade: 'AUDIT_SENIOR', effectiveFrom: new Date('2026-01-01T00:00:00Z'), assignedBy: colleague } })).id;
+    const timeEntry = async (workDate: string, minutes: number) => (await db.practiceTimeEntry.create({ data: {
+      firmId, clientId, engagementId: engagement, staffUserId: fixtureUser, gradeAssignmentId: gradeAssignment, rateCardId: rateCard, workDate: new Date(`${workDate}T00:00:00Z`),
+      minutes, grade: 'AUDIT_SENIOR', currency: 'QAR', hourlyRateSnapshot: '300', chargeOutValueSnapshot: String(minutes * 5),
+    } })).id;
+    const reservedEntry = await timeEntry('2026-11-02', 90);
+    const openEntry = await timeEntry('2026-11-03', 50);
+    const replacedEntry = await timeEntry('2026-11-04', 60);
+    const replacementEntry = await timeEntry('2026-11-04', 45);
+    await db.practiceTimeEntryCorrection.create({ data: { firmId, engagementId: engagement, staffUserId: fixtureUser, originalEntryId: replacedEntry,
+      replacementEntryId: replacementEntry, reason: 'Wrong duration', correctedBy: fixtureUser } });
+    const timeInvoice = randomUUID(), timeLine = randomUUID();
+    await db.billingInvoice.create({ data: { id: timeInvoice, firmId, billingAccountId: account.id, invoiceNumber: 'TIME-0001', currency: 'QAR', subtotal: '450', tax: '0', total: '450',
+      createdByUserId: fixtureUser, createdAt: new Date() } });
+    await db.billingInvoiceLine.create({ data: { id: timeLine, firmId, invoiceId: timeInvoice, description: 'Fieldwork time', quantity: '1.5', unitPrice: '300', lineTotal: '450',
+      sourceKind: 'TIME', sourceId: reservedEntry, sourceRevision: 1n } });
+    await db.billingSourceAllocation.create({ data: { id: randomUUID(), firmId, invoiceLineId: timeLine, sourceKind: 'TIME', sourceId: reservedEntry, sourceRevision: 1n,
+      quantity: '1.5', amount: '450', createdAt: new Date() } });
+    const engagementFacts = await db.engagement.findUniqueOrThrow({ where: { id: engagement } });
+    const label = `${engagementFacts.serviceRoute} · ${engagementFacts.periodStart!.toISOString().slice(0, 10)}–${engagementFacts.periodEnd!.toISOString().slice(0, 10)}`;
+    const basis = agreement.engagementId === engagement ? 'FIXED_FEE_REFERENCE' : 'TIME_SOURCE_REFERENCE';
+    const unbilled = await ok(await get('finance/unbilled-time?from=2026-11-01&to=2026-11-30'));
+    assert.deepEqual([unbilled.from, unbilled.to, unbilled.totalEntries, unbilled.page, unbilled.pageSize, unbilled.hasMore], ['2026-11-01', '2026-11-30', '3', 0, 50, false]);
+    assert.match(unbilled.observedAtUtc, /^\d{4}-\d{2}-\d{2}T/);
+    assert.match(unbilled.basisNotice, /^Current approved-time/);
+    const timeRow = (timeEntryId: string, workDate: string, durationMinutes: number, standardValue: string, bucket: string, invoice: [string, string] | null, reason: string | null) => ({
+      timeEntryId, revision: 1, clientId, clientName: legalName, engagementId: engagement, engagementLabel: label, workDate, durationMinutes, currency: 'QAR', standardValue,
+      bucket, feeBasis: basis, invoiceId: invoice?.[0] ?? null, invoiceNumber: invoice?.[1] ?? null, reason });
+    assert.deepEqual(unbilled.rows, [
+      timeRow(reservedEntry, '2026-11-02', 90, '450.000000', 'RESERVED', [timeInvoice, 'TIME-0001'], null),
+      timeRow(openEntry, '2026-11-03', 50, '250.000000', 'UNALLOCATED', null, null),
+      timeRow(replacementEntry, '2026-11-04', 45, '225.000000', 'REVIEW_REQUIRED', null, 'Corrected time requires review of its prior billing links.'),
+    ]);
+    const subtotal = (bucket: string, minutes: string, value: string) => ({ currency: 'QAR', bucket, feeBasis: basis, entryCount: '1', minutes, standardValue: value, unavailableValueCount: '0' });
+    assert.deepEqual(unbilled.subtotals, [subtotal('RESERVED', '90', '450.000000'), subtotal('REVIEW_REQUIRED', '45', '225.000000'), subtotal('UNALLOCATED', '50', '250.000000')]);
+    const unbilledPage = await server.unbilledTime(financeManager, { from: '2026-11-01', to: '2026-11-30', pageSize: '10', page: '1', clientId: clientId.toUpperCase(), engagementId: engagement });
+    assert.deepEqual([unbilledPage.rows, unbilledPage.totalEntries, unbilledPage.hasMore, unbilledPage.subtotals.length], [[], '3', false, 3]);
+    assert.equal((await server.unbilledTime(financeManager, { from: '2026-11-03', to: '2026-11-03' })).totalEntries, '1');
+    await failure(await get('finance/unbilled-time?from=2026-11-30&to=2026-11-01'), 400, 'wip.query-invalid');
+    for (const invalid of [{ from: undefined }, { from: '2025-11-01', to: '2026-11-02' }, { pageSize: '20' }, { page: '-1' }, { page: '10001' }, { page: 'one' },
+      { clientId: '00000000-0000-0000-0000-000000000000' }, { engagementId: 'nope' }, { from: '2026-02-30' }])
+      await assert.rejects(server.unbilledTime(financeManager, { from: '2026-11-01', to: '2026-11-30', ...invalid }), refused('wip.query-invalid'), JSON.stringify(invalid));
+    await failure(await get(`finance/unbilled-time?from=2026-11-01&to=2026-11-30&clientId=${randomUUID()}`), 403, 'scope.denied');
+    await assert.rejects(server.unbilledTime(financeManager, { from: '2026-11-01', to: '2026-11-30', engagementId: randomUUID() }), refused('scope.denied'));
+    await assert.rejects(server.unbilledTime(actor(colleague), { from: '2026-11-01', to: '2026-11-30' }), refused('scope.denied'));
+    // A billing link that does not match its source is never guessed into a bucket.
+    await db.billingSourceAllocation.create({ data: { id: randomUUID(), firmId, invoiceLineId: timeLine, sourceKind: 'TIME', sourceId: openEntry, sourceRevision: 1n,
+      quantity: '1', amount: '1', createdAt: new Date() } });
+    await assert.rejects(server.unbilledTime(financeManager, { from: '2026-11-01', to: '2026-11-30' }), refused('wip.source-integrity'));
+
     // The billing record is protected history.
     await assert.rejects(db.billingInvoice.update({ where: { id: invoiceId }, data: { status: 'DRAFT' } }));
     await assert.rejects(db.billingInvoice.update({ where: { id: invoiceId }, data: { total: '1' } }));

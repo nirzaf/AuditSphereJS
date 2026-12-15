@@ -11,6 +11,7 @@ import { requestAllocationReversal, reviewAllocationReversal } from './allocatio
 import { reviewInvoicePaymentTerms, submitInvoicePaymentTerms } from './invoice-payment-terms.js';
 import { invoiceWorkbench, invoiceWorkspace } from './invoice-workspace.js';
 import { receivablesAgingExport, receivablesAgingView } from './receivables-aging.js';
+import { unbilledTime } from './unbilled-time.js';
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The source routes declare {id:guid}; any other segment matches no route. */
@@ -92,6 +93,14 @@ export class FinanceUiController {
     const actor = actorOf(request);
     const invoiceId = guid(id);
     return read(request, actor, () => invoiceWorkspace(actor, invoiceId, query));
+  }
+
+  /** Source GET /finance/unbilled-time: approved time and its billing-source reservations, read for firm-wide finance users. */
+  @Get('finance/unbilled-time')
+  async unbilledTime(@Req() request: UiRequest, @Query() query: Record<string, unknown>, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    return read(request, actor, () => unbilledTime(actor, query));
   }
 
   /** Source GET /finance/receivables-aging: the first asOf value, as the source endpoint reads it. */

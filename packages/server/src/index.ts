@@ -116,6 +116,7 @@ export { requestAllocationReversal, reviewAllocationReversal } from './modules/p
 export { reviewInvoicePaymentTerms, submitInvoicePaymentTerms } from './modules/practice/invoice-payment-terms.js';
 export { invoiceWorkbench, invoiceWorkspace } from './modules/practice/invoice-workspace.js';
 export { agingBucket, daysOverdue, parseAsOfDate, receivablesAging, receivablesAgingExport, receivablesAgingView } from './modules/practice/receivables-aging.js';
+export { unbilledTime, unbilledTimeRequest } from './modules/practice/unbilled-time.js';
 export { approveFinanceProfile, approveInvoice, createFinanceProfileDraft, postInvoice, profileDraftBasis, readFinanceProfile, sendInvoice, submitInvoice } from './modules/practice/billing.js';
 export { WorkspaceUiController } from './modules/commercial/workspace-ui-controller.js';
 export { UiAccountController } from './platform/ui-profile-controller.js';
