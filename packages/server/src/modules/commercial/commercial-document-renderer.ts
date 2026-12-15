@@ -7,6 +7,10 @@ import { netTrim } from './proposals-ui.js';
  * is made here. Each template has an explicit identity recorded with the stored document.
  */
 export const QUOTATION_TEMPLATE = 'COMMERCIAL-QUOTATION-v1';
+/** The milestone settlement receipt listing every constituent payment (source SettlementReceiptTemplate). */
+export const SETTLEMENT_RECEIPT_TEMPLATE = 'COMMERCIAL-RECEIPT-v2';
+/** One actual payment's voucher (source PaymentVoucherTemplate). */
+export const PAYMENT_VOUCHER_TEMPLATE = 'COMMERCIAL-PAYMENT-VOUCHER-v1';
 
 export type DocumentTable = { header: string[]; rows: string[][]; rightAligned?: number[] };
 export type DocumentSection = { heading: string; paragraphs: string[]; table?: DocumentTable | null };

@@ -45,6 +45,12 @@ export { steCanonicalRole } from './rate-cards-ui.js';
 // Billing (source BillingService): owners that bill through Practice draft and read invoices only through these.
 export {
   BillingRefusal, billingAccountForClient, createInvoiceDraft, creditedOnInvoice, ensureBillingAccount, FEE_MILESTONE_SOURCE, financeAuthority,
-  invoiceForSource, invoiceSummary, netAppliedToInvoice, normalizeMoney, INVOICE_POSTED, INVOICE_SENT,
+  invoiceForSource, invoiceSummary, netAppliedToInvoice, normalizeMoney, exactMoney, isUniqueViolation, INVOICE_POSTED, INVOICE_SENT,
 } from './billing.js';
 export type { BillingInvoiceSummary, FinanceRole, InvoiceLineRequest } from './billing.js';
+export { allocateReceiptIn, receiptIntentHash, recordReceiptIn } from './billing-commands.js';
+export {
+  billingAccountById, billingDecimal, deriveRequestId, invoiceOnAccount, invoicePayments, invoiceSourceBindings, otherReceiptWithReference,
+  receiptAllocations, receiptAppliedToInvoice, receiptById, receiptsByReference, recordReceiptOutcome, recorderCommandReceipts, RECORD_RECEIPT,
+} from './fee-milestone-billing.js';
+export type { InvoicePayment, InvoiceSourceBinding } from './fee-milestone-billing.js';

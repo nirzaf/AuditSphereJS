@@ -1,0 +1,307 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { deflateSync } from 'node:zlib';
+import { Module } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
+
+const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
+const sha256 = (value: Uint8Array) => createHash('sha256').update(value).digest('hex');
+
+/** A minimal valid RGBA PNG; `corrupt` breaks the image data checksum; `shade` changes the pixels. */
+function png(width: number, height: number, { corrupt = false, shade = 0x7f } = {}): Buffer {
+  const table = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = (bytes: Buffer) => { let c = 0xffffffff; for (const b of bytes) c = table[(c ^ b) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (type: string, body: Buffer) => {
+    const head = Buffer.alloc(8); head.writeUInt32BE(body.length, 0); head.write(type, 4, 'ascii');
+    const sum = Buffer.alloc(4); sum.writeUInt32BE((crc(Buffer.concat([head.subarray(4), body])) ^ (corrupt && type === 'IDAT' ? 1 : 0)) >>> 0, 0);
+    return Buffer.concat([head, body, sum]);
+  };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(width, 0); ihdr.writeUInt32BE(height, 4); ihdr[8] = 8; ihdr[9] = 6;
+  const raw = Buffer.alloc(height * (1 + width * 4), shade); for (let r = 0; r < height; r++) raw[r * (1 + width * 4)] = 0;
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+/** A one-page PDF that opens unencrypted; `label` changes its bytes. */
+function syntheticPdf(label: string) {
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << >> /Contents 4 0 R >>',
+    `<< /Length ${label.length + 2} >>\nstream\n% ${label}\nendstream`,
+  ];
+  const parts = ['%PDF-1.7\n'];
+  const offsets: number[] = [];
+  let length = Buffer.byteLength(parts[0]);
+  for (let index = 0; index < objects.length; index++) {
+    offsets.push(length);
+    const object = `${index + 1} 0 obj\n${objects[index]}\nendobj\n`;
+    parts.push(object);
+    length += Buffer.byteLength(object);
+  }
+  const xref = [`xref\n0 ${objects.length + 1}\n`, '0000000000 65535 f \n', ...offsets.map(offset => `${offset.toString().padStart(10, '0')} 00000 n \n`)];
+  parts.push(...xref, `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${length}\n%%EOF\n`);
+  return Buffer.from(parts.join(''), 'ascii');
+}
+
+test('finance records partial and full fee milestone payments with a voucher for each payment and one settlement receipt', { timeout: 240_000 }, async () => {
+  const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_fee_payments').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
+  let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
+  let disconnect: (() => Promise<void>) | undefined;
+  try {
+    const uri = container.getConnectionUri();
+    const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-billing-token', AUTH_PROVIDER: 'development' };
+    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 45_000, stdio: 'pipe' });
+    Object.assign(process.env, env);
+    const server = await import('@auditsphere/server');
+    const { db, fixtureUser, opportunityBasisSha256, FinanceUiController, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController } = server;
+    disconnect = () => db.$disconnect();
+
+    const firmId = randomUUID(), colleague = randomUUID(), checker = randomUUID();
+    await db.firm.create({ data: { id: firmId, name: 'Billing firm' } });
+    await db.user.create({ data: { id: fixtureUser, email: 'partner@example.test', displayName: 'Pat Partner', role: 'APPROVER' } });
+    await db.user.create({ data: { id: colleague, email: 'casey@example.test', displayName: 'Casey Colleague', role: 'APPROVER' } });
+    await db.user.create({ data: { id: checker, email: 'rana@example.test', displayName: 'Rana Reviewer', role: 'BILLING' } });
+    await db.roleGrant.create({ data: { userId: fixtureUser, capability: 'PRACTICE_READ', firmId, grantedBy: fixtureUser, reason: 'session firm' } });
+    for (const userId of [fixtureUser, colleague])
+      await db.roleGrant.create({ data: { userId, capability: 'COMMERCIAL_MANAGE', firmId, grantedBy: fixtureUser, reason: 'firm-wide' } });
+    await db.roleGrant.create({ data: { userId: checker, capability: 'PRACTICE_POST', firmId, grantedBy: fixtureUser, reason: 'finance reviewer' } });
+    const actor = (userId: string) => ({ sessionId: randomUUID(), userId, firmId, generation: '1', staff: true, displayName: null, email: 'x@example.test' });
+
+    app = await NestFactory.create<NestFastifyApplication>((() => {
+      class BillingModule {}
+      Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, FinanceUiController], providers: [StaffSessionGuard] })(BillingModule);
+      return BillingModule;
+    })(), createFastifyAdapter(), { logger: false });
+    await configureHttpSecurity(app as NestFastifyApplication, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
+    app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'api/commercial/{*splat}', 'auth/{*splat}'] });
+    await app.listen(0, '127.0.0.1');
+    const address = app.getHttpServer().address();
+    assert.ok(address && typeof address === 'object');
+    const origin = `http://127.0.0.1:${address.port}`;
+    const signIn = await fetch(`${origin}/auth/sign-in`, { redirect: 'manual' });
+    const jar = new Map(signIn.headers.getSetCookie().map(line => line.split(';')[0].split('=') as [string, string]));
+    const cookie = `auditsphere_session=${jar.get('auditsphere_session')}; XSRF-TOKEN=${jar.get('XSRF-TOKEN')}`;
+    const get = (path: string) => fetch(`${origin}/api/ui/${path}`, { headers: { cookie } });
+    const post = (path: string, body?: unknown, xsrf = true) => fetch(`${origin}/api/ui/${path}`, {
+      method: 'POST', ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      headers: { cookie, ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...(xsrf ? { 'x-xsrf-token': jar.get('XSRF-TOKEN')! } : {}) },
+    });
+    const failure = async (response: Response, status: number, code: string) => {
+      assert.equal(response.status, status, await response.clone().text());
+      assert.equal((await response.json()).code, code);
+    };
+    const ok = async (response: Response, status = 200) => {
+      assert.equal(response.status, status, await response.clone().text());
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      return status === 204 ? null : response.json();
+    };
+    const refused = (code: string, message?: string) => (error: unknown) => {
+      assert.equal((error as { code?: string }).code, code);
+      if (message) assert.equal((error as Error).message, message);
+      return true;
+    };
+
+    // An accepted, signed engagement letter for a converted client, exactly as the engagement letter flow records it.
+    const manager = randomUUID();
+    await db.rateCardVersion.create({ data: { id: manager, firmId, version: 1n, role: 'Audit Manager', activity: 'General', currency: 'QAR', ratePerHour: '750', status: 'APPROVED', createdByUserId: colleague, createdAt: new Date(), approvedByUserId: fixtureUser, approvedAt: new Date() } });
+    await db.firmCommercialProfile.create({ data: {
+      id: randomUUID(), firmId, version: 1n, legalName: 'Pat & Partners', address: 'West Bay, Doha', contactEmail: 'office@pat.example', contactPhone: '+974 4000 0000',
+      accentColorHex: '#0F4C81', closingText: 'We look forward to working with you.', firmHistoryAndRegistrations: 'Founded 2001.', industryCredentials: 'Trading sector.',
+      auditMethodology: 'Risk-based.', createdByUserId: fixtureUser, createdAt: new Date(),
+    } });
+    const leadId = randomUUID(), clientId = randomUUID(), opportunityId = randomUUID();
+    await db.lead.create({ data: { id: leadId, firmId, source: 'EMAIL', legalName: 'Gulf Trading WLL', contactName: 'Noor Haddad', contactEmail: 'noor@gulf.example', status: 'QUALIFIED', createdBy: fixtureUser } });
+    await db.client.create({ data: { id: clientId, firmId, name: 'Gulf Trading WLL', legalName: 'Gulf Trading WLL', commercialStatus: 'PROSPECT' } });
+    await db.opportunity.create({ data: {
+      id: opportunityId, firmId, leadId, acceptanceClientId: clientId, discoveryIdentitySha256: 'a'.repeat(64), serviceRoute: 'FinancialStatementAudit',
+      entityScope: 'Audit of Gulf Trading WLL.', periodStart: new Date('2026-01-01'), periodEnd: new Date('2026-12-31'), entityScopeConfirmedByUserId: fixtureUser,
+      entityScopeConfirmedAt: new Date(), ownerUserId: fixtureUser, stage: 'DISCOVERY',
+    } });
+    const prospect = await db.client.findUniqueOrThrow({ where: { id: clientId } });
+    await db.clientAcceptanceDecision.create({ data: {
+      id: randomUUID(), firmId, clientId, opportunityId, path: 'NEW_CLIENT', generation: prospect.inputGeneration, serviceRoute: 'FinancialStatementAudit',
+      decision: 'Accepted', decidedByUserId: colleague, decidedAt: new Date(),
+      opportunityBasisSha256: opportunityBasisSha256(await db.opportunity.findUniqueOrThrow({ where: { id: opportunityId } }), prospect),
+    } as never });
+    const { id: proposalId } = await ok(await post(`opportunities/${opportunityId}/proposals`, {
+      expectedRevision: '0', serviceProfile: 'IFRS audit', scope: 'Audit of Gulf Trading WLL.', exclusions: 'Tax filings', deliverables: 'Audit report', dependencies: '',
+      fee: '15000', currency: 'QAR', periodStart: '2026-01-01', periodEnd: '2026-12-31', timeline: 'Fieldwork in February',
+    }));
+    const { id: quotationId } = await ok(await post(`proposals/${proposalId}/quotation`, {
+      proposalRevision: '1', revision: '0', complexity: '1.1', risk: '5', discount: '0', nonStandardTerms: false, note: null,
+      lines: [{ role: 'Audit Manager', activity: 'General', hours: '10.5', rateCardId: manager }],
+    }));
+    await ok(await post(`quotations/${quotationId}/submit`), 204);
+    await server.reviewProposal(actor(colleague), proposalId);
+    const documentInput = { quotationId, profileVersion: '1', reviewed: true, teamCvs: null, timeline: null };
+    await ok(await post(`proposals/${proposalId}/documents/quotation`, documentInput));
+    await ok(await post(`proposals/${proposalId}/sent`), 204);
+    const offer = (await db.commercialNotification.findFirstOrThrow({ where: { proposalId } })).offerSha256!;
+    await ok(await post(`proposals/${proposalId}/response`, {
+      decision: 'ACCEPTED', channel: 'EMAIL', offerSha256: offer, respondentName: 'Noor Haddad', respondentEmail: 'noor@gulf.example', evidenceReference: 'Signed email',
+    }), 204);
+    await db.clientContact.create({ data: { firmId, clientId, name: 'Noor Haddad', email: 'noor@gulf.example', contactRole: 'Finance Director', clientPrimary: true, createdBy: fixtureUser } });
+    const conversion = `proposals/${proposalId}/client-conversion`;
+    const preview = (await ok(await post(`${conversion}/preview`, { requestId: randomUUID(), fields: { legalName: 'Gulf Trading WLL', commercialName: null, registrationNumber: null, jurisdiction: null, restrictedProfile: null } }))).value;
+    await ok(await post(conversion, { requestId: preview.requestId, fields: preview.fields, reviewBasis: preview.reviewBasis, requestHash: preview.requestHash, reviewed: true }));
+    await server.registerSignature(actor(fixtureUser), png(240, 80));
+    await server.registerFirmSeal(actor(fixtureUser), png(120, 120, { shade: 0x30 }));
+    const { id: letterId } = await ok(await post(`proposals/${proposalId}/documents/letter`, documentInput));
+    const letterSha256 = (await db.commercialDocument.findFirstOrThrow({ where: { id: letterId } })).sha256Hex;
+    const base = `proposals/${proposalId}/documents/${letterId}`;
+    await ok(await post(`${base}/authorization`, { letterSha256, reviewed: true }));
+    const engagement = (await db.engagement.create({ data: { firmId, clientId, name: 'Next year audit', serviceRoute: 'FinancialStatementAudit', serviceProfileId: 'standard', periodStart: new Date('2027-01-01T00:00:00Z'), periodEnd: new Date('2027-12-31T00:00:00Z') } })).id;
+    await db.membership.create({ data: { userId: fixtureUser, firmId, clientId, engagementId: engagement, role: 'APPROVER' } });
+    const mona = (await db.clientContact.create({ data: { firmId, clientId, name: 'Mona Saleh', email: 'mona@gulf.example', contactRole: 'Finance Director', signatoryAuthority: 'Board resolution 2026/04', createdBy: fixtureUser } })).id;
+    await db.clientContactRouting.create({ data: { firmId, clientId, clientContactId: mona, purpose: 'COMMERCIAL', isPrimaryForPurpose: true, createdBy: fixtureUser } });
+    const { id: dispatchId } = await ok(await post(`${base}/dispatch`, { letterSha256, channel: 'EMAIL', evidenceReference: 'Sent from the partner mailbox', reviewed: true }));
+    const dispatchedAt = (await db.correspondenceDispatchRecord.findUniqueOrThrow({ where: { id: dispatchId } })).dispatchedAt;
+    const acceptedAt = new Date(Math.max(Date.now(), dispatchedAt.getTime()) + 5).toISOString();
+    await new Promise(done => setTimeout(done, 20));
+    const { id: acceptanceId } = await ok(await post(`${base}/acceptance`, {
+      dispatchRecordId: dispatchId, letterSha256, channel: 'SIGNED_LETTER', evidenceReference: 'Signed letter received by courier', acceptedAt, reviewed: true,
+    }));
+    const signed = syntheticPdf('signed by Mona Saleh');
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(signed)], { type: 'application/pdf' }), 'signed-letter.pdf');
+    form.append('letterSha256', letterSha256);
+    const { id: pdfId } = await ok(await fetch(`${origin}/api/ui/${base}/acceptance/${acceptanceId}/signed-pdf`, { method: 'POST', body: form, headers: { cookie, 'x-xsrf-token': jar.get('XSRF-TOKEN')! } }));
+    await ok(await post(`${base}/acceptance/${acceptanceId}/signed-pdfs/${pdfId}/verification`, {
+      letterSha256, pdfSha256: sha256(signed), reason: 'Signature matches the board resolution on file.', reviewed: true,
+    }));
+    const agreement = await db.engagementFeeAgreement.findFirstOrThrow({ where: { proposalId }, include: { milestones: true } });
+    assert.equal(await server.hasAcceptedTermsForFeeAgreement(db, agreement), true);
+    const advanceMilestone = agreement.milestones.find(m => m.kind === 'ADVANCE')!;
+    const workspace = () => server.feeAgreementWorkspace(actor(colleague), proposalId);
+    assert.equal((await workspace()).advancePreparation.state, 'PENDING_AUTOMATION_DISABLED');
+
+    // Issuing a fee invoice needs an explicit review and a finance identity for this client.
+    const advanceInvoice = (body: unknown, xsrf = true) => post(`fee-agreements/${agreement.id}/advance-invoice`, body, xsrf);
+    for (const invalid of [{ reviewed: false }, {}, []]) await failure(await advanceInvoice(invalid), 400, 'request.invalid');
+    await failure(await advanceInvoice({ reviewed: true }, false), 403, 'csrf.invalid');
+    await failure(await advanceInvoice({ reviewed: true }), 403, 'scope.denied');
+    await failure(await get('finance/profile'), 403, 'scope.denied');
+    assert.equal((await post(`fee-agreements/not-a-guid/advance-invoice`, { reviewed: true })).status, 404);
+
+    // The session user becomes a firm-wide finance manager who can also review.
+    await db.user.update({ where: { id: fixtureUser }, data: { role: 'BILLING' } });
+    for (const capability of ['PRACTICE_MANAGE', 'PRACTICE_POST'] as const)
+      await db.roleGrant.create({ data: { userId: fixtureUser, capability, firmId, grantedBy: colleague, reason: 'finance manager' } });
+    await failure(await post(`fee-agreements/${randomUUID()}/advance-invoice`, { reviewed: true }), 403, 'scope.denied');
+    // A firm finance profile approved by a reviewer.
+    const draft = (await ok(await post('finance/profile', { functionalCurrency: 'QAR', profileKind: 'TEST' }))).value;
+    await server.approveFinanceProfile(actor(checker), draft.id, { expectedRevision: 1, expectedDraftBasisSha256: draft.draftBasisSha256 });
+
+    // A payment is recorded only against the milestone's posted invoice, after an explicit review.
+    const pay = (kind: 'advance' | 'balance', body: unknown, xsrf = true) => post(`fee-agreements/${agreement.id}/${kind}-payment`, body, xsrf);
+    const payment = (body: Record<string, unknown> = {}) => ({ amount: '1000.25', reference: ' TT-1001 ', reviewed: true, receivedAt: '2026-12-14T09:30:00.000Z', ...body });
+    for (const invalid of [{ reviewed: false }, { amount: '1e3' }, { amount: '1,000' }, { amount: 1000 }, { amount: '' }, { amount: '-5' }, { reference: ' ' },
+      { reference: 'x'.repeat(121) }, { reference: 5 }, { receivedAt: '2026-12-14T09:30:00Z' }, { receivedAt: '2026-02-30T09:30:00.000Z' }, { receivedAt: 5 }])
+      await failure(await pay('advance', payment(invalid)), 400, 'request.invalid');
+    await failure(await pay('advance', []), 400, 'request.invalid');
+    await failure(await pay('advance', payment(), false), 403, 'csrf.invalid');
+    await failure(await post(`fee-agreements/${randomUUID()}/advance-payment`, payment()), 403, 'scope.denied');
+    assert.equal((await post('fee-agreements/not-a-guid/advance-payment', payment())).status, 404);
+    await assert.rejects(server.recordFeePayment(actor(colleague), agreement.id, 'ADVANCE', payment()),
+      (error: { getStatus(): number; getResponse(): unknown }) => error.getStatus() === 403 && (error.getResponse() as { code: string }).code === 'scope.denied');
+    // The route counts the untrimmed reference; the service trims it and then needs 1 to 120 characters, as the source does.
+    assert.equal((await pay('advance', payment({ reference: ` ${'x'.repeat(119)} ` }))).status, 400);
+    await failure(await pay('advance', payment()), 400, 'gate.blocked');
+    const { id: invoiceId } = await ok(await advanceInvoice({ reviewed: true }));
+    await failure(await pay('advance', payment()), 400, 'gate.blocked');
+    await ok(await post(`finance/invoices/${invoiceId}/submit`));
+    await server.approveInvoice(actor(checker), invoiceId);
+    await failure(await pay('advance', payment()), 400, 'gate.blocked');
+    await ok(await post(`finance/invoices/${invoiceId}/post`));
+    const invoice = await db.billingInvoice.findUniqueOrThrow({ where: { id: invoiceId } });
+    const total = advanceMilestone.amount;
+    assert.equal(invoice.total.toFixed(6), total.toFixed(6));
+    await failure(await pay('advance', payment({ amount: total.plus('0.01').toFixed(2) })), 400, 'fee.over-payment');
+    for (const amount of ['0', '1.0000001'])
+      await failure(await pay('advance', payment({ amount })), 400, 'fee.invalid');
+    await failure(await pay('balance', payment()), 400, 'gate.blocked');
+    assert.equal(await db.billingReceipt.count(), 0);
+
+    // A partial payment becomes a receipt under a stable reference, is allocated to the invoice, and gets its own voucher and voucher email.
+    const agreementN = agreement.id.replaceAll('-', '').toUpperCase();
+    const first = await ok(await pay('advance', payment()));
+    assert.deepEqual([first.paid, first.receiptDocumentId, first.emailQueued, first.voucherEmailQueued], [false, null, false, true]);
+    const receipt = await db.billingReceipt.findUniqueOrThrow({ where: { id: first.id } });
+    assert.deepEqual([receipt.reference, receipt.amount.toFixed(2), receipt.currency, receipt.receivedAt.toISOString(), receipt.recordedByUserId, receipt.status],
+      [`ADV-${agreementN}-TT-1001`, '1000.25', 'QAR', '2026-12-14T09:30:00.000Z', fixtureUser, 'RECORDED']);
+    const allocation = await db.billingReceiptAllocation.findFirstOrThrow({ where: { receiptId: receipt.id } });
+    assert.deepEqual([allocation.invoiceId, allocation.amount.toFixed(2)], [invoiceId, '1000.25']);
+    const voucher = await db.commercialDocument.findUniqueOrThrow({ where: { id: first.voucherDocumentId } });
+    const voucherNumber = `PV-${receipt.id.replaceAll('-', '').toUpperCase()}`;
+    assert.deepEqual([voucher.kind, voucher.fileName, voucher.templateVersion, voucher.feeMilestoneId, voucher.receiptId, voucher.proposalId, voucher.sha256Hex],
+      ['PAYMENT_VOUCHER', `Voucher-${voucherNumber}.docx`, 'COMMERCIAL-PAYMENT-VOUCHER-v1', advanceMilestone.id, receipt.id, proposalId, sha256(voucher.bytes)]);
+    const voucherEmail = await db.commercialNotification.findFirstOrThrow({ where: { receiptId: receipt.id } });
+    assert.deepEqual([voucherEmail.kind, voucherEmail.recipient, voucherEmail.recipientAuthorityBasis, voucherEmail.recipientRoutingId, voucherEmail.documentId, voucherEmail.offerSha256, voucherEmail.practiceClientId],
+      ['PAYMENT_VOUCHER', 'noor@gulf.example', 'CLIENT_PRIMARY_CONTACT', null, voucher.id, voucher.sha256Hex, clientId]);
+    assert.equal(voucherEmail.subject, `Payment voucher ${voucherNumber} — Pat & Partners`);
+    assert.equal(voucherEmail.body, `Dear Gulf Trading WLL,\n\nWe confirm receipt of your payment of 1,000.25 QAR (reference ADV-${agreementN}-TT-1001) against invoice ${invoice.invoiceNumber}.\n\n` +
+      'Your official payment voucher is attached to this email and is retained on your engagement record.\n\nPat & Partners');
+    assert.equal((await db.feeMilestone.findUniqueOrThrow({ where: { id: advanceMilestone.id } })).state, 'INVOICED');
+
+    // The same reference never records a second receipt, voucher or email; different payment details under it conflict.
+    assert.deepEqual(await ok(await pay('advance', payment())), first);
+    assert.deepEqual(await ok(await pay('advance', payment({ amount: '1000.250', receivedAt: undefined }))), first);
+    await failure(await pay('advance', payment({ amount: '1000.26' })), 400, 'fee.reference-conflict');
+    await failure(await pay('advance', payment({ receivedAt: '2026-12-14T09:30:00.001Z' })), 400, 'fee.reference-conflict');
+    assert.deepEqual([await db.billingReceipt.count(), await db.billingReceiptAllocation.count(), await db.commercialDocument.count({ where: { kind: 'PAYMENT_VOUCHER' } }),
+      await db.commercialNotification.count({ where: { kind: 'PAYMENT_VOUCHER' } })], [1, 1, 1, 1]);
+
+    // The rest of the advance settles the milestone: its voucher goes to the finance routing, then one settlement receipt lists both payments.
+    const routing = (await db.clientContactRouting.create({ data: { firmId, clientId, clientContactId: mona, purpose: 'FINANCE', isPrimaryForPurpose: true, createdBy: fixtureUser } })).id;
+    const rest = total.minus('1000.25').toFixed(2);
+    await failure(await pay('advance', payment({ reference: 'TT-1002', amount: total.minus('1000.24').toFixed(2) })), 400, 'fee.over-payment');
+    const second = payment({ reference: 'TT-1002', amount: rest, receivedAt: '2026-12-15T08:00:00.000Z' });
+    const [settled, concurrent] = await Promise.all([pay('advance', second), pay('advance', second)]);
+    const paid = await ok(settled);
+    assert.deepEqual(await ok(concurrent), paid);
+    assert.deepEqual([paid.paid, paid.emailQueued, paid.voucherEmailQueued], [true, true, true]);
+    const milestone = await db.feeMilestone.findUniqueOrThrow({ where: { id: advanceMilestone.id } });
+    assert.deepEqual([milestone.state, milestone.receiptId, milestone.paidAt?.toISOString()], ['PAID', paid.id, '2026-12-15T08:00:00.000Z']);
+    const secondVoucherEmail = await db.commercialNotification.findFirstOrThrow({ where: { receiptId: paid.id } });
+    assert.deepEqual([secondVoucherEmail.recipient, secondVoucherEmail.recipientAuthorityBasis, secondVoucherEmail.recipientContactId, secondVoucherEmail.recipientRoutingId],
+      ['mona@gulf.example', 'CLIENT_FINANCE_ROUTING', mona, routing]);
+    const settlement = await db.commercialDocument.findUniqueOrThrow({ where: { id: paid.receiptDocumentId } });
+    const receiptNumber = `RCT-${advanceMilestone.id.replaceAll('-', '').toUpperCase()}`;
+    assert.deepEqual([settlement.kind, settlement.fileName, settlement.templateVersion, settlement.feeMilestoneId, settlement.receiptId],
+      ['PAYMENT_RECEIPT', `Receipt-${receiptNumber}.docx`, 'COMMERCIAL-RECEIPT-v2', advanceMilestone.id, null]);
+    const receiptEmail = await db.commercialNotification.findFirstOrThrow({ where: { feeMilestoneId: advanceMilestone.id } });
+    const totalText = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(total.toFixed(2)));
+    assert.deepEqual([receiptEmail.kind, receiptEmail.recipient, receiptEmail.recipientAuthorityBasis, receiptEmail.documentId, receiptEmail.offerSha256],
+      ['RECEIPT', 'mona@gulf.example', 'CLIENT_FINANCE_ROUTING', settlement.id, settlement.sha256Hex]);
+    assert.equal(receiptEmail.subject, `Payment receipt ${receiptNumber} — Pat & Partners`);
+    assert.equal(receiptEmail.body, `Dear Gulf Trading WLL,\n\nWe confirm that your advance of ${totalText} QAR against invoice ${invoice.invoiceNumber} is now paid in full. ` +
+      'The remaining balance is invoiced on delivery of the final report.\n\n' +
+      `Your official receipt voucher is available for authenticated download at /api/commercial/documents/${settlement.id}/download and is retained on your engagement record.\n\nPat & Partners`);
+
+    // Replaying either reference returns the settled state without new rows; nothing is left for a further payment.
+    assert.deepEqual(await ok(await pay('advance', second)), paid);
+    assert.deepEqual(await ok(await pay('advance', payment())), { ...first, paid: true, receiptDocumentId: settlement.id, emailQueued: true });
+    await failure(await pay('advance', payment({ reference: 'TT-1003', amount: '0.01' })), 400, 'fee.over-payment');
+    assert.deepEqual([await db.billingReceipt.count(), await db.commercialDocument.count({ where: { kind: { in: ['PAYMENT_VOUCHER', 'PAYMENT_RECEIPT'] } } }),
+      await db.commercialNotification.count({ where: { kind: { in: ['PAYMENT_VOUCHER', 'RECEIPT'] } } })], [2, 3, 3]);
+    const advanceItem = (await workspace()).milestones.find((m: { kind: string }) => m.kind === 'ADVANCE')!;
+    assert.equal(advanceItem.state, 'PAID');
+
+    // Issued vouchers, receipts and their emails are protected history, and a payment document names exactly one payment.
+    await assert.rejects(db.commercialDocument.update({ where: { id: voucher.id }, data: { fileName: 'Edited.docx' } }));
+    await assert.rejects(db.commercialNotification.update({ where: { id: receiptEmail.id }, data: { subject: 'Edited' } }));
+    await assert.rejects(db.commercialDocument.create({ data: { ...voucher, id: randomUUID(), receiptId: null } }));
+    await assert.rejects(db.commercialDocument.create({ data: { ...voucher, id: randomUUID() } }));
+  } finally {
+    await app?.close();
+    await disconnect?.();
+    await container.stop();
+  }
+});

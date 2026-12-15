@@ -55,7 +55,8 @@ function amountOf(value: unknown): Prisma.Decimal | null {
 }
 
 /** Source BillingCommandWorkspace.Decimal: the exact value without trailing zeros (and never in exponent form). */
-const decimalText = (value: Prisma.Decimal) => value.toFixed();
+export const billingDecimal = (value: Prisma.Decimal) => value.toFixed();
+const decimalText = billingDecimal;
 
 /** Source BillingCommandWorkspace.IntentHash. */
 function intentHash(action: string, firmId: string, clientId: string, values: (string | null)[]): string {
@@ -147,28 +148,47 @@ export async function recordReceipt(actor: StaffSessionActor, billingAccountId: 
   const account = await db.billingAccount.findFirst({ where: { firmId: actor.firmId, id: billingAccountId } });
   if (!account) throw denied();
   await requireFinance(db, actor, 'BILLING', account.clientId);
-  const hash = intentHash(RECORD_RECEIPT, actor.firmId, account.clientId, [account.id, decimalText(amount), reference, receivedAt?.toISOString() ?? null]);
-  return claimed(() => db.$transaction(async tx => {
-    await lockFirm(tx, actor.firmId);
-    await lockClient(tx, actor.firmId, account.clientId);
-    const locked = await lockAccount(tx, actor.firmId, account.id);
-    if (!locked) throw denied();
-    await requireFinance(tx, actor, 'BILLING', locked.clientId);
-    const retained = await replay(tx, actor, locked.clientId, requestId, RECORD_RECEIPT, hash);
-    if (retained) return retained.resultId;
-    const id = randomUUID();
-    await tx.billingReceipt.create({
-      data: {
-        id, firmId: actor.firmId, billingAccountId: locked.id, amount, currency: locked.currency, reference, status: RECEIPT_RECORDED,
-        recordedByUserId: actor.userId, receivedAt: receivedAt ?? new Date(),
-      },
-      select: { id: true },
-    });
-    const createdAt = new Date().toISOString();
-    await retain(tx, actor, locked.clientId, requestId, RECORD_RECEIPT, hash, { action: RECORD_RECEIPT, resultId: id, receiptId: id, invoiceId: null, amount: decimalText(amount), createdAt });
-    return id;
-  }), 'The billing request identity was claimed concurrently. Recover its retained outcome before retrying.');
+  return claimed(() => db.$transaction(tx => recordReceiptIn(tx, actor, { billingAccountId: account.id, requestId, amount, reference, receivedAt })),
+    CLAIMED_CONCURRENTLY);
 }
+
+const CLAIMED_CONCURRENTLY = 'The billing request identity was claimed concurrently. Recover its retained outcome before retrying.';
+
+export type ReceiptCommand = { billingAccountId: string; requestId: string; amount: Prisma.Decimal; reference: string; receivedAt: Date | null };
+
+/**
+ * The receipt command inside the caller's transaction (source RecordReceiptAsync under an ambient transaction): the
+ * caller has validated the amount and reference; this takes the firm, client and account locks, re-authorizes, and
+ * replays or records. A unique violation aborts the caller's transaction and is reported by the caller.
+ */
+export async function recordReceiptIn(tx: Tx, actor: StaffSessionActor, command: ReceiptCommand): Promise<string> {
+  const { amount, reference, receivedAt, requestId } = command;
+  await lockFirm(tx, actor.firmId);
+  const account = await tx.billingAccount.findFirst({ where: { firmId: actor.firmId, id: command.billingAccountId } });
+  if (!account) throw denied();
+  await lockClient(tx, actor.firmId, account.clientId);
+  const locked = await lockAccount(tx, actor.firmId, account.id);
+  if (!locked) throw denied();
+  await requireFinance(tx, actor, 'BILLING', locked.clientId);
+  const hash = receiptIntentHash(actor.firmId, locked.clientId, locked.id, amount, reference, receivedAt);
+  const retained = await replay(tx, actor, locked.clientId, requestId, RECORD_RECEIPT, hash);
+  if (retained) return retained.resultId;
+  const id = randomUUID();
+  await tx.billingReceipt.create({
+    data: {
+      id, firmId: actor.firmId, billingAccountId: locked.id, amount, currency: locked.currency, reference, status: RECEIPT_RECORDED,
+      recordedByUserId: actor.userId, receivedAt: receivedAt ?? new Date(),
+    },
+    select: { id: true },
+  });
+  const createdAt = new Date().toISOString();
+  await retain(tx, actor, locked.clientId, requestId, RECORD_RECEIPT, hash, { action: RECORD_RECEIPT, resultId: id, receiptId: id, invoiceId: null, amount: decimalText(amount), createdAt });
+  return id;
+}
+
+/** The request hash a receipt command retains (source IntentHash over the account, amount, reference and received time). */
+export const receiptIntentHash = (firmId: string, clientId: string, accountId: string, amount: Prisma.Decimal, reference: string, receivedAt: Date | null) =>
+  intentHash(RECORD_RECEIPT, firmId, clientId, [accountId, decimalText(amount), reference, receivedAt?.toISOString() ?? null]);
 
 /**
  * POST /finance/receipts/{id}/allocations {requestId, invoiceId, amount, reviewed} (source AllocateReceiptCommandAsync):
@@ -189,43 +209,54 @@ export async function allocateReceipt(actor: StaffSessionActor, receiptId: strin
   const account = await db.billingAccount.findFirst({ where: { firmId: actor.firmId, id: receipt.billingAccountId } });
   if (!account) throw denied();
   await requireFinance(db, actor, 'BILLING', account.clientId);
+  return claimed(() => db.$transaction(tx => allocateReceiptIn(tx, actor, { receiptId, invoiceId, amount, requestId })),
+    'The allocation or billing request identity changed concurrently. Recover its retained outcome before retrying.');
+}
+
+export type AllocationCommand = { receiptId: string; invoiceId: string; amount: Prisma.Decimal; requestId: string };
+
+/** The allocation command inside the caller's transaction (source AllocateReceiptAsync under an ambient transaction). */
+export async function allocateReceiptIn(tx: Tx, actor: StaffSessionActor, command: AllocationCommand): Promise<ReceiptAllocationOutcome> {
+  const { receiptId, invoiceId, amount, requestId } = command;
+  await lockFirm(tx, actor.firmId);
+  const receipt = await tx.billingReceipt.findFirst({ where: { firmId: actor.firmId, id: receiptId }, select: { billingAccountId: true } });
+  if (!receipt) throw denied();
+  const account = await tx.billingAccount.findFirst({ where: { firmId: actor.firmId, id: receipt.billingAccountId } });
+  if (!account) throw denied();
   const hash = intentHash(ALLOCATE_RECEIPT, actor.firmId, account.clientId, [receiptId, invoiceId, decimalText(amount)]);
-  return claimed(() => db.$transaction(async tx => {
-    await lockFirm(tx, actor.firmId);
-    await lockClient(tx, actor.firmId, account.clientId);
-    const lockedAccount = await lockAccount(tx, actor.firmId, account.id);
-    if (!lockedAccount) throw denied();
-    const lockedReceipt = await lockReceipt(tx, actor.firmId, receiptId);
-    const lockedInvoice = await lockInvoice(tx, actor.firmId, invoiceId);
-    if (!lockedReceipt || !lockedInvoice) throw denied();
-    if (lockedReceipt.billingAccountId !== lockedInvoice.billingAccountId || lockedReceipt.billingAccountId !== lockedAccount.id) throw denied();
-    await requireFinance(tx, actor, 'BILLING', lockedAccount.clientId);
-    const retained = await replay(tx, actor, lockedAccount.clientId, requestId, ALLOCATE_RECEIPT, hash);
-    if (retained) {
-      if (!retained.receiptId || !retained.invoiceId || retained.amount === null)
-        throw refusal('gate.blocked', 'The retained billing outcome is unavailable; keep this request unresolved.');
-      return { allocationId: retained.resultId, receiptId: retained.receiptId, invoiceId: retained.invoiceId, amount: retained.amount };
-    }
-    const accountCurrency = lockedAccount.currency.toUpperCase();
-    if (lockedReceipt.status !== RECEIPT_RECORDED || (lockedInvoice.status !== INVOICE_POSTED && lockedInvoice.status !== INVOICE_SENT) ||
-        lockedReceipt.currency.toUpperCase() !== accountCurrency || lockedInvoice.currency.toUpperCase() !== accountCurrency)
-      throw refusal('gate.blocked', 'Receipt allocation requires a posted invoice in the billing currency.');
-    const receiptApplied = await netAppliedToReceipt(tx, actor.firmId, lockedReceipt.id);
-    const invoiceApplied = await netAppliedToInvoice(tx, actor.firmId, lockedInvoice.id);
-    const credited = await creditedOnInvoice(tx, actor.firmId, lockedInvoice.id);
-    if (amount.greaterThan(lockedReceipt.amount.minus(receiptApplied)) || amount.greaterThan(lockedInvoice.total.minus(invoiceApplied).minus(credited)))
-      throw refusal('billing.over-allocation', 'Allocation exceeds the receipt or invoice balance.');
-    const id = randomUUID();
-    const createdAt = new Date();
-    await tx.billingReceiptAllocation.create({
-      data: { id, firmId: actor.firmId, receiptId: lockedReceipt.id, invoiceId: lockedInvoice.id, amount, createdAt }, select: { id: true },
-    });
-    const outcome: ReceiptAllocationOutcome = { allocationId: id, receiptId: lockedReceipt.id, invoiceId: lockedInvoice.id, amount: decimalText(amount) };
-    await retain(tx, actor, lockedAccount.clientId, requestId, ALLOCATE_RECEIPT, hash, {
-      action: ALLOCATE_RECEIPT, resultId: id, receiptId: lockedReceipt.id, invoiceId: lockedInvoice.id, amount: outcome.amount, createdAt: createdAt.toISOString(),
-    });
-    return outcome;
-  }), 'The allocation or billing request identity changed concurrently. Recover its retained outcome before retrying.');
+  await lockClient(tx, actor.firmId, account.clientId);
+  const lockedAccount = await lockAccount(tx, actor.firmId, account.id);
+  if (!lockedAccount) throw denied();
+  const lockedReceipt = await lockReceipt(tx, actor.firmId, receiptId);
+  const lockedInvoice = await lockInvoice(tx, actor.firmId, invoiceId);
+  if (!lockedReceipt || !lockedInvoice) throw denied();
+  if (lockedReceipt.billingAccountId !== lockedInvoice.billingAccountId || lockedReceipt.billingAccountId !== lockedAccount.id) throw denied();
+  await requireFinance(tx, actor, 'BILLING', lockedAccount.clientId);
+  const retained = await replay(tx, actor, lockedAccount.clientId, requestId, ALLOCATE_RECEIPT, hash);
+  if (retained) {
+    if (!retained.receiptId || !retained.invoiceId || retained.amount === null)
+      throw refusal('gate.blocked', 'The retained billing outcome is unavailable; keep this request unresolved.');
+    return { allocationId: retained.resultId, receiptId: retained.receiptId, invoiceId: retained.invoiceId, amount: retained.amount };
+  }
+  const accountCurrency = lockedAccount.currency.toUpperCase();
+  if (lockedReceipt.status !== RECEIPT_RECORDED || (lockedInvoice.status !== INVOICE_POSTED && lockedInvoice.status !== INVOICE_SENT) ||
+      lockedReceipt.currency.toUpperCase() !== accountCurrency || lockedInvoice.currency.toUpperCase() !== accountCurrency)
+    throw refusal('gate.blocked', 'Receipt allocation requires a posted invoice in the billing currency.');
+  const receiptApplied = await netAppliedToReceipt(tx, actor.firmId, lockedReceipt.id);
+  const invoiceApplied = await netAppliedToInvoice(tx, actor.firmId, lockedInvoice.id);
+  const credited = await creditedOnInvoice(tx, actor.firmId, lockedInvoice.id);
+  if (amount.greaterThan(lockedReceipt.amount.minus(receiptApplied)) || amount.greaterThan(lockedInvoice.total.minus(invoiceApplied).minus(credited)))
+    throw refusal('billing.over-allocation', 'Allocation exceeds the receipt or invoice balance.');
+  const id = randomUUID();
+  const createdAt = new Date();
+  await tx.billingReceiptAllocation.create({
+    data: { id, firmId: actor.firmId, receiptId: lockedReceipt.id, invoiceId: lockedInvoice.id, amount, createdAt }, select: { id: true },
+  });
+  const outcome: ReceiptAllocationOutcome = { allocationId: id, receiptId: lockedReceipt.id, invoiceId: lockedInvoice.id, amount: decimalText(amount) };
+  await retain(tx, actor, lockedAccount.clientId, requestId, ALLOCATE_RECEIPT, hash, {
+    action: ALLOCATE_RECEIPT, resultId: id, receiptId: lockedReceipt.id, invoiceId: lockedInvoice.id, amount: outcome.amount, createdAt: createdAt.toISOString(),
+  });
+  return outcome;
 }
 
 /**
@@ -277,7 +308,7 @@ export async function issueCreditNote(actor: StaffSessionActor, invoiceId: strin
       action: ISSUE_CREDIT_NOTE, resultId: id, receiptId: null, invoiceId: lockedInvoice.id, amount: decimalText(amount), createdAt: new Date().toISOString(),
     });
     return id;
-  }), 'The billing request identity was claimed concurrently. Recover its retained outcome before retrying.');
+  }), CLAIMED_CONCURRENTLY);
 }
 
 /**

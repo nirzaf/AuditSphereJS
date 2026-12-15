@@ -2551,6 +2551,11 @@ model CommercialDocument {
   commercialAcceptedAt DateTime?         @db.Timestamptz(6)
   signatureSpecimenId  String?           @db.Uuid
   firmSealSpecimenId   String?           @db.Uuid
+  /// Payment receipts and vouchers only (migration 202612150015): the milestone, and the one payment a voucher acknowledges.
+  feeMilestoneId       String?           @db.Uuid
+  receiptId            String?           @db.Uuid
+  feeMilestone         FeeMilestone?     @relation("CommercialDocumentMilestone", fields: [firmId, feeMilestoneId], references: [firmId, id], onDelete: Restrict, map: "CommercialDocument_feeMilestone_fkey")
+  receipt              BillingReceipt?   @relation("CommercialDocumentReceipt", fields: [firmId, receiptId], references: [firmId, id], onDelete: Restrict, map: "CommercialDocument_receipt_fkey")
   acceptanceDecision   ClientAcceptanceDecision? @relation(fields: [firmId, acceptanceDecisionId], references: [firmId, id], onDelete: Restrict, map: "CommercialDocument_acceptanceDecision_fkey")
   signatureSpecimen    SignatureSpecimen?        @relation(fields: [firmId, signatureSpecimenId], references: [firmId, id], onDelete: Restrict, map: "CommercialDocument_signatureSpecimen_fkey")
   firmSealSpecimen     FirmSealSpecimen?         @relation(fields: [firmId, firmSealSpecimenId], references: [firmId, id], onDelete: Restrict, map: "CommercialDocument_firmSealSpecimen_fkey")
@@ -2589,6 +2594,11 @@ model CommercialNotification {
   deliveryState           String               @default("QUEUED") @db.VarChar(20)
   createdAt               DateTime             @db.Timestamptz(6)
   deliveredAt             DateTime?            @db.Timestamptz(6)
+  /// RECEIPT emails name their milestone and PAYMENT_VOUCHER emails their payment (migration 202612150015).
+  feeMilestoneId          String?              @db.Uuid
+  receiptId               String?              @db.Uuid
+  feeMilestone            FeeMilestone?        @relation("CommercialNotificationMilestone", fields: [firmId, feeMilestoneId], references: [firmId, id], onDelete: Restrict, map: "CommercialNotification_feeMilestone_fkey")
+  receipt                 BillingReceipt?      @relation("CommercialNotificationReceipt", fields: [firmId, receiptId], references: [firmId, id], onDelete: Restrict, map: "CommercialNotification_receipt_fkey")
   proposal                OpportunityProposal? @relation(fields: [firmId, proposalId], references: [firmId, id], onDelete: Restrict, map: "CommercialNotification_proposal_fkey")
   practiceClient          Client?              @relation("CommercialNotificationClient", fields: [firmId, practiceClientId], references: [firmId, id], onDelete: Restrict, map: "CommercialNotification_practiceClient_fkey")
   quotationVersion        QuotationVersion?    @relation(fields: [firmId, quotationVersionId], references: [firmId, id], onDelete: Restrict, map: "CommercialNotification_quotationVersion_fkey")
@@ -2712,7 +2722,10 @@ model FeeMilestone {
   receiptId   String?                @db.Uuid
   paidAt      DateTime?              @db.Timestamptz(6)
   createdAt   DateTime               @db.Timestamptz(6)
+  documents     CommercialDocument[]     @relation("CommercialDocumentMilestone")
+  notifications CommercialNotification[] @relation("CommercialNotificationMilestone")
 
+  @@unique([firmId, id], map: "FeeMilestone_firmId_id_key")
   @@unique([firmId, agreementId, kind], map: "FeeMilestone_kind_key")
 }
 
@@ -2977,6 +2990,8 @@ model BillingReceipt {
   status           String   @default("RECORDED") @db.VarChar(20)
   recordedByUserId String   @db.Uuid
   receivedAt       DateTime @db.Timestamptz(6)
+  documents        CommercialDocument[]     @relation("CommercialDocumentReceipt")
+  notifications    CommercialNotification[] @relation("CommercialNotificationReceipt")
 
   @@unique([firmId, id], map: "BillingReceipt_firmId_id_key")
   @@index([firmId, billingAccountId, receivedAt], map: "BillingReceipt_account_idx")
