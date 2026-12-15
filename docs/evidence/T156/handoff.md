@@ -127,3 +127,7 @@ The [C09 evidence](../C09/handoff.md) records the two responsive workflow handof
 ### 2026-12-15 · Period evidence index
 
 [C09 evidence](../C09/handoff.md) records nine category counts, paging, retained proof comparisons, scoped handoffs and migration rehearsal. The fixture uses synthetic records only. Live workflow, migration and release acceptance remain open.
+
+### 2026-12-15 · Reconciliation detail
+
+[C09 evidence](../C09/handoff.md) covers item pagination, proof blockers, inspection bounds, read-only role checks and restoration. No approval, data conversion or deployment.

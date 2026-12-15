@@ -332,3 +332,7 @@ On b20affe, implemented the [period record](../evidence/C09/handoff.md) and [sha
 ## 2026-12-15 · C09 evidence index and retained handoffs
 
 On 8ebb9dd, added the period evidence index and three missing read routes. The matrix now reports 285 HTTP candidates over 970 rows. [C09 evidence](../evidence/C09/handoff.md) distinguishes the read-only history from source ingestion and live reconciliation, request and task workflows.
+
+## 2026-12-15 · C09 reconciliation detail
+
+On 14fc627, linked retained period evidence to scoped reconciliation inspection. [C09 evidence](../evidence/C09/handoff.md) records both source types, population limits, browser comparisons and remaining workflow gaps. Matrix inventory is 286 HTTP candidates across 970 rows.

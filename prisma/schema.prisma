@@ -4530,6 +4530,7 @@ model RetainedPbcRequest {
 }
 
 model RetainedReconciliation {
+  items RetainedReconciliationItem[]
   id String @id @db.Uuid
   firmId String @db.Uuid
   clientId String @db.Uuid
@@ -4578,4 +4579,25 @@ model RetainedReconciliationProof {
   createdAt DateTime @db.Timestamptz(6)
   reconciliation RetainedReconciliation @relation(fields: [reconciliationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   @@index([reconciliationId, createdAt, id])
+}
+
+model RetainedReconciliationItem {
+  id String @id @db.Uuid
+  reconciliationId String @db.Uuid
+  stableItemId String @db.VarChar(200)
+  signedAmount Decimal @db.Decimal(19,6)
+  currency String @db.Char(3)
+  itemDate DateTime? @db.Date
+  reason String @db.VarChar(4000)
+  evidenceReference String @db.VarChar(4000)
+  disposition String @db.VarChar(100)
+  dateBasis String @db.VarChar(100)
+  agingBucket String @db.VarChar(100)
+  isCredit Boolean
+  settlementDate DateTime? @db.Date
+  settlementReference String @db.VarChar(4000)
+  linkedJournalId String? @db.Uuid
+  linkedJournalRevision BigInt?
+  reconciliation RetainedReconciliation @relation(fields: [reconciliationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  @@index([reconciliationId, id])
 }

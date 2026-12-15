@@ -108,7 +108,7 @@ export function specialistFacts(row: RetainedProfile & Pick<SpecialistSchedule, 
   return { amounts, details, assumptionsDigest: f.assumptionsHash, blockers };
 }
 
-async function authorize(actor: Actor, engagementId: string, clientId: string) {
+export async function authorizeEvidence(actor: Actor, engagementId: string, clientId: string) {
   await requireStaffSession(db, actor);
   const scope = await requireIntakeScope(db, actor, engagementId, false);
   if (scope.clientId !== clientId || !(await hasCapability(db, actor.userId, 'ADJUSTMENT_MANAGE', scope) ||
@@ -122,7 +122,7 @@ async function inspect(actor: Actor, id: string, page: number) {
       engagement: { select: { name: true, serviceRoute: true, client: { select: { name: true } } } } } });
   if (!row) throw denied();
   const { clientId, engagementId, periodId, area, createdAt, engagement } = row;
-  const scope = await authorize(actor, engagementId, clientId);
+  const scope = await authorizeEvidence(actor, engagementId, clientId);
   const { inputGeneration: currentGeneration } = await accountingGeneration(db, scope);
   const inputGeneration = Number(row.inputGeneration);
   const currentChecksPass = inputGeneration > 0 && inputGeneration === currentGeneration;
@@ -151,6 +151,6 @@ export async function inspectSpecialist(actor: Actor, id: string, page: unknown 
   const second = await inspect(actor, id, Number(page));
   if (first.reviewBasis !== second.reviewBasis)
     throw new UiError(409, 'revision.stale', 'The evidence or its inputs changed during inspection. Refresh before review.');
-  await authorize(actor, second.engagementId, second.clientId);
+  await authorizeEvidence(actor, second.engagementId, second.clientId);
   return second;
 }

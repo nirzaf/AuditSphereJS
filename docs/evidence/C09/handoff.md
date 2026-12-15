@@ -167,3 +167,14 @@ Compared AccountingPeriodEvidenceQuery and AccountingPeriodRecordQuery on source
 The fixture inserted synthetic retained data as the disposable database owner. No source extraction, production migration, live PBC or task lifecycle, professional reconciliation or downstream approval was verified. The PBC projection retains the latest receipt ID supplied with its snapshot. Owner display is restricted to visible memberships. Existing sealed-source and completed-proof filters remain in effect.
 
 The byte-compared tracked code snapshot passed verify:affected (293 Bun tests and both Angular builds), lint, contracts:check and bun scripts/verify-ci-workflow.ts. The untracked .agents/ directory was preserved outside that snapshot.
+
+### 2026-12-15 · Reconciliation inspection
+
+Compared ReconciliationWorkspaceQuery and ComputeReconciliationItemManifestDigest on source cc146bdf4ff9c03e74a6d7a5c76453063ddd6092 with target 14fc6279bcfa4b44db047b36c2429c2b70ea5003. Migration 202612150047 adds immutable parent-scoped items. GET /api/ui/accounting/reconciliations/{id} checks the current exact source and book, ordered item population, journal revisions and retained proof across two snapshots. The reference explicitly blocks reuse without an independent control population. No approval, valuation or public OpenAPI change.
+
+- RUN_INTAKE_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts passed on disposable PostgreSQL 18.6 in 85.83 s. Tested TB, GL, ambiguous binding, missing proof, historical zero residual, inaccessible engagement, revoked grants, unsafe integer refusal, changed page-two items blocking page one, invalid pages, 20,000 items at page 799 and rejection at 20,001.
+- Four Playwright journeys passed. Both Angular builds followed the evidence link, displayed independent control and journal blockers and paged through 26 items and back. Blockers and latest proof matched in four screenshot pairs at 390 and 1440 px against shared NestJS data.
+- bun scripts/parity/rehearse-upgrade.ts passed 108 to 138 migrations, replay, API read-only privileges, worker exclusion and isolated restoration. Code rollback can leave the additive table intact.
+- Byte-compared tracked snapshot verify:affected passed both Angular builds and 293 Bun tests. Lint, contracts:check and bun scripts/verify-ci-workflow.ts passed. The existing untracked .agents/ was left outside that snapshot.
+
+Synthetic retained data only. Cross-runtime digest interchange, real data migration, live reconciliation preparation and subsequent valuation are open. The period page preserves decimal Int64 strings. The detail decoder requires safe numeric integers, so oversized revisions are refused.

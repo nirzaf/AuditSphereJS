@@ -747,5 +747,19 @@ test('Compare specialist calculations and recover a lost schedule receipt', asyn
       await page.mouse.move(0, 0);
     }
     await compare('Period evidence table scroll area', 'period-proof');
+    for (const { page } of pages) {
+      await page.getByRole('link', { name: 'Open reconciliation evidence', exact: true }).click();
+      await expect(page.getByText(/A distinct independently evidenced control population/)).toBeVisible();
+      await expect(page.getByText(/A linked correction journal changed/)).toBeVisible();
+      await expect(page.getByText('26 complete items · page 1')).toBeVisible();
+      await page.getByRole('button', { name: 'Next', exact: true }).click();
+      await expect(page.getByText('Movement 26', { exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeDisabled();
+      await page.getByRole('button', { name: 'Previous', exact: true }).click();
+      await expect(page.getByText('-0.000001 QAR', { exact: true }).first()).toBeVisible();
+      await page.mouse.move(0, 0);
+    }
+    await compare('Evidence reuse blocked', 'reconciliation-blockers', true);
+    await compare('Latest retained item proof', 'reconciliation-proof', true);
   } finally { await context.close(); }
 });

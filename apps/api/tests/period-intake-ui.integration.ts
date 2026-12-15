@@ -1303,15 +1303,53 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
             { ...pbc, id: randomUUID(), periodStart: new Date('2025-01-02'), dueDate: '2026-01-01' },
             { ...pbc, id: randomUUID(), engagementId: other, dueDate: '2026-01-01' }] });
           const totals = { sourceTotal: '100.000001', glTotal: '100', residual: '0.000001', sourceHash: 'd'.repeat(64),
-            inputGeneration: revision, createdByUserId: fixtureUser, createdAt };
+            inputGeneration: 1n, createdByUserId: fixtureUser, createdAt };
           const reconciliationId = randomUUID();
-          await db.retainedReconciliation.create({ data: { ...scope, ...totals, id: reconciliationId, periodId,
+          const retained = { ...scope, ...totals, id: reconciliationId, periodId,
             area: 'BANK', trialBalanceDatasetId: sourceId, accountSelection: '001', asOfDate: end,
-            agingBasis: 'POSTING', agingBucketRuleVersion: '1', status: 'DRAFT', revision } });
+            agingBasis: 'POSTING', agingBucketRuleVersion: '1', status: 'DRAFT', revision: 1n };
+          await db.retainedReconciliation.create({ data: retained });
           const ids = [randomUUID(), randomUUID()].sort();
           await db.retainedReconciliationProof.createMany({ data: ids.map(id => ({ ...totals, id, reconciliationId,
             formulaVersion: 'Cash tie-out v1', itemsSignedTotal: '-0.000001', residual: '0', isReconciled: true,
             itemCount: 1, itemManifestDigest: 'e'.repeat(64) })) });
+          const inspection = packageServer.origin + '/api/ui/accounting/reconciliations/';
+          const url = inspection + reconciliationId;
+          const itemIds = Array.from({ length: 26 }, () => randomUUID()).sort();
+          const items = itemIds.map((id, i) => ({ id, reconciliationId, stableItemId: 'Movement ' + (i + 1),
+            signedAmount: i === 0 ? '-0.000001' : '0', currency: 'QAR', itemDate: end, reason: 'Bank timing',
+            evidenceReference: 'Statement', disposition: 'OPEN', dateBasis: 'POSTING', agingBucket: 'CURRENT',
+            isCredit: i === 0, settlementReference: '' }));
+          await db.retainedReconciliationItem.createMany({ data: items.slice(0, 25) });
+          const before = await ok(await read(url, reviewer));
+          assert.equal(before.sourceAvailable, true);
+          assert.equal(before.sourceId, sourceId);
+          assert.equal(before.hasMore, false);
+          assert.equal(before.items[0].signedAmount, '-0.000001');
+          assert.equal(before.latestProof.id, ids[1]);
+          assert.equal(before.latestProof.isReconciled, true);
+          assert.equal(before.latestProof.matchesCurrentInputs, false);
+          assert.equal(before.canReuseApprovedEvidence, false);
+          assert.match(before.blockers[0], /independently evidenced/);
+          await db.retainedReconciliationItem.create({ data: { ...items[25]!, itemDate: createdAt,
+            linkedJournalId: randomUUID(), linkedJournalRevision: 1n } });
+          const refreshed = await ok(await read(url, reviewer));
+          assert.notEqual(refreshed.reviewBasis, before.reviewBasis);
+          assert.equal(refreshed.hasMore, true);
+          assert.deepEqual(refreshed.items, before.items);
+          assert.match(refreshed.blockers.join(' '), /different currency or a date/);
+          assert.match(refreshed.blockers.join(' '), /correction journal changed/);
+          assert.equal((await ok(await read(url + '?page=1'))).items[0].id, itemIds[25]);
+          assert.equal((await read(url + '?page=800')).status, 403);
+          assert.equal((await read(url + '?page=-1')).status, 403);
+          const hidden = randomUUID();
+          await db.retainedReconciliation.create({ data: { ...retained, id: hidden, engagementId: other } });
+          assert.equal((await read(inspection + hidden)).status, 403);
+          const oversized = randomUUID();
+          await db.retainedReconciliation.create({ data: { ...retained, periodId: periodLinks.items[0].id,
+            trialBalanceDatasetId: null, id: oversized, revision } });
+          assert.equal((await read(inspection + oversized)).status, 400);
+          await assert.rejects(db.retainedReconciliationItem.deleteMany({ where: { reconciliationId } }));
           await assert.rejects(db.retainedReconciliation.delete({ where: { id: reconciliationId } }));
           await assert.rejects(db.retainedPeriodTask.updateMany({ where: { periodId }, data: { title: 'replace' } }));
           const summary = await ok(await read(root, reviewer));
@@ -1321,11 +1359,14 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
             assert.equal(page.totalCount, category.totalCount);
             assert.equal(page.items.length, Math.min(25, page.totalCount));
             if (category.kind === 'reconciliations') {
-              assert.equal(page.items[0].revision, revision.toString());
+              assert.equal(page.items[0].revision, '1');
               assert.equal(page.items[0].latestProof.id, ids[1]);
               assert.equal(page.items[0].latestProof.itemsSignedTotal, '-0.000001');
             }
-            if (category.kind === 'pbc') assert.equal(page.totalCount, 2);
+            if (category.kind === 'pbc') {
+              assert.equal(page.totalCount, 2);
+              assert.equal(page.items[0].revision, revision.toString());
+            }
             if (category.kind === 'tasks') assert.equal(page.totalCount, 26);
           }
           const last = await ok(await read(root + '/tasks?page=2'));
@@ -1518,6 +1559,38 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       assert.deepEqual(evidence.items, [expectedProof]);
       assert.equal((await ok(await read(evidencePage('completeness')))).items[0].status, 'REJECTED');
       assert.equal((await ok(await read(evidencePage('completeness') + '?page=2'))).items.length, 0);
+      const glReviewId = randomUUID();
+      const glReviewUrl = proofServer.origin + '/api/ui/accounting/reconciliations/' + glReviewId;
+      const glRecord = { id: glReviewId, firmId, clientId, engagementId, periodId: ledgerBatch.periodId,
+        area: 'BANK', importBatchId: ledgerBatch.id, accountSelection: '001', asOfDate: new Date('2025-12-31'),
+        agingBasis: 'POSTING', agingBucketRuleVersion: '1', status: 'APPROVED', revision: 1n,
+        sourceTotal: '1', glTotal: '1', residual: '0', sourceHash: ledgerBatch.normalizedDatasetDigest,
+        inputGeneration: 1n, createdByUserId: fixtureUser, createdAt: new Date() };
+      await db.retainedReconciliation.create({ data: glRecord });
+      const glView = await ok(await read(glReviewUrl));
+      assert.equal(glView.sourceKind, 'GENERAL_LEDGER');
+      assert.equal(glView.sourceAvailable, true);
+      assert.equal(glView.currentSourceHash, glView.sourceHash);
+      assert.equal(glView.latestProof, null);
+      assert.equal(glView.canReuseApprovedEvidence, false);
+      assert.match(glView.blockers.join(' '), /independent retained approval/);
+      const mixed = await db.retainedReconciliation.create({ data: { ...glRecord, id: randomUUID(), trialBalanceDatasetId: sourceId } });
+      const unbound = await ok(await read(glReviewUrl.replace(glReviewId, mixed.id)));
+      assert.equal(unbound.sourceKind, 'UNBOUND');
+      assert.equal(unbound.sourceAvailable, false);
+      await db.$executeRaw`INSERT INTO "RetainedReconciliationItem"
+        (id, "reconciliationId", "stableItemId", "signedAmount", currency, reason, "evidenceReference",
+          disposition, "dateBasis", "agingBucket", "isCredit", "settlementReference")
+        SELECT gen_random_uuid(), ${glReviewId}::uuid, i::text, 1, 'QAR', 'Timing', 'Register', 'OPEN', 'POSTING',
+          'CURRENT', false, '' FROM generate_series(1, 20000) AS i`;
+      const boundary = await ok(await read(glReviewUrl + '?page=799'));
+      assert.equal(boundary.itemCount, 20000);
+      assert.equal(boundary.items.length, 25);
+      assert.equal(boundary.hasMore, false);
+      await db.retainedReconciliationItem.create({ data: { id: randomUUID(), reconciliationId: glReviewId, stableItemId: '20001',
+        signedAmount: '1', currency: 'QAR', reason: 'Timing', evidenceReference: 'Register', disposition: 'OPEN',
+        dateBasis: 'POSTING', agingBucket: 'CURRENT', isCredit: false, settlementReference: '' } });
+      assert.equal((await read(glReviewUrl)).status, 400);
       const pendingPackage = (await ok(await fetch(proofServer.origin + '/api/ui/accounting/packages/builds', {
         method: 'POST', headers: { ...xsrf, 'content-type': 'application/json' }, body: JSON.stringify(revokedRequest),
       }))).value;
@@ -1527,6 +1600,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       const deniedBuild = await db.backgroundOperation.findUniqueOrThrow({ where: { id: pendingPackage } });
       assert.equal(deniedBuild.errorCode, 'package.authority-changed');
       assert.equal(deniedBuild.result, null);
+      assert.equal((await read(glReviewUrl)).status, 403);
       const revokedListing = proofServer.origin + '/api/ui/accounting/periods/' + first.id + '/evidence/specialist-schedules';
       assert.equal((await read(revokedListing.split('/evidence/')[0]!)).status, 403);
       assert.equal((await read(revokedListing.replace('/specialist-schedules', ''))).status, 403);
