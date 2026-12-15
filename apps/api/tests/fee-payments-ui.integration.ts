@@ -108,6 +108,13 @@ test('finance records partial and full fee milestone payments with a voucher for
       return true;
     };
 
+    const uiRefused = (code: string, message?: string) => (error: unknown) => {
+      const body = (error as { getResponse(): { code: string; message?: string } }).getResponse();
+      assert.equal(body.code, code);
+      if (message) assert.equal(body.message, message);
+      return true;
+    };
+
     // An accepted, signed engagement letter for a converted client, exactly as the engagement letter flow records it.
     const manager = randomUUID();
     await db.rateCardVersion.create({ data: { id: manager, firmId, version: 1n, role: 'Audit Manager', activity: 'General', currency: 'QAR', ratePerHour: '750', status: 'APPROVED', createdByUserId: colleague, createdAt: new Date(), approvedByUserId: fixtureUser, approvedAt: new Date() } });
@@ -294,11 +301,62 @@ test('finance records partial and full fee milestone payments with a voucher for
     const advanceItem = (await workspace()).milestones.find((m: { kind: string }) => m.kind === 'ADVANCE')!;
     assert.equal(advanceItem.state, 'PAID');
 
+    // The finance fee-settlement queue and workspace open the agreement to a finance user of its client, without commercial authority.
+    const queueRow = { agreementId: agreement.id, clientId, clientName: 'Gulf Trading WLL', fee: agreement.agreedFee.toFixed(6), currency: 'QAR', createdAt: agreement.createdAt.toISOString() };
+    assert.deepEqual(await ok(await get('finance/fee-agreements')), { page: 0, hasMore: false, rows: [queueRow] });
+    assert.deepEqual(await ok(await get('finance/fee-agreements?page=1')), { page: 1, hasMore: false, rows: [] });
+    await failure(await get('finance/fee-agreements?page=abc'), 400, 'request.invalid');
+    for (const page of ['-1', '10001', '1.5', '', ' ', '99999999999', ['0']])
+      await assert.rejects(server.feeSettlementPage(actor(fixtureUser), page), uiRefused('request.invalid', 'Invalid fee agreement page.'));
+    const settlementView = await ok(await get(`finance/fee-agreements/${agreement.id}`));
+    assert.deepEqual(Object.keys(settlementView).sort(), ['advancePercent', 'advancePreparation', 'agreementId', 'canCreate', 'canFinance', 'clientId', 'clientName',
+      'creationBlockers', 'currency', 'engagementId', 'engagements', 'fee', 'milestones', 'proposalId', 'releaseRecorded']);
+    const proposalView = await workspace();
+    assert.deepEqual({ ...settlementView, milestones: undefined }, {
+      proposalId, agreementId: agreement.id, clientId, engagementId: null, fee: agreement.agreedFee.toFixed(6), currency: 'QAR',
+      advancePercent: agreement.advancePercent.toFixed(4), canCreate: false, canFinance: true, releaseRecorded: false, creationBlockers: [], milestones: undefined,
+      engagements: [], clientName: 'Gulf Trading WLL',
+      advancePreparation: { state: 'OFFICIAL_INVOICE', reconciliationRequired: false, message: 'The advance invoice is POSTED. Delivery is recorded separately from posting.' },
+    });
+    assert.deepEqual(settlementView.milestones, proposalView.milestones);
+    assert.deepEqual(settlementView.milestones.map((m: { kind: string; state: string; invoiceId: string | null; outstanding: string }) => [m.kind, m.state, m.invoiceId, m.outstanding]),
+      [['ADVANCE', 'PAID', invoiceId, '0.000000'], ['BALANCE', 'PLANNED', null, agreement.milestones.find(m => m.kind === 'BALANCE')!.amount.toFixed(6)]]);
+    assert.equal((await get('finance/fee-agreements/not-a-guid')).status, 404);
+    await failure(await get(`finance/fee-agreements/${randomUUID()}`), 403, 'scope.denied');
+    // The reviewer reads through a firm-wide PRACTICE_POST grant; a commercial user with no finance grant is refused.
+    assert.deepEqual((await server.feeSettlementPage(actor(checker), undefined)).rows, [queueRow]);
+    await assert.rejects(server.feeSettlementPage(actor(colleague), undefined), uiRefused('scope.denied', 'Fee agreement unavailable.'));
+    await assert.rejects(server.feeSettlementWorkspace(actor(colleague), agreement.id), uiRefused('scope.denied', 'Fee agreement unavailable.'));
+    // A client-scoped finance manager sees only agreements of the clients their grants name.
+    const scoped = randomUUID(), elsewhere = randomUUID(), otherClient = randomUUID();
+    await db.client.create({ data: { id: otherClient, firmId, name: 'Other Client WLL' } });
+    for (const [userId, email] of [[scoped, 'sami@example.test'], [elsewhere, 'lina@example.test']] as const)
+      await db.user.create({ data: { id: userId, email, displayName: email, role: 'BILLING' } });
+    await db.roleGrant.create({ data: { userId: scoped, capability: 'PRACTICE_MANAGE', firmId, clientId, grantedBy: fixtureUser, reason: 'client finance' } });
+    await db.roleGrant.create({ data: { userId: elsewhere, capability: 'PRACTICE_MANAGE', firmId, clientId: otherClient, grantedBy: fixtureUser, reason: 'client finance' } });
+    assert.deepEqual(await server.feeSettlementPage(actor(scoped), '0'), { page: 0, hasMore: false, rows: [queueRow] });
+    assert.deepEqual(await server.feeSettlementWorkspace(actor(scoped), agreement.id), settlementView);
+    assert.deepEqual(await server.feeSettlementPage(actor(elsewhere), undefined), { page: 0, hasMore: false, rows: [] });
+    await assert.rejects(server.feeSettlementWorkspace(actor(elsewhere), agreement.id), uiRefused('scope.denied'));
+    // A grant expired or revoked no longer opens the client.
+    await db.roleGrant.updateMany({ where: { userId: scoped }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+    await assert.rejects(server.feeSettlementPage(actor(scoped), undefined), uiRefused('scope.denied'));
+
     // Issued vouchers, receipts and their emails are protected history, and a payment document names exactly one payment.
     await assert.rejects(db.commercialDocument.update({ where: { id: voucher.id }, data: { fileName: 'Edited.docx' } }));
     await assert.rejects(db.commercialNotification.update({ where: { id: receiptEmail.id }, data: { subject: 'Edited' } }));
     await assert.rejects(db.commercialDocument.create({ data: { ...voucher, id: randomUUID(), receiptId: null } }));
     await assert.rejects(db.commercialDocument.create({ data: { ...voucher, id: randomUUID() } }));
+
+    // A billing source that names the unbilled balance milestone without its invoice link needs reconciliation before finance can read the settlement.
+    const advanceLine = await db.billingInvoiceLine.findFirstOrThrow({ where: { invoiceId } });
+    const balanceMilestone = agreement.milestones.find(m => m.kind === 'BALANCE')!;
+    await db.billingSourceAllocation.create({ data: {
+      id: randomUUID(), firmId, invoiceLineId: advanceLine.id, sourceKind: 'FEE_MILESTONE', sourceId: balanceMilestone.id, sourceRevision: 1n, quantity: '1',
+      amount: balanceMilestone.amount, createdAt: new Date(),
+    } });
+    await failure(await get(`finance/fee-agreements/${agreement.id}`), 400, 'gate.blocked');
+    await assert.rejects(server.feeSettlementWorkspace(actor(checker), agreement.id), uiRefused('gate.blocked', 'Fee milestones require reconciliation.'));
   } finally {
     await app?.close();
     await disconnect?.();

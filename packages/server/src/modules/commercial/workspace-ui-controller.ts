@@ -28,6 +28,7 @@ import { createPracticeLead, practiceLeads, qualifyPracticeLead } from './leads-
 import { commercialPipeline } from './pipeline-ui.js';
 import { clientConversionState, executeClientConversion, lookupClientConversion, previewClientConversion } from './client-conversion-ui.js';
 import { createFeeAgreement, feeAgreementWorkspace, issueFeeInvoice, linkFeeAgreementEngagement } from './fee-agreements-ui.js';
+import { feeSettlementPage, feeSettlementWorkspace } from './fee-settlements-ui.js';
 import { recordFeePayment } from './fee-payments-ui.js';
 import {
   MAX_SIGNED_LETTER_PDF_BYTES, recordLetterAcceptance, recordLetterAuthorization, recordLetterDispatch, signedLetterPdf, uploadSignedLetterPdf,
@@ -437,6 +438,24 @@ export class WorkspaceUiController {
   async feeAgreement(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
     reply.header('cache-control', 'no-store');
     const view = await feeAgreementWorkspace(request.staffActor!, guid(id));
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
+  }
+
+  /** Source FeeSettlementWorkspaceQuery.ListAsync: the finance queue of fee agreements, 20 a page. */
+  @Get('finance/fee-agreements')
+  async feeSettlements(@Req() request: UiRequest, @Query('page') page: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await feeSettlementPage(request.staffActor!, page);
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
+  }
+
+  /** Source FeeSettlementWorkspaceQuery.GetAsync: one agreement's finance settlement workspace. */
+  @Get('finance/fee-agreements/:id')
+  async feeSettlement(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await feeSettlementWorkspace(request.staffActor!, guid(id));
     await staffStillSignedIn(request, request.staffActor!);
     return view;
   }

@@ -44,7 +44,7 @@ export type FeeAgreementWorkspace = {
 };
 
 type Client = Prisma.TransactionClient | typeof db;
-type Agreement = Prisma.EngagementFeeAgreementGetPayload<{ include: { milestones: true } }>;
+export type Agreement = Prisma.EngagementFeeAgreementGetPayload<{ include: { milestones: true } }>;
 
 export const DEFAULT_ADVANCE_PERCENT = 50;
 const CURRENCY_SCALE = 2;
@@ -72,7 +72,7 @@ function reviewed(payload: unknown): boolean {
  * docs/parity D-P18 an invoice still in review or approved but unposted is reported as a draft, and only a POSTED or
  * SENT invoice as official. The source's CANCELLED state has no command that produces it and is not ported.
  */
-async function advancePreparation(client: Client, agreement: Agreement | null, advanceInvoiceStatus: string | null): Promise<AdvanceInvoicePreparation> {
+export async function advancePreparation(client: Client, agreement: Agreement | null, advanceInvoiceStatus: string | null): Promise<AdvanceInvoicePreparation> {
   const advance = agreement?.milestones.find(m => m.kind === 'ADVANCE');
   if (!agreement || !advance)
     return { state: 'NOT_APPLICABLE', message: 'Create the fee agreement to establish the 50% advance milestone.', reconciliationRequired: false };
@@ -100,14 +100,14 @@ async function advancePreparation(client: Client, agreement: Agreement | null, a
   };
 }
 
-type Milestone = Agreement['milestones'][number];
+export type Milestone = Agreement['milestones'][number];
 
 /**
  * Source IsMilestoneCurrentlyPaidAsync: a PAID marker is retained history, not proof that cash remains applied. The
  * milestone is currently paid only while its posted or sent invoice, for this client, currency and amount, still has
  * applied cash (and, for the balance, issued credit) covering the amount.
  */
-async function isCurrentlyPaid(client: Client, agreement: Pick<Agreement, 'firmId' | 'practiceClientId' | 'currency'>, milestone: Milestone,
+export async function isCurrentlyPaid(client: Client, agreement: Pick<Agreement, 'firmId' | 'practiceClientId' | 'currency'>, milestone: Milestone,
   invoice?: BillingInvoiceSummary | null): Promise<boolean> {
   if (milestone.state !== 'PAID' || milestone.invoiceId === null) return false;
   const found = invoice ?? await invoiceSummary(client, agreement.firmId, milestone.invoiceId);
