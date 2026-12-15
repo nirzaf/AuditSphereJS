@@ -1,0 +1,57 @@
+import { randomUUID } from 'node:crypto';
+import { db } from '../../platform/db.js';
+import { UiError } from '../../platform/ui-errors.js';
+import { packageContext, packageStatement } from '../fieldwork/public.js';
+import { BUILD_PACKAGE } from './package-build.js';
+import { calculateStatement } from './package-calculation.js';
+import { packageRequestHash, readPackageRequest } from './package-request.js';
+
+async function calculateOne() {
+  return db.$transaction(async tx => {
+    const [claim] = await tx.$queryRaw<{ id: string }[]>`
+      SELECT o.id FROM background_operations o JOIN "FinancialPackageBuild" b ON b."operationId" = o.id
+      WHERE o.type = ${BUILD_PACKAGE} AND o.state = 'QUEUED' ORDER BY o."startedAt", o.id
+      LIMIT 1 FOR UPDATE OF o SKIP LOCKED`;
+    if (!claim) return false;
+    const build = await tx.financialPackageBuild.findUniqueOrThrow({ where: { operationId: claim.id } });
+    const { firmId, clientId, engagementId, actorId, generation, operationId } = build;
+    const scope = { firmId, clientId, engagementId };
+    const fail = async (errorCode: string) => {
+      await tx.backgroundOperation.update({ where: { id: operationId }, data: {
+        state: 'FAILED', errorCode, failedAt: new Date(), attemptCount: { increment: 1 } } });
+      return true;
+    };
+    try {
+      const request = readPackageRequest(build.request);
+      if (packageRequestHash(request) !== build.requestHash) return fail('package.invalid-digest');
+      const source = await packageStatement(tx, scope, actorId, request);
+      if (source.generation !== generation) return fail('package.stale');
+      const s = request.supplementaryInformation;
+      if (s && source.lines.some(l => l.destinationCode === 'CASH' && !s.cashAccountCodes.includes(l.sourceAccountCode)))
+        return fail('package.missing-cash-account');
+      const calculated = calculateStatement(request, source);
+      const { calculationHash, validations } = calculated;
+      if (s) validations.push({ code: 'CASH_FLOW_SOURCE_LINEAGE', passed: false,
+        detail: 'The cash-flow movements require verification against the complete accepted source population.' });
+      const cashFlow = (s?.cashFlowLines ?? []).map(m => ({ id: randomUUID(), section: m.section, description: m.description,
+        amount: m.amount, isNonCash: m.isNonCash, calculationRole: m.calculationRole ?? null, currency: source.currency,
+        movementDate: m.movementDate, activityCode: m.activityCode.toUpperCase(), sourceReferences: m.sourceReferences,
+        classificationRationale: m.classificationRationale }));
+      if ((await packageContext(tx, scope, actorId, request)).generation !== generation) return fail('package.stale');
+      const id = randomUUID();
+      await tx.financialPackage.create({ data: { id, operationId, ...calculated, currency: source.currency, lines: source.lines, cashFlow } });
+      await tx.backgroundOperation.update({ where: { id: operationId }, data: { state: 'COMPLETED', completedAt: new Date(),
+        attemptCount: { increment: 1 }, progressRows: source.lines.length, result: { id, calculationHash } } });
+      return true;
+    } catch (error) {
+      if (!(error instanceof UiError)) throw error;
+      return fail(error.getStatus() === 403 ? 'package.authority-changed' : 'package.invalid-source');
+    }
+  }, { timeout: 60000 });
+}
+
+export async function calculatePendingPackages() {
+  let count = 0;
+  while (count < 5 && await calculateOne()) count++;
+  return count;
+}

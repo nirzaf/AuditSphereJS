@@ -95,3 +95,7 @@ The [C11 intake run](../C11/handoff.md) compared both Angular builds' exact subm
 ## 2026-12-15 · Financial package source selection
 
 [Source picker evidence](../C10/handoff.md) covers accepted GL lines, exact decimal selection, duplicate prevention and clearing linked inputs on mapping change in both Angular builds. The shared Nest service did not execute a package build.
+
+## 2026-12-15 · Financial package draft
+
+The [C10 browser run](../C10/handoff.md) exercised the Angular build form, worker result and retained draft in both builds. Chromium verified that the target now acknowledges supplied schedules even when the draft requires review. Totals and validation sections matched at 390 and 1440 pixels. Adjacent source review and presentation panels remain unverified.

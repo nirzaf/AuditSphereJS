@@ -14,3 +14,9 @@ Reporting uses platform services and browser-safe contracts. It may not access a
 Run `bun test packages/server/tests/statement-layout.test.ts` and `bun scripts/run-bun-tests.mjs --integration apps/api/tests/period-intake-ui.integration.ts`. The optional live comparison uses RUN_INTAKE_BROWSER=1 and the builds described in docs/parity/handoff/CONTINUE.md. See docs/evidence/C10/handoff.md for verification limits.
 
 Functional source is docs/requirements/CURRENT.md with decisions in docs/decisions/register.json.
+
+## Draft financial packages
+
+Reporting owns immutable FinancialPackageBuild requests and FinancialPackage drafts. A staff preparer queues an approved mapping and finalized plan for the same accepted dataset. Identical requests for the same preparer and input generation recover the operation ID. Only the initiator can poll the redacted status. The fieldwork public facade checks scope and freshness and reconstructs adjusted balances and mapping allocations. The worker checks authority and generation again before saving the draft, operation outcome and service audit together. An unallocated movement keeps the package in REVIEW_REQUIRED. Approved presentation, independent source review and release are separate gates.
+
+Run `bun test packages/server/tests/package-calculation.test.ts` and the period-intake suite above. Reprovision local roles after migration 038.

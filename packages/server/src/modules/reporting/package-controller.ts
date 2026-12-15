@@ -1,0 +1,43 @@
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Req, UseFilters, UseGuards } from '@nestjs/common';
+import { ApiExcludeController } from '@nestjs/swagger';
+import type { StaffSessionActor } from '../../platform/staff-session.js';
+import { StaffSessionGuard, staffStillSignedIn } from '../../platform/staff-session-controller.js';
+import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
+import { enqueuePackage, packageDetail, packageStatus } from './package-build.js';
+
+type Request = { headers: Record<string, string | string[] | undefined>; staffActor: StaffSessionActor };
+function guid(value: string) {
+  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value)) throw new UiError(404, 'not.found');
+  return value.toLowerCase();
+}
+
+@ApiExcludeController()
+@UseFilters(UiErrorFilter)
+@UseGuards(StaffSessionGuard)
+@Controller('api/ui')
+export class FinancialPackageController {
+  private async respond<T>(request: Request, operation: Promise<T>) {
+    const result = await operation;
+    await staffStillSignedIn(request, request.staffActor);
+    return result;
+  }
+
+  @Post('accounting/packages/builds')
+  @HttpCode(200)
+  @Header('cache-control', 'no-store')
+  enqueue(@Req() req: Request, @Body() body: unknown) {
+    return this.respond(req, enqueuePackage(req.staffActor, body));
+  }
+
+  @Get('engagements/:engagementId/financial-package-builds/:operationId')
+  @Header('cache-control', 'no-store')
+  status(@Req() req: Request, @Param('engagementId') engagement: string, @Param('operationId') operation: string) {
+    return this.respond(req, packageStatus(req.staffActor, guid(engagement), guid(operation)));
+  }
+
+  @Get('accounting/packages/:packageId')
+  @Header('cache-control', 'no-store')
+  detail(@Req() req: Request, @Param('packageId') id: string) {
+    return this.respond(req, packageDetail(req.staffActor, guid(id)));
+  }
+}

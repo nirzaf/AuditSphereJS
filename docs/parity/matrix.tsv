@@ -164,7 +164,7 @@ HTTP	api/ui/accounting	POST	/api/ui/accounting/mappings/{id}/draft	modules/field
 HTTP	api/ui/accounting	POST	/api/ui/accounting/mappings/{id}/draft-preview	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
 HTTP	api/ui/accounting	GET	/api/ui/accounting/mappings/{id}/draft-receipts/{requestId}	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
 HTTP	api/ui/accounting	GET	/api/ui/accounting/mappings/{id}/editor	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
-HTTP	api/ui/accounting	GET	/api/ui/accounting/packages/{id}		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/packages/{id}	modules/reporting/package-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
 HTTP	api/ui/accounting	POST	/api/ui/accounting/packages/{id}/artifact		No literal handler found	Unverified
 HTTP	api/ui/accounting	GET	/api/ui/accounting/packages/{id}/cash-flow-source-review		No literal handler found	Unverified
 HTTP	api/ui/accounting	POST	/api/ui/accounting/packages/{id}/cash-flow-source-review		No literal handler found	Unverified
@@ -180,7 +180,7 @@ HTTP	api/ui/accounting	GET	/api/ui/accounting/packages/{id}/presentation/pins/{r
 HTTP	api/ui/accounting	POST	/api/ui/accounting/packages/{id}/presentation/pins/{revisionId}/content-review		No literal handler found	Unverified
 HTTP	api/ui/accounting	POST	/api/ui/accounting/packages/{id}/render		No literal handler found	Unverified
 HTTP	api/ui/accounting	POST	/api/ui/accounting/packages/{id}/reviews		No literal handler found	Unverified
-HTTP	api/ui/accounting	POST	/api/ui/accounting/packages/builds		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/packages/builds	modules/reporting/package-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
 HTTP	api/ui/accounting	GET	/api/ui/accounting/period-maintenance		No literal handler found	Unverified
 HTTP	api/ui/accounting	POST	/api/ui/accounting/period-maintenance/clients/{clientId}/actions		No literal handler found	Unverified
 HTTP	api/ui/accounting	GET	/api/ui/accounting/period-maintenance/clients/{clientId}/context		No literal handler found	Unverified
@@ -550,7 +550,7 @@ HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/schedule-intake/
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/schedule-intake/schedules/{scheduleId}/review/preview		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/schedule-intake/schedules/{scheduleId}/review/source-rows		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/schedule-intake/trial-balances/{decisionId}/accounts		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/financial-package-builds/{operationId}		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/financial-package-builds/{operationId}	modules/reporting/package-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/financial-package-inputs	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/general-ledger	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - external GL import and inspection - docs/evidence/C09/handoff.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/general-ledger/{batchId}	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - external GL import and inspection - docs/evidence/C09/handoff.md
@@ -913,7 +913,7 @@ Angular	Analysis evidence	GET	app/accounting/evidence/:kind/:id	apps/ui/src/app/
 Angular	Review accounting evidence	GET	app/accounting/evidence/:kind/:id/actions	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Period roll-forward	GET	app/accounting/rollforward	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Period restatements	GET	app/accounting/restatements	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Financial statement package	GET	app/accounting/packages/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Financial statement package	GET	app/accounting/packages/:id	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Draft build and validation results - docs/evidence/C10/handoff.md
 Angular	Audit file review	GET	app/accounting/reviews	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Prepare mapping version	GET	app/accounting/mappings/:id/edit	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Split preview, creation and receipt recovery - docs/evidence/C10/handoff.md
 Angular	Independent mapping review	GET	app/accounting/mappings/:id/approval	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Retained approval panel only - docs/evidence/C10/handoff.md
@@ -945,7 +945,7 @@ Angular	General ledger upload	GET	app/engagements/:id/general-ledger/upload	apps
 Angular	General ledger	GET	app/engagements/:id/general-ledger	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Filtered drill-down and journal screenshots - docs/evidence/C09/handoff.md
 Angular	Trial balance intake	GET	app/engagements/:id/tb-intake	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Upload and source review - docs/evidence/C09/handoff.md
 Angular	Resource planning	GET	app/practice/resources	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Build financial package	GET	app/engagements/:id/financial-package	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Input selection and accepted GL picker only - docs/evidence/C10/handoff.md
+Angular	Build financial package	GET	app/engagements/:id/financial-package	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Draft build and validation results - docs/evidence/C10/handoff.md
 Angular	Financial statements	GET	app/engagements/:id/statements	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Practice analytics	GET	app/practice/analytics	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Technical library	GET	app/library/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified

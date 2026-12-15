@@ -405,6 +405,7 @@ async function serveBuild(page: Page, root: string, origin: string) {
 }
 
 test('Compare exact adjustment plan selection, recovery and finalization', async ({ browser }, info) => {
+  test.setTimeout(90000);
   const origin = process.env['PLAN_FIXTURE_ORIGIN'];
   const datasetId = process.env['INTAKE_ACCEPTED_TB'];
   const source = process.env['AUDITSPHERE_REFERENCE_BUILD'];
@@ -500,6 +501,31 @@ test('Compare exact adjustment plan selection, recovery and finalization', async
     await expect(page.getByLabel('Contribution amount', { exact: true })).toHaveCount(0);
     await expect(page.getByLabel('Finalized adjustment plan')).toHaveValue('');
     await expect(page.getByRole('region', { name: 'Accepted source lines' })).toHaveCount(0);
+    const form = page.getByRole('form', { name: 'Financial package build' });
+    await form.getByLabel('Approved mapping').selectOption(process.env['INTAKE_MAPPING_ID']!);
+    await form.getByLabel('Finalized adjustment plan').selectOption(retainedId);
+    await form.getByLabel('Reporting period').selectOption(process.env['INTAKE_PERIOD']!);
+    await form.getByRole('button', { name: 'Add disclosure', exact: true }).click();
+    for (const [label, value] of Object.entries({ Framework: 'IFRS', 'Template version': 'native-v1',
+      'Opening cash': '9999999999989.999996', 'Closing cash': '9999999999989.999997', 'Cash account codes (comma separated)': '001',
+      'Opening cash evidence (comma separated)': 'prior', 'Closing cash evidence (comma separated)': 'bank',
+      Description: 'Collections', Amount: '0.000001', 'Movement date': '2025-01-01', 'Activity code': 'receipt',
+      'Evidence references (comma separated)': 'J-1', 'Classification rationale': 'Customer receipt',
+      Code: 'N1', Response: 'Included' })) await form.getByLabel(label, { exact: true }).fill(value);
+    const queued = page.waitForResponse(r => r.url().endsWith('/api/ui/accounting/packages/builds'));
+    await form.locator('button[type=submit]').click();
+    expect((await queued).status()).toBe(200);
+    const built = page.getByRole('link', { name: 'Open built package' });
+    await expect(built).toBeVisible({ timeout: 20000 });
+    await built.click();
+    await expect(page.getByRole('heading', { name: 'Review required' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Validation results' })).toContainText('CASH_FLOW_SOURCE_LINEAGE');
+    if (page === editor) await expect(page.getByText(/Cash-flow workings and disclosure responses are included/)).toBeVisible();
+    await page.mouse.move(0, 0);
+    await page.evaluate(() => document.fonts.ready.then(() => true));
   }
+  expect(editor.url()).toBe(reference.page.url());
+  await compareLedger('Mapped statement totals', 'package-totals');
+  await compareLedger('Validation results', 'package-validations');
   await context.close();
 });

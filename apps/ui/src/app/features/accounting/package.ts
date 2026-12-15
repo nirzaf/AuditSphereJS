@@ -143,7 +143,14 @@ const ARTIFACTS: [string, string][] = [['financial-package-xlsx.v1', 'Download w
           @if (p.supplementaryHash) { <dt>Supplementary hash</dt><dd><code>{{ p.supplementaryHash }}</code></dd> }</dl>
       </section>
       @if (p.status === 'REVIEW_REQUIRED') {
-        <section class="panel" role="status"><h2>Review required</h2><p>Cash-flow workings and disclosure responses are not part of this package. It cannot satisfy a complete financial-statement gate.</p></section>
+        <section class="panel" role="status">
+          <h2>Review required</h2>
+          @if (p.cashFlow.length && p.disclosures.length) {
+            <p>Cash-flow workings and disclosure responses are included. Check the validation results below before proceeding to review.</p>
+          } @else {
+            <p>This draft needs cash-flow workings and disclosure responses before it can satisfy the financial-statement requirements.</p>
+          }
+        </section>
       } @else {
         <section class="panel" role="status"><h2>Inputs validated</h2><p>Supplementary information reconciles deterministically. Accounting and management approval are still separate decisions.</p></section>
       }

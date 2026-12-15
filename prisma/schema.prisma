@@ -308,6 +308,7 @@ model Engagement {
 }
 
 model User {
+  packageBuilds FinancialPackageBuild[]
   adjustmentPlans AdjustmentPlan[]
   adjustedSnapshots AdjustedSnapshot[]
   periodJournalActions PeriodJournalAction[]
@@ -1896,6 +1897,7 @@ model AuditChainRecord {
 /// Durable worker state is committed together with its outbox event and originating business row.
 /// Provider calls with ambiguous outcomes move to UNKNOWN and are never silently re-delivered.
 model BackgroundOperation {
+  packageBuild FinancialPackageBuild?
   ledgerProof ClientLedgerProof?
   periodDataset PeriodDataset?
   id           String       @id @db.Uuid
@@ -3851,6 +3853,7 @@ model ClientLedgerProofReview {
 
 /// One immutable mapping snapshot per version. A review is a separate append-only record.
 model PeriodMapping {
+  packageBuilds FinancialPackageBuild[]
   id              String @id @db.Uuid
   firmId          String @db.Uuid
   clientId        String @db.Uuid
@@ -4063,6 +4066,7 @@ model AdjustmentPlan {
 }
 
 model AdjustedSnapshot {
+  packageBuilds FinancialPackageBuild[]
   id                String @id @db.Uuid
   firmId            String @db.Uuid
   clientId          String @db.Uuid
@@ -4086,4 +4090,40 @@ model AdjustedSnapshot {
   balances          Json
   plan AdjustmentPlan @relation(fields: [firmId, clientId, engagementId, planId], references: [firmId, clientId, engagementId, id], onDelete: Restrict, onUpdate: NoAction, map: "adjusted_snapshot_plan")
   @@unique([firmId, clientId, engagementId, planId], map: "adjusted_snapshot_scope")
+}
+
+/// The complete validated request stays private to the reporting workflow.
+model FinancialPackageBuild {
+  operationId String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  actorId String @db.Uuid
+  mappingId String @db.Uuid
+  planId String @db.Uuid
+  generation BigInt
+  requestHash String @db.Char(64)
+  request Json
+  operation BackgroundOperation @relation(fields: [firmId, clientId, engagementId, operationId], references: [firmId, clientId, engagementId, id], onDelete: Restrict, onUpdate: NoAction, map: "package_operation")
+  mapping PeriodMapping @relation(fields: [firmId, clientId, engagementId, mappingId], references: [firmId, clientId, engagementId, id], onDelete: Restrict, onUpdate: NoAction, map: "package_mapping")
+  snapshot AdjustedSnapshot @relation(fields: [firmId, clientId, engagementId, planId], references: [firmId, clientId, engagementId, planId], onDelete: Restrict, onUpdate: NoAction, map: "package_snapshot")
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  package FinancialPackage?
+  @@unique([firmId, clientId, engagementId, operationId], map: "package_operation_scope")
+  @@unique([firmId, actorId, requestHash, generation], map: "package_retry")
+}
+
+/// Immutable draft. Later decisions and presentation versions are separate records.
+model FinancialPackage {
+  id String @id @db.Uuid
+  operationId String @unique @db.Uuid
+  build FinancialPackageBuild @relation(fields: [operationId], references: [operationId], onDelete: Restrict, onUpdate: NoAction)
+  calculationHash String @db.Char(64)
+  supplementaryHash String? @db.Char(64)
+  currency String @db.Char(3)
+  lines Json
+  statementTotals Json
+  validations Json
+  cashFlow Json
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
 }

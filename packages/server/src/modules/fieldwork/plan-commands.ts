@@ -28,10 +28,11 @@ function parse(action: Action, body: unknown) {
 const requestDigest = (actor: Actor, target: string, intent: Intent) => digest({ firm: actor.firmId, actor: actor.userId, target,
   ...intent, reviewed: undefined, journals: [...intent.journals].sort((a, b) => a.journalId.localeCompare(b.journalId)) });
 
-async function calculate(tx: Tx, view: Awaited<ReturnType<typeof planContext>>['view']) {
+export async function calculateFromJournals(tx: Tx, view: { datasetId: string;
+  journals: { journalId: string; journalRevision: number; reflectionState: string }[] }) {
   const rows = await tx.periodDatasetRow.findMany({ where: { datasetId: view.datasetId }, take: 20001,
     select: { accountCode: true, amount: true } });
-  const selected = view.journals.filter(j => j.classification === 'ELIGIBLE');
+  const selected = view.journals.filter(j => j.reflectionState === 'NOT_REFLECTED');
   const lines = selected.length ? await tx.adjustmentJournalLine.findMany({
     where: { OR: selected.map(j => ({ journalId: j.journalId, draftRevision: j.journalRevision })) },
     orderBy: [{ journalId: 'asc' }, { position: 'asc' }], take: 20001,
@@ -67,7 +68,7 @@ async function preview(tx: Tx, actor: Actor, target: string, intent: Intent) {
   if (reviewBasis !== view.reviewBasis) throw stale();
   const blocker = !context.manage ? 'Current scoped preparer authority is required.' :
     view.status !== 'Draft' ? 'Only a draft plan can be finalized. Retained results require a replacement plan.' : view.blockers[0] ?? null;
-  const calculation = blocker ? null : { ...await calculate(tx, view), membershipDigest: view.membershipDigest };
+  const calculation = blocker ? null : { ...await calculateFromJournals(tx, view), membershipDigest: view.membershipDigest };
   if ((await planContext(tx, actor, target)).view.reviewBasis !== reviewBasis) throw stale();
   const { debits, credits, appliedCount, resultHash } = calculation ?? empty;
   return { members: null, calculation, value: { action, reviewBasis, requestHash, journals: [], blocker, canProceed: !blocker,

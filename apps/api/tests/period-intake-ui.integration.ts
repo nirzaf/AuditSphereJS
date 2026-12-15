@@ -48,8 +48,14 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       'finally { await db.$disconnect(); }',
     ].join(' ')], { timeout: 60000, stdio: 'pipe', env: { ...env, SERVICE_NAME: 'auditsphere-worker',
       DATABASE_URL: workerUrl.href, WORKER_DATABASE_URL: workerUrl.href, MIGRATION_DATABASE_URL: '' } });
+    const processPackages = (count: number) => execFileSync(process.execPath, ['-e', [
+      "import { db, calculatePendingPackages } from '@auditsphere/server';",
+      'try { if (await calculatePendingPackages() !== ' + count + ') throw new Error("Unexpected queued package count"); }',
+      'finally { await db.$disconnect(); }',
+    ].join(' ')], { timeout: 60000, stdio: 'pipe', env: { ...env, SERVICE_NAME: 'auditsphere-worker',
+      DATABASE_URL: workerUrl.href, WORKER_DATABASE_URL: workerUrl.href, MIGRATION_DATABASE_URL: '' } });
     Object.assign(process.env, env);
-    const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, PeriodIntakeController, StatementLayoutController,
+    const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, PeriodIntakeController, StatementLayoutController, FinancialPackageController,
       createStaffSession, staffXsrfToken, validatePendingPeriods, calculatePendingProofs } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
     const firmId = randomUUID(), clientId = randomUUID(), engagementId = randomUUID(), other = randomUUID();
@@ -64,7 +70,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ENGAGEMENT_READ' } });
     await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'FIELDWORK_WRITE' } });
     class ModuleUnderTest {}
-    Module({ controllers: [StaffSessionController, StaffSignInController, PeriodIntakeController, StatementLayoutController], providers: [StaffSessionGuard] })(ModuleUnderTest);
+    Module({ controllers: [StaffSessionController, StaffSignInController, PeriodIntakeController, StatementLayoutController, FinancialPackageController], providers: [StaffSessionGuard] })(ModuleUnderTest);
     const listen = async () => {
       const application = await NestFactory.create<NestFastifyApplication>(ModuleUnderTest, createFastifyAdapter(), { logger: false });
       await configureHttpSecurity(application, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
@@ -869,6 +875,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       assert.equal(await db.auditEvent.count({ where: { action: 'LEDGER_PROOF_APPROVED', engagementId } }), 1);
       assert.equal(await db.auditEvent.count({ where: { action: 'LEDGER_PROOF_COMPLETED', engagementId } }), 2);
       await assert.rejects(db.clientLedgerProofReview.delete({ where: { proofId: balancedId } }));
+      let revokedRequest: object;
       const journalServer = await listen();
       const journalRoot = journalServer.origin + '/api/ui/datasets/' + sourceId + '/journal-drafts';
       const manage = await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ADJUSTMENT_MANAGE' } });
@@ -1144,6 +1151,51 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         assert.equal((await read(exactSource.replace(engagementId, other))).status, 403);
         const mismatch = buildOptions.periods.find((p: { periodCode: string }) => p.periodCode === '2026');
         assert.equal((await read(exactSource.replace(first.id, mismatch.id))).status, 400);
+        const packages = journalServer.origin + '/api/ui/accounting/packages';
+        const enqueue = packages + '/builds';
+        const queuePackage = (body: object, headers = xsrf) => fetch(enqueue, {
+          method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body),
+        });
+        const packageRequest = { adjustmentPlanId: empty, mappingVersionId: mappingId, framework: 'IFRS',
+          periodStart: '2025-01-01', periodEnd: '2025-12-31', templateVersion: 'v1',
+          supplementaryInformation: { cashBeginning: '9999999999999.999998', cashEnding: raw.debits,
+            cashAccountCodes: ['001'], openingCashEvidenceReferences: ['opening'], closingCashEvidenceReferences: ['bank'],
+            cashFlowLines: [{ section: 'OPERATING', description: 'Collections', amount: '0.000001', isNonCash: false,
+              movementDate: '2025-01-01', activityCode: 'receipt', sourceReferences: ['J-1'], classificationRationale: 'Operating customer receipt' }],
+            disclosures: [{ code: 'N1', response: 'Included', notApplicable: false }] } };
+        const refusedPackage = await queuePackage(packageRequest, reviewer);
+        assert.equal(refusedPackage.status, 403, await refusedPackage.text());
+        assert.equal((await queuePackage({ ...packageRequest, periodEnd: '2026-01-01' })).status, 400);
+        assert.equal((await queuePackage({ ...packageRequest, adjustmentPlanId: planId })).status, 400);
+        assert.equal((await queuePackage({ ...packageRequest, mappingVersionId: records[0].id })).status, 400);
+        assert.equal((await queuePackage({ ...packageRequest, adjustmentPlanId: randomUUID() })).status, 403);
+        const queuedPackages = await Promise.all([0, 1].map(async () => ok(await queuePackage(packageRequest))));
+        assert.deepEqual(queuedPackages[0], queuedPackages[1]);
+        const op = queuedPackages[0].value;
+        const poll = inputs.replace('financial-package-inputs', 'financial-package-builds/' + op);
+        assert.equal((await read(poll, reviewer)).status, 403);
+        assert.equal((await read(poll.replace(engagementId, other))).status, 403);
+        const waiting = await ok(await read(poll));
+        assert.deepEqual(waiting, { operationId: op, status: 'PENDING', attemptCount: 0, createdAt: waiting.createdAt, completedAt: null, packageId: null });
+        await assert.rejects(db.financialPackageBuild.update({ where: { operationId: op }, data: { request: {} } }));
+        await assert.rejects(db.backgroundOperation.update({ where: { id: op }, data: { state: 'COMPLETED', completedAt: new Date() } }));
+        processPackages(1);
+        processPackages(0);
+        const built = await ok(await read(poll));
+        assert.equal(built.status, 'COMPLETED');
+        assert.equal(built.attemptCount, 1);
+        const detail = await ok(await read(packages + '/' + built.packageId, reviewer));
+        assert.equal(detail.status, 'REVIEW_REQUIRED');
+        assert.equal(detail.canReview, false);
+        assert.equal(detail.cashEnding, raw.debits);
+        assert.equal(detail.cashFlow[0].amount, '0.000001');
+        assert.deepEqual(detail.statementTotals, [{ section: 'ASSETS', amount: raw.debits }, { section: 'EQUITY', amount: '-' + raw.debits }]);
+        assert.equal(detail.validations.find((v: { code: string }) => v.code === 'CASH_FLOW_SOURCE_LINEAGE').passed, false);
+        assert.equal((await ok(await queuePackage(packageRequest))).value, op);
+        await assert.rejects(db.financialPackage.delete({ where: { id: built.packageId } }));
+        await assert.rejects(db.backgroundOperation.update({ where: { id: op }, data: { result: {} } }));
+        assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PACKAGE_BUILD_COMPLETED' } }), 1);
+        revokedRequest = { ...packageRequest, templateVersion: 'revoked' };
       } finally { await journalServer.application.close(); }
       if (process.env['RUN_INTAKE_BROWSER'] === '1') {
         await ok(await create('2027'));
@@ -1151,6 +1203,13 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         const browser = await listen();
         const planBrowser = await listen();
         try {
+          // Process the browser submission under the actual worker grants on the disposable database.
+          const worker = spawn(process.execPath, ['-e', [
+            "import { db, calculatePendingPackages } from '@auditsphere/server';",
+            'try { while (!await calculatePendingPackages()) await Bun.sleep(500); } finally { await db.$disconnect(); }',
+          ].join(' ')], { stdio: 'ignore', env: { ...env, SERVICE_NAME: 'auditsphere-worker',
+            DATABASE_URL: workerUrl.href, WORKER_DATABASE_URL: workerUrl.href, MIGRATION_DATABASE_URL: '' } });
+          const finished = new Promise<number | null>(done => worker.once('exit', done));
           // Keep the event loop free to serve the same Nest application to the pinned Playwright CLI.
           await new Promise<void>((done, reject) => {
             const child = spawn(process.execPath, ['scripts/run-node-test-tool.mjs', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
@@ -1159,7 +1218,8 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
             });
             child.once('error', reject);
             child.once('exit', code => code === 0 ? done() : reject(new Error('Intake browser verification failed')));
-          });
+          }).finally(() => { if (worker.exitCode === null) worker.kill(); });
+          assert.equal(await finished, 0);
         } finally { await Promise.all([browser.application.close(), planBrowser.application.close()]); }
         assert.equal(await db.periodDataset.count(), 6);
         assert.equal(await validatePendingPeriods(), 1);
@@ -1170,8 +1230,15 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       assert.deepEqual(evidence.items, [expectedProof]);
       assert.equal((await ok(await read(evidencePage('completeness')))).items[0].status, 'REJECTED');
       assert.equal((await ok(await read(evidencePage('completeness') + '?page=2'))).items.length, 0);
+      const pendingPackage = (await ok(await fetch(proofServer.origin + '/api/ui/accounting/packages/builds', {
+        method: 'POST', headers: { ...xsrf, 'content-type': 'application/json' }, body: JSON.stringify(revokedRequest),
+      }))).value;
       // Revoke after enqueue. The real worker role must re-evaluate the preparer's grants.
       await db.roleGrant.updateMany({ where: { id: { in: [manage.id, post.id] } }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+      processPackages(1);
+      const deniedBuild = await db.backgroundOperation.findUniqueOrThrow({ where: { id: pendingPackage } });
+      assert.equal(deniedBuild.errorCode, 'package.authority-changed');
+      assert.equal(deniedBuild.result, null);
       assert.equal((await read(journalRoot.replace(journalServer.origin, proofServer.origin))).status, 403);
       const booked = await db.clientLedgerBatch.findFirstOrThrow({ where: { engagementId, bookId: localBook } });
       const lastPlan = await ok(await read(planUrl(booked.id, opening)));

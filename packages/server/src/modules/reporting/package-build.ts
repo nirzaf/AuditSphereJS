@@ -1,0 +1,83 @@
+import { randomUUID } from 'node:crypto';
+import { db } from '../../platform/db.js';
+import { hasCapability } from '../../platform/authorization.js';
+import type { StaffSessionActor as Actor } from '../../platform/staff-session.js';
+import { requireStaffSession } from '../../platform/staff-session-lock.js';
+import { UiError } from '../../platform/ui-errors.js';
+import { lockPeriodWork, packageContext, requireIntakeScope } from '../fieldwork/public.js';
+import { invalidPackage, packageRequestHash, readPackageRequest } from './package-request.js';
+
+export const BUILD_PACKAGE = 'BuildFinancialPackage.v1';
+const denied = () => new UiError(403, 'scope.denied');
+
+export async function enqueuePackage(actor: Actor, body: unknown) {
+  if (!actor.staff) throw denied();
+  const request = readPackageRequest(body);
+  const { mappingVersionId: mappingId, adjustmentPlanId: planId, supplementaryInformation: s } = request;
+  if (s?.comparative || s?.cashFlowLines.some(m => m.scheduleSourceAllocations?.length || m.sourceAllocations?.length) ||
+    s?.noteLines?.some(n => n.sourceAllocations?.length))
+    throw invalidPackage('Source-linked schedules and comparatives require separate verification before building.');
+  const requestHash = packageRequestHash(request);
+  return db.$transaction(async tx => {
+    const scope = await tx.periodMapping.findFirst({ where: { id: mappingId, firmId: actor.firmId },
+      select: { firmId: true, clientId: true, engagementId: true } });
+    if (!scope) throw denied();
+    await requireIntakeScope(tx, actor, scope.engagementId, false);
+    await lockPeriodWork(tx, actor, scope);
+    const actorId = actor.userId;
+    const { generation } = await packageContext(tx, scope, actorId, request);
+    const prior = await tx.financialPackageBuild.findFirst({ where: { ...scope, actorId, requestHash, generation },
+      select: { operationId: true } });
+    if (prior) return { value: prior.operationId };
+    const operationId = randomUUID();
+    await tx.backgroundOperation.create({ data: { ...scope, id: operationId, type: BUILD_PACKAGE } });
+    await tx.financialPackageBuild.create({ data: { ...scope, operationId, mappingId, planId, actorId, requestHash, request, generation } });
+    await tx.auditEvent.create({ data: { engagementId: scope.engagementId, actorId, action: 'PACKAGE_BUILD_QUEUED',
+      payload: { operationId, mappingId, planId, requestHash } } });
+    await requireStaffSession(tx, actor);
+    return { value: operationId };
+  }, { timeout: 20000 });
+}
+
+async function readable(actor: Actor, engagementId: string) {
+  if (!actor.staff) throw denied();
+  await requireStaffSession(db, actor);
+  const scope = await requireIntakeScope(db, actor, engagementId, false);
+  if (!await hasCapability(db, actor.userId, 'ADJUSTMENT_MANAGE', scope) &&
+    !await hasCapability(db, actor.userId, 'ADJUSTMENT_POST', scope)) throw denied();
+  return scope;
+}
+
+export async function packageStatus(actor: Actor, engagementId: string, operationId: string) {
+  const scope = await readable(actor, engagementId);
+  const build = await db.financialPackageBuild.findFirst({ where: { ...scope, operationId, actorId: actor.userId, operation: { type: BUILD_PACKAGE } },
+    select: { package: { select: { id: true } }, operation: { select: {
+      state: true, attemptCount: true, startedAt: true, completedAt: true, errorCode: true } } } });
+  if (!build) throw denied();
+  const { state, attemptCount, startedAt, completedAt, errorCode } = build.operation;
+  const status = state === 'QUEUED' ? 'PENDING' : state === 'COMPLETED' ? 'COMPLETED' :
+    state === 'CANCELLED' ? 'CANCELLED_WITH_DISPOSITION' : errorCode === 'package.authority-changed' ? 'AUTHORIZATION_BLOCKED' : 'DEAD_LETTER';
+  await readable(actor, engagementId);
+  return { operationId, status, attemptCount, createdAt: startedAt.toISOString(), completedAt: completedAt?.toISOString() ?? null,
+    packageId: status === 'COMPLETED' ? build.package?.id ?? null : null };
+}
+
+export async function packageDetail(actor: Actor, id: string) {
+  const header = await db.financialPackage.findFirst({ where: { id, build: { firmId: actor.firmId } },
+    select: { build: { select: { engagementId: true } } } });
+  if (!header) throw denied();
+  const { engagementId } = header.build;
+  const scope = await readable(actor, engagementId);
+  const result = await db.financialPackage.findFirst({ where: { id, build: { ...scope, operation: { state: 'COMPLETED' } } },
+    omit: { lines: true }, include: { build: { select: { request: true } } } });
+  if (!result) throw denied();
+  const { framework, periodStart, periodEnd, templateVersion, supplementaryInformation: s } = readPackageRequest(result.build.request);
+  const { currency, calculationHash, supplementaryHash, validations, statementTotals, cashFlow } = result;
+  await readable(actor, engagementId);
+  return { id, engagementId, comparativePackageId: null, status: 'REVIEW_REQUIRED', framework, periodStart, periodEnd, currency,
+    templateVersion, calculationHash, supplementaryHash, revision: 1, cashBeginning: s?.cashBeginning ?? null,
+    cashEnding: s?.cashEnding ?? null, cashAccountCodes: s?.cashAccountCodes ?? [], openingCashEvidenceReferences: s?.openingCashEvidenceReferences ?? [],
+    closingCashEvidenceReferences: s?.closingCashEvidenceReferences ?? [], validations, statementTotals, cashFlow,
+    disclosures: s?.disclosures.map(d => ({ ...d, rationale: d.rationale ?? null })) ?? [],
+    reviews: [], artifact: null, canReview: false, reviewStages: [], reviewDecisions: [] };
+}

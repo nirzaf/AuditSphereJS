@@ -6,7 +6,7 @@ import type { StaffSessionActor as Actor } from '../../platform/staff-session.js
 import { blocked, denied, digest, journalAccess, source, stale } from './period-journal.js';
 
 type Tx = Prisma.TransactionClient;
-const members = z.array(z.object({ journalId: z.uuid(), revision: z.int().positive(), reflectionId: z.uuid(),
+export const planMembers = z.array(z.object({ journalId: z.uuid(), revision: z.int().positive(), reflectionId: z.uuid(),
   state: z.enum(['NOT_REFLECTED', 'REFLECTED', 'NOT_APPLICABLE']) })).max(100);
 
 function pageIndex(raw: string, maximum = 40) {
@@ -92,7 +92,7 @@ export async function planContext(tx: Tx, actor: Actor, id: string) {
   const { datasetId } = plan.decision;
   const { context, entries } = await catalogue(tx, actor, datasetId);
   const { value, stateBlocker } = context;
-  const journals = members.parse(plan.members).map(m => {
+  const journals = planMembers.parse(plan.members).map(m => {
     const entry = entries.find(e => e.option.journalId === m.journalId && e.option.revision === m.revision);
     if (!entry) throw stale();
     const { option, reflection } = entry;
