@@ -18,6 +18,7 @@ import { createOpportunity, leadWorkspace } from './opportunities-ui.js';
 import { clientAcceptanceWorkspace, recordClientAcceptanceDecision, recordClientAcceptanceAnswer, recordClientAcceptanceReview, requestClientAcceptanceReview, startClientAcceptanceContinuance } from './client-acceptance-ui.js';
 import { acceptanceScoringWorkspace, createScoringRevision, decideScoringRevision } from './acceptance-scoring-ui.js';
 import { approvePricingPolicy, pricingPolicyWorkspace, savePricingPolicy, submitPricingPolicy } from './pricing-policy-ui.js';
+import { commercialSettingsWorkspace, deactivateApprovalRule, saveApprovalRule, saveCommercialProfile } from './commercial-settings-ui.js';
 import { clientAssessmentWorkspace, executeAssessmentCommand, lookupAssessmentReceipt, previewAssessmentCommand, resolveAssessmentRoute } from './client-assessment-ui.js';
 import { decideUnlistedServiceRequest, submitUnlistedServiceRequest } from './unlisted-service-requests-ui.js';
 import { createPracticeLead, practiceLeads, qualifyPracticeLead } from './leads-ui.js';
@@ -320,6 +321,34 @@ export class WorkspaceUiController {
   async acceptanceScoringDecision(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
     reply.header('cache-control', 'no-store');
     return decideScoringRevision(request.staffActor!, guid(id), body);
+  }
+
+  @Get('commercial-settings')
+  async commercialSettings(@Req() request: UiRequest, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await commercialSettingsWorkspace(request.staffActor!);
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
+  }
+
+  @Post('commercial-settings/profile')
+  @HttpCode(200)
+  async saveCommercialProfile(@Req() request: UiRequest, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return saveCommercialProfile(request.staffActor!, body);
+  }
+
+  @Post('commercial-settings/rules')
+  @HttpCode(200)
+  async saveApprovalRule(@Req() request: UiRequest, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return saveApprovalRule(request.staffActor!, body);
+  }
+
+  @Post('commercial-settings/rules/:id/deactivate')
+  @HttpCode(204)
+  async deactivateApprovalRule(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown): Promise<void> {
+    await deactivateApprovalRule(request.staffActor!, guid(id), body);
   }
 
   @Get('commercial-settings/pricing-policy')

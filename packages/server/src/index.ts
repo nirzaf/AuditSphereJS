@@ -137,4 +137,6 @@ export { portfolioWorkspace, portfolioExport, portfolioContextChoices, workspace
 export { staffOidcConfig, beginStaffOidcSignIn, completeStaffOidcSignIn, signInDisplayName, STAFF_OIDC_STATE_COOKIE, STAFF_OIDC_CALLBACK_PATH } from './platform/staff-oidc.js';
 export type { StaffOidcConfig, StaffOidcOutcome } from './platform/staff-oidc.js';
 export { acceptanceScoringWorkspace, createScoringRevision, decideScoringRevision } from './modules/commercial/acceptance-scoring-ui.js';
+export { activeApprovalRules, approvalRulesRevision, commercialSettingsWorkspace, deactivateApprovalRule, latestCommercialProfile, saveApprovalRule, saveCommercialProfile } from './modules/commercial/commercial-settings-ui.js';
+export { isRenderablePng, readPngSize } from './platform/png.js';
 export { activePricingPolicy, approvePricingPolicy, normalizePolicyCurrency, pricingPolicyWorkspace, savePricingPolicy, submitPricingPolicy } from './modules/commercial/pricing-policy-ui.js';

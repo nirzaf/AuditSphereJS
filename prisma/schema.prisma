@@ -27,6 +27,8 @@ model Firm {
   approvedDocumentAssets        FirmApprovedAsset[]
   acceptanceScoringRevisions AcceptanceScoringRuleSetRevision[]
   pricingPolicies FirmPricingPolicy[]
+  commercialProfiles FirmCommercialProfile[]
+  commercialApprovalRules CommercialApprovalRule[]
 }
 
 /// Client belongs to exactly one firm. Ids are only unique inside their firm so child
@@ -271,6 +273,8 @@ model User {
   acceptanceScoringDecisions   AcceptanceScoringRuleSetDecision[] @relation("AcceptanceScoringDecisionMaker")
   pricingPoliciesAuthored      FirmPricingPolicy[]                @relation("FirmPricingPolicyAuthor")
   pricingPoliciesApproved      FirmPricingPolicy[]                @relation("FirmPricingPolicyApprover")
+  commercialProfilesAuthored   FirmCommercialProfile[]            @relation("FirmCommercialProfileAuthor")
+  commercialRulesAuthored      CommercialApprovalRule[]           @relation("CommercialApprovalRuleAuthor")
 
   @@unique([tenantId, entraObjectId])
 }
@@ -2298,4 +2302,49 @@ model FirmPricingPolicy {
 
   @@unique([firmId, id], map: "FirmPricingPolicy_firmId_id_key")
   @@unique([firmId, currency, version], map: "FirmPricingPolicy_version_key")
+}
+
+/// Source FirmCommercialProfile: an immutable version of the firm's branding and tender chapters.
+model FirmCommercialProfile {
+  id                          String   @id @db.Uuid
+  firmId                      String   @db.Uuid
+  version                     BigInt
+  legalName                   String   @db.VarChar(200)
+  address                     String   @db.VarChar(500)
+  contactEmail                String   @db.VarChar(200)
+  contactPhone                String   @db.VarChar(60)
+  accentColorHex              String   @db.Char(7)
+  closingText                 String   @db.VarChar(4000)
+  firmHistoryAndRegistrations String   @db.VarChar(16000)
+  industryCredentials         String   @db.VarChar(16000)
+  auditMethodology            String   @db.VarChar(16000)
+  logoPngBytes                Bytes?
+  logoSha256Hex               String?  @db.Char(64)
+  createdByUserId             String   @db.Uuid
+  createdAt                   DateTime @db.Timestamptz(6)
+  firm                        Firm     @relation(fields: [firmId], references: [id], onDelete: Restrict, map: "FirmCommercialProfile_firm_fkey")
+  createdBy                   User     @relation("FirmCommercialProfileAuthor", fields: [createdByUserId], references: [id], onDelete: Restrict, map: "FirmCommercialProfile_createdBy_fkey")
+
+  @@unique([firmId, id], map: "FirmCommercialProfile_firmId_id_key")
+  @@unique([firmId, version], map: "FirmCommercialProfile_version_key")
+}
+
+/// Source CommercialApprovalRule: one row of the firm's quotation approval matrix (a discount band or a
+/// non-standard-terms rule naming the role that must approve).
+model CommercialApprovalRule {
+  id               String   @id @db.Uuid
+  firmId           String   @db.Uuid
+  kind             String   @db.VarChar(30)
+  version          BigInt
+  thresholdPercent Decimal? @db.Decimal(9, 4)
+  requiredRole     String   @db.VarChar(30)
+  active           Boolean  @default(true)
+  createdByUserId  String   @db.Uuid
+  createdAt        DateTime @db.Timestamptz(6)
+  firm             Firm     @relation(fields: [firmId], references: [id], onDelete: Restrict, map: "CommercialApprovalRule_firm_fkey")
+  createdBy        User     @relation("CommercialApprovalRuleAuthor", fields: [createdByUserId], references: [id], onDelete: Restrict, map: "CommercialApprovalRule_createdBy_fkey")
+
+  @@unique([firmId, id], map: "CommercialApprovalRule_firmId_id_key")
+  @@unique([firmId, kind, thresholdPercent, version], map: "CommercialApprovalRule_version_key")
+  @@index([firmId, active], map: "CommercialApprovalRule_active_idx")
 }

@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client.js';
-import { roundHalfEvenDiv } from '../../platform/decimal6.js';
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { firmCommercialAuthority } from '../../platform/ui-scope.js';
 import { UiError } from '../../platform/ui-errors.js';
+import { decimalInput, exact, fitsScale, minorText, roundTo, storedMinor } from './decimal-input.js';
 
 /**
  * Firm pricing basis and limits (source FirmPricingPolicyService, STE 4.1.2 / AS-PAR-009; docs/parity D-P10):
@@ -43,35 +43,6 @@ const field = (body: Record<string, unknown>, name: string): unknown => {
 };
 const record = (value: unknown): Record<string, unknown> | null =>
   value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
-
-/** An exact decimal as parsed text: digits and an optional point, no sign, exponent, separator or space (source DecimalInput). */
-type ExactDecimal = { digits: bigint; scale: number };
-function decimalInput(value: unknown): ExactDecimal | null | undefined {
-  if (value === undefined || value === null || value === '') return null;
-  if (typeof value !== 'string' || value.length > 60 || !/^(\d+\.?\d*|\.\d+)$/.test(value)) return undefined;
-  const [whole, fraction = ''] = value.split('.');
-  // .NET decimal holds at most 28 to 29 significant digits; anything larger fails to parse there.
-  if (whole.replace(/^0+/, '').length > 28) return undefined;
-  return { digits: BigInt((whole || '0') + fraction), scale: fraction.length };
-}
-/** Round half-to-even to `scale` decimals, as the source's MoneyPolicy.Normalize does, returning minor units. */
-function roundTo(value: ExactDecimal, scale: number): bigint {
-  if (value.scale <= scale) return value.digits * 10n ** BigInt(scale - value.scale);
-  return roundHalfEvenDiv(value.digits, 10n ** BigInt(value.scale - scale));
-}
-const minorText = (minor: bigint, scale: number) => {
-  const text = minor.toString().padStart(scale + 1, '0');
-  return text.slice(0, text.length - scale) + '.' + text.slice(text.length - scale);
-};
-/** Stored decimal as minor units at the column's scale. */
-const storedMinor = (value: Prisma.Decimal | null, scale: number): bigint | null =>
-  value === null ? null : BigInt(value.toFixed(scale).replace('.', ''));
-/** The source's "0.######" rendering: exact text without trailing zeros. */
-function exact(value: Prisma.Decimal | null): string | null {
-  if (value === null) return null;
-  const text = value.toFixed();
-  return text.includes('.') ? text.replace(/0+$/, '').replace(/\.$/, '') : text;
-}
 
 /** Source NormalizeCurrency: three ASCII letters after trimming, upper-cased. */
 export function normalizePolicyCurrency(currency: string | null | undefined): string | null {
@@ -142,12 +113,7 @@ export async function savePricingPolicy(actor: StaffSessionActor, body: unknown)
   const maximumMinor = maximum === null ? null : roundTo(maximum, 2);
   // Compared before rounding, as the source compares the requested values.
   if (minimum !== null && maximum !== null && minimum.digits * 10n ** BigInt(maximum.scale) > maximum.digits * 10n ** BigInt(minimum.scale)) throw refuse(INVALID);
-  if (discount !== null) {
-    const fourPlaces = roundTo(discount, 4);
-    const back = fourPlaces * 10n ** BigInt(Math.max(discount.scale, 4) - 4);
-    const scaled = discount.digits * 10n ** BigInt(Math.max(discount.scale, 4) - discount.scale);
-    if (back !== scaled || fourPlaces >= 100n * 10_000n) throw refuse(INVALID);
-  }
+  if (discount !== null && (!fitsScale(discount, 4) || roundTo(discount, 4) >= 100n * 10_000n)) throw refuse(INVALID);
   if (validityDays < 1 || validityDays > 365) throw refuse(INVALID);
   // numeric(18, 2) holds sixteen integer digits; the source let a larger limit fail at the database.
   if ((minimumMinor ?? 0n) > MAX_FEE_MINOR || (maximumMinor ?? 0n) > MAX_FEE_MINOR) throw refuse(INVALID);
