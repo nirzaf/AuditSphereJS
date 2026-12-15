@@ -198,6 +198,35 @@ model EngagementActivation {
   @@unique([firmId, actorId, requestId])
 }
 
+/// Internal logical provisioning receipt. It conveys no client, repository or portal permission.
+model EngagementDirectory {
+  engagementId String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagement Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict)
+  decisionId String? @db.Uuid
+  decision ClientAcceptanceDecision? @relation(fields: [firmId, clientId, decisionId], references: [firmId, clientId, id], onDelete: Restrict, map: "directory_decision_fk")
+  clearanceId String? @db.Uuid
+  clearance RiskClearance? @relation(fields: [firmId, clientId, engagementId, clearanceId], references: [firmId, clientId, engagementId, id], onDelete: Restrict, map: "directory_clearance_fk")
+  provider String
+  initialState String
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  categories EngagementDirectoryCategory[]
+  @@unique([firmId, clientId, engagementId], map: "directory_scope_key")
+}
+
+model EngagementDirectoryCategory {
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  directory EngagementDirectory @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, engagementId], onDelete: Restrict)
+  ordinal Int
+  name String
+  prefix String @unique
+  @@id([engagementId, ordinal])
+  @@unique([engagementId, name])
+}
+
 model EngagementHold {
   id           String @id @db.Uuid
   firmId       String @db.Uuid
@@ -215,6 +244,7 @@ model EngagementHold {
 /// Engagement is scoped to a firm and one of that firm's clients. The composite foreign
 /// key means an engagement cannot point at another firm's client.
 model Engagement {
+  directory EngagementDirectory?
   activations EngagementActivation[]
   holds EngagementHold[]
   id                     String                  @id @default(uuid()) @db.Uuid
@@ -1338,6 +1368,8 @@ model CommercialProposal {
 }
 
 model RiskClearance {
+  directories EngagementDirectory[]
+  @@unique([firmId, clientId, engagementId, id], map: "directory_clearance_scope_key")
   id           String     @id @default(uuid()) @db.Uuid
   firmId       String     @db.Uuid
   clientId     String     @db.Uuid
@@ -2272,6 +2304,7 @@ model ClientAcceptanceClearance {
 /// Source AcceptanceDecision: a professional acceptance or continuance decision, or the Pending
 /// row that opens a continuance review. Append-only.
 model ClientAcceptanceDecision {
+  directories EngagementDirectory[]
   engagementActivations EngagementActivation[]
   @@unique([firmId, clientId, id], map: "activation_decision_identity")
   id                        String                     @id @db.Uuid

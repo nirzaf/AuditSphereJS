@@ -44,11 +44,17 @@ export async function initiateDocumentUpload(actorId: string, input: unknown, no
   if (!engagement) throw new NotFoundException('Engagement not found');
   await requireCapability(db, actorId, 'FIELDWORK_WRITE', scopeOf(engagement));
   if (engagement.state !== 'FIELDWORK_EXECUTION') throw new ConflictException('Engagement does not permit uploads in its current state');
+  // Pre-directory engagements retain their existing flat namespace. The Graph adapter uses
+  // a selected client folder and does not interpret S3 object prefixes as remote folders.
+  const category = storageProvider() === 'local-s3' ? await db.engagementDirectoryCategory.findFirst({
+    where: { engagementId: engagement.id, firmId: engagement.firmId, clientId: engagement.clientId,
+      name: body.category, directory: { provider: 'local-s3' } }, select: { prefix: true },
+  }) : null;
   const session = await db.documentUploadSession.create({ data: {
     firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id, actorId,
     category: body.category, originalFilename: safeFilename(body.filename), declaredContentType: body.contentType,
     declaredSizeBytes: body.sizeBytes, maxSizeBytes: MAX_UPLOAD_BYTES, expectedSha256: body.expectedSha256 ?? null,
-    storageKey: `${engagement.id}/${randomUUID()}`, expiresAt: new Date(now.getTime() + SESSION_TTL_MS),
+    storageKey: (category?.prefix ?? `${engagement.id}/`) + randomUUID(), expiresAt: new Date(now.getTime() + SESSION_TTL_MS),
   } });
   return toUploadSession(session);
 }

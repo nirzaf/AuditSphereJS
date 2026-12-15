@@ -331,6 +331,10 @@ test('finance records partial and full fee milestone payments with a voucher for
       ...createRequest, reviewed: true, expectedRequestHash: draftPreview.requestHash,
     }))).value.engagementId;
     const review = `engagements/${engagementId}/activation-review`;
+    const internalTree = await db.engagementDirectory.findUniqueOrThrow({ where: { engagementId }, include: { categories: true } });
+    assert.equal(internalTree.categories.length, 5);
+    assert.equal(internalTree.decisionId, (await db.clientAcceptanceDecision.findFirstOrThrow({ where: { clientId, opportunityId } })).id);
+    assert.equal(await db.portalMembership.count({ where: { engagementId } }), 0);
     const readiness = `engagements/${engagementId}/onboarding-readiness`;
     await failure(await get(`engagements/${randomUUID()}/onboarding-readiness`), 403, 'scope.denied');
     const beforeAssignment = await ok(await get(readiness));
@@ -508,6 +512,8 @@ test('finance records partial and full fee milestone payments with a voucher for
     assert.equal(activationFirst.value.resultGeneration, '3');
     assert.deepEqual(await ok(await get(lookup + confirm.expectedRequestHash)), { found: true, receipt: activationFirst.value });
     await failure(await get(lookup + 'd'.repeat(64)), 409, 'idempotency.conflict');
+    assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'ENGAGEMENT_DIRECTORY_CREATED' } }), 1);
+    assert.equal(await db.engagementDirectoryCategory.count({ where: { engagementId } }), 5);
     const activeReport = await ok(await get(readiness));
     assert.deepEqual([activeReport.activation.status, activeReport.canActivate, activeReport.nextActions], ['ACTIVE', false, []]);
     const activated = await ok(await get(review));

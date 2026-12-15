@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { it, expect, mock } from 'bun:test';
 import { readFile } from 'node:fs/promises';
+import { ensureBucket } from '../packages/server/src/platform/storage.js';
 import { readConfiguration } from '../packages/server/src/platform/config.js';
 
 it('documents the selected Graph permission and excludes unapproved tenant-wide capabilities', async () => {
@@ -23,9 +24,11 @@ it('keeps Graph disabled in the local S3 mode and rejects that mode in productio
 
 it('does not acquire a Graph token when local nonproduction storage is selected', async () => {
   const requests: string[] = [];
+  const localRequests: string[] = [];
   const originalFetch = globalThis.fetch;
   const originalEnv = { ...process.env };
   const s3 = createServer((request, response) => {
+    localRequests.push(`${request.method} ${request.url?.split('?')[0]?.replace(/\/$/, '')}`);
     if (request.method === 'HEAD') { response.writeHead(404); response.end(); return; }
     if (request.method === 'PUT') { response.writeHead(200); response.end(); return; }
     response.writeHead(500); response.end();
@@ -43,9 +46,9 @@ it('does not acquire a Graph token when local nonproduction storage is selected'
       requests.push(String(input));
       throw new Error('unexpected outbound fetch');
     }) as typeof fetch;
-    const { ensureBucket } = await import('../packages/server/src/platform/storage.js');
     await ensureBucket();
     expect(requests).toEqual([]);
+    expect(localRequests).toEqual(['HEAD /policy-test', 'PUT /policy-test']);
   } finally {
     globalThis.fetch = originalFetch;
     for (const key of Object.keys(process.env)) if (!(key in originalEnv)) delete process.env[key];

@@ -1,3 +1,4 @@
+import { ensureEngagementDirectory } from './engagement-directory.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Engagement, EngagementActivation, Prisma } from '../../generated/prisma/client.js';
@@ -179,6 +180,8 @@ function commit(actor: Actor, id: string, request: z.infer<typeof confirmation> 
     const activatedAt = new Date();
     const { firmId, clientId } = e;
     const actorId = actor.userId;
+    // Reconcile pre-directory drafts only after all activation evidence has passed.
+    await ensureEngagementDirectory(tx, actorId, e, { decisionId: state.decision.id });
     const row = await tx.engagementActivation.create({ data: {
       id: randomUUID(), firmId, clientId, engagementId: id, actorId, actorGeneration: actor.generation,
       requestId, requestHash: expected, reviewBasis: state.reviewBasis, acceptanceDecisionId: state.decision.id,

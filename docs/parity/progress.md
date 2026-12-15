@@ -102,3 +102,8 @@ For the Linux check, WSL Docker ran `docker buildx build -f - --output type=cach
 - The [matrix](matrix.tsv) has 140 literal target HTTP candidates for 862 source operations, plus 108 Angular routes. Forty-four rows have scenario notes. A note may describe partial coverage or a limitation.
 - The [readiness handoff](../evidence/C07/handoff.md#wf-03--unobstructed-panel-and-portal-membership-follow-up) records two passing PostgreSQL integration scenarios and four matching Chromium image pairs. Both Angular builds used the same API. The readiness panel now distinguishes independent approvals, acceptance of verified letter terms, allocation, an active hold and the retained activation after a recall.
 - The client status checks an operational membership for the activated engagement. The provider recovery and unactivated sign-in scenario is still outstanding. The engagement workflow, progress and planning panels are still separate work. No hosted CI result, provider acceptance or readiness for production is inferred.
+
+## 2026-12-15 · Hosted verification on main
+
+- [2cca038](https://github.com/nirzaf/AuditSphereJS/actions/runs/49498477544) and [67d4b0a](https://github.com/nirzaf/AuditSphereJS/actions/runs/49498928581) each passed all ten jobs, including static checks, unit tests, all five integration shards, browser E2E, image build and non-production web asset publication. The earlier TypedSQL, dispatch assertion and image failures did not recur. Neither workflow deploys the application.
+- [T064](../evidence/T064/handoff.md) covers private directories on risk clearance. The matrix links draft creation and reviewed activation to this evidence. The outstanding work includes remote provider reconciliation, portal provisioning and reusable templates.

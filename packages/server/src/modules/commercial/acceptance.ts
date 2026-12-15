@@ -1,3 +1,4 @@
+import { ensureEngagementDirectory } from '../governance/public.js';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import type { z } from 'zod';
 import { db } from '../../platform/db.js';
@@ -138,6 +139,7 @@ export async function clearAcceptanceCase(actorId: string, engagementId: string,
       where: { engagementId },
       data: { status: 'CLEARED', clearedBy: actorId, clearedAt: new Date() },
     });
+    await ensureEngagementDirectory(tx, actorId, engagement, { clearanceId: clearance.id });
     await tx.auditEvent.create({ data: { engagementId, actorId, action: 'ACCEPTANCE_CASE_CLEARED', payload: { caseId: acceptanceCase.id, clearanceId: clearance.id, reviewVersion: acceptanceCase.reviewVersion } } });
     return { id: updated.id, status: updated.status, reviewVersion: updated.reviewVersion, clearanceId: clearance.id };
   });

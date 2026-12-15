@@ -32,7 +32,9 @@ function suite(path) {
   if (['/api/ui/leads/{id}', '/api/ui/leads/{id}/opportunities'].includes(path)) return 'opportunities';
 }
 // A dated scenario is narrower than a full endpoint contract. Avoid turning presence into a pass.
-function evidence(path) {
+function evidence(path, method) {
+  if (method === 'POST' && ['/api/ui/clients/{id}/engagement-creation', '/api/ui/engagements/{id}/activation-review'].includes(path))
+    return 'Partial - docs/evidence/C07/handoff.md and docs/evidence/T064/handoff.md';
   if (path === '/api/ui/engagements/{id}/onboarding-readiness') return 'Partial - docs/evidence/C07/handoff.md and apps/api/tests/engagement-letter-terms-ui.integration.ts';
   if (path === '/api/ui/engagements/{id}/activate') return 'Blocked activation only - docs/evidence/C07/handoff.md';
   if (path.startsWith('/api/ui/engagements/{id}/tb-intake')) return 'Parser and period review only - packages/server/tests/period-intake.test.ts';
@@ -47,7 +49,7 @@ let candidates = 0;
 for (const [method, path, area] of rows('operations')) {
   const handler = handlers.get(method + ' ' + normalize(path));
   if (handler) candidates++;
-  matrix.push(['HTTP', area, method, path, handler ?? '', handler ? (suite(path) ? `Review apps/api/tests/${suite(path)}-ui.integration.ts` : 'Review behavior') : 'No literal handler found', evidence(path)].join('\t'));
+  matrix.push(['HTTP', area, method, path, handler ?? '', handler ? (suite(path) ? `Review apps/api/tests/${suite(path)}-ui.integration.ts` : 'Review behavior') : 'No literal handler found', evidence(path, method)].join('\t'));
 }
 const routes = new Set([...read('apps/ui/src/app/app.routes.ts').matchAll(/\bpath:\s*'([^']*)'/g)].map(m => m[1]));
 for (const [path, title] of rows('routes')) {

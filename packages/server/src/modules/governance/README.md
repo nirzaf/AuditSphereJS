@@ -12,3 +12,9 @@ Critical invariants: scoped authorization re-checked inside write transactions, 
 Relevant tests: tests/lifecycle.integration.ts, tests/materiality.test.ts, tests/materiality-persistence.integration.ts, tests/risk.integration.ts (real PostgreSQL where state is involved).
 
 Functional source: docs/requirements/CURRENT.md (unchanged v2.1). Decision defaults: docs/decisions/register.json. Production evidence and task completion remain separate from this module scaffold.
+
+### Private engagement directories (T064)
+
+The commercial command checks the current Partner decision and period or the independent acceptance-case clearance. It invokes `ensureEngagementDirectory` through the governance facade inside the same transaction. Creation after a prior decision and activation of an older draft also check for a missing directory. The engagement ID identifies the immutable receipt. Its five category rows must be complete at commit. A retry preserves the original authority, provider, prefixes and single audit event.
+
+Only the local object store uses the logical category prefix for new uploads. Existing upload sessions keep their keys. The receipt records the initial Graph binding state for later recovery. It neither provisions remote folders nor grants a portal membership.

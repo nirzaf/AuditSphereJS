@@ -103,3 +103,9 @@ M365_ACCEPTANCE_ONEDRIVE_FOLDER_ID=<verified test folder>
 Supply the path using `M365_ACCEPTANCE_ENV_FILE`. The harness uses dotenv without overriding pre-existing process variables; run from a clean shell or remove conflicting M365 variables before selecting a tenant. Keep secrets and preauthenticated download URLs out of evidence and public build assets.
 
 The direct storage-adapter acceptance uses `bun --bun run test:m365:storage:live`. To exercise the actual PostgreSQL upload sweeper with Graph, run `bun --bun run test:m365:upload-cleanup:live`; it starts an ephemeral PostgreSQL 18.6 Testcontainers database and writes only unique synthetic files into the two designated acceptance folders. Both commands require the explicit nonproduction gate above; neither is part of CI. The sweeper acceptance records hashes and provider outcomes, never credentials or provider item IDs.
+
+## Engagement directory registration (2026-12-15)
+
+Partner risk acceptance records the private five-category taxonomy in PostgreSQL. With Graph selected, the initial state is `WAITING_FOR_BINDING` when no active evidence binding exists for that firm and client, or `PENDING_PROVIDER` when one does. Neither value confirms remote provisioning. The receipt is immutable. Do not use a category prefix as a Graph folder ID or a permission grant.
+
+The local PostgreSQL test exercised the missing binding without network traffic. No permission, tenant setting, repository binding or client grant was changed. Live folder creation and provider retry remain unverified.

@@ -1,3 +1,4 @@
+import { provisionAcceptedDirectory } from './accepted-directory.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
@@ -634,6 +635,13 @@ export async function recordDecisionLocked(tx: Prisma.TransactionClient, actor: 
   if (decision === 'Accepted') {
     // Acceptance records professional eligibility; it never demotes a client that is already accepted.
     if (prospect.commercialStatus === 'PROSPECT') await tx.client.update({ where: { id: clientId }, data: { commercialStatus: 'ACCEPTED' } });
+    const engagements = await tx.engagement.findMany({
+      where: { firmId: actor.firmId, clientId, serviceRoute, ...(engagementId ? { id: engagementId } : {}),
+        state: 'LEAD_INGESTION', directory: null },
+      select: { id: true, firmId: true, clientId: true, serviceRoute: true, periodStart: true, periodEnd: true },
+      orderBy: { id: 'asc' },
+    });
+    for (const target of engagements) await provisionAcceptedDirectory(tx, actor.userId, target, generation, id);
     const workspace = await tx.clientWorkspace.findFirst({ where: { firmId: actor.firmId, clientId, purpose: 'PRIMARY' }, select: { id: true } });
     if (!workspace) {
       await tx.clientWorkspace.create({

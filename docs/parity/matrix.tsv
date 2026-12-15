@@ -317,7 +317,7 @@ HTTP	api/ui/clients	POST	/api/ui/clients/{id}/contacts/{contactId}/maintenance	m
 HTTP	api/ui/clients	POST	/api/ui/clients/{id}/contacts/{contactId}/maintenance/preview	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/clients	GET	/api/ui/clients/{id}/contacts/{contactId}/maintenance/receipts/{requestId}	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/clients	GET	/api/ui/clients/{id}/engagement-creation	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/engagement-creation-ui.integration.ts	Partial - docs/evidence/C07/handoff.md
-HTTP	api/ui/clients	POST	/api/ui/clients/{id}/engagement-creation	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/engagement-creation-ui.integration.ts	Partial - docs/evidence/C07/handoff.md
+HTTP	api/ui/clients	POST	/api/ui/clients/{id}/engagement-creation	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/engagement-creation-ui.integration.ts	Partial - docs/evidence/C07/handoff.md and docs/evidence/T064/handoff.md
 HTTP	api/ui/clients	POST	/api/ui/clients/{id}/engagement-creation/preview	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/engagement-creation-ui.integration.ts	Partial - docs/evidence/C07/handoff.md
 HTTP	api/ui/clients	GET	/api/ui/clients/{id}/engagement-creation/receipts/{requestId}	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/engagement-creation-ui.integration.ts	Unverified
 HTTP	api/ui/clients	POST	/api/ui/clients/{id}/engagements		No literal handler found	Unverified
@@ -446,7 +446,7 @@ HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow/tasks/ma
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/activate	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Blocked activation only - docs/evidence/C07/handoff.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/activation-review	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial - docs/evidence/C07/handoff.md
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/activation-review	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial - docs/evidence/C07/handoff.md
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/activation-review	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial - docs/evidence/C07/handoff.md and docs/evidence/T064/handoff.md
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/activation-review/preview	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial - docs/evidence/C07/handoff.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/activation-review/receipts/{requestId}	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial - docs/evidence/C07/handoff.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/activity		No literal handler found	Unverified

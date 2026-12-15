@@ -1,3 +1,4 @@
+import { provisionAcceptedDirectory } from './accepted-directory.js';
 import { createHash } from 'node:crypto';
 import { db } from '../../platform/db.js';
 import { clientPreparationScope } from '../../platform/ui-scope.js';
@@ -198,6 +199,7 @@ export async function executeEngagementCreation(actor: StaffSessionActor, client
         name: `${serviceRoute} ${periodStart} to ${periodEnd}`, period: `${periodStart} to ${periodEnd}`, currency: 'QAR',
       },
     });
+    await provisionAcceptedDirectory(tx, actor.userId, engagement, guard[0]!.inputGeneration);
     const row = await tx.engagementCreation.create({
       data: {
         firmId: actor.firmId, clientId, engagementId: engagement.id, actorId: actor.userId, actorGeneration: actor.generation,
