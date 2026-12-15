@@ -51,6 +51,12 @@ try {
   await client.query('GRANT SELECT, INSERT ON "FirmEndOfServiceAccrual" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "FirmEndOfServiceTreatment" TO auditsphere_api');
   await client.query('GRANT UPDATE (status, "confirmedByUserId", "confirmedAt", "confirmationNote") ON "FirmEndOfServiceTreatment" TO auditsphere_api');
+  // Workflow templates (docs/parity D-P28): decisions are append-only; steps, dependencies and evidence declarations are
+  // replaced only while their revision is a draft, which the database guards enforce.
+  await client.query('GRANT SELECT, INSERT ON "WorkflowTemplate", "WorkflowTemplateRevision", "WorkflowTemplateDecision" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT, DELETE ON "WorkflowTemplateStep", "WorkflowTemplateDependency", "WorkflowTemplateEvidenceRequirement" TO auditsphere_api');
+  await client.query('GRANT UPDATE ("archivedAt", "archivedByUserId") ON "WorkflowTemplate" TO auditsphere_api');
+  await client.query('GRANT UPDATE (status, name, "serviceRoute", "industryKey", "contentDigest", "lastEditedByUserId", "updatedAt", "reviewedByUserId", "reviewedAt", "publishedByUserId", "publishedAt", revision) ON "WorkflowTemplateRevision" TO auditsphere_api');
   for (const grant of schedulerRoleGrants) await client.query(grant);
   await client.query('GRANT SELECT, INSERT ON "AuditEvent", "EngagementTransition" TO auditsphere_api');
   // API commands create durable operation intent in the same business transaction; workers

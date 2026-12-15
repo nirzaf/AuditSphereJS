@@ -133,6 +133,13 @@ export { exportFirmBooksTrialBalance, firmBooksTrialBalance, isTrialBalancePerio
 export type { FirmTrialBalanceCsvExport, FirmTrialBalanceView } from './modules/practice/firm-trial-balance.js';
 export { confirmEndOfServiceTreatment, createEndOfServiceAccrualDraft, endOfServiceWorkspace, recordEndOfServiceTreatment } from './modules/practice/firm-end-of-service.js';
 export type { EndOfServiceAccrualRequest, EndOfServiceTreatmentRequest } from './modules/practice/firm-end-of-service.js';
+export { WorkflowTemplatesUiController } from './modules/practice/workflow-templates-ui-controller.js';
+export {
+  archiveWorkflowTemplate, createWorkflowTemplateDraft, listWorkflowTemplates, normalizeWorkflowTemplate, publishWorkflowTemplate,
+  reviewWorkflowTemplate, updateWorkflowTemplateDraft, workflowTemplateDigest, workflowTemplateRevision,
+} from './modules/practice/workflow-templates.js';
+export type { WorkflowTemplateDraftRequest, WorkflowTemplateStepRequest } from './modules/practice/workflow-templates.js';
+export { workflowTemplateArchiveInput, workflowTemplateDecisionInput, workflowTemplateDraftInput } from './modules/practice/workflow-templates-input.js';
 export { expenseReviewInput, readExpenseForm } from './modules/practice/firm-books-input.js';
 export { approveFinanceProfile, approveInvoice, createFinanceProfileDraft, postInvoice, profileDraftBasis, readFinanceProfile, sendInvoice, submitInvoice } from './modules/practice/billing.js';
 export { WorkspaceUiController } from './modules/commercial/workspace-ui-controller.js';

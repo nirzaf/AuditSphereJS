@@ -4127,3 +4127,108 @@ model FinancialPackage {
   cashFlow Json
   createdAt DateTime @default(now()) @db.Timestamptz(6)
 }
+
+/// Practice workflow templates (source WorkflowTemplateService, migration 202612150039). The one-open and
+/// one-published partial unique indexes and the transition guards live in SQL only.
+model WorkflowTemplate {
+  id               String    @id @db.Uuid
+  firmId           String    @db.Uuid
+  createdByUserId  String    @db.Uuid
+  createdAt        DateTime  @db.Timestamptz(6)
+  archivedAt       DateTime? @db.Timestamptz(6)
+  archivedByUserId String?   @db.Uuid
+
+  @@unique([firmId, id], map: "WorkflowTemplate_firmId_id_key")
+  @@index([firmId, createdAt])
+}
+
+model WorkflowTemplateRevision {
+  id                 String    @id @db.Uuid
+  firmId             String    @db.Uuid
+  templateId         String    @db.Uuid
+  version            Int
+  name               String    @db.VarChar(160)
+  serviceRoute       String    @db.VarChar(50)
+  industryKey        String?   @db.VarChar(80)
+  status             String    @db.VarChar(24)
+  contentDigest      String    @db.VarChar(64)
+  createdByUserId    String    @db.Uuid
+  createdAt          DateTime  @db.Timestamptz(6)
+  lastEditedByUserId String    @db.Uuid
+  updatedAt          DateTime  @db.Timestamptz(6)
+  reviewedByUserId   String?   @db.Uuid
+  reviewedAt         DateTime? @db.Timestamptz(6)
+  publishedByUserId  String?   @db.Uuid
+  publishedAt        DateTime? @db.Timestamptz(6)
+  revision           BigInt
+
+  @@unique([firmId, id], map: "WorkflowTemplateRevision_firmId_id_key")
+  @@unique([firmId, templateId, id], map: "WorkflowTemplateRevision_firmId_templateId_id_key")
+  @@unique([firmId, templateId, version], map: "WorkflowTemplateRevision_firmId_templateId_version_key")
+  @@index([firmId, templateId, status])
+}
+
+model WorkflowTemplateStep {
+  id                     String  @id @db.Uuid
+  firmId                 String  @db.Uuid
+  templateRevisionId     String  @db.Uuid
+  stableKey              String  @db.VarChar(80)
+  phase                  String  @db.VarChar(40)
+  taskGroupName          String? @db.VarChar(120)
+  title                  String  @db.VarChar(200)
+  instructions           String  @db.VarChar(4000)
+  suggestedStaffingLevel String? @db.VarChar(40)
+  estimatedEffortMinutes Int?
+  dueDateOffsetDays      Int?
+  pbcRequestReference    String? @db.VarChar(120)
+  requiredTask           Boolean
+  applicabilityCondition String? @db.VarChar(500)
+  sortOrder              Int
+  pbcObjective           String? @db.VarChar(2000)
+  pbcEntityScope         String? @db.VarChar(500)
+  pbcArea                String? @db.VarChar(200)
+  pbcRequestedFormat     String? @db.VarChar(200)
+  pbcControlTotals       String? @db.VarChar(2000)
+  pbcConfidentiality     String? @db.VarChar(100)
+  pbcAcceptanceCriteria  String? @db.VarChar(4000)
+
+  @@unique([firmId, templateRevisionId, id], map: "WorkflowTemplateStep_firmId_templateRevisionId_id_key")
+  @@unique([firmId, templateRevisionId, stableKey], map: "WorkflowTemplateStep_firmId_templateRevisionId_stableKey_key")
+  @@index([firmId, templateRevisionId, sortOrder])
+}
+
+model WorkflowTemplateEvidenceRequirement {
+  id                 String @id @db.Uuid
+  firmId             String @db.Uuid
+  templateRevisionId String @db.Uuid
+  templateStepId     String @db.Uuid
+  requirementKey     String @db.VarChar(80)
+  kind               String @db.VarChar(40)
+
+  @@unique([firmId, templateRevisionId, templateStepId, requirementKey], map: "WorkflowTemplateEvidenceRequirement_step_key")
+}
+
+model WorkflowTemplateDependency {
+  id                 String @id @db.Uuid
+  firmId             String @db.Uuid
+  templateRevisionId String @db.Uuid
+  predecessorStepId  String @db.Uuid
+  successorStepId    String @db.Uuid
+  dependencyType     String @db.VarChar(40)
+
+  @@unique([firmId, templateRevisionId, predecessorStepId, successorStepId], map: "WorkflowTemplateDependency_edge_key")
+}
+
+model WorkflowTemplateDecision {
+  id                 String   @id @db.Uuid
+  firmId             String   @db.Uuid
+  templateId         String   @db.Uuid
+  templateRevisionId String?  @db.Uuid
+  kind               String   @db.VarChar(24)
+  contentDigest      String   @db.VarChar(64)
+  rationale          String   @db.VarChar(1000)
+  actorUserId        String   @db.Uuid
+  occurredAt         DateTime @db.Timestamptz(6)
+
+  @@index([firmId, templateId, occurredAt])
+}

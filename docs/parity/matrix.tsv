@@ -773,12 +773,12 @@ HTTP	api/ui/practice	POST	/api/ui/practice/time/entries/{id}/return		No literal 
 HTTP	api/ui/practice	POST	/api/ui/practice/time/entries/{id}/submit		No literal handler found	Unverified
 HTTP	api/ui/practice	POST	/api/ui/practice/time/tasks		No literal handler found	Unverified
 HTTP	api/ui/practice	GET	/api/ui/practice/workflow-templates		No literal handler found	Unverified
-HTTP	api/ui/practice	POST	/api/ui/practice/workflow-templates/{templateId}/archive		No literal handler found	Unverified
-HTTP	api/ui/practice	GET	/api/ui/practice/workflow-templates/{templateId}/revisions/{revisionId}		No literal handler found	Unverified
-HTTP	api/ui/practice	POST	/api/ui/practice/workflow-templates/{templateId}/revisions/{revisionId}/edit		No literal handler found	Unverified
-HTTP	api/ui/practice	POST	/api/ui/practice/workflow-templates/{templateId}/revisions/{revisionId}/publish		No literal handler found	Unverified
-HTTP	api/ui/practice	POST	/api/ui/practice/workflow-templates/{templateId}/revisions/{revisionId}/review		No literal handler found	Unverified
-HTTP	api/ui/practice	POST	/api/ui/practice/workflow-templates/drafts		No literal handler found	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/workflow-templates/{templateId}/archive	modules/practice/workflow-templates-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/practice	GET	/api/ui/practice/workflow-templates/{templateId}/revisions/{revisionId}	modules/practice/workflow-templates-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/workflow-templates/{templateId}/revisions/{revisionId}/edit	modules/practice/workflow-templates-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/workflow-templates/{templateId}/revisions/{revisionId}/publish	modules/practice/workflow-templates-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/workflow-templates/{templateId}/revisions/{revisionId}/review	modules/practice/workflow-templates-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/workflow-templates/drafts	modules/practice/workflow-templates-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/procedure-results	POST	/api/ui/procedure-results/{id}/review		No literal handler found	Unverified
 HTTP	api/ui/procedures	POST	/api/ui/procedures/{id}/applicability		No literal handler found	Unverified
 HTTP	api/ui/procedures	POST	/api/ui/procedures/{id}/commands/actions		No literal handler found	Unverified
