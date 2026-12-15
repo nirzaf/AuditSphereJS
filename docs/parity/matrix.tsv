@@ -648,7 +648,7 @@ HTTP	api/ui/finance	POST	/api/ui/finance/profile/{id}/approve	modules/practice/f
 HTTP	api/ui/finance	POST	/api/ui/finance/receipts/{id}/allocations	modules/practice/finance-ui-controller.ts	Review apps/api/tests/billing-fee-invoices-ui.integration.ts	Partial - docs/evidence/C07/handoff.md
 HTTP	api/ui/finance	GET	/api/ui/finance/receivables-aging	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/finance	POST	/api/ui/finance/receivables-aging/export	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/finance	GET	/api/ui/finance/unbilled-time		No literal handler found	Unverified
+HTTP	api/ui/finance	GET	/api/ui/finance/unbilled-time	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/findings	POST	/api/ui/findings/{findingId}/commands/actions		No literal handler found	Unverified
 HTTP	api/ui/findings	POST	/api/ui/findings/{findingId}/commands/preview		No literal handler found	Unverified
 HTTP	api/ui/findings	GET	/api/ui/findings/{findingId}/commands/receipts/{requestId}		No literal handler found	Unverified
