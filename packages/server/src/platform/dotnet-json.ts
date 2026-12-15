@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 /** System.Text.Json's default encoder: ASCII only, with HTML-sensitive characters escaped. */
 export function jsonText(value: string): string {
   let out = '"';
@@ -14,4 +16,10 @@ export function jsonText(value: string): string {
     } else out += ch;
   }
   return out + '"';
+}
+
+/** Ordered source projections containing strings, nulls, booleans and safe integer revisions. */
+export function dotnetJsonHash(value: unknown) {
+  const json = JSON.stringify(value).replace(/"(?:[^"\\]|\\.)*"/g, token => jsonText(JSON.parse(token)));
+  return createHash('sha256').update(json).digest('hex');
 }

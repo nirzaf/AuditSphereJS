@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { dotnetJsonHash } from '../../platform/dotnet-json.js';
 import { z } from 'zod';
 import type { AdjustmentPlan, AdjustedSnapshot, Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
@@ -110,11 +110,10 @@ export async function planContext(tx: Tx, actor: Actor, id: string) {
   const blockers = stateBlocker ? [stateBlocker] : [];
   if (blockedCount) blockers.push('Resolve blocked membership and create a replacement plan after a changed reflection decision.');
   // Match System.Text.Json's default escaping and property order in AdjustmentEligibilityQuery.
-  const canonical = JSON.stringify(journals.map(j => ({
+  const membershipDigest = dotnetJsonHash(journals.map(j => ({
     JournalNumber: j.journalNumber, JournalRevision: j.journalRevision, Layer: j.layer, TechnicalStatus: j.technicalStatus,
     PlannedReflectionState: j.plannedReflectionState, ReflectionState: j.reflectionState, Classification: j.classification, ReasonCode: j.reasonCode,
-  }))).replace(/\\"|[<>&'+`\u007f-\uffff]/g, c => '\\u' + c.charCodeAt(c.length - 1).toString(16).toUpperCase().padStart(4, '0'));
-  const membershipDigest = createHash('sha256').update(canonical).digest('hex');
+  })));
   const final = plan.snapshot;
   const reviewBasis = digest({ source: value.reviewBasis, plan: plan.requestHash, id, journals, membershipDigest, final: final?.id });
   const { clientId, engagementId, periodId, periodCode, periodStart, periodEnd, bookId, bookCode, currency, basis } = value;
