@@ -219,7 +219,7 @@ jobs:
         run: scripts/ci-background.sh start infra bun --bun run infra:up
       - name: Start the pinned Chromium install in the background
         if: contains(matrix.shard.files, 'pdf-renderer.integration.ts')
-        run: scripts/ci-background.sh start browser bun --bun run playwright install --with-deps chromium
+        run: scripts/ci-background.sh start browser bun --bun run playwright install --with-deps --only-shell chromium
       - run: bun --bun run build:server
       - name: Wait for local infrastructure
         run: scripts/ci-background.sh wait infra 300
@@ -261,7 +261,7 @@ jobs:
       - name: Start local infrastructure in the background
         run: scripts/ci-background.sh start infra bun --bun run infra:up
       - name: Start the pinned Chromium install in the background
-        run: scripts/ci-background.sh start browser bun --bun run playwright install --with-deps chromium
+        run: scripts/ci-background.sh start browser bun --bun run playwright install --with-deps --only-shell chromium
       - run: bun --bun run build:server
       - name: Wait for local infrastructure
         run: scripts/ci-background.sh wait infra 300
@@ -314,7 +314,7 @@ jobs:
       - name: Start local infrastructure in the background
         run: scripts/ci-background.sh start infra bun --bun run infra:up
       - name: Start the pinned Chromium install in the background
-        run: scripts/ci-background.sh start browser bun --bun run playwright install --with-deps chromium
+        run: scripts/ci-background.sh start browser bun --bun run playwright install --with-deps --only-shell chromium
       # Warms the local BuildKit cache, so the build:linux step inside T035 below reuses every
       # layer instead of building the image on the critical path. T035 still runs in full.
       - name: Start the compatibility image build in the background

@@ -159,7 +159,7 @@
       "@modelcontextprotocol/server": "2.3.0",
     },
     "@eslint/config-array": {
-      "minimatch": "11.0.8",
+      "minimatch": "11.0.13",
     },
     "@fastify/ajv-compiler": {
       "fast-uri": "4.2.3",
@@ -171,7 +171,7 @@
       "glob": "14.0.6",
     },
     "@nestjs/cli": {
-      "minimatch": "11.0.8",
+      "minimatch": "11.0.13",
     },
     "@nestjs/platform-fastify@12.1.2": {
       "fastify": "5.12.6",
@@ -184,7 +184,7 @@
       "effect": "3.22.1",
     },
     "@typescript-eslint/typescript-estree": {
-      "minimatch": "11.0.8",
+      "minimatch": "11.0.13",
     },
     "ajv": {
       "fast-uri": "3.1.9",
@@ -209,7 +209,7 @@
     },
     "eslint": {
       "cross-spawn": "7.1.1",
-      "minimatch": "11.0.8",
+      "minimatch": "11.0.13",
     },
     "exceljs": {
       "unzipper": "0.12.5",
@@ -222,7 +222,7 @@
       "cross-spawn": "7.1.1",
     },
     "glob@14.0.6": {
-      "minimatch": "11.0.8",
+      "minimatch": "11.0.13",
     },
     "jsdom": {
       "undici": "8.12.2",
@@ -1740,7 +1740,7 @@
 
     "mimic-function": ["mimic-function@5.0.1", "", {}, "sha512-VP79XUPxV2CigYP3jWwAUFSku2aKqBH7uTAapFWCBqutsbmDo96KY5o8uh6U+/YSIn5OxJnXp73beVkpqMIGhA=="],
 
-    "minimatch": ["minimatch@11.0.8", "", { "dependencies": { "@isaacs/nonrecursive-glob-match": "1.1.0", "brace-expansion": "5.0.12" } }, "sha512-nFQuYSTVrGvysVBps5Ih+0BdnYFN/Cj3C816r6+p7yK+FHrVLGE4O4N9AFwykrlNlvM2HYt+Rad1Uiro6h88Ig=="],
+    "minimatch": ["minimatch@11.0.13", "", { "dependencies": { "@isaacs/nonrecursive-glob-match": "^1.1.0", "brace-expansion": "^5.0.12" } }, "sha512-TWcAlkmh2ownNpGJH476QHAIPg4OOf/tp1RsGS6xsvdc9xmrhRvImOZamqTrcW6z22e/DAuMnGwGPS0loIE88w=="],
 
     "minimist": ["minimist@1.2.8", "", {}, "sha512-2yyAR8qBkN3YuheJanUpWC5U3bb5osDywNB8RzDVlDwDHbocAJveqqj1u8+SVD7jkWT4yvsHCpWqqWqAxb0zCA=="],
 

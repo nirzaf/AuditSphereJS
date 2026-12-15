@@ -16,6 +16,7 @@ Wall clock is from run start to the last job's completion on GitHub-hosted `ubun
 | 2026-12-15 | 49574518375 | 6a871f6 | Production image dependencies, extracted browser bundle, seven integration shards | 3m15s | 2m53s (image) | Image waited 11s for Chromium. All 101 suites assigned once |
 | 2026-12-15 | 49575285288 | 092a3b1 | Same optimization with reminder rules | 4m00s | 3m39s (image) | 102 integration files. See [step timings](evidence/T016/bun-hosted-20261215.md) |
 | 2026-12-15 | 49576872634 | b7e39d7 | Strict TypeScript and full affected Angular UI tests | 4m50s | 4m22s (unit) | 102 integration suites. 2,290 additional UI tests made the unit job the slowest |
+| 2026-12-15 | 49579219820 | 54af7f8 | Three read-only Angular UI shards | 3m19s | 2m56s (image) | UI jobs took 82, 97 and 79 s. All 15 jobs passed. |
 
 ## Bun optimization measurements, 2026-12-15
 
@@ -41,11 +42,15 @@ The [hosted stage ledger](evidence/T016/bun-hosted-20261215.md) lists every job 
 | Liveness p50 / p95 / p99 | 0.329 / 1.323 / 1.772 ms | 0.260 / 1.168 / 1.793 ms |
 | BullMQ round trip p50 / p95 / p99 | 0.549 / 1.221 / 2.824 ms | 0.494 / 0.753 / 0.962 ms |
 
-Hosted columns compare c7b03d8 to b7e39d7. The baseline typecheck step also repeated the server build. The earlier 5e2cec9 run took 244 seconds. The 400 to 195 second drop after the first change exceeded 50% once, driven in part by a 264 to 11 second drop in waiting for Chromium. Adding 2,290 UI tests then made the unit job the slowest at 262 seconds. The eight-minute full target held across these runs. The three-minute PR and sustained 50% targets remain unproven.
+Hosted columns compare c7b03d8 to b7e39d7. The baseline typecheck step also repeated the server build. The earlier 5e2cec9 run took 244 seconds. The 400 to 195 second drop after the first change exceeded 50% once, driven in part by a 264 to 11 second drop in waiting for Chromium. Adding 2,290 UI tests then made the unit job the slowest at 262 seconds. Partitioning the same UI suite brought the full run to 199 seconds, with a 176-second longest job. That is 50.25% faster than the slow 400-second run and 18.4% faster than the 244-second run. The eight-minute full target held across these runs. The three-minute PR and sustained 50% targets remain unproven.
 
 The first local image and runtime sample used 5e2cec9, the final sample used the b7e39d7 tree. The fresh install comparison used c7b03d8 and the converted tooling before the reminder-rule update. These are observations on macOS arm64 under variable load. An interleaved local build and test comparison was inconclusive. A repeat of the original NestJS shell hook timed out at five seconds during concurrent container and browser tests. All three original shell tests passed on isolated rerun in 1.31 s. The two incoming workflow features, cache warmth, image downloads and overlapping local tests confound comparisons. RSS and API p99 rose slightly. No application hot path was changed and these data establish no causal runtime improvement.
 
 Reproduce with Bun 1.4.5, synthetic loopback services, a migrated local database, provisioned roles, a compiled server and a POSIX host with ps. Run bun --bun run benchmark:runtime from the root. Each of three API processes serves ten warmups and 160 successful health requests at concurrency four. Report the median of the three per-process measurements and nearest-rank percentiles. The BullMQ probe waits for the result of each synthetic addition in a dedicated random queue, discarding five warmups and timing 100 jobs. This does not measure authenticated financial queries, production imports or document rendering.
+
+### Additional native API probes
+
+Three sets of 60 SHA-256 hashes of the 1,107,557-byte v1 workbook took 22, 23 and 23 ms with createHash and 22, 23 and 22 ms with Bun.CryptoHasher. Each digest matched. Warm readFileSync and Bun.file().bytes() took 8/6/5 and 8/8/5 ms respectively for 60 reads per set. No consistent advantage justified a change to document integrity or storage paths. Bun.Glob improved median discovery time over 500 scans from 108 to 93 ms for the same 52 initial unit files. Integration isolation remains one process per suite.
 
 ### Compatibility decisions
 

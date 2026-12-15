@@ -106,7 +106,7 @@
       "@modelcontextprotocol/server": "2.3.0"
     },
     "@eslint/config-array": {
-      "minimatch": "11.0.8"
+      "minimatch": "11.0.13"
     },
     "@fastify/ajv-compiler": {
       "fast-uri": "4.2.3"
@@ -121,14 +121,14 @@
       "fastify": "5.12.6"
     },
     "@nestjs/cli": {
-      "minimatch": "11.0.8"
+      "minimatch": "11.0.13"
     },
     "@prisma/config@7.10.0": {
       "deepmerge-ts": "8.0.2",
       "effect": "3.22.1"
     },
     "@typescript-eslint/typescript-estree": {
-      "minimatch": "11.0.8"
+      "minimatch": "11.0.13"
     },
     "ajv": {
       "fast-uri": "3.1.9"
@@ -153,7 +153,7 @@
     },
     "eslint": {
       "cross-spawn": "7.1.1",
-      "minimatch": "11.0.8"
+      "minimatch": "11.0.13"
     },
     "exceljs": {
       "unzipper": "0.12.5",
@@ -166,7 +166,7 @@
       "cross-spawn": "7.1.1"
     },
     "glob@14.0.6": {
-      "minimatch": "11.0.8"
+      "minimatch": "11.0.13"
     },
     "jsdom": {
       "undici": "8.12.2"
