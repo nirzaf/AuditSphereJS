@@ -997,5 +997,21 @@ if (process.env['PLANNING_FIXTURE']) test('Select the reviewed audit planning co
       }
       expect(images[0].equals(images[1])).toBe(true);
     }
+    for (const page of pages) {
+      await page.locator('select[name="option"]').selectOption('TOTAL_ASSETS|');
+      await page.getByLabel('Rationale for the benchmark').fill('Assets for reporting context');
+      await page.getByRole('button', { name: 'Preview materiality calculation' }).click();
+      const preview = page.getByRole('region', { name: 'Exact planning preview' });
+      await expect(preview).toContainText('100000000000.000000 QAR');
+      await expect(preview).toContainText(mapping);
+      await expect(preview.getByRole('button', { name: 'Confirm reviewed planning action' })).toBeDisabled();
+    }
+    const target = pages[1]!;
+    const review = target.getByRole('region', { name: 'Exact planning preview' });
+    await review.getByRole('checkbox').check();
+    await review.getByRole('button', { name: 'Confirm reviewed planning action' }).click();
+    await expect(target.getByRole('region', { name: 'Verified planning receipt' })).toContainText('CALCULATE_MATERIALITY');
+    await target.reload();
+    await expect(target.locator('body')).toContainText('Assets for reporting context');
   } finally { await context.close(); }
 });

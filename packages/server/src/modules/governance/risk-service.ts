@@ -55,19 +55,28 @@ export async function assessRiskBand(actorId: string, engagementId: string, risk
     const risk = await tx.riskItem.findFirst({ where: { id: riskId, engagementId } });
     if (!risk) throw new NotFoundException('Risk not found');
     // The colour is taken from the approved materiality and the published balance it was calculated from. A stale or invalidated materiality is refused, never reused.
-    const { assessment: materiality, publication: latestPublication, ready } = await planningBasis(tx, engagementId);
+    const { assessment: materiality, publication: latestPublication, periodSource, ready } = await planningBasis(tx, engagementId);
     if (!materiality || materiality.status !== 'APPROVED') throw new ConflictException('Approve materiality before assessing risk colours');
     if (materiality.invalidation) throw new ConflictException('The approved materiality is invalidated; recalculate and approve it first');
-    if (!latestPublication || !ready) throw new ConflictException('The approved materiality is stale; recalculate and approve it against the current balances');
-    const row = await tx.publishedBalanceRow.findUnique({ where: { publicationId_code: { publicationId: latestPublication.id, code: body.accountCode } } });
-    if (!row) throw new NotFoundException('Account is not in the published trial balance');
-    const balance = Decimal6.from(row.current.toFixed(6));
+    if (!ready) throw new ConflictException('The approved materiality is stale; recalculate and approve it against the current balances');
+    let balance: Decimal6;
+    if (periodSource) {
+      // Sum every allocation, including the final residual, for this exact source account.
+      const parts = periodSource.lines.filter(l => l.sourceAccountCode === body.accountCode);
+      if (!parts.length) throw new NotFoundException('Account is not in the approved reporting context');
+      balance = Decimal6.sum(parts.map(p => Decimal6.from(p.amount)));
+    } else {
+      if (!latestPublication) throw new ConflictException('The published balance is unavailable');
+      const row = await tx.publishedBalanceRow.findUnique({ where: { publicationId_code: { publicationId: latestPublication.id, code: body.accountCode } } });
+      if (!row) throw new NotFoundException('Account is not in the published trial balance');
+      balance = Decimal6.from(row.current.toFixed(6));
+    }
     const tolerableError = Decimal6.from(materiality.tolerableError.toFixed(6));
     const planningMateriality = Decimal6.from(materiality.planningMateriality.toFixed(6));
     const band = riskBand({ balance, tolerableError, planningMateriality }, body.significant, body.fraudRisk);
     const figures = { absoluteBalance: balance.abs().toFixed(6), tolerableError: tolerableError.toFixed(6), planningMateriality: planningMateriality.toFixed(6) };
     const assessment = await tx.riskBandAssessment.create({ data: { riskId, accountCode: body.accountCode, ...figures, materialityAssessmentId: materiality.id, significant: body.significant, fraudRisk: body.fraudRisk, band, ruleVersion: riskBandRuleVersion, assessedBy: actorId } });
-    await tx.auditEvent.create({ data: { engagementId, actorId, action: 'RISK_BAND_ASSESSED', payload: { riskId, assessmentId: assessment.id, band, ruleVersion: riskBandRuleVersion, accountCode: body.accountCode, materialityAssessmentId: materiality.id, publicationId: latestPublication.id } } });
+    await tx.auditEvent.create({ data: { engagementId, actorId, action: 'RISK_BAND_ASSESSED', payload: { riskId, assessmentId: assessment.id, band, ruleVersion: riskBandRuleVersion, accountCode: body.accountCode, materialityAssessmentId: materiality.id, publicationId: materiality.publicationId, periodMappingId: materiality.periodMappingId } } });
     return { assessmentId: assessment.id, riskId, band, accountCode: body.accountCode, ...figures, significant: body.significant, fraudRisk: body.fraudRisk, requiresPartnerClearance: band === 'RED', cleared: false, ruleVersion: riskBandRuleVersion };
   });
 }

@@ -7,29 +7,14 @@ import { UiError } from '../../platform/ui-errors.js';
 import { runUnitOfWork, type TransactionClient as Tx } from '../../platform/unit-of-work.js';
 import { planningPapers, planningSources } from '../fieldwork/public.js';
 import { planningStaff } from '../practice/public.js';
-import { deriveBenchmark, evaluatePracticalRounding, materialityBenchmarks, planningPolicy, riskBandRuleVersion, riskRoute } from './materiality.js';
+import { evaluatePracticalRounding, planningPolicy, riskBandRuleVersion, riskRoute } from './materiality.js';
+import { sourceView } from './period-materiality.js';
 import { planningBasis } from './planning-basis.js';
 import { authorized, detail, lock } from './planning-commands.js';
 
 const selection = z.strictObject({ mappingId: z.uuid().toLowerCase().optional() });
-const labels = {
-  REVENUE: 'Revenue (income section)',
-  PROFIT_BEFORE_TAX: 'Profit before tax (mapped balances, excluding tax; no normalization applied)',
-  TOTAL_ASSETS: 'Total assets', NET_ASSETS: 'Equity / net assets (assets less liabilities)',
-};
 const denied = () => new UiError(403, 'scope.denied', 'Access denied.');
 const overflow = () => new UiError(400, 'gate.blocked', 'The plan exceeds its review limit.');
-
-function sourceView(selected: Awaited<ReturnType<typeof planningSources>>['selected']) {
-  if (!selected) return null;
-  const { mappingId, ...metadata } = selected.context;
-  const lines = selected.lines.map(l => ({ ...l, amount: Decimal6.from(l.amount) }));
-  const options = materialityBenchmarks.map(kind => {
-    const derived = deriveBenchmark(kind, lines);
-    return { kind, destinationCode: null, label: labels[kind], amount: derived?.amount.toFixed(6) ?? null, lineCount: derived?.lineCount ?? 0 };
-  });
-  return { ...metadata, mappingVersionId: mappingId, options };
-}
 
 async function peopleAndRisks(tx: Tx, scope: Scope, approvedId?: string) {
   const members = await tx.membership.findMany({ where: { ...scope, role: { not: 'BILLING' }, user: { active: true } },
@@ -72,8 +57,7 @@ function calculation(m: NonNullable<Awaited<ReturnType<typeof detail>>>, row: No
     : m.state === 'APPROVED' ? 'Approved and bound to the current mapping and trial balance.' : 'Awaiting independent Engagement Partner materiality approval.';
   return { assessmentId: m.assessmentId, state: m.state, route, benchmarkKind: m.benchmarkKind, destinationCode: m.destinationCode,
     benchmarkAmount: m.benchmarkAmount, currency: m.currency, sourceLineCount: row.sourceLineCount,
-    // Native publications predate the reporting-period mapping catalogue. Never claim a matching period mapping.
-    mappingVersionNumber: null, mappingVersionId: null, datasetId: m.datasetId, datasetDigest: m.datasetDigest,
+    mappingVersionNumber: row.mappingVersion, mappingVersionId: row.periodMappingId, datasetId: m.datasetId, datasetDigest: m.datasetDigest,
     ratePercent: m.ratePercent, performancePercent: m.performancePercent, trivialPercent: m.trivialPercent,
     planningMateriality: m.planningMateriality, tolerableError: m.tolerableError, sadThreshold: m.sadThreshold, policyVersion: m.policyVersion,
     rounding: !adjustment ? null : { decidedAt: row.calculatedAt.toISOString(), decidedByUserId: m.roundedByUserId,
@@ -109,12 +93,14 @@ export function auditPlan(actor: StaffSessionActor, id: string, raw: unknown) {
       !['PORTAL_ACTIVE_PLANNING','FIELDWORK_EXECUTION'].includes(engagement.state) ||
       !!await tx.engagementHold.count({ where: { ...scope, releasedAt: null } });
     const isPartner = await authorized(tx, actor, scope, 'APPROVE_MATERIALITY');
-    const editable = !professionalWorkBlocked && m?.state === 'DRAFT' && !contexts.length;
+    const matching = basis.assessment?.periodMappingId ? selected?.context.mappingId === basis.assessment.periodMappingId : !contexts.length;
+    const editable = !professionalWorkBlocked && m?.state === 'DRAFT' && matching;
+    const canCalculateMateriality = !!selected && !professionalWorkBlocked && await authorized(tx, actor, scope, 'CALCULATE_MATERIALITY');
     const canApproveMateriality = editable && isPartner && m.preparedByUserId !== actor.userId && m.roundedByUserId !== actor.userId;
     const canApplyPracticalRounding = editable && await authorized(tx, actor, scope, 'ROUND_MATERIALITY');
     const canAssignOwners = !professionalWorkBlocked && await planningCapability(tx, actor.userId, 'RISK_MANAGE', scope);
     await check();
-    return { engagementId: id, limitedPlanning: true, professionalWorkBlocked, materiality, canApproveMateriality, canApplyPracticalRounding,
+    return { engagementId: id, limitedPlanning: true, canCalculateMateriality, professionalWorkBlocked, materiality, canApproveMateriality, canApplyPracticalRounding,
       ...register, workpapers, materialitySource, materialityContexts: contexts, latestCalculation,
       materialitySourceMessage: selected ? null : 'Select one approved mapping over a sealed balanced trial balance.',
       ...planningPolicy(), riskRuleVersion: riskBandRuleVersion, canAssignOwners, isPartner,

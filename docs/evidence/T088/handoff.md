@@ -73,3 +73,7 @@ Bun 1.4.5 on macOS arm64 and isolated PostgreSQL 18.6. The initial SQL helper de
 ## 2026-12-16 · Staff planning read
 
 [Plan evidence and rollback](../T086/handoff.md) covers scoped grants, effective approval, rounded thresholds, current red clearance and owner, suspension after a replacement draft, and exact reporting-context selection. Task recipes T086, T087 and T088 passed. Independent source acceptance remains open.
+
+### 2026-12-16 · C16 planning
+
+See [the reviewed-period evidence](../T086/handoff.md#2026-12-16--c16-reviewed-reporting-period) for exact benchmark, rounding, approval, stale routing, restore and browser results. Fieldwork still requires a finalized trial balance. Independent .NET workflow and release acceptance remain open.

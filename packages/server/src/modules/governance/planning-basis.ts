@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import type { MaterialityAssessment, Prisma } from '../../generated/prisma/client.js';
 
+import { planningSources } from '../fieldwork/public.js';
+import { periodHash, sourceView } from './period-materiality.js';
 import { calculateMaterialitySchema } from '@auditsphere/contracts';
 import { Decimal6 } from '../../platform/decimal6.js';
 import { evaluatePracticalRounding, calculateMateriality, materialityInputHash, materialityPolicyVersion, roundingPolicyMessage, validateMateriality } from './materiality.js';
@@ -26,7 +28,7 @@ function matchesPolicy(saved: MaterialityAssessment, datasetDigest: string) {
       roundingPolicyMessage(Decimal6.percentOf(benchmarkAmount, ratePercent), planningMateriality)) return false;
   const figures = calculateMateriality(benchmarkAmount, saved.sourceLineCount, ratePercent, performancePercent, trivialPercent, planningMateriality);
   if (!saved.rawPlanningMateriality.equals(figures.rawPlanningMateriality.toFixed(6))) return false;
-  const baseHash = materialityInputHash({ mappingVersionId: saved.taxonomyVersionId, datasetDigest, kind,
+  const baseHash = saved.periodMappingId ? periodHash(saved) : materialityInputHash({ mappingVersionId: saved.taxonomyVersionId, datasetDigest, kind,
       benchmarkAmount, normalization, rawPlanningMateriality: figures.rawPlanningMateriality, planningMateriality,
       ratePercent, performancePercent, trivialPercent });
   if (!saved.roundedFromId) return saved.inputHash === baseHash &&
@@ -74,6 +76,20 @@ export async function planningBasis(tx: Prisma.TransactionClient, engagementId: 
   const independent = assessment?.status === 'APPROVED' && !!assessment.approvedAt && !!assessment.approvedBy &&
     assessment.approvedBy !== assessment.calculatedBy && assessment.approvedBy !== assessment.roundedBy && !assessment.invalidation &&
     await hasMaterialityGrantAt(tx, assessment, assessment.approvedBy, assessment.approvedAt, 'MATERIALITY_APPROVE');
+  if (assessment?.periodMappingId) {
+    const { firmId, clientId, explicitContext, periodMappingId, calculatedBy } = assessment;
+    const { selected } = await planningSources(tx, { firmId, clientId, engagementId }, calculatedBy,
+      explicitContext ? periodMappingId : undefined, 'replay');
+    const source = sourceView(selected);
+    const option = source?.options.find(o => o.kind === assessment.benchmarkKind);
+    const policyCurrent = matchesPolicy(assessment, assessment.datasetDigest!);
+    const current = policyCurrent && !!source && source.mappingVersionId === periodMappingId &&
+      source.mappingVersion === assessment.mappingVersion && source.datasetId === assessment.datasetId &&
+      source.datasetDigest === assessment.datasetDigest && source.currency === assessment.currency &&
+      selected?.taxonomyId === assessment.taxonomyVersionId && option?.lineCount === assessment.sourceLineCount &&
+      option.amount === assessment.benchmarkAmount.toFixed(6);
+    return { assessment, publication: null, periodSource: current ? selected : null, independent, policyCurrent, current, ready: independent && current };
+  }
   const matched = !!assessment && !!publication && publication.id === assessment.publicationId &&
     publication.sourceImport.status === 'FINALIZED' && publication.currency === assessment.currency &&
     mapping?.importId === publication.importId && mapping.taxonomyVersionId === assessment.taxonomyVersionId &&
@@ -82,5 +98,5 @@ export async function planningBasis(tx: Prisma.TransactionClient, engagementId: 
     _count: true, _sum: { current: true } }) : null;
   const policyCurrent = !!assessment && !!publication && matchesPolicy(assessment, publication.digest);
   const current = policyCurrent && !!publication && !!totals && totals._count === publication.rowCount && totals._sum.current?.isZero() === true;
-  return { assessment, publication, independent, policyCurrent, current, ready: independent && current };
+  return { assessment, publication, periodSource: null, independent, policyCurrent, current, ready: independent && current };
 }

@@ -181,13 +181,11 @@ interface WorkpaperContext { engagementId: string; generation: number; actorKey:
             <label>SAD % of PM <input name="sad" inputmode="decimal" [(ngModel)]="calc.trivial" /></label>
           </div>
           @if (range(p); as r) { <p><small>Policy range for this benchmark: {{ r.minRatePercent }}%–{{ r.maxRatePercent }}%; TE {{ p.performanceMin }}–{{ p.performanceMax }}% of PM; SAD {{ p.trivialMin }}–{{ p.trivialMax }}% of PM.</small></p> }
-          @if (!p.limitedPlanning) {
-          <label>Rationale for the benchmark <textarea name="calcRationale" [(ngModel)]="calc.rationale" maxlength="2000" rows="2"></textarea></label>
-          }
-          @if (p.limitedPlanning) {
-            <p>Mapped benchmarks are available for review. New calculations from this reporting context are unavailable.</p>
+          @if (p.canCalculateMateriality ?? !p.limitedPlanning) {
+            <label>Rationale for the benchmark <textarea name="calcRationale" [(ngModel)]="calc.rationale" maxlength="2000" rows="2"></textarea></label>
+            <button matButton="filled" (click)="calculate(p)" [disabled]="cmd.busy() || !planning.canPrepare('CALCULATE_MATERIALITY') || !option(p)">Preview materiality calculation</button>
           } @else {
-          <button matButton="filled" (click)="calculate(p)" [disabled]="cmd.busy() || !planning.canPrepare('CALCULATE_MATERIALITY') || !option(p)">Preview materiality calculation</button>
+            <p>Mapped benchmarks are available for review. New calculations from this reporting context are unavailable.</p>
           }
         } @else { <p>{{ selectedMappingId() ? 'Refresh the selected reporting context before materiality planning.' : (p.materialitySourceMessage ?? 'Select an eligible reporting context when more than one is available.') }}</p> }
       </section>
@@ -672,7 +670,7 @@ export class AuditPlan {
   private invalid(m: string): void { this.cmd.failed.set(true); this.cmd.message.set(m); }
   private base(): string { return `/api/ui/engagements/${this.id()}/audit-plan`; }
   async calculate(p: Plan): Promise<void> {
-    if (this.plan.data() !== p || p.professionalWorkBlocked) return;
+    if (this.plan.data() !== p || p.professionalWorkBlocked || !(p.canCalculateMateriality ?? !p.limitedPlanning)) return;
     const selectedSource = this.selectedMaterialitySource(p);
     if (!selectedSource) return this.invalid('Refresh and select an eligible reporting context before materiality calculation.');
     const [kind, destination] = this.option(p).split('|');

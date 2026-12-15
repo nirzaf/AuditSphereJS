@@ -40,3 +40,5 @@ PlanningUiController exposes state, preview, actions and receipt lookup for ROUN
 ### Audit plan reads
 
 The staff plan joins the current assessment, risk routing and effective staff grades with fieldwork's reviewed sources and authorized paper summaries. Permission checks use effective grants and the membership role. A newer assessment suspends reliance on prior risk bands, owners and clearance. A native balance publication has no reporting-period mapping version. Keep its calculation separate from reviewed period contexts. The limitedPlanning response explicitly identifies the missing registers and actions to Angular until the corresponding workflows are available.
+
+Period materiality uses a reviewed mapping, exact dataset digest and explicit or unambiguous context. Recompute D19 results against the current mapping before reliance. Rounding appends a revision. The staff audit plan owns these receipts. Publication-only clients cannot approve or round period records. A period approval alone cannot authorize fieldwork.

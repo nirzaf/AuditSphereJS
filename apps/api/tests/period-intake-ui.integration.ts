@@ -653,6 +653,13 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     assert.equal(planView.materialitySource?.options.find(o => o.kind === 'TOTAL_ASSETS')?.amount, '9999999999999.999999');
     assert.equal(planView.materialitySource?.options.find(o => o.kind === 'REVENUE')?.amount, null);
     assert.equal(planView.canApproveMateriality, false);
+    assert.equal(planView.canCalculateMateriality, false);
+    const planningUrl = auditPlanUrl + '/commands/';
+    const calculateState = planningUrl + 'state?action=CALCULATE_MATERIALITY';
+    assert.equal((await read(calculateState)).status, 403);
+    const calculatorGrant = await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'MATERIALITY_MANAGE' } });
+    const calculatorMember = { userId_engagementId: { userId: fixtureUser, engagementId } };
+    await db.membership.update({ where: calculatorMember, data: { role: 'REVIEWER' } });
     if (process.env['RUN_PLANNING_BROWSER'] === '1') {
       await new Promise<void>((done, reject) => {
         const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts',
@@ -663,6 +670,103 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         child.once('error', reject);
         child.once('exit', code => code === 0 ? done() : reject(new Error('Planning browser verification failed')));
       });
+    }
+    {
+      const { decodePlanningFields, decodePlanningState, decodePlanningPreview, decodePlanningReceipt, decodePlanningLookup } =
+        await import('../../ui/src/app/features/audit/planning-command-contracts.js');
+      const pins = { mappingId, expectedDatasetId: sourceId, expectedMappingVersion: '1',
+        expectedDatasetDigest: planView.materialitySource!.datasetDigest };
+      const exactUrl = calculateState + '&' + new URLSearchParams(pins);
+      assert.equal((await read(calculateState + '&mappingId=' + mappingId)).status, 400);
+      assert.equal((await read(exactUrl.replace(pins.expectedDatasetDigest, 'a'.repeat(64)))).status, 409);
+      const state = decodePlanningState(await ok(await read(exactUrl)), 'calculate');
+      assert.equal(state.canProceed, true);
+      assert.equal(state.source?.datasetId, sourceId);
+      assert.equal(state.source?.mappingVersion, '1');
+      const implicit = decodePlanningState(await ok(await read(calculateState)), 'implicit');
+      assert.notEqual(implicit.reviewBasis, state.reviewBasis);
+      const calculate = { ...pins, benchmarkKind: 'TOTAL_ASSETS', destinationCode: null, ratePercent: '1', performancePercent: '75',
+        trivialPercent: '5', rationale: 'Assets reflect the engagement activity', qualitativeConsiderations: 'Sensitive debt covenant' };
+      const input = { requestId: randomUUID(), reviewBasis: state.reviewBasis, reviewed: false, expectedRequestHash: null,
+        fields: decodePlanningFields({ action: 'CALCULATE_MATERIALITY', calculate }, 'calculation') };
+      const preview = (patch: object) => write(planningUrl + 'preview', { ...input, fields: { ...input.fields, calculate: { ...calculate, ...patch } } });
+      assert.equal((await preview({ ratePercent: '0.500001' })).status, 400);
+      assert.equal((await preview({ rationale: '  ' })).status, 400);
+      assert.equal((await preview({ expectedDatasetId: randomUUID() })).status, 409);
+      const blocked = decodePlanningPreview((await ok(await preview({ ratePercent: '1.1' }))).value, 'blocked');
+      assert.equal(blocked.state.canProceed, false);
+      assert.equal(blocked.materialityOutcome, null);
+      const prepared = decodePlanningPreview((await ok(await preview({}))).value, 'preview');
+      assert.equal(prepared.materialityOutcome?.planningMateriality, '100000000000.000000');
+      assert.equal(prepared.materialityOutcome?.tolerableError, '75000000000.000000');
+      assert.equal(prepared.materialityOutcome?.sadThreshold, '5000000000.000000');
+      const action = { ...input, fields: prepared.canonicalInput, reviewed: true, expectedRequestHash: prepared.requestHash };
+      const actions = planningUrl + 'actions';
+      assert.equal((await write(actions, { ...action, fields: { ...action.fields, calculate: { ...calculate, rationale: 'Changed' } } })).status, 409);
+      const [one, again] = await Promise.all([write(actions, action).then(ok), write(actions, action).then(ok)]);
+      assert.deepEqual(one, again);
+      const receipt = decodePlanningReceipt(one.value, 'receipt');
+      const assessmentId = receipt.result.resultId;
+      assert.equal(receipt.result.materiality?.rationale, calculate.rationale);
+      assert.equal(receipt.result.materiality?.qualitativeConsiderations, calculate.qualitativeConsiderations);
+      assert.equal(receipt.result.materiality?.mappingId, mappingId);
+      const saved = await db.materialityAssessment.findUniqueOrThrow({ where: { id: assessmentId } });
+      assert.equal(saved.explicitContext, true);
+      assert.equal(saved.publicationId, null);
+      assert.equal(saved.datasetDigest, pins.expectedDatasetDigest);
+      assert.equal(saved.periodMappingId, mappingId);
+      await assert.rejects(db.materialityAssessment.create({ data: { ...saved, id: randomUUID(),
+        datasetDigest: 'a'.repeat(64), normalizationAdjustments: undefined } }), /exact reviewed source/);
+      await assert.rejects(db.materialityAssessment.update({ where: { id: assessmentId }, data: { benchmarkRationale: 'Rewrite' } }), /immutable/);
+      const current = decodePlan(await ok(await read(selectedPlan)), 'latest');
+      assert.equal(current.latestCalculation?.mappingVersionId, mappingId);
+      assert.equal(current.latestCalculation?.mappingVersionNumber, 1);
+      assert.equal(current.latestCalculation?.assessmentId, assessmentId);
+      assert.equal(current.latestCalculation?.state, 'DRAFT');
+      assert.equal((await write(actions, { ...action, requestId: randomUUID() })).status, 409);
+      await db.roleGrant.create({ data: { ...grant, userId: reviewerId, engagementId, capability: 'MATERIALITY_MANAGE' } });
+      await db.practiceStaffGradeAssignment.create({ data: { firmId, userId: reviewerId, grade: 'AUDIT_MANAGER',
+        effectiveFrom: new Date('2020-01-01'), assignedBy: fixtureUser } });
+      const decide = async (headers: typeof xsrf, id: string, fields: ReturnType<typeof decodePlanningFields>) => {
+        const current = decodePlanningState(await ok(await read(planningUrl + 'state?action=' + fields.action + '&assessmentId=' + id, headers)), 'state');
+        assert.equal(current.canProceed, true);
+        const body = { fields, requestId: randomUUID(), reviewBasis: current.reviewBasis, reviewed: false, expectedRequestHash: null };
+        const review = decodePlanningPreview((await ok(await write(planningUrl + 'preview', body, headers))).value, 'decision');
+        return decodePlanningReceipt((await ok(await write(actions, { ...body, fields: review.canonicalInput,
+          reviewed: true, expectedRequestHash: review.requestHash }, headers))).value, 'decision receipt');
+      };
+      const rounded = await decide(reviewer, assessmentId, decodePlanningFields({ action: 'ROUND_MATERIALITY', round: {
+        assessmentId, planningMateriality: '101000000000', tolerableError: '75000000000', sadThreshold: '5000000000', rationale: 'Practical boundaries' } }, 'round'));
+      assert.equal(rounded.result.materiality?.calculationId, assessmentId);
+      assert.equal(rounded.result.materiality?.datasetId, sourceId);
+      assert.equal(rounded.result.materiality?.rationale, calculate.rationale);
+      const partnerId = randomUUID();
+      await db.user.create({ data: { id: partnerId, role: 'APPROVER', email: 'planning-partner@example.test' } });
+      await db.membership.create({ data: { ...assignment, userId: partnerId, engagementId, role: 'APPROVER' } });
+      for (const capability of ['ENGAGEMENT_READ','MATERIALITY_APPROVE']) {
+        await db.roleGrant.create({ data: { ...grant, userId: partnerId, engagementId, capability } });
+      }
+      const partnerSession = (await createStaffSession(partnerId)).sessionToken;
+      const xsrfToken = staffXsrfToken(partnerSession);
+      const partner = { cookie: 'auditsphere_session=' + partnerSession + '; XSRF-TOKEN=' + xsrfToken, 'x-xsrf-token': xsrfToken };
+      const effective = rounded.result.resultId;
+      const approval = await decide(partner, effective, decodePlanningFields({ action: 'APPROVE_MATERIALITY', approve: { assessmentId: effective } }, 'approve'));
+      assert.equal(approval.result.materiality?.state, 'APPROVED');
+      assert.equal(approval.result.materiality?.approvedByUserId, partnerId);
+      const lookup = await ok(await read(planningUrl + 'receipts/' + input.requestId + '?requestHash=' + prepared.requestHash));
+      assert.deepEqual(decodePlanningLookup(lookup, 'lookup').receipt, receipt);
+      const { createRisk, assessRiskBand } = await import('@auditsphere/server');
+      await db.roleGrant.create({ data: { ...grant, userId: reviewerId, engagementId, capability: 'RISK_MANAGE' } });
+      const risk = await createRisk(reviewerId, engagementId, { title: 'Cash recovery' }) as { riskId: string };
+      const band = await assessRiskBand(reviewerId, engagementId, risk.riskId, { accountCode: '001', significant: false, fraudRisk: false }) as { band: string };
+      assert.equal(band.band, 'RED');
+      const reviewed = decodePlan(await ok(await read(selectedPlan)), 'reviewed');
+      assert.equal(reviewed.routing.find(r => r.riskId === risk.riskId)?.band, 'RED');
+      assert.equal(reviewed.latestCalculation?.state, 'APPROVED');
+      assert.equal(reviewed.latestCalculation?.rounding?.adjustedPlanningMateriality, '101000000000.000000');
+      await db.roleGrant.update({ where: { id: calculatorGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+      await db.membership.update({ where: calculatorMember, data: { role: 'PREPARER' } });
+      assert.equal((await read(calculateState)).status, 403);
     }
     const proposed = await ok(await read(nextMemory));
     assert.equal(proposed.sourceMappingVersionId, mappingId);
@@ -2152,6 +2256,25 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       assert.equal((await read(revokedListing)).status, 403);
       assert.equal((await read(revokedListing, reviewer)).status, 403);
       assert.equal((await read(journalRoot.replace(journalServer.origin, proofServer.origin))).status, 403);
+      const replacementUrl = approvalUrl.replace(mappingId, receipt.mappingId);
+      const replacement = await ok(await read(replacementUrl, otherReviewer));
+      assert.equal(replacement.canApprove, false);
+      assert.match(replacement.blocker, /Source inputs changed/);
+      assert.equal((await write(replacementUrl, { revision: replacement.revision }, otherReviewer)).status, 400);
+      const latestRoot = editorRoot.replace(mappingId, receipt.mappingId);
+      const latestEditor = await ok(await read(latestRoot + '/editor'));
+      const edit = { requestId: randomUUID(), baseRevision: latestEditor.revision, changes: [{ accountCode: '001',
+        splits: [{ destinationCode: 'CASH', fraction: '1', rationale: 'Reviewed cash classification' }] }] };
+      const candidate = (await ok(await write(latestRoot + '/draft-preview', edit))).value;
+      const revised = (await ok(await write(latestRoot + '/draft', { intent: edit, revision: candidate.revision }))).value;
+      const revisedUrl = approvalUrl.replace(mappingId, revised.mappingId);
+      const reviewVersion = await ok(await read(revisedUrl, otherReviewer));
+      assert.equal((await write(revisedUrl, { revision: reviewVersion.revision }, otherReviewer)).status, 200);
+      assert.equal((await read(selectedPlan)).status, 409);
+      const remapped = decodePlan(await ok(await read(auditPlanUrl)), 'remapped');
+      assert.equal(remapped.latestCalculation?.state, 'STALE');
+      assert.equal(remapped.materialitySource?.mappingVersion, 3);
+      assert.equal(remapped.routing.find(r => r.area === 'Cash recovery')?.band, null);
       const booked = await db.clientLedgerBatch.findFirstOrThrow({ where: { engagementId, bookId: localBook } });
       const lastPlan = await ok(await read(planUrl(booked.id, opening)));
       const pendingId = (await ok(await prepare(booked.id, opening, lastPlan.revision))).value;

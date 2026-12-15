@@ -1156,8 +1156,17 @@ model MaterialityAssessment {
   clientId            String             @db.Uuid
   engagementId        String             @db.Uuid
   engagement          Engagement         @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id])
-  publicationId       String             @db.Uuid
-  publication         BalancePublication @relation(fields: [firmId, clientId, engagementId, publicationId], references: [firmId, clientId, engagementId, id], map: "MaterialityAssessment_publication_scope_fkey")
+  periodMappingId String? @db.Uuid
+  periodMapping PeriodMapping? @relation(fields: [firmId, clientId, engagementId, periodMappingId], references: [firmId, clientId, engagementId, id], onUpdate: Restrict, onDelete: Restrict, map: "materiality_period_mapping_scope_fk")
+  mappingReview PeriodMappingReview? @relation(fields: [periodMappingId], references: [mappingId], onUpdate: Restrict, onDelete: Restrict, map: "materiality_mapping_review_fk")
+  mappingVersion Int?
+  datasetId String? @db.Uuid
+  datasetDigest String? @db.Char(64)
+  explicitContext Boolean?
+  benchmarkRationale String? @db.VarChar(4000)
+  qualitativeConsiderations String? @db.VarChar(4000)
+  publicationId       String?             @db.Uuid
+  publication         BalancePublication? @relation(fields: [firmId, clientId, engagementId, publicationId], references: [firmId, clientId, engagementId, id], map: "MaterialityAssessment_publication_scope_fkey")
   taxonomyVersionId   String             @db.Uuid
   taxonomyVersion     TaxonomyVersion    @relation(fields: [firmId, taxonomyVersionId], references: [firmId, id], map: "MaterialityAssessment_taxonomy_scope_fkey")
   benchmarkKind       String
@@ -3877,6 +3886,7 @@ model ClientLedgerProofReview {
 
 /// One immutable mapping snapshot per version. A review is a separate append-only record.
 model PeriodMapping {
+  assessments MaterialityAssessment[]
   packageBuilds FinancialPackageBuild[]
   id              String @id @db.Uuid
   firmId          String @db.Uuid
@@ -3923,6 +3933,7 @@ model PeriodMappingAllocation {
 }
 
 model PeriodMappingReview {
+  assessments MaterialityAssessment[]
   mappingId        String @id @db.Uuid
   reviewedByUserId String @db.Uuid
   reviewedAt       DateTime @db.Timestamptz(6)

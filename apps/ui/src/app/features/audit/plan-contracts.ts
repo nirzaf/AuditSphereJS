@@ -41,7 +41,9 @@ function paperRevision(value: unknown, path: string) {
   if (typeof value === 'string' && /^[1-9]\d{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n) return value;
   return nat(value, path);
 }
-export const decodePlan = obj({ limitedPlanning: (value: unknown, path: string) => value === undefined ? false : bool(value, path), engagementId: guid, professionalWorkBlocked: bool, materiality: nullable(materiality), canApproveMateriality: bool,
+export const decodePlan = obj({
+  canCalculateMateriality: (value: unknown, path: string) => value === undefined ? null : bool(value, path),
+  limitedPlanning: (value: unknown, path: string) => value === undefined ? false : bool(value, path), engagementId: guid, professionalWorkBlocked: bool, materiality: nullable(materiality), canApproveMateriality: bool,
   risks: arr(obj({ id: guid, accountArea: text, description: text, assertion: text, severity: text, status: text }), 2000),
   populations: arr(obj({ id: guid, purpose: text, assertion: text, rowCount: nat, monetaryControlTotal: dec, currency: text, status: text }), 2000),
   findings: arr(obj({ id: guid, findingType: text, status: text, monetaryAmount: nullable(dec) }), 2000),

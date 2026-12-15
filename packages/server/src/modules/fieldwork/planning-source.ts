@@ -62,22 +62,26 @@ async function mapped(tx: Tx, scope: Scope, userId: string, m: Awaited<ReturnTyp
   }
 }
 
-export async function planningSources(tx: Tx, scope: Scope, userId: string, mappingId?: string) {
+export async function planningSources(tx: Tx, scope: Scope, userId: string, mappingId?: string, mode: 'select' | 'replay' = 'select') {
   const rows = await candidates(tx, scope);
+  // D18 reserves engagement-wide reliance for a single active finalized trial balance.
+  const activeImport = rows.length && await tx.tbImport.findFirst({ where: { firmId: scope.firmId, clientId: scope.clientId,
+    engagementId: scope.engagementId, status: 'FINALIZED' }, select: { id: true } });
   const contexts = [];
   let selected = null;
   for (const m of rows) {
     const { entity, dataset: d } = m.decision;
     const datasetRevision = Number(d.revision);
     if (!Number.isSafeInteger(datasetRevision)) throw overflow();
-    const lines = await mapped(tx, scope, userId, m);
+    const lines = activeImport ? null : await mapped(tx, scope, userId, m);
     const context = { mappingId: m.id, mappingVersion: m.version, datasetId: d.id, datasetRevision, periodId: d.periodId,
       bookId: d.bookId, periodStart: date(d.period.startDate), periodEnd: date(d.period.endDate), basis: d.period.basis,
       currency: d.currency, legalEntityKey: entity, datasetDigest: d.normalizedDatasetDigest };
-    contexts.push({ ...context, eligible: !!lines, blocker: lines ? null : 'The selected source does not satisfy current reporting validation.' });
-    if (lines && (mappingId ? m.id === mappingId : rows.length === 1)) selected = { context, lines };
+    contexts.push({ ...context, eligible: !!lines, blocker: activeImport ? 'An active finalized trial balance already governs this engagement.'
+      : lines ? null : 'The selected source does not satisfy current reporting validation.' });
+    if (lines && (mappingId ? m.id === mappingId : rows.length === 1)) selected = { context, lines, taxonomyId: m.taxonomyId };
   }
-  if (mappingId && !selected) {
+  if (mode === 'select' && mappingId && !selected) {
     if (!await tx.periodMapping.findFirst({ where: { ...scope, id: mappingId }, select: { id: true } })) throw new UiError(403, 'scope.denied');
     throw new UiError(409, 'revision.stale', 'The selected mapping or its source is no longer current.');
   }

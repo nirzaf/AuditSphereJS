@@ -58,3 +58,5 @@ The procedure workpaper endpoint reopens the latest scoped paper or creates one 
 ### Planning sources and workpapers
 
 planningSources resolves reviewed mappings by reporting period, book, basis, currency and legal entity. It validates the latest acceptance, sealed identity, taxonomy, chart, row totals and exact allocation rules before offering a benchmark. The catalogue refuses more than 4,096 candidates or 16 contexts. planningPapers exposes authorized paper summaries without private drafts. The fieldwork read currently supplies only the planning page's controlled procedures and current paper associations. The full program and completion views still require their own evidence.
+
+The planningSources facade exposes validated allocations for governance. An active finalized import blocks competing period calculations. Explicit stale selections conflict, while replay returns no eligible source so historical assessments remain visible as stale.

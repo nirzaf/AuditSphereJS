@@ -264,6 +264,11 @@ describe('Practical rounding form (STE 3.2)', () => {
     return f;
   }
 
+  it('offers calculation on a limited plan only with explicit authority', () => {
+    const view = render({ ...planPayload, limitedPlanning: true, canCalculateMateriality: true });
+    expect((view.nativeElement as HTMLElement).textContent).toContain('Preview materiality calculation');
+  });
+
   it('distinguishes unavailable registers from empty records and keeps exact paper revisions', () => {
     const view = render({ ...planPayload, limitedPlanning: true, workpapers: [{ ...planPayload.workpapers[0], revision: '9007199254740993' }] });
     const content = (view.nativeElement as HTMLElement).textContent;
