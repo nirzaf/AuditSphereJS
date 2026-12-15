@@ -209,3 +209,7 @@ Bun 1.4.5 on macOS arm64 and isolated PostgreSQL 18.6. The initial SQL helper de
 ## 2026-12-16 · C16 staff materiality decisions
 
 [Staff command evidence and rollback](../T086/handoff.md) covers the immutable receipt migration, manager and partner separation and recovery. bun --bun run verify:task -- T088 and bun --bun run verify:task -- T087 passed including lifecycle and risk regression checks. Browser, historical data and independent source acceptance remain open.
+
+## 2026-12-16 · Staff planning read
+
+[Plan evidence and rollback](../T086/handoff.md) covers scoped grants, effective approval, rounded thresholds, current red clearance and owner, suspension after a replacement draft, and exact reporting-context selection. Task recipes T086, T087 and T088 passed. Independent source acceptance remains open.

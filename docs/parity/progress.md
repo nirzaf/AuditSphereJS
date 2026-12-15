@@ -404,3 +404,9 @@ Target 83177bfe04a8e99d6523bedc4592bd7793f122f9 against source 433671ac1c75954ea
 ## 2026-12-16 · C16 staff decisions and recovery
 
 Target 98d1d7ea95086fb23a1d66f5380daea694b44b2d at 00:09 +03 against source 433671ac1c75954eae3d2bdac0cfd3413705529a. The source moved to a4bbafa0c5ab2568253fb2d74de1727f8c56166a at 00:17 +03 with three documentation changes only. The [baseline CI run](https://github.com/nirzaf/AuditSphereJS/actions/runs/49647971140) passed in 253 seconds including publication. Four shared planning routes bring the inventory to 316 HTTP candidates in 970 rows. Only rounding and approval have staff command implementations here. See [T086](../evidence/T086/handoff.md) for verification and limitations. Next connect the plan read model and source selection, then exercise calculation, risk actions and browser recovery against independent backends.
+
+## 2026-12-16 · C16 / C17 staff audit plan
+
+Baseline b9e08c67a820f591a8fedd06cfb9387218d130b6 (00:21 +03) passed all 15 jobs in [49650532625](https://github.com/nirzaf/AuditSphereJS/actions/runs/49650532625) including 107 integration files and 14 Playwright tests. Source master a4bbafa0c5ab2568253fb2d74de1727f8c56166a (00:17 +03). Compared AuditPlanWorkspaceQuery, MaterialityEngineService and the Angular plan. The matrix now has 318 HTTP candidates in 970 rows. The fieldwork response covers the procedure association needed by planning only. See [T086](../evidence/T086/handoff.md) and [C17](../evidence/C17/handoff.md).
+
+Next persist calculations directly against the reviewed PeriodMapping and PeriodDataset with exact context, input digest and rationale. Carry that lineage through policy replay, practical rounding, approval, invalidation and risk routing. Keep earlier BalancePublication assessments distinguishable. Missing planning registers, full fieldwork, independent backend comparison and live operational acceptance remain open.

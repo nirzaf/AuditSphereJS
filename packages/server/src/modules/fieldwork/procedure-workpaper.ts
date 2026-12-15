@@ -1,3 +1,4 @@
+import { planningCapability } from '../../platform/authorization.js';
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
@@ -54,4 +55,33 @@ export async function procedureWorkpaper(actor: StaffSessionActor, procedureId: 
       payload: { workpaperId: id, procedureId, definitionRevision, from: procedure.status, to: stage.status } } });
     return { value: id };
   }, { isolationLevel: 'ReadCommitted', timeout: 20000 });
+}
+
+// The planning page needs the current procedure-to-paper association, never a private draft.
+export async function planningProcedures(actor: StaffSessionActor, engagementId: string) {
+  if (!actor.staff) throw denied();
+  return db.$transaction(async tx => {
+    const scope = await requireIntakeScope(tx, actor, engagementId, false);
+    await lockPeriodWork(tx, actor, scope);
+    if (!await planningCapability(tx, actor.userId, 'ENGAGEMENT_READ', scope)) throw denied();
+    const write = await planningCapability(tx, actor.userId, 'FIELDWORK_WRITE', scope);
+    const finalize = await planningCapability(tx, actor.userId, 'FIELDWORK_FINALIZE', scope);
+    if (!write && !finalize) return { engagementId, canManageFieldwork: false, procedures: [] };
+    const rows = await tx.$queryRaw<{ id: string; sourceProcedureId: string; title: string; applicabilityStatus: string;
+      status: string; workpaperId: string | null }[]>`
+      SELECT p.id, p."procedureCode" AS "sourceProcedureId", d."effectiveTitle" AS title, d."applicabilityStatus",
+             s.status, paper.id AS "workpaperId"
+      FROM "RetainedAuditProcedure" p
+      JOIN "RetainedProcedureDefinition" d ON d."procedureId" = p.id
+      JOIN "CurrentAuditProcedure" s ON s.id = p.id
+      LEFT JOIN LATERAL (
+        SELECT w.id FROM "RetainedWorkpaper" w LEFT JOIN "RetainedWorkpaperContent" c ON c."workpaperId" = w.id
+        WHERE w."procedureId" = p.id ORDER BY (c.record->>'createdAt')::timestamptz DESC NULLS FIRST, w.id LIMIT 1
+      ) paper ON true
+      WHERE p."firmId" = ${scope.firmId}::uuid AND p."clientId" = ${scope.clientId}::uuid AND p."engagementId" = ${engagementId}::uuid
+      ORDER BY p."procedureCode", p.id LIMIT 5001`;
+    if (rows.length > 5000) throw blocked('Narrow the procedure register before planning.');
+    await requireIntakeScope(tx, actor, engagementId, false);
+    return { engagementId, canManageFieldwork: write, procedures: rows };
+  });
 }

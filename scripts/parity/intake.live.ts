@@ -945,3 +945,57 @@ test('Workpaper autosave survives reload and exact reviewed submission freezes t
     }
   } finally { await context.close(); }
 });
+
+if (process.env['PLANNING_FIXTURE']) test('Select the reviewed audit planning context', async ({ browser }, info) => {
+  const origin = process.env['INTAKE_FIXTURE_ORIGIN']!, id = process.env['INTAKE_FIXTURE_ID']!;
+  const mapping = process.env['INTAKE_MAPPING_ID']!, reference = process.env['AUDITSPHERE_REFERENCE_BUILD'];
+  if (!reference || !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) throw new Error('Local planning fixture required');
+  const context = await browser.newContext({ reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
+  try {
+    expect((await context.request.get(origin + '/auth/sign-in', { maxRedirects: 0 })).status()).toBe(302);
+    const pages: Page[] = [];
+    for (const root of [resolve(reference), resolve('dist/ui/browser')]) {
+      const page = await context.newPage();
+      const errors: string[] = [];
+      page.on('pageerror', e => errors.push(e.name));
+      page.on('response', r => {
+        if (r.url().startsWith(origin + '/api/ui/engagements/' + id + '/') && r.status() >= 400) errors.push(String(r.status()));
+      });
+      await serveBuild(page, root, origin);
+      await page.goto(origin + '/ui/app/engagements/' + id + '/audit-plan');
+      const picker = page.locator('select[name="materialityContext"]');
+      await expect(picker).toBeVisible({ timeout: 15000 });
+      const selected = page.waitForResponse(r => r.url().endsWith('/audit-plan?mappingId=' + mapping));
+      await picker.selectOption(mapping);
+      expect((await selected).status()).toBe(200);
+      await expect(picker).toHaveValue(mapping);
+      await expect(page.locator('select[name="option"]')).toContainText('Total assets');
+      await expect(page.getByText(/Source: mapping version 1/)).toBeVisible();
+      const refreshed = page.waitForResponse(r => r.url().endsWith('/audit-plan?mappingId=' + mapping));
+      await page.getByRole('button', { name: 'Refresh plan' }).click();
+      expect((await refreshed).status()).toBe(200);
+      await expect(picker).toHaveValue(mapping);
+      await page.evaluate(() => document.fonts.ready.then(() => true));
+      expect(errors).toEqual([]);
+      pages.push(page);
+    }
+    for (const width of [390, 1440]) {
+      const images = [];
+      for (const [i, page] of pages.entries()) {
+        await page.setViewportSize({ width, height: 2300 });
+        const picker = page.locator('select[name="materialityContext"]');
+        await picker.blur();
+        await picker.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+        await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+        const box = await picker.boundingBox();
+        if (!box) throw new Error('Context selector not rendered');
+        expect(box.x + box.width).toBeLessThanOrEqual(width);
+        // Include one pixel of surrounding panel so fractional page offsets cannot crop a border.
+        const clip = { x: Math.round(box.x) - 1, y: Math.round(box.y) - 1,
+          width: Math.round(box.width) + 2, height: Math.round(box.height) + 2 };
+        images.push(await page.screenshot({ clip, animations: 'disabled', path: info.outputPath('context-' + i + '-' + width + '.png') }));
+      }
+      expect(images[0].equals(images[1])).toBe(true);
+    }
+  } finally { await context.close(); }
+});

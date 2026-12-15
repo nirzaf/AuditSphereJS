@@ -1,4 +1,4 @@
-import { procedureWorkpaper } from './procedure-workpaper.js';
+import { procedureWorkpaper, planningProcedures } from './procedure-workpaper.js';
 import { workpaperCommand, workpaperLookup, workpaperState } from './workpaper-commands.js';
 import { workpaperRecord } from './workpaper-record.js';
 import { evidenceState, evidenceLookup, evidenceCommand } from './evidence-actions.js';
@@ -308,6 +308,11 @@ export class PeriodIntakeController {
   @HttpCode(200)
   workpaperRecover(@Req() req: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(req, reply, () => workpaperCommand(req.staffActor, guid(id), body, 'recover'));
+  }
+
+  @Get('engagements/:id/fieldwork')
+  planningProcedures(@Req() req: Request, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => planningProcedures(req.staffActor, guid(id)));
   }
 
   @Post('procedures/:id/workpaper')

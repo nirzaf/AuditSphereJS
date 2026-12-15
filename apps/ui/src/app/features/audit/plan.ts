@@ -6,59 +6,13 @@ import { map } from 'rxjs';
 import { MatButtonModule } from '@angular/material/button';
 import { Api, CommandState, routeGuid } from '../../core/api';
 import { SessionService } from '../../core/session';
-import { arr, bool, date, dec, decode, decimalInput, guid, instant, int, nat, nullable, obj, sha256, text } from '../../core/decode';
+import { decode, decimalInput, guid } from '../../core/decode';
+import { calculatedMilestones, decodePlan, source, workpaperProcedure, workpaperFieldwork } from './plan-contracts';
+export { decodePlan } from './plan-contracts';
 import { PlanningCommandState } from './planning-command-state';
 import { PlanningCommandReview } from './planning-command-review';
 import { SHARED } from '../../core/ui';
 
-const materiality = obj({ id: guid, preparedByUserId: guid, benchmarkSource: text, benchmarkVersion: text, rationale: text, benchmarkAmount: dec, rateApplied: dec,
-  overallMateriality: dec, performanceMateriality: dec, clearlyTrivialThreshold: dec, qualitativeConsiderations: nullable(text), status: text,
-  approvedByUserId: nullable(guid), approvedAt: nullable(instant) });
-const source = obj({ mappingVersionId: guid, mappingVersion: nat, datasetId: guid, datasetDigest: sha256, currency: text,
-  options: arr(obj({ kind: text, destinationCode: nullable(text), label: text, amount: nullable(dec), lineCount: nat }), 500),
-  datasetRevision: nat, periodId: nullable(guid), bookId: nullable(guid), basis: nullable(text), legalEntityKey: text, periodStart: text, periodEnd: text });
-const materialityContext = obj({ mappingId: guid, mappingVersion: nat, datasetId: guid, datasetRevision: nat,
-  periodId: nullable(guid), bookId: nullable(guid), periodStart: text, periodEnd: text, basis: nullable(text), currency: text,
-  legalEntityKey: text, datasetDigest: sha256, eligible: bool, blocker: nullable(text) });
-const calculation = obj({ assessmentId: guid, state: text, route: text, benchmarkKind: text, destinationCode: nullable(text), benchmarkAmount: dec, currency: text,
-  sourceLineCount: nat, mappingVersionNumber: nat, ratePercent: dec, performancePercent: dec, trivialPercent: dec, planningMateriality: dec,
-  tolerableError: dec, sadThreshold: dec, policyVersion: text, mappingVersionId: nullable(guid), datasetId: nullable(guid), datasetDigest: nullable(sha256),
-  rounding: nullable(obj({ decidedAt: instant, decidedByUserId: guid, rationale: text, adjustedPlanningMateriality: dec, adjustedTolerableError: dec,
-    adjustedSadThreshold: dec, planningDeltaPercent: dec, tolerableDeltaPercent: dec, sadDeltaPercent: dec })) });
-const routing = obj({ riskId: guid, area: text, assertion: text, significanceDecision: text, assessmentId: nullable(guid), assessedByUserId: nullable(guid), band: nullable(text), likelihood: nullable(int),
-  magnitude: nullable(int), fraudRisk: bool, route: text, partnerReviewRequired: bool, partnerCleared: bool, partnerName: nullable(text), ownerName: nullable(text), ownerLevel: nullable(text),
-  criticalEstimate: bool });
-const fsliRow = obj({
-  destinationCode: text, statementSection: text, auditArea: nullable(text), balance: dec, absoluteBalance: dec,
-  currency: text, tolerableError: dec, planningMateriality: dec, band: text, criticalEstimate: bool,
-  highInherentRisk: bool, significantRisk: bool, fraudRisk: bool, performerRole: text, reviewerRole: text, explanation: text
-});
-/** Older servers omit milestone notes; absence means none. */
-const milestoneNotes = (value: unknown, path: string): string[] => value === undefined || value === null ? [] : arr(text, 50)(value, path);
-const milestonePlan = obj({
-  id: guid, engagementId: guid, periodEnd: text, statutoryFilingCutoff: text,
-  fieldworkStartDate: text, draftReportDate: text, finalReportDate: text, archiveDeadlineDate: text,
-  adjustmentReason: nullable(text), warningOverrideReason: nullable(text), warnings: arr(text, 50),
-  revision: nat, scheduledByUserId: guid, scheduledAt: instant, canConfigure: bool, notes: milestoneNotes
-});
-const calculatedMilestones = obj({
-  periodEnd: date, statutoryFilingCutoff: date, fieldworkStartDate: date, draftReportDate: date,
-  finalReportDate: date, archiveDeadlineDate: date, hasAdjustments: bool, warnings: arr(text, 50), warningOverrideRequired: bool,
-  notes: milestoneNotes
-});
-const workpaperProcedure = obj({ id: guid, sourceProcedureId: text, title: text, applicabilityStatus: text, status: text, workpaperId: nullable(guid) });
-const workpaperFieldwork = obj({ engagementId: guid, canManageFieldwork: bool, procedures: arr(workpaperProcedure, 5000) });
-export const decodePlan = obj({ engagementId: guid, professionalWorkBlocked: bool, materiality: nullable(materiality), canApproveMateriality: bool,
-  risks: arr(obj({ id: guid, accountArea: text, description: text, assertion: text, severity: text, status: text }), 2000),
-  populations: arr(obj({ id: guid, purpose: text, assertion: text, rowCount: nat, monetaryControlTotal: dec, currency: text, status: text }), 2000),
-  findings: arr(obj({ id: guid, findingType: text, status: text, monetaryAmount: nullable(dec) }), 2000),
-  workpapers: arr(obj({ id: guid, index: text, title: text, status: text, revision: nat }), 5000),
-  materialitySource: nullable(source), materialitySourceMessage: nullable(text), materialityContexts: arr(materialityContext, 16), latestCalculation: nullable(calculation),
-  rateRanges: arr(obj({ kind: text, minRatePercent: dec, maxRatePercent: dec }), 50), performanceMin: dec, performanceMax: dec, trivialMin: dec, trivialMax: dec,
-  riskRuleVersion: text, routing: arr(routing, 2000),
-  team: arr(obj({ assignmentId: guid, userId: guid, name: text, level: text, levelLabel: text, authorizationRole: text, certified: bool }), 500),
-  canAssignOwners: bool, isPartner: bool, fsliStratification: arr(fsliRow, 500),
-  milestonePlan: nullable(milestonePlan), canApplyPracticalRounding: bool });
 type Plan = ReturnType<typeof decodePlan>;
 interface RowInput { likelihood: number; magnitude: number; fraud: boolean; criticalEstimate: boolean; rationale: string; owner: string; note: string }
 interface WorkpaperContext { engagementId: string; generation: number; actorKey: string }
@@ -77,7 +31,11 @@ interface WorkpaperContext { engagementId: string; generation: number; actorKey:
         <a routerLink="/app/audit/library">Program library</a>
         <a [routerLink]="['/app/engagements', p.engagementId, 'completion']">Completion checklist</a>
       </p>
+      @if (p.limitedPlanning) {
+        <p role="status">{{ p.risks.length }} identified risks · {{ p.workpapers.length }} workpapers · Limited planning access</p>
+      } @else {
       <p role="status">{{ p.risks.length }} identified risks · {{ p.populations.length }} populations · {{ p.findings.length }} findings · {{ p.workpapers.length }} workpapers</p>
+      }
       @if (p.professionalWorkBlocked) { <p role="alert">Professional work is blocked on this engagement; planning commands are refused until the hold is cleared.</p> }
       <button matButton="outlined" (click)="plan.reload()">Refresh plan</button>
 
@@ -107,9 +65,9 @@ interface WorkpaperContext { engagementId: string; generation: number; actorKey:
           }
           @if (m.adjustmentReason) { <p><em>Adjustment reason:</em> {{ m.adjustmentReason }}</p> }
         } @else {
-          <p>No statutory milestone plan has been recorded for this engagement yet.</p>
+          <p>{{ p.limitedPlanning ? 'The statutory schedule is unavailable in this workspace.' : 'No statutory milestone plan has been recorded for this engagement yet.' }}</p>
         }
-        @if (p.canAssignOwners && !p.professionalWorkBlocked) {
+        @if (!p.limitedPlanning && p.canAssignOwners && !p.professionalWorkBlocked) {
           <details>
             <summary>{{ p.milestonePlan ? 'Update statutory milestones & schedule' : 'Configure statutory milestones' }}</summary>
             <form (ngSubmit)="saveMilestones()">
@@ -170,7 +128,7 @@ interface WorkpaperContext { engagementId: string; generation: number; actorKey:
             <dt>Tolerable error (TE)</dt><dd>{{ c.tolerableError | money }} {{ c.currency }}</dd>
             <dt>SAD threshold</dt><dd>{{ c.sadThreshold | money }} {{ c.currency }}</dd>
           </dl>
-          <p><small>{{ c.benchmarkKind }}{{ c.destinationCode ? ' (' + c.destinationCode + ')' : '' }} of {{ c.benchmarkAmount | money }} {{ c.currency }} from {{ c.sourceLineCount }} mapped line(s), mapping version {{ c.mappingVersionNumber }}; rate {{ c.ratePercent }}%, TE {{ c.performancePercent }}% of PM, SAD {{ c.trivialPercent }}% of PM ({{ c.policyVersion }}).</small></p>
+          <p><small>{{ c.benchmarkKind }}{{ c.destinationCode ? ' (' + c.destinationCode + ')' : '' }} of {{ c.benchmarkAmount | money }} {{ c.currency }} from {{ c.sourceLineCount }} mapped line(s), mapping version {{ c.mappingVersionNumber ?? 'unavailable' }}; rate {{ c.ratePercent }}%, TE {{ c.performancePercent }}% of PM, SAD {{ c.trivialPercent }}% of PM ({{ c.policyVersion }}).</small></p>
           @if (c.state === 'DRAFT' && p.canApproveMateriality && approvalContextMatches(p)) { <button matButton="outlined" (click)="approveMateriality(c.assessmentId)" [disabled]="cmd.busy() || !planning.canPrepare('APPROVE_MATERIALITY')">Preview materiality approval</button> }
           @if (c.rounding; as r) {
             <h3>Practical rounding (STE 3.2)</h3>
@@ -223,8 +181,14 @@ interface WorkpaperContext { engagementId: string; generation: number; actorKey:
             <label>SAD % of PM <input name="sad" inputmode="decimal" [(ngModel)]="calc.trivial" /></label>
           </div>
           @if (range(p); as r) { <p><small>Policy range for this benchmark: {{ r.minRatePercent }}%–{{ r.maxRatePercent }}%; TE {{ p.performanceMin }}–{{ p.performanceMax }}% of PM; SAD {{ p.trivialMin }}–{{ p.trivialMax }}% of PM.</small></p> }
+          @if (!p.limitedPlanning) {
           <label>Rationale for the benchmark <textarea name="calcRationale" [(ngModel)]="calc.rationale" maxlength="2000" rows="2"></textarea></label>
+          }
+          @if (p.limitedPlanning) {
+            <p>Mapped benchmarks are available for review. New calculations from this reporting context are unavailable.</p>
+          } @else {
           <button matButton="filled" (click)="calculate(p)" [disabled]="cmd.busy() || !planning.canPrepare('CALCULATE_MATERIALITY') || !option(p)">Preview materiality calculation</button>
+          }
         } @else { <p>{{ selectedMappingId() ? 'Refresh the selected reporting context before materiality planning.' : (p.materialitySourceMessage ?? 'Select an eligible reporting context when more than one is available.') }}</p> }
       </section>
 
@@ -257,6 +221,7 @@ interface WorkpaperContext { engagementId: string; generation: number; actorKey:
           <tbody>@for (r of p.risks; track r.id) { <tr><td>{{ r.accountArea }}</td><td>{{ r.description }}</td><td>{{ r.assertion }}</td><td><audit-status [value]="r.severity" /></td><td>{{ r.status }}</td></tr> }
           @empty { <tr><td colspan="5">No audit risks have been recorded for this engagement.</td></tr> }</tbody>
         </table></div>
+      @if (!p.limitedPlanning) {
         <details><summary>Record an identified risk</summary>
           <form class="inline-form" (submit)="$event.preventDefault(); recordRisk()">
             <label>Account or disclosure area <input name="ra" [(ngModel)]="risk.area" maxlength="200" required /></label>
@@ -267,16 +232,22 @@ interface WorkpaperContext { engagementId: string; generation: number; actorKey:
             <label>Planned response <textarea name="rre" [(ngModel)]="risk.response" rows="2" required></textarea></label>
             <button matButton="filled" type="submit" [disabled]="cmd.busy() || !planning.canPrepare('CREATE_RISK') || p.professionalWorkBlocked">Preview identified risk</button>
           </form></details>
+      }
       </section>
 
       <section class="panel" aria-labelledby="risk-routing-heading">
         <h2 id="risk-routing-heading">Risk routing</h2>
+        @if (p.limitedPlanning) {
+          <p><small>Significant or fraud risks and balances at or above planning materiality are red. Other balances at or above tolerable error are amber. Smaller balances are green. ({{ p.riskRuleVersion }})</small></p>
+        } @else {
         <p><small>Green: a Staff Associate may perform. Amber: Senior Auditor or above performs, Manager reviews. Red (any significant or fraud risk, a recorded critical accounting estimate, or likelihood × magnitude ≥ 6): Audit Manager or above performs and the Engagement Partner must review before completion. ({{ p.riskRuleVersion }})</small></p>
+        }
         @for (row of p.routing; track row.riskId) {
           <article class="panel" [attr.data-risk]="row.area">
             <p><strong>{{ row.area }}</strong> — {{ row.assertion }} <span class="status-chip" [attr.aria-label]="'Band ' + (row.band ?? 'not assessed')">{{ row.band ?? 'NOT ASSESSED' }}</span>
               @if (row.partnerReviewRequired) { <span [class.error-text]="!row.partnerCleared">{{ row.partnerCleared ? 'Partner reviewed (' + row.partnerName + ')' : 'Partner review required' }}</span> }</p>
             <p><small>{{ row.route }} {{ row.ownerName ? 'Owner: ' + row.ownerName + ' (' + row.ownerLevel + ').' : '' }}</small></p>
+      @if (!p.limitedPlanning) {
             <div class="inline-form">
               <label>Likelihood <select [(ngModel)]="input(row).likelihood" [name]="'l-' + row.riskId"><option [ngValue]="1">1 Low</option><option [ngValue]="2">2 Moderate</option><option [ngValue]="3">3 High</option></select></label>
               <label>Magnitude <select [(ngModel)]="input(row).magnitude" [name]="'m-' + row.riskId"><option [ngValue]="1">1 Low</option><option [ngValue]="2">2 Moderate</option><option [ngValue]="3">3 High</option></select></label>
@@ -297,6 +268,7 @@ interface WorkpaperContext { engagementId: string; generation: number; actorKey:
                 <button matButton="filled" (click)="clear(row.riskId)" [disabled]="cmd.busy() || !planning.canPrepare('CLEAR_RISK') || !input(row).note.trim()" [attr.aria-label]="'Record Partner review for ' + row.area">Record Partner review</button>
               </div>
             }
+      }
           </article>
         } @empty { <p>No risks are recorded yet.</p> }
       </section>
@@ -323,6 +295,9 @@ interface WorkpaperContext { engagementId: string; generation: number; actorKey:
         </section>
       }
 
+      @if (p.limitedPlanning) {
+        <p role="status">Populations, findings and line-item stratification are unavailable in this workspace.</p>
+      } @else {
       <section class="panel" aria-labelledby="populations-heading">
         <h2 id="populations-heading">Populations (§20.1)</h2>
         <div class="table-scroll"><table>
@@ -356,6 +331,7 @@ interface WorkpaperContext { engagementId: string; generation: number; actorKey:
           </form></details>
       </section>
 
+      }
       <section class="panel" aria-labelledby="workpapers-heading">
         <h2 id="workpapers-heading">Audit workpapers (§21.1)</h2>
         <ul>@for (w of p.workpapers; track w.id) { <li>{{ w.index }} — {{ w.title }} <small>Status: {{ w.status }} · Revision {{ w.revision }}</small> <a [routerLink]="['/app/audit/workpapers', w.id]">Open</a></li> }
@@ -654,7 +630,7 @@ export class AuditPlan {
   }
   calculationContextMatches(p: Plan): boolean {
     const selected = this.selectedMappingId(), calculation = p.latestCalculation;
-    if (!calculation?.mappingVersionId) return p.materialityContexts.length <= 1 && !selected;
+    if (!calculation?.mappingVersionId) return (p.limitedPlanning ? !p.materialityContexts.length : p.materialityContexts.length <= 1) && !selected;
     const expected = selected ?? (p.materialityContexts.length === 1 ? p.materialityContexts[0].mappingId : null);
     return expected !== null && calculation.mappingVersionId.toLowerCase() === expected.toLowerCase();
   }

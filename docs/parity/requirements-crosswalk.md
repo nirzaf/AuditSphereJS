@@ -23,13 +23,13 @@
 | M2-03 | Quality-review applicability | M2 | [L509](../requirements/CURRENT.md#L509) | C19 | AC-10 | Unverified |
 | M2-04 | Capacity calendar and deadlines | M2 | [L448](../requirements/CURRENT.md#L448) | C08 | AC-11 | Unverified |
 | M2-05 | Workspace and reusable templates | M2 | [L454](../requirements/CURRENT.md#L454) | C08 | AC-12, AC-46 | [Private taxonomy only](../evidence/T064/handoff.md) |
-| M2-06 | Materiality and risk policy | M2 | [L466](../requirements/CURRENT.md#L466) | C16 | AC-08, AC-09 | [Partial, policy and grant checks](../evidence/T088/handoff.md) and [manager rounding API and staff decision receipts](../evidence/T086/handoff.md) |
+| M2-06 | Materiality and risk policy | M2 | [L466](../requirements/CURRENT.md#L466) | C16 | AC-08, AC-09 | [Partial, policy and grant checks](../evidence/T088/handoff.md) and [staff plan, mapped benchmarks and decision receipts](../evidence/T086/handoff.md) |
 | M2-07 | Planning approval and applicability | M2 | [L179](../requirements/CURRENT.md#L179) | C08 | AC-07, AC-29, AC-52 | Unverified |
 | M3-01 | TB and GL intake with accountable mapping | M3 | [L487](../requirements/CURRENT.md#L487) | C09 | AC-13, AC-14, AC-15, AC-16 | [Partial TB intake](../evidence/C09/handoff.md), [period mapping, allocation comparison and approval](../evidence/C10/handoff.md) |
 | M3-02 | Adjustments and the financial close bridge | M3 | [L264](../requirements/CURRENT.md#L264) | C11 | AC-17 | [Journal review, reversals and adjusted snapshots](../evidence/C11/handoff.md), management decisions open |
 | M3-03 | Authorized native client bookkeeping | M3 | [L485](../requirements/CURRENT.md#L485) | C12 | AC-18, AC-19 | [Period creation only](../evidence/C09/handoff.md) |
 | M3-04 | Reconciliations and movement schedules | M3 | [L487](../requirements/CURRENT.md#L487) | C13 | AC-20 | [Partial. Retained reconciliation and valuation inspection, valuation previews](../evidence/C09/handoff.md). Independent control and movement schedules remain open. |
-| M3-05 | Workprogram evidence and sampling | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | AC-12, AC-21 | [Procedure workpaper creation, inspection, drafting and submission](../evidence/C17/handoff.md). Sampling and programme execution remain unverified. |
+| M3-05 | Workprogram evidence and sampling | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | AC-12, AC-21 | [Procedure association and workpaper creation, inspection, drafting and submission](../evidence/C17/handoff.md). Sampling and programme execution remain unverified. |
 | M3-06 | PBC and controlled confirmations | M3 | [L520](../requirements/CURRENT.md#L520) | C18 | AC-23 | Unverified |
 | M3-07 | Review points and completion | M3 | [L509](../requirements/CURRENT.md#L509) | C19 | AC-22, AC-24 | Unverified |
 | M3-08 | Group consolidation without component mutation | M3 | [L485](../requirements/CURRENT.md#L485) | C15 | AC-36, AC-37, AC-38 | Unverified |

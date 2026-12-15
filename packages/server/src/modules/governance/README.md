@@ -36,3 +36,7 @@ Migration 058 stores a decision as a new draft referencing its predecessor. calc
 ### Staff materiality commands
 
 PlanningUiController exposes state, preview, actions and receipt lookup for ROUND_MATERIALITY and APPROVE_MATERIALITY. The preview binds the canonical fields, engagement basis, actor generation and request reference. The write repeats the checks under lock and uses the same unit of work for the domain command and append-only PlanningReceipt. Recovery checks current authority and returns the original snapshot even after approval. Mapping approval IDs identify the target approval. The import supplies the dataset digest. No mapping version is inferred from a publication sequence.
+
+### Audit plan reads
+
+The staff plan joins the current assessment, risk routing and effective staff grades with fieldwork's reviewed sources and authorized paper summaries. Permission checks use effective grants and the membership role. A newer assessment suspends reliance on prior risk bands, owners and clearance. A native balance publication has no reporting-period mapping version. Keep its calculation separate from reviewed period contexts. The limitedPlanning response explicitly identifies the missing registers and actions to Angular until the corresponding workflows are available.

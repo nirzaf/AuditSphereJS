@@ -2,7 +2,7 @@ import { procedureStages } from './procedure-workpaper.js';
 import { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { db as root } from '../../platform/db.js';
-import { hasCapability } from '../../platform/authorization.js';
+import { hasCapability, planningCapability } from '../../platform/authorization.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import { UiError } from '../../platform/ui-errors.js';
@@ -89,4 +89,18 @@ export async function loadPaper(actor: StaffSessionActor, id: string, db: Prisma
 
 export async function workpaperRecord(actor: StaffSessionActor, id: string) {
   return (await root.$transaction(tx => loadPaper(actor, id, tx), { isolationLevel: 'ReadCommitted' })).view;
+}
+
+export async function planningPapers(tx: Prisma.TransactionClient, actor: StaffSessionActor, engagementId: string) {
+  const scope = await requireIntakeScope(tx, actor, engagementId, false);
+  if (!await planningCapability(tx, actor.userId, 'FIELDWORK_WRITE', scope) &&
+      !await planningCapability(tx, actor.userId, 'FIELDWORK_FINALIZE', scope)) return [];
+  const papers = await tx.retainedWorkpaperContent.findMany({ where: { workpaper: { procedure: {
+    firmId: actor.firmId, clientId: scope.clientId, engagementId } } }, take: 5001,
+    select: { workpaperId: true, record: true } });
+  if (papers.length > 5000) throw blocked('Narrow the workpaper register before planning.');
+  return papers.map(p => {
+    const { index, title, status, revision } = record.parse(p.record);
+    return { id: p.workpaperId, index, title, status, revision: BigInt(revision) > BigInt(Number.MAX_SAFE_INTEGER) ? revision : Number(revision) };
+  }).sort((a, b) => a.index.localeCompare(b.index));
 }

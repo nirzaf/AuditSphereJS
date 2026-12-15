@@ -1,3 +1,4 @@
+import { auditPlan } from './audit-plan.js';
 import { planningCommand, planningLookup, planningState } from './planning-commands.js';
 import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
@@ -18,6 +19,12 @@ export class PlanningUiController {
     const result = await operation();
     await staffStillSignedIn(request, request.staffActor);
     return result;
+  }
+
+  @Get('engagements/:id/audit-plan')
+  plan(@Req() request: Request, @Param('id') id: string, @Query() query: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => auditPlan(request.staffActor, id, query));
   }
 
   @Get('engagements/:id/audit-plan/commands/state')

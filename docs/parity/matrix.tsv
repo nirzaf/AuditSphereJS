@@ -457,7 +457,7 @@ HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/analytical-preparation/pre
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/analytical-preparation/receipts/{requestId}		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/analytical-preparation/state		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/archive		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/audit-plan		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/audit-plan	modules/governance/planning-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/audit-plan/findings		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/audit-plan/materiality/calculate		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/audit-plan/populations		No literal handler found	Unverified
@@ -520,7 +520,7 @@ HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/confirmations/batch		No li
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/deadline-reminders		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/early-lock		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/early-lock/readiness		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork	modules/fieldwork/period-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/ad-hoc		No literal handler found	Unverified
 HTTP	api/ui/engagements	PUT	/api/ui/engagements/{id}/fieldwork/ad-hoc/{procedureId}		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/aggregate		No literal handler found	Unverified

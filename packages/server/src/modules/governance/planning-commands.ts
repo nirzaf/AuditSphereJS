@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { moneySchema } from '@auditsphere/contracts';
-import { hasCapability, type Scope } from '../../platform/authorization.js';
+import { planningCapability, type Scope } from '../../platform/authorization.js';
 import { Decimal6 } from '../../platform/decimal6.js';
 import { dotnetJsonHash } from '../../platform/dotnet-json.js';
 import type { StaffSessionActor as Actor } from '../../platform/staff-session.js';
@@ -11,7 +11,7 @@ import { runUnitOfWork, type TransactionClient as Tx } from '../../platform/unit
 import { isAuditManagerAt } from '../practice/public.js';
 import { evaluatePracticalRounding } from './materiality.js';
 import { approveMaterialityAssessment, roundMaterialityAssessment } from './materiality-service.js';
-import { hasMaterialityGrantAt, planningBasis } from './planning-basis.js';
+import { planningBasis } from './planning-basis.js';
 
 const guid = z.uuid().toLowerCase().refine(id => id !== '00000000-0000-0000-0000-000000000000');
 const sha = z.string().regex(/^[0-9a-f]{64}$/);
@@ -31,7 +31,7 @@ const denied = () => new UiError(403, 'scope.denied', 'Access denied.');
 const stale = () => new UiError(409, 'revision.stale', 'The planning basis changed. Review the current assessment.');
 const conflict = () => new UiError(409, 'idempotency.conflict', 'This request belongs to a different planning decision.');
 
-async function lock(tx: Tx, actor: Actor, engagementId: string) {
+export async function lock(tx: Tx, actor: Actor, engagementId: string) {
   if (!actor.staff || !guid.safeParse(engagementId).success) throw denied();
   await lockStaffSession(tx, actor);
   await tx.$queryRaw`SELECT id FROM "Engagement" WHERE id = ${engagementId}::uuid AND "firmId" = ${actor.firmId}::uuid FOR UPDATE`;
@@ -39,21 +39,20 @@ async function lock(tx: Tx, actor: Actor, engagementId: string) {
     select: { clientId: true, version: true, state: true, client: { select: { status: true } } } });
   if (!engagement) throw denied();
   const scope = { firmId: actor.firmId, clientId: engagement.clientId, engagementId };
-  if (!await hasCapability(tx, actor.userId, 'ENGAGEMENT_READ', scope)) throw denied();
+  if (!await planningCapability(tx, actor.userId, 'ENGAGEMENT_READ', scope)) throw denied();
   return { engagement, scope };
 }
 
-async function authorized(tx: Tx, actor: Actor, scope: Scope, intent: string) {
+export async function authorized(tx: Tx, actor: Actor, scope: Scope, intent: string) {
   if (!action.safeParse(intent).success) return false;
   const capability = intent === 'ROUND_MATERIALITY' ? 'MATERIALITY_MANAGE' : 'MATERIALITY_APPROVE';
   const at = new Date();
-  return await hasCapability(tx, actor.userId, capability, scope, at) &&
-    await hasMaterialityGrantAt(tx, scope, actor.userId, at, capability) &&
+  return await planningCapability(tx, actor.userId, capability, scope, at) &&
     (intent !== 'ROUND_MATERIALITY' || await isAuditManagerAt(tx, actor.firmId, actor.userId, at));
 }
 
-async function detail(tx: Tx, scope: Scope, assessmentId?: string) {
-  const basis = await planningBasis(tx, scope.engagementId);
+export async function detail(tx: Tx, scope: Scope, assessmentId?: string, existing?: Awaited<ReturnType<typeof planningBasis>>) {
+  const basis = existing ?? await planningBasis(tx, scope.engagementId);
   const m = basis.assessment;
   if (assessmentId && m?.id !== assessmentId) {
     if (!await tx.materialityAssessment.findFirst({ where: { ...scope, id: assessmentId }, select: { id: true } })) throw denied();

@@ -135,6 +135,23 @@ test('risk colours follow the published balance against approved TE and PM, are 
       // The database independently enforces the minimum rank.
       await assert.rejects(db.$executeRaw`INSERT INTO "RiskOwnerAssignment" (id,"riskId","assessmentId","ownerUserId","ownerStaffingLevel","assignedBy") VALUES (gen_random_uuid(), ${risk.riskId}::uuid, ${red.assessmentId}::uuid, ${partnerId}::uuid, 'StaffAssociate', ${managerId}::uuid)`, /needs an owner at rank/);
 
+      const { createStaffSession } = await import('@auditsphere/server');
+      const { materialityHttpFixture } = await import('../apps/api/tests/materiality-http-fixture.js');
+      const { decodePlan } = await import('../apps/ui/src/app/features/audit/plan-contracts.js');
+      const { sessionToken } = await createStaffSession(managerId);
+      const routing = async () => {
+        const ui = await materialityHttpFixture();
+        try {
+          const response = await ui.inject({ method: 'GET', url: '/api/ui/engagements/' + engagementId + '/audit-plan',
+            headers: { cookie: 'auditsphere_session=' + sessionToken } });
+          assert.equal(response.statusCode, 200, response.body);
+          return decodePlan(response.json(), 'plan').routing.find(r => r.riskId === risk.riskId);
+        } finally { await ui.close(); }
+      };
+      const routed = await routing();
+      assert.equal(routed?.assessmentId, red.assessmentId);
+      assert.equal(routed?.partnerCleared, true);
+      assert.equal(routed?.ownerLevel, 'AuditManager');
       let risks = await currentRisks(engagementId);
       assert.equal(risks.length, 1);
       assert.equal(risks[0].currentBand, 'RED');
@@ -160,6 +177,10 @@ test('risk colours follow the published balance against approved TE and PM, are 
       const recalculate = () => calculateMaterialityAssessment(preparerId, engagementId, { benchmarkKind: 'REVENUE',
         ratePercent: '1', performancePercent: '75', trivialPercent: '5', idempotencyKey: randomUUID() }) as Promise<{ assessmentId: string }>;
       const draft = await recalculate();
+      const suspended = await routing();
+      assert.equal(suspended?.band, null);
+      assert.equal(suspended?.partnerCleared, false);
+      assert.equal(suspended?.ownerLevel, null);
       assert.equal((await currentRisks(engagementId)).find(r => r.riskId === risk.riskId)?.currentBand, null);
       await assert.rejects(assessRiskBand(managerId, engagementId, risk.riskId, {
         accountCode: '1000', significant: false, fraudRisk: false }), /Approve materiality/);

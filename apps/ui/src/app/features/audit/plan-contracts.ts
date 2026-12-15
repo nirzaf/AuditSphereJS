@@ -1,0 +1,54 @@
+import { arr, bool, date, dec, guid, instant, int, nat, nullable, obj, sha256, text } from '../../core/decode.js';
+
+const materiality = obj({ id: guid, preparedByUserId: guid, benchmarkSource: text, benchmarkVersion: text, rationale: text, benchmarkAmount: dec, rateApplied: dec,
+  overallMateriality: dec, performanceMateriality: dec, clearlyTrivialThreshold: dec, qualitativeConsiderations: nullable(text), status: text,
+  approvedByUserId: nullable(guid), approvedAt: nullable(instant) });
+export const source = obj({ mappingVersionId: guid, mappingVersion: nat, datasetId: guid, datasetDigest: sha256, currency: text,
+  options: arr(obj({ kind: text, destinationCode: nullable(text), label: text, amount: nullable(dec), lineCount: nat }), 500),
+  datasetRevision: nat, periodId: nullable(guid), bookId: nullable(guid), basis: nullable(text), legalEntityKey: text, periodStart: text, periodEnd: text });
+const materialityContext = obj({ mappingId: guid, mappingVersion: nat, datasetId: guid, datasetRevision: nat,
+  periodId: nullable(guid), bookId: nullable(guid), periodStart: text, periodEnd: text, basis: nullable(text), currency: text,
+  legalEntityKey: text, datasetDigest: sha256, eligible: bool, blocker: nullable(text) });
+const calculation = obj({ assessmentId: guid, state: text, route: text, benchmarkKind: text, destinationCode: nullable(text), benchmarkAmount: dec, currency: text,
+  sourceLineCount: nat, mappingVersionNumber: nullable(nat), ratePercent: dec, performancePercent: dec, trivialPercent: dec, planningMateriality: dec,
+  tolerableError: dec, sadThreshold: dec, policyVersion: text, mappingVersionId: nullable(guid), datasetId: nullable(guid), datasetDigest: nullable(sha256),
+  rounding: nullable(obj({ decidedAt: instant, decidedByUserId: guid, rationale: text, adjustedPlanningMateriality: dec, adjustedTolerableError: dec,
+    adjustedSadThreshold: dec, planningDeltaPercent: dec, tolerableDeltaPercent: dec, sadDeltaPercent: dec })) });
+const routing = obj({ riskId: guid, area: text, assertion: text, significanceDecision: text, assessmentId: nullable(guid), assessedByUserId: nullable(guid), band: nullable(text), likelihood: nullable(int),
+  magnitude: nullable(int), fraudRisk: bool, route: text, partnerReviewRequired: bool, partnerCleared: bool, partnerName: nullable(text), ownerName: nullable(text), ownerLevel: nullable(text),
+  criticalEstimate: bool });
+const fsliRow = obj({
+  destinationCode: text, statementSection: text, auditArea: nullable(text), balance: dec, absoluteBalance: dec,
+  currency: text, tolerableError: dec, planningMateriality: dec, band: text, criticalEstimate: bool,
+  highInherentRisk: bool, significantRisk: bool, fraudRisk: bool, performerRole: text, reviewerRole: text, explanation: text
+});
+/** Older servers omit milestone notes; absence means none. */
+const milestoneNotes = (value: unknown, path: string): string[] => value === undefined || value === null ? [] : arr(text, 50)(value, path);
+const milestonePlan = obj({
+  id: guid, engagementId: guid, periodEnd: text, statutoryFilingCutoff: text,
+  fieldworkStartDate: text, draftReportDate: text, finalReportDate: text, archiveDeadlineDate: text,
+  adjustmentReason: nullable(text), warningOverrideReason: nullable(text), warnings: arr(text, 50),
+  revision: nat, scheduledByUserId: guid, scheduledAt: instant, canConfigure: bool, notes: milestoneNotes
+});
+export const calculatedMilestones = obj({
+  periodEnd: date, statutoryFilingCutoff: date, fieldworkStartDate: date, draftReportDate: date,
+  finalReportDate: date, archiveDeadlineDate: date, hasAdjustments: bool, warnings: arr(text, 50), warningOverrideRequired: bool,
+  notes: milestoneNotes
+});
+export const workpaperProcedure = obj({ id: guid, sourceProcedureId: text, title: text, applicabilityStatus: text, status: text, workpaperId: nullable(guid) });
+export const workpaperFieldwork = obj({ engagementId: guid, canManageFieldwork: bool, procedures: arr(workpaperProcedure, 5000) });
+function paperRevision(value: unknown, path: string) {
+  if (typeof value === 'string' && /^[1-9]\d{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n) return value;
+  return nat(value, path);
+}
+export const decodePlan = obj({ limitedPlanning: (value: unknown, path: string) => value === undefined ? false : bool(value, path), engagementId: guid, professionalWorkBlocked: bool, materiality: nullable(materiality), canApproveMateriality: bool,
+  risks: arr(obj({ id: guid, accountArea: text, description: text, assertion: text, severity: text, status: text }), 2000),
+  populations: arr(obj({ id: guid, purpose: text, assertion: text, rowCount: nat, monetaryControlTotal: dec, currency: text, status: text }), 2000),
+  findings: arr(obj({ id: guid, findingType: text, status: text, monetaryAmount: nullable(dec) }), 2000),
+  workpapers: arr(obj({ id: guid, index: text, title: text, status: text, revision: paperRevision }), 5000),
+  materialitySource: nullable(source), materialitySourceMessage: nullable(text), materialityContexts: arr(materialityContext, 16), latestCalculation: nullable(calculation),
+  rateRanges: arr(obj({ kind: text, minRatePercent: dec, maxRatePercent: dec }), 50), performanceMin: dec, performanceMax: dec, trivialMin: dec, trivialMax: dec,
+  riskRuleVersion: text, routing: arr(routing, 2000),
+  team: arr(obj({ assignmentId: guid, userId: guid, name: text, level: text, levelLabel: text, authorizationRole: text, certified: bool }), 500),
+  canAssignOwners: bool, isPartner: bool, fsliStratification: arr(fsliRow, 500),
+  milestonePlan: nullable(milestonePlan), canApplyPracticalRounding: bool });

@@ -1,3 +1,5 @@
 export { lockPeriodWork, requireIntakeScope } from './period-ui.js';
 export { packageContext, packageStatement, packageLedger, selectedPackageLedger } from './package-source.js';
 export { periodHandoffs, periodRecordScope } from './period-evidence.js';
+export { planningSources } from './planning-source.js';
+export { planningPapers } from './workpaper-record.js';

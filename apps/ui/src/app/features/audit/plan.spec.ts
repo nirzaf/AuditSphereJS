@@ -264,6 +264,17 @@ describe('Practical rounding form (STE 3.2)', () => {
     return f;
   }
 
+  it('distinguishes unavailable registers from empty records and keeps exact paper revisions', () => {
+    const view = render({ ...planPayload, limitedPlanning: true, workpapers: [{ ...planPayload.workpapers[0], revision: '9007199254740993' }] });
+    const content = (view.nativeElement as HTMLElement).textContent;
+    expect(content).toContain('9007199254740993');
+    expect(content).toContain('Populations, findings and line-item stratification are unavailable');
+    expect(content).not.toContain('0 findings');
+    expect(content).not.toContain('No statutory milestone plan has been recorded');
+    expect(content).not.toContain('Record a finding');
+    expect(content).not.toContain('Preview materiality calculation');
+  });
+
   it('creates or opens the authorized procedure workpaper and navigates to the existing editor', async () => {
     const f = render(planPayload);
     const http = TestBed.inject(HttpTestingController);

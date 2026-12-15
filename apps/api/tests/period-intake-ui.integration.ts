@@ -19,6 +19,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     .withDatabase('auditsphere').withUsername('test_owner')
     .withPassword(randomBytes(24).toString('hex')).start();
   let app: NestFastifyApplication | undefined;
+  let planningApp: NestFastifyApplication | undefined;
   let disconnect: (() => Promise<void>) | undefined;
   try {
     const uri = container.getConnectionUri();
@@ -55,7 +56,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     ].join(' ')], { timeout: 60000, stdio: 'pipe', env: { ...env, SERVICE_NAME: 'auditsphere-worker',
       DATABASE_URL: workerUrl.href, WORKER_DATABASE_URL: workerUrl.href, MIGRATION_DATABASE_URL: '' } });
     Object.assign(process.env, env);
-    const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, PeriodIntakeController, StatementLayoutController, FinancialPackageController,
+    const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, PeriodIntakeController, PlanningUiController, StatementLayoutController, FinancialPackageController,
       createStaffSession, staffXsrfToken, validatePendingPeriods, calculatePendingProofs } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
     const evidenceId = randomUUID(), stockId = randomUUID(), riskId = randomUUID(), analyticalId = randomUUID();
@@ -72,7 +73,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ENGAGEMENT_READ' } });
     await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'FIELDWORK_WRITE' } });
     class ModuleUnderTest {}
-    Module({ controllers: [StaffSessionController, StaffSignInController, PeriodIntakeController, StatementLayoutController, FinancialPackageController], providers: [StaffSessionGuard] })(ModuleUnderTest);
+    Module({ controllers: [StaffSessionController, StaffSignInController, PeriodIntakeController, PlanningUiController, StatementLayoutController, FinancialPackageController], providers: [StaffSessionGuard] })(ModuleUnderTest);
     const listen = async () => {
       const application = await NestFactory.create<NestFastifyApplication>(ModuleUnderTest, createFastifyAdapter(), { logger: false });
       await configureHttpSecurity(application, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
@@ -600,6 +601,16 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     const createdMappings = await Promise.all([makeDraft().then(ok), makeDraft().then(ok)]);
     assert.deepEqual(createdMappings[0], createdMappings[1]);
     const mappingId = createdMappings[0].value;
+    const { decodePlan } = await import('../../ui/src/app/features/audit/plan-contracts.js');
+    // Isolate planning requests from the intake server's rate-limit and revocation checks.
+    const planningServer = await listen();
+    planningApp = planningServer.application;
+    const auditPlanUrl = planningServer.origin + '/api/ui/engagements/' + engagementId + '/audit-plan';
+    const selectedPlan = auditPlanUrl + '?mappingId=' + mappingId;
+    assert.equal((await read(selectedPlan)).status, 409);
+    assert.equal((await read(auditPlanUrl + '?mappingId=' + randomUUID())).status, 403);
+    assert.equal((await read(auditPlanUrl.replace(engagementId, other))).status, 403);
+    assert.equal(decodePlan(await ok(await read(auditPlanUrl)), 'draft').materialitySource, null);
     const mapping = await db.periodMapping.findUniqueOrThrow({ where: { id: mappingId }, include: { allocations: true } });
     assert.deepEqual([mapping.version, mapping.chartId, mapping.decisionId, mapping.allocations.length], [1, chartId, accepted, 2]);
     assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PERIOD_MAPPING_CREATED' } }), 1);
@@ -633,6 +644,26 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     assert.deepEqual(await ok(await read(approvalUrl, reviewer)), approved);
     assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PERIOD_MAPPING_APPROVED' } }), 1);
     await assert.rejects(db.periodMappingReview.delete({ where: { mappingId } }));
+    const planView = decodePlan(await ok(await read(selectedPlan)), 'plan');
+    assert.deepEqual(planView, decodePlan(await ok(await read(auditPlanUrl)), 'implicit'));
+    assert.equal(planView.materialityContexts.length, 1);
+    assert.equal(planView.materialityContexts[0]?.eligible, true);
+    assert.equal(planView.materialitySource?.datasetId, sourceId);
+    assert.equal(planView.materialitySource?.mappingVersionId, mappingId);
+    assert.equal(planView.materialitySource?.options.find(o => o.kind === 'TOTAL_ASSETS')?.amount, '9999999999999.999999');
+    assert.equal(planView.materialitySource?.options.find(o => o.kind === 'REVENUE')?.amount, null);
+    assert.equal(planView.canApproveMateriality, false);
+    if (process.env['RUN_PLANNING_BROWSER'] === '1') {
+      await new Promise<void>((done, reject) => {
+        const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts',
+          '--grep', 'Select the reviewed audit planning context', '--output', 'dist/parity-planning'], {
+          env: { ...process.env, PLANNING_FIXTURE: '1', INTAKE_FIXTURE_ORIGIN: planningServer.origin, INTAKE_FIXTURE_ID: engagementId,
+            INTAKE_MAPPING_ID: mappingId }, stdio: 'inherit',
+        });
+        child.once('error', reject);
+        child.once('exit', code => code === 0 ? done() : reject(new Error('Planning browser verification failed')));
+      });
+    }
     const proposed = await ok(await read(nextMemory));
     assert.equal(proposed.sourceMappingVersionId, mappingId);
     assert.equal(proposed.proposals[0].allocations[0].destinationCode, 'CASH');
@@ -1616,8 +1647,20 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
             await db.retainedProcedureDefinition.create({ data: { procedureId: planned, title: 'Revenue',
               effectiveTitle: 'Cutoff', effectiveWording: 'Trace the final invoice', definitionRevision: 2,
               policyGeneration: 3n, applicabilityStatus: 'APPLICABLE' } });
+            const { workpaperFieldwork } = await import('../../ui/src/app/features/audit/plan-contracts.js');
+            const procedureList = async () => workpaperFieldwork(await ok(await read(auditPlanUrl.replace('/audit-plan', '/fieldwork'))), 'procedures');
+            const beforeOpen = await procedureList();
+            assert.equal(beforeOpen.canManageFieldwork, true);
+            assert.equal(beforeOpen.procedures.find(p => p.id === planned)?.workpaperId, null);
             const [opened, repeated] = await Promise.all([open(planned).then(ok), open(planned).then(ok)]);
             assert.equal(opened.value, repeated.value);
+            const linked = (await procedureList()).procedures.find(p => p.id === planned);
+            assert.equal(linked?.workpaperId, opened.value);
+            assert.equal(linked?.status, 'IN_PROGRESS');
+            const register = decodePlan(await ok(await read(auditPlanUrl)), 'register');
+            assert.equal(register.workpapers.find(p => p.id === workpaperId)?.revision, record.revision);
+            assert.equal(register.workpapers.some(p => p.id === papers[29]!.id), false);
+            assert.equal(JSON.stringify(register).includes('Private notes'), false);
             assert.equal(await db.retainedWorkpaper.count({ where: { procedureId: planned } }), 1);
             assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'WORKPAPER_CREATED' } }), 1);
             assert.deepEqual(await stage(planned), { status: 'IN_PROGRESS', currentResultRevision: 0n });
@@ -2140,11 +2183,13 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     assert.equal((await read(books + '/statement-layouts/receipts/' + retainedLayout.requestId)).status, 403);
     assert.equal((await source()).status, 403);
     assert.equal((await download()).status, 403);
+    assert.equal((await read(auditPlanUrl)).status, 403);
+    assert.equal((await read(auditPlanUrl.replace('/audit-plan', '/fieldwork'))).status, 403);
     await db.roleGrant.update({ where: { id: unrelated.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
     assert.equal((await source()).status, 401);
     assert.equal((await download()).status, 401);
   } finally {
-    await app?.close();
+    await Promise.all([planningApp?.close(), app?.close()]);
     await disconnect?.();
     await container.stop();
   }

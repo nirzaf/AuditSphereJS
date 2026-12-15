@@ -54,3 +54,7 @@ Migration 054 adds an append-only action history and permits the API to insert a
 ### Workpapers and procedure status
 
 The procedure workpaper endpoint reopens the latest scoped paper or creates one from the retained effective definition under the engagement lock. A missing definition or incomplete existing paper blocks creation. The server owns the working content and the submission through append-only WorkpaperCommand rows. Read CurrentAuditProcedure for effective status and revision. RetainedAuditProcedure remains imported history. A submitted paper alone cannot satisfy independent procedure review. Accounting selection excludes a retained result whose revision happens to match a native submission. The period-intake API integration suite exercises these boundaries.
+
+### Planning sources and workpapers
+
+planningSources resolves reviewed mappings by reporting period, book, basis, currency and legal entity. It validates the latest acceptance, sealed identity, taxonomy, chart, row totals and exact allocation rules before offering a benchmark. The catalogue refuses more than 4,096 candidates or 16 contexts. planningPapers exposes authorized paper summaries without private drafts. The fieldwork read currently supplies only the planning page's controlled procedures and current paper associations. The full program and completion views still require their own evidence.

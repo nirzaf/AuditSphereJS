@@ -31,6 +31,11 @@ const performanceRange = { min: Decimal6.from('50'), max: Decimal6.from('75') };
 const trivialRange = { min: Decimal6.from('3'), max: Decimal6.from('5') };
 /** CURRENT 4.2.4: manager practical rounding may move planning materiality by at most this share of the computed value. */
 export const practicalRoundingLimitPercent = Decimal6.from('5');
+export function planningPolicy() {
+  return { rateRanges: materialityBenchmarks.map(kind => ({ kind, minRatePercent: rateRanges[kind]!.min.toFixed(6),
+    maxRatePercent: rateRanges[kind]!.max.toFixed(6) })), performanceMin: performanceRange.min.toFixed(6),
+    performanceMax: performanceRange.max.toFixed(6), trivialMin: trivialRange.min.toFixed(6), trivialMax: trivialRange.max.toFixed(6) };
+}
 const incomeSections = ['INCOME', 'REVENUE', 'P&L', 'PROFIT_LOSS', 'P_AND_L'];
 
 /** One mapped trial-balance line: signed amount, debit positive, in its statement section. */

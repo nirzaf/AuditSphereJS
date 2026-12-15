@@ -90,6 +90,15 @@ export async function hasCapability(client: AuthClient, userId: string, capabili
   return grants.some((grant) => isActive(grant, at) && grantCoversScope(grant, scope));
 }
 
+// A planning read must not expose financial evidence before a scheduled grant starts.
+export async function planningCapability(client: AuthClient, userId: string, capability: Capability, scope: Scope, at = new Date()) {
+  if (!await roleAllowsCapability(client, userId, capability, scope)) return false;
+  const { firmId, clientId, engagementId } = scope;
+  return !!await client.roleGrant.findFirst({ where: { userId, capability, firmId, grantedAt: { lte: at }, revokedAt: null,
+    OR: [{ clientId: null, engagementId: null }, { clientId, engagementId: null }, { clientId, engagementId }],
+    AND: [{ OR: [{ expiresAt: null }, { expiresAt: { gt: at } }] }] }, select: { id: true } });
+}
+
 export async function anyCapability(client: AuthClient, userId: string, scope: Scope, at: Date = new Date()): Promise<boolean> {
   if (!(await isAssignedToScope(client, userId, scope))) return false;
   const grants = (await client.roleGrant.findMany({

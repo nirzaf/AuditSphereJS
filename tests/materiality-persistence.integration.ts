@@ -264,6 +264,15 @@ test('materiality assessments bind a published version, enforce segregation of d
       };
       const base = '/api/ui/engagements/' + engagementId + '/audit-plan/commands/';
       try {
+        const { decodePlan } = await import('../apps/ui/src/app/features/audit/plan-contracts.js');
+        const plan = async (headers: Awaited<ReturnType<typeof signed>>) => {
+          const result = await ui.inject({ method: 'GET', url: base.replace('/commands/', ''), headers });
+          assert.equal(result.statusCode, 200, result.body);
+          return decodePlan(result.json(), 'plan');
+        };
+        await db.roleGrant.create({ data: { ...permission, engagementId, capability: 'ENGAGEMENT_READ',
+          grantedAt: new Date(Date.now() + 86_400_000) } });
+        assert.equal((await ui.inject({ method: 'GET', url: base.replace('/commands/', ''), headers: await signed(pendingPartner) })).statusCode, 403);
         const manager = await signed(managerId), partner = await signed(partnerId);
         const draft = await calculateMaterialityAssessment(preparerId, engagementId, {
           benchmarkKind: 'REVENUE', ratePercent: '1', performancePercent: '70', trivialPercent: '4', idempotencyKey: randomUUID(),
@@ -299,6 +308,8 @@ test('materiality assessments bind a published version, enforce segregation of d
           assert.deepEqual(first.json(), replay.json());
           return client.decodePlanningReceipt(first.json().value, 'receipt');
         }
+        assert.equal((await plan(manager)).canApplyPracticalRounding, true);
+        assert.equal((await plan(partner)).canApplyPracticalRounding, false);
         const rounded = await submit(manager, draft.assessmentId, { action: 'ROUND_MATERIALITY',
           round: { assessmentId: draft.assessmentId, planningMateriality: '31000', tolerableError: '21500', sadThreshold: '1190', rationale: 'Practical rounding' } });
         assert.equal(rounded.result.materiality?.planningMateriality, '31000.000000');
@@ -306,8 +317,14 @@ test('materiality assessments bind a published version, enforce segregation of d
         assert.equal(rounded.result.materiality?.mappingVersion, null);
         const assessmentId = rounded.result.resultId;
         assert.equal((await read(manager, 'APPROVE_MATERIALITY', assessmentId)).canProceed, false);
+        const ready = await plan(partner);
+        assert.equal(ready.latestCalculation?.rounding?.adjustedPlanningMateriality, '31000.000000');
+        assert.equal(ready.canApproveMateriality, true);
+        assert.equal((await plan(manager)).canApproveMateriality, false);
         const approval = await submit(partner, assessmentId, { action: 'APPROVE_MATERIALITY', approve: { assessmentId } });
         assert.equal(approval.result.materiality?.approvedByUserId, partnerId);
+        assert.equal((await plan(manager)).materiality?.approvedByUserId, partnerId);
+        assert.equal((await plan(partner)).canApproveMateriality, false);
         const lookup = (headers: typeof manager, hash = rounded.requestHash) => ui.inject({ method: 'GET', headers,
           url: base + 'receipts/' + rounded.requestId + '?requestHash=' + hash });
         assert.equal((await lookup(manager, '0'.repeat(64))).statusCode, 409);
