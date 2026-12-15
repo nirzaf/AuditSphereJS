@@ -244,6 +244,8 @@ test('a Partner authorizes, dispatches and records the client\'s signed acceptan
     // A signed-letter response stands only once a Partner verifies the retained signed PDF.
     const agreement = await db.engagementFeeAgreement.findFirstOrThrow({ where: { proposalId: gulf.proposalId } });
     assert.equal(await server.hasAcceptedTermsForFeeAgreement(db, agreement), false);
+    const advance = async () => (await ok(await get(`proposals/${gulf.proposalId}/fee-agreement`))).advancePreparation.state;
+    assert.equal(await advance(), 'AWAITING_ENGAGEMENT_TERMS_ACCEPTANCE');
     view = await terms();
     assert.deepEqual([view.status, view.acceptanceEvidenceId, view.signedPdfEvidence, view.canUploadSignedPdf, view.canVerifySignedPdf],
       ['SIGNED_PDF_PENDING', acceptanceId, [], true, false]);
@@ -287,6 +289,7 @@ test('a Partner authorizes, dispatches and records the client\'s signed acceptan
     assert.deepEqual([view.status, view.channel, view.signedPdfEvidence.map((e: { id: string; verifiedByUserId: string }) => [e.id, e.verifiedByUserId])],
       ['ACCEPTED', 'SIGNED_LETTER', [[firstPdf, fixtureUser]]]);
     assert.equal(await server.hasAcceptedTermsForFeeAgreement(db, agreement), true);
+    assert.equal(await advance(), 'PENDING_AUTOMATION_DISABLED');
 
     // The retained PDF downloads as exactly the uploaded bytes; anything else reads as out of scope.
     const download = await get(`${base}/acceptance/${acceptanceId}/signed-pdfs/${firstPdf}`);

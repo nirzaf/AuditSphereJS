@@ -3,6 +3,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
+import { hasAcceptedTermsForFeeAgreement } from './engagement-letter-terms-ui.js';
 import { clientAcceptanceAuthority, firmCommercialAuthority, uiDate } from '../../platform/ui-scope.js';
 import { isCurrentAcceptedResponse, matchesAcceptedResponse } from './proposal-response-evidence.js';
 import { lockFirm } from './proposals-ui.js';
@@ -19,7 +20,7 @@ import { latestQuotation, QUOTATION_APPROVED } from './quotation-evidence.js';
  * flag follows docs/parity D-P13: the source's client-scoped Finance Manager or Finance Reviewer is a user whose
  * role permits PRACTICE_MANAGE with a current grant naming this client, or the whole firm, and no engagement.
  *
- * Invoicing and recording payment against the milestones need the billing, release and engagement letter terms
+ * Invoicing and recording payment against the milestones need the billing and release
  * ports and are not served; the workspace reports only what the stored records show.
  */
 export type FeeMilestoneItem = {
@@ -71,10 +72,15 @@ async function advancePreparation(client: Client, agreement: Agreement | null): 
     state: 'AWAITING_ENGAGEMENT_LETTER', reconciliationRequired: false,
     message: 'Generate the Engagement Letter for this fee agreement\'s approved quotation before the advance invoice can be prepared.',
   };
-  // No client acceptance of Engagement Letter terms can be recorded in this application yet, so none exists.
-  return {
+  if (!(await hasAcceptedTermsForFeeAgreement(client, agreement))) return {
     state: 'AWAITING_ENGAGEMENT_TERMS_ACCEPTANCE', reconciliationRequired: false,
     message: 'Review and record client acceptance of the exact Engagement Letter terms pinned to this fee agreement before preparing the advance invoice.',
+  };
+  // The source's automatic advance-invoice drafting worker is not ported (docs/parity D-P16), so no drafting operation can
+  // exist and drafting is reported as disabled, the source's state when AutomaticFeeInvoices:Enabled is off (its default).
+  return {
+    state: 'PENDING_AUTOMATION_DISABLED', reconciliationRequired: false,
+    message: 'Advance-invoice preparation is pending: automatic drafting is disabled, so Finance must prepare the draft manually.',
   };
 }
 
