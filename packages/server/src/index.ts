@@ -110,6 +110,8 @@ export { createStaffSession, resolveStaffSession, revokeStaffSession, staffXsrfT
 export type { StaffSessionActor } from './platform/staff-session.js';
 export { UiError, UiErrorFilter } from './platform/ui-errors.js';
 export { PortfolioUiController } from './modules/practice/portfolio-ui-controller.js';
+export { FinanceUiController } from './modules/practice/finance-ui-controller.js';
+export { approveFinanceProfile, approveInvoice, createFinanceProfileDraft, postInvoice, profileDraftBasis, readFinanceProfile, sendInvoice, submitInvoice } from './modules/practice/billing.js';
 export { WorkspaceUiController } from './modules/commercial/workspace-ui-controller.js';
 export { UiAccountController } from './platform/ui-profile-controller.js';
 export { annualRenewals, RENEWAL_PAGE_SIZE, RENEWAL_LOOKAHEAD_DAYS, RENEWAL_STATUSES } from './modules/commercial/renewals-ui.js';

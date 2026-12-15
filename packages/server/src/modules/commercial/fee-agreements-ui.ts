@@ -4,7 +4,12 @@ import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { hasAcceptedTermsForFeeAgreement } from './engagement-letter-terms-ui.js';
-import { clientAcceptanceAuthority, firmCommercialAuthority, uiDate } from '../../platform/ui-scope.js';
+import { firmCommercialAuthority, uiDate } from '../../platform/ui-scope.js';
+import {
+  BillingRefusal, billingAccountForClient, createInvoiceDraft, creditedOnInvoice, ensureBillingAccount, FEE_MILESTONE_SOURCE, financeAuthority,
+  invoiceForSource, invoiceSummary, netAppliedToInvoice, normalizeMoney, INVOICE_POSTED, INVOICE_SENT,
+} from '../practice/public.js';
+import type { BillingInvoiceSummary } from '../practice/public.js';
 import { isCurrentAcceptedResponse, matchesAcceptedResponse } from './proposal-response-evidence.js';
 import { lockFirm } from './proposals-ui.js';
 import { latestQuotation, QUOTATION_APPROVED } from './quotation-evidence.js';
@@ -17,11 +22,13 @@ import { latestQuotation, QUOTATION_APPROVED } from './quotation-evidence.js';
  * that exact quotation revision, and the immutable client response to that exact rendered offer.
  *
  * Authority is the firm-wide commercial authority, checked before and after every read and write. The finance
- * flag follows docs/parity D-P13: the source's client-scoped Finance Manager or Finance Reviewer is a user whose
- * role permits PRACTICE_MANAGE with a current grant naming this client, or the whole firm, and no engagement.
+ * flag and the milestone invoices follow docs/parity D-P13 and D-P17: the source's client-scoped Finance Manager or
+ * Finance Reviewer is a user whose role permits PRACTICE_MANAGE or PRACTICE_POST with a current grant naming this
+ * client, or the whole firm, and no engagement.
  *
- * Invoicing and recording payment against the milestones need the billing and release
- * ports and are not served; the workspace reports only what the stored records show.
+ * Each milestone is invoiced once through Practice billing (source IssueInvoiceAsync). The balance invoice also needs
+ * an issued financial-package release on the linked engagement; this application records no releases yet, so the
+ * balance invoice is refused with the source's own reason until the release port exists.
  */
 export type FeeMilestoneItem = {
   id: string; kind: string; amount: string; state: string; invoiceId: string | null; invoiceNumber: string | null;
@@ -48,8 +55,7 @@ const UNAVAILABLE = 'Fee agreement unavailable.';
 const refuse = (code: string, message?: string) => new UiError(code === 'scope.denied' ? 403 : 400, code, message);
 const unavailable = () => new UiError(403, 'scope.denied', UNAVAILABLE);
 const authorized = (actor: StaffSessionActor, client: Client = db) => firmCommercialAuthority(actor, new Date(), client);
-const finance = (actor: StaffSessionActor, clientId: string, client: Client = db) =>
-  clientAcceptanceAuthority(actor, 'PRACTICE_MANAGE', clientId, new Date(), client);
+const finance = (actor: StaffSessionActor, clientId: string, client: Client = db) => financeAuthority(actor, 'BILLING', clientId, client);
 /** Source MoneyPolicy.Normalize(fee * 50 / 100, CurrencyScale): banker's rounding to the currency scale. */
 export const advanceAmount = (fee: Prisma.Decimal) =>
   fee.mul(DEFAULT_ADVANCE_PERCENT).div(100).toDecimalPlaces(CURRENCY_SCALE, Prisma.Decimal.ROUND_HALF_EVEN);
@@ -59,11 +65,20 @@ function reviewed(payload: unknown): boolean {
   return !!payload && typeof payload === 'object' && !Array.isArray(payload) && (payload as Record<string, unknown>).reviewed === true;
 }
 
-/** Source AdvancePreparationAsync, from stored records only. */
-async function advancePreparation(client: Client, agreement: Agreement | null): Promise<AdvanceInvoicePreparation> {
+/**
+ * Source AdvancePreparationAsync, from stored records only. With an advance invoice the source calls every status
+ * other than DRAFT official, though its own DRAFT message says review and posting make an invoice official; per
+ * docs/parity D-P18 an invoice still in review or approved but unposted is reported as a draft, and only a POSTED or
+ * SENT invoice as official. The source's CANCELLED state has no command that produces it and is not ported.
+ */
+async function advancePreparation(client: Client, agreement: Agreement | null, advanceInvoiceStatus: string | null): Promise<AdvanceInvoicePreparation> {
   const advance = agreement?.milestones.find(m => m.kind === 'ADVANCE');
   if (!agreement || !advance)
     return { state: 'NOT_APPLICABLE', message: 'Create the fee agreement to establish the 50% advance milestone.', reconciliationRequired: false };
+  if (advance.invoiceId !== null)
+    return advanceInvoiceStatus === INVOICE_POSTED || advanceInvoiceStatus === INVOICE_SENT
+      ? { state: 'OFFICIAL_INVOICE', reconciliationRequired: false, message: `The advance invoice is ${advanceInvoiceStatus}. Delivery is recorded separately from posting.` }
+      : { state: 'DRAFT_CREATED', reconciliationRequired: false, message: 'The advance invoice draft exists. Finance review and posting are still required before it is official.' };
   const letter = await client.commercialDocument.findFirst({
     where: { firmId: agreement.firmId, proposalId: agreement.proposalId, quotationVersionId: agreement.quotationVersionId, kind: 'ENGAGEMENT_LETTER' },
     select: { id: true },
@@ -82,6 +97,53 @@ async function advancePreparation(client: Client, agreement: Agreement | null): 
     state: 'PENDING_AUTOMATION_DISABLED', reconciliationRequired: false,
     message: 'Advance-invoice preparation is pending: automatic drafting is disabled, so Finance must prepare the draft manually.',
   };
+}
+
+type Milestone = Agreement['milestones'][number];
+
+/**
+ * Source IsMilestoneCurrentlyPaidAsync: a PAID marker is retained history, not proof that cash remains applied. The
+ * milestone is currently paid only while its posted or sent invoice, for this client, currency and amount, still has
+ * applied cash (and, for the balance, issued credit) covering the amount.
+ */
+async function isCurrentlyPaid(client: Client, agreement: Pick<Agreement, 'firmId' | 'practiceClientId' | 'currency'>, milestone: Milestone,
+  invoice?: BillingInvoiceSummary | null): Promise<boolean> {
+  if (milestone.state !== 'PAID' || milestone.invoiceId === null) return false;
+  const found = invoice ?? await invoiceSummary(client, agreement.firmId, milestone.invoiceId);
+  const currency = agreement.currency.toUpperCase();
+  if (!found || found.clientId !== agreement.practiceClientId || found.currency.toUpperCase() !== currency ||
+      found.accountCurrency.toUpperCase() !== currency || !found.total.equals(milestone.amount) ||
+      (found.status !== INVOICE_POSTED && found.status !== INVOICE_SENT)) return false;
+  let applied = await netAppliedToInvoice(client, agreement.firmId, found.id);
+  if (milestone.kind === 'BALANCE') applied = applied.plus(await creditedOnInvoice(client, agreement.firmId, found.id));
+  return applied.gte(milestone.amount);
+}
+
+/** Source GetForProposalAsync's milestone views: invoice, current settlement, and the displayed state. */
+async function projectMilestones(client: Client, agreement: Agreement): Promise<{ milestone: Milestone; item: FeeMilestoneItem }[]> {
+  const ordered = [...agreement.milestones].sort((a, b) => (a.kind === 'ADVANCE' ? 0 : 1) - (b.kind === 'ADVANCE' ? 0 : 1));
+  const views: { milestone: Milestone; item: FeeMilestoneItem }[] = [];
+  for (const milestone of ordered) {
+    const invoice = milestone.invoiceId === null ? null : await invoiceSummary(client, agreement.firmId, milestone.invoiceId);
+    let outstanding = milestone.amount;
+    if (invoice) {
+      const applied = await netAppliedToInvoice(client, agreement.firmId, invoice.id);
+      outstanding = milestone.kind === 'ADVANCE'
+        ? normalizeMoney(Prisma.Decimal.max(0, milestone.amount.minus(applied)))
+        : normalizeMoney(invoice.total.minus(applied).minus(await creditedOnInvoice(client, agreement.firmId, invoice.id)));
+    }
+    // The retained PAID milestone stays immutable history; the view shows current settlement.
+    const state = milestone.state === 'PAID' && !(await isCurrentlyPaid(client, agreement, milestone, invoice)) ? 'INVOICED' : milestone.state;
+    views.push({
+      milestone,
+      item: {
+        id: milestone.id, kind: milestone.kind, amount: milestone.amount.toFixed(6), state, invoiceId: milestone.invoiceId,
+        invoiceNumber: invoice?.invoiceNumber ?? null, invoiceStatus: invoice?.status ?? null,
+        allocated: milestone.amount.minus(outstanding).toFixed(6), outstanding: outstanding.toFixed(6), paidAt: milestone.paidAt?.toISOString() ?? null,
+      },
+    });
+  }
+  return views;
 }
 
 /** Source ReadWithinSnapshotAsync: the fee projection of one authorized proposal inside the caller's RepeatableRead snapshot. */
@@ -122,11 +184,9 @@ async function readWorkspace(tx: Prisma.TransactionClient, actor: StaffSessionAc
     : [];
   if (agreement && (agreement.milestones.length !== 2 || !['ADVANCE', 'BALANCE'].every(kind => agreement.milestones.filter(m => m.kind === kind).length === 1)))
     throw new UiError(403, 'gate.blocked', 'Fee milestones require reconciliation.');
-  // Milestone invoices come from the billing port; a milestone that names one cannot be projected here yet.
-  if (agreement?.milestones.some(m => m.invoiceId !== null)) throw new UiError(403, 'gate.blocked', 'Fee milestones require reconciliation.');
+  const projected = agreement ? await projectMilestones(tx, agreement) : [];
   const client = clientId === null ? null
     : await tx.client.findFirst({ where: { firmId: actor.firmId, id: clientId }, select: { name: true, legalName: true } });
-  const milestones = agreement ? [...agreement.milestones].sort((a, b) => (a.kind === 'ADVANCE' ? 0 : 1) - (b.kind === 'ADVANCE' ? 0 : 1)) : [];
   return {
     proposalId, agreementId: agreement?.id ?? null, clientId, engagementId: agreement?.engagementId ?? null,
     fee: agreement ? agreement.agreedFee.toFixed(6) : p.fee.toFixed(6), currency: agreement?.currency ?? p.currency,
@@ -134,12 +194,10 @@ async function readWorkspace(tx: Prisma.TransactionClient, actor: StaffSessionAc
     canCreate: blockers.length === 0 && !agreement, canFinance,
     // No release record exists in this application yet, so none is recorded for the linked engagement.
     releaseRecorded: false, creationBlockers: blockers,
-    milestones: milestones.map(m => ({
-      id: m.id, kind: m.kind, amount: m.amount.toFixed(6), state: m.state, invoiceId: null, invoiceNumber: null, invoiceStatus: null,
-      allocated: new Prisma.Decimal(0).toFixed(6), outstanding: m.amount.toFixed(6), paidAt: m.paidAt?.toISOString() ?? null,
-    })),
+    milestones: projected.map(view => view.item),
     engagements: engagements.map(e => ({ id: e.id, serviceRoute: e.serviceRoute ?? e.name, periodStart: uiDate(e.periodStart), periodEnd: uiDate(e.periodEnd) })),
-    advancePreparation: await advancePreparation(tx, agreement), clientName: client ? client.legalName ?? client.name : null,
+    advancePreparation: await advancePreparation(tx, agreement, projected.find(view => view.item.kind === 'ADVANCE')?.item.invoiceStatus ?? null),
+    clientName: client ? client.legalName ?? client.name : null,
   };
 }
 
@@ -222,4 +280,71 @@ export async function linkFeeAgreementEngagement(actor: StaffSessionActor, agree
     if (other) throw refuse('gate.blocked', 'Another fee agreement is already linked to this engagement.');
     await tx.engagementFeeAgreement.update({ where: { id: agreement.id }, data: { engagementId: engagement }, select: { id: true } });
   });
+}
+
+/** The source FeeInvoiceFailure: { code } with 403 for scope.denied and 400 otherwise. */
+const feeInvoiceFailure = (code: string) => new UiError(code === 'scope.denied' ? 403 : 400, code);
+
+/** Source "{0:0.##}": at most two decimals, trailing zeros dropped. */
+const percentText = (value: Prisma.Decimal) => value.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP).toString();
+/** Source ToString("N2", InvariantCulture): grouped thousands, two decimals. */
+const amountText = (value: Prisma.Decimal) => {
+  const [whole, fraction] = value.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP).toFixed(2).split('.');
+  const sign = whole.startsWith('-') ? '-' : '';
+  return `${sign}${whole.replace('-', '').replace(/\B(?=(\d{3})+(?!\d))/g, ',')}.${fraction}`;
+};
+
+/**
+ * POST /fee-agreements/{id}/advance-invoice and /balance-invoice {reviewed} (source IssueInvoiceAsync): drafts the
+ * milestone's invoice once, through Practice billing, and links it to the milestone. Repeating the request returns the
+ * same invoice. The balance needs the advance currently paid and an issued financial-package release on the linked
+ * engagement; no release is recorded in this application yet, so the balance is refused with the source's reason.
+ */
+export async function issueFeeInvoice(actor: StaffSessionActor, agreementId: string, kind: 'ADVANCE' | 'BALANCE', payload: unknown): Promise<{ id: string }> {
+  if (!reviewed(payload)) throw feeInvoiceFailure('request.invalid');
+  try {
+    const first = await db.engagementFeeAgreement.findFirst({ where: { firmId: actor.firmId, id: agreementId } });
+    if (!first) throw feeInvoiceFailure('scope.denied');
+    if (!(await finance(actor, first.practiceClientId))) throw feeInvoiceFailure('scope.denied');
+    const id = await db.$transaction(async tx => {
+      if (!(await lockFirm(tx, actor.firmId))) throw feeInvoiceFailure('gate.blocked');
+      const agreement = await tx.engagementFeeAgreement.findFirst({ where: { firmId: actor.firmId, id: agreementId }, include: { milestones: true } });
+      if (!agreement) throw feeInvoiceFailure('scope.denied');
+      if (!(await finance(actor, agreement.practiceClientId, tx))) throw feeInvoiceFailure('scope.denied');
+      const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "FeeMilestone" WHERE "firmId" = ${actor.firmId}::uuid AND "agreementId" = ${agreementId}::uuid AND kind = ${kind} FOR UPDATE`;
+      const milestone = rows.length === 1 ? await tx.feeMilestone.findFirst({ where: { firmId: actor.firmId, id: rows[0].id } }) : null;
+      if (!milestone) throw feeInvoiceFailure('gate.blocked');
+      if (milestone.invoiceId !== null) return milestone.invoiceId;
+      if (!(await hasAcceptedTermsForFeeAgreement(tx, agreement))) throw feeInvoiceFailure('gate.blocked');
+      if (kind === 'BALANCE') {
+        const advance = agreement.milestones.find(m => m.kind === 'ADVANCE');
+        if (!advance || !(await isCurrentlyPaid(tx, agreement, advance))) throw feeInvoiceFailure('gate.blocked');
+        // Source HasFinancialPackageReleaseAsync: no release record exists here yet, so none is issued on the engagement.
+        throw feeInvoiceFailure('gate.blocked');
+      }
+      // A draft whose milestone link was never written keeps its source allocation: relink it.
+      let invoiceId = await invoiceForSource(tx, actor.firmId, FEE_MILESTONE_SOURCE, milestone.id);
+      if (invoiceId === null) {
+        const account = await billingAccountForClient(tx, actor.firmId, agreement.practiceClientId);
+        let accountId: string;
+        if (!account) accountId = await ensureBillingAccount(tx, actor, agreement.practiceClientId, agreement.currency);
+        else if (account.currency.toUpperCase() !== agreement.currency.toUpperCase()) throw feeInvoiceFailure('gate.blocked');
+        else accountId = account.id;
+        const percent = kind === 'ADVANCE' ? agreement.advancePercent : new Prisma.Decimal(100).minus(agreement.advancePercent);
+        const description = `${kind === 'ADVANCE' ? 'Advance' : 'Balance'} fee (${percentText(percent)}% of agreed fee ${amountText(agreement.agreedFee)} ${agreement.currency})`;
+        // The full agreement identity keeps the number stable and unique across agreements.
+        const invoiceNumber = `AGR-${agreement.id.replaceAll('-', '').toUpperCase()}-${kind === 'ADVANCE' ? 'ADV' : 'BAL'}`;
+        invoiceId = await createInvoiceDraft(tx, actor, {
+          billingAccountId: accountId, invoiceNumber,
+          lines: [{ description, quantity: new Prisma.Decimal(1), unitPrice: milestone.amount, sourceKind: FEE_MILESTONE_SOURCE, sourceId: milestone.id, sourceRevision: 1 }],
+        });
+      }
+      await tx.feeMilestone.update({ where: { id: milestone.id }, data: { invoiceId, state: 'INVOICED' }, select: { id: true } });
+      return invoiceId;
+    });
+    return { id };
+  } catch (error) {
+    if (error instanceof BillingRefusal) throw feeInvoiceFailure(error.code);
+    throw error;
+  }
 }

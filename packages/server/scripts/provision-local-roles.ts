@@ -136,10 +136,17 @@ try {
   await client.query('GRANT SELECT, INSERT ON "CommercialDocument" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "CommercialNotification", "ProposalResponseRecord" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "ClientConversion", "ClientPortalIntent" TO auditsphere_api');
-  // Fee agreements: the agreed terms are written once; only the engagement is linked later. Milestones are read and
-  // created with their agreement; no grant changes one until the billing port records invoices and receipts.
+  // Fee agreements: the agreed terms are written once; only the engagement is linked later. A milestone changes only
+  // to record its invoice and, once fully paid, its receipt (the migration 202612150010 guard keeps both immutable).
   await client.query('GRANT SELECT, INSERT ON "EngagementFeeAgreement", "FeeMilestone" TO auditsphere_api');
   await client.query('GRANT UPDATE ("engagementId") ON "EngagementFeeAgreement" TO auditsphere_api');
+  await client.query('GRANT UPDATE ("state", "invoiceId", "receiptId", "paidAt") ON "FeeMilestone" TO auditsphere_api');
+  // Billing (migration 202612150014): records are append-only apart from the profile's single approval, an invoice's
+  // forward status and a reversal's single review.
+  await client.query('GRANT SELECT, INSERT ON "FirmFinanceProfile", "BillingAccount", "BillingInvoice", "BillingInvoiceLine", "BillingSourceAllocation", "BillingReceipt", "BillingReceiptAllocation", "BillingCreditNote", "BillingReceiptAllocationReversal", "BillingCommandReceipt" TO auditsphere_api');
+  await client.query('GRANT UPDATE ("approved", "approvedByUserId", "approvedAt", "approvedDraftRevision", "approvedDraftBasisSha256") ON "FirmFinanceProfile" TO auditsphere_api');
+  await client.query('GRANT UPDATE ("status", "approvedByUserId", "approvedAt", "postedAt", "sentAt") ON "BillingInvoice" TO auditsphere_api');
+  await client.query('GRANT UPDATE ("status", "reviewedByUserId", "reviewedAt", "reviewReason") ON "BillingReceiptAllocationReversal" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "SignatureSpecimen", "FirmSealSpecimen" TO auditsphere_api');
   await client.query('GRANT UPDATE ("revokedAt") ON "SignatureSpecimen" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "CorrespondenceDispatchRecord", "EngagementLetterAuthorization", "EngagementLetterAcceptance", "EngagementLetterSignedPdf", "EngagementLetterSignedPdfVerification" TO auditsphere_api');

@@ -2873,3 +2873,181 @@ model EngagementLetterSignedPdfVerification {
   @@unique([firmId, verifiedByUserId, requestHash], map: "EngagementLetterSignedPdfVerification_request_key")
   @@index([firmId, clientId, acceptanceId, signedPdfId], map: "EngagementLetterSignedPdfVerification_evidence_idx")
 }
+
+/// Source FirmFinanceProfile (FirmFinanceProfileService): one maker-owned draft per firm, approved once by a
+/// different finance reviewer against its exact revision and basis hash (migration 202612150014 guards and checks).
+model FirmFinanceProfile {
+  id                       String    @id @db.Uuid
+  firmId                   String    @db.Uuid
+  functionalCurrency       String    @db.Char(3)
+  profileKind              String    @db.VarChar(20)
+  approved                 Boolean   @default(false)
+  approvedByUserId         String?   @db.Uuid
+  createdAt                DateTime  @db.Timestamptz(6)
+  approvedAt               DateTime? @db.Timestamptz(6)
+  createdByUserId          String    @db.Uuid
+  createdByGeneration      String    @db.VarChar(64)
+  draftRevision            BigInt
+  draftBasisSha256         String    @db.Char(64)
+  approvedDraftRevision    BigInt?
+  approvedDraftBasisSha256 String?   @db.Char(64)
+
+  @@unique([firmId], map: "FirmFinanceProfile_firm_key")
+  @@unique([firmId, id], map: "FirmFinanceProfile_firmId_id_key")
+}
+
+/// Source BillingAccount: one per practice client, in one currency. Append-only.
+model BillingAccount {
+  id        String   @id @db.Uuid
+  firmId    String   @db.Uuid
+  clientId  String   @db.Uuid
+  currency  String   @db.Char(3)
+  createdAt DateTime @db.Timestamptz(6)
+
+  @@unique([firmId, id], map: "BillingAccount_firmId_id_key")
+  @@unique([firmId, clientId], map: "BillingAccount_client_key")
+}
+
+/// Source Invoice: identity and amounts are immutable; status moves DRAFT, REVIEW_REQUIRED, APPROVED, POSTED, SENT.
+model BillingInvoice {
+  id               String    @id @db.Uuid
+  firmId           String    @db.Uuid
+  billingAccountId String    @db.Uuid
+  invoiceNumber    String    @db.VarChar(64)
+  currency         String    @db.Char(3)
+  subtotal         Decimal   @db.Decimal(19, 6)
+  tax              Decimal   @db.Decimal(19, 6)
+  total            Decimal   @db.Decimal(19, 6)
+  revision         BigInt    @default(1)
+  status           String    @default("DRAFT") @db.VarChar(20)
+  createdByUserId  String    @db.Uuid
+  approvedByUserId String?   @db.Uuid
+  approvedAt       DateTime? @db.Timestamptz(6)
+  postedAt         DateTime? @db.Timestamptz(6)
+  sentAt           DateTime? @db.Timestamptz(6)
+  createdAt        DateTime  @db.Timestamptz(6)
+
+  @@unique([firmId, id], map: "BillingInvoice_firmId_id_key")
+  @@unique([firmId, invoiceNumber], map: "BillingInvoice_number_key")
+  @@index([firmId, billingAccountId, createdAt], map: "BillingInvoice_account_idx")
+}
+
+/// Source InvoiceLine. Append-only.
+model BillingInvoiceLine {
+  id             String  @id @db.Uuid
+  firmId         String  @db.Uuid
+  invoiceId      String  @db.Uuid
+  description    String  @db.VarChar(500)
+  quantity       Decimal @db.Decimal(19, 6)
+  unitPrice      Decimal @db.Decimal(19, 6)
+  lineTotal      Decimal @db.Decimal(19, 6)
+  sourceKind     String  @default("") @db.VarChar(32)
+  sourceId       String? @db.Uuid
+  sourceRevision BigInt?
+
+  @@unique([firmId, id], map: "BillingInvoiceLine_firmId_id_key")
+  @@index([firmId, invoiceId], map: "BillingInvoiceLine_invoice_idx")
+}
+
+/// Source BillingSourceAllocation: an approved source fact is billed once. Append-only.
+model BillingSourceAllocation {
+  id             String   @id @db.Uuid
+  firmId         String   @db.Uuid
+  invoiceLineId  String   @db.Uuid
+  sourceKind     String   @db.VarChar(32)
+  sourceId       String   @db.Uuid
+  sourceRevision BigInt
+  quantity       Decimal  @db.Decimal(19, 6)
+  amount         Decimal  @db.Decimal(19, 6)
+  createdAt      DateTime @db.Timestamptz(6)
+
+  @@unique([firmId, id], map: "BillingSourceAllocation_firmId_id_key")
+  @@unique([firmId, sourceKind, sourceId, sourceRevision], map: "BillingSourceAllocation_source_key")
+}
+
+/// Source Receipt. Append-only.
+model BillingReceipt {
+  id               String   @id @db.Uuid
+  firmId           String   @db.Uuid
+  billingAccountId String   @db.Uuid
+  amount           Decimal  @db.Decimal(19, 6)
+  currency         String   @db.Char(3)
+  reference        String   @db.VarChar(200)
+  status           String   @default("RECORDED") @db.VarChar(20)
+  recordedByUserId String   @db.Uuid
+  receivedAt       DateTime @db.Timestamptz(6)
+
+  @@unique([firmId, id], map: "BillingReceipt_firmId_id_key")
+  @@index([firmId, billingAccountId, receivedAt], map: "BillingReceipt_account_idx")
+}
+
+/// Source ReceiptAllocation: one per receipt and invoice. Append-only.
+model BillingReceiptAllocation {
+  id        String   @id @db.Uuid
+  firmId    String   @db.Uuid
+  receiptId String   @db.Uuid
+  invoiceId String   @db.Uuid
+  amount    Decimal  @db.Decimal(19, 6)
+  createdAt DateTime @db.Timestamptz(6)
+
+  @@unique([firmId, id], map: "BillingReceiptAllocation_firmId_id_key")
+  @@unique([firmId, receiptId, invoiceId], map: "BillingReceiptAllocation_pair_key")
+  @@index([firmId, invoiceId], map: "BillingReceiptAllocation_invoice_idx")
+}
+
+/// Source CreditNote. Append-only.
+model BillingCreditNote {
+  id               String   @id @db.Uuid
+  firmId           String   @db.Uuid
+  billingAccountId String   @db.Uuid
+  invoiceId        String   @db.Uuid
+  noteNumber       String   @db.VarChar(64)
+  currency         String   @db.Char(3)
+  amount           Decimal  @db.Decimal(19, 6)
+  reason           String   @db.VarChar(1000)
+  status           String   @default("ISSUED") @db.VarChar(20)
+  createdByUserId  String   @db.Uuid
+  createdAt        DateTime @db.Timestamptz(6)
+
+  @@unique([firmId, id], map: "BillingCreditNote_firmId_id_key")
+  @@unique([firmId, noteNumber], map: "BillingCreditNote_number_key")
+  @@index([firmId, invoiceId], map: "BillingCreditNote_invoice_idx")
+}
+
+/// Source ReceiptAllocationReversal: reviewed once by someone other than its submitter.
+model BillingReceiptAllocationReversal {
+  id                  String    @id @db.Uuid
+  firmId              String    @db.Uuid
+  receiptAllocationId String    @db.Uuid
+  revision            BigInt
+  amount              Decimal   @db.Decimal(19, 6)
+  reference           String    @db.VarChar(200)
+  reason              String    @db.VarChar(1000)
+  status              String    @default("PENDING_REVIEW") @db.VarChar(20)
+  submittedByUserId   String    @db.Uuid
+  submittedAt         DateTime  @db.Timestamptz(6)
+  reviewedByUserId    String?   @db.Uuid
+  reviewedAt          DateTime? @db.Timestamptz(6)
+  reviewReason        String?   @db.VarChar(1000)
+
+  @@unique([firmId, id], map: "BillingReceiptAllocationReversal_firmId_id_key")
+  @@unique([firmId, receiptAllocationId, revision], map: "BillingReceiptAllocationReversal_revision_key")
+}
+
+/// Source BillingCommandReceipt: actor-scoped idempotent replay of receipt, allocation and credit-note commands.
+model BillingCommandReceipt {
+  id              String   @id @db.Uuid
+  firmId          String   @db.Uuid
+  clientId        String   @db.Uuid
+  actorId         String   @db.Uuid
+  actorGeneration String   @db.VarChar(64)
+  requestId       String   @db.Uuid
+  action          String   @db.VarChar(30)
+  requestHash     String   @db.Char(64)
+  resultId        String   @db.Uuid
+  outcomeJson     String
+  createdAt       DateTime @db.Timestamptz(6)
+
+  @@unique([firmId, actorId, requestId], map: "BillingCommandReceipt_actor_request_key")
+  @@index([firmId, clientId, createdAt], map: "BillingCommandReceipt_client_idx")
+}

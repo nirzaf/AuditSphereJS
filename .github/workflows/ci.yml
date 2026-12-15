@@ -113,6 +113,7 @@ jobs:
             apps/api/tests/signature-specimens-ui.integration.ts
             apps/api/tests/engagement-letter-ui.integration.ts
             apps/api/tests/engagement-letter-terms-ui.integration.ts
+            apps/api/tests/billing-fee-invoices-ui.integration.ts
           id: 2
         - files: |
             tests/identity-mapping.integration.ts

@@ -41,3 +41,10 @@ export async function finalInvoiceEvidence(client: PracticeReadClient, engagemen
 
 /** The STE charge-out baseline role for a name (source SteChargeOutRateBaseline.CanonicalRole), for quotation rate lookup. */
 export { steCanonicalRole } from './rate-cards-ui.js';
+
+// Billing (source BillingService): owners that bill through Practice draft and read invoices only through these.
+export {
+  BillingRefusal, billingAccountForClient, createInvoiceDraft, creditedOnInvoice, ensureBillingAccount, FEE_MILESTONE_SOURCE, financeAuthority,
+  invoiceForSource, invoiceSummary, netAppliedToInvoice, normalizeMoney, INVOICE_POSTED, INVOICE_SENT,
+} from './billing.js';
+export type { BillingInvoiceSummary, FinanceRole, InvoiceLineRequest } from './billing.js';

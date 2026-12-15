@@ -1,0 +1,115 @@
+import { Body, Controller, Get, HttpCode, Param, Post, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
+import { ApiExcludeController } from '@nestjs/swagger';
+import { StaffSessionGuard, staffStillSignedIn as stillSignedIn } from '../../platform/staff-session-controller.js';
+import type { StaffSessionActor } from '../../platform/staff-session.js';
+import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
+import {
+  approveFinanceProfile, approveInvoice, BillingRefusal, createFinanceProfileDraft, postInvoice, readFinanceProfile, sendInvoice, submitInvoice,
+} from './billing.js';
+
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** The source routes declare {id:guid}; any other segment matches no route. */
+const guid = (value: string) => {
+  if (!GUID.test(value)) throw new UiError(404, 'not.found');
+  return value.toLowerCase();
+};
+
+type UiRequest = { headers: Record<string, string | string[] | undefined>; staffActor?: StaffSessionActor };
+type UiReply = { header(name: string, value: string): UiReply };
+
+const actorOf = (request: UiRequest): StaffSessionActor => {
+  if (!request.staffActor) throw new UiError(401, 'session.unavailable', 'Sign in again.');
+  return request.staffActor;
+};
+
+/** Source UiEndpoints.StatusFor: the generic command and read failure statuses. */
+const statusFor = (code: string) =>
+  code === 'scope.denied' ? 403 : code === 'generation.stale' || code === 'revision.stale' || code === 'idempotency.conflict' ? 409 : 400;
+
+/** Source CommandAsync: a refusal answers { code, message } with StatusFor; success answers { value }. */
+async function command<T>(work: () => Promise<T>): Promise<{ value: T }> {
+  try {
+    return { value: await work() };
+  } catch (error) {
+    if (error instanceof BillingRefusal) throw new UiError(statusFor(error.code), error.code, error.message);
+    throw error;
+  }
+}
+
+/**
+ * Firm finance routes (source UiEndpoints.Finance): the maker/checker finance profile and the invoice status commands.
+ * Every command is a CSRF-checked POST answered without caching.
+ */
+@ApiExcludeController()
+@UseFilters(UiErrorFilter)
+@UseGuards(StaffSessionGuard)
+@Controller('api/ui')
+export class FinanceUiController {
+  @Get('finance/profile')
+  async profile(@Req() request: UiRequest, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    try {
+      const view = await readFinanceProfile(actor);
+      await stillSignedIn(request, actor);
+      return view;
+    } catch (error) {
+      // Source ReadAsync: scope.denied answers 403; any other refusal keeps its StatusFor status.
+      if (error instanceof BillingRefusal) throw new UiError(statusFor(error.code), error.code, error.message);
+      throw error;
+    }
+  }
+
+  @Post('finance/profile')
+  @HttpCode(200)
+  async createProfile(@Req() request: UiRequest, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    return command(() => createFinanceProfileDraft(actor, body));
+  }
+
+  @Post('finance/profile/:id/approve')
+  @HttpCode(200)
+  async approveProfile(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    const profileId = guid(id);
+    return command(() => approveFinanceProfile(actor, profileId, body));
+  }
+
+  @Post('finance/invoices/:id/submit')
+  @HttpCode(200)
+  async submit(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    const invoiceId = guid(id);
+    return command(async () => { await submitInvoice(actor, invoiceId); return true; });
+  }
+
+  @Post('finance/invoices/:id/approve')
+  @HttpCode(200)
+  async approve(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    const invoiceId = guid(id);
+    return command(async () => { await approveInvoice(actor, invoiceId); return true; });
+  }
+
+  @Post('finance/invoices/:id/post')
+  @HttpCode(200)
+  async post(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    const invoiceId = guid(id);
+    return command(async () => { await postInvoice(actor, invoiceId); return true; });
+  }
+
+  @Post('finance/invoices/:id/send')
+  @HttpCode(200)
+  async send(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    const invoiceId = guid(id);
+    return command(async () => { await sendInvoice(actor, invoiceId); return true; });
+  }
+}

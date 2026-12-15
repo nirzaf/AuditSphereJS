@@ -27,7 +27,7 @@ import { decideUnlistedServiceRequest, submitUnlistedServiceRequest } from './un
 import { createPracticeLead, practiceLeads, qualifyPracticeLead } from './leads-ui.js';
 import { commercialPipeline } from './pipeline-ui.js';
 import { clientConversionState, executeClientConversion, lookupClientConversion, previewClientConversion } from './client-conversion-ui.js';
-import { createFeeAgreement, feeAgreementWorkspace, linkFeeAgreementEngagement } from './fee-agreements-ui.js';
+import { createFeeAgreement, feeAgreementWorkspace, issueFeeInvoice, linkFeeAgreementEngagement } from './fee-agreements-ui.js';
 import {
   MAX_SIGNED_LETTER_PDF_BYTES, recordLetterAcceptance, recordLetterAuthorization, recordLetterDispatch, signedLetterPdf, uploadSignedLetterPdf,
   verifySignedLetterPdf,
@@ -452,6 +452,20 @@ export class WorkspaceUiController {
   async linkFeeAgreement(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
     reply.header('cache-control', 'no-store');
     await linkFeeAgreementEngagement(request.staffActor!, guid(id), body);
+  }
+
+  @Post('fee-agreements/:id/advance-invoice')
+  @HttpCode(200)
+  async issueAdvanceInvoice(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return issueFeeInvoice(request.staffActor!, guid(id), 'ADVANCE', body);
+  }
+
+  @Post('fee-agreements/:id/balance-invoice')
+  @HttpCode(200)
+  async issueBalanceInvoice(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return issueFeeInvoice(request.staffActor!, guid(id), 'BALANCE', body);
   }
 
   @Post('signatures')
