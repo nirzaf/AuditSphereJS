@@ -36,7 +36,7 @@ for (const name of verifyJobs) {
     `${name} must reject lockfile drift`,
   );
   const setupLocal = job.indexOf("bun --bun run setup:local");
-  const buildServer = job.indexOf("bun --bun run build:server");
+  const buildServer = job.indexOf(name === "image" ? "bun --bun run verify:task -- T035 --ci-background" : "bun --bun run build:server");
   if (name === "ui") {
     assert.ok(setupLocal !== -1 && setupLocal < job.indexOf("bun scripts/ui-affected.ts"));
     assert.doesNotMatch(job, /build:server|db:generate|prisma generate/);
@@ -104,6 +104,14 @@ const suiteFiles = packageScripts["test:integration"].slice(integrationCommand.l
 assert.ok(suiteFiles.every(file => file.endsWith(".ts")));
 assert.ok(packageScripts.lint.startsWith("bun scripts/verify-tooling.ts && "));
 assert.equal(new Set(suiteFiles).size, suiteFiles.length, "Duplicate suite in test:integration");
+// Comparing two explicit lists alone misses suites absent from both.
+for (const root of ["tests", "apps/api/tests", "packages/server/tests"]) {
+  for (const path of readdirSync(root, { recursive: true, encoding: "utf8" })) {
+    if (!path.endsWith(".integration.ts")) continue;
+    const file = root + "/" + path.replaceAll("\\", "/");
+    assert.ok(declared.has(file), `Integration suite ${file} is missing from CI`);
+  }
+}
 for (const file of declared) {
   assert.ok(suiteFiles.includes(file), `CI shard suite ${file} is missing from test:integration`);
 }
@@ -135,6 +143,12 @@ assert.match(
 );
 
 const image = section("image");
+assert.match(image, /run: scripts\/ci-background\.sh start image bun --bun run build:linux\r?\n[\s\S]*?run: bun --bun run verify:task -- T035 --ci-background\r?\n/);
+assert.doesNotMatch(image, /run: bun --bun run build:server/);
+const recipe = readFileSync("scripts/verify-task.ts", "utf8");
+assert.match(recipe, /T035: \['build:server', 'pdf-renderer', 'document-version', 'pdf-seccomp', 'build:linux', 'pdf-render-runtime'\]/);
+assert.match(recipe, /step === 'pdf-renderer'\) waitForBuild\('browser', 600\);/);
+assert.match(recipe, /step === 'build:linux'\) \{\s+waitForBuild\('image', 900\);/);
 assert.match(
   image,
   /bun --bun run playwright install --with-deps --only-shell chromium[\s\S]*?bun --bun run verify:task -- T035/,
@@ -171,6 +185,10 @@ assert.match(
 for (const name of verifyJobs) {
   const job = section(name);
   for (const match of job.matchAll(/ci-background\.sh start ([a-z][a-z0-9-]*)/g)) {
+    if (name === "image" && (match[1] === "image" || match[1] === "browser")) {
+      assert.ok(job.indexOf("verify:task -- T035 --ci-background", match.index) > match.index);
+      continue;
+    }
     const waitAt = job.indexOf(`ci-background.sh wait ${match[1]}`, match.index);
     assert.ok(waitAt !== -1, `${name} starts ${match[1]} in the background but never waits for it`);
     if (match[1] === "infra") {

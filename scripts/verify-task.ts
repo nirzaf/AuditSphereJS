@@ -100,7 +100,20 @@ const tasks: Record<string, string[]> = {
   T155: ['m365-policy'],
 };
 if (!id || !tasks[id]) throw new Error(`Task ${id || '(missing)'} has no recorded verification recipe. It cannot be verified.`);
+const background = process.argv.includes('--ci-background');
+if (background && (id !== 'T035' || process.env.GITHUB_ACTIONS !== 'true' || process.env.GITHUB_JOB !== 'image')) {
+  throw new Error('Background builds require the T035 image job');
+}
+function waitForBuild(name: 'browser' | 'image', seconds: number) {
+  const result = spawnSync('scripts/ci-background.sh', ['wait', name, String(seconds)], { stdio: 'inherit' });
+  if (result.status !== 0) process.exit(result.status || 1);
+}
 for (const step of tasks[id]) {
+  if (background && step === 'pdf-renderer') waitForBuild('browser', 600);
+  if (background && step === 'build:linux') {
+    waitForBuild('image', 900);
+    continue;
+  }
   if (step === 'baseline') {
     const bytes = readFileSync('docs/requirements/CURRENT.md');
     if (!bytes.equals(readFileSync('docs/sources/requirements-current.md'))) throw new Error('Baseline differs from supplied requirements');

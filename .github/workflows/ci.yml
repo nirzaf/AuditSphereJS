@@ -87,14 +87,16 @@ jobs:
       contents: read
     strategy:
       fail-fast: false
-      # Seven shards balanced by run 49569715138 per-file duration (each file starts its own
+      # Shards 2 and 4 rebalanced through run 49638783621 by per-file duration (each file starts its own
       # PostgreSQL container); the browser shard carries less because it installs Chromium.
       matrix:
         shard:
         - files: |
             apps/api/tests/firm-end-of-service-ui.integration.ts
+            apps/api/tests/practice-rates-api.integration.ts
             apps/api/tests/pricing-policy-ui.integration.ts
             apps/api/tests/renewals-ui.integration.ts
+            packages/server/tests/pdf-inspection.integration.ts
             packages/server/tests/pdf-renderer.integration.ts
             tests/acceptance-cases.integration.ts
             tests/commercial-onboarding.integration.ts
@@ -111,9 +113,6 @@ jobs:
             apps/api/tests/engagement-letter-ui.integration.ts
             apps/api/tests/leads-ui.integration.ts
             apps/api/tests/period-intake-ui.integration.ts
-            apps/api/tests/proposal-acceptance.integration.ts
-            apps/api/tests/proposal-dispatch-ui.integration.ts
-            apps/api/tests/proposal-quotation-guards.integration.ts
             apps/api/tests/staff-oidc-sign-in.integration.ts
             tests/notifications.integration.ts
             tests/scheduler.integration.ts
@@ -131,6 +130,7 @@ jobs:
             tests/local-services.integration.ts
             tests/materiality-persistence.integration.ts
             tests/outbox.integration.ts
+            tests/practice-rates.integration.ts
             tests/publication.integration.ts
             tests/repository.integration.ts
             tests/tb-finalize-versions.integration.ts
@@ -143,6 +143,9 @@ jobs:
             apps/api/tests/firm-trial-balance-ui.integration.ts
             apps/api/tests/opportunities-ui.integration.ts
             apps/api/tests/portal-auth.integration.ts
+            apps/api/tests/proposal-acceptance.integration.ts
+            apps/api/tests/proposal-dispatch-ui.integration.ts
+            apps/api/tests/proposal-quotation-guards.integration.ts
             apps/api/tests/signature-specimens-ui.integration.ts
             tests/adjustments.integration.ts
             tests/audit-chain.integration.ts
@@ -201,6 +204,7 @@ jobs:
             apps/api/tests/portfolio-ui.integration.ts
             apps/api/tests/realtime.integration.ts
             apps/api/tests/security-hardening.integration.ts
+            packages/server/tests/session-revocation.integration.ts
             tests/identity-mapping.integration.ts
             tests/practice-profit-loss.integration.ts
             tests/practice-time-entries.integration.ts
@@ -315,21 +319,15 @@ jobs:
         run: scripts/ci-background.sh start infra bun --bun run infra:up
       - name: Start the pinned Chromium install in the background
         run: scripts/ci-background.sh start browser bun --bun run playwright install --with-deps --only-shell chromium
-      # Warms the local BuildKit cache, so the build:linux step inside T035 below reuses every
-      # layer instead of building the image on the critical path. T035 still runs in full.
+      # T035 compiles the host once and joins each download or build at first use.
       - name: Start the compatibility image build in the background
         run: scripts/ci-background.sh start image bun --bun run build:linux
-      - run: bun --bun run build:server
-      - name: Wait for the pinned Chromium install
-        run: scripts/ci-background.sh wait browser 600
-      - name: Wait for the compatibility image build
-        run: scripts/ci-background.sh wait image 900
       - name: Allow Chromium sandbox user namespaces on Ubuntu 24
         run: |
           if grep -q "Ubuntu 24" /etc/os-release; then
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
-      - run: bun --bun run verify:task -- T035
+      - run: bun --bun run verify:task -- T035 --ci-background
       - name: Wait for local infrastructure
         run: scripts/ci-background.sh wait infra 300
       - run: bun --bun run db:migrate
