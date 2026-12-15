@@ -42,7 +42,7 @@ export async function createReportingBook(actor: StaffSessionActor, clientId: st
 }
 
 type Tx = Prisma.TransactionClient;
-type Category = 'period-references' | 'books' | 'trial-balances' | 'general-ledgers' | 'completeness' | 'specialist-schedules';
+type Category = 'period-references' | 'books' | 'trial-balances' | 'general-ledgers' | 'completeness' | 'specialist-schedules' | 'tasks' | 'reconciliations' | 'pbc';
 const pageSize = 25;
 
 async function resolveScope(tx: Tx, actor: StaffSessionActor, periodId: string, kind: Category | 'record') {
@@ -55,7 +55,7 @@ async function resolveScope(tx: Tx, actor: StaffSessionActor, periodId: string, 
   const scope = await readableUiScope(actor, 'ENGAGEMENT_READ', now, clientId, tx);
   if (!scope?.engagements.length) throw denied();
   let engagements = scope.engagements.map(e => e.id);
-  if (kind === 'specialist-schedules' || kind === 'record') {
+  if (['specialist-schedules', 'record', 'tasks', 'pbc', 'reconciliations'].includes(kind)) {
     if (!actor.staff) throw denied();
     await requireStaffSession(tx, actor);
     const prepare = await readableUiScope(actor, 'ADJUSTMENT_MANAGE', now, clientId, tx);
@@ -65,7 +65,47 @@ async function resolveScope(tx: Tx, actor: StaffSessionActor, periodId: string, 
     if (!engagements.length) throw denied();
   }
   return { firmId, clientId, periodId, revision: String(period.revision), prior: period.priorPeriodId,
+    start: period.startDate, end: period.endDate, readable: scope.engagements.map(e => e.id).sort(),
     engagements: engagements.sort() };
+}
+
+type Scope = Awaited<ReturnType<typeof resolveScope>>;
+
+function filters(scope: Scope) {
+  const { firmId, clientId, periodId, prior } = scope;
+  const period = { firmId, clientId, periodId };
+  const sources = { ...period, engagementId: { in: scope.readable }, importState: 'SEALED' };
+  const restricted = { ...period, engagementId: { in: scope.engagements } };
+  return {
+    references: { firmId, clientId, OR: [{ priorPeriodId: periodId }, ...(prior ? [{ id: prior }] : [])] },
+    period, sources, restricted,
+    completeness: { firmId, clientId, engagementId: sources.engagementId, batch: { periodId }, operation: { state: 'COMPLETED' } },
+    pbc: { firmId, clientId, engagementId: restricted.engagementId, periodStart: scope.start, periodEnd: scope.end },
+    tasks: { ...period, OR: [{ engagementId: null }, { engagementId: restricted.engagementId }] },
+  };
+}
+
+export async function periodEvidenceIndex(actor: StaffSessionActor, periodId: string) {
+  const { scope, categories } = await db.$transaction(async tx => {
+    const scope = await periodRecordScope(tx, actor, periodId);
+    const f = filters(scope);
+    const category = (kind: Category, totalCount: number) => ({ kind, totalCount, pageSize });
+    return { scope, categories: [
+      category('period-references', await tx.clientReportingPeriod.count({ where: f.references })),
+      category('books', await tx.clientReportingBook.count({ where: f.period })),
+      category('trial-balances', await tx.periodDataset.count({ where: f.sources })),
+      category('general-ledgers', await tx.clientLedgerBatch.count({ where: f.sources })),
+      category('completeness', await tx.clientLedgerProof.count({ where: f.completeness })),
+      category('reconciliations', await tx.retainedReconciliation.count({ where: f.restricted })),
+      category('specialist-schedules', await tx.specialistSchedule.count({ where: f.restricted })),
+      category('pbc', await tx.retainedPbcRequest.count({ where: f.pbc })),
+      category('tasks', await tx.retainedPeriodTask.count({ where: f.tasks })),
+    ] };
+  }, { isolationLevel: 'RepeatableRead', timeout: 15000 });
+  if (JSON.stringify(scope) !== JSON.stringify(await periodRecordScope(db, actor, periodId)))
+    throw new UiError(409, 'generation.stale');
+  return { periodId, clientId: scope.clientId, categories,
+    unrepresentedCategories: ['bank-schedules', 'receivables-schedules', 'payables-schedules', 'monthly-handover'] };
 }
 
 export async function periodEvidence(actor: StaffSessionActor, periodId: string, kind: Category, query: Record<string, unknown>) {
@@ -75,15 +115,15 @@ export async function periodEvidence(actor: StaffSessionActor, periodId: string,
   if (page < 1 || skip > 2147483647) throw new UiError(400, 'accounting.page-invalid', 'Choose a valid 1-based evidence page.');
   const { scope, response } = await db.$transaction(async tx => {
     const scope = await resolveScope(tx, actor, periodId, kind);
-    const { firmId, clientId, prior, engagements } = scope;
-    const client = { firmId, clientId };
-    const source = { ...client, periodId, engagementId: { in: engagements }, importState: 'SEALED' };
+    const { firmId, clientId } = scope;
+    const f = filters(scope);
+    const source = f.sources;
     const paging = { skip, take: pageSize };
     function result(totalCount: number, items: unknown[]) {
       return { scope, response: { periodId, clientId, kind, page, pageSize, totalCount, items } };
     }
     if (kind === 'period-references') {
-      const where = { ...client, OR: [{ priorPeriodId: periodId }, ...(prior ? [{ id: prior }] : [])] };
+      const where = f.references;
       const rows = await tx.clientReportingPeriod.findMany({ where, ...paging, orderBy: [{ startDate: 'asc' }, { id: 'asc' }] });
       return result(await tx.clientReportingPeriod.count({ where }), rows.map(p => ({
         id: p.id, periodCode: p.periodCode, status: p.status, relation: p.priorPeriodId === periodId ? 'SUBSEQUENT' : 'PRIOR',
@@ -91,13 +131,47 @@ export async function periodEvidence(actor: StaffSessionActor, periodId: string,
       })));
     }
     if (kind === 'books') {
-      const where = { ...client, periodId };
+      const where = f.period;
       const rows = await tx.clientReportingBook.findMany({ where, ...paging, orderBy: [{ code: 'asc' }, { id: 'asc' }],
         select: { id: true, code: true, basis: true, inclusionRule: true, currency: true, status: true, revision: true } });
       return result(await tx.clientReportingBook.count({ where }), rows.map(b => ({ ...b, revision: String(b.revision) })));
     }
+    if (kind === 'tasks') {
+      const rows = await tx.retainedPeriodTask.findMany({ where: f.tasks, ...paging, orderBy: { id: 'asc' },
+        select: { id: true, engagementId: true, title: true, status: true, assigneeUserId: true, dueDate: true,
+          phase: true, mappingVersionId: true, fsliCode: true, createdAt: true, completedAt: true } });
+      return result(await tx.retainedPeriodTask.count({ where: f.tasks }), rows.map(r => ({
+        ...r, dueDate: r.dueDate ? uiDate(r.dueDate) : null,
+      })));
+    }
+    if (kind === 'pbc') {
+      const rows = await tx.retainedPbcRequest.findMany({ where: f.pbc, ...paging, orderBy: { id: 'asc' },
+        select: { id: true, engagementId: true, objective: true, periodStart: true, periodEnd: true, area: true,
+          clientOwnerUserId: true, firmOwnerUserId: true, reviewerUserId: true, dueDate: true, state: true,
+          revision: true, acceptedByUserId: true, acceptedAt: true, latestAcceptanceReceiptId: true, updatedAt: true } });
+      return result(await tx.retainedPbcRequest.count({ where: f.pbc }), rows.map(r => ({
+        ...r, periodStart: uiDate(r.periodStart), periodEnd: uiDate(r.periodEnd), revision: String(r.revision),
+      })));
+    }
+    if (kind === 'reconciliations') {
+      const rows = await tx.retainedReconciliation.findMany({ where: f.restricted, ...paging, orderBy: { id: 'asc' },
+        select: { id: true, engagementId: true, bookId: true, area: true, trialBalanceDatasetId: true, importBatchId: true,
+          accountSelection: true, asOfDate: true, agingBasis: true, agingBucketRuleVersion: true, sourceTotal: true,
+          glTotal: true, residual: true, sourceHash: true, status: true, revision: true, supersedesReconciliationId: true,
+          inputGeneration: true, createdByUserId: true, reviewedByUserId: true, createdAt: true, reviewedAt: true,
+          proofs: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1, select: { id: true, formulaVersion: true,
+            sourceTotal: true, glTotal: true, itemsSignedTotal: true, residual: true, isReconciled: true, itemCount: true,
+            itemManifestDigest: true, sourceHash: true, inputGeneration: true, createdByUserId: true, createdAt: true } } } });
+      return result(await tx.retainedReconciliation.count({ where: f.restricted }), rows.map(({ proofs, ...r }) => {
+        const proof = proofs[0];
+        return { ...r, asOfDate: uiDate(r.asOfDate), revision: String(r.revision), inputGeneration: String(r.inputGeneration),
+          sourceTotal: r.sourceTotal.toFixed(6), glTotal: r.glTotal.toFixed(6), residual: r.residual.toFixed(6),
+          latestProof: proof ? { ...proof, inputGeneration: String(proof.inputGeneration), sourceTotal: proof.sourceTotal.toFixed(6),
+            glTotal: proof.glTotal.toFixed(6), residual: proof.residual.toFixed(6), itemsSignedTotal: proof.itemsSignedTotal.toFixed(6) } : null };
+      }));
+    }
     if (kind === 'specialist-schedules') {
-      const where = { ...client, periodId, engagementId: source.engagementId };
+      const where = f.restricted;
       const rows = await tx.specialistSchedule.findMany({ where, ...paging, orderBy: { id: 'asc' },
         select: { id: true, engagementId: true, revision: true, supersedesScheduleId: true, area: true,
           methodologyVersion: true, managementAmount: true, calculatedAmount: true, difference: true,
@@ -113,7 +187,7 @@ export async function periodEvidence(actor: StaffSessionActor, periodId: string,
       }));
     }
     if (kind === 'completeness') {
-      const where = { ...client, engagementId: source.engagementId, batch: { periodId }, operation: { state: 'COMPLETED' } };
+      const where = f.completeness;
       const rows = await tx.clientLedgerProof.findMany({ where, ...paging, orderBy: { id: 'asc' },
         include: { decision: true, batch: { select: { bookId: true } } } });
       // Leave the potentially large account population in PostgreSQL. The detail route pages it separately.
@@ -169,4 +243,27 @@ export async function periodEvidence(actor: StaffSessionActor, periodId: string,
 
 export function periodRecordScope(tx: Tx, actor: StaffSessionActor, periodId: string) {
   return resolveScope(tx, actor, periodId, 'record');
+}
+
+export async function periodHandoffs(tx: Tx, scope: Scope) {
+  const f = filters(scope);
+  const request = await tx.retainedPbcRequest.findFirst({ where: { ...f.pbc, state: { not: 'CLOSED' } },
+    orderBy: [{ dueDate: 'asc' }, { id: 'asc' }], select: { engagementId: true, firmOwnerUserId: true,
+      dueDate: true, state: true, engagement: { select: { serviceRoute: true, name: true } } } });
+  const work = await tx.retainedPeriodTask.findFirst({ where: { ...f.tasks, status: { in: ['OPEN', 'IN_PROGRESS'] } },
+    orderBy: [{ dueDate: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+    select: { title: true, assigneeUserId: true, engagementId: true, dueDate: true, status: true } });
+  async function owner(userId: string | null, engagementId: string | null, fallback: string) {
+    if (!userId) return fallback;
+    const member = await tx.membership.findFirst({ where: { userId, firmId: scope.firmId, clientId: scope.clientId,
+      engagementId: engagementId ?? { in: scope.engagements } }, select: { user: { select: { displayName: true, email: true } } } });
+    return member?.user.displayName?.trim() || member?.user.email || fallback;
+  }
+  return {
+    engagement: request?.engagement.serviceRoute || request?.engagement.name || 'No linked engagement',
+    pbc: request ? { engagementId: request.engagementId, state: request.state, dueDate: request.dueDate.trim() || 'Not recorded',
+      owner: await owner(request.firmOwnerUserId, request.engagementId, 'Assigned firm owner') } : null,
+    task: work ? { title: work.title, state: work.status, dueDate: uiDate(work.dueDate) || 'Not recorded',
+      owner: await owner(work.assigneeUserId, work.engagementId, 'Assigned staff') } : null,
+  };
 }

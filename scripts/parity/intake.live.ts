@@ -726,5 +726,26 @@ test('Compare specialist calculations and recover a lost schedule receipt', asyn
       await page.evaluate(() => document.fonts.ready.then(() => true));
     }
     await compare('Workflow handoffs', 'period-handoffs', true);
+    for (const { page } of pages) {
+      const category = page.getByRole('combobox', { name: 'Evidence category' });
+      await expect(category.locator('option')).toHaveCount(9);
+      const rows = page.locator('#period-evidence tbody tr');
+      await category.selectOption('tasks');
+      await expect(rows).toHaveCount(25);
+      await page.getByRole('button', { name: 'Next evidence page' }).click();
+      await expect(rows).toHaveCount(1);
+      await expect(page.getByRole('button', { name: 'Next evidence page' })).toBeDisabled();
+      await category.selectOption('pbc');
+      await expect(rows).toHaveCount(2);
+      await expect(rows.first()).toContainText('Confirm bank');
+      await category.selectOption('specialist-schedules');
+      await expect(rows).toHaveCount(3);
+      await category.selectOption('reconciliations');
+      await expect(rows).toHaveCount(1);
+      await expect(rows.first()).toContainText('Cash tie-out v1');
+      await expect(rows.first()).toContainText('-0.000001');
+      await page.mouse.move(0, 0);
+    }
+    await compare('Period evidence table scroll area', 'period-proof');
   } finally { await context.close(); }
 });

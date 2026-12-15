@@ -249,6 +249,9 @@ model EngagementHold {
 /// Engagement is scoped to a firm and one of that firm's clients. The composite foreign
 /// key means an engagement cannot point at another firm's client.
 model Engagement {
+  retainedTasks RetainedPeriodTask[]
+  retainedRequests RetainedPbcRequest[]
+  retainedReconciliations RetainedReconciliation[]
   specialistSchedules SpecialistSchedule[]
   ledgerImports ClientLedgerBatch[]
   directory EngagementDirectory?
@@ -3501,6 +3504,8 @@ model ClientOffboardingRecord {
 
 /// Reporting dates and basis belong to the audit client, independent of firm ledger periods.
 model ClientReportingPeriod {
+  retainedTasks RetainedPeriodTask[]
+  retainedReconciliations RetainedReconciliation[]
   specialistSchedules SpecialistSchedule[]
   books ClientReportingBook[]
   ledgerImports ClientLedgerBatch[]
@@ -4478,4 +4483,99 @@ model SpecialistSchedule {
   @@unique([firmId, actorId, requestId])
   @@unique([engagementId, periodId, area, revision])
   @@index([engagementId, createdAt, id])
+}
+
+/// Read-only source projections. These records cannot authorize a workflow transition.
+model RetainedPeriodTask {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  periodId String @db.Uuid
+  engagementId String? @db.Uuid
+  title String
+  status String
+  assigneeUserId String? @db.Uuid
+  dueDate DateTime? @db.Date
+  phase String
+  mappingVersionId String? @db.Uuid
+  fsliCode String?
+  createdAt DateTime @db.Timestamptz(6)
+  completedAt DateTime? @db.Timestamptz(6)
+  period ClientReportingPeriod @relation(fields: [firmId, clientId, periodId], references: [firmId, clientId, id], onDelete: Restrict, onUpdate: NoAction)
+  engagement Engagement? @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict, onUpdate: NoAction)
+  @@index([periodId, id])
+}
+
+model RetainedPbcRequest {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  objective String
+  periodStart DateTime @db.Date
+  periodEnd DateTime @db.Date
+  area String
+  clientOwnerUserId String @db.Uuid
+  firmOwnerUserId String @db.Uuid
+  reviewerUserId String @db.Uuid
+  dueDate String
+  state String
+  revision BigInt
+  acceptedByUserId String? @db.Uuid
+  acceptedAt DateTime? @db.Timestamptz(6)
+  latestAcceptanceReceiptId String? @db.Uuid
+  updatedAt DateTime @db.Timestamptz(6)
+  engagement Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict, onUpdate: NoAction)
+  @@index([clientId, periodStart, periodEnd, id])
+}
+
+model RetainedReconciliation {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  periodId String @db.Uuid
+  bookId String? @db.Uuid
+  area String
+  trialBalanceDatasetId String? @db.Uuid
+  importBatchId String? @db.Uuid
+  accountSelection String
+  asOfDate DateTime @db.Date
+  agingBasis String
+  agingBucketRuleVersion String
+  sourceTotal Decimal @db.Decimal(19,6)
+  glTotal Decimal @db.Decimal(19,6)
+  residual Decimal @db.Decimal(19,6)
+  sourceHash String
+  status String
+  revision BigInt
+  supersedesReconciliationId String? @db.Uuid
+  inputGeneration BigInt
+  createdByUserId String @db.Uuid
+  reviewedByUserId String? @db.Uuid
+  createdAt DateTime @db.Timestamptz(6)
+  reviewedAt DateTime? @db.Timestamptz(6)
+  period ClientReportingPeriod @relation(fields: [firmId, clientId, periodId], references: [firmId, clientId, id], onDelete: Restrict, onUpdate: NoAction)
+  engagement Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict, onUpdate: NoAction)
+  proofs RetainedReconciliationProof[]
+  @@index([periodId, id])
+}
+
+model RetainedReconciliationProof {
+  id String @id @db.Uuid
+  reconciliationId String @db.Uuid
+  formulaVersion String
+  sourceTotal Decimal @db.Decimal(19,6)
+  glTotal Decimal @db.Decimal(19,6)
+  itemsSignedTotal Decimal @db.Decimal(19,6)
+  residual Decimal @db.Decimal(19,6)
+  isReconciled Boolean
+  itemCount Int
+  itemManifestDigest String
+  sourceHash String
+  inputGeneration BigInt
+  createdByUserId String @db.Uuid
+  createdAt DateTime @db.Timestamptz(6)
+  reconciliation RetainedReconciliation @relation(fields: [reconciliationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  @@index([reconciliationId, createdAt, id])
 }

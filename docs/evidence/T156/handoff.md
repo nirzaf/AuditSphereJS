@@ -123,3 +123,7 @@ The [C09 checks](../C09/handoff.md) include grant revocation and exact-value pro
 ### 2026-12-15 · Period record
 
 The [C09 evidence](../C09/handoff.md) records the two responsive workflow handoff comparisons and remaining index gap. [C10 evidence](../C10/handoff.md) covers package validation status only. No independent approval, release or deployment.
+
+### 2026-12-15 · Period evidence index
+
+[C09 evidence](../C09/handoff.md) records nine category counts, paging, retained proof comparisons, scoped handoffs and migration rehearsal. The fixture uses synthetic records only. Live workflow, migration and release acceptance remain open.

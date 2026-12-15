@@ -2,7 +2,7 @@ import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { uiDate } from '../../platform/ui-scope.js';
-import { periodRecordScope } from '../fieldwork/public.js';
+import { periodHandoffs, periodRecordScope } from '../fieldwork/public.js';
 import { packageValidationStatus } from './package-validation.js';
 
 export async function periodRecord(actor: StaffSessionActor, id: string) {
@@ -21,15 +21,15 @@ export async function periodRecord(actor: StaffSessionActor, id: string) {
     });
     const mapping = latest?.build.mapping;
     if (mapping && !mapping.review) throw new UiError(403, 'scope.denied');
-    // Each immutable build is revision one. No period-linked PBC or task records are stored yet.
-    return { scope, record: { id, clientId, clientName: period.client.name, engagement: 'No linked engagement',
+    // Each immutable build is revision one.
+    return { scope, record: { id, clientId, clientName: period.client.name, ...await periodHandoffs(tx, scope),
       periodCode: period.periodCode, startDate: uiDate(period.startDate), endDate: uiDate(period.endDate),
       basis: period.basis, book: period.books[0]?.code ?? 'No book', currency: period.currency,
       status: period.status, revision: String(period.revision), priorPeriodId: period.priorPeriodId,
       packageId: latest?.id ?? null, packageLabel: latest
         ? packageValidationStatus(latest.supplementaryHash, latest.validations) + ' · v1 · ' + latest.currency : null,
       mappingId: mapping?.id ?? null, mappingLabel: mapping ? 'APPROVED · v' + mapping.version : null,
-      pbc: null, task: null } };
+      } };
   }, { isolationLevel: 'RepeatableRead' });
   const current = await periodRecordScope(db, actor, id);
   if (JSON.stringify(scope) !== JSON.stringify(current)) throw new UiError(409, 'generation.stale');

@@ -1280,6 +1280,61 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         assert.equal(record.mappingId, mappingId);
         assert.equal(record.packageLabel, 'REVIEW_REQUIRED · v1 · QAR');
         assert.equal(record.mappingLabel, 'APPROVED · v1');
+        {
+          const root = recordPath + '/evidence';
+          const scope = { firmId, clientId, engagementId };
+          const periodId = first.id;
+          const createdAt = new Date('2026-01-02T12:00:00Z');
+          const end = new Date('2025-12-31');
+          const revision = 9007199254740993n;
+          const task = { ...scope, periodId, title: 'Tie out cash', status: 'OPEN', assigneeUserId: fixtureUser,
+            dueDate: end, phase: 'FIELDWORK', createdAt };
+          await db.retainedPeriodTask.createMany({ data: [
+            { ...task, id: randomUUID() },
+            ...Array.from({ length: 25 }, (_, i) => ({ ...task, id: randomUUID(), engagementId: null,
+              title: 'Historical task ' + i, status: 'COMPLETED', completedAt: createdAt })),
+            { ...task, id: randomUUID(), engagementId: other, title: 'Restricted', dueDate: createdAt },
+          ] });
+          const pbc = { ...scope, objective: 'Confirm bank', area: 'BANK', periodStart: new Date('2025-01-01'),
+            periodEnd: end, clientOwnerUserId: randomUUID(), firmOwnerUserId: fixtureUser, reviewerUserId: reviewerId,
+            dueDate: '2026-01-04', state: 'SENT', revision, updatedAt: createdAt };
+          await db.retainedPbcRequest.createMany({ data: [{ ...pbc, id: randomUUID() },
+            { ...pbc, id: randomUUID(), state: 'CLOSED', dueDate: '2026-01-01' },
+            { ...pbc, id: randomUUID(), periodStart: new Date('2025-01-02'), dueDate: '2026-01-01' },
+            { ...pbc, id: randomUUID(), engagementId: other, dueDate: '2026-01-01' }] });
+          const totals = { sourceTotal: '100.000001', glTotal: '100', residual: '0.000001', sourceHash: 'd'.repeat(64),
+            inputGeneration: revision, createdByUserId: fixtureUser, createdAt };
+          const reconciliationId = randomUUID();
+          await db.retainedReconciliation.create({ data: { ...scope, ...totals, id: reconciliationId, periodId,
+            area: 'BANK', trialBalanceDatasetId: sourceId, accountSelection: '001', asOfDate: end,
+            agingBasis: 'POSTING', agingBucketRuleVersion: '1', status: 'DRAFT', revision } });
+          const ids = [randomUUID(), randomUUID()].sort();
+          await db.retainedReconciliationProof.createMany({ data: ids.map(id => ({ ...totals, id, reconciliationId,
+            formulaVersion: 'Cash tie-out v1', itemsSignedTotal: '-0.000001', residual: '0', isReconciled: true,
+            itemCount: 1, itemManifestDigest: 'e'.repeat(64) })) });
+          await assert.rejects(db.retainedReconciliation.delete({ where: { id: reconciliationId } }));
+          await assert.rejects(db.retainedPeriodTask.updateMany({ where: { periodId }, data: { title: 'replace' } }));
+          const summary = await ok(await read(root, reviewer));
+          assert.equal(summary.categories.length, 9);
+          for (const category of summary.categories) {
+            const page = await ok(await read(root + '/' + category.kind, reviewer));
+            assert.equal(page.totalCount, category.totalCount);
+            assert.equal(page.items.length, Math.min(25, page.totalCount));
+            if (category.kind === 'reconciliations') {
+              assert.equal(page.items[0].revision, revision.toString());
+              assert.equal(page.items[0].latestProof.id, ids[1]);
+              assert.equal(page.items[0].latestProof.itemsSignedTotal, '-0.000001');
+            }
+            if (category.kind === 'pbc') assert.equal(page.totalCount, 2);
+            if (category.kind === 'tasks') assert.equal(page.totalCount, 26);
+          }
+          const last = await ok(await read(root + '/tasks?page=2'));
+          assert.equal(last.items.length, 1);
+          const handoffs = await ok(await read(recordPath, reviewer));
+          assert.equal(handoffs.pbc.dueDate, '2026-01-04');
+          assert.equal(handoffs.task.title, 'Tie out cash');
+          assert.equal(handoffs.task.dueDate, '2025-12-31');
+        }
         const following = await ok(await read(recordPath.replace(first.id, periodLinks.items[0].id)));
         assert.equal(following.packageId, null);
         assert.equal(following.priorPeriodId, first.id);
@@ -1474,6 +1529,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       assert.equal(deniedBuild.result, null);
       const revokedListing = proofServer.origin + '/api/ui/accounting/periods/' + first.id + '/evidence/specialist-schedules';
       assert.equal((await read(revokedListing.split('/evidence/')[0]!)).status, 403);
+      assert.equal((await read(revokedListing.replace('/specialist-schedules', ''))).status, 403);
       assert.equal((await read(revokedListing)).status, 403);
       assert.equal((await read(revokedListing, reviewer)).status, 403);
       assert.equal((await read(journalRoot.replace(journalServer.origin, proofServer.origin))).status, 403);

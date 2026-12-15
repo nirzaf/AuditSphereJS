@@ -328,3 +328,7 @@ On 097f00a, added the scoped period specialist schedule page and shared its reta
 ## 2026-12-15 · C09 period detail and C10 validation
 
 On b20affe, implemented the [period record](../evidence/C09/handoff.md) and [shared validation status](../evidence/C10/handoff.md). The matrix records 281 HTTP candidates across 970 rows. Remaining work includes the nine-category evidence index, PBC and task records, independent decisions and source-backed package approval.
+
+## 2026-12-15 · C09 evidence index and retained handoffs
+
+On 8ebb9dd, added the period evidence index and three missing read routes. The matrix now reports 285 HTTP candidates over 970 rows. [C09 evidence](../evidence/C09/handoff.md) distinguishes the read-only history from source ingestion and live reconciliation, request and task workflows.

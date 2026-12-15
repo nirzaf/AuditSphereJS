@@ -7,7 +7,7 @@ import {
   clientCharts, createClientChart, chartAccounts, addChartAccounts, chartAliases, addChartAliases,
   reviewClientChart, publishClientChart, clientDimensions, addClientDimensions,
 } from './client-chart.js';
-import { createReportingBook, periodEvidence } from './period-evidence.js';
+import { createReportingBook, periodEvidence, periodEvidenceIndex } from './period-evidence.js';
 import { proofWorkspace, proofPlan, proofReview, prepareProof, decideProof } from './ledger-proof.js';
 import { ledgerUpload } from './ledger-upload.js';
 import { maxLedgerBytes } from './ledger-csv.js';
@@ -488,6 +488,29 @@ export class PeriodIntakeController {
   periodSpecialists(@Req() request: Request, @Param('id') id: string, @Query() query: Record<string, unknown>,
     @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => periodEvidence(request.staffActor, guid(id), 'specialist-schedules', query));
+  }
+
+  @Get('accounting/periods/:id/evidence')
+  evidenceIndex(@Req() request: Request, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => periodEvidenceIndex(request.staffActor, guid(id)));
+  }
+
+  @Get('accounting/periods/:id/evidence/tasks')
+  periodTasks(@Req() request: Request, @Param('id') id: string, @Query() query: Record<string, unknown>,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => periodEvidence(request.staffActor, guid(id), 'tasks', query));
+  }
+
+  @Get('accounting/periods/:id/evidence/reconciliations')
+  periodReconciliations(@Req() request: Request, @Param('id') id: string, @Query() query: Record<string, unknown>,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => periodEvidence(request.staffActor, guid(id), 'reconciliations', query));
+  }
+
+  @Get('accounting/periods/:id/evidence/pbc')
+  periodPbc(@Req() request: Request, @Param('id') id: string, @Query() query: Record<string, unknown>,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => periodEvidence(request.staffActor, guid(id), 'pbc', query));
   }
 
   @Post('accounting/clients/:id/periods')

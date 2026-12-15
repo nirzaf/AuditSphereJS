@@ -117,6 +117,13 @@ try {
       has_column_privilege('auditsphere_api','"ClientLedgerChart"','publicationDigest','UPDATE') AS publish,
       has_column_privilege('auditsphere_api','"ClientLedgerChart"','sourceScope','UPDATE') AS edit`);
     assert.deepEqual(charts.rows[0], { publish: true, edit: false });
+    for (const table of ['RetainedPeriodTask', 'RetainedPbcRequest', 'RetainedReconciliation', 'RetainedReconciliationProof']) {
+      const access = await client.query(`SELECT
+        has_table_privilege('auditsphere_api', $1::text, 'SELECT') AS readable,
+        has_table_privilege('auditsphere_api', $1::text, 'INSERT,UPDATE,DELETE,TRUNCATE') AS writable,
+        has_table_privilege('auditsphere_worker', $1::text, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE') AS worker`, ['"' + table + '"']);
+      assert.deepEqual(access.rows[0], { readable: true, writable: false, worker: false }, table);
+    }
     const ledger = await client.query(`SELECT
       has_column_privilege('auditsphere_api','"FirmPeriod"','closedAt','UPDATE') AS close,
       has_column_privilege('auditsphere_api','"FirmJournal"','approvedAt','UPDATE') AS approve,
@@ -142,7 +149,7 @@ try {
     assert.deepEqual(await history(client), before.migrations);
     assert.equal((await client.query(`SELECT to_regclass('"EngagementDirectory"') AS receipt`)).rows[0].receipt, null);
   });
-  console.log(`Verified ${split} -> ${ids.length} migrations, replay, 30 table checks, ledger and validator privileges and isolated restore of two synthetic firms.`);
+  console.log(`Verified ${split} -> ${ids.length} migrations, replay, 30 table checks, ledger, retained evidence and validator privileges and isolated restore of two synthetic firms.`);
 } finally {
   if (dirname(realpathSync(work)) === parent && basename(work).startsWith('upgrade-'))
     rmSync(work, { recursive: true, force: false });
