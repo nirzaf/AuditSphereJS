@@ -176,11 +176,11 @@ export function parseLedgerCsv(name: string, bytes: Uint8Array): LedgerFile {
   return { ...scope, transactions, fileSha256: digest(bytes), ...fingerprint(scope.currency, transactions) };
 }
 
-const dimensions = {
+export const ledgerDimensions = {
   branch: 'BRANCH', costCentre: 'COST_CENTRE', department: 'DEPARTMENT', project: 'PROJECT',
   intercompanyCounterparty: 'INTERCOMPANY_COUNTERPARTY',
 } as const;
-type Dimension = typeof dimensions[keyof typeof dimensions];
+type Dimension = typeof ledgerDimensions[keyof typeof ledgerDimensions];
 export type LedgerContext = {
   period: { code: string; startDate: string; endDate: string; currency: string; status: string };
   book: { code: string; status: string } | null;
@@ -238,10 +238,10 @@ export function validateLedgerFile(file: LedgerFile, context: LedgerContext) {
     if (balance !== 0n) reject(`Journal ${journal.stableJournalId} is not balanced.`);
   }
   for (const line of lines) {
-    for (const key of Object.keys(dimensions) as (keyof typeof dimensions)[]) {
+    for (const key of Object.keys(ledgerDimensions) as (keyof typeof ledgerDimensions)[]) {
       const code = line[key];
-      if (code && !active.has(dimensions[key] + ':' + codeKey(code)))
-        reject(`GL line '${line.stableLineId}' references an unavailable ${dimensions[key]} code '${code}'.`);
+      if (code && !active.has(ledgerDimensions[key] + ':' + codeKey(code)))
+        reject(`GL line '${line.stableLineId}' references an unavailable ${ledgerDimensions[key]} code '${code}'.`);
     }
   }
   return lines.length;

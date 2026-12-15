@@ -1,3 +1,4 @@
+import { requireIntakeSession } from './intake-session.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Prisma, PeriodSourceDecision } from '../../generated/prisma/client.js';
@@ -17,12 +18,7 @@ const hash = (data: unknown) => createHash('sha256').update(JSON.stringify(data,
 
 async function readable(tx: Tx, actor: StaffSessionActor, scope: Scope) {
   if (!actor.staff || actor.firmId !== scope.firmId || !await hasCapability(tx, actor.userId, 'ENGAGEMENT_READ', scope)) throw forbidden();
-  const session = await tx.staffSession.findFirst({
-    where: { userId: actor.userId, id: actor.sessionId, revokedAt: null, expiresAt: { gt: new Date() } }, select: { createdAt: true },
-  });
-  const last = await tx.identitySessionRevocation.findFirst({ where: { userId: actor.userId }, orderBy: { revokedBefore: 'desc' } });
-  if (!session || (last && session.createdAt < last.revokedBefore) || String(last?.revokedBefore.getTime() ?? 0) !== actor.generation)
-    throw new UiError(401, 'session.unavailable');
+  await requireIntakeSession(tx, actor);
 }
 
 const receipt = (r: PeriodSourceDecision) => ({

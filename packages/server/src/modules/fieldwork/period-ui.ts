@@ -1,3 +1,4 @@
+import { lockIntakeSession, requireIntakeSession } from './intake-session.js';
 import { randomUUID } from 'node:crypto';
 import { Prisma, type ClientReportingPeriod } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
@@ -11,7 +12,7 @@ import { reviewIntake } from './period-review.js';
 
 type Tx = Prisma.TransactionClient;
 type File = Awaited<ReturnType<typeof parsePeriodUpload>>;
-type Scope = { engagementId: string; firmId: string; clientId: string };
+export type IntakeScope = { engagementId: string; firmId: string; clientId: string };
 export type IntakeForm = { filename: string; bytes: Buffer; reviewed?: string; revision?: string; fileSha256?: string };
 export const VALIDATE_PERIOD = 'ValidateTrialBalance.v1';
 const denied = () => new UiError(403, 'scope.denied', 'Access denied.');
@@ -49,6 +50,7 @@ export async function createReportingPeriod(actor: StaffSessionActor, clientId: 
   return db.$transaction(async tx => {
     const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Client" WHERE id = ${clientId}::uuid AND "firmId" = ${firmId}::uuid FOR UPDATE`;
     if (!locked.length) throw denied();
+    await lockIntakeSession(tx, actor);
     await requireClientWrite(tx, actor, clientId);
     if (prior && !(await tx.clientReportingPeriod.count({ where: { id: prior, firmId, clientId } }))) throw denied();
     const existing = await tx.clientReportingPeriod.findFirst({ where: { firmId, clientId, periodCode: code, basis } });
@@ -58,7 +60,8 @@ export async function createReportingPeriod(actor: StaffSessionActor, clientId: 
   });
 }
 
-export async function requireIntakeScope(tx: Tx, actor: StaffSessionActor, id: string, writing: boolean): Promise<Scope> {
+export async function requireIntakeScope(tx: Tx, actor: StaffSessionActor, id: string, writing: boolean, kind = 'trial-balance'): Promise<IntakeScope> {
+  if (writing) await requireIntakeSession(tx, actor);
   const membership = await tx.membership.findFirst({
     where: { userId: actor.userId, engagementId: id, firmId: actor.firmId }, select: { clientId: true },
   });
@@ -68,7 +71,7 @@ export async function requireIntakeScope(tx: Tx, actor: StaffSessionActor, id: s
   if (!engagement) throw denied();
   if (writing && (!canEditTrialBalance(engagement.state) || engagement.clientStatus === 'ARCHIVED' ||
       await tx.engagementHold.count({ where: { engagementId: id, firmId: actor.firmId, clientId: membership.clientId, releasedAt: null } })))
-    throw new UiError(400, 'gate.blocked', 'The engagement is not open for trial-balance import.');
+    throw new UiError(400, 'gate.blocked', `The engagement is not open for ${kind} import.`);
   return { firmId: actor.firmId, clientId: membership.clientId, engagementId: id };
 }
 
@@ -83,7 +86,7 @@ export async function periodWorkspace(actor: StaffSessionActor, engagementId: st
   })) };
 }
 
-async function assessment(tx: Tx, actor: StaffSessionActor, scope: Scope, file: File) {
+async function assessment(tx: Tx, actor: StaffSessionActor, scope: IntakeScope, file: File) {
   const { firmId, clientId } = scope;
   // Treat %, _ and backslash literally. Case-insensitive Prisma comparisons use ILIKE patterns.
   const codes = file.periods.map(p => p.periodCode);
@@ -111,21 +114,26 @@ async function assessment(tx: Tx, actor: StaffSessionActor, scope: Scope, file: 
     }));
 }
 
-async function importPeriod(actor: StaffSessionActor, scope: Scope, file: File, index: number, expectedRevision: string) {
+export async function lockIntake(tx: Tx, actor: StaffSessionActor, scope: IntakeScope) {
+  const { engagementId, clientId, firmId } = scope;
+  // Use the same client-before-engagement lock order as activation and source approval.
+  await tx.$queryRaw`SELECT id FROM "Client" WHERE id = ${clientId}::uuid AND "firmId" = ${firmId}::uuid FOR SHARE`;
+
+  const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Engagement" WHERE id = ${engagementId}::uuid
+    AND "firmId" = ${firmId}::uuid AND "clientId" = ${clientId}::uuid FOR UPDATE`;
+  if (!locked.length) throw denied();
+  await lockIntakeSession(tx, actor);
+  await tx.$queryRaw`SELECT "userId" FROM "Membership" WHERE "userId" = ${actor.userId}::uuid AND "engagementId" = ${engagementId}::uuid FOR SHARE`;
+  await tx.$queryRaw`SELECT id FROM "RoleGrant" WHERE "userId" = ${actor.userId}::uuid AND "firmId" = ${firmId}::uuid
+    AND capability = 'FIELDWORK_WRITE' AND "revokedAt" IS NULL FOR SHARE`;
+}
+
+async function importPeriod(actor: StaffSessionActor, scope: IntakeScope, file: File, index: number, expectedRevision: string) {
   const { engagementId, clientId, firmId } = scope;
   const parsed = file.periods[index]?.parsed;
   if (!parsed) throw reject('Every period must pass preview before any new period is imported.');
   await db.$transaction(async tx => {
-    // Use the same client-before-engagement lock order as activation and source approval.
-    await tx.$queryRaw`SELECT id FROM "Client" WHERE id = ${clientId}::uuid AND "firmId" = ${firmId}::uuid FOR SHARE`;
-
-    const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Engagement" WHERE id = ${engagementId}::uuid
-      AND "firmId" = ${firmId}::uuid AND "clientId" = ${clientId}::uuid FOR UPDATE`;
-    if (!locked.length) throw denied();
-    await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${actor.userId}::uuid FOR SHARE`;
-    await tx.$queryRaw`SELECT "userId" FROM "Membership" WHERE "userId" = ${actor.userId}::uuid AND "engagementId" = ${engagementId}::uuid FOR SHARE`;
-    await tx.$queryRaw`SELECT id FROM "RoleGrant" WHERE "userId" = ${actor.userId}::uuid AND "firmId" = ${firmId}::uuid
-      AND capability = 'FIELDWORK_WRITE' AND "revokedAt" IS NULL FOR SHARE`;
+    await lockIntake(tx, actor, scope);
     await requireIntakeScope(tx, actor, engagementId, true);
     const current = await assessment(tx, actor, scope, file);
     const period = current.periods[index];

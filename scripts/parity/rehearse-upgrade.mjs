@@ -97,6 +97,7 @@ try {
     assert.deepEqual(migrated.map(m => m.migration_name), ids);
     assert.deepEqual(await snapshot(client), before.rows);
     for (const table of ['AcceptanceQuestionEvidence', 'EngagementActivation', 'EngagementDirectory', 'EngagementDirectoryCategory', 'ClientOffboardingRecord',
+      'ClientLedgerBatch', 'ClientLedgerJournal', 'ClientLedgerLine',
       'ClientLedgerChart', 'ClientLedgerAccount', 'ClientLedgerAlias', 'ClientLedgerDimension',
       'ClientReportingPeriod', 'PeriodDataset', 'PeriodDatasetRow', 'PeriodSourceDecision', 'FirmExpense', 'FirmAccount', 'FirmPeriod', 'FirmJournal', 'FirmJournalLine',
       'FirmPosting', 'FirmPostingLine', 'LedgerSourceLink', 'LedgerPostingReceipt', 'PeriodCloseDecision']) {
@@ -107,6 +108,10 @@ try {
         has_table_privilege('auditsphere_worker',$1,'INSERT,UPDATE,DELETE,TRUNCATE') AS worker_write`, ['"' + table + '"']);
       assert.deepEqual(result.rows[0], { readable: true, insertable: true, mutable: false, report_write: false, worker_write: false }, table);
     }
+    const batches = await client.query(`SELECT
+      has_column_privilege('auditsphere_api','"ClientLedgerBatch"','importState','UPDATE') AS seal,
+      has_column_privilege('auditsphere_api','"ClientLedgerBatch"','rawFileSha256','UPDATE') AS edit`);
+    assert.deepEqual(batches.rows[0], { seal: true, edit: false });
     const charts = await client.query(`SELECT
       has_column_privilege('auditsphere_api','"ClientLedgerChart"','publicationDigest','UPDATE') AS publish,
       has_column_privilege('auditsphere_api','"ClientLedgerChart"','sourceScope','UPDATE') AS edit`);
@@ -136,7 +141,7 @@ try {
     assert.deepEqual(await history(client), before.migrations);
     assert.equal((await client.query(`SELECT to_regclass('"EngagementDirectory"') AS receipt`)).rows[0].receipt, null);
   });
-  console.log(`Verified ${split} -> ${ids.length} migrations, replay, 23 table checks, ledger and validator privileges and isolated restore of two synthetic firms.`);
+  console.log(`Verified ${split} -> ${ids.length} migrations, replay, 26 table checks, ledger and validator privileges and isolated restore of two synthetic firms.`);
 } finally {
   if (dirname(realpathSync(work)) === parent && basename(work).startsWith('upgrade-'))
     rmSync(work, { recursive: true, force: false });

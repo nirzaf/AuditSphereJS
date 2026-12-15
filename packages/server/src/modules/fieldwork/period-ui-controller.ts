@@ -7,6 +7,9 @@ import {
   clientCharts, createClientChart, chartAccounts, addChartAccounts, chartAliases, addChartAliases,
   reviewClientChart, publishClientChart, clientDimensions, addClientDimensions,
 } from './client-chart.js';
+import { ledgerUpload } from './ledger-upload.js';
+import { maxLedgerBytes } from './ledger-csv.js';
+import { ledgerCatalogue, ledgerSource, ledgerJournal } from './ledger-source.js';
 import { readAcceptance, acceptPeriodSource } from './period-acceptance.js';
 import { readPeriodSource, exportPeriodSource } from './period-source.js';
 import { createReportingPeriod, periodUpload, periodWorkspace, type IntakeForm } from './period-ui.js';
@@ -21,14 +24,15 @@ type Upload = Request & {
   >;
 };
 // The source transport ceiling is 25 MiB. Workbook and CSV parsers apply their smaller decimal byte limits.
-const transportLimit = 25 * 1024 * 1024;
-const invalid = () => new UiError(400, 'request.invalid', 'Choose an Excel or CSV file up to 25 MB.');
 function guid(value: string) {
   if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value)) throw new UiError(404, 'not.found');
   return value.toLowerCase();
 }
 
-async function readUpload(request: Upload, writing: boolean): Promise<IntakeForm> {
+async function readUpload(request: Upload, writing: boolean, ledger = false): Promise<IntakeForm> {
+  const transportLimit = ledger ? maxLedgerBytes : 25 * 1024 * 1024;
+  const invalid = () => new UiError(400, 'request.invalid',
+    ledger ? 'Choose a GL CSV file up to 10,000,000 bytes.' : 'Choose an Excel or CSV file up to 25 MB.');
   if (!request.isMultipart()) throw invalid();
   const fields = new Map<string, string>();
   let file: { filename: string; bytes: Buffer } | undefined;
@@ -163,6 +167,42 @@ export class PeriodIntakeController {
   @HttpCode(200)
   create(@Req() request: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => createReportingPeriod(request.staffActor, guid(id), body));
+  }
+
+  @Post('engagements/:id/general-ledger/preview')
+  @HttpCode(200)
+  previewLedger(@Req() request: Upload, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => ledgerUpload(request.staffActor, guid(id), false, () => readUpload(request, false, true)));
+  }
+
+  @Post('engagements/:id/general-ledger/import')
+  @HttpCode(200)
+  importLedger(@Req() request: Upload, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => ledgerUpload(request.staffActor, guid(id), true, () => readUpload(request, true, true)));
+  }
+
+  @Post('engagements/:id/general-ledger/reconcile')
+  @HttpCode(200)
+  reconcileLedger(@Req() request: Upload, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => ledgerUpload(request.staffActor, guid(id), false, () => readUpload(request, false, true)));
+  }
+
+  @Get('engagements/:id/general-ledger')
+  ledgerCatalogue(@Req() request: Request, @Param('id') id: string, @Query() query: Record<string, unknown>,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => ledgerCatalogue(request.staffActor, guid(id), query));
+  }
+
+  @Get('engagements/:id/general-ledger/:batchId')
+  ledgerSource(@Req() request: Request, @Param('id') id: string, @Param('batchId') batchId: string, @Query() query: Record<string, unknown>,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => ledgerSource(request.staffActor, guid(id), guid(batchId), query));
+  }
+
+  @Get('engagements/:id/general-ledger/:batchId/journal')
+  ledgerJournal(@Req() request: Request, @Param('id') id: string, @Param('batchId') batchId: string, @Query() query: Record<string, unknown>,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => ledgerJournal(request.staffActor, guid(id), guid(batchId), query));
   }
 
   @Get('engagements/:id/tb-intake')

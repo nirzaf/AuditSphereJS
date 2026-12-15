@@ -1,3 +1,4 @@
+import { lockIntakeSession, requireIntakeSession } from './intake-session.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { Prisma, type ClientLedgerChart, type ClientLedgerAccount, type ClientLedgerAlias } from '../../generated/prisma/client.js';
@@ -69,8 +70,10 @@ async function change<T>(actor: Actor, clientId: string, capability: Authority, 
       const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Client"
         WHERE id=${clientId}::uuid AND "firmId"=${firmId}::uuid FOR UPDATE`;
       if (!locked.length || !await authorized(tx, actor, clientId, capability)) throw denied();
+      await lockIntakeSession(tx, actor);
       const result = await apply(tx, { firmId, clientId });
       if (!await authorized(tx, actor, clientId, capability)) throw denied();
+      await requireIntakeSession(tx, actor);
       return result;
     }, { timeout: 30_000 });
   } catch (error) {

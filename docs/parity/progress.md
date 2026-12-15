@@ -213,3 +213,8 @@ The [CRM check](../evidence/T053/handoff.md) exercises engagement and firm grant
 
 - [Portal finance](https://github.com/nirzaf/AuditSphereJS/actions/runs/49526697680) passed all ten hosted jobs including web publication at `20c119e`.
 - [C12 prerequisites](../evidence/C09/handoff.md) on migration `202612150027` cover account hierarchies, source aliases, active dimension codes and independent chart publication. The client GL remains distinct from practice accounting. The matrix now includes 188 HTTP candidates. The next change is scoped external ledger intake and inspection.
+
+## 2026-12-15 · External general ledger import and inspection
+
+- [Chart publication](https://github.com/nirzaf/AuditSphereJS/actions/runs/49528532093) passed all ten hosted jobs including asset publication at `3c63b29`.
+- [C09 evidence](../evidence/C09/handoff.md) adds six HTTP scenarios and two Angular journeys. The matrix lists 194 candidate handlers across 970 tracked HTTP and Angular entries. Two Angular builds compared equal at both tested widths for the external GL preview and individual journal. The retained batch remains separate from any reviewer decision or conclusion on completeness.

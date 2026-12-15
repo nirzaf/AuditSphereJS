@@ -552,12 +552,12 @@ HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/schedule-intake/s
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/schedule-intake/trial-balances/{decisionId}/accounts		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/financial-package-builds/{operationId}		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/financial-package-inputs		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/general-ledger		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/general-ledger/{batchId}		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/general-ledger/{batchId}/journal		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/general-ledger/import		No literal handler found	CSV parser only - docs/evidence/C09/handoff.md
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/general-ledger/preview		No literal handler found	CSV parser only - docs/evidence/C09/handoff.md
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/general-ledger/reconcile		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/general-ledger	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - external GL import and inspection - docs/evidence/C09/handoff.md
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/general-ledger/{batchId}	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - external GL import and inspection - docs/evidence/C09/handoff.md
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/general-ledger/{batchId}/journal	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - external GL import and inspection - docs/evidence/C09/handoff.md
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/general-ledger/import	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - external GL import and inspection - docs/evidence/C09/handoff.md
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/general-ledger/preview	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - external GL import and inspection - docs/evidence/C09/handoff.md
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/general-ledger/reconcile	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - external GL import and inspection - docs/evidence/C09/handoff.md
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/holding-letter/dispatch		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/journal-risk/analyze		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/journal-risk/flags		No literal handler found	Unverified
@@ -941,8 +941,8 @@ Angular	My work	GET	app/work	apps/ui/src/app/app.routes.ts	Review rendered workf
 Angular	Workflow templates	GET	app/practice/workflow-templates	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Reminder rules	GET	app/practice/reminder-rules	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Charge-out rates	GET	app/practice/rate-cards	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	General ledger upload	GET	app/engagements/:id/general-ledger/upload	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	General ledger	GET	app/engagements/:id/general-ledger	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	General ledger upload	GET	app/engagements/:id/general-ledger/upload	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Review, seal, replay and preview screenshots - docs/evidence/C09/handoff.md
+Angular	General ledger	GET	app/engagements/:id/general-ledger	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Filtered drill-down and journal screenshots - docs/evidence/C09/handoff.md
 Angular	Trial balance intake	GET	app/engagements/:id/tb-intake	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Upload and source review - docs/evidence/C09/handoff.md
 Angular	Resource planning	GET	app/practice/resources	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Build financial package	GET	app/engagements/:id/financial-package	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified

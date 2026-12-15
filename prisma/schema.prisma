@@ -248,6 +248,7 @@ model EngagementHold {
 /// Engagement is scoped to a firm and one of that firm's clients. The composite foreign
 /// key means an engagement cannot point at another firm's client.
 model Engagement {
+  ledgerImports ClientLedgerBatch[]
   directory EngagementDirectory?
   activations EngagementActivation[]
   holds EngagementHold[]
@@ -306,6 +307,7 @@ model Engagement {
 }
 
 model User {
+  ledgerImports ClientLedgerBatch[]
   chartsPrepared ClientLedgerChart[] @relation("ClientChartPreparer")
   chartsPublished ClientLedgerChart[] @relation("ClientChartPublisher")
   clientLedgerAccounts ClientLedgerAccount[]
@@ -3474,6 +3476,7 @@ model ClientOffboardingRecord {
 
 /// Reporting dates and basis belong to the audit client, independent of firm ledger periods.
 model ClientReportingPeriod {
+  ledgerImports ClientLedgerBatch[]
   datasets        PeriodDataset[]
   priorPeriod     ClientReportingPeriod?  @relation("ClientPeriodSequence", fields: [firmId, clientId, priorPeriodId], references: [firmId, clientId, id], onDelete: Restrict, onUpdate: NoAction)
   successors      ClientReportingPeriod[] @relation("ClientPeriodSequence")
@@ -3576,6 +3579,7 @@ model PeriodSourceDecision {
 
 /// Client chart and dimensions for external accounting sources. Firm accounts remain in practice.
 model ClientLedgerChart {
+  ledgerImports ClientLedgerBatch[]
   id                String   @id @default(uuid()) @db.Uuid
   firmId            String   @db.Uuid
   clientId          String   @db.Uuid
@@ -3653,4 +3657,79 @@ model ClientLedgerDimension {
   createdAt       DateTime @db.Timestamptz(6)
   client          Client @relation(fields: [firmId, clientId], references: [firmId, id], onDelete: Restrict)
   createdBy       User @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+}
+
+
+/// External client GL evidence. Row content is immutable after the single staging-to-sealed transition.
+model ClientLedgerBatch {
+  id                      String   @id @db.Uuid
+  firmId                  String   @db.Uuid
+  clientId                String   @db.Uuid
+  engagementId            String   @db.Uuid
+  periodId                String   @db.Uuid
+  chartId                 String   @db.Uuid
+  entity                  String   @db.VarChar(200)
+  currency                String   @db.Char(3)
+  rawFileSha256           String   @db.Char(64)
+  normalizedDatasetDigest String   @db.Char(64)
+  profileVersion          String   @db.VarChar(100)
+  parserVersion           String   @db.VarChar(100)
+  reviewRevision          String   @db.Char(64)
+  importState             String   @default("STAGING") @db.VarChar(20)
+  journalCount            Int
+  rowCount                Int
+  importedAt              DateTime @db.Timestamptz(6)
+  importedByUserId        String   @db.Uuid
+  importedBy              User @relation(fields: [importedByUserId], references: [id], onDelete: Restrict)
+  engagement              Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict)
+  period                  ClientReportingPeriod @relation(fields: [firmId, clientId, periodId], references: [firmId, clientId, id], onDelete: Restrict)
+  chart                   ClientLedgerChart @relation(fields: [firmId, clientId, chartId], references: [firmId, clientId, id], onDelete: Restrict)
+  journals                ClientLedgerJournal[]
+
+  @@unique([firmId, clientId, engagementId, rawFileSha256], map: "client_gl_raw")
+  @@unique([firmId, clientId, engagementId, periodId, normalizedDatasetDigest], map: "client_gl_normalized")
+  @@index([firmId, engagementId, importedAt, id])
+}
+
+model ClientLedgerJournal {
+  id                String @id @db.Uuid
+  batchId           String @db.Uuid
+  stableJournalId   String @db.VarChar(200)
+  documentNumber    String @db.VarChar(200)
+  postingDate       DateTime @db.Date
+  documentDate      DateTime? @db.Date
+  serviceDate       DateTime? @db.Date
+  sourceUser        String @db.VarChar(200)
+  sourceSystem      String @db.VarChar(100)
+  reversalReference String? @db.VarChar(200)
+  isManual          Boolean
+  isYearEnd         Boolean
+  batch             ClientLedgerBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  lines             ClientLedgerLine[]
+
+  @@unique([batchId, id])
+  @@unique([batchId, stableJournalId])
+}
+
+model ClientLedgerLine {
+  id                      String @id @db.Uuid
+  batchId                 String @db.Uuid
+  journalId               String @db.Uuid
+  stableLineId            String @db.VarChar(200)
+  accountCode             String @db.VarChar(100)
+  debit                   Decimal @db.Decimal(20,6)
+  credit                  Decimal @db.Decimal(20,6)
+  originalCurrency        String @db.Char(3)
+  originalAmount          Decimal @db.Decimal(20,6)
+  functionalAmount        Decimal @db.Decimal(20,6)
+  partyIdentifier         String @db.VarChar(200)
+  branch                  String @db.VarChar(100)
+  costCentre              String @db.VarChar(100)
+  department              String @db.VarChar(100)
+  project                 String @db.VarChar(100)
+  intercompanyCounterparty String @db.VarChar(200)
+  journal                 ClientLedgerJournal @relation(fields: [batchId, journalId], references: [batchId, id], onDelete: Restrict)
+
+  @@unique([batchId, stableLineId])
+  @@index([batchId, journalId])
 }

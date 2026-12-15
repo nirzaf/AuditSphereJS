@@ -238,6 +238,112 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     assert.equal((await write(dims, { dimensions: [{ ...dimension, code: 'qa' }] })).status, 400);
     assert.equal((await ok(await read(dims)))[0].status, 'ACTIVE');
     await db.roleGrant.update({ where: { id: reviewPower.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+    // A separate listener keeps the test within the production per-IP upload limit.
+    const glServer = await listen();
+    try {
+      const root = `${glServer.origin}/api/ui/engagements/${engagementId}/general-ledger`;
+      const glCsv = [
+        'PeriodCode,Entity,Currency,JournalId,LineId,DocumentNumber,PostingDate,SourceSystem,SourceUser,AccountCode,Debit,Credit,OriginalCurrency,OriginalAmount,FunctionalAmount,Branch,IntercompanyCounterparty,IsManual',
+        '2025,HQ,QAR,J-2,B,D-1,2025-05-01,ERP,Staff,001,0,99999999999999.999999,QAR,-99999999999999.999999,-99999999999999.999999,QA,,true',
+        '2025,HQ,QAR,J-2,A,D-1,2025-05-01,ERP,Staff,001,99999999999999.999999,0,QAR,99999999999999.999999,99999999999999.999999,QA,IC,true',
+        '2025,HQ,QAR,J-1,D,D-2,2025-01-01,ERP,Staff,001,0,0.000001,QAR,-0.000001,-0.000001,QA,,false',
+        '2025,HQ,QAR,J-1,C,D-2,2025-01-01,ERP,Staff,001,0.000001,0,USD,0.000003,0.000001,QA,,false',
+      ].join('\n');
+      const send = (action: string, file = glCsv, receipt?: { revision: string; fileSha256: string },
+        url = root, headers: Record<string, string> = xsrf) => {
+        const form = new FormData();
+        form.set('file', new Blob([file], { type: 'text/csv' }), 'Client.csv');
+        if (receipt) {
+          form.set('reviewed', 'true');
+          form.set('revision', receipt.revision);
+          form.set('fileSha256', receipt.fileSha256);
+        }
+        return fetch(url + '/' + action, { method: 'POST', headers, body: form });
+      };
+      assert.equal((await send('preview', glCsv, undefined, root, { cookie })).status, 403);
+      assert.equal((await send('preview', glCsv, undefined, root.replace(engagementId, other))).status, 403);
+      assert.equal((await send('preview', glCsv.replace(',001,', ',000,'))).status, 400);
+      assert.equal((await send('preview', glCsv.replace(',QA,', ',XX,'))).status, 400);
+      assert.equal((await send('preview', glCsv.replace('2025-05-01', '2026-05-01'))).status, 400);
+      assert.equal((await write(dims, { dimensions: [{ dimensionType: 'INTERCOMPANY_COUNTERPARTY', code: 'IC', name: 'Group' }] })).status, 204);
+      const before = (await ok(await send('preview'))).value;
+      assert.equal(before.sample[0].lineId, 'B');
+      assert.equal(before.debit, '100000000000000.000000');
+      assert.equal(before.canImport, true);
+      assert.equal((await write(dims, { dimensions: [{ ...dimension, code: 'UAE' }] })).status, 204);
+      assert.equal((await send('import', glCsv, before)).status, 409);
+      const refreshed = (await ok(await send('reconcile'))).value;
+      assert.notEqual(before.revision, refreshed.revision);
+      assert.equal((await send('import', glCsv + '\n', refreshed)).status, 409);
+      assert.equal((await send('import', glCsv, refreshed, root, reviewer)).status, 403);
+      assert.equal((await ok(await read(root))).totalCount, 0);
+      const transient = (await createStaffSession(fixtureUser)).sessionToken;
+      const transientXsrf = staffXsrfToken(transient);
+      const temporaryHeaders = { cookie: 'auditsphere_session=' + transient + '; XSRF-TOKEN=' + transientXsrf, 'x-xsrf-token': transientXsrf };
+      const transientSession = await db.staffSession.findFirstOrThrow({
+        where: { userId: fixtureUser }, orderBy: { createdAt: 'desc' }, select: { id: true },
+      });
+      // Block the in-flight request *after* parsing and authentication. Revoke before it gets the write lock.
+      const waiting = await db.$transaction(async tx => {
+        await tx.$queryRaw`SELECT id FROM "Client" WHERE id = ${clientId}::uuid FOR UPDATE`;
+        const request = send('import', glCsv, refreshed, root, temporaryHeaders);
+        for (let attempt = 0; attempt < 250; attempt++) {
+          const locks = await tx.$queryRaw<{ waiting: boolean }[]>`SELECT EXISTS (
+            SELECT FROM pg_locks WHERE pid IS NOT NULL AND NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+          ) AS waiting`;
+          if (locks[0]?.waiting) {
+            await tx.staffSession.update({ where: { id: transientSession.id }, data: { revokedAt: new Date() } });
+            return { request };
+          }
+          await new Promise(resolve => setTimeout(resolve, 20));
+        }
+        throw new Error('The import did not reach its client lock');
+      }, { timeout: 20000 });
+      assert.equal((await waiting.request).status, 401);
+      assert.equal(await db.clientLedgerBatch.count(), 0);
+      const [left, right] = await Promise.all([send('import', glCsv, refreshed).then(ok), send('import', glCsv, refreshed).then(ok)]);
+      assert.deepEqual(left, right);
+      const receipt = left.value;
+      assert.equal(receipt.canImport, false);
+      assert.equal(receipt.importState, 'SEALED');
+      assert.equal(receipt.revision, refreshed.revision);
+      assert.deepEqual((await ok(await send('reconcile'))).value, receipt);
+      const duplicate = (await ok(await send('preview', glCsv + '\n'))).value;
+      assert.match(duplicate.blocker, /Equivalent normalized/);
+      assert.equal((await send('import', glCsv + '\n', duplicate)).status, 400);
+      const batchId: string = receipt.importBatchId;
+      const url = root + '/' + batchId;
+      assert.equal((await db.auditEvent.count({ where: { resourceId: batchId, action: 'CLIENT_LEDGER_SEALED' } })), 1);
+      assert.equal((await read(root + '?page=0')).status, 400);
+      assert.equal((await read(url.replace(engagementId, other))).status, 403);
+      assert.equal((await read(url + '?from=2025-02-29')).status, 400);
+      assert.equal((await read(url + '?from=2025-02-01&to=2025-01-31')).status, 400);
+      const list = await ok(await read(root, reviewer));
+      assert.equal(list.totalCount, 1);
+      assert.equal(list.items[0].sourceHash, receipt.sourceHash);
+      const page = await ok(await read(url));
+      assert.equal(page.context.selected, null);
+      assert.deepEqual(page.rows.items.map((l: { stableLineId: string }) => l.stableLineId), ['C', 'D', 'A', 'B']);
+      assert.equal(page.rows.balanced, true);
+      assert.equal(page.rows.totalCredit, before.debit);
+      const filtered = await ok(await read(url + '?account=00&from=2025-05-01&to=2025-05-01&journal=J-2&counterparty=IC'));
+      assert.equal(filtered.rows.totalCount, 1);
+      assert.equal(filtered.rows.totalDebit, '99999999999999.999999');
+      assert.equal(filtered.rows.balanced, false);
+      assert.equal((await ok(await read(url + '?account=%25'))).rows.totalCount, 0);
+      const next = await ok(await read(url + '?page=2'));
+      assert.equal(next.rows.items.length, 0);
+      assert.equal(next.rows.totalDebit, before.debit);
+      const drill = (await ok(await read(url + '/journal?journal=J-1'))).journal;
+      assert.equal(drill.totalDebit, '0.000001');
+      assert.equal(drill.lines[0].originalAmount, '0.000003');
+      assert.equal(drill.balanced, true);
+      assert.equal((await read(url + '/journal?journal=unknown')).status, 403);
+      const line = await db.clientLedgerLine.findFirstOrThrow({ where: { batchId } });
+      await assert.rejects(db.clientLedgerLine.create({ data: { ...line, id: randomUUID(), stableLineId: 'extra' } }));
+      await assert.rejects(db.clientLedgerLine.update({ where: { id: line.id }, data: { accountCode: 'changed' } }));
+      await assert.rejects(db.clientLedgerBatch.delete({ where: { id: batchId } }));
+    } finally { await glServer.application.close(); }
     const acceptance = (id: string) => `${origin}/api/ui/datasets/${id}/source/acceptance`;
     const readReview = (id = sourceId, headers = reviewer) => fetch(acceptance(id), { headers });
     const accept = (revision: string, id = sourceId, headers = reviewer, extra = {}) => fetch(acceptance(id), {

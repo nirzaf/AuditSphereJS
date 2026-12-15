@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { resolve, sep } from 'node:path';
 
 // Run only from the period-intake integration fixture. Both Angular builds use the same
@@ -14,7 +14,7 @@ test('Compare intake and recover a reviewed import in both Angular builds', asyn
   const context = await browser.newContext({ reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
   const signedIn = await context.request.get(origin + '/auth/sign-in', { maxRedirects: 0 });
   expect(signedIn.status()).toBe(302);
-  const pages = [];
+  const pages: { page: Page; panel: Locator }[] = [];
   for (const root of [resolve(source), resolve('dist/ui/browser')]) {
     const page = await context.newPage();
     await page.route('**/ui/**', async route => {
@@ -104,5 +104,60 @@ test('Compare intake and recover a reviewed import in both Angular builds', asyn
     }
     expect(evidence[1].equals(evidence[0])).toBe(true);
   }
+  const ledger = origin + '/ui/app/engagements/' + engagementId + '/general-ledger';
+  const api = origin + '/api/ui/engagements/' + engagementId + '/general-ledger';
+  const data = [
+    'PeriodCode,Entity,Currency,JournalId,LineId,DocumentNumber,PostingDate,SourceSystem,SourceUser,AccountCode,Debit,Credit,OriginalCurrency,OriginalAmount,FunctionalAmount,Branch',
+    '2027,HQ,QAR,GL-2027,10,D-2027,2027-01-01,ERP,Accountant,001,4.000001,0,QAR,4.000001,4.000001,QA',
+    '2027,HQ,QAR,GL-2027,20,D-2027,2027-01-01,ERP,Accountant,001,0,4.000001,QAR,-4.000001,-4.000001,QA',
+  ].join('\n');
+  for (const { page } of pages) {
+    await page.goto(ledger + '/upload');
+    const input = page.getByLabel('General ledger CSV file');
+    await expect(input).toBeEnabled();
+    const response = page.waitForResponse(r => r.url() === api + '/preview');
+    await input.setInputFiles({ name: 'Journal.csv', mimeType: 'text/csv', buffer: Buffer.from(data) });
+    expect((await response).status()).toBe(200);
+    await expect(page.getByRole('region', { name: 'Exact source preview and receipt' })).toContainText('Not imported');
+    await expect(page.getByRole('button', { name: 'Import reviewed GL file' })).toBeDisabled();
+    await page.evaluate(() => document.fonts.ready.then(() => true));
+  }
+  const compareLedger = async (name: string, kind: string) => {
+    for (const width of [390, 1440]) {
+      const images = [];
+      for (const [index, { page }] of pages.entries()) {
+        await page.setViewportSize({ width, height: 2300 });
+        const region = page.getByRole('region', { name, exact: true });
+        await region.evaluate(element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+        images.push(await region.screenshot({ animations: 'disabled',
+          path: info.outputPath(`${kind}-${index ? 'target' : 'reference'}-${width}.png`) }));
+      }
+      expect(images[1].equals(images[0])).toBe(true);
+    }
+  };
+  await compareLedger('Exact source preview and receipt', 'gl-preview');
+  let retainedId = '';
+  for (const { page } of [target, reference]) {
+    const submitted = page.waitForResponse(r => r.url() === api + '/import');
+    await page.getByRole('checkbox', { name: /reviewed this exact GL file/ }).check();
+    await page.getByRole('button', { name: 'Import reviewed GL file' }).click();
+    const response = await submitted;
+    expect(response.status()).toBe(200);
+    const { value } = await response.json();
+    if (retainedId) expect(value.importBatchId).toBe(retainedId);
+    retainedId = value.importBatchId;
+    await expect(page.getByText(/The exact GL source is sealed and retained/)).toBeVisible();
+    await page.goto(ledger);
+    await page.getByRole('button', { name: 'Inspect ledger ' + retainedId }).click();
+    await expect(page.getByText('GL-2027 / 20')).toBeVisible();
+    await page.getByLabel('Stable journal ID').fill('GL-2027');
+    await page.getByRole('button', { name: 'Apply ledger filters' }).click();
+    await page.getByRole('button', { name: 'Inspect journal GL-2027 from line 10' }).click();
+    const detail = page.getByRole('region', { name: 'Journal detail', exact: true });
+    await expect(detail).toContainText('D-2027');
+    await expect(detail).toContainText('All 2 lines in this journal');
+    await expect(detail).toContainText('Debit 4.000001');
+  }
+  await compareLedger('Journal detail', 'gl-journal');
   await context.close();
 });
