@@ -212,7 +212,7 @@ HTTP	api/ui/accounting	GET	/api/ui/accounting/remeasurement/choices	modules/fiel
 HTTP	api/ui/accounting	POST	/api/ui/accounting/restatements/{id}/approve		No literal handler found	Unverified
 HTTP	api/ui/accounting	GET	/api/ui/accounting/reviews		No literal handler found	Unverified
 HTTP	api/ui/accounting	GET	/api/ui/accounting/reviews/page		No literal handler found	Unverified
-HTTP	api/ui/accounting	GET	/api/ui/accounting/task-owners		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/task-owners	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Retained engagement tasks - docs/evidence/C14/handoff.md
 HTTP	api/ui/administration	GET	/api/ui/administration/access		No literal handler found	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/access/assign		No literal handler found	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/access/assign-invitation		No literal handler found	Unverified
@@ -951,7 +951,7 @@ Angular	Practice analytics	GET	app/practice/analytics	apps/ui/src/app/app.routes
 Angular	Technical library	GET	app/library/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Technical library	GET	app/library	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Firm books	GET	app/finance/books	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Accounting	GET	app/accounting	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Accounting	GET	app/accounting	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Assigned task owners and external profile revision - docs/evidence/C14/handoff.md
 Angular	Commercial settings	GET	app/practice/commercial-settings	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Opportunities	GET	app/practice/leads/:id	apps/ui/src/app/app.routes.ts	Review scripts/parity/acceptance.visual.ts	Fixture screenshots - docs/evidence/C06/handoff.md
 Angular	Convert prospect	GET	app/practice/proposals/:id/client-conversion	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified

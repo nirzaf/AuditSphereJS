@@ -249,3 +249,7 @@ Four new operations, 330 HTTP candidates. See docs/evidence/C14/handoff.md for e
 ## 2026-12-16 · C14 retained FX workpapers
 
 Workspace, submission, inspection and independent decision bring the matrix to 334 HTTP candidates. See docs/evidence/C14/handoff.md for concurrent reviews, migration rehearsal, exact visual comparisons, semver remediation and open acceptance.
+
+## 2026-12-16 · Assigned accounting task owners
+
+The accounting workspace now reads scoped task counts. See docs/evidence/C14/handoff.md for the exact profile revision journey, owner summary comparisons and authorization limits. The matrix records 335 HTTP candidates.

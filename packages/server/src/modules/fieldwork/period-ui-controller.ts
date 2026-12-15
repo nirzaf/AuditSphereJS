@@ -1,3 +1,4 @@
+import { accountingTaskOwners } from './accounting-task-owners.js';
 import { remeasurementChoices, remeasurementWorkspace, remeasurementDetail, prepareRemeasurement, approveRemeasurement } from './remeasurement.js';
 import { accountingClients, accountingClient, saveAccountingProfile } from './accounting-profile.js';
 import { currencyCatalogue, currencyDetail, createCurrencyConfiguration, addCurrencyRate, approveCurrencyConfiguration } from './currency-configuration.js';
@@ -121,6 +122,11 @@ export class PeriodIntakeController {
   approveRemeasurement(@Req() request: Request, @Param('id') id: string, @Body() body: unknown,
     @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => approveRemeasurement(request.staffActor, guid(id), body));
+  }
+
+  @Get('accounting/task-owners')
+  accountingTaskOwners(@Req() request: Request, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => accountingTaskOwners(request.staffActor));
   }
 
   @Get('accounting/clients')

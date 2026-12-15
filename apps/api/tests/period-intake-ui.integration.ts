@@ -1283,6 +1283,12 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       const journalRoot = journalServer.origin + '/api/ui/datasets/' + sourceId + '/journal-drafts';
       const queuePath = '/api/ui/accounting/evidence';
       assert.equal((await read(journalServer.origin + queuePath)).status, 403);
+      const ownersUrl = accounting.origin + '/api/ui/accounting/task-owners';
+      assert.equal((await read(ownersUrl)).status, 403);
+      const scheduledOwnerAccess = await db.roleGrant.create({ data: { ...grant, engagementId,
+        capability: 'ADJUSTMENT_MANAGE', grantedAt: new Date(Date.now() + 86400000) } });
+      assert.equal((await read(ownersUrl)).status, 403);
+      await db.roleGrant.update({ where: { id: scheduledOwnerAccess.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
       const choicesUrl = accounting.origin + '/api/ui/accounting/remeasurement/choices?engagementId=' + engagementId + '&periodId=' + first.id;
       assert.equal((await read(choicesUrl)).status, 403);
       const manage = await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ADJUSTMENT_MANAGE' } });
@@ -1294,6 +1300,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         await db.engagement.update({ where: { id: engagementId }, data: { state: 'FIELDWORK_EXECUTION', version: { increment: 1 } } });
         assert.equal((await read(choicesUrl.replace(first.id, randomUUID()))).status, 403);
         assert.equal((await read(choicesUrl.replace(engagementId, other))).status, 403);
+        assert.deepEqual(await ok(await read(ownersUrl)), { hasAssignedEngagements: true, hasMoreOwners: false, owners: [] });
         const beforeRates = await ok(await read(choicesUrl));
         assert.equal(beforeRates.functionalCurrency, 'QAR');
         assert.equal(beforeRates.canPrepare, true);
@@ -2601,11 +2608,73 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         await db.retainedAccountingLink.create({ data: links[500]! });
         assert.equal((await (await read(root)).json()).code, 'gate.blocked');
       }
+      {
+        const task = { firmId, clientId, engagementId, periodId: first.id, phase: 'FIELDWORK',
+          title: 'Confidential work item', status: 'OPEN', createdAt: new Date() };
+        const named = randomUUID(), sibling = randomUUID(), disabled = randomUUID();
+        await db.user.createMany({ data: [named, sibling, disabled].map((id, i) => ({
+          id, email: id + '@example.test', role: 'PREPARER', active: id !== disabled,
+          displayName: ['Assigned owner', 'Sibling owner', 'Disabled owner'][i]!,
+        })) });
+        await db.membership.createMany({ data: [named, sibling, disabled].map(userId => ({
+          firmId, clientId, engagementId: userId === sibling ? other : engagementId, userId, role: 'PREPARER',
+        })) });
+        await db.retainedPeriodTask.createMany({ data: [
+          { ...task, id: randomUUID(), assigneeUserId: named },
+          { ...task, id: randomUUID(), assigneeUserId: named, status: 'IN_PROGRESS' },
+          { ...task, id: randomUUID(), assigneeUserId: named, status: 'CANCELLED' },
+          { ...task, id: randomUUID(), assigneeUserId: named, status: 'COMPLETED', completedAt: new Date() },
+          { ...task, id: randomUUID(), assigneeUserId: named, engagementId: null },
+          { ...task, id: randomUUID(), assigneeUserId: sibling, engagementId: other },
+          { ...task, id: randomUUID(), assigneeUserId: disabled },
+          { ...task, id: randomUUID(), assigneeUserId: null },
+        ] });
+        const summary = { hasAssignedEngagements: true, hasMoreOwners: false, owners: [
+          { owner: 'Assigned owner', activeTaskCount: 2 },
+          { owner: 'Unavailable staff member', activeTaskCount: 1 },
+          { owner: 'Unavailable staff member', activeTaskCount: 1 },
+        ] };
+        assert.deepEqual(await ok(await read(ownersUrl)), summary);
+        assert.deepEqual(await ok(await read(ownersUrl, reviewer)), summary);
+        assert.equal((await read(profileUrl, reviewer)).status, 403);
+        if (process.env['RUN_OWNERS_BROWSER'] === '1') {
+          const browser = await listen();
+          try {
+            await new Promise<void>((done, reject) => {
+              const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts',
+                '--grep', 'Compare assigned accounting owners', '--output', 'dist/parity-owners'], {
+                env: { ...process.env, INTAKE_FIXTURE_ORIGIN: browser.origin, INTAKE_FIXTURE_ID: engagementId }, stdio: 'inherit',
+              });
+              child.once('error', reject);
+              child.once('exit', code => code === 0 ? done() : reject(new Error('Accounting owners browser verification failed')));
+            });
+          } finally { await browser.application.close(); }
+        }
+        const seedTasks = (count: number, distinct: boolean) => db.$executeRaw`
+          INSERT INTO "RetainedPeriodTask" (id, "firmId", "clientId", "engagementId", "periodId", "assigneeUserId", title, status, phase, "createdAt")
+          SELECT gen_random_uuid(), ${firmId}::uuid, ${clientId}::uuid, ${engagementId}::uuid, ${first.id}::uuid,
+            CASE WHEN ${distinct} THEN gen_random_uuid() ELSE ${named}::uuid END, 'Bound', 'OPEN', 'FIELDWORK', now()
+          FROM generate_series(1, ${count}::int)`;
+        await seedTasks(97, true);
+        const full = await ok(await read(ownersUrl));
+        assert.equal(full.owners.length, 100);
+        assert.equal(full.hasMoreOwners, false);
+        await seedTasks(1, true);
+        assert.equal((await ok(await read(ownersUrl))).hasMoreOwners, true);
+        await seedTasks(4898, false);
+        assert.equal((await ok(await read(ownersUrl))).owners[0].activeTaskCount, 4900);
+        await seedTasks(1, false);
+        const overflow = await read(ownersUrl);
+        assert.equal(overflow.status, 400);
+        assert.equal((await overflow.json()).code, 'gate.blocked');
+      }
       const pendingPackage = (await ok(await fetch(proofServer.origin + '/api/ui/accounting/packages/builds', {
         method: 'POST', headers: { ...xsrf, 'content-type': 'application/json' }, body: JSON.stringify(revokedRequest),
       }))).value;
       // Revoke after enqueue. The real worker role must re-evaluate the preparer's grants.
       await db.roleGrant.updateMany({ where: { id: { in: [manage.id, post.id] } }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+      assert.equal((await read(ownersUrl)).status, 403);
+      assert.equal((await read(ownersUrl, reviewer)).status, 403);
       processPackages(1);
       const deniedBuild = await db.backgroundOperation.findUniqueOrThrow({ where: { id: pendingPackage } });
       assert.equal(deniedBuild.errorCode, 'package.authority-changed');

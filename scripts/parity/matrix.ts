@@ -53,6 +53,7 @@ const periodMapping = (path: string) => ['/api/ui/accounting/packages/builds', '
 const accountingProfile = (path: string) => ['/api/ui/accounting/clients', '/api/ui/accounting/clients/{id}',
   '/api/ui/accounting/clients/{id}/profile'].includes(path);
 function suite(path: string) {
+  if (path === '/api/ui/accounting/task-owners') return 'period-intake';
   if (accountingProfile(path) || path.startsWith('/api/ui/accounting/remeasurement')) return 'period-intake';
   if (path.startsWith('/api/ui/accounting/currency-configuration')) return 'currency-configuration';
   if (periodJournal(path) || periodMapping(path) || ledgerProof(path)) return 'period-intake';
@@ -78,6 +79,7 @@ function suite(path: string) {
 // A dated scenario is narrower than a full endpoint contract. Avoid turning presence into a pass.
 function evidence(path: string, method: string) {
   if (path.startsWith('/api/ui/accounting/remeasurement')) return 'Partial - docs/evidence/C14/handoff.md';
+  if (path === '/api/ui/accounting/task-owners') return 'Retained engagement tasks - docs/evidence/C14/handoff.md';
   if (accountingProfile(path)) return 'Partial - external accounting profiles - docs/evidence/C14/handoff.md';
   if (suite(path) === 'currency-configuration') return 'Partial - docs/evidence/C14/handoff.md';
   if (path.startsWith('/api/ui/clients/{id}/acceptance/') && path.includes('/evidence'))
@@ -122,7 +124,7 @@ for (const [path, title] of sourceRoutes) {
       : path === 'app/practice/leads/:id' ? 'Review scripts/parity/acceptance.visual.ts'
       : ['app/engagements/:id', 'app/engagements/:id/activation'].includes(path) ? 'Review scripts/parity/activation.live.ts and docs/evidence/C07/handoff.md'
       : path === 'app/clients/:id' ? 'Review scripts/parity/activation.live.ts and docs/evidence/C04/handoff.md'
-      : ['app/audit/workpapers/:id', 'app/accounting/packages/:id', 'app/engagements/:id/financial-package', 'app/accounting/sources/:id/adjustment-plan', 'app/accounting/adjustment-plans', 'app/accounting/adjustment-plans/:id',
+      : ['app/accounting', 'app/audit/workpapers/:id', 'app/accounting/packages/:id', 'app/engagements/:id/financial-package', 'app/accounting/sources/:id/adjustment-plan', 'app/accounting/adjustment-plans', 'app/accounting/adjustment-plans/:id',
         'app/accounting/adjustment-plans/:id/finalize', 'app/accounting/sources/:id/journal-draft', 'app/accounting/journals', 'app/accounting/journals/:id',
         'app/accounting/clients/:clientId/statement-layouts', 'app/accounting/currency-configuration', 'app/accounting/remeasurement', 'app/accounting/mappings', 'app/accounting/mappings/:id', 'app/accounting/mappings/:id/edit', 'app/accounting/mappings/:id/approval',
         'app/engagements/:id/tb-intake', 'app/accounting/sources/:id/acceptance',
@@ -147,6 +149,7 @@ for (const [path, title] of sourceRoutes) {
       : path === 'app/accounting/mappings' ? 'Scoped queue to version 2 - docs/evidence/C10/handoff.md'
       : path === 'app/accounting/mappings/:id' ? 'Prior comparison and report impact - docs/evidence/C10/handoff.md'
       : path === 'app/accounting/mappings/:id/edit' ? 'Split preview, creation and receipt recovery - docs/evidence/C10/handoff.md'
+      : path === 'app/accounting' ? 'Assigned task owners and external profile revision - docs/evidence/C14/handoff.md'
       : path === 'app/accounting/remeasurement' ? 'Preparation and approved review panels - docs/evidence/C14/handoff.md'
       : path === 'app/accounting/currency-configuration' ? 'Reviewed set panel only - docs/evidence/C14/handoff.md'
       : path === 'app/accounting/mappings/:id/approval' ? 'Retained approval panel only - docs/evidence/C10/handoff.md'

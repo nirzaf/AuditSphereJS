@@ -1283,3 +1283,45 @@ if (process.env['FX_SNAPSHOT']) test('Compare remeasurement and submit a new wor
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 });
+
+if (process.env['RUN_OWNERS_BROWSER'] === '1') test('Compare assigned accounting owners and revise the external profile', async ({ browser }, info) => {
+  const origin = process.env['INTAKE_FIXTURE_ORIGIN']!, source = process.env['AUDITSPHERE_REFERENCE_BUILD'];
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) || !source) throw new Error('Local accounting fixture and reference build required');
+  const context = await browser.newContext({ reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
+  try {
+    expect((await context.request.get(origin + '/auth/sign-in', { maxRedirects: 0 })).status()).toBe(302);
+    const errors: string[] = [], pages: Page[] = [];
+    const heading = 'Task owners in your assigned engagements';
+    for (const root of [resolve(source), resolve('dist/ui/browser')]) {
+      const page = await context.newPage();
+      page.on('pageerror', e => errors.push(e.name));
+      page.on('response', r => {
+        if (r.url().startsWith(origin + '/api/ui/accounting/') && r.status() >= 400) errors.push(String(r.status()));
+      });
+      await serveBuild(page, root, origin);
+      await page.goto(origin + '/ui/app/accounting');
+      const panel = page.getByRole('region', { name: heading });
+      await expect(panel.getByRole('row').filter({ hasText: 'Assigned owner' }).getByRole('cell', { name: '2' })).toBeVisible();
+      await expect(page.locator('main')).not.toContainText(/Sibling owner|Disabled owner|Confidential work item|Tie out cash/);
+      await page.getByRole('button', { name: 'Export fixture', exact: true }).click();
+      await expect(page.getByRole('region', { name: 'Selected client accounting' })).toContainText('DRAFT / 2');
+      await page.evaluate(() => document.fonts.ready.then(() => true));
+      await page.mouse.move(0, 0);
+      pages.push(page);
+    }
+    await compareRegions(pages.map(page => ({ page })), info)(heading, 'owners');
+    const target = pages[1]!;
+    const form = target.locator('form').filter({ hasText: 'Revise accounting profile' });
+    const save = form.getByRole('button', { name: 'Save profile' });
+    await expect(save).toBeDisabled();
+    await form.getByLabel('Reason for accounting basis change').fill('Verify unchanged book identity');
+    await form.getByRole('checkbox').check();
+    await save.click();
+    await expect(form).toContainText('revision 3');
+    await expect(form.getByRole('checkbox')).not.toBeChecked();
+    await target.reload();
+    await target.getByRole('button', { name: 'Export fixture', exact: true }).click();
+    await expect(form).toContainText('revision 3');
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});
