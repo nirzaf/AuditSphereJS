@@ -88,8 +88,13 @@ assert.match(
   "The PDF integration shard must allow its sandbox on Ubuntu 24",
 );
 const declared = new Set(shardFiles);
+assert.equal(declared.size, shardFiles.length, "Each integration suite must be assigned to exactly one CI shard");
 const packageScripts = JSON.parse(readFileSync("package.json", "utf8")).scripts;
 const suiteFiles = packageScripts["test:integration"].split(" ").filter((file) => file.endsWith(".ts"));
+assert.equal(new Set(suiteFiles).size, suiteFiles.length, "Duplicate suite in test:integration");
+for (const file of declared) {
+  assert.ok(suiteFiles.includes(file), `CI shard suite ${file} is missing from test:integration`);
+}
 for (const file of suiteFiles) {
   assert.ok(declared.has(file), `Integration suite ${file} is missing from the CI shards`);
   assert.ok(existsSync(file), `Shard references missing test file: ${file}`);

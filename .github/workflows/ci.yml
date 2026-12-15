@@ -76,6 +76,16 @@ jobs:
             tests/audit-write.integration.ts
             tests/practice-trial-balance.integration.ts
             tests/idempotency.integration.ts
+            apps/api/tests/staff-oidc-sign-in.integration.ts
+            apps/api/tests/client-contact-creation-ui.integration.ts
+            tests/first-approver.integration.ts
+            apps/api/tests/client-profile-maintenance-ui.integration.ts
+            apps/api/tests/client-contact-maintenance-ui.integration.ts
+            apps/api/tests/client-routing-ui.integration.ts
+            apps/api/tests/client-relationships-ui.integration.ts
+            apps/api/tests/leads-ui.integration.ts
+            apps/api/tests/unlisted-service-requests-ui.integration.ts
+            apps/api/tests/opportunities-ui.integration.ts
           id: browser
         - files: |
             tests/database.integration.ts
@@ -89,33 +99,6 @@ jobs:
             apps/api/tests/realtime.integration.ts
             tests/tb-validation-progress.integration.ts
             tests/tb-finalize-versions.integration.ts
-            apps/api/tests/staff-oidc-sign-in.integration.ts
-            apps/api/tests/client-contact-creation-ui.integration.ts
-            tests/first-approver.integration.ts
-            apps/api/tests/client-profile-maintenance-ui.integration.ts
-            apps/api/tests/client-contact-maintenance-ui.integration.ts
-            apps/api/tests/client-routing-ui.integration.ts
-            apps/api/tests/client-relationships-ui.integration.ts
-            apps/api/tests/leads-ui.integration.ts
-            apps/api/tests/unlisted-service-requests-ui.integration.ts
-            apps/api/tests/opportunities-ui.integration.ts
-            apps/api/tests/client-acceptance-ui.integration.ts
-            apps/api/tests/client-assessment-ui.integration.ts
-            apps/api/tests/acceptance-scoring-ui.integration.ts
-            apps/api/tests/pricing-policy-ui.integration.ts
-            apps/api/tests/commercial-settings-ui.integration.ts
-            apps/api/tests/rate-cards-ui.integration.ts
-            apps/api/tests/proposal-quotation-guards.integration.ts
-            apps/api/tests/proposals-quotations-ui.integration.ts
-            apps/api/tests/commercial-documents-ui.integration.ts
-            apps/api/tests/proposal-dispatch-ui.integration.ts
-            apps/api/tests/pipeline-ui.integration.ts
-            apps/api/tests/client-conversion-ui.integration.ts
-            apps/api/tests/fee-agreements-ui.integration.ts
-            apps/api/tests/signature-specimens-ui.integration.ts
-            apps/api/tests/engagement-letter-ui.integration.ts
-            apps/api/tests/engagement-letter-terms-ui.integration.ts
-            apps/api/tests/billing-fee-invoices-ui.integration.ts
             apps/api/tests/fee-payments-ui.integration.ts
             apps/api/tests/firm-ledger-ui.integration.ts
             apps/api/tests/firm-books-ui.integration.ts
@@ -137,6 +120,15 @@ jobs:
             tests/tb-fixtures.integration.ts
             tests/tb-batch-mapping.integration.ts
             tests/tb-validation.integration.ts
+            apps/api/tests/client-acceptance-ui.integration.ts
+            apps/api/tests/client-assessment-ui.integration.ts
+            apps/api/tests/acceptance-scoring-ui.integration.ts
+            apps/api/tests/pricing-policy-ui.integration.ts
+            apps/api/tests/commercial-settings-ui.integration.ts
+            apps/api/tests/rate-cards-ui.integration.ts
+            apps/api/tests/proposal-quotation-guards.integration.ts
+            apps/api/tests/proposals-quotations-ui.integration.ts
+            apps/api/tests/commercial-documents-ui.integration.ts
           id: 3
         - files: |
             tests/foundation.integration.ts
@@ -174,6 +166,14 @@ jobs:
             tests/xlsx-document-upload.integration.ts
             tests/tb-supersession.integration.ts
             tests/practice-time-entries.integration.ts
+            apps/api/tests/proposal-dispatch-ui.integration.ts
+            apps/api/tests/pipeline-ui.integration.ts
+            apps/api/tests/client-conversion-ui.integration.ts
+            apps/api/tests/fee-agreements-ui.integration.ts
+            apps/api/tests/signature-specimens-ui.integration.ts
+            apps/api/tests/engagement-letter-ui.integration.ts
+            apps/api/tests/engagement-letter-terms-ui.integration.ts
+            apps/api/tests/billing-fee-invoices-ui.integration.ts
           id: 5
     steps:
       - uses: actions/checkout@v7
