@@ -72,6 +72,20 @@ describe('quotation calculator ported from the pinned source', () => {
     expect(validateQuotation({ ...base, currency: 'QA' })).toMatch(/three-letter currency/);
   });
 
+  it('refuses complexity and percentages with more than four decimals, as the source does', () => {
+    const base = pricing(byId('fee-breakdown-order'));
+    const fourPlaces = /at most four decimal places/;
+    expect(validateQuotation({ ...base, complexityFactor: Decimal6.from('1.00001') })).toMatch(fourPlaces);
+    expect(validateQuotation({ ...base, riskPremiumPercent: Decimal6.from('5.12345') })).toMatch(fourPlaces);
+    expect(validateQuotation({ ...base, discountPercent: Decimal6.from('2.00001') })).toMatch(fourPlaces);
+    expect(validateQuotation({ ...base, discountPercent: Decimal6.from('2.1234') })).toBeNull();
+    // A typed value finer than six decimals is judged on its exact text, not on its six-decimal rounding.
+    expect(validateQuotation(base, { adjustments: true })).toMatch(fourPlaces);
+    expect(validateQuotation(base, { hours: [true] })).toMatch(/two decimals/);
+    // The source checks the four-place rule before the range, so an out-of-range value with five places reports places.
+    expect(validateQuotation({ ...base, complexityFactor: Decimal6.from('9.00001') })).toMatch(fourPlaces);
+  });
+
   it('applies the quoted approval matrix and its fail-safe default', () => {
     const defaultCase = byId('approval-default-threshold');
     expect(requiredApprovals([], Decimal6.from(defaultCase.input.discountPercent), defaultCase.input.nonStandardTerms).map((approval) => approval.role)).toEqual(defaultCase.expected.requiredRoles);

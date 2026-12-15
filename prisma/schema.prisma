@@ -78,6 +78,7 @@ model Client {
   acceptanceDecisions     ClientAcceptanceDecision[]
   assessmentReceipts      AssessmentCommandReceipt[]
   workspaces              ClientWorkspace[]
+  opportunityProposals    OpportunityProposal[]  @relation("OpportunityProposalClient")
 
   @@unique([firmId, id])
 }
@@ -278,6 +279,11 @@ model User {
   rateCardsApproved            RateCardVersion[]                  @relation("RateCardVersionApprover")
   commercialProfilesAuthored   FirmCommercialProfile[]            @relation("FirmCommercialProfileAuthor")
   commercialRulesAuthored      CommercialApprovalRule[]           @relation("CommercialApprovalRuleAuthor")
+  opportunityProposalsPrepared OpportunityProposal[]              @relation("OpportunityProposalPreparer")
+  opportunityProposalsReviewed OpportunityProposal[]              @relation("OpportunityProposalReviewer")
+  quotationVersionsAuthored    QuotationVersion[]                 @relation("QuotationVersionAuthor")
+  quotationApprovals           QuotationApproval[]                @relation("QuotationApprovalActor")
+  quotationApprovalRevocations QuotationApprovalRevocation[]      @relation("QuotationApprovalRevoker")
 
   @@unique([tenantId, entraObjectId])
 }
@@ -2116,6 +2122,7 @@ model Opportunity {
   stage                        String    @default("DISCOVERY") @db.VarChar(20)
   createdAt                    DateTime  @default(now()) @db.Timestamptz(6)
   acceptanceDecisions ClientAcceptanceDecision[]
+  proposals           OpportunityProposal[]
 
   @@unique([firmId, id])
   @@index([firmId, leadId, createdAt(sort: Desc), id], map: "Opportunity_lead_idx")
@@ -2373,4 +2380,107 @@ model RateCardVersion {
 
   @@unique([firmId, id], map: "RateCardVersion_firmId_id_key")
   @@unique([firmId, role, activity, currency, version], map: "RateCardVersion_slot_version_key")
+}
+
+/// Source Proposal (STE 4.1.2): one revision of the offer for an accepted opportunity. Terms are fixed when
+/// written; each revision supersedes the one before it and its status only moves forward.
+model OpportunityProposal {
+  id                String    @id @db.Uuid
+  firmId            String    @db.Uuid
+  opportunityId     String    @db.Uuid
+  practiceClientId  String?   @db.Uuid
+  revision          BigInt
+  status            String    @default("DRAFT") @db.VarChar(20)
+  serviceProfileId  String    @db.VarChar(100)
+  scope             String    @db.VarChar(10000)
+  exclusions        String    @db.VarChar(10000)
+  deliverables      String    @db.VarChar(10000)
+  dependencies      String    @db.VarChar(10000)
+  timeline          String    @default("") @db.VarChar(4000)
+  fee               Decimal   @db.Decimal(19, 6)
+  currency          String    @db.Char(3)
+  periodStart       DateTime  @db.Date
+  periodEnd         DateTime  @db.Date
+  supersedesId      String?   @db.Uuid
+  preparedByUserId  String?   @db.Uuid
+  createRequestHash String?   @db.Char(64)
+  approvedByUserId  String?   @db.Uuid
+  approvedAt        DateTime? @db.Timestamptz(6)
+  createdAt         DateTime  @db.Timestamptz(6)
+  opportunity       Opportunity           @relation(fields: [firmId, opportunityId], references: [firmId, id], onDelete: Restrict, map: "OpportunityProposal_opportunity_fkey")
+  practiceClient    Client?               @relation("OpportunityProposalClient", fields: [firmId, practiceClientId], references: [firmId, id], onDelete: Restrict, map: "OpportunityProposal_practiceClient_fkey")
+  supersedes        OpportunityProposal?  @relation("OpportunityProposalSupersedes", fields: [firmId, supersedesId], references: [firmId, id], onDelete: Restrict, map: "OpportunityProposal_supersedes_fkey")
+  supersededBy      OpportunityProposal[] @relation("OpportunityProposalSupersedes")
+  preparedBy        User?                 @relation("OpportunityProposalPreparer", fields: [preparedByUserId], references: [id], onDelete: Restrict, map: "OpportunityProposal_preparedBy_fkey")
+  approvedBy        User?                 @relation("OpportunityProposalReviewer", fields: [approvedByUserId], references: [id], onDelete: Restrict, map: "OpportunityProposal_approvedBy_fkey")
+  quotationVersions QuotationVersion[]
+
+  @@unique([firmId, id], map: "OpportunityProposal_firmId_id_key")
+  @@unique([firmId, opportunityId, revision], map: "OpportunityProposal_revision_key")
+}
+
+/// Source QuotationVersion: an immutable calculation for a draft proposal, priced from approved rate cards.
+model QuotationVersion {
+  id                   String    @id @db.Uuid
+  firmId               String    @db.Uuid
+  proposalId           String    @db.Uuid
+  revision             BigInt
+  currency             String    @db.Char(3)
+  lines                Json
+  complexityFactor     Decimal   @db.Decimal(19, 6)
+  riskPremiumPercent   Decimal   @db.Decimal(19, 6)
+  discountPercent      Decimal   @db.Decimal(19, 6)
+  nonStandardTerms     Boolean
+  nonStandardTermsNote String?   @db.VarChar(2000)
+  baseAmount           Decimal   @db.Decimal(19, 6)
+  complexityAmount     Decimal   @db.Decimal(19, 6)
+  riskPremiumAmount    Decimal   @db.Decimal(19, 6)
+  discountAmount       Decimal   @db.Decimal(19, 6)
+  fee                  Decimal   @db.Decimal(19, 6)
+  inputHash            String    @db.Char(64)
+  status               String    @default("DRAFT") @db.VarChar(20)
+  validUntil           DateTime? @db.Timestamptz(6)
+  requiredApprovals    Json
+  createdByUserId      String    @db.Uuid
+  createdAt            DateTime  @db.Timestamptz(6)
+  approvedAt           DateTime? @db.Timestamptz(6)
+  proposal             OpportunityProposal @relation(fields: [firmId, proposalId], references: [firmId, id], onDelete: Restrict, map: "QuotationVersion_proposal_fkey")
+  createdBy            User                @relation("QuotationVersionAuthor", fields: [createdByUserId], references: [id], onDelete: Restrict, map: "QuotationVersion_createdBy_fkey")
+  approvals            QuotationApproval[]
+
+  @@unique([firmId, id], map: "QuotationVersion_firmId_id_key")
+  @@unique([firmId, proposalId, revision], map: "QuotationVersion_revision_key")
+}
+
+/// Source QuotationApproval: append-only evidence that one matrix rule was approved by someone other than
+/// the preparer (docs/parity D-P12).
+model QuotationApproval {
+  id                 String   @id @db.Uuid
+  firmId             String   @db.Uuid
+  quotationVersionId String   @db.Uuid
+  ruleKey            String   @db.VarChar(200)
+  requiredRole       String   @db.VarChar(30)
+  approvedByUserId   String   @db.Uuid
+  reason             String   @db.VarChar(1000)
+  approvedAt         DateTime @db.Timestamptz(6)
+  quotationVersion   QuotationVersion             @relation(fields: [firmId, quotationVersionId], references: [firmId, id], onDelete: Restrict, map: "QuotationApproval_version_fkey")
+  approvedBy         User                         @relation("QuotationApprovalActor", fields: [approvedByUserId], references: [id], onDelete: Restrict, map: "QuotationApproval_approvedBy_fkey")
+  revocation         QuotationApprovalRevocation?
+
+  @@unique([firmId, id], map: "QuotationApproval_firmId_id_key")
+  @@index([firmId, quotationVersionId, ruleKey], map: "QuotationApproval_rule_idx")
+}
+
+/// Source QuotationApprovalRevocation: append-only withdrawal of one approval by someone other than its approver.
+model QuotationApprovalRevocation {
+  id                  String   @id @db.Uuid
+  firmId              String   @db.Uuid
+  quotationApprovalId String   @db.Uuid
+  reason              String   @db.VarChar(1000)
+  revokedByUserId     String   @db.Uuid
+  revokedAt           DateTime @db.Timestamptz(6)
+  approval            QuotationApproval @relation(fields: [firmId, quotationApprovalId], references: [firmId, id], onDelete: Restrict, map: "QuotationApprovalRevocation_approval_fkey")
+  revokedBy           User              @relation("QuotationApprovalRevoker", fields: [revokedByUserId], references: [id], onDelete: Restrict, map: "QuotationApprovalRevocation_revokedBy_fkey")
+
+  @@unique([firmId, quotationApprovalId], map: "QuotationApprovalRevocation_approval_key")
 }

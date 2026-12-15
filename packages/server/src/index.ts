@@ -62,7 +62,7 @@ export type { TransactionClient, DatabaseClient, UnitOfWorkOptions, LockableTabl
 export { normalizedRequestHash, startOperation, completeOperation, recordUnknownOperation } from './platform/idempotency.js';
 export type { OperationScope, OperationKey, OperationStart } from './platform/idempotency.js';
 export { calculateQuotation, validateQuotation, quotationInputHash, requiredApprovals, commercialRuleKinds, defaultDiscountThresholdPercent, defaultApprovalRole, quotationCurrencyScale, minimumComplexity, maximumComplexity, maximumPercent, maximumQuotationLines, maximumHoursPerLine } from './modules/commercial/quotation.js';
-export type { QuotationPricingInput, QuotationPricingResult, QuotationLineInput, QuotationLineResult, CommercialApprovalRule, RequiredApproval } from './modules/commercial/quotation.js';
+export type { QuotationInexactInput, QuotationPricingInput, QuotationPricingResult, QuotationLineInput, QuotationLineResult, CommercialApprovalRule, RequiredApproval } from './modules/commercial/quotation.js';
 export type { MappedBenchmarkLine, MaterialityFigures, NormalizationAdjustment, RiskBand, MaterialityBenchmark } from './modules/governance/materiality.js';
 export type { Capability, Scope } from './platform/authorization.js';
 export { parseTrialBalance, parseTrialBalanceStream, TrialBalanceValidationError, writeTrialBalanceChunks } from './modules/fieldwork/parser.js';

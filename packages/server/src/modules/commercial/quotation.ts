@@ -28,13 +28,19 @@ const compareOrdinalIgnoreCase = (left: string, right: string): number => {
   return a < b ? -1 : a > b ? 1 : 0;
 };
 
+/**
+ * Inputs whose exact text had more decimals than Decimal6 holds. The source validates the typed .NET decimal, so a
+ * value such as "1.0000001" hours must fail the two-decimal rule even though it rounds to 1 at six decimals.
+ */
+export type QuotationInexactInput = { hours?: readonly boolean[]; adjustments?: boolean };
+
 /** Returns an error message, or null when the input is valid. */
-export function validateQuotation(input: QuotationPricingInput): string | null {
+export function validateQuotation(input: QuotationPricingInput, inexact: QuotationInexactInput = {}): string | null {
   if (!input.currency || input.currency.trim().length !== 3) return 'A three-letter currency is required.';
   if (!input.lines || input.lines.length < 1 || input.lines.length > maximumQuotationLines) return `A quotation needs 1 to ${maximumQuotationLines} hour lines.`;
-  for (const line of input.lines) {
+  for (const [index, line] of input.lines.entries()) {
     if (!line.role?.trim() || !line.activity?.trim()) return 'Every line needs a role and an activity.';
-    if (!line.hours.isPositive() || line.hours.compare(maximumHoursPerLine) > 0 || !line.hours.equals(line.hours.roundTo(2)))
+    if (!line.hours.isPositive() || line.hours.compare(maximumHoursPerLine) > 0 || !line.hours.equals(line.hours.roundTo(2)) || inexact.hours?.[index])
       return 'Hours must be positive, at most two decimals and within bounds.';
     if (!line.ratePerHour.isPositive())
       return `No approved rate is available for ${line.role} / ${line.activity}; approve a rate card before quoting.`;
@@ -45,6 +51,9 @@ export function validateQuotation(input: QuotationPricingInput): string | null {
     if (seen.has(key)) return 'Each role and activity may appear on one line only.';
     seen.add(key);
   }
+  const fourPlaces = (value: Decimal6) => value.equals(value.roundTo(4));
+  if (inexact.adjustments || !fourPlaces(input.complexityFactor) || !fourPlaces(input.riskPremiumPercent) || !fourPlaces(input.discountPercent))
+    return 'Complexity and percentage inputs support at most four decimal places.';
   if (input.complexityFactor.compare(minimumComplexity) < 0 || input.complexityFactor.compare(maximumComplexity) > 0)
     return `The complexity factor must be between ${minimumComplexity.toTrimmed()} and ${maximumComplexity.toTrimmed()}.`;
   if (input.riskPremiumPercent.compare(Decimal6.zero()) < 0 || input.riskPremiumPercent.compare(maximumPercent) > 0) return 'The risk premium must be between 0 and 100 percent.';
