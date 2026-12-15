@@ -27,7 +27,6 @@ async function read(actor: StaffSessionActor, id: string, page: number) {
   // Ledger line functional amounts use the batch currency. Original currency can differ for FX.
   if (!line || batch.importState !== 'SEALED' || batch.currency !== period.currency)
     blockers.push('The exact sealed GL batch and flagged transaction are unavailable or differ from the reporting currency.');
-  blockers.push('A same-engagement audit procedure result with an independent current-generation review is not linked.');
   if (['APPROVED', 'CLEARED', 'NOT_AN_ISSUE'].includes(status) &&
       (!createdByUserId || !reviewedAt || !reviewedByUserId || reviewedByUserId === createdByUserId))
     blockers.push('An independent retained reviewer decision is unavailable. No current approval is inferred.');
@@ -48,7 +47,7 @@ async function read(actor: StaffSessionActor, id: string, page: number) {
       currentChecksPass: false, description: 'This legacy flag retains a batch and transaction identity, but no original source digest or input generation. Current batch contents cannot prove its original input binding.' },
     assumptionsDigest: null, replayDigest: null, replayMatchesInputs: null, proposedJournalId: null,
     amounts: [{ key: 'SCORE', label: 'Indicator score', value: flag.score.toFixed(6), unit: 'SCORE' }], details, blockers,
-    links: [], linkCount: 0, page, hasMore: false, hasCurrentReviewedProcedure: false,
+     page,
     reviewBasis: digest({ actor: actor.userId, epoch: actor.generation, flag, line, currentGeneration, page }) };
 }
 

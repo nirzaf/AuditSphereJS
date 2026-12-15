@@ -29,7 +29,7 @@ const portalFinance = (path: string) => path === '/api/commercial/documents/{doc
 const clientChart = (path: string) => /^\/api\/ui\/accounting\/clients\/\{id\}\/(charts(?:\/|$)|dimensions$)/.test(path);
 const externalLedger = (path: string) => /^\/api\/ui\/engagements\/\{id\}\/general-ledger(?:\/(?:preview|import|reconcile|\{batchId\}(?:\/journal)?))?$/.test(path);
 const periodEvidence = (path: string) => path === '/api/ui/accounting/evidence' ||
-  path === '/api/ui/accounting/evidence/{kind}/{id}' ||
+  path === '/api/ui/accounting/evidence/{kind}/{id}' || path === '/api/ui/accounting/evidence/{kind}/{id}/procedure-results' ||
   path.startsWith('/api/ui/accounting/reconciliations/{id}/valuation-preparation/{kind}') ||
   path.startsWith('/api/ui/engagements/{id}/reconciliation-preparation') ||
   path === '/api/ui/accounting/reconciliations/{id}' ||

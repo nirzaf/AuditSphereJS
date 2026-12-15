@@ -5,6 +5,7 @@ import { blocked, denied, journalAccess } from './period-journal.js';
 type Evidence = {
   clientId: string; engagementId: string; evidenceId: string; periodCode: string;
   kind: 'RECONCILIATION' | 'ECL' | 'INVENTORY' | 'SPECIALIST' | 'JOURNAL_RISK' | 'ANALYTICAL';
+  workpaperId: string | null; linkedStatus: string | null;
   area: string; status: string; reference: string; inputGeneration: bigint | null; currentGeneration: bigint;
 };
 
@@ -56,9 +57,20 @@ export async function accountingEvidenceQueue(actor: StaffSessionActor) {
       FROM "Client" c WHERE c."firmId" = ${actor.firmId}::uuid AND c.id IN (SELECT "clientId" FROM evidence)
     )
     SELECT e."clientId", e."engagementId", e."evidenceId", p."periodCode", e.kind, e.area, e.status,
-      e.reference, e."inputGeneration", g.generation AS "currentGeneration"
+      e.reference, e."inputGeneration", g.generation AS "currentGeneration", link."workpaperId", link.status AS "linkedStatus"
     FROM evidence e JOIN generations g ON g.id = e."clientId"
-    JOIN "ClientReportingPeriod" p ON p."firmId" = e."firmId" AND p."clientId" = e."clientId" AND p.id = e."periodId"`;
+    JOIN "ClientReportingPeriod" p ON p."firmId" = e."firmId" AND p."clientId" = e."clientId" AND p.id = e."periodId"
+    LEFT JOIN LATERAL (
+      SELECT r."workpaperId", r.status FROM "RetainedAccountingLink" l
+      JOIN "RetainedProcedureResult" r ON r.id = l."resultId"
+      JOIN "RetainedAuditProcedure" a ON a.id = r."procedureId"
+      WHERE l."evidenceKind" = e.kind AND l."evidenceId" = e."evidenceId"
+        AND a."firmId" = e."firmId" AND a."clientId" = e."clientId" AND a."engagementId" = e."engagementId"
+      ORDER BY (r.status = 'REVIEWED' AND a.status = r.status AND a."currentResultRevision" = r.revision
+        AND r."inputGeneration" = g.generation AND r."reviewedAt" IS NOT NULL
+        AND r."reviewedByUserId" IS NOT NULL AND r."reviewedByUserId" <> r."preparedByUserId") DESC,
+        (r.status = 'REVIEWED') DESC, l.id LIMIT 1
+    ) link ON true`;
   const current = await journalAccess(actor);
   if (records.length > maximum) throw blocked('The complete accounting evidence queue exceeds the supported inspection bound.');
   return records.map(r => {
@@ -69,8 +81,9 @@ export async function accountingEvidenceQueue(actor: StaffSessionActor) {
       throw blocked('Input generation exceeds the supported range.');
     return { kind: r.kind, area: r.area, clientName: engagement.clientName,
       engagementName: engagement.serviceRoute || engagement.name, periodCode: r.periodCode, status: r.status,
-      inputGeneration, currentGeneration, linkStatus: r.kind === 'RECONCILIATION' ? 'SOURCE_REVIEW_REQUIRED' : 'LINK_PENDING',
-      workpaperId: null, reference: r.reference, isStale: inputGeneration !== currentGeneration,
+      inputGeneration, currentGeneration, linkStatus: r.kind === 'RECONCILIATION' ? 'SOURCE_REVIEW_REQUIRED' :
+        r.linkedStatus === 'REVIEWED' ? 'REVIEWED_RESULT' : r.linkedStatus ? 'LINKED_PENDING_REVIEW' : 'LINK_PENDING',
+      workpaperId: r.workpaperId, reference: r.reference, isStale: inputGeneration !== currentGeneration,
       isTerminal: r.kind === 'JOURNAL_RISK' ? ['CLEARED', 'NOT_AN_ISSUE'].includes(r.status) : r.status === 'APPROVED' || r.status === 'REJECTED', evidenceId: r.evidenceId };
   }).sort((a, b) => a.clientName.localeCompare(b.clientName, 'en') || a.periodCode.localeCompare(b.periodCode, 'en') ||
     a.kind.localeCompare(b.kind, 'en') || a.evidenceId.localeCompare(b.evidenceId));

@@ -138,7 +138,7 @@ HTTP	api/ui/accounting	GET	/api/ui/accounting/evidence/{kind}/{id}	modules/field
 HTTP	api/ui/accounting	GET	/api/ui/accounting/evidence/{kind}/{id}/actions		No literal handler found	Unverified
 HTTP	api/ui/accounting	POST	/api/ui/accounting/evidence/{kind}/{id}/actions		No literal handler found	Unverified
 HTTP	api/ui/accounting	POST	/api/ui/accounting/evidence/{kind}/{id}/preview		No literal handler found	Unverified
-HTTP	api/ui/accounting	GET	/api/ui/accounting/evidence/{kind}/{id}/procedure-results		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/evidence/{kind}/{id}/procedure-results	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - reporting books and scoped evidence - docs/evidence/C09/handoff.md
 HTTP	api/ui/accounting	GET	/api/ui/accounting/evidence/{kind}/{id}/receipts/{requestId}		No literal handler found	Unverified
 HTTP	api/ui/accounting	GET	/api/ui/accounting/journals	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C11/handoff.md
 HTTP	api/ui/accounting	GET	/api/ui/accounting/journals/{id}		No literal handler found	Unverified

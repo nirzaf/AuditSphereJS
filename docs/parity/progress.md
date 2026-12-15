@@ -360,3 +360,7 @@ Target c709a4c305f0a32d8f540efa0bf7883613d7340f against source 6213c33cc9b7ce82f
 ## 2026-12-15 · C13 analytical review inspection
 
 Target 24da1b1ecba14dbfe09255bb06ca7a998610a91e against source 6213c33cc9b7ce82fc17ce6837830517d51fb7c6. Retained analytical reviews join the existing queue and inspection route. The matrix remains partial pending independent procedure review and historical conversion. See [C09 evidence](../evidence/C09/handoff.md).
+
+## 2026-12-15 · C13 procedure links and eligible results
+
+Target 975498ca54456ed9c1a02f99248a94041f9f6305 against source 6213c33cc9b7ce82fc17ce6837830517d51fb7c6. The matrix lists 298 HTTP candidates across 970 rows. [C09 evidence](../evidence/C09/handoff.md) covers reading historical links and scoped candidate selection. New links, native procedure lifecycle and accounting decisions remain open.

@@ -155,3 +155,7 @@ The [C09 evidence](../C09/handoff.md) records the two responsive workflow handof
 ### 2026-12-15 · Analytical input replay
 
 [C13 evidence](../C09/handoff.md) covers historical replay, decimal precision and browser inspection. No live conversion or approval was performed.
+
+### 2026-12-15 · Procedure evidence
+
+[C13 checks](../C09/handoff.md) verify retained result scope, independent review indicators and paged selection. No new review decisions or production data changes were made.

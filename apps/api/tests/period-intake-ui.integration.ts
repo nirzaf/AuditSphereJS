@@ -1546,10 +1546,47 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
           assert.equal(insufficient.amounts[3].value, null);
           assert.match(insufficient.blockers.join(' '), /no zero ratio/);
           await assert.rejects(db.retainedAnalyticalReview.delete({ where: { id: analyticalId } }));
+          const resultsUrl = analytical + analyticalId + '/procedure-results';
+          assert.equal((await ok(await read(resultsUrl))).count, 0);
+          const procedures = Array.from({ length: 30 }, (_, i) => ({ ...scope, id: randomUUID(),
+            engagementId: i === 29 ? other : engagementId, procedureCode: 'REV-' + i,
+            status: i === 0 || i >= 25 ? 'REVIEWED' : 'SUBMITTED', currentResultRevision: i === 27 ? 2 : 1 }));
+          const papers = procedures.map(p => ({ id: randomUUID(), procedureId: p.id }));
+          const results = papers.map((p, i) => ({ id: randomUUID(), procedureId: p.procedureId, workpaperId: p.id,
+            revision: 1, inputGeneration: reviewRow.inputGeneration + (i === 28 ? 1n : 0n), status: procedures[i]!.status,
+            preparedByUserId: fixtureUser, reviewedByUserId: i === 0 ? fixtureUser : i >= 25 ? reviewerId : null,
+            reviewedAt: i === 0 || i >= 25 ? createdAt : null }));
+          const linkIds = procedures.map(() => randomUUID()).sort();
+          const links = results.map((r, i) => ({ id: linkIds[i]!, evidenceId: analyticalId, evidenceKind: 'ANALYTICAL',
+            resultId: r.id, linkedByUserId: fixtureUser, linkedAt: createdAt }));
+          await db.retainedAuditProcedure.createMany({ data: procedures });
+          await db.retainedWorkpaper.createMany({ data: papers });
+          await db.retainedProcedureResult.createMany({ data: results });
+          await db.retainedAccountingLink.createMany({ data: links.filter((_, i) => i !== 26) });
+          const firstLinks = await ok(await read(analytical + analyticalId));
+          assert.equal(firstLinks.linkCount, 28);
+          assert.equal(firstLinks.hasCurrentReviewedProcedure, true);
+          assert.equal(firstLinks.links.length, 25);
+          assert.equal(firstLinks.links.some((x: { isCurrentReviewedResult: boolean }) => x.isCurrentReviewedResult), false);
+          assert.notEqual(firstLinks.reviewBasis, exact.reviewBasis);
+          const moreLinks = await ok(await read(analytical + analyticalId + '?page=1'));
+          assert.deepEqual(moreLinks.links.map((x: { isCurrentReviewedResult: boolean }) => x.isCurrentReviewedResult), [true, false, false]);
+          const choicesPage = await ok(await read(resultsUrl));
+          assert.equal(choicesPage.reviewBasis, firstLinks.reviewBasis);
+          assert.equal(choicesPage.count, 27);
+          assert.equal(choicesPage.hasMore, true);
+          const eligible = [...choicesPage.rows, ...(await ok(await read(resultsUrl + '?page=1'))).rows];
+          assert.deepEqual(eligible.map(x => x.resultId), results.slice(0, 27).map(x => x.id).sort());
+          assert.equal(eligible.filter(x => !x.alreadyLinked)[0].resultId, results[26]!.id);
+          assert.equal(eligible.filter(x => x.currentIndependentReview).length, 2);
+          assert.equal((await read(resultsUrl + '?page=20')).status, 400);
+          await assert.rejects(db.retainedAccountingLink.delete({ where: { id: linkIds[0]! } }));
           const queueUrl = packageServer.origin + queuePath;
           const queue = await ok(await read(queueUrl));
           assert.deepEqual(await ok(await read(queueUrl, reviewer)), queue);
           const byId = (id: string) => queue.find((x: { evidenceId: string }) => x.evidenceId === id);
+          assert.equal(byId(analyticalId).linkStatus, 'REVIEWED_RESULT');
+          assert.equal(byId(analyticalId).workpaperId, papers[25]!.id);
           assert.equal(byId(analyticalId).reference, reviewRow.explanation);
           assert.equal(byId(analyticalId).kind, 'ANALYTICAL');
           assert.equal(byId(riskId).isTerminal, true);
@@ -1816,6 +1853,30 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         signedAmount: '1', currency: 'QAR', reason: 'Timing', evidenceReference: 'Register', disposition: 'OPEN',
         dateBasis: 'POSTING', agingBucket: 'CURRENT', isCredit: false, settlementReference: '' } });
       assert.equal((await read(glReviewUrl)).status, 400);
+      {
+        const root = proofServer.origin + queuePath + '/ECL/' + evidenceId;
+        const options = root + '/procedure-results';
+        const before = await ok(await read(options));
+        const generation = BigInt((await ok(await read(root))).currentGeneration);
+        const parents = Array.from({ length: 501 }, (_, i) => ({ firmId, clientId, engagementId, id: randomUUID(),
+          procedureCode: 'BOUND-' + i, status: 'SUBMITTED', currentResultRevision: 1 }));
+        const papers = parents.map(p => ({ id: randomUUID(), procedureId: p.id }));
+        const results = papers.map(p => ({ id: randomUUID(), procedureId: p.procedureId, workpaperId: p.id,
+          revision: 1, status: 'SUBMITTED', inputGeneration: generation, preparedByUserId: fixtureUser }));
+        await db.retainedAuditProcedure.createMany({ data: parents });
+        await db.retainedWorkpaper.createMany({ data: papers });
+        const split = 500 - before.count;
+        await db.retainedProcedureResult.createMany({ data: results.slice(0, split) });
+        assert.equal((await ok(await read(options + '?page=19'))).rows.length, 25);
+        await db.retainedProcedureResult.createMany({ data: results.slice(split) });
+        assert.equal((await (await read(options)).json()).code, 'gate.blocked');
+        const links = results.map(r => ({ id: randomUUID(), evidenceKind: 'ECL', evidenceId, resultId: r.id,
+          linkedByUserId: fixtureUser, linkedAt: new Date() }));
+        await db.retainedAccountingLink.createMany({ data: links.slice(0, 500) });
+        assert.equal((await ok(await read(root + '?page=19'))).links.length, 25);
+        await db.retainedAccountingLink.create({ data: links[500]! });
+        assert.equal((await (await read(root)).json()).code, 'gate.blocked');
+      }
       const pendingPackage = (await ok(await fetch(proofServer.origin + '/api/ui/accounting/packages/builds', {
         method: 'POST', headers: { ...xsrf, 'content-type': 'application/json' }, body: JSON.stringify(revokedRequest),
       }))).value;
@@ -1831,6 +1892,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       assert.equal((await read(proofServer.origin + queuePath, reviewer)).status, 403);
       assert.equal((await read(proofServer.origin + queuePath + '/JOURNAL_RISK/' + riskId)).status, 403);
       assert.equal((await read(proofServer.origin + queuePath + '/ANALYTICAL/' + analyticalId)).status, 403);
+      assert.equal((await read(proofServer.origin + queuePath + '/ANALYTICAL/' + analyticalId + '/procedure-results')).status, 403);
       const revokedListing = proofServer.origin + '/api/ui/accounting/periods/' + first.id + '/evidence/specialist-schedules';
       assert.equal((await read(revokedListing.split('/evidence/')[0]!)).status, 403);
       assert.equal((await read(revokedListing.replace('/specialist-schedules', ''))).status, 403);

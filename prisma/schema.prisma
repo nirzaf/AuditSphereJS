@@ -249,6 +249,7 @@ model EngagementHold {
 /// Engagement is scoped to a firm and one of that firm's clients. The composite foreign
 /// key means an engagement cannot point at another firm's client.
 model Engagement {
+  retainedProcedures RetainedAuditProcedure[]
   analyticalReviews RetainedAnalyticalReview[]
   retainedTasks RetainedPeriodTask[]
   retainedRequests RetainedPbcRequest[]
@@ -4730,4 +4731,51 @@ model RetainedAnalyticalReview {
   period ClientReportingPeriod @relation("AnalyticalPeriod", fields: [firmId, clientId, periodId], references: [firmId, clientId, id], onDelete: Restrict, onUpdate: NoAction)
   comparison ClientReportingPeriod? @relation("AnalyticalComparison", fields: [firmId, clientId, comparisonPeriodId], references: [firmId, clientId, id], onDelete: Restrict, onUpdate: NoAction)
   @@index([firmId, engagementId, periodId])
+}
+
+model RetainedAuditProcedure {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  procedureCode String @db.VarChar(200)
+  status String @db.VarChar(100)
+  currentResultRevision Int
+  engagement Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict, onUpdate: NoAction)
+  papers RetainedWorkpaper[]
+  @@index([firmId, clientId, engagementId])
+}
+
+model RetainedWorkpaper {
+  id String @id @db.Uuid
+  procedureId String @db.Uuid
+  procedure RetainedAuditProcedure @relation(fields: [procedureId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  results RetainedProcedureResult[]
+  @@unique([procedureId, id])
+}
+
+model RetainedProcedureResult {
+  id String @id @db.Uuid
+  procedureId String @db.Uuid
+  workpaperId String @db.Uuid
+  revision Int
+  status String @db.VarChar(100)
+  inputGeneration BigInt
+  preparedByUserId String @db.Uuid
+  reviewedByUserId String? @db.Uuid
+  reviewedAt DateTime? @db.Timestamptz(6)
+  workpaper RetainedWorkpaper @relation(fields: [procedureId, workpaperId], references: [procedureId, id], onDelete: Restrict, onUpdate: NoAction)
+  links RetainedAccountingLink[]
+  @@unique([procedureId, revision])
+}
+
+model RetainedAccountingLink {
+  id String @id @db.Uuid
+  evidenceKind String @db.VarChar(20)
+  evidenceId String @db.Uuid
+  resultId String @db.Uuid
+  linkedByUserId String @db.Uuid
+  linkedAt DateTime @db.Timestamptz(6)
+  result RetainedProcedureResult @relation(fields: [resultId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  @@unique([evidenceKind, evidenceId, resultId])
 }

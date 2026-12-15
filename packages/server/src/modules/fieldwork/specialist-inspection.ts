@@ -130,8 +130,6 @@ async function inspect(actor: Actor, id: string, page: number) {
   const facts = specialistFacts(row);
   if (!currentChecksPass) facts.blockers.push('The retained input generation is missing or differs from the current client generation. Historical review is not current input proof.');
   const inputsCurrent = !facts.blockers.length;
-  // Preparation currently retains no procedure links. Never infer independent review from a receipt.
-  facts.blockers.push('A same-engagement audit procedure result with an independent current-generation review is not linked.');
   return { id, kind: 'SPECIALIST', clientId, clientName: engagement.client.name, engagementId,
     engagementName: engagement.serviceRoute || engagement.name, periodId, periodCode: row.period.periodCode,
     basis: row.period.basis, currency: row.period.currency, area, status: 'DRAFT',
@@ -139,8 +137,8 @@ async function inspect(actor: Actor, id: string, page: number) {
     source: { kind: 'GENERATION_BOUND', id: null, reconciliationId: null, retainedDigest: null, currentDigest: null,
       currentChecksPass, description: 'This record retains period and client-generation inputs. It does not retain an exact TB or GL source identity.' },
     replayDigest: null, replayMatchesInputs: null, proposedJournalId: null, createdByUserId: row.actorId,
-    createdAt: createdAt.toISOString(), reviewedByUserId: null, reviewedAt: null, links: [], linkCount: 0,
-    page, hasMore: false, hasCurrentReviewedProcedure: false,
+    createdAt: createdAt.toISOString(), reviewedByUserId: null, reviewedAt: null,
+    page,
     reviewBasis: digest({ actor: actor.userId, epoch: actor.generation, row, currentGeneration, page }) };
 }
 

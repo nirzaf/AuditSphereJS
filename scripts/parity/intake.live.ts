@@ -717,7 +717,7 @@ test('Compare specialist calculations and recover a lost schedule receipt', asyn
     for (const { page } of pages) {
       await page.getByRole('link', { name: /Back to accounting evidence/ }).click();
       await expect(page.getByRole('heading', { name: 'Account-area evidence' })).toBeVisible();
-      await expect(page.getByText(/0 reviewed result linked/)).toBeVisible();
+      await expect(page.getByText(/1 reviewed result linked/)).toBeVisible();
       await expect(page.getByText('Separate file', { exact: true })).toHaveCount(0);
       await page.getByRole('combobox', { name: 'Rows per page' }).selectOption('10');
       await page.getByRole('button', { name: 'Next', exact: true }).click();
@@ -736,6 +736,16 @@ test('Compare specialist calculations and recover a lost schedule receipt', asyn
       await page.mouse.move(0, 0);
     }
     await compare('Methodology, evidence and rationale', 'analytical-replay', true);
+    for (const { page } of pages) {
+      await expect(page.getByText('28 complete links · page 1')).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Inspect linked workpaper' })).toHaveCount(25);
+      await page.getByRole('button', { name: 'Next', exact: true }).click();
+      await expect(page.getByText('28 complete links · page 2')).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Inspect linked workpaper' })).toHaveCount(3);
+      await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeDisabled();
+      await page.mouse.move(0, 0);
+    }
+    await compare('Audit procedure links', 'analysis-links', true);
     for (const { page } of pages) await page.getByRole('link', { name: /Back to accounting evidence/ }).click();
     for (const { page } of pages) {
       await page.getByRole('combobox', { name: 'Rows per page' }).selectOption('50');

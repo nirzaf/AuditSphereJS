@@ -59,7 +59,6 @@ async function read(actor: StaffSessionActor, id: string, page: number) {
   const currentChecksPass = inputGeneration > 0 && inputGeneration === currentGeneration;
   if (!currentChecksPass) blockers.push('The retained input generation is missing or differs from the current client generation. Historical review is not current input proof.');
   const inputsCurrent = !blockers.length;
-  blockers.push('A same-engagement audit procedure result with an independent current-generation review is not linked.');
   if (['APPROVED', 'CLEARED', 'NOT_AN_ISSUE'].includes(status) && (!reviewedAt || !reviewedByUserId || reviewedByUserId === createdByUserId))
     blockers.push('An independent retained reviewer decision is unavailable. No current approval is inferred.');
   const details = [
@@ -79,8 +78,8 @@ async function read(actor: StaffSessionActor, id: string, page: number) {
     assumptionsDigest: null, replayDigest, replayMatchesInputs, proposedJournalId: null, createdAt, createdByUserId, reviewedAt, reviewedByUserId,
     amounts: [amount('CURRENT', 'Current amount', a.currentAmount), amount('PRIOR', 'Prior amount', a.priorAmount),
       amount('BUDGET', 'Budget amount', a.budgetAmount), amount('RATIO', 'Retained movement ratio', a.ratio)],
-    details: details.map(([key, label, value]) => ({ key, label, value })), blockers, links: [], linkCount: 0,
-    page, hasMore: false, hasCurrentReviewedProcedure: false, reviewBasis: digest({ actor: actor.userId, epoch: actor.generation, a, currentGeneration, page }) };
+    details: details.map(([key, label, value]) => ({ key, label, value })), blockers,
+    page,   reviewBasis: digest({ actor: actor.userId, epoch: actor.generation, a, currentGeneration, page }) };
 }
 
 export async function inspectAnalytical(actor: StaffSessionActor, id: string, page: unknown = '0') {

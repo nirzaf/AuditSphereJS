@@ -240,3 +240,13 @@ Base 24da1b1 against 6213c33. Migration 052 adds immutable, scoped analytical ob
 - Byte-compared implementation snapshot excluding untracked .agents/ passed verify:affected, both Angular builds, lint, contracts:check, bun scripts/verify-ci-workflow.ts and eight Angular analysis-review and evidence tests.
 
 Both browser builds used NestJS and synthetic records. Source-system import, independent .NET HTTP comparison, native preparation and procedure approval remain open.
+
+### 2026-12-15 · C13 retained procedure evidence
+
+Base 975498c against 6213c33. Migration 053 retains scoped procedure, workpaper, result and link metadata. Fieldwork now projects links across analysis types and exposes eligible results. The source queue prefers reviewed status alone. The target breaks ties in favor of a current independently reviewed result. No public OpenAPI change. Roll back the service separately and retain the additive tables.
+
+- bun scripts/parity/rehearse-upgrade.ts passed 108 to 144 migrations, replay, role checks and isolated restore.
+- bun --bun run build:server and RUN_INTAKE_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts passed. Integration took 77.33 seconds. Of 30 results, 27 were eligible and 28 linked in scope. Verified self-review, stale generation, supersession, sibling engagement, missing grants, immutable history, changed review basis and both 500/501 limits. All four journeys passed. Both Angular builds paged through 25 then three links and matched the second page at 390 and 1440 px.
+- Byte-compared implementation excluding existing untracked .agents/ passed verify:affected (296 Bun tests and both Angular builds), lint, contracts:check, bun scripts/verify-ci-workflow.ts and 20 Angular evidence, analysis-review and evidence-actions tests.
+
+Browser comparison used synthetic retained metadata and one NestJS backend. The selection API was exercised directly. Live import, .NET HTTP equivalence, workpaper content, action state, new links and review writes remain unverified.

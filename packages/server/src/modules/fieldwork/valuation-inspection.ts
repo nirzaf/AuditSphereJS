@@ -89,7 +89,6 @@ export async function inspectValuation(actor: Actor, id: string, kind: string, p
     retainedDigest === rec.currentSourceHash && inputGeneration === currentGeneration;
   if (!currentChecksPass) blockers.push(rec.blockers[0] ?? 'The retained reconciliation, complete proof, source digest or generation no longer passes current checks. Prepare new source-bound evidence.');
   const inputsCurrent = !blockers.length && currentChecksPass;
-  blockers.push('A same-engagement audit procedure result with an independent current-generation review is not linked.');
   if (['APPROVED', 'CLEARED', 'NOT_AN_ISSUE'].includes(status) && (!reviewedAt || !reviewedByUserId || reviewedByUserId === createdByUserId))
     blockers.push('An independent retained reviewer decision is unavailable. No current approval is inferred.');
   return { id, kind, clientId, clientName, engagementId, engagementName, periodId, periodCode, basis, currency, area,
@@ -97,6 +96,6 @@ export async function inspectValuation(actor: Actor, id: string, kind: string, p
     source: { kind: rec.sourceKind === 'UNBOUND' ? 'UNAVAILABLE' : rec.sourceKind, id: rec.sourceId, reconciliationId: rec.id, retainedDigest, currentDigest: rec.currentSourceHash,
       currentChecksPass, description: 'The retained valuation source is compared with the exact reconciliation, complete item proof and current accepted/sealed source.' },
     assumptionsDigest: hash(row.assumptionsHash), replayDigest: null, replayMatchesInputs: null, proposedJournalId,
-    createdByUserId, createdAt, reviewedByUserId, reviewedAt, links: [], linkCount: 0, page: Number(page), hasMore: false,
-    hasCurrentReviewedProcedure: false, reviewBasis: digest({ reconciliation: rec.reviewBasis, row, journal, page }) };
+    createdByUserId, createdAt, reviewedByUserId, reviewedAt,  page: Number(page),
+     reviewBasis: digest({ reconciliation: rec.reviewBasis, row, journal, page }) };
 }

@@ -1,0 +1,64 @@
+import { db } from '../../platform/db.js';
+import type { StaffSessionActor } from '../../platform/staff-session.js';
+import type { RetainedProcedureResult } from '../../generated/prisma/client.js';
+import { UiError } from '../../platform/ui-errors.js';
+import { blocked, digest } from './period-journal.js';
+import { inspectAnalytical } from './analytical-inspection.js';
+import { inspectJournalRisk } from './journal-risk-inspection.js';
+import { inspectValuation } from './valuation-inspection.js';
+import { authorizeEvidence, inspectSpecialist } from './specialist-inspection.js';
+
+function independent(r: RetainedProcedureResult) {
+  return r.status === 'REVIEWED' && !!r.reviewedAt && !!r.reviewedByUserId && r.reviewedByUserId !== r.preparedByUserId;
+}
+
+export async function inspectAnalysis(actor: StaffSessionActor, kind: string, id: string, raw: unknown = '0') {
+  const v = await (kind === 'ANALYTICAL' ? inspectAnalytical(actor, id, raw) :
+    kind === 'JOURNAL_RISK' ? inspectJournalRisk(actor, id, raw) :
+    kind === 'SPECIALIST' ? inspectSpecialist(actor, id, raw) : inspectValuation(actor, id, kind, raw));
+  const { clientId, engagementId, currentGeneration, page } = v;
+  const complete = await db.retainedAccountingLink.findMany({
+    where: { evidenceKind: kind, evidenceId: id, result: { workpaper: { procedure: { firmId: actor.firmId, clientId, engagementId } } } },
+    include: { result: { include: { workpaper: { include: { procedure: true } } } } }, orderBy: { id: 'asc' }, take: 501 });
+  if (complete.length > 500) throw blocked('The complete audit-link set exceeds the supported inspection bound. No partial eligibility is shown.');
+  const all = complete.map(({ id, resultId, result, linkedByUserId, linkedAt }) => {
+    const { status, workpaperId, workpaper: { procedure } } = result;
+    const inputGeneration = Number(result.inputGeneration);
+    return { id, resultId, workpaperId, status, inputGeneration, linkedByUserId, linkedAt,
+      isCurrentReviewedResult: independent(result) && inputGeneration === currentGeneration &&
+        procedure.status === 'REVIEWED' && procedure.currentResultRevision === result.revision };
+  });
+  const hasCurrentReviewedProcedure = all.some(x => x.isCurrentReviewedResult);
+  if (!hasCurrentReviewedProcedure) v.blockers.push('A same-engagement audit procedure result with an independent current-generation review is not linked.');
+  await authorizeEvidence(actor, engagementId, clientId);
+  return { ...v, links: all.slice(page * 25, (page + 1) * 25), linkCount: all.length,
+    hasMore: all.length > (page + 1) * 25, hasCurrentReviewedProcedure, reviewBasis: digest({ basis: v.reviewBasis, complete }) };
+}
+
+export async function procedureResults(actor: StaffSessionActor, kind: string, id: string, raw: unknown = '0') {
+  if (typeof raw !== 'string' || !/^(?:[0-9]|1[0-9])$/.test(raw))
+    throw new UiError(400, 'accounting.reconciliation-rejected', 'Choose a bounded procedure page.');
+  const page = Number(raw);
+  const view = await inspectAnalysis(actor, kind, id);
+  const { clientId, engagementId, currentGeneration, reviewBasis } = view;
+  const select = async () => db.$queryRaw<(RetainedProcedureResult & { procedureCode: string; alreadyLinked: boolean })[]>`
+    SELECT r.*, p."procedureCode", EXISTS (
+      SELECT 1 FROM "RetainedAccountingLink" l WHERE l."resultId" = r.id AND l."evidenceKind" = ${kind}
+      AND l."evidenceId" = ${id}::uuid
+    ) AS "alreadyLinked"
+    FROM "RetainedProcedureResult" r JOIN "RetainedWorkpaper" w ON w.id = r."workpaperId" AND w."procedureId" = r."procedureId"
+    JOIN "RetainedAuditProcedure" p ON p.id = w."procedureId"
+    WHERE p."firmId" = ${actor.firmId}::uuid AND p."clientId" = ${clientId}::uuid AND p."engagementId" = ${engagementId}::uuid
+      AND r."inputGeneration" = ${currentGeneration} AND r.status IN ('SUBMITTED','REVIEWED')
+      AND p.status = r.status AND p."currentResultRevision" = r.revision ORDER BY r.id LIMIT 501`;
+  const eligible = await select();
+  if (eligible.length > 500) throw blocked('The eligible result set exceeds the supported selection bound.');
+  const rows = eligible.slice(page * 25, (page + 1) * 25).map(r => ({
+    resultId: r.id, workpaperId: r.workpaperId, procedureId: r.procedureId, procedureCode: r.procedureCode,
+    status: r.status, revision: r.revision, inputGeneration: currentGeneration, currentIndependentReview: independent(r),
+    alreadyLinked: r.alreadyLinked, resultBasis: digest({ actor: actor.userId, epoch: actor.generation, kind, id, r }) }));
+  if ((await inspectAnalysis(actor, kind, id)).reviewBasis !== reviewBasis || digest(eligible) !== digest(await select()))
+    throw new UiError(409, 'revision.stale', 'The evidence or eligible result set changed during selection.');
+  await authorizeEvidence(actor, engagementId, clientId);
+  return { kind, evidenceId: id, reviewBasis, page, count: eligible.length, hasMore: eligible.length > (page + 1) * 25, rows };
+}
