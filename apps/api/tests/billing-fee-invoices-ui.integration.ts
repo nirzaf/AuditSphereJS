@@ -219,7 +219,10 @@ test('finance issues, reviews, posts and sends the advance invoice of an accepte
     await assert.rejects(server.approveFinanceProfile(actor(colleague), draft.id, approval), refused('scope.denied'));
 
     // The advance invoice is a draft for exactly the agreed advance, created once and linked to its milestone.
-    const { id: invoiceId } = await ok(await advanceInvoice({ reviewed: true }));
+    // Concurrent requests serialize on the milestone row lock: both name the one draft.
+    const [first, second] = await Promise.all([advanceInvoice({ reviewed: true }), advanceInvoice({ reviewed: true })]);
+    const { id: invoiceId } = await ok(first);
+    assert.deepEqual(await ok(second), { id: invoiceId });
     assert.deepEqual(await ok(await advanceInvoice({ reviewed: true })), { id: invoiceId });
     const invoice = await db.billingInvoice.findUniqueOrThrow({ where: { id: invoiceId } });
     const number = `AGR-${agreement.id.replaceAll('-', '').toUpperCase()}-ADV`;

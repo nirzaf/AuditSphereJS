@@ -51,3 +51,11 @@
 **Question.** Can the constrained Playwright/Chromium renderer (T035) produce the auditor's report with financial statements, page numbering, partner signature and seal images and client-letterhead-ready LOR layout from the T036 closed block model, or does the block model need table and page-break blocks?
 
 **Output.** One rendered sample per deliverable from synthetic data, the list of missing block kinds, and their contract changes.
+
+## SPK-07 — Prisma TypedSQL for raw ledger and reporting queries
+
+**Time box:** 4 hours. **Feeds:** raw SQL in commercial, practice ledger and reporting.
+
+**Question.** Is Prisma TypedSQL enough for the repository's raw ledger and reporting queries, or should a query builder such as Kysely be evaluated?
+
+**Output.** A pilot on five static queries with characterization tests, a committed snapshot with a drift check, and a recommendation. Finding: `docs/evidence/SPK-07/finding.md` (hybrid: TypedSQL for static SQL, `Prisma.sql` for dynamic SQL, Kysely only if dynamic reporting grows).

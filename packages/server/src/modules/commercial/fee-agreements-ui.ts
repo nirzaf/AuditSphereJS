@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
+import { commercialFeeMilestoneLock } from '../../typed-sql/generated/sql.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { hasAcceptedTermsForFeeAgreement } from './engagement-letter-terms-ui.js';
@@ -311,7 +312,7 @@ export async function issueFeeInvoice(actor: StaffSessionActor, agreementId: str
       const agreement = await tx.engagementFeeAgreement.findFirst({ where: { firmId: actor.firmId, id: agreementId }, include: { milestones: true } });
       if (!agreement) throw feeInvoiceFailure('scope.denied');
       if (!(await finance(actor, agreement.practiceClientId, tx))) throw feeInvoiceFailure('scope.denied');
-      const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "FeeMilestone" WHERE "firmId" = ${actor.firmId}::uuid AND "agreementId" = ${agreementId}::uuid AND kind = ${kind} FOR UPDATE`;
+      const rows = await tx.$queryRawTyped(commercialFeeMilestoneLock(actor.firmId, agreementId, kind));
       const milestone = rows.length === 1 ? await tx.feeMilestone.findFirst({ where: { firmId: actor.firmId, id: rows[0].id } }) : null;
       if (!milestone) throw feeInvoiceFailure('gate.blocked');
       if (milestone.invoiceId !== null) return milestone.invoiceId;

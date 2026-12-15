@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
+import { commercialClientIdentityMatches } from '../../typed-sql/generated/sql.js';
+import { present } from '../../typed-sql/rows.js';
 import { mailAddress } from '../../platform/mail-address.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
@@ -45,7 +47,6 @@ export type ClientConversionLookup = { found: boolean; receipt: ClientConversion
 
 type Client = Prisma.TransactionClient | typeof db;
 type Request = { requestId: string; fields: ClientConversionFields; reviewBasis: string | null; requestHash: string | null; reviewed: boolean };
-type ClientMatch = { id: string; legalName: string; registrationNumber: string | null; jurisdiction: string | null; commercialStatus: string; inputGeneration: bigint };
 
 const UNAVAILABLE = 'Client conversion is unavailable.';
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -108,14 +109,10 @@ async function readContext(client: Client, firmId: string, proposalId: string) {
 }
 
 /** Clients whose legal name, or whose registration and jurisdiction together, match the identity (at most two). */
-function identityMatches(client: Client, firmId: string, legalName: string, registration: string | null, jurisdiction: string | null) {
-  return client.$queryRaw<ClientMatch[]>`
-    SELECT id, COALESCE("legalName", name) AS "legalName", "registrationNumber", jurisdiction, "commercialStatus", "inputGeneration"
-    FROM "Client"
-    WHERE "firmId" = ${firmId}::uuid AND (upper(COALESCE("legalName", name)) = upper(${legalName}::text) OR
-      (${registration}::text IS NOT NULL AND ${jurisdiction}::text IS NOT NULL AND "registrationNumber" IS NOT NULL AND jurisdiction IS NOT NULL AND
-       upper("registrationNumber") = upper(${registration}::text) AND upper(jurisdiction) = upper(${jurisdiction}::text)))
-    ORDER BY id LIMIT 2`;
+async function identityMatches(client: Client, firmId: string, legalName: string, registration: string | null, jurisdiction: string | null) {
+  const rows = await client.$queryRawTyped(commercialClientIdentityMatches(firmId, legalName, registration, jurisdiction));
+  // COALESCE over the required name column is never null.
+  return rows.map(row => ({ ...row, legalName: present(row.legalName, 'legalName') }));
 }
 
 /** Source StateAsync. */

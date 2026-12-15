@@ -34,6 +34,8 @@ jobs:
       - run: bun --bun run lint
       - run: bun --bun run typecheck
       - run: bun --bun run contracts:check
+      - name: Verify the committed TypedSQL snapshot against a migrated PostgreSQL
+        run: bun --bun run db:typed-sql:check
       - run: bun audit --audit-level=moderate
 
   unit:
@@ -114,6 +116,7 @@ jobs:
             apps/api/tests/engagement-letter-ui.integration.ts
             apps/api/tests/engagement-letter-terms-ui.integration.ts
             apps/api/tests/billing-fee-invoices-ui.integration.ts
+            tests/typed-sql-pilot.integration.ts
           id: 2
         - files: |
             tests/identity-mapping.integration.ts

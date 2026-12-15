@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client.js';
+import { commercialRateCardDirect } from '../../typed-sql/generated/sql.js';
 import { db } from '../../platform/db.js';
 import { Decimal6 } from '../../platform/decimal6.js';
 import { decimalInput, fitsScale, type ExactDecimal } from '../../platform/decimal-input.js';
@@ -219,14 +220,10 @@ export async function previewQuotation(actor: StaffSessionActor, proposalId: str
   };
 }
 
-type RateCard = { id: string; ratePerHour: Prisma.Decimal };
+type RateCard = commercialRateCardDirect.Result;
 /** The latest approved card in the currency matching case-insensitively, else the exact STE canonical alias. */
 async function approvedCard(tx: Prisma.TransactionClient, firmId: string, currency: string, role: string, activity: string): Promise<RateCard | null> {
-  const direct = await tx.$queryRaw<RateCard[]>`
-    SELECT id, "ratePerHour" FROM "RateCardVersion"
-     WHERE "firmId" = ${firmId}::uuid AND status = 'APPROVED' AND currency = ${currency}
-       AND upper(role) = upper(${role}) AND upper(activity) = upper(${activity})
-     ORDER BY version DESC LIMIT 1`;
+  const direct = await tx.$queryRawTyped(commercialRateCardDirect(firmId, currency, role, activity));
   if (direct[0]) return direct[0];
   const canonical = steCanonicalRole(role);
   if (!canonical || canonical === role) return null;

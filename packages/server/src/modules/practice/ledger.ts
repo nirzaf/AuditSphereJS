@@ -11,6 +11,8 @@ import { AccountingDate } from '../../platform/clock.js';
 import { runUnitOfWork, withUnitOfWork, lockForUpdate, type TransactionClient, type UnitOfWork } from '../../platform/unit-of-work.js';
 import { activeGrants, isAssignedToScope, roleAllowsCapability, type Capability } from '../../platform/authorization.js';
 import { Decimal6 } from '../../platform/decimal6.js';
+import { present } from '../../typed-sql/rows.js';
+import { practiceAccountBalances } from '../../typed-sql/generated/sql.js';
 
 function parse<T>(schema: z.ZodType<T>, input: unknown): T {
   const value = schema.safeParse(input);
@@ -241,7 +243,10 @@ export async function practiceLedger(actorId: string, engagementId: string) {
       tx.practicePeriod.findMany({ where: { firmId }, orderBy: { startsOn: 'desc' } }),
       tx.practiceJournal.findMany({ where: { firmId }, include: { lines: { orderBy: { position: 'asc' } } }, orderBy: { accountingDate: 'desc' }, take: 100 }),
       tx.practiceExpense.findMany({ where: { firmId }, include: { receipts: { select: { id: true, sequence: true, filename: true, contentType: true, sizeBytes: true, createdAt: true }, orderBy: { sequence: 'asc' } }, creditAccount: { select: { kind: true, active: true, posting: true } }, journal: { include: { reversedJournals: { select: { id: true } } } }, settlements: { include: { journal: { include: { reversedJournals: { select: { id: true } } } } } }, }, orderBy: { createdAt: 'desc' }, take: 500 }),
-      tx.$queryRaw<Array<{ accountId: string; code: string; name: string; kind: string; debit: string; credit: string; balance: string }>>`SELECT a.id AS "accountId", a.code, a.name, a.kind, coalesce(sum(l.debit),0)::text AS debit, coalesce(sum(l.credit),0)::text AS credit, coalesce(sum(l.debit-l.credit),0)::text AS balance FROM "PracticeAccount" a LEFT JOIN ("PracticeJournalLine" l JOIN "PracticeJournal" j ON j.id = l."journalId" AND j.status = 'POSTED') ON l."accountId" = a.id WHERE a."firmId" = ${firmId}::uuid GROUP BY a.id ORDER BY a.code`,
+      // Coalesced sums are never null; they stay exact decimal text and never pass through a JS number.
+      tx.$queryRawTyped(practiceAccountBalances(firmId)).then(rows => rows.map(row => ({
+        ...row, debit: present(row.debit, 'debit'), credit: present(row.credit, 'credit'), balance: present(row.balance, 'balance'),
+      }))),
     ]);
     return { firmId, currency: 'QAR', accounts, periods, journals, expenses: expenses.map(expense => {
       const settledAmount = Decimal6.sum(expense.settlements.filter(item => item.journal.reversedJournals.length === 0).map(item => Decimal6.from(item.amount.toString())));

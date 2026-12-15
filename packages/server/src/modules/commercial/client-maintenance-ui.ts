@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { db } from '../../platform/db.js';
+import { commercialClientGenerationLock } from '../../typed-sql/generated/sql.js';
 import { clientPreparationScope } from '../../platform/ui-scope.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
@@ -310,7 +311,7 @@ async function executeMaintenance(actor: StaffSessionActor, clientId: string, ta
   if (!(await authorized(actor, clientId))) throw unavailable();
   return db.$transaction(async tx => {
     // Serialize changes per client, as the source locks the client safety state.
-    const guard = await tx.$queryRaw<{ inputGeneration: bigint }[]>`SELECT "inputGeneration" FROM "Client" WHERE id = ${clientId}::uuid AND "firmId" = ${actor.firmId}::uuid FOR UPDATE`;
+    const guard = await tx.$queryRawTyped(commercialClientGenerationLock(clientId, actor.firmId));
     if (!guard.length) throw unavailable();
     await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${actor.userId}::uuid FOR SHARE`;
     if (!(await authorized(actor, clientId))) throw unavailable();
