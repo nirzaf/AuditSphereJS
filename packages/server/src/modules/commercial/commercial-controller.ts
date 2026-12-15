@@ -69,7 +69,7 @@ export class CommercialController {
   @Get('directory')
   @ApiOkResponse({ standardSchema: commercialClientDirectorySchema })
   @SerializeOptions({ schema: commercialClientDirectoryItemSchema })
-  async directory(@Param('engagementId') engagementId: string) { return listClientDirectory(engagementId); }
+  async directory(@ReqActor() actorId: string, @Param('engagementId') engagementId: string) { return listClientDirectory(engagementId, actorId); }
   @Post('clients')
   @ApiCreatedResponse({ standardSchema: commercialClientCreatedResultSchema })
   @SerializeOptions({ schema: commercialClientCreatedResultSchema })
@@ -86,7 +86,7 @@ export class CommercialController {
   @Get('contacts')
   @ApiOkResponse({ standardSchema: commercialContactListSchema })
   @SerializeOptions({ schema: commercialContactViewSchema })
-  contacts(@Param('engagementId') engagementId: string) { return listContacts(engagementId); }
+  contacts(@ReqActor() actorId: string, @Param('engagementId') engagementId: string) { return listContacts(engagementId, actorId); }
   @Post('contacts')
   @ApiCreatedResponse({ standardSchema: commercialContactCreatedResultSchema })
   @SerializeOptions({ schema: commercialContactCreatedResultSchema })
@@ -98,7 +98,7 @@ export class CommercialController {
   @Get('leads')
   @ApiOkResponse({ standardSchema: commercialLeadListSchema })
   @SerializeOptions({ schema: commercialLeadViewSchema })
-  leads(@Param('engagementId') engagementId: string) { return listLeads(engagementId); }
+  leads(@ReqActor() actorId: string, @Param('engagementId') engagementId: string) { return listLeads(engagementId, actorId); }
   @Post('leads')
   @ApiCreatedResponse({ standardSchema: commercialLeadCreatedResultSchema })
   @SerializeOptions({ schema: commercialLeadCreatedResultSchema })

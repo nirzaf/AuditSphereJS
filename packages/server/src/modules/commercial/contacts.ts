@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import type { z } from 'zod';
+import { firmCommercialAuthority } from '../../platform/ui-scope.js';
 import { db } from '../../platform/db.js';
 import { requireCapability, type Scope } from '../../platform/authorization.js';
 import { createContactSchema, documentCategoryRole, type documentCategories } from '@auditsphere/contracts';
@@ -23,6 +24,9 @@ export async function addContact(actorId: string, engagementId: string, input: u
   const engagement = await loadEngagement(db, engagementId);
   return db.$transaction(async tx => {
     await requireCapability(tx, actorId, 'COMMERCIAL_MANAGE', scopeOf(engagement));
+    if (body.clientId !== engagement.clientId &&
+        !await firmCommercialAuthority({ userId: actorId, firmId: engagement.firmId }, new Date(), tx))
+      throw new NotFoundException('Client not found in this firm');
     const client = await tx.client.findFirst({ where: { id: body.clientId, firmId: engagement.firmId } });
     if (!client) throw new NotFoundException('Client not found in this firm');
     if (body.isPrimary) {
@@ -37,11 +41,13 @@ export async function addContact(actorId: string, engagementId: string, input: u
   });
 }
 
-export async function listContacts(engagementId: string) {
+export async function listContacts(engagementId: string, actorId: string) {
   const engagement = await loadEngagement(db, engagementId);
+  await requireCapability(db, actorId, 'ENGAGEMENT_READ', scopeOf(engagement));
+  const firmAccess = await firmCommercialAuthority({ userId: actorId, firmId: engagement.firmId });
   const contacts = await db.clientContact.findMany({
     // Routing contacts only: a contact created in the UI without a routing role addresses no document (D-P6).
-    where: { firmId: engagement.firmId, role: { not: null } }, orderBy: { createdAt: 'asc' },
+    where: { firmId: engagement.firmId, ...(firmAccess ? {} : { clientId: engagement.clientId }), role: { not: null } }, orderBy: { createdAt: 'asc' },
     select: { id: true, clientId: true, name: true, email: true, role: true, isPrimary: true, createdAt: true },
   });
   return contacts.map(contact => ({ ...contact, role: contact.role!, createdAt: contact.createdAt.toISOString() }));

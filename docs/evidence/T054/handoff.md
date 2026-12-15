@@ -11,3 +11,7 @@ Commands: `pnpm verify:task -- T054`. Lead-to-engagement conversion and the conn
 ## Response contract and OpenAPI follow-up — 2026-10-05
 
 Lead create/list/profile/advance now have explicit response schemas and generated OpenAPI success responses. The list projection omits persistence-only firm/creator fields and serializes timestamps to ISO strings. `pnpm contracts:check`, `apps/api/tests/contracts.integration.ts` and the shared `tests/commercial-crm.integration.ts` passed; `pnpm verify:affected` passed with 30 Vitest files/137 tests and an Angular production build. Lead-to-engagement conversion and connected screens remain open, so T054 stays `IN_REVIEW`.
+
+## 2026-12-15 · Firm pipeline access
+
+The engagement API now enforces firm-wide commercial authority before lead reads and mutations, matching the UI scope. The [shared CRM fixture](../T053/handoff.md) denies list and create to a scoped manager. It keeps firm-authorized intake, minimum-profile, duplicate and progression assertions. `bun --bun run verify:task -- T054` passed one PostgreSQL 18.6 test in 88.89 seconds. The combined working-tree `bun --bun run verify:affected` passed with 212 tests, both Angular builds, server and test compilation. Lint and contract checks passed. No new transport, migration or external integration.

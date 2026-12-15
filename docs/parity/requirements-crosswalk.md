@@ -12,7 +12,7 @@
 | ARCH-06 | Transactions and recoverable external effects | Shared | [L584](../requirements/CURRENT.md#L584) | Platform | AC-14, AC-32, AC-44, AC-45 | Unverified |
 | CTRL-01 | Approval dependency and invalidation matrix | Shared | [L584](../requirements/CURRENT.md#L584) | C08 | AC-02, AC-24 | Unverified |
 | CTRL-02 | Dashboard and task behavior | Shared | [L134](../requirements/CURRENT.md#L134) | C08 | AC-12, AC-51 | Unverified |
-| M1-01 | Client profiles and communication routing | M1 | [L390](../requirements/CURRENT.md#L390) | C04 | AC-50 | [Partial checks](progress.md) |
+| M1-01 | Client profiles and communication routing | M1 | [L390](../requirements/CURRENT.md#L390) | C04 | AC-50 | [Partial checks](progress.md) and [CRM scope](../evidence/T053/handoff.md) |
 | M1-02 | Quotation and proposal versions | M1 | [L399](../requirements/CURRENT.md#L399) | C05 | AC-01, AC-02, AC-50 | Unverified |
 | M1-03 | Independent dual-key acceptance | M1 | [L409](../requirements/CURRENT.md#L409) | C06 | AC-01, AC-02 | [Partial approval display](../evidence/C07/handoff.md) |
 | M1-04 | Engagement Letter and agreed terms | M1 | [L415](../requirements/CURRENT.md#L415) | C07 | AC-03, AC-52 | [Partial letter evidence](../evidence/C07/handoff.md) |

@@ -1,5 +1,6 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { z } from 'zod';
+import { firmCommercialAuthority } from '../../platform/ui-scope.js';
 import { db } from '../../platform/db.js';
 import { requireCapability, type Scope } from '../../platform/authorization.js';
 import { createClientSchema, setClientParentSchema, updateClientProfileSchema } from '@auditsphere/contracts';
@@ -24,6 +25,11 @@ export async function createClient(actorId: string, engagementId: string, input:
   const engagement = await loadEngagement(db, engagementId);
   return db.$transaction(async tx => {
     await requireCapability(tx, actorId, 'COMMERCIAL_MANAGE', scopeOf(engagement));
+    if (!await firmCommercialAuthority({ userId: actorId, firmId: engagement.firmId }, new Date(), tx))
+      throw new ForbiddenException('Firm commercial authority is required to create a client');
+    if (body.parentClientId && !await tx.client.findFirst({
+      where: { firmId: engagement.firmId, id: body.parentClientId }, select: { id: true },
+    })) throw new NotFoundException('Parent client not found in this firm');
     const client = await tx.client.create({
       data: {
         firmId: engagement.firmId,
@@ -45,6 +51,8 @@ export async function updateClientProfile(actorId: string, engagementId: string,
   const engagement = await loadEngagement(db, engagementId);
   return db.$transaction(async tx => {
     await requireCapability(tx, actorId, 'COMMERCIAL_MANAGE', scopeOf(engagement));
+    if (clientId !== engagement.clientId && !await firmCommercialAuthority({ userId: actorId, firmId: engagement.firmId }, new Date(), tx))
+      throw new NotFoundException('Client not found');
     const client = await tx.client.findFirst({ where: { id: clientId, firmId: engagement.firmId } });
     if (!client) throw new NotFoundException('Client not found');
     if (!Object.keys(body).some(key => key !== 'idempotencyKey' && body[key as keyof typeof body] !== undefined)) {
@@ -76,6 +84,8 @@ export async function setClientParent(actorId: string, engagementId: string, cli
   const engagement = await loadEngagement(db, engagementId);
   return db.$transaction(async tx => {
     await requireCapability(tx, actorId, 'COMMERCIAL_MANAGE', scopeOf(engagement));
+    if (!await firmCommercialAuthority({ userId: actorId, firmId: engagement.firmId }, new Date(), tx))
+      throw new ForbiddenException('Firm commercial authority is required to change client relationships');
     const client = await tx.client.findFirst({ where: { id: clientId, firmId: engagement.firmId } });
     if (!client) throw new NotFoundException('Client not found');
     if (body.parentClientId) {
@@ -96,15 +106,17 @@ export async function setClientParent(actorId: string, engagementId: string, cli
   });
 }
 
-export async function listClientDirectory(engagementId: string) {
+export async function listClientDirectory(engagementId: string, actorId: string) {
   const engagement = await loadEngagement(db, engagementId);
+  await requireCapability(db, actorId, 'ENGAGEMENT_READ', scopeOf(engagement));
+  const firmAccess = await firmCommercialAuthority({ userId: actorId, firmId: engagement.firmId });
   const clients = await db.client.findMany({
-    where: { firmId: engagement.firmId },
+    where: { firmId: engagement.firmId, ...(firmAccess ? {} : { id: engagement.clientId }) },
     orderBy: { createdAt: 'asc' },
     select: {
       id: true, name: true, legalName: true, taxId: true, legalForm: true, address: true, status: true, parentClientId: true,
       contacts: { select: { id: true, clientId: true, name: true, email: true, role: true, isPrimary: true, createdAt: true } },
     },
   });
-  return clients.map(client => ({ ...client, contacts: client.contacts.map(contact => ({ ...contact, createdAt: contact.createdAt.toISOString() })) }));
+  return clients.map(client => ({ ...client, parentClientId: firmAccess ? client.parentClientId : null, contacts: client.contacts.map(contact => ({ ...contact, createdAt: contact.createdAt.toISOString() })) }));
 }

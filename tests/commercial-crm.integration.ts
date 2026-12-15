@@ -18,12 +18,12 @@ const key = () => randomUUID();
 type CommandResult = { id: string; status?: string; parentClientId?: string | null; duplicateOfId?: string | null; legalName?: string; email?: string; amount?: string; contractFee?: string; proposalRevision?: number; number?: number; kind?: string; dueOn?: string; proposalId?: string; revision?: number; receiptId?: string };
 const asRecord = (value: unknown): CommandResult => { assert.ok(value && typeof value === 'object' && !Array.isArray(value), 'command returned no record'); return value as CommandResult; };
 
-test('the commercial CRM directory, contact routing and lead pipeline enforce their acceptance criteria', { timeout: 240_000 }, async () => {
+test('the commercial CRM directory, contact routing and lead pipeline enforce their acceptance criteria', { timeout: process.platform === 'win32' ? 420_000 : 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('commercial_crm').withUsername('owner').withPassword(randomBytes(24).toString('hex')).start();
   try {
     const uri = container.getConnectionUri();
     const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri };
-    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 45_000, stdio: 'pipe' });
+    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
     const { db, createClient, listClientDirectory, updateClientProfile, setClientParent, addContact, listContacts, resolveRecipient, createLead, listLeads, profileLead, advanceLeadToProposal, createProposal, presentProposal, recordRiskClearance, applyLifecycleCommand, createAcceptanceCase, recordAcceptanceAnswer, completeAcceptanceReview, clearAcceptanceCase } = await import('@auditsphere/server');
     try {
@@ -39,6 +39,9 @@ test('the commercial CRM directory, contact routing and lead pipeline enforce th
       await db.membership.create({ data: { userId: partnerId, firmId, clientId, engagementId, role: 'APPROVER' } });
       await db.roleGrant.createMany({ data: [
         { userId, capability: 'COMMERCIAL_MANAGE', firmId, grantedBy: userId },
+        { userId, capability: 'ENGAGEMENT_READ', firmId, grantedBy: userId },
+        { userId: partnerId, capability: 'ENGAGEMENT_READ', firmId, clientId, engagementId, grantedBy: userId },
+        { userId: partnerId, capability: 'COMMERCIAL_MANAGE', firmId, clientId, engagementId, grantedBy: userId },
         { userId, capability: 'LIFECYCLE_COMMAND', firmId, grantedBy: userId },
         { userId: partnerId, capability: 'RISK_PARTNER_CLEAR', firmId, grantedBy: userId },
         { userId: partnerId, capability: 'LIFECYCLE_COMMAND', firmId, grantedBy: userId },
@@ -53,7 +56,7 @@ test('the commercial CRM directory, contact routing and lead pipeline enforce th
       const subsidiary = asRecord(await createClient(userId, engagementId, { idempotencyKey: key(), name: 'Acme Trading W.L.L. (Subsidiary)', legalName: 'Acme Trading W.L.L.', parentClientId: holding.id }));
       commercialClientCreatedResultSchema.parse(holding);
       commercialClientCreatedResultSchema.parse(subsidiary);
-      const directory = commercialClientDirectorySchema.parse(await listClientDirectory(engagementId));
+      const directory = commercialClientDirectorySchema.parse(await listClientDirectory(engagementId, userId));
       assert.equal(JSON.stringify(directory).includes('firmId'), false, 'client directory output omits persistence scope');
       assert.notEqual(holding.id, subsidiary.id);
       assert.equal(await db.client.count({ where: { firmId, legalName: 'Acme Trading W.L.L.' } }), 2, 'similar names remain distinct clients');
@@ -68,7 +71,27 @@ test('the commercial CRM directory, contact routing and lead pipeline enforce th
       commercialContactCreatedResultSchema.parse(await addContact(userId, engagementId, { idempotencyKey: key(), clientId, name: 'Maysoon Tariq', email: 'md@bootstrap.test', role: 'MANAGING_DIRECTOR', isPrimary: true }));
       commercialContactCreatedResultSchema.parse(await addContact(userId, engagementId, { idempotencyKey: key(), clientId, name: 'Dana Khalil', email: 'cfo@bootstrap.test', role: 'CFO_FD', isPrimary: true }));
       commercialContactCreatedResultSchema.parse(await addContact(userId, engagementId, { idempotencyKey: key(), clientId, name: 'Sami Haddad', email: 'liaison@bootstrap.test', role: 'AUDIT_LIAISON', isPrimary: true }));
-      const safeContacts = commercialContactListSchema.parse(await listContacts(engagementId));
+      // A firm-wide directory manager can route a second entity from this workspace.
+      // An engagement grant alone cannot enumerate that entity or add a recipient to it.
+      const otherContact = { clientId: holding.id, name: 'Holding CFO', email: 'other@holding.test', role: 'CFO_FD', isPrimary: true };
+      await assert.rejects(addContact(partnerId, engagementId, { ...otherContact, idempotencyKey: key() }), /Client not found/);
+      assert.equal(await db.clientContact.count({ where: { firmId, clientId: holding.id } }), 0);
+      await addContact(userId, engagementId, { ...otherContact, idempotencyKey: key() });
+      const safeContacts = commercialContactListSchema.parse(await listContacts(engagementId, userId));
+      assert.ok(safeContacts.some(contact => contact.clientId === holding.id));
+      const scopedDirectory = commercialClientDirectorySchema.parse(await listClientDirectory(engagementId, partnerId));
+      assert.deepEqual(scopedDirectory.map(row => row.id), [clientId]);
+      assert.equal(JSON.stringify(scopedDirectory).includes(otherContact.email), false);
+      await assert.rejects(createClient(partnerId, engagementId, { idempotencyKey: key(), name: 'Unauthorized entity' }), /Firm commercial authority/);
+      await assert.rejects(updateClientProfile(partnerId, engagementId, holding.id, { idempotencyKey: key(), address: 'Unexpected' }), /Client not found/);
+      await assert.rejects(setClientParent(partnerId, engagementId, clientId, { idempotencyKey: key(), parentClientId: holding.id }), /Firm commercial authority/);
+      await assert.rejects(listLeads(engagementId, partnerId), /Firm commercial authority/);
+      await assert.rejects(createLead(partnerId, engagementId, {
+        idempotencyKey: key(), source: 'WEB', legalName: 'Unauthorized prospect',
+      }), /Firm commercial authority/);
+      const restricted = commercialContactListSchema.parse(await listContacts(engagementId, partnerId));
+      assert.equal(restricted.length, 3);
+      assert.ok(restricted.every(contact => contact.clientId === clientId));
       assert.equal(JSON.stringify(safeContacts).includes('createdBy'), false, 'contact list output omits internal actor identity');
       await assert.rejects(addContact(userId, engagementId, { idempotencyKey: key(), clientId, name: 'Second CFO', email: 'cfo2@bootstrap.test', role: 'CFO_FD', isPrimary: true }), /primary CFO_FD contact already exists/);
       // T053 AC1 — categories route to the expected contact roles.
@@ -120,7 +143,7 @@ test('the commercial CRM directory, contact routing and lead pipeline enforce th
       const advanced = asRecord(await advanceLeadToProposal(userId, engagementId, lead.id));
       commercialLeadAdvanceResultSchema.parse(advanced);
       assert.equal(advanced.status, 'PROPOSAL_ENTRY');
-      const safeLeads = commercialLeadListSchema.parse(await listLeads(engagementId));
+      const safeLeads = commercialLeadListSchema.parse(await listLeads(engagementId, userId));
       assert.equal(JSON.stringify(safeLeads).includes('createdBy'), false, 'lead list output omits internal actor identity');
 
       // T054 AC2 — a duplicate submission stays visible as its own lead linked to the first.

@@ -1,5 +1,6 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { z } from 'zod';
+import { firmCommercialAuthority } from '../../platform/ui-scope.js';
 import { db } from '../../platform/db.js';
 import { requireCapability, type Scope } from '../../platform/authorization.js';
 import { createLeadSchema, profileLeadSchema } from '@auditsphere/contracts';
@@ -19,13 +20,21 @@ function parse<T>(schema: z.ZodType<T>, input: unknown): T {
 type EngagementRow = { firmId: string; clientId: string; id: string };
 const scopeOf = (engagement: EngagementRow): Scope => ({ firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id });
 
+// Leads have no engagement owner. A grant on the workspace used to open the
+// directory cannot authorize the firm's entire prospect pipeline.
+async function requireLeadAccess(client: Parameters<typeof requireCapability>[0], actorId: string, engagement: EngagementRow) {
+  await requireCapability(client, actorId, 'COMMERCIAL_MANAGE', scopeOf(engagement));
+  if (!await firmCommercialAuthority({ userId: actorId, firmId: engagement.firmId }, new Date(), client))
+    throw new ForbiddenException('Firm commercial authority is required for leads');
+}
+
 const normalizedLegalName = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
 
 export async function createLead(actorId: string, engagementId: string, input: unknown) {
   const body = parse(createLeadSchema, input);
   const engagement = await loadEngagement(db, engagementId);
   return db.$transaction(async tx => {
-    await requireCapability(tx, actorId, 'COMMERCIAL_MANAGE', scopeOf(engagement));
+    await requireLeadAccess(tx, actorId, engagement);
     const duplicate = await tx.lead.findFirst({
       where: { firmId: engagement.firmId, legalName: body.legalName.trim().replace(/\s+/g, ' '), status: { notIn: ['REJECTED', 'CONVERTED', 'UNQUALIFIED', 'LOST'] } },
       orderBy: { createdAt: 'asc' },
@@ -43,8 +52,10 @@ export async function createLead(actorId: string, engagementId: string, input: u
   });
 }
 
-export async function listLeads(engagementId: string) {
+export async function listLeads(engagementId: string, actorId: string) {
   const engagement = await loadEngagement(db, engagementId);
+  await requireCapability(db, actorId, 'ENGAGEMENT_READ', scopeOf(engagement));
+  await requireLeadAccess(db, actorId, engagement);
   const leads = await db.lead.findMany({
     where: { firmId: engagement.firmId }, orderBy: { createdAt: 'asc' },
     select: { id: true, source: true, legalName: true, contactName: true, contactEmail: true, scope: true, status: true, duplicateOfId: true, createdAt: true },
@@ -56,7 +67,7 @@ export async function profileLead(actorId: string, engagementId: string, leadId:
   const body = parse(profileLeadSchema, input);
   const engagement = await loadEngagement(db, engagementId);
   return db.$transaction(async tx => {
-    await requireCapability(tx, actorId, 'COMMERCIAL_MANAGE', scopeOf(engagement));
+    await requireLeadAccess(tx, actorId, engagement);
     const lead = await tx.lead.findFirst({ where: { id: leadId, firmId: engagement.firmId } });
     if (!lead) throw new NotFoundException('Lead not found');
     if (lead.status !== 'NEW' && lead.status !== 'PROFILED') throw new ConflictException('Only a new or profiled lead can be re-profiled');
@@ -73,7 +84,7 @@ export async function profileLead(actorId: string, engagementId: string, leadId:
 export async function advanceLeadToProposal(actorId: string, engagementId: string, leadId: string) {
   const engagement = await loadEngagement(db, engagementId);
   return db.$transaction(async tx => {
-    await requireCapability(tx, actorId, 'COMMERCIAL_MANAGE', scopeOf(engagement));
+    await requireLeadAccess(tx, actorId, engagement);
     const lead = await tx.lead.findFirst({ where: { id: leadId, firmId: engagement.firmId } });
     if (!lead) throw new NotFoundException('Lead not found');
     const missing: string[] = [];

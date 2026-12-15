@@ -11,3 +11,7 @@ Commands: `pnpm verify:task -- T052`. UI wiring of the entities screen to the re
 ## Response contract and OpenAPI follow-up — 2026-10-05
 
 The directory endpoint now returns an explicit client/contact projection with ISO timestamps; client creation, profile update and parent assignment each have a distinct response schema. The projection omits persistence-only firm and creator fields. Generated OpenAPI now documents the success bodies, and profile update explicitly returns HTTP 200 to match its contract. `pnpm contracts:check`, `apps/api/tests/contracts.integration.ts` and the shared `tests/commercial-crm.integration.ts` passed; `pnpm verify:affected` passed with 30 Vitest files/137 tests and an Angular production build. The connected entities screen remains open, so T052 stays `IN_REVIEW`.
+
+## 2026-12-15 · Firm and engagement scope
+
+The CRM directory now limits nested contacts and profiles to the authorized client for scoped readers. The firm-wide manager retains the organizational tree. Client creation verifies the parent belongs to the same firm. Profile and parent changes check the target, in addition to checking the engagement used to enter the workspace. [T053](../T053/handoff.md) describes the shared code and fixtures. `bun --bun run verify:task -- T052` exited 0 with one PostgreSQL 18.6 integration test in 86.36 seconds. No migration or external action.

@@ -21,3 +21,7 @@ The source-compatible commercial UI uses `OpportunityProposal`, the exact dispat
 `onboarding-readiness.ts` requires current firm-wide commercial access and evaluates all cards within one repeatable-read snapshot. The Partner action also needs the engagement assignment and both lifecycle and risk grants. Eligibility is checked through the governance facade. The display and the immutable activation receipt answer different questions after payment recall. Only the reviewed or direct command in governance can activate the engagement. Neither the report nor a portal intent grants access.
 
 The tests in `apps/api/tests/engagement-letter-terms-ui.integration.ts` and `apps/api/tests/fee-payments-ui.integration.ts` cover authority, verified terms, holds, allocation and current versus retained evidence. See [the dated C07 evidence](../../../../../docs/evidence/C07/handoff.md).
+
+### Scope of the engagement CRM routes
+
+The directory and contact APIs receive the actor from the internal guard. Staff with engagement read permission see only the assigned client and its contacts. The firm directory, including parent references, requires current firm-wide commercial authority. Creating new clients and editing relationships require that authority too. A scoped commercial manager can edit that client's profile or add a routing contact. Firm leads have no engagement owner and require firm commercial authority in both APIs. See `tests/commercial-crm.integration.ts`.

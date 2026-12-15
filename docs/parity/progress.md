@@ -107,3 +107,7 @@ For the Linux check, WSL Docker ran `docker buildx build -f - --output type=cach
 
 - [2cca038](https://github.com/nirzaf/AuditSphereJS/actions/runs/49498477544) and [67d4b0a](https://github.com/nirzaf/AuditSphereJS/actions/runs/49498928581) each passed all ten jobs, including static checks, unit tests, all five integration shards, browser E2E, image build and non-production web asset publication. The earlier TypedSQL, dispatch assertion and image failures did not recur. Neither workflow deploys the application.
 - [T064](../evidence/T064/handoff.md) covers private directories on risk clearance. The matrix links draft creation and reviewed activation to this evidence. The outstanding work includes remote provider reconciliation, portal provisioning and reusable templates.
+
+## 2026-12-15 · CRM scope
+
+The [CRM check](../evidence/T053/handoff.md) exercises engagement and firm grants for the client directory, nested contacts, profile changes, parent links, contact routing and the lead list. These are protections for the engagement API. The reference UI routes and live dispatch require independent evidence.
