@@ -142,3 +142,8 @@ The [CRM check](../evidence/T053/handoff.md) exercises engagement and firm grant
 ## 2026-12-15 · C09 workbook reader and review identity
 
 [4079a76](https://github.com/nirzaf/AuditSphereJS/actions/runs/49510070132) passed all ten jobs including publication. [Workbook evidence](../evidence/T045/handoff.md) adds the multi-period XLSX worker, exact XML amounts, D14 cached formula handling, a System.Text.Json revision comparison and PostgreSQL regression results. The matrix still has 143 HTTP candidates. The worker alone does not serve a trial-balance intake screen.
+
+## 2026-12-15 · Coordination: firm ledger (C22) in progress
+
+- Claude is porting the source firm ledger behind `/api/ui/finance` (workspace, accounts, periods, journals with evidence, submit, review, post, close, reopen, posting reversal), then firm books (expenses, trial balance) and end-of-service. It adds migration `202612150022_firm_ledger` with source-shaped `FirmAccount`, `FirmPeriod`, `FirmJournal`, `FirmJournalLine`, `FirmPosting`, `FirmPostingLine`, `LedgerSourceLink`, `LedgerPostingReceipt` and `PeriodCloseDecision`, and code in `packages/server/src/modules/practice/firm-ledger*.ts`. Codex work on C04 to C09 is not touched. If you take a later migration number, rebase onto this one first.
+- `50f2cc9` regenerated `docs/parity/matrix.tsv` for the served unbilled time route, so `bun run parity:check` passes again. Each new UI route needs the same regeneration before push.
