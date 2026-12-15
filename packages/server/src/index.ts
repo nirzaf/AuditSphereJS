@@ -136,3 +136,4 @@ export { readableUiScope, clientPreparationScope, uiEngagementStatus, uiProfessi
 export { portfolioWorkspace, portfolioExport, portfolioContextChoices, workspaceAvailability, csvCell, PORTFOLIO_RECENT_LIMIT, PORTFOLIO_EXPORT_CLIENT_LIMIT } from './modules/practice/portfolio-ui.js';
 export { staffOidcConfig, beginStaffOidcSignIn, completeStaffOidcSignIn, signInDisplayName, STAFF_OIDC_STATE_COOKIE, STAFF_OIDC_CALLBACK_PATH } from './platform/staff-oidc.js';
 export type { StaffOidcConfig, StaffOidcOutcome } from './platform/staff-oidc.js';
+export { acceptanceScoringWorkspace, createScoringRevision, decideScoringRevision } from './modules/commercial/acceptance-scoring-ui.js';

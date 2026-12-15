@@ -99,6 +99,7 @@ jobs:
             apps/api/tests/opportunities-ui.integration.ts
             apps/api/tests/client-acceptance-ui.integration.ts
             apps/api/tests/client-assessment-ui.integration.ts
+            apps/api/tests/acceptance-scoring-ui.integration.ts
           id: 2
         - files: |
             tests/identity-mapping.integration.ts

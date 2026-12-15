@@ -16,6 +16,7 @@ import {
 } from './client-relationships-ui.js';
 import { createOpportunity, leadWorkspace } from './opportunities-ui.js';
 import { clientAcceptanceWorkspace, recordClientAcceptanceDecision, recordClientAcceptanceAnswer, recordClientAcceptanceReview, requestClientAcceptanceReview, startClientAcceptanceContinuance } from './client-acceptance-ui.js';
+import { acceptanceScoringWorkspace, createScoringRevision, decideScoringRevision } from './acceptance-scoring-ui.js';
 import { clientAssessmentWorkspace, executeAssessmentCommand, lookupAssessmentReceipt, previewAssessmentCommand, resolveAssessmentRoute } from './client-assessment-ui.js';
 import { decideUnlistedServiceRequest, submitUnlistedServiceRequest } from './unlisted-service-requests-ui.js';
 import { createPracticeLead, practiceLeads, qualifyPracticeLead } from './leads-ui.js';
@@ -296,6 +297,28 @@ export class WorkspaceUiController {
   async decideUnlistedService(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
     reply.header('cache-control', 'no-store');
     return decideUnlistedServiceRequest(request.staffActor!, guid(id), body);
+  }
+
+  @Get('acceptance/scoring/:bank')
+  async acceptanceScoring(@Req() request: UiRequest, @Param('bank') bank: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await acceptanceScoringWorkspace(request.staffActor!, bank);
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
+  }
+
+  @Post('acceptance/scoring/:bank/revisions')
+  @HttpCode(200)
+  async acceptanceScoringRevision(@Req() request: UiRequest, @Param('bank') bank: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return createScoringRevision(request.staffActor!, bank, body);
+  }
+
+  @Post('acceptance/scoring/revisions/:id/decision')
+  @HttpCode(200)
+  async acceptanceScoringDecision(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return decideScoringRevision(request.staffActor!, guid(id), body);
   }
 
   @Get('clients/:id/assessment')
