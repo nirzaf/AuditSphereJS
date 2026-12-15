@@ -97,7 +97,7 @@ try {
     assert.deepEqual(migrated.map(m => m.migration_name), ids);
     assert.deepEqual(await snapshot(client), before.rows);
     for (const table of ['AcceptanceQuestionEvidence', 'EngagementActivation', 'EngagementDirectory', 'EngagementDirectoryCategory', 'ClientOffboardingRecord',
-      'ClientLedgerBatch', 'ClientLedgerJournal', 'ClientLedgerLine',
+      'ClientLedgerBatch', 'ClientLedgerJournal', 'ClientLedgerLine', 'ClientLedgerDecision',
       'ClientLedgerChart', 'ClientLedgerAccount', 'ClientLedgerAlias', 'ClientLedgerDimension',
       'ClientReportingPeriod', 'PeriodDataset', 'PeriodDatasetRow', 'PeriodSourceDecision', 'FirmExpense', 'FirmAccount', 'FirmPeriod', 'FirmJournal', 'FirmJournalLine',
       'FirmPosting', 'FirmPostingLine', 'LedgerSourceLink', 'LedgerPostingReceipt', 'PeriodCloseDecision']) {
@@ -141,7 +141,7 @@ try {
     assert.deepEqual(await history(client), before.migrations);
     assert.equal((await client.query(`SELECT to_regclass('"EngagementDirectory"') AS receipt`)).rows[0].receipt, null);
   });
-  console.log(`Verified ${split} -> ${ids.length} migrations, replay, 26 table checks, ledger and validator privileges and isolated restore of two synthetic firms.`);
+  console.log(`Verified ${split} -> ${ids.length} migrations, replay, 27 table checks, ledger and validator privileges and isolated restore of two synthetic firms.`);
 } finally {
   if (dirname(realpathSync(work)) === parent && basename(work).startsWith('upgrade-'))
     rmSync(work, { recursive: true, force: false });

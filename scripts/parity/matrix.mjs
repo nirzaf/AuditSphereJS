@@ -29,7 +29,7 @@ const portalFinance = path => path === '/api/commercial/documents/{documentId}/d
 const clientChart = path => /^\/api\/ui\/accounting\/clients\/\{id\}\/(charts(?:\/|$)|dimensions$)/.test(path);
 const externalLedger = path => /^\/api\/ui\/engagements\/\{id\}\/general-ledger(?:\/(?:preview|import|reconcile|\{batchId\}(?:\/journal)?))?$/.test(path);
 function suite(path) {
-  if (externalLedger(path)) return 'period-intake';
+  if (externalLedger(path) || path === '/api/ui/gl-sources/{id}/acceptance') return 'period-intake';
   if (clientChart(path)) return 'period-intake';
   if (portalFinance(path)) return 'fee-payments';
   if (['/api/ui/datasets/{id}/source', '/api/ui/datasets/{id}/source/export', '/api/ui/datasets/{id}/source/acceptance'].includes(path)) return 'period-intake';
@@ -51,6 +51,7 @@ function suite(path) {
 function evidence(path, method) {
   if (clientChart(path)) return 'Partial - chart publication and dimensions - docs/evidence/C09/handoff.md';
   if (portalFinance(path)) return 'Partial - docs/evidence/T020/handoff.md';
+  if (path === '/api/ui/gl-sources/{id}/acceptance') return 'Partial - external GL decision - docs/evidence/C09/handoff.md';
   if (externalLedger(path)) return 'Partial - external GL import and inspection - docs/evidence/C09/handoff.md';
   if (method === 'POST' && ['/api/ui/clients/{id}/assessment/preview', '/api/ui/clients/{id}/assessment/commands'].includes(path))
     return 'Partial - RV-016 Partner decision - docs/evidence/C06/handoff.md';
@@ -80,7 +81,7 @@ for (const [path, title] of sourceRoutes) {
       : ['app/engagements/:id', 'app/engagements/:id/activation'].includes(path) ? 'Review scripts/parity/activation.live.ts and docs/evidence/C07/handoff.md'
       : path === 'app/clients/:id' ? 'Review scripts/parity/activation.live.ts and docs/evidence/C04/handoff.md'
       : ['app/engagements/:id/tb-intake', 'app/accounting/sources/:id/acceptance',
-        'app/engagements/:id/general-ledger', 'app/engagements/:id/general-ledger/upload'].includes(path) ? 'Review scripts/parity/intake.live.ts'
+        'app/engagements/:id/general-ledger', 'app/engagements/:id/general-ledger/upload', 'app/accounting/gl-sources/:id/acceptance'].includes(path) ? 'Review scripts/parity/intake.live.ts'
       : routes.has(path) ? 'Review rendered workflow' : 'No literal path found',
     path === 'app/engagements/:id/activation' ? 'Live review and recovery - docs/evidence/C07/handoff.md'
       : path === 'app/engagements/:id' ? 'Readiness panel only - docs/evidence/C07/handoff.md'
@@ -89,7 +90,7 @@ for (const [path, title] of sourceRoutes) {
       : path === 'app/engagements/:id/general-ledger' ? 'Filtered drill-down and journal screenshots - docs/evidence/C09/handoff.md'
       : path === 'app/engagements/:id/general-ledger/upload' ? 'Review, seal, replay and preview screenshots - docs/evidence/C09/handoff.md'
       : path === 'app/engagements/:id/tb-intake' ? 'Upload and source review - docs/evidence/C09/handoff.md'
-      : path === 'app/accounting/sources/:id/acceptance' ? 'Receipt only - docs/evidence/C09/handoff.md'
+      : ['app/accounting/sources/:id/acceptance', 'app/accounting/gl-sources/:id/acceptance'].includes(path) ? 'Receipt only - docs/evidence/C09/handoff.md'
       : 'Unverified'].join('\t'));
 }
 const output = 'docs/parity/matrix.tsv';

@@ -367,6 +367,18 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     }
     assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PERIOD_DATASET_VALIDATED' } }), 2);
     assert.deepEqual((await ok(await upload('import', csv, review))).value, observed);
+    const ledgerBatch = await db.clientLedgerBatch.findFirstOrThrow({ where: { engagementId } });
+    const ledgerDecision = `${origin}/api/ui/gl-sources/${ledgerBatch.id}/acceptance`;
+    const inspectGL = (headers = reviewer) => read(ledgerDecision, headers).then(ok);
+    const approveGL = (revision: string, headers = reviewer, extra = {}) =>
+      write(ledgerDecision, { revision, evidenceReference: '  Independent GL workpaper 420  ', ...extra }, headers);
+    assert.equal((await read(ledgerDecision.replace(ledgerBatch.id, randomUUID()))).status, 403);
+    const initialGL = await inspectGL();
+    assert.equal(initialGL.canAccept, true);
+    assert.equal(initialGL.selected, null);
+    assert.equal(initialGL.sourceHash, ledgerBatch.normalizedDatasetDigest);
+    assert.equal((await approveGL(initialGL.revision, reviewer, { evidenceReference: '  ' })).status, 400);
+    assert.equal((await approveGL(initialGL.revision, reviewer, { reviewed: false })).status, 409);
     const eligible = await ok(await readReview());
     assert.equal(eligible.canAccept, true);
     assert.equal(eligible.receipt, null);
@@ -379,6 +391,9 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     // Even if promoted to a reviewer, the original importer cannot approve their own data.
     await db.membership.update({ where: { userId_engagementId: { userId: fixtureUser, engagementId } }, data: { role: 'REVIEWER' } });
     const promoted = await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'FIELDWORK_FINALIZE' } });
+    const importer = await inspectGL(xsrf);
+    assert.match(importer.blocker, /other than the source importer/);
+    assert.equal((await approveGL(importer.revision, xsrf)).status, 403);
     const own = await ok(await readReview(sourceId, xsrf));
     assert.match(own.blocker, /other than the source importer/);
     assert.equal((await accept(own.revision, sourceId, xsrf)).status, 403);
@@ -386,6 +401,8 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     await db.membership.update({ where: { userId_engagementId: { userId: fixtureUser, engagementId } }, data: { role: 'PREPARER' } });
     const hold = await db.engagementHold.create({ data: { id: randomUUID(), engagementId, firmId, clientId,
       kind: 'PROFESSIONAL', reason: 'Test hold', createdAt: new Date() } });
+    assert.equal((await inspectGL()).canAccept, false);
+    assert.equal((await approveGL(initialGL.revision)).status, 409);
     assert.equal((await ok(await readReview())).canAccept, false);
     assert.equal((await accept(eligible.revision)).status, 409);
     await db.engagementHold.update({ where: { id: hold.id }, data: { releasedAt: new Date() } });
@@ -408,6 +425,33 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     assert.equal(await db.auditEvent.count({ where: { action: 'PERIOD_SOURCE_ACCEPTED', engagementId } }), 1);
     await assert.rejects(db.periodSourceDecision.update({ where: { id: accepted }, data: { evidenceReference: 'replace' } }));
     await assert.rejects(db.periodSourceDecision.delete({ where: { id: accepted } }));
+    // The TB approval makes the old GL review stale, but does not select any GL.
+    assert.equal((await approveGL(initialGL.revision)).status, 409);
+    const glReview = await inspectGL();
+    const glReview2 = await inspectGL(otherReviewer);
+    assert.equal(glReview.inputGeneration, initialGL.inputGeneration + 1);
+    assert.equal(glReview.selected, null);
+    assert.notEqual(glReview.revision, glReview2.revision);
+    assert.equal((await approveGL(glReview.revision, otherReviewer)).status, 409);
+    const results = await Promise.all([approveGL(glReview.revision), approveGL(glReview2.revision, otherReviewer)]);
+    assert.deepEqual(results.map(r => r.status).sort(), [200, 400]);
+    const decisionId = (await ok(results.find(r => r.status === 200)!)).value;
+    const glAccepted = await inspectGL();
+    assert.equal(glAccepted.receipt.id, decisionId);
+    assert.equal(glAccepted.receipt.evidenceReference, 'Independent GL workpaper 420');
+    assert.equal(glAccepted.receipt.acceptedByUserId, results[0]?.status === 200 ? reviewerId : secondReviewer);
+    assert.equal(glAccepted.selected.inputGeneration, glReview.inputGeneration + 1);
+    assert.equal(glAccepted.canAccept, false);
+    assert.equal(glAccepted.selected.importBatchId, ledgerBatch.id);
+    assert.equal(glAccepted.selected.trialBalanceDatasetId, null);
+    const inspected = await ok(await read(`${origin}/api/ui/engagements/${engagementId}/general-ledger/${ledgerBatch.id}`));
+    assert.deepEqual(inspected.context.selected, glAccepted.selected);
+    const tbAgain = await ok(await readReview());
+    assert.equal(tbAgain.selected.decisionId, accepted);
+    assert.equal(tbAgain.selected.inputGeneration, glAccepted.inputGeneration);
+    assert.equal(await db.auditEvent.count({ where: { action: 'CLIENT_LEDGER_ACCEPTED', engagementId } }), 1);
+    await assert.rejects(db.clientLedgerDecision.update({ where: { id: decisionId }, data: { evidenceReference: 'changed' } }));
+    await assert.rejects(db.clientLedgerDecision.delete({ where: { id: decisionId } }));
     await db.roleGrant.update({ where: { id: reviewerGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
     const noGrant = await ok(await readReview(second));
     assert.equal(noGrant.canAccept, false);
@@ -436,7 +480,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         // Keep the event loop free to serve the same Nest application to the pinned Playwright CLI.
         await new Promise<void>((done, reject) => {
           const child = spawn(process.execPath, ['scripts/run-node-test-tool.mjs', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
-            env: { ...process.env, INTAKE_FIXTURE_ORIGIN: browser.origin, INTAKE_FIXTURE_ID: engagementId }, stdio: 'inherit',
+            env: { ...process.env, INTAKE_FIXTURE_ORIGIN: browser.origin, INTAKE_FIXTURE_ID: engagementId, INTAKE_ACCEPTED_GL: ledgerBatch.id }, stdio: 'inherit',
           });
           child.once('error', reject);
           child.once('exit', code => code === 0 ? done() : reject(new Error('Intake browser verification failed')));

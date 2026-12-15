@@ -4,6 +4,7 @@ import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { uiDate } from '../../platform/ui-scope.js';
+import { accountingGeneration, selectedLedger } from './period-acceptance.js';
 import { requireIntakeScope, type IntakeScope } from './period-ui.js';
 
 type Query = Record<string, unknown>;
@@ -53,13 +54,17 @@ async function sourceContext(scope: IntakeScope, batchId: string) {
   const batch = await db.clientLedgerBatch.findFirst({ where: { ...scope, id: batchId, importState: 'SEALED' },
     include: { period: { select: { periodCode: true } } } });
   if (!batch) throw denied();
+  const selected = await db.$transaction(async tx => {
+    const { inputGeneration } = await accountingGeneration(tx, scope);
+    return selectedLedger(tx, scope, batch.periodId, inputGeneration);
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   return {
     batchId, clientId: scope.clientId, engagementId: scope.engagementId, periodId: batch.periodId,
     periodCode: batch.period.periodCode, bookId: null, entity: batch.entity, currency: batch.currency,
     importState: batch.importState, rawFileSha256: batch.rawFileSha256, originKind: 'EXTERNAL',
     unavailableMetadata: [], canAnalyzeJournalRisk: false, sourceHash: batch.normalizedDatasetDigest,
     profileVersion: batch.profileVersion, parserVersion: batch.parserVersion,
-    importedByUserId: batch.importedByUserId, importedAt: batch.importedAt.toISOString(), selected: null,
+    importedByUserId: batch.importedByUserId, importedAt: batch.importedAt.toISOString(), selected,
   };
 }
 

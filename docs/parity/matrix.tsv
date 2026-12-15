@@ -659,8 +659,8 @@ HTTP	api/ui/findings	POST	/api/ui/findings/{id}/response		No literal handler fou
 HTTP	api/ui/firm-seal	POST	/api/ui/firm-seal	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/gl-completeness	GET	/api/ui/gl-completeness/{id}		No literal handler found	Unverified
 HTTP	api/ui/gl-completeness	POST	/api/ui/gl-completeness/{id}/review		No literal handler found	Unverified
-HTTP	api/ui/gl-sources	GET	/api/ui/gl-sources/{id}/acceptance		No literal handler found	Unverified
-HTTP	api/ui/gl-sources	POST	/api/ui/gl-sources/{id}/acceptance		No literal handler found	Unverified
+HTTP	api/ui/gl-sources	GET	/api/ui/gl-sources/{id}/acceptance	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - external GL decision - docs/evidence/C09/handoff.md
+HTTP	api/ui/gl-sources	POST	/api/ui/gl-sources/{id}/acceptance	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - external GL decision - docs/evidence/C09/handoff.md
 HTTP	api/ui/gl-sources	GET	/api/ui/gl-sources/{id}/completeness		No literal handler found	Unverified
 HTTP	api/ui/gl-sources	POST	/api/ui/gl-sources/{id}/completeness		No literal handler found	Unverified
 HTTP	api/ui/gl-sources	GET	/api/ui/gl-sources/{id}/completeness/plan		No literal handler found	Unverified
@@ -903,7 +903,7 @@ Angular	Retained native trial balance source	GET	app/accounting/clients/:clientI
 Angular	FX rates & policies	GET	app/accounting/currency-configuration	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Currency remeasurement	GET	app/accounting/remeasurement	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	General ledger completeness	GET	app/accounting/gl-sources/:id/completeness	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	General ledger source acceptance	GET	app/accounting/gl-sources/:id/acceptance	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	General ledger source acceptance	GET	app/accounting/gl-sources/:id/acceptance	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Receipt only - docs/evidence/C09/handoff.md
 Angular	Source acceptance	GET	app/accounting/sources/:id/acceptance	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Receipt only - docs/evidence/C09/handoff.md
 Angular	Prepare journal	GET	app/accounting/sources/:id/journal-draft	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Accounting evidence	GET	app/accounting/evidence	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified

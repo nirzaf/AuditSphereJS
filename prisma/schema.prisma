@@ -307,6 +307,7 @@ model Engagement {
 }
 
 model User {
+  ledgerDecisions ClientLedgerDecision[]
   ledgerImports ClientLedgerBatch[]
   chartsPrepared ClientLedgerChart[] @relation("ClientChartPreparer")
   chartsPublished ClientLedgerChart[] @relation("ClientChartPublisher")
@@ -3662,6 +3663,7 @@ model ClientLedgerDimension {
 
 /// External client GL evidence. Row content is immutable after the single staging-to-sealed transition.
 model ClientLedgerBatch {
+  decision ClientLedgerDecision?
   id                      String   @id @db.Uuid
   firmId                  String   @db.Uuid
   clientId                String   @db.Uuid
@@ -3732,4 +3734,25 @@ model ClientLedgerLine {
 
   @@unique([batchId, stableLineId])
   @@index([batchId, journalId])
+}
+
+/// An immutable acceptance record is independent of the GL import and completeness bridge.
+model ClientLedgerDecision {
+  id                 String   @id @default(uuid()) @db.Uuid
+  firmId             String   @db.Uuid
+  clientId           String   @db.Uuid
+  engagementId       String   @db.Uuid
+  periodId           String   @db.Uuid
+  batchId            String   @unique @db.Uuid
+  sourceIdentityHash String   @db.Char(64)
+  reviewRevision     String   @db.Char(64)
+  evidenceReference  String   @db.VarChar(2000)
+  acceptedByUserId   String   @db.Uuid
+  generation         BigInt
+  createdAt          DateTime @db.Timestamptz(6)
+  batch              ClientLedgerBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  acceptedBy         User @relation(fields: [acceptedByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([firmId, clientId, generation], map: "client_gl_decision_generation")
+  @@index([firmId, clientId, engagementId, periodId, generation], map: "client_gl_selection")
 }

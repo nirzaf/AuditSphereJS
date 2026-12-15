@@ -135,6 +135,17 @@ export class PeriodIntakeController {
     return this.respond(request, reply, () => addClientDimensions(request.staffActor, guid(id), body));
   }
 
+  @Get('gl-sources/:id/acceptance')
+  ledgerDecision(@Req() request: Request, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => readAcceptance(request.staffActor, guid(id), 'GL'));
+  }
+
+  @Post('gl-sources/:id/acceptance')
+  @HttpCode(200)
+  acceptLedger(@Req() request: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => acceptPeriodSource(request.staffActor, guid(id), body, 'GL'));
+  }
+
   @Get('datasets/:id/source/acceptance')
   reviewSource(@Req() request: Request, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => readAcceptance(request.staffActor, guid(id)));

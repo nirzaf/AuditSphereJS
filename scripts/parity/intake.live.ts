@@ -159,5 +159,16 @@ test('Compare intake and recover a reviewed import in both Angular builds', asyn
     await expect(detail).toContainText('Debit 4.000001');
   }
   await compareLedger('Journal detail', 'gl-journal');
+  const acceptedBatch = process.env['INTAKE_ACCEPTED_GL'];
+  expect(acceptedBatch).toMatch(/^[0-9a-f-]{36}$/i);
+  for (const { page } of pages) {
+    await page.goto(`${origin}/ui/app/accounting/gl-sources/${acceptedBatch}/acceptance`);
+    const receipt = page.getByRole('region', { name: 'Retained acceptance decision' });
+    await expect(receipt).toContainText('Independent GL workpaper 420');
+    await expect(receipt).toContainText('This is the currently selected source.');
+    await expect(page.getByLabel('Acceptance evidence reference')).toHaveCount(0);
+    await page.evaluate(() => document.fonts.ready.then(() => true));
+  }
+  await compareLedger('Retained acceptance decision', 'gl-decision');
   await context.close();
 });

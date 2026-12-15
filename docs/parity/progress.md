@@ -218,3 +218,8 @@ The [CRM check](../evidence/T053/handoff.md) exercises engagement and firm grant
 
 - [Chart publication](https://github.com/nirzaf/AuditSphereJS/actions/runs/49528532093) passed all ten hosted jobs including asset publication at `3c63b29`.
 - [C09 evidence](../evidence/C09/handoff.md) adds six HTTP scenarios and two Angular journeys. The matrix lists 194 candidate handlers across 970 tracked HTTP and Angular entries. Two Angular builds compared equal at both tested widths for the external GL preview and individual journal. The retained batch remains separate from any reviewer decision or conclusion on completeness.
+
+## 2026-12-15 · External GL decisions and publication recovery
+
+- [Run 49531004249](https://github.com/nirzaf/AuditSphereJS/actions/runs/49531004249) for `ac73e15` passed the nine verification jobs. GitHub returned HTTP 500 during publication. A publisher-only rerun succeeded and the resulting tag and both asset digests were checked. [Recovery notes](../runbooks/github-actions.md) cover the bounded retry in `096f164`.
+- [C09](../evidence/C09/handoff.md) now covers independent external GL acceptance, receipt immutability, separate TB and GL selections and cross-source stale decisions. The matrix lists 196 candidate HTTP handlers. The GL receipt matched in two Angular builds at both widths. Period books and opening evidence remain prerequisites for completeness work.
