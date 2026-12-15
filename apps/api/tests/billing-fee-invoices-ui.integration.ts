@@ -361,6 +361,57 @@ test('finance issues, reviews, posts and sends the advance invoice of an accepte
     const note = await db.billingCreditNote.findUniqueOrThrow({ where: { id: creditId } });
     assert.deepEqual([note.noteNumber, note.amount.toFixed(2), note.status, note.currency], ['CN-001', '10.00', 'ISSUED', 'QAR']);
 
+    // A finance manager asks to unapply part of the allocation, and a different finance reviewer decides it.
+    const reversals = `finance/allocations/${allocated.allocationId}/reversals`;
+    const reversalBody = (body: Record<string, unknown> = {}) => ({ amount: '15', reference: 'Bank recall 0042', reason: 'Payment recalled by the bank', expectedRevision: 0, reviewed: true, ...body });
+    for (const invalid of [{ amount: 'fifteen' }, { amount: 15 }, { amount: '0' }, { amount: '-1' }, { amount: '1.0000001' }, { reference: ' ' }, { reference: 'x'.repeat(201) },
+      { reference: 'https://bank.example/recall' }, { reference: '/recalls/42' }, { reference: 'Recall?42' }, { reference: 'Recall#42' }, { reason: '' }, { reason: 'x'.repeat(1001) },
+      { reviewed: false }, { expectedRevision: -1 }, { expectedRevision: 1.5 }, { expectedRevision: 'one' }])
+      await failure(await post(reversals, reversalBody(invalid)), 400, 'billing.reversal-invalid');
+    await failure(await post(reversals, reversalBody(), false), 403, 'csrf.invalid');
+    assert.equal((await post('finance/allocations/nope/reversals', reversalBody())).status, 404);
+    await failure(await post(`finance/allocations/${randomUUID()}/reversals`, reversalBody()), 403, 'scope.denied');
+    await assert.rejects(server.requestAllocationReversal(actor(checker), allocated.allocationId, reversalBody()), refused('scope.denied'));
+    await failure(await post(reversals, reversalBody({ amount: '40.000001' })), 400, 'billing.reversal-over-allocation');
+    await failure(await post(reversals, reversalBody({ expectedRevision: 1 })), 409, 'revision.stale');
+    const { value: firstReversal } = await ok(await post(reversals, reversalBody()));
+    assert.deepEqual(await ok(await post(reversals, reversalBody())), { value: firstReversal });
+    await failure(await post(reversals, reversalBody({ amount: '5' })), 400, 'gate.blocked');
+    const pendingReversal = await db.billingReceiptAllocationReversal.findUniqueOrThrow({ where: { id: firstReversal } });
+    assert.deepEqual([pendingReversal.revision, pendingReversal.amount.toFixed(2), pendingReversal.status, pendingReversal.submittedByUserId], [1n, '15.00', 'PENDING_REVIEW', fixtureUser]);
+    // A pending reversal changes no balance.
+    view = await workspace();
+    assert.equal(advanceItem().allocated, '40.000000');
+
+    const reviews = (id: string) => `finance/allocation-reversals/${id}/review`;
+    const decision = { approve: true, reason: 'Bank recall confirmed', reviewed: true };
+    for (const invalid of [{ reason: ' ' }, { reason: 'x'.repeat(1001) }, { reviewed: false }])
+      await failure(await post(reviews(firstReversal), { ...decision, ...invalid }), 400, 'billing.reversal-invalid');
+    assert.equal((await post(reviews('nope'), decision)).status, 404);
+    await failure(await post(reviews(randomUUID()), decision), 403, 'scope.denied');
+    // The requester cannot decide their own reversal, and a manager without the reviewer grant cannot decide it at all.
+    await failure(await post(reviews(firstReversal), decision), 400, 'gate.blocked');
+    await assert.rejects(server.reviewAllocationReversal(actor(colleague), firstReversal, decision), refused('scope.denied'));
+    await server.reviewAllocationReversal(actor(checker), firstReversal, decision);
+    await server.reviewAllocationReversal(actor(checker), firstReversal, decision);
+    await assert.rejects(server.reviewAllocationReversal(actor(checker), firstReversal, { ...decision, approve: false }), refused('gate.blocked'));
+    const approvedReversal = await db.billingReceiptAllocationReversal.findUniqueOrThrow({ where: { id: firstReversal } });
+    assert.deepEqual([approvedReversal.status, approvedReversal.reviewedByUserId, approvedReversal.reviewReason], ['APPROVED', checker, 'Bank recall confirmed']);
+    view = await workspace();
+    assert.deepEqual([advanceItem().allocated, advanceItem().outstanding],
+      ['25.000000', advanceMilestone.amount.minus(25).toFixed(6)]);
+
+    // The next request names the new revision; a rejected request leaves the balance as it was.
+    await failure(await post(reversals, reversalBody({ amount: '25.000001', expectedRevision: 1 })), 400, 'billing.reversal-over-allocation');
+    await failure(await post(reversals, reversalBody({ amount: '5' })), 409, 'revision.stale');
+    const { value: secondReversal } = await ok(await post(reversals, reversalBody({ amount: '5', expectedRevision: 1 })));
+    await server.reviewAllocationReversal(actor(checker), secondReversal, { approve: false, reason: 'Recall withdrawn', reviewed: true });
+    assert.equal((await db.billingReceiptAllocationReversal.findUniqueOrThrow({ where: { id: secondReversal } })).status, 'REJECTED');
+    view = await workspace();
+    assert.equal(advanceItem().allocated, '25.000000');
+    await assert.rejects(db.billingReceiptAllocationReversal.update({ where: { id: firstReversal }, data: { amount: '1' } }));
+    await assert.rejects(db.billingReceiptAllocationReversal.deleteMany({ where: { id: secondReversal } }));
+
     // The billing record is protected history.
     await assert.rejects(db.billingInvoice.update({ where: { id: invoiceId }, data: { status: 'DRAFT' } }));
     await assert.rejects(db.billingInvoice.update({ where: { id: invoiceId }, data: { total: '1' } }));

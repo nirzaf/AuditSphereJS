@@ -7,6 +7,7 @@ import {
   approveFinanceProfile, approveInvoice, BillingRefusal, createFinanceProfileDraft, postInvoice, readFinanceProfile, sendInvoice, submitInvoice,
 } from './billing.js';
 import { allocateReceipt, billingCommandReceipt, issueCreditNote, recordReceipt } from './billing-commands.js';
+import { requestAllocationReversal, reviewAllocationReversal } from './allocation-reversals.js';
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The source routes declare {id:guid}; any other segment matches no route. */
@@ -140,6 +141,24 @@ export class FinanceUiController {
     const actor = actorOf(request);
     const invoiceId = guid(id);
     return command(() => issueCreditNote(actor, invoiceId, body));
+  }
+
+  @Post('finance/allocations/:id/reversals')
+  @HttpCode(200)
+  async allocationReversal(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    const allocationId = guid(id);
+    return command(() => requestAllocationReversal(actor, allocationId, body));
+  }
+
+  @Post('finance/allocation-reversals/:id/review')
+  @HttpCode(200)
+  async allocationReversalReview(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    const reversalId = guid(id);
+    return command(async () => { await reviewAllocationReversal(actor, reversalId, body); return true; });
   }
 
   @Get('finance/commands/receipts/:requestId')
