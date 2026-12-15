@@ -125,6 +125,7 @@ try {
   await client.query('GRANT SELECT, INSERT ON "Opportunity" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "ClientAcceptanceResponse", "ClientAcceptanceDecision", "AssessmentCommandReceipt", "AcceptanceScoringRuleSetRevision", "AcceptanceScoringRuleSetDecision", "ClientWorkspace" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT, UPDATE ON "ClientAcceptanceClearance" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT, UPDATE ("status", "approvedByUserId", "approvedAt", "approvalReason") ON "FirmPricingPolicy" TO auditsphere_api');
   await client.query('GRANT UPDATE ("name", "email", "contactRole", "phone", "title", "signatoryAuthority", "approvedScope", "validFrom", "validTo", "isActive") ON "ClientContact" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "ClientMaintenanceReceipt" TO auditsphere_api');
   let environment = readFileSync('.env', 'utf8');

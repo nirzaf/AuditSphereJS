@@ -26,6 +26,7 @@ model Firm {
   documentTemplates             DocumentTemplate[]
   approvedDocumentAssets        FirmApprovedAsset[]
   acceptanceScoringRevisions AcceptanceScoringRuleSetRevision[]
+  pricingPolicies FirmPricingPolicy[]
 }
 
 /// Client belongs to exactly one firm. Ids are only unique inside their firm so child
@@ -268,6 +269,8 @@ model User {
   assessmentCommandReceipts    AssessmentCommandReceipt[]         @relation("AssessmentCommandReceiptActor")
   acceptanceScoringRevisions   AcceptanceScoringRuleSetRevision[] @relation("AcceptanceScoringRevisionAuthor")
   acceptanceScoringDecisions   AcceptanceScoringRuleSetDecision[] @relation("AcceptanceScoringDecisionMaker")
+  pricingPoliciesAuthored      FirmPricingPolicy[]                @relation("FirmPricingPolicyAuthor")
+  pricingPoliciesApproved      FirmPricingPolicy[]                @relation("FirmPricingPolicyApprover")
 
   @@unique([tenantId, entraObjectId])
 }
@@ -2270,4 +2273,29 @@ model ClientWorkspace {
   acceptanceDecision   ClientAcceptanceDecision @relation(fields: [firmId, acceptanceDecisionId], references: [firmId, id], onDelete: Restrict, map: "ClientWorkspace_decision_fkey")
 
   @@unique([firmId, clientId, purpose], map: "ClientWorkspace_purpose_key")
+}
+
+/// Source FirmPricingPolicy: a firm's versioned pricing basis and limits per currency, authored and
+/// independently approved by rule administrators (docs/parity D-P10).
+model FirmPricingPolicy {
+  id                 String    @id @db.Uuid
+  firmId             String    @db.Uuid
+  version            BigInt
+  currency           String    @db.Char(3)
+  minimumFee         Decimal?  @db.Decimal(18, 2)
+  maximumFee         Decimal?  @db.Decimal(18, 2)
+  maxDiscountPercent Decimal?  @db.Decimal(9, 4)
+  validityDays       Int
+  status             String    @default("DRAFT") @db.VarChar(20)
+  createdByUserId    String    @db.Uuid
+  createdAt          DateTime  @db.Timestamptz(6)
+  approvedByUserId   String?   @db.Uuid
+  approvedAt         DateTime? @db.Timestamptz(6)
+  approvalReason     String?   @db.VarChar(1000)
+  firm               Firm      @relation(fields: [firmId], references: [id], onDelete: Restrict, map: "FirmPricingPolicy_firm_fkey")
+  createdBy          User      @relation("FirmPricingPolicyAuthor", fields: [createdByUserId], references: [id], onDelete: Restrict, map: "FirmPricingPolicy_createdBy_fkey")
+  approvedBy         User?     @relation("FirmPricingPolicyApprover", fields: [approvedByUserId], references: [id], onDelete: Restrict, map: "FirmPricingPolicy_approvedBy_fkey")
+
+  @@unique([firmId, id], map: "FirmPricingPolicy_firmId_id_key")
+  @@unique([firmId, currency, version], map: "FirmPricingPolicy_version_key")
 }

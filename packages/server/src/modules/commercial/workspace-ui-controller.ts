@@ -17,6 +17,7 @@ import {
 import { createOpportunity, leadWorkspace } from './opportunities-ui.js';
 import { clientAcceptanceWorkspace, recordClientAcceptanceDecision, recordClientAcceptanceAnswer, recordClientAcceptanceReview, requestClientAcceptanceReview, startClientAcceptanceContinuance } from './client-acceptance-ui.js';
 import { acceptanceScoringWorkspace, createScoringRevision, decideScoringRevision } from './acceptance-scoring-ui.js';
+import { approvePricingPolicy, pricingPolicyWorkspace, savePricingPolicy, submitPricingPolicy } from './pricing-policy-ui.js';
 import { clientAssessmentWorkspace, executeAssessmentCommand, lookupAssessmentReceipt, previewAssessmentCommand, resolveAssessmentRoute } from './client-assessment-ui.js';
 import { decideUnlistedServiceRequest, submitUnlistedServiceRequest } from './unlisted-service-requests-ui.js';
 import { createPracticeLead, practiceLeads, qualifyPracticeLead } from './leads-ui.js';
@@ -319,6 +320,33 @@ export class WorkspaceUiController {
   async acceptanceScoringDecision(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
     reply.header('cache-control', 'no-store');
     return decideScoringRevision(request.staffActor!, guid(id), body);
+  }
+
+  @Get('commercial-settings/pricing-policy')
+  async pricingPolicies(@Req() request: UiRequest, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await pricingPolicyWorkspace(request.staffActor!);
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
+  }
+
+  @Post('commercial-settings/pricing-policy')
+  @HttpCode(200)
+  async savePricingPolicy(@Req() request: UiRequest, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return savePricingPolicy(request.staffActor!, body);
+  }
+
+  @Post('commercial-settings/pricing-policy/:id/submit')
+  @HttpCode(204)
+  async submitPricingPolicy(@Req() request: UiRequest, @Param('id') id: string): Promise<void> {
+    await submitPricingPolicy(request.staffActor!, guid(id));
+  }
+
+  @Post('commercial-settings/pricing-policy/:id/approve')
+  @HttpCode(204)
+  async approvePricingPolicy(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown): Promise<void> {
+    await approvePricingPolicy(request.staffActor!, guid(id), body);
   }
 
   @Get('clients/:id/assessment')
