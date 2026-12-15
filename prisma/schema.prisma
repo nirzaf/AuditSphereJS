@@ -4530,6 +4530,8 @@ model RetainedPbcRequest {
 }
 
 model RetainedReconciliation {
+  preparation RetainedReconciliationPreparation?
+  @@unique([firmId, id])
   items RetainedReconciliationItem[]
   id String @id @db.Uuid
   firmId String @db.Uuid
@@ -4600,4 +4602,20 @@ model RetainedReconciliationItem {
   linkedJournalRevision BigInt?
   reconciliation RetainedReconciliation @relation(fields: [reconciliationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   @@index([reconciliationId, id])
+}
+
+/// Legacy preparation receipt, retained for actor-scoped recovery only.
+model RetainedReconciliationPreparation {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  reconciliationId String @db.Uuid
+  actorId String @db.Uuid
+  requestId String @db.Uuid
+  requestHash String @db.Char(64)
+  reason String @db.VarChar(4000)
+  evidenceReference String @db.VarChar(2000)
+  createdAt DateTime @db.Timestamptz(6)
+  reconciliation RetainedReconciliation @relation(fields: [firmId, reconciliationId], references: [firmId, id], onDelete: Restrict, onUpdate: NoAction)
+  @@unique([firmId, reconciliationId])
+  @@unique([firmId, actorId, requestId])
 }

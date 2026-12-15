@@ -1307,12 +1307,55 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
           const reconciliationId = randomUUID();
           const retained = { ...scope, ...totals, id: reconciliationId, periodId,
             area: 'BANK', trialBalanceDatasetId: sourceId, accountSelection: '001', asOfDate: end,
-            agingBasis: 'POSTING', agingBucketRuleVersion: '1', status: 'DRAFT', revision: 1n };
+            agingBasis: 'POSTING', agingBucketRuleVersion: '1', status: 'UNRECONCILED', revision: 1n };
           await db.retainedReconciliation.create({ data: retained });
           const ids = [randomUUID(), randomUUID()].sort();
           await db.retainedReconciliationProof.createMany({ data: ids.map(id => ({ ...totals, id, reconciliationId,
             formulaVersion: 'Cash tie-out v1', itemsSignedTotal: '-0.000001', residual: '0', isReconciled: true,
             itemCount: 1, itemManifestDigest: 'e'.repeat(64) })) });
+          const prep = packageServer.origin + '/api/ui/engagements/' + engagementId + '/reconciliation-preparation';
+          const context = await ok(await read(prep));
+          assert.equal((await read(prep.replace(engagementId, other))).status, 403);
+          const tbOption = context.sources.find((s: { id: string }) => s.id === sourceId);
+          assert.equal(tbOption.kind, 'TRIAL_BALANCE');
+          assert.equal(tbOption.rowCount, new Set((await db.periodDatasetRow.findMany({
+            where: { datasetId: sourceId }, select: { accountCode: true } })).map(r => r.accountCode)).size);
+          const glOption = context.sources.find((s: { id: string }) => s.id === ledgerBatch.id);
+          assert.equal(glOption.rowCount, ledgerBatch.rowCount);
+          const stateUrl = prep + '/state?sourceKind=TRIAL_BALANCE&sourceId=' + sourceId;
+          const selected = await ok(await read(stateUrl));
+          assert.equal(selected.canPrepare, false);
+          assert.equal(selected.sourceHash, tbOption.sourceHash);
+          assert.match(selected.blockers.at(-1), /cannot reconcile itself/);
+          assert.notEqual((await ok(await read(stateUrl, reviewer))).reviewBasis, selected.reviewBasis);
+          assert.equal((await read(stateUrl.replace('TRIAL_BALANCE', 'GENERAL_LEDGER'))).status, 403);
+          const glState = await ok(await read(prep + '/state?sourceKind=GENERAL_LEDGER&sourceId=' + ledgerBatch.id));
+          assert.equal(glState.sourceHash, glOption.sourceHash);
+          assert.equal(glState.canPrepare, false);
+          const intent = { requestId: randomUUID(), reviewBasis: selected.reviewBasis, reason: 'Compare balances',
+            evidenceReference: 'Control', fields: { sourceId, sourceKind: 'TRIAL_BALANCE', periodId, bookId: tbOption.bookId,
+              area: 'BANK', accountCodes: ['001'], asOfDate: '2025-12-31' } };
+          for (const path of [prep + '/preview', prep]) {
+            const response = await write(path, intent);
+            assert.equal(response.status, 400);
+            assert.equal((await response.json()).code, 'gate.blocked');
+          }
+          assert.equal((await (await write(prep, { ...intent, reviewed: false })).json()).code, 'accounting.reconciliation-rejected');
+          const duplicate = { ...intent, fields: { ...intent.fields, accountCodes: ['001', ' 001'] } };
+          assert.equal((await (await write(prep + '/preview', duplicate)).json()).code, 'accounting.reconciliation-rejected');
+          assert.equal(await db.retainedReconciliationPreparation.count(), 0);
+          const requestHash = 'b'.repeat(64);
+          const lookup = prep + '/receipts/' + intent.requestId + '?requestHash=' + requestHash;
+          assert.deepEqual(await ok(await read(lookup)), { found: false, receipt: null });
+          await db.retainedReconciliationPreparation.create({ data: { id: randomUUID(), firmId, reconciliationId,
+            requestId: intent.requestId, requestHash, actorId: fixtureUser, reason: 'Historical tie out',
+            evidenceReference: 'Statement', createdAt } });
+          const recovery = await ok(await read(lookup));
+          assert.equal(recovery.receipt.result.reconciliationId, reconciliationId);
+          assert.equal(recovery.receipt.result.sourceTotal, '100.000001');
+          assert.equal(recovery.receipt.result.status, 'UNRECONCILED');
+          assert.deepEqual(await ok(await read(lookup, reviewer)), { found: false, receipt: null });
+          assert.equal((await read(lookup.replace(requestHash, 'c'.repeat(64)))).status, 409);
           const inspection = packageServer.origin + '/api/ui/accounting/reconciliations/';
           const url = inspection + reconciliationId;
           const itemIds = Array.from({ length: 26 }, () => randomUUID()).sort();

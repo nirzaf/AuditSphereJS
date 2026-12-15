@@ -108,10 +108,11 @@ export function specialistFacts(row: RetainedProfile & Pick<SpecialistSchedule, 
   return { amounts, details, assumptionsDigest: f.assumptionsHash, blockers };
 }
 
-export async function authorizeEvidence(actor: Actor, engagementId: string, clientId: string) {
+export async function authorizeEvidence(actor: Actor, engagementId: string, clientId?: string) {
+  if (!actor.staff) throw denied();
   await requireStaffSession(db, actor);
   const scope = await requireIntakeScope(db, actor, engagementId, false);
-  if (scope.clientId !== clientId || !(await hasCapability(db, actor.userId, 'ADJUSTMENT_MANAGE', scope) ||
+  if ((clientId !== undefined && scope.clientId !== clientId) || !(await hasCapability(db, actor.userId, 'ADJUSTMENT_MANAGE', scope) ||
     await hasCapability(db, actor.userId, 'ADJUSTMENT_POST', scope))) throw denied();
   return scope;
 }

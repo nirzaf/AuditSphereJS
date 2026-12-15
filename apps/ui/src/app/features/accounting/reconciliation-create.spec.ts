@@ -20,7 +20,9 @@ const context = {
   engagementId, clientId, clientName: 'Synthetic client', engagementName: 'Synthetic audit',
   periods: [{ id: periodId, code: 'FY26', startDate: '2026-01-01', endDate: '2026-12-31',
     currency: 'QAR', basis: 'IFRS', status: 'ACTIVE', revision: 1 }],
-  sources: [{ id: sourceId, kind: 'TRIAL_BALANCE', periodId, periodCode: 'FY26', bookId: null,
+  sources: [{ id: '66666666-6666-4666-8666-666666666666', kind: 'GENERAL_LEDGER', periodId, periodCode: 'FY26',
+    bookId: null, currency: 'QAR', basis: 'IFRS', rowCount: 2, sourceHash, importedAt: '2026-10-05T00:00:00Z' },
+    { id: sourceId, kind: 'TRIAL_BALANCE', periodId, periodCode: 'FY26', bookId: null,
     currency: 'QAR', basis: 'IFRS', rowCount: 1, sourceHash, importedAt: '2026-10-04T00:00:00Z' }],
 };
 const state = {
@@ -62,6 +64,8 @@ describe('native generic reconciliation preparation', () => {
     TestBed.tick();
     fixture.detectChanges();
 
+    const picker: HTMLSelectElement = fixture.nativeElement.querySelector('#source');
+    expect(picker.value).toBe('TRIAL_BALANCE:' + sourceId);
     const component = fixture.componentInstance;
     expect(component.state.data()?.canPrepare).toBe(false);
     expect(component.valid()).toBe(false);

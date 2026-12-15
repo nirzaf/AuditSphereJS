@@ -7,9 +7,9 @@
 @if(context.data();as c){
   <section class="panel"><h2>{{c.clientName}} · {{c.engagementName}}</h2>
     @if(!c.sources.length){<p>No accepted, sealed trial balance or sealed general ledger is available in this engagement.</p>}
-    @else{<label for="source">Accepted source</label><select id="source" [value]="selected()?.kind+':'+selected()?.id" [disabled]="busy()||uncertain()"
+    @else{<label for="source">Accepted source</label><select id="source" [disabled]="busy()||uncertain()"
         (change)="selectSource(c.sources.find(x=>$any($event.target).value===x.kind+':'+x.id)??null)">
-      @for(s of c.sources;track s.kind+':'+s.id){<option [value]="s.kind+':'+s.id">{{s.kind==='TRIAL_BALANCE'?'Trial balance':'General ledger'}} · {{s.periodCode}} · {{s.currency}} · {{s.rowCount}} accounts/rows · {{s.importedAt}}</option>}
+      @for(s of c.sources;track s.kind+':'+s.id){<option [value]="s.kind+':'+s.id" [selected]="s.kind === selected()?.kind && s.id === selected()?.id">{{s.kind==='TRIAL_BALANCE'?'Trial balance':'General ledger'}} · {{s.periodCode}} · {{s.currency}} · {{s.rowCount}} accounts/rows · {{s.importedAt}}</option>}
     </select>}
   </section>
   <audit-state [loading]="state.loading()" [error]="state.error()" label="selected reconciliation source" />

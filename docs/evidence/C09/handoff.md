@@ -178,3 +178,14 @@ Compared ReconciliationWorkspaceQuery and ComputeReconciliationItemManifestDiges
 - Byte-compared tracked snapshot verify:affected passed both Angular builds and 293 Bun tests. Lint, contracts:check and bun scripts/verify-ci-workflow.ts passed. The existing untracked .agents/ was left outside that snapshot.
 
 Synthetic retained data only. Cross-runtime digest interchange, real data migration, live reconciliation preparation and subsequent valuation are open. The period page preserves decimal Int64 strings. The detail decoder requires safe numeric integers, so oversized revisions are refused.
+
+### 2026-12-15 · Generic reconciliation preparation
+
+Compared ReconciliationPreparationWorkspace and AccountingPreparationAuthorization at cc146bdf4ff9c03e74a6d7a5c76453063ddd6092 with target d8b98e3bb5e68f56d80917c8dd6ac633835c80da. Added five UI routes for source selection, state, preview, save and historical receipt recovery. The source unconditionally refuses both generic commands without a distinct independently evidenced control. No reconciliation or receipt is written by these commands. Migration 202612150048 adds read-only historical receipts.
+
+- Initial context requests failed because the ledger query selected createdAt. Switching UUID parameter binding alone did not resolve it. Corrected to importedAt and narrowed the optional trial balance hash fallback. Removed the temporary compiled diagnostic.
+- The unchanged reference rendered a general ledger while showing the deep-linked trial balance details. The two-option Angular regression failed before the selection fix and passed afterward with bun --bun run test:ui --include='**/reconciliation-create.spec.ts'. The browser explicitly selects the requested trial balance on the reference. The target must display it on arrival. Both then select the ledger.
+- RUN_INTAKE_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts passed in 73.58 s. Verified distinct account counts, ledger row count, actor-specific basis, inaccessible scope, mismatched kind, missing assent, duplicate accounts, blocked preview and save, absent receipt, historical actor-only receipt and conflicting hash. Four browser journeys passed. Current source and period matched at 390 and 1440 px with the same NestJS service.
+- bun scripts/parity/rehearse-upgrade.ts passed 108 to 139 migrations, replay, read-only privileges and isolated restore. A byte-compared tracked snapshot passed verify:affected including 293 Bun tests, both Angular builds, lint, contracts:check and bun scripts/verify-ci-workflow.ts. Existing untracked .agents/ remained outside this snapshot.
+
+Historical receipts use synthetic owner-loaded records. Actual migration, independently controlled native AR/AP and bank preparation and valuation remain open. No public OpenAPI change.

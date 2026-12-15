@@ -131,3 +131,7 @@ The [C09 evidence](../C09/handoff.md) records the two responsive workflow handof
 ### 2026-12-15 · Reconciliation detail
 
 [C09 evidence](../C09/handoff.md) covers item pagination, proof blockers, inspection bounds, read-only role checks and restoration. No approval, data conversion or deployment.
+
+### 2026-12-15 · Reconciliation source picker
+
+[C09 evidence](../C09/handoff.md) records the reproduced reference dropdown defect, tested target correction, generic preparation safeguards and historical lookup. No deployment or external acceptance.

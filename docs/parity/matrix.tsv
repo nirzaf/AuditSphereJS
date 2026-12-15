@@ -572,11 +572,11 @@ HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/pbc		No literal handler fou
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/pbc		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/planning		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/progress		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/reconciliation-preparation		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/reconciliation-preparation		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/reconciliation-preparation/preview		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/reconciliation-preparation/receipts/{requestId}		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/reconciliation-preparation/state		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/reconciliation-preparation	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - reporting books and scoped evidence - docs/evidence/C09/handoff.md
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/reconciliation-preparation	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - reporting books and scoped evidence - docs/evidence/C09/handoff.md
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/reconciliation-preparation/preview	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - reporting books and scoped evidence - docs/evidence/C09/handoff.md
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/reconciliation-preparation/receipts/{requestId}	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - reporting books and scoped evidence - docs/evidence/C09/handoff.md
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/reconciliation-preparation/state	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - reporting books and scoped evidence - docs/evidence/C09/handoff.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/specialist-preparation	modules/fieldwork/period-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/specialist-preparation	modules/fieldwork/period-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/specialist-preparation/preview	modules/fieldwork/period-ui-controller.ts	Review behavior	Unverified

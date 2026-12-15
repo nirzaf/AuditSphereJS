@@ -14,6 +14,7 @@ import { maxLedgerBytes } from './ledger-csv.js';
 import { ledgerCatalogue, ledgerSource, ledgerJournal } from './ledger-source.js';
 import { readAcceptance, acceptPeriodSource } from './period-acceptance.js';
 import { approveMappingVersion, mappingRecords, mappingWorkbench, approveMapping, createPeriodMapping, mappingEditor, mappingMemory, mappingReceipt, previewMapping, readMappingApproval, submitMapping } from './period-mapping.js';
+import { reconciliationContext, reconciliationState, reconciliationLookup, prepareReconciliation } from './reconciliation-preparation.js';
 import { inspectReconciliation } from './reconciliation-inspection.js';
 import { inspectSpecialist } from './specialist-inspection.js';
 import { specialistContext, specialistState, specialistLookup, prepareSpecialist } from './specialist-preparation.js';
@@ -207,6 +208,35 @@ export class PeriodIntakeController {
   inspectSpecialist(@Req() req: Request, @Param('id') id: string, @Query('page') page: string,
     @Res({ passthrough: true }) reply: Reply) {
     return this.respond(req, reply, () => inspectSpecialist(req.staffActor, guid(id), page));
+  }
+
+  @Get('engagements/:id/reconciliation-preparation')
+  reconciliationContext(@Req() req: Request, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => reconciliationContext(req.staffActor, guid(id)));
+  }
+
+  @Get('engagements/:id/reconciliation-preparation/state')
+  reconciliationState(@Req() req: Request, @Param('id') id: string, @Query('sourceId') source: string,
+    @Query('sourceKind') kind: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => reconciliationState(req.staffActor, guid(id), source, kind));
+  }
+
+  @Post('engagements/:id/reconciliation-preparation/preview')
+  @HttpCode(200)
+  previewReconciliation(@Req() req: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => prepareReconciliation(req.staffActor, guid(id), body, false));
+  }
+
+  @Post('engagements/:id/reconciliation-preparation')
+  @HttpCode(200)
+  saveReconciliation(@Req() req: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => prepareReconciliation(req.staffActor, guid(id), body, true));
+  }
+
+  @Get('engagements/:id/reconciliation-preparation/receipts/:requestId')
+  lookupReconciliation(@Req() req: Request, @Param('id') id: string, @Param('requestId') request: string,
+    @Query('requestHash') hash: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => reconciliationLookup(req.staffActor, guid(id), guid(request), hash));
   }
 
   @Get('engagements/:id/specialist-preparation')

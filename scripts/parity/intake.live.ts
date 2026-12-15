@@ -761,5 +761,22 @@ test('Compare specialist calculations and recover a lost schedule receipt', asyn
     }
     await compare('Evidence reuse blocked', 'reconciliation-blockers', true);
     await compare('Latest retained item proof', 'reconciliation-proof', true);
+    for (const { page } of pages) {
+      const tb = process.env['INTAKE_ACCEPTED_TB'], gl = process.env['INTAKE_ACCEPTED_GL'];
+      await page.goto(origin + '/ui/app/engagements/' + engagement + '/reconciliation/new?sourceKind=TRIAL_BALANCE&sourceId=' + tb);
+      const select = page.getByRole('combobox', { name: 'Accepted source' });
+      await expect(page.getByText('TRIAL_BALANCE', { exact: true })).toBeVisible();
+      // cc146bdf displays the first ledger despite loading the requested trial balance.
+      if (page === target) await expect(select).toHaveValue('TRIAL_BALANCE:' + tb);
+      else await select.selectOption('TRIAL_BALANCE:' + tb);
+      await expect(page.getByText(/a selected TB or GL source cannot reconcile itself/)).toBeVisible();
+      await select.selectOption('GENERAL_LEDGER:' + gl);
+      await expect(select).toHaveValue('GENERAL_LEDGER:' + gl);
+      await expect(page.getByText('GENERAL_LEDGER', { exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Exact reconciliation inputs' })).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: 'Preparation blocked' })).toBeVisible();
+      await page.mouse.move(0, 0);
+    }
+    await compare('Current source and period', 'reconciliation-preparation', true);
   } finally { await context.close(); }
 });

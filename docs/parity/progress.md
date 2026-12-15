@@ -336,3 +336,7 @@ On 8ebb9dd, added the period evidence index and three missing read routes. The m
 ## 2026-12-15 · C09 reconciliation detail
 
 On 14fc627, linked retained period evidence to scoped reconciliation inspection. [C09 evidence](../evidence/C09/handoff.md) records both source types, population limits, browser comparisons and remaining workflow gaps. Matrix inventory is 286 HTTP candidates across 970 rows.
+
+## 2026-12-15 · C09 generic reconciliation preparation
+
+On d8b98e3, implemented source selection, mandatory independent-control refusal and actor-specific historical lookup. The matrix lists 291 HTTP candidates across 970 rows. [C09 evidence](../evidence/C09/handoff.md) records the reference selection defect and separate native workflow gaps.

@@ -117,7 +117,7 @@ try {
       has_column_privilege('auditsphere_api','"ClientLedgerChart"','publicationDigest','UPDATE') AS publish,
       has_column_privilege('auditsphere_api','"ClientLedgerChart"','sourceScope','UPDATE') AS edit`);
     assert.deepEqual(charts.rows[0], { publish: true, edit: false });
-    for (const table of ['RetainedPeriodTask', 'RetainedPbcRequest', 'RetainedReconciliation', 'RetainedReconciliationProof', 'RetainedReconciliationItem']) {
+    for (const table of ['RetainedPeriodTask', 'RetainedPbcRequest', 'RetainedReconciliation', 'RetainedReconciliationProof', 'RetainedReconciliationItem', 'RetainedReconciliationPreparation']) {
       const access = await client.query(`SELECT
         has_table_privilege('auditsphere_api', $1::text, 'SELECT') AS readable,
         has_table_privilege('auditsphere_api', $1::text, 'INSERT,UPDATE,DELETE,TRUNCATE') AS writable,
