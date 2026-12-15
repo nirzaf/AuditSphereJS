@@ -4531,6 +4531,7 @@ model RetainedPbcRequest {
 
 model RetainedReconciliation {
   valuations RetainedValuationPreparation[]
+  assessments RetainedValuation[]
   preparation RetainedReconciliationPreparation?
   @@unique([firmId, id])
   items RetainedReconciliationItem[]
@@ -4636,4 +4637,38 @@ model RetainedValuationPreparation {
   createdAt DateTime @db.Timestamptz(6)
   reconciliation RetainedReconciliation @relation(fields: [firmId, reconciliationId], references: [firmId, id], onDelete: Restrict, onUpdate: NoAction)
   @@unique([firmId, actorId, requestId])
+}
+
+model RetainedValuation {
+  proposedJournalId String? @db.Uuid
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  reconciliationId String @db.Uuid
+  kind String @db.VarChar(12)
+  status String @db.VarChar(100)
+  version Int
+  inputGeneration BigInt
+  reconciliationSourceHash String @db.VarChar(64)
+  assumptionsHash String @db.VarChar(64)
+  method String @db.VarChar(100)
+  methodologyVersion String @db.VarChar(100)
+  asOfDate DateTime @db.Date
+  eligibleExposure Decimal? @db.Decimal(19,6)
+  probabilityOfDefault Decimal? @db.Decimal(19,6)
+  lossGivenDefault Decimal? @db.Decimal(19,6)
+  managementOverlay Decimal? @db.Decimal(19,6)
+  managementExpectedLoss Decimal? @db.Decimal(19,6)
+  quantity Decimal? @db.Decimal(19,6)
+  unitCost Decimal? @db.Decimal(19,6)
+  nrvPerUnit Decimal? @db.Decimal(19,6)
+  obsolescenceReserve Decimal? @db.Decimal(19,6)
+  bookedAmount Decimal @db.Decimal(19,6)
+  calculatedAmount Decimal @db.Decimal(19,6)
+  difference Decimal @db.Decimal(19,6)
+  createdByUserId String @db.Uuid
+  createdAt DateTime @db.Timestamptz(6)
+  reviewedByUserId String? @db.Uuid
+  reviewedAt DateTime? @db.Timestamptz(6)
+  reconciliation RetainedReconciliation @relation(fields: [firmId, reconciliationId], references: [firmId, id], onDelete: Restrict, onUpdate: NoAction)
+  @@index([firmId, reconciliationId, kind])
 }

@@ -200,3 +200,13 @@ Base 4db7b53, source cc146bdf. Fieldwork now serves preparation, preview, confir
 - bun --bun run test:ui --include='**/valuation-preparation.spec.ts' passed 7 tests. Byte-compared tracked implementation passed verify:affected (296 Bun tests and both Angular builds), lint, contracts:check and bun scripts/verify-ci-workflow.ts. Existing untracked .agents/ excluded from the snapshot.
 
 Actual historical import, full .NET service comparison, native control preparation, valuation evidence review and approval remain open.
+
+### 2026-12-15 · C13 historical ECL and inventory inspection
+
+Target 88423d9 against source 6213c33. Migration 050 adds immutable, firm-scoped RetainedValuation records. The fieldwork analysis route preserves retained amounts, checks the calculation, verifies related journal scope and exposes source and independent review blockers. No public OpenAPI change.
+
+- bun scripts/parity/rehearse-upgrade.ts passed 108 to 141 migrations, replay, 30 table checks, API read and worker denial checks and isolated restore of two synthetic firms.
+- bun --bun run build:server and RUN_INTAKE_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts passed in a final integration run of 81.75 seconds. Verified valid ECL and inventory amounts, stale inventory, a difference off by one millionth, malformed assumptions, self-review, immutable records, revoked access, wrong engagement, kind and page, missing journal and a journal from a different trial balance. Four browser journeys passed. Both Angular builds rendered matching retained amount panels at 390 and 1440 px and navigated back to the exact reconciliation.
+- bun --bun run test:ui --include='**/analysis-review.spec.ts' passed 7 tests. The byte-compared implementation snapshot passed verify:affected (296 Bun tests and both Angular builds), lint, contracts:check and bun scripts/verify-ci-workflow.ts. Existing untracked .agents/ stayed outside that snapshot.
+
+The reference browser build at cc146bdf shares the unchanged accounting UI with 6213c33. Both browsers used NestJS and synthetic historical data. No independent .NET HTTP comparison, production data conversion, linked procedure results, analytical or journal-risk inspection, or new approval is claimed.

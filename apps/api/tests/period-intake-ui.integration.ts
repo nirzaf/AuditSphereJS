@@ -58,6 +58,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, PeriodIntakeController, StatementLayoutController, FinancialPackageController,
       createStaffSession, staffXsrfToken, validatePendingPeriods, calculatePendingProofs } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
+    const evidenceId = randomUUID(), stockId = randomUUID();
     const firmId = randomUUID(), clientId = randomUUID(), engagementId = randomUUID(), other = randomUUID();
     await db.firm.create({ data: { id: firmId, name: 'Intake fixture' } });
     await db.client.create({ data: { id: clientId, firmId, name: 'Export fixture' } });
@@ -1422,7 +1423,6 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
           assert.equal(await db.retainedValuationPreparation.count(), 0);
           const check = ecl + '/receipts/' + lossIntent.requestId + '?requestHash=' + loss.requestHash;
           assert.deepEqual(await ok(await read(check)), { found: false, receipt: null });
-          const evidenceId = randomUUID();
           await db.retainedValuationPreparation.create({ data: { id: randomUUID(), firmId, reconciliationId,
             actorId: fixtureUser, requestId: lossIntent.requestId, requestHash: loss.requestHash, evidenceId, kind: 'ECL',
             reason: common.reason, evidenceReference: common.evidenceReference, createdAt } });
@@ -1432,6 +1432,55 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
           assert.equal((await write(ecl, { ...lossIntent, fields: { ...lossIntent.fields, reason: 'Changed' } })).status, 409);
           assert.equal((await read(check.replace('/ECL/', '/INVENTORY/'))).status, 409);
           assert.deepEqual(await ok(await read(check, reviewer)), { found: false, receipt: null });
+          const assessment = { firmId, reconciliationId, version: 1, status: 'DRAFT', inputGeneration: 1n,
+            reconciliationSourceHash: totals.sourceHash, assumptionsHash: common.assumptionsHash, methodologyVersion: 'v1',
+            asOfDate: end, createdByUserId: fixtureUser, createdAt };
+          const expected = { ...assessment, proposedJournalId: journalId, id: evidenceId, kind: 'ECL', method: 'PROVISION_MATRIX_V1',
+            eligibleExposure: totals.sourceTotal, probabilityOfDefault: '0.25', lossGivenDefault: '0.5',
+            managementOverlay: '1', managementExpectedLoss: '3', bookedAmount: '10',
+            calculatedAmount: loss.calculatedAmount, difference: loss.difference };
+          const wrongSource = randomUUID(), wrongJournal = randomUUID(), wrongTotal = randomUUID();
+          const alternate = await db.periodDataset.findUniqueOrThrow({ where: { id: second } });
+          await db.retainedReconciliation.create({ data: { ...retained, id: wrongSource, periodId: alternate.periodId,
+            bookId: alternate.bookId, trialBalanceDatasetId: second } });
+          const hiddenId = randomUUID(), mismatch = randomUUID(), orphan = randomUUID();
+          await db.retainedValuation.createMany({ data: [expected, { ...expected, id: hiddenId, reconciliationId: hidden },
+            { ...expected, id: wrongJournal, reconciliationId: wrongSource },
+            { ...expected, id: wrongTotal, difference: '3.500001' },
+            { ...expected, id: orphan, proposedJournalId: randomUUID() },
+            { ...expected, id: mismatch, calculatedAmount: '999', reviewedByUserId: fixtureUser, reviewedAt: createdAt,
+              status: 'APPROVED', assumptionsHash: 'invalid' },
+            { ...assessment, id: stockId, kind: 'INVENTORY', method: 'LOWER_COST_NRV_V1', status: 'STALE',
+              quantity: '2.000001', unitCost: '3', nrvPerUnit: '2.5', obsolescenceReserve: '0.000001', bookedAmount: '6',
+              calculatedAmount: stock.calculatedAmount, difference: stock.difference }] });
+          const analysis = packageServer.origin + '/api/ui/accounting/evidence/';
+          const access = analysis + 'ECL/' + evidenceId;
+          const inspected = await ok(await read(access));
+          assert.equal(inspected.proposedJournalId, journalId);
+          assert.equal(inspected.source.reconciliationId, reconciliationId);
+          assert.equal(inspected.source.currentChecksPass, false);
+          assert.equal(inspected.inputsCurrent, false);
+          assert.equal(inspected.amounts[4].value, '13.500000');
+          assert.equal(inspected.amounts[1].unit, 'RATIO');
+          assert.doesNotMatch(inspected.blockers.join(' '), /No substitute/);
+          assert.notEqual(inspected.reviewBasis, (await ok(await read(access, reviewer))).reviewBasis);
+          assert.equal((await read(access + '?page=20')).status, 400);
+          assert.equal((await read(analysis + 'INVENTORY/' + evidenceId)).status, 403);
+          assert.equal((await read(analysis + 'ECL/' + hiddenId)).status, 403);
+          assert.equal((await read(analysis + 'ECL/' + orphan)).status, 403);
+          assert.equal((await read(analysis + 'ECL/' + wrongJournal)).status, 403);
+          const drift = await ok(await read(analysis + 'ECL/' + wrongTotal));
+          assert.equal(drift.amounts[7].value, '3.500001');
+          assert.match(drift.blockers.join(' '), /No substitute/);
+          const bad = await ok(await read(analysis + 'ECL/' + mismatch));
+          assert.equal(bad.amounts[4].value, '999.000000');
+          assert.equal(bad.assumptionsDigest, null);
+          assert.match(bad.blockers.join(' '), /No substitute.*independent retained reviewer/);
+          const inspectedStock = await ok(await read(analysis + 'INVENTORY/' + stockId));
+          assert.equal(inspectedStock.amounts[6].value, '-0.999998');
+          assert.match(inspectedStock.blockers.join(' '), /explicitly stale/);
+          assert.doesNotMatch(inspectedStock.blockers.join(' '), /No substitute/);
+          await assert.rejects(db.retainedValuation.update({ where: { id: stockId }, data: { status: 'APPROVED' } }));
           const oversized = randomUUID();
           await db.retainedReconciliation.create({ data: { ...retained, periodId: periodLinks.items[0].id,
             trialBalanceDatasetId: null, id: oversized, revision } });
@@ -1610,6 +1659,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
             const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts',
               ...(cashPackage ? ['--grep', '^.*Independent cash review and replay$', '--output', 'dist/parity-cash-review'] : [])], {
               env: { ...process.env, INTAKE_CASH_PACKAGE: cashPackage, SPECIALIST_FIXTURE_ORIGIN: specialistBrowser.origin,
+                INTAKE_ECL: evidenceId, INTAKE_STOCK: stockId,
                 INTAKE_FIXTURE_ORIGIN: browser.origin, PLAN_FIXTURE_ORIGIN: planBrowser.origin, INTAKE_FIXTURE_ID: engagementId, INTAKE_PERIOD: first.id, INTAKE_CLIENT: clientId, INTAKE_ACCEPTED_GL: ledgerBatch.id,
                 INTAKE_REVIEWED_PACKAGE: reviewedPackageId, INTAKE_ACCEPTED_TB: sourceId, INTAKE_MAPPING_TARGET: second, INTAKE_MAPPING_ID: mappingId, INTAKE_COMPLETE_GL: imported }, stdio: 'inherit',
             });
@@ -1688,6 +1738,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       assert.equal(deniedBuild.errorCode, 'package.authority-changed');
       assert.equal(deniedBuild.result, null);
       assert.equal((await read(glReviewUrl)).status, 403);
+      assert.equal((await read(proofServer.origin + '/api/ui/accounting/evidence/ECL/' + evidenceId)).status, 403);
       const revokedListing = proofServer.origin + '/api/ui/accounting/periods/' + first.id + '/evidence/specialist-schedules';
       assert.equal((await read(revokedListing.split('/evidence/')[0]!)).status, 403);
       assert.equal((await read(revokedListing.replace('/specialist-schedules', ''))).status, 403);

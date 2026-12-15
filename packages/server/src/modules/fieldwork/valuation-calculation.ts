@@ -12,14 +12,16 @@ const rate = amount.refine(v => Decimal6.fromInput(v).minor <= 1000000n);
 const empty = z.null().default(null);
 const common = { methodologyVersion: text(100), assumptionsHash: valuationHash };
 const reason = { reason: text(4000), evidenceReference: text(2000) };
-const fields = z.discriminatedUnion('method', [
+const methods = [
   z.strictObject({ method: z.literal('PROVISION_MATRIX_V1'), ...common, probabilityOfDefault: rate,
     lossGivenDefault: rate, managementOverlay: amount, managementExpectedLoss: amount, bookedAmount: amount,
-    quantity: empty, unitCost: empty, nrvPerUnit: empty, obsolescenceReserve: empty, bookAmount: empty, ...reason }),
+    quantity: empty, unitCost: empty, nrvPerUnit: empty, obsolescenceReserve: empty, bookAmount: empty }),
   z.strictObject({ method: z.literal('LOWER_COST_NRV_V1'), ...common, probabilityOfDefault: empty,
     lossGivenDefault: empty, managementOverlay: empty, managementExpectedLoss: empty, bookedAmount: empty,
-    quantity: amount, unitCost: amount, nrvPerUnit: amount, obsolescenceReserve: amount, bookAmount: amount, ...reason }),
-]);
+    quantity: amount, unitCost: amount, nrvPerUnit: amount, obsolescenceReserve: amount, bookAmount: amount }),
+] as const;
+export const valuationInputs = z.discriminatedUnion('method', methods);
+const fields = z.discriminatedUnion('method', [methods[0].extend(reason), methods[1].extend(reason)]);
 const command = z.strictObject({ requestId: valuationId, reviewBasis: valuationHash, fields, reviewed: z.boolean().default(false) });
 const rejected = (message: string) => new UiError(400, 'accounting.reconciliation-rejected', message);
 
@@ -59,7 +61,7 @@ function decimalCoefficient(value: bigint) {
   return roundHalfEvenDiv(value, divisor) * divisor;
 }
 
-export function valuationAmounts(sourceTotal: string, f: z.infer<typeof fields>) {
+export function valuationAmounts(sourceTotal: string, f: z.infer<typeof valuationInputs>) {
   let exposure = 0n, result: bigint, booked: bigint;
   if (f.method === 'PROVISION_MATRIX_V1') {
     const total = minor(sourceTotal);

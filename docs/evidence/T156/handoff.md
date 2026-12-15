@@ -139,3 +139,7 @@ The [C09 evidence](../C09/handoff.md) records the two responsive workflow handof
 ### 2026-12-15 · Valuation preparation
 
 [Focused evidence](../C09/handoff.md) covers generic reconciliation blockers, decimal previews, immutable historical receipts and responsive reference panels. No production data conversion, publication of new valuations, approval or deployment was exercised.
+
+### 2026-12-15 · Historical assessment inspection
+
+[C13 evidence](../C09/handoff.md) records ECL and inventory inspection, mismatch detection, journal and engagement isolation, browser panel comparisons and migration 050 rehearsal. Independent audit links and historical conversion remain open.

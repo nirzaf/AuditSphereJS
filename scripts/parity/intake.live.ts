@@ -775,6 +775,20 @@ test('Compare specialist calculations and recover a lost schedule receipt', asyn
         await expect(page.getByRole('heading', { name: 'Evidence reuse blocked' })).toBeVisible();
       }
     }
+    for (const [kind, id, value] of [['ECL', process.env['INTAKE_ECL'], '13.500000 QAR'],
+      ['INVENTORY', process.env['INTAKE_STOCK'], '-0.999998 QAR']] as const) {
+      for (const { page } of pages) {
+        await page.goto(origin + '/ui/app/accounting/evidence/' + kind + '/' + id);
+        await expect(page.getByText(value, { exact: true })).toBeVisible();
+        await expect(page.getByText(/distinct independently evidenced control/)).toBeVisible();
+        await page.mouse.move(0, 0);
+      }
+      await compare('Retained amounts and inputs', 'valuation-' + kind, true);
+      for (const { page } of pages) {
+        await page.getByRole('link', { name: 'Inspect exact reconciliation' }).click();
+        await expect(page.getByRole('heading', { name: 'Evidence reuse blocked' })).toBeVisible();
+      }
+    }
     for (const { page } of pages) {
       const tb = process.env['INTAKE_ACCEPTED_TB'], gl = process.env['INTAKE_ACCEPTED_GL'];
       await page.goto(origin + '/ui/app/engagements/' + engagement + '/reconciliation/new?sourceKind=TRIAL_BALANCE&sourceId=' + tb);

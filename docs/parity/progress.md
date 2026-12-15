@@ -344,3 +344,7 @@ On d8b98e3, implemented source selection, mandatory independent-control refusal 
 ## 2026-12-15 · C13 valuation preparation
 
 From 4db7b53 against cc146bdf, four partial operations bring the matrix to 295 HTTP candidates across 970 rows. [C09 evidence](../evidence/C09/handoff.md) distinguishes decimal preview and historical replay from independent control, new evidence creation and approval.
+
+## 2026-12-15 · C13 retained valuation inspection
+
+Target main 88423d9a06574493c1769cf0865beec6d5b869f8 and source master 6213c33cc9b7ce82fc17ce6837830517d51fb7c6. The source changes since cc146bdf did not touch accounting. The shared analysis route now inspects ECL, inventory and specialist schedules. The matrix records 296 HTTP candidates across 970 rows. [C09 evidence](../evidence/C09/handoff.md) distinguishes historical inspection from independent review. Analytical reviews and journal risk remain open.
