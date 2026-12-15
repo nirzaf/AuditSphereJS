@@ -6,6 +6,7 @@ import { UiError } from '../../platform/ui-errors.js';
 import { clientAcceptanceAuthority, readableUiScope, uiDate } from '../../platform/ui-scope.js';
 import { lockStaffSession, requireStaffSession } from '../../platform/staff-session-lock.js';
 import { requireClientWrite } from './period-ui.js';
+import { retainedProfile } from './specialist-inspection.js';
 import { validation } from './period-source.js';
 
 const denied = () => new UiError(403, 'scope.denied');
@@ -41,10 +42,10 @@ export async function createReportingBook(actor: StaffSessionActor, clientId: st
 }
 
 type Tx = Prisma.TransactionClient;
-type Category = 'period-references' | 'books' | 'trial-balances' | 'general-ledgers' | 'completeness';
+type Category = 'period-references' | 'books' | 'trial-balances' | 'general-ledgers' | 'completeness' | 'specialist-schedules';
 const pageSize = 25;
 
-async function resolveScope(tx: Tx, actor: StaffSessionActor, periodId: string) {
+async function resolveScope(tx: Tx, actor: StaffSessionActor, periodId: string, kind: Category) {
   const { firmId } = actor;
   const period = await tx.clientReportingPeriod.findFirst({ where: { firmId, id: periodId } });
   if (!period) throw denied();
@@ -53,8 +54,18 @@ async function resolveScope(tx: Tx, actor: StaffSessionActor, periodId: string) 
   if (!await clientAcceptanceAuthority(actor, 'ENGAGEMENT_READ', clientId, now, tx)) throw denied();
   const scope = await readableUiScope(actor, 'ENGAGEMENT_READ', now, clientId, tx);
   if (!scope?.engagements.length) throw denied();
+  let engagements = scope.engagements.map(e => e.id);
+  if (kind === 'specialist-schedules') {
+    if (!actor.staff) throw denied();
+    await requireStaffSession(tx, actor);
+    const prepare = await readableUiScope(actor, 'ADJUSTMENT_MANAGE', now, clientId, tx);
+    const review = await readableUiScope(actor, 'ADJUSTMENT_POST', now, clientId, tx);
+    const allowed = new Set([...(prepare?.engagements ?? []), ...(review?.engagements ?? [])].map(e => e.id));
+    engagements = engagements.filter(id => allowed.has(id));
+    if (!engagements.length) throw denied();
+  }
   return { firmId, clientId, periodId, revision: String(period.revision), prior: period.priorPeriodId,
-    engagements: scope.engagements.map(e => e.id).sort() };
+    engagements: engagements.sort() };
 }
 
 export async function periodEvidence(actor: StaffSessionActor, periodId: string, kind: Category, query: Record<string, unknown>) {
@@ -63,7 +74,7 @@ export async function periodEvidence(actor: StaffSessionActor, periodId: string,
   const skip = (page - 1) * pageSize;
   if (page < 1 || skip > 2147483647) throw new UiError(400, 'accounting.page-invalid', 'Choose a valid 1-based evidence page.');
   const { scope, response } = await db.$transaction(async tx => {
-    const scope = await resolveScope(tx, actor, periodId);
+    const scope = await resolveScope(tx, actor, periodId, kind);
     const { firmId, clientId, prior, engagements } = scope;
     const client = { firmId, clientId };
     const source = { ...client, periodId, engagementId: { in: engagements }, importState: 'SEALED' };
@@ -84,6 +95,22 @@ export async function periodEvidence(actor: StaffSessionActor, periodId: string,
       const rows = await tx.clientReportingBook.findMany({ where, ...paging, orderBy: [{ code: 'asc' }, { id: 'asc' }],
         select: { id: true, code: true, basis: true, inclusionRule: true, currency: true, status: true, revision: true } });
       return result(await tx.clientReportingBook.count({ where }), rows.map(b => ({ ...b, revision: String(b.revision) })));
+    }
+    if (kind === 'specialist-schedules') {
+      const where = { ...client, periodId, engagementId: source.engagementId };
+      const rows = await tx.specialistSchedule.findMany({ where, ...paging, orderBy: { id: 'asc' },
+        select: { id: true, engagementId: true, revision: true, supersedesScheduleId: true, area: true,
+          methodologyVersion: true, managementAmount: true, calculatedAmount: true, difference: true,
+          fields: true, actorId: true, createdAt: true } });
+      return result(await tx.specialistSchedule.count({ where }), rows.map(r => {
+        const { assumptionsHash, evidenceReference } = retainedProfile({ ...r, clientId, periodId });
+        return { id: r.id, engagementId: r.engagementId, revision: String(r.revision),
+          supersedesScheduleId: r.supersedesScheduleId, area: r.area, methodologyVersion: r.methodologyVersion,
+          managementAmount: r.managementAmount.toFixed(6), calculatedAmount: r.calculatedAmount.toFixed(6),
+          difference: r.difference.toFixed(6), assumptionsHash, evidenceReference,
+          reviewConclusion: '', status: 'DRAFT',
+          createdByUserId: r.actorId, reviewedByUserId: null, createdAt: r.createdAt.toISOString(), reviewedAt: null };
+      }));
     }
     if (kind === 'completeness') {
       const where = { ...client, engagementId: source.engagementId, batch: { periodId }, operation: { state: 'COMPLETED' } };
@@ -135,7 +162,7 @@ export async function periodEvidence(actor: StaffSessionActor, periodId: string,
       createdByUserId: b.importedByUserId, createdAt: b.importedAt.toISOString(),
     })));
   }, { isolationLevel: 'RepeatableRead', timeout: 15000 });
-  const current = await resolveScope(db, actor, periodId);
+  const current = await resolveScope(db, actor, periodId, kind);
   if (JSON.stringify(scope) !== JSON.stringify(current)) throw new UiError(409, 'generation.stale');
   return response;
 }

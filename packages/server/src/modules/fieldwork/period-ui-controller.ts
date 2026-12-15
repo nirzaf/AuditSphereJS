@@ -484,6 +484,12 @@ export class PeriodIntakeController {
     return this.respond(request, reply, () => periodEvidence(request.staffActor, guid(id), 'completeness', query));
   }
 
+  @Get('accounting/periods/:id/evidence/specialist-schedules')
+  periodSpecialists(@Req() request: Request, @Param('id') id: string, @Query() query: Record<string, unknown>,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => periodEvidence(request.staffActor, guid(id), 'specialist-schedules', query));
+  }
+
   @Post('accounting/clients/:id/periods')
   @HttpCode(200)
   create(@Req() request: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {

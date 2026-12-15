@@ -320,3 +320,7 @@ On 2ab426a, implemented seven specialist profiles with actor-scoped immutable pr
 ## 2026-12-15 · C10 retained specialist inputs
 
 Added read-only inspection on a7c4d86. The two Angular builds matched on amounts, provenance and blockers. [C10 evidence](../evidence/C10/handoff.md) tracks the missing audit procedure lifecycle and independent actions. The generic evidence route remains unverified across kinds.
+
+## 2026-12-15 · C09 specialist history
+
+On 097f00a, added the scoped period specialist schedule page and shared its retained identity checks with C10 inspection. The matrix lists 280 HTTP candidates across 970 rows. [C09 evidence](../evidence/C09/handoff.md) records API scope, tests and missing period navigation.

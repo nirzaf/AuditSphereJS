@@ -10,13 +10,19 @@ import { requireIntakeScope } from './period-ui.js';
 import { accountingGeneration } from './period-acceptance.js';
 import { denied, digest } from './period-journal.js';
 
-export function specialistFacts(row: Pick<SpecialistSchedule,
-  'fields' | 'area' | 'engagementId' | 'clientId' | 'periodId' | 'methodologyVersion' | 'calculatedAmount' | 'managementAmount' | 'difference'>) {
+type RetainedProfile = Pick<SpecialistSchedule, 'fields' | 'area' | 'engagementId' | 'clientId' | 'periodId' | 'methodologyVersion'>;
+
+export function retainedProfile(row: RetainedProfile) {
   const parsed = specialistFields.safeParse(row.fields);
   if (!parsed.success) throw denied();
   const f = parsed.data;
   if (f.area !== row.area || f.engagementId !== row.engagementId || f.clientId !== row.clientId ||
       f.periodId !== row.periodId || f.methodologyVersion !== row.methodologyVersion) throw denied();
+  return f;
+}
+
+export function specialistFacts(row: RetainedProfile & Pick<SpecialistSchedule, 'calculatedAmount' | 'managementAmount' | 'difference'>) {
+  const f = retainedProfile(row);
   const calculatedAmount = row.calculatedAmount.toFixed(6);
   const managementAmount = row.managementAmount.toFixed(6);
   const difference = row.difference.toFixed(6);

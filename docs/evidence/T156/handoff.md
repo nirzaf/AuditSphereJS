@@ -115,3 +115,7 @@ The [C10 specialist run](../C10/handoff.md) verified the corrected period select
 ### 2026-12-15 · Specialist inspection
 
 Four disposable intake journeys passed, including six new screenshot pairs covering retained amounts, generation provenance and the independent review blocker. [C10 evidence](../C10/handoff.md) records the shared service and outstanding approval and identity checks. No release or production operation.
+
+### 2026-12-15 · Period specialist history
+
+The [C09 checks](../C09/handoff.md) include grant revocation and exact-value projection. The four intake browser journeys are regression coverage. They do not exercise a complete period evidence index. No deployment or external acceptance.
