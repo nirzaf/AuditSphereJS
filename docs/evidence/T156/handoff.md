@@ -253,3 +253,7 @@ Workspace, submission, inspection and independent decision bring the matrix to 3
 ## 2026-12-16 · Assigned accounting task owners
 
 The accounting workspace now reads scoped task counts. See docs/evidence/C14/handoff.md for the exact profile revision journey, owner summary comparisons and authorization limits. The matrix records 335 HTTP candidates.
+
+## 2026-12-16 · Integration shard balance
+
+See docs/benchmarks-ci.md for the five-run sample and rollback. On the staged checkout with Bun 1.4.5, bun --bun run verify:affected passed including 320 Bun tests and both Angular builds. Lint, contracts:check, bun scripts/verify-ci-workflow.ts and bun audit passed (992 packages). Both reassigned financial suites passed via bun scripts/run-bun-tests.ts --integration tests/practice-expense-receipts.integration.ts tests/practice-trial-balance.integration.ts. Hosted duration and PR performance require separate measurement.

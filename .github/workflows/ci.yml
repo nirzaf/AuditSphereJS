@@ -152,8 +152,6 @@ jobs:
             tests/audit-chain.integration.ts
             tests/authorization.integration.ts
             tests/database.integration.ts
-            tests/practice-expense-receipts.integration.ts
-            tests/practice-trial-balance.integration.ts
             tests/tb-validation-progress.integration.ts
           id: 4
         - files: |
@@ -168,6 +166,8 @@ jobs:
             apps/api/tests/workspace-ui.integration.ts
             tests/audit-write.integration.ts
             tests/clamav.integration.ts
+            tests/practice-expense-receipts.integration.ts
+            tests/practice-trial-balance.integration.ts
             tests/risk.integration.ts
             tests/taxonomy.integration.ts
             tests/tb-batch-mapping.integration.ts

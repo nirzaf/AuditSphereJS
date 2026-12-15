@@ -64,3 +64,19 @@ Three sets of 60 SHA-256 hashes of the 1,107,557-byte v1 workbook took 22, 23 an
 Baseline fab4aa11fad2a246f9309136742a89fc0c072090, [run 49640983918](https://github.com/nirzaf/AuditSphereJS/actions/runs/49640983918). Image took 184 s, shards 2 and 4 took 189 and 166 s. In six earlier pushes ending at 49638783621, summed Bun file durations were higher on shard 2 in five runs. Three proposal suites moved to shard 4. Four previously omitted files now cover practice rates, rate APIs, session revocation and PDF inspection in the regular gate. All 107 suites retain fresh processes. T035 now overlaps its host tests with the existing image build and consumes both background results once.
 
 On macOS arm64 with Bun 1.4.5 the staged snapshot passed frozen installation, verify:affected (296 Bun tests and both Angular builds), lint, contracts:check, verify-ci-workflow and bun audit (992 packages, no findings). The four suites passed 13 tests directly. An unlisted integration probe failed inventory validation. Injected Chromium and image failures propagated 43 and 47 respectively, with the latter after real PDF, document and seccomp checks. Standalone T035 retains its own builds. No runtime, dependency, schema or contract changes. Revert the CI scheduling changes independently of the expanded inventory if hosted results regress. No PR timing or production workload claim.
+
+## 2026-12-16 · Practice integration scheduling
+
+[Baseline 49675898217](https://github.com/nirzaf/AuditSphereJS/actions/runs/49675898217) at f00ab168b18cbb40a9519d03ec06be2bfda0880f passed all 15 jobs in 210 seconds. The longest job was integration 7 at 180 seconds. The main push does not measure PR latency.
+
+Summed Bun file durations in seconds from each integration step, excluding setup. The last column models the longer of shards 4 and 5 if the two practice receipt and trial balance suites move from 4 to 5 with unchanged file times. Other jobs may still dominate.
+
+| Run | 4 | 5 | Moved | Estimated longer shard |
+| --- | ---: | ---: | ---: | ---: |
+| 49669073796 | 133.00 | 72.27 | 12.97 | 120.03 |
+| 49670497529 | 127.23 | 113.96 | 12.54 | 126.50 |
+| 49672270137 | 126.95 | 74.26 | 14.13 | 112.82 |
+| 49674347525 | 130.92 | 86.82 | 13.29 | 117.63 |
+| 49675898217 | 124.48 | 74.95 | 11.53 | 112.95 |
+
+Bun 1.4.5 on macOS arm64 passed both moved suites in isolated processes with disposable PostgreSQL (7.56 and 6.14 seconds). The workflow inventory check passed. No dependency, database, application, permission or runner changes. Roll back by moving only these two entries back to shard 4.
