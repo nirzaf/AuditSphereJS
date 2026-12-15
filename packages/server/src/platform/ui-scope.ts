@@ -148,3 +148,18 @@ export async function clientAcceptanceAuthority(actor: Pick<StaffSessionActor, '
   return grants.some(grant => isActive(grant, at) && grant.firmId === actor.firmId && grant.engagementId === null &&
     (grant.clientId === null || (clientId !== null && grant.clientId === clientId)));
 }
+
+/**
+ * Source "Partner" authority (docs/parity D-P14): an active user whose own role is APPROVER, the Partner-level
+ * role here, holding a current grant on the session firm. With firmWide the grant must name no client or
+ * engagement (the source's RequireFirmWide). The operational ADMIN role holds no business authority (D-P10).
+ */
+export async function firmPartnerAuthority(actor: Pick<StaffSessionActor, 'userId' | 'firmId'>, firmWide: boolean, at = new Date(),
+  client: AuthClient = db): Promise<boolean> {
+  const [identity, grants] = await Promise.all([
+    client.user.findUnique({ where: { id: actor.userId }, select: { active: true, role: true } }),
+    client.roleGrant.findMany({ where: { userId: actor.userId, firmId: actor.firmId, revokedAt: null } }),
+  ]);
+  if (!identity?.active || identity.role !== 'APPROVER') return false;
+  return grants.some(grant => isActive(grant, at) && grant.firmId === actor.firmId && (!firmWide || (grant.clientId === null && grant.engagementId === null)));
+}

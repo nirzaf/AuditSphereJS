@@ -28,12 +28,40 @@ import { createPracticeLead, practiceLeads, qualifyPracticeLead } from './leads-
 import { commercialPipeline } from './pipeline-ui.js';
 import { clientConversionState, executeClientConversion, lookupClientConversion, previewClientConversion } from './client-conversion-ui.js';
 import { createFeeAgreement, feeAgreementWorkspace, linkFeeAgreementEngagement } from './fee-agreements-ui.js';
+import { MAX_SIGNATURE_BYTES, registerFirmSeal, registerSignature } from './signature-specimens-ui.js';
+import type { UploadFilePart } from '../../platform/document-uploads.js';
 import { assignClientRouting, clientRoutings, resolveClientRouting, revokeClientRouting } from './client-routing-ui.js';
 import { contactCreationState, executeContactCreation, lookupContactCreation, previewContactCreation } from './client-contact-creation-ui.js';
 import { engagementCreationState, executeEngagementCreation, lookupEngagementCreation, previewEngagementCreation } from './engagement-creation-ui.js';
 
 type UiRequest = { headers: Record<string, string | string[] | undefined>; staffActor?: StaffSessionActor };
 type UiReply = { header(name: string, value: string): UiReply };
+type UiUploadRequest = UiRequest & {
+  isMultipart(): boolean;
+  file(options?: { limits?: { fileSize?: number; files?: number; fields?: number; parts?: number }; throwFileSizeLimit?: boolean }): Promise<(UploadFilePart & { fieldname: string }) | undefined>;
+};
+/**
+ * Source ReadUploadAsync: the one multipart "file" field, read whole up to the limit; null when the body is not
+ * multipart, has no such file, or the file is empty or over the limit (the excess is never kept).
+ */
+async function readUpload(request: UiUploadRequest, maxBytes: number): Promise<Buffer | null> {
+  if (!request.isMultipart()) return null;
+  let part: (UploadFilePart & { fieldname: string }) | undefined;
+  try {
+    part = await request.file({ limits: { fileSize: maxBytes, files: 1, fields: 0, parts: 1 }, throwFileSizeLimit: false });
+  } catch {
+    return null;
+  }
+  if (!part) return null;
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of part.file) {
+    size += chunk.byteLength;
+    if (size <= maxBytes) chunks.push(Buffer.from(chunk));
+  }
+  if (part.fieldname !== 'file' || part.file.truncated || size <= 0 || size > maxBytes) return null;
+  return Buffer.concat(chunks, size);
+}
 /** Matches the source's {id:guid} route constraint: anything else is not a route. */
 const guid = (value: string) => {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) throw new UiError(404, 'not.found');
@@ -387,6 +415,24 @@ export class WorkspaceUiController {
   async linkFeeAgreement(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
     reply.header('cache-control', 'no-store');
     await linkFeeAgreementEngagement(request.staffActor!, guid(id), body);
+  }
+
+  @Post('signatures')
+  @HttpCode(200)
+  async registerSignature(@Req() request: UiUploadRequest, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const png = await readUpload(request, MAX_SIGNATURE_BYTES);
+    if (!png) throw new UiError(400, 'request.invalid', 'Upload a PNG of at most 512 KB.');
+    return registerSignature(request.staffActor!, png);
+  }
+
+  @Post('firm-seal')
+  @HttpCode(200)
+  async registerFirmSeal(@Req() request: UiUploadRequest, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const png = await readUpload(request, MAX_SIGNATURE_BYTES);
+    if (!png) throw new UiError(400, 'request.invalid', 'Seal PNG must be at most 512 KB.');
+    return registerFirmSeal(request.staffActor!, png);
   }
 
   @Get('proposals/:id/quotation')

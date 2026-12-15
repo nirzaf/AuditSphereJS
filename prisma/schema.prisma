@@ -30,6 +30,8 @@ model Firm {
   rateCardVersions RateCardVersion[]
   commercialProfiles FirmCommercialProfile[]
   commercialApprovalRules CommercialApprovalRule[]
+  signatureSpecimens            SignatureSpecimen[]
+  firmSealSpecimens             FirmSealSpecimen[]
 }
 
 /// Client belongs to exactly one firm. Ids are only unique inside their firm so child
@@ -296,6 +298,8 @@ model User {
   feeAgreementsCreated         EngagementFeeAgreement[]           @relation("EngagementFeeAgreementCreator")
   quotationApprovals           QuotationApproval[]                @relation("QuotationApprovalActor")
   quotationApprovalRevocations QuotationApprovalRevocation[]      @relation("QuotationApprovalRevoker")
+  signatureSpecimens                  SignatureSpecimen[]                   @relation("SignatureSpecimenOwner")
+  firmSealsRegistered                 FirmSealSpecimen[]                    @relation("FirmSealSpecimenRegistrar")
 
   @@unique([tenantId, entraObjectId])
 }
@@ -2686,4 +2690,38 @@ model FeeMilestone {
   createdAt   DateTime               @db.Timestamptz(6)
 
   @@unique([firmId, agreementId, kind], map: "FeeMilestone_kind_key")
+}
+
+/// Source SignatureSpecimen: a Partner's validated PNG signature image. A new specimen retires the current one
+/// (migration 202612150011: one current per Partner; the image never changes and is retired once).
+model SignatureSpecimen {
+  id           String    @id @db.Uuid
+  firmId       String    @db.Uuid
+  firm         Firm      @relation(fields: [firmId], references: [id], onDelete: Restrict, map: "SignatureSpecimen_firm_fkey")
+  userId       String    @db.Uuid
+  user         User      @relation("SignatureSpecimenOwner", fields: [userId], references: [id], onDelete: Restrict, map: "SignatureSpecimen_user_fkey")
+  pngContent   Bytes
+  sha256       String    @db.Char(64)
+  widthPixels  Int
+  heightPixels Int
+  registeredAt DateTime  @db.Timestamptz(6)
+  revokedAt    DateTime? @db.Timestamptz(6)
+
+  @@unique([firmId, id], map: "SignatureSpecimen_firmId_id_key")
+}
+
+/// Source FirmSealSpecimen: each registered official firm seal is a new append-only version.
+model FirmSealSpecimen {
+  id                 String   @id @db.Uuid
+  firmId             String   @db.Uuid
+  firm               Firm     @relation(fields: [firmId], references: [id], onDelete: Restrict, map: "FirmSealSpecimen_firm_fkey")
+  version            BigInt
+  pngContent         Bytes
+  sha256             String   @db.Char(64)
+  registeredByUserId String   @db.Uuid
+  registeredBy       User     @relation("FirmSealSpecimenRegistrar", fields: [registeredByUserId], references: [id], onDelete: Restrict, map: "FirmSealSpecimen_registeredBy_fkey")
+  registeredAt       DateTime @db.Timestamptz(6)
+
+  @@unique([firmId, id], map: "FirmSealSpecimen_firmId_id_key")
+  @@unique([firmId, version], map: "FirmSealSpecimen_version_key")
 }

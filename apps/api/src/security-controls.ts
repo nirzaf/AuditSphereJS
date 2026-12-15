@@ -36,10 +36,15 @@ function isSupportedJsonContentType(value: string | undefined): boolean {
   return parameters.every(parameter => /^\s*charset\s*=\s*(?:"utf-8"|utf-8)\s*$/i.test(parameter));
 }
 
+/** The ported UI's PNG signature and firm seal registrations (source UiEndpoints.Completion, 512 KB file uploads). */
+const UI_PNG_UPLOAD_ROUTE = /^\/api\/ui\/(?:signatures|firm-seal)$/;
+
 function isAuthorizedMultipartRoute(method: string, url: string, value: string | undefined): boolean {
-  return method.toUpperCase() === 'PUT'
+  const verb = method.toUpperCase();
+  return ((verb === 'PUT'
     && (/^\/api\/v1\/documents\/uploads\/[0-9a-f-]{36}\/content(?:\?.*)?$/i.test(url)
-      || /^\/api\/v1\/engagements\/[0-9a-f-]{36}\/practice\/expenses\/[0-9a-f-]{36}\/receipts(?:\?.*)?$/i.test(url))
+      || /^\/api\/v1\/engagements\/[0-9a-f-]{36}\/practice\/expenses\/[0-9a-f-]{36}\/receipts(?:\?.*)?$/i.test(url)))
+    || (verb === 'POST' && UI_PNG_UPLOAD_ROUTE.test(url)))
     && /^multipart\/form-data\s*;\s*boundary=(?:"[^"]{1,200}"|[^;\s]{1,200})(?:\s*;.*)?$/i.test(value ?? '');
 }
 
@@ -66,7 +71,7 @@ export function rateLimitPolicyFor(method: string, routeUrl: string): RequestRat
   if (verb === 'POST' && /\/portal\/auth\/(?:login|logout|first-password|invitations\/redeem|password-reset(?:\/complete)?)$/.test(path)) {
     return requestRateLimitPolicies.credentials;
   }
-  if (['POST', 'PUT', 'PATCH'].includes(verb) && /\/(?:imports|uploads)(?:\/|$)|\/upload(?:-completion|s?)(?:\/|$)/.test(path)) {
+  if (['POST', 'PUT', 'PATCH'].includes(verb) && (/\/(?:imports|uploads)(?:\/|$)|\/upload(?:-completion|s?)(?:\/|$)/.test(path) || UI_PNG_UPLOAD_ROUTE.test(path))) {
     return requestRateLimitPolicies.uploads;
   }
   if (verb === 'GET' && /\/(?:rows|suggestions|summary|adjusted-balances|audit-chain|audit-events)$/.test(path)) {

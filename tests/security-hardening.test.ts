@@ -26,12 +26,20 @@ describe('HTTP security envelope', () => {
     expect(requestEnvelopeViolation('PUT', '/api/v1/documents/uploads/not-a-uuid/content', headers)).toMatchObject({ status: 415 });
     expect(requestEnvelopeViolation('PUT', '/api/v1/engagements/not-a-uuid/practice/expenses/8c9c264a-9f56-4b11-84c1-80c95bd75910/receipts', headers)).toMatchObject({ status: 415 });
     expect(requestEnvelopeViolation('PUT', '/api/v1/documents/uploads/9b139a57-847f-4963-9fd2-13b879a1760f/content', { ...headers, 'content-type': 'multipart/form-data' })).toMatchObject({ status: 415 });
+    expect(requestEnvelopeViolation('POST', '/api/ui/signatures', headers)).toBeNull();
+    expect(requestEnvelopeViolation('POST', '/api/ui/firm-seal', headers)).toBeNull();
+    expect(requestEnvelopeViolation('PUT', '/api/ui/signatures', headers)).toMatchObject({ status: 415 });
+    expect(requestEnvelopeViolation('POST', '/api/ui/signatures?x=1', headers)).toMatchObject({ status: 415 });
+    expect(requestEnvelopeViolation('POST', '/api/ui/signatures/extra', headers)).toMatchObject({ status: 415 });
+    expect(requestEnvelopeViolation('POST', '/api/ui/firm-seal', { ...headers, 'content-type': 'multipart/form-data' })).toMatchObject({ status: 415 });
   });
 
   it('assigns independent, progressively bounded budgets to credentials, uploads, expensive reads and normal traffic', () => {
     expect(rateLimitPolicyFor('POST', '/api/v1/portal/auth/login').key).toBe('credentials');
     expect(rateLimitPolicyFor('POST', '/api/v1/portal/auth/invitations/redeem').key).toBe('credentials');
     expect(rateLimitPolicyFor('POST', '/api/v1/engagements/:engagementId/imports').key).toBe('uploads');
+    expect(rateLimitPolicyFor('POST', '/api/ui/signatures').key).toBe('uploads');
+    expect(rateLimitPolicyFor('POST', '/api/ui/firm-seal').key).toBe('uploads');
     expect(rateLimitPolicyFor('GET', '/api/v1/engagements/:engagementId/imports/:id/rows').key).toBe('expensive-reads');
     expect(rateLimitPolicyFor('GET', '/api/v1/engagements/:engagementId/lifecycle').key).toBe('general');
     expect(requestRateLimitPolicies.credentials.max).toBeLessThan(requestRateLimitPolicies.uploads.max);

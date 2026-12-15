@@ -140,6 +140,8 @@ try {
   // created with their agreement; no grant changes one until the billing port records invoices and receipts.
   await client.query('GRANT SELECT, INSERT ON "EngagementFeeAgreement", "FeeMilestone" TO auditsphere_api');
   await client.query('GRANT UPDATE ("engagementId") ON "EngagementFeeAgreement" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "SignatureSpecimen", "FirmSealSpecimen" TO auditsphere_api');
+  await client.query('GRANT UPDATE ("revokedAt") ON "SignatureSpecimen" TO auditsphere_api');
   await client.query('GRANT UPDATE ("name", "email", "contactRole", "phone", "title", "signatoryAuthority", "approvedScope", "validFrom", "validTo", "isActive") ON "ClientContact" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "ClientMaintenanceReceipt" TO auditsphere_api');
   let environment = readFileSync('.env', 'utf8');
