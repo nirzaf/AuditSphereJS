@@ -155,6 +155,26 @@ test('risk colours follow the published balance against approved TE and PM, are 
       assert.equal(risks[0].owner, null, 'the assignment bound the superseded assessment, not the current one');
       await assert.rejects(clearRiskBand(partnerId, engagementId, red.assessmentId, { note: 'Stale' }), /supersedes/);
 
+      const critical = await assessRiskBand(managerId, engagementId, risk.riskId, {
+        accountCode: '5100', significant: false, fraudRisk: false }) as { assessmentId: string };
+      const recalculate = () => calculateMaterialityAssessment(preparerId, engagementId, { benchmarkKind: 'REVENUE',
+        ratePercent: '1', performancePercent: '75', trivialPercent: '5', idempotencyKey: randomUUID() }) as Promise<{ assessmentId: string }>;
+      const draft = await recalculate();
+      assert.equal((await currentRisks(engagementId)).find(r => r.riskId === risk.riskId)?.currentBand, null);
+      await assert.rejects(assessRiskBand(managerId, engagementId, risk.riskId, {
+        accountCode: '1000', significant: false, fraudRisk: false }), /Approve materiality/);
+      await assert.rejects(clearRiskBand(partnerId, engagementId, critical.assessmentId, { note: 'Stale plan' }), /Reassess/);
+      const replacement = await recalculate();
+      await assert.rejects(approveMaterialityAssessment(partnerId, engagementId, draft.assessmentId,
+        { idempotencyKey: randomUUID() }), /newer materiality/);
+      await approveMaterialityAssessment(partnerId, engagementId, replacement.assessmentId, { idempotencyKey: randomUUID() });
+      await assert.rejects(clearRiskBand(partnerId, engagementId, critical.assessmentId, { note: 'Old approval' }), /Reassess/);
+      await assert.rejects(assignRiskOwner(managerId, engagementId, risk.riskId, {
+        ownerUserId: partnerId, ownerStaffingLevel: 'AuditManager' }), /Reassess/);
+      const refreshed = await assessRiskBand(managerId, engagementId, risk.riskId, {
+        accountCode: '1000', significant: false, fraudRisk: false }) as { band: string };
+      assert.equal(refreshed.band, 'GREEN');
+
       // Superseding the cited balance writes a materiality invalidation, which is the specific refusal expected here.
       await publishBalanceVersion(2, [
         { code: '4000', name: 'Revenue', fsli: 'Revenue', current: '-2000000.000000' },

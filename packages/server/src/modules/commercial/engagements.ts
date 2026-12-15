@@ -1,3 +1,4 @@
+import { planningBasis } from '../governance/public.js';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import type { z } from 'zod';
 import { db } from '../../platform/db.js';
@@ -42,23 +43,22 @@ export async function createEngagement(actorId: string, actingEngagementId: stri
 export async function engagementIdentity(engagementId: string) {
   const engagement = await db.engagement.findUnique({ where: { id: engagementId }, include: { client: { select: { name: true, legalName: true, status: true } } } });
   if (!engagement) throw new NotFoundException('Engagement not found');
-  const [letter, invoices, finalized, publication, assessment] = await Promise.all([
+  const [letter, invoices, finalized, plan] = await Promise.all([
     db.engagementLetterRecord.findUnique({ where: { engagementId } }),
     db.engagementInvoice.findFirst({ where: { engagementId, status: { in: ['ISSUED', 'PAID'] } } }),
     db.tbImport.count({ where: { engagementId, status: 'FINALIZED' } }),
-    db.balancePublication.findFirst({ where: { engagementId }, orderBy: { sequence: 'desc' }, include: { sourceImport: { select: { status: true } } } }),
-    db.materialityAssessment.findFirst({ where: { engagementId, status: 'APPROVED', invalidation: { is: null } }, orderBy: { calculatedAt: 'desc' } }),
+    planningBasis(db, engagementId),
   ]);
   const dualKey = await dualKeyStatus(engagementId);
   const commercialReady = dualKey.key1Status === 'RECORDED' && dualKey.key2Status === 'RECORDED' && dualKey.letterIssued;
-  const activePublication = publication && publication.sourceImport.status !== 'SUPERSEDED' ? publication : null;
-  const planningReady = finalized > 0 && !!activePublication && !!assessment && assessment.publicationId === activePublication.id;
+  const activePublication = plan.publication?.sourceImport.status === 'FINALIZED';
+  const planningReady = finalized > 0 && plan.ready;
   return {
     engagement: { id: engagement.id, name: engagement.name, state: engagement.state, version: engagement.version, service: (engagement as unknown as { service?: string }).service ?? null },
     client: { id: engagement.clientId, name: engagement.client.name, legalName: engagement.client.legalName, status: engagement.client.status },
     readiness: {
       commercial: { ready: commercialReady, letterIssued: dualKey.letterIssued, key1: dualKey.key1Status, key2: dualKey.key2Status, advanceInvoiced: Boolean(invoices) },
-      planning: { ready: planningReady, finalizedImports: finalized, published: Boolean(activePublication), approvedMateriality: Boolean(assessment), staleMateriality: Boolean(assessment && activePublication && assessment.publicationId !== activePublication.id) },
+      planning: { ready: planningReady, finalizedImports: finalized, published: Boolean(activePublication), approvedMateriality: plan.independent, staleMateriality: !!plan.assessment && !plan.current },
       fieldwork: { ready: engagement.state === 'FIELDWORK_EXECUTION' || ['MANAGERIAL_REVIEW', 'PARTNER_APPROVAL', 'DELIVERABLE_RELEASE'].includes(engagement.state) },
     },
   };

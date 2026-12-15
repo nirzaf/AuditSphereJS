@@ -85,3 +85,9 @@ Reviewer: pending independent review
 Review result: pending
 Open blockers: independent review of the card acceptance criteria.
 Next eligible task by dependency order: not assigned.
+
+## 2026-12-15 · C16 current planning basis
+
+Target 76a9baa against source 433671ac1c75954eae3d2bdac0cfd3413705529a, ProcedureRiskBandEvaluator and AuditPlanningService. Governance and commercial readiness now select the latest assessment before checking independent approval, currency, mapping, finalized publication, row count and zero Decimal sum. Risk assessment reads published balances. Replacement drafts suspend reliance and old risk decisions require reassessment. No migration or contract change.
+
+Bun 1.4.5 on macOS with disposable PostgreSQL passed verify:task T087 and T088, including replacement and self-approval cases. The tb-supersession integration initially hit ECONNREFUSED on local port 9000 and passed after starting isolated RustFS and Redis. The staged snapshot passed frozen install, verify:affected (296 Bun tests), lint, contracts:check and workflow validation. No browser or live-provider acceptance. Full policy equivalence and C17 procedure commands remain open. Roll back this slice by reverting its commit.

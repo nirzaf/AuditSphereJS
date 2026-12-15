@@ -1,3 +1,4 @@
+import { planningBasis } from './planning-basis.js';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client.js';
@@ -229,10 +230,9 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
     if (!finalized) fail('FINALIZED_TRIAL_BALANCE_MISSING', 'A finalized trial balance is required for this command');
     else values.finalizedImports = finalized;
     if (command === 'START_FIELDWORK') {
-      const latestPublication = await client.balancePublication.findFirst({ where: { engagementId: engagement.id }, orderBy: { sequence: 'desc' } });
-      const approved = await client.materialityAssessment.findFirst({ where: { engagementId: engagement.id, status: 'APPROVED', invalidation: { is: null } }, orderBy: { calculatedAt: 'desc' } });
-      if (!approved) fail('APPROVED_MATERIALITY_MISSING', 'An approved materiality assessment is required before fieldwork can start');
-      else if (!latestPublication || approved.publicationId !== latestPublication.id) fail('MATERIALITY_STALE', 'The approved materiality assessment is stale; recalculate and approve it before fieldwork can start');
+      const { assessment: approved, publication: latestPublication, independent, current } = await planningBasis(client, engagement.id);
+      if (!approved || !independent) fail('APPROVED_MATERIALITY_MISSING', 'An independently approved materiality assessment is required for the latest calculation before fieldwork can start');
+      else if (!latestPublication || !current) fail('MATERIALITY_STALE', 'The approved materiality assessment is stale; recalculate and approve it before fieldwork can start');
       else {
         values.approvedMaterialityAssessmentId = approved.id;
         values.publicationId = latestPublication.id;

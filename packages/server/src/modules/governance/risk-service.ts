@@ -1,3 +1,4 @@
+import { planningBasis } from './planning-basis.js';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { db } from '../../platform/db.js';
 import { Decimal6 } from '../../platform/decimal6.js';
@@ -54,12 +55,11 @@ export async function assessRiskBand(actorId: string, engagementId: string, risk
     const risk = await tx.riskItem.findFirst({ where: { id: riskId, engagementId } });
     if (!risk) throw new NotFoundException('Risk not found');
     // The colour is taken from the approved materiality and the published balance it was calculated from. A stale or invalidated materiality is refused, never reused.
-    const materiality = await tx.materialityAssessment.findFirst({ where: { engagementId, status: 'APPROVED' }, orderBy: { calculatedAt: 'desc' }, include: { invalidation: true } });
-    if (!materiality) throw new ConflictException('Approve materiality before assessing risk colours');
+    const { assessment: materiality, publication: latestPublication, ready } = await planningBasis(tx, engagementId);
+    if (!materiality || materiality.status !== 'APPROVED') throw new ConflictException('Approve materiality before assessing risk colours');
     if (materiality.invalidation) throw new ConflictException('The approved materiality is invalidated; recalculate and approve it first');
-    const latestPublication = await tx.balancePublication.findFirst({ where: { engagementId }, orderBy: { sequence: 'desc' } });
-    if (!latestPublication || latestPublication.id !== materiality.publicationId) throw new ConflictException('The approved materiality is stale; recalculate and approve it against the current balances');
-    const row = await tx.tbRow.findUnique({ where: { importId_code: { importId: latestPublication.importId, code: body.accountCode } } });
+    if (!latestPublication || !ready) throw new ConflictException('The approved materiality is stale; recalculate and approve it against the current balances');
+    const row = await tx.publishedBalanceRow.findUnique({ where: { publicationId_code: { publicationId: latestPublication.id, code: body.accountCode } } });
     if (!row) throw new NotFoundException('Account is not in the published trial balance');
     const balance = Decimal6.from(row.current.toFixed(6));
     const tolerableError = Decimal6.from(materiality.tolerableError.toFixed(6));
@@ -85,6 +85,9 @@ export async function clearRiskBand(actorId: string, engagementId: string, asses
     if (assessment.band !== 'RED') throw new ConflictException('Partner clearance applies only to a red band assessment');
     const current = await tx.riskBandAssessment.findFirst({ where: { riskId: assessment.riskId }, orderBy: currentOrder });
     if (current?.id !== assessmentId) throw new ConflictException('A newer band assessment supersedes this one; clear the current assessment');
+    const plan = await planningBasis(tx, engagementId);
+    if (!plan.ready || plan.assessment?.id !== current.materialityAssessmentId)
+      throw new ConflictException('Reassess the risk against the current approved materiality');
     const existing = await tx.riskPartnerClearance.findUnique({ where: { assessmentId } });
     if (existing) throw new ConflictException('This band assessment is already cleared');
     const clearance = await tx.riskPartnerClearance.create({ data: { assessmentId, partnerId: actorId, note: parsed.data.note } });
@@ -110,6 +113,9 @@ export async function assignRiskOwner(actorId: string, engagementId: string, ris
     if (!risk) throw new NotFoundException('Risk not found');
     const current = await tx.riskBandAssessment.findFirst({ where: { riskId }, orderBy: currentOrder });
     if (!current) throw new ConflictException('Assess the risk band before assigning an owner');
+    const plan = await planningBasis(tx, engagementId);
+    if (!plan.ready || plan.assessment?.id !== current.materialityAssessmentId)
+      throw new ConflictException('Reassess the risk against the current approved materiality');
     if (body.ownerUserId === actorId) throw new ConflictException('A user cannot assign a risk to themselves');
     const ownerRank = riskStaffingRanks[body.ownerStaffingLevel];
     const requiredRank = minimumRiskOwnerRank(current.band);
@@ -126,12 +132,14 @@ export async function assignRiskOwner(actorId: string, engagementId: string, ris
 
 export async function currentRisks(engagementId: string, page: PaginationQuery = { offset: 0, limit: 50 }) {
   await loadEngagement(engagementId);
+  const plan = await planningBasis(db, engagementId);
   const risks = await db.riskItem.findMany({ where: { engagementId }, orderBy: { createdAt: 'asc' }, skip: page.offset, take: page.limit, include: {
     assessments: { orderBy: currentOrder, include: { clearances: true } },
     assignments: { orderBy: [{ assignedAt: 'desc' }, { id: 'desc' }] },
   } });
   return risks.map((risk) => {
-    const current = risk.assessments[0] ?? null;
+    const latest = risk.assessments[0];
+    const current = plan.ready && latest?.materialityAssessmentId === plan.assessment?.id ? latest : null;
     const owner = risk.assignments[0] ?? null;
     return {
       riskId: risk.id, title: risk.title, description: risk.description, createdAt: risk.createdAt,

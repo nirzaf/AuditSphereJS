@@ -24,7 +24,7 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
     const uri = container.getConnectionUri();
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env: { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri }, timeout: 45_000, stdio: 'pipe' });
     Object.assign(process.env, { NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri });
-    const { db, applyLifecycleCommand, lifecycleGates, lifecycleHistory, permittedCommands, canApply, transitions } = await import('@auditsphere/server');
+    const { db, engagementIdentity, applyLifecycleCommand, lifecycleGates, lifecycleHistory, permittedCommands, canApply, transitions } = await import('@auditsphere/server');
     try {
       const lifecycleStates = ['LEAD_INGESTION','PROPOSAL_GENERATION','DUAL_KEY_PENDING','ADVANCE_BILLING','PORTAL_ACTIVE_PLANNING','FIELDWORK_EXECUTION','MANAGERIAL_REVIEW','PARTNER_APPROVAL','DELIVERABLE_RELEASE','COMPLIANCE_COUNTDOWN','ARCHIVED_READ_ONLY'];
       for (const [command, definition] of Object.entries(transitions)) {
@@ -77,15 +77,23 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
 
       // Direct fixture rows for the accepted versions and approved assessments. The full
       // publication/approval path is exercised in tests/materiality-persistence.integration.ts.
-      const seedPublication = (sequence: number, importRef: string, digestChar: string) => db.balancePublication.create({ data: { firmId, clientId, engagementId, importId: importRef, sequence, currency: 'QAR', rowCount: 2, digest: digestChar.repeat(64), publishedBy: actorId } });
-      const seedAssessment = async (publicationId: string, digestChar: string) => {
-        const taxonomy = await db.taxonomyVersion.create({ data: { firmId, name: `STE-${publicationId.slice(0, 8)}`, version: 1, status: 'APPROVED', createdBy: actorId, approvedBy: actorId, approvedAt: new Date() } });
+      const taxonomy = await db.taxonomyVersion.create({ data: { firmId, name: 'STE', version: 1,
+        status: 'APPROVED', createdBy: actorId, approvedBy: reviewerId, approvedAt: new Date() } });
+      const seedPublication = async (sequence: number, importRef: string, digestChar: string) => {
+        const approval = await db.mappingApproval.create({ data: { firmId, clientId, engagementId, importId: importRef,
+          taxonomyVersionId: taxonomy.id, digest: digestChar.repeat(64), rowCount: 2, approvedBy: reviewerId } });
+        return db.balancePublication.create({ data: { firmId, clientId, engagementId, importId: importRef, sequence,
+          currency: 'QAR', rowCount: 2, digest: digestChar.repeat(64), publishedBy: actorId, mappingApprovalId: approval.id,
+          rows: { create: [{ position: 0, code: '100', name: 'Cash', fsli: 'Cash', current: '2000000', prior: '0' },
+            { position: 1, code: '400', name: 'Sales', fsli: 'Revenue', current: '-2000000', prior: '0' }] } } });
+      };
+      const seedAssessment = async (publicationId: string, digestChar: string, approvedBy: string | null = reviewerId, currency = 'QAR') => {
         return db.materialityAssessment.create({ data: {
           firmId, clientId, engagementId, publicationId, taxonomyVersionId: taxonomy.id,
-          benchmarkKind: 'REVENUE', sourceLineCount: 1, currency: 'QAR',
+          benchmarkKind: 'REVENUE', sourceLineCount: 1, currency,
           benchmarkAmount: '2000000.000000', planningMateriality: '20000.000000', tolerableError: '15000.000000', sadThreshold: '1000.000000',
           ratePercent: '1.000000', performancePercent: '75.000000', trivialPercent: '5.000000',
-          policyVersion: 'STE-MATERIALITY-2026.1', inputHash: digestChar.repeat(64), status: 'APPROVED', calculatedBy: actorId, approvedBy: actorId, approvedAt: new Date(),
+          policyVersion: 'STE-MATERIALITY-2026.1', inputHash: digestChar.repeat(64), status: approvedBy ? 'APPROVED' : 'DRAFT', calculatedBy: actorId, approvedBy, approvedAt: approvedBy ? new Date() : null,
         } });
       };
       const publication1 = await seedPublication(1, importId, 'c');
@@ -97,6 +105,18 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
         /stale/i,
       );
       await seedAssessment(publication2.id, 'd');
+      const ready = async () => (await engagementIdentity(engagementId)).readiness.planning.ready;
+      assert.equal(await ready(), true);
+      await seedAssessment(publication2.id, 'e', null);
+      assert.equal(await ready(), false);
+      await assert.rejects(applyLifecycleCommand(engagementId, reviewerId, {
+        command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('01') }), /latest calculation/);
+      await seedAssessment(publication2.id, 'f', actorId);
+      assert.equal(await ready(), false);
+      await seedAssessment(publication2.id, 'a', reviewerId, 'USD');
+      assert.equal(await ready(), false);
+      await seedAssessment(publication2.id, 'b');
+      assert.equal(await ready(), true);
 
       const started = await applyLifecycleCommand(engagementId, reviewerId, { command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('01') });
       assert.deepEqual(started, { state: 'FIELDWORK_EXECUTION', version: 2 });
