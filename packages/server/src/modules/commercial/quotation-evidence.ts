@@ -37,6 +37,6 @@ export async function requiredApprovalsStand(client: Client, firmId: string, ver
 export function latestQuotation(client: Client, firmId: string, proposalId: string) {
   return client.quotationVersion.findFirst({
     where: { firmId, proposalId }, orderBy: [{ revision: 'desc' }, { id: 'desc' }],
-    select: { id: true, status: true, fee: true, validUntil: true, requiredApprovals: true, currency: true },
+    select: { id: true, revision: true, status: true, fee: true, validUntil: true, requiredApprovals: true, currency: true },
   });
 }

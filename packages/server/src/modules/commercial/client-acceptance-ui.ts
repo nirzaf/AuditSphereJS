@@ -122,13 +122,21 @@ export async function loadChecklist(client: Client, firmId: string, clientId: st
   }) : [];
   const seen = new Set<string>();
   const clearances = stored.filter(c => { const key = c.area.toUpperCase(); if (seen.has(key)) return false; seen.add(key); return true; });
+  // Select metadata only, even when a bank contains many large PDF revisions.
+  const evidence = await client.$queryRaw<{
+    questionCode: string; id: string; revision: bigint; action: string; fileName: string | null;
+    contentSha256: string | null; byteCount: number | null; skipReason: string | null; createdAt: Date;
+  }[]>`SELECT DISTINCT ON ("questionCode") "questionCode", id, revision, action, "fileName", "contentSha256", "byteCount", "skipReason", "createdAt"
+    FROM "AcceptanceQuestionEvidence" WHERE "firmId" = ${firmId}::uuid AND "clientId" = ${clientId}::uuid AND bank = ${bank} AND generation = ${generation}
+    ORDER BY "questionCode", revision DESC`;
+  const attachments = new Map(evidence.map(({ questionCode, revision, ...row }) => [questionCode, { ...row, revision: String(revision) }]));
   const blockers = evaluate(questions, answers,
-    clearances.map(c => ({ area: c.area, status: c.status, evidenceReference: c.evidenceReference, clearedAt: c.clearedAt })));
+    clearances.map(c => ({ area: c.area, status: c.status, evidenceReference: c.evidenceReference, clearedAt: c.clearedAt })), attachments);
   const items: ChecklistItem[] = questions.map(question => {
     const row = currentByCode.get(question.code);
     const answer = row ? toAnswer(row) : null;
     const old = previousByCode.get(question.code);
-    return { question, answer, priorAnswer: old ? toAnswer(old) : null, adverse: isAdverse(question, answer),
+    return { question, answer, attachment: attachments.get(question.code) ?? null, priorAnswer: old ? toAnswer(old) : null, adverse: isAdverse(question, answer),
       answeredBy: row ? names.get(row.answeredByUserId) ?? null : null };
   });
   const currentDecision = await client.clientAcceptanceDecision.findFirst({
@@ -210,6 +218,8 @@ export async function checklistView(actor: StaffSessionActor, c: AcceptanceCheck
     canStartContinuance,
     questions: c.items.map(i => ({
       code: i.question.code, section: i.question.section, prompt: i.question.prompt, category: i.question.category, answerType: i.question.answerType,
+      questionRequirement: i.question.questionRequirement, attachmentRequirement: i.question.attachmentRequirement,
+      answerRiskTreatment: i.question.answerRiskTreatment, attachment: i.attachment, evidenceRevision: i.attachment?.revision ?? '0',
       templateVersion: i.question.templateVersion, requiresEvidence: i.question.requiresEvidence, escalatesOnChange: i.question.escalatesOnChange,
       adverse: i.adverse, answer: i.answer?.answer ?? null, evidence: i.answer?.evidenceReference ?? null, revision: String(i.answer?.revision ?? 0),
       priorAnswer: i.priorAnswer?.answer ?? null, priorEvidence: i.priorAnswer?.evidenceReference ?? null, answeredBy: i.answeredBy,
@@ -605,6 +615,7 @@ export async function recordDecisionLocked(tx: Prisma.TransactionClient, actor: 
   const snapshot = JSON.stringify({
     Path: checklist.path,
     Evaluation: { ...evaluationView(checklist.evaluation) },
+    Attachments: checklist.items.filter(x => x.attachment).map(x => ({ code: x.question.code, ...x.attachment })),
     Answers: checklist.items.filter(x => x.answer).sort((a, b) => ordinal(a.question.bank, b.question.bank) || ordinal(a.question.code, b.question.code))
       .map(x => ({ Bank: x.question.bank, Code: x.question.code, Revision: x.answer!.revision, State: x.answer!.state, Answer: x.answer!.answer,
         EvidenceReference: x.answer!.evidenceReference, ApplicabilityReason: x.answer!.applicabilityReason })),
@@ -649,4 +660,4 @@ export async function recordClientAcceptanceDecision(actor: StaffSessionActor, c
   }, current));
 }
 
-export { authority as acceptanceAuthorityFor, activeStaff as acceptanceStaffActive, ACCEPTED as ACCEPTED_DECISIONS, MAX_COUNTER as MAX_ACCEPTANCE_COUNTER };
+export { guarded as guardedAcceptance, authority as acceptanceAuthorityFor, activeStaff as acceptanceStaffActive, ACCEPTED as ACCEPTED_DECISIONS, MAX_COUNTER as MAX_ACCEPTANCE_COUNTER };

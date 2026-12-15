@@ -21,8 +21,7 @@ const EMPTY_GUID = '00000000-0000-0000-0000-000000000000';
 const qualifiedStates = ['QUALIFIED', 'PROPOSAL_ENTRY', 'CONVERTED'];
 const sha256 = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const clean = (value: string | null | undefined) => (value === null || value === undefined || !value.trim() ? null : value.trim());
-// eslint-disable-next-line no-control-regex
-const validText = (value: string | null, maximum: number): value is string => value !== null && value.length > 0 && value.length <= maximum && !/[\u0000-\u001f\u007f-\u009f]/u.test(value);
+const validText = (value: string | null, maximum: number): value is string => value !== null && value.length > 0 && value.length <= maximum && !/\p{Cc}/u.test(value);
 
 function isoDate(value: string): Date | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;

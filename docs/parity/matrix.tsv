@@ -1,0 +1,971 @@
+surface	area	method	path	target candidate	verification	scenario evidence
+HTTP		GET	/		No literal handler found	Unverified
+HTTP	api/commercial/documents	GET	/api/commercial/documents/{documentId}/download	modules/commercial/commercial-document-download-controller.ts	Review behavior	Unverified
+HTTP	api/deliverable-bundles/{bundleId}	GET	/api/deliverable-bundles/{bundleId}/download		No literal handler found	Unverified
+HTTP	api/deliverables/{deliverableId}	GET	/api/deliverables/{deliverableId}/download		No literal handler found	Unverified
+HTTP	api/pbc/uploads	POST	/api/pbc/uploads/{uploadId}/chunks/{chunkIndex}		No literal handler found	Unverified
+HTTP	api/pbc/uploads	GET	/api/pbc/uploads/{uploadId}/download		No literal handler found	Unverified
+HTTP	api/representation-scans/{scanId}	GET	/api/representation-scans/{scanId}/download		No literal handler found	Unverified
+HTTP	api/setup/bootstrap	POST	/api/setup/bootstrap		No literal handler found	Unverified
+HTTP	api/setup/session	GET	/api/setup/session		No literal handler found	Unverified
+HTTP	api/ui/acceptance	GET	/api/ui/acceptance/scoring/{bank}	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/acceptance-scoring-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
+HTTP	api/ui/acceptance	POST	/api/ui/acceptance/scoring/{bank}/revisions	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/acceptance-scoring-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
+HTTP	api/ui/acceptance	POST	/api/ui/acceptance/scoring/revisions/{id}/decision	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/acceptance-scoring-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
+HTTP	api/ui/accounting	GET	/api/ui/accounting/adjustment-plans		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/adjustment-plans/{id}		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/adjustment-plans/{id}/finalization		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/adjustment-plans/{id}/finalization/preview		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/adjustment-plans/{id}/finalization/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/adjustment-plans/{id}/history		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/account-roles		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/account-roles		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/account-roles/{configurationId}/review		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/counterparties		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/counterparties		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/counterparties/{partyId}		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/counterparties/{partyId}/amendments		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/counterparties/{partyId}/amendments/{amendmentId}/review		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/manual-settlement-options		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/manual-settlement-requests/{commandId}		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/manual-settlements		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/manual-settlements/preview		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/native-gl-sources/{importBatchId}		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/native-gl-sources/{importBatchId}/artifact		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/native-gl-sources/preview		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/native-gl-sources/seal		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/native-tb-sources/{datasetId}		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/native-tb-sources/{datasetId}/artifact		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/native-tb-sources/preview		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/native-tb-sources/seal		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/open-item-allocation-requests/{commandId}		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/open-item-allocation-reviews		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/open-item-allocation-submissions		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/open-item-allocation-submissions/{submissionId}/preview		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/open-item-allocations/history		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/open-item-allocations/preview		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/open-item-allocations/submit		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/open-item-balances		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/open-item-control-reconciliation		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/operational-journals		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/operational-journals		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/operational-journals/{journalId}		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/operational-journals/{journalId}/edit		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/operational-journals/{journalId}/post		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/operational-journals/{journalId}/preview		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/operational-journals/{journalId}/return		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/operational-journals/{journalId}/reversal		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/operational-journals/{journalId}/rework		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/operational-journals/{journalId}/snapshots		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/operational-journals/{journalId}/submit		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/operational-ledger		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/operational-opening-balances		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/operational-opening-balances/{openingId}/approve		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/operational-opening-balances/{periodId}		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/operational-opening-successors/{openingId}		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/operational-opening-successors/{openingId}/approve		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/operational-opening-successors/catalog/{periodId}		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/operational-opening-successors/create		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/operational-opening-successors/preview		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/operational-posting-receipts/{commandId}		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/purchase-credit-note-requests/{commandId}		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/purchase-credit-note-reviews		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/purchase-credit-note-submissions/{submissionId}/preview		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/purchase-credit-notes		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/purchase-credit-notes		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/purchase-credit-notes/preview		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/purchase-invoice-drafts		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/purchase-invoice-drafts		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/purchase-invoice-drafts/{invoiceId}		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/purchase-invoice-requests/{commandId}		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/purchase-invoice-reviews		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/purchase-invoice-submissions/{submissionId}/preview		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/purchase-invoices		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/purchase-invoices/{invoiceId}/preview		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/purchase-invoices/{invoiceId}/submit		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/sales-credit-note-requests/{commandId}		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/sales-credit-note-reviews		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/sales-credit-note-submissions/{submissionId}/preview		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/sales-invoice-draft-requests/{commandId}		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/sales-invoice-drafts		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/sales-invoice-drafts/{invoiceId}		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/sales-invoice-requests/{commandId}		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/sales-invoice-reviews		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/sales-invoice-submissions/{submissionId}/preview		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/sales-invoices/{invoiceId}/credit-notes		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/sales-invoices/{invoiceId}/credit-notes		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/sales-invoices/{invoiceId}/credit-notes/preview		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/sales-invoices/{invoiceId}/lifecycle		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/sales-invoices/{invoiceId}/preview		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/sales-invoices/{invoiceId}/submit		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/statement-layouts		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/statement-layouts/{layoutId}		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/statement-layouts/{layoutId}/publish		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/statement-layouts/drafts		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/statement-layouts/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{id}		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/books		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{id}/charts		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/charts		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{id}/charts/{chartId}/accounts		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/charts/{chartId}/accounts		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{id}/charts/{chartId}/aliases		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/charts/{chartId}/aliases		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{id}/charts/{chartId}/publication		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/charts/{chartId}/publish		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{id}/dimensions		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/dimensions		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/opening-bridges/{bridgeId}/approve		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/periods		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/periods/{periodId}/close		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{id}/periods/{periodId}/readiness		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/periods/{periodId}/reopen		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{id}/periods/{periodId}/sources		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/profile		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/restatements		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/rollforward		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/currency-configuration		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/currency-configuration/policies		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/currency-configuration/policies/{id}		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/currency-configuration/policies/{id}/approve		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/currency-configuration/sets		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/currency-configuration/sets/{id}		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/currency-configuration/sets/{id}/approve		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/currency-configuration/sets/{id}/rates		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/differences		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/evidence		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/evidence/{kind}/{id}		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/evidence/{kind}/{id}/actions		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/evidence/{kind}/{id}/actions		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/evidence/{kind}/{id}/preview		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/evidence/{kind}/{id}/procedure-results		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/evidence/{kind}/{id}/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/journals		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/journals/{id}		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/journals/{id}/actions		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/journals/{id}/history/{eventId}		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/journals/{id}/instructions		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/journals/{id}/management		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/journals/{id}/management		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/journals/{id}/management/preview		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/journals/{id}/management/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/journals/{id}/post		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/journals/{id}/preview		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/journals/{id}/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/journals/{id}/source-reflection		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/journals/{id}/workspace		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/journals/{id}/workspace/instructions		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/mappings		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/mappings/{id}		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/mappings/{id}/approval		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/mappings/{id}/approval		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/mappings/{id}/approve		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/mappings/{id}/draft		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/mappings/{id}/draft-preview		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/mappings/{id}/draft-receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/mappings/{id}/editor		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/packages/{id}		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/packages/{id}/artifact		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/packages/{id}/cash-flow-source-review		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/packages/{id}/cash-flow-source-review		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/packages/{id}/presentation		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/packages/{id}/presentation/export		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/packages/{id}/presentation/pins		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/packages/{id}/presentation/pins		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/packages/{id}/presentation/pins/{revisionId}		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/packages/{id}/presentation/pins/{revisionId}/artifacts		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/packages/{id}/presentation/pins/{revisionId}/candidate		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/packages/{id}/presentation/pins/{revisionId}/composition		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/packages/{id}/presentation/pins/{revisionId}/content-review		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/packages/{id}/presentation/pins/{revisionId}/content-review		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/packages/{id}/render		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/packages/{id}/reviews		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/packages/builds		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/period-maintenance		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/period-maintenance/clients/{clientId}/actions		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/period-maintenance/clients/{clientId}/context		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/period-maintenance/clients/{clientId}/preview		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/period-maintenance/clients/{clientId}/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/period-maintenance/clients/{clientId}/state		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/period-maintenance/clients/{id}		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/periods/{id}		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/periods/{id}/evidence		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/periods/{id}/evidence/books		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/periods/{id}/evidence/completeness		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/periods/{id}/evidence/general-ledgers		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/periods/{id}/evidence/pbc		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/periods/{id}/evidence/period-references		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/periods/{id}/evidence/reconciliations		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/periods/{id}/evidence/specialist-schedules		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/periods/{id}/evidence/tasks		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/periods/{id}/evidence/trial-balances		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/reconciliations/{id}		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/reconciliations/{id}/valuation-preparation/{kind}		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/reconciliations/{id}/valuation-preparation/{kind}		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/reconciliations/{id}/valuation-preparation/{kind}/preview		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/reconciliations/{id}/valuation-preparation/{kind}/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/remeasurement		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/remeasurement		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/remeasurement/{id}		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/remeasurement/{id}/approve		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/remeasurement/choices		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/restatements/{id}/approve		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/reviews		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/reviews/page		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/task-owners		No literal handler found	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/access		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/access/assign		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/access/assign-invitation		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/access/bind-manual		No literal handler found	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/access/invitations/{id}		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/access/invitations/{id}/copied		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/access/preview		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/access/revoke		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/directory/bind		No literal handler found	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/directory/binding		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/directory/create		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/directory/invite		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/directory/search		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/groups/{id}/members		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/groups/{id}/preview		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/groups/{id}/retire		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/groups/approve		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/groups/change		No literal handler found	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365		No literal handler found	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/client-sites		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/client-sites/{id}/request		No literal handler found	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/client-sites/{id}/review		No literal handler found	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/client-sites/{id}/staff-review		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/connect		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/mail-authorization-evidence/enroll		No literal handler found	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/operations/{id}		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/operations/{id}/resume		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/prepare		No literal handler found	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/resources		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/resources/activate		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/resources/activate-archive		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/resources/save		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/resources/verify		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/setup/commands		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/setup/preview		No literal handler found	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/setup/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/templates/approve		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/templates/save		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/verify		No literal handler found	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/workspaces		No literal handler found	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/workspaces/clients/{id}/review		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/workspaces/clients/provision		No literal handler found	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/workspaces/engagements/{id}/review		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/workspaces/engagements/provision		No literal handler found	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/oversight-access		No literal handler found	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/overview		No literal handler found	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/pbc-storage/backfill/plan		No literal handler found	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/pbc-storage/cleanup/plan		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/pbc-storage/commands/actions		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/pbc-storage/commands/preview		No literal handler found	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/pbc-storage/commands/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/pbc-storage/commands/state		No literal handler found	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/project-progress		No literal handler found	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/role-catalogue		No literal handler found	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/runtime		No literal handler found	Unverified
+HTTP	api/ui/amendments	POST	/api/ui/amendments/{id}/approve		No literal handler found	Unverified
+HTTP	api/ui/amendments	POST	/api/ui/amendments/{id}/close		No literal handler found	Unverified
+HTTP	api/ui/area-assessments	POST	/api/ui/area-assessments/{id}/review		No literal handler found	Unverified
+HTTP	api/ui/assessments	GET	/api/ui/assessments/{id}	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/assessments	GET	/api/ui/assessments/{id}/decision	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/audit	GET	/api/ui/audit/library		No literal handler found	Unverified
+HTTP	api/ui/audit	GET	/api/ui/audit/library/{versionId}/sections/{section}		No literal handler found	Unverified
+HTTP	api/ui/audit	POST	/api/ui/audit/library/versions/{versionId}/publish		No literal handler found	Unverified
+HTTP	api/ui/audit	POST	/api/ui/audit/library/versions/prepare		No literal handler found	Unverified
+HTTP	api/ui/audit	GET	/api/ui/audit/populations/{id}		No literal handler found	Unverified
+HTTP	api/ui/audit	GET	/api/ui/audit/workpapers/{id}		No literal handler found	Unverified
+HTTP	api/ui/audit	POST	/api/ui/audit/workpapers/{id}/commands/actions		No literal handler found	Unverified
+HTTP	api/ui/audit	POST	/api/ui/audit/workpapers/{id}/commands/prepare-save		No literal handler found	Unverified
+HTTP	api/ui/audit	POST	/api/ui/audit/workpapers/{id}/commands/preview		No literal handler found	Unverified
+HTTP	api/ui/audit	GET	/api/ui/audit/workpapers/{id}/commands/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/audit	POST	/api/ui/audit/workpapers/{id}/commands/recover		No literal handler found	Unverified
+HTTP	api/ui/audit	GET	/api/ui/audit/workpapers/{id}/commands/state		No literal handler found	Unverified
+HTTP	api/ui/audit	POST	/api/ui/audit/workpapers/{id}/draft		No literal handler found	Unverified
+HTTP	api/ui/audit	POST	/api/ui/audit/workpapers/{id}/draft/discard		No literal handler found	Unverified
+HTTP	api/ui/audit	POST	/api/ui/audit/workpapers/{id}/submit		No literal handler found	Unverified
+HTTP	api/ui/clients	POST	/api/ui/clients/{clientId}/dimension-schemas/{schemaId}/publish		No literal handler found	Unverified
+HTTP	api/ui/clients	GET	/api/ui/clients/{clientId}/dimension-schemas/{schemaId}/revisions/{revision}		No literal handler found	Unverified
+HTTP	api/ui/clients	POST	/api/ui/clients/{clientId}/dimension-schemas/drafts		No literal handler found	Unverified
+HTTP	api/ui/clients	GET	/api/ui/clients/{id}	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/clients	GET	/api/ui/clients/{id}/acceptance	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-acceptance-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
+HTTP	api/ui/clients	POST	/api/ui/clients/{id}/acceptance/answers/{code}	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-acceptance-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
+HTTP	api/ui/clients	POST	/api/ui/clients/{id}/acceptance/answers/{code}/evidence	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-acceptance-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
+HTTP	api/ui/clients	POST	/api/ui/clients/{id}/acceptance/answers/{code}/evidence/skip	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-acceptance-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
+HTTP	api/ui/clients	POST	/api/ui/clients/{id}/acceptance/continuance	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-acceptance-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
+HTTP	api/ui/clients	POST	/api/ui/clients/{id}/acceptance/decision	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-acceptance-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
+HTTP	api/ui/clients	GET	/api/ui/clients/{id}/acceptance/evidence/{evidenceId}	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-acceptance-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
+HTTP	api/ui/clients	POST	/api/ui/clients/{id}/acceptance/reviews	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-acceptance-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
+HTTP	api/ui/clients	POST	/api/ui/clients/{id}/acceptance/reviews/{reviewId}	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-acceptance-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
+HTTP	api/ui/clients	GET	/api/ui/clients/{id}/annual-engagement/{sourceEngagementId}		No literal handler found	Unverified
+HTTP	api/ui/clients	PUT	/api/ui/clients/{id}/archive-state	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/clients	GET	/api/ui/clients/{id}/assessment	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-assessment-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
+HTTP	api/ui/clients	POST	/api/ui/clients/{id}/assessment/commands	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-assessment-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
+HTTP	api/ui/clients	POST	/api/ui/clients/{id}/assessment/preview	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-assessment-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
+HTTP	api/ui/clients	GET	/api/ui/clients/{id}/assessment/receipts/{requestId}	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-assessment-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
+HTTP	api/ui/clients	GET	/api/ui/clients/{id}/contact-creation	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/clients	POST	/api/ui/clients/{id}/contact-creation	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/clients	POST	/api/ui/clients/{id}/contact-creation/preview	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/clients	GET	/api/ui/clients/{id}/contact-creation/receipts/{requestId}	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/clients	POST	/api/ui/clients/{id}/contacts		No literal handler found	Unverified
+HTTP	api/ui/clients	GET	/api/ui/clients/{id}/contacts/{contactId}/maintenance	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/clients	POST	/api/ui/clients/{id}/contacts/{contactId}/maintenance	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/clients	POST	/api/ui/clients/{id}/contacts/{contactId}/maintenance/preview	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/clients	GET	/api/ui/clients/{id}/contacts/{contactId}/maintenance/receipts/{requestId}	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/clients	GET	/api/ui/clients/{id}/engagement-creation	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/engagement-creation-ui.integration.ts	Partial - docs/evidence/C07/handoff.md
+HTTP	api/ui/clients	POST	/api/ui/clients/{id}/engagement-creation	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/engagement-creation-ui.integration.ts	Partial - docs/evidence/C07/handoff.md
+HTTP	api/ui/clients	POST	/api/ui/clients/{id}/engagement-creation/preview	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/engagement-creation-ui.integration.ts	Partial - docs/evidence/C07/handoff.md
+HTTP	api/ui/clients	GET	/api/ui/clients/{id}/engagement-creation/receipts/{requestId}	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/engagement-creation-ui.integration.ts	Unverified
+HTTP	api/ui/clients	POST	/api/ui/clients/{id}/engagements		No literal handler found	Unverified
+HTTP	api/ui/clients	GET	/api/ui/clients/{id}/hierarchy	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/clients	GET	/api/ui/clients/{id}/hierarchy-pages	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/clients	POST	/api/ui/clients/{id}/offboarding-closeout		No literal handler found	Unverified
+HTTP	api/ui/clients	POST	/api/ui/clients/{id}/offboarding-closeout/recovery		No literal handler found	Unverified
+HTTP	api/ui/clients	GET	/api/ui/clients/{id}/offboarding-readiness		No literal handler found	Unverified
+HTTP	api/ui/clients	GET	/api/ui/clients/{id}/profile-maintenance	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/clients	POST	/api/ui/clients/{id}/profile-maintenance	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/clients	POST	/api/ui/clients/{id}/profile-maintenance/preview	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/clients	GET	/api/ui/clients/{id}/profile-maintenance/receipts/{requestId}	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/clients	GET	/api/ui/clients/{id}/progress		No literal handler found	Unverified
+HTTP	api/ui/clients	GET	/api/ui/clients/{id}/relationship-candidates	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/clients	POST	/api/ui/clients/{id}/relationships	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/clients	DELETE	/api/ui/clients/{id}/relationships/{relationshipId}	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/clients	GET	/api/ui/clients/{id}/routings	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/clients	POST	/api/ui/clients/{id}/routings	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/clients	DELETE	/api/ui/clients/{id}/routings/{routingId}	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/clients	GET	/api/ui/clients/{id}/routings/resolve	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/commercial-settings	GET	/api/ui/commercial-settings	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/commercial-settings	GET	/api/ui/commercial-settings/pricing-policy	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/commercial-settings	POST	/api/ui/commercial-settings/pricing-policy	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/commercial-settings	POST	/api/ui/commercial-settings/pricing-policy/{id}/approve	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/commercial-settings	POST	/api/ui/commercial-settings/pricing-policy/{id}/submit	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/commercial-settings	POST	/api/ui/commercial-settings/profile	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/commercial-settings	POST	/api/ui/commercial-settings/rules	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/commercial-settings	POST	/api/ui/commercial-settings/rules/{id}/deactivate	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/confirmations	POST	/api/ui/confirmations/{caseId}/criticality		No literal handler found	Unverified
+HTTP	api/ui/consolidation	GET	/api/ui/consolidation		No literal handler found	Unverified
+HTTP	api/ui/consolidation	GET	/api/ui/consolidation/advanced/{scopeId}		No literal handler found	Unverified
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/advanced/{scopeId}/executions		No literal handler found	Unverified
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/advanced/{scopeId}/schedules		No literal handler found	Unverified
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/components/{id}/approve		No literal handler found	Unverified
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/executions/{id}/approve		No literal handler found	Unverified
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/groups		No literal handler found	Unverified
+HTTP	api/ui/consolidation	GET	/api/ui/consolidation/groups/{groupId}/members		No literal handler found	Unverified
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/groups/{groupId}/members		No literal handler found	Unverified
+HTTP	api/ui/consolidation	GET	/api/ui/consolidation/groups/{groupId}/scope-options		No literal handler found	Unverified
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/intercompany-matches/{matchId}/approve		No literal handler found	Unverified
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/journals/{id}/approve		No literal handler found	Unverified
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/journals/{id}/resubmit		No literal handler found	Unverified
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/journals/{id}/return		No literal handler found	Unverified
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/runs/{id}/approve		No literal handler found	Unverified
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/schedules/{id}/approve		No literal handler found	Unverified
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes		No literal handler found	Unverified
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes/{id}/approve		No literal handler found	Unverified
+HTTP	api/ui/consolidation	GET	/api/ui/consolidation/scopes/{scopeId}		No literal handler found	Unverified
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes/{scopeId}/components		No literal handler found	Unverified
+HTTP	api/ui/consolidation	GET	/api/ui/consolidation/scopes/{scopeId}/deliverables		No literal handler found	Unverified
+HTTP	api/ui/consolidation	GET	/api/ui/consolidation/scopes/{scopeId}/deliverables/{deliverableId}		No literal handler found	Unverified
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes/{scopeId}/deliverables/{deliverableId}/archive		No literal handler found	Unverified
+HTTP	api/ui/consolidation	GET	/api/ui/consolidation/scopes/{scopeId}/deliverables/{deliverableId}/download		No literal handler found	Unverified
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes/{scopeId}/deliverables/{deliverableId}/issue		No literal handler found	Unverified
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes/{scopeId}/deliverables/build		No literal handler found	Unverified
+HTTP	api/ui/consolidation	GET	/api/ui/consolidation/scopes/{scopeId}/deliverables/issued		No literal handler found	Unverified
+HTTP	api/ui/consolidation	GET	/api/ui/consolidation/scopes/{scopeId}/deliverables/issued/download		No literal handler found	Unverified
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes/{scopeId}/external-components		No literal handler found	Unverified
+HTTP	api/ui/consolidation	GET	/api/ui/consolidation/scopes/{scopeId}/external-packs		No literal handler found	Unverified
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes/{scopeId}/external-packs		No literal handler found	Unverified
+HTTP	api/ui/consolidation	GET	/api/ui/consolidation/scopes/{scopeId}/external-packs/{packId}		No literal handler found	Unverified
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes/{scopeId}/external-packs/{packId}/approve		No literal handler found	Unverified
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes/{scopeId}/external-packs/{packId}/reconcile		No literal handler found	Unverified
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes/{scopeId}/external-packs/{packId}/return		No literal handler found	Unverified
+HTTP	api/ui/consolidation	GET	/api/ui/consolidation/scopes/{scopeId}/intercompany-match-options		No literal handler found	Unverified
+HTTP	api/ui/consolidation	GET	/api/ui/consolidation/scopes/{scopeId}/intercompany-matches		No literal handler found	Unverified
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes/{scopeId}/intercompany-matches		No literal handler found	Unverified
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes/{scopeId}/journals		No literal handler found	Unverified
+HTTP	api/ui/consolidation	GET	/api/ui/consolidation/scopes/{scopeId}/ownership-interests		No literal handler found	Unverified
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes/{scopeId}/ownership-interests		No literal handler found	Unverified
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes/{scopeId}/run		No literal handler found	Unverified
+HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/adjustment-plans		No literal handler found	Unverified
+HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/adjustment-plans		No literal handler found	Unverified
+HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/adjustment-plans/preview		No literal handler found	Unverified
+HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/adjustment-plans/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/currency-review		No literal handler found	Unverified
+HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/draft-mapping		No literal handler found	Unverified
+HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/journal-drafts		No literal handler found	Unverified
+HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/journal-drafts		No literal handler found	Unverified
+HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/journal-drafts/preview		No literal handler found	Unverified
+HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/journal-drafts/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/mapping-memory		No literal handler found	Unverified
+HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/source		No literal handler found	Unverified
+HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/source/acceptance		No literal handler found	Unverified
+HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/source/acceptance		No literal handler found	Unverified
+HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/source/export		No literal handler found	Unverified
+HTTP	api/ui/deliverable-comments	POST	/api/ui/deliverable-comments/{id}/resolve		No literal handler found	Unverified
+HTTP	api/ui/deliverables	POST	/api/ui/deliverables/{id}/share		No literal handler found	Unverified
+HTTP	api/ui/deliverables	POST	/api/ui/deliverables/{id}/sign		No literal handler found	Unverified
+HTTP	api/ui/deliverables	GET	/api/ui/deliverables/{id}/signature		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/audit-plan/commands/actions		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/audit-plan/commands/preview		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/audit-plan/commands/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/audit-plan/commands/state		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/task-plan/execute		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/task-plan/pbc-drafts		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/task-plan/pbc-pack/preview		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/task-plan/preview		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/task-plan/receipts/{idempotencyKey}		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/task-plan/templates		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow-evidence-sources		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow/tasks		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/activity		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/applicability		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/applicability/decisions		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/applicability/history		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/applicability/proposals		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/applicability/receipts/{key}		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/assign		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/cancel		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/complete		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/dependencies		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/dependencies		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/dependencies/receipts/{key}		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/due-date		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/evidence		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/evidence		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/evidence/receipts/{key}		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/reassign		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/reopen		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/resume		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/suspend		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow/tasks/assignees		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow/tasks/mapping-options		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/activate	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Blocked activation only - docs/evidence/C07/handoff.md
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/activation-review	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial - docs/evidence/C07/handoff.md
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/activation-review	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial - docs/evidence/C07/handoff.md
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/activation-review/preview	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial - docs/evidence/C07/handoff.md
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/activation-review/receipts/{requestId}	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial - docs/evidence/C07/handoff.md
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/activity		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/amendments		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/analytical-preparation		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/analytical-preparation		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/analytical-preparation/preview		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/analytical-preparation/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/analytical-preparation/state		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/archive		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/audit-plan		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/audit-plan/findings		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/audit-plan/materiality/calculate		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/audit-plan/populations		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/audit-plan/risks		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/budget-approval		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/budget-approval/preview		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/budget-approval/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/budget-preparation		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/budget-preparation/preview		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/budget-preparation/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/budgets		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/budgets/{budgetId}/approve		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/communication-register		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/communication-register		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/communication-register/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/communications		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/bundle		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/clearance		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/eqr-decision		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion/eqr-review-basis		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/going-concern-assessments/{assessmentId}/review		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/going-concern-assessments/{assessmentId}/review/preview		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/going-concern-assessments/prepare		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/going-concern-assessments/prepare/preview		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion/going-concern-assessments/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion/going-concern-assessments/state		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion/opening-balances/{verificationId}		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/opening-balances/{verificationId}/review		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/opening-balances/{verificationId}/review/preview		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/opening-balances/prepare		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/opening-balances/prepare/preview		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion/opening-balances/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion/opening-balances/state		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/opinion		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/release-candidate		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/reports		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/srm		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion/subsequent-events		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/subsequent-events/{eventId}/review		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/subsequent-events/{eventId}/review/preview		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/subsequent-events/prepare		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/subsequent-events/prepare/preview		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion/subsequent-events/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion/subsequent-events/state		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/variance-investigations/{varianceId}/review		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/variance-investigations/{varianceId}/review/preview		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/variance-investigations/prepare		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/variance-investigations/prepare/preview		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion/variance-investigations/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion/variance-investigations/state		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/workprogram-approval		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/confirmations		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/confirmations		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/confirmations/{caseId}		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/confirmations/{caseId}/actions		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/confirmations/bank-sources		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/confirmations/bank-sources/{reconciliationId}		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/confirmations/batch		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/deadline-reminders		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/early-lock		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/early-lock/readiness		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/ad-hoc		No literal handler found	Unverified
+HTTP	api/ui/engagements	PUT	/api/ui/engagements/{id}/fieldwork/ad-hoc/{procedureId}		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/aggregate		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/areas/{areaCode}/summary		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/bank-reconciliations		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/bank-reconciliations/{reconciliationId}		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/bank-reconciliations/{reconciliationId}/review		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/bank-reconciliations/{reconciliationId}/review/preview		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/bank-reconciliations/command-state		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/bank-reconciliations/create		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/bank-reconciliations/create/preview		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/bank-reconciliations/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/investigations		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/physical		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/program		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/program-options		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/sampling		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/sampling/preview		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/schedule-intake/capture/actions		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/schedule-intake/capture/preview		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/schedule-intake/capture/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/schedule-intake/options		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/schedule-intake/pbc/{receiptId}/headers		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/schedule-intake/review-candidates		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/schedule-intake/review/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/schedule-intake/schedules/{scheduleId}/review/actions		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/schedule-intake/schedules/{scheduleId}/review/preview		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/schedule-intake/schedules/{scheduleId}/review/source-rows		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/schedule-intake/trial-balances/{decisionId}/accounts		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/financial-package-builds/{operationId}		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/financial-package-inputs		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/general-ledger		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/general-ledger/{batchId}		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/general-ledger/{batchId}/journal		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/general-ledger/import		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/general-ledger/preview		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/general-ledger/reconcile		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/holding-letter/dispatch		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/journal-risk/analyze		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/journal-risk/flags		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/lifecycle		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/locks		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/manager-review		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/milestones		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/milestones		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/milestones/calculate		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/onboarding-readiness	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial - docs/evidence/C07/handoff.md and apps/api/tests/engagement-letter-terms-ui.integration.ts
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/pbc		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/pbc		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/planning		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/progress		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/reconciliation-preparation		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/reconciliation-preparation		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/reconciliation-preparation/preview		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/reconciliation-preparation/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/reconciliation-preparation/state		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/specialist-preparation		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/specialist-preparation		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/specialist-preparation/preview		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/specialist-preparation/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/specialist-preparation/source-lines		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/specialist-preparation/state		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/staffing		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/staffing-change		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/staffing-change/preview		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/staffing-change/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/staffing/{assignmentId}/revoke		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/statements		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/statements/contexts		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/statements/contributions		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/statements/export		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/statements/split		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/statements/workspace		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/tb-intake		No literal handler found	Parser and period review only - packages/server/tests/period-intake.test.ts
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/tb-intake/import		No literal handler found	Parser and period review only - packages/server/tests/period-intake.test.ts
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/tb-intake/preview		No literal handler found	Parser and period review only - packages/server/tests/period-intake.test.ts
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/tb-intake/reconcile		No literal handler found	Parser and period review only - packages/server/tests/period-intake.test.ts
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/workflow		No literal handler found	Unverified
+HTTP	api/ui/fee-agreements	POST	/api/ui/fee-agreements/{id}/advance-invoice	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/fee-agreements	POST	/api/ui/fee-agreements/{id}/advance-payment	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial - docs/evidence/C07/handoff.md
+HTTP	api/ui/fee-agreements	POST	/api/ui/fee-agreements/{id}/balance-invoice	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/fee-agreements	POST	/api/ui/fee-agreements/{id}/balance-payment	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/fee-agreements	POST	/api/ui/fee-agreements/{id}/engagement	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial - docs/evidence/C07/handoff.md
+HTTP	api/ui/finance	GET	/api/ui/finance		No literal handler found	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/accounts		No literal handler found	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/allocation-reversals/{id}/review	modules/practice/finance-ui-controller.ts	Review apps/api/tests/billing-fee-invoices-ui.integration.ts	Partial - docs/evidence/C07/handoff.md
+HTTP	api/ui/finance	POST	/api/ui/finance/allocations/{id}/reversals	modules/practice/finance-ui-controller.ts	Review apps/api/tests/billing-fee-invoices-ui.integration.ts	Partial - docs/evidence/C07/handoff.md
+HTTP	api/ui/finance	POST	/api/ui/finance/billing-accounts/{id}/receipts	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/finance	GET	/api/ui/finance/books		No literal handler found	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/books/expenses		No literal handler found	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/books/expenses/{id}/post		No literal handler found	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/books/expenses/{id}/review		No literal handler found	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/books/expenses/{id}/submit		No literal handler found	Unverified
+HTTP	api/ui/finance	GET	/api/ui/finance/books/expenses/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/finance	GET	/api/ui/finance/books/trial-balance		No literal handler found	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/books/trial-balance/export		No literal handler found	Unverified
+HTTP	api/ui/finance	GET	/api/ui/finance/commands/receipts/{requestId}	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/finance	GET	/api/ui/finance/end-of-service		No literal handler found	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/end-of-service/accruals		No literal handler found	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/end-of-service/treatment		No literal handler found	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/end-of-service/treatment/{id}/confirm		No literal handler found	Unverified
+HTTP	api/ui/finance	GET	/api/ui/finance/fee-agreements	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/finance	GET	/api/ui/finance/fee-agreements/{id}	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/invoice-payment-terms/{id}/review	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/finance	GET	/api/ui/finance/invoices	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/finance	GET	/api/ui/finance/invoices/{id}	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/invoices/{id}/approve	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/invoices/{id}/credit-notes	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/invoices/{id}/payment-terms	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/invoices/{id}/post	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/invoices/{id}/send	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/invoices/{id}/submit	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/journals		No literal handler found	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/journals/{id}/evidence		No literal handler found	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/journals/{id}/post		No literal handler found	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/journals/{id}/review		No literal handler found	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/journals/{id}/submit		No literal handler found	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/periods		No literal handler found	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/periods/{id}/close		No literal handler found	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/periods/{id}/reopen		No literal handler found	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/postings/{id}/reverse		No literal handler found	Unverified
+HTTP	api/ui/finance	GET	/api/ui/finance/profile	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/profile	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/profile/{id}/approve	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/receipts/{id}/allocations	modules/practice/finance-ui-controller.ts	Review apps/api/tests/billing-fee-invoices-ui.integration.ts	Partial - docs/evidence/C07/handoff.md
+HTTP	api/ui/finance	GET	/api/ui/finance/receivables-aging	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/receivables-aging/export	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/finance	GET	/api/ui/finance/unbilled-time		No literal handler found	Unverified
+HTTP	api/ui/findings	POST	/api/ui/findings/{findingId}/commands/actions		No literal handler found	Unverified
+HTTP	api/ui/findings	POST	/api/ui/findings/{findingId}/commands/preview		No literal handler found	Unverified
+HTTP	api/ui/findings	GET	/api/ui/findings/{findingId}/commands/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/findings	GET	/api/ui/findings/{findingId}/commands/state		No literal handler found	Unverified
+HTTP	api/ui/findings	GET	/api/ui/findings/{id}		No literal handler found	Unverified
+HTTP	api/ui/findings	POST	/api/ui/findings/{id}/management-letter-designation		No literal handler found	Unverified
+HTTP	api/ui/findings	POST	/api/ui/findings/{id}/response		No literal handler found	Unverified
+HTTP	api/ui/firm-seal	POST	/api/ui/firm-seal	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/gl-completeness	GET	/api/ui/gl-completeness/{id}		No literal handler found	Unverified
+HTTP	api/ui/gl-completeness	POST	/api/ui/gl-completeness/{id}/review		No literal handler found	Unverified
+HTTP	api/ui/gl-sources	GET	/api/ui/gl-sources/{id}/acceptance		No literal handler found	Unverified
+HTTP	api/ui/gl-sources	POST	/api/ui/gl-sources/{id}/acceptance		No literal handler found	Unverified
+HTTP	api/ui/gl-sources	GET	/api/ui/gl-sources/{id}/completeness		No literal handler found	Unverified
+HTTP	api/ui/gl-sources	POST	/api/ui/gl-sources/{id}/completeness		No literal handler found	Unverified
+HTTP	api/ui/gl-sources	GET	/api/ui/gl-sources/{id}/completeness/plan		No literal handler found	Unverified
+HTTP	api/ui/item-tests	POST	/api/ui/item-tests/{id}/review		No literal handler found	Unverified
+HTTP	api/ui/leads	GET	/api/ui/leads	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/leads	POST	/api/ui/leads	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/leads	GET	/api/ui/leads/{id}	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/opportunities-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
+HTTP	api/ui/leads	POST	/api/ui/leads/{id}/opportunities	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/opportunities-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
+HTTP	api/ui/leads	POST	/api/ui/leads/{id}/qualify	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/leads	POST	/api/ui/leads/{id}/unlisted-service-requests	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/unlisted-service-requests-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
+HTTP	api/ui/library	GET	/api/ui/library		No literal handler found	Unverified
+HTTP	api/ui/library	POST	/api/ui/library		No literal handler found	Unverified
+HTTP	api/ui/library	GET	/api/ui/library/{id}		No literal handler found	Unverified
+HTTP	api/ui/library	POST	/api/ui/library/{id}/versions		No literal handler found	Unverified
+HTTP	api/ui/library	GET	/api/ui/library/search		No literal handler found	Unverified
+HTTP	api/ui/library	POST	/api/ui/library/versions/{versionId}/publish		No literal handler found	Unverified
+HTTP	api/ui/locks	POST	/api/ui/locks/{id}/release		No literal handler found	Unverified
+HTTP	api/ui/materiality	POST	/api/ui/materiality/{assessmentId}/approve		No literal handler found	Unverified
+HTTP	api/ui/materiality	POST	/api/ui/materiality/{assessmentId}/rounding		No literal handler found	Unverified
+HTTP	api/ui/me	GET	/api/ui/me/profile	platform/ui-profile-controller.ts	Review behavior	Unverified
+HTTP	api/ui/me	PUT	/api/ui/me/profile	platform/ui-profile-controller.ts	Review behavior	Unverified
+HTTP	api/ui/operations	GET	/api/ui/operations		No literal handler found	Unverified
+HTTP	api/ui/operations	POST	/api/ui/operations/{id}/cancel		No literal handler found	Unverified
+HTTP	api/ui/operations	POST	/api/ui/operations/{id}/retry		No literal handler found	Unverified
+HTTP	api/ui/operations	POST	/api/ui/operations/commands/actions		No literal handler found	Unverified
+HTTP	api/ui/operations	POST	/api/ui/operations/commands/preview		No literal handler found	Unverified
+HTTP	api/ui/operations	GET	/api/ui/operations/commands/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/operations	GET	/api/ui/operations/commands/state		No literal handler found	Unverified
+HTTP	api/ui/operations	GET	/api/ui/operations/discovery		No literal handler found	Unverified
+HTTP	api/ui/operations	POST	/api/ui/operations/lift-quarantine		No literal handler found	Unverified
+HTTP	api/ui/opportunities	POST	/api/ui/opportunities/{id}/proposals	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/pbc-requests	POST	/api/ui/pbc-requests/{id}/more-files		No literal handler found	Unverified
+HTTP	api/ui/pbc-requests	POST	/api/ui/pbc-requests/{id}/state		No literal handler found	Unverified
+HTTP	api/ui/pbc-uploads	POST	/api/ui/pbc-uploads/{id}/complete		No literal handler found	Unverified
+HTTP	api/ui/physical-items	POST	/api/ui/physical-items/{id}/link		No literal handler found	Unverified
+HTTP	api/ui/physical-items	POST	/api/ui/physical-items/{id}/move		No literal handler found	Unverified
+HTTP	api/ui/pipeline	GET	/api/ui/pipeline	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/portal	GET	/api/ui/portal		No literal handler found	Unverified
+HTTP	api/ui/portal	GET	/api/ui/portal/accounting/journals		No literal handler found	Unverified
+HTTP	api/ui/portal	GET	/api/ui/portal/accounting/journals/{id}		No literal handler found	Unverified
+HTTP	api/ui/portal	POST	/api/ui/portal/accounting/journals/{id}		No literal handler found	Unverified
+HTTP	api/ui/portal	POST	/api/ui/portal/accounting/journals/{id}/preview		No literal handler found	Unverified
+HTTP	api/ui/portal	GET	/api/ui/portal/accounting/journals/{id}/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/portal	GET	/api/ui/portal/accounting/packages/{id}		No literal handler found	Unverified
+HTTP	api/ui/portal	POST	/api/ui/portal/accounting/packages/{id}/compositions/{compositionId}/pdf		No literal handler found	Unverified
+HTTP	api/ui/portal	POST	/api/ui/portal/accounting/packages/{id}/decision		No literal handler found	Unverified
+HTTP	api/ui/portal	GET	/api/ui/portal/accounting/packages/{id}/decision-receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/portal	GET	/api/ui/portal/activity		No literal handler found	Unverified
+HTTP	api/ui/portal	GET	/api/ui/portal/branding		No literal handler found	Unverified
+HTTP	api/ui/portal	GET	/api/ui/portal/branding/{profileId}/logo		No literal handler found	Unverified
+HTTP	api/ui/portal	POST	/api/ui/portal/bundles/{id}/acknowledge		No literal handler found	Unverified
+HTTP	api/ui/portal	GET	/api/ui/portal/documents		No literal handler found	Unverified
+HTTP	api/ui/portal	POST	/api/ui/portal/documents/{id}/acknowledge		No literal handler found	Unverified
+HTTP	api/ui/portal	POST	/api/ui/portal/documents/{id}/comment		No literal handler found	Unverified
+HTTP	api/ui/portal	GET	/api/ui/portal/documents/{id}/comment-receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/portal	POST	/api/ui/portal/documents/{id}/signed-representation		No literal handler found	Unverified
+HTTP	api/ui/portal	GET	/api/ui/portal/finance		No literal handler found	Unverified
+HTTP	api/ui/portal	GET	/api/ui/portal/finance/agreements/{agreementId}/receipts		No literal handler found	Unverified
+HTTP	api/ui/portal	POST	/api/ui/portal/first-sign-in		No literal handler found	Unverified
+HTTP	api/ui/portal	GET	/api/ui/portal/requests/{id}		No literal handler found	Unverified
+HTTP	api/ui/portal	POST	/api/ui/portal/requests/{id}/delegations		No literal handler found	Unverified
+HTTP	api/ui/portal	POST	/api/ui/portal/requests/{id}/delegations/{delegationId}/revoke		No literal handler found	Unverified
+HTTP	api/ui/portal	GET	/api/ui/portal/requests/{id}/history		No literal handler found	Unverified
+HTTP	api/ui/portal	POST	/api/ui/portal/requests/{id}/reply		No literal handler found	Unverified
+HTTP	api/ui/portal	GET	/api/ui/portal/requests/{id}/reply-receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/portal	POST	/api/ui/portal/requests/{id}/uploads		No literal handler found	Unverified
+HTTP	api/ui/portal	POST	/api/ui/portal/requests/{id}/uploads/{uploadId}/resume		No literal handler found	Unverified
+HTTP	api/ui/portfolio	GET	/api/ui/portfolio		No literal handler found	Unverified
+HTTP	api/ui/portfolio	GET	/api/ui/portfolio/client-progress		No literal handler found	Unverified
+HTTP	api/ui/portfolio	GET	/api/ui/portfolio/client-progress/{id}/engagements		No literal handler found	Unverified
+HTTP	api/ui/portfolio	GET	/api/ui/portfolio/context-choices	modules/practice/portfolio-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/portfolio	GET	/api/ui/portfolio/deadlines		No literal handler found	Unverified
+HTTP	api/ui/portfolio	POST	/api/ui/portfolio/export	modules/practice/portfolio-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/portfolio	GET	/api/ui/portfolio/progress		No literal handler found	Unverified
+HTTP	api/ui/portfolio	GET	/api/ui/portfolio/renewals	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/portfolio	GET	/api/ui/portfolio/workspace	modules/practice/portfolio-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/practice	GET	/api/ui/practice/analytics		No literal handler found	Unverified
+HTTP	api/ui/practice	GET	/api/ui/practice/forecasts		No literal handler found	Unverified
+HTTP	api/ui/practice	GET	/api/ui/practice/rate-cards	modules/practice/portfolio-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/rate-cards	modules/practice/portfolio-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/rate-cards/{id}/approve	modules/practice/portfolio-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/rate-cards/ste-baseline	modules/practice/portfolio-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/practice	GET	/api/ui/practice/reminder-rules		No literal handler found	Unverified
+HTTP	api/ui/practice	GET	/api/ui/practice/reminder-rules/{ruleId}/executions		No literal handler found	Unverified
+HTTP	api/ui/practice	GET	/api/ui/practice/reminder-rules/{ruleId}/history		No literal handler found	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/reminder-rules/{ruleId}/resume		No literal handler found	Unverified
+HTTP	api/ui/practice	GET	/api/ui/practice/reminder-rules/{ruleId}/revisions/{revisionId}		No literal handler found	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/reminder-rules/{ruleId}/revisions/{revisionId}/publish		No literal handler found	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/reminder-rules/{ruleId}/revisions/{revisionId}/review		No literal handler found	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/reminder-rules/{ruleId}/suspend		No literal handler found	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/reminder-rules/drafts		No literal handler found	Unverified
+HTTP	api/ui/practice	GET	/api/ui/practice/reminder-rules/drafts/{requestKey}/receipt		No literal handler found	Unverified
+HTTP	api/ui/practice	GET	/api/ui/practice/resources		No literal handler found	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/resources/allocations		No literal handler found	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/resources/availability		No literal handler found	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/resources/certifications		No literal handler found	Unverified
+HTTP	api/ui/practice	GET	/api/ui/practice/resources/certifications/{certificationId}/review		No literal handler found	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/resources/certifications/reviews		No literal handler found	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/resources/commands		No literal handler found	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/resources/preview		No literal handler found	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/resources/profiles		No literal handler found	Unverified
+HTTP	api/ui/practice	GET	/api/ui/practice/resources/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/practice	GET	/api/ui/practice/time		No literal handler found	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/time/entries		No literal handler found	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/time/entries/{id}/approve		No literal handler found	Unverified
+HTTP	api/ui/practice	GET	/api/ui/practice/time/entries/{id}/changes		No literal handler found	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/time/entries/{id}/changes		No literal handler found	Unverified
+HTTP	api/ui/practice	GET	/api/ui/practice/time/entries/{id}/changes/requests/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/time/entries/{id}/return		No literal handler found	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/time/entries/{id}/submit		No literal handler found	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/time/tasks		No literal handler found	Unverified
+HTTP	api/ui/practice	GET	/api/ui/practice/workflow-templates		No literal handler found	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/workflow-templates/{templateId}/archive		No literal handler found	Unverified
+HTTP	api/ui/practice	GET	/api/ui/practice/workflow-templates/{templateId}/revisions/{revisionId}		No literal handler found	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/workflow-templates/{templateId}/revisions/{revisionId}/edit		No literal handler found	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/workflow-templates/{templateId}/revisions/{revisionId}/publish		No literal handler found	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/workflow-templates/{templateId}/revisions/{revisionId}/review		No literal handler found	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/workflow-templates/drafts		No literal handler found	Unverified
+HTTP	api/ui/procedure-results	POST	/api/ui/procedure-results/{id}/review		No literal handler found	Unverified
+HTTP	api/ui/procedures	POST	/api/ui/procedures/{id}/applicability		No literal handler found	Unverified
+HTTP	api/ui/procedures	POST	/api/ui/procedures/{id}/commands/actions		No literal handler found	Unverified
+HTTP	api/ui/procedures	POST	/api/ui/procedures/{id}/commands/preview		No literal handler found	Unverified
+HTTP	api/ui/procedures	GET	/api/ui/procedures/{id}/commands/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/procedures	GET	/api/ui/procedures/{id}/commands/state		No literal handler found	Unverified
+HTTP	api/ui/procedures	POST	/api/ui/procedures/{id}/evidence		No literal handler found	Unverified
+HTTP	api/ui/procedures	POST	/api/ui/procedures/{id}/results		No literal handler found	Unverified
+HTTP	api/ui/procedures	GET	/api/ui/procedures/{id}/review		No literal handler found	Unverified
+HTTP	api/ui/procedures	POST	/api/ui/procedures/{id}/risk		No literal handler found	Unverified
+HTTP	api/ui/procedures	POST	/api/ui/procedures/{id}/tailor		No literal handler found	Unverified
+HTTP	api/ui/procedures	POST	/api/ui/procedures/{id}/workpaper		No literal handler found	Unverified
+HTTP	api/ui/proposals	GET	/api/ui/proposals/{id}	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/proposals	GET	/api/ui/proposals/{id}/client-conversion	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/proposals	POST	/api/ui/proposals/{id}/client-conversion	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/proposals	POST	/api/ui/proposals/{id}/client-conversion/preview	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/proposals	GET	/api/ui/proposals/{id}/client-conversion/receipts/{requestId}	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/proposals	GET	/api/ui/proposals/{id}/documents	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/proposals	POST	/api/ui/proposals/{id}/documents/{documentId}/acceptance	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/proposals	POST	/api/ui/proposals/{id}/documents/{documentId}/acceptance/{acceptanceEvidenceId}/signed-pdf	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/proposals	GET	/api/ui/proposals/{id}/documents/{documentId}/acceptance/{acceptanceEvidenceId}/signed-pdfs/{pdfEvidenceId}	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/proposals	POST	/api/ui/proposals/{id}/documents/{documentId}/acceptance/{acceptanceEvidenceId}/signed-pdfs/{pdfEvidenceId}/verification	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/proposals	POST	/api/ui/proposals/{id}/documents/{documentId}/authorization	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/proposals	POST	/api/ui/proposals/{id}/documents/{documentId}/dispatch	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/proposals	POST	/api/ui/proposals/{id}/documents/letter	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/proposals	POST	/api/ui/proposals/{id}/documents/quotation	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/proposals	POST	/api/ui/proposals/{id}/documents/tender	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/proposals	GET	/api/ui/proposals/{id}/fee-agreement	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/proposals	POST	/api/ui/proposals/{id}/fee-agreement	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/proposals	GET	/api/ui/proposals/{id}/quotation	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/proposals	POST	/api/ui/proposals/{id}/quotation	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/proposals	POST	/api/ui/proposals/{id}/quotation/preview	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/proposals	POST	/api/ui/proposals/{id}/response	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/proposal-dispatch-ui.integration.ts	Partial - docs/evidence/C07/handoff.md
+HTTP	api/ui/proposals	POST	/api/ui/proposals/{id}/review	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/proposals	POST	/api/ui/proposals/{id}/sent	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/proposal-dispatch-ui.integration.ts	Partial - docs/evidence/C07/handoff.md
+HTTP	api/ui/quotations	POST	/api/ui/quotations/{id}/approve	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/quotations	POST	/api/ui/quotations/{id}/submit	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/quotations	POST	/api/ui/quotations/approvals/{id}/revoke	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/records	POST	/api/ui/records/archive-copies		No literal handler found	Unverified
+HTTP	api/ui/records	GET	/api/ui/records/archive-copies/{operationId}/evidence		No literal handler found	Unverified
+HTTP	api/ui/records	GET	/api/ui/records/archive-copies/{operationId}/verification-plan		No literal handler found	Unverified
+HTTP	api/ui/records	POST	/api/ui/records/archive-copy-targets		No literal handler found	Unverified
+HTTP	api/ui/records	POST	/api/ui/records/archives		No literal handler found	Unverified
+HTTP	api/ui/records	GET	/api/ui/records/archives/{id}		No literal handler found	Unverified
+HTTP	api/ui/records	POST	/api/ui/records/archives/{id}/build		No literal handler found	Unverified
+HTTP	api/ui/records	GET	/api/ui/records/archives/{id}/commercial-bundles		No literal handler found	Unverified
+HTTP	api/ui/records	GET	/api/ui/records/archives/{id}/export		No literal handler found	Unverified
+HTTP	api/ui/records	POST	/api/ui/records/archives/{id}/review		No literal handler found	Unverified
+HTTP	api/ui/releases	GET	/api/ui/releases/{id}		No literal handler found	Unverified
+HTTP	api/ui/releases	POST	/api/ui/releases/{id}/checkpoint		No literal handler found	Unverified
+HTTP	api/ui/releases	POST	/api/ui/releases/{id}/issue		No literal handler found	Unverified
+HTTP	api/ui/representation-scans	POST	/api/ui/representation-scans/{id}/verify		No literal handler found	Unverified
+HTTP	api/ui/review-notes	POST	/api/ui/review-notes		No literal handler found	Unverified
+HTTP	api/ui/review-notes	POST	/api/ui/review-notes/{id}/events		No literal handler found	Unverified
+HTTP	api/ui/reviews	GET	/api/ui/reviews/{id}		No literal handler found	Unverified
+HTTP	api/ui/reviews	POST	/api/ui/reviews/{id}/disposition		No literal handler found	Unverified
+HTTP	api/ui/reviews	POST	/api/ui/reviews/{reviewPointId}/commands/actions		No literal handler found	Unverified
+HTTP	api/ui/reviews	POST	/api/ui/reviews/{reviewPointId}/commands/preview		No literal handler found	Unverified
+HTTP	api/ui/reviews	GET	/api/ui/reviews/{reviewPointId}/commands/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/reviews	GET	/api/ui/reviews/{reviewPointId}/commands/state		No literal handler found	Unverified
+HTTP	api/ui/risks	POST	/api/ui/risks/{riskId}/band		No literal handler found	Unverified
+HTTP	api/ui/risks	POST	/api/ui/risks/{riskId}/owner		No literal handler found	Unverified
+HTTP	api/ui/risks	POST	/api/ui/risks/{riskId}/partner-review		No literal handler found	Unverified
+HTTP	api/ui/search	GET	/api/ui/search	platform/ui-profile-controller.ts	Review behavior	Unverified
+HTTP	api/ui/selection-items	POST	/api/ui/selection-items/{id}/cut-off-test		No literal handler found	Unverified
+HTTP	api/ui/selection-items	POST	/api/ui/selection-items/{id}/subsequent-match		No literal handler found	Unverified
+HTTP	api/ui/selection-items	POST	/api/ui/selection-items/{id}/tests		No literal handler found	Unverified
+HTTP	api/ui/selections	POST	/api/ui/selections/{id}/review		No literal handler found	Unverified
+HTTP	api/ui/selections	GET	/api/ui/selections/{id}/sample-set		No literal handler found	Unverified
+HTTP	api/ui/session	GET	/api/ui/session	platform/staff-session-controller.ts	Review behavior	Unverified
+HTTP	api/ui/sign-out	POST	/api/ui/sign-out	platform/staff-session-controller.ts	Review behavior	Unverified
+HTTP	api/ui/signatures	POST	/api/ui/signatures	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/unlisted-service-requests	POST	/api/ui/unlisted-service-requests/{id}/decision	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/unlisted-service-requests-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
+HTTP	api/ui/work	GET	/api/ui/work/reviews		No literal handler found	Unverified
+HTTP	api/ui/work	GET	/api/ui/work/tasks		No literal handler found	Unverified
+HTTP	api/ui/workspace-availability	GET	/api/ui/workspace-availability	modules/practice/portfolio-ui-controller.ts	Review behavior	Unverified
+HTTP	auth/access-not-assigned	GET	/auth/access-not-assigned	platform/staff-session-controller.ts	Review behavior	Unverified
+HTTP	auth/landing	GET	/auth/landing		No literal handler found	Unverified
+HTTP	auth/m365-consent/callback	GET	/auth/m365-consent/callback		No literal handler found	Unverified
+HTTP	auth/m365-consent/identity-callback	GET	/auth/m365-consent/identity-callback		No literal handler found	Unverified
+HTTP	auth/sign-in	GET	/auth/sign-in	platform/staff-session-controller.ts	Review behavior	Unverified
+HTTP	auth/sign-out	POST	/auth/sign-out		No literal handler found	Unverified
+Angular	Initial administrator setup	GET	setup/microsoft365	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Microsoft tenant connection	GET	app/administration/microsoft365/tenant-connection	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular		GET	app/administration/microsoft365	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Users & Access	GET	app/administration/users	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Oversight access	GET	app/administration/oversight-access	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Administration	GET	app/administration	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Journal management response	GET	portal/accounting/journals/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Management review	GET	portal/accounting/packages/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Document request	GET	portal/requests/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Client portal	GET	portal	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Group consolidation	GET	app/consolidation	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Consolidation scope workspace	GET	app/consolidation/scopes/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Advanced consolidation	GET	app/consolidation/advanced/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Operations	GET	app/operations	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Project task progress	GET	app/administration/project-progress	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular		GET	app/overview	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Client acceptance	GET	app/assessments/:id/decision	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Client acceptance	GET	app/assessments/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Audit program library	GET	app/audit/library	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Population	GET	app/audit/populations/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Workpaper	GET	app/audit/workpapers/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Finding	GET	app/findings/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Review point	GET	app/reviews/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Release candidate	GET	app/releases/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Engagement archive	GET	app/engagements/:id/archive	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Records archive	GET	app/records/archives/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Firm ledger	GET	app/finance	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Fee settlements	GET	app/finance/fee-agreements	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Fee settlement	GET	app/finance/fee-agreements/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Firm invoices	GET	app/finance/invoices	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Firm receivables ageing	GET	app/finance/receivables-aging	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	End-of-service provision	GET	app/finance/end-of-service	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Invoice	GET	app/practice/invoices/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Native successor opening	GET	app/accounting/clients/:clientId/operational-opening-balances	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Statement layouts	GET	app/accounting/clients/:clientId/statement-layouts	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Capture native trial balance source	GET	app/accounting/clients/:clientId/native-sources/new	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Capture native general ledger source	GET	app/accounting/clients/:clientId/native-sources/:datasetId/general-ledger	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Retained native general ledger source	GET	app/accounting/clients/:clientId/native-gl-sources/:importBatchId	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Retained native trial balance source	GET	app/accounting/clients/:clientId/native-sources/:datasetId	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	FX rates & policies	GET	app/accounting/currency-configuration	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Currency remeasurement	GET	app/accounting/remeasurement	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	General ledger completeness	GET	app/accounting/gl-sources/:id/completeness	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	General ledger source acceptance	GET	app/accounting/gl-sources/:id/acceptance	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Source acceptance	GET	app/accounting/sources/:id/acceptance	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Prepare journal	GET	app/accounting/sources/:id/journal-draft	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Accounting evidence	GET	app/accounting/evidence	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Prepare valuation	GET	app/accounting/reconciliations/:id/prepare/:kind	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Reconciliation evidence	GET	app/accounting/reconciliations/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Analysis evidence	GET	app/accounting/evidence/:kind/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Review accounting evidence	GET	app/accounting/evidence/:kind/:id/actions	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Period roll-forward	GET	app/accounting/rollforward	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Period restatements	GET	app/accounting/restatements	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Financial statement package	GET	app/accounting/packages/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Audit file review	GET	app/accounting/reviews	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Prepare mapping version	GET	app/accounting/mappings/:id/edit	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Independent mapping review	GET	app/accounting/mappings/:id/approval	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Accounting mapping	GET	app/accounting/mappings/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Accounting period	GET	app/accounting/periods/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Mappings	GET	app/accounting/mappings	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Journal management evidence	GET	app/accounting/journals/:id/management	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Adjustment journal	GET	app/accounting/journals/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Adjustment journals	GET	app/accounting/journals	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Prepare adjustment plan	GET	app/accounting/sources/:id/adjustment-plan	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Finalize adjustment plan	GET	app/accounting/adjustment-plans/:id/finalize	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Adjustment plan eligibility	GET	app/accounting/adjustment-plans/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Adjustment plan review	GET	app/accounting/adjustment-plans	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Audit differences	GET	app/accounting/differences	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	PBC requests	GET	app/engagements/:id/pbc	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Engagement completion	GET	app/engagements/:id/completion	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Engagement completion	GET	app/completion/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Confirmations	GET	app/engagements/:id/confirmations	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Audit fieldwork	GET	app/engagements/:id/audit-fieldwork	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Audit plan	GET	app/engagements/:id/audit-plan	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Audit plan	GET	app/audit/plans/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Time & work records	GET	app/practice/time	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	My profile	GET	app/profile	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	My work	GET	app/work	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Workflow templates	GET	app/practice/workflow-templates	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Reminder rules	GET	app/practice/reminder-rules	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Charge-out rates	GET	app/practice/rate-cards	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	General ledger upload	GET	app/engagements/:id/general-ledger/upload	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	General ledger	GET	app/engagements/:id/general-ledger	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Trial balance intake	GET	app/engagements/:id/tb-intake	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Resource planning	GET	app/practice/resources	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Build financial package	GET	app/engagements/:id/financial-package	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Financial statements	GET	app/engagements/:id/statements	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Practice analytics	GET	app/practice/analytics	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Technical library	GET	app/library/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Technical library	GET	app/library	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Firm books	GET	app/finance/books	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Accounting	GET	app/accounting	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Commercial settings	GET	app/practice/commercial-settings	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Opportunities	GET	app/practice/leads/:id	apps/ui/src/app/app.routes.ts	Review scripts/parity/acceptance.visual.ts	Fixture screenshots - docs/evidence/C06/handoff.md
+Angular	Convert prospect	GET	app/practice/proposals/:id/client-conversion	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Proposal	GET	app/practice/proposals/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Opportunity pipeline	GET	app/practice/pipeline	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Leads	GET	app/practice/leads	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Acceptance	GET	app/clients/:id/assessment	apps/ui/src/app/app.routes.ts	Review scripts/parity/acceptance.visual.ts	Fixture screenshots - docs/evidence/C06/handoff.md
+Angular	Review activation	GET	app/engagements/:id/activation	apps/ui/src/app/app.routes.ts	Review scripts/parity/activation.live.ts and docs/evidence/C07/handoff.md	Live review and recovery - docs/evidence/C07/handoff.md
+Angular	Prepare analytical review	GET	app/engagements/:id/analysis/new	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Prepare reconciliation	GET	app/engagements/:id/reconciliation/new	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Prepare specialist schedule	GET	app/engagements/:id/specialists/new	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Engagement	GET	app/engagements/:id	apps/ui/src/app/app.routes.ts	Review scripts/parity/activation.live.ts and docs/evidence/C07/handoff.md	Readiness panel only - docs/evidence/C07/handoff.md
+Angular	Create blocked engagement	GET	app/clients/:id/engagements/new	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Add client contact	GET	app/clients/:id/contacts/new	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Client profile	GET	app/clients/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Portfolio	GET	app	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular		GET		apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified

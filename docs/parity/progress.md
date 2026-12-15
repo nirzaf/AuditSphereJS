@@ -62,3 +62,43 @@ Append-only. Newest last. Each entry names the commit, what changed, and how it 
 - Next in finance: the portal finance reads that use approved payment terms (source ClientPortalFinanceQuery, which reuses `agingBucket` from `practice/receivables-aging.ts`), invoice cancellation (then add the cancelled-after-cutoff case to ageing), and C08 offboarding readiness, which reads ageing per client (`agingForSnapshot`).
 - Then C08 offboarding, Phases 3 to 7, and retiring apps/web (see the capability table above for each row's status).
 - Conventions for new work: integration tests go in CI shard 2 (`bun scripts/verify-ci-workflow.mjs`); keep each integration test under the 180 requests/minute UI rate limit by calling server functions directly for invalid-input loops; never run `prisma format`; money stays Decimal or decimal strings; audit and evidence tables are append-only with database guards.
+
+## 2026-12-15 • Discovery and acceptance recheck
+
+- Source master `4e1a935b57a832d31ad7aec33c1f02dc49fd9c8c`, destination main `4f1511dff46f6ce4da1c79912edaf62fd49400ab`. Source later moved to `3dc784f4cbfd233b4c8bb28d7e7d13edc195a7d6` with release workflow and test changes only.
+- [Inventory](matrix.tsv) now lists 862 operations and 108 routes. [Crosswalk](requirements-crosswalk.md) maps the 50 controls, 20 workprogram areas and 54 acceptance scenarios. Only 134 operations have literal handler candidates. Check aliases, authority, response contracts and persistence individually before classifying them.
+- C05 and C06 remain partial. [Handoff](../evidence/C06/handoff.md) records questionnaire revisions, evidence uploads and deferrals, integration and screenshot results, migration implications and verification limitations. No external acceptance, release or migration approval is implied.
+- Next exit criterion is a fresh engagement activated from current independent evidence through the actual UI and API. Review activation, client portal intent, access and workflow prerequisites before relying on downstream accounting, fieldwork, reporting or archive operations.
+
+## 2026-12-15 · Partner activation and CI
+
+- C07 remains partial. The [evidence](../evidence/C07/handoff.md) covers creation, assignment, activation review, two concurrent submissions, lost-response recovery, a retained activation, portal intent, an active hold and revoked authority. The browser check uses both Angular builds against one isolated NestJS service.
+- The [matrix](matrix.tsv) now points to 139 literal HTTP candidates across 862 source operations and to verification for the Angular activation review. The 108 route rows are separate. The original 134 count above predates activation.
+- [Run 49476431240](https://github.com/nirzaf/AuditSphereJS/actions/runs/49476431240) failed in static, integration shard 2 and image. The local changes preserve strict proposal dispatch comparison including absent billing links, compare TypedSQL exports independently of introspection order and include the committed snapshot in Docker builds and their source fingerprints. Hosted results still refer to the baseline commit.
+
+## 2026-12-15 · C09 intake rules
+
+- The source uses PeriodCode, legal entity, currency and account identity, with either signed net balances or independent debit and credit. The target's earlier code/name/current/prior format remains separate.
+- `packages/server/src/modules/fieldwork/period-intake.ts` and `period-review.ts` implement per-period CSV grouping, exact six-place parsing, canonical source bytes, .NET length-prefixed v3 digests and review of scoped period metadata. Review excludes advancing validation state from the assent hash and recognizes only the same engagement's exact split source.
+- `bun test --tsconfig-override=tsconfig.tests.json ./packages/server/tests/period-intake.test.ts` passed 7 tests and 43 assertions. The reference digest was measured independently using .NET BinaryWriter on the signed-net fixture. Ambiguous duplicate columns, unlabelled data and malformed grouping fail closed. Nonzero sub-cent totals stay visible.
+- No C09 HTTP candidate was added. Period records, durable dataset provenance, authorized worker invocation, workbook handling for this source layout, import, recovery and a cross-runtime differential run remain outstanding.
+
+The standard PostgreSQL and Chromium rerun passed the AC-04 one-cent boundary, duplicate activation, lost-response recovery and a reviewed AC-05 reversal. [C07 evidence](../evidence/C07/handoff.md) includes current results, hashes and limitations. A separate two-user AC-05 race then passed with one retained allocation, one over-allocation refusal and a reviewed reversal. Approval roles and full portal flows need additional coverage.
+
+## 2026-12-15 · CI verification follow-up
+
+The three failures in [the baseline workflow](https://github.com/nirzaf/AuditSphereJS/actions/runs/49476431240) were checked separately in the local working tree. The [reproduction steps](../runbooks/github-actions.md) and [database evidence](../evidence/C07/handoff.md) describe their scope.
+
+| Failing job | Result after local changes |
+| --- | --- |
+| [Static](https://github.com/nirzaf/AuditSphereJS/actions/runs/49476431240/job/152309033202) | The migrated PostgreSQL 18.6 TypedSQL comparison passed. The Bun snapshot test rejects changed SQL, duplicate or missing exports and changed module paths. Workflow and install policy checks passed again. |
+| [Integration shard 2](https://github.com/nirzaf/AuditSphereJS/actions/runs/49476431240/job/152309033412) | The strict proposal dispatch integration test passed against PostgreSQL 18.6 in 187.25 seconds. The full shard was not rerun locally. |
+| [Image](https://github.com/nirzaf/AuditSphereJS/actions/runs/49476431240/job/152309033147) | The six committed TypedSQL files survived Docker context filtering. A targeted Linux BuildKit build passed the previously failing server compile and all subsequent COPY steps. |
+
+For the Linux check, WSL Docker ran `docker buildx build -f - --output type=cacheonly --progress=plain .` with the project Dockerfile supplied on stdin. The in-memory variant omitted Chromium installation, used tmpfs for /tmp, /app/.angular and /app/dist, and ran `bun --bun run build:server` in place of the combined build. The locked dependency install, Prisma generation and server TypeScript build used the pinned Bun image. BuildKit step 23 completed in 420.4 seconds and the command exited 0. Both Angular production builds passed separately on Windows. The unmodified image build had stopped at the disk reserve during browser installation. Full image export, T035, runtime smoke and a hosted run on the changes remain outstanding. No branch was pushed or artifact published.
+
+## 2026-12-15 · C07 onboarding readiness
+
+- The [matrix](matrix.tsv) has 140 literal target HTTP candidates for 862 source operations, plus 108 Angular routes. Forty-four rows have scenario notes. A note may describe partial coverage or a limitation.
+- The [readiness handoff](../evidence/C07/handoff.md#wf-03--unobstructed-panel-and-portal-membership-follow-up) records two passing PostgreSQL integration scenarios and four matching Chromium image pairs. Both Angular builds used the same API. The readiness panel now distinguishes independent approvals, acceptance of verified letter terms, allocation, an active hold and the retained activation after a recall.
+- The client status checks an operational membership for the activated engagement. The provider recovery and unactivated sign-in scenario is still outstanding. The engagement workflow, progress and planning panels are still separate work. No hosted CI result, provider acceptance or readiness for production is inferred.

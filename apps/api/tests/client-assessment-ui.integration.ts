@@ -6,7 +6,9 @@ import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { FastifyAdapter } from '@nestjs/platform-fastify';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
+import { questionUpload, prerequisiteEvidence } from './question-evidence-fixture.js';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
@@ -32,7 +34,8 @@ test('reviewed client assessment actions publish receipts and the assessment wor
       class AssessmentModule {}
       Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController], providers: [StaffSessionGuard] })(AssessmentModule);
       return AssessmentModule;
-    })(), new FastifyAdapter(), { logger: false });
+    })(), createFastifyAdapter(), { logger: false });
+    await configureHttpSecurity(app as NestFastifyApplication, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
     app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'auth/{*splat}'] });
     await app.listen(0, '127.0.0.1');
     const address = app.getHttpServer().address();
@@ -174,6 +177,13 @@ test('reviewed client assessment actions publish receipts and the assessment wor
     await grant('RISK_PARTNER_CLEAR', client);
     const blocked = await failure(await preview({ requestId: randomUUID(), fields: decision }), 400, 'gate.blocked');
     assert.equal(blocked.message, 'Resolve the checklist blockers before acceptance.');
+    const upload = questionUpload(origin, client, cookie, jar.get('XSRF-TOKEN')!);
+    const attachment = await upload('CE-001');
+    assert.equal(attachment.status, 200, await attachment.text());
+    await db.acceptanceQuestionEvidence.createMany({
+      data: acceptanceQuestionBanks.CE.filter(q => q.requiresEvidence && q.code !== 'CE-001')
+        .map(q => prerequisiteEvidence(firmId, client, fixtureUser, q.code)),
+    });
     for (const q of acceptanceQuestionBanks.CE.filter(x => x.requiresEvidence && x.code !== 'CE-001')) {
       const reply = q.answerType === 'TEXT' ? 'Documented' : q.adverseAnswer === 'YES' ? 'No' : 'Yes';
       const saved = await post(`clients/${client}/acceptance/answers/${q.code}`, { answer: reply, evidence: `EV-${q.code}`, generation: '1', revision: '0' });

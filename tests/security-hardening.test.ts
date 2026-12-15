@@ -32,6 +32,12 @@ describe('HTTP security envelope', () => {
     expect(requestEnvelopeViolation('POST', '/api/ui/signatures?x=1', headers)).toMatchObject({ status: 415 });
     expect(requestEnvelopeViolation('POST', '/api/ui/signatures/extra', headers)).toMatchObject({ status: 415 });
     expect(requestEnvelopeViolation('POST', '/api/ui/firm-seal', { ...headers, 'content-type': 'multipart/form-data' })).toMatchObject({ status: 415 });
+    const evidence = '/api/ui/clients/11111111-1111-4111-8111-111111111111/acceptance/answers/CE-001/evidence';
+    expect(requestEnvelopeViolation('POST', evidence, headers)).toBeNull();
+    expect(requestEnvelopeViolation('POST', evidence.replace('CE-001', 'RV-023'), headers)).toBeNull();
+    expect(rateLimitPolicyFor('POST', '/api/ui/clients/:id/acceptance/answers/:code/evidence').key).toBe('uploads');
+    for (const path of [evidence + '/skip', evidence + '?x=1', evidence.replace('CE-001', 'bad')])
+      expect(requestEnvelopeViolation('POST', path, headers)).toMatchObject({ status: 415 });
     const signedLetter = '/api/ui/proposals/11111111-1111-4111-8111-111111111111/documents/22222222-2222-4222-8222-222222222222/acceptance/33333333-3333-4333-8333-333333333333/signed-pdf';
     expect(requestEnvelopeViolation('POST', signedLetter, headers)).toBeNull();
     expect(requestEnvelopeViolation('PUT', signedLetter, headers)).toMatchObject({ status: 415 });

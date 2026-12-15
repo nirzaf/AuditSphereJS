@@ -50,14 +50,14 @@ function syntheticPdf(label: string) {
   return Buffer.from(parts.join(''), 'ascii');
 }
 
-test('a Partner authorizes, dispatches and records the client\'s signed acceptance of one exact engagement letter', { timeout: 180_000 }, async () => {
+test('a Partner authorizes, dispatches and records the client\'s signed acceptance of one exact engagement letter', { timeout: process.platform === 'win32' ? 360_000 : 180_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_engagement_terms').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
   try {
     const uri = container.getConnectionUri();
     const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-engagement-terms-token', AUTH_PROVIDER: 'development' };
-    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 45_000, stdio: 'pipe' });
+    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
     const server = await import('@auditsphere/server');
     const { db, fixtureUser, opportunityBasisSha256, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController } = server;
@@ -164,6 +164,21 @@ test('a Partner authorizes, dispatches and records the client\'s signed acceptan
     const preview = (await ok(await post(`${conversion}/preview`, { requestId: randomUUID(), fields: { legalName: 'Gulf Trading WLL', commercialName: null, registrationNumber: null, jurisdiction: null, restrictedProfile: null } }))).value;
     await ok(await post(conversion, { requestId: preview.requestId, fields: preview.fields, reviewBasis: preview.reviewBasis, requestHash: preview.requestHash, reviewed: true }));
 
+    // The readiness projection must use the exact 2026 offer before the agreement has been created.
+    const period = { serviceRoute: 'FinancialStatementAudit', serviceProfileId: 'standard',
+      periodStart: new Date('2026-01-01'), periodEnd: new Date('2026-12-31') };
+    const current = await db.engagement.create({ data: { firmId, clientId: gulf.clientId, name: 'Current audit', ...period } });
+    const readinessPath = `engagements/${current.id}/onboarding-readiness`;
+    const readiness = async () => ok(await get(readinessPath));
+    const otherFirm = await db.firm.create({ data: { id: randomUUID(), name: 'Separate firm' } });
+    const otherClient = await db.client.create({ data: { firmId: otherFirm.id, name: 'Separate client' } });
+    const foreign = await db.engagement.create({ data: { firmId: otherFirm.id, clientId: otherClient.id, name: 'Separate audit', ...period } });
+    await failure(await get(`engagements/${foreign.id}/onboarding-readiness`), 403, 'scope.denied');
+    const noSeal = await readiness();
+    assert.deepEqual([noSeal.clientApproval.status, noSeal.partnerRisk.status, noSeal.partnerRisk.decidedByName,
+      noSeal.engagementLetter.status, noSeal.canGenerateLetter, noSeal.advancePayment.status],
+      ['CURRENT', 'CURRENT', 'Casey Colleague', 'NOT_ELIGIBLE', false, 'NO_AGREEMENT']);
+
     // Everything is in place except the Partner's signature and the firm seal.
     const register = 'Register the approved Partner signature and official firm seal.';
     assert.deepEqual(await blockers(gulf.proposalId), [register]);
@@ -173,6 +188,10 @@ test('a Partner authorizes, dispatches and records the client\'s signed acceptan
     await failure(await generate(gulf.proposalId, input(gulf.quotationId)), 400, 'gate.blocked');
     await server.registerFirmSeal(actor(fixtureUser), png(120, 120, { shade: 0x30 }));
     assert.deepEqual(await blockers(gulf.proposalId), []);
+    const issuable = await readiness();
+    assert.deepEqual([issuable.engagementLetter.status, issuable.canGenerateLetter, issuable.activation.status],
+      ['ELIGIBLE', true, 'BLOCKED']);
+    assert.equal(issuable.nextActions[0].key, 'OPEN_LETTER');
     const { id: letterId } = await ok(await generate(gulf.proposalId, input(gulf.quotationId)));
     const letter = await db.commercialDocument.findFirstOrThrow({ where: { id: letterId } });
     const letterSha256 = letter.sha256Hex;
@@ -181,6 +200,9 @@ test('a Partner authorizes, dispatches and records the client\'s signed acceptan
 
     // A generated letter waits for the Partner's authorization of its exact bytes.
     let view = await terms();
+    const generated = await readiness();
+    assert.deepEqual([generated.engagementLetter.status, generated.engagementLetter.documentId, generated.canGenerateLetter],
+      ['TERMS_UNACCEPTED', letterId, false]);
     assert.deepEqual([view.status, view.documentId, view.documentSha256, view.canRecordAuthorization, view.canRecordDispatch, view.blocker],
       ['GENERATED', letterId, letterSha256, true, false, 'A Partner must authorize this exact generated letter before dispatch.']);
     for (const invalid of [{ letterSha256, reviewed: false }, { letterSha256: 'abc', reviewed: true }, { reviewed: true }, []])
@@ -244,6 +266,7 @@ test('a Partner authorizes, dispatches and records the client\'s signed acceptan
     // A signed-letter response stands only once a Partner verifies the retained signed PDF.
     const agreement = await db.engagementFeeAgreement.findFirstOrThrow({ where: { proposalId: gulf.proposalId } });
     assert.equal(await server.hasAcceptedTermsForFeeAgreement(db, agreement), false);
+    assert.equal((await readiness()).engagementLetter.status, 'TERMS_UNACCEPTED');
     const advance = async () => (await ok(await get(`proposals/${gulf.proposalId}/fee-agreement`))).advancePreparation.state;
     assert.equal(await advance(), 'AWAITING_ENGAGEMENT_TERMS_ACCEPTANCE');
     view = await terms();
@@ -289,6 +312,9 @@ test('a Partner authorizes, dispatches and records the client\'s signed acceptan
     assert.deepEqual([view.status, view.channel, view.signedPdfEvidence.map((e: { id: string; verifiedByUserId: string }) => [e.id, e.verifiedByUserId])],
       ['ACCEPTED', 'SIGNED_LETTER', [[firstPdf, fixtureUser]]]);
     assert.equal(await server.hasAcceptedTermsForFeeAgreement(db, agreement), true);
+    const verified = await readiness();
+    assert.deepEqual([verified.engagementLetter.status, verified.advancePayment.status, verified.activation.status],
+      ['ISSUED', 'NOT_LINKED', 'BLOCKED']);
     assert.equal(await advance(), 'PENDING_AUTOMATION_DISABLED');
 
     // The retained PDF downloads as exactly the uploaded bytes; anything else reads as out of scope.
@@ -309,6 +335,9 @@ test('a Partner authorizes, dispatches and records the client\'s signed acceptan
     await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: 'COMMERCIAL_MANAGE' }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
     await failure(await post(`${base}/authorization`, { letterSha256, reviewed: true }), 403, 'scope.denied');
     assert.equal((await terms().catch(() => null)), null);
+    await db.roleGrant.create({ data: { userId: fixtureUser, capability: 'COMMERCIAL_MANAGE', firmId, clientId: gulf.clientId,
+      engagementId: current.id, grantedBy: colleague, reason: 'Limited to the current audit' } });
+    await failure(await get(readinessPath), 403, 'scope.denied');
   } finally {
     await app?.close();
     await disconnect?.();

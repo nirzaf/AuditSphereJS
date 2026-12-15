@@ -1,0 +1,64 @@
+// Inventory only. A route match never certifies the handler, guards, UI or persistence.
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+const read = path => readFileSync(path, 'utf8').replaceAll('\r', '');
+const normalize = path => path.replace(/\{[^/}]+\}|:[^/]+/g, '{}');
+const handlers = new Map();
+const root = 'packages/server/src';
+for (const file of readdirSync(root, { recursive: true }).sort()) {
+  if (!file.endsWith('.ts') || file.includes('generated')) continue;
+  const source = read(join(root, file));
+  for (const block of source.split('@Controller(').slice(1)) {
+    const prefix = /^['"]([^'"]+)['"]\)/.exec(block)?.[1];
+    if (!prefix) continue;
+    for (const [, verb, path] of block.matchAll(/@(Get|Post|Patch|Put|Delete)\(['"]([^'"]+)['"]\)/g)) {
+      handlers.set(verb.toUpperCase() + ' ' + normalize('/' + prefix + '/' + path), file.replaceAll('\\', '/'));
+    }
+  }
+}
+const rows = name => read('docs/parity/source/' + name + '.tsv').trimEnd().split('\n').slice(1).map(line => line.split('\t'));
+// Point reviewers to the focused tests. Execution results belong to the dated handoff.
+function suite(path) {
+  if (path === '/api/ui/engagements/{id}/onboarding-readiness' || path.startsWith('/api/ui/engagements/{id}/activat') ||
+      ['/api/ui/fee-agreements/{id}/advance-payment', '/api/ui/fee-agreements/{id}/engagement'].includes(path)) return 'fee-payments';
+  if (path.startsWith('/api/ui/clients/{id}/engagement-creation')) return 'engagement-creation';
+  if (['/api/ui/proposals/{id}/sent', '/api/ui/proposals/{id}/response'].includes(path)) return 'proposal-dispatch';
+  if (['/api/ui/finance/allocations/{id}/reversals', '/api/ui/finance/allocation-reversals/{id}/review',
+    '/api/ui/finance/receipts/{id}/allocations'].includes(path)) return 'billing-fee-invoices';
+  if (path.startsWith('/api/ui/acceptance/scoring/')) return 'acceptance-scoring';
+  if (path.startsWith('/api/ui/clients/{id}/acceptance')) return 'client-acceptance';
+  if (path.startsWith('/api/ui/clients/{id}/assessment')) return 'client-assessment';
+  if (path.includes('/unlisted-service-requests')) return 'unlisted-service-requests';
+  if (['/api/ui/leads/{id}', '/api/ui/leads/{id}/opportunities'].includes(path)) return 'opportunities';
+}
+// A dated scenario is narrower than a full endpoint contract. Avoid turning presence into a pass.
+function evidence(path) {
+  if (path === '/api/ui/engagements/{id}/onboarding-readiness') return 'Partial - docs/evidence/C07/handoff.md and apps/api/tests/engagement-letter-terms-ui.integration.ts';
+  if (path === '/api/ui/engagements/{id}/activate') return 'Blocked activation only - docs/evidence/C07/handoff.md';
+  if (path.startsWith('/api/ui/engagements/{id}/tb-intake')) return 'Parser and period review only - packages/server/tests/period-intake.test.ts';
+  if (['fee-payments', 'billing-fee-invoices', 'proposal-dispatch'].includes(suite(path))) return 'Partial - docs/evidence/C07/handoff.md';
+  if (path.startsWith('/api/ui/clients/{id}/engagement-creation') && !path.includes('/receipts/')) return 'Partial - docs/evidence/C07/handoff.md';
+  if (['acceptance-scoring', 'client-acceptance', 'client-assessment', 'unlisted-service-requests', 'opportunities'].includes(suite(path)))
+    return 'Partial - docs/evidence/C06/handoff.md';
+  return 'Unverified';
+}
+const matrix = ['surface\tarea\tmethod\tpath\ttarget candidate\tverification\tscenario evidence'];
+let candidates = 0;
+for (const [method, path, area] of rows('operations')) {
+  const handler = handlers.get(method + ' ' + normalize(path));
+  if (handler) candidates++;
+  matrix.push(['HTTP', area, method, path, handler ?? '', handler ? (suite(path) ? `Review apps/api/tests/${suite(path)}-ui.integration.ts` : 'Review behavior') : 'No literal handler found', evidence(path)].join('\t'));
+}
+const routes = new Set([...read('apps/ui/src/app/app.routes.ts').matchAll(/\bpath:\s*'([^']*)'/g)].map(m => m[1]));
+for (const [path, title] of rows('routes')) {
+  matrix.push(['Angular', title, 'GET', path, routes.has(path) ? 'apps/ui/src/app/app.routes.ts' : '',
+    ['app/clients/:id/assessment', 'app/practice/leads/:id'].includes(path) ? 'Review scripts/parity/acceptance.visual.ts'
+      : ['app/engagements/:id', 'app/engagements/:id/activation'].includes(path) ? 'Review scripts/parity/activation.live.ts and docs/evidence/C07/handoff.md'
+      : routes.has(path) ? 'Review rendered workflow' : 'No literal path found',
+    path === 'app/engagements/:id/activation' ? 'Live review and recovery - docs/evidence/C07/handoff.md'
+      : path === 'app/engagements/:id' ? 'Readiness panel only - docs/evidence/C07/handoff.md'
+      : ['app/clients/:id/assessment', 'app/practice/leads/:id'].includes(path) ? 'Fixture screenshots - docs/evidence/C06/handoff.md'
+      : 'Unverified'].join('\t'));
+}
+writeFileSync('docs/parity/matrix.tsv', matrix.join('\n') + '\n');
+console.log(candidates + ' HTTP candidates, ' + (matrix.length - 1) + ' total rows');

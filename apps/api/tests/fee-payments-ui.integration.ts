@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { deflateSync } from 'node:zlib';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
@@ -50,14 +50,14 @@ function syntheticPdf(label: string) {
   return Buffer.from(parts.join(''), 'ascii');
 }
 
-test('finance records partial and full fee milestone payments with a voucher for each payment and one settlement receipt', { timeout: 240_000 }, async () => {
+test('finance records partial and full fee milestone payments with a voucher for each payment and one settlement receipt', { timeout: process.env['RUN_ACTIVATION_BROWSER'] === '1' ? 540_000 : process.platform === 'win32' ? 360_000 : 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_fee_payments').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
   try {
     const uri = container.getConnectionUri();
     const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-billing-token', AUTH_PROVIDER: 'development' };
-    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 45_000, stdio: 'pipe' });
+    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
     const server = await import('@auditsphere/server');
     const { db, fixtureUser, opportunityBasisSha256, FinanceUiController, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController } = server;
@@ -117,7 +117,7 @@ test('finance records partial and full fee milestone payments with a voucher for
 
     // An accepted, signed engagement letter for a converted client, exactly as the engagement letter flow records it.
     const manager = randomUUID();
-    await db.rateCardVersion.create({ data: { id: manager, firmId, version: 1n, role: 'Audit Manager', activity: 'General', currency: 'QAR', ratePerHour: '750', status: 'APPROVED', createdByUserId: colleague, createdAt: new Date(), approvedByUserId: fixtureUser, approvedAt: new Date() } });
+    await db.rateCardVersion.create({ data: { id: manager, firmId, version: 1n, role: 'Audit Manager', activity: 'General', currency: 'QAR', ratePerHour: '1000', status: 'APPROVED', createdByUserId: colleague, createdAt: new Date(), approvedByUserId: fixtureUser, approvedAt: new Date() } });
     await db.firmCommercialProfile.create({ data: {
       id: randomUUID(), firmId, version: 1n, legalName: 'Pat & Partners', address: 'West Bay, Doha', contactEmail: 'office@pat.example', contactPhone: '+974 4000 0000',
       accentColorHex: '#0F4C81', closingText: 'We look forward to working with you.', firmHistoryAndRegistrations: 'Founded 2001.', industryCredentials: 'Trading sector.',
@@ -139,11 +139,11 @@ test('finance records partial and full fee milestone payments with a voucher for
     } as never });
     const { id: proposalId } = await ok(await post(`opportunities/${opportunityId}/proposals`, {
       expectedRevision: '0', serviceProfile: 'IFRS audit', scope: 'Audit of Gulf Trading WLL.', exclusions: 'Tax filings', deliverables: 'Audit report', dependencies: '',
-      fee: '15000', currency: 'QAR', periodStart: '2026-01-01', periodEnd: '2026-12-31', timeline: 'Fieldwork in February',
+      fee: '20000', currency: 'QAR', periodStart: '2026-01-01', periodEnd: '2026-12-31', timeline: 'Fieldwork in February',
     }));
     const { id: quotationId } = await ok(await post(`proposals/${proposalId}/quotation`, {
-      proposalRevision: '1', revision: '0', complexity: '1.1', risk: '5', discount: '0', nonStandardTerms: false, note: null,
-      lines: [{ role: 'Audit Manager', activity: 'General', hours: '10.5', rateCardId: manager }],
+      proposalRevision: '1', revision: '0', complexity: '1', risk: '0', discount: '0', nonStandardTerms: false, note: null,
+      lines: [{ role: 'Audit Manager', activity: 'General', hours: '20', rateCardId: manager }],
     }));
     await ok(await post(`quotations/${quotationId}/submit`), 204);
     await server.reviewProposal(actor(colleague), proposalId);
@@ -260,7 +260,7 @@ test('finance records partial and full fee milestone payments with a voucher for
 
     // A payment is recorded only against the milestone's posted invoice, after an explicit review.
     const pay = (kind: 'advance' | 'balance', body: unknown, xsrf = true) => post(`fee-agreements/${agreement.id}/${kind}-payment`, body, xsrf);
-    const payment = (body: Record<string, unknown> = {}) => ({ amount: '1000.25', reference: ' TT-1001 ', reviewed: true, receivedAt: '2026-12-14T09:30:00.000Z', ...body });
+    const payment = (body: Record<string, unknown> = {}) => ({ amount: '9999.99', reference: ' TT-1001 ', reviewed: true, receivedAt: '2026-12-14T09:30:00.000Z', ...body });
     for (const invalid of [{ reviewed: false }, { amount: '1e3' }, { amount: '1,000' }, { amount: 1000 }, { amount: '' }, { amount: '-5' }, { reference: ' ' },
       { reference: 'x'.repeat(121) }, { reference: 5 }, { receivedAt: '2026-12-14T09:30:00Z' }, { receivedAt: '2026-02-30T09:30:00.000Z' }, { receivedAt: 5 }])
       await failure(await pay('advance', payment(invalid)), 400, 'request.invalid');
@@ -281,6 +281,8 @@ test('finance records partial and full fee milestone payments with a voucher for
     await ok(await post(`finance/invoices/${invoiceId}/post`));
     const invoice = await db.billingInvoice.findUniqueOrThrow({ where: { id: invoiceId } });
     const total = advanceMilestone.amount;
+    assert.equal(agreement.agreedFee.toFixed(6), '20000.000000');
+    assert.equal(total.toFixed(6), '10000.000000');
     assert.equal(invoice.total.toFixed(6), total.toFixed(6));
     await failure(await pay('advance', payment({ amount: total.plus('0.01').toFixed(2) })), 400, 'fee.over-payment');
     for (const amount of ['0', '1.0000001'])
@@ -294,9 +296,9 @@ test('finance records partial and full fee milestone payments with a voucher for
     assert.deepEqual([first.paid, first.receiptDocumentId, first.emailQueued, first.voucherEmailQueued], [false, null, false, true]);
     const receipt = await db.billingReceipt.findUniqueOrThrow({ where: { id: first.id } });
     assert.deepEqual([receipt.reference, receipt.amount.toFixed(2), receipt.currency, receipt.receivedAt.toISOString(), receipt.recordedByUserId, receipt.status],
-      [`ADV-${agreementN}-TT-1001`, '1000.25', 'QAR', '2026-12-14T09:30:00.000Z', fixtureUser, 'RECORDED']);
+      [`ADV-${agreementN}-TT-1001`, '9999.99', 'QAR', '2026-12-14T09:30:00.000Z', fixtureUser, 'RECORDED']);
     const allocation = await db.billingReceiptAllocation.findFirstOrThrow({ where: { receiptId: receipt.id } });
-    assert.deepEqual([allocation.invoiceId, allocation.amount.toFixed(2)], [invoiceId, '1000.25']);
+    assert.deepEqual([allocation.invoiceId, allocation.amount.toFixed(2)], [invoiceId, '9999.99']);
     const voucher = await db.commercialDocument.findUniqueOrThrow({ where: { id: first.voucherDocumentId } });
     const voucherNumber = `PV-${receipt.id.replaceAll('-', '').toUpperCase()}`;
     assert.deepEqual([voucher.kind, voucher.fileName, voucher.templateVersion, voucher.feeMilestoneId, voucher.receiptId, voucher.proposalId, voucher.sha256Hex],
@@ -305,22 +307,71 @@ test('finance records partial and full fee milestone payments with a voucher for
     assert.deepEqual([voucherEmail.kind, voucherEmail.recipient, voucherEmail.recipientAuthorityBasis, voucherEmail.recipientRoutingId, voucherEmail.documentId, voucherEmail.offerSha256, voucherEmail.practiceClientId],
       ['PAYMENT_VOUCHER', 'noor@gulf.example', 'CLIENT_PRIMARY_CONTACT', null, voucher.id, voucher.sha256Hex, clientId]);
     assert.equal(voucherEmail.subject, `Payment voucher ${voucherNumber} — Pat & Partners`);
-    assert.equal(voucherEmail.body, `Dear Gulf Trading WLL,\n\nWe confirm receipt of your payment of 1,000.25 QAR (reference ADV-${agreementN}-TT-1001) against invoice ${invoice.invoiceNumber}.\n\n` +
+    assert.equal(voucherEmail.body, `Dear Gulf Trading WLL,\n\nWe confirm receipt of your payment of 9,999.99 QAR (reference ADV-${agreementN}-TT-1001) against invoice ${invoice.invoiceNumber}.\n\n` +
       'Your official payment voucher is attached to this email and is retained on your engagement record.\n\nPat & Partners');
     assert.equal((await db.feeMilestone.findUniqueOrThrow({ where: { id: advanceMilestone.id } })).state, 'INVOICED');
 
     // The same reference never records a second receipt, voucher or email; different payment details under it conflict.
     assert.deepEqual(await ok(await pay('advance', payment())), first);
-    assert.deepEqual(await ok(await pay('advance', payment({ amount: '1000.250', receivedAt: undefined }))), first);
-    await failure(await pay('advance', payment({ amount: '1000.26' })), 400, 'fee.reference-conflict');
+    assert.deepEqual(await ok(await pay('advance', payment({ amount: '9999.990', receivedAt: undefined }))), first);
+    await failure(await pay('advance', payment({ amount: '9999.98' })), 400, 'fee.reference-conflict');
     await failure(await pay('advance', payment({ receivedAt: '2026-12-14T09:30:00.001Z' })), 400, 'fee.reference-conflict');
     assert.deepEqual([await db.billingReceipt.count(), await db.billingReceiptAllocation.count(), await db.commercialDocument.count({ where: { kind: 'PAYMENT_VOUCHER' } }),
       await db.commercialNotification.count({ where: { kind: 'PAYMENT_VOUCHER' } })], [1, 1, 1, 1]);
 
+    // The paid agreement and signed terms must belong to the precise period reviewed by the Partner.
+    await db.user.update({ where: { id: fixtureUser }, data: { role: 'APPROVER' } });
+    const creation = `clients/${clientId}/engagement-creation`;
+    const createRequest = {
+      requestId: randomUUID(), reviewBasis: (await ok(await get(creation))).reviewBasis,
+      fields: { serviceRoute: 'FinancialStatementAudit', serviceProfile: 'standard', periodStart: '2026-01-01', periodEnd: '2026-12-31' },
+    };
+    const draftPreview = (await ok(await post(`${creation}/preview`, createRequest))).value;
+    const engagementId: string = (await ok(await post(creation, {
+      ...createRequest, reviewed: true, expectedRequestHash: draftPreview.requestHash,
+    }))).value.engagementId;
+    const review = `engagements/${engagementId}/activation-review`;
+    const readiness = `engagements/${engagementId}/onboarding-readiness`;
+    await failure(await get(`engagements/${randomUUID()}/onboarding-readiness`), 403, 'scope.denied');
+    const beforeAssignment = await ok(await get(readiness));
+    assert.equal(beforeAssignment.canActivate, false);
+    assert.equal(beforeAssignment.activation.status, 'BLOCKED');
+    assert.equal(beforeAssignment.advancePayment.status, 'NOT_LINKED');
+    assert.deepEqual(beforeAssignment.nextActions.map((action: { key: string }) => action.key), ['OPEN_FEE_AGREEMENT']);
+    const recurring = await ok(await get(`engagements/${engagement}/onboarding-readiness`));
+    assert.deepEqual([recurring.clientApproval.status, recurring.partnerRisk.status, recurring.advancePayment.status],
+      ['NOT_DISPATCHED', 'MISSING', 'NO_AGREEMENT']);
+    await failure(await get(review), 403, 'scope.denied');
+    await db.membership.create({ data: { userId: colleague, firmId, clientId, engagementId: engagement, role: 'APPROVER' } });
+    await server.assignEngagementStaff(colleague, engagementId, {
+      userId: fixtureUser, idempotencyKey: randomUUID(), expectedVersion: 1, role: 'APPROVER',
+      expiresAt: new Date(Date.now() + 86400000).toISOString(), reason: 'First engagement Partner assignment',
+      capabilities: ['ENGAGEMENT_READ', 'RISK_PARTNER_CLEAR', 'LIFECYCLE_COMMAND'],
+    });
+    await failure(await get(`engagements/${engagement}/activation-review`), 403, 'scope.denied');
+    const unlinked = await ok(await get(review));
+    assert.deepEqual(unlinked.blockers.map((b: { code: string }) => b.code), ['advance.fee-agreement-missing', 'commercial.not-current']);
+    await failure(await post(`engagements/${engagementId}/activate`), 400, 'gate.blocked');
+    await ok(await post(`fee-agreements/${agreement.id}/engagement`, { engagementId, reviewed: true }), 204);
+    // AC-04. Neither a posted invoice nor a short allocation clears the independent advance gate.
+    const shortReport = await ok(await get(readiness));
+    assert.deepEqual([shortReport.clientApproval.displayStatus, shortReport.partnerRisk.displayStatus,
+      shortReport.engagementLetter.status, shortReport.engagementLetter.documentId], ['APPROVED', 'APPROVED', 'ISSUED', letterId]);
+    assert.equal(shortReport.clientApproval.offerSha256Prefix, offer.slice(0, 12));
+    assert.deepEqual([shortReport.advancePayment.status, shortReport.advancePayment.outstanding, shortReport.activation.status],
+      ['PARTIALLY_ALLOCATED', '0.010000', 'BLOCKED']);
+    assert.deepEqual(shortReport.nextActions.map((action: { key: string }) => action.key), ['OPEN_FINANCE']);
+    const short = await ok(await get(review));
+    assert.deepEqual(short.blockers.map((b: { code: string }) => b.code), ['advance.unpaid']);
+    await failure(await post(`${review}/preview`, { requestId: randomUUID(), reviewBasis: short.reviewBasis }), 400, 'gate.blocked');
+    await failure(await post(`engagements/${engagementId}/activate`), 400, 'gate.blocked');
+    assert.equal(await db.engagementActivation.count({ where: { engagementId } }), 0);
+    await db.user.update({ where: { id: fixtureUser }, data: { role: 'BILLING' } });
+
     // The rest of the advance settles the milestone: its voucher goes to the finance routing, then one settlement receipt lists both payments.
     const routing = (await db.clientContactRouting.create({ data: { firmId, clientId, clientContactId: mona, purpose: 'FINANCE', isPrimaryForPurpose: true, createdBy: fixtureUser } })).id;
-    const rest = total.minus('1000.25').toFixed(2);
-    await failure(await pay('advance', payment({ reference: 'TT-1002', amount: total.minus('1000.24').toFixed(2) })), 400, 'fee.over-payment');
+    const rest = total.minus('9999.99').toFixed(2);
+    await failure(await pay('advance', payment({ reference: 'TT-1002', amount: total.minus('9999.98').toFixed(2) })), 400, 'fee.over-payment');
     const second = payment({ reference: 'TT-1002', amount: rest, receivedAt: '2026-12-15T08:00:00.000Z' });
     const [settled, concurrent] = await Promise.all([pay('advance', second), pay('advance', second)]);
     const paid = await ok(settled);
@@ -336,7 +387,7 @@ test('finance records partial and full fee milestone payments with a voucher for
     assert.deepEqual([settlement.kind, settlement.fileName, settlement.templateVersion, settlement.feeMilestoneId, settlement.receiptId],
       ['PAYMENT_RECEIPT', `Receipt-${receiptNumber}.docx`, 'COMMERCIAL-RECEIPT-v2', advanceMilestone.id, null]);
     const receiptEmail = await db.commercialNotification.findFirstOrThrow({ where: { feeMilestoneId: advanceMilestone.id } });
-    const totalText = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(total.toFixed(2)));
+    const totalText = '10,000.00';
     assert.deepEqual([receiptEmail.kind, receiptEmail.recipient, receiptEmail.recipientAuthorityBasis, receiptEmail.documentId, receiptEmail.offerSha256],
       ['RECEIPT', 'mona@gulf.example', 'CLIENT_FINANCE_ROUTING', settlement.id, settlement.sha256Hex]);
     assert.equal(receiptEmail.subject, `Payment receipt ${receiptNumber} — Pat & Partners`);
@@ -365,7 +416,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       'creationBlockers', 'currency', 'engagementId', 'engagements', 'fee', 'milestones', 'proposalId', 'releaseRecorded']);
     const proposalView = await workspace();
     assert.deepEqual({ ...settlementView, milestones: undefined }, {
-      proposalId, agreementId: agreement.id, clientId, engagementId: null, fee: agreement.agreedFee.toFixed(6), currency: 'QAR',
+      proposalId, agreementId: agreement.id, clientId, engagementId, fee: agreement.agreedFee.toFixed(6), currency: 'QAR',
       advancePercent: agreement.advancePercent.toFixed(4), canCreate: false, canFinance: true, releaseRecorded: false, creationBlockers: [], milestones: undefined,
       engagements: [], clientName: 'Gulf Trading WLL',
       advancePreparation: { state: 'OFFICIAL_INVOICE', reconciliationRequired: false, message: 'The advance invoice is POSTED. Delivery is recorded separately from posting.' },
@@ -400,6 +451,123 @@ test('finance records partial and full fee milestone payments with a voucher for
     await assert.rejects(db.commercialDocument.create({ data: { ...voucher, id: randomUUID(), receiptId: null } }));
     await assert.rejects(db.commercialDocument.create({ data: { ...voucher, id: randomUUID() } }));
 
+    await db.user.update({ where: { id: fixtureUser }, data: { role: 'APPROVER' } });
+    const ready = await ok(await get(readiness));
+    assert.deepEqual([ready.activation.status, ready.canActivate, ready.advancePayment.status, ready.advancePayment.outstanding],
+      ['READY_FOR_REVIEW', true, 'PAID', '0.000000']);
+    assert.deepEqual(ready.blockers, []);
+    assert.deepEqual(ready.nextActions, [{ key: 'REVIEW_ACTIVATION', label: 'Review and activate the engagement', href: `/app/engagements/${engagementId}/activation` }]);
+    const eligible = await ok(await get(review));
+    assert.deepEqual(eligible.blockers, []);
+    assert.equal(eligible.eligible, true);
+    assert.equal(eligible.commercial.offerSha256, offer);
+    assert.equal(eligible.letterTerms.status, 'ACCEPTED');
+    const intent = { requestId: randomUUID(), reviewBasis: eligible.reviewBasis };
+    const activationPreview = (await ok(await post(`${review}/preview`, intent))).value;
+    let confirm: { requestId: string; reviewBasis: string; reviewed: true; expectedRequestHash: string } = {
+      ...intent, reviewed: true, expectedRequestHash: activationPreview.requestHash,
+    };
+    await failure(await post(review, { ...confirm, reviewed: false }), 400, 'request.invalid');
+    await failure(await post(review, { ...confirm, expectedRequestHash: 'c'.repeat(64) }), 400, 'request.invalid');
+    let lookup = `${review}/receipts/${intent.requestId}?requestHash=`;
+    assert.deepEqual(await ok(await get(lookup + confirm.expectedRequestHash)), { found: false, receipt: null });
+    const hold = await db.engagementHold.create({ data: {
+      id: randomUUID(), firmId, clientId, engagementId, kind: 'RISK', reason: 'Review pending', createdAt: new Date(),
+    } });
+    const heldReport = await ok(await get(readiness));
+    assert.equal(heldReport.activation.status, 'BLOCKED');
+    assert.deepEqual(heldReport.blockers, [{ code: 'ENGAGEMENT_HOLD_OPEN', label: 'Open hold: Review pending' }]);
+    assert.deepEqual(heldReport.nextActions, []);
+    const held = await ok(await get(review));
+    assert.equal(held.eligible, false);
+    assert.equal(held.blockers[0].code, 'holds.active');
+    await failure(await post(review, confirm), 409, 'generation.stale');
+    await failure(await post(`${review}/preview`, { ...intent, reviewBasis: held.reviewBasis }), 400, 'gate.blocked');
+    assert.equal(await db.engagementActivation.count({ where: { engagementId } }), 0);
+    const shell = await ok(await get(`engagements/${engagementId}?holdPage=0&holdPageSize=10`));
+    assert.equal(shell.canActivate, true);
+    assert.deepEqual(shell.holdMetrics, { total: 1, active: 1, released: 0 });
+    assert.equal(shell.holds[0].id, hold.id);
+    await db.engagementHold.update({ where: { id: hold.id }, data: { releasedAt: new Date() } });
+    if (process.env['RUN_ACTIVATION_BROWSER'] === '1') {
+      // Keep the event loop free to serve the same Nest application to the pinned Playwright CLI.
+      await new Promise<void>((done, reject) => {
+        const child = spawn(process.execPath, ['scripts/run-node-test-tool.mjs', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
+          env: { ...process.env, ACTIVATION_FIXTURE_ORIGIN: origin, ACTIVATION_FIXTURE_ID: engagementId }, stdio: 'inherit',
+        });
+        child.once('error', reject);
+        child.once('exit', code => code === 0 ? done() : reject(new Error('Activation browser verification failed')));
+      });
+      const row = await db.engagementActivation.findUniqueOrThrow({ where: { engagementId } });
+      confirm = { ...confirm, requestId: row.requestId, expectedRequestHash: row.requestHash };
+      lookup = `${review}/receipts/${row.requestId}?requestHash=`;
+    }
+    const [activationFirst, activationReplay] = await Promise.all([post(review, confirm).then(r => ok(r)), post(review, confirm).then(r => ok(r))]);
+    assert.deepEqual(activationFirst, activationReplay);
+    assert.equal(activationFirst.value.requestHash, confirm.expectedRequestHash);
+    assert.equal(activationFirst.value.resultGeneration, '3');
+    assert.deepEqual(await ok(await get(lookup + confirm.expectedRequestHash)), { found: true, receipt: activationFirst.value });
+    await failure(await get(lookup + 'd'.repeat(64)), 409, 'idempotency.conflict');
+    const activeReport = await ok(await get(readiness));
+    assert.deepEqual([activeReport.activation.status, activeReport.canActivate, activeReport.nextActions], ['ACTIVE', false, []]);
+    const activated = await ok(await get(review));
+    assert.equal(activated.status, 'Active');
+    assert.equal(activated.activation.id, activationFirst.value.id);
+    assert.equal(activated.eligible, false);
+    assert.equal(await db.engagementTransition.count({ where: { engagementId, command: 'ACTIVATE_PORTAL' } }), 1);
+    assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'LIFECYCLE_ACTIVATE_PORTAL' } }), 1);
+    assert.equal(await db.clientPortalIntent.count({ where: { firmId, clientId, activatedEngagementId: engagementId, state: 'READY_TO_INVITE' } }), 1);
+    const clientProfile = (await ok(await get(`clients/${clientId}`))).portalIntent;
+    assert.deepEqual([clientProfile.state, clientProfile.contactHasClientAccess], ['READY_TO_INVITE', false]);
+    // An invitation for another year, or a proposal-only membership, is not operational access.
+    const portal = await db.portalUser.create({ data: { email: clientProfile.recipientEmail, mustChangePassword: false } });
+    const access = { firmId, clientId, portalUserId: portal.id };
+    await db.portalMembership.create({ data: { ...access, engagementId: engagement, advanceClearedAt: new Date() } });
+    const staged = await db.portalMembership.create({ data: { ...access, engagementId } });
+    const portalStatus = async () => (await ok(await get(`clients/${clientId}`))).portalIntent;
+    assert.equal((await portalStatus()).contactHasClientAccess, false);
+    await assert.rejects(server.issuePortalInvitation(staged.id), /Portal credentials are invalid or expired/);
+    await assert.rejects(server.assertPortalUploadAllowed(portal.id, engagementId), /Portal uploads are not available for this engagement/);
+    assert.equal(await db.portalCredentialToken.count({ where: { portalMembershipId: staged.id } }), 0);
+    await db.portalMembership.update({ where: { id: staged.id }, data: { advanceClearedAt: new Date() } });
+    const invited = await portalStatus();
+    assert.deepEqual([invited.state, invited.contactHasClientAccess], ['INVITED', true]);
+    await server.assertPortalUploadAllowed(portal.id, engagementId);
+    await db.portalMembership.update({ where: { id: staged.id }, data: { releasedAt: new Date() } });
+    assert.equal((await portalStatus()).contactHasClientAccess, false);
+    await assert.rejects(server.assertPortalUploadAllowed(portal.id, engagementId), /Portal uploads are not available for this engagement/);
+    // AC-05. An approved recall withdraws current clearance without changing the historical activation.
+    await db.user.update({ where: { id: fixtureUser }, data: { role: 'BILLING' } });
+    const reversal = (await ok(await post(`finance/allocations/${allocation.id}/reversals`, {
+      amount: '0.01', reference: 'Recall 42', reason: 'Payment recalled by the bank', expectedRevision: 0, reviewed: true,
+    }))).value;
+    await server.reviewAllocationReversal(actor(checker), reversal, { approve: true, reason: 'Bank recall confirmed', reviewed: true });
+    await db.user.update({ where: { id: fixtureUser }, data: { role: 'APPROVER' } });
+    const recallReport = await ok(await get(readiness));
+    assert.deepEqual([recallReport.activation.status, recallReport.advancePayment.status, recallReport.advancePayment.outstanding,
+      recallReport.blockers[0].code], ['ACTIVE', 'PARTIALLY_ALLOCATED', '0.010000', 'ADVANCE_NOT_ALLOCATED']);
+    const recalled = await ok(await get(review));
+    assert.ok(recalled.blockers.some((b: { code: string }) => b.code === 'advance.unpaid'));
+    assert.equal(recalled.activation.id, activationFirst.value.id);
+    assert.equal((await ok(await get(`clients/${clientId}`))).portalIntent.state, 'AWAITING_ACCEPTANCE');
+    await db.client.update({ where: { id: clientId }, data: { inputGeneration: { increment: 1n } } });
+    assert.equal((await ok(await get(`clients/${clientId}`))).portalIntent.state, 'AWAITING_ACCEPTANCE');
+    const staleReport = await ok(await get(readiness));
+    assert.deepEqual([staleReport.clientApproval.status, staleReport.partnerRisk.status, staleReport.engagementLetter.status,
+      staleReport.activation.status], ['CURRENT', 'STALE', 'STALE', 'ACTIVE']);
+    const stale = await ok(await get(review));
+    assert.ok(stale.blockers.some((b: { code: string }) => b.code === 'acceptance.stale'));
+    assert.equal(stale.activation.id, activationFirst.value.id);
+    await assert.rejects(db.engagementActivation.update({ where: { engagementId }, data: { reviewBasis: 'e'.repeat(64) } }));
+    await assert.rejects(db.engagementActivation.delete({ where: { engagementId } }));
+    await db.roleGrant.updateMany({ where: { engagementId, capability: 'RISK_PARTNER_CLEAR' }, data: { revokedAt: new Date(), revokedBy: colleague } });
+    await failure(await post(review, confirm), 403, 'scope.denied');
+    await failure(await get(lookup + confirm.expectedRequestHash), 403, 'scope.denied');
+    await db.roleGrant.updateMany({ where: { firmId, userId: fixtureUser, capability: 'COMMERCIAL_MANAGE', engagementId: null },
+      data: { revokedAt: new Date(), revokedBy: colleague } });
+    await failure(await get(readiness), 403, 'scope.denied');
+
+    await db.user.update({ where: { id: fixtureUser }, data: { role: 'BILLING' } });
     // A billing source that names the unbilled balance milestone without its invoice link needs reconciliation before finance can read the settlement.
     const advanceLine = await db.billingInvoiceLine.findFirstOrThrow({ where: { invoiceId } });
     const balanceMilestone = agreement.milestones.find(m => m.kind === 'BALANCE')!;

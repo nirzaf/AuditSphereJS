@@ -123,7 +123,7 @@ try {
   await client.query('GRANT SELECT, INSERT ON "LeadActivity" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "UnlistedServiceRouteRequest", "UnlistedServiceRouteDecision" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "Opportunity" TO auditsphere_api');
-  await client.query('GRANT SELECT, INSERT ON "ClientAcceptanceResponse", "ClientAcceptanceDecision", "AssessmentCommandReceipt", "AcceptanceScoringRuleSetRevision", "AcceptanceScoringRuleSetDecision", "ClientWorkspace" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "AcceptanceQuestionEvidence", "ClientAcceptanceResponse", "ClientAcceptanceDecision", "AssessmentCommandReceipt", "AcceptanceScoringRuleSetRevision", "AcceptanceScoringRuleSetDecision", "ClientWorkspace" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT, UPDATE ON "ClientAcceptanceClearance" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT, UPDATE ("status", "approvedByUserId", "approvedAt", "approvalReason") ON "FirmPricingPolicy" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "FirmCommercialProfile" TO auditsphere_api');
@@ -135,6 +135,9 @@ try {
   await client.query('GRANT SELECT, INSERT ON "QuotationApproval", "QuotationApprovalRevocation" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "CommercialDocument" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "CommercialNotification", "ProposalResponseRecord" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "EngagementActivation" TO auditsphere_api');
+  await client.query('GRANT SELECT ON "EngagementHold" TO auditsphere_api');
+  await client.query('GRANT UPDATE ("state", "activatedEngagementId", "updatedAt") ON "ClientPortalIntent" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "ClientConversion", "ClientPortalIntent" TO auditsphere_api');
   // Fee agreements: the agreed terms are written once; only the engagement is linked later. A milestone changes only
   // to record its invoice and, once fully paid, its receipt (the migration 202612150010 guard keeps both immutable).

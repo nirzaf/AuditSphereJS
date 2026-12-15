@@ -142,6 +142,15 @@ async function currentAcceptance(client: Client, firmId: string, letter: Current
   return (await currentVerification(client, firmId, letter, acceptance)) ? acceptance : null;
 }
 
+/** Verify the exact current terms without loading dispatch routing or other UI details outside the snapshot. */
+export async function hasCurrentLetterAcceptance(tx: Prisma.TransactionClient, firmId: string, proposalId: string,
+  documentId: string, decisionId: string) {
+  const letter = await resolveCurrentLetter(tx, firmId, proposalId, documentId, null);
+  if (typeof letter === 'string' || letter.riskDecisionId !== decisionId) return false;
+  const dispatches = await dispatchesFor(tx, firmId, letter);
+  return dispatches.length === 1 && !!await currentAcceptance(tx, firmId, letter, dispatches[0]);
+}
+
 /** Runs a Partner command: authority, then the firm lock and the current letter, with authority rechecked inside. */
 async function partnerCommand<T>(actor: StaffSessionActor, proposalId: string, documentId: string, expectedSha256: string,
   fail: (code: string) => UiError, body: (tx: Prisma.TransactionClient, letter: CurrentLetter) => Promise<T>): Promise<T> {
@@ -403,25 +412,25 @@ async function staleMessage(client: Client, firmId: string, proposal: { id: stri
 }
 
 /** Source WorkspaceForProposalAsync: where the newest engagement letter stands in its terms workflow. */
-export async function letterTermsWorkspace(actor: StaffSessionActor, proposal: Prisma.OpportunityProposalGetPayload<object>): Promise<LetterTerms> {
+export async function letterTermsWorkspace(actor: StaffSessionActor, proposal: Prisma.OpportunityProposalGetPayload<object>, client: Client = db): Promise<LetterTerms> {
   const firmId = actor.firmId;
-  const hasPartner = await authorized(actor);
-  const newest = await db.commercialDocument.findFirst({ where: { firmId, proposalId: proposal.id, kind: DOCUMENT_TYPE }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] });
+  const hasPartner = await authorized(actor, client);
+  const newest = await client.commercialDocument.findFirst({ where: { firmId, proposalId: proposal.id, kind: DOCUMENT_TYPE }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] });
   if (!newest) return terms('NOT_GENERATED', { blocker: 'Generate the engagement letter from the current accepted offer and unconditional Partner clearance.' });
   if (proposal.practiceClientId === null) return terms('STALE', { document: newest, blocker: 'A converted client is required before the engagement letter can be issued.' });
-  const letter = await resolveCurrentLetter(db, firmId, proposal.id, newest.id, null);
-  if (typeof letter === 'string') return terms('STALE', { document: newest, blocker: await staleMessage(db, firmId, proposal, letter) });
+  const letter = await resolveCurrentLetter(client, firmId, proposal.id, newest.id, null);
+  if (typeof letter === 'string') return terms('STALE', { document: newest, blocker: await staleMessage(client, firmId, proposal, letter) });
   const document = letter.document;
-  const authorization = await currentAuthorization(db, firmId, letter);
-  const anyAuthorization = await db.engagementLetterAuthorization.findFirst({ where: { firmId, commercialDocumentId: document.id }, select: { id: true } });
+  const authorization = await currentAuthorization(client, firmId, letter);
+  const anyAuthorization = await client.engagementLetterAuthorization.findFirst({ where: { firmId, commercialDocumentId: document.id }, select: { id: true } });
   if (anyAuthorization && !authorization) return terms('STALE', { document, blocker: 'Retained Partner authorization evidence does not match this exact letter.' });
   if (!authorization) return terms('GENERATED', { document, blocker: 'A Partner must authorize this exact generated letter before dispatch.', canRecordAuthorization: hasPartner });
-  const dispatches = await dispatchesFor(db, firmId, letter);
+  const dispatches = await dispatchesFor(client, firmId, letter);
   if (dispatches.length > 1)
     return terms('STALE', { document, authorization, blocker: 'Multiple dispatch records exist for this exact letter; reconcile them before recording terms acceptance.' });
   if (dispatches.length === 0) {
     const route = await commercialRoute(actor, letter.clientId);
-    const contact = route?.clientContactId ? await db.clientContact.findFirst({ where: { firmId, clientId: letter.clientId, id: route.clientContactId } }) : null;
+    const contact = route?.clientContactId ? await client.clientContact.findFirst({ where: { firmId, clientId: letter.clientId, id: route.clientContactId } }) : null;
     const canDispatch = hasPartner && route?.status === 'Resolved' && route.routingId !== null && !!contact?.isActive && !blank(contact.signatoryAuthority);
     return terms('PARTNER_AUTHORIZED', {
       document, authorization, recipient: { name: contact?.name ?? null, email: contact?.email ?? null, basis: contact?.signatoryAuthority ?? null },
@@ -433,12 +442,12 @@ export async function letterTermsWorkspace(actor: StaffSessionActor, proposal: P
   const dispatch = dispatches[0];
   if (!designatedDispatch(dispatch))
     return terms('STALE', { document, authorization, dispatch, blocker: 'This dispatch lacks the current designated signatory evidence required for engagement terms.' });
-  const evidence = await acceptanceEvidence(db, firmId, letter, dispatch);
-  const acceptance = await currentAcceptance(db, firmId, letter, dispatch);
-  const anyAcceptance = await db.engagementLetterAcceptance.findFirst({ where: { firmId, commercialDocumentId: document.id }, select: { id: true } });
+  const evidence = await acceptanceEvidence(client, firmId, letter, dispatch);
+  const acceptance = await currentAcceptance(client, firmId, letter, dispatch);
+  const anyAcceptance = await client.engagementLetterAcceptance.findFirst({ where: { firmId, commercialDocumentId: document.id }, select: { id: true } });
   if (evidence?.channel === SIGNED_LETTER && !acceptance) {
-    const verification = await db.engagementLetterSignedPdfVerification.findFirst({ where: { firmId, acceptanceId: evidence.id } });
-    const rows = await db.engagementLetterSignedPdf.findMany({
+    const verification = await client.engagementLetterSignedPdfVerification.findFirst({ where: { firmId, acceptanceId: evidence.id } });
+    const rows = await client.engagementLetterSignedPdf.findMany({
       where: { firmId, clientId: letter.clientId, acceptanceId: evidence.id }, orderBy: [{ uploadedAt: 'desc' }, { id: 'asc' }], take: MAX_SIGNED_PDF_CANDIDATES + 1,
       select: { id: true, fileName: true, contentSha256: true, uploadedAt: true, uploadedByUserId: true },
     });
@@ -467,9 +476,9 @@ export async function letterTermsWorkspace(actor: StaffSessionActor, proposal: P
   if (acceptance) {
     let signedPdfEvidence: Candidate[] | null = null;
     if (acceptance.channel === SIGNED_LETTER) {
-      const verification = await currentVerification(db, firmId, letter, acceptance);
+      const verification = await currentVerification(client, firmId, letter, acceptance);
       if (verification) {
-        const pdf = await db.engagementLetterSignedPdf.findFirstOrThrow({ where: { firmId, clientId: letter.clientId, acceptanceId: acceptance.id, id: verification.signedPdfId } });
+        const pdf = await client.engagementLetterSignedPdf.findFirstOrThrow({ where: { firmId, clientId: letter.clientId, acceptanceId: acceptance.id, id: verification.signedPdfId } });
         signedPdfEvidence = [{
           id: pdf.id, fileName: pdf.fileName, sha256: pdf.contentSha256, uploadedAt: pdf.uploadedAt.toISOString(), uploadedByUserId: pdf.uploadedByUserId,
           verifiedByUserId: verification.verifiedByUserId, verifiedAt: verification.verifiedAt.toISOString(), verificationReason: verification.reason,

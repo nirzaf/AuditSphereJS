@@ -39,6 +39,7 @@ model Firm {
 /// records can carry a composite (firmId, clientId) reference and the database itself
 /// rejects cross-firm relationships.
 model Client {
+  questionEvidence AcceptanceQuestionEvidence[]
   id                   String               @id @default(uuid()) @db.Uuid
   firmId               String               @db.Uuid
   name                 String
@@ -172,9 +173,50 @@ model LeadActivity {
   clientId         String?  @db.Uuid
 }
 
+/// Immutable Partner receipt and evidence for exactly one engagement.
+model EngagementActivation {
+  id                   String @id @db.Uuid
+  firmId               String @db.Uuid
+  clientId             String @db.Uuid
+  engagementId         String @unique @db.Uuid
+  actorId              String @db.Uuid
+  actorGeneration      String @db.VarChar(19)
+  requestId            String @db.Uuid
+  requestHash          String @db.Char(64)
+  reviewBasis          String @db.Char(64)
+  acceptanceDecisionId String @db.Uuid
+  acceptancePath       String
+  clientGeneration     BigInt
+  engagementGeneration Int
+  resultGeneration     Int
+  activatedAt          DateTime @db.Timestamptz(3)
+  evidence             Json
+  engagement           Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict)
+  actor                User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  decision             ClientAcceptanceDecision @relation(fields: [firmId, clientId, acceptanceDecisionId], references: [firmId, clientId, id], onDelete: Restrict, map: "activation_decision_scope")
+
+  @@unique([firmId, actorId, requestId])
+}
+
+model EngagementHold {
+  id           String @id @db.Uuid
+  firmId       String @db.Uuid
+  clientId     String @db.Uuid
+  engagementId String @db.Uuid
+  kind         String
+  reason       String
+  createdAt    DateTime @db.Timestamptz(3)
+  releasedAt   DateTime? @db.Timestamptz(3)
+  engagement   Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict)
+
+  @@index([firmId, engagementId, createdAt])
+}
+
 /// Engagement is scoped to a firm and one of that firm's clients. The composite foreign
 /// key means an engagement cannot point at another firm's client.
 model Engagement {
+  activations EngagementActivation[]
+  holds EngagementHold[]
   id                     String                  @id @default(uuid()) @db.Uuid
   firmId                 String                  @db.Uuid
   clientId               String                  @db.Uuid
@@ -230,6 +272,8 @@ model Engagement {
 }
 
 model User {
+  engagementActivations EngagementActivation[]
+  questionEvidence AcceptanceQuestionEvidence[]
   id                                String                                @id @default(uuid()) @db.Uuid
   email                             String                                @unique
   displayName                       String?
@@ -2157,6 +2201,31 @@ model Opportunity {
 }
 
 /// Source EvaluationResponse: one immutable recorded answer to a client acceptance question (D-P9).
+model AcceptanceQuestionEvidence {
+  id            String   @id @db.Uuid
+  firmId        String   @db.Uuid
+  clientId      String   @db.Uuid
+  bank          String   @db.VarChar(2)
+  questionCode  String   @db.VarChar(6)
+  generation    BigInt
+  revision      BigInt
+  action        String
+  skipReason    String?
+  fileName      String?
+  content       Bytes?
+  contentSha256 String?
+  byteCount     Int?
+  actorUserId   String   @db.Uuid
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+  requestId     String   @db.Uuid
+  requestSha256 String
+  client        Client   @relation(fields: [firmId, clientId], references: [firmId, id], onDelete: Restrict)
+  actor         User     @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@unique([firmId, requestId], map: "acceptance_evidence_request")
+  @@unique([firmId, clientId, bank, generation, questionCode, revision], map: "acceptance_evidence_revision")
+}
+
 model ClientAcceptanceResponse {
   id                  String   @id @db.Uuid
   firmId              String   @db.Uuid
@@ -2203,6 +2272,8 @@ model ClientAcceptanceClearance {
 /// Source AcceptanceDecision: a professional acceptance or continuance decision, or the Pending
 /// row that opens a continuance review. Append-only.
 model ClientAcceptanceDecision {
+  engagementActivations EngagementActivation[]
+  @@unique([firmId, clientId, id], map: "activation_decision_identity")
   id                        String                     @id @db.Uuid
   firmId                    String                     @db.Uuid
   clientId                  String                     @db.Uuid

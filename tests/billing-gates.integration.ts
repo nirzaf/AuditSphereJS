@@ -12,12 +12,12 @@ const key = () => randomUUID();
 type CommandResult = { id: string; receiptId: string; status?: string; revision?: number; number?: number; amount?: string; dueOn?: string; contractFee?: string; proposalRevision?: number };
 const asRecord = (value: unknown): CommandResult => { assert.ok(value && typeof value === 'object' && !Array.isArray(value), 'command returned no record'); return value as CommandResult; };
 
-test('the dual-key gate closes all key combinations and billing milestones round within the contracted fee', { timeout: 180_000 }, async () => {
+test('the dual-key gate closes all key combinations and billing milestones round within the contracted fee', { timeout: process.platform === 'win32' ? 360_000 : 180_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('billing_gates').withUsername('owner').withPassword(randomBytes(24).toString('hex')).start();
   try {
     const uri = container.getConnectionUri();
     const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri };
-    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 45_000, stdio: 'pipe' });
+    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
     const { db, createProposal, presentProposal, createAcceptanceCase, recordAcceptanceAnswer, completeAcceptanceReview, clearAcceptanceCase, recordRiskClearance, approveFirmPostingPolicy, issueInvoice, recordInvoicePayment, issueInvoiceReceipt, applyLifecycleCommand } = await import('@auditsphere/server');
     try {

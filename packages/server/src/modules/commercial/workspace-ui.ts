@@ -1,3 +1,5 @@
+import { portalIntentView } from './activation-evidence.js';
+import { canReviewActivation } from '../governance/public.js';
 import { db } from '../../platform/db.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { clientPreparationScope, readableUiScope, uiDate, uiEngagementStatus, uiProfessionalWorkBlocked, uiServiceRoute } from '../../platform/ui-scope.js';
@@ -10,7 +12,7 @@ import { clientArchiveHistory } from './client-archive-ui.js';
  * Differences from the source, recorded in docs/parity C04:
  * - A client opens through a readable engagement in it (platform/ui-scope.ts); the source also
  *   accepted client-scoped role grants on their own.
- * - Portal intent has no counterpart yet and reads as null. The safety generation is
+ * - Portal access is checked against scoped portal memberships. The safety generation is
  *   Client.inputGeneration; the lifecycle revision and last archive time come from the client's
  *   archive history (client-archive-ui.ts), and the archive state follows Client.status.
  * - canManageContacts, canManageArchive and canCreateEngagement follow the client preparation scope
@@ -63,14 +65,14 @@ export async function clientWorkspace(actor: StaffSessionActor, clientId: string
       professionalWorkBlocked: uiProfessionalWorkBlocked(e.state),
     })),
     contacts: contacts.map(c => ({ id: c.id, name: c.name, email: c.email, role: c.contactRole ?? c.role ?? '', primary: c.clientPrimary })),
-    portalIntent: null,
+    portalIntent: await db.$transaction(tx => portalIntentView(tx, actor.firmId, clientId), {
+      isolationLevel: 'RepeatableRead', timeout: 30_000,
+    }),
   };
 }
 
 /**
- * Engagement workspace read (source: WorkspaceQuery.Engagement.cs). Holds, activation and
- * accounting preparation are not ported yet: hold metrics read as zero and canActivate and
- * canPrepareAccounting are false. The client profile opens whenever the engagement is readable,
+ * Engagement workspace read (source: WorkspaceQuery.Engagement.cs). Accounting preparation remains disabled. The client profile opens whenever the engagement is readable,
  * because that is the rule the client workspace uses here.
  */
 export async function engagementWorkspace(actor: StaffSessionActor, engagementId: string, query: { holdPage?: unknown; holdPageSize?: unknown }) {
@@ -84,13 +86,22 @@ export async function engagementWorkspace(actor: StaffSessionActor, engagementId
   if (!engagement) throw new UiError(403, 'scope.denied');
   const row = await db.engagement.findFirst({ where: { id: engagementId, firmId: actor.firmId }, select: { version: true } });
   if (!row) throw new UiError(403, 'scope.denied');
+  const where = { firmId: actor.firmId, clientId: engagement.clientId, engagementId };
+  const [total, active, holds] = await db.$transaction([
+    db.engagementHold.count({ where }),
+    db.engagementHold.count({ where: { ...where, releasedAt: null } }),
+    db.engagementHold.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], skip: holdPage * holdPageSize, take: holdPageSize }),
+  ], { isolationLevel: 'RepeatableRead' });
+  const canActivate = engagement.state === 'LEAD_INGESTION' && await canReviewActivation(db, actor, engagementId, engagement.clientId);
   return {
     id: engagement.id, clientId: engagement.clientId, clientName: engagement.clientName,
     serviceRoute: uiServiceRoute(engagement), serviceProfileId: engagement.serviceProfileId ?? '',
     status: uiEngagementStatus(engagement.state), periodStart: uiDate(engagement.periodStart), periodEnd: uiDate(engagement.periodEnd),
     createdAt: engagement.createdAt.toISOString(), generation: String(row.version),
     professionalWorkBlocked: uiProfessionalWorkBlocked(engagement.state),
-    canActivate: false, canViewClientProfile: true, canPrepareAccounting: false,
-    holdMetrics: { total: 0, active: 0, released: 0 }, paging: { holdPage, holdPageSize }, holds: [],
+    canActivate, canViewClientProfile: true, canPrepareAccounting: false,
+    holdMetrics: { total, active, released: total - active }, paging: { holdPage, holdPageSize },
+    holds: holds.map(hold => ({ id: hold.id, kind: hold.kind, reason: hold.reason, released: hold.releasedAt !== null,
+      createdAt: hold.createdAt.toISOString(), releasedAt: hold.releasedAt?.toISOString() ?? null })),
   };
 }

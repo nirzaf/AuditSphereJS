@@ -37,3 +37,4 @@ export async function acceptedInvoiceContract(
     service: proposal.service,
   };
 }
+export { activationEvidence, activatePortalIntent } from './activation-evidence.js';

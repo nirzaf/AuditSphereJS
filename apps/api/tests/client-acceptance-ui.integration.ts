@@ -6,7 +6,9 @@ import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { FastifyAdapter } from '@nestjs/platform-fastify';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
+import { questionUpload, prerequisiteEvidence } from './question-evidence-fixture.js';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
@@ -40,7 +42,8 @@ test('client acceptance answers, specialist reviews and continuance follow the s
       class AcceptanceModule {}
       Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController], providers: [StaffSessionGuard] })(AcceptanceModule);
       return AcceptanceModule;
-    })(), new FastifyAdapter(), { logger: false });
+    })(), createFastifyAdapter(), { logger: false });
+    await configureHttpSecurity(app as NestFastifyApplication, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
     app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'auth/{*splat}'] });
     await app.listen(0, '127.0.0.1');
     const address = app.getHttpServer().address();
@@ -85,10 +88,11 @@ test('client acceptance answers, specialist reviews and continuance follow the s
     assert.equal(first.questions.length, 62);
     assert.deepEqual(question(first, 'CE-001'), {
       code: 'CE-001', section: 'A.1', prompt: "Has the client's legal existence been verified?", category: 'Identity', answerType: 'BOOLEAN',
-      templateVersion: '1.0', requiresEvidence: true, escalatesOnChange: false, adverse: false, answer: null, evidence: null, revision: '0',
+      questionRequirement: 'REQUIRED', attachmentRequirement: 'REQUIRED', answerRiskTreatment: 'MANDATORY_FAVORABLE_RED',
+      evidenceRevision: '0', attachment: null, templateVersion: '1.1', requiresEvidence: true, escalatesOnChange: false, adverse: false, answer: null, evidence: null, revision: '0',
       priorAnswer: null, priorEvidence: null, answeredBy: null, answerState: 'UNANSWERED', applicabilityReason: null,
     });
-    assert.deepEqual(first.blockers[0], { kind: 'evidence-missing', message: 'CE-001 needs a supporting evidence reference before progression.', questionCode: 'CE-001' });
+    assert.deepEqual(first.blockers[0], { kind: 'evidence-missing', message: 'CE-001 needs its required supporting document before progression.', questionCode: 'CE-001' });
     assert.deepEqual([first.evaluation.status, first.evaluation.score, first.evaluation.ruleSetVersion], ['AMBER', null, null]);
     assert.equal(first.evaluation.reasons[0], 'No approved scoring rule set covers this questionnaire version; no score was calculated and Partner review is required.');
 
@@ -160,7 +164,7 @@ test('client acceptance answers, specialist reviews and continuance follow the s
     assert.equal(refused.status, 400);
     const blocked = await refused.json();
     assert.equal(blocked.code, 'gate.blocked');
-    assert.match(blocked.message, /^Acceptance is blocked by \d+ outstanding item\(s\) on the new-client checklist\. CE-001 needs a supporting evidence reference before progression\. .* \(\+\d+ more\)$/);
+    assert.match(blocked.message, /^Acceptance is blocked by \d+ outstanding item\(s\) on the new-client checklist\. CE-001 needs its required supporting document before progression\. .* \(\+\d+ more\)$/);
     await failure(await decide({ ...acceptBody, generation: 'one' }), 400, 'request.invalid');
     await failure(await decide({ ...acceptBody, rationale: 5 }), 400, 'request.invalid');
     await failure(await decide({ ...acceptBody, decision: 'Maybe' }), 400, 'acceptance.invalid');
@@ -168,12 +172,40 @@ test('client acceptance answers, specialist reviews and continuance follow the s
     await failure(await decide({ ...acceptBody, conditions: 'Quarterly KYC refresh.' }), 400, 'acceptance.invalid');
     await failure(await decide({ ...acceptBody, decision: 'ACCEPTED_WITH_CONDITIONS' }), 400, 'acceptance.invalid');
     await failure(await decide({ ...acceptBody, generation: '2' }), 400, 'revision.stale');
+    const upload = questionUpload(origin, client, cookie, jar.get('XSRF-TOKEN')!);
+    const defer = (reason: string, requestId: string, evidenceRevision = '0') =>
+      post(`clients/${client}/acceptance/answers/CE-001/evidence/skip`, { reason, requestId, generation: '1', evidenceRevision });
+    const key = randomUUID();
+    assert.equal((await defer('Awaiting KYC', key)).status, 204);
+    assert.equal((await defer('Awaiting KYC', key)).status, 204);
+    await failure(await defer('Other reason', key), 409, 'idempotency.conflict');
+    await failure(await defer('Awaiting KYC', randomUUID()), 409, 'revision.stale');
+    assert.match((await sheet()).blockers[0].message, /deferred/);
+    await failure(await upload('CE-001', '1', randomUUID(), Buffer.from('%PDF-fake')), 400, 'acceptance.evidence.invalid');
+    const uploadId = randomUUID();
+    const attached = await upload('CE-001', '1', uploadId);
+    assert.equal(attached.status, 200, await attached.clone().text());
+    const { id } = await attached.json();
+    assert.deepEqual(await (await upload('CE-001', '1', uploadId)).json(), { id });
+    await failure(await defer('Too late', randomUUID(), '2'), 400, 'protected-state.denied');
+    const downloaded = await get(`clients/${client}/acceptance/evidence/${id}`);
+    assert.equal(downloaded.status, 200);
+    assert.equal(downloaded.headers.get('content-type'), 'application/pdf');
+    const retained = await db.acceptanceQuestionEvidence.findUniqueOrThrow({ where: { id } });
+    assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()), Buffer.from(retained.content!));
+    await failure(await get(`clients/${foreign}/acceptance/evidence/${id}`), 403, 'scope.denied');
+    await assert.rejects(db.acceptanceQuestionEvidence.delete({ where: { id } }));
     for (const q of acceptanceQuestionBanks.CE.filter(x => x.requiresEvidence && x.code !== 'CE-031')) {
       const reply = q.answerType === 'TEXT' ? 'Documented' : q.adverseAnswer === 'YES' ? 'No' : 'Yes';
       const revision = String(question(await sheet(), q.code).revision);
       const saved = await answer(q.code, { answer: reply, evidence: `EV-${q.code}`, generation: '1', revision });
       assert.equal(saved.status, 204, `${q.code}: ${await saved.text()}`);
     }
+    await failure(await decide(acceptBody), 400, 'gate.blocked');
+    await db.acceptanceQuestionEvidence.createMany({
+      data: acceptanceQuestionBanks.CE.filter(q => q.requiresEvidence && q.code !== 'CE-001')
+        .map(q => prerequisiteEvidence(firmId, client, fixtureUser, q.code)),
+    });
     const ready = await sheet();
     assert.deepEqual([ready.ready, ready.canDecide, ready.evaluation.status], [true, true, 'AMBER']);
     assert.equal((await decide(acceptBody)).status, 204);
@@ -184,7 +216,7 @@ test('client acceptance answers, specialist reviews and continuance follow the s
     const [made] = recorded;
     const accepted = made!.id;
     assert.deepEqual([made!.decision, made!.path, made!.generation, made!.conditions, made!.priorDecisionId, made!.decidedByUserId, made!.evaluationTemplateVersion, made!.opportunityId],
-      ['Accepted', 'NEW_CLIENT', 1n, null, null, fixtureUser, 'CE:1.0|NEW_CLIENT', null]);
+      ['Accepted', 'NEW_CLIENT', 1n, null, null, fixtureUser, 'CE:1.1|NEW_CLIENT', null]);
     assert.match(made!.evaluationSnapshotDigest, /^[0-9a-f]{64}$/);
     assert.equal((await db.client.findUnique({ where: { id: client } }))?.commercialStatus, 'ACCEPTED');
     const workspaces = await db.clientWorkspace.findMany({ where: { clientId: client } });
@@ -193,6 +225,7 @@ test('client acceptance answers, specialist reviews and continuance follow the s
     assert.equal(await isCurrentUnconditionalAcceptance(db, firmId, randomUUID()), false);
     const decided = await sheet();
     assert.deepEqual([decided.currentDecision, decided.canEdit, decided.canReview, decided.canDecide, decided.canStartContinuance], ['Accepted', false, false, false, true]);
+    await failure(await upload('CE-001', '2'), 400, 'protected-state.denied');
     await failure(await answer('CE-001', { answer: 'Yes', evidence: 'REG-1', generation: '1', revision: '0' }), 400, 'protected-state.denied');
     await failure(await review({ area: 'Independence', specialist: 'Sam Specialist', generation: '1' }), 400, 'protected-state.denied');
     await failure(await continuance('2'), 400, 'generation.stale');
@@ -206,6 +239,7 @@ test('client acceptance answers, specialist reviews and continuance follow the s
     assert.equal((await answer('RV-020', { answer: 'Yes', evidence: 'FRAUD-NOTE', generation: '2', revision: '0' })).status, 204);
     const change = await sheet();
     assert.ok(change.blockers.some((b: { message: string }) => b.message === 'RV-020 reports a change that needs a cleared Continuance review with evidence.'));
+    await failure(await upload('CE-001', '2'), 409, 'generation.stale');
     await failure(await answer('CE-001', { answer: 'Yes', evidence: 'REG-1', generation: '2', revision: '0' }), 403, 'scope.denied');
 
     // Firm-wide grants show scoring authority; losing the read grant closes the workspace.

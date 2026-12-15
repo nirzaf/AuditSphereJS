@@ -50,14 +50,14 @@ function syntheticPdf(label: string) {
   return Buffer.from(parts.join(''), 'ascii');
 }
 
-test('finance issues, reviews, posts and sends the advance invoice of an accepted fee agreement, then records receipts, allocations and credit notes', { timeout: 240_000 }, async () => {
+test('finance issues, reviews, posts and sends the advance invoice of an accepted fee agreement, then records receipts, allocations and credit notes', { timeout: process.platform === 'win32' ? 420_000 : 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_billing').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
   try {
     const uri = container.getConnectionUri();
     const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-billing-token', AUTH_PROVIDER: 'development' };
-    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 45_000, stdio: 'pipe' });
+    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
     const server = await import('@auditsphere/server');
     const { db, fixtureUser, opportunityBasisSha256, FinanceUiController, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController } = server;
@@ -600,6 +600,29 @@ test('finance issues, reviews, posts and sends the advance invoice of an accepte
     await assert.rejects(db.billingReceiptAllocation.deleteMany({ where: { receiptId } }));
     await assert.rejects(db.billingCreditNote.update({ where: { id: creditId }, data: { amount: '1' } }));
     await assert.rejects(db.billingCommandReceipt.updateMany({ where: { requestId: firstReceipt }, data: { outcomeJson: '{}' } }));
+
+    // AC-05: independent finance users compete for the same five QAR. Either can win.
+    const actors = [fixtureUser, checker];
+    const requests = actors.map(() => ({ requestId: randomUUID(), invoiceId, amount: '5', reviewed: true }));
+    const compete = (index: number) => server.allocateReceipt(actor(actors[index]), checkerReceipt, requests[index]);
+    const attempts = await Promise.allSettled([compete(0), compete(1)]);
+    const winner = attempts.findIndex(item => item.status === 'fulfilled');
+    assert.ok(winner >= 0);
+    const success = attempts[winner], conflict = attempts[1 - winner];
+    assert.ok(success.status === 'fulfilled');
+    assert.ok(conflict.status === 'rejected');
+    refused('billing.over-allocation')(conflict.reason);
+    assert.deepEqual(await compete(winner), success.value);
+    const applications = await db.billingReceiptAllocation.findMany({ where: { firmId, receiptId: checkerReceipt } });
+    assert.deepEqual(applications.map(row => [row.id, row.invoiceId, row.amount.toFixed(6)]),
+      [[success.value.allocationId, invoiceId, '5.000000']]);
+    assert.equal(await db.billingCommandReceipt.count({ where: { firmId, requestId: { in: requests.map(item => item.requestId) } } }), 1);
+    const recall = await server.requestAllocationReversal(actor(fixtureUser), success.value.allocationId,
+      reversalBody({ amount: '5', reference: 'Cash returned' }));
+    await server.reviewAllocationReversal(actor(checker), recall, decision);
+    const afterRecall = await server.invoiceWorkspace(actor(fixtureUser), invoiceId);
+    assert.equal(afterRecall.allocations.find(item => item.id === success.value.allocationId)?.appliedAfterReversals, '0.000000');
+    assert.equal(await db.billingReceiptAllocation.count({ where: { firmId, receiptId: checkerReceipt } }), 1);
 
     // A revoked finance grant ends finance authority at once.
     await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: { in: ['PRACTICE_MANAGE', 'PRACTICE_POST'] } }, data: { revokedAt: new Date(), revokedBy: colleague } });

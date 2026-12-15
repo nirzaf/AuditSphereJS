@@ -160,7 +160,7 @@ async function projectMilestones(client: Client, agreement: Agreement): Promise<
 }
 
 /** Source ReadWithinSnapshotAsync: the fee projection of one authorized proposal inside the caller's RepeatableRead snapshot. */
-async function readWorkspace(tx: Prisma.TransactionClient, actor: StaffSessionActor, proposalId: string): Promise<FeeAgreementWorkspace> {
+export async function feeAgreementInSnapshot(tx: Prisma.TransactionClient, actor: StaffSessionActor, proposalId: string): Promise<FeeAgreementWorkspace> {
   if (!(await authorized(actor, tx))) throw unavailable();
   const p = await tx.opportunityProposal.findFirst({ where: { firmId: actor.firmId, id: proposalId } });
   if (!p) throw unavailable();
@@ -216,7 +216,7 @@ async function readWorkspace(tx: Prisma.TransactionClient, actor: StaffSessionAc
 
 /** GET /proposals/{id}/fee-agreement (source FeeAgreementWorkspaceQuery.GetAsync). Every refusal answers 403. */
 export async function feeAgreementWorkspace(actor: StaffSessionActor, proposalId: string): Promise<FeeAgreementWorkspace> {
-  const view = await db.$transaction(tx => readWorkspace(tx, actor, proposalId), { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  const view = await db.$transaction(tx => feeAgreementInSnapshot(tx, actor, proposalId), { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   if (!(await authorized(actor))) throw unavailable();
   if (view.canFinance && (view.clientId === null || !(await finance(actor, view.clientId)))) throw unavailable();
   return view;

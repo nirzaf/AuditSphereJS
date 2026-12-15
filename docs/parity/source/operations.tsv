@@ -294,8 +294,11 @@ POST	/api/ui/clients/{clientId}/dimension-schemas/drafts	api/ui/clients
 GET	/api/ui/clients/{id}	api/ui/clients	
 GET	/api/ui/clients/{id}/acceptance	api/ui/clients	Read the client acceptance workspace
 POST	/api/ui/clients/{id}/acceptance/answers/{code}	api/ui/clients	Record a client acceptance answer
+POST	/api/ui/clients/{id}/acceptance/answers/{code}/evidence	api/ui/clients	Attach a PDF to an acceptance question
+POST	/api/ui/clients/{id}/acceptance/answers/{code}/evidence/skip	api/ui/clients	Defer required acceptance evidence
 POST	/api/ui/clients/{id}/acceptance/continuance	api/ui/clients	Start a client continuance assessment
 POST	/api/ui/clients/{id}/acceptance/decision	api/ui/clients	Record a client acceptance decision
+GET	/api/ui/clients/{id}/acceptance/evidence/{evidenceId}	api/ui/clients	Download acceptance-question evidence
 POST	/api/ui/clients/{id}/acceptance/reviews	api/ui/clients	Request acceptance specialist review
 POST	/api/ui/clients/{id}/acceptance/reviews/{reviewId}	api/ui/clients	Record acceptance specialist review
 GET	/api/ui/clients/{id}/annual-engagement/{sourceEngagementId}	api/ui/clients	Read annual engagement preparation

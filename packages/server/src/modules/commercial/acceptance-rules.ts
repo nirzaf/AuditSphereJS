@@ -4,7 +4,7 @@ import type { AcceptanceBank, AcceptanceQuestion } from './acceptance-questions.
 /**
  * The source's AcceptanceRules, ported line for line (docs/parity C06, D-P9). Pure: nothing here
  * reads a database, a clock or an identity. Filling every answer is not enough: answers that need
- * evidence must carry a reference, and an adverse answer (or a change in a key continuance item)
+ * evidence must carry a retained attachment, and an adverse answer (or a change in a key continuance item)
  * needs a cleared specialist review of its area recorded after that answer, with evidence.
  */
 export type AcceptancePath = 'NEW_CLIENT' | 'CONTINUANCE';
@@ -20,7 +20,12 @@ export type ChecklistClearance = {
   readonly area: string; readonly status: string; readonly evidenceReference: string | null; readonly clearedAt: Date | null;
 };
 export type AcceptanceBlocker = { readonly kind: string; readonly message: string; readonly questionCode: string | null };
+export type QuestionAttachment = {
+  id: string; revision: string; action: string; fileName: string | null; contentSha256: string | null;
+  byteCount: number | null; skipReason: string | null; createdAt: Date;
+};
 export type ChecklistItem = {
+  readonly attachment: QuestionAttachment | null;
   readonly question: AcceptanceQuestion; readonly answer: ChecklistAnswer | null; readonly priorAnswer: ChecklistAnswer | null;
   readonly adverse: boolean; readonly answeredBy: string | null;
 };
@@ -51,6 +56,7 @@ export function showDecimal(value: Decimal6): string {
 export const bankFor = (path: AcceptancePath): AcceptanceBank => (path === 'CONTINUANCE' ? 'RV' : 'CE');
 
 export function isAdverse(question: AcceptanceQuestion, answer: ChecklistAnswer | null): boolean {
+  if (question.answerRiskTreatment === 'OPTIONAL_NO_IMPACT') return false;
   if (!answer || answer.state !== 'ANSWERED' || answer.answer === null || question.adverseAnswer === null) return false;
   return sameText(answer.answer.trim(), question.adverseAnswer);
 }
@@ -77,6 +83,7 @@ export function evaluate(
   questions: readonly AcceptanceQuestion[],
   answers: ReadonlyMap<string, ChecklistAnswer>,
   clearances: readonly ChecklistClearance[],
+  attachments: ReadonlyMap<string, QuestionAttachment> = new Map(),
 ): AcceptanceBlocker[] {
   if (questions.length === 0)
     return [{ kind: 'no-questions', message: 'No question bank is loaded for this acceptance path.', questionCode: null }];
@@ -84,21 +91,14 @@ export function evaluate(
   const add = (kind: string, message: string, questionCode: string | null = null) => blockers.push({ kind, message, questionCode });
   for (const question of [...questions].sort((a, b) => a.sortOrder - b.sortOrder)) {
     const answer = answerFor(answers, question);
-    if (!answer || answer.state === 'UNANSWERED') {
-      // A missing answer remains resumable, but it cannot satisfy a question's mandatory evidence gate.
-      if (question.requiresEvidence) add('evidence-missing', `${question.code} needs a supporting evidence reference before progression.`, question.code);
-      continue;
-    }
-    if (answer.state === 'NOT_APPLICABLE') {
-      // An applicability note cannot replace a mandatory evidence-bearing check such as KYC/CDD.
-      if (question.requiresEvidence)
-        add('evidence-missing', `${question.code} still needs its required answer and supporting evidence before progression.`, question.code);
-      continue;
-    }
-    if (blank(answer.answer)) continue;
-    if (question.requiresEvidence && blank(answer.evidenceReference))
-      add('evidence-missing', `${question.code} needs a supporting evidence reference.`, question.code);
-    if (!isAdverse(question, answer)) continue;
+    if (question.questionRequirement === 'PENDING_DECISION')
+      add('question-policy-pending', `${question.code} remains in the source workbook with a pending firm decision.`, question.code);
+    const attachment = attachments.get(question.code);
+    if (question.requiresEvidence && attachment?.action !== 'ATTACHED')
+      add('evidence-missing', attachment?.action === 'SKIPPED'
+        ? `${question.code} evidence was deferred; attach the required document before progression.`
+        : `${question.code} needs its required supporting document before progression.`, question.code);
+    if (!answer || !isAdverse(question, answer)) continue;
     const cleared = clearances.some(c => sameText(c.area, question.category) && c.status === 'CLEARED' &&
       !blank(c.evidenceReference) && c.clearedAt !== null && c.clearedAt.getTime() >= answer.answeredAt.getTime());
     if (!cleared)
@@ -126,7 +126,7 @@ export function summarize(
 ): EvaluationSummary {
   const unanswered = items.filter(x => !x.answer || x.answer.state === 'UNANSWERED').map(x => x.question.code).sort(ordinal);
   const missingEvidence = items.filter(x => x.question.requiresEvidence &&
-    (!x.answer || x.answer.state !== 'ANSWERED' || blank(x.answer.evidenceReference))).map(x => x.question.code).sort(ordinal);
+    x.attachment?.action !== 'ATTACHED').map(x => x.question.code).sort(ordinal);
   const risks = items.filter(x => x.adverse).map(x => `${x.question.code}: ${x.question.prompt}`).sort(ordinal);
   const reasons: string[] = [];
   let score: Decimal6 | null = null;
@@ -140,6 +140,10 @@ export function summarize(
     for (const item of items) {
       const answer = item.answer;
       if (!answer || answer.state === 'UNANSWERED' || (answer.state === 'ANSWERED' && answer.answer === null)) continue;
+      if (item.question.answerRiskTreatment === 'OPTIONAL_NO_IMPACT') {
+        reasons.push(`${item.question.code} is marked optional with no evaluation impact in the reviewed questionnaire.`);
+        continue;
+      }
       const rule = ruleByCode.get(item.question.code.toUpperCase())!;
       const boolean = sameText(item.question.answerType, 'BOOLEAN');
       const contribution = answer.state === 'NOT_APPLICABLE' ? rule.notApplicable
@@ -162,11 +166,18 @@ export function summarize(
       reasons.push('Incomplete answers or unresolved mandatory evidence and specialist checks prevent Green progression.');
     }
   }
+  const mandatory = items.filter(x => x.adverse && x.question.answerRiskTreatment === 'MANDATORY_FAVORABLE_RED').length;
+  if (mandatory > 0) {
+    status = 'RED';
+    reasons.push(`${mandatory} mandatory-favorable answer(s) are unfavorable; Red stops progression under the reviewed questionnaire.`);
+  }
   if (unanswered.length > 0)
     reasons.push(`${unanswered.length} question(s) are unanswered; unanswered items did not contribute favorable points.`);
   if (missingEvidence.length > 0) reasons.push(`${missingEvidence.length} required evidence reference(s) are missing.`);
   const unresolved = blockers.filter(x => x.kind === 'adverse-uncleared' || x.kind === 'clearance-open');
   if (unresolved.length > 0) reasons.push(`${unresolved.length} adverse-answer or specialist-clearance item(s) remain unresolved.`);
+  const pending = blockers.filter(x => x.kind === 'question-policy-pending').length;
+  if (pending) reasons.push(`${pending} question(s) still need a firm decision on their questionnaire requirement.`);
   if (status === 'AMBER' && !reasons.some(x => x.includes('Partner review'))) reasons.push('Partner decision is required before progression.');
   return { status, score, ruleSetVersion, ruleSetRevisionId, reasons, risks, unansweredQuestions: unanswered, missingEvidence };
 }

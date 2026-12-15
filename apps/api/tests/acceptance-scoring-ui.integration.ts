@@ -80,7 +80,7 @@ test('firm acceptance scoring rules need an independent Partner before they coun
     const client = (await db.client.create({ data: { firmId, name: 'Doha Marine WLL', commercialStatus: 'PROSPECT' } })).id;
     await grant('RISK_MANAGE', client);
     await failure(await get('acceptance/scoring/CE'), 403, 'scope.denied');
-    await failure(await create({ requestId: randomUUID(), templateVersion: '1.0', rules: document() }), 403, 'scope.denied');
+    await failure(await create({ requestId: randomUUID(), templateVersion: '1.1', rules: document() }), 403, 'scope.denied');
     await grant('RISK_MANAGE');
     await failure(await get('acceptance/scoring/XX'), 400, 'acceptance.scoring.invalid', 'Select CE or RV.');
     assert.deepEqual(await workspace(' ce '), { revisions: [], active: null });
@@ -89,33 +89,33 @@ test('firm acceptance scoring rules need an independent Partner before they coun
     const shape = 'Provide a questionnaire bank, active version, scoring rules and request identity.';
     const coverage = 'Rules must cover every question and define non-overlapping Red, Amber and Green score bands.';
     for (const [body, bank, message] of [
-      [{ requestId: randomUUID(), templateVersion: '1.0', rules: document() }, 'ce', shape],
-      [{ requestId: '00000000-0000-0000-0000-000000000000', templateVersion: '1.0', rules: document() }, 'CE', shape],
+      [{ requestId: randomUUID(), templateVersion: '1.1', rules: document() }, 'ce', shape],
+      [{ requestId: '00000000-0000-0000-0000-000000000000', templateVersion: '1.1', rules: document() }, 'CE', shape],
       [{ requestId: randomUUID(), templateVersion: '', rules: document() }, 'CE', shape],
-      [{ requestId: randomUUID(), templateVersion: '1.0', rules: document({ bands: [] }) }, 'CE', shape],
-      [{ requestId: randomUUID(), templateVersion: '1.0' }, 'CE', shape],
+      [{ requestId: randomUUID(), templateVersion: '1.1', rules: document({ bands: [] }) }, 'CE', shape],
+      [{ requestId: randomUUID(), templateVersion: '1.1' }, 'CE', shape],
       [{ requestId: randomUUID(), templateVersion: '2.0', rules: document() }, 'CE', coverage],
-      [{ requestId: randomUUID(), templateVersion: '1.0', rules: document({ questions: document().questions.slice(1) }) }, 'CE', coverage],
-      [{ requestId: randomUUID(), templateVersion: '1.0', rules: document({ schemaVersion: 2 }) }, 'CE', coverage],
-      [{ requestId: randomUUID(), templateVersion: '1.0', rules: document({ bands: [{ minimum: 0, maximum: 10, status: 'RED' }, { minimum: 10, maximum: 20, status: 'AMBER' }, { minimum: 21, maximum: 30, status: 'GREEN' }] }) }, 'CE', coverage],
-      [{ requestId: randomUUID(), templateVersion: '1.0', rules: document({ bands: [{ minimum: 0, maximum: 10, status: 'RED' }, { minimum: 11, maximum: 20, status: 'RED' }, { minimum: 21, maximum: 30, status: 'GREEN' }] }) }, 'CE', coverage],
-      [{ requestId: randomUUID(), templateVersion: '1.0', rules: document({ bands: [{ minimum: 0, maximum: 10, status: 'RED' }, { minimum: 11, maximum: 20, status: 'AMBER' }, { minimum: 21, maximum: 2_000_000, status: 'GREEN' }] }) }, 'CE', coverage],
-      [{ requestId: randomUUID(), templateVersion: '1.0', rules: document() }, 'RV', coverage],
+      [{ requestId: randomUUID(), templateVersion: '1.1', rules: document({ questions: document().questions.slice(1) }) }, 'CE', coverage],
+      [{ requestId: randomUUID(), templateVersion: '1.1', rules: document({ schemaVersion: 2 }) }, 'CE', coverage],
+      [{ requestId: randomUUID(), templateVersion: '1.1', rules: document({ bands: [{ minimum: 0, maximum: 10, status: 'RED' }, { minimum: 10, maximum: 20, status: 'AMBER' }, { minimum: 21, maximum: 30, status: 'GREEN' }] }) }, 'CE', coverage],
+      [{ requestId: randomUUID(), templateVersion: '1.1', rules: document({ bands: [{ minimum: 0, maximum: 10, status: 'RED' }, { minimum: 11, maximum: 20, status: 'RED' }, { minimum: 21, maximum: 30, status: 'GREEN' }] }) }, 'CE', coverage],
+      [{ requestId: randomUUID(), templateVersion: '1.1', rules: document({ bands: [{ minimum: 0, maximum: 10, status: 'RED' }, { minimum: 11, maximum: 20, status: 'AMBER' }, { minimum: 21, maximum: 2_000_000, status: 'GREEN' }] }) }, 'CE', coverage],
+      [{ requestId: randomUUID(), templateVersion: '1.1', rules: document() }, 'RV', coverage],
     ] as const) await failure(await create(body as Record<string, unknown>, bank), 400, 'acceptance.scoring.invalid', message);
 
     // A saved revision is canonical, immutable and repeat-safe for the same author and rules.
     const firstRequest = randomUUID();
-    const saved = await create({ requestId: firstRequest, templateVersion: '1.0', rules: document() });
+    const saved = await create({ requestId: firstRequest, templateVersion: '1.1', rules: document() });
     assert.equal(saved.status, 200, await saved.clone().text());
     const first = (await saved.json()).value;
-    const repeat = await create({ requestId: firstRequest, templateVersion: '1.0', rules: document() });
+    const repeat = await create({ requestId: firstRequest, templateVersion: '1.1', rules: document() });
     assert.deepEqual(await repeat.json(), { value: first });
-    await failure(await create({ requestId: firstRequest, templateVersion: '1.0', rules: document({ bands: [{ minimum: 0, maximum: 5, status: 'RED' }, { minimum: 6, maximum: 39, status: 'AMBER' }, { minimum: 40, maximum: 1000, status: 'GREEN' }] }) }),
+    await failure(await create({ requestId: firstRequest, templateVersion: '1.1', rules: document({ bands: [{ minimum: 0, maximum: 5, status: 'RED' }, { minimum: 6, maximum: 39, status: 'AMBER' }, { minimum: 40, maximum: 1000, status: 'GREEN' }] }) }),
       409, 'idempotency.conflict');
     const row = await db.acceptanceScoringRuleSetRevision.findUniqueOrThrow({ where: { id: first } });
     const stored = JSON.parse(row.rulesJson);
     assert.deepEqual([row.bank, row.templateVersion, row.revision, row.createdByUserId, stored.questions.length, stored.questions[0], stored.bands.map((b: { status: string }) => b.status)],
-      ['CE', '1.0', 1, fixtureUser, 62, { questionCode: 'CE-001', yes: 1, no: 0.5, notApplicable: 0, answered: 0 }, ['RED', 'AMBER', 'GREEN']]);
+      ['CE', '1.1', 1, fixtureUser, 62, { questionCode: 'CE-001', yes: 1, no: 0.5, notApplicable: 0, answered: 0 }, ['RED', 'AMBER', 'GREEN']]);
     assert.equal(stored.bands[0].maximum, 9.5);
     assert.match(row.rulesSha256, /^[0-9a-f]{64}$/);
     await assert.rejects(db.acceptanceScoringRuleSetRevision.update({ where: { id: first }, data: { rulesJson: '{}' } }));
@@ -131,10 +131,10 @@ test('firm acceptance scoring rules need an independent Partner before they coun
     await failure(await decide(randomUUID(), { requestId: randomUUID(), ...reason }), 403, 'scope.denied', 'Scoring revision unavailable.');
     await failure(await decide(first, { requestId: randomUUID(), ...reason }), 400, 'gate.blocked', 'A Partner cannot approve scoring rules they authored.');
     const authored = (revision: number, rules: Record<string, unknown> = document()) => db.acceptanceScoringRuleSetRevision.create({
-      data: { id: randomUUID(), firmId, bank: 'CE', templateVersion: '1.0', revision, rulesJson: JSON.stringify(rules), rulesSha256: 'c'.repeat(64), requestId: randomUUID(), createdByUserId: manager, createdAt: new Date() },
+      data: { id: randomUUID(), firmId, bank: 'CE', templateVersion: '1.1', revision, rulesJson: JSON.stringify(rules), rulesSha256: 'c'.repeat(64), requestId: randomUUID(), createdByUserId: manager, createdAt: new Date() },
     });
     const stale = await authored(2);
-    const second = await create({ requestId: randomUUID(), templateVersion: '1.0', rules: document() });
+    const second = await create({ requestId: randomUUID(), templateVersion: '1.1', rules: document() });
     assert.equal((await db.acceptanceScoringRuleSetRevision.findUniqueOrThrow({ where: { id: (await second.json()).value } })).revision, 3);
     await failure(await decide(stale.id, { requestId: randomUUID(), ...reason }), 400, 'gate.blocked',
       'Only the latest unreviewed scoring revision can be approved; create a replacement revision first.');
@@ -146,7 +146,7 @@ test('firm acceptance scoring rules need an independent Partner before they coun
     const managerJson = JSON.stringify({ ...managerRules, questions: [...codes].map(code => ({ questionCode: code, yes: 1, no: 0.5, notApplicable: 0, answered: 0 })),
       bands: managerRules.bands.map(b => ({ ...b, status: String(b.status).toUpperCase() })) });
     const latest = await db.acceptanceScoringRuleSetRevision.create({
-      data: { id: randomUUID(), firmId, bank: 'CE', templateVersion: '1.0', revision: 4, rulesJson: managerJson,
+      data: { id: randomUUID(), firmId, bank: 'CE', templateVersion: '1.1', revision: 4, rulesJson: managerJson,
         rulesSha256: createHash('sha256').update(managerJson, 'utf8').digest('hex'), requestId: randomUUID(), createdByUserId: manager, createdAt: new Date() },
     });
     const decisionRequest = randomUUID();
@@ -170,7 +170,7 @@ test('firm acceptance scoring rules need an independent Partner before they coun
     // Approved rules now score this firm's CE evaluations; retiring them stops that.
     await grant('ENGAGEMENT_READ', client);
     const scored = await (await get(`clients/${client}/acceptance`)).json();
-    assert.equal(scored.evaluation.ruleSetVersion, 'CE:1.0:r4');
+    assert.equal(scored.evaluation.ruleSetVersion, 'CE:1.1:r4');
     assert.equal(scored.evaluation.ruleSetRevisionId, latest.id);
     const retired = await decide(latest.id, { requestId: randomUUID(), decision: 'retire', rationale: 'Replaced by the 2027 rules.' });
     assert.equal(retired.status, 200, await retired.clone().text());
@@ -179,7 +179,7 @@ test('firm acceptance scoring rules need an independent Partner before they coun
     await failure(await decide(latest.id, { requestId: randomUUID(), decision: 'RETIRE', rationale: 'Again.' }), 400, 'gate.blocked');
 
     // Writes need the anti-forgery token, and losing firm-wide authority closes the page.
-    await failure(await post('acceptance/scoring/CE/revisions', { requestId: randomUUID(), templateVersion: '1.0', rules: document() }, false), 403, 'csrf.invalid');
+    await failure(await post('acceptance/scoring/CE/revisions', { requestId: randomUUID(), templateVersion: '1.1', rules: document() }, false), 403, 'csrf.invalid');
     await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: 'RISK_MANAGE', clientId: null }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
     await failure(await get('acceptance/scoring/CE'), 403, 'scope.denied');
   } finally {

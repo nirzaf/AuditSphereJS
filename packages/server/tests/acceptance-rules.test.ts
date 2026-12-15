@@ -19,9 +19,12 @@ function answer(code: string, value: string | null, evidence: string | null = 'D
 function favourable(bank: typeof ce): ChecklistAnswer[] {
   return bank.map(q => answer(q.code, q.answerType === 'BOOLEAN' ? (q.adverseAnswer === 'YES' ? 'No' : 'Yes') : 'Noted'));
 }
+const attachment = { id: 'doc', revision: '1', action: 'ATTACHED', fileName: 'proof.pdf',
+  contentSha256: 'a'.repeat(64), byteCount: 100, createdAt: at, skipReason: null };
+const attached = new Map([...ce, ...rv].map(q => [q.code, attachment]));
 function items(bank: typeof ce, answers: readonly ChecklistAnswer[]): ChecklistItem[] {
   const map = answerMap(answers);
-  return bank.map(q => { const a = answerFor(map, q); return { question: q, answer: a, priorAnswer: null, adverse: isAdverse(q, a), answeredBy: null }; });
+  return bank.map(q => { const a = answerFor(map, q); return { question: q, attachment: a ? attachment : null, answer: a, priorAnswer: null, adverse: isAdverse(q, a), answeredBy: null }; });
 }
 function rules(bank: typeof ce, bands = [['0', '10', 'RED'], ['10.5', '50', 'AMBER'], ['50.5', '1000', 'GREEN']]) {
   return parseRuleDocument({
@@ -35,8 +38,8 @@ describe('client acceptance question banks', () => {
   it('carries the source banks: 62 onboarding questions and 32 continuance questions', () => {
     expect(ce.length).toBe(62);
     expect(rv.length).toBe(32);
-    expect(acceptanceTemplates.CE.version).toBe('1.0');
-    expect(acceptanceTemplates.RV.version).toBe('1.1');
+    expect(acceptanceTemplates.CE.version).toBe('1.1');
+    expect(acceptanceTemplates.RV.version).toBe('1.2');
     expect(new Set(ce.map(q => q.code)).size).toBe(62);
     expect(rv.filter(q => q.escalatesOnChange).map(q => q.code)).toEqual(['RV-003', 'RV-007', 'RV-009', 'RV-020', 'RV-031']);
     expect(Object.isFrozen(ce)).toBe(true);
@@ -64,28 +67,36 @@ describe('client acceptance rules', () => {
   it('blocks progression on missing evidence for unanswered, not-applicable and evidence-less answers', () => {
     const answers = answerMap([answer('CE-001', 'Yes', null), answer('CE-002', null, null, 'NOT_APPLICABLE')]);
     const blockers = evaluate(ce, answers, []);
-    expect(blockers).toContainEqual({ kind: 'evidence-missing', message: 'CE-001 needs a supporting evidence reference.', questionCode: 'CE-001' });
-    expect(blockers).toContainEqual({ kind: 'evidence-missing', message: 'CE-002 still needs its required answer and supporting evidence before progression.', questionCode: 'CE-002' });
-    expect(blockers).toContainEqual({ kind: 'evidence-missing', message: 'CE-003 needs a supporting evidence reference before progression.', questionCode: 'CE-003' });
+    expect(blockers).toContainEqual({ kind: 'evidence-missing', message: 'CE-001 needs its required supporting document before progression.', questionCode: 'CE-001' });
+    expect(blockers).toContainEqual({ kind: 'evidence-missing', message: 'CE-002 needs its required supporting document before progression.', questionCode: 'CE-002' });
+    expect(blockers).toContainEqual({ kind: 'evidence-missing', message: 'CE-003 needs its required supporting document before progression.', questionCode: 'CE-003' });
     expect(evaluate([], answers, [])).toEqual([{ kind: 'no-questions', message: 'No question bank is loaded for this acceptance path.', questionCode: null }]);
+  });
+
+  it('forces Red on mandatory adverse answers and blocks pending workbook policies', () => {
+    const negative = favourable(ce).map(a => a.code === 'CE-001' ? answer('CE-001', 'No') : a);
+    expect(summarize(ce, items(ce, negative), [], null, null).status).toBe('RED');
+    expect(evaluate(rv, answerMap(favourable(rv)), [], attached).map(b => b.kind)).toEqual(['question-policy-pending']);
+    expect(isAdverse(ce.find(q => q.code === 'CE-093')!, answer('CE-093', 'No'))).toBe(false);
+    expect(evaluate(ce, answerMap(favourable(ce)), [])).toHaveLength(21);
   });
 
   it('needs a cleared review of the area, with evidence, recorded at or after an adverse answer', () => {
     const answers = answerMap([...favourable(ce).filter(a => a.code !== 'CE-031'), answer('CE-031', 'Yes')]);
     const uncleared = { kind: 'adverse-uncleared', message: 'CE-031 is an adverse answer; a cleared AML review with evidence, recorded after the answer, is required.', questionCode: 'CE-031' };
-    expect(evaluate(ce, answers, [])).toEqual([uncleared]);
+    expect(evaluate(ce, answers, [], attached)).toEqual([uncleared]);
     const stale: ChecklistClearance = { area: 'aml', status: 'CLEARED', evidenceReference: 'MEMO-1', clearedAt: earlier };
-    expect(evaluate(ce, answers, [stale])).toEqual([uncleared]);
+    expect(evaluate(ce, answers, [stale], attached)).toEqual([uncleared]);
     const noEvidence: ChecklistClearance = { area: 'AML', status: 'CLEARED', evidenceReference: ' ', clearedAt: later };
-    expect(evaluate(ce, answers, [noEvidence])).toEqual([uncleared]);
-    expect(evaluate(ce, answers, [{ area: 'aml', status: 'CLEARED', evidenceReference: 'MEMO-1', clearedAt: at }])).toEqual([]);
-    expect(evaluate(ce, answers, [{ area: 'Independence', status: 'HOLD', evidenceReference: null, clearedAt: null }]))
+    expect(evaluate(ce, answers, [noEvidence], attached)).toEqual([uncleared]);
+    expect(evaluate(ce, answers, [{ area: 'aml', status: 'CLEARED', evidenceReference: 'MEMO-1', clearedAt: at }], attached)).toEqual([]);
+    expect(evaluate(ce, answers, [{ area: 'Independence', status: 'HOLD', evidenceReference: null, clearedAt: null }], attached))
       .toContainEqual({ kind: 'clearance-open', message: 'The Independence specialist review is HOLD.', questionCode: null });
   });
 
   it('words an escalating continuance change as a change', () => {
     const answers = answerMap([...favourable(rv).filter(a => a.code !== 'RV-020'), answer('RV-020', 'Yes')]);
-    expect(evaluate(rv, answers, [])).toEqual([{
+    expect(evaluate(rv, answers, [], attached).filter(b => b.kind !== 'question-policy-pending')).toEqual([{
       kind: 'adverse-uncleared', message: 'RV-020 reports a change that needs a cleared Continuance review with evidence.', questionCode: 'RV-020',
     }]);
   });
@@ -102,9 +113,9 @@ describe('client acceptance rules', () => {
     const document = rules(ce);
     const summary = summarize(ce, items(ce, favourable(ce)), [], document, '3', '00000000-0000-4000-8000-000000000001');
     expect(summary.status).toBe('GREEN');
-    expect(summary.score!.toString()).toBe(Decimal6.from('93').toString());
+    expect(summary.score!.toString()).toBe(Decimal6.from('90').toString());
     expect(summary.reasons).toContain('CE-001 contributed 1.5 under the approved rule for its Yes response.');
-    expect(summary.reasons.at(-1)).toBe('Score 93 falls within the firm-approved GREEN band (50.5 to 1000).');
+    expect(summary.reasons.at(-1)).toBe('Score 90 falls within the firm-approved GREEN band (50.5 to 1000).');
     expect(summary.ruleSetRevisionId).toBe('00000000-0000-4000-8000-000000000001');
 
     const partial = favourable(ce).slice(1);
@@ -122,7 +133,7 @@ describe('client acceptance rules', () => {
     const document = rules(ce, [['0', '1', 'RED'], ['2', '3', 'AMBER'], ['4', '5', 'GREEN']]);
     const summary = summarize(ce, items(ce, adverse), evaluate(ce, answerMap(adverse), []), document, '3');
     expect(summary.status).toBe('AMBER');
-    expect(summary.reasons).toContain('The score 91.5 is outside the approved score bands; Partner review is required.');
+    expect(summary.reasons).toContain('The score 88.5 is outside the approved score bands; Partner review is required.');
     expect(summary.reasons).toContain('1 adverse-answer or specialist-clearance item(s) remain unresolved.');
     expect(summary.reasons).not.toContain('Partner decision is required before progression.');
     expect(summary.risks).toEqual(['CE-031: Are any owners/controllers/directors PEPs or close associates?']);

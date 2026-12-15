@@ -1,3 +1,6 @@
+import { onboardingReadiness } from './onboarding-readiness.js';
+import { activateDirect, activationState, executeActivation, lookupActivation, previewActivation } from '../governance/public.js';
+import { recordEvidence, downloadEvidence, MAX_QUESTION_BYTES } from './question-evidence.js';
 import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { StaffSessionGuard, staffStillSignedIn } from '../../platform/staff-session-controller.js';
@@ -47,7 +50,7 @@ type UiUploadRequest = UiRequest & {
   isMultipart(): boolean;
   file(options?: { limits?: { fileSize?: number; files?: number; fields?: number; parts?: number }; throwFileSizeLimit?: boolean }): Promise<(UploadFilePart & { fieldname: string }) | undefined>;
   parts(options?: { limits?: { fileSize?: number; files?: number; fields?: number; parts?: number; fieldSize?: number }; throwFileSizeLimit?: boolean }):
-    AsyncIterableIterator<(UploadFilePart & { type: 'file'; fieldname: string; filename: string }) | { type: 'field'; fieldname: string; value: unknown }>;
+    AsyncIterableIterator<(UploadFilePart & { type: 'file'; fieldname: string; filename: string }) | { type: 'field'; fieldname: string; value: unknown; valueTruncated?: boolean }>;
 };
 /**
  * Source ReadUploadAsync: the one multipart "file" field, read whole up to the limit; null when the body is not
@@ -135,6 +138,51 @@ export class WorkspaceUiController {
     const view = await engagementWorkspace(request.staffActor!, guid(id), query);
     await staffStillSignedIn(request, request.staffActor!);
     return view;
+  }
+
+  @Get('engagements/:id/onboarding-readiness')
+  async onboarding(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const report = await onboardingReadiness(request.staffActor!, guid(id));
+    await staffStillSignedIn(request, request.staffActor!);
+    return report;
+  }
+
+  @Get('engagements/:id/activation-review')
+  async activationState(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await activationState(request.staffActor!, guid(id));
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
+  }
+
+  @Post('engagements/:id/activation-review/preview')
+  @HttpCode(200)
+  async activationPreview(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return { value: await previewActivation(request.staffActor!, guid(id), body) };
+  }
+
+  @Post('engagements/:id/activation-review')
+  @HttpCode(200)
+  async activationExecute(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return { value: await executeActivation(request.staffActor!, guid(id), body) };
+  }
+
+  @Get('engagements/:id/activation-review/receipts/:requestId')
+  async activationReceipt(@Req() request: UiRequest, @Param('id') id: string, @Param('requestId') requestId: string, @Query('requestHash') requestHash: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await lookupActivation(request.staffActor!, guid(id), guid(requestId), requestHash);
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
+  }
+
+  @Post('engagements/:id/activate')
+  @HttpCode(200)
+  async activate(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return activateDirect(request.staffActor!, guid(id));
   }
 
   @Get('clients/:id/engagement-creation')
@@ -804,6 +852,53 @@ export class WorkspaceUiController {
   async acceptanceAnswer(@Req() request: UiRequest, @Param('id') id: string, @Param('code') code: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
     reply.header('cache-control', 'no-store');
     await recordClientAcceptanceAnswer(request.staffActor!, guid(id), code, body);
+  }
+
+  @Post('clients/:id/acceptance/answers/:code/evidence')
+  @HttpCode(200)
+  async attachEvidence(@Req() request: UiUploadRequest, @Param('id') id: string, @Param('code') code: string,
+    @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const fields: Record<string, string> = Object.create(null);
+    let file: { fileName: string; bytes: Buffer } | undefined;
+    const invalid = () => new UiError(400, 'acceptance.evidence.invalid');
+    if (!request.isMultipart()) throw invalid();
+    try {
+      for await (const part of request.parts({ limits: { files: 1, fields: 6, parts: 8, fileSize: MAX_QUESTION_BYTES + 1, fieldSize: 512 } })) {
+        if (part.type === 'field') {
+          if (part.valueTruncated || typeof part.value !== 'string' || Object.hasOwn(fields, part.fieldname)) throw invalid();
+          fields[part.fieldname] = part.value;
+        } else {
+          const chunks: Buffer[] = [];
+          for await (const chunk of part.file) chunks.push(Buffer.from(chunk));
+          if (file || part.fieldname !== 'file' || part.file.truncated) throw invalid();
+          file = { fileName: part.filename, bytes: Buffer.concat(chunks) };
+        }
+      }
+    } catch { throw invalid(); }
+    if (!file) throw invalid();
+    const result = await recordEvidence(request.staffActor!, guid(id), code, fields, file);
+    await staffStillSignedIn(request, request.staffActor!);
+    return result;
+  }
+
+  @Post('clients/:id/acceptance/answers/:code/evidence/skip')
+  @HttpCode(204)
+  async deferEvidence(@Req() request: UiRequest, @Param('id') id: string, @Param('code') code: string, @Body() body: unknown,
+    @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    await recordEvidence(request.staffActor!, guid(id), code, body);
+    await staffStillSignedIn(request, request.staffActor!);
+  }
+
+  @Get('clients/:id/acceptance/evidence/:evidenceId')
+  async questionPdf(@Req() request: UiRequest, @Param('id') id: string, @Param('evidenceId') evidenceId: string,
+    @Res() reply: UiReply & { send(payload: Buffer): unknown }) {
+    const file = await downloadEvidence(request.staffActor!, guid(id), guid(evidenceId));
+    await staffStillSignedIn(request, request.staffActor!);
+    reply.header('cache-control', 'no-store').header('x-content-type-options', 'nosniff')
+      .header('content-type', 'application/pdf').header('content-disposition', disposition(file.fileName));
+    return reply.send(file.content);
   }
 
   @Post('clients/:id/acceptance/reviews')
