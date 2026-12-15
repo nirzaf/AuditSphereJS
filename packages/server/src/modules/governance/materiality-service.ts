@@ -1,4 +1,4 @@
-import { assessmentOrder, planningBasis } from './planning-basis.js';
+import { assessmentOrder, hasApprovalGrantAt, planningBasis } from './planning-basis.js';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { db } from '../../platform/db.js';
@@ -135,7 +135,9 @@ export async function approveMaterialityAssessment(actorId: string, engagementId
     if (newest?.id !== assessmentId) throw new ConflictException('A newer materiality calculation exists; review the latest assessment');
     if (!policyCurrent) throw new ConflictException('The saved materiality inputs or thresholds do not reconcile to the current policy; recalculate before approval');
     if (!current) throw new ConflictException('The mapped balances or currency no longer match the assessment');
-    const changed = await tx.materialityAssessment.updateMany({ where: { id: assessmentId, status: 'DRAFT' }, data: { status: 'APPROVED', approvedBy: actorId, approvedAt: new Date() } });
+    const approvedAt = new Date();
+    if (!await hasApprovalGrantAt(tx, assessment, actorId, approvedAt)) throw new ForbiddenException('Materiality approval authority is not valid at the decision time');
+    const changed = await tx.materialityAssessment.updateMany({ where: { id: assessmentId, status: 'DRAFT' }, data: { status: 'APPROVED', approvedBy: actorId, approvedAt } });
     if (changed.count !== 1) throw new ConflictException('Materiality assessment changed; reload before approving');
     await tx.auditEvent.create({ data: { engagementId, actorId, action: 'MATERIALITY_APPROVED', payload: { assessmentId, publicationId: assessment.publicationId, inputHash: assessment.inputHash } } });
     const result = { assessmentId, status: 'APPROVED', publicationId: assessment.publicationId, inputHash: assessment.inputHash };

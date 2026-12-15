@@ -110,6 +110,19 @@ test('materiality assessments bind a published version, enforce segregation of d
 
       const recalculated = await calculateMaterialityAssessment(preparerId, engagementId, { benchmarkKind: 'REVENUE', ratePercent: '1', performancePercent: '75', trivialPercent: '5', idempotencyKey: randomUUID() }) as { assessmentId: string; planningMateriality: string };
       assert.equal(recalculated.planningMateriality, '30000.000000');
+      // A future grant plus a currently valid grant in a sibling engagement cannot be combined.
+      const pendingPartner = randomUUID();
+      await db.user.create({ data: { id: pendingPartner, email: 'pending-partner@example.test', role: 'APPROVER' } });
+      await db.membership.create({ data: { userId: pendingPartner, firmId, clientId, engagementId, role: 'APPROVER' } });
+      const permission = { userId: pendingPartner, capability: 'MATERIALITY_APPROVE', firmId, clientId, grantedBy: partnerId };
+      await db.roleGrant.createMany({ data: [
+        { ...permission, engagementId, grantedAt: new Date(Date.now() + 86_400_000) },
+        { ...permission, engagementId: otherEngagementId },
+      ] });
+      const refusedKey = randomUUID();
+      await assert.rejects(approveMaterialityAssessment(pendingPartner, engagementId, recalculated.assessmentId,
+        { idempotencyKey: refusedKey }), /not valid at the decision time|not granted/i);
+      assert.equal(await db.commandReceipt.count({ where: { key: refusedKey } }), 0);
       const approved = await approveMaterialityAssessment(partnerId, engagementId, recalculated.assessmentId, { idempotencyKey: randomUUID() }) as { status: string };
       assert.equal(approved.status, 'APPROVED');
       const latest = await latestMaterialityAssessment(engagementId);

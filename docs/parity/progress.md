@@ -390,3 +390,9 @@ Bun 1.4.5 on macOS with disposable PostgreSQL passed verify:task T087 and T088, 
 ## 2026-12-15 · C16 materiality policy replay
 
 Target 027c985863be2325d0652da964fbe1f5051c21ee against source 433671ac1c75954eae3d2bdac0cfd3413705529a. [T088 evidence](../evidence/T088/handoff.md) covers current-policy checks before approval, risk reliance and fieldwork. No routes changed. A separately recorded manager rounding decision, historical authority verification and paired application journeys remain open.
+
+## 2026-12-15 · C16 historical approval authority
+
+Target 44181499a4f9a15f83787fc7b7c0f35d9d2b52cb against source 433671ac1c75954eae3d2bdac0cfd3413705529a, MaterialityEngineService.HasIndependentPartnerApprovalAsync. New and historical approvals check the target scoped MATERIALITY_APPROVE grant at the decision instant. PostgreSQL tests cover missing, future, expired, sibling and revoked authority. The initial fixture checked full readiness on a superseded import. The corrected test checks approval separately and requires readiness on the active import.
+
+On macOS arm64, Bun 1.4.5, bun --bun run verify:task -- T086, T087 and T088 passed. The tracked snapshot passed bun --bun run verify:affected (316 Bun tests, both Angular builds), lint, contracts:check and bun scripts/verify-ci-workflow.ts. The T086 evidence records a .NET 11 comparison of the separate rounding evaluator. No schema or route change. Reverting removes the historical grant gate, so prevent approval and reliance until equivalent controls are restored. Actual historical grant migration, separate rounding decisions and browser parity remain unverified.

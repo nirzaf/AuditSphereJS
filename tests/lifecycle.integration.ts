@@ -88,8 +88,13 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
             { position: 1, code: '400', name: 'Sales', fsli: 'Revenue', current: '-2000000', prior: '0' }] } } });
       };
       const { materialityInputHash, materialityPolicyVersion, Decimal6 } = await import('@auditsphere/server');
-      let calculatedAt = Date.now();
-      const seedAssessment = async (publicationId: string, digestChar: string, approvedBy: string | null = reviewerId, currency = 'QAR') => {
+      const approverId = '14141414-1414-4414-8414-141414141414';
+      await db.user.create({ data: { id: approverId, email: 'lifecycle-approver@example.test', role: 'APPROVER' } });
+      await db.membership.create({ data: { userId: approverId, firmId, clientId, engagementId, role: 'APPROVER' } });
+      const approvalTime = new Date(Date.now() - 1000);
+      const grant = { userId: approverId, firmId, clientId, engagementId, capability: 'MATERIALITY_APPROVE', grantedBy: reviewerId };
+      let calculatedAt = approvalTime.getTime() - 100;
+      const seedAssessment = async (publicationId: string, digestChar: string, approvedBy: string | null = approverId, currency = 'QAR') => {
         return db.materialityAssessment.create({ data: {
           firmId, clientId, engagementId, publicationId, taxonomyVersionId: taxonomy.id,
           benchmarkKind: 'REVENUE', sourceLineCount: 1, currency,
@@ -99,11 +104,24 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
           inputHash: materialityInputHash({ mappingVersionId: taxonomy.id, datasetDigest: digestChar.repeat(64), kind: 'REVENUE',
             benchmarkAmount: Decimal6.from('2000000'), normalization: [], rawPlanningMateriality: Decimal6.from('20000'),
             planningMateriality: Decimal6.from('20000'), ratePercent: Decimal6.from('1'), performancePercent: Decimal6.from('75'), trivialPercent: Decimal6.from('5') }),
-          status: approvedBy ? 'APPROVED' : 'DRAFT', calculatedBy: actorId, approvedBy, approvedAt: approvedBy ? new Date() : null,
+          status: approvedBy ? 'APPROVED' : 'DRAFT', calculatedBy: actorId, approvedBy, approvedAt: approvedBy ? approvalTime : null,
         } });
       };
       const publication1 = await seedPublication(1, importId, 'c');
       await seedAssessment(publication1.id, 'c');
+      const independent = async () => (await engagementIdentity(engagementId)).readiness.planning.approvedMateriality;
+      const ready = async () => (await engagementIdentity(engagementId)).readiness.planning.ready;
+      assert.equal(await independent(), false, 'Membership alone cannot support a historical approval');
+      const before = new Date(approvalTime.getTime() - 1);
+      const after = new Date(approvalTime.getTime() + 1);
+      await db.roleGrant.createMany({ data: [
+        { ...grant, grantedAt: after },
+        { ...grant, grantedAt: before, expiresAt: approvalTime },
+        { ...grant, grantedAt: before, revokedAt: before, revokedBy: reviewerId },
+      ] });
+      assert.equal(await independent(), false, 'Future, expired and already revoked grants must not count');
+      await db.roleGrant.create({ data: { ...grant, grantedAt: approvalTime, revokedAt: after, revokedBy: reviewerId } });
+      assert.equal(await independent(), true, 'Authority at approval survives subsequent revocation');
       // A newer accepted version with no approved plan for it makes the plan stale and blocks fieldwork.
       const publication2 = await seedPublication(2, secondImportId, 'd');
       await assert.rejects(
@@ -111,7 +129,6 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
         /stale/i,
       );
       await seedAssessment(publication2.id, 'd');
-      const ready = async () => (await engagementIdentity(engagementId)).readiness.planning.ready;
       assert.equal(await ready(), true);
       await seedAssessment(publication2.id, 'd', null);
       assert.equal(await ready(), false);
@@ -119,7 +136,7 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
         command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('01') }), /latest calculation/);
       await seedAssessment(publication2.id, 'd', actorId);
       assert.equal(await ready(), false);
-      await seedAssessment(publication2.id, 'd', reviewerId, 'USD');
+      await seedAssessment(publication2.id, 'd', approverId, 'USD');
       assert.equal(await ready(), false);
       await seedAssessment(publication2.id, 'b');
       assert.equal(await ready(), false, 'An approval hashed against another dataset cannot authorize fieldwork');
@@ -185,9 +202,6 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
         /OPEN_REVIEW_NOTES/,
       );
 
-      const approverId = '14141414-1414-4414-8414-141414141414';
-      await db.user.create({ data: { id: approverId, email: 'lifecycle-approver@example.test', role: 'APPROVER' } });
-      await db.membership.create({ data: { userId: approverId, firmId, clientId, engagementId, role: 'APPROVER' } });
       await db.roleGrant.create({ data: { userId: approverId, capability: 'LIFECYCLE_COMMAND', firmId, clientId, engagementId, grantedBy: approverId, reason: 'rejection outcome test' } });
 
       // Exercise the real command service against every state/command pair. Invalid jumps are

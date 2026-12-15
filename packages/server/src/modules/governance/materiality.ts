@@ -76,6 +76,10 @@ export function validateMateriality(kind: string, ratePercent: Decimal6, perform
   return null;
 }
 
+function outsideRoundingLimit(computed: Decimal6, rounded: Decimal6): boolean {
+  return rounded.subtract(computed).abs().multiply(Decimal6.from('100')).compare(computed.multiply(practicalRoundingLimitPercent)) > 0;
+}
+
 /**
  * Manager practical rounding (CURRENT 4.2.4). The rounded planning materiality must stay within
  * plus or minus 5% of the computed value. The comparison is exact: |rounded − computed| × 100 must
@@ -84,8 +88,7 @@ export function validateMateriality(kind: string, ratePercent: Decimal6, perform
 export function roundingPolicyMessage(computed: Decimal6, rounded: Decimal6): string | null {
   if (!computed.isPositive()) return 'The computed planning materiality must be positive.';
   if (!rounded.isPositive()) return 'The rounded planning materiality must be positive.';
-  const deviation = rounded.subtract(computed).abs();
-  if (deviation.multiply(Decimal6.from('100')).compare(computed.multiply(practicalRoundingLimitPercent)) > 0)
+  if (outsideRoundingLimit(computed, rounded))
     return `Manager rounding may move planning materiality by at most ${practicalRoundingLimitPercent.toFixed(6)}% of the computed value under ${materialityPolicyVersion}.`;
   return null;
 }
@@ -112,6 +115,45 @@ export function calculateMateriality(benchmarkAmount: Decimal6, sourceLineCount:
     tolerableError: Decimal6.percentOf(planningMateriality, performancePercent),
     sadThreshold: Decimal6.percentOf(planningMateriality, trivialPercent),
   };
+}
+
+type Thresholds = Pick<MaterialityFigures, 'planningMateriality' | 'tolerableError' | 'sadThreshold'>;
+
+// Percentages are displayed at four places, with midpoint ties away from zero.
+// Keep the original ratio until this division so a near tie cannot be rounded twice.
+function adjustmentPercent(original: Decimal6, adjusted: Decimal6): string {
+  const difference = adjusted.minor - original.minor;
+  const absolute = difference < 0n ? -difference : difference;
+  const units = (absolute * 1_000_000n + original.minor / 2n) / original.minor;
+  const sign = difference < 0n && units !== 0n ? '-' : '';
+  return sign + String(units / 10_000n) + '.' + String(units % 10_000n).padStart(4, '0');
+}
+
+/** Evaluate an explicit manager proposal against the original calculation, never a previous adjustment. */
+export function evaluatePracticalRounding(computed: Thresholds, proposed: Thresholds) {
+  const planningMateriality = proposed.planningMateriality.roundTo(2);
+  const tolerableError = proposed.tolerableError.roundTo(2);
+  const sadThreshold = proposed.sadThreshold.roundTo(2);
+  if (!computed.planningMateriality.isPositive() || !computed.tolerableError.isPositive() || !computed.sadThreshold.isPositive())
+    return { error: 'The computed thresholds must be positive before practical rounding can be applied.' };
+  if (!planningMateriality.isPositive() || !tolerableError.isPositive() || !sadThreshold.isPositive())
+    return { error: 'Practical thresholds must be positive amounts.' };
+  if (sadThreshold.compare(tolerableError) > 0 || tolerableError.compare(planningMateriality) > 0)
+    return { error: 'Practical thresholds must satisfy SAD <= Tolerable Error <= Planning Materiality.' };
+  for (const [label, original, adjusted] of [
+    ['Planning materiality', computed.planningMateriality, planningMateriality],
+    ['Tolerable error', computed.tolerableError, tolerableError],
+    ['SAD threshold', computed.sadThreshold, sadThreshold],
+  ] as const) {
+    if (outsideRoundingLimit(original, adjusted))
+      return { error: label + ' may be rounded by at most ±5% of the computed value.' };
+  }
+  return { adjustment: {
+    planningMateriality, tolerableError, sadThreshold,
+    planningDeltaPercent: adjustmentPercent(computed.planningMateriality, planningMateriality),
+    tolerableDeltaPercent: adjustmentPercent(computed.tolerableError, tolerableError),
+    sadDeltaPercent: adjustmentPercent(computed.sadThreshold, sadThreshold),
+  } };
 }
 
 /** Input hash for an assessment. The 'v2' prefix separates these hashes from the earlier calculator's. */

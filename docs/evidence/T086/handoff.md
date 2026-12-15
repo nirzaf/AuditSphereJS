@@ -60,3 +60,9 @@ Review result: pending
 Open blockers: none for the recorded checks. The Angular formula preview (checklist item 52) remains open.
 Next eligible task by dependency order: not assigned. The next NOT_STARTED ledger row is T090; this handoff does not check its dependencies.
 Stop after this task; do not implement the next one without assignment.
+
+## 2026-12-15 · C16 practical rounding differential
+
+Target 44181499a4f9a15f83787fc7b7c0f35d9d2b52cb, source 433671ac1c75954eae3d2bdac0cfd3413705529a. Compiled the unchanged src/AuditSphereOps.Application/Audit/MaterialityPracticalRounding.cs (SHA-256 84bb809484875a8010046acee8d89ad83b6270604ca5bb3188f6cd7d8ad5ab5b) and the MaterialityFigures record declaration from MaterialityCalculator.cs with .NET SDK 11.0.100, Release, invariant culture. No source checkout changes. The first TSV column supplies three computed and three proposed amounts to Evaluate with unused benchmark and line count set to 1. The second column records reject or the three amounts at F2 and signed percentage deltas at F4. All 19 frozen cases passed on Bun 1.4.5.
+
+A separate sweep used PM 1, 100, 20000 and 99999999999999.99, TE 70% and SAD 5% rounded half-even to cents. For each base vary PM, TE then SAD individually by -600 to 600 basis points inclusive at six decimal places. The compiled server and .NET produced identical LF-delimited output for 14,412 proposals, including 2,090 refusals (cmp and SHA-256 34d3b225b802066131e5f73b28d5bee48e8f034b55c65150e90d30b82345566a). Refusal text was excluded. D19's existing direct PM calculation keeps its strict six-place limit. The new evaluator supports explicit three-threshold proposals. Manager authorization, append-only decisions, API and Angular integration are still open.

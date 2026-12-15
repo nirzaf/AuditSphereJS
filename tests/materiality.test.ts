@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import {
-  Decimal6, calculateMateriality, deriveBenchmark, materialityBenchmarks, materialityInputHash, minimumRiskOwnerRank, riskBand, riskRoute,
+  Decimal6, calculateMateriality, evaluatePracticalRounding, deriveBenchmark, materialityBenchmarks, materialityInputHash, minimumRiskOwnerRank, riskBand, riskRoute,
   roundingPolicyMessage, validateMateriality, type MappedBenchmarkLine,
 } from '@auditsphere/server';
 
@@ -181,4 +181,28 @@ describe('D19: CURRENT 4.2.4 ranges, recorded normalization and manager rounding
     expect(materialityInputHash({ ...base, normalization: [{ description: 'One-off legal settlement', amount: Decimal6.from('25000') }] })).not.toBe(plain);
     expect(materialityInputHash({ ...base, normalization: [], planningMateriality: Decimal6.from('28875') })).not.toBe(plain);
   });
+});
+
+describe('manager proposals against the .NET 11 practical rounding reference', () => {
+  const vectors = readFileSync('fixtures/characterization/materiality-rounding.tsv', 'utf8').trim().split(/\r?\n/);
+  it('retains all reference vectors', () => expect(vectors).toHaveLength(19));
+  for (const vector of vectors) {
+    const [input, expected] = vector.split('\t');
+    it(input!, () => {
+      const values = input!.split(' ').map(value => Decimal6.from(value));
+      const thresholds = (offset: number) => ({
+        planningMateriality: values[offset]!, tolerableError: values[offset + 1]!, sadThreshold: values[offset + 2]!,
+      });
+      const result = evaluatePracticalRounding(thresholds(0), thresholds(3));
+      if (expected === 'reject') {
+        expect(result.error).toBeTruthy();
+        expect(result.adjustment).toBeUndefined();
+        return;
+      }
+      const adjusted = result.adjustment!;
+      expect(result.error).toBeUndefined();
+      expect([adjusted.planningMateriality.toFixed(2), adjusted.tolerableError.toFixed(2), adjusted.sadThreshold.toFixed(2),
+        adjusted.planningDeltaPercent, adjusted.tolerableDeltaPercent, adjusted.sadDeltaPercent].join(' ')).toBe(expected);
+    });
+  }
 });

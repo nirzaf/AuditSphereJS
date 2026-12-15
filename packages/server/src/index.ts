@@ -46,7 +46,7 @@ export type { AuditEventInput, SecurityEventInput } from './platform/audit.js';
 export { FieldworkController } from './modules/fieldwork/controller.js';
 export { GovernanceController } from './modules/governance/controller.js';
 export { applyLifecycleCommand, lifecycleHistory, lifecycleGates, transitions, permittedCommands, canApply } from './modules/governance/lifecycle.js';
-export { deriveBenchmark, validateMateriality, calculateMateriality, materialityInputHash, riskBand, minimumRiskOwnerRank, riskRoute, materialityBenchmarks, materialityPolicyVersion, riskBandRuleVersion, roundingPolicyMessage, practicalRoundingLimitPercent } from './modules/governance/materiality.js';
+export { deriveBenchmark, validateMateriality, evaluatePracticalRounding, calculateMateriality, materialityInputHash, riskBand, minimumRiskOwnerRank, riskRoute, materialityBenchmarks, materialityPolicyVersion, riskBandRuleVersion, roundingPolicyMessage, practicalRoundingLimitPercent } from './modules/governance/materiality.js';
 export { MaterialityController } from './modules/governance/materiality-controller.js';
 export { calculateMaterialityAssessment, approveMaterialityAssessment, latestMaterialityAssessment, listMaterialityAssessments } from './modules/governance/materiality-service.js';
 export { RiskController } from './modules/governance/risk-controller.js';

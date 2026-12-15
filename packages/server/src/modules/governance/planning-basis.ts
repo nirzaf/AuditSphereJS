@@ -27,6 +27,23 @@ function matchesPolicy(saved: MaterialityAssessment, datasetDigest: string) {
       ratePercent, performancePercent, trivialPercent });
 }
 
+// Historical authority is evaluated at the decision instant. A later grant cannot
+// legitimize an earlier decision, and a later revocation does not invalidate it.
+export async function hasApprovalGrantAt(tx: Prisma.TransactionClient, scope: Pick<MaterialityAssessment, 'firmId' | 'clientId' | 'engagementId'>, userId: string, at: Date) {
+  const { firmId, clientId, engagementId } = scope;
+  return !!await tx.roleGrant.findFirst({
+    where: {
+      userId, firmId, capability: 'MATERIALITY_APPROVE', grantedAt: { lte: at },
+      OR: [{ clientId: null, engagementId: null }, { clientId, engagementId: null }, { clientId, engagementId }],
+      AND: [
+        { OR: [{ revokedAt: null }, { revokedAt: { gte: at } }] },
+        { OR: [{ expiresAt: null }, { expiresAt: { gt: at } }] },
+      ],
+    },
+    select: { id: true },
+  });
+}
+
 // Select the latest assessment before evaluating approval. A replacement draft suspends
 // reliance on the previous thresholds even when the published balances did not change.
 export const assessmentOrder = [{ calculatedAt: 'desc' }, { id: 'desc' }] satisfies Prisma.MaterialityAssessmentOrderByWithRelationInput[];
@@ -41,7 +58,8 @@ export async function planningBasis(tx: Prisma.TransactionClient, engagementId: 
   ]);
   const mapping = publication?.mappingApproval;
   const independent = assessment?.status === 'APPROVED' && !!assessment.approvedAt && !!assessment.approvedBy &&
-    assessment.approvedBy !== assessment.calculatedBy && !assessment.invalidation;
+    assessment.approvedBy !== assessment.calculatedBy && !assessment.invalidation &&
+    await hasApprovalGrantAt(tx, assessment, assessment.approvedBy, assessment.approvedAt);
   const matched = !!assessment && !!publication && publication.id === assessment.publicationId &&
     publication.sourceImport.status === 'FINALIZED' && publication.currency === assessment.currency &&
     mapping?.importId === publication.importId && mapping.taxonomyVersionId === assessment.taxonomyVersionId &&
