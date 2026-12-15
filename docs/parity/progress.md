@@ -121,3 +121,7 @@ The [CRM check](../evidence/T053/handoff.md) exercises engagement and firm grant
 
 - The legacy lifecycle [T073 checks](../evidence/T073/handoff.md) reject a changed Partner review after full settlement and require the advance to match the issued letter's contract. A duplicate command returns one retained outcome. The separate reviewed UI activation remains covered under C07. No new literal UI operation was added.
 - [ce841a1](https://github.com/nirzaf/AuditSphereJS/actions/runs/49503658224) passed ten hosted jobs and published its development web assets. The CRM and portal checks address specific authorization cases. Production recovery is still unverified.
+
+## 2026-12-15 · Matrix verification
+
+`bun --bun run parity:check` is part of static CI through lint. It checks both source inventories against the source summary and compares all generated rows to the committed file without rewriting evidence. Three focused tests cover mismatches, duplicate keys, the empty Angular redirect and Windows line endings. The combined affected check passed 215 tests across 42 files. The inventory remains 862 HTTP operations and 108 routes. No status is promoted based on these checks.

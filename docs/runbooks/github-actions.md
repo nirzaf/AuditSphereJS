@@ -42,3 +42,7 @@ The TypedSQL query implementations and index in `packages/server/src/typed-sql/g
 The proposal dispatch test asserts that both new payment references are null on a proposal notification. This distinguishes the frozen proposal offer from later payment vouchers and settlement receipts. Integration test startup on Windows can take longer through a WSL Docker engine. The longer Windows migration deadlines do not change Linux runner limits.
 
 A local rerun produces evidence for the working tree. Check the GitHub Actions run for the actual commit before reporting a passing hosted build.
+
+## Parity register
+
+The static job runs `bun --bun run parity:check` through lint. This uses the checked-in source inventory and requires no source credentials. For a count mismatch, duplicate operation or invalid route, inspect the inventory against the pinned source first. For a stale matrix, run `bun scripts/parity/matrix.mjs`, review affected scenarios and commit the resulting changes with the code. The check compares literal route candidates and recorded scenario references. There is no functional coverage threshold.

@@ -12,7 +12,7 @@ Source master `4e1a935b57a832d31ad7aec33c1f02dc49fd9c8c`. Target origin has no m
 
 Source master advanced during testing to `3dc784f4cbfd233b4c8bb28d7e7d13edc195a7d6`. The diff changes only release verification shell quoting and its Python regression test. Target main remained unchanged upstream at recheck.
 
-Use the [control crosswalk](requirements-crosswalk.md), [HTTP and route matrix](matrix.tsv) [C05/C06 verification notes](../evidence/C06/handoff.md) and [C07 activation evidence](../evidence/C07/handoff.md) together. Regenerate the matrix with `bun scripts/parity/matrix.mjs` after refreshing the inventory. It compares literal decorators and path patterns, misses dynamic registration and cannot verify business semantics. The 140 matched HTTP patterns include incomplete features. Remaining rows require direct implementation review.
+Use the [control crosswalk](requirements-crosswalk.md), [HTTP and route matrix](matrix.tsv) [C05/C06 verification notes](../evidence/C06/handoff.md) and [C07 activation evidence](../evidence/C07/handoff.md) together. Run `bun --bun run parity:check` to compare the checked-in matrix and inventory without modifying them. It validates source counts, operation totals per area and unique method/path or route keys. Regenerate the matrix with `bun scripts/parity/matrix.mjs` after refreshing the inventory or changing route coverage. Review the diff before committing. It compares literal decorators and path patterns, misses dynamic registration and cannot verify business semantics. The 140 matched HTTP patterns include incomplete features. Remaining rows require direct implementation review.
 
 ## 1. Owner direction
 

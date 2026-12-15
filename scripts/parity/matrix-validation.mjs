@@ -1,0 +1,37 @@
+import { deepStrictEqual } from 'node:assert';
+
+export function inventoryRows(tsv, columns, count) {
+  const [header, ...lines] = tsv.replaceAll('\r\n', '\n').replace(/\n$/, '').split('\n');
+  if (header !== columns.join('\t')) throw new Error('Unexpected inventory header: ' + header);
+  if (!Number.isSafeInteger(count) || count <= 0 || lines.length !== count)
+    throw new Error(`Expected ${count} inventory rows, found ${lines.length}`);
+  const keys = new Set();
+  return lines.map((line, index) => {
+    const values = line.split('\t');
+    if (values.length !== columns.length) throw new Error('Malformed inventory row ' + (index + 2));
+    const [first, path] = values;
+    const http = columns[0] === 'method';
+    if (http && (!['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(first) || !path.startsWith('/')))
+      throw new Error('Invalid operation at row ' + (index + 2));
+    // Angular's empty path is the root redirect. Different verbs on the same URL are distinct.
+    const key = http ? first + ' ' + path : first;
+    if (keys.has(key)) throw new Error('Duplicate inventory entry: ' + key);
+    keys.add(key);
+    return values;
+  });
+}
+
+export function validateAreas(operations, expected) {
+  const areas = new Map();
+  for (const [, , area] of operations) areas.set(area, (areas.get(area) ?? 0) + 1);
+  deepStrictEqual(Object.fromEntries(areas), expected, 'Operation counts by area differ from the source summary');
+}
+
+export function checkMatrix(actual, expected) {
+  const lines = actual.replaceAll('\r\n', '\n').split('\n');
+  const target = expected.split('\n');
+  for (let index = 0; index < Math.max(lines.length, target.length); index++) {
+    if (lines[index] !== target[index])
+      throw new Error(`Parity matrix differs at line ${index + 1}. Run bun scripts/parity/matrix.mjs and review the diff.`);
+  }
+}
