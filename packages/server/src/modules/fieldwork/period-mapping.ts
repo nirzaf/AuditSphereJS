@@ -9,7 +9,7 @@ import { Decimal6 } from '../../platform/decimal6.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { readableUiScope } from '../../platform/ui-scope.js';
-import { lockIntakeSession, requireIntakeSession } from './intake-session.js';
+import { lockStaffSession, requireStaffSession } from '../../platform/staff-session-lock.js';
 import { accountingGeneration } from './period-acceptance.js';
 import { requireIntakeScope } from './period-ui.js';
 import { allocationError, editorPage, mappingDigest, mappingPurpose, planMapping, readIntent, reviewedMapping, type Allocation } from './mapping-plan.js';
@@ -21,7 +21,7 @@ const stale = () => new UiError(409, 'revision.stale', 'Reload the current mappi
 const ordinal = (a: string, b: string) => a === b ? 0 : a < b ? -1 : 1;
 
 async function locate(tx: Tx, actor: StaffSessionActor, id: string) {
-  await requireIntakeSession(tx, actor);
+  await requireStaffSession(tx, actor);
   const dataset = await tx.periodDataset.findFirst({
     where: { id, firmId: actor.firmId }, select: { engagementId: true, clientId: true, importState: true },
   });
@@ -44,7 +44,7 @@ async function mappingAccess(tx: Tx, actor: StaffSessionActor, clientId?: string
 }
 
 export async function mappingRecords(actor: StaffSessionActor) {
-  await requireIntakeSession(db, actor);
+  await requireStaffSession(db, actor);
   const access = await mappingAccess(db, actor);
   if (!access.size) throw denied();
   const rows = await db.periodMapping.findMany({
@@ -186,7 +186,7 @@ async function lockMapping(tx: Tx, actor: StaffSessionActor, scope: Awaited<Retu
   await tx.$queryRaw`SELECT id FROM "Firm" WHERE id = ${firmId}::uuid FOR SHARE`;
   await tx.$queryRaw`SELECT id FROM "Client" WHERE id = ${clientId}::uuid AND "firmId" = ${firmId}::uuid FOR UPDATE`;
   await tx.$queryRaw`SELECT id FROM "Engagement" WHERE id = ${engagementId}::uuid AND "firmId" = ${firmId}::uuid FOR UPDATE`;
-  await lockIntakeSession(tx, actor);
+  await lockStaffSession(tx, actor);
   await tx.$queryRaw`SELECT "userId" FROM "Membership" WHERE "userId" = ${actor.userId}::uuid AND "firmId" = ${firmId}::uuid FOR SHARE`;
   await tx.$queryRaw`SELECT id FROM "RoleGrant" WHERE "userId" = ${actor.userId}::uuid AND "firmId" = ${firmId}::uuid AND "revokedAt" IS NULL FOR SHARE`;
 }

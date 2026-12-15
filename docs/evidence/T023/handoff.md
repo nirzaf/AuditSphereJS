@@ -62,3 +62,7 @@ Reviewer: Codex evidence review
 Review result: T023 acceptance criteria and the runtime DI integration passed.  
 Open blockers: Authenticated browser walkthrough remains separate; downstream clock adoption and D09/T131 archival cutoff policy remain open in their owner tasks.  
 Next eligible task by dependency order: T024, subject to its remaining prerequisites.
+
+## 2026-12-15 · Layout ratios
+
+Decimal6.divide uses signed integer units and the existing half-even divider. The pure layout tests cover a negative midpoint, a negative denominator and both zero denominator policies. The [C10 comparison](../C10/handoff.md) checked 48 signed and displayed rows against the .NET 11 layout engine. `bun --bun run verify:task -- T023` passed, including 18 money and clock tests and the foundation integration recipe. No changes to clock behavior.

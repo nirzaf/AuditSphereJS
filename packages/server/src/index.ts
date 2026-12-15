@@ -192,3 +192,4 @@ export { PeriodIntakeController } from './modules/fieldwork/period-ui-controller
 export { calculatePendingProofs } from './modules/fieldwork/ledger-proof-worker.js';
 export { validatePendingPeriods } from './modules/fieldwork/period-validation.js';
 export { PortalFinanceController } from './modules/commercial/portal-finance-controller.js';
+export { StatementLayoutController } from './modules/reporting/layout-controller.js';

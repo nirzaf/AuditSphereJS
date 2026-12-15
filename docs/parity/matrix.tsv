@@ -98,11 +98,11 @@ HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/sales-invoices
 HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/sales-invoices/{invoiceId}/lifecycle		No literal handler found	Unverified
 HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/sales-invoices/{invoiceId}/preview		No literal handler found	Unverified
 HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/sales-invoices/{invoiceId}/submit		No literal handler found	Unverified
-HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/statement-layouts		No literal handler found	Unverified
-HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/statement-layouts/{layoutId}		No literal handler found	Unverified
-HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/statement-layouts/{layoutId}/publish		No literal handler found	Unverified
-HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/statement-layouts/drafts		No literal handler found	Unverified
-HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/statement-layouts/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/statement-layouts	modules/reporting/layout-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/statement-layouts/{layoutId}	modules/reporting/layout-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/statement-layouts/{layoutId}/publish	modules/reporting/layout-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/statement-layouts/drafts	modules/reporting/layout-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/statement-layouts/receipts/{requestId}	modules/reporting/layout-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
 HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{id}		No literal handler found	Unverified
 HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/books	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - reporting books and scoped evidence - docs/evidence/C09/handoff.md
 HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{id}/charts	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - chart publication and dimensions - docs/evidence/C09/handoff.md
@@ -895,7 +895,7 @@ Angular	Firm receivables ageing	GET	app/finance/receivables-aging	apps/ui/src/ap
 Angular	End-of-service provision	GET	app/finance/end-of-service	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Invoice	GET	app/practice/invoices/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Native successor opening	GET	app/accounting/clients/:clientId/operational-opening-balances	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Statement layouts	GET	app/accounting/clients/:clientId/statement-layouts	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Statement layouts	GET	app/accounting/clients/:clientId/statement-layouts	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Draft edit and receipt recovery - docs/evidence/C10/handoff.md
 Angular	Capture native trial balance source	GET	app/accounting/clients/:clientId/native-sources/new	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Capture native general ledger source	GET	app/accounting/clients/:clientId/native-sources/:datasetId/general-ledger	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Retained native general ledger source	GET	app/accounting/clients/:clientId/native-gl-sources/:importBatchId	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified

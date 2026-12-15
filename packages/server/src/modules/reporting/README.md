@@ -1,14 +1,16 @@
 # Reporting
-Purpose: own the reporting domain described in the architecture plan.
-Owned use cases: none yet. Reviews inbox, rework, SRM, opinions, deliverables, release and archive are still pending. Review notes moved to the fieldwork module (D21, DN-08).
-Owned tables: none yet.
-Public services: none yet.
-Published events: none yet.
-Consumed events: none.
-Allowed dependencies: platform services (db, authorization) and shared browser-safe contracts.
-Forbidden dependencies: another module internals or owned-table mutations.
-State transitions: none yet.
-Critical invariants: none yet for this module.
-Relevant tests: none yet; reporting acceptance is still pending.
 
-Functional source: docs/requirements/CURRENT.md (unchanged v2.1). Decision defaults: docs/decisions/register.json. Production evidence and task completion remain separate from this module scaffold.
+Reporting owns client statement layouts and their command receipts. The broader reporting domain includes financial statement snapshots, opinions, deliverables, release and archive. These workflows remain open. Review notes belong to fieldwork under D21 and DN-08.
+
+## Statement layouts
+
+- `layout-controller.ts` serves the authenticated client catalogue, detail, draft, publication and receipt routes. `layout-workspace.ts` enforces client-wide grants, membership, author ownership, session generation and independent publication.
+- `StatementLayout` stores one bounded definition per client, framework, name and version. The author can correct an unpublished draft against its reviewed hash. Correctable errors retain DRAFT status. Valid lines produce VALIDATED. A separate publisher must review that hash and give a reason. PUBLISHED rows are immutable. A successor must name the latest published predecessor.
+- `StatementLayoutReceipt` retains the request and result for each revision. A deferred constraint requires the receipt in the same transaction. Recovery is scoped to the firm, client, actor and session generation.
+- `statement-layout.ts` validates references, cycles and duplicate taxonomy contributions. It evaluates signed amounts separately from display signs. Publication currently supports financial position, profit or loss and OCI without ratios.
+
+Reporting uses platform services and browser-safe contracts. It may not access another module's internals or mutate another module's owned records. It publishes and consumes no events yet.
+
+Run `bun test packages/server/tests/statement-layout.test.ts` and `bun scripts/run-bun-tests.mjs --integration apps/api/tests/period-intake-ui.integration.ts`. The optional live comparison uses RUN_INTAKE_BROWSER=1 and the builds described in docs/parity/handoff/CONTINUE.md. See docs/evidence/C10/handoff.md for verification limits.
+
+Functional source is docs/requirements/CURRENT.md with decisions in docs/decisions/register.json.

@@ -1,4 +1,4 @@
-import { lockIntakeSession, requireIntakeSession } from './intake-session.js';
+import { lockStaffSession, requireStaffSession } from '../../platform/staff-session-lock.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { Prisma, type ClientReportingPeriod } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
@@ -50,7 +50,7 @@ export async function createReportingPeriod(actor: StaffSessionActor, clientId: 
   return db.$transaction(async tx => {
     const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Client" WHERE id = ${clientId}::uuid AND "firmId" = ${firmId}::uuid FOR UPDATE`;
     if (!locked.length) throw denied();
-    await lockIntakeSession(tx, actor);
+    await lockStaffSession(tx, actor);
     await requireClientWrite(tx, actor, clientId);
     if (prior && !(await tx.clientReportingPeriod.count({ where: { id: prior, firmId, clientId } }))) throw denied();
     const existing = await tx.clientReportingPeriod.findFirst({ where: { firmId, clientId, periodCode: code, basis } });
@@ -61,7 +61,7 @@ export async function createReportingPeriod(actor: StaffSessionActor, clientId: 
 }
 
 export async function requireIntakeScope(tx: Tx, actor: StaffSessionActor, id: string, writing: boolean, kind = 'trial-balance'): Promise<IntakeScope> {
-  if (writing) await requireIntakeSession(tx, actor);
+  if (writing) await requireStaffSession(tx, actor);
   const membership = await tx.membership.findFirst({
     where: { userId: actor.userId, engagementId: id, firmId: actor.firmId }, select: { clientId: true },
   });
@@ -135,7 +135,7 @@ export async function lockIntake(tx: Tx, actor: StaffSessionActor, scope: Intake
   const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Engagement" WHERE id = ${engagementId}::uuid
     AND "firmId" = ${firmId}::uuid AND "clientId" = ${clientId}::uuid FOR UPDATE`;
   if (!locked.length) throw denied();
-  await lockIntakeSession(tx, actor);
+  await lockStaffSession(tx, actor);
   await tx.$queryRaw`SELECT "userId" FROM "Membership" WHERE "userId" = ${actor.userId}::uuid AND "engagementId" = ${engagementId}::uuid FOR SHARE`;
   await tx.$queryRaw`SELECT id FROM "RoleGrant" WHERE "userId" = ${actor.userId}::uuid AND "firmId" = ${firmId}::uuid
     AND capability = 'FIELDWORK_WRITE' AND "revokedAt" IS NULL FOR SHARE`;

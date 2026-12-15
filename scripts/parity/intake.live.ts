@@ -263,5 +263,42 @@ test('Compare intake and recover a reviewed import in both Angular builds', asyn
   await expect(retained).toContainText(created);
   await expect(retained).toContainText('Version 3');
   await editor.getByRole('button', { name: 'I reviewed the retained creation' }).click();
+  const client = process.env['INTAKE_CLIENT'];
+  expect(client).toMatch(/^[0-9a-f-]{36}$/i);
+  const layoutPath = `/accounting/clients/${client}/statement-layouts`;
+  for (const { page } of pages) {
+    await page.goto(origin + '/ui/app' + layoutPath);
+    await page.getByRole('button', { name: /Annual accounts · v2 · VALIDATED/ }).click();
+    const selected = page.getByRole('region', { name: 'Selected statement layout' });
+    await expect(selected).toContainText('Explicit predecessor');
+    await expect(selected).toContainText('VALIDATED · 2 lines');
+    await expect(page.getByRole('button', { name: 'Publish independently' })).toHaveCount(0);
+    await page.evaluate(() => document.fonts.ready.then(() => true));
+  }
+  await compareLedger('Selected statement layout', 'layout-selected');
+  for (const { page } of pages) {
+    const form = page.getByRole('region', { name: 'Typed statement layout editor' });
+    await expect(form.getByLabel('Framework', { exact: true })).toBeDisabled();
+    await form.getByLabel('Label', { exact: true }).first().fill('Current cash assets');
+    await expect(form.getByRole('button', { name: 'Save reviewed draft' })).toBeDisabled();
+    await form.getByRole('checkbox', { name: /I reviewed these exact/ }).check();
+  }
+  await compareLedger('Typed statement layout editor', 'layout-edit');
+  let layoutRequest = '';
+  await editor.route(origin + '/api/ui' + layoutPath + '/drafts', async route => {
+    const result = await route.fetch();
+    expect(result.status()).toBe(200);
+    layoutRequest = (await result.json()).value.requestId;
+    await route.abort();
+  }, { times: 1 });
+  await editor.getByRole('button', { name: 'Save reviewed draft' }).click();
+  const checkReceipt = editor.getByRole('button', { name: 'Check retained receipt' });
+  await expect(checkReceipt).toBeVisible();
+  expect(layoutRequest).toBeTruthy();
+  await editor.reload();
+  await checkReceipt.click();
+  await expect(editor.getByRole('region', { name: 'Retained statement layout result' })).toContainText(layoutRequest);
+  await editor.getByRole('button', { name: 'Acknowledge exact retained result' }).click();
+  await expect(editor.getByLabel('Label', { exact: true }).first()).toHaveValue('Current cash assets');
   await context.close();
 });

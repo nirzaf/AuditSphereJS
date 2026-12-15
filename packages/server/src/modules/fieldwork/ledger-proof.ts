@@ -6,7 +6,7 @@ import { hasCapability } from '../../platform/authorization.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { uiDate } from '../../platform/ui-scope.js';
-import { requireIntakeSession } from './intake-session.js';
+import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import { accountingGeneration } from './period-acceptance.js';
 import { lockIntake, requireIntakeScope, type IntakeScope } from './period-ui.js';
 import { ledgerContext } from './ledger-source.js';
@@ -48,7 +48,7 @@ async function locate(actor: Actor, id: string, byProof: boolean) {
 async function authorize(tx: Tx, actor: Actor, scope: IntakeScope) {
   const current = await requireIntakeScope(tx, actor, scope.engagementId, false);
   if (current.clientId !== scope.clientId || current.firmId !== scope.firmId) throw deny();
-  await requireIntakeSession(tx, actor);
+  await requireStaffSession(tx, actor);
 }
 
 async function contextFor(tx: Tx, actor: Actor, scope: IntakeScope, batchId: string) {

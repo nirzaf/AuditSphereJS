@@ -57,6 +57,11 @@ export class Decimal6 {
     const product = pairs.reduce((sum, [a, b]) => sum + a.minor * b.minor, 0n);
     return new Decimal6(roundHalfEvenDiv(product, UNIT));
   }
+  divide(other: Decimal6): Decimal6 {
+    if (other.isZero()) throw new Error('Division by zero');
+    const numerator = other.minor < 0n ? -this.minor : this.minor;
+    return new Decimal6(roundHalfEvenDiv(numerator * UNIT, other.abs().minor));
+  }
   negate(): Decimal6 { return new Decimal6(-this.minor); }
   abs(): Decimal6 { return this.minor < 0n ? this.negate() : this; }
   isZero(): boolean { return this.minor === 0n; }

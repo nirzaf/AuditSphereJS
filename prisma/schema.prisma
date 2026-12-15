@@ -39,6 +39,7 @@ model Firm {
 /// records can carry a composite (firmId, clientId) reference and the database itself
 /// rejects cross-firm relationships.
 model Client {
+  statementLayouts StatementLayout[]
   ledgerCharts ClientLedgerChart[]
   ledgerDimensions ClientLedgerDimension[]
   reportingPeriods ClientReportingPeriod[]
@@ -307,6 +308,9 @@ model Engagement {
 }
 
 model User {
+  layoutsPrepared StatementLayout[] @relation("LayoutAuthor")
+  layoutsPublished StatementLayout[] @relation("LayoutPublisher")
+  layoutReceipts StatementLayoutReceipt[]
   periodMappings PeriodMapping[]
   periodMappingReviews PeriodMappingReview[]
   ledgerProofs ClientLedgerProof[]
@@ -3888,4 +3892,58 @@ model PeriodMappingReview {
   reviewRevision   String @db.Char(64)
   mapping PeriodMapping @relation(fields: [mappingId], references: [id], onDelete: Restrict)
   reviewer User @relation(fields: [reviewedByUserId], references: [id], onDelete: Restrict)
+}
+
+model StatementLayout {
+  id                 String @id @db.Uuid
+  firmId             String @db.Uuid
+  clientId           String @db.Uuid
+  frameworkPolicy    String @db.VarChar(100)
+  name               String @db.VarChar(200)
+  versionNumber      Int
+  status             String @db.VarChar(12)
+  layoutHash         String @db.Char(64)
+  lines              Json
+  lineCount          Int
+  revision           Int
+  authorId           String @db.Uuid
+  publisherId        String? @db.Uuid
+  supersedesLayoutId String? @db.Uuid
+  publishReason      String? @db.VarChar(2000)
+  createdAt          DateTime @db.Timestamptz(6)
+  publishedAt        DateTime? @db.Timestamptz(6)
+  client Client @relation(fields: [firmId, clientId], references: [firmId, id], onDelete: Restrict, onUpdate: NoAction)
+  author User @relation("LayoutAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  publisher User? @relation("LayoutPublisher", fields: [publisherId], references: [id], onDelete: Restrict)
+  predecessor StatementLayout? @relation("LayoutVersion", fields: [firmId, clientId, supersedesLayoutId], references: [firmId, clientId, id], onDelete: Restrict, onUpdate: NoAction)
+  successors StatementLayout[] @relation("LayoutVersion")
+  receipts StatementLayoutReceipt[]
+
+  @@unique([firmId, clientId, id])
+  @@unique([firmId, clientId, frameworkPolicy, name, versionNumber], map: "statement_layout_identity")
+}
+
+model StatementLayoutReceipt {
+  id                  String @id @db.Uuid
+  firmId              String @db.Uuid
+  clientId            String @db.Uuid
+  actorId             String @db.Uuid
+  actorEpoch          String @db.VarChar(19)
+  requestId           String @db.Uuid
+  action              String @db.VarChar(10)
+  requestHash         String @db.Char(64)
+  layoutVersionId     String @db.Uuid
+  expectedLayoutHash  String? @db.Char(64)
+  resultLayoutHash    String @db.Char(64)
+  resultStatus        String @db.VarChar(12)
+  resultVersionNumber Int
+  revision            Int
+  inputJson           String
+  resultJson          String
+  createdAt           DateTime @db.Timestamptz(6)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  layout StatementLayout @relation(fields: [firmId, clientId, layoutVersionId], references: [firmId, clientId, id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@unique([firmId, clientId, actorId, requestId], map: "statement_layout_request")
+  @@unique([layoutVersionId, revision])
 }

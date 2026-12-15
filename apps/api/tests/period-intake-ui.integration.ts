@@ -49,7 +49,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     ].join(' ')], { timeout: 60000, stdio: 'pipe', env: { ...env, SERVICE_NAME: 'auditsphere-worker',
       DATABASE_URL: workerUrl.href, WORKER_DATABASE_URL: workerUrl.href, MIGRATION_DATABASE_URL: '' } });
     Object.assign(process.env, env);
-    const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, PeriodIntakeController,
+    const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, PeriodIntakeController, StatementLayoutController,
       createStaffSession, staffXsrfToken, validatePendingPeriods, calculatePendingProofs } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
     const firmId = randomUUID(), clientId = randomUUID(), engagementId = randomUUID(), other = randomUUID();
@@ -64,7 +64,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ENGAGEMENT_READ' } });
     await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'FIELDWORK_WRITE' } });
     class ModuleUnderTest {}
-    Module({ controllers: [StaffSessionController, StaffSignInController, PeriodIntakeController], providers: [StaffSessionGuard] })(ModuleUnderTest);
+    Module({ controllers: [StaffSessionController, StaffSignInController, PeriodIntakeController, StatementLayoutController], providers: [StaffSessionGuard] })(ModuleUnderTest);
     const listen = async () => {
       const application = await NestFactory.create<NestFastifyApplication>(ModuleUnderTest, createFastifyAdapter(), { logger: false });
       await configureHttpSecurity(application, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
@@ -198,6 +198,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     });
     const evidencePage = (kind: string, period = first.id) => `${origin}/api/ui/accounting/periods/${period}/evidence/${kind}`;
     assert.equal((await read(evidencePage('books'))).status, 403);
+    assert.equal((await read(books + '/statement-layouts')).status, 403);
     assert.equal((await read(charts)).status, 403);
     assert.equal((await read(charts, reviewer)).status, 403);
     const chartGrant = (userId: string, capability: string) => db.roleGrant.create({ data: { ...grant, userId, capability } });
@@ -253,6 +254,81 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     assert.equal((await read(accountPage.replace(clientId, randomUUID()))).status, 403);
     assert.equal((await reviewChart()).canPublish, false);
     const reviewPower = await chartGrant(reviewerId, 'FIELDWORK_FINALIZE');
+    const layoutServer = await listen();
+    const layoutCases = async () => {
+      const layouts = layoutServer.origin + '/api/ui/accounting/clients/' + clientId + '/statement-layouts';
+      const saveLayout = layouts + '/drafts';
+      assert.equal((await read(layouts + '?page=-1')).status, 400);
+      assert.equal((await read(layouts.replace(clientId, randomUUID()))).status, 403);
+      assert.equal((await ok(await read(layouts))).totalCount, 0);
+      const asset = { lineCode: 'asset', label: 'Assets', section: 'financial_position', kind: 'MAPPED_TAXONOMY_BALANCE',
+        order: 1, taxonomyNodeCode: 'CASH', displaySign: 'SIGNED' };
+      const total = { ...asset, lineCode: 'total', label: 'Total assets', order: 2, taxonomyNodeCode: null,
+        kind: 'SUM_CHILD_LINES', childLineCodes: ['asset'], isSubtotal: true };
+      const definition = { clientId, frameworkPolicy: 'IFRS-2026', name: 'Annual accounts', lines: [asset, total], supersedesLayoutId: null };
+      const saveInput = { draft: { ...definition, lines: [asset, { ...total, childLineCodes: ['total'] }] },
+        requestId: randomUUID(), layoutVersionId: null, expectedLayoutHash: null };
+      const lookup = layouts + '/receipts/' + saveInput.requestId;
+      assert.equal((await write(saveLayout, saveInput, reviewer)).status, 403);
+      assert.equal((await write(saveLayout, { ...saveInput, reviewed: false })).status, 400);
+      assert.equal((await write(saveLayout, { ...saveInput, draft: { ...definition, clientId: randomUUID() } })).status, 400);
+      assert.equal((await write(saveLayout, { ...saveInput, draft: { ...definition, lines: [{ ...asset, kind: 'SCRIPT' }] } })).status, 400);
+      assert.deepEqual(await ok(await read(lookup)), { found: false, receipt: null });
+      const saved = await Promise.all([write(saveLayout, saveInput).then(ok), write(saveLayout, saveInput).then(ok)]);
+      assert.deepEqual(saved[0], saved[1]);
+      const original = saved[0].value;
+      assert.equal(original.resultStatus, 'DRAFT');
+      const layoutId = original.layoutVersionId;
+      const detailUrl = layouts + '/' + layoutId;
+      const publishUrl = detailUrl + '/publish';
+      const publishInput = { requestId: randomUUID(), expectedLayoutHash: original.resultLayoutHash, reason: 'Independent review' };
+      assert.equal((await write(publishUrl, publishInput, reviewer)).status, 400);
+      assert.equal((await ok(await read(detailUrl))).errors[0].code, 'line.cycle');
+      assert.equal((await write(saveLayout, { ...saveInput, draft: definition })).status, 409);
+      const correction = { requestId: randomUUID(), draft: definition, layoutVersionId: layoutId, expectedLayoutHash: original.resultLayoutHash };
+      const corrected = (await ok(await write(saveLayout, correction))).value;
+      assert.equal(corrected.resultStatus, 'VALIDATED');
+      const rename = { ...correction, requestId: randomUUID(), expectedLayoutHash: corrected.resultLayoutHash,
+        draft: { ...definition, lines: [{ ...asset, label: 'Current assets' }, total] } };
+      const renamed = (await ok(await write(saveLayout, rename))).value;
+      assert.notEqual(renamed.resultLayoutHash, corrected.resultLayoutHash);
+      assert.equal((await write(saveLayout, { ...rename, requestId: randomUUID() })).status, 409);
+      assert.equal((await write(publishUrl, { ...publishInput, expectedLayoutHash: corrected.resultLayoutHash }, reviewer)).status, 409);
+      assert.equal((await ok(await read(detailUrl, reviewer))).canPublish, true);
+      assert.equal((await ok(await read(detailUrl))).canPublish, false);
+      const sign = { ...publishInput, expectedLayoutHash: renamed.resultLayoutHash };
+      assert.equal((await write(publishUrl, sign)).status, 403);
+      const published = await Promise.all([write(publishUrl, sign, reviewer).then(ok), write(publishUrl, sign, reviewer).then(ok)]);
+      assert.deepEqual(published[0], published[1]);
+      assert.equal(published[0].value.resultStatus, 'PUBLISHED');
+      assert.equal((await ok(await read(detailUrl))).publisherId, reviewerId);
+      assert.deepEqual(await ok(await read(lookup)), { found: true, receipt: original });
+      assert.deepEqual(await ok(await read(lookup, reviewer)), { found: false, receipt: null });
+      assert.deepEqual((await ok(await write(saveLayout, saveInput))).value, original);
+      assert.equal((await write(saveLayout, { ...saveInput, requestId: randomUUID() })).status, 409);
+      await assert.rejects(db.statementLayout.update({ where: { id: layoutId }, data: { revision: { increment: 1 } } }));
+      await assert.rejects(db.statementLayoutReceipt.deleteMany({ where: { layoutVersionId: layoutId } }));
+      assert.equal(await db.statementLayoutReceipt.count({ where: { layoutVersionId: layoutId } }), 4);
+      const successor = (await ok(await write(saveLayout, { ...saveInput, requestId: randomUUID(),
+        draft: { ...definition, supersedesLayoutId: layoutId } }))).value;
+      assert.equal(successor.resultVersionNumber, 2);
+      const catalogue = await ok(await read(layouts));
+      const changedClient = detailUrl.replace(clientId, randomUUID());
+      assert.equal((await read(changedClient, reviewer)).status, 403);
+      const different = { ...saveInput, draft: { ...definition, name: 'Supplementary', lines: [{ ...asset, section: 'NOTES' }] },
+        requestId: randomUUID() };
+      const extraLayout = (await ok(await write(saveLayout, different))).value;
+      const supplementUrl = layouts + '/' + extraLayout.layoutVersionId;
+      assert.equal((await ok(await read(supplementUrl, reviewer))).canPublish, false);
+      assert.equal((await write(supplementUrl + '/publish', { ...sign, requestId: randomUUID(),
+        expectedLayoutHash: extraLayout.resultLayoutHash }, reviewer)).status, 400);
+      assert.equal(catalogue.totalCount, 1);
+      assert.equal(catalogue.items[0].layoutVersionId, successor.layoutVersionId);
+      assert.equal((await ok(await read(detailUrl))).status, 'PUBLISHED');
+      await assert.rejects(db.statementLayout.update({ where: { id: successor.layoutVersionId }, data: { revision: { increment: 1 } } }));
+      return saveInput;
+    };
+    const retainedLayout = await layoutCases().finally(() => layoutServer.application.close());
     const beforeAlias = await reviewChart();
     assert.equal(beforeAlias.canPublish, true);
     assert.equal((await reviewChart(xsrf)).canPublish, false);
@@ -801,7 +877,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
           // Keep the event loop free to serve the same Nest application to the pinned Playwright CLI.
           await new Promise<void>((done, reject) => {
             const child = spawn(process.execPath, ['scripts/run-node-test-tool.mjs', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
-              env: { ...process.env, INTAKE_FIXTURE_ORIGIN: browser.origin, INTAKE_FIXTURE_ID: engagementId, INTAKE_ACCEPTED_GL: ledgerBatch.id,
+              env: { ...process.env, INTAKE_FIXTURE_ORIGIN: browser.origin, INTAKE_FIXTURE_ID: engagementId, INTAKE_CLIENT: clientId, INTAKE_ACCEPTED_GL: ledgerBatch.id,
                 INTAKE_ACCEPTED_TB: sourceId, INTAKE_MAPPING_TARGET: second, INTAKE_MAPPING_ID: mappingId, INTAKE_COMPLETE_GL: imported }, stdio: 'inherit',
             });
             child.once('error', reject);
@@ -833,6 +909,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     } finally { await proofServer.application.close(); }
     assert.equal((await upload('import', csv, review)).status, 403);
     assert.equal((await create('2028')).status, 403);
+    assert.equal((await write(books + '/statement-layouts/drafts', retainedLayout)).status, 403);
     assert.equal((await read(queue)).status, 403);
     assert.equal((await read(editorRoot)).status, 403);
     assert.equal((await read(receiptUrl)).status, 403);
@@ -845,6 +922,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     // Keep an unrelated capability so the staff session remains live while dataset access is revoked.
     const unrelated = await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'REVIEW_RAISE' } });
     await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: 'ENGAGEMENT_READ' }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+    assert.equal((await read(books + '/statement-layouts/receipts/' + retainedLayout.requestId)).status, 403);
     assert.equal((await source()).status, 403);
     assert.equal((await download()).status, 403);
     await db.roleGrant.update({ where: { id: unrelated.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });

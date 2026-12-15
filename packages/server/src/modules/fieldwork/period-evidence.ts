@@ -4,7 +4,7 @@ import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { clientAcceptanceAuthority, readableUiScope, uiDate } from '../../platform/ui-scope.js';
-import { lockIntakeSession, requireIntakeSession } from './intake-session.js';
+import { lockStaffSession, requireStaffSession } from '../../platform/staff-session-lock.js';
 import { requireClientWrite } from './period-ui.js';
 import { validation } from './period-source.js';
 
@@ -24,7 +24,7 @@ export async function createReportingBook(actor: StaffSessionActor, clientId: st
   await requireClientWrite(db, actor, clientId);
   return db.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM "Client" WHERE id = ${clientId}::uuid AND "firmId" = ${firmId}::uuid FOR UPDATE`;
-    await lockIntakeSession(tx, actor);
+    await lockStaffSession(tx, actor);
     await requireClientWrite(tx, actor, clientId);
     const period = await tx.clientReportingPeriod.findFirst({ where: { firmId, clientId, id: periodId } });
     if (!period) throw denied();
@@ -35,7 +35,7 @@ export async function createReportingBook(actor: StaffSessionActor, clientId: st
       firmId, clientId, periodId, code, basis, inclusionRule, currency, createdByUserId: userId, createdAt: new Date(),
     }, select: { id: true } });
     await requireClientWrite(tx, actor, clientId);
-    await requireIntakeSession(tx, actor);
+    await requireStaffSession(tx, actor);
     return saved;
   });
 }

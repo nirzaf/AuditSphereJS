@@ -71,3 +71,7 @@ The existing Angular editor ran against the new period mapping API. [C10](../C10
 ## 2026-12-15 · Mapping queue and workbench
 
 The two Angular builds opened the second version from the queue and displayed the first approved version as its predecessor. [C10](../C10/handoff.md) includes the comparison and report impact captures. After Chromium lost access to a GL response body on a repeat run, the test now reads the actual sealed receipt ID in each UI, checks replay returns the same ID and opens that exact ledger. Both builds passed on rerun.
+
+## 2026-12-15 · Statement layout editing
+
+Both builds opened the validated second version and displayed the explicit predecessor. The author could edit the label, could not publish independently and had to review before saving. The target recovered the exact retained request after a lost acknowledgement and reload. See [C10](../C10/handoff.md) for the tested regions and verification limits.
