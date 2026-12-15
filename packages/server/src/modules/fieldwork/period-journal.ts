@@ -143,7 +143,7 @@ export async function createPeriodJournal(actor: Actor, datasetId: string, body:
   }, { timeout: 15000 });
 }
 
-async function journalAccess(actor: Actor) {
+export async function journalAccess(actor: Actor) {
   if (!actor.staff) throw denied();
   await requireStaffSession(db, actor);
   const now = new Date();

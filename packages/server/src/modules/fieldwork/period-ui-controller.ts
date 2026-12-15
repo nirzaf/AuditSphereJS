@@ -14,6 +14,8 @@ import { maxLedgerBytes } from './ledger-csv.js';
 import { ledgerCatalogue, ledgerSource, ledgerJournal } from './ledger-source.js';
 import { readAcceptance, acceptPeriodSource } from './period-acceptance.js';
 import { approveMappingVersion, mappingRecords, mappingWorkbench, approveMapping, createPeriodMapping, mappingEditor, mappingMemory, mappingReceipt, previewMapping, readMappingApproval, submitMapping } from './period-mapping.js';
+import { planOptions, planQueue, planReview, planHistory } from './adjustment-plan.js';
+import { executePlan, lookupPlan, previewPlan } from './plan-commands.js';
 import { journalWorkspace, journalHistory } from './journal-review.js';
 import { previewAction, executeAction, actionLookup, reconcileJournal } from './journal-actions.js';
 import { createPeriodJournal, journalQueue, journalReceipt, journalSource, previewJournal } from './period-journal.js';
@@ -184,6 +186,62 @@ export class PeriodIntakeController {
   @HttpCode(200)
   acceptLedger(@Req() request: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => acceptPeriodSource(request.staffActor, guid(id), body, 'GL'));
+  }
+
+  @Get('accounting/adjustment-plans')
+  planQueue(@Req() req: Request, @Query('page') page = '0', @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => planQueue(req.staffActor, page));
+  }
+
+  @Get('accounting/adjustment-plans/:id')
+  planReview(@Req() req: Request, @Param('id') id: string, @Query('page') page = '0', @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => planReview(req.staffActor, guid(id), page));
+  }
+
+  @Get('accounting/adjustment-plans/:id/history')
+  planHistory(@Req() req: Request, @Param('id') id: string, @Query('page') page = '0', @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => planHistory(req.staffActor, guid(id), page));
+  }
+
+  @Get('datasets/:id/adjustment-plans')
+  planOptions(@Req() req: Request, @Param('id') id: string, @Query('page') page = '0', @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => planOptions(req.staffActor, guid(id), page));
+  }
+
+  @Post('datasets/:id/adjustment-plans/preview')
+  @HttpCode(200)
+  previewPlanCreate(@Req() req: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => previewPlan(req.staffActor, guid(id), 'CREATE', body));
+  }
+
+  @Post('datasets/:id/adjustment-plans')
+  @HttpCode(200)
+  executePlanCreate(@Req() req: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => executePlan(req.staffActor, guid(id), 'CREATE', body));
+  }
+
+  @Get('datasets/:id/adjustment-plans/receipts/:requestId')
+  lookupPlanCreate(@Req() req: Request, @Param('id') id: string, @Param('requestId') request: string,
+    @Query('requestHash') hash: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => lookupPlan(req.staffActor, guid(id), 'CREATE', guid(request), hash));
+  }
+
+  @Post('accounting/adjustment-plans/:id/finalization/preview')
+  @HttpCode(200)
+  previewPlanFinalize(@Req() req: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => previewPlan(req.staffActor, guid(id), 'FINALIZE', body));
+  }
+
+  @Post('accounting/adjustment-plans/:id/finalization')
+  @HttpCode(200)
+  executePlanFinalize(@Req() req: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => executePlan(req.staffActor, guid(id), 'FINALIZE', body));
+  }
+
+  @Get('accounting/adjustment-plans/:id/finalization/receipts/:requestId')
+  lookupPlanFinalize(@Req() req: Request, @Param('id') id: string, @Param('requestId') request: string,
+    @Query('requestHash') hash: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => lookupPlan(req.staffActor, guid(id), 'FINALIZE', guid(request), hash));
   }
 
   @Get('accounting/journals')

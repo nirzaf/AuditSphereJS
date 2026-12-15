@@ -308,6 +308,8 @@ model Engagement {
 }
 
 model User {
+  adjustmentPlans AdjustmentPlan[]
+  adjustedSnapshots AdjustedSnapshot[]
   periodJournalActions PeriodJournalAction[]
   journalReflections JournalReflection[]
   periodJournalCreations PeriodJournalCreation[]
@@ -3579,6 +3581,7 @@ model PeriodDatasetRow {
 
 /// Immutable reviewer receipt for an external trial balance. The period fixes basis and raw splits have no book.
 model PeriodSourceDecision {
+  adjustmentPlans AdjustmentPlan[]
   journals PeriodJournalCreation[]
   mappings PeriodMapping[]
   @@unique([firmId, clientId, engagementId, id], map: "period_selection_scope_key")
@@ -4033,4 +4036,54 @@ model JournalReflection {
 
   @@unique([firmId, actorId, requestId])
   @@unique([journalId, sequence])
+}
+
+model AdjustmentPlan {
+  id                String @id @db.Uuid
+  firmId            String @db.Uuid
+  clientId          String @db.Uuid
+  engagementId      String @db.Uuid
+  actorId           String @db.Uuid
+  actorEpoch        String @db.VarChar(19)
+  requestId         String @db.Uuid
+  requestHash       String @db.Char(64)
+  reviewBasis       String @db.Char(64)
+  reason            String @db.VarChar(4000)
+  evidenceReference String @db.VarChar(2000)
+  createdAt         DateTime @db.Timestamptz(6)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  @@unique([firmId, actorId, requestId])
+  decisionId        String @db.Uuid
+  members           Json
+  decision PeriodSourceDecision @relation(fields: [firmId, clientId, engagementId, decisionId], references: [firmId, clientId, engagementId, id], onDelete: Restrict, onUpdate: NoAction, map: "adjustment_plan_source")
+  snapshot AdjustedSnapshot?
+  @@unique([firmId, clientId, engagementId, id], map: "adjustment_plan_scope")
+  @@index([decisionId])
+  @@index([firmId, engagementId, createdAt])
+}
+
+model AdjustedSnapshot {
+  id                String @id @db.Uuid
+  firmId            String @db.Uuid
+  clientId          String @db.Uuid
+  engagementId      String @db.Uuid
+  actorId           String @db.Uuid
+  actorEpoch        String @db.VarChar(19)
+  requestId         String @db.Uuid
+  requestHash       String @db.Char(64)
+  reviewBasis       String @db.Char(64)
+  reason            String @db.VarChar(4000)
+  evidenceReference String @db.VarChar(2000)
+  createdAt         DateTime @db.Timestamptz(6)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  @@unique([firmId, actorId, requestId])
+  planId            String @unique @db.Uuid
+  membershipDigest  String @db.Char(64)
+  resultHash        String @db.Char(64)
+  debits            Decimal @db.Decimal(28,6)
+  credits           Decimal @db.Decimal(28,6)
+  appliedCount      Int
+  balances          Json
+  plan AdjustmentPlan @relation(fields: [firmId, clientId, engagementId, planId], references: [firmId, clientId, engagementId, id], onDelete: Restrict, onUpdate: NoAction, map: "adjusted_snapshot_plan")
+  @@unique([firmId, clientId, engagementId, planId], map: "adjusted_snapshot_scope")
 }

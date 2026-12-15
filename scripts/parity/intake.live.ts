@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { resolve, sep } from 'node:path';
 
 // Run only from the period-intake integration fixture. Both Angular builds use the same
@@ -17,14 +17,7 @@ test('Compare intake and recover a reviewed import in both Angular builds', asyn
   const pages: { page: Page; panel: Locator }[] = [];
   for (const root of [resolve(source), resolve('dist/ui/browser')]) {
     const page = await context.newPage();
-    await page.route('**/ui/**', async route => {
-      const url = new URL(route.request().url());
-      if (url.origin !== origin) return route.abort();
-      if (!url.pathname.startsWith('/ui/')) return route.continue();
-      const file = resolve(root, route.request().isNavigationRequest() ? 'index.html' : url.pathname.slice(4));
-      if (!file.startsWith(root + sep)) return route.abort();
-      return route.fulfill({ path: file });
-    });
+    await serveBuild(page, root, origin);
     await page.goto(origin + '/ui/app/engagements/' + engagementId + '/tb-intake');
     const panel = page.getByRole('region', { name: 'Multi-period upload' });
     await expect(panel).toBeVisible({ timeout: 25_000 });
@@ -132,20 +125,7 @@ test('Compare intake and recover a reviewed import in both Angular builds', asyn
     await expect(page.getByRole('button', { name: 'Import reviewed GL file' })).toBeDisabled();
     await page.evaluate(() => document.fonts.ready.then(() => true));
   }
-  const compareLedger = async (name: string, kind: string) => {
-    for (const width of [390, 1440]) {
-      const images = [];
-      for (const [index, { page }] of pages.entries()) {
-        await page.setViewportSize({ width, height: 2300 });
-        await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-        const region = page.getByRole('region', { name, exact: true });
-        await region.evaluate(element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
-        images.push(await region.screenshot({ animations: 'disabled',
-          path: info.outputPath(`${kind}-${index ? 'target' : 'reference'}-${width}.png`) }));
-      }
-      expect(images[1].equals(images[0])).toBe(true);
-    }
-  };
+  const compareLedger = compareRegions(pages, info);
   await compareLedger('Exact source preview and receipt', 'gl-preview');
   let retainedId = '';
   for (const { page } of [target, reference]) {
@@ -393,5 +373,105 @@ test('Compare intake and recover a reviewed import in both Angular builds', asyn
     await page.evaluate(() => document.fonts.ready.then(() => true));
   }
   await compareLedger('Retained journal revision evidence', 'journal-reversal');
+  await context.close();
+});
+
+function compareRegions(pages: { page: Page }[], info: TestInfo) {
+  return async (name: string, kind: string) => {
+    for (const width of [390, 1440]) {
+      const images = [];
+      for (const [index, { page }] of pages.entries()) {
+        await page.setViewportSize({ width, height: 2300 });
+        await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+        const region = page.getByRole('region', { name, exact: true });
+        await region.evaluate(element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+        images.push(await region.screenshot({ animations: 'disabled',
+          path: info.outputPath(`${kind}-${index ? 'target' : 'reference'}-${width}.png`) }));
+      }
+      expect(images[1].equals(images[0])).toBe(true);
+    }
+  };
+}
+
+async function serveBuild(page: Page, root: string, origin: string) {
+  await page.route('**/ui/**', async route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (!url.pathname.startsWith('/ui/')) return route.continue();
+    const file = resolve(root, route.request().isNavigationRequest() ? 'index.html' : url.pathname.slice(4));
+    if (!file.startsWith(root + sep)) return route.abort();
+    return route.fulfill({ path: file });
+  });
+}
+
+test('Compare exact adjustment plan selection, recovery and finalization', async ({ browser }, info) => {
+  const origin = process.env['PLAN_FIXTURE_ORIGIN'];
+  const datasetId = process.env['INTAKE_ACCEPTED_TB'];
+  const source = process.env['AUDITSPHERE_REFERENCE_BUILD'];
+  if (!origin || !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) || !datasetId || !source) throw new Error('Local plan fixture required');
+  const context = await browser.newContext({ reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
+  expect((await context.request.get(origin + '/auth/sign-in', { maxRedirects: 0 })).status()).toBe(302);
+  const pages: { page: Page }[] = [];
+  for (const root of [resolve(source), resolve('dist/ui/browser')]) {
+    const page = await context.newPage();
+    await serveBuild(page, root, origin);
+    pages.push({ page });
+  }
+  const [reference, target] = pages;
+  const editor = target.page;
+  const compareLedger = compareRegions(pages, info);
+  const planPreview = (page: Page) => page.getByRole('region', { name: 'Exact plan command preview' });
+  const prepare = async (page: Page, reason: string) => {
+    await page.getByLabel('Plan command rationale').fill(reason);
+    await page.getByLabel('Plan command evidence reference').fill('PL-201');
+    await page.getByRole('button', { name: 'Preview plan command' }).click();
+    await expect(planPreview(page)).toContainText(reason);
+    await page.mouse.move(0, 0);
+  };
+  for (const { page } of pages) {
+    await page.goto(origin + '/ui/app/accounting/sources/' + datasetId + '/adjustment-plan');
+    await page.getByLabel('Include AJ-001 revision 2').check();
+    await page.getByLabel('Include AJ-001-R revision 1').check();
+    await prepare(page, 'Review original and reversal');
+    await expect(planPreview(page)).toContainText('NOT_REFLECTED');
+    await expect(planPreview(page).getByRole('button')).toBeDisabled();
+  }
+  await compareLedger('Exact plan command preview', 'plan-selection');
+  await planPreview(editor).getByRole('checkbox').check();
+  await editor.route(origin + '/api/ui/datasets/' + datasetId + '/adjustment-plans', async route => {
+    const response = await route.fetch();
+    expect(response.status()).toBe(200);
+    await route.abort();
+  }, { times: 1 });
+  await editor.getByRole('button', { name: 'Create reviewed plan' }).click();
+  await expect(editor.getByRole('button', { name: 'Check persisted plan receipt' })).toBeEnabled();
+  await editor.reload();
+  await editor.getByRole('button', { name: 'Check persisted plan receipt' }).click();
+  await editor.getByRole('button', { name: 'Acknowledge retained plan receipt' }).click();
+  await editor.getByRole('link', { name: 'Review retained plan' }).click();
+  await reference.page.goto(origin + '/ui/app/accounting/adjustment-plans');
+  await reference.page.getByRole('link', { name: 'Review plan', exact: true }).first().click();
+  for (const { page } of pages) {
+    const eligibility = page.getByRole('region', { name: 'Current membership eligibility' });
+    await expect(eligibility).toContainText('1 eligible · 1 excluded · 0 blocked');
+    await page.getByRole('link', { name: 'Review plan finalization' }).click();
+    await prepare(page, 'Confirm adjusted balances');
+    await expect(planPreview(page)).toContainText('1 applied revisions');
+  }
+  await compareLedger('Exact plan command preview', 'plan-final');
+  const expectedHash = await planPreview(editor).locator('code').innerText();
+  await planPreview(editor).getByRole('checkbox').check();
+  await editor.getByRole('button', { name: 'Finalize reviewed calculation' }).click();
+  await editor.getByRole('link', { name: 'Review retained plan' }).click();
+  const calculationPanel = (page: Page) => page.getByRole('region', { name: 'Retained plan calculation' });
+  await expect(calculationPanel(editor)).toContainText(expectedHash);
+  await reference.page.goto(editor.url());
+  for (const { page } of pages) {
+    await expect(calculationPanel(page)).toContainText(expectedHash);
+    await expect(page.getByRole('region', { name: 'Retained native plan command history' })).toContainText('PL-201');
+    await page.mouse.move(0, 0);
+    await page.evaluate(() => document.fonts.ready.then(() => true));
+  }
+  await compareLedger('Retained plan calculation', 'plan-retained');
   await context.close();
 });

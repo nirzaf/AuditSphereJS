@@ -87,3 +87,7 @@ The [C11 intake run](../C11/handoff.md) compared both Angular builds' exact subm
 ## 2026-12-15 · Linked reversal
 
 [Migration 036 and reversal evidence](../C11/handoff.md) covers opposite draft lines, duplicate requests, independent posting, scoped receipt recovery, retained snapshots and both Angular builds. The T103 and T104 recipes passed separately. No operational or management decision acceptance is claimed.
+
+## 2026-12-15 · Plan selection, lost response and finalization
+
+[Plan verification](../C11/handoff.md) records the initial HTTP 429, separate test listener and two passing Chromium scenarios. Both builds agreed on membership, totals and retained calculation hash at 390 and 1440 pixels. The target recovered the retained draft after the successful response was lost. No external posting was exercised.

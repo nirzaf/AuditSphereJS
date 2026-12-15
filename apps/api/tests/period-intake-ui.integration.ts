@@ -1047,22 +1047,94 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         await ok(await write(linkedUrl + '/actions', intent(toPost, 'POST'), reviewer));
         assert.equal((await ok(await read(linkedUrl + '/workspace'))).status, 'Posted');
         assert.deepEqual(await ok(await read(journalUrl + eventPath)), reversalHistory);
+        const planRoot = journalServer.origin + '/api/ui/datasets/' + sourceId + '/adjustment-plans';
+        const planList = journalServer.origin + '/api/ui/accounting/adjustment-plans';
+        const choices = await ok(await read(planRoot));
+        assert.equal(choices.journals.length, 2);
+        assert.equal(choices.journals[0].canInclude, true);
+        assert.equal(choices.journals[1].canInclude, false);
+        assert.equal((await read(planRoot + '?page=41')).status, 400);
+        const selection = { journalId, revision: 2 };
+        const draftPlan = { requestId: randomUUID(), action: 'CREATE', reviewBasis: choices.reviewBasis,
+          reason: 'Apply approved cash', evidenceReference: 'PL-100', journals: [selection] };
+        const choose = (extra = {}) => write(planRoot + '/preview', { ...draftPlan, reviewed: false, ...extra });
+        assert.equal((await choose({ journals: [selection, selection] })).status, 400);
+        assert.equal((await choose({ journals: [{ journalId, revision: 1 }] })).status, 403);
+        assert.equal((await ok(await choose({ journals: [{ journalId: linked.resultJournalId, revision: 1 }] }))).value.canProceed, false);
+        assert.equal((await write(planRoot, draftPlan, reviewer)).status, 403);
+        assert.equal((await write(planRoot, { ...draftPlan, reviewed: false })).status, 400);
+        const plannedSelection = (await ok(await choose())).value;
+        assert.equal(plannedSelection.canProceed, true);
+        const drafts = await Promise.all([write(planRoot, draftPlan).then(ok), write(planRoot, draftPlan).then(ok)]);
+        assert.deepEqual(drafts[0], drafts[1]);
+        const draftReceipt = planRoot + '/receipts/' + draftPlan.requestId + '?requestHash=' + plannedSelection.requestHash;
+        assert.deepEqual(await ok(await read(draftReceipt)), { found: true, receipt: drafts[0].value });
+        assert.equal((await ok(await read(draftReceipt, reviewer))).found, false);
+        assert.equal((await write(planRoot, { ...draftPlan, reason: 'Change purpose' })).status, 409);
+        const planId = drafts[0].value.planId;
+        const planUrl = planList + '/' + planId;
+        const reviewPlan = await ok(await read(planUrl));
+        assert.equal(reviewPlan.eligibleCount, 1);
+        assert.equal(reviewPlan.status, 'Draft');
+        const finalize = { ...draftPlan, requestId: randomUUID(), action: 'FINALIZE', reviewBasis: reviewPlan.reviewBasis, journals: [] };
+        const finalUrl = planUrl + '/finalization';
+        const projected = (await ok(await write(finalUrl + '/preview', { ...finalize, reviewed: false }))).value;
+        assert.equal(projected.debits, '10000000000010.000001');
+        assert.equal(projected.credits, projected.debits);
+        assert.equal(projected.appliedCount, 1);
+        assert.equal((await write(finalUrl, finalize, reviewer)).status, 403);
+        const finals = await Promise.all([write(finalUrl, finalize).then(ok), write(finalUrl, finalize).then(ok)]);
+        assert.deepEqual(finals[0], finals[1]);
+        assert.equal(finals[0].value.resultHash, projected.resultHash);
+        assert.equal((await write(finalUrl, { ...finalize, requestId: randomUUID() })).status, 409);
+        const finalReceipt = finalUrl + '/receipts/' + finalize.requestId + '?requestHash=' + projected.requestHash;
+        assert.deepEqual((await ok(await read(finalReceipt))).receipt, finals[0].value);
+        assert.deepEqual((await ok(await read(planUrl + '/history', reviewer))).items, [finals[0].value, drafts[0].value]);
+        assert.equal((await ok(await read(planList, reviewer))).items[0].status, 'Finalized');
+        const stored = await db.adjustedSnapshot.findUniqueOrThrow({ where: { planId } });
+        assert.deepEqual(stored.balances, [{ accountCode: '001', amount: projected.debits }, { accountCode: '002', amount: '-' + projected.debits }]);
+        await assert.rejects(db.adjustedSnapshot.delete({ where: { planId } }));
+        await assert.rejects(db.adjustmentPlan.update({ where: { id: planId }, data: { members: [] } }));
+        const empty = (await ok(await write(planRoot, { ...draftPlan, requestId: randomUUID(), journals: [] }))).value.planId;
+        const emptyUrl = planList + '/' + empty;
+        const emptyReview = await ok(await read(emptyUrl));
+        const emptyIntent = { ...finalize, requestId: randomUUID(), reviewBasis: emptyReview.reviewBasis };
+        await assert.rejects(db.adjustedSnapshot.create({ data: { ...stored, balances: stored.balances!, id: randomUUID(), requestId: randomUUID(), planId: empty, appliedCount: 0 } }));
+        const raw = (await ok(await write(emptyUrl + '/finalization', emptyIntent))).value;
+        assert.equal(raw.debits, '9999999999999.999999');
+        assert.equal(raw.appliedCount, 0);
+        const replaced = (await ok(await write(planRoot, { ...draftPlan, requestId: randomUUID() }))).value.planId;
+        const replacedUrl = planList + '/' + replaced;
+        const oldBasis = (await ok(await read(replacedUrl))).reviewBasis;
+        await ok(await reconcile({ ...bridge, requestId: randomUUID(), reviewBasis: (await workspace(reviewer)).reviewBasis, state: 'REFLECTED' }));
+        assert.equal((await write(replacedUrl + '/finalization', { ...finalize, requestId: randomUUID(), reviewBasis: oldBasis })).status, 409);
+        const invalidated = await ok(await read(replacedUrl));
+        assert.equal(invalidated.blockedCount, 1);
+        assert.equal(invalidated.journals[0].reasonCode, 'reflection.changed-since-plan');
+        assert.equal((await write(replacedUrl + '/finalization', { ...finalize, requestId: randomUUID(), reviewBasis: invalidated.reviewBasis })).status, 400);
+        const historicalPlan = await ok(await read(planUrl));
+        assert.equal(historicalPlan.resultHash, projected.resultHash);
+        assert.equal(historicalPlan.blockedCount, 1);
+        assert.equal((await choose()).status, 409);
+        await ok(await write(linkedUrl + '/source-reflection', { requestId: randomUUID(), state: 'NOT_REFLECTED', evidence: 'GL-2025 line 2',
+          reviewBasis: (await ok(await read(linkedUrl + '/workspace', reviewer))).reviewBasis }, reviewer));
       } finally { await journalServer.application.close(); }
       if (process.env['RUN_INTAKE_BROWSER'] === '1') {
         await ok(await create('2027'));
         // Give the browser scenario its own upload budget without changing production rate limits.
         const browser = await listen();
+        const planBrowser = await listen();
         try {
           // Keep the event loop free to serve the same Nest application to the pinned Playwright CLI.
           await new Promise<void>((done, reject) => {
             const child = spawn(process.execPath, ['scripts/run-node-test-tool.mjs', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
-              env: { ...process.env, INTAKE_FIXTURE_ORIGIN: browser.origin, INTAKE_FIXTURE_ID: engagementId, INTAKE_CLIENT: clientId, INTAKE_ACCEPTED_GL: ledgerBatch.id,
+              env: { ...process.env, INTAKE_FIXTURE_ORIGIN: browser.origin, PLAN_FIXTURE_ORIGIN: planBrowser.origin, INTAKE_FIXTURE_ID: engagementId, INTAKE_CLIENT: clientId, INTAKE_ACCEPTED_GL: ledgerBatch.id,
                 INTAKE_ACCEPTED_TB: sourceId, INTAKE_MAPPING_TARGET: second, INTAKE_MAPPING_ID: mappingId, INTAKE_COMPLETE_GL: imported }, stdio: 'inherit',
             });
             child.once('error', reject);
             child.once('exit', code => code === 0 ? done() : reject(new Error('Intake browser verification failed')));
           });
-        } finally { await browser.application.close(); }
+        } finally { await Promise.all([browser.application.close(), planBrowser.application.close()]); }
         assert.equal(await db.periodDataset.count(), 6);
         assert.equal(await validatePendingPeriods(), 1);
       }

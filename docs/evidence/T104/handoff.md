@@ -53,3 +53,7 @@ The [C11 action evidence](../C11/handoff.md) covers migration 035, scoped comman
 ## 2026-12-15 · Linked reversal
 
 [Migration 036 and reversal evidence](../C11/handoff.md) covers opposite draft lines, duplicate requests, independent posting, scoped receipt recovery, retained snapshots and both Angular builds. The T103 and T104 recipes passed separately. No operational or management decision acceptance is claimed.
+
+## 2026-12-15 · Version-bound adjusted snapshot
+
+[Adjustment plan evidence](../C11/handoff.md) records migration 037, identical .NET and TypeScript calculation hashes for 45 synthetic inputs, PostgreSQL refusal paths, concurrent command replay and the independent source reflection prerequisite. The raw source-only calculation remains unchanged after applying the journal to a separate plan. Downstream reassessment, client management decisions and financial package use remain open.

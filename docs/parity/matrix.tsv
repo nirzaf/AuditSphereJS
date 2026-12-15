@@ -11,12 +11,12 @@ HTTP	api/setup/session	GET	/api/setup/session		No literal handler found	Unverifi
 HTTP	api/ui/acceptance	GET	/api/ui/acceptance/scoring/{bank}	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/acceptance-scoring-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
 HTTP	api/ui/acceptance	POST	/api/ui/acceptance/scoring/{bank}/revisions	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/acceptance-scoring-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
 HTTP	api/ui/acceptance	POST	/api/ui/acceptance/scoring/revisions/{id}/decision	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/acceptance-scoring-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
-HTTP	api/ui/accounting	GET	/api/ui/accounting/adjustment-plans		No literal handler found	Unverified
-HTTP	api/ui/accounting	GET	/api/ui/accounting/adjustment-plans/{id}		No literal handler found	Unverified
-HTTP	api/ui/accounting	POST	/api/ui/accounting/adjustment-plans/{id}/finalization		No literal handler found	Unverified
-HTTP	api/ui/accounting	POST	/api/ui/accounting/adjustment-plans/{id}/finalization/preview		No literal handler found	Unverified
-HTTP	api/ui/accounting	GET	/api/ui/accounting/adjustment-plans/{id}/finalization/receipts/{requestId}		No literal handler found	Unverified
-HTTP	api/ui/accounting	GET	/api/ui/accounting/adjustment-plans/{id}/history		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/adjustment-plans	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C11/handoff.md
+HTTP	api/ui/accounting	GET	/api/ui/accounting/adjustment-plans/{id}	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C11/handoff.md
+HTTP	api/ui/accounting	POST	/api/ui/accounting/adjustment-plans/{id}/finalization	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C11/handoff.md
+HTTP	api/ui/accounting	POST	/api/ui/accounting/adjustment-plans/{id}/finalization/preview	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C11/handoff.md
+HTTP	api/ui/accounting	GET	/api/ui/accounting/adjustment-plans/{id}/finalization/receipts/{requestId}	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C11/handoff.md
+HTTP	api/ui/accounting	GET	/api/ui/accounting/adjustment-plans/{id}/history	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C11/handoff.md
 HTTP	api/ui/accounting	GET	/api/ui/accounting/clients		No literal handler found	Unverified
 HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/account-roles		No literal handler found	Unverified
 HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/account-roles		No literal handler found	Unverified
@@ -389,10 +389,10 @@ HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes/{scopeId}/journals		
 HTTP	api/ui/consolidation	GET	/api/ui/consolidation/scopes/{scopeId}/ownership-interests		No literal handler found	Unverified
 HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes/{scopeId}/ownership-interests		No literal handler found	Unverified
 HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes/{scopeId}/run		No literal handler found	Unverified
-HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/adjustment-plans		No literal handler found	Unverified
-HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/adjustment-plans		No literal handler found	Unverified
-HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/adjustment-plans/preview		No literal handler found	Unverified
-HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/adjustment-plans/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/adjustment-plans	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C11/handoff.md
+HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/adjustment-plans	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C11/handoff.md
+HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/adjustment-plans/preview	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C11/handoff.md
+HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/adjustment-plans/receipts/{requestId}	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C11/handoff.md
 HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/currency-review		No literal handler found	Unverified
 HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/draft-mapping	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
 HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/journal-drafts	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C11/handoff.md
@@ -923,10 +923,10 @@ Angular	Mappings	GET	app/accounting/mappings	apps/ui/src/app/app.routes.ts	Revie
 Angular	Journal management evidence	GET	app/accounting/journals/:id/management	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Adjustment journal	GET	app/accounting/journals/:id	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Queue, retained creation and submission - docs/evidence/C11/handoff.md
 Angular	Adjustment journals	GET	app/accounting/journals	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Queue, retained creation and submission - docs/evidence/C11/handoff.md
-Angular	Prepare adjustment plan	GET	app/accounting/sources/:id/adjustment-plan	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Finalize adjustment plan	GET	app/accounting/adjustment-plans/:id/finalize	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Adjustment plan eligibility	GET	app/accounting/adjustment-plans/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Adjustment plan review	GET	app/accounting/adjustment-plans	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Prepare adjustment plan	GET	app/accounting/sources/:id/adjustment-plan	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Selection, recovery and retained calculation - docs/evidence/C11/handoff.md
+Angular	Finalize adjustment plan	GET	app/accounting/adjustment-plans/:id/finalize	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Selection, recovery and retained calculation - docs/evidence/C11/handoff.md
+Angular	Adjustment plan eligibility	GET	app/accounting/adjustment-plans/:id	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Selection, recovery and retained calculation - docs/evidence/C11/handoff.md
+Angular	Adjustment plan review	GET	app/accounting/adjustment-plans	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Selection, recovery and retained calculation - docs/evidence/C11/handoff.md
 Angular	Audit differences	GET	app/accounting/differences	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	PBC requests	GET	app/engagements/:id/pbc	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Engagement completion	GET	app/engagements/:id/completion	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
