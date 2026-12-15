@@ -14,8 +14,8 @@ import { latestQuotation, QUOTATION_APPROVED, requiredApprovalsStand, storedRequ
  * CommercialWorkspaceQuery.ProposalAsync): POST /api/ui/opportunities/{id}/proposals, GET /api/ui/proposals/{id} and
  * POST /api/ui/proposals/{id}/review. Every revision is a new row; the previous one is superseded and kept.
  *
- * Proposal dispatch, client responses and commercial documents arrive with their own port, so a workspace here always
- * reports no dispatch, no response and an unrendered quotation artifact, and the dispatch preview never allows queueing.
+ * Proposal dispatch and client responses arrive with their own port, so a workspace here always reports no dispatch and
+ * no response, and the dispatch preview never allows queueing. The rendered quotation artifact is read as the source reads it.
  */
 type Client = Prisma.TransactionClient | typeof db;
 
@@ -323,17 +323,24 @@ async function dispatchPreview(client: Prisma.TransactionClient, actor: StaffSes
   const expired = !!quotation?.validUntil && quotation.validUntil < now;
   const quotationStatus = !quotation ? 'MISSING' : quotation.status !== QUOTATION_APPROVED ? 'NOT_APPROVED' : expired ? 'EXPIRED'
     : !stands ? 'APPROVAL_REVOKED' : quotation.validUntil === null ? 'NO_EXPIRY' : 'CURRENT';
-  // No rendered commercial document exists until the commercial documents port, so nothing can be queued yet.
-  const artifactStatus = 'NOT_GENERATED';
+  const document = await client.commercialDocument.findFirst({
+    where: { firmId: actor.firmId, proposalId: proposal.id, kind: 'QUOTATION' }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    select: { quotationVersionId: true, bytes: true, sha256Hex: true },
+  });
+  const artifactStatus = !document ? 'NOT_GENERATED' : !quotation || document.quotationVersionId !== quotation.id ? 'STALE_QUOTATION'
+    : document.bytes.length === 0 || document.sha256Hex.toLowerCase() !== createHash('sha256').update(document.bytes).digest('hex') ? 'INVALID_DIGEST'
+      : 'CURRENT';
   const blockers: string[] = [];
   if (status! !== 'RESOLVED') blockers.push(message! ?? 'A current commercial recipient is required.');
   if (['MISSING', 'NOT_APPROVED', 'EXPIRED', 'APPROVAL_REVOKED'].includes(quotationStatus))
     blockers.push(`The quotation state is ${quotationStatus.toLowerCase().replaceAll('_', ' ')}.`);
-  blockers.push(`The rendered quotation state is ${artifactStatus.toLowerCase().replaceAll('_', ' ')}.`);
+  if (artifactStatus !== 'CURRENT') blockers.push(`The rendered quotation state is ${artifactStatus.toLowerCase().replaceAll('_', ' ')}.`);
   if (proposal.status !== PROPOSAL_INTERNAL_REVIEW) blockers.push('The proposal must pass independent internal review before dispatch.');
   return {
     purpose: 'COMMERCIAL', resolutionStatus: status!, recipientName: name!, recipientEmail: email!, authorityBasis: basis!, resolvedAsOf: day(now),
-    quotationStatus, quotationValidUntil: quotation?.validUntil?.toISOString() ?? null, artifactStatus, offerSha256: null, canQueue: false,
+    quotationStatus, quotationValidUntil: quotation?.validUntil?.toISOString() ?? null, artifactStatus, offerSha256: artifactStatus === 'CURRENT' ? document!.sha256Hex : null,
+    // Proposal dispatch is not ported yet, so a preview never offers to queue one.
+    canQueue: false,
     message: blockers.length === 0 ? 'Preview only. The server rechecks recipient, quotation and artifact before dispatch.' : blockers.join(' '),
   };
 }

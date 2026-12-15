@@ -1,0 +1,134 @@
+import { crc32, deflateRawSync } from 'node:zlib';
+
+/**
+ * A minimal WordprocessingML (.docx) writer for the source's data-driven commercial documents (source
+ * CommercialDocumentRenderer, built on the Open XML SDK). A document is one package with three parts: the
+ * content types, the package relationship and word/document.xml, which is what WordprocessingDocument.Create
+ * with one main part produces. Elements are written in schema order, and table grids and full page margins are
+ * included so the package validates; the source omits both and Word tolerates that.
+ *
+ * The package is deterministic: the same model always gives the same bytes (fixed entry times), so a stored
+ * document's SHA-256 identifies its content.
+ */
+
+export const DOCX_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+export type DocxRun = { text: string; bold?: boolean; size?: number; color?: string | null };
+export type DocxParagraph = {
+  kind: 'paragraph'; runs: DocxRun[]; spaceBefore?: number; spaceAfter?: number; align?: 'left' | 'right';
+  bottomBorder?: { color: string; size: number; space: number };
+};
+export type DocxTableBorder = { color: string; size: number };
+export type DocxTable = {
+  kind: 'table'; header: string[]; rows: string[][]; rightAligned: number[]; headerFill: string;
+  borders: { top: DocxTableBorder; bottom: DocxTableBorder; insideHorizontal: DocxTableBorder };
+  cellSize: number;
+};
+export type DocxBlock = DocxParagraph | DocxTable;
+
+const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+
+/** XML 1.0 forbids most control characters; one in stored text becomes U+FFFD instead of a corrupt document. */
+const INVALID_XML = /[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+export const xmlText = (value: string) => value.replace(INVALID_XML, '�')
+  .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+
+const hex = (value: string) => {
+  if (!/^[0-9A-F]{6}$/.test(value)) throw new Error('A document colour must be six upper-case hex digits.');
+  return value;
+};
+
+function run(r: DocxRun) {
+  const props = [
+    '<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>',
+    r.bold ? '<w:b/>' : '',
+    r.color ? `<w:color w:val="${hex(r.color)}"/>` : '',
+    `<w:sz w:val="${r.size ?? 20}"/>`,
+  ].join('');
+  return `<w:r><w:rPr>${props}</w:rPr><w:t xml:space="preserve">${xmlText(r.text)}</w:t></w:r>`;
+}
+
+function paragraph(p: DocxParagraph) {
+  const border = p.bottomBorder
+    ? `<w:pBdr><w:bottom w:val="single" w:sz="${p.bottomBorder.size}" w:space="${p.bottomBorder.space}" w:color="${hex(p.bottomBorder.color)}"/></w:pBdr>`
+    : '';
+  const spacing = `<w:spacing w:before="${p.spaceBefore ?? 0}" w:after="${p.spaceAfter ?? 0}"/>`;
+  const jc = p.align ? `<w:jc w:val="${p.align}"/>` : '';
+  return `<w:p><w:pPr>${border}${spacing}${jc}</w:pPr>${p.runs.map(run).join('')}</w:p>`;
+}
+
+function table(t: DocxTable) {
+  const columns = t.header.length;
+  if (columns === 0 || t.rows.some(row => row.length !== columns)) throw new Error('Every table row needs one cell per column.');
+  const border = (name: string, b: DocxTableBorder) => `<w:${name} w:val="single" w:sz="${b.size}" w:space="0" w:color="${hex(b.color)}"/>`;
+  const width = Math.floor(9638 / columns);
+  const row = (cells: string[], header: boolean) => `<w:tr>${cells.map((text, i) => {
+    const shading = header ? `<w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="${hex(t.headerFill)}"/></w:tcPr>` : '';
+    return `<w:tc>${shading}${paragraph({
+      kind: 'paragraph', spaceBefore: 40, spaceAfter: 40, align: t.rightAligned.includes(i) ? 'right' : 'left',
+      runs: [{ text, bold: header, size: t.cellSize, color: header ? 'FFFFFF' : null }],
+    })}</w:tc>`;
+  }).join('')}</w:tr>`;
+  return `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${border('top', t.borders.top)}${border('bottom', t.borders.bottom)}` +
+    `${border('insideH', t.borders.insideHorizontal)}</w:tblBorders></w:tblPr>` +
+    `<w:tblGrid>${`<w:gridCol w:w="${width}"/>`.repeat(columns)}</w:tblGrid>` +
+    `${row(t.header, true)}${t.rows.map(r => row(r, false)).join('')}</w:tbl>`;
+}
+
+/** word/document.xml for an A4 page with 2 cm margins, as the source sets them. */
+export function documentXml(blocks: DocxBlock[]) {
+  const body = blocks.map(b => (b.kind === 'table' ? table(b) : paragraph(b))).join('');
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="${W}"><w:body>${body}` +
+    '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>' +
+    '</w:body></w:document>';
+}
+
+const CONTENT_TYPES = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+  '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+  '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+  '<Default Extension="xml" ContentType="application/xml"/>' +
+  '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
+  '</Types>';
+const PACKAGE_RELS = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+  '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+  '<Relationship Id="R1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>' +
+  '</Relationships>';
+
+/** A deflated ZIP archive with fixed entry times (1980-01-01 00:00), so equal content gives equal bytes. */
+export function zip(entries: { name: string; data: Uint8Array }[]): Uint8Array {
+  const locals: Buffer[] = [], centrals: Buffer[] = [];
+  let offset = 0;
+  for (const entry of entries) {
+    const name = Buffer.from(entry.name, 'utf8');
+    const compressed = deflateRawSync(entry.data);
+    const crc = crc32(entry.data) >>> 0;
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(0x0800, 6); local.writeUInt16LE(8, 8);
+    local.writeUInt16LE(0, 10); local.writeUInt16LE(0x21, 12); local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(compressed.length, 18); local.writeUInt32LE(entry.data.length, 22); local.writeUInt16LE(name.length, 26); local.writeUInt16LE(0, 28);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6); central.writeUInt16LE(0x0800, 8);
+    central.writeUInt16LE(8, 10); central.writeUInt16LE(0, 12); central.writeUInt16LE(0x21, 14); central.writeUInt32LE(crc, 16);
+    central.writeUInt32LE(compressed.length, 20); central.writeUInt32LE(entry.data.length, 24); central.writeUInt16LE(name.length, 28);
+    central.writeUInt16LE(0, 30); central.writeUInt16LE(0, 32); central.writeUInt16LE(0, 34); central.writeUInt16LE(0, 36);
+    central.writeUInt32LE(0, 38); central.writeUInt32LE(offset, 42);
+    locals.push(local, name, compressed);
+    centrals.push(central, name);
+    offset += local.length + name.length + compressed.length;
+  }
+  const directory = Buffer.concat(centrals);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(0, 4); end.writeUInt16LE(0, 6);
+  end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(directory.length, 12); end.writeUInt32LE(offset, 16); end.writeUInt16LE(0, 20);
+  return new Uint8Array(Buffer.concat([...locals, directory, end]));
+}
+
+export function renderDocx(blocks: DocxBlock[]): Uint8Array {
+  const utf8 = (text: string) => new Uint8Array(Buffer.from(text, 'utf8'));
+  return zip([
+    { name: '[Content_Types].xml', data: utf8(CONTENT_TYPES) },
+    { name: '_rels/.rels', data: utf8(PACKAGE_RELS) },
+    { name: 'word/document.xml', data: utf8(documentXml(blocks)) },
+  ]);
+}

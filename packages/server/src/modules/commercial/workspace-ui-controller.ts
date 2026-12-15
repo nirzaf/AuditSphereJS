@@ -17,6 +17,7 @@ import {
 import { createOpportunity, leadWorkspace } from './opportunities-ui.js';
 import { proposalWorkspace, reviewProposal, reviseProposal } from './proposals-ui.js';
 import { approveQuotation, previewQuotation, quotationWorkspace, revokeQuotationApproval, saveQuotation, submitQuotation } from './quotations-ui.js';
+import { documentsWorkspace, generateBriefQuotation } from './commercial-documents-ui.js';
 import { clientAcceptanceWorkspace, recordClientAcceptanceDecision, recordClientAcceptanceAnswer, recordClientAcceptanceReview, requestClientAcceptanceReview, startClientAcceptanceContinuance } from './client-acceptance-ui.js';
 import { acceptanceScoringWorkspace, createScoringRevision, decideScoringRevision } from './acceptance-scoring-ui.js';
 import { approvePricingPolicy, pricingPolicyWorkspace, savePricingPolicy, submitPricingPolicy } from './pricing-policy-ui.js';
@@ -333,6 +334,21 @@ export class WorkspaceUiController {
   async saveQuotation(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
     reply.header('cache-control', 'no-store');
     return saveQuotation(request.staffActor!, guid(id), body);
+  }
+
+  @Get('proposals/:id/documents')
+  async documents(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await documentsWorkspace(request.staffActor!, guid(id));
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
+  }
+
+  @Post('proposals/:id/documents/quotation')
+  @HttpCode(200)
+  async generateQuotationDocument(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return generateBriefQuotation(request.staffActor!, guid(id), body);
   }
 
   @Post('quotations/:id/submit')

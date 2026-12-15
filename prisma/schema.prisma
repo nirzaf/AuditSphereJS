@@ -282,6 +282,7 @@ model User {
   opportunityProposalsPrepared OpportunityProposal[]              @relation("OpportunityProposalPreparer")
   opportunityProposalsReviewed OpportunityProposal[]              @relation("OpportunityProposalReviewer")
   quotationVersionsAuthored    QuotationVersion[]                 @relation("QuotationVersionAuthor")
+  commercialDocumentsAuthored  CommercialDocument[]               @relation("CommercialDocumentAuthor")
   quotationApprovals           QuotationApproval[]                @relation("QuotationApprovalActor")
   quotationApprovalRevocations QuotationApprovalRevocation[]      @relation("QuotationApprovalRevoker")
 
@@ -2414,6 +2415,7 @@ model OpportunityProposal {
   preparedBy        User?                 @relation("OpportunityProposalPreparer", fields: [preparedByUserId], references: [id], onDelete: Restrict, map: "OpportunityProposal_preparedBy_fkey")
   approvedBy        User?                 @relation("OpportunityProposalReviewer", fields: [approvedByUserId], references: [id], onDelete: Restrict, map: "OpportunityProposal_approvedBy_fkey")
   quotationVersions QuotationVersion[]
+  documents         CommercialDocument[]
 
   @@unique([firmId, id], map: "OpportunityProposal_firmId_id_key")
   @@unique([firmId, opportunityId, revision], map: "OpportunityProposal_revision_key")
@@ -2447,6 +2449,7 @@ model QuotationVersion {
   proposal             OpportunityProposal @relation(fields: [firmId, proposalId], references: [firmId, id], onDelete: Restrict, map: "QuotationVersion_proposal_fkey")
   createdBy            User                @relation("QuotationVersionAuthor", fields: [createdByUserId], references: [id], onDelete: Restrict, map: "QuotationVersion_createdBy_fkey")
   approvals            QuotationApproval[]
+  documents            CommercialDocument[]
 
   @@unique([firmId, id], map: "QuotationVersion_firmId_id_key")
   @@unique([firmId, proposalId, revision], map: "QuotationVersion_revision_key")
@@ -2483,4 +2486,27 @@ model QuotationApprovalRevocation {
   revokedBy           User              @relation("QuotationApprovalRevoker", fields: [revokedByUserId], references: [id], onDelete: Restrict, map: "QuotationApprovalRevocation_revokedBy_fkey")
 
   @@unique([firmId, quotationApprovalId], map: "QuotationApprovalRevocation_approval_key")
+}
+
+/// Source CommercialDocument: an immutable generated Word document keyed to the exact quotation version it renders.
+model CommercialDocument {
+  id                 String               @id @db.Uuid
+  firmId             String               @db.Uuid
+  proposalId         String?              @db.Uuid
+  quotationVersionId String?              @db.Uuid
+  kind               String               @db.VarChar(30)
+  templateVersion    String               @db.VarChar(100)
+  profileVersion     BigInt
+  fileName           String               @db.VarChar(255)
+  contentType        String               @db.VarChar(200)
+  bytes              Bytes
+  sha256Hex          String               @db.Char(64)
+  createdByUserId    String               @db.Uuid
+  createdAt          DateTime             @db.Timestamptz(6)
+  proposal           OpportunityProposal? @relation(fields: [firmId, proposalId], references: [firmId, id], onDelete: Restrict, map: "CommercialDocument_proposal_fkey")
+  quotationVersion   QuotationVersion?    @relation(fields: [firmId, quotationVersionId], references: [firmId, id], onDelete: Restrict, map: "CommercialDocument_quotationVersion_fkey")
+  createdBy          User                 @relation("CommercialDocumentAuthor", fields: [createdByUserId], references: [id], onDelete: Restrict, map: "CommercialDocument_createdBy_fkey")
+
+  @@unique([firmId, id], map: "CommercialDocument_firmId_id_key")
+  @@index([firmId, proposalId, kind, createdAt], map: "CommercialDocument_proposal_idx")
 }

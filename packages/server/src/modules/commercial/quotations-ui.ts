@@ -108,7 +108,7 @@ function storedLines(result: QuotationPricingResult, request: QuotationRequest) 
   }));
 }
 type StoredLine = ReturnType<typeof storedLines>[number];
-function readLines(value: Prisma.JsonValue): StoredLine[] {
+export function readLines(value: Prisma.JsonValue): StoredLine[] {
   if (!Array.isArray(value)) throw new Error('Stored quotation lines are unreadable.');
   return value.map(item => {
     const row = item as Record<string, unknown> | null;
