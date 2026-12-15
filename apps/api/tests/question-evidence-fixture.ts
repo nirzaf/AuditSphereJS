@@ -23,12 +23,13 @@ function syntheticPdf(label: string) {
 }
 
 export function questionUpload(origin: string, client: string, cookie: string, token: string) {
-  return async (code: string, revision = '0', requestId: string = randomUUID(), bytes = syntheticPdf(code)) => {
+  return async (code: string, revision = '0', requestId: string = randomUUID(), bytes: Buffer = syntheticPdf(code),
+    filename = 'check.pdf', mediaType = 'application/pdf') => {
     const form = new FormData();
     form.set('requestId', requestId);
     form.set('generation', '1');
     form.set('evidenceRevision', revision);
-    form.set('file', new Blob([new Uint8Array(bytes)], { type: 'application/pdf' }), 'check.pdf');
+    form.set('file', new Blob([new Uint8Array(bytes)], { type: mediaType }), filename);
     return fetch(`${origin}/api/ui/clients/${client}/acceptance/answers/${code}/evidence`, {
       method: 'POST', body: form, headers: { cookie, 'x-xsrf-token': token },
     });

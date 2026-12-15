@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeChecklist } from './checklist';
+import { decodeChecklist, supportedEvidence } from './checklist';
 const context = {
   clientId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
   generation: '9007199254740993',
@@ -133,5 +133,22 @@ describe('Assessment context bounds', () => {
     expect(() =>
       decodeChecklist({ ...context, currentDecision: 'AutomaticallyAccepted' }),
     ).toThrow();
+  });
+});
+
+describe('Question evidence selection', () => {
+  it.each([
+    ['certificate.pdf', 'application/pdf'], ['registry.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+    ['entry.JPG', 'image/jpeg'], ['scan.jpeg', 'image/jpeg'], ['image.png', 'image/png'], ['image.png', ''],
+  ])('accepts %s for server verification', (name, type) => {
+    expect(supportedEvidence(new File(['fixture'], name, { type }))).toBe(true);
+  });
+  it('rejects unsupported types, misleading names, empty files, and files above 10 MiB', () => {
+    for (const name of ['old.doc', 'macro.docm', 'vector.svg', 'data.zip', 'pdf', 'image.jpg.exe'])
+      expect(supportedEvidence(new File(['fixture'], name))).toBe(false);
+    expect(supportedEvidence(new File(['test'], 'file.pdf', { type: 'image/png' }))).toBe(false);
+    expect(supportedEvidence(new File([], 'file.pdf'))).toBe(false);
+    expect(supportedEvidence(new File([new Uint8Array(10 * 1024 * 1024)], 'file.png'))).toBe(true);
+    expect(supportedEvidence(new File([new Uint8Array(10 * 1024 * 1024 + 1)], 'file.png'))).toBe(false);
   });
 });

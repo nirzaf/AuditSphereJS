@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'bun:test';
 import { acceptanceQuestionBanks, acceptanceTemplates } from '../src/modules/commercial/acceptance-questions.js';
 import {
@@ -174,5 +176,48 @@ describe('client acceptance rules', () => {
     expect(parsed?.questions[0]?.yes.toString()).toBe('2.250000');
     expect(showDecimal(Decimal6.from('-2.500000'))).toBe('-2.5');
     expect(showDecimal(Decimal6.from('7'))).toBe('7');
+  });
+});
+
+describe('2026-12-15 workbook policy and independent approval gates', () => {
+  it('matches every question ID, exact prompt and three selected columns on tabs 71 and 72', () => {
+    // SHA-256 over JSON.stringify([C, D, F, G]) per ID from the read-only policy workbook.
+    const expected: Record<string, string> = JSON.parse(readFileSync(new URL('./acceptance-workbook.json', import.meta.url), 'utf8'));
+    expect(ce).toHaveLength(62);
+    expect(rv).toHaveLength(32);
+    expect([...ce, ...rv].map(q => q.code).sort()).toEqual(Object.keys(expected).sort());
+    for (const q of [...ce, ...rv]) {
+      const fields = [q.prompt, q.questionRequirement === 'PENDING_DECISION' ? 'Pending decision' : 'Required',
+        { NONE: 'No attachment needed', OPTIONAL: 'Attachment optional', REQUIRED: 'Attachment required' }[q.attachmentRequirement],
+        { MANDATORY_FAVORABLE_RED: 'Mandatory favorable answer (Red)',
+          OPTIONAL_NO_IMPACT: 'Optional favorable answer (No impact)',
+          PARTNER_REVIEW_IF_UNFAVORABLE_AMBER: 'Partner review if unfavorable (Amber)' }[q.answerRiskTreatment]];
+      expect(createHash('sha256').update(JSON.stringify(fields)).digest('hex'), q.code).toBe(expected[q.code]);
+      expect(q.requiresEvidence).toBe(q.attachmentRequirement === 'REQUIRED');
+    }
+  });
+
+  it('keeps the approved score separate from polarity, specialist clearance and missing evidence', () => {
+    const outcome = (code: string, value: string) => {
+      const responses = favourable(ce).map(a => a.code === code ? answer(code, value) : a);
+      const checks = ce.map(q => ({ area: q.category, status: 'CLEARED', evidenceReference: 'Synthetic', clearedAt: later }));
+      const blockers = evaluate(ce, answerMap(responses), checks, attached);
+      expect(blockers).toEqual([]);
+      return summarize(ce, items(ce, responses), blockers, rules(ce), 'approved-fixture');
+    };
+    expect(outcome('CE-001', 'No').status).toBe('RED');
+    expect(outcome('CE-001', 'Yes').status).toBe('GREEN');
+    expect(outcome('CE-071', 'Yes').status).toBe('RED');
+    expect(outcome('CE-071', 'No').status).toBe('GREEN');
+    expect(outcome('CE-005', 'No').status).toBe('AMBER');
+    expect(outcome('CE-005', 'Yes').status).toBe('GREEN');
+    expect(outcome('CE-093', 'No').status).toBe('GREEN');
+    expect(outcome('CE-093', 'Yes').score?.toFixed()).toBe(outcome('CE-093', 'No').score?.toFixed());
+    const deferred = items(ce, favourable(ce)).map(item => ({ ...item,
+      attachment: item.question.code === 'CE-001' ? { ...attachment, action: 'SKIPPED', skipReason: 'Later' }
+        : item.question.requiresEvidence ? attachment : null }));
+    const result = summarize(ce, deferred, [], rules(ce), 'approved-fixture');
+    expect(result.missingEvidence).toEqual(['CE-001']);
+    expect(result.status).toEqual('AMBER');
   });
 });

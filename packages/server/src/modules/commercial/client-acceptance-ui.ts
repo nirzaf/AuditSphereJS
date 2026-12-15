@@ -33,7 +33,7 @@ const MAX_COUNTER = 9223372036854775807n;
 export type AcceptanceChecklist = {
   clientId: string; generation: bigint; path: AcceptancePath; priorDecision: Decision | null; currentDecision: Decision | null;
   questions: readonly AcceptanceQuestion[]; items: ChecklistItem[]; clearances: Clearance[]; blockers: AcceptanceBlocker[];
-  evaluation: EvaluationSummary; ready: boolean;
+  evaluation: EvaluationSummary; ready: boolean; responsesFinalized: boolean;
 };
 export type ApprovedScoringRules = { rules: ScoringRuleDocument; version: string; revisionId: string };
 
@@ -57,13 +57,19 @@ async function activeStaff(client: Client, userId: string) {
 const lockClient = (tx: Prisma.TransactionClient, actor: StaffSessionActor, clientId: string) =>
   tx.$queryRaw<{ inputGeneration: bigint }[]>`SELECT "inputGeneration" FROM "Client" WHERE id = ${clientId}::uuid AND "firmId" = ${actor.firmId}::uuid FOR UPDATE`;
 
-/** The latest approved firm rule revision for one bank and template version, or null (source LoadApprovedAsync). */
-export async function approvedScoringRules(client: Client, firmId: string, questions: readonly AcceptanceQuestion[]): Promise<ApprovedScoringRules | null> {
+/**
+ * Open evaluations use the current approved revision. Final decisions retain the approval they
+ * used, even if retired later. A decision made without an approved score stays unscored.
+ */
+export async function approvedScoringRules(client: Client, firmId: string, questions: readonly AcceptanceQuestion[],
+  retainedRevisionId?: string | null): Promise<ApprovedScoringRules | null> {
+  if (retainedRevisionId === null) return null;
   const banks = new Set(questions.map(q => `${q.bank}\u0000${q.templateVersion}`));
   if (banks.size !== 1) return null;
   const { bank, templateVersion } = questions[0]!;
   const latest = await client.acceptanceScoringRuleSetDecision.findFirst({
-    where: { firmId, revision: { bank, templateVersion } },
+    where: { firmId, revision: { bank, templateVersion },
+      ...(retainedRevisionId ? { revisionId: retainedRevisionId, decision: 'APPROVE' } : {}) },
     orderBy: [{ decidedAt: 'desc' }, { id: 'desc' }],
     select: { decision: true, revision: { select: { id: true, bank: true, templateVersion: true, revision: true, rulesJson: true, rulesSha256: true } } },
   });
@@ -123,7 +129,7 @@ export async function loadChecklist(client: Client, firmId: string, clientId: st
   }) : [];
   const seen = new Set<string>();
   const clearances = stored.filter(c => { const key = c.area.toUpperCase(); if (seen.has(key)) return false; seen.add(key); return true; });
-  // Select metadata only, even when a bank contains many large PDF revisions.
+  // Select metadata only, even when a bank contains many large evidence revisions.
   const evidence = await client.$queryRaw<{
     questionCode: string; id: string; revision: bigint; action: string; fileName: string | null;
     contentSha256: string | null; byteCount: number | null; skipReason: string | null; createdAt: Date;
@@ -144,9 +150,14 @@ export async function loadChecklist(client: Client, firmId: string, clientId: st
     where: { firmId, clientId, engagementId, opportunityId, generation, decision: { not: 'Pending' }, ...(serviceRoute ? { serviceRoute } : {}) },
     orderBy: { decidedAt: { sort: 'desc', nulls: 'last' } },
   });
-  const approved = await approvedScoringRules(client, firmId, questions);
+  // Answers and attachments are shared across routes within the same bank and generation.
+  // A decision on any route freezes these inputs, without conferring that route's approval.
+  const responsesFinalized = currentDecision !== null || await client.clientAcceptanceDecision.count({
+    where: { firmId, clientId, generation, path, decision: { not: 'Pending' } },
+  }) > 0;
+  const approved = await approvedScoringRules(client, firmId, questions, currentDecision?.scoringRuleSetRevisionId);
   const evaluation = summarize(questions, items, blockers, approved?.rules ?? null, approved?.version ?? null, approved?.revisionId ?? null);
-  return { clientId, generation, path, priorDecision: prior, currentDecision, questions, items, clearances, blockers, evaluation, ready: blockers.length === 0 };
+  return { clientId, generation, path, priorDecision: prior, currentDecision, responsesFinalized, questions, items, clearances, blockers, evaluation, ready: blockers.length === 0 };
 }
 
 async function continuanceRecorded(client: Client, pending: Decision): Promise<boolean> {
@@ -213,8 +224,8 @@ export async function checklistView(actor: StaffSessionActor, c: AcceptanceCheck
   return {
     clientId: c.clientId, generation: c.generation.toString(), path: c.path,
     currentDecision: current?.decision ?? null, priorDecision: prior?.decision ?? null, ready: c.ready,
-    canEdit: current === null && currentContinuance && editor,
-    canReview: reviewer && current === null && currentContinuance,
+    canEdit: !c.responsesFinalized && currentContinuance && editor,
+    canReview: reviewer && !c.responsesFinalized && currentContinuance,
     canDecide: partner && current === null && currentContinuance,
     canStartContinuance,
     questions: c.items.map(i => ({
@@ -266,7 +277,7 @@ function body(payload: unknown): Record<string, unknown> {
 }
 
 export type AnswerCommand = { questionCode: string; answer: string | null; evidence: string | null; state: string; reason: string | null;
-  serviceRoute: string | null; opportunityId: string | null; expectedGeneration: bigint; expectedRevision: bigint };
+  serviceRoute: string | null; opportunityId: string | null; engagementId?: string | null; expectedGeneration: bigint; expectedRevision: bigint };
 
 /**
  * Appends one answer revision (source RecordAnswerAsync) inside the caller's transaction, after the
@@ -274,8 +285,8 @@ export type AnswerCommand = { questionCode: string; answer: string | null; evide
  */
 export async function recordAnswerLocked(tx: Prisma.TransactionClient, actor: StaffSessionActor, clientId: string, command: AnswerCommand,
   generation: bigint): Promise<string> {
-  const { evidence, reason, serviceRoute, opportunityId } = command;
-  if (opportunityId === '00000000-0000-0000-0000-000000000000' || (opportunityId !== null) !== (serviceRoute !== null)) throw refuse('acceptance.invalid');
+  const { evidence, reason, serviceRoute, opportunityId, engagementId = null } = command;
+  if (opportunityId === '00000000-0000-0000-0000-000000000000' || (opportunityId && engagementId) || ((opportunityId ?? engagementId) !== null) !== (serviceRoute !== null)) throw refuse('acceptance.invalid');
   if (evidence !== null && evidence.length > 500) throw refuse('acceptance.invalid');
   if (reason !== null && reason.length > 2000) throw refuse('acceptance.invalid');
   const state = command.state.toUpperCase();
@@ -286,11 +297,13 @@ export async function recordAnswerLocked(tx: Prisma.TransactionClient, actor: St
     select: { id: true, serviceRoute: true },
   }) : null;
   if (opportunityId && !opportunity) throw refuse('scope.denied');
-  const checklist = await loadChecklist(tx, actor.firmId, clientId, null, generation, opportunity?.serviceRoute ?? null, opportunity?.id ?? null);
+  if (engagementId && !await tx.engagement.count({ where: { id: engagementId, firmId: actor.firmId, clientId, serviceRoute } }))
+    throw refuse('scope.denied');
+  const checklist = await loadChecklist(tx, actor.firmId, clientId, engagementId, generation, serviceRoute, opportunityId);
   if (checklist.path === 'CONTINUANCE' &&
-      !(await hasCurrentContinuance(tx, actor.firmId, clientId, generation, opportunity?.serviceRoute ?? null, opportunity?.id ?? null)))
+      !(await hasCurrentContinuance(tx, actor.firmId, clientId, generation, serviceRoute, opportunityId, engagementId)))
     throw refuse('gate.blocked');
-  if (checklist.currentDecision) throw refuse('protected-state.denied');
+  if (checklist.responsesFinalized) throw refuse('protected-state.denied');
   const code = command.questionCode.trim().toUpperCase();
   const item = checklist.items.find(x => x.question.code.toUpperCase() === code);
   if (!item) throw refuse('scope.denied'); // a question outside this path is not disclosed
@@ -356,7 +369,7 @@ export async function requestReviewLocked(tx: Prisma.TransactionClient, actor: S
   expectedGeneration: bigint, generation: bigint): Promise<string> {
   if (area.length < 2 || area.length > 100 || name.length < 2 || name.length > 200) throw refuse('acceptance.invalid');
   if (expectedGeneration !== generation) throw refuse('generation.stale');
-  if ((await loadChecklist(tx, actor.firmId, clientId, null, generation)).currentDecision) throw refuse('protected-state.denied');
+  if ((await loadChecklist(tx, actor.firmId, clientId, null, generation)).responsesFinalized) throw refuse('protected-state.denied');
   const open = await tx.clientAcceptanceClearance.findFirst({
     where: { firmId: actor.firmId, clientId, engagementId: null, area, status: { not: 'CLEARED' } }, orderBy: { id: 'asc' }, select: { id: true },
   });
@@ -390,7 +403,7 @@ export async function recordReviewLocked(tx: Prisma.TransactionClient, actor: St
   if (status === 'CLEARED' && evidence === null) throw refuse('acceptance.invalid');
   if (status === 'CONDITIONS' && conditions === null) throw refuse('acceptance.invalid');
   if (result.expectedGeneration !== generation) throw refuse('generation.stale');
-  if ((await loadChecklist(tx, actor.firmId, clientId, null, generation)).currentDecision) throw refuse('protected-state.denied');
+  if ((await loadChecklist(tx, actor.firmId, clientId, null, generation)).responsesFinalized) throw refuse('protected-state.denied');
   const [review] = await tx.$queryRaw<{ status: string }[]>`SELECT status FROM "ClientAcceptanceClearance" WHERE id = ${reviewId}::uuid AND "firmId" = ${actor.firmId}::uuid AND "clientId" = ${clientId}::uuid FOR UPDATE`;
   if (!review) throw refuse('scope.denied');
   if (review.status !== result.expectedStatus) throw refuse('revision.stale');

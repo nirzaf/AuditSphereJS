@@ -54,6 +54,8 @@ function suite(path) {
 }
 // A dated scenario is narrower than a full endpoint contract. Avoid turning presence into a pass.
 function evidence(path, method) {
+  if (path.startsWith('/api/ui/clients/{id}/acceptance/') && path.includes('/evidence'))
+    return 'Reviewed evidence formats and deferral - docs/evidence/C06/handoff.md';
   if (ledgerProof(path))
     return 'Partial - external v2 proof and independent review - docs/evidence/C09/handoff.md';
   if (periodEvidence(path)) return 'Partial - reporting books and scoped evidence - docs/evidence/C09/handoff.md';
@@ -85,7 +87,8 @@ for (const [method, path, area] of operations) {
 const routes = new Set([...read('apps/ui/src/app/app.routes.ts').matchAll(/\bpath:\s*'([^']*)'/g)].map(m => m[1]));
 for (const [path, title] of sourceRoutes) {
   matrix.push(['Angular', title, 'GET', path, routes.has(path) ? 'apps/ui/src/app/app.routes.ts' : '',
-    ['app/clients/:id/assessment', 'app/practice/leads/:id'].includes(path) ? 'Review scripts/parity/acceptance.visual.ts'
+    path === 'app/clients/:id/assessment' ? 'Review scripts/parity/evidence.live.ts and scripts/parity/acceptance.visual.ts'
+      : path === 'app/practice/leads/:id' ? 'Review scripts/parity/acceptance.visual.ts'
       : ['app/engagements/:id', 'app/engagements/:id/activation'].includes(path) ? 'Review scripts/parity/activation.live.ts and docs/evidence/C07/handoff.md'
       : path === 'app/clients/:id' ? 'Review scripts/parity/activation.live.ts and docs/evidence/C04/handoff.md'
       : ['app/engagements/:id/tb-intake', 'app/accounting/sources/:id/acceptance',
@@ -93,7 +96,8 @@ for (const [path, title] of sourceRoutes) {
       : routes.has(path) ? 'Review rendered workflow' : 'No literal path found',
     path === 'app/engagements/:id/activation' ? 'Live review and recovery - docs/evidence/C07/handoff.md'
       : path === 'app/engagements/:id' ? 'Readiness panel only - docs/evidence/C07/handoff.md'
-      : ['app/clients/:id/assessment', 'app/practice/leads/:id'].includes(path) ? 'Fixture screenshots - docs/evidence/C06/handoff.md'
+      : path === 'app/clients/:id/assessment' ? 'Live deferral and later attachment - docs/evidence/C06/handoff.md'
+      : path === 'app/practice/leads/:id' ? 'Fixture screenshots - docs/evidence/C06/handoff.md'
       : path === 'app/clients/:id' ? 'Offboarding review only - docs/evidence/C04/handoff.md'
       : path === 'app/accounting/gl-sources/:id/completeness' ? 'Approved review region - docs/evidence/C09/handoff.md'
       : path === 'app/engagements/:id/general-ledger' ? 'Filtered drill-down and journal screenshots - docs/evidence/C09/handoff.md'

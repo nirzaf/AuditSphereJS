@@ -862,7 +862,7 @@ export class WorkspaceUiController {
     @Res({ passthrough: true }) reply: UiReply) {
     reply.header('cache-control', 'no-store');
     const fields: Record<string, string> = Object.create(null);
-    let file: { fileName: string; bytes: Buffer } | undefined;
+    let file: { fileName: string; bytes: Buffer; mediaType: string } | undefined;
     const invalid = () => new UiError(400, 'acceptance.evidence.invalid');
     if (!request.isMultipart()) throw invalid();
     try {
@@ -874,7 +874,7 @@ export class WorkspaceUiController {
           const chunks: Buffer[] = [];
           for await (const chunk of part.file) chunks.push(Buffer.from(chunk));
           if (file || part.fieldname !== 'file' || part.file.truncated) throw invalid();
-          file = { fileName: part.filename, bytes: Buffer.concat(chunks) };
+          file = { fileName: part.filename, mediaType: part.mimetype, bytes: Buffer.concat(chunks) };
         }
       }
     } catch { throw invalid(); }
@@ -899,7 +899,7 @@ export class WorkspaceUiController {
     const file = await downloadEvidence(request.staffActor!, guid(id), guid(evidenceId));
     await staffStillSignedIn(request, request.staffActor!);
     reply.header('cache-control', 'no-store').header('x-content-type-options', 'nosniff')
-      .header('content-type', 'application/pdf').header('content-disposition', disposition(file.fileName));
+      .header('content-type', file.mediaType).header('content-disposition', disposition(file.fileName));
     return reply.send(file.content);
   }
 

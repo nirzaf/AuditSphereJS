@@ -8,12 +8,16 @@ const READABILITY_TIMEOUT_MS = 10_000;
  * away from the API event loop with a memory and time bound; an unavailable or stuck parser fails the request.
  */
 export async function isReadablePdf(bytes: Uint8Array): Promise<boolean> {
+  return inspectReadability(bytes, 'pdf');
+}
+
+export async function inspectReadability(bytes: Uint8Array, format: 'pdf' | 'jpeg' | 'png' | 'docx'): Promise<boolean> {
   if (bytes.length < 5) return false;
   const copy = new Uint8Array(bytes).buffer;
   return new Promise<boolean>((resolve, reject) => {
     let settled = false;
-    const worker = new Worker(new URL('./pdf-readability-worker.js', import.meta.url), {
-      workerData: { bytes: copy }, transferList: [copy], execArgv: [],
+    const worker = new Worker(new URL(format === 'pdf' ? './pdf-readability-worker.js' : './evidence-readability-worker.js', import.meta.url), {
+      workerData: { bytes: copy, format }, transferList: [copy], execArgv: [],
       resourceLimits: { maxOldGenerationSizeMb: 128, maxYoungGenerationSizeMb: 32, stackSizeMb: 4 },
     });
     const finish = (result: boolean | Error) => {
@@ -23,9 +27,9 @@ export async function isReadablePdf(bytes: Uint8Array): Promise<boolean> {
       void worker.terminate();
       if (result instanceof Error) reject(result); else resolve(result);
     };
-    const timeout = setTimeout(() => finish(new ServiceUnavailableException('PDF inspection exceeded its time limit.')), READABILITY_TIMEOUT_MS);
+    const timeout = setTimeout(() => finish(new ServiceUnavailableException('Document inspection exceeded its time limit.')), READABILITY_TIMEOUT_MS);
     worker.once('message', (message: { readable?: unknown }) => finish(message?.readable === true));
-    worker.once('error', () => finish(new ServiceUnavailableException('PDF inspection is unavailable.')));
-    worker.once('exit', code => finish(code === 0 ? false : new ServiceUnavailableException('PDF inspection stopped unexpectedly.')));
+    worker.once('error', () => finish(new ServiceUnavailableException('Document inspection is unavailable.')));
+    worker.once('exit', code => finish(code === 0 ? false : new ServiceUnavailableException('Document inspection stopped unexpectedly.')));
   });
 }

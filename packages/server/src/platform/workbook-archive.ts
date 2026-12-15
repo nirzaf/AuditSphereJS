@@ -1,4 +1,4 @@
-import { inflateRawSync } from 'node:zlib';
+import { crc32, inflateRawSync } from 'node:zlib';
 import { readFile } from 'node:fs/promises';
 
 const ZIP_LOCAL_SIGNATURE = 0x04034b50;
@@ -13,6 +13,7 @@ type ExpectedColumn = (typeof EXPECTED_COLUMNS)[number];
 
 type ArchiveEntry = {
   name: string;
+  crc: number;
   flags: number;
   method: number;
   compressedSize: number;
@@ -56,6 +57,7 @@ function readEntries(bytes: Buffer): ArchiveEntry[] {
     if (nameEnd > end) throw invalid('Workbook archive directory is corrupt');
     entries.push({
       name: bytes.toString('utf8', cursor + 46, nameEnd),
+      crc: bytes.readUInt32LE(cursor + 16),
       flags: bytes.readUInt16LE(cursor + 8),
       method: bytes.readUInt16LE(cursor + 10),
       compressedSize: bytes.readUInt32LE(cursor + 20),
@@ -73,6 +75,10 @@ function readEntries(bytes: Buffer): ArchiveEntry[] {
  * the directory. Only then is the workbook handed to the spreadsheet reader.
  */
 export function inspectWorkbookArchive(bytes: Buffer, onPart?: (name: string, content: Buffer) => void): void {
+  inspectOfficeArchive(bytes, 'xlsx', onPart);
+}
+
+export function inspectOfficeArchive(bytes: Buffer, kind: 'xlsx' | 'docx', onPart?: (name: string, content: Buffer) => void): void {
   const entries = readEntries(bytes);
   const names = new Set<string>();
   let total = 0;
@@ -92,6 +98,13 @@ export function inspectWorkbookArchive(bytes: Buffer, onPart?: (name: string, co
       throw invalid('Workbook archive local header is corrupt');
     }
     const dataStart = entry.localOffset + 30 + bytes.readUInt16LE(entry.localOffset + 26) + bytes.readUInt16LE(entry.localOffset + 28);
+    if (kind === 'docx') {
+      const offset = entry.localOffset;
+      const localName = bytes.toString('utf8', offset + 30, offset + 30 + bytes.readUInt16LE(offset + 26));
+      if (localName !== entry.name || bytes.readUInt16LE(offset + 6) !== entry.flags ||
+          bytes.readUInt16LE(offset + 8) !== entry.method || entry.name.includes('\0') || entry.name.includes('\ufffd'))
+        throw invalid('Inconsistent Word archive entry');
+    }
     const dataEnd = dataStart + entry.compressedSize;
     if (dataEnd > bytes.length) throw invalid('Workbook archive part data is truncated');
     const data = bytes.subarray(dataStart, dataEnd);
@@ -109,11 +122,12 @@ export function inspectWorkbookArchive(bytes: Buffer, onPart?: (name: string, co
       }
     }
     if (actual.length !== entry.uncompressedSize) throw invalid('Workbook directory does not match its content');
+    if (kind === 'docx' && crc32(actual) !== entry.crc) throw invalid('Corrupt Word archive part');
     total += actual.length;
     onPart?.(entry.name, actual);
     if (entry.name === '[Content_Types].xml') contentTypes = actual.toString('utf8');
   }
-  if (!names.has('xl/workbook.xml')) throw invalid('Workbook is missing its workbook part');
+  if (kind === 'xlsx' && !names.has('xl/workbook.xml')) throw invalid('Workbook is missing its workbook part');
   if (contentTypes && /macroEnabled/i.test(contentTypes)) throw unsupported('Macro-enabled workbooks are not supported');
 }
 

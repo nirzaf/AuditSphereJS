@@ -1,26 +1,27 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
+import { png, jpeg, docx, docxType, alteredDocument } from './question-file-fixture.js';
 import { questionUpload, prerequisiteEvidence } from './question-evidence-fixture.js';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
-test('client acceptance answers, specialist reviews and continuance follow the source rules', { timeout: 120_000 }, async () => {
-  const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_client_acceptance').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
+test('client acceptance answers, specialist reviews and continuance follow the source rules', { timeout: process.platform === 'win32' ? 480_000 : 180_000 }, async () => {
+  const container = await new PostgreSqlContainer('postgres:18.6').withStartupTimeout(process.platform === 'win32' ? 240_000 : 120_000).withDatabase('auditsphere_ui_client_acceptance').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
   try {
     const uri = container.getConnectionUri();
     const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-client-acceptance-token', AUTH_PROVIDER: 'development' };
-    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 45_000, stdio: 'pipe' });
+    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
     const { db, fixtureUser, acceptanceQuestionBanks, isCurrentUnconditionalAcceptance, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
@@ -175,12 +176,24 @@ test('client acceptance answers, specialist reviews and continuance follow the s
     const upload = questionUpload(origin, client, cookie, jar.get('XSRF-TOKEN')!);
     const defer = (reason: string, requestId: string, evidenceRevision = '0') =>
       post(`clients/${client}/acceptance/answers/CE-001/evidence/skip`, { reason, requestId, generation: '1', evidenceRevision });
+    const skipAndSave = (requestId: string, revision = '0', evidenceRevision = '0') =>
+      post(`clients/${client}/acceptance/answers/CE-001/evidence/skip`, { reason: 'Awaiting KYC', requestId,
+        generation: '1', evidenceRevision, response: { answer: 'Yes', revision, evidence: 'Registration requested' } });
+    await failure(await skipAndSave(randomUUID(), '1'), 400, 'revision.stale');
+    assert.equal(await db.acceptanceQuestionEvidence.count({ where: { clientId: client } }), 0);
+    await failure(await skipAndSave(randomUUID(), '0', '1'), 409, 'revision.stale');
+    assert.equal(question(await sheet(), 'CE-001').revision, '0');
     const key = randomUUID();
-    assert.equal((await defer('Awaiting KYC', key)).status, 204);
-    assert.equal((await defer('Awaiting KYC', key)).status, 204);
+    assert.equal((await skipAndSave(key)).status, 204);
+    assert.equal((await skipAndSave(key)).status, 204);
     await failure(await defer('Other reason', key), 409, 'idempotency.conflict');
     await failure(await defer('Awaiting KYC', randomUUID()), 409, 'revision.stale');
-    assert.match((await sheet()).blockers[0].message, /deferred/);
+    const deferred = await sheet();
+    assert.match(deferred.blockers[0].message, /deferred/);
+    assert.equal(question(deferred, 'CE-001').answer, 'Yes');
+    assert.equal(question(deferred, 'CE-001').revision, '1');
+    assert.ok(deferred.evaluation.missingEvidence.includes('CE-001'));
+    await failure(await decide(acceptBody), 400, 'gate.blocked');
     await failure(await upload('CE-001', '1', randomUUID(), Buffer.from('%PDF-fake')), 400, 'acceptance.evidence.invalid');
     const uploadId = randomUUID();
     const attached = await upload('CE-001', '1', uploadId);
@@ -195,6 +208,36 @@ test('client acceptance answers, specialist reviews and continuance follow the s
     assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()), Buffer.from(retained.content!));
     await failure(await get(`clients/${foreign}/acceptance/evidence/${id}`), 403, 'scope.denied');
     await assert.rejects(db.acceptanceQuestionEvidence.delete({ where: { id } }));
+    const resumed = await sheet();
+    assert.equal(question(resumed, 'CE-001').revision, '1');
+    assert.equal(question(resumed, 'CE-001').answer, 'Yes');
+    assert.equal(resumed.evaluation.missingEvidence.includes('CE-001'), false);
+    const sibling = (await db.client.create({ data: { firmId, name: 'Synthetic second client' } })).id;
+    await grant('ENGAGEMENT_READ', sibling);
+    await failure(await get(`clients/${sibling}/acceptance/evidence/${id}`), 403, 'scope.denied');
+    await failure(await questionUpload(origin, sibling, cookie, jar.get('XSRF-TOKEN')!)('CE-001'), 403, 'scope.denied');
+    for (const [bytes, filename, media] of [
+      [png, 'photo.jpg', 'image/jpeg'], [jpeg, 'file.png', 'image/jpeg'], [png, 'photo.png', 'application/pdf'],
+      [alteredDocument('word/vbaProject.bin', 'macro'), 'hidden.docx', docxType],
+      [alteredDocument('word/document.xml', '<invalid/>'), 'wrong.docx', docxType],
+      [docx, 'old.doc', 'application/msword'], [Buffer.from('<svg/>'), 'icon.svg', 'image/svg+xml'],
+    ] as const) await failure(await upload('CE-005', '0', randomUUID(), bytes, filename, media), 400, 'acceptance.evidence.invalid');
+    assert.equal(await db.acceptanceQuestionEvidence.count({ where: { clientId: client, questionCode: 'CE-005' } }), 0);
+    let optionalRevision = 0;
+    for (const [bytes, filename, media] of [[docx, 'certificate.docx', docxType], [jpeg, 'copy.JPEG', 'image/jpeg'],
+      [png, 'copy.png', 'image/png']] as const) {
+      const saved = await upload('CE-005', String(optionalRevision++), randomUUID(), bytes, filename, media);
+      assert.equal(saved.status, 200, await saved.clone().text());
+      const file = (await saved.json()).id;
+      const response = await get(`clients/${client}/acceptance/evidence/${file}`);
+      assert.equal(response.headers.get('content-type'), media);
+      assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+      assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes);
+      const row = await db.acceptanceQuestionEvidence.findUniqueOrThrow({ where: { id: file } });
+      assert.equal(row.contentSha256, createHash('sha256').update(bytes).digest('hex'));
+      await failure(await get(`clients/${sibling}/acceptance/evidence/${file}`), 403, 'scope.denied');
+    }
+    await failure(await upload('CE-093', '0', randomUUID(), png, 'unused.png', 'image/png'), 403, 'scope.denied');
     for (const q of acceptanceQuestionBanks.CE.filter(x => x.requiresEvidence && x.code !== 'CE-031')) {
       const reply = q.answerType === 'TEXT' ? 'Documented' : q.adverseAnswer === 'YES' ? 'No' : 'Yes';
       const revision = String(question(await sheet(), q.code).revision);
@@ -225,6 +268,8 @@ test('client acceptance answers, specialist reviews and continuance follow the s
     assert.equal(await isCurrentUnconditionalAcceptance(db, firmId, randomUUID()), false);
     const decided = await sheet();
     assert.deepEqual([decided.currentDecision, decided.canEdit, decided.canReview, decided.canDecide, decided.canStartContinuance], ['Accepted', false, false, false, true]);
+    await failure(await upload('CE-005', '3', randomUUID(), docx, 'new.docx', docxType), 400, 'protected-state.denied');
+    assert.equal((await db.clientAcceptanceDecision.findUniqueOrThrow({ where: { id: accepted } })).evaluationSnapshotDigest, made!.evaluationSnapshotDigest);
     await failure(await upload('CE-001', '2'), 400, 'protected-state.denied');
     await failure(await answer('CE-001', { answer: 'Yes', evidence: 'REG-1', generation: '1', revision: '0' }), 400, 'protected-state.denied');
     await failure(await review({ area: 'Independence', specialist: 'Sam Specialist', generation: '1' }), 400, 'protected-state.denied');
@@ -245,6 +290,85 @@ test('client acceptance answers, specialist reviews and continuance follow the s
     // Firm-wide grants show scoring authority; losing the read grant closes the workspace.
     await grant('RISK_MANAGE', null);
     assert.equal((await sheet()).canManageScoring, true);
+    // Reuse the synthetic approved scoring example from acceptance-scoring-ui.integration.ts.
+    await grant('RISK_PARTNER_CLEAR', null);
+    await grant('FIELDWORK_WRITE', sibling);
+    const rulesJson = JSON.stringify({ schemaVersion: 1,
+      questions: acceptanceQuestionBanks.CE.map(q => ({ questionCode: q.code, yes: 1, no: 0.5, notApplicable: 0, answered: 0 })),
+      bands: [{ minimum: 0, maximum: 5, status: 'RED' }, { minimum: 6, maximum: 39, status: 'AMBER' },
+        { minimum: 40, maximum: 1000, status: 'GREEN' }] });
+    const revision = await db.acceptanceScoringRuleSetRevision.create({ data: {
+      id: randomUUID(), bank: 'CE', templateVersion: '1.1', revision: 1, firmId, rulesJson,
+      rulesSha256: createHash('sha256').update(rulesJson).digest('hex'), requestId: randomUUID(),
+      createdByUserId: colleague, createdAt: new Date(),
+    } });
+    const approval = await post(`acceptance/scoring/revisions/${revision.id}/decision`, {
+      requestId: randomUUID(), decision: 'APPROVE', rationale: 'Synthetic acceptance test',
+    });
+    assert.equal(approval.status, 200, await approval.clone().text());
+    const rest = acceptanceQuestionBanks.CE.filter(q => q.code !== 'CE-001');
+    await db.clientAcceptanceResponse.createMany({ data: rest.map(q => ({
+      firmId, clientId: sibling, bank: 'CE', generation: 1n, revision: 1n, id: randomUUID(), questionCode: q.code,
+      answer: q.answerType === 'TEXT' ? 'Documented' : q.adverseAnswer === 'YES' || q.code === 'CE-093' ? 'No' : 'Yes',
+      answerState: 'ANSWERED', answeredByUserId: fixtureUser, answeredAt: new Date(),
+    })) });
+    await db.acceptanceQuestionEvidence.createMany({ data: rest.filter(q => q.requiresEvidence)
+      .map(q => prerequisiteEvidence(firmId, sibling, fixtureUser, q.code)) });
+    const path = `clients/${sibling}/acceptance`;
+    const evaluation = async () => (await (await get(path)).json()).evaluation;
+    assert.deepEqual((await evaluation()).missingEvidence, ['CE-001']);
+    assert.equal((await evaluation()).status, 'AMBER');
+    if (process.env['RUN_EVIDENCE_BROWSER'] === '1') {
+      await new Promise<void>((done, reject) => {
+        const child = spawn(process.execPath, ['scripts/run-node-test-tool.mjs', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
+          env: { ...process.env, EVIDENCE_FIXTURE_ID: sibling, EVIDENCE_FIXTURE_ORIGIN: origin }, stdio: 'inherit',
+        });
+        child.once('error', reject);
+        child.once('exit', status => status === 0 ? done() : reject(new Error('Evidence browser failed')));
+      });
+    } else {
+      assert.equal((await post(path + '/answers/CE-001/evidence/skip', { generation: '1', evidenceRevision: '0',
+        requestId: randomUUID(), reason: 'Registration pending', response: { answer: 'Yes', revision: '0' } })).status, 204);
+      assert.equal((await evaluation()).status, 'AMBER');
+      const submit = questionUpload(origin, sibling, cookie, jar.get('XSRF-TOKEN')!);
+      assert.equal((await submit('CE-001', '1', randomUUID(), docx, 'registration.docx', docxType)).status, 200);
+    }
+    const green = await evaluation();
+    assert.deepEqual([green.status, green.ruleSetVersion, green.missingEvidence], ['GREEN', 'CE:1.1:r1', []]);
+    assert.equal(green.score, 49);
+    const update = (code: string, value: string, rev = process.env['RUN_EVIDENCE_BROWSER'] === '1' ? '3' : '1') =>
+      post(path + '/answers/' + code, { generation: '1', revision: rev, answer: value });
+    assert.equal((await update('CE-005', 'No')).status, 204);
+    assert.equal((await evaluation()).status, 'AMBER');
+    assert.equal((await update('CE-071', 'Yes')).status, 204);
+    assert.equal((await evaluation()).status, 'RED');
+    await failure(await post(path + '/decision', acceptBody), 400, 'gate.blocked');
+    assert.equal(await db.clientAcceptanceDecision.count({ where: { clientId: sibling } }), 0);
+    assert.equal((await db.clientAcceptanceDecision.findUniqueOrThrow({ where: { id: accepted } })).evaluationSnapshotDigest, made!.evaluationSnapshotDigest);
+    const beforeRetirement = await evaluation();
+    const decline = await post(path + '/decision', { ...acceptBody, decision: 'Declined', rationale: 'Synthetic independence issue' });
+    assert.equal(decline.status, 204, await decline.clone().text());
+    // An opportunity has a separate approval scope but shares client-generation answers.
+    const leadId = randomUUID(), opportunityId = randomUUID();
+    await db.lead.create({ data: { id: leadId, firmId, source: 'EMAIL', legalName: 'Synthetic second client',
+      contactName: 'Test Contact', contactEmail: 'contact@example.test', status: 'QUALIFIED', createdBy: fixtureUser } });
+    await db.opportunity.create({ data: {
+      id: opportunityId, firmId, leadId, acceptanceClientId: sibling, serviceRoute: acceptBody.serviceRoute,
+      discoveryIdentitySha256: 'a'.repeat(64), entityScope: 'Synthetic second client', ownerUserId: fixtureUser,
+      periodStart: new Date('2026-01-01'), periodEnd: new Date('2026-12-31'), entityScopeConfirmedByUserId: fixtureUser,
+      entityScopeConfirmedAt: new Date(), stage: 'DISCOVERY',
+    } });
+    await failure(await post(path + '/answers/CE-001', { generation: '1', revision: '1', answer: 'No',
+      opportunityId, serviceRoute: acceptBody.serviceRoute }), 400, 'protected-state.denied');
+    const finalDecision = await db.clientAcceptanceDecision.findFirstOrThrow({ where: { clientId: sibling } });
+    assert.equal(finalDecision.scoringRuleSetRevisionId, revision.id);
+    const retire = await post(`acceptance/scoring/revisions/${revision.id}/decision`, {
+      requestId: randomUUID(), decision: 'RETIRE', rationale: 'End of synthetic rule-set exercise',
+    });
+    assert.equal(retire.status, 200, await retire.clone().text());
+    assert.deepEqual(await evaluation(), beforeRetirement);
+    assert.equal((await db.clientAcceptanceDecision.findUniqueOrThrow({ where: { id: finalDecision.id } })).evaluationSnapshotDigest,
+      finalDecision.evaluationSnapshotDigest);
     await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: 'ENGAGEMENT_READ' }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
     await failure(await get(`clients/${client}/acceptance`), 403, 'scope.denied');
   } finally {

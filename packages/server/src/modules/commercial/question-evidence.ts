@@ -1,42 +1,60 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { db } from '../../platform/db.js';
-import { isReadablePdf } from '../../platform/pdf-readability.js';
+import { inspectReadability } from '../../platform/pdf-readability.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
-import { acceptanceAuthorityFor, counter, guardedAcceptance, hasCurrentContinuance, loadChecklist } from './client-acceptance-ui.js';
+import { acceptanceAuthorityFor, counter, guardedAcceptance, hasCurrentContinuance, loadChecklist, recordAnswerLocked } from './client-acceptance-ui.js';
 
 export const MAX_QUESTION_BYTES = 10 * 1024 * 1024;
 const identity = z.guid().toLowerCase().refine(v => v !== '00000000-0000-0000-0000-000000000000');
 const command = z.object({
   requestId: identity, generation: z.string(), evidenceRevision: z.string(),
   opportunityId: identity.nullish(), engagementId: identity.nullish(), serviceRoute: z.string().trim().max(100).nullish(),
+  response: z.object({
+    revision: z.string(), answer: z.string().trim().min(1).max(2000),
+    evidence: z.string().trim().max(500).nullable().optional(),
+  }).strict().optional(),
   reason: z.string().trim().min(3).max(2000).regex(/^\P{Cc}+$/u).optional(),
 }).strict();
 const digest = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex');
 const invalid = () => new UiError(400, 'acceptance.evidence.invalid');
 const denied = () => new UiError(403, 'scope.denied');
-type Upload = { fileName: string; bytes: Buffer };
+type Upload = { fileName: string; bytes: Buffer; mediaType: string };
+const media = {
+  pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  jpeg: 'image/jpeg', png: 'image/png',
+} as const;
+
+async function verifiedType(name: string, bytes: Uint8Array, declared?: string) {
+  const ext = /^.+\.(pdf|docx|png|jpe?g)$/i.exec(name)?.[1]?.toLowerCase();
+  const format = ext === 'jpg' ? 'jpeg' : ext;
+  if (format !== 'pdf' && format !== 'docx' && format !== 'jpeg' && format !== 'png') return null;
+  const type = media[format];
+  if (declared && declared !== 'application/octet-stream' && declared.toLowerCase() !== type) return null;
+  return await inspectReadability(bytes, format) ? type : null;
+}
 
 export async function recordEvidence(actor: StaffSessionActor, clientId: string, code: string, input: unknown, file?: Upload) {
   const parsed = command.safeParse(input);
   const questionCode = code.trim().toUpperCase();
   if (!parsed.success || !/^(CE|RV)-[0-9]{3}$/.test(questionCode)) throw invalid();
   const { requestId, opportunityId = null, engagementId = null, serviceRoute = null, reason = null } = parsed.data;
+  const { response } = parsed.data;
   const expected = counter(parsed.data.evidenceRevision, 0n);
   const generation = counter(parsed.data.generation, 1n);
-  if (expected === null || generation === null || (opportunityId && engagementId) ||
+  if ((response && file) || expected === null || generation === null || (opportunityId && engagementId) ||
       ((opportunityId || engagementId) && !serviceRoute) || Boolean(file) === Boolean(reason)) throw invalid();
   const fileName = file?.fileName.trim() ?? null;
-  if (file && (!fileName || fileName.length < 5 || fileName.length > 255 || !/\.pdf$/i.test(fileName) ||
+  if (file && (!fileName || fileName.length < 5 || fileName.length > 255 ||
       /[\/\\]|\.\.|\p{Cc}/u.test(fileName) || file.bytes.length > MAX_QUESTION_BYTES)) throw invalid();
   if (!(await acceptanceAuthorityFor(actor, 'FIELDWORK_WRITE', clientId))) throw denied();
-  if (file && !(await isReadablePdf(file.bytes))) throw invalid();
+  if (file && !(await verifiedType(fileName!, file.bytes, file.mediaType))) throw invalid();
   const contentSha256 = file ? digest(file.bytes) : null;
   const action = file ? 'ATTACHED' : 'SKIPPED';
   const { firmId, userId: actorUserId } = actor;
   const requestSha256 = digest(JSON.stringify([actorUserId, clientId, questionCode, String(generation), String(expected),
-    action, fileName, contentSha256, reason, serviceRoute, opportunityId, engagementId]));
+    action, fileName, contentSha256, reason, serviceRoute, opportunityId, engagementId, ...(response ? [response] : [])]));
   return guardedAcceptance(actor, clientId, 'FIELDWORK_WRITE', async (tx, current) => {
     if (opportunityId && !(await tx.opportunity.count({ where: { id: opportunityId, firmId, acceptanceClientId: clientId,
       serviceRoute: serviceRoute!, entityScopeConfirmedByUserId: { not: null }, entityScopeConfirmedAt: { not: null } } }))) throw denied();
@@ -56,11 +74,19 @@ export async function recordEvidence(actor: StaffSessionActor, clientId: string,
     if (!file && !item.question.requiresEvidence) throw invalid();
     if (checklist.path === 'CONTINUANCE' && !(await hasCurrentContinuance(tx, firmId, clientId, generation,
       serviceRoute, opportunityId, engagementId))) throw new UiError(400, 'gate.blocked');
-    // Evidence belongs to the client generation. A different route must not bypass an existing decision.
-    if ((!file && item.attachment?.action === 'ATTACHED') || await tx.clientAcceptanceDecision.count({
-      where: { firmId, clientId, generation, path: checklist.path, decision: { not: 'Pending' } },
-    })) throw new UiError(400, 'protected-state.denied');
+    if ((!file && item.attachment?.action === 'ATTACHED') || checklist.responsesFinalized)
+      throw new UiError(400, 'protected-state.denied');
     if (BigInt(item.attachment?.revision ?? 0) !== expected) throw new UiError(409, 'revision.stale');
+    // An evaluator can save a new response and defer its document in one transaction.
+    // Check the request receipt before either revision so a lost response is safe to retry.
+    if (response) {
+      const expectedRevision = counter(response.revision, 0n);
+      if (expectedRevision === null) throw invalid();
+      await recordAnswerLocked(tx, actor, clientId, {
+        questionCode, answer: response.answer, evidence: response.evidence || null, state: 'ANSWERED',
+        reason: null, serviceRoute, opportunityId, engagementId, expectedGeneration: generation, expectedRevision,
+      }, current);
+    }
     return tx.acceptanceQuestionEvidence.create({ select: { id: true }, data: {
       id: randomUUID(), firmId, clientId, generation, bank: item.question.bank, questionCode, revision: expected + 1n,
       action, requestId, requestSha256, actorUserId, fileName, contentSha256, content: file ? new Uint8Array(file.bytes) : null,
@@ -76,6 +102,8 @@ export async function downloadEvidence(actor: StaffSessionActor, clientId: strin
     select: { fileName: true, content: true, byteCount: true, contentSha256: true },
   });
   if (!row?.content || !row.fileName || row.byteCount !== row.content.length || digest(row.content) !== row.contentSha256 ||
-      !(await isReadablePdf(row.content)) || !(await acceptanceAuthorityFor(actor, 'ENGAGEMENT_READ', clientId))) throw denied();
-  return { fileName: row.fileName, content: Buffer.from(row.content) };
+      row.content.length > MAX_QUESTION_BYTES) throw denied();
+  const mediaType = await verifiedType(row.fileName, row.content);
+  if (!mediaType || !(await acceptanceAuthorityFor(actor, 'ENGAGEMENT_READ', clientId))) throw denied();
+  return { mediaType, fileName: row.fileName, content: Buffer.from(row.content) };
 }

@@ -294,11 +294,11 @@ HTTP	api/ui/clients	POST	/api/ui/clients/{clientId}/dimension-schemas/drafts		No
 HTTP	api/ui/clients	GET	/api/ui/clients/{id}	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/clients	GET	/api/ui/clients/{id}/acceptance	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-acceptance-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
 HTTP	api/ui/clients	POST	/api/ui/clients/{id}/acceptance/answers/{code}	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-acceptance-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
-HTTP	api/ui/clients	POST	/api/ui/clients/{id}/acceptance/answers/{code}/evidence	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-acceptance-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
-HTTP	api/ui/clients	POST	/api/ui/clients/{id}/acceptance/answers/{code}/evidence/skip	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-acceptance-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
+HTTP	api/ui/clients	POST	/api/ui/clients/{id}/acceptance/answers/{code}/evidence	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-acceptance-ui.integration.ts	Reviewed evidence formats and deferral - docs/evidence/C06/handoff.md
+HTTP	api/ui/clients	POST	/api/ui/clients/{id}/acceptance/answers/{code}/evidence/skip	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-acceptance-ui.integration.ts	Reviewed evidence formats and deferral - docs/evidence/C06/handoff.md
 HTTP	api/ui/clients	POST	/api/ui/clients/{id}/acceptance/continuance	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-acceptance-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
 HTTP	api/ui/clients	POST	/api/ui/clients/{id}/acceptance/decision	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-acceptance-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
-HTTP	api/ui/clients	GET	/api/ui/clients/{id}/acceptance/evidence/{evidenceId}	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-acceptance-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
+HTTP	api/ui/clients	GET	/api/ui/clients/{id}/acceptance/evidence/{evidenceId}	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-acceptance-ui.integration.ts	Reviewed evidence formats and deferral - docs/evidence/C06/handoff.md
 HTTP	api/ui/clients	POST	/api/ui/clients/{id}/acceptance/reviews	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-acceptance-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
 HTTP	api/ui/clients	POST	/api/ui/clients/{id}/acceptance/reviews/{reviewId}	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-acceptance-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
 HTTP	api/ui/clients	GET	/api/ui/clients/{id}/annual-engagement/{sourceEngagementId}		No literal handler found	Unverified
@@ -958,7 +958,7 @@ Angular	Convert prospect	GET	app/practice/proposals/:id/client-conversion	apps/u
 Angular	Proposal	GET	app/practice/proposals/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Opportunity pipeline	GET	app/practice/pipeline	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Leads	GET	app/practice/leads	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Acceptance	GET	app/clients/:id/assessment	apps/ui/src/app/app.routes.ts	Review scripts/parity/acceptance.visual.ts	Fixture screenshots - docs/evidence/C06/handoff.md
+Angular	Acceptance	GET	app/clients/:id/assessment	apps/ui/src/app/app.routes.ts	Review scripts/parity/evidence.live.ts and scripts/parity/acceptance.visual.ts	Live deferral and later attachment - docs/evidence/C06/handoff.md
 Angular	Review activation	GET	app/engagements/:id/activation	apps/ui/src/app/app.routes.ts	Review scripts/parity/activation.live.ts and docs/evidence/C07/handoff.md	Live review and recovery - docs/evidence/C07/handoff.md
 Angular	Prepare analytical review	GET	app/engagements/:id/analysis/new	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Prepare reconciliation	GET	app/engagements/:id/reconciliation/new	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified

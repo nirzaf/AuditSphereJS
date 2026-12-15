@@ -233,3 +233,8 @@ The [CRM check](../evidence/T053/handoff.md) exercises engagement and firm grant
 
 - [Reporting book CI](https://github.com/nirzaf/AuditSphereJS/actions/runs/49534157122) passed all ten jobs, including the non-production web publisher.
 - [C09](../evidence/C09/handoff.md) adds durable external v2 proof generation, review, approval and rejection, an optional book for single-period TB submissions and the period completeness evidence page. The matrix now identifies 207 HTTP candidates. Approved review screenshots matched in both Angular builds at 390 px and 1440 px. Later work still needs native sources, historical evidence and an independent backend differential.
+
+## 2026-12-15 · Client evaluation and deferred evidence
+
+- [GL completeness CI](https://github.com/nirzaf/AuditSphereJS/actions/runs/49538755825) passed all ten jobs for `0ef9bdd`. That run predates this evaluation change.
+- [C06](../evidence/C06/handoff.md) reconciles all 94 existing questions with the two policy tabs. It adds an atomic answer and deferral, later scoped PDF, DOCX, JPEG or PNG evidence, one outcome review and a retained scoring revision for finalized decisions. RV-016 is still pending for authorized Partner resolution. The matrix retains 207 HTTP candidates across 970 rows. Production acceptance remains open.

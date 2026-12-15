@@ -171,6 +171,13 @@ export function summarize(
       reasons.push('Incomplete answers or unresolved mandatory evidence and specialist checks prevent Green progression.');
     }
   }
+  // Specialist clearance resolves the separate operational hold. It cannot remove Partner review
+  // from the questionnaire policy or reduce the severity of a Red approved score band.
+  const partner = items.filter(x => x.adverse && x.question.answerRiskTreatment === 'PARTNER_REVIEW_IF_UNFAVORABLE_AMBER');
+  if (partner.length) {
+    if (status === 'GREEN') status = 'AMBER';
+    reasons.push(`Partner review is required for unfavorable responses to ${partner.map(x => x.question.code).sort(ordinal).join(', ')}.`);
+  }
   const mandatory = items.filter(x => x.adverse && x.question.answerRiskTreatment === 'MANDATORY_FAVORABLE_RED').length;
   if (mandatory > 0) {
     status = 'RED';

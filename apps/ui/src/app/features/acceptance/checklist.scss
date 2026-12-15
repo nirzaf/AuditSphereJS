@@ -28,3 +28,49 @@ button {
 fieldset {
   min-width: 0;
 }
+
+.outcome {
+  padding: 0.75rem 1rem;
+  border-inline-start: 4px solid currentColor;
+}
+.outcome[data-status='RED'] {
+  color: var(--as-danger);
+  background: var(--as-danger-fill);
+}
+.outcome[data-status='AMBER'],
+.outstanding {
+  color: var(--as-warning-ink);
+}
+.outcome[data-status='GREEN'] {
+  color: #137333;
+}
+
+.question {
+  margin-block: 1.5rem;
+  padding-block-start: 0.5rem;
+  border-block-start: 1px solid var(--mat-sys-outline-variant);
+}
+.question label,
+.question input,
+.question select,
+.question textarea {
+  display: block;
+  margin-block: 0.5rem;
+  box-sizing: border-box;
+  max-width: 100%;
+  scroll-margin-block-start: 6rem;
+}
+.question fieldset {
+  margin-block: 1rem;
+}
+.question textarea,
+.question input {
+  width: min(100%, 36rem);
+}
+.outstanding-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0;
+  list-style: none;
+}

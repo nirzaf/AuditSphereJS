@@ -331,7 +331,9 @@ describe('Assessment Signal Forms and retained request recovery', () => {
     request.flush(null);
     await save;
     read(responseWorkspace('NOT_APPLICABLE', null, null, 'Outside this engagement scope'));
-    expect(f.nativeElement.textContent).toContain('Missing required evidence');
+    expect(f.nativeElement.textContent).toContain('Required evidence outstanding');
+    expect(f.nativeElement.querySelector('[aria-label="Return to evidence for CE-001"]')).toBeTruthy();
+    expect(f.nativeElement.textContent).toContain('Amber · Partner decision required');
     expect(f.nativeElement.textContent).toContain('CE-001');
     http.expectNone(url + '/preview');
   });

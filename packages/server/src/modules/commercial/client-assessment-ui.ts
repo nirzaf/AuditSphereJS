@@ -210,6 +210,7 @@ async function build(tx: Tx, actor: StaffSessionActor, clientId: string, request
       !(await hasCurrentContinuance(tx, actor.firmId, clientId, generation, opportunity?.serviceRoute ?? engagement?.serviceRoute ?? f.serviceRoute,
         opportunity?.id ?? null, f.engagementId)))
     throw failure('gate.blocked', 'Start the current continuance review before answering its checklist or recording a decision.');
+  if (f.kind !== 'CONTINUANCE' && f.kind !== 'DECISION' && checklist.responsesFinalized) throw failure('protected-state.denied');
   if (f.kind !== 'CONTINUANCE' && checklist.currentDecision) throw failure('protected-state.denied');
   const question = f.kind === 'ANSWER' ? checklist.items.find(x => x.question.code.toUpperCase() === f.questionCode) ?? null : null;
   let review: Prisma.ClientAcceptanceClearanceGetPayload<object> | null = null;
