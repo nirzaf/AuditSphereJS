@@ -205,6 +205,9 @@ assert.match(
   /GH_TOKEN:\s*\$\{\{ github\.token \}\}/,
   "Publisher token must be scoped to the publication job",
 );
+assert.match(section("static"), /run: bash scripts\/test-web-publisher\.sh/, "Run the offline publisher scenarios");
+assert.doesNotMatch(publish, /--clobber|gh release (delete|edit)|actions\/checkout/, "Never rewrite a release or check out code in the writer");
+assert.match(publish, /sha256sum --check SHA256SUMS[\s\S]*releases\?per_page=100[\s\S]*git\/matching-refs\/tags[\s\S]*gh release create/, "Reconcile before creating a release");
 assert.match(
   workflow,
   /^permissions:\r?\n  contents: read\s*$/m,

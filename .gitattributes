@@ -14,3 +14,6 @@ packages/contracts/openapi.json text eol=lf
 # Keep SQL text and generated query strings identical on Linux and Windows.
 prisma/sql/*.sql text eol=lf
 packages/server/src/typed-sql/generated/** text eol=lf
+
+# The offline publisher test runs under Bash on Linux and WSL.
+scripts/test-web-publisher.sh text eol=lf

@@ -48,3 +48,11 @@ A local rerun produces evidence for the working tree. Check the GitHub Actions r
 ## Parity register
 
 The static job runs `bun --bun run parity:check` through lint. This uses the checked-in source inventory and requires no source credentials. For a count mismatch, duplicate operation or invalid route, inspect the inventory against the pinned source first. For a stale matrix, run `bun scripts/parity/matrix.mjs`, review affected scenarios and commit the resulting changes with the code. The check compares literal route candidates and recorded scenario references. There is no functional coverage threshold.
+
+## Recovering a web publication after a GitHub outage
+
+On 2026-12-15 [run 49531004249](https://github.com/nirzaf/AuditSphereJS/actions/runs/49531004249) passed every verification job for `ac73e15`. The release create call returned HTTP 500. A paginated release lookup and tag lookup showed no matching release or tag. Rerunning only the failed publisher succeeded on attempt 2. The tag points to the verified SHA and the prerelease has the tarball and checksum.
+
+The publisher now checks the local checksum before any write. It checks the main tip, release receipt and existing tag before retrying creation. It waits 5, 15 and 30 seconds between observations and makes at most three creation attempts. After a successful create it only reads. A matching prerelease must have exactly two matching SHA-256 digests and the correct commit and tag. A conflicting tag, draft, unexpected file or digest mismatch stops the job. Inspect these cases manually without overwriting published bytes. A newer main tip retains the prior skip behavior. No production deployment is performed.
+
+Run `bash scripts/test-web-publisher.sh` from the repository root under Linux or WSL. It extracts the workflow shell block and exercises eleven offline cases, including a failed create, response loss, conflicting tags, failed lookups, supersession and tampering. The read-only static job runs the same test. `bun scripts/verify-ci-workflow.mjs` checks the job boundaries and release safeguards.

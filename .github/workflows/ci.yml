@@ -28,6 +28,8 @@ jobs:
       - run: bun --bun run setup:local
       - name: Verify CI permission and cache policy
         run: bun scripts/verify-ci-workflow.mjs
+      - name: Exercise publication recovery offline
+        run: bash scripts/test-web-publisher.sh
       - name: Verify dependency install denial paths
         run: bun scripts/verify-bun-install-policy.mjs
       - run: bun --bun run build:server
@@ -347,15 +349,48 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           cd release
           sha256sum --check SHA256SUMS
-          # GitHub refuses (HTTP 403) a release tag that GITHUB_TOKEN would create on a commit
-          # main has already moved past. That commit is still fully verified above; the newer
-          # commit's own run publishes the current build, as when superseded runs were cancelled.
-          tip="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
-          if [ "$tip" != "$GITHUB_SHA" ]; then
-            echo "::notice::main moved on to ${tip:0:7}; its own run publishes the current build."
-            exit 0
-          fi
           sha256sum web.tar.gz > web-SHA256SUMS
-          gh release create "build-${GITHUB_SHA}" web.tar.gz web-SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Verified web build ${GITHUB_SHA:0:7}" --notes "CI-verified static web assets. API and Microsoft 365 configuration are required for connected workflows. This development build does not represent complete product acceptance. No deployment is performed."
+          tag="build-${GITHUB_SHA}"
+          repo="repos/$GITHUB_REPOSITORY"
+          expected="$(printf '%s\tfalse\ttrue\t2\tsha256:%s\tsha256:%s' "$GITHUB_SHA" \
+            "$(cut -d' ' -f1 web-SHA256SUMS)" "$(sha256sum web-SHA256SUMS | cut -d' ' -f1)")"
+          # Recover a lost response without overwriting a draft, a different build or a partial release.
+          query=".[] | select(.tag_name == \"$tag\") | "'[.target_commitish,.draft,.prerelease,(.assets|length),(.assets[]|select(.name=="web.tar.gz")|.digest),(.assets[]|select(.name=="web-SHA256SUMS")|.digest)] | @tsv'
+          created=false
+          for delay in 0 5 15 30; do
+            sleep "$delay"
+            tip="$(gh api "$repo/commits/main" --jq .sha)" || continue
+            if [[ "$tip" != "$GITHUB_SHA" ]]; then
+              if [[ ! "$tip" =~ ^[0-9a-f]{40}$ ]]; then exit 1; fi
+              echo "::notice::main moved on to ${tip:0:7}; its own run publishes the current build."
+              exit 0
+            fi
+            receipt="$(gh api --paginate "$repo/releases?per_page=100" --jq "$query")" || continue
+            if [[ -n "$receipt" ]]; then
+              if [[ "$receipt" != "$expected" ]]; then
+                echo "::error::Release metadata or asset digests differ. Inspect the existing release before retrying."
+                exit 1
+              fi
+              target="$(gh api "$repo/git/ref/tags/$tag" --jq .object.sha)" || continue
+              [[ "$target" == "$GITHUB_SHA" ]] || { echo "::error::Unexpected release tag target."; exit 1; }
+              echo "Verified both published assets for $tag"
+              exit 0
+            fi
+            # The final pass only reconciles the outcome of prior attempts.
+            if [[ "$created" == true || "$delay" == 30 ]]; then continue; fi
+            refs="$(gh api "$repo/git/matching-refs/tags/$tag" --jq '.[].object.sha')" || continue
+            if [[ -n "$refs" && "$refs" != "$GITHUB_SHA" ]]; then
+              echo "::error::A conflicting tag exists. Refusing to publish."
+              exit 1
+            fi
+            if gh release create "$tag" web.tar.gz web-SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --prerelease --title "Verified web build ${GITHUB_SHA:0:7}" \
+              --notes "CI-verified static web assets. API and Microsoft 365 configuration are required for connected workflows. This development build does not represent complete product acceptance. No deployment is performed."; then
+              created=true
+            fi
+          done
+          echo "::error::Could not confirm publication of both assets for $tag."
+          exit 1
