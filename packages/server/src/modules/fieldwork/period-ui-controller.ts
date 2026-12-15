@@ -1,4 +1,4 @@
-import { remeasurementChoices } from './remeasurement.js';
+import { remeasurementChoices, remeasurementWorkspace, remeasurementDetail, prepareRemeasurement, approveRemeasurement } from './remeasurement.js';
 import { accountingClients, accountingClient, saveAccountingProfile } from './accounting-profile.js';
 import { currencyCatalogue, currencyDetail, createCurrencyConfiguration, addCurrencyRate, approveCurrencyConfiguration } from './currency-configuration.js';
 import { procedureWorkpaper, planningProcedures } from './procedure-workpaper.js';
@@ -98,6 +98,29 @@ export class PeriodIntakeController {
   remeasurementChoices(@Req() request: Request, @Query('engagementId') engagementId: string,
     @Query('periodId') periodId: string, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => remeasurementChoices(request.staffActor, guid(engagementId), guid(periodId)));
+  }
+
+  @Get('accounting/remeasurement')
+  remeasurementWorkspace(@Req() request: Request, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => remeasurementWorkspace(request.staffActor));
+  }
+
+  @Get('accounting/remeasurement/:id')
+  remeasurementDetail(@Req() request: Request, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => remeasurementDetail(request.staffActor, guid(id)));
+  }
+
+  @Post('accounting/remeasurement')
+  @HttpCode(200)
+  prepareRemeasurement(@Req() request: Request, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => prepareRemeasurement(request.staffActor, body));
+  }
+
+  @Post('accounting/remeasurement/:id/approve')
+  @HttpCode(200)
+  approveRemeasurement(@Req() request: Request, @Param('id') id: string, @Body() body: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => approveRemeasurement(request.staffActor, guid(id), body));
   }
 
   @Get('accounting/clients')

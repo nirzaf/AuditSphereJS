@@ -9,7 +9,7 @@ const currency = z.string().trim().regex(/^[a-zA-Z]{3}$/).toUpperCase();
 const amount = z.string().regex(/^-?\d{1,14}(\.\d{1,6})?$/);
 const digest = z.string().regex(/^[a-fA-F0-9]{64}$/).toLowerCase();
 const id = z.uuid().toLowerCase();
-const schedule = z.strictObject({
+export const remeasurementInput = z.strictObject({
   asOfDate: date, functionalCurrency: currency, policyId: id, rateSetId: id,
   items: z.array(z.strictObject({
     reference: z.string().trim().min(1).max(200), snapshotId: id, sourceLineId: id,
@@ -32,8 +32,8 @@ function stored(value: Decimal6) {
 }
 
 /** Sources must come from the scoped transaction, including only sealed lines and approved direct rates. */
-export function calculateRemeasurement(input: z.input<typeof schedule>, sources: Sources) {
-  const parsed = schedule.safeParse(input);
+export function calculateRemeasurement(input: z.input<typeof remeasurementInput>, sources: Sources) {
+  const parsed = remeasurementInput.safeParse(input);
   if (!parsed.success) throw invalid();
   const { asOfDate, functionalCurrency, policyId, rateSetId, items } = parsed.data;
   if (new Set(items.map(i => i.reference)).size !== items.length ||

@@ -251,6 +251,7 @@ model EngagementHold {
 /// Engagement is scoped to a firm and one of that firm's clients. The composite foreign
 /// key means an engagement cannot point at another firm's client.
 model Engagement {
+  fxSchedules FxSchedule[]
   planningReceipts PlanningReceipt[]
   accountingActions AccountingEvidenceAction[]
   retainedProcedures RetainedAuditProcedure[]
@@ -318,6 +319,8 @@ model Engagement {
 }
 
 model User {
+  fxSchedules FxSchedule[]
+  fxDecisions FxDecision[]
   accountingProfiles AccountingProfileRevision[]
   currencyConfigurations CurrencyConfiguration[]
   currencyObservations CurrencyObservation[]
@@ -3539,6 +3542,7 @@ model ClientOffboardingRecord {
 
 /// Reporting dates and basis belong to the audit client, independent of firm ledger periods.
 model ClientReportingPeriod {
+  fxSchedules FxSchedule[]
   analyticalReviews RetainedAnalyticalReview[] @relation("AnalyticalPeriod")
   analyticalComparisons RetainedAnalyticalReview[] @relation("AnalyticalComparison")
   retainedTasks RetainedPeriodTask[]
@@ -4919,6 +4923,8 @@ model PlanningReceipt {
 }
 
 model CurrencyConfiguration {
+  fxSets FxSchedule[] @relation("FxSet")
+  fxPolicies FxSchedule[] @relation("FxPolicy")
   id String @id @default(uuid()) @db.Uuid
   firmId String @db.Uuid
   firm Firm @relation(fields: [firmId], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -4981,4 +4987,39 @@ model AccountingProfileRevision {
   client Client @relation(fields: [firmId, clientId], references: [firmId, id], onDelete: Restrict, onUpdate: NoAction)
   @@id([firmId, clientId, revision])
   @@unique([profileId, revision])
+}
+
+model FxSchedule {
+  id String @id @default(uuid()) @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  periodId String @db.Uuid
+  asOfDate DateTime @db.Date
+  functionalCurrency String @db.Char(3)
+  rateSetId String @db.Uuid
+  policyId String @db.Uuid
+  inputHash String
+  total Decimal @db.Decimal(19,6)
+  items Json
+  createdByUserId String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  engagement Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict, onUpdate: NoAction)
+  period ClientReportingPeriod @relation(fields: [firmId, clientId, periodId], references: [firmId, clientId, id], onDelete: Restrict, onUpdate: NoAction)
+  creator User @relation(fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  rateSet CurrencyConfiguration @relation("FxSet", fields: [rateSetId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  policy CurrencyConfiguration @relation("FxPolicy", fields: [policyId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  decision FxDecision?
+  @@unique([engagementId, periodId, inputHash], map: "fx_input")
+  @@index([firmId, engagementId, createdAt], map: "fx_history")
+}
+
+model FxDecision {
+  scheduleId String @id @db.Uuid
+  actorId String @db.Uuid
+  status String
+  reviewToken String
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  schedule FxSchedule @relation(fields: [scheduleId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
 }

@@ -245,3 +245,7 @@ See docs/evidence/C14/handoff.md for .NET and TypeScript schedule and GL digest 
 ## 2026-12-16 · Client accounting profiles and FX choices
 
 Four new operations, 330 HTTP candidates. See docs/evidence/C14/handoff.md for exact revisions, concurrent edits, migration rehearsal, scoped choices and remaining acceptance. The remeasurement workspace, submission, inspection and approval remain open.
+
+## 2026-12-16 · C14 retained FX workpapers
+
+Workspace, submission, inspection and independent decision bring the matrix to 334 HTTP candidates. See docs/evidence/C14/handoff.md for concurrent reviews, migration rehearsal, exact visual comparisons, semver remediation and open acceptance.

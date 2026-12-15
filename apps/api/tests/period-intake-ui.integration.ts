@@ -1317,6 +1317,84 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         const reviewChoices = await ok(await read(choicesUrl, reviewer));
         assert.equal(reviewChoices.canPrepare, false);
         assert.notEqual(reviewChoices.baseRevision, afterRates.baseRevision);
+        const fx = accounting.origin + '/api/ui/accounting/remeasurement';
+        const workspaceFx = await ok(await read(fx));
+        assert.ok(workspaceFx.contexts.some((c: { engagementId: string; periodId: string }) =>
+          c.engagementId === engagementId && c.periodId === first.id));
+        assert.ok(workspaceFx.contexts.every((c: { engagementId: string }) => c.engagementId === engagementId));
+        assert.deepEqual(workspaceFx.history, []);
+        const snapshot = async (file: string) => {
+          const key = 'graph:fixture/' + randomUUID();
+          const sha256 = createHash('sha256').update(key).digest('hex');
+          const document = await db.document.create({ data: { engagementId: file, key, sha256, filename: 'FX.pdf' } });
+          return db.documentVersion.create({ data: { engagementId: file, documentId: document.id, sequence: 1,
+            provider: 'graph', storageReference: key, driveId: 'fixture', itemId: randomUUID(), versionId: '1',
+            eTag: 'fixture', sha256, sizeBytes: key.length, createdBy: fixtureUser } });
+        };
+        const evidence = await snapshot(engagementId);
+        const fxLine = { reference: 'USD receivable', snapshotId: evidence.id, sourceLineId: afterRates.glLines[0].id,
+          isMonetary: true, currency: 'USD', foreignAmount: '0.000003', priorCarrying: '0.000001', historicalRateDate: null };
+        const fxRequest = { clientId, engagementId, periodId: first.id, policyId: policy.id, rateSetId: rateSet.id,
+          asOfDate: '2025-12-31', reviewToken: afterRates.baseRevision, items: [fxLine] };
+        assert.equal((await write(fx, { ...fxRequest, reviewToken: beforeRates.baseRevision })).status, 409);
+        assert.equal((await write(fx, fxRequest, reviewer)).status, 403);
+        assert.equal((await write(fx, { ...fxRequest, clientId: randomUUID() })).status, 403);
+        for (const bad of [{ reviewed: false }, { asOfDate: '2025-12-30' }, { items: [fxLine, fxLine] },
+          { items: [{ ...fxLine, snapshotId: (await snapshot(other)).id }] },
+          { items: [{ ...fxLine, sourceLineId: randomUUID() }] }, { items: [{ ...fxLine, foreignAmount: '1.1234567' }] }])
+          assert.equal((await write(fx, { ...fxRequest, ...bad })).status, 400);
+        assert.equal(await db.fxSchedule.count(), 0);
+        const [savedFx, replayFx] = await Promise.all([write(fx, fxRequest).then(ok), write(fx, fxRequest).then(ok)]);
+        assert.deepEqual(savedFx, replayFx);
+        assert.equal(await db.fxSchedule.count(), 1);
+        const fxUrl = fx + '/' + savedFx.value;
+        const preparedFx = await ok(await read(fxUrl));
+        assert.equal(preparedFx.canApprove, false);
+        assert.equal(preparedFx.schedule.status, 'SUBMITTED');
+        assert.equal(preparedFx.schedule.totalForeignExchangeAdjustment, '0.000010');
+        assert.equal(preparedFx.schedule.items[0].evidenceSha256, evidence.sha256);
+        assert.equal(preparedFx.schedule.items[0].remeasuredFunctionalAmount, '0.000011');
+        assert.equal((await write(fxUrl + '/approve', { reviewToken: preparedFx.reviewToken })).status, 400);
+        await assert.rejects(db.fxDecision.create({ data: { scheduleId: savedFx.value, actorId: fixtureUser,
+          reviewToken: preparedFx.reviewToken, status: 'APPROVED' } }));
+        const reviewFx = await ok(await read(fxUrl, reviewer));
+        assert.equal(reviewFx.canApprove, true);
+        const decideFx = (reviewToken: string) => write(fxUrl + '/approve', { reviewToken }, reviewer);
+        assert.equal((await decideFx(preparedFx.reviewToken)).status, 409);
+        const decisionsFx = await Promise.all([decideFx(reviewFx.reviewToken), decideFx(reviewFx.reviewToken)]);
+        assert.deepEqual(decisionsFx.map(r => r.status).sort(), [200, 409]);
+        assert.equal((await ok(decisionsFx.find(r => r.status === 200)!)).value, true);
+        const approvedFx = await ok(await read(fxUrl));
+        assert.equal(approvedFx.schedule.approvedByUserId, reviewerId);
+        assert.equal((await ok(await read(fx))).history[0].status, 'APPROVED');
+        assert.equal(await db.auditEvent.count({ where: { engagementId, resourceId: savedFx.value } }), 2);
+        await assert.rejects(db.fxSchedule.updateMany({ data: { total: '0' } }));
+        await assert.rejects(db.fxDecision.deleteMany({ where: { scheduleId: savedFx.value } }));
+        if (process.env['RUN_FX_BROWSER'] === '1') {
+          const fxBrowser = await listen();
+          try {
+            await new Promise<void>((done, reject) => {
+              const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts',
+                '--grep', 'Compare remeasurement', '--output', 'dist/parity-fx'], {
+                env: { ...process.env, INTAKE_FIXTURE_ORIGIN: fxBrowser.origin, INTAKE_FIXTURE_ID: engagementId,
+                  INTAKE_PERIOD: first.id, FX_SNAPSHOT: evidence.id }, stdio: 'inherit',
+              });
+              child.once('error', reject);
+              child.once('exit', code => code === 0 ? done() : reject(new Error('FX browser verification failed')));
+            });
+          } finally { await fxBrowser.application.close(); }
+        }
+        // A deliberately inconsistent synthetic import must remain inspectable after a failed review.
+        const retainedFx = await db.fxSchedule.findUniqueOrThrow({ where: { id: savedFx.value } });
+        const inconsistent = await db.fxSchedule.create({ data: { ...retainedFx, id: randomUUID(),
+          items: JSON.parse(JSON.stringify(retainedFx.items)), inputHash: 'f'.repeat(64), total: '99' } });
+        const staleUrl = fx + '/' + inconsistent.id;
+        const obsolete = await ok(await read(staleUrl, reviewer));
+        assert.equal((await write(staleUrl + '/approve', { reviewToken: obsolete.reviewToken }, reviewer)).status, 409);
+        const staleFx = await ok(await read(staleUrl, reviewer));
+        assert.equal(staleFx.schedule.status, 'STALE');
+        assert.equal(staleFx.schedule.approvedByUserId, null);
+        assert.equal(staleFx.canApprove, false);
         const context = await ok(await read(journalRoot));
         assert.equal(context.canCreate, true);
         assert.equal(context.datasetId, sourceId);

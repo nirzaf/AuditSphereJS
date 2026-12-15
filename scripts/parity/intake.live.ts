@@ -1234,3 +1234,52 @@ if (process.env['CURRENCY_FIXTURE_ORIGIN']) test('Compare reviewed currency conf
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 });
+
+if (process.env['FX_SNAPSHOT']) test('Compare remeasurement and submit a new workpaper', async ({ browser }, info) => {
+  const origin = process.env['INTAKE_FIXTURE_ORIGIN']!, source = process.env['AUDITSPHERE_REFERENCE_BUILD'];
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) || !source) throw new Error('Local FX fixture and reference build required');
+  const context = await browser.newContext({ reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
+  try {
+    expect((await context.request.get(origin + '/auth/sign-in', { maxRedirects: 0 })).status()).toBe(302);
+    const errors: string[] = [], pages: Page[] = [];
+    for (const root of [resolve(source), resolve('dist/ui/browser')]) {
+      const page = await context.newPage();
+      page.on('pageerror', e => errors.push(e.name));
+      page.on('response', r => {
+        if (r.url().startsWith(origin + '/api/ui/accounting/remeasurement') && r.status() >= 400) errors.push(String(r.status()));
+      });
+      await serveBuild(page, root, origin);
+      await page.goto(origin + '/ui/app/accounting/remeasurement');
+      await page.getByRole('button', { name: 'Open / review' }).click();
+      await expect(page.getByRole('heading', { name: 'Workpaper · APPROVED' })).toBeVisible();
+      await expect(page.locator('section[aria-labelledby="schedule-heading"]')).toContainText('0.000010 QAR');
+      await page.getByLabel('Client period and engagement').selectOption(process.env['INTAKE_PERIOD'] + '|' + process.env['INTAKE_FIXTURE_ID']);
+      await expect(page.getByRole('heading', { name: 'Prepare workpaper' })).toBeVisible();
+      await page.evaluate(() => document.fonts.ready.then(() => true));
+      await page.mouse.move(0, 0);
+      pages.push(page);
+    }
+    const compare = compareRegions(pages.map(page => ({ page })), info);
+    await compare('Prepare workpaper', 'fx-input', true);
+    for (const page of pages) await page.getByRole('button', { name: 'Open / review' }).click();
+    await compare('Workpaper · APPROVED', 'fx-approved', true);
+    const target = pages[1]!;
+    await target.getByLabel('Approved rate set').selectOption({ index: 1 });
+    await target.getByLabel('Approved translation policy').selectOption({ index: 1 });
+    await target.getByLabel('Stable source reference').fill('Browser FX');
+    await target.getByLabel('Evidence snapshot ID').fill(process.env['FX_SNAPSHOT']!);
+    await target.getByLabel('Imported GL source line').selectOption({ index: 1 });
+    await target.getByLabel('Foreign-currency amount').fill('0.000003');
+    await target.getByLabel('Prior functional carrying amount').fill('0.000001');
+    const submit = target.getByRole('button', { name: 'Prepare reviewed workpaper' });
+    await expect(submit).toBeDisabled();
+    await target.getByLabel('I reviewed this exact client').check();
+    await submit.click();
+    await expect(target.getByRole('heading', { name: 'Workpaper · SUBMITTED' })).toBeVisible();
+    await expect(target.getByRole('button', { name: 'Approve independently' })).toHaveCount(0);
+    await target.reload();
+    await target.getByRole('row').filter({ hasText: /submitted/i }).getByRole('button', { name: 'Open / review' }).click();
+    await expect(target.getByRole('table', { name: 'Currency remeasurement item calculations' })).toContainText('Browser FX');
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});
