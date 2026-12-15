@@ -192,3 +192,8 @@ The [CRM check](../evidence/T053/handoff.md) exercises engagement and firm grant
 
 - [External client ledger parser tests](../evidence/C09/handoff.md) pass. The matrix marks only parser evidence on preview and import. No new endpoint or schema change. C22 can continue on `202612150026`.
 - The source advanced to `583595d6e5177eb8818f7283083c1e1c895f937e` while target main was `3ed771cbb9d342369eab2981feb6bff497971e76`. Codex is applying its C06 acceptance policy and Angular contract change before continuing the C09 chart prerequisite.
+
+## C22 end-of-service provision
+
+- Done: `GET /api/ui/finance/end-of-service`, the treatment record and confirm commands and the multipart accrual command (`practice/firm-end-of-service.ts`, `practice/firm-end-of-service-input.ts`), with the draft, replay and posting gates in `practice/firm-ledger.ts` and migration `202612150026_firm_end_of_service` (treatment and accrual tables with append-only triggers and the posting guard on `FirmPosting`). Checked by `apps/api/tests/firm-end-of-service-ui.integration.ts` in CI shard 2. Deviations are D-P27.
+- Next: portal finance reads (C24). Codex plans `202612150027` for client accounting, so the next free C22 migration is `202612150028`, after a shared-head check.

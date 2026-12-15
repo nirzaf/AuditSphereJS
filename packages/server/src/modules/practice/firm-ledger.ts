@@ -35,9 +35,13 @@ const MONEY_LIMIT = new Prisma.Decimal('10000000000000');
 
 export type JournalLineRequest = { firmAccountId: string; description: string; debit: Prisma.Decimal; credit: Prisma.Decimal };
 export type JournalEvidence = { fileName: string; contentType: string; content: Buffer };
+/** Source EndOfServiceAccrualBasis: the calculation a person performed outside the platform, with the reason for the entry. */
+export type EndOfServiceBasis = { method: string; inputs: string; calculationDate: string; reason: string };
 export type JournalDraftRequest = {
   periodId: string; journalNumber: string; sourceKind: string; sourceKey: string; sourceRevision: number;
   postingPurpose: string; currency: string; lines: JournalLineRequest[]; evidence: JournalEvidence | null;
+  /** Only the end-of-service accrual command supplies a basis; every other journal carries none. */
+  endOfServiceBasis?: EndOfServiceBasis | null;
 };
 
 const sha256 = (value: Buffer | string) => createHash('sha256').update(value).digest('hex');
@@ -156,10 +160,8 @@ function journalError(request: JournalDraftRequest): string | null {
   const manual = upper(sourceKind) === 'MANUAL';
   const purpose = upper(postingPurpose);
   if (manual && !MANUAL_PURPOSES.includes(purpose)) return 'Manual journal purpose is invalid.';
-  // Source ValidateEndOfServiceBasis: an accrual needs its entered calculation basis, which only the end-of-service
-  // accrual command supplies; a journal through this path carries none.
-  if (purpose === END_OF_SERVICE_ACCRUAL_PURPOSE)
-    return manual ? 'An end-of-service accrual needs its calculation basis (method, inputs, date) and a reason.' : 'An end-of-service accrual is a manual journal.';
+  const basisError = endOfServiceBasisError(request, purpose, manual);
+  if (basisError) return basisError;
   const evidence = request.evidence;
   if (manual && (purpose === 'OPENING_BALANCE' || purpose === 'PARTNER_DRAWING') && !evidence)
     return 'Attach the source document for opening balances and Partner drawings (up to 5 MB).';
@@ -174,6 +176,22 @@ function journalError(request: JournalDraftRequest): string | null {
         (line.debit.isZero() && line.credit.isZero()) || (line.debit.gt(0) && line.credit.gt(0)))
       return 'Journal lines must have one exact non-zero debit or credit value.';
   }
+  return null;
+}
+
+/** Source ValidateEndOfServiceBasis: an accrual journal always carries its entered basis, and no other journal may. */
+function endOfServiceBasisError(request: JournalDraftRequest, purpose: string, manual: boolean): string | null {
+  const basis = request.endOfServiceBasis ?? null;
+  if (purpose !== END_OF_SERVICE_ACCRUAL_PURPOSE) return basis === null ? null : 'Only an end-of-service accrual carries a calculation basis.';
+  if (!manual) return 'An end-of-service accrual is a manual journal.';
+  if (!basis) return 'An end-of-service accrual needs its calculation basis (method, inputs, date) and a reason.';
+  const within = (value: string, min: number, max: number) => value.trim().length >= min && value.trim().length <= max;
+  if (!within(basis.method, 5, 2000)) return 'Describe the calculation method in 5 to 2000 characters.';
+  if (!within(basis.inputs, 5, 4000)) return 'Record the calculation inputs in 5 to 4000 characters.';
+  if (!within(basis.reason, 5, 1000)) return 'Record the reason for the accrual in 5 to 1000 characters.';
+  const latest = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(basis.calculationDate) || basis.calculationDate === '0001-01-01' || basis.calculationDate > latest)
+    return 'Record the date the calculation was performed; it cannot be in the future.';
   return null;
 }
 
@@ -251,7 +269,8 @@ export async function createFirmJournalDraftIn(tx: Tx, actor: Actor, request: Jo
   });
   if (existingSource) {
     const existingLines = await tx.firmJournalLine.findMany({ where: { firmId: actor.firmId, journalId: existingSource.id } });
-    if (matchesRequest(existingSource, existingLines, { ...request, periodId }, sourceKind, purpose)) return existingSource.id;
+    if (matchesRequest(existingSource, existingLines, { ...request, periodId }, sourceKind, purpose) &&
+        await matchesEndOfServiceBasis(tx, actor.firmId, existingSource.id, request.endOfServiceBasis ?? null)) return existingSource.id;
     throw refusal('idempotency.conflict', 'This journal source is already bound to a different saved journal.');
   }
   if (await tx.firmJournal.findFirst({ where: { firmId: actor.firmId, journalNumber }, select: { id: true } }))
@@ -266,6 +285,7 @@ export async function createFirmJournalDraftIn(tx: Tx, actor: Actor, request: Jo
        request.lines.some(l => l.credit.gt(0) && accountOf(l).accountType !== 'ASSET') ||
        !request.lines.some(l => l.debit.gt(0)) || !request.lines.some(l => l.credit.gt(0))))
     throw refusal('ledger.drawing-accounts-invalid', 'Partner drawings must debit equity accounts and credit asset accounts such as cash.');
+  const treatment = purpose === END_OF_SERVICE_ACCRUAL_PURPOSE ? await requireEndOfServiceTreatment(tx, actor.firmId, request.lines) : null;
   const id = uuidv7();
   const now = new Date();
   const evidence = request.evidence;
@@ -282,7 +302,75 @@ export async function createFirmJournalDraftIn(tx: Tx, actor: Actor, request: Jo
     id: uuidv7(), firmId: actor.firmId, journalId: id, firmAccountId: line.firmAccountId.toLowerCase(), lineNumber: index + 1,
     description: line.description.trim(), debit: line.debit, credit: line.credit,
   })) });
+  if (treatment) {
+    // Source EndOfServiceAccrualFor: the entered basis, recorded once with the draft it explains.
+    const basis = request.endOfServiceBasis!;
+    await tx.firmEndOfServiceAccrual.create({ data: {
+      id: uuidv7(), firmId: actor.firmId, journalId: id, treatmentId: treatment.id, periodId: locked.id,
+      amount: normalizeMoney(request.lines.reduce((sum, l) => sum.plus(l.debit), new Prisma.Decimal(0))),
+      method: basis.method.trim(), inputs: basis.inputs.trim(), calculationDate: new Date(`${basis.calculationDate}T00:00:00Z`),
+      reason: basis.reason.trim(), createdByUserId: actor.userId, createdAt: now,
+    } });
+  }
   return id;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// End-of-service gates (source LedgerService.EndOfService)
+
+export const END_OF_SERVICE_RECORDED = 'RECORDED';
+export const END_OF_SERVICE_CONFIRMED = 'CONFIRMED';
+export const END_OF_SERVICE_UNCONFIRMED =
+  'End-of-service accruals are blocked: the accounting treatment named by a qualified accountant must be recorded and confirmed by a Partner first.';
+
+/** Source LatestEndOfServiceTreatmentAsync: the firm's highest treatment version, if any. */
+export const latestEndOfServiceTreatment = (client: Tx | typeof db, firmId: string) =>
+  client.firmEndOfServiceTreatment.findFirst({ where: { firmId }, orderBy: { version: 'desc' } });
+
+type TreatmentAccounts = { expenseAccountId: string; provisionAccountId: string };
+/** Source UsesTreatmentAccounts: debits only on the confirmed expense account, credits only on the confirmed provision account. */
+function usesTreatmentAccounts(treatment: TreatmentAccounts, lines: readonly { firmAccountId: string; debit: Prisma.Decimal; credit: Prisma.Decimal }[]) {
+  const debits = lines.filter(l => l.debit.gt(0));
+  const credits = lines.filter(l => l.credit.gt(0));
+  return debits.length > 0 && credits.length > 0 &&
+    debits.every(l => l.firmAccountId.toLowerCase() === treatment.expenseAccountId) &&
+    credits.every(l => l.firmAccountId.toLowerCase() === treatment.provisionAccountId);
+}
+
+/** Source RequireEndOfServiceTreatmentAsync: fails closed unless the latest version is confirmed and the lines use its accounts. */
+async function requireEndOfServiceTreatment(tx: Tx, firmId: string, lines: readonly JournalLineRequest[]) {
+  const treatment = await latestEndOfServiceTreatment(tx, firmId);
+  if (!treatment || treatment.status !== END_OF_SERVICE_CONFIRMED) throw refusal('gate.blocked', END_OF_SERVICE_UNCONFIRMED);
+  if (!usesTreatmentAccounts(treatment, lines))
+    throw refusal('ledger.end-of-service-accounts-invalid',
+      'An end-of-service accrual debits only the confirmed expense account and credits only the confirmed provision account.');
+  return treatment;
+}
+
+/** Source MatchesEndOfServiceBasisAsync: a replayed draft request matches only when its entered basis is the stored basis. */
+async function matchesEndOfServiceBasis(tx: Tx, firmId: string, journalId: string, basis: EndOfServiceBasis | null): Promise<boolean> {
+  const stored = await tx.firmEndOfServiceAccrual.findFirst({ where: { firmId, journalId } });
+  if (!stored || !basis) return !stored && !basis;
+  return stored.method === basis.method.trim() && stored.inputs === basis.inputs.trim() &&
+    stored.calculationDate.toISOString().slice(0, 10) === basis.calculationDate && stored.reason === basis.reason.trim();
+}
+
+/**
+ * Source EndOfServicePostingGateAsync, re-checked under the posting lock: the journal's basis exists, the treatment it
+ * was prepared under is still the firm's confirmed treatment, and the lines still agree with the entered amount and the
+ * confirmed accounts.
+ */
+async function endOfServicePostingGate(tx: Tx, firmId: string, journalId: string,
+  lines: readonly { firmAccountId: string; debit: Prisma.Decimal; credit: Prisma.Decimal }[]): Promise<void> {
+  const accrual = await tx.firmEndOfServiceAccrual.findFirst({ where: { firmId, journalId } });
+  if (!accrual) throw refusal('gate.blocked', 'This accrual has no recorded calculation basis and cannot be posted.');
+  const treatment = await latestEndOfServiceTreatment(tx, firmId);
+  if (!treatment || treatment.status !== END_OF_SERVICE_CONFIRMED) throw refusal('gate.blocked', END_OF_SERVICE_UNCONFIRMED);
+  if (treatment.id !== accrual.treatmentId)
+    throw refusal('gate.blocked', 'The accounting treatment changed after this accrual was prepared; prepare a new accrual under the current treatment.');
+  if (!usesTreatmentAccounts(treatment, lines) ||
+      !normalizeMoney(lines.reduce((sum, l) => sum.plus(l.debit), new Prisma.Decimal(0))).equals(accrual.amount))
+    throw refusal('gate.blocked', 'The accrual journal no longer agrees with its recorded basis.');
 }
 
 const EXPENSE_STATUS_FOR_JOURNAL: Record<string, string> = {
@@ -423,6 +511,7 @@ async function postJournalIn(tx: Tx, actor: Actor, journalIdInput: string, expen
   const lines = await tx.firmJournalLine.findMany({ where: { firmId: actor.firmId, journalId }, orderBy: { lineNumber: 'asc' } });
   const balance = balanceError(lines);
   if (balance) throw refusal('ledger.unbalanced', balance);
+  if (locked.postingPurpose === END_OF_SERVICE_ACCRUAL_PURPOSE) await endOfServicePostingGate(tx, actor.firmId, journalId, lines);
   if (await tx.ledgerSourceLink.findFirst({ where: source, select: { id: true } }))
     throw refusal('ledger.duplicate', 'The source identity already has a posting.');
   const postingId = uuidv7();

@@ -3200,6 +3200,46 @@ model FirmExpense {
   @@index([firmId, journalId], map: "FirmExpense_journal_idx")
 }
 
+model FirmEndOfServiceTreatment {
+  id                   String    @id @db.Uuid
+  firmId               String    @db.Uuid
+  version              BigInt
+  measurementTreatment String    @db.VarChar(4000)
+  accountantName       String    @db.VarChar(200)
+  accountantCredential String    @db.VarChar(300)
+  provisionAccountId   String    @db.Uuid
+  expenseAccountId     String    @db.Uuid
+  status               String
+  recordedByUserId     String    @db.Uuid
+  recordedAt           DateTime  @db.Timestamptz(6)
+  confirmedByUserId    String?   @db.Uuid
+  confirmedAt          DateTime? @db.Timestamptz(6)
+  confirmationNote     String?   @db.VarChar(1000)
+
+  @@unique([firmId, id], map: "FirmEndOfServiceTreatment_firmId_id_key")
+  @@unique([firmId, version], map: "FirmEndOfServiceTreatment_firmId_version_key")
+}
+
+model FirmEndOfServiceAccrual {
+  id              String   @id @db.Uuid
+  firmId          String   @db.Uuid
+  journalId       String   @db.Uuid
+  treatmentId     String   @db.Uuid
+  periodId        String   @db.Uuid
+  amount          Decimal  @db.Decimal(19, 6)
+  method          String   @db.VarChar(2000)
+  inputs          String   @db.VarChar(4000)
+  calculationDate DateTime @db.Date
+  reason          String   @db.VarChar(1000)
+  createdByUserId String   @db.Uuid
+  createdAt       DateTime @db.Timestamptz(6)
+
+  @@unique([firmId, journalId], map: "FirmEndOfServiceAccrual_journal_key")
+  @@index([firmId, createdAt], map: "FirmEndOfServiceAccrual_firmId_createdAt_idx")
+  @@index([firmId, treatmentId], map: "FirmEndOfServiceAccrual_treatment_idx")
+  @@index([firmId, periodId], map: "FirmEndOfServiceAccrual_period_idx")
+}
+
 /// Source BillingAccount: one per practice client, in one currency. Append-only.
 model BillingAccount {
   id        String   @id @db.Uuid

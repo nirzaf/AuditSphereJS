@@ -123,6 +123,7 @@ export {
 } from './modules/practice/firm-ledger.js';
 export type { FirmAccountRequest, JournalDraftRequest, JournalEvidence, JournalLineRequest } from './modules/practice/firm-ledger.js';
 export { readJournalForm } from './modules/practice/firm-ledger-input.js';
+export { confirmationInput, readAccrualForm, treatmentInput } from './modules/practice/firm-end-of-service-input.js';
 export {
   FIRM_EXPENSE_CATEGORIES, MAX_EXPENSE_EVIDENCE_BYTES, MAX_EXPENSE_REVIEW_COMMENT_LENGTH, firmBooksWorkspace, firmExpenseCreationHash,
   lookupFirmExpenseCreation, postFirmExpense, recordFirmExpense, reviewFirmExpense, submitFirmExpense,
@@ -130,6 +131,8 @@ export {
 export type { FirmExpenseRequest } from './modules/practice/firm-books.js';
 export { exportFirmBooksTrialBalance, firmBooksTrialBalance, isTrialBalancePeriod, MAX_MONTHLY_PROFIT_LOSS_MONTHS, MAX_TRIAL_BALANCE_EXPORT_ACTIVITY_ROWS, TRIAL_BALANCE_ACTIVITY_PAGE_SIZE } from './modules/practice/firm-trial-balance.js';
 export type { FirmTrialBalanceCsvExport, FirmTrialBalanceView } from './modules/practice/firm-trial-balance.js';
+export { confirmEndOfServiceTreatment, createEndOfServiceAccrualDraft, endOfServiceWorkspace, recordEndOfServiceTreatment } from './modules/practice/firm-end-of-service.js';
+export type { EndOfServiceAccrualRequest, EndOfServiceTreatmentRequest } from './modules/practice/firm-end-of-service.js';
 export { expenseReviewInput, readExpenseForm } from './modules/practice/firm-books-input.js';
 export { approveFinanceProfile, approveInvoice, createFinanceProfileDraft, postInvoice, profileDraftBasis, readFinanceProfile, sendInvoice, submitInvoice } from './modules/practice/billing.js';
 export { WorkspaceUiController } from './modules/commercial/workspace-ui-controller.js';

@@ -22,6 +22,8 @@ import {
 import { firmBooksWorkspace, lookupFirmExpenseCreation, postFirmExpense, recordFirmExpense, reviewFirmExpense, submitFirmExpense } from './firm-books.js';
 import { expenseReviewInput, readExpenseForm } from './firm-books-input.js';
 import { exportFirmBooksTrialBalance, firmBooksTrialBalance } from './firm-trial-balance.js';
+import { confirmEndOfServiceTreatment, createEndOfServiceAccrualDraft, endOfServiceWorkspace, recordEndOfServiceTreatment } from './firm-end-of-service.js';
+import { confirmationInput, readAccrualForm, treatmentInput } from './firm-end-of-service-input.js';
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The source routes declare {id:guid}; any other segment matches no route. */
@@ -490,6 +492,42 @@ export class FinanceUiController {
     const actor = actorOf(request);
     const expenseId = guid(id);
     return command(() => postFirmExpense(actor, expenseId));
+  }
+
+  /** Source GET /finance/end-of-service: the treatment, accruals and actions for firm-wide finance or a firm Partner. */
+  @Get('finance/end-of-service')
+  async endOfService(@Req() request: UiRequest, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    return read(request, actor, () => endOfServiceWorkspace(actor));
+  }
+
+  /** Source POST /finance/end-of-service/treatment: a finance manager records the treatment a qualified accountant named. */
+  @Post('finance/end-of-service/treatment')
+  @HttpCode(200)
+  async recordEndOfServiceTreatment(@Req() request: UiRequest, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    return command(() => recordEndOfServiceTreatment(actor, treatmentInput(body)));
+  }
+
+  /** Source POST /finance/end-of-service/treatment/{id}/confirm: a firm Partner other than the recorder confirms it. */
+  @Post('finance/end-of-service/treatment/:id/confirm')
+  @HttpCode(200)
+  async confirmEndOfServiceTreatment(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    const treatmentId = guid(id);
+    return command(async () => { await confirmEndOfServiceTreatment(actor, treatmentId, confirmationInput(body)); return true; });
+  }
+
+  /** Source POST /finance/end-of-service/accruals: a multipart form with the accrual, its basis and an optional supporting document. */
+  @Post('finance/end-of-service/accruals')
+  @HttpCode(200)
+  async prepareEndOfServiceAccrual(@Req() request: UiRequest & JournalUploadRequest, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    return command(async () => createEndOfServiceAccrualDraft(actor, await readAccrualForm(request)));
   }
 
   @Get('finance/commands/receipts/:requestId')
