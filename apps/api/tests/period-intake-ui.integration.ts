@@ -877,6 +877,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       assert.equal(await db.auditEvent.count({ where: { action: 'LEDGER_PROOF_COMPLETED', engagementId } }), 2);
       await assert.rejects(db.clientLedgerProofReview.delete({ where: { proofId: balancedId } }));
       let revokedRequest: object;
+      let reviewedPackageId: string;
       const journalServer = await listen();
       const journalRoot = journalServer.origin + '/api/ui/datasets/' + sourceId + '/journal-drafts';
       const manage = await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ADJUSTMENT_MANAGE' } });
@@ -1218,7 +1219,8 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         }
         const linkedStatus = await ok(await read(poll.replace(op, linkedOp)));
         assert.equal(linkedStatus.status, 'COMPLETED');
-        const reviewUrl = reviewPath(linkedStatus.packageId);
+        reviewedPackageId = linkedStatus.packageId;
+        const reviewUrl = reviewPath(reviewedPackageId);
         assert.equal((await ok(await read(reviewUrl))).canReview, false);
         const current = await ok(await read(reviewUrl, reviewer));
         assert.equal(current.canReview, true);
@@ -1256,10 +1258,10 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         const browser = await listen();
         const planBrowser = await listen();
         try {
-          // Process the browser submission under the actual worker grants on the disposable database.
+          // Process the unlinked and linked submissions under the actual worker grants on the disposable database.
           const worker = spawn(process.execPath, ['-e', [
             "import { db, calculatePendingPackages } from '@auditsphere/server';",
-            'try { while (!await calculatePendingPackages()) await Bun.sleep(500); } finally { await db.$disconnect(); }',
+            'try { let processed = 0; while (processed < 2) { processed += await calculatePendingPackages(); if (processed < 2) await Bun.sleep(500); } } finally { await db.$disconnect(); }',
           ].join(' ')], { stdio: 'ignore', env: { ...env, SERVICE_NAME: 'auditsphere-worker',
             DATABASE_URL: workerUrl.href, WORKER_DATABASE_URL: workerUrl.href, MIGRATION_DATABASE_URL: '' } });
           const finished = new Promise<number | null>(done => worker.once('exit', done));
@@ -1267,7 +1269,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
           await new Promise<void>((done, reject) => {
             const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
               env: { ...process.env, INTAKE_FIXTURE_ORIGIN: browser.origin, PLAN_FIXTURE_ORIGIN: planBrowser.origin, INTAKE_FIXTURE_ID: engagementId, INTAKE_PERIOD: first.id, INTAKE_CLIENT: clientId, INTAKE_ACCEPTED_GL: ledgerBatch.id,
-                INTAKE_ACCEPTED_TB: sourceId, INTAKE_MAPPING_TARGET: second, INTAKE_MAPPING_ID: mappingId, INTAKE_COMPLETE_GL: imported }, stdio: 'inherit',
+                INTAKE_REVIEWED_PACKAGE: reviewedPackageId, INTAKE_ACCEPTED_TB: sourceId, INTAKE_MAPPING_TARGET: second, INTAKE_MAPPING_ID: mappingId, INTAKE_COMPLETE_GL: imported }, stdio: 'inherit',
             });
             child.once('error', reject);
             child.once('exit', code => code === 0 ? done() : reject(new Error('Intake browser verification failed')));

@@ -300,3 +300,7 @@ C23 resource planning is served at `/api/ui/practice/resources` (grid, profiles,
 ## 2026-12-15 · C10 cash source review
 
 On 2b9be7a, added accepted general ledger allocations, cash event reconciliation and independent package review. See docs/evidence/C10/handoff.md for the tested scope and remaining differences. The matrix now reports 274 HTTP candidates across 970 inventory rows.
+
+## 2026-12-15 · C10 cash review browser states
+
+On a2ef8ec, extended the live intake fixture to retain unlinked coverage and compare pending and returned cash source reviews. All 52 screenshot pairs matched across 390 and 1440 px against the shared test API. See docs/evidence/C10/handoff.md for limitations.

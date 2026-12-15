@@ -496,15 +496,21 @@ test('Compare exact adjustment plan selection, recovery and finalization', async
     await page.evaluate(() => document.fonts.ready.then(() => true));
   }
   await compareLedger('Accepted source lines', 'package-lines');
-  for (const { page } of pages) {
-    await page.getByLabel('Approved mapping').selectOption('');
-    await expect(page.getByLabel('Contribution amount', { exact: true })).toHaveCount(0);
-    await expect(page.getByLabel('Finalized adjustment plan')).toHaveValue('');
-    await expect(page.getByRole('region', { name: 'Accepted source lines' })).toHaveCount(0);
+  const buildPackage = async (page: Page, linked: boolean) => {
     const form = page.getByRole('form', { name: 'Financial package build' });
     await form.getByLabel('Approved mapping').selectOption(process.env['INTAKE_MAPPING_ID']!);
     await form.getByLabel('Finalized adjustment plan').selectOption(retainedId);
     await form.getByLabel('Reporting period').selectOption(process.env['INTAKE_PERIOD']!);
+    if (linked) {
+      await form.getByRole('button', { name: 'Add movement', exact: true }).click();
+      await form.getByRole('button', { name: 'Choose source lines', exact: true }).click();
+      const picker = form.getByRole('region', { name: 'Accepted source lines' });
+      await picker.getByRole('row').filter({ hasText: '-0.000001 QAR' }).getByRole('button').click();
+      await expect(form.getByLabel('Contribution amount', { exact: true })).toHaveValue('-0.000001');
+      await form.getByRole('combobox', { name: 'FX cash-effect assessment', exact: true }).selectOption('ASSESSED_ZERO');
+      await form.getByLabel('FX assessment evidence reference').fill('FX-1');
+      await form.getByLabel('FX assessment rationale').fill('No exchange movement');
+    }
     await form.getByRole('button', { name: 'Add disclosure', exact: true }).click();
     for (const [label, value] of Object.entries({ Framework: 'IFRS', 'Template version': 'native-v1',
       'Opening cash': '9999999999989.999996', 'Closing cash': '9999999999989.999997', 'Cash account codes (comma separated)': '001',
@@ -523,9 +529,48 @@ test('Compare exact adjustment plan selection, recovery and finalization', async
     if (page === editor) await expect(page.getByText(/Cash-flow workings and disclosure responses are included/)).toBeVisible();
     await page.mouse.move(0, 0);
     await page.evaluate(() => document.fonts.ready.then(() => true));
+  };
+  for (const { page } of pages) {
+    await page.getByLabel('Approved mapping').selectOption('');
+    await expect(page.getByLabel('Contribution amount', { exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('Finalized adjustment plan')).toHaveValue('');
+    await expect(page.getByRole('region', { name: 'Accepted source lines' })).toHaveCount(0);
+    await buildPackage(page, false);
+    const review = page.getByRole('region', { name: 'Cash-flow source review' });
+    await expect(review).toContainText('0 of 1 movements fully allocated to 0 source contribution(s)');
+    await expect(review).toContainText('FX cash-effect assessment: Not assessed');
   }
   expect(editor.url()).toBe(reference.page.url());
   await compareLedger('Mapped statement totals', 'package-totals');
   await compareLedger('Validation results', 'package-validations');
+  await compareLedger('Cash-flow source review', 'package-cash-unlinked');
+  for (const { page } of pages) {
+    await page.goto(origin + '/ui/app/engagements/' + process.env['INTAKE_FIXTURE_ID'] + '/financial-package');
+    await buildPackage(page, true);
+  }
+  expect(editor.url()).toBe(reference.page.url());
+  await compareLedger('Validation results', 'package-linked-validations');
+  const reviewedId = process.env['INTAKE_REVIEWED_PACKAGE'];
+  if (!reviewedId) throw new Error('Reviewed package fixture required');
+  for (const { page } of pages) {
+    const review = page.getByRole('region', { name: 'Cash-flow source review' });
+    await expect(review).toContainText('1 of 1 movements fully allocated to 1 source contribution(s)');
+    await expect(review).toContainText('FX cash-effect assessment: ASSESSED_ZERO');
+    await expect(review).toContainText('Evidence and effect rows reconcile.');
+    await expect(review).toContainText('No source review has been recorded');
+    await expect(review.getByRole('button', { name: 'Record source decision' })).toHaveCount(0);
+  }
+  await compareLedger('Cash-flow source review', 'package-cash-pending');
+  for (const { page } of pages) {
+    await page.goto(new URL(reviewedId, page.url()).href);
+    const review = page.getByRole('region', { name: 'Cash-flow source review' });
+    await expect(review).toContainText('Not approved for the current accepted general ledger.');
+    const decisions = review.locator('tbody tr');
+    await expect(decisions).toHaveCount(2);
+    await expect(decisions.first()).toContainText('Recheck the evidence');
+    await expect(decisions.last()).toContainText('No reason recorded');
+    await page.evaluate(() => document.fonts.ready.then(() => true));
+  }
+  await compareLedger('Cash-flow source review', 'package-cash-returned');
   await context.close();
 });
