@@ -31,8 +31,9 @@ const externalLedger = path => /^\/api\/ui\/engagements\/\{id\}\/general-ledger(
 const periodEvidence = path => path === '/api/ui/accounting/clients/{id}/books' ||
   /^\/api\/ui\/accounting\/periods\/\{id\}\/evidence\/(period-references|books|trial-balances|general-ledgers|completeness)$/.test(path);
 const ledgerProof = path => /^\/api\/ui\/(gl-sources\/\{id\}\/completeness(?:\/plan)?|gl-completeness\/\{id\}(?:\/review)?)$/.test(path);
+const periodMapping = path => ['/api/ui/accounting/mappings/{id}/approval', '/api/ui/datasets/{id}/mapping-memory', '/api/ui/datasets/{id}/draft-mapping'].includes(path);
 function suite(path) {
-  if (ledgerProof(path)) return 'period-intake';
+  if (periodMapping(path) || ledgerProof(path)) return 'period-intake';
   if (periodEvidence(path)) return 'period-intake';
   if (externalLedger(path) || path === '/api/ui/gl-sources/{id}/acceptance') return 'period-intake';
   if (clientChart(path)) return 'period-intake';
@@ -70,6 +71,7 @@ function evidence(path, method) {
     return 'Partial - docs/evidence/C07/handoff.md and docs/evidence/T064/handoff.md';
   if (path === '/api/ui/engagements/{id}/onboarding-readiness') return 'Partial - docs/evidence/C07/handoff.md and apps/api/tests/engagement-letter-terms-ui.integration.ts';
   if (path === '/api/ui/engagements/{id}/activate') return 'Blocked activation only - docs/evidence/C07/handoff.md';
+  if (periodMapping(path)) return 'Partial - docs/evidence/C10/handoff.md';
   if (suite(path) === 'period-intake') return 'Partial - docs/evidence/C09/handoff.md';
   if (['fee-payments', 'billing-fee-invoices', 'proposal-dispatch'].includes(suite(path))) return 'Partial - docs/evidence/C07/handoff.md';
   if (path.startsWith('/api/ui/clients/{id}/engagement-creation') && !path.includes('/receipts/')) return 'Partial - docs/evidence/C07/handoff.md';

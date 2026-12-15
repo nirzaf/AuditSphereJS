@@ -157,8 +157,8 @@ HTTP	api/ui/accounting	GET	/api/ui/accounting/journals/{id}/workspace		No litera
 HTTP	api/ui/accounting	POST	/api/ui/accounting/journals/{id}/workspace/instructions		No literal handler found	Unverified
 HTTP	api/ui/accounting	GET	/api/ui/accounting/mappings		No literal handler found	Unverified
 HTTP	api/ui/accounting	GET	/api/ui/accounting/mappings/{id}		No literal handler found	Unverified
-HTTP	api/ui/accounting	GET	/api/ui/accounting/mappings/{id}/approval		No literal handler found	Unverified
-HTTP	api/ui/accounting	POST	/api/ui/accounting/mappings/{id}/approval		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/mappings/{id}/approval	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
+HTTP	api/ui/accounting	POST	/api/ui/accounting/mappings/{id}/approval	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
 HTTP	api/ui/accounting	POST	/api/ui/accounting/mappings/{id}/approve		No literal handler found	Unverified
 HTTP	api/ui/accounting	POST	/api/ui/accounting/mappings/{id}/draft		No literal handler found	Unverified
 HTTP	api/ui/accounting	POST	/api/ui/accounting/mappings/{id}/draft-preview		No literal handler found	Unverified
@@ -394,12 +394,12 @@ HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/adjustment-plans		No literal han
 HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/adjustment-plans/preview		No literal handler found	Unverified
 HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/adjustment-plans/receipts/{requestId}		No literal handler found	Unverified
 HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/currency-review		No literal handler found	Unverified
-HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/draft-mapping		No literal handler found	Unverified
+HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/draft-mapping	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
 HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/journal-drafts		No literal handler found	Unverified
 HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/journal-drafts		No literal handler found	Unverified
 HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/journal-drafts/preview		No literal handler found	Unverified
 HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/journal-drafts/receipts/{requestId}		No literal handler found	Unverified
-HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/mapping-memory		No literal handler found	Unverified
+HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/mapping-memory	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
 HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/source	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C09/handoff.md
 HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/source/acceptance	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C09/handoff.md
 HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/source/acceptance	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C09/handoff.md

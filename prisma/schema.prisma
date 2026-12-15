@@ -307,6 +307,8 @@ model Engagement {
 }
 
 model User {
+  periodMappings PeriodMapping[]
+  periodMappingReviews PeriodMappingReview[]
   ledgerProofs ClientLedgerProof[]
   ledgerReviews ClientLedgerProofReview[]
   reportingBooks ClientReportingBook[]
@@ -1059,6 +1061,7 @@ model EngagementTransition {
 /// A firm's versioned mapping taxonomy. An approved version is immutable: a change is a new
 /// version, never an edit, so historical mappings keep their meaning.
 model TaxonomyVersion {
+  periodMappings PeriodMapping[]
   id                     String                  @id @default(uuid()) @db.Uuid
   firmId                 String                  @db.Uuid
   firm                   Firm                    @relation(fields: [firmId], references: [id])
@@ -3566,6 +3569,8 @@ model PeriodDatasetRow {
 
 /// Immutable reviewer receipt for an external trial balance. The period fixes basis and raw splits have no book.
 model PeriodSourceDecision {
+  mappings PeriodMapping[]
+  @@unique([firmId, clientId, engagementId, id], map: "period_selection_scope_key")
   id                String   @id @default(uuid()) @db.Uuid
   firmId            String   @db.Uuid
   clientId          String   @db.Uuid
@@ -3589,6 +3594,7 @@ model PeriodSourceDecision {
 
 /// Client chart and dimensions for external accounting sources. Firm accounts remain in practice.
 model ClientLedgerChart {
+  periodMappings PeriodMapping[]
   ledgerImports ClientLedgerBatch[]
   id                String   @id @default(uuid()) @db.Uuid
   firmId            String   @db.Uuid
@@ -3827,4 +3833,59 @@ model ClientLedgerProofReview {
   approve           Boolean
   proof             ClientLedgerProof @relation(fields: [proofId], references: [id], onDelete: Restrict)
   reviewer          User @relation(fields: [reviewedByUserId], references: [id], onDelete: Restrict)
+}
+
+/// One immutable mapping snapshot per version. A review is a separate append-only record.
+model PeriodMapping {
+  id              String @id @db.Uuid
+  firmId          String @db.Uuid
+  clientId        String @db.Uuid
+  engagementId    String @db.Uuid
+  decisionId      String @db.Uuid
+  chartId         String @db.Uuid
+  taxonomyId      String @db.Uuid
+  version         Int
+  generation      BigInt
+  baseMappingId   String? @db.Uuid
+  requestId       String @db.Uuid
+  requestHash     String @db.Char(64)
+  reviewRevision  String @db.Char(64)
+  createdByUserId String @db.Uuid
+  createdAt       DateTime @db.Timestamptz(6)
+  decision PeriodSourceDecision @relation(fields: [firmId, clientId, engagementId, decisionId], references: [firmId, clientId, engagementId, id], onDelete: Restrict, onUpdate: NoAction, map: "mapping_source_fk")
+  chart ClientLedgerChart @relation(fields: [firmId, clientId, chartId], references: [firmId, clientId, id], onDelete: Restrict, onUpdate: NoAction, map: "mapping_chart_fk")
+  taxonomy TaxonomyVersion @relation(fields: [firmId, taxonomyId], references: [firmId, id], onDelete: Restrict, onUpdate: NoAction, map: "mapping_taxonomy_fk")
+  base PeriodMapping? @relation("MappingBase", fields: [firmId, clientId, engagementId, baseMappingId], references: [firmId, clientId, engagementId, id], onDelete: Restrict, onUpdate: NoAction, map: "mapping_base_fk")
+  descendants PeriodMapping[] @relation("MappingBase")
+  author User @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+  allocationCount Int
+  allocations PeriodMappingAllocation[]
+  review PeriodMappingReview?
+
+  @@unique([firmId, clientId, engagementId, id], map: "period_mapping_scope_key")
+  @@unique([firmId, engagementId, version])
+  @@unique([firmId, createdByUserId, requestId])
+}
+
+model PeriodMappingAllocation {
+  mappingId         String @db.Uuid
+  sourceAccountCode String @db.VarChar(100)
+  destinationCode   String @db.VarChar(100)
+  statementSection  String @db.VarChar(100)
+  fraction          Decimal @db.Decimal(7,6)
+  rationale         String @db.VarChar(2000)
+  auditArea         String? @db.VarChar(100)
+  residualPolicy    String @default("LAST_DESTINATION")
+  mapping PeriodMapping @relation(fields: [mappingId], references: [id], onDelete: Restrict)
+
+  @@id([mappingId, sourceAccountCode, destinationCode])
+}
+
+model PeriodMappingReview {
+  mappingId        String @id @db.Uuid
+  reviewedByUserId String @db.Uuid
+  reviewedAt       DateTime @db.Timestamptz(6)
+  reviewRevision   String @db.Char(64)
+  mapping PeriodMapping @relation(fields: [mappingId], references: [id], onDelete: Restrict)
+  reviewer User @relation(fields: [reviewedByUserId], references: [id], onDelete: Restrict)
 }

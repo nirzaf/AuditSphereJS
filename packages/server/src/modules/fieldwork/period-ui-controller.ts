@@ -13,6 +13,7 @@ import { ledgerUpload } from './ledger-upload.js';
 import { maxLedgerBytes } from './ledger-csv.js';
 import { ledgerCatalogue, ledgerSource, ledgerJournal } from './ledger-source.js';
 import { readAcceptance, acceptPeriodSource } from './period-acceptance.js';
+import { approveMapping, createPeriodMapping, mappingMemory, readMappingApproval } from './period-mapping.js';
 import { readPeriodSource, exportPeriodSource } from './period-source.js';
 import { createReportingPeriod, periodUpload, periodWorkspace, type IntakeForm } from './period-ui.js';
 
@@ -180,6 +181,28 @@ export class PeriodIntakeController {
   @HttpCode(200)
   acceptLedger(@Req() request: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => acceptPeriodSource(request.staffActor, guid(id), body, 'GL'));
+  }
+
+  @Get('accounting/mappings/:id/approval')
+  mappingApproval(@Req() request: Request, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => readMappingApproval(request.staffActor, guid(id)));
+  }
+
+  @Post('accounting/mappings/:id/approval')
+  @HttpCode(200)
+  approvePeriodMapping(@Req() request: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => approveMapping(request.staffActor, guid(id), body));
+  }
+
+  @Get('datasets/:id/mapping-memory')
+  memory(@Req() request: Request, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => mappingMemory(request.staffActor, guid(id)));
+  }
+
+  @Post('datasets/:id/draft-mapping')
+  @HttpCode(200)
+  draftMapping(@Req() request: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => createPeriodMapping(request.staffActor, guid(id), body));
   }
 
   @Get('datasets/:id/source/acceptance')

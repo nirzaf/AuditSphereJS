@@ -29,7 +29,7 @@ try {
   await client.query('GRANT UPDATE (status, "publishedByUserId", "publishedAt", "publicationDigest") ON "ClientLedgerChart" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "ClientReportingBook", "ClientReportingPeriod", "PeriodDataset", "PeriodDatasetRow", "PeriodSourceDecision" TO auditsphere_api');
   await client.query('GRANT UPDATE ("importState") ON "PeriodDataset" TO auditsphere_api');
-  await client.query('GRANT SELECT, INSERT ON "ClientLedgerProof", "ClientLedgerProofReview" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "PeriodMapping", "PeriodMappingAllocation", "PeriodMappingReview", "ClientLedgerProof", "ClientLedgerProofReview" TO auditsphere_api');
   await client.query('GRANT SELECT ON "ClientLedgerProof", "ClientLedgerBatch", "ClientLedgerJournal", "ClientLedgerLine", "ClientReportingPeriod" TO auditsphere_worker');
   await client.query('GRANT SELECT (id, active, role) ON "User" TO auditsphere_worker');
   await client.query('GRANT SELECT ("userId", "engagementId", "clientId", "firmId", role) ON "Membership" TO auditsphere_worker');

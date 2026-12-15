@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
+import { utcMinute } from '../../core/ui';
 
 export type AccessHistoryRow = {
   at: string; operation: string; target: string; change: string; reason: string; actor: string; result: string;
@@ -37,8 +38,6 @@ const roleRank = (role: string) => { const i = ROLE_ORDER.indexOf(role); return 
 const HASH = /\b[0-9a-f]{64}\b/gi;
 const GUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 const CODE = /^[A-Z][A-Z0-9_]*$/;
-const WHEN = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit',
-  minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC' });
 
 /** Shortens 64-hex digests and GUIDs to their first eight characters; the full value stays in the details. */
 export function shorten(value: string): string {
@@ -146,7 +145,7 @@ function entryFrom(d: Draft, index: number): AccessHistoryEntry {
     { label: 'Log records', value: String(d.rows.length) },
   ];
   const subject = first.target && first.target !== '-' ? shorten(first.target) : '—';
-  const when = Number.isNaN(ms) ? first.at : WHEN.format(ms);
+  const when = Number.isNaN(ms) ? first.at : utcMinute(ms);
   const haystack = [event, d.operation, CATEGORY_LABELS[categoryOf(d.operation)], subject, first.target, summary, reason,
     d.actor, ...tags, ...results, ...d.rows.map(r => r.change), ...d.rows.map(r => r.microsoftOperation ?? ''), when]
     .join(' ').toLowerCase();

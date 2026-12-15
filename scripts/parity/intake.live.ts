@@ -28,6 +28,15 @@ test('Compare intake and recover a reviewed import in both Angular builds', asyn
     await page.goto(origin + '/ui/app/engagements/' + engagementId + '/tb-intake');
     const panel = page.getByRole('region', { name: 'Multi-period upload' });
     await expect(panel).toBeVisible({ timeout: 25_000 });
+    const picker = page.locator('select[name="dataset"]');
+    const memory = page.getByRole('region', { name: 'Mapping memory' });
+    await picker.selectOption(process.env['INTAKE_MAPPING_TARGET']!);
+    await memory.getByRole('button', { name: 'Propose mapping from history' }).click();
+    await expect(memory.getByText('Proposals from approved mapping v1.')).toBeVisible();
+    await expect(memory.getByRole('cell', { name: /^reused$/i })).toHaveCount(2);
+    await expect(memory.getByRole('row').filter({ hasText: '001' })).toContainText('CASH');
+    await picker.selectOption('');
+    await expect(memory.getByRole('table')).toHaveCount(0);
     const preview = page.waitForResponse(r => r.url() === endpoint + '/preview');
     const data = ['PeriodCode,Entity,AccountCode,AccountName,Debit,Credit,Currency,MappingCode',
       '2027,HQ,001,Cash,4.000001,0,QAR,=2+2', '2027,HQ,002,Capital,0,4.000001,QAR,'].join('\n');
@@ -128,6 +137,7 @@ test('Compare intake and recover a reviewed import in both Angular builds', asyn
       const images = [];
       for (const [index, { page }] of pages.entries()) {
         await page.setViewportSize({ width, height: 2300 });
+        await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
         const region = page.getByRole('region', { name, exact: true });
         await region.evaluate(element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
         images.push(await region.screenshot({ animations: 'disabled',
@@ -184,5 +194,17 @@ test('Compare intake and recover a reviewed import in both Angular builds', asyn
     await page.evaluate(() => document.fonts.ready.then(() => true));
   }
   await compareLedger('Independent completeness review', 'gl-proof');
+  const mapping = process.env['INTAKE_MAPPING_ID'];
+  expect(mapping).toMatch(/^[0-9a-f-]{36}$/i);
+  for (const { page } of pages) {
+    await page.goto(`${origin}/ui/app/accounting/mappings/${mapping}/approval`);
+    const panel = page.getByRole('region', { name: 'Exact version and applicability' });
+    await expect(panel).toContainText('2 source accounts · 2 complete allocations');
+    await expect(panel).toContainText('This version already has its retained approval.');
+    await expect(panel).toContainText('tax-v1');
+    await expect(panel).not.toContainText('Not yet approved');
+    await page.evaluate(() => document.fonts.ready.then(() => true));
+  }
+  await compareLedger('Exact version and applicability', 'mapping-approval');
   await context.close();
 });

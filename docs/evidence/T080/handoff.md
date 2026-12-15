@@ -41,3 +41,7 @@ Review result: pending
 Open blockers: independent review of the card acceptance criteria.
 Next eligible task by dependency order: not assigned.
 Stop after this task; do not implement the next one without assignment.
+
+## 2026-12-15 · Period mapping memory
+
+See [C10](../C10/handoff.md) for current client scope, provenance and the distinct period dataset workflow. `bun --bun run verify:task -- T080` passed the server build, contracts, approved taxonomy immutability and PostgreSQL batch mapping tests. The recipe exercises the older import workflow. Its results do not establish acceptance of historical conversion, manual overrides or the new HTTP workflow.

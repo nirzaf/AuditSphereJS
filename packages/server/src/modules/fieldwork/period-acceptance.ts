@@ -34,7 +34,8 @@ export async function accountingGeneration(tx: Tx, scope: Scope) {
   const latest = { where: { firmId, clientId }, orderBy: { generation: 'desc' }, select: { generation: true } } as const;
   const tbGeneration = (await tx.periodSourceDecision.findFirst(latest))?.generation ?? 0n;
   const glGeneration = (await tx.clientLedgerDecision.findFirst(latest))?.generation ?? 0n;
-  const inputGeneration = Number(client.inputGeneration + tbGeneration + glGeneration);
+  const approvals = await tx.periodMappingReview.count({ where: { mapping: { firmId, clientId } } });
+  const inputGeneration = Number(client.inputGeneration + tbGeneration + glGeneration + BigInt(approvals));
   if (!Number.isSafeInteger(inputGeneration)) throw new UiError(400, 'gate.blocked', 'Input generation exceeds the supported range.');
   return { client, inputGeneration, tbGeneration, glGeneration };
 }

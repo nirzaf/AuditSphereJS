@@ -491,13 +491,69 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     const race = await Promise.all([accept(refreshed.revision), accept(refreshed.revision)]);
     assert.deepEqual(race.map(r => r.status).sort(), [200, 400]);
     const accepted = (await ok(race.find(r => r.status === 200)!)).value;
+    const mappingUrl = origin + '/api/ui/datasets/' + sourceId;
+    const memoryUrl = mappingUrl + '/mapping-memory';
+    assert.equal((await read(memoryUrl.replace(sourceId, randomUUID()))).status, 403);
+    const memory = await ok(await read(memoryUrl));
+    assert.equal(memory.sourceMappingVersionId, null);
+    assert.deepEqual(memory.proposals.map((p: { status: string }) => p.status), ['NEW_ACCOUNT', 'NEW_ACCOUNT']);
+    const taxonomy = await db.taxonomyVersion.create({ data: { firmId, name: 'tax-v1', version: 1, createdBy: fixtureUser,
+      lines: { create: [{ code: 'CASH', label: 'Cash', statementSection: 'ASSETS', sortOrder: 1 },
+        { code: 'CAP', label: 'Capital', statementSection: 'EQUITY', sortOrder: 2 }] } } });
+    const allocations = [{ accountCode: '001', destination: 'cash', section: 'assets' },
+      { accountCode: '002', destination: 'CAP', section: 'EQUITY' }];
+    const makeDraft = (changes = allocations, headers = xsrf, dataset = sourceId) =>
+      write(mappingUrl.replace(sourceId, dataset) + '/draft-mapping', { taxonomyVersion: 'tax-v1', allocations: changes }, headers);
+    assert.equal((await makeDraft()).status, 400);
+    await db.taxonomyVersion.update({ where: { id: taxonomy.id }, data: {
+      status: 'APPROVED', approvedBy: reviewerId, approvedAt: new Date() } });
+    assert.equal((await makeDraft(allocations, reviewer)).status, 403);
+    assert.equal((await makeDraft(allocations, xsrf, second)).status, 400);
+    assert.equal((await makeDraft(allocations.slice(1))).status, 400);
+    assert.equal((await makeDraft([...allocations, ...allocations])).status, 400);
+    assert.equal((await makeDraft(allocations.map(a => ({ ...a, section: 'ASSETS' })))).status, 400);
+    const createdMappings = await Promise.all([makeDraft().then(ok), makeDraft().then(ok)]);
+    assert.deepEqual(createdMappings[0], createdMappings[1]);
+    const mappingId = createdMappings[0].value;
+    const mapping = await db.periodMapping.findUniqueOrThrow({ where: { id: mappingId }, include: { allocations: true } });
+    assert.deepEqual([mapping.version, mapping.chartId, mapping.decisionId, mapping.allocations.length], [1, chartId, accepted, 2]);
+    assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PERIOD_MAPPING_CREATED' } }), 1);
+    await assert.rejects(db.periodMapping.update({ where: { id: mappingId }, data: { version: 2 } }));
+    await assert.rejects(db.periodMappingAllocation.create({ data: { ...mapping.allocations[0]!, destinationCode: 'OTHER' } }));
+    await assert.rejects(db.periodMappingAllocation.deleteMany({ where: { mappingId } }));
+    const approval = { mappingId, reviewRevision: mapping.reviewRevision, reviewedAt: new Date() };
+    await assert.rejects(db.periodMappingReview.create({ data: { ...approval, reviewedByUserId: fixtureUser } }));
+    const nextMemory = memoryUrl.replace(sourceId, second);
+    assert.equal((await ok(await read(nextMemory))).sourceMappingVersionId, null);
+    const approvalUrl = origin + '/api/ui/accounting/mappings/' + mappingId + '/approval';
+    const preparerView = await ok(await read(approvalUrl));
+    assert.equal(preparerView.canApprove, false);
+    assert.equal((await write(approvalUrl, { revision: preparerView.revision })).status, 403);
+    const partnerView = await ok(await read(approvalUrl, reviewer));
+    assert.equal(partnerView.canApprove, true);
+    assert.equal((await write(approvalUrl, { revision: preparerView.revision }, reviewer)).status, 409);
+    assert.equal((await write(approvalUrl, { revision: partnerView.revision, reviewed: false }, reviewer)).status, 409);
+    const approveDraft = () => write(approvalUrl, { revision: partnerView.revision }, reviewer);
+    const decisions = await Promise.all([approveDraft(), approveDraft()]);
+    assert.deepEqual(decisions.map(d => d.status).sort(), [200, 409]);
+    const approved = (await ok(decisions.find(d => d.status === 200)!)).value;
+    assert.equal(approved.status, 'APPROVED');
+    assert.equal(approved.reviewerId, reviewerId);
+    assert.deepEqual(await ok(await read(approvalUrl, reviewer)), approved);
+    assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PERIOD_MAPPING_APPROVED' } }), 1);
+    await assert.rejects(db.periodMappingReview.delete({ where: { mappingId } }));
+    const proposed = await ok(await read(nextMemory));
+    assert.equal(proposed.sourceMappingVersionId, mappingId);
+    assert.equal(proposed.proposals[0].allocations[0].destinationCode, 'CASH');
+    assert.equal(proposed.proposals[0].allocations[0].fraction, '1.000000');
+    assert.equal((await ok(await read(memoryUrl))).sourceMappingVersionId, null);
     const retained = await ok(await readReview());
     assert.equal(retained.canAccept, false);
     assert.equal(retained.receipt.id, accepted);
     assert.equal(retained.receipt.acceptedByUserId, reviewerId);
     assert.equal(retained.receipt.evidenceReference, 'Reviewer workpaper 410');
     assert.equal(retained.selected.decisionId, accepted);
-    assert.equal(retained.selected.inputGeneration, eligible.inputGeneration + 1);
+    assert.equal(retained.selected.inputGeneration, eligible.inputGeneration + 2);
     assert.equal(retained.selected.sourceIdentityHash, eligible.sourceHash);
     assert.equal((await accept(previous.revision, second)).status, 409);
     assert.equal((await ok(await readReview(second))).selected, null);
@@ -509,7 +565,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     assert.equal((await approveGL(initialGL.revision)).status, 409);
     const glReview = await inspectGL();
     const glReview2 = await inspectGL(otherReviewer);
-    assert.equal(glReview.inputGeneration, initialGL.inputGeneration + 1);
+    assert.equal(glReview.inputGeneration, initialGL.inputGeneration + 2);
     assert.equal(glReview.selected, null);
     assert.notEqual(glReview.revision, glReview2.revision);
     assert.equal((await approveGL(glReview.revision, otherReviewer)).status, 409);
@@ -683,7 +739,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
           await new Promise<void>((done, reject) => {
             const child = spawn(process.execPath, ['scripts/run-node-test-tool.mjs', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
               env: { ...process.env, INTAKE_FIXTURE_ORIGIN: browser.origin, INTAKE_FIXTURE_ID: engagementId, INTAKE_ACCEPTED_GL: ledgerBatch.id,
-                INTAKE_ACCEPTED_TB: sourceId, INTAKE_COMPLETE_GL: imported }, stdio: 'inherit',
+                INTAKE_ACCEPTED_TB: sourceId, INTAKE_MAPPING_TARGET: second, INTAKE_MAPPING_ID: mappingId, INTAKE_COMPLETE_GL: imported }, stdio: 'inherit',
             });
             child.once('error', reject);
             child.once('exit', code => code === 0 ? done() : reject(new Error('Intake browser verification failed')));
@@ -714,6 +770,9 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     } finally { await proofServer.application.close(); }
     assert.equal((await upload('import', csv, review)).status, 403);
     assert.equal((await create('2028')).status, 403);
+    assert.equal((await read(nextMemory)).status, 403);
+    assert.equal((await read(approvalUrl)).status, 403);
+    assert.equal((await makeDraft()).status, 403);
     assert.equal(await db.roleGrant.count({ where: { id: wide.id, revokedAt: null } }), 0);
     assert.equal((await source()).status, 200);
     // Keep an unrelated capability so the staff session remains live while dataset access is revoked.

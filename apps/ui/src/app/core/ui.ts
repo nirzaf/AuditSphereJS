@@ -6,8 +6,13 @@ import { navigationOwner } from '../navigation';
 import type { NavIconName } from '../navigation-icons';
 import { WorkspaceNavigationIcon } from './workspace-navigation-icon';
 
-const UTC_TIME = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit',
-  minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC' });
+const UTC_DATE = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const UTC_CLOCK = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC' });
+
+// Combined date/time patterns vary between ICU versions (comma versus "at").
+export function utcMinute(ms: number): string {
+  return `${UTC_DATE.format(ms)}, ${UTC_CLOCK.format(ms)}`;
+}
 
 /** A stored status, role or reason code in plain words: NOT_VERIFIED → "Not verified"; RelationshipManager → "Relationship Manager". */
 export function codeLabel(value: string | null | undefined): string {
@@ -23,7 +28,7 @@ export function codeLabel(value: string | null | undefined): string {
 export function utcTime(value: string | null | undefined): string {
   if (!value) return '—';
   const ms = Date.parse(value);
-  return Number.isNaN(ms) ? value : UTC_TIME.format(ms) + ' UTC';
+  return Number.isNaN(ms) ? value : utcMinute(ms) + ' UTC';
 }
 
 @Pipe({ name: 'codeLabel' })

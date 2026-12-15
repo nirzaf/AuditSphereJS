@@ -74,18 +74,22 @@ test('finance records partial and full fee milestone payments with a voucher for
     await db.roleGrant.create({ data: { userId: checker, capability: 'PRACTICE_POST', firmId, grantedBy: fixtureUser, reason: 'finance reviewer' } });
     const actor = (userId: string) => ({ sessionId: randomUUID(), userId, firmId, generation: '1', staff: true, displayName: null, email: 'x@example.test' });
 
-    app = await NestFactory.create<NestFastifyApplication>((() => {
-      class BillingModule {}
-      Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, FinanceUiController,
-        server.PortalFinanceController, server.CommercialDocumentDownloadController], providers: [StaffSessionGuard] })(BillingModule);
-      return BillingModule;
-    })(), createFastifyAdapter(), { logger: false });
-    await configureHttpSecurity(app as NestFastifyApplication, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
-    app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'api/commercial/{*splat}', 'auth/{*splat}'] });
-    await app.listen(0, '127.0.0.1');
-    const address = app.getHttpServer().address();
-    assert.ok(address && typeof address === 'object');
-    const origin = `http://127.0.0.1:${address.port}`;
+    class BillingModule {}
+    Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, FinanceUiController,
+      server.PortalFinanceController, server.CommercialDocumentDownloadController], providers: [StaffSessionGuard] })(BillingModule);
+    const listen = async () => {
+      const application = await NestFactory.create<NestFastifyApplication>(BillingModule, createFastifyAdapter(), { logger: false });
+      await configureHttpSecurity(application, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
+      application.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'api/commercial/{*splat}', 'auth/{*splat}'] });
+      await application.listen(0, '127.0.0.1');
+      const address = application.getHttpServer().address();
+      assert.ok(address && typeof address === 'object');
+      const origin = `http://127.0.0.1:${address.port}`;
+      return { application, origin };
+    };
+    const api = await listen();
+    app = api.application;
+    const { origin } = api;
     const signIn = await fetch(`${origin}/auth/sign-in`, { redirect: 'manual' });
     const jar = new Map(signIn.headers.getSetCookie().map(line => line.split(';')[0].split('=') as [string, string]));
     const cookie = `auditsphere_session=${jar.get('auditsphere_session')}; XSRF-TOKEN=${jar.get('XSRF-TOKEN')}`;
@@ -495,14 +499,17 @@ test('finance records partial and full fee milestone payments with a voucher for
     assert.equal(shell.holds[0].id, hold.id);
     await db.engagementHold.update({ where: { id: hold.id }, data: { releasedAt: new Date() } });
     if (process.env['RUN_ACTIVATION_BROWSER'] === '1') {
-      // Keep the event loop free to serve the same Nest application to the pinned Playwright CLI.
-      await new Promise<void>((done, reject) => {
-        const child = spawn(process.execPath, ['scripts/run-node-test-tool.mjs', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
-          env: { ...process.env, ACTIVATION_FIXTURE_ORIGIN: origin, ACTIVATION_FIXTURE_ID: engagementId, ACTIVATION_CLIENT_ID: clientId }, stdio: 'inherit',
+      // Both Angular builds share a separate listener so their reads do not consume the API fixture's IP quota.
+      const browser = await listen();
+      try {
+        await new Promise<void>((done, reject) => {
+          const child = spawn(process.execPath, ['scripts/run-node-test-tool.mjs', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
+            env: { ...process.env, ACTIVATION_FIXTURE_ORIGIN: browser.origin, ACTIVATION_FIXTURE_ID: engagementId, ACTIVATION_CLIENT_ID: clientId }, stdio: 'inherit',
+          });
+          child.once('error', reject);
+          child.once('exit', code => code === 0 ? done() : reject(new Error('Activation browser verification failed')));
         });
-        child.once('error', reject);
-        child.once('exit', code => code === 0 ? done() : reject(new Error('Activation browser verification failed')));
-      });
+      } finally { await browser.application.close(); }
       const row = await db.engagementActivation.findUniqueOrThrow({ where: { engagementId } });
       confirm = { ...confirm, requestId: row.requestId, expectedRequestHash: row.requestHash };
       lookup = `${review}/receipts/${row.requestId}?requestHash=`;

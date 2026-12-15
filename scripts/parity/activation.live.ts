@@ -39,11 +39,13 @@ test('Partner compares the review, activates and recovers a lost confirmation', 
       // Keep the complete panel below sticky navigation without hiding or restyling the page.
       await page.setViewportSize({ width, height: 2000 });
       const panel = page.getByRole('region', { name: 'Client onboarding readiness' });
+      await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
       await panel.evaluate(element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
       for (const heading of await panel.getByRole('heading').all()) {
         await expect.poll(() => heading.evaluate(element => {
           const box = element.getBoundingClientRect();
-          return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+          const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+          return element.contains(top) || { heading: element.tagName, top: top?.tagName, x: box.x, y: box.y, width: box.width };
         })).toBe(true);
       }
       const path = info.outputPath(`readiness-${index ? 'target' : 'source'}-${width}.png`);
@@ -61,6 +63,8 @@ test('Partner compares the review, activates and recovers a lost confirmation', 
     const images = [];
     for (const [index, page] of pages.entries()) {
       await page.setViewportSize({ width, height: 900 });
+      // Chromium can report the previous viewport's document height during responsive reflow.
+      await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
       const path = info.outputPath(`${index ? 'target' : 'source'}-${width}.png`);
       images.push(await page.screenshot({ path, fullPage: true, animations: 'disabled', caret: 'hide' }));
     }
@@ -107,6 +111,9 @@ test('Partner compares the review, activates and recovers a lost confirmation', 
     const images = [];
     for (const [index, browserPage] of pages.entries()) {
       await browserPage.setViewportSize({ width, height: 3000 });
+      // The previous click leaves the cursor over different controls after responsive reflow.
+      await browserPage.mouse.move(0, 0);
+      await browserPage.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
       const panel = browserPage.getByRole('region', { name: 'Offboarding readiness' });
       await panel.evaluate(element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
       const assessment = panel.getByRole('status');
