@@ -2210,7 +2210,7 @@ model AssessmentCommandReceipt {
   client           Client   @relation(fields: [firmId, clientId], references: [firmId, id], onDelete: Restrict, map: "AssessmentCommandReceipt_client_fkey")
   actor            User     @relation("AssessmentCommandReceiptActor", fields: [actorId], references: [id], onDelete: Restrict, map: "AssessmentCommandReceipt_actor_fkey")
 
-  @@unique([firmId, clientId, requestId], map: "AssessmentCommandReceipt_request_key")
+  @@unique([firmId, actorId, requestId], map: "AssessmentCommandReceipt_request_key")
   @@index([firmId, clientId, createdAt(sort: Desc), id(sort: Desc)], map: "AssessmentCommandReceipt_history_idx")
 }
 

@@ -16,6 +16,7 @@ import {
 } from './client-relationships-ui.js';
 import { createOpportunity, leadWorkspace } from './opportunities-ui.js';
 import { clientAcceptanceWorkspace, recordClientAcceptanceDecision, recordClientAcceptanceAnswer, recordClientAcceptanceReview, requestClientAcceptanceReview, startClientAcceptanceContinuance } from './client-acceptance-ui.js';
+import { clientAssessmentWorkspace, executeAssessmentCommand, lookupAssessmentReceipt, previewAssessmentCommand, resolveAssessmentRoute } from './client-assessment-ui.js';
 import { decideUnlistedServiceRequest, submitUnlistedServiceRequest } from './unlisted-service-requests-ui.js';
 import { createPracticeLead, practiceLeads, qualifyPracticeLead } from './leads-ui.js';
 import { assignClientRouting, clientRoutings, resolveClientRouting, revokeClientRouting } from './client-routing-ui.js';
@@ -295,6 +296,52 @@ export class WorkspaceUiController {
   async decideUnlistedService(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
     reply.header('cache-control', 'no-store');
     return decideUnlistedServiceRequest(request.staffActor!, guid(id), body);
+  }
+
+  @Get('clients/:id/assessment')
+  async assessment(@Req() request: UiRequest, @Param('id') id: string, @Query() query: Record<string, unknown>, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await clientAssessmentWorkspace(request.staffActor!, guid(id), query);
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
+  }
+
+  @Post('clients/:id/assessment/preview')
+  @HttpCode(200)
+  async assessmentPreview(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return previewAssessmentCommand(request.staffActor!, guid(id), body);
+  }
+
+  @Post('clients/:id/assessment/commands')
+  @HttpCode(200)
+  async assessmentCommand(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return executeAssessmentCommand(request.staffActor!, guid(id), body);
+  }
+
+  @Get('clients/:id/assessment/receipts/:requestId')
+  async assessmentReceipt(@Req() request: UiRequest, @Param('id') id: string, @Param('requestId') requestId: string, @Query('requestHash') requestHash: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await lookupAssessmentReceipt(request.staffActor!, guid(id), guid(requestId), requestHash);
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
+  }
+
+  @Get('assessments/:id')
+  async assessmentRoute(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await resolveAssessmentRoute(request.staffActor!, guid(id));
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
+  }
+
+  @Get('assessments/:id/decision')
+  async assessmentDecisionRoute(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await resolveAssessmentRoute(request.staffActor!, guid(id), true);
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
   }
 
   @Get('clients/:id/acceptance')

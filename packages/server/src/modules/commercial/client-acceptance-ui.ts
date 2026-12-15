@@ -254,6 +254,72 @@ function body(payload: unknown): Record<string, unknown> {
   return payload as Record<string, unknown>;
 }
 
+export type AnswerCommand = { questionCode: string; answer: string | null; evidence: string | null; state: string; reason: string | null;
+  serviceRoute: string | null; opportunityId: string | null; expectedGeneration: bigint; expectedRevision: bigint };
+
+/**
+ * Appends one answer revision (source RecordAnswerAsync) inside the caller's transaction, after the
+ * client row is locked. Returns the effective latest response id; an identical repeat appends nothing.
+ */
+export async function recordAnswerLocked(tx: Prisma.TransactionClient, actor: StaffSessionActor, clientId: string, command: AnswerCommand,
+  generation: bigint): Promise<string> {
+  const { evidence, reason, serviceRoute, opportunityId } = command;
+  if (opportunityId === '00000000-0000-0000-0000-000000000000' || (opportunityId !== null) !== (serviceRoute !== null)) throw refuse('acceptance.invalid');
+  if (evidence !== null && evidence.length > 500) throw refuse('acceptance.invalid');
+  if (reason !== null && reason.length > 2000) throw refuse('acceptance.invalid');
+  const state = command.state.toUpperCase();
+  if (command.expectedGeneration !== generation) throw refuse('generation.stale');
+  const opportunity = opportunityId ? await tx.opportunity.findFirst({
+    where: { firmId: actor.firmId, id: opportunityId, acceptanceClientId: clientId, serviceRoute: serviceRoute!,
+      entityScopeConfirmedByUserId: { not: null }, entityScopeConfirmedAt: { not: null } },
+    select: { id: true, serviceRoute: true },
+  }) : null;
+  if (opportunityId && !opportunity) throw refuse('scope.denied');
+  const checklist = await loadChecklist(tx, actor.firmId, clientId, null, generation, opportunity?.serviceRoute ?? null, opportunity?.id ?? null);
+  if (checklist.path === 'CONTINUANCE' &&
+      !(await hasCurrentContinuance(tx, actor.firmId, clientId, generation, opportunity?.serviceRoute ?? null, opportunity?.id ?? null)))
+    throw refuse('gate.blocked');
+  if (checklist.currentDecision) throw refuse('protected-state.denied');
+  const code = command.questionCode.trim().toUpperCase();
+  const item = checklist.items.find(x => x.question.code.toUpperCase() === code);
+  if (!item) throw refuse('scope.denied'); // a question outside this path is not disclosed
+  if (BigInt(item.answer?.revision ?? 0) !== command.expectedRevision) throw refuse('revision.stale');
+  const raw = command.answer;
+  let value: string;
+  switch (state) {
+    case 'ANSWERED':
+      value = item.question.answerType === 'BOOLEAN' ? normalizeBoolean(raw) ?? '' : raw ?? '';
+      if (value.length === 0 || value.length > 2000 || reason !== null) throw refuse('acceptance.invalid');
+      break;
+    case 'UNANSWERED':
+      if (raw !== null || evidence !== null || reason !== null) throw refuse('acceptance.invalid');
+      value = '__UNANSWERED__';
+      break;
+    case 'NOT_APPLICABLE':
+      if (raw !== null || reason === null) throw refuse('acceptance.invalid');
+      value = '__NOT_APPLICABLE__';
+      break;
+    default:
+      throw refuse('acceptance.invalid');
+  }
+  const latest = item.answer;
+  const where = { firmId: actor.firmId, clientId, bank: item.question.bank, questionCode: item.question.code };
+  if (latest && latest.state === state && latest.answer === (state === 'ANSWERED' ? value : null) &&
+      latest.evidenceReference === evidence && latest.applicabilityReason === reason) {
+    const current = await tx.clientAcceptanceResponse.findFirst({ where: { ...where, generation }, orderBy: { revision: 'desc' }, select: { id: true } });
+    if (current) return current.id; // idempotent
+  }
+  const top = await tx.clientAcceptanceResponse.aggregate({ where, _max: { revision: true } });
+  const id = randomUUID();
+  await tx.clientAcceptanceResponse.create({
+    data: {
+      id, ...where, answer: value, answerState: state, applicabilityReason: reason, evidenceReference: evidence, generation,
+      revision: (top._max.revision ?? 0n) + 1n, answeredByUserId: actor.userId, answeredAt: new Date(),
+    },
+  });
+  return id;
+}
+
 /** POST /clients/{id}/acceptance/answers/{code} (source RecordAnswerAsync). Success has no body. */
 export async function recordClientAcceptanceAnswer(actor: StaffSessionActor, clientId: string, questionCode: string, payload: unknown): Promise<void> {
   const input = body(payload);
@@ -264,64 +330,31 @@ export async function recordClientAcceptanceAnswer(actor: StaffSessionActor, cli
     throw new UiError(400, 'request.invalid');
   const opportunityRaw = input['opportunityId'] as string | null | undefined;
   if (opportunityRaw && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(opportunityRaw)) throw new UiError(400, 'request.invalid');
-  const opportunityId = opportunityRaw ? opportunityRaw.toLowerCase() : null;
-  const serviceRoute = trimmed(input['serviceRoute']) ? (input['serviceRoute'] as string) : null;
-  if (opportunityId === '00000000-0000-0000-0000-000000000000' || (opportunityId !== null) !== (serviceRoute !== null)) throw refuse('acceptance.invalid');
-  const evidence = trimmed(input['evidence']);
-  if (evidence !== null && evidence.length > 500) throw refuse('acceptance.invalid');
-  const state = (trimmed(input['answerState']) ?? 'ANSWERED').toUpperCase();
-  const reason = trimmed(input['applicabilityReason']);
-  if (reason !== null && reason.length > 2000) throw refuse('acceptance.invalid');
+  const command: AnswerCommand = {
+    questionCode, answer: trimmed(input['answer']), evidence: trimmed(input['evidence']), state: trimmed(input['answerState']) ?? 'ANSWERED',
+    reason: trimmed(input['applicabilityReason']), serviceRoute: trimmed(input['serviceRoute']) ? (input['serviceRoute'] as string) : null,
+    opportunityId: opportunityRaw ? opportunityRaw.toLowerCase() : null, expectedGeneration, expectedRevision,
+  };
+  if (command.opportunityId === '00000000-0000-0000-0000-000000000000' || (command.opportunityId !== null) !== (command.serviceRoute !== null) ||
+      (command.evidence?.length ?? 0) > 500 || (command.reason?.length ?? 0) > 2000) throw refuse('acceptance.invalid');
+  await guarded(actor, clientId, 'FIELDWORK_WRITE', (tx, generation) => recordAnswerLocked(tx, actor, clientId, command, generation));
+}
 
-  await guarded(actor, clientId, 'FIELDWORK_WRITE', async (tx, generation) => {
-    if (expectedGeneration !== generation) throw refuse('generation.stale');
-    const opportunity = opportunityId ? await tx.opportunity.findFirst({
-      where: { firmId: actor.firmId, id: opportunityId, acceptanceClientId: clientId, serviceRoute: serviceRoute!,
-        entityScopeConfirmedByUserId: { not: null }, entityScopeConfirmedAt: { not: null } },
-      select: { id: true, serviceRoute: true },
-    }) : null;
-    if (opportunityId && !opportunity) throw refuse('scope.denied');
-    const checklist = await loadChecklist(tx, actor.firmId, clientId, null, generation, opportunity?.serviceRoute ?? null, opportunity?.id ?? null);
-    if (checklist.path === 'CONTINUANCE' &&
-        !(await hasCurrentContinuance(tx, actor.firmId, clientId, generation, opportunity?.serviceRoute ?? null, opportunity?.id ?? null)))
-      throw refuse('gate.blocked');
-    if (checklist.currentDecision) throw refuse('protected-state.denied');
-    const code = questionCode.trim().toUpperCase();
-    const item = checklist.items.find(x => x.question.code.toUpperCase() === code);
-    if (!item) throw refuse('scope.denied'); // a question outside this path is not disclosed
-    if (BigInt(item.answer?.revision ?? 0) !== expectedRevision) throw refuse('revision.stale');
-    const raw = trimmed(input['answer']);
-    let value: string;
-    switch (state) {
-      case 'ANSWERED':
-        value = item.question.answerType === 'BOOLEAN' ? normalizeBoolean(raw) ?? '' : raw ?? '';
-        if (value.length === 0 || value.length > 2000 || reason !== null) throw refuse('acceptance.invalid');
-        break;
-      case 'UNANSWERED':
-        if (raw !== null || evidence !== null || reason !== null) throw refuse('acceptance.invalid');
-        value = '__UNANSWERED__';
-        break;
-      case 'NOT_APPLICABLE':
-        if (raw !== null || reason === null) throw refuse('acceptance.invalid');
-        value = '__NOT_APPLICABLE__';
-        break;
-      default:
-        throw refuse('acceptance.invalid');
-    }
-    const latest = item.answer;
-    if (latest && latest.state === state && latest.answer === (state === 'ANSWERED' ? value : null) &&
-        latest.evidenceReference === evidence && latest.applicabilityReason === reason) return; // idempotent
-    const top = await tx.clientAcceptanceResponse.aggregate({
-      where: { firmId: actor.firmId, clientId, bank: item.question.bank, questionCode: item.question.code }, _max: { revision: true },
-    });
-    await tx.clientAcceptanceResponse.create({
-      data: {
-        id: randomUUID(), firmId: actor.firmId, clientId, bank: item.question.bank, questionCode: item.question.code, answer: value,
-        answerState: state, applicabilityReason: reason, evidenceReference: evidence, generation, revision: (top._max.revision ?? 0n) + 1n,
-        answeredByUserId: actor.userId, answeredAt: new Date(),
-      },
-    });
+/** Requests a specialist review, or returns the open one for the area (source RequestClearanceAsync), under the client lock. */
+export async function requestReviewLocked(tx: Prisma.TransactionClient, actor: StaffSessionActor, clientId: string, area: string, name: string,
+  expectedGeneration: bigint, generation: bigint): Promise<string> {
+  if (area.length < 2 || area.length > 100 || name.length < 2 || name.length > 200) throw refuse('acceptance.invalid');
+  if (expectedGeneration !== generation) throw refuse('generation.stale');
+  if ((await loadChecklist(tx, actor.firmId, clientId, null, generation)).currentDecision) throw refuse('protected-state.denied');
+  const open = await tx.clientAcceptanceClearance.findFirst({
+    where: { firmId: actor.firmId, clientId, engagementId: null, area, status: { not: 'CLEARED' } }, orderBy: { id: 'asc' }, select: { id: true },
   });
+  if (open) return open.id;
+  const id = randomUUID();
+  await tx.clientAcceptanceClearance.create({
+    data: { id, firmId: actor.firmId, clientId, area, specialistName: name, status: 'PENDING', createdAt: new Date() },
+  });
+  return id;
 }
 
 /** POST /clients/{id}/acceptance/reviews (source RequestClearanceAsync). Idempotent while the area has an open review. */
@@ -332,18 +365,28 @@ export async function requestClientAcceptanceReview(actor: StaffSessionActor, cl
   if (!(await authority(actor, 'FIELDWORK_WRITE', clientId))) throw refuse('scope.denied');
   const area = ((input['area'] as string | null | undefined) ?? '').trim(), name = ((input['specialist'] as string | null | undefined) ?? '').trim();
   if (area.length < 2 || area.length > 100 || name.length < 2 || name.length > 200) throw refuse('acceptance.invalid');
-  return guarded(actor, clientId, 'FIELDWORK_WRITE', async (tx, generation) => {
-    if (expectedGeneration !== generation) throw refuse('generation.stale');
-    if ((await loadChecklist(tx, actor.firmId, clientId, null, generation)).currentDecision) throw refuse('protected-state.denied');
-    const open = await tx.clientAcceptanceClearance.findFirst({
-      where: { firmId: actor.firmId, clientId, engagementId: null, area, status: { not: 'CLEARED' } }, orderBy: { id: 'asc' }, select: { id: true },
-    });
-    if (open) return open.id;
-    const id = randomUUID();
-    await tx.clientAcceptanceClearance.create({
-      data: { id, firmId: actor.firmId, clientId, area, specialistName: name, status: 'PENDING', createdAt: new Date() },
-    });
-    return id;
+  return guarded(actor, clientId, 'FIELDWORK_WRITE', (tx, generation) => requestReviewLocked(tx, actor, clientId, area, name, expectedGeneration, generation));
+}
+
+export type ReviewResult = { status: string; evidence: string | null; conditions: string | null; expectedStatus: string; expectedGeneration: bigint };
+
+/** Records a specialist result (source RecordReviewAsync) under the client lock. A cleared review is final. */
+export async function recordReviewLocked(tx: Prisma.TransactionClient, actor: StaffSessionActor, clientId: string, reviewId: string,
+  result: ReviewResult, generation: bigint): Promise<void> {
+  const { status, evidence, conditions } = result;
+  if (!['CLEARED', 'HOLD', 'CONDITIONS'].includes(status)) throw refuse('acceptance.invalid');
+  if ((evidence !== null && evidence.length > 500) || (conditions !== null && conditions.length > 2000)) throw refuse('acceptance.invalid');
+  if (status === 'CLEARED' && evidence === null) throw refuse('acceptance.invalid');
+  if (status === 'CONDITIONS' && conditions === null) throw refuse('acceptance.invalid');
+  if (result.expectedGeneration !== generation) throw refuse('generation.stale');
+  if ((await loadChecklist(tx, actor.firmId, clientId, null, generation)).currentDecision) throw refuse('protected-state.denied');
+  const [review] = await tx.$queryRaw<{ status: string }[]>`SELECT status FROM "ClientAcceptanceClearance" WHERE id = ${reviewId}::uuid AND "firmId" = ${actor.firmId}::uuid AND "clientId" = ${clientId}::uuid FOR UPDATE`;
+  if (!review) throw refuse('scope.denied');
+  if (review.status !== result.expectedStatus) throw refuse('revision.stale');
+  if (review.status === 'CLEARED') throw refuse('protected-state.denied');
+  await tx.clientAcceptanceClearance.update({
+    where: { id: reviewId },
+    data: { status, evidenceReference: evidence, conditions, specialistUserId: actor.userId, clearedAt: status === 'CLEARED' ? new Date() : null },
   });
 }
 
@@ -354,53 +397,50 @@ export async function recordClientAcceptanceReview(actor: StaffSessionActor, cli
   if (expectedGeneration === null || !['status', 'evidence', 'conditions', 'expectedStatus'].every(k => optionalText(input[k])) ||
       typeof input['expectedStatus'] !== 'string' || typeof input['status'] !== 'string') throw new UiError(400, 'request.invalid');
   if (!(await db.clientAcceptanceClearance.count({ where: { firmId: actor.firmId, clientId, id: reviewId } }))) throw refuse('scope.denied');
-  const status = (input['status'] as string).trim().toUpperCase();
-  if (!['CLEARED', 'HOLD', 'CONDITIONS'].includes(status)) throw refuse('acceptance.invalid');
-  const evidence = trimmed(input['evidence']), conditions = trimmed(input['conditions']);
-  if ((evidence !== null && evidence.length > 500) || (conditions !== null && conditions.length > 2000)) throw refuse('acceptance.invalid');
-  if (status === 'CLEARED' && evidence === null) throw refuse('acceptance.invalid');
-  if (status === 'CONDITIONS' && conditions === null) throw refuse('acceptance.invalid');
-  const expectedStatus = input['expectedStatus'] as string;
-  await guarded(actor, clientId, 'RISK_MANAGE', async (tx, generation) => {
-    if (expectedGeneration !== generation) throw refuse('generation.stale');
-    if ((await loadChecklist(tx, actor.firmId, clientId, null, generation)).currentDecision) throw refuse('protected-state.denied');
-    const [review] = await tx.$queryRaw<{ status: string }[]>`SELECT status FROM "ClientAcceptanceClearance" WHERE id = ${reviewId}::uuid AND "firmId" = ${actor.firmId}::uuid AND "clientId" = ${clientId}::uuid FOR UPDATE`;
-    if (!review) throw refuse('scope.denied');
-    if (review.status !== expectedStatus) throw refuse('revision.stale');
-    if (review.status === 'CLEARED') throw refuse('protected-state.denied');
-    await tx.clientAcceptanceClearance.update({
-      where: { id: reviewId },
-      data: { status, evidenceReference: evidence, conditions, specialistUserId: actor.userId, clearedAt: status === 'CLEARED' ? new Date() : null },
-    });
+  const result: ReviewResult = { status: (input['status'] as string).trim().toUpperCase(), evidence: trimmed(input['evidence']),
+    conditions: trimmed(input['conditions']), expectedStatus: input['expectedStatus'] as string, expectedGeneration };
+  if (!['CLEARED', 'HOLD', 'CONDITIONS'].includes(result.status) || (result.evidence?.length ?? 0) > 500 || (result.conditions?.length ?? 0) > 2000 ||
+      (result.status === 'CLEARED' && result.evidence === null) || (result.status === 'CONDITIONS' && result.conditions === null))
+    throw refuse('acceptance.invalid');
+  await guarded(actor, clientId, 'RISK_MANAGE', (tx, generation) => recordReviewLocked(tx, actor, clientId, reviewId, result, generation));
+}
+
+/**
+ * Opens the next generation's continuance (source StartContinuanceAsync) under the client lock and
+ * returns the new generation with its Pending decision.
+ */
+export async function startContinuanceLocked(tx: Prisma.TransactionClient, actor: StaffSessionActor, clientId: string, expectedGeneration: bigint,
+  opportunityId: string | null, serviceRoute: string | null, generation: bigint): Promise<{ generation: bigint; decisionId: string }> {
+  if (expectedGeneration !== generation) throw refuse('generation.stale');
+  if (await hasOpenContinuance(tx, actor.firmId, clientId, generation)) throw refuse('protected-state.denied');
+  if (opportunityId) {
+    if (!(await tx.opportunity.count({ where: { firmId: actor.firmId, id: opportunityId, acceptanceClientId: clientId,
+      serviceRoute: serviceRoute ?? '', entityScopeConfirmedAt: { not: null }, entityScopeConfirmedByUserId: { not: null } } })))
+      throw refuse('scope.denied');
+  } else if (serviceRoute?.trim()) throw refuse('acceptance.invalid');
+  const accepted = await tx.clientAcceptanceDecision.findFirst({
+    where: { firmId: actor.firmId, clientId, generation: { lte: generation }, decision: { in: ACCEPTED }, ...(serviceRoute?.trim() ? { serviceRoute } : {}) },
+    orderBy: [{ generation: 'desc' }, { decidedAt: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }],
   });
+  if (!accepted) throw refuse('gate.blocked');
+  if (generation >= MAX_COUNTER) throw refuse('gate.blocked');
+  const next = generation + 1n;
+  const decisionId = randomUUID();
+  await tx.client.update({ where: { id: clientId }, data: { inputGeneration: next } });
+  await tx.clientAcceptanceDecision.create({
+    data: { id: decisionId, firmId: actor.firmId, clientId, decision: 'Pending', serviceRoute: accepted.serviceRoute, generation: next,
+      path: 'CONTINUANCE', priorDecisionId: accepted.id, opportunityId },
+  });
+  return { generation: next, decisionId };
 }
 
 /** POST /clients/{id}/acceptance/continuance (source StartContinuanceAsync): opens the next generation's continuance. */
-export async function startClientAcceptanceContinuance(actor: StaffSessionActor, clientId: string, payload: unknown,
-  opportunity: { id: string; serviceRoute: string } | null = null): Promise<bigint> {
+export async function startClientAcceptanceContinuance(actor: StaffSessionActor, clientId: string, payload: unknown): Promise<bigint> {
   const input = body(payload);
   const expectedGeneration = counter(input['generation'], 1n);
   if (expectedGeneration === null) throw new UiError(400, 'request.invalid');
-  return guarded(actor, clientId, 'RISK_MANAGE', async (tx, generation) => {
-    if (expectedGeneration !== generation) throw refuse('generation.stale');
-    if (await hasOpenContinuance(tx, actor.firmId, clientId, generation)) throw refuse('protected-state.denied');
-    if (opportunity && !(await tx.opportunity.count({ where: { firmId: actor.firmId, id: opportunity.id, acceptanceClientId: clientId,
-      serviceRoute: opportunity.serviceRoute, entityScopeConfirmedAt: { not: null }, entityScopeConfirmedByUserId: { not: null } } })))
-      throw refuse('scope.denied');
-    const accepted = await tx.clientAcceptanceDecision.findFirst({
-      where: { firmId: actor.firmId, clientId, generation: { lte: generation }, decision: { in: ACCEPTED }, ...(opportunity ? { serviceRoute: opportunity.serviceRoute } : {}) },
-      orderBy: [{ generation: 'desc' }, { decidedAt: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }],
-    });
-    if (!accepted) throw refuse('gate.blocked');
-    if (generation >= MAX_COUNTER) throw refuse('gate.blocked');
-    const next = generation + 1n;
-    await tx.client.update({ where: { id: clientId }, data: { inputGeneration: next } });
-    await tx.clientAcceptanceDecision.create({
-      data: { id: randomUUID(), firmId: actor.firmId, clientId, decision: 'Pending', serviceRoute: accepted.serviceRoute, generation: next,
-        path: 'CONTINUANCE', priorDecisionId: accepted.id, opportunityId: opportunity?.id ?? null },
-    });
-    return next;
-  });
+  return (await guarded(actor, clientId, 'RISK_MANAGE', (tx, generation) =>
+    startContinuanceLocked(tx, actor, clientId, expectedGeneration, null, null, generation))).generation;
 }
 
 type BasisOpportunity = { firmId: string; id: string; leadId: string; discoveryIdentitySha256: string | null; serviceRoute: string; entityScope: string;
@@ -566,3 +606,5 @@ export async function recordClientAcceptanceDecision(actor: StaffSessionActor, c
     conditions: (input['conditions'] as string | null | undefined) ?? null, generation,
   }, current));
 }
+
+export { authority as acceptanceAuthorityFor, activeStaff as acceptanceStaffActive, ACCEPTED as ACCEPTED_DECISIONS, MAX_COUNTER as MAX_ACCEPTANCE_COUNTER };
