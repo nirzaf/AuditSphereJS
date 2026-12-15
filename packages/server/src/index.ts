@@ -140,7 +140,7 @@ export { acceptanceScoringWorkspace, createScoringRevision, decideScoringRevisio
 export { activeApprovalRules, approvalRulesRevision, commercialSettingsWorkspace, deactivateApprovalRule, latestCommercialProfile, saveApprovalRule, saveCommercialProfile } from './modules/commercial/commercial-settings-ui.js';
 export { isRenderablePng, readPngSize } from './platform/png.js';
 export { activePricingPolicy, approvePricingPolicy, normalizePolicyCurrency, pricingPolicyWorkspace, savePricingPolicy, submitPricingPolicy } from './modules/commercial/pricing-policy-ui.js';
-export { proposalRequestHash, proposalWorkspace, reviewProposal, reviseProposal } from './modules/commercial/proposals-ui.js';
+export { proposalRequestHash, proposalWorkspace, reviewProposal, reviseProposal, sendProposal } from './modules/commercial/proposals-ui.js';
 export { approveQuotation, previewQuotation, quotationWorkspace, revokeQuotationApproval, saveQuotation, submitQuotation } from './modules/commercial/quotations-ui.js';
 export { mailAddress } from './platform/mail-address.js';
 export { commercialDocumentDownload, documentsWorkspace, generateBriefQuotation, generateTender, jsonString } from './modules/commercial/commercial-documents-ui.js';

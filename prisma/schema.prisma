@@ -79,6 +79,7 @@ model Client {
   assessmentReceipts      AssessmentCommandReceipt[]
   workspaces              ClientWorkspace[]
   opportunityProposals    OpportunityProposal[]  @relation("OpportunityProposalClient")
+  commercialNotifications CommercialNotification[] @relation("CommercialNotificationClient")
 
   @@unique([firmId, id])
 }
@@ -110,6 +111,7 @@ model ClientContact {
   createdAt DateTime @default(now())
   creation  ClientContactCreation?
   routings  ClientContactRouting[]
+  commercialNotifications CommercialNotification[]
 
   @@unique([firmId, clientId, id])
 }
@@ -2021,6 +2023,7 @@ model ClientContactRouting {
   revoker             User?     @relation("ClientContactRoutingRevokedBy", fields: [revokedBy], references: [id], onDelete: Restrict)
   revokedAt           DateTime? @db.Timestamptz(6)
   revocationReason    String?
+  commercialNotifications CommercialNotification[]
 
   @@index([clientContactId])
 }
@@ -2408,6 +2411,8 @@ model OpportunityProposal {
   approvedByUserId  String?   @db.Uuid
   approvedAt        DateTime? @db.Timestamptz(6)
   createdAt         DateTime  @db.Timestamptz(6)
+  sentAt            DateTime? @db.Timestamptz(6)
+  sentOfferSha256   String?   @db.Char(64)
   opportunity       Opportunity           @relation(fields: [firmId, opportunityId], references: [firmId, id], onDelete: Restrict, map: "OpportunityProposal_opportunity_fkey")
   practiceClient    Client?               @relation("OpportunityProposalClient", fields: [firmId, practiceClientId], references: [firmId, id], onDelete: Restrict, map: "OpportunityProposal_practiceClient_fkey")
   supersedes        OpportunityProposal?  @relation("OpportunityProposalSupersedes", fields: [firmId, supersedesId], references: [firmId, id], onDelete: Restrict, map: "OpportunityProposal_supersedes_fkey")
@@ -2416,6 +2421,7 @@ model OpportunityProposal {
   approvedBy        User?                 @relation("OpportunityProposalReviewer", fields: [approvedByUserId], references: [id], onDelete: Restrict, map: "OpportunityProposal_approvedBy_fkey")
   quotationVersions QuotationVersion[]
   documents         CommercialDocument[]
+  notifications     CommercialNotification[]
 
   @@unique([firmId, id], map: "OpportunityProposal_firmId_id_key")
   @@unique([firmId, opportunityId, revision], map: "OpportunityProposal_revision_key")
@@ -2450,6 +2456,7 @@ model QuotationVersion {
   createdBy            User                @relation("QuotationVersionAuthor", fields: [createdByUserId], references: [id], onDelete: Restrict, map: "QuotationVersion_createdBy_fkey")
   approvals            QuotationApproval[]
   documents            CommercialDocument[]
+  notifications        CommercialNotification[]
 
   @@unique([firmId, id], map: "QuotationVersion_firmId_id_key")
   @@unique([firmId, proposalId, revision], map: "QuotationVersion_revision_key")
@@ -2507,6 +2514,39 @@ model CommercialDocument {
   quotationVersion   QuotationVersion?    @relation(fields: [firmId, quotationVersionId], references: [firmId, id], onDelete: Restrict, map: "CommercialDocument_quotationVersion_fkey")
   createdBy          User                 @relation("CommercialDocumentAuthor", fields: [createdByUserId], references: [id], onDelete: Restrict, map: "CommercialDocument_createdBy_fkey")
 
+  notifications      CommercialNotification[]
+
   @@unique([firmId, id], map: "CommercialDocument_firmId_id_key")
   @@index([firmId, proposalId, kind, createdAt], map: "CommercialDocument_proposal_idx")
+}
+
+/// Source CommercialNotification: a queued commercial email that freezes its recipient. A proposal dispatch carries the
+/// exact rendered quotation (its SHA-256 is the offer identity); only the delivery outcome changes afterwards.
+model CommercialNotification {
+  id                      String               @id @db.Uuid
+  firmId                  String               @db.Uuid
+  kind                    String               @db.VarChar(20)
+  proposalId              String?              @db.Uuid
+  practiceClientId        String?              @db.Uuid
+  quotationVersionId      String?              @db.Uuid
+  documentId              String?              @db.Uuid
+  offerSha256             String?              @db.Char(64)
+  recipientContactId      String?              @db.Uuid
+  recipientRoutingId      String?              @db.Uuid
+  recipientAuthorityBasis String?              @db.VarChar(40)
+  recipient               String               @db.VarChar(320)
+  subject                 String               @db.VarChar(1000)
+  body                    String
+  deliveryState           String               @default("QUEUED") @db.VarChar(20)
+  createdAt               DateTime             @db.Timestamptz(6)
+  deliveredAt             DateTime?            @db.Timestamptz(6)
+  proposal                OpportunityProposal? @relation(fields: [firmId, proposalId], references: [firmId, id], onDelete: Restrict, map: "CommercialNotification_proposal_fkey")
+  practiceClient          Client?              @relation("CommercialNotificationClient", fields: [firmId, practiceClientId], references: [firmId, id], onDelete: Restrict, map: "CommercialNotification_practiceClient_fkey")
+  quotationVersion        QuotationVersion?    @relation(fields: [firmId, quotationVersionId], references: [firmId, id], onDelete: Restrict, map: "CommercialNotification_quotationVersion_fkey")
+  document                CommercialDocument?  @relation(fields: [firmId, documentId], references: [firmId, id], onDelete: Restrict, map: "CommercialNotification_document_fkey")
+  recipientContact        ClientContact?       @relation(fields: [firmId, practiceClientId, recipientContactId], references: [firmId, clientId, id], onDelete: Restrict, map: "CommercialNotification_recipientContact_fkey")
+  recipientRouting        ClientContactRouting? @relation(fields: [recipientRoutingId], references: [id], onDelete: Restrict, map: "CommercialNotification_recipientRouting_fkey")
+
+  @@unique([firmId, id], map: "CommercialNotification_firmId_id_key")
+  @@index([firmId, deliveryState, createdAt], map: "CommercialNotification_delivery_idx")
 }

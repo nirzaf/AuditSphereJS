@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { mailAddress } from '../../platform/mail-address.js';
+import { n2 } from './commercial-document-renderer.js';
 import { firmCommercialAuthority } from '../../platform/ui-scope.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
@@ -14,13 +15,15 @@ import { latestQuotation, QUOTATION_APPROVED, requiredApprovalsStand, storedRequ
  * CommercialWorkspaceQuery.ProposalAsync): POST /api/ui/opportunities/{id}/proposals, GET /api/ui/proposals/{id} and
  * POST /api/ui/proposals/{id}/review. Every revision is a new row; the previous one is superseded and kept.
  *
- * Proposal dispatch and client responses arrive with their own port, so a workspace here always reports no dispatch and
- * no response, and the dispatch preview never allows queueing. The rendered quotation artifact is read as the source reads it.
+ * POST /api/ui/proposals/{id}/sent (source SendProposalAsync) freezes the recipient and the exact rendered quotation in a
+ * queued commercial notification. Client responses arrive with their own port, so a workspace here reports no response.
+ * The rendered quotation artifact is read as the source reads it.
  */
 type Client = Prisma.TransactionClient | typeof db;
 
 export const PROPOSAL_DRAFT = 'DRAFT';
 export const PROPOSAL_INTERNAL_REVIEW = 'INTERNAL_REVIEW';
+const PROPOSAL_SENT = 'SENT';
 const PROPOSAL_ACCEPTED = 'ACCEPTED';
 const PROPOSAL_SUPERSEDED = 'SUPERSEDED';
 const MAX_TIMELINE = 4000;
@@ -267,6 +270,104 @@ export async function reviewProposal(actor: StaffSessionActor, proposalId: strin
   });
 }
 
+const sha256Hex = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+
+/**
+ * POST /proposals/{id}/sent (source SendProposalAsync): queues the dispatch of an internally reviewed proposal. The
+ * recipient is frozen from the client's designated COMMERCIAL contact, or a prospect's primary contact, and the offer
+ * identity is the SHA-256 of the current rendered quotation of the approved quotation revision. Sending again is
+ * accepted only when the recorded dispatch still resolves to that exact artifact.
+ */
+export async function sendProposal(actor: StaffSessionActor, proposalId: string): Promise<void> {
+  const refuse = (code: string) => new UiError(code === 'scope.denied' ? 403 : 400, code);
+  if (!(await authorized(actor))) throw refuse('scope.denied');
+  await db.$transaction(async tx => {
+    if (!(await lockFirm(tx, actor.firmId))) throw refuse('gate.blocked');
+    if (!(await authorized(actor, tx))) throw refuse('scope.denied');
+    const proposal = await tx.opportunityProposal.findFirst({ where: { id: proposalId, firmId: actor.firmId } });
+    if (!proposal) throw refuse('scope.denied');
+    if (proposal.status === PROPOSAL_SENT) {
+      const prior = await tx.commercialNotification.findFirst({ where: { firmId: actor.firmId, proposalId: proposal.id, kind: 'PROPOSAL' } });
+      if (!proposal.sentAt || blank(proposal.sentOfferSha256) || !prior || !prior.documentId || !prior.quotationVersionId ||
+          proposal.sentOfferSha256!.toLowerCase() !== (prior.offerSha256 ?? '').toLowerCase()) throw refuse('generation.stale');
+      const artifact = await tx.commercialDocument.findFirst({ where: { firmId: actor.firmId, id: prior.documentId } });
+      const quotation = await tx.quotationVersion.findFirst({ where: { firmId: actor.firmId, id: prior.quotationVersionId } });
+      if (!artifact || !quotation || quotation.proposalId !== proposal.id || artifact.proposalId !== proposal.id ||
+          artifact.quotationVersionId !== prior.quotationVersionId || artifact.kind !== 'QUOTATION' || artifact.bytes.length === 0 ||
+          artifact.sha256Hex.toLowerCase() !== (prior.offerSha256 ?? '').toLowerCase() ||
+          artifact.sha256Hex.toLowerCase() !== sha256Hex(artifact.bytes)) throw refuse('generation.stale');
+      return;
+    }
+    if (proposal.status !== PROPOSAL_INTERNAL_REVIEW) throw refuse('protected-state.denied');
+    const opportunity = await tx.opportunity.findFirstOrThrow({ where: { firmId: actor.firmId, id: proposal.opportunityId } });
+    if (!(await isCurrentUnconditionalAcceptance(tx, actor.firmId, opportunity.id))) throw refuse('gate.blocked');
+    const lead = await tx.lead.findFirst({ where: { firmId: actor.firmId, id: opportunity.leadId } });
+    if (!lead) throw refuse('scope.denied');
+    // An existing client uses its effective designated COMMERCIAL contact. A prospect has no client contacts yet, so its
+    // captured primary contact is the route; either address is frozen here and a later edit never replaces it.
+    const clientId = proposal.practiceClientId ?? opportunity.practiceClientId;
+    let contactId: string | null = null, routingId: string | null = null, recipientName: string, recipient: string, basis: string;
+    if (clientId) {
+      let resolution: RecipientResolution;
+      try {
+        resolution = await resolveClientRouting(actor, clientId, { purpose: 'COMMERCIAL', asOfDate: day(new Date()) });
+      } catch (error) {
+        if (error instanceof UiError && error.getStatus() === 403) throw refuse('scope.denied');
+        throw error;
+      }
+      if (resolution.status !== 'Resolved' || !resolution.clientContactId || !resolution.routingId || blank(resolution.email))
+        throw refuse(resolution.status === 'Denied' ? 'scope.denied' : 'gate.blocked');
+      contactId = resolution.clientContactId; routingId = resolution.routingId;
+      recipientName = resolution.fullName ?? ''; recipient = netTrim(resolution.email!); basis = 'CLIENT_COMMERCIAL_ROUTING';
+    } else {
+      recipient = netTrim(lead.contactEmail ?? '');
+      if (recipient.length === 0) throw refuse('gate.blocked');
+      recipientName = lead.contactName ?? lead.legalName; basis = 'PROSPECT_PRIMARY_CONTACT';
+    }
+    const address = mailAddress(recipient);
+    if (blank(recipientName) || recipientName.length > 200 || recipient.length > 320 || !address) throw refuse('gate.blocked');
+    recipient = address;
+    const quotation = await latestQuotation(tx, actor.firmId, proposal.id);
+    const document = await tx.commercialDocument.findFirst({
+      where: { firmId: actor.firmId, proposalId: proposal.id, kind: 'QUOTATION' }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
+    // The offer is the artifact of one approved quotation revision: a document of an older quotation is regenerated first.
+    if (!quotation || quotation.status !== QUOTATION_APPROVED) throw refuse('gate.blocked');
+    if (!document) throw refuse('gate.blocked');
+    if (document.quotationVersionId !== quotation.id) throw refuse('revision.stale');
+    if (document.bytes.length === 0 || document.sha256Hex.toLowerCase() !== sha256Hex(document.bytes)) throw refuse('gate.blocked');
+    // A revoked approval or an elapsed validity window invalidates the offer before it leaves the firm.
+    if (quotation.validUntil && quotation.validUntil < new Date()) throw refuse('gate.blocked');
+    if (!(await requiredApprovalsStand(tx, actor.firmId, quotation.id, storedRequirements(quotation.requiredApprovals)))) throw refuse('gate.blocked');
+    const offerSha256 = document.sha256Hex;
+    if (await tx.commercialNotification.findFirst({ where: { firmId: actor.firmId, proposalId: proposal.id }, select: { id: true } }))
+      throw refuse('generation.stale');
+    const revision = proposal.revision.toString();
+    await tx.commercialNotification.create({
+      data: {
+        id: randomUUID(), firmId: actor.firmId, kind: 'PROPOSAL', proposalId: proposal.id, practiceClientId: clientId,
+        quotationVersionId: quotation.id, documentId: document.id, offerSha256, recipientContactId: contactId, recipientRoutingId: routingId,
+        recipientAuthorityBasis: basis, recipient,
+        subject: `Proposal revision ${revision} \u2014 ${lead.legalName} (${opportunity.serviceRoute})`,
+        body: `Dear ${recipientName},\n\nPlease find our proposal revision ${revision} for ${opportunity.serviceRoute} ` +
+          `covering ${day(proposal.periodStart)} to ${day(proposal.periodEnd)}, fee ${n2(proposal.fee.toFixed(6))} ${proposal.currency}.\n\n` +
+          `Offer identity: ${offerSha256}\n\n${lead.legalName}`,
+        createdAt: new Date(),
+      },
+    });
+    const sentAt = new Date();
+    await tx.opportunityProposal.update({ where: { id: proposal.id }, data: { status: PROPOSAL_SENT, sentAt, sentOfferSha256: offerSha256 } });
+    await tx.opportunity.update({ where: { id: opportunity.id }, data: { stage: 'NEGOTIATION' } });
+    await tx.leadActivity.create({
+      data: {
+        firmId: actor.firmId, leadId: opportunity.leadId, action: 'PROPOSAL_MARKED_SENT', occurredAt: sentAt, actorUserId: actor.userId,
+        fromState: PROPOSAL_INTERNAL_REVIEW, toState: PROPOSAL_SENT, opportunityId: opportunity.id, serviceRoute: opportunity.serviceRoute,
+        proposalId: proposal.id, proposalRevision: proposal.revision,
+      },
+    });
+  });
+}
+
 type DispatchPreview = {
   purpose: string; resolutionStatus: string; recipientName: string | null; recipientEmail: string | null; authorityBasis: string | null;
   resolvedAsOf: string; quotationStatus: string; quotationValidUntil: string | null; artifactStatus: string; offerSha256: string | null;
@@ -278,7 +379,8 @@ const RESOLUTION: Record<RecipientResolution['status'], string> = {
 };
 
 async function dispatchPreview(client: Prisma.TransactionClient, actor: StaffSessionActor, proposal: { id: string; status: string },
-  clientId: string | null, lead: { legalName: string; contactName: string | null; contactEmail: string | null }, now: Date): Promise<DispatchPreview> {
+  clientId: string | null, lead: { legalName: string; contactName: string | null; contactEmail: string | null }, now: Date,
+  hasDispatch: boolean): Promise<DispatchPreview> {
   let status: string, name: string | null, email: string | null, basis: string | null, message: string | null;
   if (clientId) {
     let resolution: RecipientResolution | null = null;
@@ -336,11 +438,12 @@ async function dispatchPreview(client: Prisma.TransactionClient, actor: StaffSes
     blockers.push(`The quotation state is ${quotationStatus.toLowerCase().replaceAll('_', ' ')}.`);
   if (artifactStatus !== 'CURRENT') blockers.push(`The rendered quotation state is ${artifactStatus.toLowerCase().replaceAll('_', ' ')}.`);
   if (proposal.status !== PROPOSAL_INTERNAL_REVIEW) blockers.push('The proposal must pass independent internal review before dispatch.');
+  if (hasDispatch) blockers.push('A prior dispatch exists; reconcile it or create a new proposal revision.');
   return {
     purpose: 'COMMERCIAL', resolutionStatus: status!, recipientName: name!, recipientEmail: email!, authorityBasis: basis!, resolvedAsOf: day(now),
     quotationStatus, quotationValidUntil: quotation?.validUntil?.toISOString() ?? null, artifactStatus, offerSha256: artifactStatus === 'CURRENT' ? document!.sha256Hex : null,
-    // Proposal dispatch is not ported yet, so a preview never offers to queue one.
-    canQueue: false,
+    canQueue: proposal.status === PROPOSAL_INTERNAL_REVIEW && !hasDispatch && status! === 'RESOLVED' && quotation?.status === QUOTATION_APPROVED &&
+      !expired && !!stands && artifactStatus === 'CURRENT',
     message: blockers.length === 0 ? 'Preview only. The server rechecks recipient, quotation and artifact before dispatch.' : blockers.join(' '),
   };
 }
@@ -372,7 +475,9 @@ async function readProposal(actor: StaffSessionActor, proposalId: string) {
     const names = new Map(users.map(u => [u.id, u.displayName ?? u.email]));
     const name = (id: string | null, fallback: string) => (id && names.get(id)) || fallback;
     const clientId = p.practiceClientId ?? opportunity.practiceClientId;
-    const preview = await dispatchPreview(tx, actor, p, clientId, lead, now);
+    // Truthful dispatch evidence: the queued email's delivery outcome, not the commercial SENT status alone.
+    const dispatch = await tx.commercialNotification.findFirst({ where: { firmId: actor.firmId, proposalId: p.id } });
+    const preview = await dispatchPreview(tx, actor, p, clientId, lead, now, dispatch !== null);
     return {
       id: p.id, opportunityId: p.opportunityId, leadName: lead.legalName, serviceRoute: opportunity.serviceRoute, entityScope: opportunity.entityScope,
       stage: opportunity.stage, revision: p.revision.toString(), status: p.status, serviceProfile: p.serviceProfileId, scope: p.scope,
@@ -382,12 +487,13 @@ async function readProposal(actor: StaffSessionActor, proposalId: string) {
       ownerName: name(ownerId, 'Not assigned'),
       authorName: p.preparedByUserId ? name(p.preparedByUserId, 'Author unavailable') : 'Not recorded (legacy proposal)',
       reviewerName: p.approvedByUserId ? name(p.approvedByUserId, 'Reviewer unavailable') : 'Not recorded',
-      approvedAt: p.approvedAt?.toISOString() ?? null, sentAt: null, responseAt: null, supersedesId: p.supersedesId,
-      sentOfferSha256: null, dispatchState: null, dispatchedAt: null, dispatchRecipient: null, responseOfferSha256: null,
+      approvedAt: p.approvedAt?.toISOString() ?? null, sentAt: p.sentAt?.toISOString() ?? null, responseAt: null, supersedesId: p.supersedesId,
+      sentOfferSha256: p.sentOfferSha256, dispatchState: dispatch?.deliveryState ?? null, dispatchedAt: dispatch?.deliveredAt?.toISOString() ?? null,
+      dispatchRecipient: dispatch?.recipient ?? null, responseOfferSha256: null,
       respondentName: null, respondentEmail: null, responseEvidenceReference: null,
       versions: versions.map(v => ({
         id: v.id, revision: v.revision.toString(), status: v.status, fee: v.fee.toFixed(6), currency: v.currency,
-        createdAt: v.createdAt.toISOString(), sentAt: null, responseAt: null,
+        createdAt: v.createdAt.toISOString(), sentAt: v.sentAt?.toISOString() ?? null, responseAt: null,
       })),
       responseChannel: null, timeline: p.timeline, responseAuthorityBasis: null, responseRecordedByName: null, dispatchPreview: preview,
     };

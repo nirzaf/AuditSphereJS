@@ -15,7 +15,7 @@ import {
   clientHierarchy, clientHierarchyPages, createClientRelationship, relationshipCandidates, revokeClientRelationship,
 } from './client-relationships-ui.js';
 import { createOpportunity, leadWorkspace } from './opportunities-ui.js';
-import { proposalWorkspace, reviewProposal, reviseProposal } from './proposals-ui.js';
+import { proposalWorkspace, reviewProposal, reviseProposal, sendProposal } from './proposals-ui.js';
 import { approveQuotation, previewQuotation, quotationWorkspace, revokeQuotationApproval, saveQuotation, submitQuotation } from './quotations-ui.js';
 import { documentsWorkspace, generateBriefQuotation, generateTender } from './commercial-documents-ui.js';
 import { clientAcceptanceWorkspace, recordClientAcceptanceDecision, recordClientAcceptanceAnswer, recordClientAcceptanceReview, requestClientAcceptanceReview, startClientAcceptanceContinuance } from './client-acceptance-ui.js';
@@ -310,6 +310,13 @@ export class WorkspaceUiController {
   async reviewProposal(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
     reply.header('cache-control', 'no-store');
     await reviewProposal(request.staffActor!, guid(id));
+  }
+
+  @Post('proposals/:id/sent')
+  @HttpCode(204)
+  async sendProposal(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    await sendProposal(request.staffActor!, guid(id));
   }
 
   @Get('proposals/:id/quotation')

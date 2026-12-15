@@ -106,6 +106,7 @@ jobs:
             apps/api/tests/proposal-quotation-guards.integration.ts
             apps/api/tests/proposals-quotations-ui.integration.ts
             apps/api/tests/commercial-documents-ui.integration.ts
+            apps/api/tests/proposal-dispatch-ui.integration.ts
           id: 2
         - files: |
             tests/identity-mapping.integration.ts
