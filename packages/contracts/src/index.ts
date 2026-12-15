@@ -282,8 +282,16 @@ export const calculateMaterialitySchema = z.object({
   normalizationAdjustments: z.array(normalizationAdjustmentSchema).max(20).optional(),
   idempotencyKey: z.uuid(),
 });
+export const roundMaterialitySchema = z.strictObject({
+  planningMateriality: moneySchema, tolerableError: moneySchema, sadThreshold: moneySchema,
+  rationale: z.string().trim().min(1).max(4000), idempotencyKey: z.uuid(),
+});
+export const materialityRoundingSchema = z.object({
+  roundedFromId: z.uuid(), roundedBy: z.uuid(), roundingRationale: z.string().min(1).max(4000),
+});
 export const approveMaterialitySchema = z.object({ idempotencyKey: z.uuid() });
 export const materialityAssessmentSchema = z.object({
+  rounding: materialityRoundingSchema.optional(),
   assessmentId: z.uuid(), publicationId: z.uuid(), taxonomyVersionId: z.uuid(),
   benchmarkKind: z.enum(materialityHistoricalBenchmarkKinds), destinationCode: z.string().max(120).nullable(),
   sourceLineCount: z.number().int().nonnegative(), currency: z.string().regex(/^[A-Z]{3}$/),
@@ -840,7 +848,7 @@ export const contractSchemas = {
   taxonomyLineView: taxonomyLineViewSchema, taxonomyView: taxonomyViewSchema, taxonomyViews: taxonomyViewsSchema,
   taxonomyCreatedResult: taxonomyCreatedResultSchema, taxonomyApprovedResult: taxonomyApprovedResultSchema,
   mappingSuggestionItem: mappingSuggestionItemSchema, mappingSuggestions: mappingSuggestionsSchema,
-  materiality: calculateMaterialitySchema, materialityApproval: approveMaterialitySchema, risk: createRiskSchema,
+  materiality: calculateMaterialitySchema, materialityRounding: roundMaterialitySchema, materialityApproval: approveMaterialitySchema, risk: createRiskSchema,
   commercialProposal: commercialProposalViewSchema, commercialProposals: commercialProposalsSchema,
   issueProposalAcceptance: issueProposalAcceptanceSchema, proposalAcceptanceCredential: proposalAcceptanceCredentialSchema,
   portalAcceptProposal: portalAcceptProposalSchema, portalProposal: portalProposalSchema,

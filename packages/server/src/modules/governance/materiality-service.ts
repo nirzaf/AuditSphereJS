@@ -1,13 +1,14 @@
-import { assessmentOrder, hasApprovalGrantAt, planningBasis } from './planning-basis.js';
+import { isAuditManagerAt } from '../practice/public.js';
+import { assessmentOrder, hasMaterialityGrantAt, planningBasis, roundingHash } from './planning-basis.js';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { db } from '../../platform/db.js';
 import { Decimal6 } from '../../platform/decimal6.js';
 import { hasCapability, requireCapability, type Scope } from '../../platform/authorization.js';
 import { withUnitOfWork, type UnitOfWork } from '../../platform/unit-of-work.js';
-import { calculateMaterialitySchema, approveMaterialitySchema } from '@auditsphere/contracts';
+import { roundMaterialitySchema, calculateMaterialitySchema, approveMaterialitySchema } from '@auditsphere/contracts';
 import type { PaginationQuery } from '@auditsphere/contracts';
-import { calculateMateriality, deriveBenchmark, materialityInputHash, materialityPolicyVersion, roundingPolicyMessage, validateMateriality, type MappedBenchmarkLine, type NormalizationAdjustment } from './materiality.js';
+import { evaluatePracticalRounding, calculateMateriality, deriveBenchmark, materialityInputHash, materialityPolicyVersion, roundingPolicyMessage, validateMateriality, type MappedBenchmarkLine, type NormalizationAdjustment } from './materiality.js';
 
 /**
  * Persisted planning materiality bound to an exact published accounting version and taxonomy.
@@ -86,7 +87,11 @@ export async function calculateMaterialityAssessment(actorId: string, engagement
       benchmarkAmount: figures.benchmarkAmount, normalization, rawPlanningMateriality: figures.rawPlanningMateriality,
       planningMateriality: figures.planningMateriality, ratePercent, performancePercent, trivialPercent,
     });
+    // PostgreSQL now() is transaction-start time. A calculation queued behind a rounding
+    // command must still become the newest assessment once it acquires the engagement lock.
+    const head = await tx.materialityAssessment.findFirst({ where: { engagementId }, orderBy: assessmentOrder, select: { calculatedAt: true } });
     const assessment = await tx.materialityAssessment.create({ data: {
+      calculatedAt: new Date(Math.max(Date.now(), (head?.calculatedAt.getTime() ?? 0) + 1)),
       firmId: engagement.firmId, clientId: engagement.clientId, engagementId,
       publicationId: publication.id, taxonomyVersionId: approval.taxonomyVersionId,
       benchmarkKind: body.benchmarkKind, destinationCode: null, sourceLineCount: figures.sourceLineCount, currency: publication.currency,
@@ -129,6 +134,10 @@ export async function approveMaterialityAssessment(actorId: string, engagementId
     if (!assessment) throw new NotFoundException('Materiality assessment not found');
     if (assessment.status !== 'DRAFT') throw new ConflictException('Only a draft materiality assessment can be approved');
     if (assessment.calculatedBy === actorId.toLowerCase()) throw new ForbiddenException('The calculator cannot approve their own materiality assessment');
+    if (assessment.roundedFromId && (!['PORTAL_ACTIVE_PLANNING', 'FIELDWORK_EXECUTION'].includes(engagement.state) ||
+        await tx.engagementHold.count({ where: { ...firmScope(engagement), releasedAt: null } })))
+      throw new ConflictException('The engagement is not open for planning');
+    if (assessment.roundedBy === actorId.toLowerCase()) throw new ForbiddenException("The manager cannot approve their own rounding decision");
     const { assessment: newest, publication: latest, policyCurrent, current } = await planningBasis(tx, engagementId);
     if (!latest || latest.id !== assessment.publicationId) throw new ConflictException('A newer accepted balance version exists; recalculate materiality before approving');
     if (latest.sourceImport.status === 'SUPERSEDED') throw new ConflictException('The balance version this assessment cites was superseded; recalculate on the active version');
@@ -136,7 +145,7 @@ export async function approveMaterialityAssessment(actorId: string, engagementId
     if (!policyCurrent) throw new ConflictException('The saved materiality inputs or thresholds do not reconcile to the current policy; recalculate before approval');
     if (!current) throw new ConflictException('The mapped balances or currency no longer match the assessment');
     const approvedAt = new Date();
-    if (!await hasApprovalGrantAt(tx, assessment, actorId, approvedAt)) throw new ForbiddenException('Materiality approval authority is not valid at the decision time');
+    if (!await hasMaterialityGrantAt(tx, assessment, actorId, approvedAt, 'MATERIALITY_APPROVE')) throw new ForbiddenException('Materiality approval authority is not valid at the decision time');
     const changed = await tx.materialityAssessment.updateMany({ where: { id: assessmentId, status: 'DRAFT' }, data: { status: 'APPROVED', approvedBy: actorId, approvedAt } });
     if (changed.count !== 1) throw new ConflictException('Materiality assessment changed; reload before approving');
     await tx.auditEvent.create({ data: { engagementId, actorId, action: 'MATERIALITY_APPROVED', payload: { assessmentId, publicationId: assessment.publicationId, inputHash: assessment.inputHash } } });
@@ -164,4 +173,82 @@ export async function listMaterialityAssessments(engagementId: string, page: Pag
   const assessments = await db.materialityAssessment.findMany({ where: { engagementId }, orderBy: assessmentOrder, skip: page.offset, take: page.limit, include: { invalidation: { select: { id: true } } } });
   const head = await planningBasis(db, engagementId);
   return assessments.map((assessment) => ({ ...assessment, stale: !head.current || head.assessment?.id !== assessment.id, invalidated: assessment.invalidation !== null }));
+}
+
+export async function roundMaterialityAssessment(actorId: string, engagementId: string, assessmentId: string, input: unknown, unitOfWork?: UnitOfWork) {
+  const parsed = roundMaterialitySchema.safeParse(input);
+  if (!parsed.success) throw new BadRequestException(parsed.error.issues);
+  const body = parsed.data;
+  const hash = digestOf(JSON.stringify({ action: 'MATERIALITY_ROUNDED', engagementId, assessmentId, body }));
+  return withUnitOfWork(unitOfWork, async ({ client: tx }) => {
+    await tx.$queryRaw`SELECT id FROM "Engagement" WHERE id = ${engagementId}::uuid FOR UPDATE`;
+    const engagement = await tx.engagement.findUnique({ where: { id: engagementId } });
+    if (!engagement) throw new NotFoundException('Engagement not found');
+    const scope = firmScope(engagement);
+    const manager = actorId.toLowerCase();
+    const authorize = async () => {
+      await requireCapability(tx, manager, 'MATERIALITY_MANAGE', scope);
+      const now = new Date();
+      if (!await hasMaterialityGrantAt(tx, scope, manager, now, 'MATERIALITY_MANAGE'))
+        throw new ForbiddenException('Materiality authority is not valid at the decision time');
+      if (!await isAuditManagerAt(tx, engagement.firmId, manager, now))
+        throw new ForbiddenException('Practical rounding requires an active audit manager grade');
+    };
+    await authorize();
+    const receipt = await tx.commandReceipt.findUnique({ where: { key: body.idempotencyKey } });
+    if (receipt) {
+      if (receipt.hash !== hash || receipt.actorId !== manager || receipt.engagementId !== engagementId) throw new ConflictException('Idempotency key reused');
+      return receipt.result;
+    }
+    if (!['PORTAL_ACTIVE_PLANNING', 'FIELDWORK_EXECUTION'].includes(engagement.state) ||
+        await tx.engagementHold.count({ where: { ...scope, releasedAt: null } }))
+      throw new ConflictException('The engagement is not open for planning');
+    const { assessment: prior, publication, current } = await planningBasis(tx, engagementId);
+    if (!prior || prior.id !== assessmentId || !publication || !current || prior.invalidation)
+      throw new ConflictException('Round only the current materiality calculation');
+    if (prior.status !== 'DRAFT') throw new ConflictException('Only a draft can be rounded');
+    const ratePercent = Decimal6.from(prior.ratePercent.toFixed(6));
+    const performancePercent = Decimal6.from(prior.performancePercent.toFixed(6));
+    const trivialPercent = Decimal6.from(prior.trivialPercent.toFixed(6));
+    const computed = calculateMateriality(Decimal6.from(prior.benchmarkAmount.toFixed(6)), prior.sourceLineCount, ratePercent, performancePercent, trivialPercent);
+    const { adjustment, error } = evaluatePracticalRounding(computed, {
+      planningMateriality: Decimal6.from(body.planningMateriality), tolerableError: Decimal6.from(body.tolerableError), sadThreshold: Decimal6.from(body.sadThreshold),
+    });
+    if (!adjustment) throw new BadRequestException(error);
+    const normalization = calculateMaterialitySchema.shape.normalizationAdjustments.parse(prior.normalizationAdjustments ?? []) ?? [];
+    const baseHash = materialityInputHash({
+      mappingVersionId: prior.taxonomyVersionId, datasetDigest: publication.digest, kind: prior.benchmarkKind,
+      benchmarkAmount: computed.benchmarkAmount, rawPlanningMateriality: computed.rawPlanningMateriality,
+      planningMateriality: adjustment.planningMateriality, ratePercent, performancePercent, trivialPercent,
+      normalization: normalization.map(item => ({ description: item.description, amount: Decimal6.from(item.amount) })),
+    });
+    const planningMateriality = adjustment.planningMateriality.toFixed(6);
+    const tolerableError = adjustment.tolerableError.toFixed(6);
+    const sadThreshold = adjustment.sadThreshold.toFixed(6);
+    const inputHash = roundingHash(baseHash, prior.id, manager, body.rationale, tolerableError, sadThreshold);
+    const effective = await tx.materialityAssessment.create({ data: {
+      ...scope, publicationId: prior.publicationId, taxonomyVersionId: prior.taxonomyVersionId,
+      benchmarkKind: prior.benchmarkKind, destinationCode: prior.destinationCode, sourceLineCount: prior.sourceLineCount,
+      currency: prior.currency, benchmarkAmount: prior.benchmarkAmount, rawPlanningMateriality: prior.rawPlanningMateriality,
+      ratePercent: prior.ratePercent, performancePercent: prior.performancePercent, trivialPercent: prior.trivialPercent,
+      ...(normalization.length ? { normalizationAdjustments: normalization } : {}),
+      policyVersion: prior.policyVersion, calculatedBy: prior.calculatedBy,
+      calculatedAt: new Date(Math.max(Date.now(), prior.calculatedAt.getTime() + 1)),
+      roundedFromId: prior.id, roundedBy: manager, roundingRationale: body.rationale,
+      planningMateriality, tolerableError, sadThreshold, inputHash,
+    } });
+    const result = {
+      assessmentId: effective.id, status: 'DRAFT', benchmarkKind: effective.benchmarkKind, currency: effective.currency,
+      benchmarkAmount: effective.benchmarkAmount.toFixed(6), rawPlanningMateriality: computed.planningMateriality.toFixed(6),
+      planningMateriality, tolerableError, sadThreshold, inputHash, publicationId: publication.id, publicationSequence: publication.sequence,
+    };
+    await tx.auditEvent.create({ data: { engagementId, actorId: manager, action: 'MATERIALITY_ROUNDED', payload: {
+      ...result, roundedFromId: prior.id, rationale: body.rationale, policyVersion: prior.policyVersion,
+      computedTolerableError: computed.tolerableError.toFixed(6), computedSadThreshold: computed.sadThreshold.toFixed(6),
+      planningDeltaPercent: adjustment.planningDeltaPercent, tolerableDeltaPercent: adjustment.tolerableDeltaPercent, sadDeltaPercent: adjustment.sadDeltaPercent,
+    } } });
+    await tx.commandReceipt.create({ data: { key: body.idempotencyKey, engagementId, actorId: manager, hash, result } });
+    await authorize();
+    return result;
+  });
 }

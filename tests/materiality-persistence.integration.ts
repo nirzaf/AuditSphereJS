@@ -20,7 +20,7 @@ test('materiality assessments bind a published version, enforce segregation of d
     const uri = container.getConnectionUri();
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env: { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri }, timeout: 45_000, stdio: 'pipe' });
     Object.assign(process.env, { NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri });
-    const { db, createTaxonomyVersion, approveTaxonomyVersion, approveImportMapping, publishBalances, supersede, calculateMaterialityAssessment, approveMaterialityAssessment, latestMaterialityAssessment, listMaterialityAssessments } = await import('@auditsphere/server');
+    const { db, createTaxonomyVersion, approveTaxonomyVersion, approveImportMapping, publishBalances, supersede, roundMaterialityAssessment, calculateMaterialityAssessment, approveMaterialityAssessment, latestMaterialityAssessment, listMaterialityAssessments } = await import('@auditsphere/server');
     try {
       await db.firm.create({ data: { id: firmId, name: 'Materiality firm' } });
       await db.client.create({ data: { id: clientId, firmId, name: 'Materiality client' } });
@@ -181,6 +181,82 @@ test('materiality assessments bind a published version, enforce segregation of d
       }
       assert.deepEqual(await approveNormalized(), accepted);
       assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'MATERIALITY_APPROVED' } }), 2);
+
+      // An independent manager rounds the original computation. A second decision cannot compound the first.
+      const { fixtureUser: managerId } = await import('@auditsphere/server');
+      const devToken = randomBytes(32).toString('hex');
+      Object.assign(process.env, { DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: devToken, AUTH_PROVIDER: 'development' });
+      await db.user.create({ data: { id: managerId, email: 'rounding-manager@example.test', role: 'APPROVER' } });
+      await db.membership.create({ data: { userId: managerId, firmId, clientId, engagementId, role: 'APPROVER' } });
+      const source = await calculateMaterialityAssessment(preparerId, engagementId, {
+        benchmarkKind: 'REVENUE', ratePercent: '1', performancePercent: '70', trivialPercent: '4', idempotencyKey: randomUUID(),
+      }) as { assessmentId: string };
+      const proposal = { planningMateriality: '31500', tolerableError: '21500', sadThreshold: '1190',
+        rationale: '  Practical thresholds for audit testing  ', idempotencyKey: randomUUID() };
+      const round = (id: string, body = proposal) => roundMaterialityAssessment(managerId, engagementId, id, body);
+      await assert.rejects(round(source.assessmentId), /not granted/i);
+      for (const capability of ['ENGAGEMENT_READ', 'MATERIALITY_MANAGE', 'MATERIALITY_APPROVE']) {
+        await db.roleGrant.create({ data: { firmId, clientId, engagementId, userId: managerId, capability, grantedBy: partnerId } });
+      }
+      await assert.rejects(round(source.assessmentId), /manager grade/);
+      await db.practiceStaffGradeAssignment.create({ data: { firmId, userId: managerId, grade: 'AUDIT_MANAGER',
+        effectiveFrom: new Date('2020-01-01'), assignedBy: partnerId } });
+      await assert.rejects(round(source.assessmentId, { ...proposal, rationale: '  ' }), /Bad Request/i);
+      await assert.rejects(round(source.assessmentId, { ...proposal, sadThreshold: '1260.01' }), /SAD threshold/);
+      const hold = await db.engagementHold.create({ data: { id: randomUUID(), firmId, clientId, engagementId,
+        kind: 'LEGAL', reason: 'Test freeze', createdAt: new Date() } });
+      await assert.rejects(round(source.assessmentId), /not open/);
+      await db.engagementHold.update({ where: { id: hold.id }, data: { releasedAt: new Date() } });
+      const original = await db.materialityAssessment.findUniqueOrThrow({ where: { id: source.assessmentId } });
+      const direct = { ...original, id: randomUUID(), normalizationAdjustments: undefined, roundedFromId: original.id,
+        calculatedAt: new Date(original.calculatedAt.getTime() + 1), roundedBy: managerId, roundingRationale: 'Invalid direct insert' };
+      await assert.rejects(db.materialityAssessment.create({ data: { ...direct, tolerableError: '22050.01' } }), /materiality_decision_bounds/);
+      await assert.rejects(db.materialityAssessment.create({ data: { ...direct, sadThreshold: '1139.99' } }), /materiality_decision_bounds/);
+      await assert.rejects(db.materialityAssessment.create({ data: { ...direct, currency: 'USD' } }), /preserve the scoped calculation/);
+      const attempts = await Promise.allSettled([round(source.assessmentId), round(source.assessmentId, { ...proposal, idempotencyKey: randomUUID() })]);
+      assert.equal(attempts.filter(a => a.status === 'fulfilled').length, 1);
+      const refused = attempts.find(a => a.status === 'rejected');
+      assert.match(String(refused?.reason), /current materiality/);
+      const firstDecision = await latestMaterialityAssessment(engagementId);
+      assert.equal(firstDecision.stale, false);
+      assert.equal(firstDecision.roundedFromId, source.assessmentId);
+      assert.equal(firstDecision.roundingRationale, proposal.rationale.trim());
+      assert.equal(firstDecision.roundedBy, managerId);
+      assert.equal(firstDecision.calculatedBy, preparerId);
+      assert.equal(firstDecision.tolerableError, '21500.000000');
+      await assert.rejects(db.materialityAssessment.update({ where: { id: source.assessmentId }, data: { sourceLineCount: 2 } }), /immutable/);
+      await assert.rejects(db.materialityAssessment.update({ where: { id: firstDecision.id }, data: { roundingRationale: 'replacement' } }), /immutable/);
+      await assert.rejects(approveMaterialityAssessment(partnerId, engagementId, source.assessmentId, { idempotencyKey: randomUUID() }), /newer materiality/);
+      await assert.rejects(round(firstDecision.id, { ...proposal, planningMateriality: '32000', idempotencyKey: randomUUID() }), /Planning materiality/);
+      const next = { ...proposal, planningMateriality: '31000', idempotencyKey: randomUUID() };
+      const { materialityHttpFixture } = await import('../apps/api/tests/materiality-http-fixture.js');
+      const app = await materialityHttpFixture();
+      let decision: { assessmentId: string };
+      try {
+        const url = '/api/v1/engagements/' + engagementId + '/materiality';
+        const path = url + '/' + firstDecision.id + '/rounding';
+        const headers = { authorization: 'Bearer ' + devToken };
+        assert.equal((await app.inject({ method: 'POST', url: path, payload: next })).statusCode, 401);
+        assert.equal((await app.inject({ method: 'POST', url: path.replace(engagementId, otherEngagementId), headers, payload: next })).statusCode, 403);
+        assert.equal((await app.inject({ method: 'POST', url: path, headers, payload: { ...next, roundedBy: partnerId } })).statusCode, 400);
+        const response = await app.inject({ method: 'POST', url: path, headers, payload: next });
+        assert.equal(response.statusCode, 201);
+        decision = response.json();
+        const latestResponse = await app.inject({ method: 'GET', url: url + '/latest', headers });
+        assert.equal(latestResponse.statusCode, 200);
+        assert.deepEqual(latestResponse.json().rounding, { roundedFromId: firstDecision.id, roundedBy: managerId, roundingRationale: next.rationale.trim() });
+      } finally { await app.close(); }
+      assert.deepEqual(await round(firstDecision.id, next), decision);
+      await assert.rejects(round(firstDecision.id, { ...next, rationale: 'Changed context' }), /Idempotency key reused/);
+      await assert.rejects(approveMaterialityAssessment(managerId, engagementId, decision.assessmentId, { idempotencyKey: randomUUID() }), /own rounding/);
+      await assert.rejects(approveMaterialityAssessment(preparerId, engagementId, decision.assessmentId, { idempotencyKey: randomUUID() }), /own materiality/);
+      await approveMaterialityAssessment(partnerId, engagementId, decision.assessmentId, { idempotencyKey: randomUUID() });
+      await assert.rejects(round(decision.assessmentId, { ...proposal, idempotencyKey: randomUUID() }), /Only a draft/);
+      assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'MATERIALITY_ROUNDED' } }), 2);
+      assert.equal((await latestMaterialityAssessment(engagementId)).status, 'APPROVED');
+      await db.roleGrant.updateMany({ where: { userId: managerId, capability: 'MATERIALITY_MANAGE' },
+        data: { revokedAt: new Date(), revokedBy: partnerId } });
+      await assert.rejects(round(firstDecision.id, next), /not granted/i);
 
       // An approved assessment is frozen; assessments are never deleted.
       await assert.rejects(db.$executeRaw`UPDATE "MaterialityAssessment" SET "planningMateriality" = 1 WHERE id = ${recalculated.assessmentId}::uuid`, /immutable/);

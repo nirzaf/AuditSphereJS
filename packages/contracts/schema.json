@@ -5814,6 +5814,42 @@
     ],
     "additionalProperties": false
   },
+  "materialityRounding": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "planningMateriality": {
+        "type": "string",
+        "pattern": "^-?\\d{1,22}(\\.\\d{1,6})?$"
+      },
+      "tolerableError": {
+        "type": "string",
+        "pattern": "^-?\\d{1,22}(\\.\\d{1,6})?$"
+      },
+      "sadThreshold": {
+        "type": "string",
+        "pattern": "^-?\\d{1,22}(\\.\\d{1,6})?$"
+      },
+      "rationale": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4000
+      },
+      "idempotencyKey": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+      }
+    },
+    "required": [
+      "planningMateriality",
+      "tolerableError",
+      "sadThreshold",
+      "rationale",
+      "idempotencyKey"
+    ],
+    "additionalProperties": false
+  },
   "materialityApproval": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
@@ -6328,6 +6364,32 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "properties": {
+      "rounding": {
+        "type": "object",
+        "properties": {
+          "roundedFromId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "roundedBy": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "roundingRationale": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          }
+        },
+        "required": [
+          "roundedFromId",
+          "roundedBy",
+          "roundingRationale"
+        ],
+        "additionalProperties": false
+      },
       "assessmentId": {
         "type": "string",
         "format": "uuid",

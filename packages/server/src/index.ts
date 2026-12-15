@@ -48,7 +48,7 @@ export { GovernanceController } from './modules/governance/controller.js';
 export { applyLifecycleCommand, lifecycleHistory, lifecycleGates, transitions, permittedCommands, canApply } from './modules/governance/lifecycle.js';
 export { deriveBenchmark, validateMateriality, evaluatePracticalRounding, calculateMateriality, materialityInputHash, riskBand, minimumRiskOwnerRank, riskRoute, materialityBenchmarks, materialityPolicyVersion, riskBandRuleVersion, roundingPolicyMessage, practicalRoundingLimitPercent } from './modules/governance/materiality.js';
 export { MaterialityController } from './modules/governance/materiality-controller.js';
-export { calculateMaterialityAssessment, approveMaterialityAssessment, latestMaterialityAssessment, listMaterialityAssessments } from './modules/governance/materiality-service.js';
+export { roundMaterialityAssessment, calculateMaterialityAssessment, approveMaterialityAssessment, latestMaterialityAssessment, listMaterialityAssessments } from './modules/governance/materiality-service.js';
 export { RiskController } from './modules/governance/risk-controller.js';
 export { createRisk, assessRiskBand, clearRiskBand, assignRiskOwner, currentRisks, riskStaffingRanks } from './modules/governance/risk-service.js';
 export { ReviewNoteController } from './modules/fieldwork/review-notes-controller.js';

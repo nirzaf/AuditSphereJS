@@ -1,16 +1,17 @@
 import { Body, Controller, Get, Param, Post, Query, SerializeOptions, StandardSchemaSerializerInterceptor, StandardSchemaValidationPipe, UseGuards, UseInterceptors, UsePipes } from '@nestjs/common';
 import { ApiBearerAuth, ApiCreatedResponse, ApiDefaultResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import {
-  apiProblemSchema, approveMaterialitySchema, calculateMaterialitySchema, materialityApprovalResultSchema,
+  apiProblemSchema, roundMaterialitySchema, approveMaterialitySchema, calculateMaterialitySchema, materialityApprovalResultSchema,
   materialityAssessmentSchema, materialityCalculationResultSchema, paginationQuerySchema,
 } from '@auditsphere/contracts';
 import type { PaginationQuery } from '@auditsphere/contracts';
 import { InternalGuard } from '../../platform/auth.js';
 import { ReqActor } from '../../platform/request-actor.js';
-import { approveMaterialityAssessment, calculateMaterialityAssessment, latestMaterialityAssessment, listMaterialityAssessments } from './materiality-service.js';
+import { roundMaterialityAssessment, approveMaterialityAssessment, calculateMaterialityAssessment, latestMaterialityAssessment, listMaterialityAssessments } from './materiality-service.js';
 
 type FixedMoney = string | { toFixed(scale: number): string };
 type MaterialityRecordViewSource = {
+  roundedFromId: string | null; roundedBy: string | null; roundingRationale: string | null;
   id: string; publicationId: string; taxonomyVersionId: string; benchmarkKind: string; destinationCode: string | null;
   sourceLineCount: number; currency: string; benchmarkAmount: FixedMoney;
   rawPlanningMateriality?: FixedMoney | null; planningMateriality: FixedMoney; tolerableError: FixedMoney; normalizationAdjustments?: unknown;
@@ -32,6 +33,9 @@ function normalizationView(value: unknown) {
 
 function materialityView(assessment: MaterialityRecordViewSource) {
   return {
+    ...(assessment.roundedFromId ? { rounding: {
+      roundedFromId: assessment.roundedFromId, roundedBy: assessment.roundedBy, roundingRationale: assessment.roundingRationale,
+    } } : {}),
     assessmentId: assessment.id, publicationId: assessment.publicationId, taxonomyVersionId: assessment.taxonomyVersionId,
     benchmarkKind: assessment.benchmarkKind, destinationCode: assessment.destinationCode, sourceLineCount: assessment.sourceLineCount,
     currency: assessment.currency, benchmarkAmount: fixedMoney(assessment.benchmarkAmount),
@@ -63,6 +67,13 @@ export class MaterialityController {
   @ApiCreatedResponse({ standardSchema: materialityCalculationResultSchema })
   @SerializeOptions({ schema: materialityCalculationResultSchema })
   calculate(@Param('engagementId') engagementId: string, @ReqActor() actorId: string, @Body({ schema: calculateMaterialitySchema }) body: unknown) { return calculateMaterialityAssessment(actorId, engagementId, body); }
+
+  @Post(':assessmentId/rounding')
+  @ApiCreatedResponse({ standardSchema: materialityCalculationResultSchema })
+  @SerializeOptions({ schema: materialityCalculationResultSchema })
+  round(@Param('engagementId') engagementId: string, @Param('assessmentId') assessmentId: string, @ReqActor() actorId: string, @Body({ schema: roundMaterialitySchema }) body: unknown) {
+    return roundMaterialityAssessment(actorId, engagementId, assessmentId, body);
+  }
 
   @Post(':assessmentId/approve')
   @ApiCreatedResponse({ standardSchema: materialityApprovalResultSchema })

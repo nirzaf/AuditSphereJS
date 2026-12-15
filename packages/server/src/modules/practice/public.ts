@@ -70,3 +70,13 @@ export {
 export type { InvoicePayment, InvoiceSourceBinding } from './fee-milestone-billing.js';
 export { offboardingFinance } from './offboarding-finance.js';
 export { portalMilestoneBilling } from './portal-billing.js';
+
+/** Job grade supplements the caller's scoped permission. Assignment end dates are exclusive. */
+export async function isAuditManagerAt(tx: PracticeReadClient, firmId: string, userId: string, instant: Date) {
+  const day = new Date(instant.toISOString().slice(0, 10) + 'T00:00:00Z');
+  const assignments = await tx.practiceStaffGradeAssignment.findMany({
+    where: { firmId, userId, effectiveFrom: { lte: day }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: day } }] },
+    select: { grade: true }, take: 2,
+  });
+  return assignments.length === 1 && assignments[0]?.grade === 'AUDIT_MANAGER';
+}

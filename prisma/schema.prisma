@@ -315,6 +315,7 @@ model Engagement {
 }
 
 model User {
+  roundingDecisions MaterialityAssessment[]
   specialistSchedules SpecialistSchedule[]
   cashReviews PackageCashReview[]
   packageBuilds FinancialPackageBuild[]
@@ -1143,6 +1144,12 @@ model MappingApproval {
 /// One append-only planning-materiality calculation bound to an exact published accounting version
 /// and taxonomy version. A newer publication makes it stale; an approved assessment is frozen.
 model MaterialityAssessment {
+  roundedFromId String? @unique @db.Uuid
+  roundedFrom MaterialityAssessment? @relation("PracticalRounding", fields: [roundedFromId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  roundedTo MaterialityAssessment? @relation("PracticalRounding")
+  roundedBy String? @db.Uuid
+  roundingManager User? @relation(fields: [roundedBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  roundingRationale String? @db.VarChar(4000)
   id                  String             @id @default(uuid()) @db.Uuid
   firmId              String             @db.Uuid
   clientId            String             @db.Uuid

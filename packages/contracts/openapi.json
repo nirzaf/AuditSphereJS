@@ -10838,6 +10838,32 @@
                   "items": {
                     "type": "object",
                     "properties": {
+                      "rounding": {
+                        "type": "object",
+                        "properties": {
+                          "roundedFromId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "roundedBy": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "roundingRationale": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4000
+                          }
+                        },
+                        "required": [
+                          "roundedFromId",
+                          "roundedBy",
+                          "roundingRationale"
+                        ],
+                        "additionalProperties": false
+                      },
                       "assessmentId": {
                         "type": "string",
                         "format": "uuid",
@@ -11391,6 +11417,32 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "rounding": {
+                      "type": "object",
+                      "properties": {
+                        "roundedFromId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "roundedBy": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "roundingRationale": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4000
+                        }
+                      },
+                      "required": [
+                        "roundedFromId",
+                        "roundedBy",
+                        "roundingRationale"
+                      ],
+                      "additionalProperties": false
+                    },
                     "assessmentId": {
                       "type": "string",
                       "format": "uuid",
@@ -11563,6 +11615,242 @@
                     "approvedAt",
                     "stale",
                     "invalidated"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "BAD_REQUEST",
+                            "UNAUTHENTICATED",
+                            "FORBIDDEN",
+                            "NOT_FOUND",
+                            "METHOD_NOT_ALLOWED",
+                            "NOT_ACCEPTABLE",
+                            "REQUEST_TIMEOUT",
+                            "CONFLICT",
+                            "GONE",
+                            "PAYLOAD_TOO_LARGE",
+                            "UNSUPPORTED_MEDIA_TYPE",
+                            "UNPROCESSABLE_ENTITY",
+                            "TOO_MANY_REQUESTS",
+                            "BAD_GATEWAY",
+                            "SERVICE_UNAVAILABLE",
+                            "GATEWAY_TIMEOUT",
+                            "HTTP_ERROR",
+                            "INTERNAL_SERVER_ERROR"
+                          ]
+                        },
+                        "status": {
+                          "type": "integer",
+                          "minimum": 400,
+                          "maximum": 599
+                        },
+                        "message": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "array",
+                              "items": {}
+                            },
+                            {
+                              "type": "object",
+                              "additionalProperties": {}
+                            }
+                          ]
+                        },
+                        "correlationId": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "status",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Governance"
+        ]
+      }
+    },
+    "/api/v1/engagements/{engagementId}/materiality/{assessmentId}/rounding": {
+      "post": {
+        "operationId": "MaterialityController_round",
+        "parameters": [
+          {
+            "name": "engagementId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "assessmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "planningMateriality": {
+                    "type": "string",
+                    "pattern": "^-?\\d{1,22}(\\.\\d{1,6})?$"
+                  },
+                  "tolerableError": {
+                    "type": "string",
+                    "pattern": "^-?\\d{1,22}(\\.\\d{1,6})?$"
+                  },
+                  "sadThreshold": {
+                    "type": "string",
+                    "pattern": "^-?\\d{1,22}(\\.\\d{1,6})?$"
+                  },
+                  "rationale": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  },
+                  "idempotencyKey": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                },
+                "required": [
+                  "planningMateriality",
+                  "tolerableError",
+                  "sadThreshold",
+                  "rationale",
+                  "idempotencyKey"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "assessmentId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "DRAFT"
+                      ]
+                    },
+                    "benchmarkKind": {
+                      "type": "string",
+                      "enum": [
+                        "REVENUE",
+                        "PROFIT_BEFORE_TAX",
+                        "TOTAL_ASSETS",
+                        "NET_ASSETS"
+                      ]
+                    },
+                    "currency": {
+                      "type": "string",
+                      "pattern": "^[A-Z]{3}$"
+                    },
+                    "benchmarkAmount": {
+                      "type": "string",
+                      "pattern": "^-?\\d{1,22}(\\.\\d{1,6})?$"
+                    },
+                    "rawPlanningMateriality": {
+                      "type": "string",
+                      "pattern": "^-?\\d{1,22}(\\.\\d{1,6})?$"
+                    },
+                    "planningMateriality": {
+                      "type": "string",
+                      "pattern": "^-?\\d{1,22}(\\.\\d{1,6})?$"
+                    },
+                    "tolerableError": {
+                      "type": "string",
+                      "pattern": "^-?\\d{1,22}(\\.\\d{1,6})?$"
+                    },
+                    "sadThreshold": {
+                      "type": "string",
+                      "pattern": "^-?\\d{1,22}(\\.\\d{1,6})?$"
+                    },
+                    "inputHash": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    },
+                    "publicationId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "publicationSequence": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "exclusiveMinimum": true,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "assessmentId",
+                    "status",
+                    "benchmarkKind",
+                    "currency",
+                    "benchmarkAmount",
+                    "rawPlanningMateriality",
+                    "planningMateriality",
+                    "tolerableError",
+                    "sadThreshold",
+                    "inputHash",
+                    "publicationId",
+                    "publicationSequence"
                   ],
                   "additionalProperties": false
                 }

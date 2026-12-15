@@ -1,8 +1,13 @@
+import { createHash } from 'node:crypto';
 import type { MaterialityAssessment, Prisma } from '../../generated/prisma/client.js';
 
 import { calculateMaterialitySchema } from '@auditsphere/contracts';
 import { Decimal6 } from '../../platform/decimal6.js';
-import { calculateMateriality, materialityInputHash, materialityPolicyVersion, roundingPolicyMessage, validateMateriality } from './materiality.js';
+import { evaluatePracticalRounding, calculateMateriality, materialityInputHash, materialityPolicyVersion, roundingPolicyMessage, validateMateriality } from './materiality.js';
+
+export function roundingHash(baseHash: string, parent: string, manager: string, rationale: string, te: string, sad: string) {
+  return createHash('sha256').update(JSON.stringify(['materiality.rounding.v1', baseHash, parent, manager, rationale, te, sad])).digest('hex');
+}
 
 // Replay the recorded calculation for both new approvals and historical approvals in use.
 function matchesPolicy(saved: MaterialityAssessment, datasetDigest: string) {
@@ -20,20 +25,29 @@ function matchesPolicy(saved: MaterialityAssessment, datasetDigest: string) {
   if (!benchmarkAmount.isPositive() || validateMateriality(kind, ratePercent, performancePercent, trivialPercent) ||
       roundingPolicyMessage(Decimal6.percentOf(benchmarkAmount, ratePercent), planningMateriality)) return false;
   const figures = calculateMateriality(benchmarkAmount, saved.sourceLineCount, ratePercent, performancePercent, trivialPercent, planningMateriality);
-  return saved.rawPlanningMateriality.equals(figures.rawPlanningMateriality.toFixed(6)) &&
-    saved.tolerableError.equals(figures.tolerableError.toFixed(6)) && saved.sadThreshold.equals(figures.sadThreshold.toFixed(6)) &&
-    saved.inputHash === materialityInputHash({ mappingVersionId: saved.taxonomyVersionId, datasetDigest, kind,
+  if (!saved.rawPlanningMateriality.equals(figures.rawPlanningMateriality.toFixed(6))) return false;
+  const baseHash = materialityInputHash({ mappingVersionId: saved.taxonomyVersionId, datasetDigest, kind,
       benchmarkAmount, normalization, rawPlanningMateriality: figures.rawPlanningMateriality, planningMateriality,
       ratePercent, performancePercent, trivialPercent });
+  if (!saved.roundedFromId) return saved.inputHash === baseHash &&
+    saved.tolerableError.equals(figures.tolerableError.toFixed(6)) && saved.sadThreshold.equals(figures.sadThreshold.toFixed(6));
+  if (!saved.roundedBy || !saved.roundingRationale) return false;
+  const computed = calculateMateriality(benchmarkAmount, saved.sourceLineCount, ratePercent, performancePercent, trivialPercent);
+  const te = saved.tolerableError.toFixed(6);
+  const sad = saved.sadThreshold.toFixed(6);
+  const { adjustment } = evaluatePracticalRounding(computed, {
+    planningMateriality, tolerableError: Decimal6.from(te), sadThreshold: Decimal6.from(sad),
+  });
+  return !!adjustment && saved.inputHash === roundingHash(baseHash, saved.roundedFromId, saved.roundedBy, saved.roundingRationale, te, sad);
 }
 
 // Historical authority is evaluated at the decision instant. A later grant cannot
 // legitimize an earlier decision, and a later revocation does not invalidate it.
-export async function hasApprovalGrantAt(tx: Prisma.TransactionClient, scope: Pick<MaterialityAssessment, 'firmId' | 'clientId' | 'engagementId'>, userId: string, at: Date) {
+export async function hasMaterialityGrantAt(tx: Prisma.TransactionClient, scope: Pick<MaterialityAssessment, 'firmId' | 'clientId' | 'engagementId'>, userId: string, at: Date, capability: 'MATERIALITY_APPROVE' | 'MATERIALITY_MANAGE') {
   const { firmId, clientId, engagementId } = scope;
   return !!await tx.roleGrant.findFirst({
     where: {
-      userId, firmId, capability: 'MATERIALITY_APPROVE', grantedAt: { lte: at },
+      userId, firmId, capability, grantedAt: { lte: at },
       OR: [{ clientId: null, engagementId: null }, { clientId, engagementId: null }, { clientId, engagementId }],
       AND: [
         { OR: [{ revokedAt: null }, { revokedAt: { gte: at } }] },
@@ -58,8 +72,8 @@ export async function planningBasis(tx: Prisma.TransactionClient, engagementId: 
   ]);
   const mapping = publication?.mappingApproval;
   const independent = assessment?.status === 'APPROVED' && !!assessment.approvedAt && !!assessment.approvedBy &&
-    assessment.approvedBy !== assessment.calculatedBy && !assessment.invalidation &&
-    await hasApprovalGrantAt(tx, assessment, assessment.approvedBy, assessment.approvedAt);
+    assessment.approvedBy !== assessment.calculatedBy && assessment.approvedBy !== assessment.roundedBy && !assessment.invalidation &&
+    await hasMaterialityGrantAt(tx, assessment, assessment.approvedBy, assessment.approvedAt, 'MATERIALITY_APPROVE');
   const matched = !!assessment && !!publication && publication.id === assessment.publicationId &&
     publication.sourceImport.status === 'FINALIZED' && publication.currency === assessment.currency &&
     mapping?.importId === publication.importId && mapping.taxonomyVersionId === assessment.taxonomyVersionId &&

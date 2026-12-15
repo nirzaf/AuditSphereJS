@@ -26,3 +26,9 @@ The lifecycle command rechecks the issued letter, exact accepted proposal and bo
 Planning readiness and new approvals replay the latest saved assessment against D19 using the published digest, taxonomy and six-place thresholds. A replacement calculation makes earlier assessments stale even on the same publication. A legacy assessment missing its raw calculation, or one with inconsistent policy, hash or thresholds, needs recalculation. Preserve the historical record and its original approval.
 
 Materiality approval requires a scoped MATERIALITY_APPROVE grant valid when the decision was made. A grant begins inclusively and expires exclusively. A revocation at or after the recorded instant preserves historical reliance. New approval also requires current membership, role and capability.
+
+### Explicit materiality rounding
+
+POST /api/v1/engagements/{engagementId}/materiality/{assessmentId}/rounding accepts decimal strings for planningMateriality, tolerableError and sadThreshold, a rationale and a UUID idempotencyKey. The assessment ID pins the latest draft. The authenticated internal user needs engagement read access, MATERIALITY_MANAGE and one effective AUDIT_MANAGER assignment. The grade alone conveys no authority. The practice facade resolves the grade on the UTC day with an exclusive end date.
+
+Migration 058 stores a decision as a new draft referencing its predecessor. calculatedBy retains the original calculator. roundedBy identifies the manager and calculatedAt records the effective revision time. The audit event records the computed amounts, adjusted amounts and percentage deltas. List and latest expose rounding provenance. The database freezes predecessors and decision inputs. Repeated decisions use the original calculation for all three bounds. The current Partner approver must differ from the calculator and deciding manager. Keep the existing D19 calculation input for compatibility.
