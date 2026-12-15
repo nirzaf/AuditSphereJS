@@ -422,3 +422,7 @@ Next persist calculations directly against the reviewed PeriodMapping and Period
 ### 2026-12-16 · Independent C16 source run
 
 [Reference and target API evidence](../evidence/T087/handoff.md#2026-12-16--independent-planning-api-comparison) covers source a4bbafa and target baseline 4c7aa1e. Both APIs preserved the same maximum-length multiline risk input. Source tests identified missing context on target previews. The target now includes available mapping and staff options and invalidates reviewed commands on changed accounting inputs. Four of eight staff planning actions have target execution paths. Next implement reviewed risk assessment with explicit account selection, qualitative inputs, critical override and no regression to score multiplication.
+
+### 2026-12-16 · C16 reviewed risk decisions
+
+Seven of eight planning commands now execute on the target. [Risk verification](../evidence/T087/handoff.md#2026-12-16--reviewed-assessment-independent-clearance-and-assignment) covers balance-based bands, clearance and staffing. Next verify procedure ownership, revision binding and LINK_PROCEDURE_RISK. Explicit account selection and D05 remain differences from the source.

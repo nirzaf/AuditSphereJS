@@ -225,3 +225,7 @@ See [the reviewed-period evidence](../T086/handoff.md#2026-12-16--c16-reviewed-r
 ### 2026-12-16 · C16 planning context
 
 [Independent API evidence](../T087/handoff.md#2026-12-16--independent-planning-api-comparison) records the source build, 13 source tests, target task checks, shared Arabic fixture and review invalidation. Four target reviewed commands remain open.
+
+## 2026-12-16 · C16 risk decisions
+
+[Scope, baseline, commands, migration and rollback](../T087/handoff.md#2026-12-16--reviewed-assessment-independent-clearance-and-assignment). T087 and T088 passed with the independent Partner requirement. Three target Chromium journeys passed against disposable data. Procedure linkage, cross-system comparisons and release acceptance remain open.

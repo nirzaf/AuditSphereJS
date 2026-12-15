@@ -101,6 +101,7 @@ describe('materiality calculator ported from the pinned source', () => {
     expect(riskBand(tiny, false, false)).toBe('GREEN');
     expect(riskBand(tiny, true, false)).toBe('RED');
     expect(riskBand(tiny, false, true)).toBe('RED');
+    expect(riskBand(tiny, false, false, true)).toBe('RED');
   });
 
   it('refuses inputs that cannot stratify, and keeps the owner rank and route rules', () => {

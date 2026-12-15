@@ -12,21 +12,22 @@ import { planningTeam } from './planning-team.js';
 import { accountingGeneration, planningSources } from '../fieldwork/public.js';
 import { periodProposal, savePeriodAssessment, sourceView } from './period-materiality.js';
 import { isAuditManagerAt } from '../practice/public.js';
-import { evaluatePracticalRounding, materialityBenchmarks } from './materiality.js';
+import { evaluatePracticalRounding, materialityBenchmarks, minimumRiskOwnerRank, reviewedRiskRuleVersion } from './materiality.js';
 import { approveMaterialityAssessment, roundMaterialityAssessment } from './materiality-service.js';
-import { identifiedRisk, identifyRisk } from './risk-service.js';
+import { assignRiskOwner, clearRiskBand, riskOwnerLevel, riskStaffingRanks, identifiedRisk, identifyRisk, planningRisk, reviewedAssessment, riskProposal, saveRiskBand } from './risk-service.js';
 import { planningBasis } from './planning-basis.js';
 
 const guid = z.uuid().toLowerCase().refine(id => id !== '00000000-0000-0000-0000-000000000000');
 const sha = z.string().regex(/^[0-9a-f]{64}$/);
-const action = z.enum(['CALCULATE_MATERIALITY', 'ROUND_MATERIALITY', 'APPROVE_MATERIALITY', 'CREATE_RISK']);
+const action = z.enum(['CALCULATE_MATERIALITY', 'ROUND_MATERIALITY', 'APPROVE_MATERIALITY', 'CREATE_RISK', 'ASSESS_RISK', 'ASSIGN_RISK_OWNER', 'CLEAR_RISK']);
 type Action = z.infer<typeof action>;
 const pins = { mappingId: guid, expectedDatasetId: guid, expectedMappingVersion: z.string().regex(/^[1-9]\d{0,18}$/), expectedDatasetDigest: sha };
 const stateInput = z.union([
   z.strictObject({ action: z.literal('CALCULATE_MATERIALITY'), ...pins }),
   z.strictObject({ action: z.literal('CALCULATE_MATERIALITY') }),
   z.strictObject({ action: z.literal('CREATE_RISK') }),
-  z.strictObject({ action: action.exclude(['CALCULATE_MATERIALITY', 'CREATE_RISK']), assessmentId: guid.optional() }),
+  z.strictObject({ action: z.enum(['ASSESS_RISK','ASSIGN_RISK_OWNER','CLEAR_RISK']), riskId: guid }),
+  z.strictObject({ action: z.enum(['ROUND_MATERIALITY','APPROVE_MATERIALITY']), assessmentId: guid.optional() }),
 ]);
 const exact = moneySchema.transform(value => Decimal6.from(value).toFixed(6));
 const percent = exact.refine(value => value.endsWith('00'));
@@ -38,6 +39,11 @@ const calculation = z.strictObject({ benchmarkKind: z.enum(materialityBenchmarks
 }).refine(c => [c.expectedDatasetId, c.expectedMappingVersion, c.expectedDatasetDigest].every(v => !!v === !!c.mappingId));
 const unused = { createRisk: z.null(), assessRisk: z.null(), assignRiskOwner: z.null(), clearRisk: z.null(), linkProcedureRisk: z.null() };
 const fields = z.discriminatedUnion('action', [
+  z.strictObject({ ...unused, calculate: z.null(), round: z.null(), approve: z.null(), action: z.literal('ASSIGN_RISK_OWNER'),
+    assignRiskOwner: z.strictObject({ riskId: guid, expectedAssessmentId: guid, ownerUserId: guid }) }),
+  z.strictObject({ ...unused, calculate: z.null(), round: z.null(), approve: z.null(), action: z.literal('CLEAR_RISK'),
+    clearRisk: z.strictObject({ riskId: guid, expectedAssessmentId: guid, note: z.string().trim().min(1).max(4000) }) }),
+  z.strictObject({ ...unused, action: z.literal('ASSESS_RISK'), assessRisk: reviewedAssessment, calculate: z.null(), round: z.null(), approve: z.null() }),
   z.strictObject({ ...unused, action: z.literal('CREATE_RISK'), createRisk: identifiedRisk, calculate: z.null(), round: z.null(), approve: z.null() }),
   z.strictObject({ ...unused, action: z.literal('CALCULATE_MATERIALITY'), calculate: calculation, round: z.null(), approve: z.null() }),
   z.strictObject({ ...unused, calculate: z.null(), action: z.literal('ROUND_MATERIALITY'), approve: z.null(),
@@ -64,7 +70,13 @@ export async function lock(tx: Tx, actor: Actor, engagementId: string) {
 
 export async function authorized(tx: Tx, actor: Actor, scope: Scope, intent: string) {
   if (!action.safeParse(intent).success) return false;
-  const capability = intent === 'CREATE_RISK' ? 'RISK_MANAGE' : intent === 'APPROVE_MATERIALITY' ? 'MATERIALITY_APPROVE' : 'MATERIALITY_MANAGE';
+  if (intent === 'CLEAR_RISK') return planningCapability(tx, actor.userId, 'RISK_PARTNER_CLEAR', scope);
+  if (intent === 'ASSIGN_RISK_OWNER') {
+    const at = new Date();
+    return await planningCapability(tx, actor.userId, 'RISK_MANAGE', scope, at) &&
+      (await isAuditManagerAt(tx, actor.firmId, actor.userId, at) || await planningCapability(tx, actor.userId, 'RISK_PARTNER_CLEAR', scope, at));
+  }
+  const capability = intent === 'CREATE_RISK' || intent === 'ASSESS_RISK' ? 'RISK_MANAGE' : intent === 'APPROVE_MATERIALITY' ? 'MATERIALITY_APPROVE' : 'MATERIALITY_MANAGE';
   const at = new Date();
   return await planningCapability(tx, actor.userId, capability, scope, at) &&
     (intent !== 'ROUND_MATERIALITY' || await isAuditManagerAt(tx, actor.firmId, actor.userId, at));
@@ -105,9 +117,12 @@ export async function detail(tx: Tx, scope: Scope, assessmentId?: string, existi
 
 type Context = Awaited<ReturnType<typeof lock>>;
 async function state(tx: Tx, actor: Actor, { scope, engagement }: Context, intent: Action, assessmentId?: string,
-  expected?: Partial<Pick<z.infer<typeof calculation>, keyof typeof pins>>) {
+  expected?: Partial<Pick<z.infer<typeof calculation>, keyof typeof pins>>, riskId?: string) {
   if (!await authorized(tx, actor, scope, intent)) throw denied();
-  const materiality = await detail(tx, scope, assessmentId);
+  const basis = await planningBasis(tx, scope.engagementId);
+  const materiality = await detail(tx, scope, assessmentId, basis);
+  const risk = riskId ? await planningRisk(tx, scope, riskId, basis.ready ? basis.assessment?.id : undefined) : null;
+  if (riskId && !risk) throw denied();
   const blockers: string[] = [];
   if (engagement.client.status === 'ARCHIVED' || !['PORTAL_ACTIVE_PLANNING','FIELDWORK_EXECUTION'].includes(engagement.state) ||
     await tx.engagementHold.count({ where: { ...scope, releasedAt: null } })) blockers.push('Professional work is blocked.');
@@ -124,12 +139,20 @@ async function state(tx: Tx, actor: Actor, { scope, engagement }: Context, inten
     if (!view) blockers.push('Select an approved mapping over a sealed balanced trial balance.');
   } else if (intent === 'CREATE_RISK') {
     if (await tx.riskItem.count({ where: scope }) >= 2000) blockers.push('The interactive risk register is full.');
+  } else if (intent === 'ASSESS_RISK') {
+    if (!basis.ready) blockers.push('Approve current materiality before assessing risk.');
+  } else if (intent === 'CLEAR_RISK' || intent === 'ASSIGN_RISK_OWNER') {
+    if (!risk?.assessmentId) blockers.push('Assess the risk against current approved materiality first.');
+    else if (intent === 'CLEAR_RISK') {
+      if (risk.band !== 'RED' || risk.clearanceId || risk.assessedByUserId === actor.userId)
+        blockers.push('An uncleared red assessment and an independent Partner are required.');
+    } else if (risk.band === 'RED' && !risk.clearanceId) blockers.push('Partner clearance is required before assigning a red risk.');
   } else if (materiality?.state !== 'DRAFT') blockers.push('The current source-bound draft is required.');
   if (intent === 'APPROVE_MATERIALITY' && (materiality?.preparedByUserId === actor.userId || materiality?.roundedByUserId === actor.userId))
     blockers.push('Independent Partner approval is required.');
-  const reviewBasis = dotnetJsonHash({ scope, engagement, actor: actor.userId, epoch: actor.generation, intent, materiality, blockers, inputGeneration, owners, ...(source && { source, explicit: !!expected?.mappingId }) });
-  return { selected, view, current: { engagementId: scope.engagementId, clientId: scope.clientId, action: intent, reviewBasis, canProceed: !blockers.length,
-    blockers, materiality, source, owners, risk: null, procedure: null } };
+  const reviewBasis = dotnetJsonHash({ scope, engagement, actor: actor.userId, epoch: actor.generation, intent, materiality, blockers, inputGeneration, owners, risk, riskRule: reviewedRiskRuleVersion, ...(source && { source, explicit: !!expected?.mappingId }) });
+  return { selected, view, basis, current: { engagementId: scope.engagementId, clientId: scope.clientId, action: intent, reviewBasis, canProceed: !blockers.length,
+    blockers, materiality, source, owners, risk, procedure: null } };
 }
 
 export function planningState(actor: Actor, id: string, query: unknown) {
@@ -137,7 +160,7 @@ export function planningState(actor: Actor, id: string, query: unknown) {
   if (!parsed.success) throw invalid();
   const input = parsed.data;
   return runUnitOfWork(async ({ client: tx }) => (await state(tx, actor, await lock(tx, actor, id), input.action,
-    'assessmentId' in input ? input.assessmentId : undefined, 'mappingId' in input ? input : undefined)).current);
+    'assessmentId' in input ? input.assessmentId : undefined, 'mappingId' in input ? input : undefined, 'riskId' in input ? input.riskId : undefined)).current);
 }
 
 async function lookup(tx: Tx, actor: Actor, scope: Scope, requestId: string, requestHash: string) {
@@ -162,7 +185,8 @@ export function planningCommand(actor: Actor, id: string, body: unknown, execute
   const parsed = command.safeParse(body);
   if (!parsed.success || parsed.data.reviewed !== execute || !!parsed.data.expectedRequestHash !== execute) throw invalid();
   const { requestId, reviewBasis, fields: canonicalInput, expectedRequestHash } = parsed.data;
-  const { action: intent, calculate, round, approve, createRisk } = canonicalInput;
+  const { action: intent, calculate, round, approve, createRisk, assessRisk, assignRiskOwner: assign, clearRisk: clear } = canonicalInput;
+  const target = assign ?? clear;
   const assessmentId = round?.assessmentId ?? approve?.assessmentId;
   const requestHash = dotnetJsonHash({ firmId: actor.firmId, actorId: actor.userId, actorEpoch: actor.generation, id, requestId, reviewBasis, canonicalInput });
   if (execute && requestHash !== expectedRequestHash) throw conflict();
@@ -175,9 +199,17 @@ export function planningCommand(actor: Actor, id: string, body: unknown, execute
       const prior = await lookup(tx, actor, scope, requestId, requestHash);
       if (prior) return { value: prior };
     }
-    const { current, selected, view } = await state(tx, actor, context, intent, assessmentId, calculate ?? undefined);
+    const { current, selected, view, basis } = await state(tx, actor, context, intent, assessmentId, calculate ?? undefined, assessRisk?.riskId ?? target?.riskId);
     const m = current.materiality;
     if (current.reviewBasis !== reviewBasis) throw stale();
+    if (target && current.risk?.assessmentId !== target.expectedAssessmentId) throw stale();
+    const owner = assign && current.owners.find(o => o.userId === assign.ownerUserId);
+    const level = riskOwnerLevel(owner?.staffingLevel);
+    if (assign) {
+      if (!level || !current.risk?.band) current.blockers.push('Select a current staffed owner.');
+      else if (assign.ownerUserId === actor.userId) current.blockers.push('You cannot assign this risk to yourself.');
+      else if (riskStaffingRanks[level]! < minimumRiskOwnerRank(current.risk.band)) current.blockers.push('The owner does not meet the minimum staffing level.');
+    }
     const proposal = calculate && view ? periodProposal(view, calculate) : null;
     if (proposal?.error) current.blockers.push(proposal.error);
     const figures = proposal?.figures;
@@ -194,15 +226,40 @@ export function planningCommand(actor: Actor, id: string, body: unknown, execute
       else outcome = { ...outcome, planningMateriality: adjustment.planningMateriality.toFixed(6), tolerableError: adjustment.tolerableError.toFixed(6), sadThreshold: adjustment.sadThreshold.toFixed(6) };
     }
     current.canProceed = !current.blockers.length;
-    const summary = createRisk ? 'Record ' + createRisk.significanceDecision + ' risk: ' + createRisk.description : calculate ? 'Calculate materiality from ' + calculate.benchmarkKind + '. ' + calculate.rationale : round ? 'Record Manager rounding. ' + round.rationale + ' Partner approval stays separate.' : 'Approve exact materiality ' + assessmentId;
+    const assessment = assessRisk && current.canProceed && current.risk ? await riskProposal(tx, basis,
+      assessRisk.accountCode, current.risk.significanceDecision === 'SIGNIFICANT', assessRisk.fraud, assessRisk) : null;
+    const summary = clear ? 'Record independent Partner clearance for ' + clear.expectedAssessmentId :
+      assign ? 'Assign the response to ' + (owner?.name ?? 'an unavailable owner') :
+      assessment ? 'Account ' + assessment.accountCode + ' · absolute balance ' + assessment.absoluteBalance +
+      ' ' + m?.currency + ' · TE ' + assessment.tolerableError + ' · PM ' + assessment.planningMateriality + ' · ' + assessment.ruleVersion
+      : assessRisk ? 'Risk assessment requires approved materiality.' : createRisk ? 'Record ' + createRisk.significanceDecision + ' risk: ' + createRisk.description : calculate ? 'Calculate materiality from ' + calculate.benchmarkKind + '. ' + calculate.rationale : round ? 'Record Manager rounding. ' + round.rationale + ' Partner approval stays separate.' : 'Approve exact materiality ' + assessmentId;
     const preview = { requestId, requestHash, reviewBasis, canonicalInput, state: current, summary,
-      materialityOutcome: current.canProceed && !createRisk ? outcome : null, riskBandOutcome: null };
+      materialityOutcome: current.canProceed && !createRisk && !assessRisk && !target ? outcome : null, riskBandOutcome: assessment?.band ?? null };
     if (!execute) return { value: preview };
     if (!current.canProceed) throw new UiError(400, 'gate.blocked', current.blockers.join(' '));
     let resultId: string;
     let materiality = null;
     let risk = null;
-    if (createRisk) {
+    if (target) {
+      if (!m) throw stale();
+      if (clear) {
+        const saved = await clearRiskBand(actor.userId, id, clear.expectedAssessmentId, { note: clear.note }, unit, clear.riskId);
+        resultId = saved.clearanceId;
+      } else {
+        if (!assign || !level) throw stale();
+        const saved = await assignRiskOwner(actor.userId, id, assign.riskId,
+          { ownerUserId: assign.ownerUserId, ownerStaffingLevel: level }, unit, assign.expectedAssessmentId);
+        resultId = saved.assignmentId;
+      }
+      risk = await planningRisk(tx, scope, target.riskId, m.assessmentId);
+      if (risk?.assessmentId !== target.expectedAssessmentId || (clear ? risk.clearanceId : risk.ownerAssignmentId) !== resultId) throw stale();
+    } else if (assessRisk) {
+      if (!assessment || !m) throw stale();
+      const saved = await saveRiskBand(tx, id, actor.userId, assessRisk.riskId, assessment);
+      resultId = saved.assessmentId;
+      risk = await planningRisk(tx, scope, assessRisk.riskId, m.assessmentId);
+      if (risk?.assessmentId !== resultId || risk.band !== assessment.band) throw stale();
+    } else if (createRisk) {
       risk = await identifyRisk(unit, scope, actor.userId, createRisk);
       resultId = risk.riskId;
     } else {
@@ -216,6 +273,7 @@ export function planningCommand(actor: Actor, id: string, body: unknown, execute
           planningMateriality: outcome.planningMateriality, tolerableError: outcome.tolerableError, sadThreshold: outcome.sadThreshold,
           rationale: round.rationale, idempotencyKey: randomUUID() }, unit, 'planning');
       } else {
+        if (!approve) throw invalid();
         result = await approveMaterialityAssessment(actor.userId, id, approve.assessmentId, { idempotencyKey: randomUUID() }, unit, 'planning');
       }
       resultId = z.object({ assessmentId: guid }).parse(result).assessmentId;
@@ -226,7 +284,7 @@ export function planningCommand(actor: Actor, id: string, body: unknown, execute
     if (!await authorized(tx, actor, scope, intent)) throw denied();
     const receipt = { id: randomUUID(), actorId: actor.userId, actorEpoch: actor.generation, engagementId: id, clientId: scope.clientId,
       requestId, requestHash, reviewBasis, action: intent, createdAt: new Date().toISOString(), preview,
-      result: { resultId, materiality, risk, procedure: null, summary: risk ? 'Risk identified.' : calculate ? 'Materiality calculated.' : round ? 'Manager rounding recorded.' : 'Materiality approved.' } };
+      result: { resultId, materiality, risk, procedure: null, summary: clear ? 'Partner review recorded.' : assign ? 'Risk owner assigned.' : assessment ? 'Risk assessed as ' + assessment.band + '.' : risk ? 'Risk identified.' : calculate ? 'Materiality calculated.' : round ? 'Manager rounding recorded.' : 'Materiality approved.' } };
     await tx.planningReceipt.create({ data: { ...scope, actorId: actor.userId, actorEpoch: actor.generation, requestId, requestHash, action: intent, receipt } });
     return { value: receipt };
   });

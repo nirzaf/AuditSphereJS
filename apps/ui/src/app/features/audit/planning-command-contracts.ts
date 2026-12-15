@@ -10,7 +10,7 @@ const fieldsShape = obj({ action: planningAction,
   round: nullable(obj({ assessmentId: guid, planningMateriality: dec, tolerableError: dec, sadThreshold: dec, rationale: str(4000) })),
   approve: nullable(obj({ assessmentId: guid })),
   createRisk: nullable(obj({ area: str(200), assertion: str(100), description: str(4000), drivers: str(4000), significanceDecision: oneOf('NORMAL', 'SIGNIFICANT'), response: str(4000), controlsConsidered: nullable(str(4000)) })),
-  assessRisk: nullable(obj({ riskId: guid, likelihood: score, magnitude: score, fraud: bool, criticalEstimate: bool, rationale: str(4000) })),
+  assessRisk: nullable(obj({ riskId: guid, accountCode: nullable(str(120)), likelihood: score, magnitude: score, fraud: bool, criticalEstimate: bool, rationale: str(4000) })),
   assignRiskOwner: nullable(obj({ riskId: guid, expectedAssessmentId: guid, ownerUserId: guid })),
   clearRisk: nullable(obj({ riskId: guid, expectedAssessmentId: guid, note: str(4000) })),
   linkProcedureRisk: nullable(obj({ procedureId: guid, riskId: nullable(guid), expectedRiskId: nullable(guid) })) });
@@ -26,7 +26,7 @@ export const decodePlanningMateriality = obj({ assessmentId: guid, calculationId
   computedPlanningMateriality: dec, computedTolerableError: dec, computedSadThreshold: dec, planningMateriality: dec, tolerableError: dec, sadThreshold: dec,
   rationale: str(4000), qualitativeConsiderations: nullable(str(4000)), roundingRationale: nullable(str(4000)), roundedByUserId: nullable(guid), mappingId: nullable(guid), mappingVersion: nullable(exactEpoch), datasetId: nullable(guid),
   datasetDigest: nullable(sha256), policyVersion: str(100), approvedByUserId: nullable(guid), approvedAt: nullable(instant) });
-export const decodePlanningRisk = obj({ riskId: guid, area: str(200), assertion: str(100), description: str(4000), drivers: str(4000), significanceDecision: oneOf('NORMAL', 'SIGNIFICANT'), response: str(4000), controlsConsidered: nullable(str(4000)),
+export const decodePlanningRisk = obj({ riskId: guid, accountCode: nullable(str(120)), area: str(200), assertion: str(100), description: str(4000), drivers: str(4000), significanceDecision: oneOf('NORMAL', 'SIGNIFICANT'), response: str(4000), controlsConsidered: nullable(str(4000)),
   assessmentId: nullable(guid), likelihood: nullable(score), magnitude: nullable(score), fraud: bool, criticalEstimate: bool, band: nullable(oneOf('GREEN', 'AMBER', 'RED')), assessmentRationale: nullable(str(4000)), assessedByUserId: nullable(guid),
   clearanceId: nullable(guid), clearedByUserId: nullable(guid), clearanceNote: nullable(str(4000)), ownerAssignmentId: nullable(guid), ownerUserId: nullable(guid), ownerStaffingLevel: nullable(str(100)) });
 export const decodePlanningProcedure = obj({ procedureId: guid, riskId: nullable(guid), status: str(100), resultRevision: exactEpoch });
@@ -58,9 +58,14 @@ export const decodePlanningReceipt: Decoder<ReturnType<typeof receiptShape>> = (
     f.approve && (result.resultId !== f.approve.assessmentId || result.materiality?.assessmentId !== f.approve.assessmentId || result.materiality?.state !== 'APPROVED' || result.materiality?.approvedByUserId !== r.actorId) ||
     f.createRisk && (result.risk?.riskId !== result.resultId ||
       (Object.keys(f.createRisk) as (keyof typeof f.createRisk)[]).some(key => result.risk?.[key] !== f.createRisk?.[key])) ||
-    f.assessRisk && (result.risk?.riskId !== f.assessRisk.riskId || result.risk?.assessmentId !== result.resultId) ||
+    f.assessRisk && (result.risk?.riskId !== f.assessRisk.riskId || result.risk?.assessmentId !== result.resultId ||
+      (f.assessRisk.accountCode !== null && (result.risk.accountCode !== f.assessRisk.accountCode ||
+        result.risk.assessedByUserId !== r.actorId || result.risk.band !== p.riskBandOutcome || !result.risk.band ||
+        result.risk.likelihood !== f.assessRisk.likelihood || result.risk.magnitude !== f.assessRisk.magnitude ||
+        result.risk.fraud !== f.assessRisk.fraud || result.risk.criticalEstimate !== f.assessRisk.criticalEstimate ||
+        result.risk.assessmentRationale !== f.assessRisk.rationale))) ||
     f.assignRiskOwner && (result.risk?.riskId !== f.assignRiskOwner.riskId || result.risk?.assessmentId !== f.assignRiskOwner.expectedAssessmentId || result.risk?.ownerUserId !== f.assignRiskOwner.ownerUserId || result.risk?.ownerAssignmentId !== result.resultId) ||
-    f.clearRisk && (result.risk?.riskId !== f.clearRisk.riskId || result.risk?.assessmentId !== f.clearRisk.expectedAssessmentId || result.risk?.clearanceId !== result.resultId || result.risk?.clearedByUserId !== r.actorId) ||
+    f.clearRisk && (result.risk?.riskId !== f.clearRisk.riskId || result.risk?.assessmentId !== f.clearRisk.expectedAssessmentId || result.risk?.clearanceId !== result.resultId || result.risk?.clearedByUserId !== r.actorId || result.risk?.clearanceNote !== f.clearRisk.note) ||
     f.linkProcedureRisk && (result.procedure?.procedureId !== f.linkProcedureRisk.procedureId || result.resultId !== f.linkProcedureRisk.procedureId || result.procedure?.riskId !== f.linkProcedureRisk.riskId)) throw new Error(`${path}: receipt result differs from reviewed target`);
   return r;
 };

@@ -663,17 +663,20 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     const identifyUrl = planningUrl + 'state?action=CREATE_RISK';
     assert.equal((await read(identifyUrl)).status, 403);
     const riskGrant = await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'RISK_MANAGE' } });
-    if (process.env['RUN_PLANNING_BROWSER'] === '1') {
+    const planningBrowser = async (assessment: boolean | 'route' = false) => {
+      if (process.env['RUN_PLANNING_BROWSER'] !== '1') return;
       await new Promise<void>((done, reject) => {
         const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts',
-          '--grep', 'Select the reviewed audit planning context', '--output', 'dist/parity-planning'], {
-          env: { ...process.env, PLANNING_FIXTURE: '1', INTAKE_FIXTURE_ORIGIN: planningServer.origin, INTAKE_FIXTURE_ID: engagementId,
+          '--grep', assessment === 'route' ? 'Review red risk routing' : assessment ? 'Review an account risk band' : 'Select the reviewed audit planning context',
+          '--output', assessment === 'route' ? 'dist/parity-routing' : assessment ? 'dist/parity-assessment' : 'dist/parity-planning'], {
+          env: { ...process.env, PLANNING_FIXTURE: '1', PLANNING_OWNER_ID: reviewerId, INTAKE_FIXTURE_ORIGIN: planningServer.origin, INTAKE_FIXTURE_ID: engagementId,
             INTAKE_MAPPING_ID: mappingId }, stdio: 'inherit',
         });
         child.once('error', reject);
         child.once('exit', code => code === 0 ? done() : reject(new Error('Planning browser verification failed')));
       });
-    }
+    };
+    await planningBrowser();
     {
       const { decodePlanningFields, decodePlanningState, decodePlanningPreview, decodePlanningReceipt, decodePlanningLookup } =
         await import('../../ui/src/app/features/audit/planning-command-contracts.js');
@@ -713,6 +716,10 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       assert.equal(riskReceipt.preview.canonicalInput.createRisk?.controlsConsidered, narrative);
       assert.equal(riskReceipt.result.risk?.controlsConsidered, identified.controlsConsidered);
       assert.equal(riskReceipt.result.risk?.band, null);
+      const bandStateUrl = planningUrl + 'state?action=ASSESS_RISK&riskId=' + identifiedId;
+      const premature = decodePlanningState(await ok(await read(bandStateUrl)), 'before approval');
+      assert.equal(premature.canProceed, false);
+      assert.equal(premature.risk?.assessmentId, null);
       const recoveryUrl = planningUrl + 'receipts/' + riskInput.requestId + '?requestHash=' + reviewedRisk.requestHash;
       assert.deepEqual(decodePlanningLookup(await ok(await read(recoveryUrl)), 'risk').receipt, riskReceipt);
       const riskPlan = decodePlan(await ok(await read(auditPlanUrl)), 'risk');
@@ -813,6 +820,101 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       assert.deepEqual(decodePlanningLookup(lookup, 'lookup').receipt, receipt);
       const { createRisk, assessRiskBand, currentRisks } = await import('@auditsphere/server');
       await db.roleGrant.create({ data: { ...grant, userId: reviewerId, engagementId, capability: 'RISK_MANAGE' } });
+      assert.equal((await read(bandStateUrl)).status, 403);
+      assert.equal((await read(bandStateUrl.replace(identifiedId, randomUUID()), reviewer)).status, 403);
+      const beforeBand = decodePlanningState(await ok(await read(bandStateUrl, reviewer)), 'band');
+      assert.equal(beforeBand.canProceed, true);
+      assert.equal(beforeBand.materiality?.assessmentId, effective);
+      const assessmentFields = { riskId: identifiedId, accountCode: '001', likelihood: 1, magnitude: 2,
+        fraud: false, criticalEstimate: true, rationale: 'High estimation uncertainty' };
+      const assess = { fields: decodePlanningFields({ action: 'ASSESS_RISK', assessRisk: assessmentFields }, 'assess'),
+        requestId: randomUUID(), reviewBasis: beforeBand.reviewBasis, reviewed: false, expectedRequestHash: null };
+      const propose = (patch: object) => write(planningUrl + 'preview', { ...assess,
+        fields: { ...assess.fields, assessRisk: { ...assessmentFields, ...patch } } }, reviewer);
+      for (const patch of [{ likelihood: 4 }, { magnitude: 0 }, { rationale: ' ' }, { accountCode: '' }, { significant: false }])
+        assert.equal((await propose(patch)).status, 400);
+      assert.equal((await propose({ accountCode: 'missing' })).status, 404);
+      const proposedBand = decodePlanningPreview((await ok(await propose({}))).value, 'proposed risk');
+      assert.equal(proposedBand.riskBandOutcome, 'RED');
+      assert.match(proposedBand.summary, /9999999999999\.999999 QAR/);
+      assert.equal(await db.riskBandAssessment.count({ where: { riskId: identifiedId } }), 0);
+      const confirmBand = { ...assess, reviewed: true, expectedRequestHash: proposedBand.requestHash };
+      assert.equal((await write(actions, { ...confirmBand, fields: { ...assess.fields,
+        assessRisk: { ...assessmentFields, criticalEstimate: false } } }, reviewer)).status, 409);
+      const [firstBand, sameBand] = await Promise.all([write(actions, confirmBand, reviewer).then(ok), write(actions, confirmBand, reviewer).then(ok)]);
+      assert.deepEqual(firstBand, sameBand);
+      const recordedBand = decodePlanningReceipt(firstBand.value, 'recorded risk');
+      assert.equal(recordedBand.result.risk?.criticalEstimate, true);
+      assert.equal(recordedBand.result.risk?.assessmentRationale, assessmentFields.rationale);
+      assert.equal(recordedBand.result.risk?.accountCode, '001');
+      assert.equal(recordedBand.result.risk?.assessedByUserId, reviewerId);
+      assert.equal((await propose({})).status, 409);
+      const storedBands = await db.riskBandAssessment.findMany({ where: { riskId: identifiedId } });
+      assert.equal(storedBands.length, 1);
+      const storedBand = storedBands[0]!;
+      assert.equal(storedBand.materialityAssessmentId, effective);
+      assert.equal(storedBand.absoluteBalance?.toFixed(6), '9999999999999.999999');
+      assert.equal(storedBand.likelihood, 1);
+      assert.equal(storedBand.magnitude, 2);
+      const recoveredBand = await ok(await read(planningUrl + 'receipts/' + assess.requestId + '?requestHash=' + proposedBand.requestHash, reviewer));
+      assert.deepEqual(decodePlanningLookup(recoveredBand, 'recover band').receipt, recordedBand);
+      await assert.rejects(db.riskBandAssessment.create({ data: { ...storedBand, id: randomUUID(), likelihood: 0 } }), /risk_band_colour_inputs_check/);
+      await assert.rejects(db.riskBandAssessment.create({ data: { ...storedBand, id: randomUUID(), band: 'GREEN' } }), /risk_band_derivation_check/);
+      await assert.rejects(assessRiskBand(reviewerId, engagementId, identifiedId,
+        { accountCode: '001', significant: true, fraudRisk: false }), /reviewed audit plan/);
+      if (process.env['RUN_PLANNING_BROWSER'] === '1') {
+        const browserGrant = await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'RISK_MANAGE' } });
+        try { await planningBrowser(true); }
+        finally { await db.roleGrant.update({ where: { id: browserGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } }); }
+      }
+      const routingUrl = (action: string) => planningUrl + 'state?action=' + action + '&riskId=' + identifiedId;
+      assert.equal((await read(routingUrl('CLEAR_RISK'), partner)).status, 403);
+      await assert.rejects(db.riskPartnerClearance.create({ data: { assessmentId: storedBand.id,
+        partnerId: reviewerId, note: 'Self review' } }), /assessor cannot/);
+      for (const capability of ['RISK_MANAGE', 'RISK_PARTNER_CLEAR'] as const)
+        await db.roleGrant.create({ data: { ...grant, engagementId, userId: partnerId, capability } });
+      const routingState = async (action: string) => decodePlanningState(await ok(await read(routingUrl(action), partner)), action);
+      assert.equal((await routingState('ASSIGN_RISK_OWNER')).canProceed, false);
+      const routeRisk = async (intent: object) => {
+        const fields = decodePlanningFields(intent, 'route');
+        const current = await routingState(fields.action);
+        assert.equal(current.canProceed, true);
+        const body = { fields, requestId: randomUUID(), reviewBasis: current.reviewBasis, reviewed: false, expectedRequestHash: null };
+        const preview = decodePlanningPreview((await ok(await write(planningUrl + 'preview', body, partner))).value, 'route');
+        const submit = { ...body, fields: preview.canonicalInput, reviewed: true, expectedRequestHash: preview.requestHash };
+        assert.equal((await write(actions, { ...submit, expectedRequestHash: 'a'.repeat(64) }, partner)).status, 409);
+        const [one, two] = await Promise.all([write(actions, submit, partner).then(ok), write(actions, submit, partner).then(ok)]);
+        assert.deepEqual(one, two);
+        const receipt = decodePlanningReceipt(one.value, 'routed');
+        assert.equal(receipt.actorId, partnerId);
+        return receipt.result.risk;
+      };
+      const target = { riskId: identifiedId, expectedAssessmentId: storedBand.id };
+      const note = 'Independent review of estimate uncertainty';
+      const cleared = await routeRisk({ action: 'CLEAR_RISK', clearRisk: { ...target, note } });
+      assert.equal(cleared?.clearanceNote, note);
+      assert.equal((await routingState('CLEAR_RISK')).canProceed, false);
+      const assignedRisk = await routeRisk({ action: 'ASSIGN_RISK_OWNER', assignRiskOwner: { ...target, ownerUserId: reviewerId } });
+      assert.equal(assignedRisk?.ownerUserId, reviewerId);
+      assert.equal(assignedRisk?.ownerStaffingLevel, 'AuditManager');
+      if (process.env['RUN_PLANNING_BROWSER'] === '1') {
+        const cash = await db.riskItem.findFirstOrThrow({ where: { engagementId, title: 'Cash deposits' } });
+        const state = decodePlanningState(await ok(await read(bandStateUrl.replace(identifiedId, cash.id), reviewer)), 'cash');
+        const reassess = { ...assess, requestId: randomUUID(), reviewBasis: state.reviewBasis,
+          fields: { ...assess.fields, assessRisk: { ...assessmentFields, riskId: cash.id } } };
+        const preview = decodePlanningPreview((await ok(await write(planningUrl + 'preview', reassess, reviewer))).value, 'cash');
+        await ok(await write(actions, { ...reassess, reviewed: true, expectedRequestHash: preview.requestHash }, reviewer));
+        await db.membership.update({ where: calculatorMember, data: { role: 'APPROVER' } });
+        const temporary = [];
+        try {
+          for (const capability of ['RISK_MANAGE', 'RISK_PARTNER_CLEAR'] as const)
+            temporary.push((await db.roleGrant.create({ data: { ...grant, engagementId, capability } })).id);
+          await planningBrowser('route');
+        } finally {
+          await db.roleGrant.updateMany({ where: { id: { in: temporary } }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+          await db.membership.update({ where: calculatorMember, data: { role: 'REVIEWER' } });
+        }
+      }
       const legacyView = (await currentRisks(engagementId)).find(row => row.riskId === identifiedId);
       assert.equal(legacyView?.description, 'See the audit plan for the full risk description.');
       await assert.rejects(assessRiskBand(reviewerId, engagementId, identifiedId,
@@ -2343,6 +2445,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       assert.equal(remapped.latestCalculation?.state, 'STALE');
       assert.equal(remapped.materialitySource?.mappingVersion, 3);
       assert.equal(remapped.routing.find(r => r.area === 'Cash recovery')?.band, null);
+      assert.equal(remapped.routing.find(r => r.area === 'النقد')?.band, null);
       const booked = await db.clientLedgerBatch.findFirstOrThrow({ where: { engagementId, bookId: localBook } });
       const lastPlan = await ok(await read(planUrl(booked.id, opening)));
       const pendingId = (await ok(await prepare(booked.id, opening, lastPlan.revision))).value;

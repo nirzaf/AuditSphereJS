@@ -1264,6 +1264,8 @@ model RiskBandAssessment {
   risk        RiskItem               @relation(fields: [riskId], references: [id])
   likelihood  Int?
   magnitude   Int?
+  criticalEstimate Boolean @default(false)
+  assessmentRationale String?
   significant Boolean
   fraudRisk   Boolean
   band        String

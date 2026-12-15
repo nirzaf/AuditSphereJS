@@ -14,7 +14,7 @@ import { PlanningCommandReview } from './planning-command-review';
 import { SHARED } from '../../core/ui';
 
 type Plan = ReturnType<typeof decodePlan>;
-interface RowInput { likelihood: number; magnitude: number; fraud: boolean; criticalEstimate: boolean; rationale: string; owner: string; note: string }
+interface RowInput { accountCode: string; likelihood: number; magnitude: number; fraud: boolean; criticalEstimate: boolean; rationale: string; owner: string; note: string }
 interface WorkpaperContext { engagementId: string; generation: number; actorKey: string }
 
 @Component({
@@ -236,7 +236,7 @@ interface WorkpaperContext { engagementId: string; generation: number; actorKey:
       <section class="panel" aria-labelledby="risk-routing-heading">
         <h2 id="risk-routing-heading">Risk routing</h2>
         @if (p.limitedPlanning) {
-          <p><small>Significant or fraud risks and balances at or above planning materiality are red. Other balances at or above tolerable error are amber. Smaller balances are green. ({{ p.riskRuleVersion }})</small></p>
+          <p><small>Significant risks, fraud risks, critical estimates and balances at or above planning materiality are red. Other balances at or above tolerable error are amber. Smaller balances are green. ({{ p.riskRuleVersion }})</small></p>
         } @else {
         <p><small>Green: a Staff Associate may perform. Amber: Senior Auditor or above performs, Manager reviews. Red (any significant or fraud risk, a recorded critical accounting estimate, or likelihood × magnitude ≥ 6): Audit Manager or above performs and the Engagement Partner must review before completion. ({{ p.riskRuleVersion }})</small></p>
         }
@@ -245,22 +245,31 @@ interface WorkpaperContext { engagementId: string; generation: number; actorKey:
             <p><strong>{{ row.area }}</strong> — {{ row.assertion }} <span class="status-chip" [attr.aria-label]="'Band ' + (row.band ?? 'not assessed')">{{ row.band ?? 'NOT ASSESSED' }}</span>
               @if (row.partnerReviewRequired) { <span [class.error-text]="!row.partnerCleared">{{ row.partnerCleared ? 'Partner reviewed (' + row.partnerName + ')' : 'Partner review required' }}</span> }</p>
             <p><small>{{ row.route }} {{ row.ownerName ? 'Owner: ' + row.ownerName + ' (' + row.ownerLevel + ').' : '' }}</small></p>
-      @if (!p.limitedPlanning) {
+            @if (row.accountCode && row.assessmentId) {
+              <p>Account {{ row.accountCode }} @if (row.criticalEstimate) { · Critical accounting estimate }</p>
+              @if (row.assessmentRationale) { <p>{{ row.assessmentRationale }}</p> }
+            }
+            @if (!p.limitedPlanning || (p.canAssessRisk && row.identified)) {
             <div class="inline-form">
+              @if (p.limitedPlanning) {
+                <label>Trial balance account code <input [(ngModel)]="input(row).accountCode" [name]="'a-' + row.riskId" maxlength="120" required /></label>
+              }
               <label>Likelihood <select [(ngModel)]="input(row).likelihood" [name]="'l-' + row.riskId"><option [ngValue]="1">1 Low</option><option [ngValue]="2">2 Moderate</option><option [ngValue]="3">3 High</option></select></label>
               <label>Magnitude <select [(ngModel)]="input(row).magnitude" [name]="'m-' + row.riskId"><option [ngValue]="1">1 Low</option><option [ngValue]="2">2 Moderate</option><option [ngValue]="3">3 High</option></select></label>
               <label><span><input type="checkbox" [(ngModel)]="input(row).fraud" [name]="'f-' + row.riskId" /> Fraud risk</span></label>
               <label><span><input type="checkbox" [(ngModel)]="input(row).criticalEstimate" [name]="'e-' + row.riskId" /> Critical accounting estimate</span></label>
               <label>Rationale <input [(ngModel)]="input(row).rationale" [name]="'r-' + row.riskId" maxlength="500" required [attr.aria-label]="'Band rationale for ' + row.area" /></label>
-              <button matButton="outlined" (click)="assess(row.riskId)" [disabled]="cmd.busy() || !planning.canPrepare('ASSESS_RISK') || !input(row).rationale.trim()" [attr.aria-label]="'Assess band for ' + row.area">Assess band</button>
+              <button matButton="outlined" (click)="assess(row.riskId)" [disabled]="cmd.busy() || !planning.canPrepare('ASSESS_RISK') || (p.limitedPlanning && !input(row).accountCode.trim()) || !input(row).rationale.trim()" [attr.aria-label]="'Assess band for ' + row.area">Assess band</button>
             </div>
-            @if (row.band && p.canAssignOwners && p.team.length) {
+            }
+            @if (!p.limitedPlanning || row.identified) {
+            @if (row.band && p.canAssignOwners && p.team.length && (!p.limitedPlanning || !row.partnerReviewRequired || row.partnerCleared)) {
               <div class="inline-form">
                 <label>Owner <select [(ngModel)]="input(row).owner" [name]="'o-' + row.riskId" [attr.aria-label]="'Owner for ' + row.area"><option value="">Select</option>@for (t of p.team; track t.userId) { <option [value]="t.userId">{{ t.name }} ({{ t.levelLabel }})</option> }</select></label>
                 <button matButton (click)="assign(row.riskId)" [disabled]="cmd.busy() || !planning.canPrepare('ASSIGN_RISK_OWNER') || !input(row).owner" [attr.aria-label]="'Assign owner for ' + row.area">Assign owner</button>
               </div>
             }
-            @if (row.partnerReviewRequired && !row.partnerCleared && p.isPartner && row.assessedByUserId !== session.current()?.userId) {
+            @if (row.partnerReviewRequired && !row.partnerCleared && (p.canClearRisk ?? p.isPartner) && row.assessedByUserId !== session.current()?.userId) {
               <div class="inline-form">
                 <label>Partner review note <input [(ngModel)]="input(row).note" [name]="'n-' + row.riskId" maxlength="1000" required [attr.aria-label]="'Partner review note for ' + row.area" /></label>
                 <button matButton="filled" (click)="clear(row.riskId)" [disabled]="cmd.busy() || !planning.canPrepare('CLEAR_RISK') || !input(row).note.trim()" [attr.aria-label]="'Record Partner review for ' + row.area">Record Partner review</button>
@@ -656,11 +665,11 @@ export class AuditPlan {
     void this.router.navigate([], { relativeTo: this.route, queryParams: { mappingId: selected }, queryParamsHandling: 'merge', replaceUrl: true });
   }
   range(p: Plan) { const kind = this.option(p).split('|')[0]; return p.rateRanges.find((r) => r.kind === kind) ?? null; }
-  input(row: { riskId: string; assessmentId?: string | null; likelihood: number | null; magnitude: number | null; fraudRisk: boolean; criticalEstimate: boolean }): RowInput {
+  input(row: { riskId: string; accountCode?: string | null; assessmentId?: string | null; likelihood: number | null; magnitude: number | null; fraudRisk: boolean; criticalEstimate: boolean }): RowInput {
     const head = row.assessmentId ?? null;
     if (this.inputHeads.get(row.riskId) !== head) { this.inputs.delete(row.riskId); this.inputHeads.set(row.riskId, head); }
     let i = this.inputs.get(row.riskId);
-    if (!i) this.inputs.set(row.riskId, (i = this.planning.protect({ likelihood: row.likelihood ?? 1, magnitude: row.magnitude ?? 1, fraud: row.fraudRisk, criticalEstimate: row.criticalEstimate, rationale: '', owner: '', note: '' })));
+    if (!i) this.inputs.set(row.riskId, (i = this.planning.protect({ accountCode: row.accountCode ?? '', likelihood: row.likelihood ?? 1, magnitude: row.magnitude ?? 1, fraud: row.fraudRisk, criticalEstimate: row.criticalEstimate, rationale: '', owner: '', note: '' })));
     return i;
   }
   send(url: string, body: unknown, ok: string, after?: () => void): void {
@@ -725,18 +734,22 @@ export class AuditPlan {
   }
   async assess(riskId: string): Promise<void> {
     const row = this.plan.data()?.routing.find(r => r.riskId === riskId), i = this.inputs.get(riskId);
-    if (!row || !i || this.plan.data()?.professionalWorkBlocked) return;
-    await this.planning.prepare(() => ({ action: 'ASSESS_RISK', assessRisk: { riskId, likelihood: i.likelihood, magnitude: i.magnitude,
+    const plan = this.plan.data();
+    if (!plan || !row || !i || plan.professionalWorkBlocked ||
+        (plan.limitedPlanning && (!plan.canAssessRisk || !row.identified || !i.accountCode.trim()))) return;
+    await this.planning.prepare(() => ({ action: 'ASSESS_RISK', assessRisk: { riskId,
+      ...(plan.limitedPlanning && { accountCode: i.accountCode.trim() }), likelihood: i.likelihood, magnitude: i.magnitude,
       fraud: i.fraud, criticalEstimate: i.criticalEstimate, rationale: i.rationale.trim() } }));
   }
   async assign(riskId: string): Promise<void> {
     const p = this.plan.data(), row = p?.routing.find(r => r.riskId === riskId), i = this.inputs.get(riskId);
-    if (!p?.canAssignOwners || p.professionalWorkBlocked || !row?.assessmentId || !i || !p.team.some(t => t.userId === i.owner)) return;
+    if (!p?.canAssignOwners || p.professionalWorkBlocked || !row?.assessmentId || !i || !p.team.some(t => t.userId === i.owner) ||
+        (p.limitedPlanning && (!row.identified || (row.partnerReviewRequired && !row.partnerCleared)))) return;
     await this.planning.prepare(() => ({ action: 'ASSIGN_RISK_OWNER', assignRiskOwner: { riskId, expectedAssessmentId: row.assessmentId, ownerUserId: i.owner } }));
   }
   async clear(riskId: string): Promise<void> {
     const p = this.plan.data(), row = p?.routing.find(r => r.riskId === riskId), i = this.inputs.get(riskId);
-    if (!p?.isPartner || p.professionalWorkBlocked || !row?.assessmentId || !row.partnerReviewRequired || row.partnerCleared || row.assessedByUserId === this.session.current()?.userId || !i) return;
+    if (!p || !(p.canClearRisk ?? p.isPartner) || p.professionalWorkBlocked || !row?.assessmentId || !row.partnerReviewRequired || row.partnerCleared || row.assessedByUserId === this.session.current()?.userId || !i) return;
     await this.planning.prepare(() => ({ action: 'CLEAR_RISK', clearRisk: { riskId, expectedAssessmentId: row.assessmentId, note: i.note.trim() } }));
   }
 }

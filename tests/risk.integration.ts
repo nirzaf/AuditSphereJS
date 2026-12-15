@@ -196,6 +196,51 @@ test('risk colours follow the published balance against approved TE and PM, are 
         accountCode: '1000', significant: false, fraudRisk: false }) as { band: string };
       assert.equal(refreshed.band, 'GREEN');
 
+      // The staff command retains the source scores but applies D05 to the exact published account.
+      const { staffXsrfToken } = await import('@auditsphere/server');
+      const { decodePlanningFields, decodePlanningState, decodePlanningPreview, decodePlanningReceipt } =
+        await import('../apps/ui/src/app/features/audit/planning-command-contracts.js');
+      const token = staffXsrfToken(sessionToken);
+      const headers = { cookie: 'auditsphere_session=' + sessionToken + '; XSRF-TOKEN=' + token, 'x-xsrf-token': token };
+      const ui = await materialityHttpFixture();
+      try {
+        const base = '/api/ui/engagements/' + engagementId + '/audit-plan/commands/';
+        const submit = async (intent: object, query: string, expected: string | null) => {
+          const fields = decodePlanningFields(intent, 'input');
+          const stateResponse = await ui.inject({ method: 'GET', url: base + 'state?action=' + fields.action + query, headers });
+          assert.equal(stateResponse.statusCode, 200, stateResponse.body);
+          const state = decodePlanningState(stateResponse.json(), 'state');
+          assert.equal(state.canProceed, true);
+          const request = { fields, requestId: randomUUID(), reviewBasis: state.reviewBasis, reviewed: false, expectedRequestHash: null };
+          const proposed = await ui.inject({ method: 'POST', url: base + 'preview', headers, payload: request });
+          assert.equal(proposed.statusCode, 200, proposed.body);
+          const preview = decodePlanningPreview(proposed.json().value, 'preview');
+          assert.equal(preview.riskBandOutcome, expected);
+          const payload = { ...request, fields: preview.canonicalInput, reviewed: true, expectedRequestHash: preview.requestHash };
+          const response = await ui.inject({ method: 'POST', url: base + 'actions', headers, payload });
+          assert.equal(response.statusCode, 200, response.body);
+          const result = decodePlanningReceipt(response.json().value, 'receipt').result;
+          assert.equal(result.risk?.band, expected);
+          return result;
+        };
+        const identified = await submit({ action: 'CREATE_RISK', createRisk: { area: 'Cash', assertion: 'Existence',
+          description: 'Unverified cash', drivers: 'Manual reconciliations', significanceDecision: 'NORMAL',
+          response: 'Confirm bank balances', controlsConsidered: null } }, '', null);
+        const riskId = identified.resultId;
+        const assess = (accountCode: string, criticalEstimate: boolean, expected: string) => submit({ action: 'ASSESS_RISK',
+          assessRisk: { riskId, accountCode, likelihood: 3, magnitude: 3, fraud: false, criticalEstimate,
+            rationale: 'Confirmed account exposure' } }, '&riskId=' + riskId, expected);
+        await assess('1000', false, 'GREEN');
+        await assess('2000', false, 'AMBER');
+        await assess('5100', false, 'RED');
+        const override = await assess('1000', true, 'RED');
+        const stored = await db.riskBandAssessment.findUniqueOrThrow({ where: { id: override.resultId } });
+        assert.equal(stored.absoluteBalance?.toFixed(6), '14999.999999');
+        assert.equal(stored.criticalEstimate, true);
+        assert.equal(stored.significant, false);
+        await assert.rejects(db.riskBandAssessment.create({ data: { ...stored, id: randomUUID(), band: 'GREEN' } }), /risk_band_derivation_check/);
+      } finally { await ui.close(); }
+
       // Superseding the cited balance writes a materiality invalidation, which is the specific refusal expected here.
       await publishBalanceVersion(2, [
         { code: '4000', name: 'Revenue', fsli: 'Revenue', current: '-2000000.000000' },

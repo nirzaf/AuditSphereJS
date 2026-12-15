@@ -176,6 +176,7 @@ export function materialityInputHash(input: {
   ].join('|')).digest('hex');
 }
 
+export const reviewedRiskRuleVersion = 'STE-RISK-BAND-2026.3';
 export const riskBandRuleVersion = 'STE-RISK-BAND-2026.2';
 /** The likelihood-by-impact rule that CURRENT does not define. Rows written under it stay valid under it. */
 export const supersededRiskBandRuleVersion = 'STE-RISK-BAND-2026.1';
@@ -193,11 +194,11 @@ export interface RiskColourInputs {
  * high inherent risk (the fraud flag) forces RED regardless of amount. This routes review; it is not
  * a professional judgment.
  */
-export function riskBand(inputs: RiskColourInputs, significant: boolean, fraudRisk: boolean): RiskBand {
+export function riskBand(inputs: RiskColourInputs, significant: boolean, fraudRisk: boolean, criticalEstimate = false): RiskBand {
   const { balance, tolerableError, planningMateriality } = inputs;
   if (!tolerableError.isPositive() || planningMateriality.compare(tolerableError) < 0)
     throw new Error('Tolerable error must be positive and must not exceed planning materiality');
-  if (significant || fraudRisk) return 'RED';
+  if (significant || fraudRisk || criticalEstimate) return 'RED';
   const size = balance.abs();
   if (size.compare(planningMateriality) >= 0) return 'RED';
   return size.compare(tolerableError) >= 0 ? 'AMBER' : 'GREEN';

@@ -256,7 +256,10 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
       where: { engagementId: engagement.id },
       include: { assessments: { orderBy: [{ assessedAt: 'desc' }, { id: 'desc' }], take: 1, include: { clearances: true } } },
     });
-    const redPending = risks.filter((risk) => risk.assessments[0]?.band === 'RED' && risk.assessments[0].clearances.length === 0).length;
+    const redPending = risks.filter(risk => {
+      const current = risk.assessments[0];
+      return current?.band === 'RED' && !current.clearances.some(c => c.partnerId !== current.assessedBy);
+    }).length;
     if (redPending) fail('RED_RISK_CLEARANCE_MISSING', 'Every current Red risk area must have Partner clearance before report authorization');
     else values.unclearedRedRisks = 0;
     fail('REPORT_OPINION_MISSING', 'Select and approve the engagement-type-specific report opinion before authorization');

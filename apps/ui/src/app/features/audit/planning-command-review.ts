@@ -33,6 +33,7 @@ import { PlanningPreview, planningPayloadKey } from './planning-command-contract
           <dt>Risk</dt><dd>{{ risk.area }} · {{ risk.assertion }} · {{ risk.riskId }}</dd><dt>Description</dt><dd>{{ risk.description }}</dd>
           <dt>Drivers</dt><dd>{{ risk.drivers }}</dd><dt>Significance</dt><dd>{{ risk.significanceDecision }}</dd>
           <dt>Response</dt><dd>{{ risk.response }}</dd><dt>Controls considered</dt><dd>{{ risk.controlsConsidered || 'None recorded' }}</dd>
+          @if (risk.accountCode) { <dt>Current account</dt><dd>{{ risk.accountCode }}</dd> }
           <dt>Current assessment</dt><dd>{{ risk.assessmentId || 'Not assessed' }} · {{ risk.band || 'No band' }}</dd>
           <dt>Current likelihood / magnitude</dt><dd>{{ risk.likelihood ?? 'Not assessed' }} / {{ risk.magnitude ?? 'Not assessed' }}</dd>
           <dt>Assessment recorded by</dt><dd>{{ risk.assessedByUserId || 'None recorded' }}</dd>
@@ -78,6 +79,7 @@ import { PlanningPreview, planningPayloadKey } from './planning-command-contract
       <p>Persisted result {{ receipt.result.resultId }}</p>
       @if (receipt.result.risk; as risk) {
         <dl><dt>Recorded risk assessment</dt><dd>{{ risk.assessmentId || 'Not assessed' }} · {{ risk.band || 'No band' }}</dd>
+          @if (risk.accountCode) { <dt>Recorded account</dt><dd>{{ risk.accountCode }}</dd> }
           <dt>Recorded likelihood / magnitude</dt><dd>{{ risk.likelihood ?? 'Not assessed' }} / {{ risk.magnitude ?? 'Not assessed' }}</dd>
           <dt>Recorded owner</dt><dd>{{ risk.ownerUserId || 'Unassigned' }} · {{ risk.ownerStaffingLevel || 'No staffing level recorded' }}</dd>
           <dt>Recorded clearance</dt><dd>{{ risk.clearanceId || 'Not cleared' }}</dd>

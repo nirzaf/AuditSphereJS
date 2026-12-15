@@ -1040,3 +1040,90 @@ if (process.env['PLANNING_FIXTURE']) test('Select the reviewed audit planning co
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 });
+
+if (process.env['PLANNING_FIXTURE']) test('Review an account risk band', async ({ browser }, info) => {
+  const origin = process.env['INTAKE_FIXTURE_ORIGIN']!, id = process.env['INTAKE_FIXTURE_ID']!;
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) throw new Error('Local planning fixture required');
+  const context = await browser.newContext({ reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
+  try {
+    expect((await context.request.get(origin + '/auth/sign-in', { maxRedirects: 0 })).status()).toBe(302);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', e => errors.push(e.name));
+    page.on('response', r => {
+      if (r.url().startsWith(origin + '/api/ui/engagements/' + id + '/') && r.status() >= 400) errors.push(String(r.status()));
+    });
+    await serveBuild(page, resolve('dist/ui/browser'), origin);
+    await page.goto(origin + '/ui/app/engagements/' + id + '/audit-plan');
+    const row = page.locator('article[data-risk="Cash deposits"]');
+    const assess = row.getByRole('button', { name: 'Assess band for Cash deposits' });
+    await expect(assess).toBeDisabled();
+    await row.getByLabel('Band rationale for Cash deposits').fill('Manual valuation estimate');
+    await expect(assess).toBeDisabled();
+    await row.getByLabel('Trial balance account code').fill('001');
+    await row.getByLabel('Critical accounting estimate').check();
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 1100 });
+      await expect(assess).toBeEnabled();
+      const box = await row.boundingBox();
+      if (!box) throw new Error('Missing risk controls');
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+      await row.screenshot({ animations: 'disabled', path: info.outputPath('risk-band-' + width + '.png') });
+    }
+    await assess.click();
+    const review = page.getByRole('region', { name: 'Exact planning preview' });
+    await expect(review).toContainText('9999999999999.999999 QAR');
+    await expect(review).toContainText('RED');
+    const submit = review.getByRole('button', { name: 'Confirm reviewed planning action' });
+    await expect(submit).toBeDisabled();
+    await review.getByRole('checkbox').check();
+    await submit.click();
+    await expect(page.getByRole('region', { name: 'Verified planning receipt' })).toContainText('ASSESS_RISK');
+    await page.reload();
+    await expect(row).toContainText('Partner review required');
+    await expect(row).toContainText('Manual valuation estimate');
+    await expect(row.getByLabel('Trial balance account code')).toHaveValue('001');
+    await expect(row.getByLabel('Critical accounting estimate')).toBeChecked();
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});
+
+if (process.env['PLANNING_FIXTURE']) test('Review red risk routing', async ({ browser }) => {
+  const origin = process.env['INTAKE_FIXTURE_ORIGIN']!, id = process.env['INTAKE_FIXTURE_ID']!;
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) throw new Error('Local planning fixture required');
+  const context = await browser.newContext({ reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
+  try {
+    expect((await context.request.get(origin + '/auth/sign-in', { maxRedirects: 0 })).status()).toBe(302);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', e => errors.push(e.name));
+    page.on('response', r => {
+      if (r.url().startsWith(origin + '/api/ui/engagements/' + id + '/') && r.status() >= 400) errors.push(String(r.status()));
+    });
+    await serveBuild(page, resolve('dist/ui/browser'), origin);
+    await page.goto(origin + '/ui/app/engagements/' + id + '/audit-plan');
+    const row = page.locator('article[data-risk="Cash deposits"]');
+    const confirm = async (action: string) => {
+      const review = page.getByRole('region', { name: 'Exact planning preview' });
+      const submit = review.getByRole('button', { name: 'Confirm reviewed planning action' });
+      await expect(submit).toBeDisabled();
+      await review.getByRole('checkbox').check();
+      await submit.click();
+      await expect(page.getByRole('region', { name: 'Verified planning receipt' })).toContainText(action);
+      await page.reload();
+    };
+    await expect(row).toContainText('Partner review required');
+    const owner = row.getByLabel('Owner for Cash deposits', { exact: true });
+    await expect(owner).toHaveCount(0);
+    await row.getByLabel('Partner review note for Cash deposits').fill('Independent estimate review');
+    await row.getByRole('button', { name: 'Record Partner review for Cash deposits' }).click();
+    await confirm('CLEAR_RISK');
+    await expect(row).toContainText('Partner reviewed');
+    await owner.selectOption(process.env['PLANNING_OWNER_ID']!);
+    await row.getByRole('button', { name: 'Assign owner for Cash deposits' }).click();
+    await confirm('ASSIGN_RISK_OWNER');
+    await expect(row).toContainText('Owner:');
+    await expect(row).toContainText('AuditManager');
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});

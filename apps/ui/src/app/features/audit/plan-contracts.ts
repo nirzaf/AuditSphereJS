@@ -14,7 +14,8 @@ const calculation = obj({ assessmentId: guid, state: text, route: text, benchmar
   tolerableError: dec, sadThreshold: dec, policyVersion: text, mappingVersionId: nullable(guid), datasetId: nullable(guid), datasetDigest: nullable(sha256),
   rounding: nullable(obj({ decidedAt: instant, decidedByUserId: guid, rationale: text, adjustedPlanningMateriality: dec, adjustedTolerableError: dec,
     adjustedSadThreshold: dec, planningDeltaPercent: dec, tolerableDeltaPercent: dec, sadDeltaPercent: dec })) });
-const routing = obj({ riskId: guid, area: text, assertion: text, significanceDecision: text, assessmentId: nullable(guid), assessedByUserId: nullable(guid), band: nullable(text), likelihood: nullable(int),
+const routing = obj({ identified: (v: unknown, path: string) => v === undefined ? false : bool(v, path),
+  accountCode: nullable(text), assessmentRationale: nullable(text), riskId: guid, area: text, assertion: text, significanceDecision: text, assessmentId: nullable(guid), assessedByUserId: nullable(guid), band: nullable(text), likelihood: nullable(int),
   magnitude: nullable(int), fraudRisk: bool, route: text, partnerReviewRequired: bool, partnerCleared: bool, partnerName: nullable(text), ownerName: nullable(text), ownerLevel: nullable(text),
   criticalEstimate: bool });
 const fsliRow = obj({
@@ -42,6 +43,8 @@ function paperRevision(value: unknown, path: string) {
   return nat(value, path);
 }
 export const decodePlan = obj({
+  canClearRisk: (value: unknown, path: string) => value === undefined ? null : bool(value, path),
+  canAssessRisk: (value: unknown, path: string) => value === undefined ? null : bool(value, path),
   canCreateRisk: (value: unknown, path: string) => value === undefined ? null : bool(value, path),
   canCalculateMateriality: (value: unknown, path: string) => value === undefined ? null : bool(value, path),
   limitedPlanning: (value: unknown, path: string) => value === undefined ? false : bool(value, path), engagementId: guid, professionalWorkBlocked: bool, materiality: nullable(materiality), canApproveMateriality: bool,

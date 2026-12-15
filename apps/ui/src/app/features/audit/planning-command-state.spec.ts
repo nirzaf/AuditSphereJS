@@ -41,7 +41,7 @@ const receipt = (p: ReturnType<typeof preview>) => {
     approvedByUserId: action === 'APPROVE_MATERIALITY' ? a : null } : null;
   const r = action.includes('RISK') ? { ...risk, riskId: action === 'CREATE_RISK' ? d : c,
     assessmentId: action === 'ASSESS_RISK' ? d : b, ownerAssignmentId: action === 'ASSIGN_RISK_OWNER' ? d : null,
-    ownerUserId: action === 'ASSIGN_RISK_OWNER' ? d : null, clearanceId: action === 'CLEAR_RISK' ? d : null, clearedByUserId: action === 'CLEAR_RISK' ? a : null } : null;
+    ownerUserId: action === 'ASSIGN_RISK_OWNER' ? d : null, clearanceId: action === 'CLEAR_RISK' ? d : null, clearedByUserId: action === 'CLEAR_RISK' ? a : null, clearanceNote: p.canonicalInput.clearRisk?.note ?? null } : null;
   return { id: d, actorId: a, actorEpoch: epoch, engagementId: a, clientId: b, requestId: p.requestId, requestHash: hash, reviewBasis: basis, action,
     createdAt: '2026-10-16T00:00:00Z', preview: p, result: { resultId, materiality: m, risk: r,
       procedure: action === 'LINK_PROCEDURE_RISK' ? { procedureId: d, riskId: c, status: 'PLANNED', resultRevision: '0' } : null, summary: 'Retained exact action' } };
@@ -136,6 +136,21 @@ describe('Eight reviewed audit planning actions', () => {
     const delayed = deferred<unknown>(); api.command.mockReturnValueOnce(delayed.promise); const executing = flow.execute(); await flow.execute(); expect(api.command.mock.calls.filter(c => c[0].endsWith('/actions'))).toHaveLength(1);
     delayed.resolve({ ok: false, unknown: true, message: 'unknown' }); await executing; await flow.execute(); expect(api.command.mock.calls.filter(c => c[0].endsWith('/actions'))).toHaveLength(1);
   });
+  it('rejects a changed account, judgement or actor in a reviewed band receipt', () => {
+    const fields = { action: 'ASSESS_RISK', assessRisk: { riskId: c, accountCode: '001', likelihood: 3,
+      magnitude: 3, fraud: false, criticalEstimate: true, rationale: 'Manual estimate' } };
+    const raw = preview({ requestId: d, fields });
+    const saved = receipt(raw);
+    const proposal = { ...raw, riskBandOutcome: 'RED' };
+    const recorded = { ...saved.result.risk, accountCode: '001', assessedByUserId: a, criticalEstimate: true,
+      assessmentRationale: fields.assessRisk.rationale };
+    const decode = (patch: object) => decodePlanningReceipt({ ...saved, preview: proposal,
+      result: { ...saved.result, risk: { ...recorded, ...patch } } }, 'assessment');
+    expect(decode({}).result.risk?.accountCode).toBe('001');
+    for (const patch of [{ accountCode: '1' }, { band: 'GREEN' }, { criticalEstimate: false }, { magnitude: 1 },
+      { assessedByUserId: b }, { assessmentRationale: 'Unreviewed' }]) expect(() => decode(patch)).toThrow();
+  });
+
   it('refuses a creation receipt that changes a reviewed risk despite the matching result ID', () => {
     const saved = receipt(preview({ requestId: d, fields: { action: 'CREATE_RISK', ...cases[3][1] } }));
     expect(decodePlanningReceipt(saved, '').result.risk?.significanceDecision).toBe('SIGNIFICANT');
