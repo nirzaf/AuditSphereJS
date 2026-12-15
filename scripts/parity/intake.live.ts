@@ -473,5 +473,33 @@ test('Compare exact adjustment plan selection, recovery and finalization', async
     await page.evaluate(() => document.fonts.ready.then(() => true));
   }
   await compareLedger('Retained plan calculation', 'plan-retained');
+  const retainedId = new URL(editor.url()).pathname.split('/').pop()!;
+  for (const { page } of pages) {
+    await page.goto(origin + '/ui/app/engagements/' + process.env['INTAKE_FIXTURE_ID'] + '/financial-package');
+    const form = page.getByRole('form', { name: 'Financial package build' });
+    const mapping = form.getByLabel('Approved mapping');
+    const plan = form.getByLabel('Finalized adjustment plan');
+    await expect(plan.locator('option')).toHaveCount(1);
+    await mapping.selectOption(process.env['INTAKE_MAPPING_ID']!);
+    await plan.selectOption(retainedId);
+    await form.getByLabel('Reporting period').selectOption(process.env['INTAKE_PERIOD']!);
+    await form.getByRole('button', { name: 'Add movement', exact: true }).click();
+    await form.getByRole('button', { name: 'Choose source lines', exact: true }).click();
+    const picker = form.getByRole('region', { name: 'Accepted source lines' });
+    await expect(picker.getByRole('row')).toHaveCount(5);
+    const micro = picker.getByRole('row').filter({ hasText: '-0.000001 QAR' });
+    await micro.getByRole('button').click();
+    await micro.getByRole('button').click();
+    await expect(form.getByLabel('Contribution amount', { exact: true })).toHaveValue('-0.000001');
+    await page.mouse.move(0, 0);
+    await page.evaluate(() => document.fonts.ready.then(() => true));
+  }
+  await compareLedger('Accepted source lines', 'package-lines');
+  for (const { page } of pages) {
+    await page.getByLabel('Approved mapping').selectOption('');
+    await expect(page.getByLabel('Contribution amount', { exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('Finalized adjustment plan')).toHaveValue('');
+    await expect(page.getByRole('region', { name: 'Accepted source lines' })).toHaveCount(0);
+  }
   await context.close();
 });

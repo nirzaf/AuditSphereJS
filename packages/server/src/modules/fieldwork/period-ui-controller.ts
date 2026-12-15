@@ -14,6 +14,7 @@ import { maxLedgerBytes } from './ledger-csv.js';
 import { ledgerCatalogue, ledgerSource, ledgerJournal } from './ledger-source.js';
 import { readAcceptance, acceptPeriodSource } from './period-acceptance.js';
 import { approveMappingVersion, mappingRecords, mappingWorkbench, approveMapping, createPeriodMapping, mappingEditor, mappingMemory, mappingReceipt, previewMapping, readMappingApproval, submitMapping } from './period-mapping.js';
+import { packageInputs, scheduleSources } from './package-inputs.js';
 import { planOptions, planQueue, planReview, planHistory } from './adjustment-plan.js';
 import { executePlan, lookupPlan, previewPlan } from './plan-commands.js';
 import { journalWorkspace, journalHistory } from './journal-review.js';
@@ -186,6 +187,18 @@ export class PeriodIntakeController {
   @HttpCode(200)
   acceptLedger(@Req() request: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => acceptPeriodSource(request.staffActor, guid(id), body, 'GL'));
+  }
+
+  @Get('engagements/:id/financial-package-inputs')
+  packageInputs(@Req() req: Request, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => packageInputs(req.staffActor, guid(id)));
+  }
+
+  @Get('engagements/:id/specialist-preparation/source-lines')
+  scheduleLines(@Req() req: Request, @Param('id') id: string, @Query('periodId') period: string,
+    @Query('mappingVersionId') mapping: string | undefined, @Query('page') page = '1', @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => scheduleSources(req.staffActor, guid(id), guid(period), page,
+      mapping === undefined ? undefined : guid(mapping)));
   }
 
   @Get('accounting/adjustment-plans')

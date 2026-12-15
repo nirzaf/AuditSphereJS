@@ -36,7 +36,8 @@ const periodJournal = path => path.startsWith('/api/ui/datasets/{id}/adjustment-
   ['/api/ui/accounting/journals', '/api/ui/accounting/journals/{id}/workspace', '/api/ui/accounting/journals/{id}/history/{eventId}',
     '/api/ui/accounting/journals/{id}/preview', '/api/ui/accounting/journals/{id}/actions',
     '/api/ui/accounting/journals/{id}/receipts/{requestId}', '/api/ui/accounting/journals/{id}/source-reflection'].includes(path);
-const periodMapping = path => path.startsWith('/api/ui/accounting/clients/{clientId}/statement-layouts') ||
+const periodMapping = path => ['/api/ui/engagements/{id}/financial-package-inputs',
+  '/api/ui/engagements/{id}/specialist-preparation/source-lines'].includes(path) || path.startsWith('/api/ui/accounting/clients/{clientId}/statement-layouts') ||
   /^\/api\/ui\/accounting\/mappings\/\{id\}\/(?:approve|approval|editor|draft|draft-preview|draft-receipts\/\{requestId\})$/.test(path) ||
   ['/api/ui/accounting/mappings', '/api/ui/accounting/mappings/{id}', '/api/ui/datasets/{id}/mapping-memory', '/api/ui/datasets/{id}/draft-mapping'].includes(path);
 function suite(path) {
@@ -101,7 +102,7 @@ for (const [path, title] of sourceRoutes) {
       : path === 'app/practice/leads/:id' ? 'Review scripts/parity/acceptance.visual.ts'
       : ['app/engagements/:id', 'app/engagements/:id/activation'].includes(path) ? 'Review scripts/parity/activation.live.ts and docs/evidence/C07/handoff.md'
       : path === 'app/clients/:id' ? 'Review scripts/parity/activation.live.ts and docs/evidence/C04/handoff.md'
-      : ['app/accounting/sources/:id/adjustment-plan', 'app/accounting/adjustment-plans', 'app/accounting/adjustment-plans/:id',
+      : ['app/engagements/:id/financial-package', 'app/accounting/sources/:id/adjustment-plan', 'app/accounting/adjustment-plans', 'app/accounting/adjustment-plans/:id',
         'app/accounting/adjustment-plans/:id/finalize', 'app/accounting/sources/:id/journal-draft', 'app/accounting/journals', 'app/accounting/journals/:id',
         'app/accounting/clients/:clientId/statement-layouts', 'app/accounting/mappings', 'app/accounting/mappings/:id', 'app/accounting/mappings/:id/edit', 'app/accounting/mappings/:id/approval',
         'app/engagements/:id/tb-intake', 'app/accounting/sources/:id/acceptance',
@@ -117,6 +118,7 @@ for (const [path, title] of sourceRoutes) {
       : path === 'app/engagements/:id/general-ledger/upload' ? 'Review, seal, replay and preview screenshots - docs/evidence/C09/handoff.md'
       : path === 'app/engagements/:id/tb-intake' ? 'Upload and source review - docs/evidence/C09/handoff.md'
       : ['app/accounting/sources/:id/acceptance', 'app/accounting/gl-sources/:id/acceptance'].includes(path) ? 'Receipt only - docs/evidence/C09/handoff.md'
+      : path === 'app/engagements/:id/financial-package' ? 'Input selection and accepted GL picker only - docs/evidence/C10/handoff.md'
       : path === 'app/accounting/sources/:id/adjustment-plan' || path.startsWith('app/accounting/adjustment-plans') ? 'Selection, recovery and retained calculation - docs/evidence/C11/handoff.md'
       : path === 'app/accounting/sources/:id/journal-draft' ? 'Draft preview and receipt recovery - docs/evidence/C11/handoff.md'
       : ['app/accounting/journals', 'app/accounting/journals/:id'].includes(path) ? 'Queue, retained creation and submission - docs/evidence/C11/handoff.md'

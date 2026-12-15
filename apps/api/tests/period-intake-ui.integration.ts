@@ -1118,6 +1118,32 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         assert.equal((await choose()).status, 409);
         await ok(await write(linkedUrl + '/source-reflection', { requestId: randomUUID(), state: 'NOT_REFLECTED', evidence: 'GL-2025 line 2',
           reviewBasis: (await ok(await read(linkedUrl + '/workspace', reviewer))).reviewBasis }, reviewer));
+        const inputs = journalServer.origin + '/api/ui/engagements/' + engagementId + '/financial-package-inputs';
+        const buildOptions = await ok(await read(inputs));
+        assert.deepEqual(buildOptions.mappings, [{ id: mappingId, version: 1, datasetId: sourceId }]);
+        assert.deepEqual(buildOptions.plans, [{ id: empty, baseDatasetId: sourceId, resultHash: raw.resultHash }]);
+        assert.deepEqual(await ok(await read(inputs, reviewer)), buildOptions);
+        assert.equal((await read(inputs.replace(engagementId, other))).status, 403);
+        const picker = inputs.replace('financial-package-inputs', 'specialist-preparation/source-lines?periodId=' + first.id);
+        const exactSource = picker + '&mappingVersionId=' + mappingId;
+        const schedule = await ok(await read(exactSource));
+        assert.equal(schedule.acceptanceId, decisionId);
+        assert.equal(schedule.batchId, ledgerBatch.id);
+        assert.equal(schedule.sourceHash, ledgerBatch.normalizedDatasetDigest);
+        assert.equal(schedule.bookId, null);
+        assert.equal(schedule.lines.length, 4);
+        assert.deepEqual(schedule.lines.map((l: { signedAmount: string }) => l.signedAmount).sort(),
+          ['-0.000001', '-99999999999999.999999', '0.000001', '99999999999999.999999']);
+        assert.equal(schedule.lines[0].journal, 'J-1');
+        assert.equal(schedule.lines[3].journal, 'J-2');
+        assert.deepEqual(await ok(await read(picker)), schedule);
+        assert.deepEqual((await ok(await read(exactSource + '&page=2'))).lines, []);
+        assert.equal((await read(exactSource + '&page=0')).status, 400);
+        assert.equal((await read(exactSource.replace(mappingId, records[0].id))).status, 400);
+        assert.equal((await read(exactSource.replace(mappingId, randomUUID()))).status, 403);
+        assert.equal((await read(exactSource.replace(engagementId, other))).status, 403);
+        const mismatch = buildOptions.periods.find((p: { periodCode: string }) => p.periodCode === '2026');
+        assert.equal((await read(exactSource.replace(first.id, mismatch.id))).status, 400);
       } finally { await journalServer.application.close(); }
       if (process.env['RUN_INTAKE_BROWSER'] === '1') {
         await ok(await create('2027'));
@@ -1128,7 +1154,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
           // Keep the event loop free to serve the same Nest application to the pinned Playwright CLI.
           await new Promise<void>((done, reject) => {
             const child = spawn(process.execPath, ['scripts/run-node-test-tool.mjs', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
-              env: { ...process.env, INTAKE_FIXTURE_ORIGIN: browser.origin, PLAN_FIXTURE_ORIGIN: planBrowser.origin, INTAKE_FIXTURE_ID: engagementId, INTAKE_CLIENT: clientId, INTAKE_ACCEPTED_GL: ledgerBatch.id,
+              env: { ...process.env, INTAKE_FIXTURE_ORIGIN: browser.origin, PLAN_FIXTURE_ORIGIN: planBrowser.origin, INTAKE_FIXTURE_ID: engagementId, INTAKE_PERIOD: first.id, INTAKE_CLIENT: clientId, INTAKE_ACCEPTED_GL: ledgerBatch.id,
                 INTAKE_ACCEPTED_TB: sourceId, INTAKE_MAPPING_TARGET: second, INTAKE_MAPPING_ID: mappingId, INTAKE_COMPLETE_GL: imported }, stdio: 'inherit',
             });
             child.once('error', reject);

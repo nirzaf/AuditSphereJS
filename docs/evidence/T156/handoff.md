@@ -91,3 +91,7 @@ The [C11 intake run](../C11/handoff.md) compared both Angular builds' exact subm
 ## 2026-12-15 · Plan selection, lost response and finalization
 
 [Plan verification](../C11/handoff.md) records the initial HTTP 429, separate test listener and two passing Chromium scenarios. Both builds agreed on membership, totals and retained calculation hash at 390 and 1440 pixels. The target recovered the retained draft after the successful response was lost. No external posting was exercised.
+
+## 2026-12-15 · Financial package source selection
+
+[Source picker evidence](../C10/handoff.md) covers accepted GL lines, exact decimal selection, duplicate prevention and clearing linked inputs on mapping change in both Angular builds. The shared Nest service did not execute a package build.
