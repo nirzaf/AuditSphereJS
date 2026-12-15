@@ -249,6 +249,7 @@ model EngagementHold {
 /// Engagement is scoped to a firm and one of that firm's clients. The composite foreign
 /// key means an engagement cannot point at another firm's client.
 model Engagement {
+  specialistSchedules SpecialistSchedule[]
   ledgerImports ClientLedgerBatch[]
   directory EngagementDirectory?
   activations EngagementActivation[]
@@ -308,6 +309,7 @@ model Engagement {
 }
 
 model User {
+  specialistSchedules SpecialistSchedule[]
   cashReviews PackageCashReview[]
   packageBuilds FinancialPackageBuild[]
   adjustmentPlans AdjustmentPlan[]
@@ -3499,6 +3501,7 @@ model ClientOffboardingRecord {
 
 /// Reporting dates and basis belong to the audit client, independent of firm ledger periods.
 model ClientReportingPeriod {
+  specialistSchedules SpecialistSchedule[]
   books ClientReportingBook[]
   ledgerImports ClientLedgerBatch[]
   datasets        PeriodDataset[]
@@ -4441,4 +4444,38 @@ model ResourcePlanningReceipt {
   createdAt       DateTime @db.Timestamptz(6)
 
   @@unique([firmId, actorId, requestId])
+}
+
+/// Immutable preparation and its actor-bound receipt. Independent review is separate.
+model SpecialistSchedule {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  periodId String @db.Uuid
+  area String @db.VarChar(30)
+  revision Int
+  supersedesScheduleId String? @db.Uuid
+  inputGeneration BigInt
+  methodologyVersion String @db.VarChar(100)
+  fields Json
+  calculatedAmount Decimal @db.Decimal(19,6)
+  managementAmount Decimal @db.Decimal(19,6)
+  difference Decimal @db.Decimal(19,6)
+  actorId String @db.Uuid
+  actorGeneration String
+  receiptId String @unique @db.Uuid
+  requestId String @db.Uuid
+  requestHash String @db.Char(64)
+  reviewBasis String @db.Char(64)
+  reason String @db.VarChar(4000)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  engagement Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict, onUpdate: NoAction)
+  period ClientReportingPeriod @relation(fields: [firmId, clientId, periodId], references: [firmId, clientId, id], onDelete: Restrict, onUpdate: NoAction)
+  predecessor SpecialistSchedule? @relation("ScheduleRevision", fields: [supersedesScheduleId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  successors SpecialistSchedule[] @relation("ScheduleRevision")
+  @@unique([firmId, actorId, requestId])
+  @@unique([engagementId, periodId, area, revision])
+  @@index([engagementId, createdAt, id])
 }

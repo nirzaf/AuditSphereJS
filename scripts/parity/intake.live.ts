@@ -377,13 +377,15 @@ test('Compare intake and recover a reviewed import in both Angular builds', asyn
 });
 
 function compareRegions(pages: { page: Page }[], info: TestInfo) {
-  return async (name: string, kind: string) => {
+  return async (name: string, kind: string, sectionHeading = false) => {
     for (const width of [390, 1440]) {
       const images = [];
       for (const [index, { page }] of pages.entries()) {
         await page.setViewportSize({ width, height: 2300 });
         await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-        const region = page.getByRole('region', { name, exact: true });
+        const region = sectionHeading
+          ? page.locator('section').filter({ has: page.getByRole('heading', { name, exact: true }) })
+          : page.getByRole('region', { name, exact: true });
         await region.evaluate(element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
         images.push(await region.screenshot({ animations: 'disabled',
           path: info.outputPath(`${kind}-${index ? 'target' : 'reference'}-${width}.png`) }));
@@ -637,5 +639,69 @@ if (process.env['INTAKE_CASH_PACKAGE']) test('Independent cash review and replay
       await page.evaluate(() => document.fonts.ready.then(() => true));
     }
     await compare('Cash-flow source review', 'independent-returned');
+  } finally { await context.close(); }
+});
+
+test('Compare specialist calculations and recover a lost schedule receipt', async ({ browser }, info) => {
+  const origin = process.env['SPECIALIST_FIXTURE_ORIGIN'];
+  const source = process.env['AUDITSPHERE_REFERENCE_BUILD'];
+  const engagement = process.env['INTAKE_FIXTURE_ID'], period = process.env['INTAKE_PERIOD'];
+  if (!origin || !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) || !source || !engagement || !period) throw new Error('Local specialist fixture required');
+  const context = await browser.newContext({ reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
+  const endpoint = origin + '/api/ui/engagements/' + engagement + '/specialist-preparation';
+  const submit = (p: Page) => p.getByRole('button', { name: 'Retain reviewed schedule revision' });
+  try {
+    expect((await context.request.get(origin + '/auth/sign-in', { maxRedirects: 0 })).status()).toBe(302);
+    const pages: { page: Page }[] = [];
+    for (const root of [resolve(source), resolve('dist/ui/browser')]) {
+      const page = await context.newPage();
+      await serveBuild(page, root, origin);
+      await page.goto(origin + '/ui/app/engagements/' + engagement + '/specialists/new?periodId=' + period);
+      const selector = page.getByRole('combobox', { name: 'Reporting period' });
+      await expect(page.getByText(/2025 · QAR · input generation/)).toBeVisible();
+      if (root === resolve(source) && await selector.inputValue() !== period) {
+        // cc146bdf displays the first option even when its internal state is 2025. Correct only the reference selection.
+        await expect(selector.locator('option:checked')).toContainText('2027');
+        await selector.selectOption(period);
+      }
+      await expect(selector).toHaveValue(period);
+      for (const [label, value] of Object.entries({ 'Methodology version': 'SL-3', 'Assumptions SHA-256': 'c'.repeat(64),
+        openingAmount: '200', depreciationAmount: '10.000001', managementAmount: '190', 'Depreciation method': 'Straight line',
+        'Useful life in months': '48', 'Preparation evidence reference': 'Register 3', 'Reason for preparation': 'Tie out register' }))
+        await page.getByLabel(label, { exact: true }).fill(value);
+      await page.getByRole('button', { name: 'Preview schedule calculation' }).click();
+      await expect(page.getByText('189.999999 QAR', { exact: true })).toBeVisible();
+      await expect(page.getByText('-0.000001 QAR', { exact: true })).toBeVisible();
+      await expect(submit(page)).toBeDisabled();
+      await page.mouse.move(0, 0);
+      await page.evaluate(() => document.fonts.ready.then(() => true));
+      pages.push({ page });
+    }
+    const compare = compareRegions(pages, info);
+    await compare('Review specialist calculation', 'asset-preview', true);
+    const [{ page: reference }, { page: target }] = pages;
+    await target.getByRole('checkbox').check();
+    await target.route(endpoint, async route => {
+      expect(route.request().method()).toBe('POST');
+      expect((await route.fetch()).status()).toBe(200);
+      await route.abort();
+    }, { times: 1 });
+    await submit(target).click();
+    await expect(target.getByRole('heading', { name: 'Schedule outcome needs reconciliation' })).toBeVisible();
+    await target.reload();
+    await target.getByRole('button', { name: 'Check retained receipt' }).click();
+    await expect(target.getByRole('heading', { name: 'Retained schedule receipt' })).toBeVisible();
+    await expect(target.getByText('Tie out register · 189.999999 QAR')).toBeVisible();
+    await target.getByRole('button', { name: 'Acknowledge retained receipt' }).click();
+    await reference.getByRole('checkbox').check();
+    const stale = reference.waitForResponse(r => r.url() === endpoint && r.request().method() === 'POST');
+    await submit(reference).click();
+    expect((await stale).status()).toBe(409);
+    for (const { page } of pages) {
+      await page.reload();
+      await expect(page.getByRole('table', { name: 'Specialist schedule revision history' }).locator('tbody tr')).toHaveCount(3);
+      await page.evaluate(() => document.fonts.ready.then(() => true));
+    }
+    await compare('Retained schedule revisions', 'asset-revisions', true);
   } finally { await context.close(); }
 });

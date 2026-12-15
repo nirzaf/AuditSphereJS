@@ -1131,6 +1131,51 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
           reviewBasis: (await ok(await read(linkedUrl + '/workspace', reviewer))).reviewBasis }, reviewer));
         // Isolate the package journey from the journal fixture's request budget. Both use production rate limits.
         packageServer = await listen();
+        {
+          const root = packageServer.origin + '/api/ui/engagements/' + engagementId + '/specialist-preparation';
+          const stateUrl = root + '/state?periodId=' + first.id + '&area=ASSETS';
+          assert.equal((await read(root, reviewer)).status, 403);
+          assert.equal((await read(root.replace(engagementId, other))).status, 403);
+          assert.equal((await read(stateUrl.replace(first.id, randomUUID()))).status, 403);
+          const context = await ok(await read(root));
+          assert.equal(context.schedules.length, 0);
+          assert.equal(context.periods.find((p: { id: string }) => p.id === first.id).canPrepare, true);
+          const state = await ok(await read(stateUrl));
+          assert.equal(state.nextRevision, 1);
+          const fields = { clientId, engagementId, periodId: first.id, area: 'ASSETS', methodologyVersion: 'SL',
+            assumptionsHash: 'a'.repeat(64), evidenceReference: 'Fixed asset register', openingAmount: '100', additionsAmount: '1',
+            disposalsAmount: '0', depreciationAmount: '10', impairmentAmount: '0.000001', interestAmount: '0', currentPortion: '0',
+            nonCurrentPortion: '0', capitalMovement: '0', dividends: '0', taxPaid: '0', managementAmount: '91',
+            depreciationMethod: 'straight line', usefulLifeMonths: 60 };
+          const intent = { fields, requestId: randomUUID(), reviewBasis: state.reviewBasis, supersedesScheduleId: null,
+            reason: 'Reconcile register', reviewed: false };
+          assert.equal((await write(root, intent)).status, 400);
+          assert.equal((await write(root + '/preview', { ...intent, fields: { ...fields, usefulLifeMonths: 0 } })).status, 400);
+          const preview = (await ok(await write(root + '/preview', intent))).value;
+          assert.equal(preview.calculatedAmount, '90.999999');
+          assert.equal(preview.difference, '-0.000001');
+          const lookup = root + '/receipts/' + intent.requestId + '?requestHash=' + preview.requestHash;
+          assert.deepEqual(await ok(await read(lookup)), { found: false, receipt: null });
+          const confirm = { ...intent, reviewed: true };
+          assert.equal((await write(root, confirm, reviewer)).status, 403);
+          const [one, two] = await Promise.all([write(root, confirm).then(ok), write(root, confirm).then(ok)]);
+          assert.deepEqual(one, two);
+          assert.equal(one.value.requestHash, preview.requestHash);
+          assert.equal(one.value.result.status, 'DRAFT');
+          assert.equal((await write(root, { ...confirm, reason: 'different' })).status, 409);
+          assert.equal((await write(root, { ...confirm, requestId: randomUUID() })).status, 409);
+          const next = await ok(await read(stateUrl));
+          assert.equal(next.currentScheduleId, one.value.scheduleId);
+          const revision = { ...confirm, requestId: randomUUID(), reviewBasis: next.reviewBasis, supersedesScheduleId: next.currentScheduleId };
+          const race = await Promise.all([write(root, revision), write(root, { ...revision, requestId: randomUUID() })]);
+          assert.deepEqual(race.map(r => r.status).sort(), [200, 409]);
+          assert.deepEqual(await ok(await read(lookup)), { found: true, receipt: one.value });
+          assert.equal((await read(lookup.replace(preview.requestHash, '0'.repeat(64)))).status, 409);
+          assert.equal((await ok(await read(root))).schedules.length, 2);
+          assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'SPECIALIST_SCHEDULE_PREPARED' } }), 2);
+          await assert.rejects(db.specialistSchedule.delete({ where: { id: one.value.scheduleId } }));
+          await assert.rejects(db.specialistSchedule.update({ where: { id: one.value.scheduleId }, data: { reason: 'replace' } }));
+        }
         const inputs = packageServer.origin + '/api/ui/engagements/' + engagementId + '/financial-package-inputs';
         const buildOptions = await ok(await read(inputs));
         assert.deepEqual(buildOptions.mappings, [{ id: mappingId, version: 1, datasetId: sourceId }]);
@@ -1321,6 +1366,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         // Give the browser scenario its own upload budget without changing production rate limits.
         const browser = await listen();
         const planBrowser = await listen();
+        const specialistBrowser = await listen();
         try {
           // Process the unlinked and linked submissions under the actual worker grants on the disposable database.
           const worker = spawn(process.execPath, ['-e', [
@@ -1333,7 +1379,8 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
           const runBrowser = (cashPackage?: string) => new Promise<void>((done, reject) => {
             const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts',
               ...(cashPackage ? ['--grep', '^.*Independent cash review and replay$', '--output', 'dist/parity-cash-review'] : [])], {
-              env: { ...process.env, INTAKE_CASH_PACKAGE: cashPackage, INTAKE_FIXTURE_ORIGIN: browser.origin, PLAN_FIXTURE_ORIGIN: planBrowser.origin, INTAKE_FIXTURE_ID: engagementId, INTAKE_PERIOD: first.id, INTAKE_CLIENT: clientId, INTAKE_ACCEPTED_GL: ledgerBatch.id,
+              env: { ...process.env, INTAKE_CASH_PACKAGE: cashPackage, SPECIALIST_FIXTURE_ORIGIN: specialistBrowser.origin,
+                INTAKE_FIXTURE_ORIGIN: browser.origin, PLAN_FIXTURE_ORIGIN: planBrowser.origin, INTAKE_FIXTURE_ID: engagementId, INTAKE_PERIOD: first.id, INTAKE_CLIENT: clientId, INTAKE_ACCEPTED_GL: ledgerBatch.id,
                 INTAKE_REVIEWED_PACKAGE: reviewedPackageId, INTAKE_ACCEPTED_TB: sourceId, INTAKE_MAPPING_TARGET: second, INTAKE_MAPPING_ID: mappingId, INTAKE_COMPLETE_GL: imported }, stdio: 'inherit',
             });
             child.once('error', reject);
@@ -1359,7 +1406,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
             await db.roleGrant.update({ where: { id: reviewGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
             await db.membership.update({ where: member, data: { role: 'PREPARER' } });
           }
-        } finally { await Promise.all([browser.application.close(), planBrowser.application.close()]); }
+        } finally { await Promise.all([browser.application.close(), planBrowser.application.close(), specialistBrowser.application.close()]); }
         assert.equal(await db.periodDataset.count(), 6);
         assert.equal(await validatePendingPeriods(), 1);
       }

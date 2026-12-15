@@ -107,3 +107,7 @@ The [cash review fixture](../C10/handoff.md) verified approval replay after a lo
 ## 2026-12-15 · Cash digest regression
 
 The [C10 digest run](../C10/handoff.md) matched six .NET outputs and all 58 screenshot pairs after storing FX evidence. This was an isolated synthetic run with no live provider or release acceptance.
+
+## 2026-12-15 · Specialist preparation
+
+The [C10 specialist run](../C10/handoff.md) verified the corrected period selection, asset preview, receipt recovery and stale save against an isolated NestJS fixture. All 62 screenshot pairs matched after explicitly selecting the intended period on the reference page. Independent specialist approval remains open.

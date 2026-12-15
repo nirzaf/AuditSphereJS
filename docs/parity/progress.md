@@ -312,3 +312,7 @@ On 86e9f28, corrected a reproduced cross-reviewer request collision and added re
 ## 2026-12-15 · C10 retained FX evidence
 
 On 6173940, added immutable FX identities and source digest recomputation. Six .NET 11 values matched and the PostgreSQL/browser and migration rehearsals passed. [C10 evidence](../evidence/C10/handoff.md) describes the tested inputs and specialist schedule gap.
+
+## 2026-12-15 · C10 specialist preparation
+
+On 2ab426a, implemented seven specialist profiles with actor-scoped immutable preparation receipts and corrected the displayed reporting period. Eight calculation examples matched .NET and four browser journeys passed. The matrix reports 279 HTTP candidates across 970 rows. [C10 evidence](../evidence/C10/handoff.md) distinguishes preparation from review.

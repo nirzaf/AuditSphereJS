@@ -6,11 +6,11 @@
 @if(message()){<p role="status">{{message()}}</p>}
 @if(context.data();as c){
   <section class="panel"><h2>{{c.clientName}} · {{c.engagementName}}</h2>
-    <label>Reporting period <select [value]="periodId()" [disabled]="busy()||uncertain()" (change)="changePeriod($any($event.target).value)">
-      @for(p of c.periods;track p.id){<option [value]="p.id">{{p.code}} · {{p.currency}} · {{p.status}}</option>}
+    <label>Reporting period <select [disabled]="busy()||uncertain()" (change)="changePeriod($any($event.target).value)">
+      @for(p of c.periods;track p.id){<option [value]="p.id" [selected]="p.id === periodId()">{{p.code}} · {{p.currency}} · {{p.status}}</option>}
     </select></label>
-    <label>Specialist area <select [value]="area()" [disabled]="busy()||uncertain()" (change)="changeArea($any($event.target).value)">
-      @for(a of areas;track a){<option [value]="a">{{a.replace('_',' ')}}</option>}
+    <label>Specialist area <select [disabled]="busy()||uncertain()" (change)="changeArea($any($event.target).value)">
+      @for(a of areas;track a){<option [value]="a" [selected]="a === area()">{{a.replace('_',' ')}}</option>}
     </select></label>
     @if(!c.periods.length){<p>No reporting periods are available in this engagement.</p>}
   </section>

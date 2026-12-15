@@ -14,6 +14,7 @@ import { maxLedgerBytes } from './ledger-csv.js';
 import { ledgerCatalogue, ledgerSource, ledgerJournal } from './ledger-source.js';
 import { readAcceptance, acceptPeriodSource } from './period-acceptance.js';
 import { approveMappingVersion, mappingRecords, mappingWorkbench, approveMapping, createPeriodMapping, mappingEditor, mappingMemory, mappingReceipt, previewMapping, readMappingApproval, submitMapping } from './period-mapping.js';
+import { specialistContext, specialistState, specialistLookup, prepareSpecialist } from './specialist-preparation.js';
 import { packageInputs, scheduleSources } from './package-inputs.js';
 import { planOptions, planQueue, planReview, planHistory } from './adjustment-plan.js';
 import { executePlan, lookupPlan, previewPlan } from './plan-commands.js';
@@ -192,6 +193,35 @@ export class PeriodIntakeController {
   @Get('engagements/:id/financial-package-inputs')
   packageInputs(@Req() req: Request, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(req, reply, () => packageInputs(req.staffActor, guid(id)));
+  }
+
+  @Get('engagements/:id/specialist-preparation')
+  specialistContext(@Req() req: Request, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => specialistContext(req.staffActor, guid(id)));
+  }
+
+  @Get('engagements/:id/specialist-preparation/state')
+  specialistState(@Req() req: Request, @Param('id') id: string, @Query('periodId') period: string,
+    @Query('area') area: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => specialistState(req.staffActor, guid(id), guid(period), area));
+  }
+
+  @Post('engagements/:id/specialist-preparation/preview')
+  @HttpCode(200)
+  previewSpecialist(@Req() req: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => prepareSpecialist(req.staffActor, guid(id), body, false));
+  }
+
+  @Post('engagements/:id/specialist-preparation')
+  @HttpCode(200)
+  saveSpecialist(@Req() req: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => prepareSpecialist(req.staffActor, guid(id), body, true));
+  }
+
+  @Get('engagements/:id/specialist-preparation/receipts/:requestId')
+  lookupSpecialist(@Req() req: Request, @Param('id') id: string, @Param('requestId') request: string,
+    @Query('requestHash') hash: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => specialistLookup(req.staffActor, guid(id), guid(request), hash));
   }
 
   @Get('engagements/:id/specialist-preparation/source-lines')
