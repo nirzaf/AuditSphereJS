@@ -1,3 +1,6 @@
+import { parsePeriodUpload } from '../src/modules/fieldwork/period-parser.js';
+import { parseIntakeFile } from '../src/modules/fieldwork/period-workbook.js';
+import { IntakeRefusal } from '../src/modules/fieldwork/period-intake.js';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
@@ -226,5 +229,84 @@ describe('Trial Balance workbook import (T045)', () => {
     });
     const failure = await collect(parseTrialBalanceWorkbook(extra)).catch((error: unknown) => error) as TrialBalanceValidationError;
     expect(failure.rowErrors).toEqual([{ sourceLine: 2, message: 'Unexpected value in column 5 at source line 2' }]);
+  });
+});
+
+describe('C09 multi-period workbook intake', () => {
+  const headings = ['PeriodCode', 'Entity', 'AccountCode', 'AccountName', 'NetClosingBalance', 'Currency', 'MappingCode'];
+  function literal(address: string, value: string) {
+    return `<c r="${address}" t="inlineStr"><is><t>${value}</t></is></c>`;
+  }
+  function file(amount: string, links = '', more = '', shared = '0') {
+    const heading = headings.map((name, i) => literal(String.fromCharCode(65 + i) + '1', name)).join('');
+    const lines = ['001', '002'].map((code, i) => {
+      const n = i + 2;
+      return `<row r="${n}">${literal('A'+n, 'FY25')}${literal('B'+n, 'Entity')}${literal('C'+n, code)}` +
+        `<c r="D${n}" t="s"><v>${shared}</v></c><c r="E${n}">${i ? '<v>-9999999999999.999999</v>' : amount}</c>` +
+        `${literal('F'+n, 'QAR')}</row>`;
+    });
+    return buildZip([
+      { name: '[Content_Types].xml', data: contentTypes },
+      { name: 'xl/workbook.xml', data: Buffer.from(`<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet r:id="s1"/>${more}</sheets></workbook>`) },
+      { name: 'xl/_rels/workbook.xml.rels', data: Buffer.from(`<Relationships><Relationship Id="s1" Target="/xl/worksheets/data.xml"/>${links}</Relationships>`) },
+      { name: 'xl/sharedStrings.xml', data: Buffer.from('<sst><si><r><t>Cash</t></r><r><t> &amp; bank</t></r></si></sst>') },
+      { name: 'xl/worksheets/data.xml', method: 8, data: Buffer.from(`<worksheet><sheetData><row r="1">${heading}</row>${lines.join('')}</sheetData></worksheet>`) },
+    ]);
+  }
+  it('preserves numeric XML lexemes beyond JS precision and retains the original file identity', () => {
+    const bytes = file('<v>9999999999999.999999</v>');
+    const workbook = parseIntakeFile('trial.XLSX', bytes);
+    const csv = parseIntakeFile('trial.csv', Buffer.from(headings.join(',') +
+      '\nFY25,Entity,001,Cash & bank,9999999999999.999999,QAR,\nFY25,Entity,002,Cash & bank,-9999999999999.999999,QAR,\n'));
+    expect(workbook.periods).toEqual(csv.periods);
+    expect(workbook.fileSha256).not.toEqual(csv.fileSha256);
+    expect(workbook.periods[0].parsed?.netTotal).toBe('0.000000');
+    expect(workbook.periods[0].parsed?.rows[0].amount).toBe('9999999999999.999999');
+  });
+  it('parses off the caller thread and releases capacity after refused or cancelled work', async () => {
+    const bytes = file('<v>9999999999999.999999</v>');
+    const expected = parseIntakeFile('test.xlsx', bytes);
+    const cancel = new AbortController();
+    const first = parsePeriodUpload('test.xlsx', bytes, cancel.signal);
+    const second = parsePeriodUpload('test.xlsx', bytes);
+    const busy = parsePeriodUpload('test.xlsx', bytes);
+    cancel.abort();
+    const [cancelled, parsed, refused] = await Promise.allSettled([first, second, busy]);
+    expect(cancelled.status).toBe('rejected');
+    expect(refused.status).toBe('rejected');
+    expect(parsed).toEqual({ status: 'fulfilled', value: expected });
+    await expect(parsePeriodUpload('test.xlsx', Buffer.from('invalid'))).rejects.toThrow(IntakeRefusal);
+    await expect(parsePeriodUpload('test.xlsx', bytes)).resolves.toEqual(expected);
+    expect(bytes.length).toBeGreaterThan(0);
+  }, 20000);
+  it('uses the D14 cached value without evaluating the formula and records its cell', () => {
+    const source = file('<f>1+2</f><v>9999999999999.999999</v>');
+    const result = parseIntakeFile('source.xlsx', source);
+    expect(result.formulas).toEqual([{ periodCode: 'FY25', address: 'E2', formula: '=1+2', cachedValue: '9999999999999.999999' }]);
+    expect(result.periods[0].parsed?.netTotal).toBe('0.000000');
+    for (const cached of ['', '<v>NaN</v>', '<v>error</v>'])
+      expect(() => parseIntakeFile('missing.xlsx', file('<f>1+2</f>' + cached))).toThrow('source line 2');
+  });
+  it('reads a real ExcelJS workbook with shared strings, sparse cells and separate currencies by period', async () => {
+    const book = new ExcelJS.Workbook();
+    const sheet = book.addWorksheet('Export');
+    sheet.addRow(headings);
+    for (const [period, currency] of [['FY26', 'QAR'], ['FY25', 'USD']]) {
+      sheet.addRow([period, 'X', '001', 'Expense', 1.25, currency]);
+      sheet.addRow([period, 'X', '002', 'Cash', -1.25, currency]);
+    }
+    const result = parseIntakeFile('Export.xlsx', Buffer.from(await book.xlsx.writeBuffer()));
+    expect(result.periods.map(r => [r.periodCode, r.parsed?.currency, r.parsed?.netTotal])).toEqual([
+      ['FY25', 'USD', '0.000000'], ['FY26', 'QAR', '0.000000'],
+    ]);
+  });
+  it('refuses invalid sheets, external links, duplicate cell values, DTDs, invalid references and invalid archives', () => {
+    for (const input of [file('', '<Relationship Id="s2" TargetMode="External"/>'), file('', '', '<sheet/>'),
+      file('<v>1</v><v>2</v>'), file('', '', '', '99'), file('<v>1</v></c><c r="E2"><v>1</v>'),
+      buildZip([{ name: 'xl/workbook.xml', data: workbookPart }, { name: '[Content_Types].xml', data: Buffer.from('<!DOCTYPE Types><Types/>') }]),
+      Buffer.from('not a workbook')]) {
+      expect(() => parseIntakeFile('invalid.xlsx', input)).toThrow(IntakeRefusal);
+    }
+    expect(() => parseIntakeFile('invalid.xlsm', Buffer.alloc(0))).toThrow(IntakeRefusal);
   });
 });

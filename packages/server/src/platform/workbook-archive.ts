@@ -72,7 +72,7 @@ function readEntries(bytes: Buffer): ArchiveEntry[] {
  * every compressed entry is inflated here under a shared output cap, and its real size must match
  * the directory. Only then is the workbook handed to the spreadsheet reader.
  */
-export function inspectWorkbookArchive(bytes: Buffer): void {
+export function inspectWorkbookArchive(bytes: Buffer, onPart?: (name: string, content: Buffer) => void): void {
   const entries = readEntries(bytes);
   const names = new Set<string>();
   let total = 0;
@@ -110,6 +110,7 @@ export function inspectWorkbookArchive(bytes: Buffer): void {
     }
     if (actual.length !== entry.uncompressedSize) throw invalid('Workbook directory does not match its content');
     total += actual.length;
+    onPart?.(entry.name, actual);
     if (entry.name === '[Content_Types].xml') contentTypes = actual.toString('utf8');
   }
   if (!names.has('xl/workbook.xml')) throw invalid('Workbook is missing its workbook part');

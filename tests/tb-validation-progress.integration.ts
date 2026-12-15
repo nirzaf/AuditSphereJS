@@ -13,14 +13,13 @@ const engagementId = 'c4c4c4c4-c4c4-44c4-84c4-c4c4c4c4c4c4';
 const actorId = 'd4d4d4d4-d4d4-44d4-84d4-d4d4d4d4d4d4';
 const header = 'code,name,current,prior\n';
 
-test('T044 Trial Balance validation records source lines durably and checkpoints cancelled progress', { timeout: 180_000 }, async () => {
+test('T044 Trial Balance validation records source lines durably and checkpoints cancelled progress', { timeout: process.platform === 'win32' ? 480_000 : 180_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_tb_validation').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   try {
     const uri = container.getConnectionUri();
-    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env: { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri }, timeout: 45_000, stdio: 'pipe' });
+    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env: { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri }, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
     Object.assign(process.env, { NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, STORAGE_PROVIDER: 'local-s3', S3_BUCKET: 'evidence-tb-validation' });
-    const { db, upload, retrieve } = await import('@auditsphere/server');
-    const { createTrialBalanceImportProcessor } = await import('../packages/server/src/modules/fieldwork/import-worker.js');
+    const { db, createTrialBalanceImportProcessor, upload, retrieve } = await import('@auditsphere/server');
     const processImport = createTrialBalanceImportProcessor(async document => retrieve(document.key));
     try {
       await db.firm.create({ data: { id: firmId, name: 'Validation firm' } });

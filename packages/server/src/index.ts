@@ -168,3 +168,5 @@ export { isReadablePdf } from './platform/pdf-readability.js';
 export { CommercialDocumentDownloadController } from './modules/commercial/commercial-document-download-controller.js';
 export { renderDocx, readDocxCustomProperties, unzip, DOCX_CONTENT_TYPE } from './platform/docx.js';
 export { approveRateCard, initializeSteRateBaseline, rateCardWorkspace, saveRateCard, steCanonicalRole, STE_RATES, STE_RATE_ACTIVITY, STE_RATE_CURRENCY, STE_RATE_POLICY_VERSION } from './modules/practice/rate-cards-ui.js';
+export { createTrialBalanceImportProcessor } from './modules/fieldwork/import-worker.js';
+export { createTrialBalanceImportOutbox } from './platform/outbox.js';

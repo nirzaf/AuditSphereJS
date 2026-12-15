@@ -135,3 +135,7 @@ The [CRM check](../evidence/T053/handoff.md) exercises engagement and firm grant
 
 - [d2643b1](https://github.com/nirzaf/AuditSphereJS/actions/runs/49506224308) passed all ten jobs on main, including web publication. The local upgrade rehearsal now covers 112 migrations and five privilege checks.
 - [Offboarding evidence](../evidence/C04/handoff.md) covers three source HTTP operations, the blocked review, concurrent replay, recovery, one-cent payment reversal and two Chromium widths. The matrix now has 143 matching literal HTTP patterns out of 862 source operations and 108 Angular routes. Missing task, PBC, time, access and retention evidence remains unknown.
+
+## 2026-12-15 · C09 workbook reader and review identity
+
+[4079a76](https://github.com/nirzaf/AuditSphereJS/actions/runs/49510070132) passed all ten jobs including publication. [Workbook evidence](../evidence/T045/handoff.md) adds the multi-period XLSX worker, exact XML amounts, D14 cached formula handling, a System.Text.Json revision comparison and PostgreSQL regression results. The matrix still has 143 HTTP candidates. The worker alone does not serve a trial-balance intake screen.

@@ -58,6 +58,17 @@ describe('multi-period engagement review', () => {
   const file = read(cash, income);
   const existing = { ...scope, periodId: period.id, rawFileSha256Hex: file.periods[0].parsed!.rawFileSha256Hex,
     datasetId: 'import-42', importState: 'IMPORTED', validationStatus: 'PENDING', operationId: 'op', operationState: 'Queued' };
+  it('matches the independent System.Text.Json review with escaped text and a 64-bit epoch', () => {
+    const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+    const principal = { firmId: id(1), userId: id(2), generation: '9007199254740993', engagementId: id(3), clientId: id(4) };
+    const metadata = { ...period, firmId: principal.firmId, clientId: principal.clientId, id: id(5), basis: 'ACCRUAL & دفاتر' };
+    const review = reviewIntake(principal, file, [metadata], []);
+    expect(file.fileSha256).toBe('282802a60fa8830431b70534bcf9a57d36323378f4ea790b0941bc6a28df06f1');
+    expect(review.periods[0].periodRevision).toBe('49f57847460d44b4a0a2f548eb06cb0c3167021e36f4212481a65c340d703e33');
+    expect(review.revision).toBe('58a36d9524be0e64849b8a9a2fe077f72f646760bafea017e3b45140f0ad7150');
+    for (const generation of ['-1', '0.1', '1e2', '9223372036854775808'])
+      expect(() => reviewIntake({ ...principal, generation }, file, [metadata], [])).toThrow('Invalid session generation');
+  });
   it('binds assent to scope, bytes and period metadata while reconciling validation progress', () => {
     const initial = reviewIntake(scope, file, [period], []);
     expect(initial.canImport).toBe(true);

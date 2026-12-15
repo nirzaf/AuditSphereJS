@@ -1,3 +1,4 @@
+import { jsonText } from '../../platform/dotnet-json.js';
 import { createHash } from 'node:crypto';
 import { Decimal6 } from '../../platform/decimal6.js';
 import { IntakeRefusal, type PeriodResult } from './period-intake.js';
@@ -13,11 +14,13 @@ type ImportedSource = {
   operationId: string | null; operationState: string | null;
 };
 
-const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
-const metadata = (period: ReportingPeriod) => ({
-  id: period.id, periodCode: period.periodCode, startDate: period.startDate, endDate: period.endDate,
-  currency: period.currency, basis: period.basis, status: period.status,
-});
+const hash = (json: string) => createHash('sha256').update(json).digest('hex');
+// Preserve the reference anonymous object's property names and order. SessionEpoch is an Int64
+// JSON number, so emit its validated decimal representation without converting it to a JS number.
+function metadata(period: ReportingPeriod) {
+  return `{"Id":${jsonText(period.id)},"PeriodCode":${jsonText(period.periodCode)},"StartDate":${jsonText(period.startDate)},`
+    + `"EndDate":${jsonText(period.endDate)},"Currency":${jsonText(period.currency)},"Basis":${jsonText(period.basis)},"Status":${jsonText(period.status)}}`;
+}
 
 function refusal(result: PeriodResult, period: ReportingPeriod | undefined) {
   const { periodCode: code, parsed } = result;
@@ -45,7 +48,11 @@ export function reviewIntake(scope: Scope, file: { fileSha256: string; periods: 
     .sort((a, b) => a.id === b.id ? 0 : a.id < b.id ? -1 : 1);
   const byCode = new Map(applicable.map(p => [p.periodCode.toUpperCase(), p]));
   if (byCode.size !== applicable.length) throw new IntakeRefusal('Reporting period codes must be unique for the client.');
-  const revision = hash({ firmId, userId, generation, engagementId, clientId, fileSha256: file.fileSha256, periods: applicable.map(metadata) });
+  if (!/^(0|[1-9][0-9]{0,18})$/.test(generation) || BigInt(generation) > 9223372036854775807n)
+    throw new IntakeRefusal('Invalid session generation.');
+  const revision = hash(`{"FirmId":${jsonText(firmId)},"UserId":${jsonText(userId)},"SessionEpoch":${generation},`
+    + `"engagementId":${jsonText(engagementId)},"clientId":${jsonText(clientId)},"FileSha256":${jsonText(file.fileSha256)},`
+    + `"periods":[${applicable.map(metadata).join(',')}]}`);
   const periods = file.periods.map(result => {
     const { periodCode, parsed } = result;
     const period = byCode.get(periodCode);

@@ -45,7 +45,7 @@ function evidence(path, method) {
     return 'Partial - docs/evidence/C07/handoff.md and docs/evidence/T064/handoff.md';
   if (path === '/api/ui/engagements/{id}/onboarding-readiness') return 'Partial - docs/evidence/C07/handoff.md and apps/api/tests/engagement-letter-terms-ui.integration.ts';
   if (path === '/api/ui/engagements/{id}/activate') return 'Blocked activation only - docs/evidence/C07/handoff.md';
-  if (path.startsWith('/api/ui/engagements/{id}/tb-intake')) return 'Parser and period review only - packages/server/tests/period-intake.test.ts';
+  if (path.startsWith('/api/ui/engagements/{id}/tb-intake')) return 'CSV, XLSX and review only - docs/evidence/T045/handoff.md';
   if (['fee-payments', 'billing-fee-invoices', 'proposal-dispatch'].includes(suite(path))) return 'Partial - docs/evidence/C07/handoff.md';
   if (path.startsWith('/api/ui/clients/{id}/engagement-creation') && !path.includes('/receipts/')) return 'Partial - docs/evidence/C07/handoff.md';
   if (['acceptance-scoring', 'client-acceptance', 'client-assessment', 'unlisted-service-requests', 'opportunities'].includes(suite(path)))

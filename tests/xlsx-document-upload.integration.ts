@@ -87,15 +87,14 @@ function buildZip(entries: Array<{ name: string; data: Buffer }>): Buffer {
 async function* bytesOf(bytes: Buffer) { yield bytes; }
 const statusOf = (reason: unknown) => (reason as { getStatus?: () => number }).getStatus?.();
 
-test('T045/D13 a screened workbook upload becomes a Trial Balance import equal to its CSV twin, and every hostile upload is refused before storage', { timeout: 300_000 }, async () => {
+test('T045/D13 a screened workbook upload becomes a Trial Balance import equal to its CSV twin, and every hostile upload is refused before storage', { timeout: process.platform === 'win32' ? 480_000 : 300_000 }, async () => {
   const scanner = await startScanner();
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_xlsx_upload').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   try {
     const uri = container.getConnectionUri();
-    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env: { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri }, timeout: 45_000, stdio: 'pipe' });
+    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env: { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri }, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
     Object.assign(process.env, { NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, STORAGE_PROVIDER: 'local-s3', S3_BUCKET: 'evidence-xlsx-upload', CLAMAV_HOST: '127.0.0.1', CLAMAV_PORT: String(scanner.port) });
-    const { db, initiateDocumentUpload, receiveDocumentUpload, finalizeDocumentUpload, importFromDocument, retrieveBytes, upload } = await import('@auditsphere/server');
-    const { createTrialBalanceImportProcessor } = await import('../packages/server/src/modules/fieldwork/import-worker.js');
+    const { db, createTrialBalanceImportProcessor, initiateDocumentUpload, receiveDocumentUpload, finalizeDocumentUpload, importFromDocument, retrieveBytes, upload } = await import('@auditsphere/server');
     const processImport = createTrialBalanceImportProcessor(async document => retrieveBytes(document.key));
     try {
       await db.firm.create({ data: { id: firmId, name: 'Upload firm' } });

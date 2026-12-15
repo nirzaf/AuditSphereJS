@@ -594,10 +594,10 @@ HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/statements/contributions		N
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/statements/export		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/statements/split		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/statements/workspace		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/tb-intake		No literal handler found	Parser and period review only - packages/server/tests/period-intake.test.ts
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/tb-intake/import		No literal handler found	Parser and period review only - packages/server/tests/period-intake.test.ts
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/tb-intake/preview		No literal handler found	Parser and period review only - packages/server/tests/period-intake.test.ts
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/tb-intake/reconcile		No literal handler found	Parser and period review only - packages/server/tests/period-intake.test.ts
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/tb-intake		No literal handler found	CSV, XLSX and review only - docs/evidence/T045/handoff.md
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/tb-intake/import		No literal handler found	CSV, XLSX and review only - docs/evidence/T045/handoff.md
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/tb-intake/preview		No literal handler found	CSV, XLSX and review only - docs/evidence/T045/handoff.md
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/tb-intake/reconcile		No literal handler found	CSV, XLSX and review only - docs/evidence/T045/handoff.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/workflow		No literal handler found	Unverified
 HTTP	api/ui/fee-agreements	POST	/api/ui/fee-agreements/{id}/advance-invoice	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/fee-agreements	POST	/api/ui/fee-agreements/{id}/advance-payment	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial - docs/evidence/C07/handoff.md
