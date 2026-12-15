@@ -26,7 +26,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
     const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, PeriodIntakeController,
-      validatePendingPeriods } = await import('@auditsphere/server');
+      createStaffSession, staffXsrfToken, validatePendingPeriods } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
     const firmId = randomUUID(), clientId = randomUUID(), engagementId = randomUUID(), other = randomUUID();
     await db.firm.create({ data: { id: firmId, name: 'Intake fixture' } });
@@ -157,6 +157,25 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       `"002","Capital",-9999999999999.999999,,,"QAR","HQ","","${sourceId}",1`,
       '',
     ].join('\n'));
+    const reviewerId = randomUUID();
+    await db.user.create({ data: { id: reviewerId, email: 'reviewer@example.test', role: 'REVIEWER' } });
+    await db.membership.create({ data: { ...assignment, userId: reviewerId, engagementId, role: 'REVIEWER' } });
+    await db.roleGrant.create({ data: { ...grant, engagementId, userId: reviewerId, capability: 'ENGAGEMENT_READ' } });
+    const reviewerGrant = await db.roleGrant.create({ data: { ...grant, engagementId, userId: reviewerId, capability: 'FIELDWORK_FINALIZE' } });
+    const { sessionToken } = await createStaffSession(reviewerId);
+    const token = staffXsrfToken(sessionToken);
+    const reviewer = { cookie: `auditsphere_session=${sessionToken}; XSRF-TOKEN=${token}`, 'x-xsrf-token': token };
+    const acceptance = (id: string) => `${origin}/api/ui/datasets/${id}/source/acceptance`;
+    const readReview = (id = sourceId, headers = reviewer) => fetch(acceptance(id), { headers });
+    const accept = (revision: string, id = sourceId, headers = reviewer, extra = {}) => fetch(acceptance(id), {
+      method: 'POST', headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify({ revision, evidenceReference: '  Reviewer workpaper 410  ', reviewed: true, ...extra }),
+    });
+    const second = a.value.periods[1].datasetId;
+    assert.equal((await readReview(randomUUID())).status, 403);
+    const pendingReview = await ok(await readReview());
+    assert.equal(pendingReview.canAccept, false);
+    assert.equal((await accept(pendingReview.revision)).status, 400);
     const validated = await Promise.all([validatePendingPeriods(), validatePendingPeriods()]);
     assert.equal(validated[0] + validated[1], 2);
     assert.equal(await validatePendingPeriods(), 0);
@@ -169,6 +188,51 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     }
     assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PERIOD_DATASET_VALIDATED' } }), 2);
     assert.deepEqual((await ok(await upload('import', csv, review))).value, observed);
+    const eligible = await ok(await readReview());
+    assert.equal(eligible.canAccept, true);
+    assert.equal(eligible.receipt, null);
+    assert.equal(eligible.selected, null);
+    const previous = await ok(await readReview(second));
+    assert.equal((await accept(pendingReview.revision)).status, 409);
+    assert.equal((await accept(eligible.revision, sourceId, reviewer, { reviewed: false })).status, 409);
+    assert.equal((await accept(eligible.revision, sourceId, reviewer, { evidenceReference: ' ' })).status, 400);
+    assert.equal((await accept(eligible.revision, sourceId, xsrf)).status, 403);
+    // Even if promoted to a reviewer, the original importer cannot approve their own data.
+    await db.membership.update({ where: { userId_engagementId: { userId: fixtureUser, engagementId } }, data: { role: 'REVIEWER' } });
+    const promoted = await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'FIELDWORK_FINALIZE' } });
+    const own = await ok(await readReview(sourceId, xsrf));
+    assert.match(own.blocker, /other than the source importer/);
+    assert.equal((await accept(own.revision, sourceId, xsrf)).status, 403);
+    await db.roleGrant.update({ where: { id: promoted.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+    await db.membership.update({ where: { userId_engagementId: { userId: fixtureUser, engagementId } }, data: { role: 'PREPARER' } });
+    const hold = await db.engagementHold.create({ data: { id: randomUUID(), engagementId, firmId, clientId,
+      kind: 'PROFESSIONAL', reason: 'Test hold', createdAt: new Date() } });
+    assert.equal((await ok(await readReview())).canAccept, false);
+    assert.equal((await accept(eligible.revision)).status, 409);
+    await db.engagementHold.update({ where: { id: hold.id }, data: { releasedAt: new Date() } });
+    assert.equal(await db.periodSourceDecision.count(), 0);
+    const refreshed = await ok(await readReview());
+    const race = await Promise.all([accept(refreshed.revision), accept(refreshed.revision)]);
+    assert.deepEqual(race.map(r => r.status).sort(), [200, 400]);
+    const accepted = (await ok(race.find(r => r.status === 200)!)).value;
+    const retained = await ok(await readReview());
+    assert.equal(retained.canAccept, false);
+    assert.equal(retained.receipt.id, accepted);
+    assert.equal(retained.receipt.acceptedByUserId, reviewerId);
+    assert.equal(retained.receipt.evidenceReference, 'Reviewer workpaper 410');
+    assert.equal(retained.selected.decisionId, accepted);
+    assert.equal(retained.selected.inputGeneration, eligible.inputGeneration + 1);
+    assert.equal(retained.selected.sourceIdentityHash, eligible.sourceHash);
+    assert.equal((await accept(previous.revision, second)).status, 409);
+    assert.equal((await ok(await readReview(second))).selected, null);
+    assert.equal(await db.periodSourceDecision.count(), 1);
+    assert.equal(await db.auditEvent.count({ where: { action: 'PERIOD_SOURCE_ACCEPTED', engagementId } }), 1);
+    await assert.rejects(db.periodSourceDecision.update({ where: { id: accepted }, data: { evidenceReference: 'replace' } }));
+    await assert.rejects(db.periodSourceDecision.delete({ where: { id: accepted } }));
+    await db.roleGrant.update({ where: { id: reviewerGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+    const noGrant = await ok(await readReview(second));
+    assert.equal(noGrant.canAccept, false);
+    assert.equal((await accept(noGrant.revision, second)).status, 403);
     const equivalent = [header, ...group('2025', '9999999999999.999999').reverse()].join('\n');
     const reordered = (await ok(await upload('preview', equivalent))).value;
     assert.equal((await upload('import', equivalent, reordered)).status, 400);

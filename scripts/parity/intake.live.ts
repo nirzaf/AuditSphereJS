@@ -82,5 +82,27 @@ test('Compare intake and recover a reviewed import in both Angular builds', asyn
     expect(csv).toContain(`"'=2+2"`);
     await file.delete();
   }
+  for (const { page } of pages) {
+    const retained = await page.getByRole('combobox', { name: 'Dataset', exact: true })
+      .locator('option').filter({ hasText: '2025' }).getAttribute('value');
+    expect(retained).toMatch(/^[0-9a-f-]{36}$/i);
+    await page.goto(`${origin}/ui/app/accounting/sources/${retained}/acceptance`);
+    const receipt = page.getByRole('region', { name: 'Retained acceptance decision' });
+    await expect(receipt).toContainText('Reviewer workpaper 410', { timeout: 20000 });
+    await expect(receipt).toContainText('This is the currently selected source.');
+    await expect(page.getByLabel('Acceptance evidence reference')).toHaveCount(0);
+    await page.evaluate(() => document.fonts.ready.then(() => true));
+  }
+  for (const width of [390, 1440]) {
+    const evidence = [];
+    for (const [index, { page }] of pages.entries()) {
+      await page.setViewportSize({ width, height: 1800 });
+      const receipt = page.getByRole('region', { name: 'Retained acceptance decision' });
+      await receipt.evaluate(element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      evidence.push(await receipt.screenshot({ animations: 'disabled',
+        path: info.outputPath(`receipt-${index ? 'target' : 'reference'}-${width}.png`) }));
+    }
+    expect(evidence[1].equals(evidence[0])).toBe(true);
+  }
   await context.close();
 });

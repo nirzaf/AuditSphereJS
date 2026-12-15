@@ -304,6 +304,7 @@ model Engagement {
 }
 
 model User {
+  sourceDecisions PeriodSourceDecision[]
   reportingPeriods ClientReportingPeriod[]
   periodDatasets PeriodDataset[]
   offboardingDecisions ClientOffboardingRecord[]
@@ -3451,6 +3452,7 @@ model ClientReportingPeriod {
 
 /// One controlled period split. The immutable source bytes and report metadata distinguish exact replay from an equivalent import.
 model PeriodDataset {
+  decision                 PeriodSourceDecision?
   id                       String @id @db.Uuid
   firmId                   String @db.Uuid
   clientId                 String @db.Uuid
@@ -3500,4 +3502,27 @@ model PeriodDatasetRow {
 
   @@unique([datasetId, entity, accountCode])
   @@unique([datasetId, sourceLine])
+}
+
+/// Immutable reviewer receipt for an external trial balance. The period fixes basis and raw splits have no book.
+model PeriodSourceDecision {
+  id                String   @id @default(uuid()) @db.Uuid
+  firmId            String   @db.Uuid
+  clientId          String   @db.Uuid
+  engagementId      String   @db.Uuid
+  datasetId         String   @unique @db.Uuid
+  periodId          String   @db.Uuid
+  currency          String   @db.Char(3)
+  entity            String   @db.VarChar(32)
+  sourceIdentityHash String  @db.Char(64)
+  reviewRevision    String   @db.Char(64)
+  evidenceReference String   @db.VarChar(2000)
+  acceptedByUserId  String   @db.Uuid
+  generation        BigInt
+  createdAt         DateTime @db.Timestamptz(6)
+  dataset           PeriodDataset @relation(fields: [datasetId], references: [id], onDelete: Restrict)
+  acceptedBy        User @relation(fields: [acceptedByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([firmId, clientId, generation], map: "period_source_decision_generation")
+  @@index([firmId, clientId, engagementId, periodId, currency, entity, generation], map: "period_source_selection_idx")
 }

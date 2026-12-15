@@ -401,8 +401,8 @@ HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/journal-drafts/preview		No liter
 HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/journal-drafts/receipts/{requestId}		No literal handler found	Unverified
 HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/mapping-memory		No literal handler found	Unverified
 HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/source	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C09/handoff.md
-HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/source/acceptance		No literal handler found	Unverified
-HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/source/acceptance		No literal handler found	Unverified
+HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/source/acceptance	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C09/handoff.md
+HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/source/acceptance	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C09/handoff.md
 HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/source/export	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C09/handoff.md
 HTTP	api/ui/deliverable-comments	POST	/api/ui/deliverable-comments/{id}/resolve		No literal handler found	Unverified
 HTTP	api/ui/deliverables	POST	/api/ui/deliverables/{id}/share		No literal handler found	Unverified
@@ -904,7 +904,7 @@ Angular	FX rates & policies	GET	app/accounting/currency-configuration	apps/ui/sr
 Angular	Currency remeasurement	GET	app/accounting/remeasurement	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	General ledger completeness	GET	app/accounting/gl-sources/:id/completeness	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	General ledger source acceptance	GET	app/accounting/gl-sources/:id/acceptance	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Source acceptance	GET	app/accounting/sources/:id/acceptance	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Source acceptance	GET	app/accounting/sources/:id/acceptance	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Receipt only - docs/evidence/C09/handoff.md
 Angular	Prepare journal	GET	app/accounting/sources/:id/journal-draft	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Accounting evidence	GET	app/accounting/evidence	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Prepare valuation	GET	app/accounting/reconciliations/:id/prepare/:kind	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified

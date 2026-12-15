@@ -1,0 +1,139 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import type { Prisma, PeriodSourceDecision } from '../../generated/prisma/client.js';
+import { hasCapability } from '../../platform/authorization.js';
+import { db } from '../../platform/db.js';
+import type { StaffSessionActor } from '../../platform/staff-session.js';
+import { UiError } from '../../platform/ui-errors.js';
+import { canEditTrialBalance } from './trial-balance-state.js';
+
+type Tx = Prisma.TransactionClient;
+type Scope = { firmId: string; clientId: string; engagementId: string };
+const forbidden = () => new UiError(403, 'scope.denied', 'Access denied.');
+const stale = () => new UiError(409, 'revision.stale', 'The source, selected pointer or authority changed. Refresh and review again.');
+const reviewed = z.object({ reviewed: z.literal(true), revision: z.string().regex(/^[0-9a-f]{64}$/), evidenceReference: z.unknown() });
+const evidence = z.string().trim().min(1).max(2000).refine(value => !value.includes('\0'));
+const hash = (data: unknown) => createHash('sha256').update(JSON.stringify(data, (_, v) => typeof v === 'bigint' ? v.toString() : v)).digest('hex');
+
+async function readable(tx: Tx, actor: StaffSessionActor, scope: Scope) {
+  if (!actor.staff || actor.firmId !== scope.firmId || !await hasCapability(tx, actor.userId, 'ENGAGEMENT_READ', scope)) throw forbidden();
+  const session = await tx.staffSession.findFirst({
+    where: { userId: actor.userId, id: actor.sessionId, revokedAt: null, expiresAt: { gt: new Date() } }, select: { createdAt: true },
+  });
+  const last = await tx.identitySessionRevocation.findFirst({ where: { userId: actor.userId }, orderBy: { revokedBefore: 'desc' } });
+  if (!session || (last && session.createdAt < last.revokedBefore) || String(last?.revokedBefore.getTime() ?? 0) !== actor.generation)
+    throw new UiError(401, 'session.unavailable');
+}
+
+const receipt = (r: PeriodSourceDecision) => ({
+  id: r.id, firmId: r.firmId, clientId: r.clientId, engagementId: r.engagementId, sourceKind: 'TB',
+  trialBalanceDatasetId: r.datasetId, importBatchId: null, sourceIdentityHash: r.sourceIdentityHash, decision: 'ACCEPTED',
+  evidenceReference: r.evidenceReference, acceptedByUserId: r.acceptedByUserId, createdAt: r.createdAt.toISOString(),
+});
+
+async function review(tx: Tx, actor: StaffSessionActor, scope: Scope, datasetId: string) {
+  const { firmId, clientId, engagementId } = scope;
+  await readable(tx, actor, scope);
+  const dataset = await tx.periodDataset.findFirst({ where: { ...scope, id: datasetId, importState: 'SEALED' },
+    select: { period: true, currency: true, importedAt: true, importedByUserId: true, revision: true, normalizedDatasetDigest: true,
+      operation: { select: { result: true, state: true } }, decision: true,
+      rows: { select: { entity: true }, take: 1, orderBy: { sourceLine: 'asc' } } } });
+  if (!dataset?.rows[0]) throw forbidden();
+  const { currency, importedByUserId, period, decision, operation, normalizedDatasetDigest: sourceHash } = dataset;
+  const entity = dataset.rows[0].entity;
+  const client = await tx.client.findFirstOrThrow({ where: { id: clientId, firmId }, select: { inputGeneration: true, status: true } });
+  const engagement = await tx.engagement.findFirstOrThrow({ where: { id: engagementId, clientId, firmId },
+    select: { state: true, version: true, holds: { where: { releasedAt: null }, select: { id: true }, orderBy: { id: 'asc' } } } });
+  const latest = await tx.periodSourceDecision.findFirst({ where: { firmId, clientId }, orderBy: { generation: 'desc' }, select: { generation: true } });
+  // Accounting changes invalidate an accounting review without invalidating the commercial risk approval.
+  const generation = latest?.generation ?? 0n;
+  const inputGeneration = Number(client.inputGeneration + generation);
+  if (!Number.isSafeInteger(inputGeneration)) throw new UiError(400, 'gate.blocked', 'Input generation exceeds the supported range.');
+  const active = await tx.periodSourceDecision.findFirst({
+    where: { ...scope, periodId: period.id, currency, entity }, orderBy: { generation: 'desc' },
+  });
+  const selected = active ? {
+    decisionId: active.id, sourceKind: 'TB', trialBalanceDatasetId: active.datasetId, importBatchId: null,
+    sourceIdentityHash: active.sourceIdentityHash, acceptedByUserId: active.acceptedByUserId,
+    acceptedAt: active.createdAt.toISOString(), inputGeneration,
+  } : null;
+  const validated = operation.state === 'COMPLETED' && operation.result && typeof operation.result === 'object' &&
+    !Array.isArray(operation.result) && operation.result['datasetId'] === datasetId && operation.result['revision'] === String(dataset.revision)
+    ? operation.result : null;
+  const validationStatus = validated?.['validationStatus'] === 'Accepted' ? 'Accepted' :
+    validated?.['validationStatus'] === 'Rejected' ? 'Rejected' : 'Pending';
+  const balanced = validated?.['balanced'] === true;
+  const authorized = await hasCapability(tx, actor.userId, 'FIELDWORK_FINALIZE', scope);
+  let blocker: string | null = null;
+  if (decision) blocker = 'This source already has a retained acceptance decision. It will not be accepted again.';
+  else if (!authorized || !canEditTrialBalance(engagement.state) || engagement.holds.length || client.status === 'ARCHIVED')
+    blocker = 'Current scoped reviewer authority and an unblocked engagement are required.';
+  else if (importedByUserId === actor.userId) blocker = 'A reviewer other than the source importer must accept this revision.';
+  else if (!balanced || validationStatus !== 'Accepted')
+    blocker = 'Worker validation must accept a balanced, sealed source before independent source acceptance.';
+  else if (!/^[0-9a-f]{64}$/.test(sourceHash)) blocker = 'The sealed source has no valid immutable identity digest.';
+  else if (!['DRAFT', 'ACTIVE'].includes(period.status)) blocker = 'The source reporting period is unavailable or closed.';
+  const value = {
+    datasetId, clientId, engagementId, periodId: period.id, periodCode: period.periodCode, sourceRevision: Number(dataset.revision),
+    currency, entity, importState: 'SEALED', validationStatus, balanced, sourceHash, importedByUserId,
+    importedAt: dataset.importedAt.toISOString(), inputGeneration, receipt: decision ? receipt(decision) : null,
+    selected, canAccept: blocker === null, blocker,
+  };
+  const revision = hash({ firmId, userId: actor.userId, epoch: actor.generation, client, engagement, period, authorized, value });
+  return { authorized, generation, value: { ...value, revision } };
+}
+
+async function locate(tx: Tx, actor: StaffSessionActor, id: string) {
+  const scope = await tx.periodDataset.findFirst({ where: { id, firmId: actor.firmId, importState: 'SEALED' },
+    select: { firmId: true, clientId: true, engagementId: true } });
+  if (!scope) throw forbidden();
+  return scope;
+}
+
+export async function readAcceptance(actor: StaffSessionActor, datasetId: string) {
+  const scope = await locate(db, actor, datasetId);
+  const first = await review(db, actor, scope, datasetId);
+  const second = await review(db, actor, scope, datasetId);
+  if (first.value.revision !== second.value.revision) throw stale();
+  return second.value;
+}
+
+export async function acceptPeriodSource(actor: StaffSessionActor, datasetId: string, body: unknown) {
+  const parsed = reviewed.safeParse(body);
+  if (!parsed.success) throw stale();
+  const ref = evidence.safeParse(parsed.data.evidenceReference);
+  if (!ref.success) throw new UiError(400, 'import.rejected', 'A source acceptance needs an engagement scope and an evidence reference.');
+  const scope = await locate(db, actor, datasetId);
+  const { userId, firmId } = actor;
+  const { clientId, engagementId } = scope;
+  await readable(db, actor, scope);
+  if (!await hasCapability(db, userId, 'FIELDWORK_FINALIZE', scope)) throw forbidden();
+  return db.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "Firm" WHERE id = ${firmId}::uuid FOR SHARE`;
+    await tx.$queryRaw`SELECT id FROM "Client" WHERE id = ${clientId}::uuid AND "firmId" = ${firmId}::uuid FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM "Engagement" WHERE id = ${engagementId}::uuid AND "firmId" = ${firmId}::uuid FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId}::uuid FOR SHARE`;
+    await tx.$queryRaw`SELECT id FROM "StaffSession" WHERE id = ${actor.sessionId}::uuid FOR SHARE`;
+    await tx.$queryRaw`SELECT "userId" FROM "Membership" WHERE "userId" = ${userId}::uuid AND "engagementId" = ${engagementId}::uuid FOR SHARE`;
+    await tx.$queryRaw`SELECT id FROM "RoleGrant" WHERE "userId" = ${userId}::uuid AND "firmId" = ${firmId}::uuid AND "revokedAt" IS NULL
+      AND capability IN ('ENGAGEMENT_READ','FIELDWORK_FINALIZE') FOR SHARE`;
+
+    const { value, generation, authorized } = await review(tx, actor, scope, datasetId);
+    if (!authorized || value.importedByUserId === userId) throw forbidden();
+    if (value.receipt) throw new UiError(400, 'idempotency.conflict', 'This trial-balance revision was already accepted.');
+    if (value.revision !== parsed.data.revision) throw stale();
+    if (!value.canAccept) throw new UiError(400, 'gate.blocked', value.blocker ?? undefined);
+    if (value.inputGeneration === Number.MAX_SAFE_INTEGER) throw new UiError(400, 'gate.blocked');
+    const id = randomUUID();
+    await tx.periodSourceDecision.create({ data: { ...scope, id, datasetId, periodId: value.periodId, currency: value.currency, entity: value.entity,
+      sourceIdentityHash: value.sourceHash, reviewRevision: value.revision, evidenceReference: ref.data,
+      acceptedByUserId: userId, createdAt: new Date(), generation: generation + 1n } });
+    await tx.auditEvent.create({ data: { engagementId, actorId: userId, action: 'PERIOD_SOURCE_ACCEPTED',
+      resourceType: 'PeriodSourceDecision', resourceId: id, resourceVersion: 1,
+      payload: { datasetId, periodId: value.periodId, sourceHash: value.sourceHash, previousDecisionId: value.selected?.decisionId ?? null,
+        reviewRevision: value.revision, evidenceHash: hash(ref.data) } } });
+    await readable(tx, actor, scope);
+    if (!await hasCapability(tx, userId, 'FIELDWORK_FINALIZE', scope)) throw forbidden();
+    return { value: id };
+  }, { timeout: 15000 });
+}
