@@ -1,5 +1,6 @@
 import { createHash, randomBytes, scrypt as nodeScrypt, timingSafeEqual } from 'node:crypto';
 import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import { commercialOnboardingCleared } from '../modules/commercial/public.js';
 import { db } from './db.js';
 import { withUnitOfWork, type TransactionClient, type UnitOfWork } from './unit-of-work.js';
 
@@ -85,9 +86,13 @@ async function createSession(portalUserId: string, mustChangePassword: boolean, 
   return { sessionToken, csrfToken, expiresAt, mustChangePassword };
 }
 
+// D02. Downloads of released bundles have their own rules. Invitations, uploads and
+// workspace subscriptions must stop at release even if a membership timestamp lags.
+const operationalEngagement = { state: { notIn: ['COMPLIANCE_COUNTDOWN', 'ARCHIVED_READ_ONLY'] } };
+
 async function invitationMembership(tx: TransactionClient, portalMembershipId: string, now: Date) {
   const membership = await tx.portalMembership.findUnique({
-    where: { id: portalMembershipId },
+    where: { id: portalMembershipId, engagement: operationalEngagement },
     include: { portalUser: { select: { active: true } } },
   });
   if (!membership?.portalUser.active || membership.releasedAt || membership.revokedAt || membership.archivedAt) throw credentialError();
@@ -97,6 +102,8 @@ async function invitationMembership(tx: TransactionClient, portalMembershipId: s
       consumedAt: null, expiresAt: { gt: now }, proposal: { status: 'PRESENTED' },
     }, select: { id: true } });
     if (!proposalCredential) throw credentialError();
+  } else if (!await commercialOnboardingCleared(tx, membership)) {
+    throw credentialError();
   }
   return membership;
 }
@@ -112,7 +119,7 @@ export async function issuePortalInvitation(portalMembershipId: string, now = ne
       data: { consumedAt: now },
     });
     await tx.portalCredentialToken.create({ data: { portalUserId: membership.portalUserId, portalMembershipId: membership.id, tokenHash: digest(token), purpose: 'INVITATION', expiresAt } });
-  });
+  }, { isolationLevel: 'RepeatableRead' });
   return { token, expiresAt };
 }
 
@@ -131,7 +138,7 @@ export async function issuePortalPasswordReset(email: string, now = new Date()):
 
 export async function redeemPortalInvitation(token: string, now = new Date()): Promise<PortalSessionCredentials> {
   const tokenHash = digest(token);
-  return db.$transaction(async (tx) => {
+  return withUnitOfWork(undefined, async ({ client: tx }) => {
     const credential = await tx.portalCredentialToken.findFirst({
       where: {
         tokenHash, purpose: 'INVITATION', consumedAt: null, expiresAt: { gt: now }, portalMembershipId: { not: null },
@@ -150,7 +157,7 @@ export async function redeemPortalInvitation(token: string, now = new Date()): P
     await tx.portalSession.create({ data: { portalUserId: credential.portalUserId, tokenHash: digest(sessionToken), csrfHash: digest(csrfToken), mustChangePassword: true, expiresAt } });
     await tx.portalUser.update({ where: { id: credential.portalUserId }, data: { mustChangePassword: true, lastLoginAt: now } });
     return { sessionToken, csrfToken, expiresAt, mustChangePassword: true };
-  });
+  }, { isolationLevel: 'RepeatableRead' });
 }
 
 export async function loginPortalUser(email: string, password: string, now = new Date()): Promise<PortalSessionCredentials> {
@@ -218,8 +225,23 @@ export async function logoutPortalSession(sessionToken: string, csrfToken: strin
   await db.portalSession.updateMany({ where: { id: session.id, revokedAt: null }, data: { revokedAt: now } });
 }
 
+// Recheck the exact membership and the current commercial facts in one snapshot.
+// A payment reversal must take effect even when the original membership timestamp remains.
+export function hasOperationalPortalAccess(portalUserId: string, engagementId: string): Promise<boolean> {
+  return db.$transaction(async tx => {
+    const membership = await tx.portalMembership.findFirst({
+      where: {
+        portalUserId, engagementId, engagement: operationalEngagement, advanceClearedAt: { not: null },
+        releasedAt: null, archivedAt: null, revokedAt: null,
+        portalUser: { active: true, mustChangePassword: false },
+      },
+      select: { firmId: true, clientId: true, engagementId: true },
+    });
+    return !!membership && await commercialOnboardingCleared(tx, membership);
+  }, { isolationLevel: 'RepeatableRead', timeout: 30_000 });
+}
+
 export async function assertPortalUploadAllowed(portalUserId: string, engagementId: string): Promise<void> {
-  const user = await db.portalUser.findUnique({ where: { id: portalUserId }, select: { active: true, mustChangePassword: true } });
-  const membership = await db.portalMembership.findUnique({ where: { portalUserId_engagementId: { portalUserId, engagementId } }, select: { advanceClearedAt: true, releasedAt: true, archivedAt: true, revokedAt: true } });
-  if (!user?.active || user.mustChangePassword || !membership?.advanceClearedAt || membership.releasedAt || membership.archivedAt || membership.revokedAt) throw new ForbiddenException('Portal uploads are not available for this engagement');
+  if (!await hasOperationalPortalAccess(portalUserId, engagementId))
+    throw new ForbiddenException('Portal uploads are not available for this engagement');
 }

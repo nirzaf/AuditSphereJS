@@ -3,7 +3,7 @@ import type { RealtimeJoinRequest, RealtimeJoinSnapshot } from '@auditsphere/con
 import { db } from '../db.js';
 import { requireCapability } from '../authorization.js';
 import { authenticateRealtimeInternalActor } from '../auth.js';
-import { portalSessionTokenFromCookieHeader, portalSocketSessionTokenFromCookieHeader, resolvePortalSession } from '../portal-auth.js';
+import { hasOperationalPortalAccess, portalSessionTokenFromCookieHeader, portalSocketSessionTokenFromCookieHeader, resolvePortalSession } from '../portal-auth.js';
 import { internalEngagementRoom, internalImportRoom, portalEngagementRoom } from './rooms.js';
 
 export type RealtimePrincipal =
@@ -70,12 +70,7 @@ export async function authorizeRealtimeJoin(principal: RealtimePrincipal, reques
     };
   }
 
-  if (request.resource.type !== 'engagement') throw new UnauthorizedException('Realtime room access denied');
-  const membership = await db.portalMembership.findUnique({
-    where: { portalUserId_engagementId: { portalUserId: principal.userId, engagementId: engagement.id } },
-    include: { portalUser: { select: { active: true, mustChangePassword: true } } },
-  });
-  if (!membership?.portalUser.active || membership.portalUser.mustChangePassword || !membership.advanceClearedAt || membership.revokedAt || membership.releasedAt || membership.archivedAt) {
+  if (request.resource.type !== 'engagement' || !await hasOperationalPortalAccess(principal.userId, engagement.id)) {
     throw new UnauthorizedException('Realtime room access denied');
   }
   return {

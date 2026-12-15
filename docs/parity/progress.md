@@ -111,3 +111,8 @@ For the Linux check, WSL Docker ran `docker buildx build -f - --output type=cach
 ## 2026-12-15 · CRM scope
 
 The [CRM check](../evidence/T053/handoff.md) exercises engagement and firm grants for the client directory, nested contacts, profile changes, parent links, contact routing and the lead list. These are protections for the engagement API. The reference UI routes and live dispatch require independent evidence.
+
+## 2026-12-15 · Portal scope and payment recall
+
+- [81533c3](https://github.com/nirzaf/AuditSphereJS/actions/runs/49501921404) passed all ten jobs including publication on main.
+- [Portal checks](../evidence/T020/handoff.md) cover the membership and current payment gate for invitation issuance, redemption, upload authorization and realtime joins. M1-05 and SEC-01 have partial evidence. Microsoft identity and site provisioning, retries and the full PBC portal remain open.

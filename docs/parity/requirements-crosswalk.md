@@ -16,7 +16,7 @@
 | M1-02 | Quotation and proposal versions | M1 | [L399](../requirements/CURRENT.md#L399) | C05 | AC-01, AC-02, AC-50 | Unverified |
 | M1-03 | Independent dual-key acceptance | M1 | [L409](../requirements/CURRENT.md#L409) | C06 | AC-01, AC-02 | [Partial approval display](../evidence/C07/handoff.md) |
 | M1-04 | Engagement Letter and agreed terms | M1 | [L415](../requirements/CURRENT.md#L415) | C07 | AC-03, AC-52 | [Partial letter evidence](../evidence/C07/handoff.md) |
-| M1-05 | Advance and activation handoff | M1 | [L423](../requirements/CURRENT.md#L423) | C07 | AC-04, AC-05 | [Partial](../evidence/C07/handoff.md) |
+| M1-05 | Advance and activation handoff | M1 | [L423](../requirements/CURRENT.md#L423) | C07 | AC-04, AC-05 | [Activation](../evidence/C07/handoff.md) and [recall](../evidence/T020/handoff.md), partial |
 | M1-06 | Onboarding outcomes and recovery | M1 | [L136](../requirements/CURRENT.md#L136) | C07 | AC-06 | Unverified |
 | M2-01 | Acceptance continuance and independence | M2 | [L440](../requirements/CURRENT.md#L440) | C06 | AC-07 | [Partial checks](progress.md) |
 | M2-02 | Roles assignment and independent review | M2 | [L57](../requirements/CURRENT.md#L57) | C02 | AC-09, AC-22 | Unverified |
@@ -46,7 +46,7 @@
 | M5-03 | Fee agreements invoice lifecycle and allocations | M5 | [L423](../requirements/CURRENT.md#L423) | C07 | AC-04, AC-05, AC-31, AC-41 | [Partial](../evidence/C07/handoff.md) |
 | M5-04 | Firm ledger and period control | M5 | [L571](../requirements/CURRENT.md#L571) | C22 | AC-42 | Unverified |
 | M5-05 | Management reports and reconciliation | M5 | [L571](../requirements/CURRENT.md#L571) | C22 | AC-41, AC-42 | Unverified |
-| SEC-01 | Session identity and authorization coverage | Shared | [L57](../requirements/CURRENT.md#L57) | C01 | AC-06, AC-10, AC-43, AC-44 | Unverified |
+| SEC-01 | Session identity and authorization coverage | Shared | [L57](../requirements/CURRENT.md#L57) | C01 | AC-06, AC-10, AC-43, AC-44 | [Partial portal checks](../evidence/T020/handoff.md) |
 | SEC-02 | Microsoft 365 and SharePoint boundaries | Shared | [L454](../requirements/CURRENT.md#L454) | C03 | AC-46 | Unverified |
 | SEC-03 | Document privacy and safe handling | Shared | [L499](../requirements/CURRENT.md#L499) | C18 | AC-33, AC-47 | Unverified |
 | OPS-01 | Deployment and configuration | Shared | [L68](../requirements/CURRENT.md#L68) | C26 | AC-49, AC-53 | Unverified |

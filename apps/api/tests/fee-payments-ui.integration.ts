@@ -529,6 +529,14 @@ test('finance records partial and full fee milestone payments with a voucher for
     const portal = await db.portalUser.create({ data: { email: clientProfile.recipientEmail, mustChangePassword: false } });
     const access = { firmId, clientId, portalUserId: portal.id };
     await db.portalMembership.create({ data: { ...access, engagementId: engagement, advanceClearedAt: new Date() } });
+    const join = (userId: string, id: string) => server.authorizeRealtimeJoin(
+      { kind: 'portal', userId }, { engagementId: id, resource: { type: 'engagement' } },
+    );
+    const deniedUpload = /Portal uploads are not available for this engagement/;
+    const deniedInvite = /Portal credentials are invalid or expired/;
+    const deniedJoin = /Realtime room access denied/;
+    await assert.rejects(server.assertPortalUploadAllowed(portal.id, engagement), deniedUpload);
+    await assert.rejects(join(portal.id, engagement), deniedJoin);
     const staged = await db.portalMembership.create({ data: { ...access, engagementId } });
     const portalStatus = async () => (await ok(await get(`clients/${clientId}`))).portalIntent;
     assert.equal((await portalStatus()).contactHasClientAccess, false);
@@ -542,6 +550,14 @@ test('finance records partial and full fee milestone payments with a voucher for
     await db.portalMembership.update({ where: { id: staged.id }, data: { releasedAt: new Date() } });
     assert.equal((await portalStatus()).contactHasClientAccess, false);
     await assert.rejects(server.assertPortalUploadAllowed(portal.id, engagementId), /Portal uploads are not available for this engagement/);
+    // The operational grant stays open throughout the recall. Test both new and outstanding invitations.
+    const liaison = await db.portalUser.create({ data: { email: 'liaison@gulf.example', mustChangePassword: false } });
+    const current = await db.portalMembership.create({ data: {
+      firmId, clientId, engagementId, portalUserId: liaison.id, advanceClearedAt: new Date(),
+    } });
+    const beforeRecall = await server.issuePortalInvitation(current.id);
+    await server.assertPortalUploadAllowed(liaison.id, engagementId);
+    assert.equal((await join(liaison.id, engagementId)).snapshot.engagementId, engagementId);
     // AC-05. An approved recall withdraws current clearance without changing the historical activation.
     await db.user.update({ where: { id: fixtureUser }, data: { role: 'BILLING' } });
     const reversal = (await ok(await post(`finance/allocations/${allocation.id}/reversals`, {
@@ -549,6 +565,13 @@ test('finance records partial and full fee milestone payments with a voucher for
     }))).value;
     await server.reviewAllocationReversal(actor(checker), reversal, { approve: true, reason: 'Bank recall confirmed', reviewed: true });
     await db.user.update({ where: { id: fixtureUser }, data: { role: 'APPROVER' } });
+    assert.deepEqual(await db.portalMembership.findUnique({ where: { id: current.id } }), current);
+    await assert.rejects(server.assertPortalUploadAllowed(liaison.id, engagementId), deniedUpload);
+    await assert.rejects(join(liaison.id, engagementId), deniedJoin);
+    await assert.rejects(server.issuePortalInvitation(current.id), deniedInvite);
+    await assert.rejects(server.redeemPortalInvitation(beforeRecall.token), deniedInvite);
+    assert.equal(await db.portalSession.count({ where: { portalUserId: liaison.id } }), 0);
+    assert.equal(await db.portalCredentialToken.count({ where: { portalMembershipId: current.id, consumedAt: null } }), 1);
     const recallReport = await ok(await get(readiness));
     assert.deepEqual([recallReport.activation.status, recallReport.advancePayment.status, recallReport.advancePayment.outstanding,
       recallReport.blockers[0].code], ['ACTIVE', 'PARTIALLY_ALLOCATED', '0.010000', 'ADVANCE_NOT_ALLOCATED']);

@@ -11,19 +11,19 @@ import { PostgreSqlContainer } from '@testcontainers/postgresql';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
-test('client portal invitation, first reset, session isolation and payment gate use real PostgreSQL and Fastify', { timeout: 120_000 }, async () => {
+test('client portal invitation, first reset, session isolation and payment gate use real PostgreSQL and Fastify', { timeout: process.platform === 'win32' ? 360_000 : 120_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_portal_auth').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
   try {
     const uri = container.getConnectionUri();
     const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'portal-staff-token' };
-    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 45_000, stdio: 'pipe' });
+    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
-    const { db, InternalIdentityController, InternalIdentityGuard, PortalAuthController } = await import('@auditsphere/server');
     const {
+      db, InternalIdentityController, InternalIdentityGuard, PortalAuthController, authorizeRealtimeJoin, resolvePortalSession,
       assertPortalUploadAllowed, completePortalPasswordReset, issuePortalInvitation, issuePortalPasswordReset,
-    } = await import('../../../packages/server/src/platform/portal-auth.js');
+    } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
 
     const firmId = randomUUID();
@@ -107,6 +107,16 @@ test('client portal invitation, first reset, session isolation and payment gate 
     assert.equal(staffRouteWithPortalCookie.status, 401, 'portal cookies cannot authenticate internal identity routes');
     await assert.doesNotReject(assertPortalUploadAllowed(portalUserId, engagementId), 'uploads unlock only after the paid advance and first reset');
 
+    // A closed engagement cannot be reopened by a lagging membership projection.
+    for (const state of ['COMPLIANCE_COUNTDOWN', 'ARCHIVED_READ_ONLY']) {
+      const closed = await db.engagement.create({ data: { firmId, clientId, state, name: state } });
+      const lagging = await db.portalMembership.create({ data: {
+        portalUserId, firmId, clientId, engagementId: closed.id, advanceClearedAt: new Date(),
+      } });
+      await assert.rejects(assertPortalUploadAllowed(portalUserId, closed.id), /not available/);
+      await assert.rejects(issuePortalInvitation(lagging.id), /invalid or expired/);
+    }
+
     const resetToken = await issuePortalPasswordReset('CLIENT@example.test');
     assert.ok(resetToken);
     const resetHash = (await import('node:crypto')).createHash('sha256').update(resetToken.token).digest('hex');
@@ -131,7 +141,14 @@ test('client portal invitation, first reset, session isolation and payment gate 
     const login = await fetch(`${origin}/api/v1/portal/auth/login`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ email: 'CLIENT@example.test', password: 'FourthLongPassword123' }) });
     assert.equal(login.status, 201, 'email matching is case-normalized');
     const loginSession = login.headers.getSetCookie().find((value) => value.startsWith('auditsphere_portal_session='));
-    assert.ok(loginSession?.includes('HttpOnly'));
+    assert.ok(loginSession && loginSession.includes('HttpOnly'));
+    // Signing in establishes an identity. A new, unpaid engagement still has no workspace access.
+    const identity = await resolvePortalSession(loginSession.split(';', 1)[0].split('=', 2)[1]);
+    const unpaid = await db.engagement.create({ data: { firmId, clientId, name: 'Unactivated client period' } });
+    await db.portalMembership.create({ data: { firmId, clientId, portalUserId, engagementId: unpaid.id } });
+    await assert.rejects(assertPortalUploadAllowed(identity.identity.id, unpaid.id), /not available/);
+    await assert.rejects(authorizeRealtimeJoin({ kind: 'portal', userId: identity.identity.id },
+      { engagementId: unpaid.id, resource: { type: 'engagement' } }), /Realtime room access denied/);
     const unknownAccountLogin = await fetch(`${origin}/api/v1/portal/auth/login`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ email: 'unknown@example.test', password: 'FourthLongPassword123' }) });
     const wrongPasswordLogin = await fetch(`${origin}/api/v1/portal/auth/login`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ email: 'client@example.test', password: 'WrongPassword123' }) });
     assert.equal(unknownAccountLogin.status, 401);

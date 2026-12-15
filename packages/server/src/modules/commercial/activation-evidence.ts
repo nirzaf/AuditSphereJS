@@ -87,7 +87,7 @@ async function onboardingCleared(tx: Tx, firmId: string, clientId: string, engag
   if (!await tx.engagementActivation.findFirst({ where: scope, select: { id: true } })) return false;
   const e = await tx.engagement.findFirst({ where: { firmId, clientId, id: engagementId } });
   const client = await tx.client.findFirst({ where: { firmId, id: clientId }, select: { inputGeneration: true, status: true } });
-  if (!e || !client || client.status === 'ARCHIVED') return false;
+  if (!e || !client || client.status === 'ARCHIVED' || ['COMPLIANCE_COUNTDOWN', 'ARCHIVED_READ_ONLY'].includes(e.state)) return false;
   const risk = await latestEngagementRiskDecision(tx, firmId, e);
   if (!risk || risk.decision !== 'Accepted' || !risk.decidedByUserId || !risk.decidedAt ||
       risk.conditions?.trim() || risk.generation !== client.inputGeneration) return false;
@@ -109,6 +109,20 @@ async function onboardingCleared(tx: Tx, firmId: string, clientId: string, engag
     where: { firmId, clientId, id: letter.acceptanceDecisionId }, select: { conditions: true, decidedAt: true },
   });
   return !!original?.decidedAt && original.decidedAt <= letter.createdAt && !original.conditions?.trim();
+}
+
+/**
+ * Conversion binds operational access to one engagement and one accepted proposal.
+ * Older portal memberships have no conversion intent and keep the original payment gate.
+ */
+export async function commercialOnboardingCleared(tx: Tx, scope: { firmId: string; clientId: string; engagementId: string }) {
+  const { firmId, clientId, engagementId } = scope;
+  const intent = await tx.clientPortalIntent.findUnique({
+    where: { firmId_clientId: { firmId, clientId } },
+    select: { activatedEngagementId: true, sourceProposalId: true },
+  });
+  return !intent || (intent.activatedEngagementId === engagementId &&
+    await onboardingCleared(tx, firmId, clientId, engagementId, intent.sourceProposalId));
 }
 
 export async function portalIntentView(tx: Tx, firmId: string, clientId: string) {
