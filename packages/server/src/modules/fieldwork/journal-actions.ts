@@ -5,7 +5,9 @@ import type { StaffSessionActor as Actor } from '../../platform/staff-session.js
 import { UiError } from '../../platform/ui-errors.js';
 import { lockPeriodWork } from './period-ui.js';
 import { blocked, conflict, denied, digest, source, stale } from './period-journal.js';
-import { actionReceipt, review } from './journal-review.js';
+import { UnitOfWork } from '../../platform/unit-of-work.js';
+import { createLinkedReversal } from './adjustments.js';
+import { actionReceipt, review, reversalReceipt } from './journal-review.js';
 import { checkJournalLines, readIntent, readReflection } from './journal-lines.js';
 
 type Tx = Prisma.TransactionClient;
@@ -20,9 +22,13 @@ async function preview(tx: Tx, current: Review, intent: Intent) {
   if (reviewBasis !== view.reviewBasis) throw stale();
   const accounts = await tx.periodDatasetRow.findMany({ where: { datasetId: view.datasetId }, select: { accountCode: true }, take: 20001 });
   if (accounts.length > 20000) throw blocked('The source exceeds the interactive account limit.');
-  const checked = checkJournalLines(new Set(accounts.map(r => r.accountCode)), action === 'UPDATE' ? intent.lines : view.lines);
+  const lines = action === 'REVERSE' ? view.lines.map(l => ({ accountCode: l.accountCode, debit: l.credit, credit: l.debit }))
+    : action === 'UPDATE' ? intent.lines : view.lines;
+  const checked = checkJournalLines(new Set(accounts.map(r => r.accountCode)), lines);
+  if (action === 'REVERSE' && await tx.adjustmentJournal.findFirst({ where: { ...current.scope, reference: intent.reversalNumber.trim() } }))
+    checked.errors.push('This journal number already exists in the engagement.');
   if (action === 'RETURN' && intent.reason.trim().length > 2000) checked.errors.push('A return reason is bounded to 2000 characters.');
-  const enabled = { UPDATE: view.canEdit, SUBMIT: view.canSubmit, RETURN: view.canReturn, POST: view.canPost }[action];
+  const enabled = { UPDATE: view.canEdit, SUBMIT: view.canSubmit, RETURN: view.canReturn, POST: view.canPost, REVERSE: view.canReverse }[action];
   const blocker = view.blocker ?? (action === 'POST' ? view.postBlocker : null) ??
     (enabled ? null : 'This action is unavailable for your current authority and journal state. An independent reviewer is required for review.');
   return { action, reviewBasis, requestHash: hash(view.journalId, intent), canProceed: enabled && !checked.errors.length, blocker, ...checked };
@@ -39,7 +45,14 @@ async function lookup(tx: Tx, actor: Actor, journalId: string, requestId: string
   const where = { firmId: actor.firmId, actorId: actor.userId, requestId };
   const event = await tx.periodJournalAction.findFirst({ where });
   if (!event) {
-    if (await tx.periodJournalCreation.findFirst({ where }) || await tx.journalReflection.findFirst({ where })) throw conflict();
+    const draft = await tx.periodJournalCreation.findFirst({ where,
+      include: { journal: { select: { reverses: { select: { id: true, version: true } } } } } });
+    if (draft) {
+      if (draft.journal.reverses?.id !== journalId || draft.requestHash !== requestHash) throw conflict();
+      if (draft.actorEpoch !== actor.generation) throw stale();
+      return reversalReceipt(draft, draft.journal.reverses);
+    }
+    if (await tx.journalReflection.findFirst({ where })) throw conflict();
     return null;
   }
   if (event.journalId !== journalId || event.requestHash !== requestHash) throw conflict();
@@ -81,6 +94,20 @@ export async function executeAction(actor: Actor, journalId: string, body: unkno
     if (!proof.canProceed) throw blocked(proof.errors[0] ?? proof.blocker ?? 'Journal action unavailable.');
     const { scope, view } = current;
     const { revision: oldRevision, status: oldStatus } = view;
+    if (action === 'REVERSE') {
+      const reason = intent.reason.trim(), actorId = actor.userId;
+      const draft = await createLinkedReversal(actorId, scope.engagementId, {
+        reference: intent.reversalNumber.trim(), memo: reason.slice(0, 500), lines: proof.lines,
+      }, new UnitOfWork(tx), journalId);
+      const row = await tx.periodJournalCreation.create({ data: {
+        ...scope, journalId: draft.journalId, id: randomUUID(), decisionId: current.decisionId, actorId, actorEpoch: actor.generation,
+        requestId, requestHash: proof.requestHash, reviewBasis, purpose: view.purpose, origin: view.origin, reason,
+        evidenceReference: intent.evidenceReference.trim(), originalLines: proof.lines, createdAt: new Date(),
+      } });
+      await tx.auditEvent.create({ data: { engagementId: scope.engagementId, actorId, action: 'JOURNAL_REVERSAL_DRAFTED',
+        payload: { journalId, oldRevision, reversalId: draft.journalId, eventId: row.id } } });
+      return { value: reversalReceipt(row, { id: journalId, version: oldRevision }) };
+    }
     const newRevision = action === 'UPDATE' ? oldRevision + 1 : oldRevision;
     const newStatus = { UPDATE: oldStatus, SUBMIT: 'Submitted', RETURN: 'Returned', POST: 'Posted' }[action];
     const reason = intent.reason.trim(), createdAt = new Date(), actorId = actor.userId;

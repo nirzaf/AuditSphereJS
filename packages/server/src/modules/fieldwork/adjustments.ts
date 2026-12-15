@@ -48,6 +48,14 @@ const lineTotals = (lines: Array<{ debit: { toFixed: (n: number) => string }; cr
 });
 
 export async function createAdjustmentJournal(actorId: string, engagementId: string, input: unknown, unitOfWork?: UnitOfWork) {
+  return insertAdjustmentDraft(actorId, engagementId, input, unitOfWork);
+}
+
+export async function createLinkedReversal(actorId: string, engagementId: string, input: unknown, unitOfWork: UnitOfWork, originalId: string) {
+  return insertAdjustmentDraft(actorId, engagementId, input, unitOfWork, originalId);
+}
+
+async function insertAdjustmentDraft(actorId: string, engagementId: string, input: unknown, unitOfWork?: UnitOfWork, reversesJournalId?: string) {
   const parsed = createAdjustmentJournalSchema.safeParse(input);
   if (!parsed.success) throw new BadRequestException(parsed.error.issues);
   const lines = validateLines(parsed.data.lines);
@@ -58,7 +66,7 @@ export async function createAdjustmentJournal(actorId: string, engagementId: str
     assertAdjustmentEditable(engagement.state);
     const existing = await tx.adjustmentJournal.findUnique({ where: { engagementId_reference: { engagementId, reference: parsed.data.reference } } });
     if (existing) throw new ConflictException('An adjustment with this reference already exists');
-    const journal = await tx.adjustmentJournal.create({ data: { firmId: engagement.firmId, clientId: engagement.clientId, engagementId, reference: parsed.data.reference, memo: parsed.data.memo, createdBy: actorId } });
+    const journal = await tx.adjustmentJournal.create({ data: { firmId: engagement.firmId, clientId: engagement.clientId, engagementId, reference: parsed.data.reference, memo: parsed.data.memo, createdBy: actorId, reversesJournalId: reversesJournalId ?? null } });
     await tx.adjustmentJournalLine.createMany({ data: lines.map((line) => ({ journalId: journal.id, position: line.position, accountCode: line.accountCode, fsli: line.fsli, debit: line.debit.toFixed(6), credit: line.credit.toFixed(6) })) });
     await tx.auditEvent.create({ data: { engagementId, actorId, action: 'ADJUSTMENT_DRAFTED', payload: { journalId: journal.id, reference: journal.reference, lines: lines.length } } });
     return { journalId: journal.id, status: journal.status, version: journal.version, reference: journal.reference, lineCount: lines.length };

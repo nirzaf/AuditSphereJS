@@ -1008,6 +1008,45 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         assert.equal(await db.journalReflection.count({ where: { journalId } }), 2);
         await assert.rejects(db.journalReflection.deleteMany({ where: { journalId } }));
         await assert.rejects(db.periodJournalAction.deleteMany({ where: { journalId } }));
+        const original = await workspace();
+        assert.equal(original.canReverse, true);
+        const reverse = { ...intent(original, 'REVERSE'), reversalNumber: 'AJ-001-R', reason: 'Reverse cash correction' };
+        assert.equal((await check({ ...reverse, reversalNumber: 'AJ-001' })).value.canProceed, false);
+        const negative = (await check(reverse)).value;
+        assert.equal(negative.lines[0].credit, '10.000002');
+        assert.equal(negative.lines[1].debit, '10.000002');
+        const reversal = await Promise.all([command(reverse).then(ok), command(reverse).then(ok)]);
+        assert.deepEqual(reversal[0], reversal[1]);
+        const linked = reversal[0].value;
+        assert.equal(linked.action, 'REVERSE');
+        assert.equal(linked.journalId, journalId);
+        assert.notEqual(linked.resultJournalId, journalId);
+        const recovery = journalUrl + '/receipts/' + reverse.requestId + '?requestHash=' + negative.requestHash;
+        assert.deepEqual(await ok(await read(recovery)), { found: true, receipt: linked });
+        const afterReversal = await workspace();
+        assert.equal(afterReversal.status, 'Posted');
+        assert.equal(afterReversal.canReverse, false);
+        assert.deepEqual(afterReversal.history[0], linked);
+        assert.equal((await command({ ...reverse, requestId: randomUUID(), reviewBasis: afterReversal.reviewBasis,
+          reversalNumber: 'AJ-001-R2' })).status, 400);
+        const linkedUrl = journalList + '/' + linked.resultJournalId;
+        const reversalView = await ok(await read(linkedUrl + '/workspace'));
+        assert.equal(reversalView.reversalOfId, journalId);
+        assert.equal(reversalView.canEdit, false);
+        assert.equal(reversalView.canSubmit, true);
+        assert.deepEqual(reversalView.history[0], linked);
+        assert.deepEqual(reversalView.lines, negative.lines);
+        const eventPath = '/history/' + linked.id;
+        const reversalHistory = await ok(await read(journalUrl + eventPath));
+        assert.deepEqual(reversalHistory, await ok(await read(linkedUrl + eventPath)));
+        assert.deepEqual(reversalHistory.before.lines, original.lines);
+        assert.deepEqual(reversalHistory.after.lines, negative.lines);
+        await assert.rejects(db.adjustmentJournal.update({ where: { id: linked.resultJournalId }, data: { reversesJournalId: null } }));
+        await ok(await write(linkedUrl + '/actions', intent(reversalView, 'SUBMIT')));
+        const toPost = await ok(await read(linkedUrl + '/workspace', reviewer));
+        await ok(await write(linkedUrl + '/actions', intent(toPost, 'POST'), reviewer));
+        assert.equal((await ok(await read(linkedUrl + '/workspace'))).status, 'Posted');
+        assert.deepEqual(await ok(await read(journalUrl + eventPath)), reversalHistory);
       } finally { await journalServer.application.close(); }
       if (process.env['RUN_INTAKE_BROWSER'] === '1') {
         await ok(await create('2027'));

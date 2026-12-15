@@ -50,10 +50,11 @@ export function checkJournalLines(accounts: ReadonlySet<string>, rows: ReturnTyp
 
 const intent = z.object({
   requestId: id, reviewBasis: z.string().regex(/^[a-f0-9]{64}$/),
-  action: z.enum(['UPDATE', 'SUBMIT', 'RETURN', 'POST']),
-  reason: required(4000), evidenceReference: required(2000), reversalNumber: z.literal(''),
+  action: z.enum(['UPDATE', 'SUBMIT', 'RETURN', 'POST', 'REVERSE']),
+  reason: required(4000), evidenceReference: required(2000), reversalNumber: z.string().max(32).refine(s => !s.includes('\0')),
   lines: z.array(input.shape.lines.element).max(500), reviewed: z.boolean(),
-}).refine(r => r.action === 'UPDATE' || !r.lines.length);
+}).refine(r => r.action === 'UPDATE' || !r.lines.length)
+  .refine(r => r.action === 'REVERSE' ? !!r.reversalNumber.trim() : r.reversalNumber === '');
 const reflection = z.object({
   requestId: id, reviewBasis: z.string().regex(/^[a-f0-9]{64}$/),
   state: z.enum(['NOT_REFLECTED', 'REFLECTED', 'PARTIALLY_REFLECTED', 'NOT_APPLICABLE']),

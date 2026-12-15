@@ -379,5 +379,19 @@ test('Compare intake and recover a reviewed import in both Angular builds', asyn
     await expect(page.getByRole('region', { name: 'Journal revision timeline' })).toContainText('SUBMIT');
     await expect(page.getByRole('region', { name: 'Journal action editor' })).toHaveCount(0);
   }
+  for (const { page } of pages) {
+    await page.goto(origin + '/ui/app/accounting/journals');
+    await page.getByRole('row').filter({ has: page.getByText('AJ-001', { exact: true }) }).getByRole('link', { name: 'Open journal' }).click();
+    await page.getByRole('link', { name: 'Open linked reversal draft' }).click();
+    await expect(page.getByRole('region', { name: 'Exact journal context' })).toContainText('AJ-001-R');
+    await page.getByRole('article').filter({ hasText: 'REVERSE' }).getByRole('button', { name: /Inspect retained revision/ }).click();
+    const snapshot = page.getByRole('region', { name: 'Retained journal revision evidence' });
+    await expect(snapshot).toContainText('Posted revision 2');
+    await expect(snapshot).toContainText('Draft revision 1');
+    await expect(snapshot).toContainText('10.000002');
+    await page.mouse.move(0, 0);
+    await page.evaluate(() => document.fonts.ready.then(() => true));
+  }
+  await compareLedger('Retained journal revision evidence', 'journal-reversal');
   await context.close();
 });

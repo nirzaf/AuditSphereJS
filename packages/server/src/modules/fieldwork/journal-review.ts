@@ -14,6 +14,10 @@ export function actionReceipt(event: PeriodJournalAction) {
     oldRevision, newRevision, oldStatus, newStatus, createdAt: createdAt.toISOString() };
 }
 
+export function reversalReceipt(row: PeriodJournalCreation, original: { id: string; version: number }) {
+  return { ...receipt(row), journalId: original.id, action: 'REVERSE', oldRevision: original.version, oldStatus: 'Posted' };
+}
+
 async function snapshot(tx: Tx, row: PeriodJournalCreation, revision: number, status: string) {
   const { journalId } = row;
   if (!revision) return { journalId, revision, status, reason: '', evidenceReference: '', lines: [] };
@@ -29,7 +33,8 @@ async function snapshot(tx: Tx, row: PeriodJournalCreation, revision: number, st
 
 export async function review(tx: Tx, actor: Actor, journalId: string, historyPage = 1) {
   const row = await tx.periodJournalCreation.findFirst({ where: { journalId, firmId: actor.firmId },
-    include: { decision: { select: { datasetId: true } }, journal: { select: { reference: true, version: true, status: true } },
+    include: { decision: { select: { datasetId: true } }, journal: { select: { id: true, reference: true, version: true, status: true,
+        reverses: { select: { id: true, version: true } }, reversedBy: { select: { periodSource: true } } } },
       reflections: { orderBy: { sequence: 'desc' }, take: 1 }, actions: { orderBy: { sequence: 'desc' }, take: 1000 } } });
   if (!row) throw denied();
   const { value, scope, manage, post, stateBlocker } = await source(tx, actor, row.decision.datasetId);
@@ -37,29 +42,35 @@ export async function review(tx: Tx, actor: Actor, journalId: string, historyPag
   const head = row.actions[0], reflection = row.reflections[0];
   const revision = row.journal.version, status = head?.newStatus ?? 'Draft';
   if ((head?.newRevision ?? 1) !== revision || (status === 'Posted' ? 'POSTED' : 'DRAFT') !== row.journal.status) throw stale();
-  const historyCount = row.actions.length + 1;
+  const reversal = row.journal.reversedBy?.periodSource;
+  const original = row.journal.reverses;
+  const timeline = row.actions.map(actionReceipt);
+  timeline.push(original ? reversalReceipt(row, original) : receipt(row));
+  if (reversal) timeline.unshift(reversalReceipt(reversal, row.journal));
+  const historyCount = timeline.length;
   if (historyPage > Math.ceil(historyCount / 25)) throw new UiError(400, 'journal.invalid');
-  const history = [...row.actions.map(actionReceipt), receipt(row)].slice((historyPage - 1) * 25, historyPage * 25);
+  const history = timeline.slice((historyPage - 1) * 25, historyPage * 25);
   const current = await snapshot(tx, row, revision, status);
   const blocker = stateBlocker ?? (historyCount >= 1000 ? 'The journal history limit has been reached.' : null);
-  const canEdit = !blocker && manage && ['Draft', 'Returned'].includes(status);
+  const canSubmit = !blocker && manage && ['Draft', 'Returned'].includes(status);
   const independent = post && actor.userId !== row.actorId && !row.actions.some(e =>
     (e.action === 'UPDATE' || e.action === 'SUBMIT') && e.actorId === actor.userId && e.newRevision === revision);
   const canReturn = !blocker && independent && status === 'Submitted';
   const postBlocker = row.purpose === 'CLIENT_BOOK_CORRECTION' ? 'An exact management decision is required.' : null;
-  const reviewBasis = digest({ source: value.reviewBasis, current, creation: row.requestHash, head: head?.id, reflection: reflection?.id });
+  const reviewBasis = digest({ source: value.reviewBasis, current, creation: row.requestHash, head: head?.id, reversal: reversal?.id, reflection: reflection?.id });
   const view = { ...current, clientId, engagementId, journalNumber: row.journal.reference, reviewBasis,
     datasetId, datasetRevision, datasetDigest, periodId, periodStart, periodEnd, bookId, currency, purpose: row.purpose, origin: row.origin,
     returnReason: status === 'Returned' ? row.actions.find(e => e.action === 'RETURN')?.reason ?? null : null,
-    preparerId: row.actorId, supersedesId: row.supersedesId, reversalOfId: null,
+    preparerId: row.actorId, supersedesId: row.supersedesId, reversalOfId: original?.id ?? null,
     totalDebit: Decimal6.sum(current.lines.map(l => Decimal6.fromInput(l.debit))).toFixed(),
     totalCredit: Decimal6.sum(current.lines.map(l => Decimal6.fromInput(l.credit))).toFixed(),
-    blocker, canEdit, canSubmit: canEdit, canPost: canReturn && !postBlocker, canReturn, canReverse: false,
+    blocker, canEdit: canSubmit && !original, canSubmit, canPost: canReturn && !postBlocker, canReturn,
+    canReverse: !blocker && manage && status === 'Posted' && !row.journal.reversedBy,
     canReconcileReflection: !blocker && independent && status === 'Posted',
     historyCount, historyPage, history, managementDecision: null, postBlocker,
     sourceReflection: reflection ? { state: reflection.state, evidence: reflection.evidence, reviewedByUserId: reflection.actorId,
       reviewedAt: reflection.createdAt.toISOString(), isExactRevision: reflection.revision === revision } : null };
-  return { scope, view, manage, post, reflectionSequence: reflection?.sequence ?? 0, sourceBasis: value.reviewBasis };
+  return { scope, view, manage, post, decisionId: row.decisionId, reflectionSequence: reflection?.sequence ?? 0, sourceBasis: value.reviewBasis };
 }
 
 export async function journalWorkspace(actor: Actor, journalId: string, page: string) {
@@ -75,6 +86,17 @@ export async function journalHistory(actor: Actor, journalId: string, eventId: s
     include: { decision: { select: { datasetId: true } }, actions: { where: { id: eventId } } } });
   if (!row) throw denied();
   await source(db, actor, row.decision.datasetId);
+  const reversal = await db.periodJournalCreation.findFirst({ where: { id: eventId, firmId: actor.firmId,
+    decisionId: row.decisionId, journal: { reversesJournalId: { not: null } } },
+    include: { journal: { select: { reverses: { select: { id: true, version: true, periodSource: true } } } } } });
+  const original = reversal?.journal.reverses;
+  if (reversal && original?.periodSource && original.periodSource.decisionId === row.decisionId &&
+    (journalId === original.id || journalId === reversal.journalId)) {
+    const before = await snapshot(db, original.periodSource, original.version, 'Posted');
+    const after = await snapshot(db, reversal, 1, 'Draft');
+    await source(db, actor, row.decision.datasetId);
+    return { receipt: reversalReceipt(reversal, original), management: null, before, after };
+  }
   const event = row.actions[0] ? actionReceipt(row.actions[0]) : receipt(row);
   if (event.id !== eventId) throw denied();
   const before = await snapshot(db, row, event.oldRevision, event.oldStatus);

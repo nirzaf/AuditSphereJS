@@ -97,13 +97,13 @@ export function receipt(row: PeriodJournalCreation) {
 
 async function lookup(tx: Tx, actor: Actor, datasetId: string, requestId: string, requestHash: string) {
   const row = await tx.periodJournalCreation.findFirst({ where: { firmId: actor.firmId, actorId: actor.userId, requestId },
-    include: { decision: { select: { datasetId: true } } } });
+    include: { decision: { select: { datasetId: true } }, journal: { select: { reversesJournalId: true } } } });
   if (!row) {
     const where = { firmId: actor.firmId, actorId: actor.userId, requestId };
     if (await tx.periodJournalAction.findFirst({ where }) || await tx.journalReflection.findFirst({ where })) throw conflict();
     return null;
   }
-  if (row.requestHash !== requestHash || row.decision.datasetId !== datasetId) throw conflict();
+  if (row.journal.reversesJournalId || row.requestHash !== requestHash || row.decision.datasetId !== datasetId) throw conflict();
   if (row.actorEpoch !== actor.generation) throw stale();
   return receipt(row);
 }

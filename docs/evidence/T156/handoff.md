@@ -83,3 +83,7 @@ Both builds opened the validated second version and displayed the explicit prede
 ## 2026-12-15 · Journal action preview
 
 The [C11 intake run](../C11/handoff.md) compared both Angular builds' exact submission preview at 390 and 1440 pixels. Confirm remained disabled until assent. The target submitted AJ-LIVE, and the reference refreshed from the same Nest API. Both showed the submitted timeline and withheld further preparer actions. No reviewer UI or .NET server acceptance is inferred.
+
+## 2026-12-15 · Linked reversal
+
+[Migration 036 and reversal evidence](../C11/handoff.md) covers opposite draft lines, duplicate requests, independent posting, scoped receipt recovery, retained snapshots and both Angular builds. The T103 and T104 recipes passed separately. No operational or management decision acceptance is claimed.

@@ -49,3 +49,7 @@ Stop after this task; do not implement the next one without assignment.
 ## 2026-12-15 · Source-bound journal workflow
 
 The [C11 action evidence](../C11/handoff.md) covers migration 035, scoped command previews and receipts, preserved draft revisions, independent posting and reflection. Both `bun --bun run verify:task -- T103` and `bun --bun run verify:task -- T104` passed for the existing journal service. The PostgreSQL period-intake suite exercised the new workflow separately. Management decisions and source-bound reversal drafts are outstanding.
+
+## 2026-12-15 · Linked reversal
+
+[Migration 036 and reversal evidence](../C11/handoff.md) covers opposite draft lines, duplicate requests, independent posting, scoped receipt recovery, retained snapshots and both Angular builds. The T103 and T104 recipes passed separately. No operational or management decision acceptance is claimed.
