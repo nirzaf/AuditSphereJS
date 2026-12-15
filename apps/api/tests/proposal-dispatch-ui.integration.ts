@@ -11,7 +11,7 @@ import { PostgreSqlContainer } from '@testcontainers/postgresql';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
-test('a reviewed proposal is dispatched once with a frozen recipient and the exact rendered quotation', { timeout: 180_000 }, async () => {
+test('a reviewed proposal is dispatched once with a frozen recipient and the exact rendered quotation, and answered once by that recipient', { timeout: 180_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_dispatch').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
@@ -190,6 +190,69 @@ test('a reviewed proposal is dispatched once with a frozen recipient and the exa
       [doha.clientId, mona, routing, 'CLIENT_COMMERCIAL_ROUTING', 'mona@doha.example', quotationDocument]);
     assert.ok(routed.body.startsWith('Dear Mona Saleh,\n\n'));
     assert.equal(routed.offerSha256, createHash('sha256').update((await db.commercialDocument.findUniqueOrThrow({ where: { id: quotationDocument } })).bytes).digest('hex'));
+
+    // Responses: the body binds as strings, then the source's validation runs before anything is read.
+    const respond = (proposalId: string, body: unknown) => post(`proposals/${proposalId}/response`, body);
+    const offer = document.sha256Hex;
+    const accept = (overrides: Record<string, unknown> = {}) => ({
+      decision: ' accepted ', channel: 'email', offerSha256: ` ${offer.toUpperCase()} `, respondentName: ' Noor Haddad ', respondentEmail: ' noor@gulf.example ',
+      evidenceReference: ' Signed email of 15 December ', reason: null, ...overrides,
+    });
+    for (const invalid of [accept({ decision: undefined }), accept({ decision: null }), accept({ decision: 5 }), accept({ channel: true }), []])
+      await failure(await respond(gulf.proposalId, invalid), 400, 'request.invalid');
+    for (const invalid of [accept({ decision: 'maybe' }), accept({ decision: 'DECLINED', reason: ' ' }), accept({ channel: null }), accept({ channel: 'fax' }),
+      accept({ offerSha256: offer.slice(1) }), accept({ offerSha256: 'g'.repeat(64) }), accept({ respondentName: ' ' }), accept({ respondentEmail: null }),
+      accept({ evidenceReference: '' }), accept({ respondentEmail: 'noor at gulf' }), accept({ respondentName: 'x'.repeat(201) }), accept({ reason: 'x'.repeat(1001) })])
+      await failure(await respond(gulf.proposalId, invalid), 400, 'crm.invalid');
+    await failure(await respond(randomUUID(), accept()), 403, 'scope.denied');
+    assert.equal((await respond('not-a-guid', accept())).status, 404);
+    await failure(await post(`proposals/${gulf.proposalId}/response`, accept(), false), 403, 'csrf.invalid');
+    await failure(await respond(silent.proposalId, accept()), 400, 'protected-state.denied');
+    await failure(await respond(gulf.proposalId, accept({ offerSha256: 'c'.repeat(64) })), 400, 'crm.stale-offer');
+    await failure(await respond(gulf.proposalId, accept({ respondentEmail: 'cfo@gulf.example' })), 400, 'crm.unauthorized-respondent');
+
+    // Acceptance by the frozen recipient, citing the dispatched offer.
+    assert.equal(await ok(await respond(gulf.proposalId, accept()), 204), null);
+    const accepted = await db.opportunityProposal.findUniqueOrThrow({ where: { id: gulf.proposalId } });
+    const record = await db.proposalResponseRecord.findFirstOrThrow({ where: { proposalId: gulf.proposalId } });
+    assert.deepEqual({ ...record, id: undefined }, {
+      id: undefined, firmId, proposalId: gulf.proposalId, commercialNotificationId: notification.id, decision: 'ACCEPTED', offerSha256: offer,
+      dispatchRecipient: 'Noor@Gulf.example', recipientContactId: null, recipientRoutingId: null, authorityBasis: 'PROSPECT_PRIMARY_CONTACT',
+      respondentName: 'Noor Haddad', respondentEmail: 'noor@gulf.example', evidenceReference: 'Signed email of 15 December', channel: 'EMAIL', reason: null,
+      recordedByUserId: fixtureUser, recordedAt: accepted.responseAt,
+    });
+    assert.deepEqual([accepted.status, accepted.responseOfferSha256, accepted.respondentName, accepted.respondentEmail, accepted.responseEvidenceReference, accepted.responseChannel, accepted.responseReason],
+      ['ACCEPTED', offer, 'Noor Haddad', 'noor@gulf.example', 'Signed email of 15 December', 'EMAIL', null]);
+    assert.equal((await db.opportunity.findUniqueOrThrow({ where: { id: gulf.opportunityId } })).stage, 'WON');
+    assert.equal((await db.leadActivity.findFirstOrThrow({ where: { leadId: gulf.leadId, action: 'PROPOSAL_ACCEPTED' } })).toState, 'ACCEPTED');
+    proposal = await ok(await get(`proposals/${gulf.proposalId}`));
+    assert.deepEqual([proposal.status, proposal.stage, proposal.responseAt, proposal.responseOfferSha256, proposal.respondentName, proposal.respondentEmail,
+      proposal.responseEvidenceReference, proposal.responseChannel, proposal.responseAuthorityBasis, proposal.responseRecordedByName, proposal.versions[0].responseAt],
+    ['ACCEPTED', 'WON', accepted.responseAt!.toISOString(), offer, 'Noor Haddad', 'noor@gulf.example', 'Signed email of 15 December', 'EMAIL',
+      'PROSPECT_PRIMARY_CONTACT', 'Pat Partner', accepted.responseAt!.toISOString()]);
+
+    // The same response repeats; any other is refused, and the record is fixed evidence.
+    assert.equal(await ok(await respond(gulf.proposalId, accept({ decision: 'ACCEPTED', respondentEmail: 'NOOR@gulf.example' })), 204), null);
+    await failure(await respond(gulf.proposalId, accept({ evidenceReference: 'Phone note' })), 400, 'crm.conflict');
+    await failure(await respond(gulf.proposalId, accept({ decision: 'DECLINED', reason: 'Changed mind' })), 400, 'protected-state.denied');
+    assert.equal(await db.proposalResponseRecord.count(), 1);
+    await assert.rejects(db.proposalResponseRecord.update({ where: { id: record.id }, data: { channel: 'PHONE' } }));
+    await assert.rejects(db.proposalResponseRecord.delete({ where: { id: record.id } }));
+    await assert.rejects(db.opportunityProposal.update({ where: { id: gulf.proposalId }, data: { responseChannel: 'PHONE' } }));
+
+    // A decline by the client's routed contact needs a reason and keeps the routing authority.
+    const dohaOffer = routed.offerSha256!;
+    await assert.rejects(db.proposalResponseRecord.create({ data: {
+      id: randomUUID(), firmId, proposalId: doha.proposalId, commercialNotificationId: routed.id, decision: 'DECLINED', offerSha256: dohaOffer,
+      dispatchRecipient: routed.recipient, recipientContactId: mona, recipientRoutingId: routing, authorityBasis: 'CLIENT_COMMERCIAL_ROUTING',
+      respondentName: 'Someone', respondentEmail: 'someone@doha.example', reason: 'No', recordedByUserId: fixtureUser, recordedAt: new Date(),
+    } }), 'only the dispatched recipient responds');
+    assert.equal(await ok(await respond(doha.proposalId, { decision: 'DECLINED', reason: ' Fee too high ', offerSha256: dohaOffer, respondentName: 'Mona Saleh', respondentEmail: 'MONA@doha.example' }), 204), null);
+    const declined = await db.proposalResponseRecord.findFirstOrThrow({ where: { proposalId: doha.proposalId } });
+    assert.deepEqual([declined.decision, declined.reason, declined.channel, declined.evidenceReference, declined.recipientContactId, declined.recipientRoutingId, declined.authorityBasis],
+      ['DECLINED', 'Fee too high', null, null, mona, routing, 'CLIENT_COMMERCIAL_ROUTING']);
+    assert.equal((await db.opportunity.findUniqueOrThrow({ where: { id: doha.opportunityId } })).stage, 'LOST');
+    assert.equal((await ok(await get(`proposals/${doha.proposalId}`))).responseReason, 'Fee too high');
   } finally {
     await app?.close();
     await disconnect?.();

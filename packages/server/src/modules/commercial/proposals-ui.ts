@@ -16,8 +16,8 @@ import { latestQuotation, QUOTATION_APPROVED, requiredApprovalsStand, storedRequ
  * POST /api/ui/proposals/{id}/review. Every revision is a new row; the previous one is superseded and kept.
  *
  * POST /api/ui/proposals/{id}/sent (source SendProposalAsync) freezes the recipient and the exact rendered quotation in a
- * queued commercial notification. Client responses arrive with their own port, so a workspace here reports no response.
- * The rendered quotation artifact is read as the source reads it.
+ * queued commercial notification, and POST /api/ui/proposals/{id}/response (source RecordProposalResponseAsync) records the
+ * client's immutable answer to that exact dispatch. The rendered quotation artifact is read as the source reads it.
  */
 type Client = Prisma.TransactionClient | typeof db;
 
@@ -25,6 +25,8 @@ export const PROPOSAL_DRAFT = 'DRAFT';
 export const PROPOSAL_INTERNAL_REVIEW = 'INTERNAL_REVIEW';
 const PROPOSAL_SENT = 'SENT';
 const PROPOSAL_ACCEPTED = 'ACCEPTED';
+const PROPOSAL_DECLINED = 'DECLINED';
+const RESPONSE_CHANNELS = ['EMAIL', 'SIGNED_LETTER', 'IN_PERSON', 'PHONE'];
 const PROPOSAL_SUPERSEDED = 'SUPERSEDED';
 const MAX_TIMELINE = 4000;
 const GUID_D = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -368,6 +370,132 @@ export async function sendProposal(actor: StaffSessionActor, proposalId: string)
   });
 }
 
+type ProposalResponseInput = {
+  decision: string; reason: string | null; offerSha256: string | null; respondentName: string | null; respondentEmail: string | null;
+  evidenceReference: string | null; channel: string | null;
+};
+
+/**
+ * The endpoint's binding (source ProposalResponseInput): every field is a string or absent. A missing decision is
+ * request.invalid here; the source dereferences it and fails with a server error.
+ */
+function responseInput(payload: unknown): ProposalResponseInput {
+  const invalid = () => new UiError(400, 'request.invalid');
+  const body = record(payload);
+  if (!body) throw invalid();
+  const str = (name: string) => {
+    const value = field(body, name);
+    if (value === undefined || value === null) return null;
+    if (typeof value !== 'string') throw invalid();
+    return value;
+  };
+  const input = {
+    decision: str('decision'), reason: str('reason'), offerSha256: str('offerSha256'), respondentName: str('respondentName'),
+    respondentEmail: str('respondentEmail'), evidenceReference: str('evidenceReference'), channel: str('channel'),
+  };
+  if (input.decision === null) throw invalid();
+  return { ...input, decision: input.decision };
+}
+
+const trimOrNull = (value: string | null) => (blank(value) ? null : netTrim(value!));
+
+/**
+ * POST /proposals/{id}/response (source RecordProposalResponseAsync): records the client's acceptance or decline of the
+ * exact dispatched offer, from the recipient frozen into that dispatch. Acceptance binds commercial terms, so it needs a
+ * channel and cited evidence, a current acceptance of the opportunity and the dispatched quotation still standing.
+ * Repeating the same response is accepted; a different one is a conflict.
+ */
+export async function recordProposalResponse(actor: StaffSessionActor, proposalId: string, payload: unknown): Promise<void> {
+  const input = responseInput(payload);
+  const refuse = (code: string) => new UiError(code === 'scope.denied' ? 403 : 400, code);
+  const decision = netTrim(input.decision).toUpperCase();
+  if (decision !== PROPOSAL_ACCEPTED && decision !== PROPOSAL_DECLINED) throw refuse('crm.invalid');
+  if (decision === PROPOSAL_DECLINED && blank(input.reason)) throw refuse('crm.invalid');
+  // The channel is part of the commercial evidence: required on acceptance, optional on decline.
+  const channel = blank(input.channel) ? null : RESPONSE_CHANNELS.find(c => c === netTrim(input.channel!).toUpperCase()) ?? null;
+  if (!blank(input.channel) && channel === null) throw refuse('crm.invalid');
+  if (decision === PROPOSAL_ACCEPTED && channel === null) throw refuse('crm.invalid');
+  const citedOffer = netTrim(input.offerSha256 ?? '');
+  if (!/^[0-9a-fA-F]{64}$/.test(citedOffer)) throw refuse('crm.invalid');
+  const respondentName = trimOrNull(input.respondentName);
+  const rawEmail = trimOrNull(input.respondentEmail);
+  if (respondentName === null || rawEmail === null) throw refuse('crm.invalid');
+  const evidenceReference = trimOrNull(input.evidenceReference);
+  if (decision === PROPOSAL_ACCEPTED && evidenceReference === null) throw refuse('crm.invalid');
+  const reason = trimOrNull(input.reason);
+  const respondentEmail = mailAddress(rawEmail);
+  if (respondentName.length > 200 || rawEmail.length > 320 || (evidenceReference?.length ?? 0) > 1000 || (reason?.length ?? 0) > 1000 ||
+      !respondentEmail) throw refuse('crm.invalid');
+  if (!(await authorized(actor))) throw refuse('scope.denied');
+  await db.$transaction(async tx => {
+    if (!(await lockFirm(tx, actor.firmId))) throw refuse('gate.blocked');
+    if (!(await authorized(actor, tx))) throw refuse('scope.denied');
+    const proposal = await tx.opportunityProposal.findFirst({ where: { id: proposalId, firmId: actor.firmId } });
+    if (!proposal) throw refuse('scope.denied');
+    if (proposal.status === decision) {
+      // A repeat succeeds only when it reproduces the whole immutable response.
+      const prior = await tx.proposalResponseRecord.findFirst({ where: { firmId: actor.firmId, proposalId: proposal.id } });
+      if (!prior) throw refuse('protected-state.denied');
+      const same = prior.decision === decision && prior.offerSha256.toLowerCase() === citedOffer.toLowerCase() &&
+        prior.respondentName === respondentName && prior.respondentEmail.toLowerCase() === respondentEmail.toLowerCase() &&
+        prior.evidenceReference === evidenceReference && prior.channel === channel && prior.reason === reason;
+      if (!same) throw refuse('crm.conflict');
+      return;
+    }
+    if (proposal.status !== PROPOSAL_SENT) throw refuse('protected-state.denied');
+    if (decision === PROPOSAL_ACCEPTED && !(await isCurrentUnconditionalAcceptance(tx, actor.firmId, proposal.opportunityId))) throw refuse('gate.blocked');
+    const dispatch = await tx.commercialNotification.findFirst({ where: { firmId: actor.firmId, proposalId: proposal.id, kind: 'PROPOSAL' } });
+    if (!dispatch || !dispatch.offerSha256 || !proposal.sentOfferSha256 || dispatch.offerSha256.toLowerCase() !== proposal.sentOfferSha256.toLowerCase())
+      throw refuse('generation.stale');
+    if (proposal.sentOfferSha256.toLowerCase() !== citedOffer.toLowerCase()) throw refuse('crm.stale-offer');
+    if (respondentEmail.toLowerCase() !== dispatch.recipient.toLowerCase()) throw refuse('crm.unauthorized-respondent');
+    const basis = dispatch.recipientAuthorityBasis;
+    const routed = basis === 'CLIENT_COMMERCIAL_ROUTING';
+    if (!basis || !['CLIENT_COMMERCIAL_ROUTING', 'PROSPECT_PRIMARY_CONTACT'].includes(basis) ||
+        (routed && (!dispatch.recipientContactId || !dispatch.recipientRoutingId)) ||
+        (!routed && (dispatch.recipientContactId || dispatch.recipientRoutingId))) throw refuse('generation.stale');
+    // Only acceptance binds terms: the dispatched quotation must still be the current approved offer, unexpired, with its
+    // approvals standing, and its stored bytes must still be the dispatched offer.
+    if (decision === PROPOSAL_ACCEPTED) {
+      if (!dispatch.documentId || !dispatch.quotationVersionId) throw refuse('generation.stale');
+      const bound = await latestQuotation(tx, actor.firmId, proposal.id);
+      if (!bound || bound.id !== dispatch.quotationVersionId || bound.status !== QUOTATION_APPROVED) throw refuse('crm.revoked-approval');
+      if (bound.validUntil && bound.validUntil < new Date()) throw refuse('crm.expired-offer');
+      if (!(await requiredApprovalsStand(tx, actor.firmId, bound.id, storedRequirements(bound.requiredApprovals)))) throw refuse('crm.revoked-approval');
+      const document = await tx.commercialDocument.findFirst({
+        where: { firmId: actor.firmId, id: dispatch.documentId, quotationVersionId: dispatch.quotationVersionId, kind: 'QUOTATION' },
+      });
+      if (!document || document.bytes.length === 0 || document.sha256Hex.toLowerCase() !== dispatch.offerSha256.toLowerCase() ||
+          document.sha256Hex.toLowerCase() !== sha256Hex(document.bytes)) throw refuse('generation.stale');
+    }
+    const recordedAt = new Date();
+    const offer = citedOffer.toLowerCase();
+    await tx.proposalResponseRecord.create({
+      data: {
+        id: randomUUID(), firmId: actor.firmId, proposalId: proposal.id, commercialNotificationId: dispatch.id, decision, offerSha256: offer,
+        dispatchRecipient: dispatch.recipient, recipientContactId: dispatch.recipientContactId, recipientRoutingId: dispatch.recipientRoutingId,
+        authorityBasis: basis, respondentName, respondentEmail, evidenceReference, channel, reason, recordedByUserId: actor.userId, recordedAt,
+      },
+    });
+    await tx.opportunityProposal.update({
+      where: { id: proposal.id },
+      data: {
+        status: decision, responseAt: recordedAt, responseReason: reason, responseOfferSha256: offer, respondentName, respondentEmail,
+        responseEvidenceReference: evidenceReference, responseChannel: channel,
+      },
+    });
+    const opportunity = await tx.opportunity.findFirstOrThrow({ where: { firmId: actor.firmId, id: proposal.opportunityId } });
+    await tx.opportunity.update({ where: { id: opportunity.id }, data: { stage: decision === PROPOSAL_ACCEPTED ? 'WON' : 'LOST' } });
+    await tx.leadActivity.create({
+      data: {
+        firmId: actor.firmId, leadId: opportunity.leadId, action: decision === PROPOSAL_ACCEPTED ? 'PROPOSAL_ACCEPTED' : 'PROPOSAL_DECLINED',
+        occurredAt: recordedAt, actorUserId: actor.userId, fromState: PROPOSAL_SENT, toState: decision, opportunityId: opportunity.id,
+        serviceRoute: opportunity.serviceRoute, proposalId: proposal.id, proposalRevision: proposal.revision,
+      },
+    });
+  });
+}
+
 type DispatchPreview = {
   purpose: string; resolutionStatus: string; recipientName: string | null; recipientEmail: string | null; authorityBasis: string | null;
   resolvedAsOf: string; quotationStatus: string; quotationValidUntil: string | null; artifactStatus: string; offerSha256: string | null;
@@ -466,7 +594,9 @@ async function readProposal(actor: StaffSessionActor, proposalId: string) {
       where: { firmId: actor.firmId, opportunityId: p.opportunityId }, orderBy: { revision: 'desc' }, take: 100,
     });
     const ownerId = opportunity.ownerUserId ?? lead.ownerUserId;
-    const involved = [...new Set([ownerId, p.preparedByUserId, p.approvedByUserId].filter((id): id is string => id !== null))];
+    const response = await tx.proposalResponseRecord.findFirst({ where: { firmId: actor.firmId, proposalId: p.id } });
+    const involved = [...new Set([ownerId, p.preparedByUserId, p.approvedByUserId, response?.recordedByUserId ?? null]
+      .filter((id): id is string => id !== null))];
     // Names come only from users of the session firm, so no other firm's user is named.
     const users = await tx.user.findMany({
       where: { id: { in: involved }, OR: [{ grants: { some: { firmId: actor.firmId } } }, { memberships: { some: { firmId: actor.firmId } } }] },
@@ -482,20 +612,22 @@ async function readProposal(actor: StaffSessionActor, proposalId: string) {
       id: p.id, opportunityId: p.opportunityId, leadName: lead.legalName, serviceRoute: opportunity.serviceRoute, entityScope: opportunity.entityScope,
       stage: opportunity.stage, revision: p.revision.toString(), status: p.status, serviceProfile: p.serviceProfileId, scope: p.scope,
       exclusions: p.exclusions, deliverables: p.deliverables, dependencies: p.dependencies, fee: p.fee.toFixed(6), currency: p.currency,
-      periodStart: day(p.periodStart), periodEnd: day(p.periodEnd), responseReason: null, clientId,
+      periodStart: day(p.periodStart), periodEnd: day(p.periodEnd), responseReason: response?.reason ?? p.responseReason, clientId,
       canApprove: p.preparedByUserId !== null && p.preparedByUserId !== actor.userId && p.status === PROPOSAL_DRAFT,
       ownerName: name(ownerId, 'Not assigned'),
       authorName: p.preparedByUserId ? name(p.preparedByUserId, 'Author unavailable') : 'Not recorded (legacy proposal)',
       reviewerName: p.approvedByUserId ? name(p.approvedByUserId, 'Reviewer unavailable') : 'Not recorded',
-      approvedAt: p.approvedAt?.toISOString() ?? null, sentAt: p.sentAt?.toISOString() ?? null, responseAt: null, supersedesId: p.supersedesId,
+      approvedAt: p.approvedAt?.toISOString() ?? null, sentAt: p.sentAt?.toISOString() ?? null, responseAt: p.responseAt?.toISOString() ?? null, supersedesId: p.supersedesId,
       sentOfferSha256: p.sentOfferSha256, dispatchState: dispatch?.deliveryState ?? null, dispatchedAt: dispatch?.deliveredAt?.toISOString() ?? null,
-      dispatchRecipient: dispatch?.recipient ?? null, responseOfferSha256: null,
-      respondentName: null, respondentEmail: null, responseEvidenceReference: null,
+      dispatchRecipient: dispatch?.recipient ?? null, responseOfferSha256: response?.offerSha256 ?? p.responseOfferSha256,
+      respondentName: response?.respondentName ?? p.respondentName, respondentEmail: response?.respondentEmail ?? p.respondentEmail,
+      responseEvidenceReference: response?.evidenceReference ?? p.responseEvidenceReference,
       versions: versions.map(v => ({
         id: v.id, revision: v.revision.toString(), status: v.status, fee: v.fee.toFixed(6), currency: v.currency,
-        createdAt: v.createdAt.toISOString(), sentAt: v.sentAt?.toISOString() ?? null, responseAt: null,
+        createdAt: v.createdAt.toISOString(), sentAt: v.sentAt?.toISOString() ?? null, responseAt: v.responseAt?.toISOString() ?? null,
       })),
-      responseChannel: null, timeline: p.timeline, responseAuthorityBasis: null, responseRecordedByName: null, dispatchPreview: preview,
+      responseChannel: response?.channel ?? p.responseChannel, timeline: p.timeline, responseAuthorityBasis: response?.authorityBasis ?? null,
+      responseRecordedByName: response ? name(response.recordedByUserId, 'Recorder unavailable') : null, dispatchPreview: preview,
     };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }

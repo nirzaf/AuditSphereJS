@@ -285,6 +285,7 @@ model User {
   opportunityProposalsReviewed OpportunityProposal[]              @relation("OpportunityProposalReviewer")
   quotationVersionsAuthored    QuotationVersion[]                 @relation("QuotationVersionAuthor")
   commercialDocumentsAuthored  CommercialDocument[]               @relation("CommercialDocumentAuthor")
+  proposalResponsesRecorded    ProposalResponseRecord[]           @relation("ProposalResponseRecorder")
   quotationApprovals           QuotationApproval[]                @relation("QuotationApprovalActor")
   quotationApprovalRevocations QuotationApprovalRevocation[]      @relation("QuotationApprovalRevoker")
 
@@ -2413,6 +2414,13 @@ model OpportunityProposal {
   createdAt         DateTime  @db.Timestamptz(6)
   sentAt            DateTime? @db.Timestamptz(6)
   sentOfferSha256   String?   @db.Char(64)
+  responseAt                DateTime? @db.Timestamptz(6)
+  responseReason            String?   @db.VarChar(1000)
+  responseOfferSha256       String?   @db.Char(64)
+  respondentName            String?   @db.VarChar(200)
+  respondentEmail           String?   @db.VarChar(320)
+  responseEvidenceReference String?   @db.VarChar(1000)
+  responseChannel           String?   @db.VarChar(20)
   opportunity       Opportunity           @relation(fields: [firmId, opportunityId], references: [firmId, id], onDelete: Restrict, map: "OpportunityProposal_opportunity_fkey")
   practiceClient    Client?               @relation("OpportunityProposalClient", fields: [firmId, practiceClientId], references: [firmId, id], onDelete: Restrict, map: "OpportunityProposal_practiceClient_fkey")
   supersedes        OpportunityProposal?  @relation("OpportunityProposalSupersedes", fields: [firmId, supersedesId], references: [firmId, id], onDelete: Restrict, map: "OpportunityProposal_supersedes_fkey")
@@ -2422,6 +2430,7 @@ model OpportunityProposal {
   quotationVersions QuotationVersion[]
   documents         CommercialDocument[]
   notifications     CommercialNotification[]
+  responseRecords   ProposalResponseRecord[]
 
   @@unique([firmId, id], map: "OpportunityProposal_firmId_id_key")
   @@unique([firmId, opportunityId, revision], map: "OpportunityProposal_revision_key")
@@ -2546,7 +2555,35 @@ model CommercialNotification {
   document                CommercialDocument?  @relation(fields: [firmId, documentId], references: [firmId, id], onDelete: Restrict, map: "CommercialNotification_document_fkey")
   recipientContact        ClientContact?       @relation(fields: [firmId, practiceClientId, recipientContactId], references: [firmId, clientId, id], onDelete: Restrict, map: "CommercialNotification_recipientContact_fkey")
   recipientRouting        ClientContactRouting? @relation(fields: [recipientRoutingId], references: [id], onDelete: Restrict, map: "CommercialNotification_recipientRouting_fkey")
+  responses               ProposalResponseRecord[]
 
   @@unique([firmId, id], map: "CommercialNotification_firmId_id_key")
   @@index([firmId, deliveryState, createdAt], map: "CommercialNotification_delivery_idx")
+}
+
+/// Source ProposalResponseRecord: the immutable client response to a proposal's own dispatch, from its frozen recipient.
+model ProposalResponseRecord {
+  id                       String                 @id @db.Uuid
+  firmId                   String                 @db.Uuid
+  proposalId               String                 @db.Uuid
+  commercialNotificationId String                 @db.Uuid
+  decision                 String                 @db.VarChar(12)
+  offerSha256              String                 @db.Char(64)
+  dispatchRecipient        String                 @db.VarChar(320)
+  recipientContactId       String?                @db.Uuid
+  recipientRoutingId       String?                @db.Uuid
+  authorityBasis           String                 @db.VarChar(40)
+  respondentName           String                 @db.VarChar(200)
+  respondentEmail          String                 @db.VarChar(320)
+  evidenceReference        String?                @db.VarChar(1000)
+  channel                  String?                @db.VarChar(20)
+  reason                   String?                @db.VarChar(1000)
+  recordedByUserId         String                 @db.Uuid
+  recordedAt               DateTime               @db.Timestamptz(6)
+  proposal                 OpportunityProposal    @relation(fields: [firmId, proposalId], references: [firmId, id], onDelete: Restrict, map: "ProposalResponseRecord_proposal_fkey")
+  notification             CommercialNotification @relation(fields: [firmId, commercialNotificationId], references: [firmId, id], onDelete: Restrict, map: "ProposalResponseRecord_notification_fkey")
+  recordedBy               User                   @relation("ProposalResponseRecorder", fields: [recordedByUserId], references: [id], onDelete: Restrict, map: "ProposalResponseRecord_recordedBy_fkey")
+
+  @@unique([firmId, id], map: "ProposalResponseRecord_firmId_id_key")
+  @@unique([firmId, proposalId], map: "ProposalResponseRecord_proposal_key")
 }
