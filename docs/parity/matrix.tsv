@@ -754,15 +754,15 @@ HTTP	api/ui/practice	POST	/api/ui/practice/reminder-rules/{ruleId}/suspend	modul
 HTTP	api/ui/practice	POST	/api/ui/practice/reminder-rules/drafts	modules/practice/workflow-reminder-rules-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/practice	GET	/api/ui/practice/reminder-rules/drafts/{requestKey}/receipt	modules/practice/workflow-reminder-rules-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/practice	GET	/api/ui/practice/resources		No literal handler found	Unverified
-HTTP	api/ui/practice	POST	/api/ui/practice/resources/allocations		No literal handler found	Unverified
-HTTP	api/ui/practice	POST	/api/ui/practice/resources/availability		No literal handler found	Unverified
-HTTP	api/ui/practice	POST	/api/ui/practice/resources/certifications		No literal handler found	Unverified
-HTTP	api/ui/practice	GET	/api/ui/practice/resources/certifications/{certificationId}/review		No literal handler found	Unverified
-HTTP	api/ui/practice	POST	/api/ui/practice/resources/certifications/reviews		No literal handler found	Unverified
-HTTP	api/ui/practice	POST	/api/ui/practice/resources/commands		No literal handler found	Unverified
-HTTP	api/ui/practice	POST	/api/ui/practice/resources/preview		No literal handler found	Unverified
-HTTP	api/ui/practice	POST	/api/ui/practice/resources/profiles		No literal handler found	Unverified
-HTTP	api/ui/practice	GET	/api/ui/practice/resources/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/resources/allocations	modules/practice/resource-planning-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/resources/availability	modules/practice/resource-planning-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/resources/certifications	modules/practice/resource-planning-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/practice	GET	/api/ui/practice/resources/certifications/{certificationId}/review	modules/practice/resource-planning-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/resources/certifications/reviews	modules/practice/resource-planning-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/resources/commands	modules/practice/resource-planning-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/resources/preview	modules/practice/resource-planning-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/resources/profiles	modules/practice/resource-planning-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/practice	GET	/api/ui/practice/resources/receipts/{requestId}	modules/practice/resource-planning-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/practice	GET	/api/ui/practice/time		No literal handler found	Unverified
 HTTP	api/ui/practice	POST	/api/ui/practice/time/entries		No literal handler found	Unverified
 HTTP	api/ui/practice	POST	/api/ui/practice/time/entries/{id}/approve		No literal handler found	Unverified

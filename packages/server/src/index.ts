@@ -141,6 +141,17 @@ export {
 export type { WorkflowTemplateDraftRequest, WorkflowTemplateStepRequest } from './modules/practice/workflow-templates.js';
 export { workflowTemplateArchiveInput, workflowTemplateDecisionInput, workflowTemplateDraftInput } from './modules/practice/workflow-templates-input.js';
 export { WorkflowReminderRulesUiController } from './modules/practice/workflow-reminder-rules-ui-controller.js';
+export { ResourcePlanningUiController } from './modules/practice/resource-planning-ui-controller.js';
+export {
+  addStaffAvailability, addStaffCertification, buildWeekCells, normalizeSkills, resourceGrid, resourcePlanningWorkspace, saveStaffProfile,
+  setStaffAllocation, utilizationPercent,
+} from './modules/practice/resource-planning.js';
+export {
+  canonicalPlanningFields, emptyFields, executePlanningCommand, lookupPlanningReceipt, planningRequestHash, previewPlanningCommand,
+} from './modules/practice/resource-planning-commands.js';
+export {
+  certificationRequestDigest, certificationReview, certificationSourceDigest, reviewCertification, roundTripUtc,
+} from './modules/practice/resource-certification-reviews.js';
 export {
   dotnetUtcInstant, listWorkflowReminderRules, normalizeReminderRule, publishWorkflowReminderRule, resumeWorkflowReminderRule,
   reviewWorkflowReminderRule, saveWorkflowReminderRuleDraft, suspendWorkflowReminderRule, workflowReminderRuleDigest,

@@ -187,6 +187,7 @@ jobs:
             tests/staff-access.integration.ts
             tests/tb-supersession.integration.ts
             apps/api/tests/workflow-reminder-rules-ui.integration.ts
+            apps/api/tests/resource-planning-ui.integration.ts
             apps/api/tests/workflow-templates-ui.integration.ts
           id: 6
         - files: |

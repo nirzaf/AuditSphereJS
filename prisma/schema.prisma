@@ -4302,3 +4302,107 @@ model WorkflowReminderRuleDecision {
 
   @@index([firmId, ruleId, occurredAt, id])
 }
+
+/// Practice resource planning (source ResourcePlanning, docs/parity D-P30). Planning data only; grants no role.
+model StaffProfile {
+  id                       String   @id @db.Uuid
+  firmId                   String   @db.Uuid
+  userId                   String   @db.Uuid
+  department               String   @db.VarChar(100)
+  skills                   String
+  weeklyCapacityMinutes    Int
+  targetUtilizationPercent Decimal  @db.Decimal(5, 2)
+  updatedAt                DateTime @db.Timestamptz(6)
+  updatedByUserId          String   @db.Uuid
+
+  @@unique([firmId, userId])
+}
+
+/// Retained once recorded; reviews bind to its exact snapshot.
+model StaffCertification {
+  id               String    @id @db.Uuid
+  firmId           String    @db.Uuid
+  userId           String    @db.Uuid
+  name             String    @db.VarChar(100)
+  issuer           String?   @db.VarChar(200)
+  expiresOn        DateTime? @db.Date
+  recordedAt       DateTime  @db.Timestamptz(6)
+  recordedByUserId String    @db.Uuid
+
+  @@unique([firmId, id])
+  @@index([firmId, userId])
+}
+
+/// Append-only independent administrative decision on an exact certification source.
+model StaffCertificationReview {
+  id                     String    @id @db.Uuid
+  firmId                 String    @db.Uuid
+  certificationId        String    @db.Uuid
+  revision               BigInt
+  requestId              String    @db.Uuid
+  requestDigest          String    @db.VarChar(64)
+  subjectUserId          String    @db.Uuid
+  sourceName             String    @db.VarChar(100)
+  sourceIssuer           String?   @db.VarChar(200)
+  sourceExpiresOn        DateTime? @db.Date
+  sourceRecordedAt       DateTime  @db.Timestamptz(6)
+  sourceRecordedByUserId String    @db.Uuid
+  sourceDigest           String    @db.VarChar(64)
+  decision               String    @db.VarChar(16)
+  reviewedByUserId       String    @db.Uuid
+  reviewedAt             DateTime  @db.Timestamptz(6)
+  evidenceReference      String    @db.VarChar(1000)
+  reason                 String    @db.VarChar(4000)
+
+  @@unique([firmId, certificationId, revision])
+  @@unique([firmId, requestId])
+}
+
+model StaffAvailability {
+  id               String   @id @db.Uuid
+  firmId           String   @db.Uuid
+  userId           String   @db.Uuid
+  startDate        DateTime @db.Date
+  endDate          DateTime @db.Date
+  kind             String   @db.VarChar(20)
+  minutesPerDay    Int
+  recordedAt       DateTime @db.Timestamptz(6)
+  recordedByUserId String   @db.Uuid
+
+  @@index([firmId, userId, startDate])
+}
+
+model StaffAllocation {
+  id              String   @id @db.Uuid
+  firmId          String   @db.Uuid
+  clientId        String   @db.Uuid
+  engagementId    String   @db.Uuid
+  userId          String   @db.Uuid
+  weekStart       DateTime @db.Date
+  phase           String   @db.VarChar(30)
+  riskArea        String   @db.VarChar(100)
+  plannedMinutes  Int
+  updatedAt       DateTime @db.Timestamptz(6)
+  updatedByUserId String   @db.Uuid
+
+  @@unique([firmId, engagementId, userId, weekStart, phase, riskArea], map: "StaffAllocation_slot_key")
+  @@index([firmId, weekStart])
+}
+
+/// Append-only proof of a reviewed planning command.
+model ResourcePlanningReceipt {
+  id              String   @id @db.Uuid
+  firmId          String   @db.Uuid
+  actorId         String   @db.Uuid
+  actorGeneration String   @db.VarChar(32)
+  targetUserId    String   @db.Uuid
+  requestId       String   @db.Uuid
+  kind            String   @db.VarChar(20)
+  requestHash     String   @db.VarChar(64)
+  reviewBasis     String   @db.VarChar(64)
+  previewJson     String
+  resourceId      String?  @db.Uuid
+  createdAt       DateTime @db.Timestamptz(6)
+
+  @@unique([firmId, actorId, requestId])
+}
