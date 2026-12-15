@@ -9,6 +9,7 @@ import { resolveClientRepository } from './platform/repository.js';
 import { sweepUnreferencedUploads } from './modules/fieldwork/uploads.js';
 import { sweepPracticeExpenseReceiptUploads } from './modules/practice/expense-receipts.js';
 import { sweepUnfinishedDocumentTemplateAssetUploads } from './platform/document-templates.js';
+import { validatePendingPeriods } from './modules/fieldwork/period-validation.js';
 import { createTrialBalanceImportProcessor } from './modules/fieldwork/import-worker.js';
 import { dispatchPendingOutbox } from './platform/outbox.js';
 import { createScheduledDeadlineProcessor, enqueueDueDeadlines } from './platform/scheduler.js';
@@ -210,6 +211,14 @@ export async function runWorker() {
   const notificationTimer = setInterval(() => { void dispatchNotificationsOnce(); }, 2_000);
   void dispatchNotificationsOnce();
 
+  // Discover the sealed period sources retained in PostgreSQL. Only one local scan at a time.
+  let validationInFlight: Promise<void> | undefined;
+  const validateOnce = () => validationInFlight ??= validatePendingPeriods().then(() => undefined)
+    .catch(() => { console.error('Period validation failed. Queued sources remain available.'); })
+    .finally(() => { validationInFlight = undefined; });
+  const validationTimer = setInterval(() => { void validateOnce(); }, 5000);
+  void validateOnce();
+
   // Automatic fee invoice drafts (docs/parity D-P16), off by default: queue eligible milestones, then draft queued ones.
   const feePolicy = feeInvoiceAutomationPolicy();
   const feeDiscovery = feeInvoiceDiscovery();
@@ -254,9 +263,10 @@ export async function runWorker() {
     clearInterval(queueMetricsTimer);
     clearInterval(deadlineTimer);
     clearInterval(sweepTimer);
+    clearInterval(validationTimer);
     clearInterval(notificationTimer);
     if (feeDraftTimer) clearInterval(feeDraftTimer);
-    await Promise.allSettled([relayInFlight, sweepInFlight, notificationInFlight, deadlineScanInFlight, feeDraftInFlight].filter((job): job is Promise<void> => !!job));
+    await Promise.allSettled([relayInFlight, validationInFlight, sweepInFlight, notificationInFlight, deadlineScanInFlight, feeDraftInFlight].filter((job): job is Promise<void> => !!job));
     // close() stops new claims and waits for the current import to reach its transaction boundary.
     await Promise.all([worker.close(), deadlineWorker.close()]);
     await Promise.all([queue.close(), deadlineQueue.close()]);

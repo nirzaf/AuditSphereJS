@@ -48,12 +48,15 @@ const UI_FIRM_JOURNAL_UPLOAD_ROUTE = /^\/api\/ui\/finance\/journals$/;
 const UI_QUESTION_UPLOAD_ROUTE =
   /^\/api\/ui\/clients\/(?:[0-9a-f-]{36}|:id)\/acceptance\/answers\/(?:(?:CE|RV)-[0-9]{3}|:code)\/evidence$/i;
 
+const UI_TB_UPLOAD_ROUTE =
+  /^\/api\/ui\/engagements\/(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|:id)\/tb-intake\/(?:preview|import|reconcile)$/i;
+
 function isAuthorizedMultipartRoute(method: string, url: string, value: string | undefined): boolean {
   const verb = method.toUpperCase();
   return ((verb === 'PUT'
     && (/^\/api\/v1\/documents\/uploads\/[0-9a-f-]{36}\/content(?:\?.*)?$/i.test(url)
       || /^\/api\/v1\/engagements\/[0-9a-f-]{36}\/practice\/expenses\/[0-9a-f-]{36}\/receipts(?:\?.*)?$/i.test(url)))
-    || (verb === 'POST' && (UI_PNG_UPLOAD_ROUTE.test(url) || UI_FIRM_JOURNAL_UPLOAD_ROUTE.test(url) || ((UI_SIGNED_LETTER_UPLOAD_ROUTE.test(url) || UI_QUESTION_UPLOAD_ROUTE.test(url)) && !url.includes(':')))))
+    || (verb === 'POST' && (UI_PNG_UPLOAD_ROUTE.test(url) || UI_FIRM_JOURNAL_UPLOAD_ROUTE.test(url) || ((UI_SIGNED_LETTER_UPLOAD_ROUTE.test(url) || UI_QUESTION_UPLOAD_ROUTE.test(url) || UI_TB_UPLOAD_ROUTE.test(url)) && !url.includes(':')))))
     && /^multipart\/form-data\s*;\s*boundary=(?:"[^"]{1,200}"|[^;\s]{1,200})(?:\s*;.*)?$/i.test(value ?? '');
 }
 
@@ -80,7 +83,7 @@ export function rateLimitPolicyFor(method: string, routeUrl: string): RequestRat
   if (verb === 'POST' && /\/portal\/auth\/(?:login|logout|first-password|invitations\/redeem|password-reset(?:\/complete)?)$/.test(path)) {
     return requestRateLimitPolicies.credentials;
   }
-  if (['POST', 'PUT', 'PATCH'].includes(verb) && (/\/(?:imports|uploads)(?:\/|$)|\/upload(?:-completion|s?)(?:\/|$)/.test(path) || UI_PNG_UPLOAD_ROUTE.test(path) || UI_FIRM_JOURNAL_UPLOAD_ROUTE.test(path) || UI_SIGNED_LETTER_UPLOAD_ROUTE.test(path) || UI_QUESTION_UPLOAD_ROUTE.test(path))) {
+  if (['POST', 'PUT', 'PATCH'].includes(verb) && (/\/(?:imports|uploads)(?:\/|$)|\/upload(?:-completion|s?)(?:\/|$)/.test(path) || UI_PNG_UPLOAD_ROUTE.test(path) || UI_FIRM_JOURNAL_UPLOAD_ROUTE.test(path) || UI_SIGNED_LETTER_UPLOAD_ROUTE.test(path) || UI_QUESTION_UPLOAD_ROUTE.test(path) || UI_TB_UPLOAD_ROUTE.test(path))) {
     return requestRateLimitPolicies.uploads;
   }
   if (verb === 'GET' && /\/(?:rows|suggestions|summary|adjusted-balances|audit-chain|audit-events)$/.test(path)) {

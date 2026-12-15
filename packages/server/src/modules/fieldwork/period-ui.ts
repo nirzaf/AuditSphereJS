@@ -1,0 +1,179 @@
+import { randomUUID } from 'node:crypto';
+import { Prisma, type ClientReportingPeriod } from '../../generated/prisma/client.js';
+import { db } from '../../platform/db.js';
+import { UiError } from '../../platform/ui-errors.js';
+import type { StaffSessionActor } from '../../platform/staff-session.js';
+import { clientAcceptanceAuthority, readableUiScope, uiDate } from '../../platform/ui-scope.js';
+import { parsePeriodUpload } from './period-parser.js';
+import { DIGEST_VERSION, IntakeRefusal } from './period-intake.js';
+import { reviewIntake } from './period-review.js';
+
+type Tx = Prisma.TransactionClient;
+type File = Awaited<ReturnType<typeof parsePeriodUpload>>;
+type Scope = { engagementId: string; firmId: string; clientId: string };
+export type IntakeForm = { filename: string; bytes: Buffer; reviewed?: string; revision?: string; fileSha256?: string };
+export const VALIDATE_PERIOD = 'ValidateTrialBalance.v1';
+const denied = () => new UiError(403, 'scope.denied', 'Access denied.');
+const stale = () => new UiError(409, 'revision.stale', 'Upload or reporting-period inputs changed. Preview and review the exact current file again.');
+const invalid = () => new UiError(400, 'request.invalid');
+const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+const reject = (message: string) => new UiError(400, 'import.rejected', message);
+const conflict = () => new UiError(400, 'import.duplicate', 'Equivalent content is already retained. Reconcile the existing source.');
+function date(raw: unknown) {
+  if (typeof raw !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(raw) || raw.startsWith('0000')) throw invalid();
+  const value = new Date(raw + 'T00:00:00Z');
+  if (Number.isNaN(value.getTime()) || uiDate(value) !== raw) throw invalid();
+  return value;
+}
+async function requireClientWrite(tx: Tx, actor: StaffSessionActor, clientId: string) {
+  const at = new Date();
+  if (!await clientAcceptanceAuthority(actor, 'FIELDWORK_WRITE', clientId, at, tx)
+      || !await readableUiScope(actor, 'FIELDWORK_WRITE', at, clientId, tx)) throw denied();
+}
+
+/** Client reporting periods and firm ledger periods have independent identities and authority. */
+export async function createReportingPeriod(actor: StaffSessionActor, clientId: string, body: unknown) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw invalid();
+  const input = body as Record<string, unknown>;
+  const text = (key: string) => typeof input[key] === 'string' ? input[key].trim() : '';
+  const code = text('code'), basis = text('basis'), currency = text('currency').toUpperCase();
+  const startDate = date(input['start']), endDate = date(input['end']);
+  const prior = input['priorPeriodId'] ?? null;
+  if (input['reviewed'] !== true || !code || code.length > 50 || !basis || basis.length > 50 ||
+      (code + basis).includes('\0') || typeof input['currency'] !== 'string' || input['currency'].length !== 3 ||
+      (prior !== null && (typeof prior !== 'string' || !uuid.test(prior)))) throw invalid();
+  if (startDate > endDate || !/^[A-Z]{3}$/.test(currency)) throw new UiError(400, 'mapping.invalid');
+  const { firmId, userId } = actor;
+  await requireClientWrite(db, actor, clientId);
+  return db.$transaction(async tx => {
+    const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Client" WHERE id = ${clientId}::uuid AND "firmId" = ${firmId}::uuid FOR UPDATE`;
+    if (!locked.length) throw denied();
+    await requireClientWrite(tx, actor, clientId);
+    if (prior && !(await tx.clientReportingPeriod.count({ where: { id: prior, firmId, clientId } }))) throw denied();
+    const existing = await tx.clientReportingPeriod.findFirst({ where: { firmId, clientId, periodCode: code, basis } });
+    if (existing) throw new UiError(400, 'idempotency.conflict');
+    return tx.clientReportingPeriod.create({ data: { firmId, clientId, periodCode: code, basis, startDate, endDate,
+      currency, priorPeriodId: prior, createdByUserId: userId, createdAt: new Date() }, select: { id: true } });
+  });
+}
+
+async function authorized(tx: Tx, actor: StaffSessionActor, id: string, writing: boolean): Promise<Scope> {
+  const membership = await tx.membership.findFirst({
+    where: { userId: actor.userId, engagementId: id, firmId: actor.firmId }, select: { clientId: true },
+  });
+  if (!membership) throw denied();
+  const scope = await readableUiScope(actor, writing ? 'FIELDWORK_WRITE' : 'ENGAGEMENT_READ', new Date(), membership.clientId, tx);
+  const engagement = scope?.engagements.find(e => e.id === id);
+  if (!engagement) throw denied();
+  if (writing && engagement.state !== 'FIELDWORK_EXECUTION')
+    throw new UiError(400, 'gate.blocked', 'The engagement is not open for trial-balance import.');
+  return { firmId: actor.firmId, clientId: membership.clientId, engagementId: id };
+}
+
+export async function periodWorkspace(actor: StaffSessionActor, engagementId: string) {
+  const scope = await authorized(db, actor, engagementId, false);
+  const rows = await db.periodDataset.findMany({ where: { ...scope, importState: 'SEALED' },
+    select: { id: true, currency: true, importedAt: true, period: { select: { periodCode: true } } },
+    orderBy: [{ importedAt: 'desc' }, { id: 'desc' }], take: 50 });
+  await authorized(db, actor, engagementId, false);
+  return { engagementId, clientId: scope.clientId, datasets: rows.map(row => ({
+    id: row.id, currency: row.currency, importedAt: row.importedAt.toISOString(), periodCode: row.period.periodCode,
+  })) };
+}
+
+async function assessment(tx: Tx, actor: StaffSessionActor, scope: Scope, file: File) {
+  const { firmId, clientId } = scope;
+  // Treat %, _ and backslash literally. Case-insensitive Prisma comparisons use ILIKE patterns.
+  const codes = file.periods.map(p => p.periodCode);
+  if (!codes.length) throw reject('The upload has no reporting periods.');
+  const periods = await tx.$queryRaw<ClientReportingPeriod[]>`
+    SELECT * FROM "ClientReportingPeriod"
+    WHERE "firmId" = ${firmId}::uuid AND "clientId" = ${clientId}::uuid
+      AND upper("periodCode") IN (${Prisma.join(codes)})
+    LIMIT 25`;
+  if (periods.length > 24) throw reject('Reporting period codes must be unique for the client.');
+  const sources = await tx.periodDataset.findMany({
+    where: { ...scope, periodId: { in: periods.map(p => p.id) },
+      rawFileSha256Hex: { in: file.periods.flatMap(p => p.parsed ? [p.parsed.rawFileSha256Hex] : []) } },
+    select: { id: true, periodId: true, rawFileSha256Hex: true, importState: true, operationId: true,
+      operation: { select: { state: true, result: true } } },
+  });
+  return reviewIntake({ ...scope, userId: actor.userId, generation: actor.generation }, file,
+    periods.map(p => ({ ...p, startDate: uiDate(p.startDate), endDate: uiDate(p.endDate) })),
+    sources.map(s => {
+      const result = s.operation.result;
+      const status = result && typeof result === 'object' && !Array.isArray(result) ? result['validationStatus'] : null;
+      return { ...scope, periodId: s.periodId, rawFileSha256Hex: s.rawFileSha256Hex, datasetId: s.id, importState: s.importState,
+        validationStatus: status === 'Accepted' || status === 'Rejected' ? status : 'Pending',
+        operationId: s.operationId, operationState: s.operation.state };
+    }));
+}
+
+async function importPeriod(actor: StaffSessionActor, scope: Scope, file: File, index: number, expectedRevision: string) {
+  const { engagementId, clientId, firmId } = scope;
+  const parsed = file.periods[index]?.parsed;
+  if (!parsed) throw reject('Every period must pass preview before any new period is imported.');
+  await db.$transaction(async tx => {
+    const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Engagement" WHERE id = ${engagementId}::uuid
+      AND "firmId" = ${firmId}::uuid AND "clientId" = ${clientId}::uuid FOR UPDATE`;
+    if (!locked.length) throw denied();
+    await authorized(tx, actor, engagementId, true);
+    // Fence create/close races before rebuilding assent. No source rows are published outside this transaction.
+    await tx.$queryRaw`SELECT id FROM "Client" WHERE id = ${clientId}::uuid AND "firmId" = ${firmId}::uuid FOR SHARE`;
+
+    const current = await assessment(tx, actor, scope, file);
+    const period = current.periods[index];
+    if (!current.canImport || current.revision !== expectedRevision || !period?.periodId || !period.periodRevision) throw stale();
+    if (period.datasetId) {
+      if (period.importState !== 'SEALED') throw new UiError(400, 'gate.blocked', 'An existing source is not sealed.');
+      return;
+    }
+    const duplicate = await tx.periodDataset.findFirst({ where: { ...scope, OR: [
+      { rawFileSha256Hex: parsed.rawFileSha256Hex },
+      { normalizedDatasetDigest: parsed.normalizedDatasetDigest, digestVersion: DIGEST_VERSION },
+    ] }, select: { id: true } });
+    if (duplicate) throw conflict();
+    const id = randomUUID(), operationId = randomUUID();
+    await tx.backgroundOperation.create({ data: { ...scope, id: operationId, type: VALIDATE_PERIOD } });
+    await tx.periodDataset.create({ data: {
+      ...scope, id, operationId, periodId: period.periodId, periodRevision: period.periodRevision, reviewRevision: expectedRevision,
+      importProfileVersion: parsed.importProfileVersion, sourceLayout: parsed.layout, digestVersion: DIGEST_VERSION,
+      sourceFileSha256: file.fileSha256, rawFileSha256Hex: parsed.rawFileSha256Hex, normalizedDatasetDigest: parsed.normalizedDatasetDigest,
+      canonicalCsv: parsed.canonicalCsv, formulaEvidence: file.formulas.filter(f => f.periodCode === period.periodCode), rowCount: parsed.rows.length, currency: parsed.currency,
+      importedAt: new Date(), importedByUserId: actor.userId,
+    }, select: { id: true } });
+    for (let i = 0; i < parsed.rows.length; i += 1000) {
+      await tx.periodDatasetRow.createMany({ data: parsed.rows.slice(i, i + 1000).map((row, offset) => ({
+        ...row, datasetId: id, sourceLine: i + offset + 2,
+      })) });
+    }
+    await authorized(tx, actor, engagementId, true);
+    await tx.periodDataset.update({ where: { id }, data: { importState: 'SEALED' }, select: { id: true } });
+    await tx.auditEvent.create({ data: { engagementId, actorId: actor.userId, action: 'PERIOD_DATASET_SEALED',
+      resourceType: 'PeriodDataset', resourceId: id, resourceVersion: 1,
+      payload: { clientId, operationId, periodId: period.periodId, reviewRevision: expectedRevision,
+        fileSha256: file.fileSha256, rawFileSha256Hex: parsed.rawFileSha256Hex, rowCount: parsed.rows.length } } });
+  }, { timeout: 60000 });
+}
+
+export async function periodUpload(actor: StaffSessionActor, id: string, write: boolean, read: () => Promise<IntakeForm>) {
+  const scope = await authorized(db, actor, id, write);
+  const input = await read();
+  try {
+    const file = await parsePeriodUpload(input.filename, input.bytes);
+    const observe = () => db.$transaction(tx => assessment(tx, actor, scope, file),
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+    const view = await observe();
+    if (write) {
+      if (input.reviewed !== 'true' || input.revision !== view.revision || input.fileSha256 !== view.fileSha256) throw stale();
+      if (!view.canImport) throw reject('Every period must pass preview before any new period is imported.');
+      for (let i = 0; i < view.periods.length; i++) await importPeriod(actor, scope, file, i, view.revision);
+    }
+    const value = write ? await observe() : view;
+    await authorized(db, actor, id, write);
+    return { value };
+  } catch (error) {
+    if (error instanceof IntakeRefusal) throw reject(error.message);
+    throw error;
+  }
+}

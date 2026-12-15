@@ -1,0 +1,91 @@
+import { Body, Controller, Get, HttpCode, Param, Post, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
+import { ApiExcludeController } from '@nestjs/swagger';
+import type { StaffSessionActor } from '../../platform/staff-session.js';
+import { StaffSessionGuard, staffStillSignedIn } from '../../platform/staff-session-controller.js';
+import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
+import { createReportingPeriod, periodUpload, periodWorkspace, type IntakeForm } from './period-ui.js';
+
+type Request = { headers: Record<string, string | string[] | undefined>; staffActor: StaffSessionActor };
+type Reply = { header(name: string, value: string): Reply };
+type Upload = Request & {
+  isMultipart(): boolean;
+  parts(options: { limits: Record<string, number> }): AsyncIterable<
+    { type: 'field'; fieldname: string; value: unknown; valueTruncated?: boolean } |
+    { type: 'file'; fieldname: string; filename: string; file: { truncated: boolean }; toBuffer(): Promise<Buffer> }
+  >;
+};
+// The source transport ceiling is 25 MiB. Workbook and CSV parsers apply their smaller decimal byte limits.
+const transportLimit = 25 * 1024 * 1024;
+const invalid = () => new UiError(400, 'request.invalid', 'Choose an Excel or CSV file up to 25 MB.');
+function guid(value: string) {
+  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value)) throw new UiError(404, 'not.found');
+  return value.toLowerCase();
+}
+
+async function readUpload(request: Upload, writing: boolean): Promise<IntakeForm> {
+  if (!request.isMultipart()) throw invalid();
+  const fields = new Map<string, string>();
+  let file: { filename: string; bytes: Buffer } | undefined;
+  try {
+    for await (const part of request.parts({ limits: { files: 1, fields: writing ? 3 : 0, parts: writing ? 5 : 2, fileSize: transportLimit + 1, fieldSize: 128 } })) {
+      if (part.type === 'file') {
+        const bytes = await part.toBuffer();
+        if (part.file.truncated || bytes.length > transportLimit) throw new UiError(413, 'request.too-large');
+        if (file || part.fieldname !== 'file' || !bytes.length || !part.filename || part.filename.length > 255) throw invalid();
+        file = { filename: part.filename, bytes };
+      } else {
+        if (!writing || !['reviewed', 'revision', 'fileSha256'].includes(part.fieldname) || fields.has(part.fieldname) ||
+            part.valueTruncated || typeof part.value !== 'string') throw invalid();
+        fields.set(part.fieldname, part.value);
+      }
+    }
+  } catch (error) {
+    if (error instanceof UiError) throw error;
+    if (error instanceof Error && 'statusCode' in error && error.statusCode === 413) throw new UiError(413, 'request.too-large');
+    throw invalid();
+  }
+  if (!file) throw invalid();
+  return { ...file, reviewed: fields.get('reviewed') ?? '', revision: fields.get('revision') ?? '', fileSha256: fields.get('fileSha256') ?? '' };
+}
+
+@ApiExcludeController()
+@UseFilters(UiErrorFilter)
+@UseGuards(StaffSessionGuard)
+@Controller('api/ui')
+export class PeriodIntakeController {
+  private async respond<T>(request: Request, reply: Reply, operation: () => Promise<T>) {
+    reply.header('cache-control', 'no-store');
+    const result = await operation();
+    await staffStillSignedIn(request, request.staffActor);
+    return result;
+  }
+
+  @Post('accounting/clients/:id/periods')
+  @HttpCode(200)
+  create(@Req() request: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => createReportingPeriod(request.staffActor, guid(id), body));
+  }
+
+  @Get('engagements/:id/tb-intake')
+  workspace(@Req() request: Request, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => periodWorkspace(request.staffActor, guid(id)));
+  }
+
+  @Post('engagements/:id/tb-intake/preview')
+  @HttpCode(200)
+  preview(@Req() request: Upload, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => periodUpload(request.staffActor, guid(id), false, () => readUpload(request, false)));
+  }
+
+  @Post('engagements/:id/tb-intake/import')
+  @HttpCode(200)
+  import(@Req() request: Upload, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => periodUpload(request.staffActor, guid(id), true, () => readUpload(request, true)));
+  }
+
+  @Post('engagements/:id/tb-intake/reconcile')
+  @HttpCode(200)
+  reconcile(@Req() request: Upload, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => periodUpload(request.staffActor, guid(id), false, () => readUpload(request, false)));
+  }
+}

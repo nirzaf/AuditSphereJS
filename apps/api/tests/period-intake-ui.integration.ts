@@ -1,0 +1,171 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { execFileSync, spawn } from 'node:child_process';
+import { Module } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
+
+const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
+
+test('C09 accepts only reviewed current periods and reconciles durable exact sources', { timeout: process.platform === 'win32' ? 420_000 : 180_000 }, async () => {
+  const container = await new PostgreSqlContainer('postgres:18.6')
+    .withStartupTimeout(process.platform === 'win32' ? 240_000 : 120_000)
+    .withDatabase('auditsphere_intake').withUsername('test_owner')
+    .withPassword(randomBytes(24).toString('hex')).start();
+  let app: NestFastifyApplication | undefined;
+  let disconnect: (() => Promise<void>) | undefined;
+  try {
+    const uri = container.getConnectionUri();
+    const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri,
+      DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'intake-fixture', AUTH_PROVIDER: 'development' };
+    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
+    Object.assign(process.env, env);
+    const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, PeriodIntakeController,
+      validatePendingPeriods } = await import('@auditsphere/server');
+    disconnect = () => db.$disconnect();
+    const firmId = randomUUID(), clientId = randomUUID(), engagementId = randomUUID(), other = randomUUID();
+    await db.firm.create({ data: { id: firmId, name: 'Intake fixture' } });
+    await db.client.create({ data: { id: clientId, firmId, name: 'Export fixture' } });
+    await db.engagement.create({ data: { id: engagementId, firmId, clientId, name: 'Audit', state: 'FIELDWORK_EXECUTION' } });
+    await db.engagement.create({ data: { id: other, firmId, clientId, name: 'Separate file', state: 'FIELDWORK_EXECUTION' } });
+    await db.user.create({ data: { id: fixtureUser, email: 'preparer@example.test', role: 'PREPARER' } });
+    const assignment = { firmId, clientId, userId: fixtureUser };
+    await db.membership.create({ data: { ...assignment, engagementId, role: 'PREPARER' } });
+    const grant = { ...assignment, grantedBy: fixtureUser, reason: 'Reporting periods' };
+    await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ENGAGEMENT_READ' } });
+    await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'FIELDWORK_WRITE' } });
+    class ModuleUnderTest {}
+    Module({ controllers: [StaffSessionController, StaffSignInController, PeriodIntakeController], providers: [StaffSessionGuard] })(ModuleUnderTest);
+    const listen = async () => {
+      const application = await NestFactory.create<NestFastifyApplication>(ModuleUnderTest, createFastifyAdapter(), { logger: false });
+      await configureHttpSecurity(application, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
+      await application.listen(0, '127.0.0.1');
+      const address = application.getHttpServer().address();
+      assert.ok(address && typeof address === 'object');
+      const origin = `http://127.0.0.1:${address.port}`;
+      return { application, origin };
+    };
+    const server = await listen();
+    app = server.application;
+    const { origin } = server;
+    const signIn = await fetch(origin + '/auth/sign-in', { redirect: 'manual' });
+    const jar = new Map(signIn.headers.getSetCookie().map(line => line.split(';')[0].split('=') as [string, string]));
+    const cookie = `auditsphere_session=${jar.get('auditsphere_session')}; XSRF-TOKEN=${jar.get('XSRF-TOKEN')}`;
+    const xsrf = { cookie, 'x-xsrf-token': jar.get('XSRF-TOKEN')! };
+    const workspace = (id = engagementId) => `${origin}/api/ui/engagements/${id}/tb-intake`;
+    const get = (id = engagementId) => fetch(workspace(id), { headers: { cookie } });
+    const create = (code: string, extra = {}) => fetch(`${origin}/api/ui/accounting/clients/${clientId}/periods`, {
+      method: 'POST', headers: { ...xsrf, 'content-type': 'application/json' },
+      body: JSON.stringify({ code, start: code + '-01-01', end: code + '-12-31', basis: 'Accrual', currency: 'qar', reviewed: true, ...extra }),
+    });
+    const ok = async (response: Response) => {
+      assert.equal(response.status, 200, await response.clone().text());
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      return response.json();
+    };
+    const header = 'PeriodCode,Entity,AccountCode,AccountName,NetClosingBalance,Currency,MappingCode';
+    const group = (year: string, amount: string) => [`${year},HQ,001,Cash,${amount},QAR,`, `${year},HQ,002,Capital,-${amount},QAR,`];
+    const csv = [header, ...group('2025', '9999999999999.999999'), ...group('2026', '0.000001')].join('\n');
+    const upload = (action: string, file = csv, review?: { revision: string; fileSha256: string }, secure = true, id = engagementId) => {
+      const form = new FormData();
+      form.set('file', new Blob([file], { type: 'text/csv' }), 'Export.csv');
+      if (review) {
+        form.set('reviewed', 'true');
+        form.set('revision', review.revision);
+        form.set('fileSha256', review.fileSha256);
+      }
+      return fetch(workspace(id) + '/' + action, { method: 'POST', headers: secure ? xsrf : { cookie }, body: form });
+    };
+    assert.equal((await create('2025')).status, 403);
+    assert.equal((await get(other)).status, 403);
+    assert.equal((await upload('preview', csv, undefined, false)).status, 403);
+    assert.equal((await upload('preview', csv, undefined, true, other)).status, 403);
+    const wide = await db.roleGrant.create({ data: { ...grant, capability: 'FIELDWORK_WRITE' } });
+    assert.equal((await create('2025', { reviewed: false })).status, 400);
+    assert.equal((await create('2025', { start: '2025-02-29' })).status, 400);
+    assert.equal((await create('2025', { priorPeriodId: randomUUID() })).status, 403);
+    const first = await ok(await create('2025'));
+    assert.equal((await create('2025')).status, 400);
+    const missing = (await ok(await upload('preview'))).value;
+    assert.equal(missing.canImport, false);
+    assert.equal((await upload('import', csv, missing)).status, 400);
+    assert.equal(await db.periodDataset.count(), 0);
+    await ok(await create('2026', { priorPeriodId: first.id }));
+    assert.equal((await upload('import', csv, missing)).status, 409);
+    const review = (await ok(await upload('preview'))).value;
+    assert.equal(review.canImport, true);
+    assert.equal((await upload('import', csv + '\n2026,HQ,003,Bank,0,QAR,', review)).status, 409);
+    assert.equal((await ok(await upload('reconcile'))).value.periods[0].datasetId, null);
+    assert.equal(await db.periodDataset.count(), 0);
+    const [a, b] = await Promise.all([upload('import', csv, review).then(ok), upload('import', csv, review).then(ok)]);
+    assert.deepEqual(a, b);
+    assert.equal(a.value.revision, review.revision);
+    assert.equal(a.value.periods[0].importState, 'SEALED');
+    assert.equal(await db.periodDatasetRow.count(), 4);
+    const sourceId = a.value.periods[0].datasetId;
+    const row = await db.periodDatasetRow.findFirstOrThrow({ where: { datasetId: sourceId, sourceLine: 2 } });
+    assert.equal(row.amount.toFixed(6), '9999999999999.999999');
+    await assert.rejects(db.periodDatasetRow.update({ where: { id: row.id }, data: { amount: '0' } }));
+    await assert.rejects(db.periodDatasetRow.create({ data: { ...row, id: randomUUID(), accountCode: '3', sourceLine: 4 } }));
+    await assert.rejects(db.periodDataset.delete({ where: { id: sourceId } }));
+    assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PERIOD_DATASET_SEALED' } }), 2);
+    assert.equal((await ok(await get())).datasets.length, 2);
+    const validated = await Promise.all([validatePendingPeriods(), validatePendingPeriods()]);
+    assert.equal(validated[0] + validated[1], 2);
+    assert.equal(await validatePendingPeriods(), 0);
+    const observed = (await ok(await upload('reconcile'))).value;
+    assert.equal(observed.revision, review.revision);
+    for (const period of observed.periods) {
+      assert.equal(period.validationStatus, 'Accepted');
+      assert.equal(period.operationState, 'COMPLETED');
+    }
+    assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PERIOD_DATASET_VALIDATED' } }), 2);
+    assert.deepEqual((await ok(await upload('import', csv, review))).value, observed);
+    const equivalent = [header, ...group('2025', '9999999999999.999999').reverse()].join('\n');
+    const reordered = (await ok(await upload('preview', equivalent))).value;
+    assert.equal((await upload('import', equivalent, reordered)).status, 400);
+    assert.equal(await db.periodDataset.count(), 2);
+    await ok(await create('2024'));
+    const partial = [header, ...group('2024', '20'), ...group('2025', '9999999999999.999999').reverse()].join('\n');
+    const batch = (await ok(await upload('preview', partial))).value;
+    assert.equal(batch.canImport, true);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      assert.equal((await upload('import', partial, batch)).status, 400);
+      const receipts = (await ok(await upload('reconcile', partial))).value.periods;
+      assert.equal(receipts[0].importState, 'SEALED');
+      assert.equal(receipts[1].datasetId, null);
+      assert.equal(await db.periodDataset.count(), 3);
+    }
+    assert.equal(await validatePendingPeriods(), 1);
+    if (process.env['RUN_INTAKE_BROWSER'] === '1') {
+      await ok(await create('2027'));
+      // Give the browser scenario its own upload budget without changing production rate limits.
+      const browser = await listen();
+      try {
+        // Keep the event loop free to serve the same Nest application to the pinned Playwright CLI.
+        await new Promise<void>((done, reject) => {
+          const child = spawn(process.execPath, ['scripts/run-node-test-tool.mjs', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
+            env: { ...process.env, INTAKE_FIXTURE_ORIGIN: browser.origin, INTAKE_FIXTURE_ID: engagementId }, stdio: 'inherit',
+          });
+          child.once('error', reject);
+          child.once('exit', code => code === 0 ? done() : reject(new Error('Intake browser verification failed')));
+        });
+      } finally { await browser.application.close(); }
+      assert.equal(await db.periodDataset.count(), 4);
+      assert.equal(await validatePendingPeriods(), 1);
+    }
+    await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: 'FIELDWORK_WRITE' }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+    assert.equal((await upload('import', csv, review)).status, 403);
+    assert.equal((await create('2028')).status, 403);
+    assert.equal(await db.roleGrant.count({ where: { id: wide.id, revokedAt: null } }), 0);
+  } finally {
+    await app?.close();
+    await disconnect?.();
+    await container.stop();
+  }
+});

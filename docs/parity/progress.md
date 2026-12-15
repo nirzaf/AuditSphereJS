@@ -153,4 +153,8 @@ The [CRM check](../evidence/T053/handoff.md) exercises engagement and firm grant
 - The source firm ledger is served behind `/api/ui/finance`: the workspace read, accounts, periods, manual journals with an optional supporting document, the evidence download, submit, review, post, posting reversal, and period close and reopen (`packages/server/src/modules/practice/firm-ledger.ts` and `firm-ledger-input.ts`).
 - Migration `202612150022_firm_ledger` adds the source tables beside the existing practice ledger (D-P24). Database triggers keep posted journals, postings, source links, receipts and close decisions immutable, and refuse any posting whose debits and credits differ.
 - `apps/api/tests/firm-ledger-ui.integration.ts` (CI shard 2) covers the source's validation messages, maker and checker, replay and conflict, the evidence hash, reversal, close and reopen, and direct database tampering. `POST /api/ui/finance/journals` is allowed multipart and uses the upload rate budget.
-- Next: firm books (expenses, trial balance and its export), then end-of-service treatment and accruals. The next migration number after this one is `202612150023`.
+- Next: firm books (expenses, trial balance and its export), then end-of-service treatment and accruals. The next migration, `202612150023`, is used below for client periods.
+
+## 2026-12-15 · C09 reviewed periods
+
+[522f087](https://github.com/nirzaf/AuditSphereJS/actions/runs/49513015061) passed all ten jobs including the image and web asset publication. [Intake evidence](../evidence/C09/handoff.md) covers the next five staff UI routes. The inventory now identifies 160 HTTP path candidates across 862 operations plus 108 Angular routes. Client period creation is shared with C12. GL, approval and release evidence remain separate.

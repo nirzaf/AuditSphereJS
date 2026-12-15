@@ -52,7 +52,9 @@ async function seed(client) {
 }
 
 try {
-  postgres = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere')
+  postgres = await new PostgreSqlContainer('postgres:18.6')
+    .withStartupTimeout(process.platform === 'win32' ? 240_000 : 120_000)
+    .withDatabase('auditsphere')
     .withUsername(user).withPassword(randomBytes(24).toString('hex')).start();
   const url = postgres.getConnectionUri();
   assert.ok(['127.0.0.1', 'localhost'].includes(new URL(url).hostname));
@@ -94,7 +96,9 @@ try {
     assert.deepEqual(migrated.slice(0, split), before.migrations);
     assert.deepEqual(migrated.map(m => m.migration_name), ids);
     assert.deepEqual(await snapshot(client), before.rows);
-    for (const table of ['AcceptanceQuestionEvidence', 'EngagementActivation', 'EngagementDirectory', 'EngagementDirectoryCategory', 'ClientOffboardingRecord']) {
+    for (const table of ['AcceptanceQuestionEvidence', 'EngagementActivation', 'EngagementDirectory', 'EngagementDirectoryCategory', 'ClientOffboardingRecord',
+      'ClientReportingPeriod', 'PeriodDataset', 'PeriodDatasetRow', 'FirmAccount', 'FirmPeriod', 'FirmJournal', 'FirmJournalLine',
+      'FirmPosting', 'FirmPostingLine', 'LedgerSourceLink', 'LedgerPostingReceipt', 'PeriodCloseDecision']) {
       const result = await client.query(`SELECT has_table_privilege('auditsphere_api',$1,'SELECT') AS readable,
         has_table_privilege('auditsphere_api',$1,'INSERT') AS insertable,
         has_table_privilege('auditsphere_api',$1,'UPDATE,DELETE,TRUNCATE') AS mutable,
@@ -102,6 +106,21 @@ try {
         has_table_privilege('auditsphere_worker',$1,'INSERT,UPDATE,DELETE,TRUNCATE') AS worker_write`, ['"' + table + '"']);
       assert.deepEqual(result.rows[0], { readable: true, insertable: true, mutable: false, report_write: false, worker_write: false }, table);
     }
+    const ledger = await client.query(`SELECT
+      has_column_privilege('auditsphere_api','"FirmPeriod"','closedAt','UPDATE') AS close,
+      has_column_privilege('auditsphere_api','"FirmJournal"','approvedAt','UPDATE') AS approve,
+      has_column_privilege('auditsphere_api','"FirmJournal"','postedAt','UPDATE') AS post,
+      has_column_privilege('auditsphere_api','"FirmJournal"','supportingEvidenceContent','UPDATE') AS evidence,
+      has_column_privilege('auditsphere_api','"FirmPeriod"','periodCode','UPDATE') AS rename`);
+    assert.deepEqual(ledger.rows[0], { close: true, approve: true, post: true, evidence: false, rename: false });
+    const scope = await client.query(`SELECT
+      has_column_privilege('auditsphere_api','"PeriodDataset"','importState','UPDATE') AS seal,
+      has_column_privilege('auditsphere_api','"PeriodDataset"','canonicalCsv','UPDATE') AS edit,
+      has_table_privilege('auditsphere_worker','"PeriodDataset"','SELECT') AS source,
+      has_table_privilege('auditsphere_worker','"PeriodDatasetRow"','SELECT') AS rows,
+      has_table_privilege('auditsphere_worker','background_operations','UPDATE') AS validate,
+      has_table_privilege('auditsphere_worker','"AuditEvent"','INSERT') AS audit`);
+    assert.deepEqual(scope.rows[0], { seal: true, edit: false, source: true, rows: true, validate: true, audit: false });
   });
   await pg('createdb', '-U', user, 'rehearsal_restore');
   await pg('pg_restore', '-U', user, '--exit-on-error', '-d', 'rehearsal_restore', '/tmp/before.dump');
@@ -112,7 +131,7 @@ try {
     assert.deepEqual(await history(client), before.migrations);
     assert.equal((await client.query(`SELECT to_regclass('"EngagementDirectory"') AS receipt`)).rows[0].receipt, null);
   });
-  console.log(`Verified ${split} -> ${ids.length} migrations, replay, five role checks and isolated restore of two synthetic firms.`);
+  console.log(`Verified ${split} -> ${ids.length} migrations, replay, 17 table checks, ledger and validator privileges and isolated restore of two synthetic firms.`);
 } finally {
   if (dirname(realpathSync(work)) === parent && basename(work).startsWith('upgrade-'))
     rmSync(work, { recursive: true, force: false });

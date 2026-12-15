@@ -25,6 +25,7 @@ const sourceRoutes = inventoryRows(read('docs/parity/source/routes.tsv'),
 validateAreas(operations, summary.operationsByArea);
 // Point reviewers to the focused tests. Execution results belong to the dated handoff.
 function suite(path) {
+  if (path.startsWith('/api/ui/engagements/{id}/tb-intake') || path === '/api/ui/accounting/clients/{id}/periods') return 'period-intake';
   if (path.startsWith('/api/ui/clients/{id}/offboarding-')) return 'client-archive';
   if (path === '/api/ui/engagements/{id}/onboarding-readiness' || path.startsWith('/api/ui/engagements/{id}/activat') ||
       ['/api/ui/fee-agreements/{id}/advance-payment', '/api/ui/fee-agreements/{id}/engagement'].includes(path)) return 'fee-payments';
@@ -45,7 +46,7 @@ function evidence(path, method) {
     return 'Partial - docs/evidence/C07/handoff.md and docs/evidence/T064/handoff.md';
   if (path === '/api/ui/engagements/{id}/onboarding-readiness') return 'Partial - docs/evidence/C07/handoff.md and apps/api/tests/engagement-letter-terms-ui.integration.ts';
   if (path === '/api/ui/engagements/{id}/activate') return 'Blocked activation only - docs/evidence/C07/handoff.md';
-  if (path.startsWith('/api/ui/engagements/{id}/tb-intake')) return 'CSV, XLSX and review only - docs/evidence/T045/handoff.md';
+  if (suite(path) === 'period-intake') return 'Partial - docs/evidence/C09/handoff.md';
   if (['fee-payments', 'billing-fee-invoices', 'proposal-dispatch'].includes(suite(path))) return 'Partial - docs/evidence/C07/handoff.md';
   if (path.startsWith('/api/ui/clients/{id}/engagement-creation') && !path.includes('/receipts/')) return 'Partial - docs/evidence/C07/handoff.md';
   if (['acceptance-scoring', 'client-acceptance', 'client-assessment', 'unlisted-service-requests', 'opportunities'].includes(suite(path)))
@@ -65,11 +66,13 @@ for (const [path, title] of sourceRoutes) {
     ['app/clients/:id/assessment', 'app/practice/leads/:id'].includes(path) ? 'Review scripts/parity/acceptance.visual.ts'
       : ['app/engagements/:id', 'app/engagements/:id/activation'].includes(path) ? 'Review scripts/parity/activation.live.ts and docs/evidence/C07/handoff.md'
       : path === 'app/clients/:id' ? 'Review scripts/parity/activation.live.ts and docs/evidence/C04/handoff.md'
+      : path === 'app/engagements/:id/tb-intake' ? 'Review scripts/parity/intake.live.ts'
       : routes.has(path) ? 'Review rendered workflow' : 'No literal path found',
     path === 'app/engagements/:id/activation' ? 'Live review and recovery - docs/evidence/C07/handoff.md'
       : path === 'app/engagements/:id' ? 'Readiness panel only - docs/evidence/C07/handoff.md'
       : ['app/clients/:id/assessment', 'app/practice/leads/:id'].includes(path) ? 'Fixture screenshots - docs/evidence/C06/handoff.md'
       : path === 'app/clients/:id' ? 'Offboarding review only - docs/evidence/C04/handoff.md'
+      : path === 'app/engagements/:id/tb-intake' ? 'Upload only - docs/evidence/C09/handoff.md'
       : 'Unverified'].join('\t'));
 }
 const output = 'docs/parity/matrix.tsv';

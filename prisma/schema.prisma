@@ -39,6 +39,7 @@ model Firm {
 /// records can carry a composite (firmId, clientId) reference and the database itself
 /// rejects cross-firm relationships.
 model Client {
+  reportingPeriods ClientReportingPeriod[]
   offboardingRecords ClientOffboardingRecord[]
   questionEvidence AcceptanceQuestionEvidence[]
   id                   String               @id @default(uuid()) @db.Uuid
@@ -303,6 +304,8 @@ model Engagement {
 }
 
 model User {
+  reportingPeriods ClientReportingPeriod[]
+  periodDatasets PeriodDataset[]
   offboardingDecisions ClientOffboardingRecord[]
   engagementActivations EngagementActivation[]
   questionEvidence AcceptanceQuestionEvidence[]
@@ -1864,6 +1867,7 @@ model AuditChainRecord {
 /// Durable worker state is committed together with its outbox event and originating business row.
 /// Provider calls with ambiguous outcomes move to UNKNOWN and are never silently re-delivered.
 model BackgroundOperation {
+  periodDataset PeriodDataset?
   id           String       @id @db.Uuid
   firmId       String       @db.Uuid
   clientId     String       @db.Uuid
@@ -3383,4 +3387,82 @@ model ClientOffboardingRecord {
   acknowledgedActionItems String[] @default([])
 
   @@unique([firmId, clientId, requestKey])
+}
+
+/// Reporting dates and basis belong to the audit client, independent of firm ledger periods.
+model ClientReportingPeriod {
+  datasets        PeriodDataset[]
+  priorPeriod     ClientReportingPeriod?  @relation("ClientPeriodSequence", fields: [firmId, clientId, priorPeriodId], references: [firmId, clientId, id], onDelete: Restrict, onUpdate: NoAction)
+  successors      ClientReportingPeriod[] @relation("ClientPeriodSequence")
+  id              String   @id @default(uuid()) @db.Uuid
+  firmId          String   @db.Uuid
+  clientId        String   @db.Uuid
+  client          Client   @relation(fields: [firmId, clientId], references: [firmId, id], onDelete: Restrict)
+  periodCode      String   @db.VarChar(50)
+  startDate       DateTime @db.Date
+  endDate         DateTime @db.Date
+  currency        String   @db.Char(3)
+  basis           String   @db.VarChar(50)
+  status          String   @default("DRAFT") @db.VarChar(20)
+  revision        BigInt   @default(1)
+  priorPeriodId   String?  @db.Uuid
+  createdByUserId String   @db.Uuid
+  createdBy       User     @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+  createdAt       DateTime @db.Timestamptz(6)
+
+  @@unique([firmId, clientId, id])
+  @@unique([firmId, clientId, periodCode, basis])
+}
+
+/// One controlled period split. The immutable source bytes and report metadata distinguish exact replay from an equivalent import.
+model PeriodDataset {
+  id                       String @id @db.Uuid
+  firmId                   String @db.Uuid
+  clientId                 String @db.Uuid
+  engagementId             String @db.Uuid
+  periodId                 String @db.Uuid
+  operationId              String @unique @db.Uuid
+  revision                 BigInt @default(1)
+  sourceFileSha256         String @db.Char(64)
+  rawFileSha256Hex         String @db.Char(64)
+  normalizedDatasetDigest  String @db.Char(64)
+  digestVersion            String @db.VarChar(40)
+  sourceLayout             String @db.VarChar(20)
+  importProfileVersion     String @db.VarChar(40)
+  reviewRevision           String @db.Char(64)
+  periodRevision           String @db.Char(64)
+  importState              String @default("LOADING") @db.VarChar(10)
+  canonicalCsv             String
+  formulaEvidence          Json
+  currency                 String @db.Char(3)
+  rowCount                 Int
+  importedAt               DateTime @db.Timestamptz(6)
+  importedByUserId         String @db.Uuid
+  rows                     PeriodDatasetRow[]
+  period                   ClientReportingPeriod @relation(fields: [firmId, clientId, periodId], references: [firmId, clientId, id], onDelete: Restrict, map: "period_dataset_period_fk")
+  operation                BackgroundOperation @relation(fields: [firmId, clientId, engagementId, operationId], references: [firmId, clientId, engagementId, id], onDelete: Restrict, map: "period_dataset_operation_fk")
+  importedBy               User @relation(fields: [importedByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([firmId, clientId, engagementId, operationId], map: "period_dataset_operation_key")
+  @@unique([firmId, engagementId, rawFileSha256Hex], map: "period_dataset_source_key")
+  @@unique([firmId, engagementId, digestVersion, normalizedDatasetDigest], map: "period_dataset_content_key")
+  @@index([firmId, clientId, engagementId, importedAt], map: "period_dataset_engagement_idx")
+}
+
+model PeriodDatasetRow {
+  id            String @id @default(uuid()) @db.Uuid
+  datasetId     String @db.Uuid
+  dataset       PeriodDataset @relation(fields: [datasetId], references: [id], onDelete: Restrict)
+  sourceLine    Int
+  entity        String @db.VarChar(32)
+  accountCode   String @db.VarChar(32)
+  accountName   String
+  amount        Decimal @db.Decimal(19,6)
+  sourceDebit   Decimal? @db.Decimal(19,6)
+  sourceCredit  Decimal? @db.Decimal(19,6)
+  currency      String @db.Char(3)
+  mappingCode   String?
+
+  @@unique([datasetId, entity, accountCode])
+  @@unique([datasetId, sourceLine])
 }

@@ -130,6 +130,7 @@ jobs:
             apps/api/tests/proposal-acceptance.integration.ts
             tests/scheduler.integration.ts
             tests/notifications.integration.ts
+            apps/api/tests/period-intake-ui.integration.ts
             tests/tb-fixtures.integration.ts
             tests/tb-batch-mapping.integration.ts
             tests/tb-validation.integration.ts

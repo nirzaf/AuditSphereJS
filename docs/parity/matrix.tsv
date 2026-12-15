@@ -116,7 +116,7 @@ HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/charts/{chartId}/pub
 HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{id}/dimensions		No literal handler found	Unverified
 HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/dimensions		No literal handler found	Unverified
 HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/opening-bridges/{bridgeId}/approve		No literal handler found	Unverified
-HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/periods		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/periods	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C09/handoff.md
 HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/periods/{periodId}/close		No literal handler found	Unverified
 HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{id}/periods/{periodId}/readiness		No literal handler found	Unverified
 HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/periods/{periodId}/reopen		No literal handler found	Unverified
@@ -594,10 +594,10 @@ HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/statements/contributions		N
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/statements/export		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/statements/split		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/statements/workspace		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/tb-intake		No literal handler found	CSV, XLSX and review only - docs/evidence/T045/handoff.md
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/tb-intake/import		No literal handler found	CSV, XLSX and review only - docs/evidence/T045/handoff.md
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/tb-intake/preview		No literal handler found	CSV, XLSX and review only - docs/evidence/T045/handoff.md
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/tb-intake/reconcile		No literal handler found	CSV, XLSX and review only - docs/evidence/T045/handoff.md
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/tb-intake	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C09/handoff.md
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/tb-intake/import	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C09/handoff.md
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/tb-intake/preview	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C09/handoff.md
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/tb-intake/reconcile	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C09/handoff.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/workflow		No literal handler found	Unverified
 HTTP	api/ui/fee-agreements	POST	/api/ui/fee-agreements/{id}/advance-invoice	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/fee-agreements	POST	/api/ui/fee-agreements/{id}/advance-payment	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial - docs/evidence/C07/handoff.md
@@ -943,7 +943,7 @@ Angular	Reminder rules	GET	app/practice/reminder-rules	apps/ui/src/app/app.route
 Angular	Charge-out rates	GET	app/practice/rate-cards	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	General ledger upload	GET	app/engagements/:id/general-ledger/upload	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	General ledger	GET	app/engagements/:id/general-ledger	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Trial balance intake	GET	app/engagements/:id/tb-intake	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Trial balance intake	GET	app/engagements/:id/tb-intake	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Upload only - docs/evidence/C09/handoff.md
 Angular	Resource planning	GET	app/practice/resources	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Build financial package	GET	app/engagements/:id/financial-package	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Financial statements	GET	app/engagements/:id/statements	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified

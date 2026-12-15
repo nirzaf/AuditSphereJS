@@ -1,0 +1,31 @@
+# C09 · 2026-12-15 · Reviewed trial balance intake
+
+Source `3dc784f4cbfd233b4c8bb28d7e7d13edc195a7d6`, target baseline `522f0873094dbb790330bdb05e4744a2a5bf29aa`, then fast-forwarded to `3cdbe7c1a993097f482ed7a6cc221281fbe78754` for the concurrent C22 report. Compared `ClientAccountingService.Periods.cs`, `TrialBalanceUploadWorkspace.cs`, `TrialBalanceIntakeWorkspaceQuery.cs` and the Angular upload contract. The source snapshot used for the browser has the same UI tree as that source revision. See [parser checks](../T045/handoff.md).
+
+- `202612150023_client_period_intake` adds client reporting periods, sealed datasets and exact rows. Client periods are separate from practice ledger periods. Only initial DRAFT creation is available. Creation records the author and timestamp. A prior period must belong to that client.
+- `period-ui-controller.ts` and `period-ui.ts` expose client period creation, workspace, preview, import and reconciliation to the staff UI. Session and XSRF checks apply. The server resolves the client and engagement, checks membership and grants and requires FIELDWORK_EXECUTION for import. A client-wide write grant is required to create a period.
+- The caller must review the current file SHA and revision. Each period transaction rechecks scope, periods and assent, then seals rows, validation intent and an audit event together. Imported rows retain the split CSV line number. Exact splits can be recovered after a partially successful batch. Reordered equivalents conflict. The original upload hash and per-period canonical CSV and cached-formula evidence are retained. A separate original workbook archive is still outstanding.
+- `period-validation.ts` runs in the worker, locking one queued validation at a time. It checks row identity, currency and exact control totals and writes its result and validation audit event in the same transaction. The trigger constrains the operation lifecycle. This status alone grants no mapping, source approval, review or release rights.
+- `apps/api/tests/period-intake-ui.integration.ts` runs in integration shard 3. `scripts/parity/intake.live.ts` is opt-in with `RUN_INTAKE_BROWSER=1`, `AUDITSPHERE_REFERENCE_BUILD` and the pinned Playwright CLI. Both Angular builds connect to the same isolated Nest application with synthetic data. No live .NET server comparison or external provider acceptance is implied.
+- The contracts here use the existing staff UI routes outside the generated v1 API document. Remaining work includes GL, source acceptance, client books, validation under production load and a migration of historical accounting records. No cutover or production rollback was attempted.
+
+### Verification
+
+`bun scripts/run-bun-tests.mjs --integration apps/api/tests/period-intake-ui.integration.ts` initially returned 415 at the multipart boundary. Added only the three UUID-scoped POST paths in `apps/api/src/security-controls.ts`. `bun scripts/run-bun-tests.mjs tests/security-hardening.test.ts` passed 5 tests with 62 assertions. The browser fixture uses a second listener with the same security configuration and database so each scenario has the normal upload budget.
+
+The integration rerun passed in 158.54 seconds with PostgreSQL 18.6 and `RUN_INTAKE_BROWSER=1`. It covers session XSRF, access outside the assigned engagement, a missing grant, invalid date and prior period, duplicate period, missing period and stale assent, two concurrent imports, six-place amounts, immutable rows, competing validators, partial recovery after a later conflict and write-grant revocation. The validator was called directly against real durable operations. This does not test worker process restart or a production-sized backlog.
+
+Playwright Chromium passed in 10.5 seconds. The complete upload panel before assent matched byte for byte with no masks. The target imported the reviewed upload. Refreshing the original Angular page's receipts returned the same table. Four 404 responses occurred elsewhere in the minimal browser fixture. This comparison covers the upload panel only.
+
+| Width | Original | Target | SHA-256 of both PNG files |
+| --- | --- | --- | --- |
+| 390 | [Reference](reference-390.png) | [Target](target-390.png) | `2C134282119BECEE31A7ADE49381846ACCEEDDE3B2F8A718F827D51E66DEBCB9` |
+| 1440 | [Reference](reference-1440.png) | [Target](target-1440.png) | `12548BFA1E8823331A5F4667D2A1C91313DD42EEC3EDA005C60191D653CD03F2` |
+
+`bun scripts/parity/rehearse-upgrade.mjs` passed 108 → 113 PostgreSQL 18.6 migrations, replay, eight table privilege checks, column and validator privileges and isolated dump restoration of two synthetic firms. Period dataset state is the only dataset column the API can update. Neither direct CSV modification nor direct worker audit insertion is granted. Role tests query grants and the intake integration fixture connects as the test database owner. These checks do not establish a production legacy-data migration.
+
+The C22 firm ledger landed in `dc4c74ff3419dd4573d646585d52707b185a765a` while this work was under test. Intake uses `202612150023_client_period_intake` after `202612150022_firm_ledger`. Both the multipart allowlist and the integration suite list include the ledger and intake paths. The local provisioner was missing all nine new ledger grants. It now allows API reads and inserts with updates limited to journal workflow fields and period status, revision and close time. The rehearsal also checks that supporting evidence and period codes cannot be changed by that API role.
+
+With both migrations present, `bun --bun run verify:affected` passed server and Angular builds, test type checks and 221 Bun tests across 42 files with 81,562 assertions. `bun --bun run lint`, `bun --bun run contracts:check` and `bun scripts/verify-ci-workflow.mjs` passed. The matrix has 160 HTTP candidates and 970 total rows. The controller permits the reference's 25 MiB transport ceiling while the parser separately enforces 25,000,000 workbook bytes or 10,000,000 CSV bytes. The live browser run used a small CSV before that ceiling correction.
+
+The combined rerun of `bun scripts/parity/rehearse-upgrade.mjs` passed 108 → 114 migrations, replay, 17 table checks, ledger and validator privileges and isolated restore of both synthetic firms on PostgreSQL 18.6.
