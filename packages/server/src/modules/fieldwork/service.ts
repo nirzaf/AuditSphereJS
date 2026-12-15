@@ -1,3 +1,4 @@
+import { canEditTrialBalance } from './trial-balance-state.js';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client.js';
@@ -23,8 +24,7 @@ function isDuplicateContent(error: unknown): boolean {
     || candidate?.meta?.driverAdapterError?.cause?.originalCode === '23505'
     || /Unique constraint|duplicate key/i.test(candidate?.message ?? '');
 }
-const EDITABLE_STATES = ['FIELDWORK_EXECUTION'];
-function assertEditable(state: string) { if (!EDITABLE_STATES.includes(state)) throw new ConflictException('Engagement is not editable'); }
+function assertEditable(state: string) { if (!canEditTrialBalance(state)) throw new ConflictException('Engagement is not editable'); }
 
 export async function upload(engagementId: string, actorId: string, input: unknown) {
   const body = validate(uploadSchema, input); const sha256 = digest(body.csv);

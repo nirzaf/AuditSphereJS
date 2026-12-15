@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { resolve, sep } from 'node:path';
 
@@ -28,8 +29,8 @@ test('Compare intake and recover a reviewed import in both Angular builds', asyn
     const panel = page.getByRole('region', { name: 'Multi-period upload' });
     await expect(panel).toBeVisible({ timeout: 25_000 });
     const preview = page.waitForResponse(r => r.url() === endpoint + '/preview');
-    const data = ['PeriodCode,Entity,AccountCode,AccountName,NetClosingBalance,Currency,MappingCode',
-      '2027,HQ,001,Cash,4.000001,QAR,', '2027,HQ,002,Capital,-4.000001,QAR,'].join('\n');
+    const data = ['PeriodCode,Entity,AccountCode,AccountName,Debit,Credit,Currency,MappingCode',
+      '2027,HQ,001,Cash,4.000001,0,QAR,=2+2', '2027,HQ,002,Capital,0,4.000001,QAR,'].join('\n');
     await panel.getByLabel('Trial balance file').setInputFiles({ name: 'Export.csv', mimeType: 'text/csv', buffer: Buffer.from(data) });
     expect((await preview).status()).toBe(200);
     await expect(panel.getByRole('cell', { name: 'Not imported' })).toBeVisible();
@@ -56,5 +57,30 @@ test('Compare intake and recover a reviewed import in both Angular builds', asyn
   await reference.panel.getByRole('button', { name: 'Refresh period receipts' }).click();
   await expect(reference.panel.getByText(/Every period has a persisted source receipt/)).toBeVisible();
   await expect(reference.panel.getByRole('table')).toHaveText(await target.panel.getByRole('table').innerText(), { useInnerText: true });
+  const id = await target.panel.getByRole('table').locator('tbody td').last().locator('code').first().innerText();
+  for (const { page } of pages) {
+    // The reference page was opened before the import. Reload to read the updated dataset list.
+    page.once('dialog', dialog => dialog.accept());
+    await page.reload();
+    const picker = page.getByRole('combobox', { name: 'Dataset', exact: true });
+    await picker.selectOption(id);
+    const panel = page.getByRole('region', { name: 'Imported source records' });
+    await expect(panel.getByText('Cash', { exact: true })).toBeVisible();
+    await panel.getByLabel('Account code prefix').fill('001');
+    const download = panel.getByRole('button', { name: /export.*csv/i });
+    await expect(download).toBeDisabled();
+    await panel.getByRole('button', { name: 'Apply source filter' }).click();
+    await expect(panel.getByText('Capital', { exact: true })).toHaveCount(0);
+    await expect(download).toBeEnabled();
+    const result = page.waitForEvent('download');
+    await download.click();
+    const file = await result;
+    expect(file.suggestedFilename()).toBe(`auditsphere-tb-${id}-r1.csv`);
+    const csv = await readFile(await file.path(), 'utf8');
+    expect(csv).toContain('"001","Cash",4.000001,4.000001,0,');
+    expect(csv).toContain('"002","Capital",-4.000001,0,4.000001,');
+    expect(csv).toContain(`"'=2+2"`);
+    await file.delete();
+  }
   await context.close();
 });

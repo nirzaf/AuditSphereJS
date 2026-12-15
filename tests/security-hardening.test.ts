@@ -65,6 +65,8 @@ describe('HTTP security envelope', () => {
     expect(rateLimitPolicyFor('POST', '/api/ui/proposals/:id/documents/:documentId/acceptance').key).toBe('general');
     expect(rateLimitPolicyFor('GET', '/api/v1/engagements/:engagementId/imports/:id/rows').key).toBe('expensive-reads');
     expect(rateLimitPolicyFor('GET', '/api/v1/engagements/:engagementId/lifecycle').key).toBe('general');
+    expect(rateLimitPolicyFor('GET', '/api/ui/datasets/:id/source?filter=1')).toBe(requestRateLimitPolicies.expensiveReads);
+    expect(rateLimitPolicyFor('POST', '/api/ui/datasets/:id/source/export')).toBe(requestRateLimitPolicies.expensiveReads);
     expect(requestRateLimitPolicies.credentials.max).toBeLessThan(requestRateLimitPolicies.uploads.max);
     expect(requestRateLimitPolicies.uploads.max).toBeLessThan(requestRateLimitPolicies.expensiveReads.max);
     expect(requestRateLimitPolicies.expensiveReads.max).toBeLessThan(requestRateLimitPolicies.general.max);

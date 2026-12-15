@@ -1,8 +1,9 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { StaffSessionGuard, staffStillSignedIn } from '../../platform/staff-session-controller.js';
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
+import { readPeriodSource, exportPeriodSource } from './period-source.js';
 import { createReportingPeriod, periodUpload, periodWorkspace, type IntakeForm } from './period-ui.js';
 
 type Request = { headers: Record<string, string | string[] | undefined>; staffActor: StaffSessionActor };
@@ -58,6 +59,23 @@ export class PeriodIntakeController {
     const result = await operation();
     await staffStillSignedIn(request, request.staffActor);
     return result;
+  }
+
+  @Get('datasets/:id/source')
+  source(@Req() request: Request, @Param('id') id: string, @Query() query: Record<string, unknown>, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => readPeriodSource(request.staffActor, guid(id), query));
+  }
+
+  @Post('datasets/:id/source/export')
+  @HttpCode(200)
+  async download(@Req() request: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    const datasetId = guid(id);
+    const result = await this.respond(request, reply, () => exportPeriodSource(request.staffActor, datasetId, body));
+    reply.header('content-type', 'text/csv; charset=utf-8')
+      .header('content-disposition', `attachment; filename="${result.filename}"`)
+      .header('x-dataset-id', datasetId)
+      .header('x-dataset-revision', String(result.revision));
+    return result.csv;
   }
 
   @Post('accounting/clients/:id/periods')

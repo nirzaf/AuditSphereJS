@@ -171,3 +171,7 @@ The [CRM check](../evidence/T053/handoff.md) exercises engagement and firm grant
 - Migration `202612150024_firm_expenses` adds `FirmExpense` with a retention trigger (D-P25), and the local API role gets `SELECT, INSERT` and column `UPDATE` grants on it. The firm-ledger core now also runs inside a caller's transaction so the expense commands stay in one transaction.
 - `apps/api/tests/firm-books-ui.integration.ts` (CI shard 2) covers the source's messages, the browser creation fingerprint, replay and conflict, independent review, rejection, posting replay, the closed period, the workspace and database tampering.
 - Next: the firm trial balance and its CSV export, then end-of-service treatment and accruals. Codex holds `202612150025`, so the next C22 migration is `202612150026`, after a shared-head check.
+
+## 2026-12-15 · Planning and sealed source inspection
+
+[7e05602](https://github.com/nirzaf/AuditSphereJS/actions/runs/49518109437) passed all ten hosted jobs including the integration shard with the intake test and publication. [T043 staging](../evidence/T043/handoff.md) now exercises planning before fieldwork. [C09](../evidence/C09/handoff.md) adds scoped source inspection and revision-checked CSV export. The inventory identifies 168 HTTP candidates and 108 Angular route entries. Validation alone cannot establish source acceptance or approved mapping.

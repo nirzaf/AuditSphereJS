@@ -92,3 +92,9 @@ Stop after this task; do not implement the next one without assignment.
 ## Addendum — validation failure path (2026-10-08)
 
 T044 changed the failure behaviour the staging test asserts. A duplicate or malformed row is now a permanent `TrialBalanceValidationError`: the import is FAILED on its first attempt, the operation fails with `TB_IMPORT_INVALID`, and the source line is recorded in `TbImportRowError`. Earlier text in this handoff that describes that failure as requeued is superseded. The retry-based assertions for transient failures are unchanged in intent. `pnpm verify:task -- T043` was rerun after the change and passed (6 parser tests, api-contracts 1 of 1, staging 1 of 1). T043 remains IN_REVIEW.
+
+## 2026-12-15 · Allow staging before fieldwork
+
+Reviewed [CURRENT lines 487–489](../../requirements/CURRENT.md#L487) and [the lifecycle table](../../requirements/CURRENT.md#L592). Planning includes ingestion and `START_FIELDWORK` requires a finalized TB. The previous fieldwork-only guard prevented the first TB from reaching that gate. `fieldwork/trial-balance-state.ts` now allows planning and fieldwork. The existing `service.ts` uses it for TB edits, and `period-ui.ts` for staff intake. Scope, membership, write grants, workflow evidence and finalization checks remain in force.
+
+`bun --bun run verify:task -- T043` passed under Bun 1.4.5 with contract and OpenAPI verification, eight CSV tests, one API contract test and the 117.61-second PostgreSQL 18.6 staging test with local RustFS. The disposable fixture refused uploads in billing, managerial review and archive before writing objects. It ingested a new TB during planning and kept exact prior source lines on a later fieldwork import. These state fixtures exercise the guard. Full Partner sign-off and the transition from an accepted multi-period dataset to approved materiality remain open. No migrations or v1 shape changes.

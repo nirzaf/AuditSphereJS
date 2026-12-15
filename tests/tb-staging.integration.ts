@@ -28,7 +28,7 @@ test('T043 staging keeps re-imports isolated, retries batch-scoped and traces ev
     try {
       await db.firm.create({ data: { id: firmId, name: 'Staging firm' } });
       await db.client.create({ data: { id: clientId, firmId, name: 'Staging client' } });
-      await db.engagement.create({ data: { id: engagementId, firmId, clientId, name: 'Staging engagement', state: 'FIELDWORK_EXECUTION' } });
+      await db.engagement.create({ data: { id: engagementId, firmId, clientId, name: 'Staging engagement', state: 'ADVANCE_BILLING' } });
       await db.user.create({ data: { id: actorId, email: 'staging-preparer@example.test', role: 'PREPARER' } });
       await db.membership.create({ data: { userId: actorId, firmId, clientId, engagementId, role: 'PREPARER' } });
       for (const capability of ['ENGAGEMENT_READ', 'FIELDWORK_WRITE'] as const) {
@@ -53,6 +53,14 @@ test('T043 staging keeps re-imports isolated, retries batch-scoped and traces ev
 
       // AC1: a re-import is a new batch on a new immutable document version; the earlier batch is untouched.
       const csvA = `${header}100,Cash,1.00,0.00\n200,Equity,-1.00,0.00\n`;
+      // Simulate lifecycle snapshots on the disposable fixture. Billing and review are closed to ingestion.
+      for (const state of ['ADVANCE_BILLING', 'MANAGERIAL_REVIEW', 'ARCHIVED_READ_ONLY']) {
+        await db.engagement.update({ where: { id: engagementId }, data: { state } });
+        await assert.rejects(upload(engagementId, actorId, { filename: 'tb-2026.csv', csv: csvA }), /Engagement is not editable/);
+      }
+      assert.equal(await db.storedObject.count({ where: { engagementId } }), 0);
+      // Planning must admit the initial TB because a finalized version is a prerequisite to start fieldwork.
+      await db.engagement.update({ where: { id: engagementId }, data: { state: 'PORTAL_ACTIVE_PLANNING' } });
       const first = await upload(engagementId, actorId, { filename: 'tb-2026.csv', csv: csvA }) as { id: string; documentId: string };
       await runImport(first.id);
       const firstBatch = await db.tbImport.findUniqueOrThrow({ where: { id: first.id } });
@@ -65,6 +73,7 @@ test('T043 staging keeps re-imports isolated, retries batch-scoped and traces ev
       assert.equal(replay.id, first.id, 'identical content must not create a second batch');
       assert.equal(await db.tbImport.count({ where: { engagementId } }), 1);
 
+      await db.engagement.update({ where: { id: engagementId }, data: { state: 'FIELDWORK_EXECUTION' } });
       const document = await db.document.findUniqueOrThrow({ where: { id: first.documentId } });
       const csvB = `${header}100,Cash,5.00,0.00\n200,Equity,-5.00,0.00\n300,Revenue,0.00,0.00\n`;
       const second = await upload(engagementId, actorId, {

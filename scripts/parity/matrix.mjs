@@ -25,6 +25,7 @@ const sourceRoutes = inventoryRows(read('docs/parity/source/routes.tsv'),
 validateAreas(operations, summary.operationsByArea);
 // Point reviewers to the focused tests. Execution results belong to the dated handoff.
 function suite(path) {
+  if (['/api/ui/datasets/{id}/source', '/api/ui/datasets/{id}/source/export'].includes(path)) return 'period-intake';
   if (path.startsWith('/api/ui/engagements/{id}/tb-intake') || path === '/api/ui/accounting/clients/{id}/periods') return 'period-intake';
   if (path.startsWith('/api/ui/clients/{id}/offboarding-')) return 'client-archive';
   if (path === '/api/ui/engagements/{id}/onboarding-readiness' || path.startsWith('/api/ui/engagements/{id}/activat') ||
@@ -72,7 +73,7 @@ for (const [path, title] of sourceRoutes) {
       : path === 'app/engagements/:id' ? 'Readiness panel only - docs/evidence/C07/handoff.md'
       : ['app/clients/:id/assessment', 'app/practice/leads/:id'].includes(path) ? 'Fixture screenshots - docs/evidence/C06/handoff.md'
       : path === 'app/clients/:id' ? 'Offboarding review only - docs/evidence/C04/handoff.md'
-      : path === 'app/engagements/:id/tb-intake' ? 'Upload only - docs/evidence/C09/handoff.md'
+      : path === 'app/engagements/:id/tb-intake' ? 'Upload and source review - docs/evidence/C09/handoff.md'
       : 'Unverified'].join('\t'));
 }
 const output = 'docs/parity/matrix.tsv';

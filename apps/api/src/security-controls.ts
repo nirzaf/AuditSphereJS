@@ -86,6 +86,10 @@ export function rateLimitPolicyFor(method: string, routeUrl: string): RequestRat
   if (['POST', 'PUT', 'PATCH'].includes(verb) && (/\/(?:imports|uploads)(?:\/|$)|\/upload(?:-completion|s?)(?:\/|$)/.test(path) || UI_PNG_UPLOAD_ROUTE.test(path) || UI_FIRM_JOURNAL_UPLOAD_ROUTE.test(path) || UI_SIGNED_LETTER_UPLOAD_ROUTE.test(path) || UI_QUESTION_UPLOAD_ROUTE.test(path) || UI_TB_UPLOAD_ROUTE.test(path))) {
     return requestRateLimitPolicies.uploads;
   }
+  if ((verb === 'GET' && /^\/api\/ui\/datasets\/(?:[0-9a-f-]{36}|:id)\/source$/i.test(path)) ||
+      (verb === 'POST' && /^\/api\/ui\/datasets\/(?:[0-9a-f-]{36}|:id)\/source\/export$/i.test(path))) {
+    return requestRateLimitPolicies.expensiveReads;
+  }
   if (verb === 'GET' && /\/(?:rows|suggestions|summary|adjusted-balances|audit-chain|audit-events)$/.test(path)) {
     return requestRateLimitPolicies.expensiveReads;
   }

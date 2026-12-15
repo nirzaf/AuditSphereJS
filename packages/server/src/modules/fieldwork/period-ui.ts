@@ -6,6 +6,7 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { clientAcceptanceAuthority, readableUiScope, uiDate } from '../../platform/ui-scope.js';
 import { parsePeriodUpload } from './period-parser.js';
 import { DIGEST_VERSION, IntakeRefusal } from './period-intake.js';
+import { canEditTrialBalance } from './trial-balance-state.js';
 import { reviewIntake } from './period-review.js';
 
 type Tx = Prisma.TransactionClient;
@@ -57,7 +58,7 @@ export async function createReportingPeriod(actor: StaffSessionActor, clientId: 
   });
 }
 
-async function authorized(tx: Tx, actor: StaffSessionActor, id: string, writing: boolean): Promise<Scope> {
+export async function requireIntakeScope(tx: Tx, actor: StaffSessionActor, id: string, writing: boolean): Promise<Scope> {
   const membership = await tx.membership.findFirst({
     where: { userId: actor.userId, engagementId: id, firmId: actor.firmId }, select: { clientId: true },
   });
@@ -65,17 +66,18 @@ async function authorized(tx: Tx, actor: StaffSessionActor, id: string, writing:
   const scope = await readableUiScope(actor, writing ? 'FIELDWORK_WRITE' : 'ENGAGEMENT_READ', new Date(), membership.clientId, tx);
   const engagement = scope?.engagements.find(e => e.id === id);
   if (!engagement) throw denied();
-  if (writing && engagement.state !== 'FIELDWORK_EXECUTION')
+  if (writing && (!canEditTrialBalance(engagement.state) || engagement.clientStatus === 'ARCHIVED' ||
+      await tx.engagementHold.count({ where: { engagementId: id, firmId: actor.firmId, clientId: membership.clientId, releasedAt: null } })))
     throw new UiError(400, 'gate.blocked', 'The engagement is not open for trial-balance import.');
   return { firmId: actor.firmId, clientId: membership.clientId, engagementId: id };
 }
 
 export async function periodWorkspace(actor: StaffSessionActor, engagementId: string) {
-  const scope = await authorized(db, actor, engagementId, false);
+  const scope = await requireIntakeScope(db, actor, engagementId, false);
   const rows = await db.periodDataset.findMany({ where: { ...scope, importState: 'SEALED' },
     select: { id: true, currency: true, importedAt: true, period: { select: { periodCode: true } } },
     orderBy: [{ importedAt: 'desc' }, { id: 'desc' }], take: 50 });
-  await authorized(db, actor, engagementId, false);
+  await requireIntakeScope(db, actor, engagementId, false);
   return { engagementId, clientId: scope.clientId, datasets: rows.map(row => ({
     id: row.id, currency: row.currency, importedAt: row.importedAt.toISOString(), periodCode: row.period.periodCode,
   })) };
@@ -114,13 +116,17 @@ async function importPeriod(actor: StaffSessionActor, scope: Scope, file: File, 
   const parsed = file.periods[index]?.parsed;
   if (!parsed) throw reject('Every period must pass preview before any new period is imported.');
   await db.$transaction(async tx => {
+    // Use the same client-before-engagement lock order as activation and source approval.
+    await tx.$queryRaw`SELECT id FROM "Client" WHERE id = ${clientId}::uuid AND "firmId" = ${firmId}::uuid FOR SHARE`;
+
     const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Engagement" WHERE id = ${engagementId}::uuid
       AND "firmId" = ${firmId}::uuid AND "clientId" = ${clientId}::uuid FOR UPDATE`;
     if (!locked.length) throw denied();
-    await authorized(tx, actor, engagementId, true);
-    // Fence create/close races before rebuilding assent. No source rows are published outside this transaction.
-    await tx.$queryRaw`SELECT id FROM "Client" WHERE id = ${clientId}::uuid AND "firmId" = ${firmId}::uuid FOR SHARE`;
-
+    await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${actor.userId}::uuid FOR SHARE`;
+    await tx.$queryRaw`SELECT "userId" FROM "Membership" WHERE "userId" = ${actor.userId}::uuid AND "engagementId" = ${engagementId}::uuid FOR SHARE`;
+    await tx.$queryRaw`SELECT id FROM "RoleGrant" WHERE "userId" = ${actor.userId}::uuid AND "firmId" = ${firmId}::uuid
+      AND capability = 'FIELDWORK_WRITE' AND "revokedAt" IS NULL FOR SHARE`;
+    await requireIntakeScope(tx, actor, engagementId, true);
     const current = await assessment(tx, actor, scope, file);
     const period = current.periods[index];
     if (!current.canImport || current.revision !== expectedRevision || !period?.periodId || !period.periodRevision) throw stale();
@@ -147,7 +153,7 @@ async function importPeriod(actor: StaffSessionActor, scope: Scope, file: File, 
         ...row, datasetId: id, sourceLine: i + offset + 2,
       })) });
     }
-    await authorized(tx, actor, engagementId, true);
+    await requireIntakeScope(tx, actor, engagementId, true);
     await tx.periodDataset.update({ where: { id }, data: { importState: 'SEALED' }, select: { id: true } });
     await tx.auditEvent.create({ data: { engagementId, actorId: actor.userId, action: 'PERIOD_DATASET_SEALED',
       resourceType: 'PeriodDataset', resourceId: id, resourceVersion: 1,
@@ -157,7 +163,7 @@ async function importPeriod(actor: StaffSessionActor, scope: Scope, file: File, 
 }
 
 export async function periodUpload(actor: StaffSessionActor, id: string, write: boolean, read: () => Promise<IntakeForm>) {
-  const scope = await authorized(db, actor, id, write);
+  const scope = await requireIntakeScope(db, actor, id, write);
   const input = await read();
   try {
     const file = await parsePeriodUpload(input.filename, input.bytes);
@@ -170,7 +176,7 @@ export async function periodUpload(actor: StaffSessionActor, id: string, write: 
       for (let i = 0; i < view.periods.length; i++) await importPeriod(actor, scope, file, i, view.revision);
     }
     const value = write ? await observe() : view;
-    await authorized(db, actor, id, write);
+    await requireIntakeScope(db, actor, id, write);
     return { value };
   } catch (error) {
     if (error instanceof IntakeRefusal) throw reject(error.message);

@@ -31,7 +31,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     const firmId = randomUUID(), clientId = randomUUID(), engagementId = randomUUID(), other = randomUUID();
     await db.firm.create({ data: { id: firmId, name: 'Intake fixture' } });
     await db.client.create({ data: { id: clientId, firmId, name: 'Export fixture' } });
-    await db.engagement.create({ data: { id: engagementId, firmId, clientId, name: 'Audit', state: 'FIELDWORK_EXECUTION' } });
+    await db.engagement.create({ data: { id: engagementId, firmId, clientId, name: 'Audit', state: 'PORTAL_ACTIVE_PLANNING' } });
     await db.engagement.create({ data: { id: other, firmId, clientId, name: 'Separate file', state: 'FIELDWORK_EXECUTION' } });
     await db.user.create({ data: { id: fixtureUser, email: 'preparer@example.test', role: 'PREPARER' } });
     const assignment = { firmId, clientId, userId: fixtureUser };
@@ -115,10 +115,53 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     await assert.rejects(db.periodDataset.delete({ where: { id: sourceId } }));
     assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PERIOD_DATASET_SEALED' } }), 2);
     assert.equal((await ok(await get())).datasets.length, 2);
+    const source = (dataset = sourceId, query = '') =>
+      fetch(origin + '/api/ui/datasets/' + dataset + '/source' + query, { headers: { cookie } });
+    const download = (dataset = sourceId, revision = 1, secure = true) =>
+      fetch(origin + '/api/ui/datasets/' + dataset + '/source/export', { method: 'POST',
+        headers: { ...(secure ? xsrf : { cookie }), 'content-type': 'application/json' }, body: JSON.stringify({ revision }) });
+    assert.equal((await source(randomUUID())).status, 403);
+    assert.equal((await download(randomUUID())).status, 403);
+    assert.equal((await source(sourceId, '?page=0')).status, 400);
+    assert.equal((await source(sourceId, '?issuePage=21474838')).status, 400);
+    assert.equal((await source(sourceId, '?filter=' + 'x'.repeat(101))).status, 400);
+    assert.equal((await source(sourceId, '?filter=001&filter=002')).status, 400);
+    const pending = await ok(await source());
+    assert.equal(pending.validationStatus, 'Pending');
+    assert.equal(pending.rows.totalCount, 2);
+    assert.equal(pending.rows.totalAmount, '0.000000');
+    assert.equal(pending.rows.totalDebit, null);
+    assert.equal(pending.rows.totalCredit, null);
+    assert.equal(pending.rows.items[0].amount, '9999999999999.999999');
+    const filtered = await ok(await source(sourceId, '?filter=%20001%20&page=2'));
+    assert.equal(filtered.accountCodeFilter, '001');
+    assert.equal(filtered.rows.items.length, 0);
+    assert.equal(filtered.rows.totalCount, 1);
+    assert.equal(filtered.rows.totalAmount, '9999999999999.999999');
+    for (const filter of ['%25', '_', '%5C']) {
+      assert.equal((await ok(await source(sourceId, '?filter=' + filter))).rows.totalCount, 0);
+    }
+    assert.equal((await download(sourceId, 1, false)).status, 403);
+    assert.equal((await download(sourceId, 0)).status, 400);
+    assert.equal((await download(sourceId, 2)).status, 409);
+    const exported = await download();
+    assert.equal(exported.status, 200);
+    assert.equal(exported.headers.get('cache-control'), 'no-store');
+    assert.equal(exported.headers.get('x-dataset-id'), sourceId);
+    assert.equal(exported.headers.get('x-dataset-revision'), '1');
+    assert.equal(exported.headers.get('content-type'), 'text/csv; charset=utf-8');
+    assert.equal(exported.headers.get('content-disposition'), `attachment; filename="auditsphere-tb-${sourceId}-r1.csv"`);
+    assert.equal(await exported.text(), [
+      '"account_code","account_name","amount","debit","credit","currency","entity","mapping_code","dataset_id","dataset_revision"',
+      `"001","Cash",9999999999999.999999,,,"QAR","HQ","","${sourceId}",1`,
+      `"002","Capital",-9999999999999.999999,,,"QAR","HQ","","${sourceId}",1`,
+      '',
+    ].join('\n'));
     const validated = await Promise.all([validatePendingPeriods(), validatePendingPeriods()]);
     assert.equal(validated[0] + validated[1], 2);
     assert.equal(await validatePendingPeriods(), 0);
     const observed = (await ok(await upload('reconcile'))).value;
+    assert.equal((await ok(await source())).validationStatus, 'Accepted');
     assert.equal(observed.revision, review.revision);
     for (const period of observed.periods) {
       assert.equal(period.validationStatus, 'Accepted');
@@ -163,6 +206,15 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     assert.equal((await upload('import', csv, review)).status, 403);
     assert.equal((await create('2028')).status, 403);
     assert.equal(await db.roleGrant.count({ where: { id: wide.id, revokedAt: null } }), 0);
+    assert.equal((await source()).status, 200);
+    // Keep an unrelated capability so the staff session remains live while dataset access is revoked.
+    const unrelated = await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'REVIEW_RAISE' } });
+    await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: 'ENGAGEMENT_READ' }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+    assert.equal((await source()).status, 403);
+    assert.equal((await download()).status, 403);
+    await db.roleGrant.update({ where: { id: unrelated.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+    assert.equal((await source()).status, 401);
+    assert.equal((await download()).status, 401);
   } finally {
     await app?.close();
     await disconnect?.();
