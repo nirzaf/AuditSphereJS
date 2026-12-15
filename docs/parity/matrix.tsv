@@ -604,8 +604,8 @@ HTTP	api/ui/fee-agreements	POST	/api/ui/fee-agreements/{id}/advance-payment	modu
 HTTP	api/ui/fee-agreements	POST	/api/ui/fee-agreements/{id}/balance-invoice	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/fee-agreements	POST	/api/ui/fee-agreements/{id}/balance-payment	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/fee-agreements	POST	/api/ui/fee-agreements/{id}/engagement	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial - docs/evidence/C07/handoff.md
-HTTP	api/ui/finance	GET	/api/ui/finance		No literal handler found	Unverified
-HTTP	api/ui/finance	POST	/api/ui/finance/accounts		No literal handler found	Unverified
+HTTP	api/ui/finance	GET	/api/ui/finance	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/accounts	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/finance	POST	/api/ui/finance/allocation-reversals/{id}/review	modules/practice/finance-ui-controller.ts	Review apps/api/tests/billing-fee-invoices-ui.integration.ts	Partial - docs/evidence/C07/handoff.md
 HTTP	api/ui/finance	POST	/api/ui/finance/allocations/{id}/reversals	modules/practice/finance-ui-controller.ts	Review apps/api/tests/billing-fee-invoices-ui.integration.ts	Partial - docs/evidence/C07/handoff.md
 HTTP	api/ui/finance	POST	/api/ui/finance/billing-accounts/{id}/receipts	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
@@ -633,15 +633,15 @@ HTTP	api/ui/finance	POST	/api/ui/finance/invoices/{id}/payment-terms	modules/pra
 HTTP	api/ui/finance	POST	/api/ui/finance/invoices/{id}/post	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/finance	POST	/api/ui/finance/invoices/{id}/send	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/finance	POST	/api/ui/finance/invoices/{id}/submit	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/finance	POST	/api/ui/finance/journals		No literal handler found	Unverified
-HTTP	api/ui/finance	POST	/api/ui/finance/journals/{id}/evidence		No literal handler found	Unverified
-HTTP	api/ui/finance	POST	/api/ui/finance/journals/{id}/post		No literal handler found	Unverified
-HTTP	api/ui/finance	POST	/api/ui/finance/journals/{id}/review		No literal handler found	Unverified
-HTTP	api/ui/finance	POST	/api/ui/finance/journals/{id}/submit		No literal handler found	Unverified
-HTTP	api/ui/finance	POST	/api/ui/finance/periods		No literal handler found	Unverified
-HTTP	api/ui/finance	POST	/api/ui/finance/periods/{id}/close		No literal handler found	Unverified
-HTTP	api/ui/finance	POST	/api/ui/finance/periods/{id}/reopen		No literal handler found	Unverified
-HTTP	api/ui/finance	POST	/api/ui/finance/postings/{id}/reverse		No literal handler found	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/journals	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/journals/{id}/evidence	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/journals/{id}/post	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/journals/{id}/review	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/journals/{id}/submit	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/periods	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/periods/{id}/close	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/periods/{id}/reopen	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/finance	POST	/api/ui/finance/postings/{id}/reverse	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/finance	GET	/api/ui/finance/profile	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/finance	POST	/api/ui/finance/profile	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/finance	POST	/api/ui/finance/profile/{id}/approve	modules/practice/finance-ui-controller.ts	Review behavior	Unverified

@@ -147,3 +147,10 @@ The [CRM check](../evidence/T053/handoff.md) exercises engagement and firm grant
 
 - Claude is porting the source firm ledger behind `/api/ui/finance` (workspace, accounts, periods, journals with evidence, submit, review, post, close, reopen, posting reversal), then firm books (expenses, trial balance) and end-of-service. It adds migration `202612150022_firm_ledger` with source-shaped `FirmAccount`, `FirmPeriod`, `FirmJournal`, `FirmJournalLine`, `FirmPosting`, `FirmPostingLine`, `LedgerSourceLink`, `LedgerPostingReceipt` and `PeriodCloseDecision`, and code in `packages/server/src/modules/practice/firm-ledger*.ts`. Codex work on C04 to C09 is not touched. If you take a later migration number, rebase onto this one first.
 - `50f2cc9` regenerated `docs/parity/matrix.tsv` for the served unbilled time route, so `bun run parity:check` passes again. Each new UI route needs the same regeneration before push.
+
+## 2026-12-15 · C22 firm ledger
+
+- The source firm ledger is served behind `/api/ui/finance`: the workspace read, accounts, periods, manual journals with an optional supporting document, the evidence download, submit, review, post, posting reversal, and period close and reopen (`packages/server/src/modules/practice/firm-ledger.ts` and `firm-ledger-input.ts`).
+- Migration `202612150022_firm_ledger` adds the source tables beside the existing practice ledger (D-P24). Database triggers keep posted journals, postings, source links, receipts and close decisions immutable, and refuse any posting whose debits and credits differ.
+- `apps/api/tests/firm-ledger-ui.integration.ts` (CI shard 2) covers the source's validation messages, maker and checker, replay and conflict, the evidence hash, reversal, close and reopen, and direct database tampering. `POST /api/ui/finance/journals` is allowed multipart and uses the upload rate budget.
+- Next: firm books (expenses, trial balance and its export), then end-of-service treatment and accruals. The next migration number after this one is `202612150023`.

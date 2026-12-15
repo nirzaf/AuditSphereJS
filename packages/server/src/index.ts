@@ -117,6 +117,12 @@ export { reviewInvoicePaymentTerms, submitInvoicePaymentTerms } from './modules/
 export { invoiceWorkbench, invoiceWorkspace } from './modules/practice/invoice-workspace.js';
 export { agingBucket, daysOverdue, parseAsOfDate, receivablesAging, receivablesAgingExport, receivablesAgingView } from './modules/practice/receivables-aging.js';
 export { unbilledTime, unbilledTimeRequest } from './modules/practice/unbilled-time.js';
+export {
+  approveFirmJournal, closeFirmPeriod, createFirmAccount, createFirmJournalDraft, createFirmPeriod, firmFinanceWorkspace, firmJournalEvidence,
+  postFirmJournal, reopenFirmPeriod, reverseFirmPosting, submitFirmJournal, safeEvidenceFileName, validPeriodCode, uuidv7,
+} from './modules/practice/firm-ledger.js';
+export type { FirmAccountRequest, JournalDraftRequest, JournalEvidence, JournalLineRequest } from './modules/practice/firm-ledger.js';
+export { readJournalForm } from './modules/practice/firm-ledger-input.js';
 export { approveFinanceProfile, approveInvoice, createFinanceProfileDraft, postInvoice, profileDraftBasis, readFinanceProfile, sendInvoice, submitInvoice } from './modules/practice/billing.js';
 export { WorkspaceUiController } from './modules/commercial/workspace-ui-controller.js';
 export { UiAccountController } from './platform/ui-profile-controller.js';

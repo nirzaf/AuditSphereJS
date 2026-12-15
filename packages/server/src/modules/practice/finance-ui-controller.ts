@@ -12,6 +12,13 @@ import { reviewInvoicePaymentTerms, submitInvoicePaymentTerms } from './invoice-
 import { invoiceWorkbench, invoiceWorkspace } from './invoice-workspace.js';
 import { receivablesAgingExport, receivablesAgingView } from './receivables-aging.js';
 import { unbilledTime } from './unbilled-time.js';
+import {
+  approveFirmJournal, closeFirmPeriod, createFirmAccount, createFirmJournalDraft, createFirmPeriod, firmFinanceWorkspace, firmJournalEvidence,
+  postFirmJournal, reopenFirmPeriod, reverseFirmPosting, submitFirmJournal,
+} from './firm-ledger.js';
+import {
+  firmAccountInput, firmPeriodInput, journalActionInput, readJournalForm, reasonInput, reversePostingInput, type JournalUploadRequest,
+} from './firm-ledger-input.js';
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The source routes declare {id:guid}; any other segment matches no route. */
@@ -22,7 +29,7 @@ const guid = (value: string) => {
 
 type UiRequest = { headers: Record<string, string | string[] | undefined>; staffActor?: StaffSessionActor };
 type UiReply = { header(name: string, value: string): UiReply };
-type UiRawReply = { code(status: number): UiRawReply; header(name: string, value: string): UiRawReply; send(body: string): unknown };
+type UiRawReply = { code(status: number): UiRawReply; header(name: string, value: string): UiRawReply; send(body: string | Buffer): unknown };
 
 const actorOf = (request: UiRequest): StaffSessionActor => {
   if (!request.staffActor) throw new UiError(401, 'session.unavailable', 'Sign in again.');
@@ -245,6 +252,128 @@ export class FinanceUiController {
     const actor = actorOf(request);
     const revisionId = guid(id);
     return command(async () => { await reviewInvoicePaymentTerms(actor, revisionId, body); return true; });
+  }
+
+  /** Source GET /finance: the firm ledger workspace (accounts, periods, recent journals and postings) for firm-wide finance users. */
+  @Get('finance')
+  async ledger(@Req() request: UiRequest, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    return read(request, actor, () => firmFinanceWorkspace(actor));
+  }
+
+  @Post('finance/accounts')
+  @HttpCode(200)
+  async createAccount(@Req() request: UiRequest, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    return command(() => createFirmAccount(actor, firmAccountInput(body)));
+  }
+
+  @Post('finance/periods')
+  @HttpCode(200)
+  async createPeriod(@Req() request: UiRequest, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    return command(() => createFirmPeriod(actor, firmPeriodInput(body)));
+  }
+
+  /** Source POST /finance/journals: a multipart form with the "journal" JSON field and an optional "evidence" file. */
+  @Post('finance/journals')
+  @HttpCode(200)
+  async createJournal(@Req() request: UiRequest & JournalUploadRequest, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    return command(async () => createFirmJournalDraft(actor, await readJournalForm(request)));
+  }
+
+  /** Source POST /finance/journals/{id}/evidence: the retained supporting document, checked against its stored hash. */
+  @Post('finance/journals/:id/evidence')
+  @HttpCode(200)
+  async journalEvidence(@Req() request: UiRequest, @Param('id') id: string, @Res() reply: UiRawReply) {
+    const actor = actorOf(request);
+    const journalId = guid(id);
+    let file: Awaited<ReturnType<typeof firmJournalEvidence>>;
+    try {
+      file = await firmJournalEvidence(actor, journalId);
+    } catch (error) {
+      if (error instanceof BillingRefusal) throw new UiError(statusFor(error.code), error.code, error.message);
+      throw error;
+    }
+    await stillSignedIn(request, actor);
+    const asciiName = file.fileName.replace(/[^\x20-\x7e]|["\\]/g, '_');
+    return reply.code(200).header('cache-control', 'no-store')
+      .header('content-type', 'application/octet-stream')
+      .header('content-disposition', `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(file.fileName)}`)
+      .header('x-firm-journal-evidence-sha256', file.sha256)
+      .header('x-content-type-options', 'nosniff')
+      .send(file.content);
+  }
+
+  @Post('finance/journals/:id/submit')
+  @HttpCode(200)
+  async submitJournal(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    const journalId = guid(id);
+    return command(async () => { await submitFirmJournal(actor, journalId); return true; });
+  }
+
+  /** Source POST /finance/journals/{id}/review: approval needs the reviewer's explicit confirmation. */
+  @Post('finance/journals/:id/review')
+  @HttpCode(200)
+  async reviewJournal(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    const journalId = guid(id);
+    return command(async () => {
+      if (!journalActionInput(body)) throw new BillingRefusal('ledger.review-unconfirmed', 'Confirm the journal review before approval.');
+      await approveFirmJournal(actor, journalId);
+      return true;
+    });
+  }
+
+  /** Source POST /finance/journals/{id}/post: posting needs explicit confirmation and answers the posting id. */
+  @Post('finance/journals/:id/post')
+  @HttpCode(200)
+  async postJournal(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    const journalId = guid(id);
+    return command(async () => {
+      if (!journalActionInput(body)) throw new BillingRefusal('ledger.post-unconfirmed', 'Confirm the journal posting before continuing.');
+      return postFirmJournal(actor, journalId);
+    });
+  }
+
+  @Post('finance/periods/:id/close')
+  @HttpCode(200)
+  async closePeriod(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    const periodId = guid(id);
+    return command(async () => { await closeFirmPeriod(actor, periodId, reasonInput(body)); return true; });
+  }
+
+  @Post('finance/periods/:id/reopen')
+  @HttpCode(200)
+  async reopenPeriod(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    const periodId = guid(id);
+    return command(async () => { await reopenFirmPeriod(actor, periodId, reasonInput(body)); return true; });
+  }
+
+  @Post('finance/postings/:id/reverse')
+  @HttpCode(200)
+  async reversePosting(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    const postingId = guid(id);
+    return command(async () => {
+      const input = reversePostingInput(body);
+      return reverseFirmPosting(actor, postingId, input.periodId, input.reason);
+    });
   }
 
   @Get('finance/commands/receipts/:requestId')

@@ -117,6 +117,7 @@ jobs:
             apps/api/tests/engagement-letter-terms-ui.integration.ts
             apps/api/tests/billing-fee-invoices-ui.integration.ts
             apps/api/tests/fee-payments-ui.integration.ts
+            apps/api/tests/firm-ledger-ui.integration.ts
             tests/typed-sql-pilot.integration.ts
           id: 2
         - files: |

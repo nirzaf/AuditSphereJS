@@ -3016,6 +3016,150 @@ model FirmFinanceProfile {
   @@unique([firmId, id], map: "FirmFinanceProfile_firmId_id_key")
 }
 
+/// Source FirmAccount: the firm's own chart of accounts (docs/parity D-P24). Foreign keys and checks live in migration 202612150022.
+model FirmAccount {
+  id             String  @id @db.Uuid
+  firmId         String  @db.Uuid
+  code           String
+  name           String
+  accountType    String
+  normalSide     String
+  postingAllowed Boolean @default(true)
+
+  @@unique([firmId, id], map: "FirmAccount_firmId_id_key")
+  @@unique([firmId, code], map: "FirmAccount_firmId_code_key")
+}
+
+/// Source FirmPeriod: one monthly fiscal period (YYYY-MM), OPEN or CLOSED with a revision bumped at every decision.
+model FirmPeriod {
+  id         String    @id @db.Uuid
+  firmId     String    @db.Uuid
+  periodCode String
+  status     String    @default("OPEN")
+  revision   BigInt    @default(1)
+  closedAt   DateTime? @db.Timestamptz(6)
+
+  @@unique([firmId, id], map: "FirmPeriod_firmId_id_key")
+  @@unique([firmId, periodCode], map: "FirmPeriod_firmId_periodCode_key")
+}
+
+/// Source FirmJournal: a firm ledger journal with its source identity and optional supporting document. Immutable once POSTED.
+model FirmJournal {
+  id                                 String    @id @db.Uuid
+  firmId                             String    @db.Uuid
+  periodId                           String    @db.Uuid
+  journalNumber                      String
+  sourceKind                         String
+  sourceKey                          String
+  sourceRevision                     BigInt    @default(1)
+  postingPurpose                     String
+  currency                           String
+  status                             String    @default("DRAFT")
+  createdByUserId                    String    @db.Uuid
+  supportingEvidenceFileName         String?   @db.VarChar(255)
+  supportingEvidenceContentType      String?   @db.VarChar(255)
+  supportingEvidenceContent          Bytes?
+  supportingEvidenceSha256           String?   @db.VarChar(64)
+  supportingEvidenceUploadedByUserId String?   @db.Uuid
+  supportingEvidenceUploadedAt       DateTime? @db.Timestamptz(6)
+  approvedByUserId                   String?   @db.Uuid
+  approvedAt                         DateTime? @db.Timestamptz(6)
+  postedAt                           DateTime? @db.Timestamptz(6)
+  createdAt                          DateTime  @db.Timestamptz(6)
+
+  @@unique([firmId, id], map: "FirmJournal_firmId_id_key")
+  @@unique([firmId, journalNumber], map: "FirmJournal_firmId_journalNumber_key")
+  @@unique([firmId, sourceKind, sourceKey, sourceRevision, postingPurpose], map: "FirmJournal_source_key")
+  @@index([firmId, periodId, status], map: "FirmJournal_period_idx")
+}
+
+/// Source FirmJournalLine: one debit or one credit; lineNumber keeps the order the lines were entered in.
+model FirmJournalLine {
+  id            String  @id @db.Uuid
+  firmId        String  @db.Uuid
+  journalId     String  @db.Uuid
+  firmAccountId String  @db.Uuid
+  lineNumber    Int
+  description   String
+  debit         Decimal @db.Decimal(19, 6)
+  credit        Decimal @db.Decimal(19, 6)
+
+  @@unique([firmId, id], map: "FirmJournalLine_firmId_id_key")
+  @@unique([firmId, journalId, lineNumber], map: "FirmJournalLine_journal_line_key")
+}
+
+/// Source FirmPosting: the append-only, balanced copy of one posted journal (or of a reversal).
+model FirmPosting {
+  id                  String   @id @db.Uuid
+  firmId              String   @db.Uuid
+  periodId            String   @db.Uuid
+  journalId           String   @db.Uuid
+  currency            String
+  postedByUserId      String   @db.Uuid
+  reversalOfPostingId String?  @db.Uuid
+  postedAt            DateTime @db.Timestamptz(6)
+
+  @@unique([firmId, id], map: "FirmPosting_firmId_id_key")
+  @@unique([firmId, journalId], map: "FirmPosting_journal_key")
+}
+
+/// Source FirmPostingLine: append-only posted amounts.
+model FirmPostingLine {
+  id            String  @id @db.Uuid
+  firmId        String  @db.Uuid
+  postingId     String  @db.Uuid
+  firmAccountId String  @db.Uuid
+  lineNumber    Int
+  debit         Decimal @db.Decimal(19, 6)
+  credit        Decimal @db.Decimal(19, 6)
+
+  @@unique([firmId, id], map: "FirmPostingLine_firmId_id_key")
+  @@unique([firmId, postingId, lineNumber], map: "FirmPostingLine_posting_line_key")
+  @@index([firmId, firmAccountId], map: "FirmPostingLine_account_idx")
+}
+
+/// Source LedgerSourceLink: one posting per source identity and purpose. Append-only.
+model LedgerSourceLink {
+  id             String   @id @db.Uuid
+  firmId         String   @db.Uuid
+  postingId      String   @db.Uuid
+  sourceKind     String
+  sourceKey      String
+  sourceRevision BigInt
+  postingPurpose String
+  createdAt      DateTime @db.Timestamptz(6)
+
+  @@unique([firmId, id], map: "LedgerSourceLink_firmId_id_key")
+  @@unique([firmId, sourceKind, sourceKey, sourceRevision, postingPurpose], map: "LedgerSourceLink_source_key")
+}
+
+/// Source LedgerPostingReceipt: the request key and digest a posting was made for. Append-only.
+model LedgerPostingReceipt {
+  id            String   @id @db.Uuid
+  firmId        String   @db.Uuid
+  postingId     String   @db.Uuid
+  requestKey    String
+  requestDigest String
+  createdAt     DateTime @db.Timestamptz(6)
+
+  @@unique([firmId, id], map: "LedgerPostingReceipt_firmId_id_key")
+  @@unique([firmId, requestKey], map: "LedgerPostingReceipt_request_key")
+}
+
+/// Source PeriodCloseDecision: every close and reopen of a firm period with its reason. Append-only.
+model PeriodCloseDecision {
+  id              String   @id @db.Uuid
+  firmId          String   @db.Uuid
+  periodId        String   @db.Uuid
+  decisionKind    String
+  reason          String
+  decidedByUserId String   @db.Uuid
+  decidedAt       DateTime @db.Timestamptz(6)
+
+  @@unique([firmId, id], map: "PeriodCloseDecision_firmId_id_key")
+  @@index([firmId, periodId, decisionKind, decidedAt], map: "PeriodCloseDecision_period_idx")
+}
+
 /// Source BillingAccount: one per practice client, in one currency. Append-only.
 model BillingAccount {
   id        String   @id @db.Uuid
