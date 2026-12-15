@@ -367,7 +367,8 @@ test('finance issues, reviews, posts and sends the advance invoice of an accepte
     for (const invalid of [{ amount: 'fifteen' }, { amount: 15 }, { amount: '0' }, { amount: '-1' }, { amount: '1.0000001' }, { reference: ' ' }, { reference: 'x'.repeat(201) },
       { reference: 'https://bank.example/recall' }, { reference: '/recalls/42' }, { reference: 'Recall?42' }, { reference: 'Recall#42' }, { reason: '' }, { reason: 'x'.repeat(1001) },
       { reviewed: false }, { expectedRevision: -1 }, { expectedRevision: 1.5 }, { expectedRevision: 'one' }])
-      await failure(await post(reversals, reversalBody(invalid)), 400, 'billing.reversal-invalid');
+      await assert.rejects(server.requestAllocationReversal(actor(fixtureUser), allocated.allocationId, reversalBody(invalid)), refused('billing.reversal-invalid'));
+    await failure(await post(reversals, reversalBody({ amount: '0' })), 400, 'billing.reversal-invalid');
     await failure(await post(reversals, reversalBody(), false), 403, 'csrf.invalid');
     assert.equal((await post('finance/allocations/nope/reversals', reversalBody())).status, 404);
     await failure(await post(`finance/allocations/${randomUUID()}/reversals`, reversalBody()), 403, 'scope.denied');
@@ -386,7 +387,7 @@ test('finance issues, reviews, posts and sends the advance invoice of an accepte
     const reviews = (id: string) => `finance/allocation-reversals/${id}/review`;
     const decision = { approve: true, reason: 'Bank recall confirmed', reviewed: true };
     for (const invalid of [{ reason: ' ' }, { reason: 'x'.repeat(1001) }, { reviewed: false }])
-      await failure(await post(reviews(firstReversal), { ...decision, ...invalid }), 400, 'billing.reversal-invalid');
+      await assert.rejects(server.reviewAllocationReversal(actor(checker), firstReversal, { ...decision, ...invalid }), refused('billing.reversal-invalid'));
     assert.equal((await post(reviews('nope'), decision)).status, 404);
     await failure(await post(reviews(randomUUID()), decision), 403, 'scope.denied');
     // The requester cannot decide their own reversal, and a manager without the reviewer grant cannot decide it at all.
@@ -420,7 +421,8 @@ test('finance issues, reviews, posts and sends the advance invoice of an accepte
       { termsDescription: ' ' }, { termsDescription: 'x'.repeat(301) }, { evidenceReference: '' }, { evidenceReference: 'x'.repeat(501) },
       { evidenceReference: 'https://files.example/letter.pdf' }, { evidenceReference: '\\\\share\\letter.pdf' }, { evidenceReference: 'Letter?v=2' }, { evidenceReference: 'Letter#7' },
       { reviewed: false }, { expectedRevision: -1 }, { expectedRevision: 0.5 }])
-      await failure(await post(terms, termsBody(invalid)), 400, 'billing.terms-invalid');
+      await assert.rejects(server.submitInvoicePaymentTerms(actor(fixtureUser), invoiceId, termsBody(invalid)), refused('billing.terms-invalid'));
+    await failure(await post(terms, termsBody({ dueDate: '2027-02-30' })), 400, 'billing.terms-invalid');
     await failure(await post(terms, termsBody(), false), 403, 'csrf.invalid');
     assert.equal((await post('finance/invoices/nope/payment-terms', termsBody())).status, 404);
     await failure(await post(`finance/invoices/${randomUUID()}/payment-terms`, termsBody()), 403, 'scope.denied');
@@ -436,7 +438,7 @@ test('finance issues, reviews, posts and sends the advance invoice of an accepte
     const termsReview = (id: string) => `finance/invoice-payment-terms/${id}/review`;
     const termsDecision = { approve: true, reason: 'Matches the signed letter', reviewed: true };
     for (const invalid of [{ reason: '' }, { reason: 'x'.repeat(1001) }, { reviewed: false }])
-      await failure(await post(termsReview(firstTerms), { ...termsDecision, ...invalid }), 400, 'billing.terms-invalid');
+      await assert.rejects(server.reviewInvoicePaymentTerms(actor(checker), firstTerms, { ...termsDecision, ...invalid }), refused('billing.terms-invalid'));
     assert.equal((await post(termsReview('nope'), termsDecision)).status, 404);
     await failure(await post(termsReview(randomUUID()), termsDecision), 403, 'scope.denied');
     await failure(await post(termsReview(firstTerms), termsDecision), 400, 'gate.blocked');
@@ -453,6 +455,76 @@ test('finance issues, reviews, posts and sends the advance invoice of an accepte
     assert.equal((await db.billingInvoicePaymentTermsRevision.findUniqueOrThrow({ where: { id: secondTerms } })).status, 'REJECTED');
     await assert.rejects(db.billingInvoicePaymentTermsRevision.update({ where: { id: firstTerms }, data: { dueDate: new Date('2027-03-01') } }));
     await assert.rejects(db.billingInvoicePaymentTermsRevision.deleteMany({ where: { id: secondTerms } }));
+
+    // The invoice workspace shows the invoice with its exact line source, allocations and reversal history, receipts,
+    // credit notes and payment terms, and what this reader may do next.
+    const total = advanceMilestone.amount;
+    const workspaceView = await ok(await get(`finance/invoices/${invoiceId}`));
+    assert.deepEqual([workspaceView.id, workspaceView.billingAccountId, workspaceView.invoiceNumber, workspaceView.currency, workspaceView.total, workspaceView.status],
+      [invoiceId, account.id, number, 'QAR', total.toFixed(6), 'SENT']);
+    assert.deepEqual([workspaceView.credited, workspaceView.allocated, workspaceView.outstanding], ['10.000000', '25.000000', total.minus(35).toFixed(6)]);
+    assert.deepEqual(workspaceView.lines.map((line: { id: string; source: unknown }) => [line.id, line.source]), [[lines[0].id, {
+      lineId: lines[0].id, kind: 'FEE_MILESTONE', state: 'AVAILABLE', sourceId: advanceMilestone.id, sourceRevision: 1, feeAgreementId: agreement.id,
+      workDate: null, durationMinutes: null, message: 'ADVANCE fee milestone. The settlement workspace rechecks current finance access.' }]]);
+    assert.equal(workspaceView.allocations.length, 1);
+    const allocationView = workspaceView.allocations[0];
+    assert.deepEqual([allocationView.id, allocationView.receiptReference, allocationView.amount, allocationView.appliedAfterReversals, allocationView.reversed,
+      allocationView.remainingToReverse, allocationView.latestReversalRevision, allocationView.canRequestReversal, allocationView.canReviewReversal],
+      [allocated.allocationId, 'Bank transfer 1', '40.000000', '25.000000', '15.000000', '25.000000', 2, true, false]);
+    assert.deepEqual(allocationView.reversals.map((r: { id: string; status: string; revision: number }) => [r.id, r.status, r.revision]),
+      [[secondReversal, 'REJECTED', 2], [firstReversal, 'APPROVED', 1]]);
+    assert.deepEqual(workspaceView.receipts.map((r: { id: string; amount: string; allocated: string; remaining: string }) => [r.id, r.amount, r.allocated, r.remaining]),
+      [[checkerReceipt, '5.000000', '0.000000', '5.000000'], [receiptId, '100.500000', '25.000000', '75.500000']]);
+    assert.deepEqual(workspaceView.creditNotes.map((c: { id: string; amount: string }) => [c.id, c.amount]), [[creditId, '10.000000']]);
+    assert.deepEqual(workspaceView.paymentTerms.map((t: { id: string; revision: number; dueDate: string; status: string }) => [t.id, t.revision, t.dueDate, t.status]),
+      [[secondTerms, 2, '2027-02-28', 'REJECTED'], [firstTerms, 1, '2027-01-31', 'APPROVED']]);
+    assert.deepEqual([workspaceView.receiptsHaveMore, workspaceView.creditNotesHaveMore, workspaceView.paymentTermsHaveMore], [false, false, false]);
+    // The session user prepared the invoice, so cannot approve it; they manage and review the client's billing.
+    assert.deepEqual([workspaceView.canSubmitPaymentTerms, workspaceView.canReviewPaymentTerms, workspaceView.canIssueCreditNote, workspaceView.canApproveInvoice,
+      workspaceView.canPostInvoice, workspaceView.canSendInvoice, workspaceView.canAct, workspaceView.accessMode, workspaceView.accessReason],
+      [true, false, true, false, true, true, true, 'OPERATIONAL', null]);
+    // A finance reviewer may approve another's invoice and review a pending proposal, but not request reversals or terms.
+    const pendingProposal = (await ok(await post(terms, termsBody({ dueDate: '2027-03-31', expectedRevision: 2 })))).value;
+    const reviewerView = await server.invoiceWorkspace(actor(checker), invoiceId);
+    assert.deepEqual([reviewerView.canSubmitPaymentTerms, reviewerView.canReviewPaymentTerms, reviewerView.canIssueCreditNote, reviewerView.canApproveInvoice,
+      reviewerView.canPostInvoice, reviewerView.allocations[0].canRequestReversal], [false, true, false, true, false, false]);
+    assert.equal((await ok(await get(`finance/invoices/${invoiceId}`))).canSubmitPaymentTerms, false);
+    await server.reviewInvoicePaymentTerms(actor(checker), pendingProposal, { approve: true, reason: 'Variation signed', reviewed: true });
+    // History pages walk back from a cursor of both values.
+    const receiptPage = await ok(await get(`finance/invoices/${invoiceId}?receiptBefore=${encodeURIComponent(workspaceView.receipts[0].receivedAt)}&receiptBeforeId=${checkerReceipt}`));
+    assert.deepEqual(receiptPage.receipts.map((r: { id: string }) => r.id), [receiptId]);
+    await failure(await get(`finance/invoices/${invoiceId}?receiptBefore=2026-12-14T09:30:00.000Z`), 400, 'billing.invalid');
+    for (const cursor of [{ receiptBefore: '2026-12-14T09:30:00.000Z' }, { receiptBeforeId: receiptId }, { creditBefore: 'nope', creditBeforeId: creditId },
+      { receiptBefore: '2026-12-14T09:30:00.000Z', receiptBeforeId: '00000000-0000-0000-0000-000000000000' }])
+      await assert.rejects(server.invoiceWorkspace(actor(fixtureUser), invoiceId, cursor), refused('billing.invalid'));
+    assert.equal((await get('finance/invoices/nope')).status, 404);
+    await failure(await get(`finance/invoices/${randomUUID()}`), 403, 'scope.denied');
+    await assert.rejects(server.invoiceWorkspace(actor(colleague), invoiceId), refused('scope.denied'));
+
+    // The firm invoice workbench lists invoices for firm-wide finance users with complete per-currency totals.
+    const workbench = await ok(await get('finance/invoices'));
+    assert.deepEqual([workbench.total, workbench.page, workbench.pageSize, workbench.accessMode, workbench.accessReason], [1, 0, 25, 'OPERATIONAL', null]);
+    assert.deepEqual(workbench.totals, [{ currency: 'QAR', basis: 'POSTED', count: 1, total: total.toFixed(6), credited: '10.000000', allocated: '25.000000',
+      outstanding: total.minus(35).toFixed(6) }]);
+    const listed = workbench.items[0];
+    assert.deepEqual([listed.id, listed.invoiceNumber, listed.clientId, listed.kind, listed.engagementId, listed.multipleEngagements, listed.status, listed.revision,
+      listed.outstanding, listed.approvedDueDate, listed.paymentTermsPending], [invoiceId, number, clientId, 'ADVANCE', agreement.engagementId, false, 'SENT', 1,
+      total.minus(35).toFixed(6), '2027-03-31', false]);
+    assert.equal((await ok(await get(`finance/invoices?status=SENT&currency=qar&clientId=${clientId}&number=${number.slice(4, 12).toLowerCase()}&page=0`))).total, 1);
+    const financeManager = actor(fixtureUser);
+    for (const filter of [{ status: 'SENT' }, { currency: ' qar ' }, { clientId: clientId.toUpperCase() }, { number: number.slice(4, 12).toLowerCase() }, { page: '0' }, { status: '' }])
+      assert.equal((await server.invoiceWorkbench(financeManager, filter)).total, 1, JSON.stringify(filter));
+    for (const filter of [{ status: 'DRAFT' }, { currency: 'USD' }, { clientId: randomUUID() }, { number: 'zzz' }, { status: 'CANCELLED' }]) {
+      const empty = await server.invoiceWorkbench(financeManager, filter);
+      assert.deepEqual([empty.total, empty.totals], [0, []], JSON.stringify(filter));
+    }
+    assert.deepEqual((await server.invoiceWorkbench(financeManager, { page: '1' })).items, []);
+    await failure(await get('finance/invoices?status=sent'), 400, 'request.invalid');
+    for (const filter of [{ status: 'sent' }, { currency: 'QA' }, { currency: 'Q1R' }, { clientId: 'nope' }, { clientId: '00000000-0000-0000-0000-000000000000' },
+      { number: 'x'.repeat(51) }, { page: '-1' }, { page: '10001' }, { page: 'one' }, { status: ['SENT', 'POSTED'] }])
+      await assert.rejects(server.invoiceWorkbench(financeManager, filter), refused('request.invalid'));
+    // Workbench reads need firm-wide finance authority; a client-scoped grant is not enough.
+    await assert.rejects(server.invoiceWorkbench(actor(colleague)), refused('scope.denied'));
 
     // The billing record is protected history.
     await assert.rejects(db.billingInvoice.update({ where: { id: invoiceId }, data: { status: 'DRAFT' } }));

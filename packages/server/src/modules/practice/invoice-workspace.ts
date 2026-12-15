@@ -1,0 +1,384 @@
+import { Prisma } from '../../generated/prisma/client.js';
+import { db } from '../../platform/db.js';
+import type { StaffSessionActor } from '../../platform/staff-session.js';
+import { creditedOnInvoice, denied, FEE_MILESTONE_SOURCE, financeAuthority, netAppliedToInvoice, normalizeMoney, refusal } from './billing.js';
+
+/**
+ * GET /finance/invoices/{id} (source BillingInvoiceWorkspaceQuery with BillingService.GetInvoiceDetailAsync and the
+ * .Sources part): one invoice with its lines and their exact source bindings, its receipt allocations and their reversal
+ * history, a page of the billing account's receipts and of the invoice's credit notes, its payment-terms history, and
+ * what the reader may do next. A finance manager or finance reviewer of the invoice's client may read it. The source also
+ * opens it read-only to a firm-wide Administrator under oversight evidence, which waits for C02 (D-P21).
+ */
+const PAGE_LIMIT = 100;
+const PAYMENT_TERMS_HISTORY_LIMIT = 20;
+const MAX_DETAIL_ROWS = 5000;
+const MAX_INVOICE_REVERSALS = 10_000;
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const EMPTY_GUID = '00000000-0000-0000-0000-000000000000';
+/** ISO 8601 instants as the source's DateTimeOffset query binder reads them from this UI: a date, a time and an offset. */
+const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,7})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+const money = (value: Prisma.Decimal) => value.toFixed(6);
+const zero = () => new Prisma.Decimal(0);
+const sum = (values: Prisma.Decimal[]) => values.reduce((total, value) => total.plus(value), zero());
+const max0 = (value: Prisma.Decimal) => value.isNegative() ? zero() : value;
+const revisionNumber = (value: bigint) => Number(value);
+const day = (value: Date) => value.toISOString().slice(0, 10);
+
+export type InvoiceWorkspaceQuery = { receiptBefore?: unknown; receiptBeforeId?: unknown; creditBefore?: unknown; creditBeforeId?: unknown };
+
+type Cursor = { at: Date; id: string } | null;
+
+/** A history cursor is both values or neither; the id is a non-empty guid and the time an ISO instant. */
+function cursorOf(before: unknown, beforeId: unknown): Cursor | undefined {
+  const blank = (value: unknown) => value === undefined || value === '';
+  if (blank(before) && blank(beforeId)) return null;
+  if (typeof before !== 'string' || typeof beforeId !== 'string' || !INSTANT.test(before) || !GUID.test(beforeId) || beforeId === EMPTY_GUID) return undefined;
+  const at = new Date(before);
+  return Number.isNaN(at.getTime()) ? undefined : { at, id: beforeId.toLowerCase() };
+}
+
+/** Source ResolveInvoiceForReadAsync: the invoice and its account, for a finance manager or reviewer of its client. */
+async function resolveForRead(actor: StaffSessionActor, invoiceId: string, client: Prisma.TransactionClient | typeof db = db) {
+  const invoice = await client.billingInvoice.findFirst({ where: { firmId: actor.firmId, id: invoiceId } });
+  if (!invoice) return null;
+  const account = await client.billingAccount.findFirst({ where: { firmId: actor.firmId, id: invoice.billingAccountId } });
+  if (!account) return null;
+  if (!await financeAuthority(actor, 'BILLING', account.clientId, client)) return null;
+  return { invoice, account };
+}
+
+type Line = { id: string; quantity: Prisma.Decimal; lineTotal: Prisma.Decimal; sourceKind: string; sourceId: string | null; sourceRevision: bigint | null };
+
+/** Source ReadLineSourcesAsync: exact invoice-bound source evidence, never staff narratives or unrelated records. */
+async function lineSources(firmId: string, clientId: string, currency: string, lines: Line[]) {
+  const ids = lines.map(line => line.id);
+  const sourceIds = [...new Set(lines.flatMap(line => line.sourceId ? [line.sourceId] : []))];
+  const bindings = ids.length === 0 ? [] : await db.billingSourceAllocation.findMany({ where: { firmId, invoiceLineId: { in: ids } } });
+  const milestones = sourceIds.length === 0 ? [] : await db.feeMilestone.findMany({
+    where: { firmId, id: { in: sourceIds }, agreement: { practiceClientId: clientId, currency } },
+    select: { id: true, amount: true, kind: true, agreementId: true },
+  });
+  // A retained time entry is never edited (corrections replace it), so its only revision is 1.
+  const time = sourceIds.length === 0 ? [] : await db.practiceTimeEntry.findMany({
+    where: { firmId, id: { in: sourceIds }, clientId }, select: { id: true, workDate: true, minutes: true },
+  });
+  return lines.map(line => {
+    if (line.sourceKind === '' && line.sourceId === null && line.sourceRevision === null)
+      return { lineId: line.id, kind: 'MANUAL', state: 'MANUAL', sourceId: null, sourceRevision: null, feeAgreementId: null, workDate: null, durationMinutes: null,
+        message: 'Manually described invoice line; no source record was bound.' };
+    const bound = bindings.filter(binding => binding.invoiceLineId === line.id);
+    const exact = bound.length === 1 && bound[0].sourceKind === line.sourceKind && bound[0].sourceId === line.sourceId &&
+      bound[0].sourceRevision === line.sourceRevision && bound[0].quantity.equals(line.quantity) && bound[0].amount.equals(line.lineTotal);
+    if (exact && line.sourceKind === FEE_MILESTONE_SOURCE && line.sourceRevision === 1n) {
+      const source = milestones.find(milestone => milestone.id === line.sourceId);
+      if (source && source.amount.equals(line.lineTotal))
+        return { lineId: line.id, kind: line.sourceKind, state: 'AVAILABLE', sourceId: line.sourceId, sourceRevision: 1, feeAgreementId: source.agreementId,
+          workDate: null, durationMinutes: null, message: `${source.kind} fee milestone. The settlement workspace rechecks current finance access.` };
+    }
+    if (exact && line.sourceKind === 'TIME' && line.sourceRevision === 1n) {
+      const source = time.find(entry => entry.id === line.sourceId);
+      if (source)
+        return { lineId: line.id, kind: 'TIME', state: 'AVAILABLE', sourceId: line.sourceId, sourceRevision: 1, feeAgreementId: null,
+          workDate: day(source.workDate), durationMinutes: source.minutes,
+          message: 'Retained invoice-bound time source. Staff narrative and private rates are excluded.' };
+    }
+    return { lineId: line.id, kind: 'SOURCE', state: 'UNAVAILABLE', sourceId: null, sourceRevision: null, feeAgreementId: null, workDate: null, durationMinutes: null,
+      message: 'Exact source binding is unavailable or requires reconciliation; no destination was inferred.' };
+  });
+}
+
+export async function invoiceWorkspace(actor: StaffSessionActor, invoiceId: string, query: InvoiceWorkspaceQuery = {}) {
+  const receiptCursor = cursorOf(query.receiptBefore, query.receiptBeforeId);
+  const creditCursor = cursorOf(query.creditBefore, query.creditBeforeId);
+  if (receiptCursor === undefined || creditCursor === undefined) throw refusal('billing.invalid', 'The billing history cursor is invalid.');
+
+  // Source GetInvoiceDetailAsync.
+  const resolved = await resolveForRead(actor, invoiceId);
+  if (!resolved) throw denied();
+  const { invoice, account } = resolved;
+  const lines = await db.billingInvoiceLine.findMany({ where: { firmId: actor.firmId, invoiceId }, orderBy: { id: 'asc' }, take: MAX_DETAIL_ROWS + 1 });
+  const detailAllocations = await db.billingReceiptAllocation.findMany({
+    where: { firmId: actor.firmId, invoiceId }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], take: MAX_DETAIL_ROWS + 1,
+  });
+  if (lines.length > MAX_DETAIL_ROWS || detailAllocations.length > MAX_DETAIL_ROWS)
+    throw refusal('billing.history-limit', 'The invoice exceeds the supported detail history limit.');
+  const credited = normalizeMoney(await creditedOnInvoice(db, actor.firmId, invoiceId));
+  const allocated = await netAppliedToInvoice(db, actor.firmId, invoiceId);
+  const outstanding = normalizeMoney(invoice.total.minus(credited).minus(allocated));
+  if (!await resolveForRead(actor, invoiceId)) throw denied();
+
+  // Receipts of the billing account, newest first, with what each still has to apply.
+  const receiptRows = await db.billingReceipt.findMany({
+    where: {
+      firmId: actor.firmId, billingAccountId: account.id, status: 'RECORDED',
+      ...(receiptCursor ? { OR: [{ receivedAt: { lt: receiptCursor.at } }, { receivedAt: receiptCursor.at, id: { lt: receiptCursor.id } }] } : {}),
+    },
+    orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }], take: PAGE_LIMIT + 1,
+    select: { id: true, reference: true, currency: true, amount: true, receivedAt: true },
+  });
+  const visibleReceipts = receiptRows.slice(0, PAGE_LIMIT);
+  const receiptIds = visibleReceipts.map(receipt => receipt.id);
+  const receiptAllocations = receiptIds.length === 0 ? [] : await db.billingReceiptAllocation.findMany({
+    where: { firmId: actor.firmId, receiptId: { in: receiptIds } }, select: { id: true, receiptId: true, amount: true },
+  });
+  const receiptReversals = receiptAllocations.length === 0 ? [] : await db.billingReceiptAllocationReversal.findMany({
+    where: { firmId: actor.firmId, status: 'APPROVED', receiptAllocationId: { in: receiptAllocations.map(item => item.id) } },
+    select: { receiptAllocationId: true, amount: true },
+  });
+  const receiptOf = new Map(receiptAllocations.map(item => [item.id, item.receiptId]));
+  const receipts = visibleReceipts.map(receipt => {
+    const applied = sum(receiptAllocations.filter(item => item.receiptId === receipt.id).map(item => item.amount));
+    const reversed = sum(receiptReversals.filter(item => receiptOf.get(item.receiptAllocationId) === receipt.id).map(item => item.amount));
+    const allocatedFromReceipt = max0(applied.minus(reversed));
+    return { id: receipt.id, reference: receipt.reference, currency: receipt.currency, amount: money(receipt.amount),
+      allocated: money(allocatedFromReceipt), remaining: money(normalizeMoney(receipt.amount.minus(allocatedFromReceipt))), receivedAt: receipt.receivedAt.toISOString() };
+  });
+
+  // The invoice's allocations with their reversal history.
+  const allocationIds = detailAllocations.map(item => item.id);
+  const allocationReceiptIds = [...new Set(detailAllocations.map(item => item.receiptId))];
+  const allocationReceipts = new Map((allocationReceiptIds.length === 0 ? [] : await db.billingReceipt.findMany({
+    where: { firmId: actor.firmId, id: { in: allocationReceiptIds } }, select: { id: true, reference: true, currency: true },
+  })).map(receipt => [receipt.id, receipt]));
+  const reversalCount = allocationIds.length === 0 ? 0 : await db.billingReceiptAllocationReversal.count({ where: { firmId: actor.firmId, receiptAllocationId: { in: allocationIds } } });
+  if (reversalCount > MAX_INVOICE_REVERSALS)
+    throw refusal('billing.history-limit', 'This invoice has too much receipt-reversal history to display at once.');
+  const reversalRows = allocationIds.length === 0 ? [] : await db.billingReceiptAllocationReversal.findMany({
+    where: { firmId: actor.firmId, receiptAllocationId: { in: allocationIds } }, orderBy: { revision: 'desc' },
+  });
+  const allocationRows = detailAllocations.map(allocation => {
+    const history = reversalRows.filter(row => row.receiptAllocationId === allocation.id);
+    const reversed = sum(history.filter(row => row.status === 'APPROVED').map(row => row.amount));
+    const pending = history.find(row => row.status === 'PENDING_REVIEW');
+    const receipt = allocationReceipts.get(allocation.receiptId);
+    return { allocation, history, reversed, pending, receipt };
+  });
+
+  // Credit notes, newest first, and the latest payment-terms revisions.
+  const creditRows = await db.billingCreditNote.findMany({
+    where: {
+      firmId: actor.firmId, invoiceId, status: 'ISSUED',
+      ...(creditCursor ? { OR: [{ createdAt: { lt: creditCursor.at } }, { createdAt: creditCursor.at, id: { lt: creditCursor.id } }] } : {}),
+    },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: PAGE_LIMIT + 1,
+  });
+  const termsRows = await db.billingInvoicePaymentTermsRevision.findMany({
+    where: { firmId: actor.firmId, invoiceId }, orderBy: { revision: 'desc' }, take: PAYMENT_TERMS_HISTORY_LIMIT + 1,
+  });
+  const visibleTerms = termsRows.slice(0, PAYMENT_TERMS_HISTORY_LIMIT);
+  const latestTerms = visibleTerms[0];
+  const sources = await lineSources(actor.firmId, account.clientId, invoice.currency, lines);
+
+  // One snapshot for the reader's authority and the posting profile.
+  const authority = await db.$transaction(async tx => {
+    const operational = await financeAuthority(actor, 'BILLING', account.clientId, tx);
+    const manager = await financeAuthority(actor, 'MANAGER', account.clientId, tx);
+    const reviewer = await financeAuthority(actor, 'REVIEWER', account.clientId, tx);
+    const postingProfile = await tx.firmFinanceProfile.count({ where: { firmId: actor.firmId, approved: true, functionalCurrency: account.currency } }) > 0;
+    const canOpen = await resolveForRead(actor, invoiceId, tx) !== null;
+    return { operational, manager, reviewer, postingProfile, canOpen };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  if (!authority.canOpen) throw denied();
+
+  const allocations = allocationRows.map(({ allocation, history, reversed, pending, receipt }) => ({
+    id: allocation.id, receiptId: allocation.receiptId, receiptReference: receipt?.reference ?? 'Receipt reference unavailable',
+    currency: receipt?.currency ?? account.currency, createdAt: allocation.createdAt.toISOString(), amount: money(allocation.amount),
+    appliedAfterReversals: money(normalizeMoney(max0(allocation.amount.minus(reversed)))), reversed: money(reversed),
+    remainingToReverse: money(normalizeMoney(max0(allocation.amount.minus(reversed).minus(pending?.amount ?? zero())))),
+    latestReversalRevision: history[0] ? revisionNumber(history[0].revision) : 0,
+    canRequestReversal: authority.manager && !pending && reversed.lessThan(allocation.amount),
+    canReviewReversal: authority.reviewer && !!pending && pending.submittedByUserId !== actor.userId,
+    reversals: history.map(row => ({
+      id: row.id, receiptAllocationId: row.receiptAllocationId, revision: revisionNumber(row.revision), amount: money(row.amount), reference: row.reference,
+      reason: row.reason, status: row.status, submittedByUserId: row.submittedByUserId, submittedAt: row.submittedAt.toISOString(),
+      reviewedByUserId: row.reviewedByUserId, reviewedAt: row.reviewedAt?.toISOString() ?? null, reviewReason: row.reviewReason,
+    })),
+  }));
+
+  return {
+    id: invoice.id, billingAccountId: invoice.billingAccountId, invoiceNumber: invoice.invoiceNumber, currency: invoice.currency,
+    subtotal: money(invoice.subtotal), tax: money(invoice.tax), total: money(invoice.total), revision: revisionNumber(invoice.revision), status: invoice.status,
+    createdAt: invoice.createdAt.toISOString(), postedAt: invoice.postedAt?.toISOString() ?? null,
+    outstanding: money(outstanding), credited: money(credited), allocated: money(allocated),
+    lines: lines.map(line => ({
+      id: line.id, description: line.description, quantity: money(line.quantity), unitPrice: money(line.unitPrice), lineTotal: money(line.lineTotal),
+      source: sources.find(source => source.lineId === line.id) ?? null,
+    })),
+    allocations,
+    receipts,
+    receiptsHaveMore: receiptRows.length > PAGE_LIMIT,
+    creditNotes: creditRows.slice(0, PAGE_LIMIT).map(note => ({
+      id: note.id, noteNumber: note.noteNumber, currency: note.currency, amount: money(note.amount), reason: note.reason, createdAt: note.createdAt.toISOString(),
+    })),
+    creditNotesHaveMore: creditRows.length > PAGE_LIMIT,
+    paymentTerms: visibleTerms.map(row => ({
+      id: row.id, revision: revisionNumber(row.revision), dueDate: day(row.dueDate), basis: row.basis, termsDescription: row.termsDescription,
+      evidenceReference: row.evidenceReference, status: row.status, submittedByUserId: row.submittedByUserId, submittedAt: row.submittedAt.toISOString(),
+      reviewedByUserId: row.reviewedByUserId, reviewedAt: row.reviewedAt?.toISOString() ?? null, reviewReason: row.reviewReason,
+    })),
+    paymentTermsHaveMore: termsRows.length > PAYMENT_TERMS_HISTORY_LIMIT,
+    canSubmitPaymentTerms: latestTerms?.status !== 'PENDING_REVIEW' && authority.manager,
+    canReviewPaymentTerms: latestTerms?.status === 'PENDING_REVIEW' && latestTerms.submittedByUserId !== actor.userId && authority.reviewer,
+    canIssueCreditNote: authority.manager,
+    canApproveInvoice: invoice.createdByUserId !== actor.userId && authority.reviewer,
+    canPostInvoice: authority.manager && authority.postingProfile,
+    canSendInvoice: authority.operational,
+    canAct: authority.operational,
+    accessMode: 'OPERATIONAL',
+    accessReason: null,
+  };
+}
+
+/** GET /finance/invoices query (source BillingWorkbenchFilter and page); every value is optional and none grants access. */
+export type InvoiceWorkbenchQuery = { clientId?: unknown; status?: unknown; currency?: unknown; number?: unknown; page?: unknown };
+
+const WORKBENCH_STATUSES = ['DRAFT', 'REVIEW_REQUIRED', 'APPROVED', 'POSTED', 'SENT', 'CANCELLED'];
+const WORKBENCH_PAGE_SIZE = 25;
+const POSTED_STATES = ['POSTED', 'SENT'];
+
+/** A blank or absent query value binds as null, as the source's Blank helper does. */
+const queryText = (value: unknown): string | null | undefined =>
+  value === undefined ? null : typeof value !== 'string' ? undefined : value.trim() === '' ? null : value;
+
+/**
+ * GET /finance/invoices (source BillingWorkbenchQuery.PageAsync): firm invoices for a firm-wide finance manager or
+ * reviewer, newest first in pages of 25, with complete per-currency totals over the filtered cohort from one snapshot.
+ * Settlement figures follow the invoice detail formula. The source's administrator oversight read waits for C02 (D-P21).
+ */
+export async function invoiceWorkbench(actor: StaffSessionActor, query: InvoiceWorkbenchQuery = {}) {
+  const invalid = () => refusal('request.invalid', 'Invalid invoice filter or page.');
+  const clientIdText = queryText(query.clientId);
+  const status = queryText(query.status);
+  const currencyText = queryText(query.currency);
+  const numberText = queryText(query.number);
+  const pageText = queryText(query.page);
+  if (clientIdText === undefined || status === undefined || currencyText === undefined || numberText === undefined || pageText === undefined) throw invalid();
+  if (clientIdText !== null && (!GUID.test(clientIdText) || clientIdText === EMPTY_GUID)) throw invalid();
+  if (pageText !== null && !/^[+-]?\d{1,10}$/.test(pageText.trim())) throw invalid();
+  const page = pageText === null ? 0 : Number(pageText.trim());
+  const currency = currencyText?.trim().toUpperCase() ?? null;
+  const number = numberText?.trim().toLowerCase() ?? null;
+  if (page < 0 || page > 10000 || (status !== null && !WORKBENCH_STATUSES.includes(status)) ||
+      (currency !== null && !/^[A-Z]{3}$/.test(currency)) || (number !== null && (number.length === 0 || number.length > 50)))
+    throw invalid();
+  const clientId = clientIdText?.toLowerCase() ?? null;
+  const unavailable = () => refusal('scope.denied', 'Invoices unavailable.');
+  if (!await financeAuthority(actor, 'BILLING', null)) throw unavailable();
+
+  const firmId = actor.firmId;
+  const where: Prisma.BillingInvoiceWhereInput = {
+    firmId,
+    ...(clientId ? { billingAccountId: { in: (await db.billingAccount.findMany({ where: { firmId, clientId }, select: { id: true } })).map(account => account.id) } } : {}),
+    ...(status ? { status } : {}),
+    ...(currency ? { currency } : {}),
+    ...(number ? { invoiceNumber: { contains: number, mode: 'insensitive' } } : {}),
+  };
+
+  // Rows and every total come from one observation, so a summary never describes a different cohort.
+  const view = await db.$transaction(async tx => {
+    const cohort = await tx.billingInvoice.findMany({ where, select: { id: true, currency: true, status: true, total: true } });
+    const postedIds = cohort.filter(invoice => POSTED_STATES.includes(invoice.status)).map(invoice => invoice.id);
+    const currencyOf = new Map(cohort.map(invoice => [invoice.id, invoice.currency]));
+    const postedCredits = postedIds.length === 0 ? [] : await tx.billingCreditNote.findMany({ where: { firmId, invoiceId: { in: postedIds }, status: 'ISSUED' }, select: { invoiceId: true, amount: true } });
+    const postedAllocations = postedIds.length === 0 ? [] : await tx.billingReceiptAllocation.findMany({ where: { firmId, invoiceId: { in: postedIds } }, select: { id: true, invoiceId: true, amount: true } });
+    const postedReversals = postedAllocations.length === 0 ? [] : await tx.billingReceiptAllocationReversal.findMany({
+      where: { firmId, status: 'APPROVED', receiptAllocationId: { in: postedAllocations.map(item => item.id) } }, select: { receiptAllocationId: true, amount: true },
+    });
+    const allocationInvoice = new Map(postedAllocations.map(item => [item.id, item.invoiceId]));
+    const byCurrency = <T>(rows: T[], invoiceOf: (row: T) => string | undefined, amount: (row: T) => Prisma.Decimal, code: string) =>
+      sum(rows.filter(row => { const invoiceId = invoiceOf(row); return invoiceId !== undefined && currencyOf.get(invoiceId) === code; }).map(amount));
+
+    const groups = new Map<string, { currency: string; basis: string; count: number; total: Prisma.Decimal }>();
+    for (const invoice of cohort) {
+      const basis = POSTED_STATES.includes(invoice.status) ? 'POSTED' : invoice.status === 'CANCELLED' ? 'CANCELLED' : 'UNPOSTED';
+      const key = `${invoice.currency}\u0000${basis}`;
+      const group = groups.get(key) ?? { currency: invoice.currency, basis, count: 0, total: zero() };
+      group.count += 1;
+      group.total = group.total.plus(invoice.total);
+      groups.set(key, group);
+    }
+    const ordinal = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
+    const totals = [...groups.values()].sort((a, b) => ordinal(a.currency, b.currency) || ordinal(a.basis, b.basis)).map(group => {
+      const total = normalizeMoney(group.total);
+      if (group.basis !== 'POSTED') return { currency: group.currency, basis: group.basis, count: group.count, total: money(total), credited: null, allocated: null, outstanding: null };
+      const credit = normalizeMoney(byCurrency(postedCredits, row => row.invoiceId, row => row.amount, group.currency));
+      const applied = normalizeMoney(byCurrency(postedAllocations, row => row.invoiceId, row => row.amount, group.currency)
+        .minus(byCurrency(postedReversals, row => allocationInvoice.get(row.receiptAllocationId), row => row.amount, group.currency)));
+      return { currency: group.currency, basis: 'POSTED', count: group.count, total: money(total), credited: money(credit), allocated: money(applied),
+        outstanding: money(normalizeMoney(total.minus(credit).minus(applied))) };
+    });
+
+    const pageRows = await tx.billingInvoice.findMany({
+      where, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], skip: page * WORKBENCH_PAGE_SIZE, take: WORKBENCH_PAGE_SIZE,
+    });
+    const ids = pageRows.map(invoice => invoice.id);
+    const accounts = new Map((pageRows.length === 0 ? [] : await tx.billingAccount.findMany({
+      where: { firmId, id: { in: [...new Set(pageRows.map(invoice => invoice.billingAccountId))] } }, select: { id: true, clientId: true },
+    })).map(account => [account.id, account.clientId]));
+    const clientIds = [...new Set(accounts.values())];
+    const clients = new Map((clientIds.length === 0 ? [] : await tx.client.findMany({ where: { firmId, id: { in: clientIds } }, select: { id: true, legalName: true, name: true } }))
+      .map(client => [client.id, client.legalName ?? client.name]));
+    const rowCredits = ids.length === 0 ? [] : await tx.billingCreditNote.findMany({ where: { firmId, invoiceId: { in: ids }, status: 'ISSUED' }, select: { invoiceId: true, amount: true } });
+    const rowAllocations = ids.length === 0 ? [] : await tx.billingReceiptAllocation.findMany({ where: { firmId, invoiceId: { in: ids } }, select: { id: true, invoiceId: true, amount: true } });
+    const rowReversals = rowAllocations.length === 0 ? [] : await tx.billingReceiptAllocationReversal.findMany({
+      where: { firmId, status: 'APPROVED', receiptAllocationId: { in: rowAllocations.map(item => item.id) } }, select: { receiptAllocationId: true, amount: true },
+    });
+    const rowAllocationInvoice = new Map(rowAllocations.map(item => [item.id, item.invoiceId]));
+    const terms = ids.length === 0 ? [] : await tx.billingInvoicePaymentTermsRevision.findMany({
+      where: { firmId, invoiceId: { in: ids }, status: { in: ['APPROVED', 'PENDING_REVIEW'] } }, orderBy: [{ revision: 'desc' }, { id: 'desc' }],
+      select: { invoiceId: true, status: true, dueDate: true },
+    });
+    const sourceLines = ids.length === 0 ? [] : await tx.billingInvoiceLine.findMany({
+      where: { firmId, invoiceId: { in: ids }, sourceKind: { in: [FEE_MILESTONE_SOURCE, 'TIME'] }, sourceId: { not: null } },
+      select: { invoiceId: true, sourceKind: true, sourceId: true },
+    });
+    const milestoneIds = [...new Set(sourceLines.filter(line => line.sourceKind === FEE_MILESTONE_SOURCE).map(line => line.sourceId!))];
+    const milestones = new Map((milestoneIds.length === 0 ? [] : await tx.feeMilestone.findMany({
+      where: { firmId, id: { in: milestoneIds } }, select: { id: true, kind: true, agreement: { select: { engagementId: true, practiceClientId: true } } },
+    })).map(milestone => [milestone.id, milestone]));
+    const timeIds = [...new Set(sourceLines.filter(line => line.sourceKind === 'TIME').map(line => line.sourceId!))];
+    const timeEntries = new Map((timeIds.length === 0 ? [] : await tx.practiceTimeEntry.findMany({ where: { firmId, id: { in: timeIds } }, select: { id: true, engagementId: true } }))
+      .map(entry => [entry.id, entry.engagementId]));
+    const engagementIds = [...new Set([...[...milestones.values()].flatMap(milestone => milestone.agreement.engagementId ? [milestone.agreement.engagementId] : []), ...timeEntries.values()])];
+    const engagements = new Map((engagementIds.length === 0 ? [] : await tx.engagement.findMany({
+      where: { firmId, id: { in: engagementIds } }, select: { id: true, serviceRoute: true, periodStart: true, periodEnd: true },
+    })).map(engagement => [engagement.id,
+      // Source SQL concatenation: any missing part leaves the name missing.
+      engagement.serviceRoute !== null && engagement.periodStart && engagement.periodEnd ? `${engagement.serviceRoute} · ${day(engagement.periodStart)}–${day(engagement.periodEnd)}` : null]));
+
+    const items = pageRows.map(invoice => {
+      const invoiceClient = accounts.get(invoice.billingAccountId)!;
+      const bound = sourceLines.filter(line => line.invoiceId === invoice.id && line.sourceKind === FEE_MILESTONE_SOURCE)
+        .flatMap(line => { const milestone = milestones.get(line.sourceId!); return milestone ? [milestone] : []; });
+      const timeEngagements = [...new Set(sourceLines.filter(line => line.invoiceId === invoice.id && line.sourceKind === 'TIME')
+        .flatMap(line => { const engagementId = timeEntries.get(line.sourceId!); return engagementId ? [engagementId] : []; }))];
+      // A milestone bound twice, or to another client's agreement, is a data-quality condition, never a guessed link.
+      const ambiguous = bound.length > 1 || bound.some(milestone => milestone.agreement.practiceClientId !== invoiceClient);
+      const kind = ambiguous ? 'SOURCE_REVIEW'
+        : bound.length === 1 ? (bound[0].kind === 'ADVANCE' ? 'ADVANCE' : bound[0].kind === 'BALANCE' ? 'FINAL' : 'SOURCE_REVIEW')
+          : timeEngagements.length > 0 ? 'TIME' : 'OTHER';
+      const engagementId = ambiguous ? null : bound.length === 1 ? bound[0].agreement.engagementId
+        : timeEngagements.length === 1 ? timeEngagements[0] : null;
+      const credit = normalizeMoney(sum(rowCredits.filter(row => row.invoiceId === invoice.id).map(row => row.amount)));
+      const applied = normalizeMoney(sum(rowAllocations.filter(row => row.invoiceId === invoice.id).map(row => row.amount))
+        .minus(sum(rowReversals.filter(row => rowAllocationInvoice.get(row.receiptAllocationId) === invoice.id).map(row => row.amount))));
+      const approvedTerms = terms.find(row => row.invoiceId === invoice.id && row.status === 'APPROVED');
+      return {
+        id: invoice.id, invoiceNumber: invoice.invoiceNumber, clientId: invoiceClient, clientName: clients.get(invoiceClient) ?? 'Client', kind,
+        engagementId, engagementName: engagementId ? engagements.get(engagementId) ?? null : null,
+        multipleEngagements: bound.length === 0 && timeEngagements.length > 1, currency: invoice.currency, status: invoice.status,
+        revision: revisionNumber(invoice.revision), createdAt: invoice.createdAt.toISOString(), postedAt: invoice.postedAt?.toISOString() ?? null,
+        sentAt: invoice.sentAt?.toISOString() ?? null, total: money(invoice.total), credited: money(credit), allocated: money(applied),
+        outstanding: money(normalizeMoney(invoice.total.minus(credit).minus(applied))),
+        approvedDueDate: approvedTerms ? day(approvedTerms.dueDate) : null,
+        paymentTermsPending: terms.some(row => row.invoiceId === invoice.id && row.status === 'PENDING_REVIEW'),
+      };
+    });
+    return { items, total: cohort.length, page, pageSize: WORKBENCH_PAGE_SIZE, totals };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+
+  if (!await financeAuthority(actor, 'BILLING', null)) throw unavailable();
+  return { ...view, accessMode: 'OPERATIONAL', accessReason: null };
+}

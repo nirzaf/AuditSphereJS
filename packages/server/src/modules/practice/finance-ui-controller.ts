@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { StaffSessionGuard, staffStillSignedIn as stillSignedIn } from '../../platform/staff-session-controller.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
@@ -9,6 +9,7 @@ import {
 import { allocateReceipt, billingCommandReceipt, issueCreditNote, recordReceipt } from './billing-commands.js';
 import { requestAllocationReversal, reviewAllocationReversal } from './allocation-reversals.js';
 import { reviewInvoicePaymentTerms, submitInvoicePaymentTerms } from './invoice-payment-terms.js';
+import { invoiceWorkbench, invoiceWorkspace } from './invoice-workspace.js';
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The source routes declare {id:guid}; any other segment matches no route. */
@@ -39,6 +40,18 @@ async function command<T>(work: () => Promise<T>): Promise<{ value: T }> {
   }
 }
 
+/** Source ReadAsync: scope.denied answers 403, any other refusal its StatusFor status; the session is rechecked after the read. */
+async function read<T>(request: UiRequest, actor: StaffSessionActor, work: () => Promise<T>): Promise<T> {
+  try {
+    const view = await work();
+    await stillSignedIn(request, actor);
+    return view;
+  } catch (error) {
+    if (error instanceof BillingRefusal) throw new UiError(statusFor(error.code), error.code, error.message);
+    throw error;
+  }
+}
+
 /**
  * Firm finance routes (source UiEndpoints.Finance): the maker/checker finance profile, the invoice status commands, and
  * receipts, receipt allocations and credit notes with their retained command receipts.
@@ -62,6 +75,21 @@ export class FinanceUiController {
       if (error instanceof BillingRefusal) throw new UiError(statusFor(error.code), error.code, error.message);
       throw error;
     }
+  }
+
+  @Get('finance/invoices')
+  async invoices(@Req() request: UiRequest, @Query() query: Record<string, unknown>, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    return read(request, actor, () => invoiceWorkbench(actor, query));
+  }
+
+  @Get('finance/invoices/:id')
+  async invoice(@Req() request: UiRequest, @Param('id') id: string, @Query() query: Record<string, unknown>, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    const invoiceId = guid(id);
+    return read(request, actor, () => invoiceWorkspace(actor, invoiceId, query));
   }
 
   @Post('finance/profile')
