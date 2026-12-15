@@ -238,3 +238,13 @@ The [CRM check](../evidence/T053/handoff.md) exercises engagement and firm grant
 
 - [GL completeness CI](https://github.com/nirzaf/AuditSphereJS/actions/runs/49538755825) passed all ten jobs for `0ef9bdd`. That run predates this evaluation change.
 - [C06](../evidence/C06/handoff.md) reconciles all 94 existing questions with the two policy tabs. It adds an atomic answer and deferral, later scoped PDF, DOCX, JPEG or PNG evidence, one outcome review and a retained scoring revision for finalized decisions. RV-016 is still pending for authorized Partner resolution. The matrix retains 207 HTTP candidates across 970 rows. Production acceptance remains open.
+
+## 2026-12-15 · Continuance baseline
+
+Verified source master `cc146bdf4ff9c03e74a6d7a5c76453063ddd6092` in a separate read-only reference checkout. Target has no remote master. Fast-forwarded the default main to `96bd23cc3cfa449dc60a0f5396f96a1bf838e049` before changes. Source AcceptanceJourneyTests.cs lines 170–189 exercise a second continuance after Partner review. The target HTTP test stopped at the adverse answer in generation two.
+
+Handoff recheck on 2026-12-15 confirmed source master `cc146bdf4ff9c03e74a6d7a5c76453063ddd6092` dated 2026-12-15 and target main `1f5e3a68167a20df14d2b300bf93737727cdd069` dated 2026-12-15. Only CONTINUE.md and two experimental mapping drafts changed since the preceding baseline. All ten jobs for 96bd23c succeeded in run 49546812910.
+
+## 2026-12-15 · C10 mapping calculations
+
+[Run 49548090144](https://github.com/nirzaf/AuditSphereJS/actions/runs/49548090144) passed all ten jobs and verified both published assets for 1f5e3a6 before the local changes. [C10](../evidence/C10/handoff.md) records six mapping tests, 18 .NET comparison rows and the T049 rerun. [C06](../evidence/C06/handoff.md) records the next continuance. No new candidate handlers. Next bind accepted period datasets to immutable mapping versions and exact chart and taxonomy revisions, then verify editor, preview, creation and receipt recovery.

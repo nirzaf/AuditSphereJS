@@ -102,3 +102,13 @@ RV-016 asks “Were significant deficiencies reported?” Its Client decision is
 ### Final live verification
 
 With the shared finalization check in place, `RUN_EVIDENCE_BROWSER=1` and `bun scripts/run-bun-tests.mjs --integration apps/api/tests/client-acceptance-ui.integration.ts` passed in 222.27 seconds, including a Chromium pass in 17.3 seconds. The full [Green](complete-review-1440.png), [Amber](amber-review-1440.png) and [Red](red-review-1440.png) reviews fit inside the checked capture bounds at 1440 px wide. These are synthetic workflow captures. They do not establish complete application parity.
+
+## 2026-12-15 · Second continuance
+
+At JS 1f5e3a6 compared source cc146bdf AcceptanceJourneyTests.cs lines 170–189. Extended apps/api/tests/client-acceptance-ui.integration.ts. The first attempt hit the upload rate limit. The test now seeds prerequisite records as in the existing CE fixture. The HTTP workflow refuses an adverse answer, accepts the corrected Amber review with RV-016 pending, opens generation three and checks prior answer and reference retention with all 32 current responses and attachments empty. No policy change.
+
+With the local OrbStack Docker socket and container socket override /var/run/docker.sock, `bun scripts/run-bun-tests.mjs --integration apps/api/tests/client-acceptance-ui.integration.ts` passed one PostgreSQL test in 85.83 seconds. This run did not enable the browser.
+
+A subsequent browser run timed out during disposable database migration while concurrent installs were active. After reducing disk contention, `RUN_EVIDENCE_BROWSER=1 bun scripts/run-bun-tests.mjs --integration apps/api/tests/client-acceptance-ui.integration.ts` passed with Node 26.15.0 and Chromium 145.0.7632.6. The API test took 84.07 seconds, including a 6.0 second Playwright pass for deferral and subsequent evidence. The new second continuance assertions run over HTTP. Browser coverage of the second continuance itself remains open.
+
+Using the same socket settings, separate runs of `bun scripts/run-bun-tests.mjs --integration` for apps/api/tests/client-assessment-ui.integration.ts and apps/api/tests/acceptance-scoring-ui.integration.ts each passed one test (30.40 and 17.52 seconds respectively).

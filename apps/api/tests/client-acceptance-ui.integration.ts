@@ -287,6 +287,34 @@ test('client acceptance answers, specialist reviews and continuance follow the s
     await failure(await upload('CE-001', '2'), 409, 'generation.stale');
     await failure(await answer('CE-001', { answer: 'Yes', evidence: 'REG-1', generation: '2', revision: '0' }), 403, 'scope.denied');
 
+    // A Partner can resolve the workbook hold only after other blockers are addressed.
+    const renewalDecision = { ...acceptBody, generation: '2', rationale: 'Reviewed the continuance and RV-016.' };
+    const otherQuestions = acceptanceQuestionBanks.RV.filter(q => q.code !== 'RV-020');
+    await db.clientAcceptanceResponse.createMany({ data: otherQuestions.map(q => ({
+      firmId, clientId: client, bank: 'RV', generation: 2n, revision: 1n, id: randomUUID(), questionCode: q.code,
+      answer: q.adverseAnswer === 'YES' ? 'No' : 'Yes', evidenceReference: `PRIOR-${q.code}`,
+      answerState: 'ANSWERED', answeredByUserId: fixtureUser, answeredAt: new Date(),
+    })) });
+    await failure(await decide(renewalDecision), 400, 'gate.blocked');
+    await db.acceptanceQuestionEvidence.createMany({ data: ['RV-023', 'RV-024', 'RV-026'].map(code => ({
+      ...prerequisiteEvidence(firmId, client, fixtureUser, code), bank: 'RV', generation: 2n,
+    })) });
+    await failure(await decide(renewalDecision), 400, 'gate.blocked');
+    assert.equal((await answer('RV-020', { answer: 'No', evidence: 'Corrected note', generation: '2', revision: '1' })).status, 204);
+    const prepared = await sheet();
+    assert.deepEqual([prepared.ready, prepared.evaluation.status, prepared.blockers.length,
+      prepared.blockers[0]?.kind, prepared.blockers[0]?.questionCode], [false, 'AMBER', 1, 'question-policy-pending', 'RV-016']);
+    const renewed = await decide(renewalDecision);
+    assert.equal(renewed.status, 204, await renewed.text());
+    assert.equal((await continuance('2')).status, 204);
+    const next = await sheet();
+    assert.deepEqual([next.generation, next.path, next.questions.length], ['3', 'CONTINUANCE', 32]);
+    const prior = question(next, 'RV-001');
+    assert.deepEqual([prior.priorAnswer, prior.priorEvidence], ['No', 'PRIOR-RV-001']);
+    for (const q of next.questions) {
+      assert.deepEqual([q.answerState, q.answer, q.evidence, q.attachment], ['UNANSWERED', null, null, null]);
+    }
+
     // Firm-wide grants show scoring authority; losing the read grant closes the workspace.
     await grant('RISK_MANAGE', null);
     assert.equal((await sheet()).canManageScoring, true);

@@ -1,0 +1,15 @@
+# C10 mapping and financial statements
+
+## 2026-12-15 · Draft calculation and review
+
+Baseline source master `cc146bdf4ff9c03e74a6d7a5c76453063ddd6092`, target main `1f5e3a68167a20df14d2b300bf93737727cdd069`. Compared MappingDraftWorkspace, UiEndpoints.MappingDrafts, FinancialStatementService.Mapping, FinancialStatementCalculator and MoneyPolicy with the target Angular mapping-draft component and decoder. T049 mapBatch updates staged TB rows. It does not create immutable split versions.
+
+Adapted both handoff drafts into packages/server/src/modules/fieldwork/mapping-plan.ts and packages/server/tests/mapping-plan.test.ts. The additional reviewedMapping function takes the Angular submission envelope, recalculates from the supplied base and refuses changed or blocked previews. The caller still needs to load a fresh authorized base and lock it inside the transaction.
+
+`bun test packages/server/tests/mapping-plan.test.ts` passed six tests. Checked source, allocation, taxonomy and page bounds, stale revisions, actor binding, untouched rows, invalid fractions, duplicate destinations, exact totals, review assent and residuals. For the six three-way vectors, ran `dotnet run` with SDK 11.0.100 in a disposable net11.0 console containing the source BuildPackageLines method, PackageLine, MappingAllocationInput and MoneyPolicy.Normalize. Used QAR account 01, C/B/A splits 0.333334/0.333333/0.333333, invariant F6 output. The test retains the six inputs and expected results. All 18 line amounts and residuals matched. The half-split cases are separate TypeScript assertions.
+
+No schema or API changes. The calculator has no production caller yet. Request hashes are local identities and have not been compared byte-for-byte with .NET. Accepted-source binding, author-scoped receipts, transaction races, immutable versions, approval, package generation, layouts and browser acceptance remain open.
+
+`bun --bun run verify:task -- T049` initially failed with ECONNREFUSED on port 9000, then timed out migrating while the workstation was under concurrent install load. With isolated Compose project asjsparity1f5e3a6 running PostgreSQL, Redis and RustFS and the OrbStack socket selected, the rerun passed server build, schema and OpenAPI checks, one PostgreSQL batch race and rollback test and two taxonomy contract tests. This covers the existing T049 implementation only.
+
+Verification of the first calculation checkpoint used a disposable copy of tracked sources plus both new files because the working directory contains an untracked .agents/skills tree that violates the repository duplicate-skill check. Compared the three changed TypeScript files byte-for-byte. After a shell test timeout during installation, the clean rerun of `bun --bun run verify:affected` passed boundaries, builds, type checking and 243 tests. `bun --bun run lint` passed including parity:check. The separate Angular unit run exposed five date formatting assertions and two worker timeouts. The C07 browser comparison timed out checking the reference readiness panel. These remain separate investigations.
