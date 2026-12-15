@@ -1,4 +1,4 @@
-import { exactDecimal, guidPattern } from './contracts';
+import { exactDecimal, guidPattern } from './contracts.js';
 
 /**
  * Small runtime decoder kit for /api/ui contracts. Responses are untrusted until decoded: a decoder either returns a

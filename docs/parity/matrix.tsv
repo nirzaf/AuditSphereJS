@@ -408,10 +408,10 @@ HTTP	api/ui/deliverable-comments	POST	/api/ui/deliverable-comments/{id}/resolve	
 HTTP	api/ui/deliverables	POST	/api/ui/deliverables/{id}/share		No literal handler found	Unverified
 HTTP	api/ui/deliverables	POST	/api/ui/deliverables/{id}/sign		No literal handler found	Unverified
 HTTP	api/ui/deliverables	GET	/api/ui/deliverables/{id}/signature		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/audit-plan/commands/actions		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/audit-plan/commands/preview		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/audit-plan/commands/receipts/{requestId}		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/audit-plan/commands/state		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/audit-plan/commands/actions	modules/governance/planning-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/audit-plan/commands/preview	modules/governance/planning-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/audit-plan/commands/receipts/{requestId}	modules/governance/planning-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/audit-plan/commands/state	modules/governance/planning-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/task-plan/execute		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/task-plan/pbc-drafts		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/task-plan/pbc-pack/preview		No literal handler found	Unverified

@@ -249,6 +249,7 @@ model EngagementHold {
 /// Engagement is scoped to a firm and one of that firm's clients. The composite foreign
 /// key means an engagement cannot point at another firm's client.
 model Engagement {
+  planningReceipts PlanningReceipt[]
   accountingActions AccountingEvidenceAction[]
   retainedProcedures RetainedAuditProcedure[]
   analyticalReviews RetainedAnalyticalReview[]
@@ -4862,4 +4863,18 @@ model AccountingEvidenceAction {
   link RetainedAccountingLink? @relation(fields: [linkId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   @@unique([firmId, actorId, requestId])
   @@index([firmId, kind, evidenceId, createdAt])
+}
+
+model PlanningReceipt {
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  engagement Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict, onUpdate: NoAction)
+  actorId String @db.Uuid
+  actorEpoch String
+  requestId String @db.Uuid
+  requestHash String @db.Char(64)
+  action String
+  receipt Json
+  @@id([firmId, actorId, requestId])
 }

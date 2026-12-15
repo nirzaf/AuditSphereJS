@@ -1,0 +1,175 @@
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { moneySchema } from '@auditsphere/contracts';
+import { hasCapability, type Scope } from '../../platform/authorization.js';
+import { Decimal6 } from '../../platform/decimal6.js';
+import { dotnetJsonHash } from '../../platform/dotnet-json.js';
+import type { StaffSessionActor as Actor } from '../../platform/staff-session.js';
+import { lockStaffSession, requireStaffSession } from '../../platform/staff-session-lock.js';
+import { UiError } from '../../platform/ui-errors.js';
+import { runUnitOfWork, type TransactionClient as Tx } from '../../platform/unit-of-work.js';
+import { isAuditManagerAt } from '../practice/public.js';
+import { evaluatePracticalRounding } from './materiality.js';
+import { approveMaterialityAssessment, roundMaterialityAssessment } from './materiality-service.js';
+import { hasMaterialityGrantAt, planningBasis } from './planning-basis.js';
+
+const guid = z.uuid().toLowerCase().refine(id => id !== '00000000-0000-0000-0000-000000000000');
+const sha = z.string().regex(/^[0-9a-f]{64}$/);
+const action = z.enum(['ROUND_MATERIALITY', 'APPROVE_MATERIALITY']);
+type Action = z.infer<typeof action>;
+const stateInput = z.strictObject({ action, assessmentId: guid.optional() });
+const exact = moneySchema.transform(value => Decimal6.from(value).toFixed(6));
+const unused = { calculate: z.null(), createRisk: z.null(), assessRisk: z.null(), assignRiskOwner: z.null(), clearRisk: z.null(), linkProcedureRisk: z.null() };
+const fields = z.discriminatedUnion('action', [
+  z.strictObject({ ...unused, action: z.literal('ROUND_MATERIALITY'), approve: z.null(),
+    round: z.strictObject({ assessmentId: guid, planningMateriality: exact, tolerableError: exact, sadThreshold: exact, rationale: z.string().trim().min(1).max(4000) }) }),
+  z.strictObject({ ...unused, action: z.literal('APPROVE_MATERIALITY'), round: z.null(), approve: z.strictObject({ assessmentId: guid }) }),
+]);
+const command = z.strictObject({ fields, requestId: guid, reviewBasis: sha, reviewed: z.boolean(), expectedRequestHash: sha.nullable() });
+const invalid = () => new UiError(400, 'audit-planning.invalid', 'Review the exact materiality decision.');
+const denied = () => new UiError(403, 'scope.denied', 'Access denied.');
+const stale = () => new UiError(409, 'revision.stale', 'The planning basis changed. Review the current assessment.');
+const conflict = () => new UiError(409, 'idempotency.conflict', 'This request belongs to a different planning decision.');
+
+async function lock(tx: Tx, actor: Actor, engagementId: string) {
+  if (!actor.staff || !guid.safeParse(engagementId).success) throw denied();
+  await lockStaffSession(tx, actor);
+  await tx.$queryRaw`SELECT id FROM "Engagement" WHERE id = ${engagementId}::uuid AND "firmId" = ${actor.firmId}::uuid FOR UPDATE`;
+  const engagement = await tx.engagement.findFirst({ where: { id: engagementId, firmId: actor.firmId },
+    select: { clientId: true, version: true, state: true, client: { select: { status: true } } } });
+  if (!engagement) throw denied();
+  const scope = { firmId: actor.firmId, clientId: engagement.clientId, engagementId };
+  if (!await hasCapability(tx, actor.userId, 'ENGAGEMENT_READ', scope)) throw denied();
+  return { engagement, scope };
+}
+
+async function authorized(tx: Tx, actor: Actor, scope: Scope, intent: string) {
+  if (!action.safeParse(intent).success) return false;
+  const capability = intent === 'ROUND_MATERIALITY' ? 'MATERIALITY_MANAGE' : 'MATERIALITY_APPROVE';
+  const at = new Date();
+  return await hasCapability(tx, actor.userId, capability, scope, at) &&
+    await hasMaterialityGrantAt(tx, scope, actor.userId, at, capability) &&
+    (intent !== 'ROUND_MATERIALITY' || await isAuditManagerAt(tx, actor.firmId, actor.userId, at));
+}
+
+async function detail(tx: Tx, scope: Scope, assessmentId?: string) {
+  const basis = await planningBasis(tx, scope.engagementId);
+  const m = basis.assessment;
+  if (assessmentId && m?.id !== assessmentId) {
+    if (!await tx.materialityAssessment.findFirst({ where: { ...scope, id: assessmentId }, select: { id: true } })) throw denied();
+    throw stale();
+  }
+  if (!m) return null;
+  const publication = await tx.balancePublication.findFirstOrThrow({ where: { ...scope, id: m.publicationId },
+    select: { mappingApprovalId: true, importId: true, sourceImport: { select: { sha256: true } } } });
+  const [root] = await tx.$queryRaw<{ id: string }[]>`
+    WITH RECURSIVE chain AS (
+      SELECT id, "roundedFromId" FROM "MaterialityAssessment" WHERE id = ${m.id}::uuid
+      UNION ALL SELECT a.id, a."roundedFromId" FROM "MaterialityAssessment" a
+        JOIN chain c ON a.id = c."roundedFromId" WHERE a."engagementId" = ${scope.engagementId}::uuid
+    ) SELECT id FROM chain WHERE "roundedFromId" IS NULL`;
+  if (!root) throw stale();
+  const raw = Decimal6.from((m.rawPlanningMateriality ?? m.planningMateriality).toFixed(6));
+  const performancePercent = m.performancePercent.toFixed(6);
+  const trivialPercent = m.trivialPercent.toFixed(6);
+  return { assessmentId: m.id, calculationId: root.id, roundingDecisionId: m.roundedFromId ? m.id : null,
+    preparedByUserId: m.calculatedBy, state: !basis.current || m.invalidation || (m.status === 'APPROVED' && !basis.independent) ? 'STALE' : m.status,
+    benchmarkKind: m.benchmarkKind, destinationCode: m.destinationCode, currency: m.currency, benchmarkAmount: m.benchmarkAmount.toFixed(6),
+    ratePercent: m.ratePercent.toFixed(6), performancePercent, trivialPercent, computedPlanningMateriality: raw.toFixed(6),
+    computedTolerableError: Decimal6.percentOf(raw, Decimal6.from(performancePercent)).toFixed(6),
+    computedSadThreshold: Decimal6.percentOf(raw, Decimal6.from(trivialPercent)).toFixed(6),
+    planningMateriality: m.planningMateriality.toFixed(6), tolerableError: m.tolerableError.toFixed(6), sadThreshold: m.sadThreshold.toFixed(6),
+    rationale: '', qualitativeConsiderations: null, roundingRationale: m.roundingRationale, roundedByUserId: m.roundedBy,
+    mappingId: publication.mappingApprovalId, mappingVersion: null, datasetId: publication.importId,
+    datasetDigest: publication.sourceImport.sha256, policyVersion: m.policyVersion, approvedByUserId: m.approvedBy, approvedAt: m.approvedAt?.toISOString() ?? null };
+}
+
+type Context = Awaited<ReturnType<typeof lock>>;
+async function state(tx: Tx, actor: Actor, { scope, engagement }: Context, intent: Action, assessmentId?: string) {
+  if (!await authorized(tx, actor, scope, intent)) throw denied();
+  const materiality = await detail(tx, scope, assessmentId);
+  const blockers: string[] = [];
+  if (engagement.client.status === 'ARCHIVED' || !['PORTAL_ACTIVE_PLANNING','FIELDWORK_EXECUTION'].includes(engagement.state) ||
+    await tx.engagementHold.count({ where: { ...scope, releasedAt: null } })) blockers.push('Professional work is blocked.');
+  if (materiality?.state !== 'DRAFT') blockers.push('The current source-bound draft is required.');
+  if (intent === 'APPROVE_MATERIALITY' && (materiality?.preparedByUserId === actor.userId || materiality?.roundedByUserId === actor.userId))
+    blockers.push('Independent Partner approval is required.');
+  const reviewBasis = dotnetJsonHash({ scope, engagement, actor: actor.userId, epoch: actor.generation, intent, materiality, blockers });
+  return { engagementId: scope.engagementId, clientId: scope.clientId, action: intent, reviewBasis, canProceed: !blockers.length,
+    blockers, materiality, source: null, owners: [], risk: null, procedure: null };
+}
+
+export function planningState(actor: Actor, id: string, query: unknown) {
+  const parsed = stateInput.safeParse(query);
+  if (!parsed.success) throw invalid();
+  return runUnitOfWork(async ({ client: tx }) => state(tx, actor, await lock(tx, actor, id), parsed.data.action, parsed.data.assessmentId));
+}
+
+async function lookup(tx: Tx, actor: Actor, scope: Scope, requestId: string, requestHash: string) {
+  const row = await tx.planningReceipt.findUnique({ where: { firmId_actorId_requestId: { firmId: actor.firmId, actorId: actor.userId, requestId } } });
+  if (!row) return null;
+  if (row.actorEpoch !== actor.generation) throw new UiError(409, 'generation.stale');
+  if (row.engagementId !== scope.engagementId || row.clientId !== scope.clientId || row.requestHash !== requestHash) throw conflict();
+  if (!await authorized(tx, actor, scope, row.action)) throw denied();
+  return row.receipt;
+}
+
+export function planningLookup(actor: Actor, id: string, requestId: string, hash: unknown) {
+  if (!guid.safeParse(requestId).success || !sha.safeParse(hash).success) throw invalid();
+  return runUnitOfWork(async ({ client: tx }) => {
+    const { scope } = await lock(tx, actor, id);
+    const receipt = await lookup(tx, actor, scope, requestId, String(hash));
+    return { found: !!receipt, receipt };
+  });
+}
+
+export function planningCommand(actor: Actor, id: string, body: unknown, execute: boolean) {
+  const parsed = command.safeParse(body);
+  if (!parsed.success || parsed.data.reviewed !== execute || !!parsed.data.expectedRequestHash !== execute) throw invalid();
+  const { requestId, reviewBasis, fields: canonicalInput, expectedRequestHash } = parsed.data;
+  const { action: intent, round, approve } = canonicalInput;
+  const assessmentId = round ? round.assessmentId : approve.assessmentId;
+  const requestHash = dotnetJsonHash({ firmId: actor.firmId, actorId: actor.userId, actorEpoch: actor.generation, id, requestId, reviewBasis, canonicalInput });
+  if (execute && requestHash !== expectedRequestHash) throw conflict();
+  return runUnitOfWork(async unit => {
+    const tx = unit.client;
+    if (execute) await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${actor.userId}::uuid FOR UPDATE`;
+    const context = await lock(tx, actor, id);
+    const { scope } = context;
+    if (execute) {
+      const prior = await lookup(tx, actor, scope, requestId, requestHash);
+      if (prior) return { value: prior };
+    }
+    const current = await state(tx, actor, context, intent, assessmentId);
+    const m = current.materiality;
+    if (current.reviewBasis !== reviewBasis || !m) throw stale();
+    let amounts = { planningMateriality: m.planningMateriality, tolerableError: m.tolerableError, sadThreshold: m.sadThreshold };
+    if (round) {
+      const { adjustment, error } = evaluatePracticalRounding({
+        planningMateriality: Decimal6.from(m.computedPlanningMateriality), tolerableError: Decimal6.from(m.computedTolerableError),
+        sadThreshold: Decimal6.from(m.computedSadThreshold),
+      }, { planningMateriality: Decimal6.from(round.planningMateriality), tolerableError: Decimal6.from(round.tolerableError), sadThreshold: Decimal6.from(round.sadThreshold) });
+      if (!adjustment) current.blockers.push(error);
+      else amounts = { planningMateriality: adjustment.planningMateriality.toFixed(6), tolerableError: adjustment.tolerableError.toFixed(6), sadThreshold: adjustment.sadThreshold.toFixed(6) };
+    }
+    current.canProceed = !current.blockers.length;
+    const summary = round ? 'Record Manager rounding. ' + round.rationale + ' Partner approval stays separate.' : 'Approve exact materiality ' + assessmentId;
+    const preview = { requestId, requestHash, reviewBasis, canonicalInput, state: current, summary,
+      materialityOutcome: current.canProceed ? { benchmarkAmount: m.benchmarkAmount, ...amounts, currency: m.currency } : null, riskBandOutcome: null };
+    if (!execute) return { value: preview };
+    if (!current.canProceed) throw new UiError(400, 'gate.blocked', current.blockers.join(' '));
+    // Native receipts and UI request references have different scopes. Commit both together.
+    const result = round ? await roundMaterialityAssessment(actor.userId, id, assessmentId, { ...amounts, rationale: round.rationale, idempotencyKey: randomUUID() }, unit)
+      : await approveMaterialityAssessment(actor.userId, id, assessmentId, { idempotencyKey: randomUUID() }, unit);
+    const resultId = z.object({ assessmentId: guid }).parse(result).assessmentId;
+    const materiality = await detail(tx, scope, resultId);
+    if (!materiality || materiality.state !== (round ? 'DRAFT' : 'APPROVED')) throw stale();
+    await requireStaffSession(tx, actor);
+    if (!await authorized(tx, actor, scope, intent)) throw denied();
+    const receipt = { id: randomUUID(), actorId: actor.userId, actorEpoch: actor.generation, engagementId: id, clientId: scope.clientId,
+      requestId, requestHash, reviewBasis, action: intent, createdAt: new Date().toISOString(), preview,
+      result: { resultId, materiality, risk: null, procedure: null, summary: round ? 'Manager rounding recorded.' : 'Materiality approved.' } };
+    await tx.planningReceipt.create({ data: { ...scope, actorId: actor.userId, actorEpoch: actor.generation, requestId, requestHash, action: intent, receipt } });
+    return { value: receipt };
+  });
+}

@@ -254,8 +254,71 @@ test('materiality assessments bind a published version, enforce segregation of d
       await assert.rejects(round(decision.assessmentId, { ...proposal, idempotencyKey: randomUUID() }), /Only a draft/);
       assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'MATERIALITY_ROUNDED' } }), 2);
       assert.equal((await latestMaterialityAssessment(engagementId)).status, 'APPROVED');
-      await db.roleGrant.updateMany({ where: { userId: managerId, capability: 'MATERIALITY_MANAGE' },
-        data: { revokedAt: new Date(), revokedBy: partnerId } });
+      const ui = await materialityHttpFixture();
+      const { createStaffSession, staffXsrfToken } = await import('@auditsphere/server');
+      const client = await import('../apps/ui/src/app/features/audit/planning-command-contracts.js');
+      const signed = async (userId: string) => {
+        const { sessionToken } = await createStaffSession(userId);
+        const token = staffXsrfToken(sessionToken);
+        return { cookie: 'auditsphere_session=' + sessionToken + '; XSRF-TOKEN=' + token, 'x-xsrf-token': token };
+      };
+      const base = '/api/ui/engagements/' + engagementId + '/audit-plan/commands/';
+      try {
+        const manager = await signed(managerId), partner = await signed(partnerId);
+        const draft = await calculateMaterialityAssessment(preparerId, engagementId, {
+          benchmarkKind: 'REVENUE', ratePercent: '1', performancePercent: '70', trivialPercent: '4', idempotencyKey: randomUUID(),
+        }) as { assessmentId: string };
+        async function read(headers: typeof manager, action: string, assessmentId: string) {
+          const response = await ui.inject({ method: 'GET', url: base + 'state?action=' + action + '&assessmentId=' + assessmentId, headers });
+          assert.equal(response.statusCode, 200, response.body);
+          assert.equal(response.headers['cache-control'], 'no-store');
+          return client.decodePlanningState(response.json(), 'state');
+        }
+        async function submit(headers: typeof manager, assessmentId: string, raw: unknown) {
+          const fields = client.decodePlanningFields(raw, 'fields');
+          const state = await read(headers, fields.action, assessmentId);
+          assert.equal(state.canProceed, true, state.blockers.join(' '));
+          const input = { fields, requestId: randomUUID(), reviewBasis: state.reviewBasis, reviewed: false, expectedRequestHash: null };
+          const response = await ui.inject({ method: 'POST', url: base + 'preview', headers, payload: input });
+          assert.equal(response.statusCode, 200, response.body);
+          const preview = client.decodePlanningPreview(response.json().value, 'preview');
+          assert.equal(client.samePlanningFields(preview.canonicalInput, fields), true);
+          const payload = { ...input, reviewed: true, expectedRequestHash: preview.requestHash, fields: preview.canonicalInput };
+          const url = base + 'actions';
+          assert.equal((await ui.inject({ method: 'POST', url, headers: { cookie: headers.cookie }, payload })).statusCode, 403);
+          assert.equal((await ui.inject({ method: 'POST', url, headers, payload: { ...payload, requestId: randomUUID() } })).statusCode, 409);
+          const send = () => ui.inject({ method: 'POST', url, headers, payload });
+          const freeze = await db.engagementHold.create({ data: { id: randomUUID(), firmId, clientId, engagementId,
+            kind: 'LEGAL', reason: 'Freeze after exact preview', createdAt: new Date() } });
+          assert.equal((await send()).statusCode, 409);
+          assert.equal(await db.planningReceipt.count({ where: { requestId: input.requestId } }), 0);
+          await db.engagementHold.update({ where: { id: freeze.id }, data: { releasedAt: new Date() } });
+          const [first, replay] = await Promise.all([send(), send()]);
+          assert.equal(first.statusCode, 200, first.body);
+          assert.equal(replay.statusCode, 200, replay.body);
+          assert.deepEqual(first.json(), replay.json());
+          return client.decodePlanningReceipt(first.json().value, 'receipt');
+        }
+        const rounded = await submit(manager, draft.assessmentId, { action: 'ROUND_MATERIALITY',
+          round: { assessmentId: draft.assessmentId, planningMateriality: '31000', tolerableError: '21500', sadThreshold: '1190', rationale: 'Practical rounding' } });
+        assert.equal(rounded.result.materiality?.planningMateriality, '31000.000000');
+        assert.equal(rounded.result.materiality?.datasetDigest, '6'.repeat(64));
+        assert.equal(rounded.result.materiality?.mappingVersion, null);
+        const assessmentId = rounded.result.resultId;
+        assert.equal((await read(manager, 'APPROVE_MATERIALITY', assessmentId)).canProceed, false);
+        const approval = await submit(partner, assessmentId, { action: 'APPROVE_MATERIALITY', approve: { assessmentId } });
+        assert.equal(approval.result.materiality?.approvedByUserId, partnerId);
+        const lookup = (headers: typeof manager, hash = rounded.requestHash) => ui.inject({ method: 'GET', headers,
+          url: base + 'receipts/' + rounded.requestId + '?requestHash=' + hash });
+        assert.equal((await lookup(manager, '0'.repeat(64))).statusCode, 409);
+        assert.equal(client.decodePlanningLookup((await lookup(partner)).json(), 'lookup').found, false);
+        assert.deepEqual(client.decodePlanningLookup((await lookup(manager)).json(), 'lookup').receipt, rounded);
+        assert.equal(await db.planningReceipt.count({ where: { engagementId } }), 2);
+        await assert.rejects(db.$executeRaw`DELETE FROM "PlanningReceipt" WHERE "engagementId" = ${engagementId}::uuid`);
+        await db.roleGrant.updateMany({ where: { userId: managerId, capability: 'MATERIALITY_MANAGE' },
+          data: { revokedAt: new Date(), revokedBy: partnerId } });
+        assert.equal((await lookup(manager)).statusCode, 403);
+      } finally { await ui.close(); }
       await assert.rejects(round(firstDecision.id, next), /not granted/i);
 
       // An approved assessment is frozen; assessments are never deleted.

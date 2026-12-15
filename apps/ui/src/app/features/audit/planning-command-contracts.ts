@@ -1,4 +1,4 @@
-import { Decoder, arr, bool, dec, guid, instant, int, nat, nullable, obj, oneOf, sha256, str } from '../../core/decode';
+import { Decoder, arr, bool, dec, guid, instant, int, nat, nullable, obj, oneOf, sha256, str } from '../../core/decode.js';
 
 export const planningAction = oneOf('CALCULATE_MATERIALITY', 'ROUND_MATERIALITY', 'APPROVE_MATERIALITY', 'CREATE_RISK', 'ASSESS_RISK', 'ASSIGN_RISK_OWNER', 'CLEAR_RISK', 'LINK_PROCEDURE_RISK');
 export type PlanningAction = ReturnType<typeof planningAction>;

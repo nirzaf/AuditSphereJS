@@ -400,3 +400,7 @@ On macOS arm64, Bun 1.4.5, bun --bun run verify:task -- T086, T087 and T088 pass
 ## 2026-12-16 · C16 persisted practical rounding
 
 Target 83177bfe04a8e99d6523bedc4592bd7793f122f9 against source 433671ac1c75954eae3d2bdac0cfd3413705529a. [T086 evidence](../evidence/T086/handoff.md) covers the native engagement-scoped POST, migration 058, retained history and independent approval. The source UI command state, preview, actions and receipts still require their own transport and browser comparisons. The source route inventory remains unchanged.
+
+## 2026-12-16 · C16 staff decisions and recovery
+
+Target 98d1d7ea95086fb23a1d66f5380daea694b44b2d at 00:09 +03 against source 433671ac1c75954eae3d2bdac0cfd3413705529a. The source moved to a4bbafa0c5ab2568253fb2d74de1727f8c56166a at 00:17 +03 with three documentation changes only. The [baseline CI run](https://github.com/nirzaf/AuditSphereJS/actions/runs/49647971140) passed in 253 seconds including publication. Four shared planning routes bring the inventory to 316 HTTP candidates in 970 rows. Only rounding and approval have staff command implementations here. See [T086](../evidence/T086/handoff.md) for verification and limitations. Next connect the plan read model and source selection, then exercise calculation, risk actions and browser recovery against independent backends.
