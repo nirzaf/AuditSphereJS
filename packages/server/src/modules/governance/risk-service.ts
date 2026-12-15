@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { planningBasis } from './planning-basis.js';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { db } from '../../platform/db.js';
@@ -28,6 +29,25 @@ async function loadEngagement(engagementId: string) {
 }
 
 const currentOrder = [{ assessedAt: 'desc' as const }, { id: 'desc' as const }];
+
+const narrative = z.string().trim().min(1).max(4000);
+export const identifiedRisk = z.strictObject({
+  area: z.string().trim().min(1).max(200), assertion: z.string().trim().min(1).max(100),
+  description: narrative, drivers: narrative, significanceDecision: z.enum(['NORMAL', 'SIGNIFICANT']),
+  response: narrative, controlsConsidered: z.string().trim().max(4000).nullable().transform(value => value || null),
+});
+
+export async function identifyRisk(unit: UnitOfWork, scope: Scope, actorId: string, input: z.infer<typeof identifiedRisk>) {
+  const tx = unit.client;
+  await requireCapability(tx, actorId, 'RISK_MANAGE', scope);
+  const { area, ...details } = input;
+  const risk = await tx.riskItem.create({ data: { ...scope, title: area, ...details, createdBy: actorId } });
+  await tx.auditEvent.create({ data: { engagementId: scope.engagementId, actorId, action: 'RISK_CREATED',
+    payload: { riskId: risk.id, title: area, significanceDecision: details.significanceDecision } } });
+  return { riskId: risk.id, ...input, assessmentId: null, likelihood: null, magnitude: null, fraud: false,
+    criticalEstimate: false, band: null, assessmentRationale: null, assessedByUserId: null, clearanceId: null,
+    clearedByUserId: null, clearanceNote: null, ownerAssignmentId: null, ownerUserId: null, ownerStaffingLevel: null };
+}
 
 export async function createRisk(actorId: string, engagementId: string, input: unknown, unitOfWork?: UnitOfWork) {
   const parsed = createRiskSchema.safeParse(input);
@@ -73,6 +93,8 @@ export async function assessRiskBand(actorId: string, engagementId: string, risk
     }
     const tolerableError = Decimal6.from(materiality.tolerableError.toFixed(6));
     const planningMateriality = Decimal6.from(materiality.planningMateriality.toFixed(6));
+    if (risk.significanceDecision === 'SIGNIFICANT' && !body.significant)
+      throw new ConflictException('An identified significant risk cannot be downgraded');
     const band = riskBand({ balance, tolerableError, planningMateriality }, body.significant, body.fraudRisk);
     const figures = { absoluteBalance: balance.abs().toFixed(6), tolerableError: tolerableError.toFixed(6), planningMateriality: planningMateriality.toFixed(6) };
     const assessment = await tx.riskBandAssessment.create({ data: { riskId, accountCode: body.accountCode, ...figures, materialityAssessmentId: materiality.id, significant: body.significant, fraudRisk: body.fraudRisk, band, ruleVersion: riskBandRuleVersion, assessedBy: actorId } });
@@ -151,7 +173,8 @@ export async function currentRisks(engagementId: string, page: PaginationQuery =
     const current = plan.ready && latest?.materialityAssessmentId === plan.assessment?.id ? latest : null;
     const owner = risk.assignments[0] ?? null;
     return {
-      riskId: risk.id, title: risk.title, description: risk.description, createdAt: risk.createdAt,
+      riskId: risk.id, title: risk.title, // The publication client accepts at most 2,000 characters. Never truncate a professional judgement.
+      description: risk.description && risk.description.length > 2000 ? 'See the audit plan for the full risk description.' : risk.description, createdAt: risk.createdAt,
       currentBand: current?.band ?? null, currentAssessmentId: current?.id ?? null,
       requiresPartnerClearance: current?.band === 'RED', cleared: Boolean(current?.clearances.length),
       assessmentCount: risk.assessments.length,

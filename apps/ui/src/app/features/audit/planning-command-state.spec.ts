@@ -136,6 +136,15 @@ describe('Eight reviewed audit planning actions', () => {
     const delayed = deferred<unknown>(); api.command.mockReturnValueOnce(delayed.promise); const executing = flow.execute(); await flow.execute(); expect(api.command.mock.calls.filter(c => c[0].endsWith('/actions'))).toHaveLength(1);
     delayed.resolve({ ok: false, unknown: true, message: 'unknown' }); await executing; await flow.execute(); expect(api.command.mock.calls.filter(c => c[0].endsWith('/actions'))).toHaveLength(1);
   });
+  it('refuses a creation receipt that changes a reviewed risk despite the matching result ID', () => {
+    const saved = receipt(preview({ requestId: d, fields: { action: 'CREATE_RISK', ...cases[3][1] } }));
+    expect(decodePlanningReceipt(saved, '').result.risk?.significanceDecision).toBe('SIGNIFICANT');
+    for (const patch of [{ significanceDecision: 'NORMAL' }, { drivers: 'Changed' }, { controlsConsidered: 'Unreviewed' }]) {
+      const result = { ...saved.result, risk: { ...saved.result.risk, ...patch } };
+      expect(() => decodePlanningReceipt({ ...saved, result }, '')).toThrow();
+    }
+  });
+
   it('rejects ambiguous payloads, numeric finance and value-changing canonical previews', () => {
     expect(() => decodePlanningFields({ action: 'CREATE_RISK', ...cases[3][1], ...cases[2][1] }, '')).toThrow();
     expect(() => decodePlanningFields({ action: 'CALCULATE_MATERIALITY', calculate: { ...(cases[0][1] as { calculate: object }).calculate, ratePercent: 1 } }, '')).toThrow();

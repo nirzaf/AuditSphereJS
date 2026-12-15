@@ -56,7 +56,8 @@ export const decodePlanningReceipt: Decoder<ReturnType<typeof receiptShape>> = (
   if (f.calculate && (!result.materiality || result.materiality.assessmentId !== result.resultId) ||
     f.round && (!result.materiality || result.materiality.assessmentId !== result.resultId || !result.materiality.roundingDecisionId) ||
     f.approve && (result.resultId !== f.approve.assessmentId || result.materiality?.assessmentId !== f.approve.assessmentId || result.materiality?.state !== 'APPROVED' || result.materiality?.approvedByUserId !== r.actorId) ||
-    f.createRisk && result.risk?.riskId !== result.resultId ||
+    f.createRisk && (result.risk?.riskId !== result.resultId ||
+      (Object.keys(f.createRisk) as (keyof typeof f.createRisk)[]).some(key => result.risk?.[key] !== f.createRisk?.[key])) ||
     f.assessRisk && (result.risk?.riskId !== f.assessRisk.riskId || result.risk?.assessmentId !== result.resultId) ||
     f.assignRiskOwner && (result.risk?.riskId !== f.assignRiskOwner.riskId || result.risk?.assessmentId !== f.assignRiskOwner.expectedAssessmentId || result.risk?.ownerUserId !== f.assignRiskOwner.ownerUserId || result.risk?.ownerAssignmentId !== result.resultId) ||
     f.clearRisk && (result.risk?.riskId !== f.clearRisk.riskId || result.risk?.assessmentId !== f.clearRisk.expectedAssessmentId || result.risk?.clearanceId !== result.resultId || result.risk?.clearedByUserId !== r.actorId) ||

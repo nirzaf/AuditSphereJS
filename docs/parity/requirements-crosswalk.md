@@ -23,7 +23,7 @@
 | M2-03 | Quality-review applicability | M2 | [L509](../requirements/CURRENT.md#L509) | C19 | AC-10 | Unverified |
 | M2-04 | Capacity calendar and deadlines | M2 | [L448](../requirements/CURRENT.md#L448) | C08 | AC-11 | Unverified |
 | M2-05 | Workspace and reusable templates | M2 | [L454](../requirements/CURRENT.md#L454) | C08 | AC-12, AC-46 | [Private taxonomy only](../evidence/T064/handoff.md) |
-| M2-06 | Materiality and risk policy | M2 | [L466](../requirements/CURRENT.md#L466) | C16 | AC-08, AC-09 | [Partial, policy and grant checks](../evidence/T088/handoff.md) and [staff plan, reviewed period calculations, stale routing and decision receipts](../evidence/T086/handoff.md) |
+| M2-06 | Materiality and risk policy | M2 | [L466](../requirements/CURRENT.md#L466) | C16 | AC-08, AC-09 | [Partial, policy and grant checks](../evidence/T088/handoff.md) and [staff plan, reviewed period calculations, stale routing and decision receipts](../evidence/T086/handoff.md), [reviewed risk identification](../evidence/T087/handoff.md) |
 | M2-07 | Planning approval and applicability | M2 | [L179](../requirements/CURRENT.md#L179) | C08 | AC-07, AC-29, AC-52 | Unverified |
 | M3-01 | TB and GL intake with accountable mapping | M3 | [L487](../requirements/CURRENT.md#L487) | C09 | AC-13, AC-14, AC-15, AC-16 | [Partial TB intake](../evidence/C09/handoff.md), [period mapping, allocation comparison and approval](../evidence/C10/handoff.md) |
 | M3-02 | Adjustments and the financial close bridge | M3 | [L264](../requirements/CURRENT.md#L264) | C11 | AC-17 | [Journal review, reversals and adjusted snapshots](../evidence/C11/handoff.md), management decisions open |

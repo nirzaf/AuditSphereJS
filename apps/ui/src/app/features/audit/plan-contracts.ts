@@ -42,6 +42,7 @@ function paperRevision(value: unknown, path: string) {
   return nat(value, path);
 }
 export const decodePlan = obj({
+  canCreateRisk: (value: unknown, path: string) => value === undefined ? null : bool(value, path),
   canCalculateMateriality: (value: unknown, path: string) => value === undefined ? null : bool(value, path),
   limitedPlanning: (value: unknown, path: string) => value === undefined ? false : bool(value, path), engagementId: guid, professionalWorkBlocked: bool, materiality: nullable(materiality), canApproveMateriality: bool,
   risks: arr(obj({ id: guid, accountArea: text, description: text, assertion: text, severity: text, status: text }), 2000),

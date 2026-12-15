@@ -219,7 +219,7 @@ interface WorkpaperContext { engagementId: string; generation: number; actorKey:
           <tbody>@for (r of p.risks; track r.id) { <tr><td>{{ r.accountArea }}</td><td>{{ r.description }}</td><td>{{ r.assertion }}</td><td><audit-status [value]="r.severity" /></td><td>{{ r.status }}</td></tr> }
           @empty { <tr><td colspan="5">No audit risks have been recorded for this engagement.</td></tr> }</tbody>
         </table></div>
-      @if (!p.limitedPlanning) {
+      @if (p.canCreateRisk ?? !p.limitedPlanning) {
         <details><summary>Record an identified risk</summary>
           <form class="inline-form" (submit)="$event.preventDefault(); recordRisk()">
             <label>Account or disclosure area <input name="ra" [(ngModel)]="risk.area" maxlength="200" required /></label>
@@ -702,7 +702,8 @@ export class AuditPlan {
     await this.planning.prepare(() => ({ action: 'APPROVE_MATERIALITY', approve: { assessmentId } }));
   }
   async recordRisk(): Promise<void> {
-    if (!this.plan.data() || this.plan.data()!.professionalWorkBlocked) return;
+    const p = this.plan.data();
+    if (!p || p.professionalWorkBlocked || !(p.canCreateRisk ?? !p.limitedPlanning)) return;
     await this.planning.prepare(() => ({ action: 'CREATE_RISK', createRisk: { area: this.risk.area.trim(), assertion: this.risk.assertion.trim(),
       description: this.risk.description.trim(), drivers: this.risk.drivers.trim(), significanceDecision: this.risk.significance,
       response: this.risk.response.trim(), controlsConsidered: null } }));

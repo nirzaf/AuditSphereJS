@@ -36,7 +36,7 @@ async function peopleAndRisks(tx: Tx, scope: Scope, approvedId?: string) {
     const latest = item.assessments[0];
     const current = approvedId && latest?.materialityAssessmentId === approvedId ? latest : null;
     const owner = current?.assignments[0], clearance = current?.clearances[0];
-    return { riskId: item.id, area: item.title, assertion: '', significanceDecision: current?.significant ? 'SIGNIFICANT' : 'NORMAL',
+    return { riskId: item.id, area: item.title, assertion: item.assertion ?? '', significanceDecision: item.significanceDecision ?? (current?.significant ? 'SIGNIFICANT' : 'NORMAL'),
       assessmentId: current?.id ?? null, assessedByUserId: current?.assessedBy ?? null, band: current?.band ?? null,
       likelihood: current?.likelihood ?? null, magnitude: current?.magnitude ?? null, fraudRisk: current?.fraudRisk ?? false,
       route: current ? riskRoute(current.band) : 'Assessment required.', partnerReviewRequired: current?.band === 'RED',
@@ -44,7 +44,8 @@ async function peopleAndRisks(tx: Tx, scope: Scope, approvedId?: string) {
       ownerName: owner ? names.get(owner.ownerUserId) ?? null : null, ownerLevel: owner?.ownerStaffingLevel ?? null, criticalEstimate: false };
   });
   const risks = items.map((item, i) => ({ id: item.id, accountArea: item.title, description: item.description ?? '',
-    assertion: routing[i]!.assertion, severity: routing[i]!.band ?? 'UNASSESSED', status: routing[i]!.partnerCleared ? 'CLEARED' : 'OPEN' }));
+    assertion: routing[i]!.assertion, severity: item.significanceDecision ? (item.significanceDecision === 'SIGNIFICANT' ? 'Significant' : 'Normal') : routing[i]!.band ?? 'UNASSESSED',
+    status: routing[i]!.partnerCleared ? 'CLEARED' : item.significanceDecision ? 'IDENTIFIED' : 'OPEN' }));
   return { team, risks, routing };
 }
 
@@ -95,12 +96,13 @@ export function auditPlan(actor: StaffSessionActor, id: string, raw: unknown) {
     const isPartner = await authorized(tx, actor, scope, 'APPROVE_MATERIALITY');
     const matching = basis.assessment?.periodMappingId ? selected?.context.mappingId === basis.assessment.periodMappingId : !contexts.length;
     const editable = !professionalWorkBlocked && m?.state === 'DRAFT' && matching;
+    const canCreateRisk = !professionalWorkBlocked && register.risks.length < 2000 && await authorized(tx, actor, scope, 'CREATE_RISK');
     const canCalculateMateriality = !!selected && !professionalWorkBlocked && await authorized(tx, actor, scope, 'CALCULATE_MATERIALITY');
     const canApproveMateriality = editable && isPartner && m.preparedByUserId !== actor.userId && m.roundedByUserId !== actor.userId;
     const canApplyPracticalRounding = editable && await authorized(tx, actor, scope, 'ROUND_MATERIALITY');
     const canAssignOwners = !professionalWorkBlocked && await planningCapability(tx, actor.userId, 'RISK_MANAGE', scope);
     await check();
-    return { engagementId: id, limitedPlanning: true, canCalculateMateriality, professionalWorkBlocked, materiality, canApproveMateriality, canApplyPracticalRounding,
+    return { engagementId: id, limitedPlanning: true, canCreateRisk, canCalculateMateriality, professionalWorkBlocked, materiality, canApproveMateriality, canApplyPracticalRounding,
       ...register, workpapers, materialitySource, materialityContexts: contexts, latestCalculation,
       materialitySourceMessage: selected ? null : 'Select one approved mapping over a sealed balanced trial balance.',
       ...planningPolicy(), riskRuleVersion: riskBandRuleVersion, canAssignOwners, isPartner,

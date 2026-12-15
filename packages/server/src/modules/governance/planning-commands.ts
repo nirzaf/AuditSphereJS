@@ -13,17 +13,19 @@ import { periodProposal, savePeriodAssessment, sourceView } from './period-mater
 import { isAuditManagerAt } from '../practice/public.js';
 import { evaluatePracticalRounding, materialityBenchmarks } from './materiality.js';
 import { approveMaterialityAssessment, roundMaterialityAssessment } from './materiality-service.js';
+import { identifiedRisk, identifyRisk } from './risk-service.js';
 import { planningBasis } from './planning-basis.js';
 
 const guid = z.uuid().toLowerCase().refine(id => id !== '00000000-0000-0000-0000-000000000000');
 const sha = z.string().regex(/^[0-9a-f]{64}$/);
-const action = z.enum(['CALCULATE_MATERIALITY', 'ROUND_MATERIALITY', 'APPROVE_MATERIALITY']);
+const action = z.enum(['CALCULATE_MATERIALITY', 'ROUND_MATERIALITY', 'APPROVE_MATERIALITY', 'CREATE_RISK']);
 type Action = z.infer<typeof action>;
 const pins = { mappingId: guid, expectedDatasetId: guid, expectedMappingVersion: z.string().regex(/^[1-9]\d{0,18}$/), expectedDatasetDigest: sha };
 const stateInput = z.union([
   z.strictObject({ action: z.literal('CALCULATE_MATERIALITY'), ...pins }),
   z.strictObject({ action: z.literal('CALCULATE_MATERIALITY') }),
-  z.strictObject({ action: action.exclude(['CALCULATE_MATERIALITY']), assessmentId: guid.optional() }),
+  z.strictObject({ action: z.literal('CREATE_RISK') }),
+  z.strictObject({ action: action.exclude(['CALCULATE_MATERIALITY', 'CREATE_RISK']), assessmentId: guid.optional() }),
 ]);
 const exact = moneySchema.transform(value => Decimal6.from(value).toFixed(6));
 const percent = exact.refine(value => value.endsWith('00'));
@@ -35,13 +37,14 @@ const calculation = z.strictObject({ benchmarkKind: z.enum(materialityBenchmarks
 }).refine(c => [c.expectedDatasetId, c.expectedMappingVersion, c.expectedDatasetDigest].every(v => !!v === !!c.mappingId));
 const unused = { createRisk: z.null(), assessRisk: z.null(), assignRiskOwner: z.null(), clearRisk: z.null(), linkProcedureRisk: z.null() };
 const fields = z.discriminatedUnion('action', [
+  z.strictObject({ ...unused, action: z.literal('CREATE_RISK'), createRisk: identifiedRisk, calculate: z.null(), round: z.null(), approve: z.null() }),
   z.strictObject({ ...unused, action: z.literal('CALCULATE_MATERIALITY'), calculate: calculation, round: z.null(), approve: z.null() }),
   z.strictObject({ ...unused, calculate: z.null(), action: z.literal('ROUND_MATERIALITY'), approve: z.null(),
     round: z.strictObject({ assessmentId: guid, planningMateriality: exact, tolerableError: exact, sadThreshold: exact, rationale: z.string().trim().min(1).max(4000) }) }),
   z.strictObject({ ...unused, calculate: z.null(), action: z.literal('APPROVE_MATERIALITY'), round: z.null(), approve: z.strictObject({ assessmentId: guid }) }),
 ]);
 const command = z.strictObject({ fields, requestId: guid, reviewBasis: sha, reviewed: z.boolean(), expectedRequestHash: sha.nullable() });
-const invalid = () => new UiError(400, 'audit-planning.invalid', 'Review the exact materiality decision.');
+const invalid = () => new UiError(400, 'audit-planning.invalid', 'Review the exact planning decision.');
 const denied = () => new UiError(403, 'scope.denied', 'Access denied.');
 const stale = () => new UiError(409, 'revision.stale', 'The planning basis changed. Review the current assessment.');
 const conflict = () => new UiError(409, 'idempotency.conflict', 'This request belongs to a different planning decision.');
@@ -60,7 +63,7 @@ export async function lock(tx: Tx, actor: Actor, engagementId: string) {
 
 export async function authorized(tx: Tx, actor: Actor, scope: Scope, intent: string) {
   if (!action.safeParse(intent).success) return false;
-  const capability = intent === 'APPROVE_MATERIALITY' ? 'MATERIALITY_APPROVE' : 'MATERIALITY_MANAGE';
+  const capability = intent === 'CREATE_RISK' ? 'RISK_MANAGE' : intent === 'APPROVE_MATERIALITY' ? 'MATERIALITY_APPROVE' : 'MATERIALITY_MANAGE';
   const at = new Date();
   return await planningCapability(tx, actor.userId, capability, scope, at) &&
     (intent !== 'ROUND_MATERIALITY' || await isAuditManagerAt(tx, actor.firmId, actor.userId, at));
@@ -115,6 +118,8 @@ async function state(tx: Tx, actor: Actor, { scope, engagement }: Context, inten
   const source = view && selected ? { ...selected.context, mappingVersion: String(view.mappingVersion), benchmarks: view.options } : null;
   if (intent === 'CALCULATE_MATERIALITY') {
     if (!view) blockers.push('Select an approved mapping over a sealed balanced trial balance.');
+  } else if (intent === 'CREATE_RISK') {
+    if (await tx.riskItem.count({ where: scope }) >= 2000) blockers.push('The interactive risk register is full.');
   } else if (materiality?.state !== 'DRAFT') blockers.push('The current source-bound draft is required.');
   if (intent === 'APPROVE_MATERIALITY' && (materiality?.preparedByUserId === actor.userId || materiality?.roundedByUserId === actor.userId))
     blockers.push('Independent Partner approval is required.');
@@ -153,7 +158,7 @@ export function planningCommand(actor: Actor, id: string, body: unknown, execute
   const parsed = command.safeParse(body);
   if (!parsed.success || parsed.data.reviewed !== execute || !!parsed.data.expectedRequestHash !== execute) throw invalid();
   const { requestId, reviewBasis, fields: canonicalInput, expectedRequestHash } = parsed.data;
-  const { action: intent, calculate, round, approve } = canonicalInput;
+  const { action: intent, calculate, round, approve, createRisk } = canonicalInput;
   const assessmentId = round?.assessmentId ?? approve?.assessmentId;
   const requestHash = dotnetJsonHash({ firmId: actor.firmId, actorId: actor.userId, actorEpoch: actor.generation, id, requestId, reviewBasis, canonicalInput });
   if (execute && requestHash !== expectedRequestHash) throw conflict();
@@ -185,31 +190,39 @@ export function planningCommand(actor: Actor, id: string, body: unknown, execute
       else outcome = { ...outcome, planningMateriality: adjustment.planningMateriality.toFixed(6), tolerableError: adjustment.tolerableError.toFixed(6), sadThreshold: adjustment.sadThreshold.toFixed(6) };
     }
     current.canProceed = !current.blockers.length;
-    const summary = calculate ? 'Calculate materiality from ' + calculate.benchmarkKind + '. ' + calculate.rationale : round ? 'Record Manager rounding. ' + round.rationale + ' Partner approval stays separate.' : 'Approve exact materiality ' + assessmentId;
+    const summary = createRisk ? 'Record ' + createRisk.significanceDecision + ' risk: ' + createRisk.description : calculate ? 'Calculate materiality from ' + calculate.benchmarkKind + '. ' + calculate.rationale : round ? 'Record Manager rounding. ' + round.rationale + ' Partner approval stays separate.' : 'Approve exact materiality ' + assessmentId;
     const preview = { requestId, requestHash, reviewBasis, canonicalInput, state: current, summary,
-      materialityOutcome: current.canProceed ? outcome : null, riskBandOutcome: null };
+      materialityOutcome: current.canProceed && !createRisk ? outcome : null, riskBandOutcome: null };
     if (!execute) return { value: preview };
     if (!current.canProceed) throw new UiError(400, 'gate.blocked', current.blockers.join(' '));
-    if (!outcome) throw stale();
-    let result: unknown;
-    if (calculate) {
-      if (!selected || !figures) throw stale();
-      result = await savePeriodAssessment(tx, scope, actor.userId, calculate, selected, figures);
-    } else if (round) {
-      result = await roundMaterialityAssessment(actor.userId, id, round.assessmentId, {
-        planningMateriality: outcome.planningMateriality, tolerableError: outcome.tolerableError, sadThreshold: outcome.sadThreshold,
-        rationale: round.rationale, idempotencyKey: randomUUID() }, unit, 'planning');
+    let resultId: string;
+    let materiality = null;
+    let risk = null;
+    if (createRisk) {
+      risk = await identifyRisk(unit, scope, actor.userId, createRisk);
+      resultId = risk.riskId;
     } else {
-      result = await approveMaterialityAssessment(actor.userId, id, approve.assessmentId, { idempotencyKey: randomUUID() }, unit, 'planning');
+      if (!outcome) throw stale();
+      let result: unknown;
+      if (calculate) {
+        if (!selected || !figures) throw stale();
+        result = await savePeriodAssessment(tx, scope, actor.userId, calculate, selected, figures);
+      } else if (round) {
+        result = await roundMaterialityAssessment(actor.userId, id, round.assessmentId, {
+          planningMateriality: outcome.planningMateriality, tolerableError: outcome.tolerableError, sadThreshold: outcome.sadThreshold,
+          rationale: round.rationale, idempotencyKey: randomUUID() }, unit, 'planning');
+      } else {
+        result = await approveMaterialityAssessment(actor.userId, id, approve.assessmentId, { idempotencyKey: randomUUID() }, unit, 'planning');
+      }
+      resultId = z.object({ assessmentId: guid }).parse(result).assessmentId;
+      materiality = await detail(tx, scope, resultId);
+      if (!materiality || materiality.state !== (approve ? 'APPROVED' : 'DRAFT')) throw stale();
     }
-    const resultId = z.object({ assessmentId: guid }).parse(result).assessmentId;
-    const materiality = await detail(tx, scope, resultId);
-    if (!materiality || materiality.state !== (approve ? 'APPROVED' : 'DRAFT')) throw stale();
     await requireStaffSession(tx, actor);
     if (!await authorized(tx, actor, scope, intent)) throw denied();
     const receipt = { id: randomUUID(), actorId: actor.userId, actorEpoch: actor.generation, engagementId: id, clientId: scope.clientId,
       requestId, requestHash, reviewBasis, action: intent, createdAt: new Date().toISOString(), preview,
-      result: { resultId, materiality, risk: null, procedure: null, summary: calculate ? 'Materiality calculated.' : round ? 'Manager rounding recorded.' : 'Materiality approved.' } };
+      result: { resultId, materiality, risk, procedure: null, summary: risk ? 'Risk identified.' : calculate ? 'Materiality calculated.' : round ? 'Manager rounding recorded.' : 'Materiality approved.' } };
     await tx.planningReceipt.create({ data: { ...scope, actorId: actor.userId, actorEpoch: actor.generation, requestId, requestHash, action: intent, receipt } });
     return { value: receipt };
   });

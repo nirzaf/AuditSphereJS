@@ -954,9 +954,9 @@ if (process.env['PLANNING_FIXTURE']) test('Select the reviewed audit planning co
   try {
     expect((await context.request.get(origin + '/auth/sign-in', { maxRedirects: 0 })).status()).toBe(302);
     const pages: Page[] = [];
+    const errors: string[] = [];
     for (const root of [resolve(reference), resolve('dist/ui/browser')]) {
       const page = await context.newPage();
-      const errors: string[] = [];
       page.on('pageerror', e => errors.push(e.name));
       page.on('response', r => {
         if (r.url().startsWith(origin + '/api/ui/engagements/' + id + '/') && r.status() >= 400) errors.push(String(r.status()));
@@ -1013,5 +1013,30 @@ if (process.env['PLANNING_FIXTURE']) test('Select the reviewed audit planning co
     await expect(target.getByRole('region', { name: 'Verified planning receipt' })).toContainText('CALCULATE_MATERIALITY');
     await target.reload();
     await expect(target.locator('body')).toContainText('Assets for reporting context');
+    for (const page of pages) {
+      await page.reload();
+      await page.getByText('Record an identified risk', { exact: true }).click();
+      await page.getByLabel('Account or disclosure area').fill('Cash deposits');
+      await page.locator('[name="rs"]').fill('Completeness');
+      await page.getByLabel('Risk description').fill('Unrecorded cash receipts');
+      await page.getByLabel('Drivers', { exact: true }).fill('Manual entry');
+      await page.getByLabel('Planned response').fill('Trace bank deposits');
+      await page.getByLabel('Planned response').blur();
+    }
+    await compareRegions(pages.map(page => ({ page })), info)('Identified risks (§19.3)', 'identified-risk');
+    for (const page of pages) {
+      await page.getByRole('button', { name: 'Preview identified risk' }).click();
+      const proposed = page.getByRole('region', { name: 'Exact planning preview' });
+      await expect(proposed).toContainText('Trace bank deposits');
+      await expect(proposed.getByRole('button', { name: 'Confirm reviewed planning action' })).toBeDisabled();
+    }
+    await review.getByRole('checkbox').check();
+    await review.getByRole('button', { name: 'Confirm reviewed planning action' }).click();
+    await expect(target.getByRole('region', { name: 'Verified planning receipt' })).toContainText('CREATE_RISK');
+    await target.reload();
+    const recorded = target.getByRole('row').filter({ hasText: 'Unrecorded cash receipts' });
+    await expect(recorded).toHaveCount(1);
+    await expect(recorded).toContainText('Completeness');
+    expect(errors).toEqual([]);
   } finally { await context.close(); }
 });

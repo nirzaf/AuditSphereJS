@@ -217,3 +217,7 @@ Bun 1.4.5 on macOS arm64 and isolated PostgreSQL 18.6. The initial SQL helper de
 ### 2026-12-16 · C16 planning
 
 See [the reviewed-period evidence](../T086/handoff.md#2026-12-16--c16-reviewed-reporting-period) for exact benchmark, rounding, approval, stale routing, restore and browser results. Fieldwork still requires a finalized trial balance. Independent .NET workflow and release acceptance remain open.
+
+### 2026-12-16 · Staff risk identification
+
+[Risk evidence](../T087/handoff.md#2026-12-16--c16-staff-risk-identification) records migration rehearsal, scope and revocation, idempotency, input immutability, downgrade prevention, screenshot comparisons and rollback. No independent .NET persistence or release acceptance.

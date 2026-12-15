@@ -414,3 +414,7 @@ Next persist calculations directly against the reviewed PeriodMapping and Period
 ### 2026-12-16 · C16 mapped calculations and reliance
 
 [Local evidence and rollback](../evidence/T086/handoff.md#2026-12-16--c16-reviewed-reporting-period) covers calculation through independent approval, routing and supersession. Baseline 45b6be0 passed all 15 hosted jobs in 284 seconds. The selector comparison and two previews share a NestJS API. Next compare the independent source workflow and implement remaining staff risk commands with reviewed inputs and receipts. Keep D18 fieldwork gating, full visual parity, migration and production acceptance open.
+
+### 2026-12-16 · C16 staff risk identification
+
+[Reviewed creation](../evidence/T087/handoff.md#2026-12-16--c16-staff-risk-identification) now persists the source risk narrative and significance separately from any later band. Baseline e50dcca passed all 15 hosted jobs. Both forms matched at 390 and 1440 pixels against one Nest API. Next reconcile the source assessment fields with the approved balance-based policy. Require an exact account for TE and PM comparisons, preserve significant and critical overrides, and carry the assessment ID into owner and independent Partner commands.

@@ -1244,6 +1244,11 @@ model RiskItem {
   engagement   Engagement            @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id])
   title        String
   description  String?
+  assertion    String?
+  drivers      String?
+  significanceDecision String?
+  response     String?
+  controlsConsidered String?
   createdBy    String                @db.Uuid
   createdAt    DateTime              @default(now())
   assessments  RiskBandAssessment[]

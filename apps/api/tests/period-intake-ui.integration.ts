@@ -660,6 +660,9 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     const calculatorGrant = await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'MATERIALITY_MANAGE' } });
     const calculatorMember = { userId_engagementId: { userId: fixtureUser, engagementId } };
     await db.membership.update({ where: calculatorMember, data: { role: 'REVIEWER' } });
+    const identifyUrl = planningUrl + 'state?action=CREATE_RISK';
+    assert.equal((await read(identifyUrl)).status, 403);
+    const riskGrant = await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'RISK_MANAGE' } });
     if (process.env['RUN_PLANNING_BROWSER'] === '1') {
       await new Promise<void>((done, reject) => {
         const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts',
@@ -674,6 +677,46 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     {
       const { decodePlanningFields, decodePlanningState, decodePlanningPreview, decodePlanningReceipt, decodePlanningLookup } =
         await import('../../ui/src/app/features/audit/planning-command-contracts.js');
+      const riskState = decodePlanningState(await ok(await read(identifyUrl)), 'identify');
+      assert.equal(riskState.canProceed, true);
+      assert.equal((await read(identifyUrl + '&assessmentId=' + randomUUID())).status, 400);
+      const identified = { area: 'Receivables', assertion: 'Existence', description: 'Unconfirmed balances'.padEnd(4000, '.'),
+        drivers: 'Late payments', significanceDecision: 'SIGNIFICANT', response: 'Independent confirmations', controlsConsidered: 'Monthly reconciliation' };
+      const riskInput = { requestId: randomUUID(), reviewBasis: riskState.reviewBasis, reviewed: false, expectedRequestHash: null,
+        fields: decodePlanningFields({ action: 'CREATE_RISK', createRisk: identified }, 'risk') };
+      const riskPreview = (patch: object) => write(planningUrl + 'preview', { ...riskInput,
+        fields: { ...riskInput.fields, createRisk: { ...identified, ...patch } } });
+      for (const patch of [{ assertion: ' ' }, { drivers: '' }, { response: 'x'.repeat(4001) }, { severity: 'Normal' }, { significanceDecision: 'RED' }])
+        assert.equal((await riskPreview(patch)).status, 400);
+      const reviewedRisk = decodePlanningPreview((await ok(await riskPreview({ area: ' Receivables ' }))).value, 'risk');
+      assert.equal(reviewedRisk.materialityOutcome, null);
+      assert.deepEqual(reviewedRisk.canonicalInput.createRisk, identified);
+      assert.equal(await db.riskItem.count({ where: { engagementId, title: identified.area } }), 0);
+      const publishRisk = { ...riskInput, reviewed: true, expectedRequestHash: reviewedRisk.requestHash };
+      const riskActions = planningUrl + 'actions';
+      assert.equal((await write(riskActions, { ...publishRisk, fields: { ...riskInput.fields,
+        createRisk: { ...identified, significanceDecision: 'NORMAL' } } })).status, 409);
+      const auditFilter = { engagementId, actorId: fixtureUser, action: 'RISK_CREATED' };
+      const beforeRisk = await db.auditEvent.count({ where: auditFilter });
+      const [savedRisk, replayRisk] = await Promise.all([write(riskActions, publishRisk).then(ok), write(riskActions, publishRisk).then(ok)]);
+      assert.deepEqual(savedRisk, replayRisk);
+      assert.equal(await db.auditEvent.count({ where: auditFilter }), beforeRisk + 1);
+      const riskReceipt = decodePlanningReceipt(savedRisk.value, 'risk');
+      const identifiedId = riskReceipt.result.resultId;
+      assert.equal(riskReceipt.result.risk?.controlsConsidered, identified.controlsConsidered);
+      assert.equal(riskReceipt.result.risk?.band, null);
+      const recoveryUrl = planningUrl + 'receipts/' + riskInput.requestId + '?requestHash=' + reviewedRisk.requestHash;
+      assert.deepEqual(decodePlanningLookup(await ok(await read(recoveryUrl)), 'risk').receipt, riskReceipt);
+      const riskPlan = decodePlan(await ok(await read(auditPlanUrl)), 'risk');
+      assert.equal(riskPlan.canCreateRisk, true);
+      assert.deepEqual(riskPlan.risks.filter(r => r.id === identifiedId), [{ id: identifiedId, accountArea: identified.area,
+        description: identified.description, assertion: identified.assertion, severity: 'Significant', status: 'IDENTIFIED' }]);
+      assert.equal(riskPlan.routing.find(r => r.riskId === identifiedId)?.significanceDecision, 'SIGNIFICANT');
+      assert.equal(await db.riskItem.count({ where: { engagementId, title: identified.area } }), 1);
+      await assert.rejects(db.riskItem.update({ where: { id: identifiedId }, data: { significanceDecision: 'NORMAL' } }), /append-only/);
+      await db.roleGrant.update({ where: { id: riskGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+      assert.equal((await read(recoveryUrl)).status, 403);
+      assert.equal((await write(riskActions, publishRisk)).status, 403);
       const pins = { mappingId, expectedDatasetId: sourceId, expectedMappingVersion: '1',
         expectedDatasetDigest: planView.materialitySource!.datasetDigest };
       const exactUrl = calculateState + '&' + new URLSearchParams(pins);
@@ -755,11 +798,18 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       assert.equal(approval.result.materiality?.approvedByUserId, partnerId);
       const lookup = await ok(await read(planningUrl + 'receipts/' + input.requestId + '?requestHash=' + prepared.requestHash));
       assert.deepEqual(decodePlanningLookup(lookup, 'lookup').receipt, receipt);
-      const { createRisk, assessRiskBand } = await import('@auditsphere/server');
+      const { createRisk, assessRiskBand, currentRisks } = await import('@auditsphere/server');
       await db.roleGrant.create({ data: { ...grant, userId: reviewerId, engagementId, capability: 'RISK_MANAGE' } });
+      const legacyView = (await currentRisks(engagementId)).find(row => row.riskId === identifiedId);
+      assert.equal(legacyView?.description, 'See the audit plan for the full risk description.');
+      await assert.rejects(assessRiskBand(reviewerId, engagementId, identifiedId,
+        { accountCode: '001', significant: false, fraudRisk: false }), /cannot be downgraded/);
       const risk = await createRisk(reviewerId, engagementId, { title: 'Cash recovery' }) as { riskId: string };
       const band = await assessRiskBand(reviewerId, engagementId, risk.riskId, { accountCode: '001', significant: false, fraudRisk: false }) as { band: string };
       assert.equal(band.band, 'RED');
+      const downgrade = await db.riskBandAssessment.findFirstOrThrow({ where: { riskId: risk.riskId } });
+      await assert.rejects(db.riskBandAssessment.create({ data: { ...downgrade, id: randomUUID(), riskId: identifiedId } }),
+        /cannot be downgraded/);
       const reviewed = decodePlan(await ok(await read(selectedPlan)), 'reviewed');
       assert.equal(reviewed.routing.find(r => r.riskId === risk.riskId)?.band, 'RED');
       assert.equal(reviewed.latestCalculation?.state, 'APPROVED');
