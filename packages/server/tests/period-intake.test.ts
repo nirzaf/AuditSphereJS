@@ -1,0 +1,86 @@
+import { reviewIntake } from '../src/modules/fieldwork/period-review.js';
+import { describe, expect, it } from 'bun:test';
+import { parseIntakeCsv, splitIntake } from '../src/modules/fieldwork/period-intake.js';
+
+const header = 'PeriodCode,Entity,AccountCode,AccountName,NetClosingBalance,Currency,MappingCode';
+const cash = '2026,A,001,"Cash, bank",1.25,QAR,';
+const income = '2026,A,002,Income,-1.25,qar,';
+const read = (...rows: string[]) => parseIntakeCsv(Buffer.from([header, ...rows].join('\r\n')));
+
+describe('multi-period trial balance intake', () => {
+  it('preserves exact split CSV and matches the .NET BinaryWriter v3 reference digest', () => {
+    const first = read(cash, income);
+    const other = read(income, cash);
+    const period = first.periods[0].parsed!;
+    expect(period.canonicalCsv).toBe('Entity,AccountCode,AccountName,NetClosingBalance,Currency,MappingCode\nA,001,"Cash, bank",1.25,QAR,\nA,002,Income,-1.25,qar,\n');
+    expect(period.normalizedDatasetDigest).toBe('42d38c55eebb22c35f5d308f80030e33a0c7f2c45dc6d261ffcf68e8ec51e7de');
+    expect(other.periods[0].parsed!.normalizedDatasetDigest).toBe(period.normalizedDatasetDigest);
+    expect(other.fileSha256).not.toBe(first.fileSha256);
+    expect(other.periods[0].parsed!.rawFileSha256Hex).not.toBe(period.rawFileSha256Hex);
+    expect(period.netTotal).toBe('0.000000');
+  });
+  it('keeps periods independent, including exact totals beyond binary float precision', () => {
+    const result = read(' fy25 ,A,001,Asset,9999999999999.999999,QAR,', cash,
+      'FY25,A,002,Liability,-9999999999999.999998,QAR,', income, '2024,A,003,Invalid,1.0000000,QAR,');
+    expect(result.periods.map(item => item.periodCode)).toEqual(['2024', '2026', 'FY25']);
+    expect(result.periods[0].error).toContain('exceeds 6 decimal places');
+    expect(result.periods[1].parsed?.netTotal).toBe('0.000000');
+    expect(result.periods[2].parsed?.netTotal).toBe('0.000001');
+  });
+  it('retains both unsigned sides and rejects negative entries', () => {
+    const columns = header.replace('NetClosingBalance', 'Debit,Credit').split(',');
+    const results = splitIntake(columns, [
+      ['FY1', 'A', '001', 'Asset', '1,234.56', '0.01', 'QAR', 'cash'],
+      ['FY2', 'A', '001', 'Asset', '-1', '0', 'QAR', 'cash'],
+    ]);
+    expect(results[0].parsed?.rows[0]).toMatchObject({ amount: '1234.550000', sourceDebit: '1234.560000', sourceCredit: '0.010000' });
+    expect(results[1].error).toContain('nonnegative');
+  });
+  it('fails closed on ambiguous headers, unlabelled data, bad quoting, and period overflow', () => {
+    expect(() => read(' ,A,001,Cash,1,QAR,')).toThrow('period code');
+    expect(() => read(cash + ',unlabelled')).toThrow('without a column');
+    expect(() => read('"missing')).toThrow('malformed');
+    expect(() => splitIntake(['PeriodCode', 'periodcode'], [])).toThrow('unique');
+    expect(() => read(...Array.from({ length: 25 }, (_, i) => cash.replace('2026', 'FY' + i)))).toThrow('24 periods');
+  });
+  it('refuses duplicate accounts, mixed currency, formulas, invalid amounts and storage overflow', () => {
+    for (const [line, message] of [
+      [cash, 'duplicate'], [income.replace('qar', 'USD'), 'Mixed currencies'], [income.replace('Income', '=A1'), 'formula'],
+      [income.replace('-1.25', '1e6'), 'invariant'], [income.replace('-1.25', '10000000000000'), 'storage range'],
+    ]) expect(read(cash, line).periods[0].error).toContain(message);
+  });
+});
+
+describe('multi-period engagement review', () => {
+  const scope = { firmId: 'firm', userId: 'actor', generation: '2', engagementId: 'audit', clientId: 'client' };
+  const period = { firmId: 'firm', clientId: 'client', id: 'fy26', periodCode: '2026',
+    startDate: '2026-01-01', endDate: '2026-12-31', currency: 'QAR', basis: 'ACCRUAL', status: 'OPEN' };
+  const file = read(cash, income);
+  const existing = { ...scope, periodId: period.id, rawFileSha256Hex: file.periods[0].parsed!.rawFileSha256Hex,
+    datasetId: 'import-42', importState: 'IMPORTED', validationStatus: 'PENDING', operationId: 'op', operationState: 'Queued' };
+  it('binds assent to scope, bytes and period metadata while reconciling validation progress', () => {
+    const initial = reviewIntake(scope, file, [period], []);
+    expect(initial.canImport).toBe(true);
+    const after = reviewIntake(scope, file, [period], [existing]);
+    expect(after.revision).toBe(initial.revision);
+    expect(after.periods[0].operationId).toBe('op');
+    expect(reviewIntake(scope, file, [period], [{ ...existing, operationState: 'Completed' }]).revision).toBe(initial.revision);
+    for (const changed of [{ ...scope, generation: '3' }, { ...scope, userId: 'someone' }, { ...scope, engagementId: 'other' }])
+      expect(reviewIntake(changed, file, [period], []).revision).not.toBe(initial.revision);
+    expect(reviewIntake(scope, read(income, cash), [period], []).revision).not.toBe(initial.revision);
+    expect(reviewIntake(scope, file, [{ ...period, currency: 'USD' }], []).revision).not.toBe(initial.revision);
+    expect(reviewIntake(scope, file, [period], [{ ...existing, firmId: 'other' }]).periods[0].datasetId).toBeNull();
+    expect(reviewIntake(scope, file, [period], [{ ...existing, rawFileSha256Hex: 'other' }]).periods[0].datasetId).toBeNull();
+  });
+  it('requires every period to be in scope, open, single entity, currency matched and exactly balanced', () => {
+    for (const invalid of [{ clientId: 'other' }, { firmId: 'other' }, { currency: 'USD' }, { status: 'CLOSED' }])
+      expect(reviewIntake(scope, file, [{ ...period, ...invalid }], []).canImport).toBe(false);
+    const review = reviewIntake(scope, read(cash, income, cash.replace('2026', '2025')), [period], []);
+    expect(review.canImport).toBe(false);
+    expect(review.periods[1].error).toBeNull();
+    expect(reviewIntake(scope, read(cash, income.replace(',A,', ',B,')), [period], []).canImport).toBe(false);
+    expect(reviewIntake(scope, read(cash, income.replace('1.25', '1.250001')), [period], []).periods[0].error).toContain('-0.000001');
+    expect(() => reviewIntake(scope, file, [period, period], [])).toThrow('unique');
+    expect(() => reviewIntake(scope, file, [period], [existing, existing])).toThrow('Duplicate');
+  });
+});
