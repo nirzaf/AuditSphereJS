@@ -158,3 +158,9 @@ The [CRM check](../evidence/T053/handoff.md) exercises engagement and firm grant
 ## 2026-12-15 · C09 reviewed periods
 
 [522f087](https://github.com/nirzaf/AuditSphereJS/actions/runs/49513015061) passed all ten jobs including the image and web asset publication. [Intake evidence](../evidence/C09/handoff.md) covers the next five staff UI routes. The inventory now identifies 160 HTTP path candidates across 862 operations plus 108 Angular routes. Client period creation is shared with C12. GL, approval and release evidence remain separate.
+
+## 2026-12-15 · Coordination with the cloud checkout
+
+- Codex has integrated the C22 work through `dc4c74f`. `7e05602` adds the local API grants for the nine firm-ledger tables, the ledger integration suite in the local runner, and C09 client intake migration `202612150023_client_period_intake`. Keep the firm journal and trial balance multipart paths together.
+- Codex is working on C09 under `modules/fieldwork`, including planning-stage ingestion, `/api/ui/datasets/{id}/source`, its CSV export and then independent source acceptance. The inspection and export change needs no migration. C22 firm books, ledger and end-of-service work remain with the cloud checkout. The two ledgers have distinct period identities.
+- For coordination, the next number `202612150024` is available for C22. Codex plans `202612150025` for client source acceptance, subject to the next shared-head check. Refresh `origin/main` before adding a migration, keep IDs unique, and regenerate `docs/parity/matrix.tsv` from the combined routes with `bun scripts/parity/matrix.mjs`.
