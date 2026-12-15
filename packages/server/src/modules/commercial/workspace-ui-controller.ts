@@ -17,7 +17,7 @@ import {
 import { createOpportunity, leadWorkspace } from './opportunities-ui.js';
 import { proposalWorkspace, recordProposalResponse, reviewProposal, reviseProposal, sendProposal } from './proposals-ui.js';
 import { approveQuotation, previewQuotation, quotationWorkspace, revokeQuotationApproval, saveQuotation, submitQuotation } from './quotations-ui.js';
-import { documentsWorkspace, generateBriefQuotation, generateTender } from './commercial-documents-ui.js';
+import { documentsWorkspace, generateBriefQuotation, generateEngagementLetter, generateTender } from './commercial-documents-ui.js';
 import { clientAcceptanceWorkspace, recordClientAcceptanceDecision, recordClientAcceptanceAnswer, recordClientAcceptanceReview, requestClientAcceptanceReview, startClientAcceptanceContinuance } from './client-acceptance-ui.js';
 import { acceptanceScoringWorkspace, createScoringRevision, decideScoringRevision } from './acceptance-scoring-ui.js';
 import { approvePricingPolicy, pricingPolicyWorkspace, savePricingPolicy, submitPricingPolicy } from './pricing-policy-ui.js';
@@ -479,6 +479,13 @@ export class WorkspaceUiController {
   async generateTenderDocument(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
     reply.header('cache-control', 'no-store');
     return generateTender(request.staffActor!, guid(id), body);
+  }
+
+  @Post('proposals/:id/documents/letter')
+  @HttpCode(200)
+  async generateEngagementLetterDocument(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return generateEngagementLetter(request.staffActor!, guid(id), body);
   }
 
   @Post('quotations/:id/submit')

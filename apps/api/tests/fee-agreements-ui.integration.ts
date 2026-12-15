@@ -4,12 +4,27 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { deflateSync } from 'node:zlib';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
+
+/** A minimal valid RGBA PNG; `corrupt` breaks the image data checksum; `shade` changes the pixels. */
+function png(width: number, height: number, { corrupt = false, shade = 0x7f } = {}): Buffer {
+  const table = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = (bytes: Buffer) => { let c = 0xffffffff; for (const b of bytes) c = table[(c ^ b) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (type: string, body: Buffer) => {
+    const head = Buffer.alloc(8); head.writeUInt32BE(body.length, 0); head.write(type, 4, 'ascii');
+    const sum = Buffer.alloc(4); sum.writeUInt32BE((crc(Buffer.concat([head.subarray(4), body])) ^ (corrupt && type === 'IDAT' ? 1 : 0)) >>> 0, 0);
+    return Buffer.concat([head, body, sum]);
+  };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(width, 0); ihdr.writeUInt32BE(height, 4); ihdr[8] = 8; ihdr[9] = 6;
+  const raw = Buffer.alloc(height * (1 + width * 4), shade); for (let r = 0; r < height; r++) raw[r * (1 + width * 4)] = 0;
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
 
 test('an accepted, converted proposal gets one reviewed fee agreement with its advance and balance, and links its client\'s engagement once', { timeout: 180_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_fee_agreements').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
@@ -218,10 +233,16 @@ test('an accepted, converted proposal gets one reviewed fee agreement with its a
     await assert.rejects(db.feeMilestone.update({ where: { id: advance.id }, data: { state: 'INVOICED' } }));
 
     // An Engagement Letter for the agreement's quotation moves the advance to the terms acceptance, which no record yet shows.
+    // The database admits a letter only with its acceptance, signature and seal evidence.
+    const signatureId = (await server.registerSignature(actor(fixtureUser), png(240, 80))).value;
+    const sealId = (await server.registerFirmSeal(actor(fixtureUser), png(120, 120, { shade: 0x30 }))).value;
+    const accepted = await db.opportunityProposal.findUniqueOrThrow({ where: { id: gulf.proposalId } });
+    const clearance = await db.clientAcceptanceDecision.findFirstOrThrow({ where: { clientId: gulf.clientId } });
     const letter = Buffer.from('engagement letter');
     await db.commercialDocument.create({ data: {
       id: randomUUID(), firmId, proposalId: gulf.proposalId, quotationVersionId: gulf.quotationId, kind: 'ENGAGEMENT_LETTER', templateVersion: 'test', profileVersion: 1n,
       fileName: 'letter.pdf', contentType: 'application/pdf', bytes: letter, sha256Hex: createHash('sha256').update(letter).digest('hex'), createdByUserId: fixtureUser, createdAt: new Date(),
+      acceptanceDecisionId: clearance.id, commercialAcceptedAt: accepted.responseAt, signatureSpecimenId: signatureId, firmSealSpecimenId: sealId,
     } });
     assert.equal((await ok(await get(fees(gulf.proposalId)))).advancePreparation.state, 'AWAITING_ENGAGEMENT_TERMS_ACCEPTANCE');
 

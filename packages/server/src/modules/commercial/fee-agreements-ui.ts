@@ -146,7 +146,7 @@ export async function feeAgreementWorkspace(actor: StaffSessionActor, proposalId
 }
 
 /** Source EnsureReviewedAgreementWithinTransactionAsync; the caller holds the firm guard and has authorized. */
-async function ensureAgreement(tx: Prisma.TransactionClient, actor: StaffSessionActor, proposalId: string): Promise<string> {
+export async function ensureAgreement(tx: Prisma.TransactionClient, actor: StaffSessionActor, proposalId: string): Promise<string> {
   const existing = await tx.engagementFeeAgreement.findFirst({ where: { firmId: actor.firmId, proposalId }, select: { id: true } });
   if (existing) return existing.id;
   const proposal = await tx.opportunityProposal.findFirst({ where: { firmId: actor.firmId, id: proposalId } });

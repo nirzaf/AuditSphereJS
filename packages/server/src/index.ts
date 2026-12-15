@@ -148,7 +148,7 @@ export { MAX_SIGNATURE_BYTES, currentSignatureSpecimen, latestFirmSeal, register
 export { isCurrentAcceptedResponse, matchesAcceptedResponse } from './modules/commercial/proposal-response-evidence.js';
 export { approveQuotation, previewQuotation, quotationWorkspace, revokeQuotationApproval, saveQuotation, submitQuotation } from './modules/commercial/quotations-ui.js';
 export { mailAddress } from './platform/mail-address.js';
-export { commercialDocumentDownload, documentsWorkspace, generateBriefQuotation, generateTender, jsonString } from './modules/commercial/commercial-documents-ui.js';
+export { commercialDocumentDownload, documentsWorkspace, generateBriefQuotation, generateEngagementLetter, generateTender, jsonString } from './modules/commercial/commercial-documents-ui.js';
 export { CommercialDocumentDownloadController } from './modules/commercial/commercial-document-download-controller.js';
 export { renderDocx, readDocxCustomProperties, unzip, DOCX_CONTENT_TYPE } from './platform/docx.js';
 export { approveRateCard, initializeSteRateBaseline, rateCardWorkspace, saveRateCard, steCanonicalRole, STE_RATES, STE_RATE_ACTIVITY, STE_RATE_CURRENCY, STE_RATE_POLICY_VERSION } from './modules/practice/rate-cards-ui.js';

@@ -13,7 +13,8 @@ import { crc32, deflateRawSync, inflateRawSync } from 'node:zlib';
 
 export const DOCX_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
-export type DocxRun = { text: string; bold?: boolean; size?: number; color?: string | null };
+/** A run; `font: null` leaves the document's default font, as the source's deliverable renderer does. */
+export type DocxRun = { text: string; bold?: boolean; size?: number; color?: string | null; font?: string | null };
 export type DocxParagraph = {
   kind: 'paragraph'; runs: DocxRun[]; spaceBefore?: number; spaceAfter?: number; align?: 'left' | 'right';
   bottomBorder?: { color: string; size: number; space: number };
@@ -24,7 +25,12 @@ export type DocxTable = {
   borders: { top: DocxTableBorder; bottom: DocxTableBorder; insideHorizontal: DocxTableBorder };
   cellSize: number;
 };
-export type DocxBlock = DocxParagraph | DocxTable;
+/**
+ * An inline PNG picture in its own paragraph (source AuditDeliverableRenderer.Picture): scaled to at most 6 cm wide
+ * at 96 dpi, aspect kept. `imageId` is the drawing's document-wide identity and names its media part.
+ */
+export type DocxImage = { kind: 'image'; png: Uint8Array; widthPixels: number; heightPixels: number; imageId: number; name: string };
+export type DocxBlock = DocxParagraph | DocxTable | DocxImage;
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -39,8 +45,9 @@ const hex = (value: string) => {
 };
 
 function run(r: DocxRun) {
+  const font = r.font === undefined ? 'Calibri' : r.font;
   const props = [
-    '<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>',
+    font ? `<w:rFonts w:ascii="${xmlText(font)}" w:hAnsi="${xmlText(font)}"/>` : '',
     r.bold ? '<w:b/>' : '',
     r.color ? `<w:color w:val="${hex(r.color)}"/>` : '',
     `<w:sz w:val="${r.size ?? 20}"/>`,
@@ -75,10 +82,45 @@ function table(t: DocxTable) {
     `${row(t.header, true)}${t.rows.map(r => row(r, false)).join('')}</w:tbl>`;
 }
 
+const DRAWING_NS = ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"' +
+  ' xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"' +
+  ' xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"' +
+  ' xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"';
+const imageRelationship = (image: DocxImage) => `rIdImage${image.imageId}`;
+
+function picture(image: DocxImage) {
+  // 1 px at 96 dpi = 9525 EMU; at most 6 cm (2,160,000 EMU) wide.
+  const maxWidth = 6n * 360000n;
+  let cx = BigInt(image.widthPixels) * 9525n, cy = BigInt(image.heightPixels) * 9525n;
+  if (cx > maxWidth) { cy = cy * maxWidth / cx; cx = maxWidth; }
+  return `<w:p><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/>` +
+    `<wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${image.imageId}" name="${xmlText(image.name)}"/>` +
+    '<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>' +
+    '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic>' +
+    '<pic:nvPicPr><pic:cNvPr id="0" name="signature.png"/><pic:cNvPicPr/></pic:nvPicPr>' +
+    `<pic:blipFill><a:blip r:embed="${imageRelationship(image)}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
+    `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>` +
+    '</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>';
+}
+
+function images(blocks: DocxBlock[]): DocxImage[] {
+  const found = blocks.filter((b): b is DocxImage => b.kind === 'image');
+  const ids = new Set<number>();
+  for (const image of found) {
+    if (!Number.isInteger(image.imageId) || image.imageId < 1 || ids.has(image.imageId) || !Number.isInteger(image.widthPixels)
+        || !Number.isInteger(image.heightPixels) || image.widthPixels < 1 || image.heightPixels < 1 || image.png.length === 0)
+      throw new Error('A document picture is malformed.');
+    ids.add(image.imageId);
+  }
+  return found;
+}
+
 /** word/document.xml for an A4 page with 2 cm margins, as the source sets them. */
 export function documentXml(blocks: DocxBlock[]) {
-  const body = blocks.map(b => (b.kind === 'table' ? table(b) : paragraph(b))).join('');
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="${W}"><w:body>${body}` +
+  const body = blocks.map(b => (b.kind === 'table' ? table(b) : b.kind === 'image' ? picture(b) : paragraph(b))).join('');
+  // Drawing namespaces are declared only when a picture is present, so text-only documents keep their exact bytes.
+  const ns = images(blocks).length ? DRAWING_NS : '';
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="${W}"${ns}><w:body>${body}` +
     '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>' +
     '</w:body></w:document>';
 }
@@ -131,6 +173,22 @@ const CUSTOM_PROPERTIES_REL = 'http://schemas.openxmlformats.org/officeDocument/
 
 export function renderDocx(blocks: DocxBlock[], custom: DocxCustomProperty[] = []): Uint8Array {
   const utf8 = (text: string) => new Uint8Array(Buffer.from(text, 'utf8'));
+  const pictures = images(blocks);
+  if (pictures.length > 0) {
+    if (custom.length > 0) throw new Error('Pictures and custom document properties are not combined.');
+    const types = CONTENT_TYPES.replace('<Default Extension="xml"', '<Default Extension="png" ContentType="image/png"/><Default Extension="xml"');
+    const documentRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      pictures.map(image => `<Relationship Id="${imageRelationship(image)}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image${image.imageId}.png"/>`).join('') +
+      '</Relationships>';
+    return zip([
+      { name: '[Content_Types].xml', data: utf8(types) },
+      { name: '_rels/.rels', data: utf8(PACKAGE_RELS) },
+      { name: 'word/document.xml', data: utf8(documentXml(blocks)) },
+      { name: 'word/_rels/document.xml.rels', data: utf8(documentRels) },
+      ...pictures.map(image => ({ name: `word/media/image${image.imageId}.png`, data: new Uint8Array(image.png) })),
+    ]);
+  }
   if (custom.length === 0)
     return zip([
       { name: '[Content_Types].xml', data: utf8(CONTENT_TYPES) },

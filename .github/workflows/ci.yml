@@ -111,6 +111,7 @@ jobs:
             apps/api/tests/client-conversion-ui.integration.ts
             apps/api/tests/fee-agreements-ui.integration.ts
             apps/api/tests/signature-specimens-ui.integration.ts
+            apps/api/tests/engagement-letter-ui.integration.ts
           id: 2
         - files: |
             tests/identity-mapping.integration.ts

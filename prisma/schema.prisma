@@ -2219,6 +2219,7 @@ model ClientAcceptanceDecision {
   successors                ClientAcceptanceDecision[] @relation("ClientAcceptanceDecisionPrior")
   decidedBy                 User?                      @relation("ClientAcceptanceDecisionMaker", fields: [decidedByUserId], references: [id], onDelete: Restrict, map: "ClientAcceptanceDecision_decidedBy_fkey")
   workspaces                ClientWorkspace[]
+  engagementLetters         CommercialDocument[]
 
   @@unique([firmId, id], map: "ClientAcceptanceDecision_firmId_id_key")
   @@index([firmId, clientId, generation, decidedAt], map: "ClientAcceptanceDecision_client_idx")
@@ -2535,6 +2536,14 @@ model CommercialDocument {
   sha256Hex          String               @db.Char(64)
   createdByUserId    String               @db.Uuid
   createdAt          DateTime             @db.Timestamptz(6)
+  /// Engagement letters only (migration 202612150012): the risk clearance, the acceptance time and the embedded images.
+  acceptanceDecisionId String?           @db.Uuid
+  commercialAcceptedAt DateTime?         @db.Timestamptz(6)
+  signatureSpecimenId  String?           @db.Uuid
+  firmSealSpecimenId   String?           @db.Uuid
+  acceptanceDecision   ClientAcceptanceDecision? @relation(fields: [firmId, acceptanceDecisionId], references: [firmId, id], onDelete: Restrict, map: "CommercialDocument_acceptanceDecision_fkey")
+  signatureSpecimen    SignatureSpecimen?        @relation(fields: [firmId, signatureSpecimenId], references: [firmId, id], onDelete: Restrict, map: "CommercialDocument_signatureSpecimen_fkey")
+  firmSealSpecimen     FirmSealSpecimen?         @relation(fields: [firmId, firmSealSpecimenId], references: [firmId, id], onDelete: Restrict, map: "CommercialDocument_firmSealSpecimen_fkey")
   proposal           OpportunityProposal? @relation(fields: [firmId, proposalId], references: [firmId, id], onDelete: Restrict, map: "CommercialDocument_proposal_fkey")
   quotationVersion   QuotationVersion?    @relation(fields: [firmId, quotationVersionId], references: [firmId, id], onDelete: Restrict, map: "CommercialDocument_quotationVersion_fkey")
   createdBy          User                 @relation("CommercialDocumentAuthor", fields: [createdByUserId], references: [id], onDelete: Restrict, map: "CommercialDocument_createdBy_fkey")
@@ -2543,6 +2552,9 @@ model CommercialDocument {
 
   @@unique([firmId, id], map: "CommercialDocument_firmId_id_key")
   @@index([firmId, proposalId, kind, createdAt], map: "CommercialDocument_proposal_idx")
+  @@index([firmId, acceptanceDecisionId], map: "CommercialDocument_acceptanceDecision_idx")
+  @@index([firmId, signatureSpecimenId], map: "CommercialDocument_signatureSpecimen_idx")
+  @@index([firmId, firmSealSpecimenId], map: "CommercialDocument_firmSealSpecimen_idx")
 }
 
 /// Source CommercialNotification: a queued commercial email that freezes its recipient. A proposal dispatch carries the
@@ -2706,6 +2718,7 @@ model SignatureSpecimen {
   heightPixels Int
   registeredAt DateTime  @db.Timestamptz(6)
   revokedAt    DateTime? @db.Timestamptz(6)
+  documents    CommercialDocument[]
 
   @@unique([firmId, id], map: "SignatureSpecimen_firmId_id_key")
 }
@@ -2721,6 +2734,7 @@ model FirmSealSpecimen {
   registeredByUserId String   @db.Uuid
   registeredBy       User     @relation("FirmSealSpecimenRegistrar", fields: [registeredByUserId], references: [id], onDelete: Restrict, map: "FirmSealSpecimen_registeredBy_fkey")
   registeredAt       DateTime @db.Timestamptz(6)
+  documents          CommercialDocument[]
 
   @@unique([firmId, id], map: "FirmSealSpecimen_firmId_id_key")
   @@unique([firmId, version], map: "FirmSealSpecimen_version_key")
