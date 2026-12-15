@@ -19,6 +19,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     .withDatabase('auditsphere').withUsername('test_owner')
     .withPassword(randomBytes(24).toString('hex')).start();
   let app: NestFastifyApplication | undefined;
+  let accountingApp: NestFastifyApplication | undefined;
   let planningApp: NestFastifyApplication | undefined;
   let disconnect: (() => Promise<void>) | undefined;
   try {
@@ -114,15 +115,55 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       }
       return fetch(workspace(id) + '/' + action, { method: 'POST', headers: secure ? xsrf : { cookie }, body: form });
     };
+    const accounting = await listen();
+    accountingApp = accounting.application;
+    const clientsUrl = accounting.origin + '/api/ui/accounting/clients';
+    const profileUrl = clientsUrl + '/' + clientId;
+    const profileRead = (url = profileUrl) => fetch(url, { headers: { cookie } });
+    const profileWrite = (extra = {}, secure = true) => fetch(profileUrl + '/profile', {
+      method: 'POST', headers: { ...(secure ? xsrf : { cookie }), 'content-type': 'application/json' },
+      body: JSON.stringify({ profileId: null, revision: '0', jurisdiction: 'QA', currency: 'qar', fiscalMonth: 1,
+        fiscalDay: 1, sourceSystem: 'External ERP', sourceIdentifier: 'HQ', sourceMode: 'EXTERNAL_SOURCE', reviewed: true, ...extra }),
+    });
+    assert.equal((await profileRead()).status, 403);
+    assert.equal((await profileWrite()).status, 403);
     assert.equal((await create('2025')).status, 403);
     assert.equal((await get(other)).status, 403);
     assert.equal((await upload('preview', csv, undefined, false)).status, 403);
     assert.equal((await upload('preview', csv, undefined, true, other)).status, 403);
     const wide = await db.roleGrant.create({ data: { ...grant, capability: 'FIELDWORK_WRITE' } });
+    assert.equal((await profileRead(clientsUrl + '/' + randomUUID())).status, 403);
+    assert.equal((await profileRead(clientsUrl + '?pageSize=101')).status, 400);
+    assert.equal((await ok(await profileRead(clientsUrl + '?search=%25'))).total, 0);
+    assert.equal((await ok(await profileRead())).profile, null);
+    assert.equal((await profileWrite({}, false)).status, 403);
+    for (const bad of [{ reviewed: false }, { fiscalMonth: 2, fiscalDay: 29 }, { fiscalMonth: 4, fiscalDay: 31 },
+      { currency: '123' }, { sourceMode: 'NATIVE_BOOKKEEPING' }, { revision: '1' }])
+      assert.equal((await profileWrite(bad)).status, 400);
+    const attempts = await Promise.all([profileWrite(), profileWrite()]);
+    assert.deepEqual(attempts.map(r => r.status).sort(), [200, 400]);
+    const profileId = (await ok(attempts.find(r => r.status === 200)!)).id;
+    const head = { profileId, revision: '1' };
+    assert.equal((await profileWrite({ ...head, profileId: randomUUID() })).status, 403);
+    assert.equal((await profileWrite({ ...head, fiscalMonth: 3 })).status, 400);
+    const update = { ...head, fiscalMonth: 3, reason: 'Correct fiscal boundary' };
+    const revisions = await Promise.all([profileWrite(update), profileWrite(update)]);
+    assert.deepEqual(revisions.map(r => r.status).sort(), [200, 400]);
+    assert.deepEqual(await ok(revisions.find(r => r.status === 200)!), { revision: '2' });
+    const currentProfile = (await ok(await profileRead())).profile;
+    assert.equal(currentProfile.id, profileId);
+    assert.equal(currentProfile.fiscalMonth, 3);
+    assert.equal(currentProfile.currency, 'QAR');
+    assert.deepEqual((await ok(await profileRead(clientsUrl + '?search=EXPORT&page=0&pageSize=25'))).items,
+      [{ id: clientId, name: 'Export fixture', profileConfigured: true }]);
+    assert.equal(await db.accountingProfileRevision.count({ where: { clientId } }), 2);
+    await assert.rejects(db.accountingProfileRevision.updateMany({ where: { clientId }, data: { currency: 'USD' } }));
     assert.equal((await create('2025', { reviewed: false })).status, 400);
     assert.equal((await create('2025', { start: '2025-02-29' })).status, 400);
     assert.equal((await create('2025', { priorPeriodId: randomUUID() })).status, 403);
     const first = await ok(await create('2025'));
+    assert.equal((await profileWrite({ ...update, revision: '2', sourceIdentifier: 'different book' })).status, 400);
+    assert.equal((await ok(await profileRead())).periods[0].id, first.id);
     assert.equal((await create('2025')).status, 400);
     const missing = (await ok(await upload('preview'))).value;
     assert.equal(missing.canImport, false);
@@ -1242,6 +1283,8 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       const journalRoot = journalServer.origin + '/api/ui/datasets/' + sourceId + '/journal-drafts';
       const queuePath = '/api/ui/accounting/evidence';
       assert.equal((await read(journalServer.origin + queuePath)).status, 403);
+      const choicesUrl = accounting.origin + '/api/ui/accounting/remeasurement/choices?engagementId=' + engagementId + '&periodId=' + first.id;
+      assert.equal((await read(choicesUrl)).status, 403);
       const manage = await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ADJUSTMENT_MANAGE' } });
       const post = await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ADJUSTMENT_POST', userId: reviewerId } });
       try {
@@ -1249,6 +1292,31 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         const inPlanning = await ok(await read(journalRoot));
         assert.equal(inPlanning.canCreate, false);
         await db.engagement.update({ where: { id: engagementId }, data: { state: 'FIELDWORK_EXECUTION', version: { increment: 1 } } });
+        assert.equal((await read(choicesUrl.replace(first.id, randomUUID()))).status, 403);
+        assert.equal((await read(choicesUrl.replace(engagementId, other))).status, 403);
+        const beforeRates = await ok(await read(choicesUrl));
+        assert.equal(beforeRates.functionalCurrency, 'QAR');
+        assert.equal(beforeRates.canPrepare, true);
+        assert.equal(beforeRates.glLines.some((line: { currency: string; originalAmount: string }) =>
+          line.currency === 'USD' && line.originalAmount === '0.000003'), true);
+        assert.equal(beforeRates.glLines.some((line: { currency: string }) => line.currency === 'QAR'), false);
+        const rateSet = await db.currencyConfiguration.create({ data: { firmId, kind: 'SET', code: 'USD', source: 'Fixture',
+          version: 1, createdByUserId: fixtureUser } });
+        await db.currencyObservation.create({ data: { configurationId: rateSet.id, fromCurrency: 'USD', toCurrency: 'QAR',
+          rateDate: new Date('2025-12-31'), rateType: 'CLOSING', rate: '3.640000', createdByUserId: fixtureUser } });
+        const policy = await db.currencyConfiguration.create({ data: { firmId, kind: 'POLICY', code: 'Reporting',
+          functionalCurrency: 'QAR', presentationCurrency: 'USD', createdByUserId: fixtureUser } });
+        assert.deepEqual(await ok(await read(choicesUrl)), beforeRates);
+        for (const configurationId of [rateSet.id, policy.id]) {
+          await db.currencyApproval.create({ data: { configurationId, approvedByUserId: reviewerId, revision: 'a'.repeat(64) } });
+        }
+        const afterRates = await ok(await read(choicesUrl));
+        assert.notEqual(afterRates.baseRevision, beforeRates.baseRevision);
+        assert.deepEqual(afterRates.rateSets, [{ id: rateSet.id, label: 'USD v1 · Fixture' }]);
+        assert.equal(afterRates.policies[0].id, policy.id);
+        const reviewChoices = await ok(await read(choicesUrl, reviewer));
+        assert.equal(reviewChoices.canPrepare, false);
+        assert.notEqual(reviewChoices.baseRevision, afterRates.baseRevision);
         const context = await ok(await read(journalRoot));
         assert.equal(context.canCreate, true);
         assert.equal(context.datasetId, sourceId);
@@ -2534,7 +2602,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     assert.equal((await source()).status, 401);
     assert.equal((await download()).status, 401);
   } finally {
-    await Promise.all([planningApp?.close(), app?.close()]);
+    await Promise.all([planningApp?.close(), accountingApp?.close(), app?.close()]);
     await disconnect?.();
     await container.stop();
   }

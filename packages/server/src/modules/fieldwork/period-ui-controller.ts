@@ -1,3 +1,5 @@
+import { remeasurementChoices } from './remeasurement.js';
+import { accountingClients, accountingClient, saveAccountingProfile } from './accounting-profile.js';
 import { currencyCatalogue, currencyDetail, createCurrencyConfiguration, addCurrencyRate, approveCurrencyConfiguration } from './currency-configuration.js';
 import { procedureWorkpaper, planningProcedures } from './procedure-workpaper.js';
 import { workpaperCommand, workpaperLookup, workpaperState } from './workpaper-commands.js';
@@ -90,6 +92,29 @@ export class PeriodIntakeController {
     const result = await operation();
     await staffStillSignedIn(request, request.staffActor);
     return result;
+  }
+
+  @Get('accounting/remeasurement/choices')
+  remeasurementChoices(@Req() request: Request, @Query('engagementId') engagementId: string,
+    @Query('periodId') periodId: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => remeasurementChoices(request.staffActor, guid(engagementId), guid(periodId)));
+  }
+
+  @Get('accounting/clients')
+  accountingClients(@Req() request: Request, @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => accountingClients(request.staffActor, query));
+  }
+
+  @Get('accounting/clients/:id')
+  accountingClient(@Req() request: Request, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => accountingClient(request.staffActor, guid(id)));
+  }
+
+  @Post('accounting/clients/:id/profile')
+  @HttpCode(200)
+  saveAccountingProfile(@Req() request: Request, @Param('id') id: string, @Body() body: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => saveAccountingProfile(request.staffActor, guid(id), body));
   }
 
   @Get('accounting/currency-configuration')

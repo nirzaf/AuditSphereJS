@@ -66,3 +66,5 @@ Fieldwork owns ProcedureRiskLink. The reviewed planning transaction holds the en
 ## Currency configuration
 
 Fieldwork owns CurrencyConfiguration, CurrencyObservation and CurrencyApproval. Firm-scoped writes require CURRENCY_CONFIGURE and independent approval binds reviewed content. Store exact six-place rates, append security events and preserve approved records. See docs/evidence/C14/handoff.md for verification and limits.
+
+AccountingProfileRevision is append-only. Serialize external-source profile changes with reporting-period creation on the client row. Preserve the client functional currency independently from each reporting period, book and firm. Remeasurement choices require scoped ledger access, a retained profile and approved currency inputs. Revalidate the review revision on any future command.

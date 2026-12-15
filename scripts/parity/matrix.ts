@@ -50,7 +50,10 @@ const periodMapping = (path: string) => ['/api/ui/accounting/packages/builds', '
   '/api/ui/engagements/{id}/specialist-preparation/source-lines'].includes(path) || path.startsWith('/api/ui/accounting/clients/{clientId}/statement-layouts') ||
   /^\/api\/ui\/accounting\/mappings\/\{id\}\/(?:approve|approval|editor|draft|draft-preview|draft-receipts\/\{requestId\})$/.test(path) ||
   ['/api/ui/accounting/mappings', '/api/ui/accounting/mappings/{id}', '/api/ui/datasets/{id}/mapping-memory', '/api/ui/datasets/{id}/draft-mapping'].includes(path);
+const accountingProfile = (path: string) => ['/api/ui/accounting/clients', '/api/ui/accounting/clients/{id}',
+  '/api/ui/accounting/clients/{id}/profile', '/api/ui/accounting/remeasurement/choices'].includes(path);
 function suite(path: string) {
+  if (accountingProfile(path)) return 'period-intake';
   if (path.startsWith('/api/ui/accounting/currency-configuration')) return 'currency-configuration';
   if (periodJournal(path) || periodMapping(path) || ledgerProof(path)) return 'period-intake';
   if (periodEvidence(path) || workpaperEvidence(path) || refusedProcedureWrite(path)) return 'period-intake';
@@ -74,6 +77,7 @@ function suite(path: string) {
 }
 // A dated scenario is narrower than a full endpoint contract. Avoid turning presence into a pass.
 function evidence(path: string, method: string) {
+  if (accountingProfile(path)) return 'Partial - external accounting profiles - docs/evidence/C14/handoff.md';
   if (suite(path) === 'currency-configuration') return 'Partial - docs/evidence/C14/handoff.md';
   if (path.startsWith('/api/ui/clients/{id}/acceptance/') && path.includes('/evidence'))
     return 'Reviewed evidence formats and deferral - docs/evidence/C06/handoff.md';

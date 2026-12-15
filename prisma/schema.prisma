@@ -40,6 +40,7 @@ model Firm {
 /// records can carry a composite (firmId, clientId) reference and the database itself
 /// rejects cross-firm relationships.
 model Client {
+  accountingProfiles AccountingProfileRevision[]
   statementLayouts StatementLayout[]
   ledgerCharts ClientLedgerChart[]
   ledgerDimensions ClientLedgerDimension[]
@@ -317,6 +318,7 @@ model Engagement {
 }
 
 model User {
+  accountingProfiles AccountingProfileRevision[]
   currencyConfigurations CurrencyConfiguration[]
   currencyObservations CurrencyObservation[]
   currencyApprovals CurrencyApproval[]
@@ -4958,4 +4960,25 @@ model CurrencyApproval {
   approver User @relation(fields: [approvedByUserId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   approvedAt DateTime @default(now())
   revision String
+}
+
+model AccountingProfileRevision {
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  profileId String @db.Uuid
+  revision BigInt
+  jurisdiction String @db.VarChar(100)
+  currency String @db.Char(3)
+  fiscalMonth Int
+  fiscalDay Int
+  sourceSystem String @db.VarChar(100)
+  sourceIdentifier String @db.VarChar(200)
+  sourceMode String
+  reason String? @db.VarChar(2000)
+  actorId String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  client Client @relation(fields: [firmId, clientId], references: [firmId, id], onDelete: Restrict, onUpdate: NoAction)
+  @@id([firmId, clientId, revision])
+  @@unique([profileId, revision])
 }

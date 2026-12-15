@@ -17,7 +17,7 @@ HTTP	api/ui/accounting	POST	/api/ui/accounting/adjustment-plans/{id}/finalizatio
 HTTP	api/ui/accounting	POST	/api/ui/accounting/adjustment-plans/{id}/finalization/preview	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C11/handoff.md
 HTTP	api/ui/accounting	GET	/api/ui/accounting/adjustment-plans/{id}/finalization/receipts/{requestId}	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C11/handoff.md
 HTTP	api/ui/accounting	GET	/api/ui/accounting/adjustment-plans/{id}/history	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C11/handoff.md
-HTTP	api/ui/accounting	GET	/api/ui/accounting/clients		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - external accounting profiles - docs/evidence/C14/handoff.md
 HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/account-roles		No literal handler found	Unverified
 HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/account-roles		No literal handler found	Unverified
 HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/account-roles/{configurationId}/review		No literal handler found	Unverified
@@ -103,7 +103,7 @@ HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/statement-layou
 HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/statement-layouts/{layoutId}/publish	modules/reporting/layout-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
 HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{clientId}/statement-layouts/drafts	modules/reporting/layout-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
 HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{clientId}/statement-layouts/receipts/{requestId}	modules/reporting/layout-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
-HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{id}		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{id}	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - external accounting profiles - docs/evidence/C14/handoff.md
 HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/books	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - reporting books and scoped evidence - docs/evidence/C09/handoff.md
 HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{id}/charts	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - chart publication and dimensions - docs/evidence/C09/handoff.md
 HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/charts	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - chart publication and dimensions - docs/evidence/C09/handoff.md
@@ -121,7 +121,7 @@ HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/periods/{periodId}/c
 HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{id}/periods/{periodId}/readiness		No literal handler found	Unverified
 HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/periods/{periodId}/reopen		No literal handler found	Unverified
 HTTP	api/ui/accounting	GET	/api/ui/accounting/clients/{id}/periods/{periodId}/sources		No literal handler found	Unverified
-HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/profile		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/profile	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - external accounting profiles - docs/evidence/C14/handoff.md
 HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/restatements		No literal handler found	Unverified
 HTTP	api/ui/accounting	POST	/api/ui/accounting/clients/{id}/rollforward		No literal handler found	Unverified
 HTTP	api/ui/accounting	GET	/api/ui/accounting/currency-configuration	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/currency-configuration-ui.integration.ts	Partial - docs/evidence/C14/handoff.md
@@ -208,7 +208,7 @@ HTTP	api/ui/accounting	GET	/api/ui/accounting/remeasurement		No literal handler 
 HTTP	api/ui/accounting	POST	/api/ui/accounting/remeasurement		No literal handler found	Unverified
 HTTP	api/ui/accounting	GET	/api/ui/accounting/remeasurement/{id}		No literal handler found	Unverified
 HTTP	api/ui/accounting	POST	/api/ui/accounting/remeasurement/{id}/approve		No literal handler found	Unverified
-HTTP	api/ui/accounting	GET	/api/ui/accounting/remeasurement/choices		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/remeasurement/choices	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - external accounting profiles - docs/evidence/C14/handoff.md
 HTTP	api/ui/accounting	POST	/api/ui/accounting/restatements/{id}/approve		No literal handler found	Unverified
 HTTP	api/ui/accounting	GET	/api/ui/accounting/reviews		No literal handler found	Unverified
 HTTP	api/ui/accounting	GET	/api/ui/accounting/reviews/page		No literal handler found	Unverified

@@ -438,3 +438,7 @@ Eight currency operations and review panel checks passed locally. See docs/evide
 ## 2026-12-16 · C14 remeasurement calculation
 
 The two source hash vectors and both midpoint directions match. See docs/evidence/C14/handoff.md. The HTTP matrix remains unchanged pending scoped workflow integration.
+
+## 2026-12-16 · Client accounting profiles and FX choices
+
+Four new operations, 330 HTTP candidates. See docs/evidence/C14/handoff.md for exact revisions, concurrent edits, migration rehearsal, scoped choices and remaining acceptance. The remeasurement workspace, submission, inspection and approval remain open.
