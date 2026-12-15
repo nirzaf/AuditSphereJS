@@ -210,3 +210,11 @@ Target 88423d9 against source 6213c33. Migration 050 adds immutable, firm-scoped
 - bun --bun run test:ui --include='**/analysis-review.spec.ts' passed 7 tests. The byte-compared implementation snapshot passed verify:affected (296 Bun tests and both Angular builds), lint, contracts:check and bun scripts/verify-ci-workflow.ts. Existing untracked .agents/ stayed outside that snapshot.
 
 The reference browser build at cc146bdf shares the unchanged accounting UI with 6213c33. Both browsers used NestJS and synthetic historical data. No independent .NET HTTP comparison, production data conversion, linked procedure results, analytical or journal-risk inspection, or new approval is claimed.
+
+### 2026-12-15 · C13 scoped evidence queue
+
+Base a6799b6 against 6213c33. Fieldwork now reads reconciliations, ECL, inventory and specialist schedules from one snapshot, rechecking staff access and engagement ownership. No migration or public contract change. Revert the queue commit to roll back.
+
+- Installation on the default external cache stalled. Used a temporary local Bun home and byte-compared staged implementation with frozen dependencies, excluding existing untracked .agents/. Bun 1.4.5 verify:affected passed 296 tests and both Angular builds. Lint, contracts:check, bun scripts/verify-ci-workflow.ts and bun --bun run test:ui --include='**/evidence.spec.ts' passed.
+- RUN_INTAKE_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts passed in 72.97 seconds with synthetic PostgreSQL data. Verified denied, empty and populated queues, sibling engagement isolation, revoked access, generation agreement and terminal status without review. Four browser journeys passed with Node 26.15.0. Both Angular builds changed page size, advanced, refreshed, opened the exact ECL record and produced byte-identical queue panels at 390 and 1440 px. The earlier redundant standalone API run on the slow home directory was stopped after the full run passed.
+- Both browsers used NestJS. Independent .NET HTTP comparison, the 20,000 row boundary at scale, analytical reviews, journal risk and linked procedure results remain open.

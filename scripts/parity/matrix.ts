@@ -28,7 +28,8 @@ const portalFinance = (path: string) => path === '/api/commercial/documents/{doc
   path === '/api/ui/portal/finance' || path === '/api/ui/portal/finance/agreements/{agreementId}/receipts';
 const clientChart = (path: string) => /^\/api\/ui\/accounting\/clients\/\{id\}\/(charts(?:\/|$)|dimensions$)/.test(path);
 const externalLedger = (path: string) => /^\/api\/ui\/engagements\/\{id\}\/general-ledger(?:\/(?:preview|import|reconcile|\{batchId\}(?:\/journal)?))?$/.test(path);
-const periodEvidence = (path: string) => path === '/api/ui/accounting/evidence/{kind}/{id}' ||
+const periodEvidence = (path: string) => path === '/api/ui/accounting/evidence' ||
+  path === '/api/ui/accounting/evidence/{kind}/{id}' ||
   path.startsWith('/api/ui/accounting/reconciliations/{id}/valuation-preparation/{kind}') ||
   path.startsWith('/api/ui/engagements/{id}/reconciliation-preparation') ||
   path === '/api/ui/accounting/reconciliations/{id}' ||

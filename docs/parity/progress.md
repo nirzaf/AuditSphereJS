@@ -348,3 +348,7 @@ From 4db7b53 against cc146bdf, four partial operations bring the matrix to 295 H
 ## 2026-12-15 · C13 retained valuation inspection
 
 Target main 88423d9a06574493c1769cf0865beec6d5b869f8 and source master 6213c33cc9b7ce82fc17ce6837830517d51fb7c6. The source changes since cc146bdf did not touch accounting. The shared analysis route now inspects ECL, inventory and specialist schedules. The matrix records 296 HTTP candidates across 970 rows. [C09 evidence](../evidence/C09/handoff.md) distinguishes historical inspection from independent review. Analytical reviews and journal risk remain open.
+
+## 2026-12-15 · C13 accounting evidence queue
+
+Target a6799b64a83c87c178920e527427d7d6383a0f29 and source 6213c33cc9b7ce82fc17ce6837830517d51fb7c6. The matrix lists 297 HTTP candidates across 970 rows. The queue exposes four kinds of retained evidence. Analytical review, journal risk flags and audit-result links remain open. See [C09 evidence](../evidence/C09/handoff.md).

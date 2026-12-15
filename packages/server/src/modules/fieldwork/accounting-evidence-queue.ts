@@ -1,0 +1,68 @@
+import { db } from '../../platform/db.js';
+import type { StaffSessionActor } from '../../platform/staff-session.js';
+import { blocked, denied, journalAccess } from './period-journal.js';
+
+type Evidence = {
+  clientId: string; engagementId: string; evidenceId: string; periodCode: string;
+  kind: 'RECONCILIATION' | 'ECL' | 'INVENTORY' | 'SPECIALIST';
+  area: string; status: string; reference: string; inputGeneration: bigint; currentGeneration: bigint;
+};
+
+const maximum = 20000;
+
+export async function accountingEvidenceQueue(actor: StaffSessionActor) {
+  const allowed = await journalAccess(actor);
+  const scopes = JSON.stringify([...allowed.values()].map(e => ({ engagement: e.id, client: e.clientId })));
+  // One statement keeps the displayed generations and evidence on the same snapshot.
+  // Aggregate the accountingGeneration inputs once per represented client, never per row.
+  const records = await db.$queryRaw<Evidence[]>`
+    WITH permitted AS (
+      SELECT ${actor.firmId}::uuid AS "firmId", client AS "clientId", engagement AS "engagementId"
+      FROM jsonb_to_recordset(${scopes}::jsonb) AS x(client uuid, engagement uuid)
+    ), reconciliations AS (
+      SELECT r.id, r."firmId", r."clientId", r."engagementId", r."periodId", r.area, r.status,
+        r."inputGeneration", r."accountSelection"
+      FROM "RetainedReconciliation" r JOIN permitted USING ("firmId", "clientId", "engagementId")
+    ), evidence AS (
+      SELECT r."firmId", r."clientId", r."engagementId", r."periodId", r.id AS "evidenceId",
+        'RECONCILIATION' AS kind, r.area, r.status, r."inputGeneration", r."accountSelection" AS reference
+      FROM reconciliations r
+      UNION ALL
+      SELECT r."firmId", r."clientId", r."engagementId", r."periodId", v.id, v.kind, r.area, v.status,
+        v."inputGeneration", v."methodologyVersion"
+      FROM "RetainedValuation" v JOIN reconciliations r ON r."firmId" = v."firmId" AND r.id = v."reconciliationId"
+      UNION ALL
+      SELECT s."firmId", s."clientId", s."engagementId", s."periodId", s.id, 'SPECIALIST', s.area, 'DRAFT',
+        s."inputGeneration", s.fields->>'evidenceReference'
+      FROM "SpecialistSchedule" s JOIN permitted USING ("firmId", "clientId", "engagementId")
+      LIMIT ${maximum + 1}
+    ), generations AS MATERIALIZED (
+      SELECT c.id, c."inputGeneration"
+        + coalesce((SELECT max(d.generation) FROM "PeriodSourceDecision" d
+            WHERE d."firmId" = c."firmId" AND d."clientId" = c.id), 0)
+        + coalesce((SELECT max(d.generation) FROM "ClientLedgerDecision" d
+            WHERE d."firmId" = c."firmId" AND d."clientId" = c.id), 0)
+        + (SELECT count(*) FROM "PeriodMappingReview" m JOIN "PeriodMapping" p ON p.id = m."mappingId"
+            WHERE p."firmId" = c."firmId" AND p."clientId" = c.id) AS generation
+      FROM "Client" c WHERE c."firmId" = ${actor.firmId}::uuid AND c.id IN (SELECT "clientId" FROM evidence)
+    )
+    SELECT e."clientId", e."engagementId", e."evidenceId", p."periodCode", e.kind, e.area, e.status,
+      e.reference, e."inputGeneration", g.generation AS "currentGeneration"
+    FROM evidence e JOIN generations g ON g.id = e."clientId"
+    JOIN "ClientReportingPeriod" p ON p."firmId" = e."firmId" AND p."clientId" = e."clientId" AND p.id = e."periodId"`;
+  const current = await journalAccess(actor);
+  if (records.length > maximum) throw blocked('The complete accounting evidence queue exceeds the supported inspection bound.');
+  return records.map(r => {
+    const engagement = current.get(r.engagementId);
+    if (engagement?.clientId !== r.clientId || typeof r.reference !== 'string') throw denied();
+    const inputGeneration = Number(r.inputGeneration), currentGeneration = Number(r.currentGeneration);
+    if (!Number.isSafeInteger(inputGeneration) || !Number.isSafeInteger(currentGeneration))
+      throw blocked('Input generation exceeds the supported range.');
+    return { kind: r.kind, area: r.area, clientName: engagement.clientName,
+      engagementName: engagement.serviceRoute || engagement.name, periodCode: r.periodCode, status: r.status,
+      inputGeneration, currentGeneration, linkStatus: r.kind === 'RECONCILIATION' ? 'SOURCE_REVIEW_REQUIRED' : 'LINK_PENDING',
+      workpaperId: null, reference: r.reference, isStale: inputGeneration !== currentGeneration,
+      isTerminal: r.status === 'APPROVED' || r.status === 'REJECTED', evidenceId: r.evidenceId };
+  }).sort((a, b) => a.clientName.localeCompare(b.clientName, 'en') || a.periodCode.localeCompare(b.periodCode, 'en') ||
+    a.kind.localeCompare(b.kind, 'en') || a.evidenceId.localeCompare(b.evidenceId));
+}

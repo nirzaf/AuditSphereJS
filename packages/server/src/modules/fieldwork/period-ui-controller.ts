@@ -17,6 +17,7 @@ import { approveMappingVersion, mappingRecords, mappingWorkbench, approveMapping
 import { reconciliationContext, reconciliationState, reconciliationLookup, prepareReconciliation } from './reconciliation-preparation.js';
 import { prepareValuation, valuationLookup, valuationState } from './valuation-preparation.js';
 import { inspectReconciliation } from './reconciliation-inspection.js';
+import { accountingEvidenceQueue } from './accounting-evidence-queue.js';
 import { inspectValuation } from './valuation-inspection.js';
 import { inspectSpecialist } from './specialist-inspection.js';
 import { specialistContext, specialistState, specialistLookup, prepareSpecialist } from './specialist-preparation.js';
@@ -230,6 +231,11 @@ export class PeriodIntakeController {
   reconciliation(@Req() req: Request, @Param('id') id: string, @Query('page') page: string,
     @Res({ passthrough: true }) reply: Reply) {
     return this.respond(req, reply, () => inspectReconciliation(req.staffActor, guid(id), page));
+  }
+
+  @Get('accounting/evidence')
+  accountingEvidence(@Req() req: Request, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => accountingEvidenceQueue(req.staffActor));
   }
 
   @Get('accounting/evidence/:kind/:id')

@@ -143,3 +143,7 @@ The [C09 evidence](../C09/handoff.md) records the two responsive workflow handof
 ### 2026-12-15 · Historical assessment inspection
 
 [C13 evidence](../C09/handoff.md) records ECL and inventory inspection, mismatch detection, journal and engagement isolation, browser panel comparisons and migration 050 rehearsal. Independent audit links and historical conversion remain open.
+
+### 2026-12-15 · Accounting evidence queue
+
+[C13 checks](../C09/handoff.md) cover scoped API results and browser navigation for the four supported evidence kinds. Linked audit results and two further evidence kinds are outstanding.

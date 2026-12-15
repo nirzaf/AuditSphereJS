@@ -715,6 +715,23 @@ test('Compare specialist calculations and recover a lost schedule receipt', asyn
     await compare('Source and input provenance', 'asset-provenance', true);
     await compare('Current verification blockers', 'asset-blockers', true);
     for (const { page } of pages) {
+      await page.getByRole('link', { name: /Back to accounting evidence/ }).click();
+      await expect(page.getByRole('heading', { name: 'Account-area evidence' })).toBeVisible();
+      await expect(page.getByText(/0 reviewed result linked/)).toBeVisible();
+      await expect(page.getByText('Separate file', { exact: true })).toHaveCount(0);
+      await page.getByRole('combobox', { name: 'Rows per page' }).selectOption('10');
+      await page.getByRole('button', { name: 'Next', exact: true }).click();
+      await expect(page.getByText('Page 2 of 2')).toBeVisible();
+      await page.getByRole('button', { name: 'Refresh queue' }).click();
+      await expect(page.getByText('Page 1 of 2')).toBeVisible();
+      await page.mouse.move(0, 0);
+    }
+    await compare('Account-area evidence', 'accounting-evidence');
+    for (const { page } of pages) {
+      await page.locator('a[href$="/ECL/' + process.env['INTAKE_ECL'] + '"]').click();
+      await expect(page.getByText('13.500000 QAR', { exact: true })).toBeVisible();
+    }
+    for (const { page } of pages) {
       await page.goto(origin + '/ui/app/accounting/periods/' + period);
       await expect(page.getByRole('link', { name: 'Open mapping', exact: true })).toHaveAttribute('href',
         '/ui/app/accounting/mappings/' + process.env['INTAKE_MAPPING_ID']);

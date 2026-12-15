@@ -883,9 +883,12 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       let packageServer: Awaited<ReturnType<typeof listen>> | undefined;
       const journalServer = await listen();
       const journalRoot = journalServer.origin + '/api/ui/datasets/' + sourceId + '/journal-drafts';
+      const queuePath = '/api/ui/accounting/evidence';
+      assert.equal((await read(journalServer.origin + queuePath)).status, 403);
       const manage = await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ADJUSTMENT_MANAGE' } });
       const post = await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ADJUSTMENT_POST', userId: reviewerId } });
       try {
+        assert.deepEqual(await ok(await read(journalServer.origin + queuePath)), []);
         const inPlanning = await ok(await read(journalRoot));
         assert.equal(inPlanning.canCreate, false);
         await db.engagement.update({ where: { id: engagementId }, data: { state: 'FIELDWORK_EXECUTION', version: { increment: 1 } } });
@@ -1481,6 +1484,23 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
           assert.match(inspectedStock.blockers.join(' '), /explicitly stale/);
           assert.doesNotMatch(inspectedStock.blockers.join(' '), /No substitute/);
           await assert.rejects(db.retainedValuation.update({ where: { id: stockId }, data: { status: 'APPROVED' } }));
+          const queueUrl = packageServer.origin + queuePath;
+          const queue = await ok(await read(queueUrl));
+          assert.deepEqual(await ok(await read(queueUrl, reviewer)), queue);
+          const byId = (id: string) => queue.find((x: { evidenceId: string }) => x.evidenceId === id);
+          assert.equal(byId(hidden), undefined);
+          assert.equal(byId(hiddenId), undefined);
+          assert.equal(byId(reconciliationId).linkStatus, 'SOURCE_REVIEW_REQUIRED');
+          assert.equal(byId(reconciliationId).reference, '001');
+          assert.equal(byId(stockId).kind, 'INVENTORY');
+          assert.equal(byId(evidenceId).kind, 'ECL');
+          assert.equal(byId(evidenceId).currentGeneration, inspected.currentGeneration);
+          assert.equal(byId(evidenceId).isStale, inspected.currentGeneration !== inspected.inputGeneration);
+          assert.equal(byId(mismatch).isTerminal, true);
+          assert.equal(byId(mismatch).linkStatus, 'LINK_PENDING');
+          assert.equal(byId(mismatch).workpaperId, null);
+          assert.equal(queue.filter((x: { kind: string }) => x.kind === 'SPECIALIST').length, 2);
+          assert.equal(queue.find((x: { kind: string }) => x.kind === 'SPECIALIST').reference, 'Fixed asset register');
           const oversized = randomUUID();
           await db.retainedReconciliation.create({ data: { ...retained, periodId: periodLinks.items[0].id,
             trialBalanceDatasetId: null, id: oversized, revision } });
@@ -1739,6 +1759,8 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       assert.equal(deniedBuild.result, null);
       assert.equal((await read(glReviewUrl)).status, 403);
       assert.equal((await read(proofServer.origin + '/api/ui/accounting/evidence/ECL/' + evidenceId)).status, 403);
+      assert.equal((await read(proofServer.origin + queuePath)).status, 403);
+      assert.equal((await read(proofServer.origin + queuePath, reviewer)).status, 403);
       const revokedListing = proofServer.origin + '/api/ui/accounting/periods/' + first.id + '/evidence/specialist-schedules';
       assert.equal((await read(revokedListing.split('/evidence/')[0]!)).status, 403);
       assert.equal((await read(revokedListing.replace('/specialist-schedules', ''))).status, 403);
