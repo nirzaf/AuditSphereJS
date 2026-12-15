@@ -29,6 +29,12 @@ try {
   await client.query('GRANT UPDATE (status, "publishedByUserId", "publishedAt", "publicationDigest") ON "ClientLedgerChart" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "ClientReportingBook", "ClientReportingPeriod", "PeriodDataset", "PeriodDatasetRow", "PeriodSourceDecision" TO auditsphere_api');
   await client.query('GRANT UPDATE ("importState") ON "PeriodDataset" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "ClientLedgerProof", "ClientLedgerProofReview" TO auditsphere_api');
+  await client.query('GRANT SELECT ON "ClientLedgerProof", "ClientLedgerBatch", "ClientLedgerJournal", "ClientLedgerLine", "ClientReportingPeriod" TO auditsphere_worker');
+  await client.query('GRANT SELECT (id, active, role) ON "User" TO auditsphere_worker');
+  await client.query('GRANT SELECT ("userId", "engagementId", "clientId", "firmId", role) ON "Membership" TO auditsphere_worker');
+  await client.query('GRANT SELECT (id, "userId", capability, "engagementId", "clientId", "firmId", "revokedAt", "expiresAt") ON "RoleGrant" TO auditsphere_worker');
+  await client.query('GRANT SELECT (id, "engagementId", "releasedAt") ON "EngagementHold" TO auditsphere_worker');
   await client.query('GRANT SELECT ON "PeriodDataset", "PeriodDatasetRow" TO auditsphere_worker');
   await client.query('GRANT SELECT, INSERT ON "FirmAccount", "FirmPeriod", "FirmJournal", "FirmJournalLine", "FirmPosting", "FirmPostingLine", "LedgerSourceLink", "LedgerPostingReceipt", "PeriodCloseDecision" TO auditsphere_api');
   await client.query('GRANT UPDATE (status, revision, "closedAt") ON "FirmPeriod" TO auditsphere_api');

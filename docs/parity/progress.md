@@ -228,3 +228,8 @@ The [CRM check](../evidence/T053/handoff.md) exercises engagement and firm grant
 
 - [CI recovery](https://github.com/nirzaf/AuditSphereJS/actions/runs/49532251286) passed all jobs and reported the newer main commit. [The next run](https://github.com/nirzaf/AuditSphereJS/actions/runs/49532485016) passed all ten jobs. The updated publisher confirmed both assets for `955f549` on GitHub.
 - [C09 and C12](../evidence/C09/handoff.md) add reviewed book creation and four period evidence pages, bringing the matrix to 201 HTTP candidates. The GL completeness v2 calculator matches an independent .NET decimal fixture. The next workflow needs a durable operation, reviewable proof and separate decision.
+
+## 2026-12-15 · GL completeness and independent review
+
+- [Reporting book CI](https://github.com/nirzaf/AuditSphereJS/actions/runs/49534157122) passed all ten jobs, including the non-production web publisher.
+- [C09](../evidence/C09/handoff.md) adds durable external v2 proof generation, review, approval and rejection, an optional book for single-period TB submissions and the period completeness evidence page. The matrix now identifies 207 HTTP candidates. Approved review screenshots matched in both Angular builds at 390 px and 1440 px. Later work still needs native sources, historical evidence and an independent backend differential.

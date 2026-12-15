@@ -191,7 +191,7 @@ HTTP	api/ui/accounting	GET	/api/ui/accounting/period-maintenance/clients/{id}		N
 HTTP	api/ui/accounting	GET	/api/ui/accounting/periods/{id}		No literal handler found	Unverified
 HTTP	api/ui/accounting	GET	/api/ui/accounting/periods/{id}/evidence		No literal handler found	Unverified
 HTTP	api/ui/accounting	GET	/api/ui/accounting/periods/{id}/evidence/books	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - reporting books and scoped evidence - docs/evidence/C09/handoff.md
-HTTP	api/ui/accounting	GET	/api/ui/accounting/periods/{id}/evidence/completeness		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/periods/{id}/evidence/completeness	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - reporting books and scoped evidence - docs/evidence/C09/handoff.md
 HTTP	api/ui/accounting	GET	/api/ui/accounting/periods/{id}/evidence/general-ledgers	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - reporting books and scoped evidence - docs/evidence/C09/handoff.md
 HTTP	api/ui/accounting	GET	/api/ui/accounting/periods/{id}/evidence/pbc		No literal handler found	Unverified
 HTTP	api/ui/accounting	GET	/api/ui/accounting/periods/{id}/evidence/period-references	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - reporting books and scoped evidence - docs/evidence/C09/handoff.md
@@ -657,13 +657,13 @@ HTTP	api/ui/findings	GET	/api/ui/findings/{id}		No literal handler found	Unverif
 HTTP	api/ui/findings	POST	/api/ui/findings/{id}/management-letter-designation		No literal handler found	Unverified
 HTTP	api/ui/findings	POST	/api/ui/findings/{id}/response		No literal handler found	Unverified
 HTTP	api/ui/firm-seal	POST	/api/ui/firm-seal	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/gl-completeness	GET	/api/ui/gl-completeness/{id}		No literal handler found	Unverified
-HTTP	api/ui/gl-completeness	POST	/api/ui/gl-completeness/{id}/review		No literal handler found	Unverified
+HTTP	api/ui/gl-completeness	GET	/api/ui/gl-completeness/{id}	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - external v2 proof and independent review - docs/evidence/C09/handoff.md
+HTTP	api/ui/gl-completeness	POST	/api/ui/gl-completeness/{id}/review	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - external v2 proof and independent review - docs/evidence/C09/handoff.md
 HTTP	api/ui/gl-sources	GET	/api/ui/gl-sources/{id}/acceptance	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - external GL decision - docs/evidence/C09/handoff.md
 HTTP	api/ui/gl-sources	POST	/api/ui/gl-sources/{id}/acceptance	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - external GL decision - docs/evidence/C09/handoff.md
-HTTP	api/ui/gl-sources	GET	/api/ui/gl-sources/{id}/completeness		No literal handler found	Unverified
-HTTP	api/ui/gl-sources	POST	/api/ui/gl-sources/{id}/completeness		No literal handler found	Calculation only - docs/evidence/C09/handoff.md
-HTTP	api/ui/gl-sources	GET	/api/ui/gl-sources/{id}/completeness/plan		No literal handler found	Unverified
+HTTP	api/ui/gl-sources	GET	/api/ui/gl-sources/{id}/completeness	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - external v2 proof and independent review - docs/evidence/C09/handoff.md
+HTTP	api/ui/gl-sources	POST	/api/ui/gl-sources/{id}/completeness	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - external v2 proof and independent review - docs/evidence/C09/handoff.md
+HTTP	api/ui/gl-sources	GET	/api/ui/gl-sources/{id}/completeness/plan	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - external v2 proof and independent review - docs/evidence/C09/handoff.md
 HTTP	api/ui/item-tests	POST	/api/ui/item-tests/{id}/review		No literal handler found	Unverified
 HTTP	api/ui/leads	GET	/api/ui/leads	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/leads	POST	/api/ui/leads	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
@@ -902,7 +902,7 @@ Angular	Retained native general ledger source	GET	app/accounting/clients/:client
 Angular	Retained native trial balance source	GET	app/accounting/clients/:clientId/native-sources/:datasetId	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	FX rates & policies	GET	app/accounting/currency-configuration	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Currency remeasurement	GET	app/accounting/remeasurement	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	General ledger completeness	GET	app/accounting/gl-sources/:id/completeness	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	General ledger completeness	GET	app/accounting/gl-sources/:id/completeness	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Approved review region - docs/evidence/C09/handoff.md
 Angular	General ledger source acceptance	GET	app/accounting/gl-sources/:id/acceptance	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Receipt only - docs/evidence/C09/handoff.md
 Angular	Source acceptance	GET	app/accounting/sources/:id/acceptance	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Receipt only - docs/evidence/C09/handoff.md
 Angular	Prepare journal	GET	app/accounting/sources/:id/journal-draft	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified

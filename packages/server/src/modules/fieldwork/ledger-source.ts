@@ -51,13 +51,15 @@ export function ledgerCatalogue(actor: StaffSessionActor, engagementId: string, 
 }
 
 async function sourceContext(scope: IntakeScope, batchId: string) {
-  const batch = await db.clientLedgerBatch.findFirst({ where: { ...scope, id: batchId, importState: 'SEALED' },
+  return db.$transaction(tx => ledgerContext(tx, scope, batchId), { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+}
+
+export async function ledgerContext(tx: Prisma.TransactionClient, scope: IntakeScope, batchId: string) {
+  const batch = await tx.clientLedgerBatch.findFirst({ where: { ...scope, id: batchId, importState: 'SEALED' },
     include: { period: { select: { periodCode: true } } } });
   if (!batch) throw denied();
-  const selected = await db.$transaction(async tx => {
-    const { inputGeneration } = await accountingGeneration(tx, scope);
-    return selectedLedger(tx, scope, batch.periodId, inputGeneration);
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  const { inputGeneration } = await accountingGeneration(tx, scope);
+  const selected = await selectedLedger(tx, scope, batch.periodId, inputGeneration);
   return {
     batchId, clientId: scope.clientId, engagementId: scope.engagementId, periodId: batch.periodId,
     periodCode: batch.period.periodCode, bookId: batch.bookId, entity: batch.entity, currency: batch.currency,

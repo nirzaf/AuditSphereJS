@@ -189,5 +189,6 @@ export { approveRateCard, initializeSteRateBaseline, rateCardWorkspace, saveRate
 export { createTrialBalanceImportProcessor } from './modules/fieldwork/import-worker.js';
 export { createTrialBalanceImportOutbox } from './platform/outbox.js';
 export { PeriodIntakeController } from './modules/fieldwork/period-ui-controller.js';
+export { calculatePendingProofs } from './modules/fieldwork/ledger-proof-worker.js';
 export { validatePendingPeriods } from './modules/fieldwork/period-validation.js';
 export { PortalFinanceController } from './modules/commercial/portal-finance-controller.js';

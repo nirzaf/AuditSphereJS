@@ -307,6 +307,8 @@ model Engagement {
 }
 
 model User {
+  ledgerProofs ClientLedgerProof[]
+  ledgerReviews ClientLedgerProofReview[]
   reportingBooks ClientReportingBook[]
   ledgerDecisions ClientLedgerDecision[]
   ledgerImports ClientLedgerBatch[]
@@ -1879,6 +1881,7 @@ model AuditChainRecord {
 /// Durable worker state is committed together with its outbox event and originating business row.
 /// Provider calls with ambiguous outcomes move to UNKNOWN and are never silently re-delivered.
 model BackgroundOperation {
+  ledgerProof ClientLedgerProof?
   periodDataset PeriodDataset?
   id           String       @id @db.Uuid
   firmId       String       @db.Uuid
@@ -3505,6 +3508,10 @@ model ClientReportingPeriod {
 
 /// One controlled period split. The immutable source bytes and report metadata distinguish exact replay from an equivalent import.
 model PeriodDataset {
+  bookId String? @db.Uuid
+  book ClientReportingBook? @relation(fields: [firmId, clientId, periodId, bookId], references: [firmId, clientId, periodId, id], onDelete: Restrict, map: "client_tb_book_fk")
+  closingProofs ClientLedgerProof[] @relation("ClosingSource")
+  openingProofs ClientLedgerProof[] @relation("OpeningSource")
   decision                 PeriodSourceDecision?
   id                       String @id @db.Uuid
   firmId                   String @db.Uuid
@@ -3665,6 +3672,7 @@ model ClientLedgerDimension {
 
 /// External client GL evidence. Row content is immutable after the single staging-to-sealed transition.
 model ClientLedgerBatch {
+  proofs ClientLedgerProof[]
   bookId                  String? @db.Uuid
   book                    ClientReportingBook? @relation(fields: [firmId, clientId, periodId, bookId], references: [firmId, clientId, periodId, id], onDelete: Restrict, map: "client_gl_book_fk")
   decision ClientLedgerDecision?
@@ -3763,6 +3771,7 @@ model ClientLedgerDecision {
 
 /// Client accounting book. Period and book scope are checked together on every GL import.
 model ClientReportingBook {
+  datasets PeriodDataset[]
   id              String @id @default(uuid()) @db.Uuid
   firmId          String @db.Uuid
   clientId        String @db.Uuid
@@ -3781,4 +3790,41 @@ model ClientReportingBook {
 
   @@unique([firmId, clientId, periodId, code], map: "client_reporting_book_code")
   @@unique([firmId, clientId, periodId, id], map: "client_reporting_book_scope")
+}
+
+/// An immutable request for one exact GL/closing TB pair. The worker records its calculation on the operation.
+model ClientLedgerProof {
+  id                String @id @db.Uuid
+  firmId            String @db.Uuid
+  clientId          String @db.Uuid
+  engagementId      String @db.Uuid
+  operationId       String @unique @db.Uuid
+  batchId           String @db.Uuid
+  closingId         String @db.Uuid
+  openingId         String? @db.Uuid
+  calculationVersion Int @default(2)
+  evidenceReference String @db.VarChar(2000)
+  reviewRevision    String @db.Char(64)
+  createdByUserId   String @db.Uuid
+  createdAt         DateTime @db.Timestamptz(6)
+  requestedBy       User @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+  batch             ClientLedgerBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  operation         BackgroundOperation @relation(fields: [firmId, clientId, engagementId, operationId], references: [firmId, clientId, engagementId, id], onDelete: Restrict, map: "client_gl_proof_operation")
+  closing           PeriodDataset @relation("ClosingSource", fields: [closingId], references: [id], onDelete: Restrict)
+  opening           PeriodDataset? @relation("OpeningSource", fields: [openingId], references: [id], onDelete: Restrict)
+  decision          ClientLedgerProofReview?
+
+  @@unique([firmId, clientId, engagementId, operationId], map: "client_gl_proof_scope")
+  @@unique([batchId, closingId, calculationVersion], map: "client_gl_proof_pair")
+}
+
+model ClientLedgerProofReview {
+  id                String @id @db.Uuid
+  proofId           String @unique @db.Uuid
+  reviewedByUserId  String @db.Uuid
+  reviewedAt        DateTime @db.Timestamptz(6)
+  reviewRevision    String @db.Char(64)
+  approve           Boolean
+  proof             ClientLedgerProof @relation(fields: [proofId], references: [id], onDelete: Restrict)
+  reviewer          User @relation(fields: [reviewedByUserId], references: [id], onDelete: Restrict)
 }

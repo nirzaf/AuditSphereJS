@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { Prisma } from '../../generated/prisma/client.js';
+import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
@@ -41,7 +41,7 @@ export async function createReportingBook(actor: StaffSessionActor, clientId: st
 }
 
 type Tx = Prisma.TransactionClient;
-type Category = 'period-references' | 'books' | 'trial-balances' | 'general-ledgers';
+type Category = 'period-references' | 'books' | 'trial-balances' | 'general-ledgers' | 'completeness';
 const pageSize = 25;
 
 async function resolveScope(tx: Tx, actor: StaffSessionActor, periodId: string) {
@@ -85,9 +85,29 @@ export async function periodEvidence(actor: StaffSessionActor, periodId: string,
         select: { id: true, code: true, basis: true, inclusionRule: true, currency: true, status: true, revision: true } });
       return result(await tx.clientReportingBook.count({ where }), rows.map(b => ({ ...b, revision: String(b.revision) })));
     }
+    if (kind === 'completeness') {
+      const where = { ...client, engagementId: source.engagementId, batch: { periodId }, operation: { state: 'COMPLETED' } };
+      const rows = await tx.clientLedgerProof.findMany({ where, ...paging, orderBy: { id: 'asc' },
+        include: { decision: true, batch: { select: { bookId: true } } } });
+      // Leave the potentially large account population in PostgreSQL. The detail route pages it separately.
+      const reports = rows.length ? await tx.$queryRaw<{
+        id: string; completedAt: Date; summary: Record<string, unknown>;
+      }[]>`SELECT id, "completedAt", result - 'residuals' AS summary FROM background_operations
+        WHERE id IN (${Prisma.join(rows.map(r => Prisma.sql`${r.operationId}::uuid`))})
+          AND "firmId" = ${firmId}::uuid AND "clientId" = ${clientId}::uuid AND state = 'COMPLETED'` : [];
+      return result(await tx.clientLedgerProof.count({ where }), rows.map(p => {
+        const report = reports.find(r => r.id === p.operationId);
+        if (!report || report.summary['id'] !== p.id) throw denied();
+        return { ...report.summary, engagementId: p.engagementId, bookId: p.batch.bookId, trialBalanceDatasetId: p.closingId,
+          importBatchId: p.batchId, openingTrialBalanceDatasetId: p.openingId,
+          status: p.decision ? p.decision.approve ? 'APPROVED' : 'REJECTED' : report.summary['status'],
+          evidenceReference: p.evidenceReference, createdByUserId: p.createdByUserId, createdAt: report.completedAt.toISOString(),
+          reviewedByUserId: p.decision?.reviewedByUserId ?? null, reviewedAt: p.decision?.reviewedAt.toISOString() ?? null };
+      }));
+    }
     if (kind === 'trial-balances') {
       const rows = await tx.periodDataset.findMany({ where: source, ...paging, orderBy: { id: 'asc' }, select: {
-        id: true, engagementId: true, revision: true, currency: true, rawFileSha256Hex: true, normalizedDatasetDigest: true,
+        id: true, engagementId: true, bookId: true, revision: true, currency: true, rawFileSha256Hex: true, normalizedDatasetDigest: true,
         importState: true, importedAt: true, importedByUserId: true, operation: { select: { state: true, result: true } },
         period: { select: { basis: true } }, rows: { select: { entity: true }, orderBy: { sourceLine: 'asc' }, take: 1 },
         decision: { select: { id: true } },
@@ -95,7 +115,7 @@ export async function periodEvidence(actor: StaffSessionActor, periodId: string,
       return result(await tx.periodDataset.count({ where: source }), rows.map(d => {
         const state = validation(d);
         if (!d.rows[0]) throw new UiError(400, 'gate.blocked');
-        return { id: d.id, engagementId: d.engagementId, bookId: null, basis: d.period.basis, sourceKind: 'Raw',
+        return { id: d.id, engagementId: d.engagementId, bookId: d.bookId, basis: d.period.basis, sourceKind: 'Raw',
           revision: String(d.revision), legalEntityKey: d.rows[0].entity, currency: d.currency, rawFileSha256Hex: d.rawFileSha256Hex,
           normalizedDatasetDigest: d.normalizedDatasetDigest, sha256Hex: d.normalizedDatasetDigest, balanced: state.balanced,
           validationStatus: state.validationStatus, importState: d.importState, controlTotal: state.controlTotal,

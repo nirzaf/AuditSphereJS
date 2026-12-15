@@ -83,7 +83,7 @@ async function review(tx: Tx, actor: StaffSessionActor, scope: Scope, datasetId:
   const { firmId, clientId, engagementId } = scope;
   await readable(tx, actor, scope);
   const dataset = await tx.periodDataset.findFirst({ where: { ...scope, id: datasetId, importState: 'SEALED' },
-    select: { period: true, currency: true, importedAt: true, importedByUserId: true, revision: true, normalizedDatasetDigest: true,
+    select: { period: true, bookId: true, currency: true, importedAt: true, importedByUserId: true, revision: true, normalizedDatasetDigest: true,
       operation: { select: { result: true, state: true } }, decision: true,
       rows: { select: { entity: true }, take: 1, orderBy: { sourceLine: 'asc' } } } });
   if (!dataset?.rows[0]) throw forbidden();
@@ -93,7 +93,7 @@ async function review(tx: Tx, actor: StaffSessionActor, scope: Scope, datasetId:
   const engagement = await tx.engagement.findFirstOrThrow({ where: { id: engagementId, clientId, firmId },
     select: { state: true, version: true, holds: { where: { releasedAt: null }, select: { id: true }, orderBy: { id: 'asc' } } } });
   const active = await tx.periodSourceDecision.findFirst({
-    where: { ...scope, periodId: period.id, currency, entity }, orderBy: { generation: 'desc' },
+    where: { ...scope, periodId: period.id, currency, entity, dataset: { bookId: dataset.bookId } }, orderBy: { generation: 'desc' },
   });
   const selected = active ? {
     decisionId: active.id, sourceKind: 'TB', trialBalanceDatasetId: active.datasetId, importBatchId: null,

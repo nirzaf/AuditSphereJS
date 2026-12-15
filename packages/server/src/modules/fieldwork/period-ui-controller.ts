@@ -8,6 +8,7 @@ import {
   reviewClientChart, publishClientChart, clientDimensions, addClientDimensions,
 } from './client-chart.js';
 import { createReportingBook, periodEvidence } from './period-evidence.js';
+import { proofWorkspace, proofPlan, proofReview, prepareProof, decideProof } from './ledger-proof.js';
 import { ledgerUpload } from './ledger-upload.js';
 import { maxLedgerBytes } from './ledger-csv.js';
 import { ledgerCatalogue, ledgerSource, ledgerJournal } from './ledger-source.js';
@@ -36,16 +37,18 @@ async function readUpload(request: Upload, writing: boolean, ledger = false): Pr
     ledger ? 'Choose a GL CSV file up to 10,000,000 bytes.' : 'Choose an Excel or CSV file up to 25 MB.');
   if (!request.isMultipart()) throw invalid();
   const fields = new Map<string, string>();
+  const fieldLimit = (writing ? 3 : 0) + (ledger ? 0 : 1);
   let file: { filename: string; bytes: Buffer } | undefined;
   try {
-    for await (const part of request.parts({ limits: { files: 1, fields: writing ? 3 : 0, parts: writing ? 5 : 2, fileSize: transportLimit + 1, fieldSize: 128 } })) {
+    for await (const part of request.parts({ limits: { files: 1, fields: fieldLimit, parts: fieldLimit + 2, fileSize: transportLimit + 1, fieldSize: 128 } })) {
       if (part.type === 'file') {
         const bytes = await part.toBuffer();
         if (part.file.truncated || bytes.length > transportLimit) throw new UiError(413, 'request.too-large');
         if (file || part.fieldname !== 'file' || !bytes.length || !part.filename || part.filename.length > 255) throw invalid();
         file = { filename: part.filename, bytes };
       } else {
-        if (!writing || !['reviewed', 'revision', 'fileSha256'].includes(part.fieldname) || fields.has(part.fieldname) ||
+        const allowed = part.fieldname === 'bookId' ? !ledger : writing && ['reviewed', 'revision', 'fileSha256'].includes(part.fieldname);
+        if (!allowed || fields.has(part.fieldname) ||
             part.valueTruncated || typeof part.value !== 'string') throw invalid();
         fields.set(part.fieldname, part.value);
       }
@@ -56,7 +59,7 @@ async function readUpload(request: Upload, writing: boolean, ledger = false): Pr
     throw invalid();
   }
   if (!file) throw invalid();
-  return { ...file, reviewed: fields.get('reviewed') ?? '', revision: fields.get('revision') ?? '', fileSha256: fields.get('fileSha256') ?? '' };
+  return { ...file, ...(fields.has('bookId') && { bookId: fields.get('bookId')! }), reviewed: fields.get('reviewed') ?? '', revision: fields.get('revision') ?? '', fileSha256: fields.get('fileSha256') ?? '' };
 }
 
 @ApiExcludeController()
@@ -136,6 +139,38 @@ export class PeriodIntakeController {
     return this.respond(request, reply, () => addClientDimensions(request.staffActor, guid(id), body));
   }
 
+  @Get('gl-sources/:id/completeness')
+  proofWorkspace(@Req() request: Request, @Param('id') id: string, @Query() query: Record<string, unknown>,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => proofWorkspace(request.staffActor, guid(id), query));
+  }
+
+  @Get('gl-sources/:id/completeness/plan')
+  proofPlan(@Req() request: Request, @Param('id') id: string, @Query() query: Record<string, unknown>,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => proofPlan(request.staffActor, guid(id), query));
+  }
+
+  @Post('gl-sources/:id/completeness')
+  @HttpCode(200)
+  prepareProof(@Req() request: Request, @Param('id') id: string, @Body() body: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => prepareProof(request.staffActor, guid(id), body));
+  }
+
+  @Get('gl-completeness/:id')
+  proofReview(@Req() request: Request, @Param('id') id: string, @Query() query: Record<string, unknown>,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => proofReview(request.staffActor, guid(id), query));
+  }
+
+  @Post('gl-completeness/:id/review')
+  @HttpCode(200)
+  decideProof(@Req() request: Request, @Param('id') id: string, @Body() body: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => decideProof(request.staffActor, guid(id), body));
+  }
+
   @Get('gl-sources/:id/acceptance')
   ledgerDecision(@Req() request: Request, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => readAcceptance(request.staffActor, guid(id), 'GL'));
@@ -204,6 +239,12 @@ export class PeriodIntakeController {
   periodLedgers(@Req() request: Request, @Param('id') id: string, @Query() query: Record<string, unknown>,
     @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => periodEvidence(request.staffActor, guid(id), 'general-ledgers', query));
+  }
+
+  @Get('accounting/periods/:id/evidence/completeness')
+  periodCompleteness(@Req() request: Request, @Param('id') id: string, @Query() query: Record<string, unknown>,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => periodEvidence(request.staffActor, guid(id), 'completeness', query));
   }
 
   @Post('accounting/clients/:id/periods')

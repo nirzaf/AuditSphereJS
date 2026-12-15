@@ -83,9 +83,10 @@ test('Compare intake and recover a reviewed import in both Angular builds', asyn
     await file.delete();
   }
   for (const { page } of pages) {
-    const retained = await page.getByRole('combobox', { name: 'Dataset', exact: true })
-      .locator('option').filter({ hasText: '2025' }).getAttribute('value');
+    const retained = process.env['INTAKE_ACCEPTED_TB'];
     expect(retained).toMatch(/^[0-9a-f-]{36}$/i);
+    await expect(page.getByRole('combobox', { name: 'Dataset', exact: true })
+      .locator(`option[value="${retained}"]`)).toContainText('2025');
     await page.goto(`${origin}/ui/app/accounting/sources/${retained}/acceptance`);
     const receipt = page.getByRole('region', { name: 'Retained acceptance decision' });
     await expect(receipt).toContainText('Reviewer workpaper 410', { timeout: 20000 });
@@ -170,5 +171,18 @@ test('Compare intake and recover a reviewed import in both Angular builds', asyn
     await page.evaluate(() => document.fonts.ready.then(() => true));
   }
   await compareLedger('Retained acceptance decision', 'gl-decision');
+  const complete = process.env['INTAKE_COMPLETE_GL'];
+  expect(complete).toMatch(/^[0-9a-f-]{36}$/i);
+  for (const { page } of pages) {
+    await page.goto(`${origin}/ui/app/accounting/gl-sources/${complete}/completeness`);
+    await page.getByRole('button', { name: /Inspect completeness bridge/ }).click();
+    const review = page.getByRole('region', { name: 'Independent completeness review' });
+    await expect(review).toContainText('APPROVED');
+    await expect(review).toContainText('Workpaper GL-510');
+    await expect(review).toContainText('10.000001');
+    await expect(review).toContainText('0.000000');
+    await page.evaluate(() => document.fonts.ready.then(() => true));
+  }
+  await compareLedger('Independent completeness review', 'gl-proof');
   await context.close();
 });

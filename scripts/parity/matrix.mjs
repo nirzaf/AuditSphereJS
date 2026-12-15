@@ -29,8 +29,10 @@ const portalFinance = path => path === '/api/commercial/documents/{documentId}/d
 const clientChart = path => /^\/api\/ui\/accounting\/clients\/\{id\}\/(charts(?:\/|$)|dimensions$)/.test(path);
 const externalLedger = path => /^\/api\/ui\/engagements\/\{id\}\/general-ledger(?:\/(?:preview|import|reconcile|\{batchId\}(?:\/journal)?))?$/.test(path);
 const periodEvidence = path => path === '/api/ui/accounting/clients/{id}/books' ||
-  /^\/api\/ui\/accounting\/periods\/\{id\}\/evidence\/(period-references|books|trial-balances|general-ledgers)$/.test(path);
+  /^\/api\/ui\/accounting\/periods\/\{id\}\/evidence\/(period-references|books|trial-balances|general-ledgers|completeness)$/.test(path);
+const ledgerProof = path => /^\/api\/ui\/(gl-sources\/\{id\}\/completeness(?:\/plan)?|gl-completeness\/\{id\}(?:\/review)?)$/.test(path);
 function suite(path) {
+  if (ledgerProof(path)) return 'period-intake';
   if (periodEvidence(path)) return 'period-intake';
   if (externalLedger(path) || path === '/api/ui/gl-sources/{id}/acceptance') return 'period-intake';
   if (clientChart(path)) return 'period-intake';
@@ -52,8 +54,8 @@ function suite(path) {
 }
 // A dated scenario is narrower than a full endpoint contract. Avoid turning presence into a pass.
 function evidence(path, method) {
-  if (method === 'POST' && path === '/api/ui/gl-sources/{id}/completeness')
-    return 'Calculation only - docs/evidence/C09/handoff.md';
+  if (ledgerProof(path))
+    return 'Partial - external v2 proof and independent review - docs/evidence/C09/handoff.md';
   if (periodEvidence(path)) return 'Partial - reporting books and scoped evidence - docs/evidence/C09/handoff.md';
   if (clientChart(path)) return 'Partial - chart publication and dimensions - docs/evidence/C09/handoff.md';
   if (portalFinance(path)) return 'Partial - docs/evidence/T020/handoff.md';
@@ -87,12 +89,13 @@ for (const [path, title] of sourceRoutes) {
       : ['app/engagements/:id', 'app/engagements/:id/activation'].includes(path) ? 'Review scripts/parity/activation.live.ts and docs/evidence/C07/handoff.md'
       : path === 'app/clients/:id' ? 'Review scripts/parity/activation.live.ts and docs/evidence/C04/handoff.md'
       : ['app/engagements/:id/tb-intake', 'app/accounting/sources/:id/acceptance',
-        'app/engagements/:id/general-ledger', 'app/engagements/:id/general-ledger/upload', 'app/accounting/gl-sources/:id/acceptance'].includes(path) ? 'Review scripts/parity/intake.live.ts'
+        'app/accounting/gl-sources/:id/completeness', 'app/engagements/:id/general-ledger', 'app/engagements/:id/general-ledger/upload', 'app/accounting/gl-sources/:id/acceptance'].includes(path) ? 'Review scripts/parity/intake.live.ts'
       : routes.has(path) ? 'Review rendered workflow' : 'No literal path found',
     path === 'app/engagements/:id/activation' ? 'Live review and recovery - docs/evidence/C07/handoff.md'
       : path === 'app/engagements/:id' ? 'Readiness panel only - docs/evidence/C07/handoff.md'
       : ['app/clients/:id/assessment', 'app/practice/leads/:id'].includes(path) ? 'Fixture screenshots - docs/evidence/C06/handoff.md'
       : path === 'app/clients/:id' ? 'Offboarding review only - docs/evidence/C04/handoff.md'
+      : path === 'app/accounting/gl-sources/:id/completeness' ? 'Approved review region - docs/evidence/C09/handoff.md'
       : path === 'app/engagements/:id/general-ledger' ? 'Filtered drill-down and journal screenshots - docs/evidence/C09/handoff.md'
       : path === 'app/engagements/:id/general-ledger/upload' ? 'Review, seal, replay and preview screenshots - docs/evidence/C09/handoff.md'
       : path === 'app/engagements/:id/tb-intake' ? 'Upload and source review - docs/evidence/C09/handoff.md'

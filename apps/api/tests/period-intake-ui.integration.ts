@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { Module } from '@nestjs/common';
@@ -15,7 +16,7 @@ const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules
 test('C09 accepts only reviewed current periods and reconciles durable exact sources', { timeout: process.platform === 'win32' ? 420_000 : 180_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6')
     .withStartupTimeout(process.platform === 'win32' ? 240_000 : 120_000)
-    .withDatabase('auditsphere_intake').withUsername('test_owner')
+    .withDatabase('auditsphere').withUsername('test_owner')
     .withPassword(randomBytes(24).toString('hex')).start();
   let app: NestFastifyApplication | undefined;
   let disconnect: (() => Promise<void>) | undefined;
@@ -24,9 +25,32 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri,
       DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'intake-fixture', AUTH_PROVIDER: 'development' };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
+    // Provision exactly the local production-style grants in an isolated Testcontainers database.
+    const workerUrl = new URL(uri);
+    assert.ok(['localhost', '127.0.0.1'].includes(workerUrl.hostname));
+    workerUrl.username = 'auditsphere_worker';
+    workerUrl.password = randomBytes(32).toString('hex');
+    const cwd = mkdtempSync(resolve(tmpdir(), 'intake-roles-'));
+    const path = resolve(cwd, '.env');
+    writeFileSync(path, '', { mode: 0o600, flag: 'wx' });
+    try {
+      execFileSync(process.execPath, [resolve('packages/server/scripts/provision-local-roles.ts')], {
+        cwd, stdio: 'pipe', timeout: 45000, env: { ...env, DOTENV_CONFIG_PATH: path,
+          WORKER_DATABASE_URL: workerUrl.href, REPORT_DATABASE_URL: '' },
+      });
+    } finally {
+      unlinkSync(path);
+      rmdirSync(cwd);
+    }
+    const processOneProof = () => execFileSync(process.execPath, ['-e', [
+      "import { db, calculatePendingProofs } from '@auditsphere/server';",
+      'try { if (await calculatePendingProofs() !== 1) throw new Error("Expected one queued proof"); }',
+      'finally { await db.$disconnect(); }',
+    ].join(' ')], { timeout: 60000, stdio: 'pipe', env: { ...env, SERVICE_NAME: 'auditsphere-worker',
+      DATABASE_URL: workerUrl.href, WORKER_DATABASE_URL: workerUrl.href, MIGRATION_DATABASE_URL: '' } });
     Object.assign(process.env, env);
     const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, PeriodIntakeController,
-      createStaffSession, staffXsrfToken, validatePendingPeriods } = await import('@auditsphere/server');
+      createStaffSession, staffXsrfToken, validatePendingPeriods, calculatePendingProofs } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
     const firmId = randomUUID(), clientId = randomUUID(), engagementId = randomUUID(), other = randomUUID();
     await db.firm.create({ data: { id: firmId, name: 'Intake fixture' } });
@@ -535,24 +559,159 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       assert.equal(await db.periodDataset.count(), 3);
     }
     assert.equal(await validatePendingPeriods(), 1);
-    if (process.env['RUN_INTAKE_BROWSER'] === '1') {
-      await ok(await create('2027'));
-      // Give the browser scenario its own upload budget without changing production rate limits.
-      const browser = await listen();
-      try {
-        // Keep the event loop free to serve the same Nest application to the pinned Playwright CLI.
-        await new Promise<void>((done, reject) => {
-          const child = spawn(process.execPath, ['scripts/run-node-test-tool.mjs', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
-            env: { ...process.env, INTAKE_FIXTURE_ORIGIN: browser.origin, INTAKE_FIXTURE_ID: engagementId, INTAKE_ACCEPTED_GL: ledgerBatch.id }, stdio: 'inherit',
+    const proofServer = await listen();
+    try {
+      const base = proofServer.origin + '/api/ui';
+      const endpoint = (id: string) => `${base}/gl-sources/${id}/completeness`;
+      const details = (id: string) => `${base}/gl-completeness/${id}`;
+      const reviewProof = (id: string, headers = otherReviewer) => read(details(id), headers).then(ok);
+      const save = (id: string, revision: string, approve: boolean, headers = otherReviewer) =>
+        write(details(id) + '/review', { revision, approve }, headers);
+      await db.roleGrant.create({ data: { ...grant, engagementId, userId: secondReviewer, capability: 'FIELDWORK_WRITE' } });
+      const initial = await ok(await read(endpoint(ledgerBatch.id)));
+      assert.equal(initial.context.selectedTrialBalance.decisionId, accepted);
+      assert.equal(initial.context.source.selected.decisionId, decisionId);
+      assert.equal(initial.context.canPrepare, true);
+      assert.equal(initial.closingSources.items[0].id, sourceId);
+      assert.equal(initial.openingSources.totalCount, 0);
+      assert.equal((await read(endpoint(randomUUID()))).status, 403);
+      assert.equal((await read(endpoint(ledgerBatch.id) + '?page=0')).status, 400);
+      const planUrl = (id: string, close: string, open?: string) =>
+        endpoint(id) + '/plan?trialBalanceId=' + close + (open ? '&openingId=' + open : '');
+      assert.equal((await read(planUrl(ledgerBatch.id, second))).status, 403);
+      assert.equal((await read(planUrl(ledgerBatch.id, sourceId, second))).status, 403);
+      const url = planUrl(ledgerBatch.id, sourceId);
+      const current = await ok(await read(url));
+      const prepare = (id: string, trialBalanceId: string, revision: string, openingId: string | null = null) =>
+        write(endpoint(id), { trialBalanceId, openingId, revision, evidenceReference: 'Workpaper GL-510' });
+      assert.equal((await prepare(ledgerBatch.id, sourceId, '0'.repeat(64))).status, 409);
+      const commands = await Promise.all([prepare(ledgerBatch.id, sourceId, current.revision), prepare(ledgerBatch.id, sourceId, current.revision)]);
+      assert.deepEqual(commands.map(c => c.status).sort(), [200, 409]);
+      const operationId = (await ok(commands.find(c => c.status === 200)!)).value;
+      const scheduled = await ok(await read(url));
+      assert.equal(scheduled.canPrepare, false);
+      assert.equal(scheduled.operations[0].id, operationId);
+      assert.equal(scheduled.operations[0].status, 'QUEUED');
+      assert.equal((await prepare(ledgerBatch.id, sourceId, scheduled.revision)).status, 400);
+      const completed = await Promise.all([calculatePendingProofs(), calculatePendingProofs()]);
+      assert.equal(completed[0] + completed[1], 1);
+      assert.equal(await calculatePendingProofs(), 0);
+      const observed = await ok(await read(url));
+      const bridgeId = observed.existingBridgeId;
+      assert.equal(observed.operations[0].resultIdentity, bridgeId);
+      assert.equal(observed.operations[0].status, 'COMPLETED');
+      const incomplete = await reviewProof(bridgeId);
+      assert.equal(incomplete.bridge.status, 'UNRECONCILED');
+      assert.equal(incomplete.bridge.completenessDisclosure, 'OPENING_DATASET_NOT_PROVIDED');
+      assert.equal(incomplete.residuals.items[0].opening, null);
+      assert.equal(incomplete.residuals.items[0].movementClosingDifference, null);
+      assert.equal(incomplete.canApprove, false);
+      assert.equal(incomplete.canReject, true);
+      assert.equal((await save(bridgeId, incomplete.revision, true)).status, 400);
+      assert.equal((await save(bridgeId, incomplete.revision, false, xsrf)).status, 403);
+      assert.equal((await ok(await save(bridgeId, incomplete.revision, false))).value, true);
+      assert.equal((await reviewProof(bridgeId)).bridge.status, 'REJECTED');
+      await assert.rejects(db.backgroundOperation.update({ where: { id: operationId }, data: { result: {} } }));
+
+      // Bind two single-period imports to matching books and prove the positive roll-forward path.
+      const currentBook = (await ok(await addBook({ periodId: linked.items[0].id }))).id;
+      const intake = async (file: string, bookId: string, claim?: { revision: string; fileSha256: string }, gl = false) => {
+        const form = new FormData();
+        form.set('file', new Blob([file], { type: 'text/csv' }), 'Book.csv');
+        if (!gl) form.set('bookId', bookId);
+        if (claim) {
+          form.set('reviewed', 'true');
+          form.set('fileSha256', claim.fileSha256);
+          form.set('revision', claim.revision);
+        }
+        return fetch(`${base}/engagements/${engagementId}/${gl ? 'general-ledger' : 'tb-intake'}/${claim ? 'import' : 'preview'}`,
+          { method: 'POST', headers: xsrf, body: form });
+      };
+      const single = (year: string) => [header, ...group(year, '10.000001')].join('\n').replace('Cash', 'Cash ' + year);
+      assert.equal((await intake(csv, localBook)).status, 400);
+      const retain = async (year: string, bookId: string) => {
+        const data = single(year);
+        const view = (await ok(await intake(data, bookId))).value;
+        assert.equal((await intake(data, year === '2025' ? currentBook : localBook, view)).status, 403);
+        return (await ok(await intake(data, bookId, view))).value.periods[0].datasetId;
+      };
+      const opening = await retain('2025', localBook);
+      const closing = await retain('2026', currentBook);
+      assert.equal(await validatePendingPeriods(), 2);
+      const postings = [
+        'PeriodCode,Entity,Currency,JournalId,LineId,DocumentNumber,PostingDate,SourceSystem,SourceUser,AccountCode,Debit,Credit,OriginalCurrency,OriginalAmount,FunctionalAmount,BookCode',
+        '2026,HQ,QAR,R-1,L1,Doc,2026-04-01,ERP,Staff,001,2,0,QAR,2,2,Local',
+        '2026,HQ,QAR,R-1,L2,Doc,2026-04-01,ERP,Staff,001,0,2,QAR,-2,-2,Local',
+      ].join('\n');
+      const exact = (await ok(await intake(postings, currentBook, undefined, true))).value;
+      const imported = (await ok(await intake(postings, currentBook, exact, true))).value.importBatchId;
+      const pair = await ok(await read(endpoint(imported)));
+      assert.equal(pair.closingSources.totalCount, 1);
+      assert.equal(pair.closingSources.items[0].id, closing);
+      assert.equal(pair.openingSources.totalCount, 1);
+      assert.equal(pair.openingSources.items[0].id, opening);
+      const ready = planUrl(imported, closing, opening);
+      const preview = await ok(await read(ready));
+      await ok(await prepare(imported, closing, preview.revision, opening));
+      processOneProof();
+      const balancedId = (await ok(await read(ready))).existingBridgeId;
+      const checked = await reviewProof(balancedId);
+      assert.equal(checked.canApprove, true);
+      assert.equal(checked.bridge.absoluteResidual, '0.000000');
+      assert.equal(checked.bridge.matchedAccountCount, 2);
+      assert.equal(checked.bridge.incompleteExtract, false);
+      assert.equal(checked.residuals.items[0].opening, '10.000001');
+      const empty = await ok(await read(details(balancedId) + '?page=2', otherReviewer));
+      assert.equal(empty.revision, checked.revision);
+      assert.equal(empty.residuals.items.length, 0);
+      assert.equal(empty.residuals.totalCount, 2);
+      const reviews = await Promise.all([save(balancedId, checked.revision, true), save(balancedId, checked.revision, true)]);
+      assert.deepEqual(reviews.map(r => r.status).sort(), [200, 409]);
+      const final = await reviewProof(balancedId);
+      assert.equal(final.bridge.status, 'APPROVED');
+      assert.equal(final.canReject, false);
+      assert.equal(final.bridge.reviewedByUserId, secondReviewer);
+      assert.equal(await db.auditEvent.count({ where: { action: 'LEDGER_PROOF_APPROVED', engagementId } }), 1);
+      assert.equal(await db.auditEvent.count({ where: { action: 'LEDGER_PROOF_COMPLETED', engagementId } }), 2);
+      await assert.rejects(db.clientLedgerProofReview.delete({ where: { proofId: balancedId } }));
+      if (process.env['RUN_INTAKE_BROWSER'] === '1') {
+        await ok(await create('2027'));
+        // Give the browser scenario its own upload budget without changing production rate limits.
+        const browser = await listen();
+        try {
+          // Keep the event loop free to serve the same Nest application to the pinned Playwright CLI.
+          await new Promise<void>((done, reject) => {
+            const child = spawn(process.execPath, ['scripts/run-node-test-tool.mjs', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
+              env: { ...process.env, INTAKE_FIXTURE_ORIGIN: browser.origin, INTAKE_FIXTURE_ID: engagementId, INTAKE_ACCEPTED_GL: ledgerBatch.id,
+                INTAKE_ACCEPTED_TB: sourceId, INTAKE_COMPLETE_GL: imported }, stdio: 'inherit',
+            });
+            child.once('error', reject);
+            child.once('exit', code => code === 0 ? done() : reject(new Error('Intake browser verification failed')));
           });
-          child.once('error', reject);
-          child.once('exit', code => code === 0 ? done() : reject(new Error('Intake browser verification failed')));
-        });
-      } finally { await browser.application.close(); }
-      assert.equal(await db.periodDataset.count(), 4);
-      assert.equal(await validatePendingPeriods(), 1);
-    }
-    await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: 'FIELDWORK_WRITE' }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+        } finally { await browser.application.close(); }
+        assert.equal(await db.periodDataset.count(), 6);
+        assert.equal(await validatePendingPeriods(), 1);
+      }
+      const evidence = await ok(await read(evidencePage('completeness', linked.items[0].id)));
+      assert.equal(evidence.totalCount, 1);
+      const { firmId: _, clientId: __, periodId: ___, ...expectedProof } = final.bridge;
+      assert.deepEqual(evidence.items, [expectedProof]);
+      assert.equal((await ok(await read(evidencePage('completeness')))).items[0].status, 'REJECTED');
+      assert.equal((await ok(await read(evidencePage('completeness') + '?page=2'))).items.length, 0);
+      // Revoke after enqueue. The real worker role must re-evaluate the preparer's grants.
+      const booked = await db.clientLedgerBatch.findFirstOrThrow({ where: { engagementId, bookId: localBook } });
+      const lastPlan = await ok(await read(planUrl(booked.id, opening)));
+      const pendingId = (await ok(await prepare(booked.id, opening, lastPlan.revision))).value;
+      await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: 'FIELDWORK_WRITE' },
+        data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+      processOneProof();
+      const refused = await db.backgroundOperation.findUniqueOrThrow({ where: { id: pendingId } });
+      assert.equal(refused.state, 'FAILED');
+      assert.equal(refused.result, null);
+      assert.equal(refused.errorCode, 'completeness.authority-changed');
+      assert.equal(await db.auditEvent.count({ where: { action: 'LEDGER_PROOF_FAILED', engagementId } }), 1);
+      assert.equal(await calculatePendingProofs(), 0);
+    } finally { await proofServer.application.close(); }
     assert.equal((await upload('import', csv, review)).status, 403);
     assert.equal((await create('2028')).status, 403);
     assert.equal(await db.roleGrant.count({ where: { id: wide.id, revokedAt: null } }), 0);

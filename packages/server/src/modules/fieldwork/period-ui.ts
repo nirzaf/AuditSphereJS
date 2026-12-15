@@ -1,5 +1,5 @@
 import { lockIntakeSession, requireIntakeSession } from './intake-session.js';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Prisma, type ClientReportingPeriod } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { UiError } from '../../platform/ui-errors.js';
@@ -13,7 +13,7 @@ import { reviewIntake } from './period-review.js';
 type Tx = Prisma.TransactionClient;
 type File = Awaited<ReturnType<typeof parsePeriodUpload>>;
 export type IntakeScope = { engagementId: string; firmId: string; clientId: string };
-export type IntakeForm = { filename: string; bytes: Buffer; reviewed?: string; revision?: string; fileSha256?: string };
+export type IntakeForm = { bookId?: string; filename: string; bytes: Buffer; reviewed?: string; revision?: string; fileSha256?: string };
 export const VALIDATE_PERIOD = 'ValidateTrialBalance.v1';
 const denied = () => new UiError(403, 'scope.denied', 'Access denied.');
 const stale = () => new UiError(409, 'revision.stale', 'Upload or reporting-period inputs changed. Preview and review the exact current file again.');
@@ -86,7 +86,7 @@ export async function periodWorkspace(actor: StaffSessionActor, engagementId: st
   })) };
 }
 
-async function assessment(tx: Tx, actor: StaffSessionActor, scope: IntakeScope, file: File) {
+async function assessment(tx: Tx, actor: StaffSessionActor, scope: IntakeScope, file: File, bookId?: string) {
   const { firmId, clientId } = scope;
   // Treat %, _ and backslash literally. Case-insensitive Prisma comparisons use ILIKE patterns.
   const codes = file.periods.map(p => p.periodCode);
@@ -97,13 +97,24 @@ async function assessment(tx: Tx, actor: StaffSessionActor, scope: IntakeScope, 
       AND upper("periodCode") IN (${Prisma.join(codes)})
     LIMIT 25`;
   if (periods.length > 24) throw reject('Reporting period codes must be unique for the client.');
+  // Multi-period UI imports remain unbooked. An explicit book must identify one exact split.
+  let bookRevision: string | null = null;
+  if (bookId !== undefined) {
+    if (!uuid.test(bookId) || periods.length !== 1 || codes.length !== 1) throw reject('Choose exactly one period for a reporting book.');
+    const book = await tx.clientReportingBook.findFirst({ where: { firmId, clientId, id: bookId, periodId: periods[0]!.id } });
+    if (!book) throw denied();
+    if (!['DRAFT', 'ACTIVE'].includes(book.status) || book.basis !== periods[0]!.basis || book.currency !== periods[0]!.currency)
+      throw reject('The book must be open and match the reporting period basis and currency.');
+    bookRevision = [book.id, String(book.revision), book.status].join(':');
+  }
   const sources = await tx.periodDataset.findMany({
     where: { ...scope, periodId: { in: periods.map(p => p.id) },
       rawFileSha256Hex: { in: file.periods.flatMap(p => p.parsed ? [p.parsed.rawFileSha256Hex] : []) } },
-    select: { id: true, periodId: true, rawFileSha256Hex: true, importState: true, operationId: true,
+    select: { id: true, periodId: true, bookId: true, rawFileSha256Hex: true, importState: true, operationId: true,
       operation: { select: { state: true, result: true } } },
   });
-  return reviewIntake({ ...scope, userId: actor.userId, generation: actor.generation }, file,
+  if (sources.some(s => s.bookId !== (bookId?.toLowerCase() ?? null))) throw conflict();
+  const review = reviewIntake({ ...scope, userId: actor.userId, generation: actor.generation }, file,
     periods.map(p => ({ ...p, startDate: uiDate(p.startDate), endDate: uiDate(p.endDate) })),
     sources.map(s => {
       const result = s.operation.result;
@@ -112,6 +123,8 @@ async function assessment(tx: Tx, actor: StaffSessionActor, scope: IntakeScope, 
         validationStatus: status === 'Accepted' || status === 'Rejected' ? status : 'Pending',
         operationId: s.operationId, operationState: s.operation.state };
     }));
+  if (bookRevision) review.revision = createHash('sha256').update(review.revision + ':' + bookRevision).digest('hex');
+  return review;
 }
 
 export async function lockIntake(tx: Tx, actor: StaffSessionActor, scope: IntakeScope) {
@@ -128,14 +141,14 @@ export async function lockIntake(tx: Tx, actor: StaffSessionActor, scope: Intake
     AND capability = 'FIELDWORK_WRITE' AND "revokedAt" IS NULL FOR SHARE`;
 }
 
-async function importPeriod(actor: StaffSessionActor, scope: IntakeScope, file: File, index: number, expectedRevision: string) {
+async function importPeriod(actor: StaffSessionActor, scope: IntakeScope, file: File, index: number, expectedRevision: string, bookId?: string) {
   const { engagementId, clientId, firmId } = scope;
   const parsed = file.periods[index]?.parsed;
   if (!parsed) throw reject('Every period must pass preview before any new period is imported.');
   await db.$transaction(async tx => {
     await lockIntake(tx, actor, scope);
     await requireIntakeScope(tx, actor, engagementId, true);
-    const current = await assessment(tx, actor, scope, file);
+    const current = await assessment(tx, actor, scope, file, bookId);
     const period = current.periods[index];
     if (!current.canImport || current.revision !== expectedRevision || !period?.periodId || !period.periodRevision) throw stale();
     if (period.datasetId) {
@@ -150,7 +163,7 @@ async function importPeriod(actor: StaffSessionActor, scope: IntakeScope, file: 
     const id = randomUUID(), operationId = randomUUID();
     await tx.backgroundOperation.create({ data: { ...scope, id: operationId, type: VALIDATE_PERIOD } });
     await tx.periodDataset.create({ data: {
-      ...scope, id, operationId, periodId: period.periodId, periodRevision: period.periodRevision, reviewRevision: expectedRevision,
+      ...scope, id, operationId, bookId: bookId ?? null, periodId: period.periodId, periodRevision: period.periodRevision, reviewRevision: expectedRevision,
       importProfileVersion: parsed.importProfileVersion, sourceLayout: parsed.layout, digestVersion: DIGEST_VERSION,
       sourceFileSha256: file.fileSha256, rawFileSha256Hex: parsed.rawFileSha256Hex, normalizedDatasetDigest: parsed.normalizedDatasetDigest,
       canonicalCsv: parsed.canonicalCsv, formulaEvidence: file.formulas.filter(f => f.periodCode === period.periodCode), rowCount: parsed.rows.length, currency: parsed.currency,
@@ -165,7 +178,7 @@ async function importPeriod(actor: StaffSessionActor, scope: IntakeScope, file: 
     await tx.periodDataset.update({ where: { id }, data: { importState: 'SEALED' }, select: { id: true } });
     await tx.auditEvent.create({ data: { engagementId, actorId: actor.userId, action: 'PERIOD_DATASET_SEALED',
       resourceType: 'PeriodDataset', resourceId: id, resourceVersion: 1,
-      payload: { clientId, operationId, periodId: period.periodId, reviewRevision: expectedRevision,
+      payload: { clientId, operationId, bookId: bookId ?? null, periodId: period.periodId, reviewRevision: expectedRevision,
         fileSha256: file.fileSha256, rawFileSha256Hex: parsed.rawFileSha256Hex, rowCount: parsed.rows.length } } });
   }, { timeout: 60000 });
 }
@@ -175,13 +188,13 @@ export async function periodUpload(actor: StaffSessionActor, id: string, write: 
   const input = await read();
   try {
     const file = await parsePeriodUpload(input.filename, input.bytes);
-    const observe = () => db.$transaction(tx => assessment(tx, actor, scope, file),
+    const observe = () => db.$transaction(tx => assessment(tx, actor, scope, file, input.bookId),
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
     const view = await observe();
     if (write) {
       if (input.reviewed !== 'true' || input.revision !== view.revision || input.fileSha256 !== view.fileSha256) throw stale();
       if (!view.canImport) throw reject('Every period must pass preview before any new period is imported.');
-      for (let i = 0; i < view.periods.length; i++) await importPeriod(actor, scope, file, i, view.revision);
+      for (let i = 0; i < view.periods.length; i++) await importPeriod(actor, scope, file, i, view.revision, input.bookId);
     }
     const value = write ? await observe() : view;
     await requireIntakeScope(db, actor, id, write);

@@ -9,6 +9,7 @@ import { resolveClientRepository } from './platform/repository.js';
 import { sweepUnreferencedUploads } from './modules/fieldwork/uploads.js';
 import { sweepPracticeExpenseReceiptUploads } from './modules/practice/expense-receipts.js';
 import { sweepUnfinishedDocumentTemplateAssetUploads } from './platform/document-templates.js';
+import { calculatePendingProofs } from './modules/fieldwork/ledger-proof-worker.js';
 import { validatePendingPeriods } from './modules/fieldwork/period-validation.js';
 import { createTrialBalanceImportProcessor } from './modules/fieldwork/import-worker.js';
 import { dispatchPendingOutbox } from './platform/outbox.js';
@@ -213,8 +214,8 @@ export async function runWorker() {
 
   // Discover the sealed period sources retained in PostgreSQL. Only one local scan at a time.
   let validationInFlight: Promise<void> | undefined;
-  const validateOnce = () => validationInFlight ??= validatePendingPeriods().then(() => undefined)
-    .catch(() => { console.error('Period validation failed. Queued sources remain available.'); })
+  const validateOnce = () => validationInFlight ??= validatePendingPeriods().then(() => calculatePendingProofs()).then(() => undefined)
+    .catch(() => { console.error('Accounting validation failed. Queued operations remain available.'); })
     .finally(() => { validationInFlight = undefined; });
   const validationTimer = setInterval(() => { void validateOnce(); }, 5000);
   void validateOnce();
