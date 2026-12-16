@@ -348,11 +348,11 @@ HTTP	api/ui/commercial-settings	POST	/api/ui/commercial-settings/rules	modules/c
 HTTP	api/ui/commercial-settings	POST	/api/ui/commercial-settings/rules/{id}/deactivate	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/confirmations	POST	/api/ui/confirmations/{caseId}/criticality		No literal handler found	Unverified
 HTTP	api/ui/consolidation	GET	/api/ui/consolidation	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/consolidation-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
-HTTP	api/ui/consolidation	GET	/api/ui/consolidation/advanced/{scopeId}		No literal handler found	Unverified
-HTTP	api/ui/consolidation	POST	/api/ui/consolidation/advanced/{scopeId}/executions		No literal handler found	Unverified
-HTTP	api/ui/consolidation	POST	/api/ui/consolidation/advanced/{scopeId}/schedules		No literal handler found	Unverified
+HTTP	api/ui/consolidation	GET	/api/ui/consolidation/advanced/{scopeId}	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/advanced-consolidation-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/advanced/{scopeId}/executions	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/advanced-consolidation-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/advanced/{scopeId}/schedules	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/advanced-consolidation-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
 HTTP	api/ui/consolidation	POST	/api/ui/consolidation/components/{id}/approve	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/consolidation-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
-HTTP	api/ui/consolidation	POST	/api/ui/consolidation/executions/{id}/approve		No literal handler found	Unverified
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/executions/{id}/approve	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/advanced-consolidation-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
 HTTP	api/ui/consolidation	POST	/api/ui/consolidation/groups	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/consolidation-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
 HTTP	api/ui/consolidation	GET	/api/ui/consolidation/groups/{groupId}/members	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/consolidation-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
 HTTP	api/ui/consolidation	POST	/api/ui/consolidation/groups/{groupId}/members	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/consolidation-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
@@ -362,7 +362,7 @@ HTTP	api/ui/consolidation	POST	/api/ui/consolidation/journals/{id}/approve	modul
 HTTP	api/ui/consolidation	POST	/api/ui/consolidation/journals/{id}/resubmit	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/intercompany-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
 HTTP	api/ui/consolidation	POST	/api/ui/consolidation/journals/{id}/return	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/intercompany-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
 HTTP	api/ui/consolidation	POST	/api/ui/consolidation/runs/{id}/approve	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/intercompany-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
-HTTP	api/ui/consolidation	POST	/api/ui/consolidation/schedules/{id}/approve		No literal handler found	Unverified
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/schedules/{id}/approve	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/advanced-consolidation-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
 HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/consolidation-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
 HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes/{id}/approve	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/intercompany-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
 HTTP	api/ui/consolidation	GET	/api/ui/consolidation/scopes/{scopeId}	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/consolidation-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
@@ -873,7 +873,7 @@ Angular	Document request	GET	portal/requests/:id	apps/ui/src/app/app.routes.ts	R
 Angular	Client portal	GET	portal	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Group consolidation	GET	app/consolidation	apps/ui/src/app/app.routes.ts	Review rendered workflow	Group membership and scope options panels - docs/evidence/C15/handoff.md
 Angular	Consolidation scope workspace	GET	app/consolidation/scopes/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Draft readiness and ownership - docs/evidence/C15/handoff.md
-Angular	Advanced consolidation	GET	app/consolidation/advanced/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Advanced consolidation	GET	app/consolidation/advanced/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Asset transfer schedule review and execution - docs/evidence/C15/handoff.md
 Angular	Operations	GET	app/operations	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Project task progress	GET	app/administration/project-progress	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular		GET	app/overview	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified

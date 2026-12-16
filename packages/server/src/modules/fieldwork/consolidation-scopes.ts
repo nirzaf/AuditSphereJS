@@ -1,3 +1,4 @@
+import { advancedMethods } from './advanced-calculation.js';
 import { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { StaffSessionActor as Actor } from '../../platform/staff-session.js';
@@ -11,7 +12,7 @@ const date = (d: Date) => d.toISOString().slice(0, 10);
 const scopeInput = z.strictObject({
   groupId: z.uuid(), periodId: z.uuid(), expectedGroupRevision: z.int().positive(),
   reportingCurrency: z.string().trim().toUpperCase().nullish().transform(v => v || 'QAR').pipe(z.string().regex(/^[A-Z]{3}$/)),
-  method: z.string().trim().toUpperCase().pipe(z.enum([domestic, translated])),
+  method: z.string().trim().toUpperCase().pipe(z.enum([domestic, translated, ...advancedMethods])),
   openingBasis: z.string().trim().min(1), priorScopeVersionId: z.uuid().nullish(),
   supersedesScopeVersionId: z.uuid().nullish(), supersedesComponentId: z.uuid().nullish(),
   exchangeRateSetVersionId: z.uuid().nullish(), translationPolicyVersionId: z.uuid().nullish(),
@@ -92,7 +93,7 @@ export const createScope = (a: Actor, body: unknown) => guarded(a, true, async (
     throw blocked('A correction requires an authorized source component from this group and period.');
   if (input.data.priorScopeVersionId || openingBasis !== 'INITIAL_CONSOLIDATION')
     throw blocked('A group roll-forward requires an approved prior consolidation scope and run.');
-  if (method === translated) {
+  if (method === translated || method === 'FOREIGN_CURRENCY_RESERVE_V1') {
     if (!exchangeRateSetVersionId || !translationPolicyVersionId || !translationRateDate ||
       !['CLOSING', 'AVERAGE', 'HISTORICAL'].includes(translationRateType ?? ''))
       throw blocked('Foreign-currency consolidation requires an approved rate set, policy, date and rate type.');

@@ -293,3 +293,7 @@ Baseline e8f1738 against a4bbafa. Calculation and independent review bring C15 t
 ## 2026-12-16 · C15 retained group deliverables
 
 Baseline 1ea6339 against a4bbafa. Build, issue, archive, by-ID and latest-issued detail and download bring C15 to 36/42 partial operation candidates and the matrix to 371 HTTP candidates across 970 entries. The list reads retained summaries. See docs/evidence/C15/handoff.md and D-P42 for authority, byte integrity, replay and acceptance limits. Internal package pinning and five advanced operations still lack handlers.
+
+## 2026-12-16 · C15 advanced schedule and execution evidence
+
+Baseline b5c0d96 against a4bbafa. The advanced workspace, schedule submission and approval, execution and separate execution approval bring C15 to 41/42 partial operation candidates and the matrix to 376 HTTP candidates across 970 entries. See docs/evidence/C15/handoff.md and D-P43. Internal component registration, approved FX evidence, ownership hierarchies, oversight and operational acceptance remain open.

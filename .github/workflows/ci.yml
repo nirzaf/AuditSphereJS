@@ -197,6 +197,7 @@ jobs:
             apps/api/tests/workflow-templates-ui.integration.ts
           id: 6
         - files: |
+            apps/api/tests/advanced-consolidation-ui.integration.ts
             apps/api/tests/client-contact-maintenance-ui.integration.ts
             apps/api/tests/commercial-settings-ui.integration.ts
             apps/api/tests/document-download.integration.ts

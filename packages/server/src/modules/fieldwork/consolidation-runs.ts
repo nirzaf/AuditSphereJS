@@ -1,3 +1,4 @@
+import { advancedMethods } from './advanced-calculation.js';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import type { ConsolidationRun, ConsolidationScope, Prisma } from '../../generated/prisma/client.js';
@@ -89,6 +90,7 @@ const newest = [{ createdAt: 'desc' }, { id: 'desc' }] as const;
 export async function latestReport(tx: Tx, scope: Scope) {
   const run = await tx.consolidationRun.findFirst({ where: { scopeId: scope.id }, orderBy: [...newest], include: { approval: true } });
   const info = { scopeVersionId: scope.id, runId: run?.id ?? null, runHash: null, approvedAt: run?.approval?.approvedAt ?? null, lines: [] };
+  if (advancedMethods.some(m => m === scope.method)) return { ...info, state: 'ADVANCED_PROFILE' };
   if (!run) return { ...info, state: 'NO_RUN' };
   if (!run.approval || !scope.approval) return { ...info, state: 'REVIEW_REQUIRED' };
   try {

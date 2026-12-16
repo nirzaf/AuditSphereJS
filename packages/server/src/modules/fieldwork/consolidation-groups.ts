@@ -1,3 +1,4 @@
+import { advancedMethods } from './advanced-calculation.js';
 import { latestReport } from './consolidation-runs.js';
 import { z } from 'zod';
 import { Prisma, type ConsolidationScope } from '../../generated/prisma/client.js';
@@ -65,7 +66,7 @@ export async function groupAccess(tx: Tx, a: Actor, role: string, groupId: strin
 export const consolidationOverview = (a: Actor) => guarded(a, false, async (tx, role) => {
   const groups = await tx.consolidationGroup.findMany({
     where: { firmId: a.firmId, grants: { some: active(a) } }, take: 501,
-    orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, code: true, name: true, consolidationScopes: { include: { runs: { take: 1, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { approval: { select: { runId: true } } } }, approval: { select: { scopeId: true } }, _count: { select: { journals: true, ownershipInterests: true, externalPacks: true } } }, take: 1001, orderBy: [{ version: 'desc' }, { id: 'asc' }] } },
+    orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, code: true, name: true, consolidationScopes: { include: { runs: { take: 1, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { approval: { select: { runId: true } } } }, approval: { select: { scopeId: true } }, _count: { select: { schedules: true, executions: true, journals: true, ownershipInterests: true, externalPacks: true } } }, take: 1001, orderBy: [{ version: 'desc' }, { id: 'asc' }] } },
   });
   if (groups.length > 500 || groups.some(g => g.consolidationScopes.length > 1000)) throw new UiError(400, 'scope.limit');
   const canCreateGroup = await canCreate(tx, a, role);
@@ -87,6 +88,10 @@ export const consolidationOverview = (a: Actor) => guarded(a, false, async (tx, 
   const open = await matchCounts({ approval: null });
   const journalCounts = await tx.groupJournal.groupBy({ by: ['scopeId'], where: { scope: matchWhere, reviews: { some: { action: 'APPROVE' } } }, _count: { id: true } });
   const approvedJournals = new Map(journalCounts.map(r => [r.scopeId, r._count.id]));
+  const scheduleReviews = new Map((await tx.advancedSchedule.groupBy({ by: ['scopeId'], where: { scope: matchWhere,
+    approval: { isNot: null } }, _count: { id: true } })).map(r => [r.scopeId, r._count.id]));
+  const executionReviews = new Map((await tx.advancedExecution.groupBy({ by: ['scopeId'], where: { scope: matchWhere,
+    approval: { isNot: null } }, _count: { id: true } })).map(r => [r.scopeId, r._count.id]));
   const reports = new Map<string, Awaited<ReturnType<typeof latestReport>>>();
   for (const group of groups) for (const s of group.consolidationScopes)
     if (s.runs[0]?.approval) reports.set(s.id, await latestReport(tx, s));
@@ -94,7 +99,7 @@ export const consolidationOverview = (a: Actor) => guarded(a, false, async (tx, 
     id: { in: groups.map(g => g.id) }, grants: { some: active(a) } } });
   if (stillVisible !== groups.length) throw denied();
   return { canCreateGroup, groups: groups.map(({ consolidationScopes, ...g }) => ({ ...g,
-    scopes: consolidationScopes.map(s => scopeRow(s, reports.get(s.id) ?? null, g.name, approvedJournals.get(s.id) ?? 0, s._count.ownershipInterests, s._count.externalPacks, approved.get(s.id) ?? 0, counts.get(s.id) ?? 0, reviewed.get(s.id) ?? 0, { groupedMatches: grouped.get(s.id) ?? 0, outsideReviews: outside.get(s.id) ?? 0, openMatchCount: open.get(s.id) ?? 0 })), accessMode: 'OPERATIONAL' })) };
+    scopes: consolidationScopes.map(s => scopeRow(s, scheduleReviews.get(s.id) ?? 0, executionReviews.get(s.id) ?? 0, reports.get(s.id) ?? null, g.name, approvedJournals.get(s.id) ?? 0, s._count.ownershipInterests, s._count.externalPacks, approved.get(s.id) ?? 0, counts.get(s.id) ?? 0, reviewed.get(s.id) ?? 0, { groupedMatches: grouped.get(s.id) ?? 0, outsideReviews: outside.get(s.id) ?? 0, openMatchCount: open.get(s.id) ?? 0 })), accessMode: 'OPERATIONAL' })) };
 });
 
 export const createConsolidationGroup = (a: Actor, body: unknown) => guarded(a, true, async (tx, role) => {
@@ -159,13 +164,19 @@ export const addGroupMember = (a: Actor, groupId: string, body: unknown) => guar
   return { value: true };
 });
 
-function scopeRow(s: ConsolidationScope & { approval: { scopeId: string } | null; _count: { journals: number }; runs: { approval: { runId: string } | null }[] }, report: Awaited<ReturnType<typeof latestReport>> | null, groupName: string, approvedEliminationJournalCount: number, ownershipEdges: number, externalPackCount: number, approvedExternalPackCount: number, componentCount: number, approvedComponentCount: number, matches: { groupedMatches: number; outsideReviews: number; openMatchCount: number }) {
+function scopeRow(s: ConsolidationScope & { approval: { scopeId: string } | null; _count: { journals: number; schedules: number; executions: number }; runs: { approval: { runId: string } | null }[] }, approvedAdvancedScheduleCount: number, approvedAdvancedExecutionCount: number, report: Awaited<ReturnType<typeof latestReport>> | null, groupName: string, approvedEliminationJournalCount: number, ownershipEdges: number, externalPackCount: number, approvedExternalPackCount: number, componentCount: number, approvedComponentCount: number, matches: { groupedMatches: number; outsideReviews: number; openMatchCount: number }) {
+  const isAdvanced = advancedMethods.some(m => m === s.method);
+  const { schedules: advancedScheduleCount, executions: advancedExecutionCount } = s._count;
+  const advancedScheduleStatus = !isAdvanced ? 'NOT_APPLICABLE' : !advancedScheduleCount ? 'REQUIRED'
+    : approvedAdvancedScheduleCount !== advancedScheduleCount ? 'REVIEW_REQUIRED' : !advancedExecutionCount ? 'EXECUTION_REQUIRED'
+    : approvedAdvancedExecutionCount ? 'APPROVED' : 'EXECUTION_REVIEW_REQUIRED';
   return { id: s.id, groupName, version: s.version, method: s.method, currency: s.reportingCurrency,
     ownershipEdges, ...matches, componentCount,
-    approvedComponentCount, externalPackCount, approvedExternalPackCount, advancedScheduleCount: 0,
-    approvedAdvancedScheduleCount: 0, advancedExecutionCount: 0, approvedAdvancedExecutionCount: 0,
-    isAdvanced: false, advancedScheduleStatus: 'NOT_APPLICABLE',
-    advancedScheduleGuidance: 'The selected bounded profile does not require an advanced-method schedule.',
+    approvedComponentCount, externalPackCount, approvedExternalPackCount, advancedScheduleCount,
+    approvedAdvancedScheduleCount, advancedExecutionCount, approvedAdvancedExecutionCount,
+    isAdvanced, advancedScheduleStatus, advancedScheduleGuidance: isAdvanced
+      ? 'Readiness requires an approved current/comparative statement execution and separate reviewer approval; local evidence does not prove methodology or live acceptance.'
+      : 'The selected bounded profile does not require an advanced-method schedule.',
     rateSetStatus: s.exchangeRateSetVersionId ? 'APPROVED' : 'SAME_CURRENCY_PROFILE',
     translationPolicyStatus: s.translationPolicyVersionId ? 'APPROVED' : 'NOT_CONFIGURED',
     eliminationJournalCount: s._count.journals, approvedEliminationJournalCount, status: s.approval ? 'APPROVED' : 'DRAFT', runStatus: !s.runs.length ? 'NO_RUN' : s.runs[0]?.approval ? 'APPROVED' : 'SUBMITTED', report };

@@ -1,3 +1,4 @@
+import { advancedWorkspace, submitSchedule, reviewSchedule, runAdvanced, reviewExecution } from './advanced-consolidation.js';
 import { buildDeliverable, decideDelivery, readDelivery } from './group-deliverables.js';
 import { createGroupJournal, decideJournal } from './group-journals.js';
 import { addMatch, approveMatch } from './intercompany.js';
@@ -112,6 +113,40 @@ export class PeriodIntakeController {
     const result = await operation();
     await staffStillSignedIn(request, request.staffActor);
     return result;
+  }
+
+  @Get('consolidation/advanced/:scopeId')
+  advancedWorkspace(@Req() request: Request, @Param('scopeId') id: string,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => advancedWorkspace(request.staffActor, guid(id)));
+  }
+
+  @Post('consolidation/advanced/:scopeId/schedules')
+  @HttpCode(200)
+  submitSchedule(@Req() request: Request, @Param('scopeId') id: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => submitSchedule(request.staffActor, guid(id), body));
+  }
+
+  @Post('consolidation/schedules/:id/approve')
+  @HttpCode(200)
+  reviewSchedule(@Req() request: Request, @Param('id') id: string,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => reviewSchedule(request.staffActor, guid(id)));
+  }
+
+  @Post('consolidation/advanced/:scopeId/executions')
+  @HttpCode(200)
+  runAdvanced(@Req() request: Request, @Param('scopeId') id: string,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => runAdvanced(request.staffActor, guid(id)));
+  }
+
+  @Post('consolidation/executions/:id/approve')
+  @HttpCode(200)
+  reviewExecution(@Req() request: Request, @Param('id') id: string,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => reviewExecution(request.staffActor, guid(id)));
   }
 
   @Post('consolidation/scopes/:id/approve')

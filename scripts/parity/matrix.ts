@@ -54,6 +54,7 @@ const accountingProfile = (path: string) => ['/api/ui/accounting/clients', '/api
   '/api/ui/accounting/clients/{id}/profile'].includes(path);
 function suite(path: string, method?: string) {
   const scope = '/api/ui/consolidation/scopes/{scopeId}';
+  if (/^\/api\/ui\/consolidation\/(advanced|schedules|executions)\//.test(path)) return 'advanced-consolidation';
   if (path.startsWith(scope + '/deliverables/')) return 'intercompany';
   if (path === scope + '/run' || path === '/api/ui/consolidation/runs/{id}/approve') return 'intercompany';
   if (path === scope + '/journals' || path === '/api/ui/consolidation/scopes/{id}/approve' ||
@@ -91,7 +92,7 @@ function suite(path: string, method?: string) {
 }
 // A dated scenario is narrower than a full endpoint contract. Avoid turning presence into a pass.
 function evidence(path: string, method: string) {
-  if (['consolidation', 'intercompany'].includes(suite(path, method) ?? '')) return 'Partial - docs/evidence/C15/handoff.md';
+  if (['consolidation', 'intercompany', 'advanced-consolidation'].includes(suite(path, method) ?? '')) return 'Partial - docs/evidence/C15/handoff.md';
   if (path.startsWith('/api/ui/accounting/remeasurement')) return 'Partial - docs/evidence/C14/handoff.md';
   if (path === '/api/ui/accounting/task-owners') return 'Retained engagement tasks - docs/evidence/C14/handoff.md';
   if (accountingProfile(path)) return 'Partial - external accounting profiles - docs/evidence/C14/handoff.md';
@@ -164,6 +165,7 @@ for (const [path, title] of sourceRoutes) {
       : path === 'app/accounting/mappings/:id' ? 'Prior comparison and report impact - docs/evidence/C10/handoff.md'
       : path === 'app/accounting/mappings/:id/edit' ? 'Split preview, creation and receipt recovery - docs/evidence/C10/handoff.md'
       : path === 'app/consolidation' ? 'Group membership and scope options panels - docs/evidence/C15/handoff.md'
+      : path === 'app/consolidation/advanced/:id' ? 'Asset transfer schedule review and execution - docs/evidence/C15/handoff.md'
       : path === 'app/consolidation/scopes/:id' ? 'Draft readiness and ownership - docs/evidence/C15/handoff.md'
       : path === 'app/accounting' ? 'Assigned task owners and external profile revision - docs/evidence/C14/handoff.md'
       : path === 'app/accounting/remeasurement' ? 'Preparation and approved review panels - docs/evidence/C14/handoff.md'

@@ -1584,3 +1584,39 @@ if (process.env['RUN_MATCH_BROWSER'] === '1') test('Compare intercompany history
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 });
+
+if (process.env['RUN_ADVANCED_BROWSER'] === '1') test('Compare advanced consolidation schedule review and execution', async ({ browser }, info) => {
+  const origin = process.env['INTAKE_FIXTURE_ORIGIN']!, source = process.env['AUDITSPHERE_REFERENCE_BUILD'];
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) || !source) throw new Error('Local advanced fixture required');
+  const context = await browser.newContext({ reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
+  try {
+    expect((await context.request.get(origin + '/auth/sign-in', { maxRedirects: 0 })).status()).toBe(302);
+    const errors: string[] = [];
+    const target = await context.newPage(), reference = await context.newPage();
+    const url = origin + '/ui/app/consolidation/advanced/' + process.env['INTAKE_FIXTURE_ID'];
+    for (const page of [target, reference]) {
+      page.on('pageerror', e => errors.push(e.name));
+      page.on('response', r => {
+        if (r.url().startsWith(origin + '/api/ui/') && r.status() >= 400) errors.push(String(r.status()));
+      });
+      await serveBuild(page, page === target ? resolve('dist/ui/browser') : resolve(source), origin);
+    }
+    await target.goto(url);
+    await expect(target.locator('[name=manifest]')).toHaveValue(/reviewedJournals/);
+    await expect(target.getByRole('button', { name: 'Run verified execution' })).toHaveCount(0);
+    await target.getByRole('table', { name: 'Advanced consolidation schedules' }).getByRole('button', { name: 'Approve context' }).click();
+    await target.getByRole('button', { name: 'Run verified execution' }).click();
+    await expect(target.getByRole('table', { name: 'Advanced consolidation executions' })).toContainText('Comparative');
+    for (const page of [target, reference]) {
+      await page.goto(url);
+      await expect(page.getByRole('status').filter({ hasText: '1 schedules' })).toContainText('1 approved · 1 executions');
+      await expect(page.getByRole('table', { name: 'Advanced consolidation executions' })).toContainText('Comparative');
+      await page.evaluate(() => document.fonts.ready.then(() => true));
+      await page.mouse.move(0, 0);
+    }
+    const compare = compareRegions([{ page: reference }, { page: target }], info);
+    await compare('Schedules', 'schedules');
+    await compare('Verified executions', 'executions');
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});

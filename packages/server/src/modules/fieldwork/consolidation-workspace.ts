@@ -54,7 +54,7 @@ async function load(tx: Tx, a: Actor, role: string, scopeId: string) {
     OR: [{ effectiveTo: null }, { effectiveTo: { gte: scope.period.startDate } }] };
   const basis = { scopeVersionId: scope.id, groupId: scope.groupId, pinnedGroupRevision: scope.groupRevision,
     currentGroupRevision: 1 + scope.group._count.members };
-  return { scope, access, window, basis, canRelease: access.manage && role === 'APPROVER' };
+  return { scope, access, window, basis, role, canRelease: access.manage && role === 'APPROVER' };
 }
 export type Context = Awaited<ReturnType<typeof load>>;
 export function scoped<T>(a: Actor, id: string | ((tx: Tx) => Promise<string>), write: boolean, action: (tx: Tx, ctx: Context) => Promise<T>) {

@@ -326,6 +326,10 @@ model Engagement {
 }
 
 model User {
+  advancedSchedules AdvancedSchedule[]
+  advancedExecutions AdvancedExecution[]
+  scheduleReviews ScheduleReview[]
+  executionReviews ExecutionReview[]
   builtDeliverables GroupDeliverable[]
   deliverableActions GroupDeliveryAction[]
   consolidationRuns ConsolidationRun[]
@@ -5117,6 +5121,8 @@ model ConsolidationMember {
 }
 
 model ConsolidationScope {
+  schedules AdvancedSchedule[]
+  executions AdvancedExecution[]
   runs ConsolidationRun[]
   approval PerimeterApproval?
   journals GroupJournal[]
@@ -5420,4 +5426,58 @@ model GroupDeliveryAction {
   @@id([deliverableId, action])
   @@unique([scopeId, action, requestKey])
   @@index([scopeId, action, decidedAt(sort: Desc), deliverableId(sort: Desc)])
+}
+
+model AdvancedSchedule {
+  id String @id @default(uuid()) @db.Uuid
+  scopeId String @db.Uuid
+  sourceManifest String
+  sourceDigest String @db.Char(64)
+  inputSnapshot String
+  inputDigest String @db.Char(64)
+  createdByUserId String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  scope ConsolidationScope @relation(fields: [scopeId], references: [id], onUpdate: NoAction)
+  creator User @relation(fields: [createdByUserId], references: [id])
+  approval ScheduleReview?
+  executions AdvancedExecution[]
+  @@unique([scopeId,sourceDigest,inputDigest])
+  @@index([scopeId,createdAt(sort: Desc),id(sort: Desc)])
+}
+
+model ScheduleReview {
+  scheduleId String @id @db.Uuid
+  actorId String @db.Uuid
+  approvedAt DateTime @default(now()) @db.Timestamptz(3)
+  schedule AdvancedSchedule @relation(fields: [scheduleId], references: [id], onUpdate: NoAction)
+  actor User @relation(fields: [actorId], references: [id])
+}
+
+model AdvancedExecution {
+  id String @id @default(uuid()) @db.Uuid
+  scopeId String @db.Uuid
+  scheduleId String @db.Uuid
+  inputManifest String
+  inputDigest String @db.Char(64)
+  engineVersion String
+  comparativeStatementJson String
+  currentStatementJson String
+  outputManifest String
+  outputDigest String @db.Char(64)
+  createdByUserId String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  scope ConsolidationScope @relation(fields: [scopeId], references: [id], onUpdate: NoAction)
+  schedule AdvancedSchedule @relation(fields: [scheduleId], references: [id], onUpdate: NoAction)
+  creator User @relation(fields: [createdByUserId], references: [id])
+  approval ExecutionReview?
+  @@unique([scopeId,inputDigest])
+  @@index([scopeId,createdAt(sort: Desc),id(sort: Desc)])
+}
+
+model ExecutionReview {
+  executionId String @id @db.Uuid
+  actorId String @db.Uuid
+  approvedAt DateTime @default(now()) @db.Timestamptz(3)
+  execution AdvancedExecution @relation(fields: [executionId], references: [id], onUpdate: NoAction)
+  actor User @relation(fields: [actorId], references: [id])
 }
