@@ -104,6 +104,16 @@ Process and evidence:
 - Keep docs/microsoft365/*.md current in the same change when modifying tenant configuration, Entra/Graph integrations, permissions, repository bindings, credentials or their acceptance tests. Record verification dates and limitations; never document secret values.
 - For Angular work, use the workspace-pinned Angular CLI MCP server: call list_projects and get_best_practices before changes, search_documentation for version-specific APIs, and run affected Angular build/tests. If native MCP tools are unavailable, use `bun scripts/angular-mcp.ts` (Claude Code loads the server from `.mcp.json`, Codex from `.codex/config.toml`, both under Bun). Follow Angular 22 guidance, including default standalone/OnPush, signal inputs/state, native control flow, typed boundaries and accessible templates. Record remaining deviations honestly; MCP guidance is not functional acceptance.
 
+## Git Workflow (Auto-Sync to `main`)
+
+After completing every minor task or logical unit of work, follow these steps in order.
+
+1. Verify that the workspace builds and the relevant checks and tests pass.
+2. Stage all changes with `git add -A` and commit with a concise, descriptive message using a prefix such as `feat:`, `fix:` or `chore:`.
+3. Sync with the remote using `git pull --rebase origin main`.
+4. Push immediately to `main` using `git push origin main`.
+5. If a merge conflict or push rejection occurs, stop and resolve it before starting the next task.
+
 ## Traps
 
 - `bun --bun run verify:task` has no fallback. An ID absent from the recipe map in `scripts/verify-task.ts` throws `Task T### has no recorded verification recipe. It cannot be verified.` Implementing a task means adding its recipe in the same change, and it must run through Bun.

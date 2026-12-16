@@ -257,3 +257,5 @@ export { renderPendingStatement } from './modules/reporting/statement-render-wor
 export { calculatePendingPackages } from './modules/reporting/package-worker.js';
 export { createGroupProfile, acceptGroupProfile } from './modules/fieldwork/group-capability.js';
 export { PortalPackageController } from './modules/reporting/portal-package-controller.js';
+
+export { AdministrationController } from './modules/microsoft365/administration-controller.js';

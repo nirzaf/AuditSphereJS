@@ -1,0 +1,53 @@
+import { Controller, Get, Header, Query, Req, UseFilters, UseGuards } from '@nestjs/common';
+import { ApiExcludeController } from '@nestjs/swagger';
+import { StaffSessionGuard, staffStillSignedIn } from '../../platform/staff-session-controller.js';
+import type { StaffSessionActor } from '../../platform/staff-session.js';
+import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
+import { access, administratorRead, catalogue, overview, runtime } from './administration.js';
+import { discover, operations } from './operation-discovery.js';
+import { TenantRefusal } from './tenant-administration.js';
+
+type Request = { headers: Record<string, string | string[] | undefined>; staffActor?: StaffSessionActor };
+
+async function read<T>(request: Request, work: (actor: StaffSessionActor) => Promise<T>) {
+  const actor = request.staffActor;
+  if (!actor) throw new UiError(401, 'session.unavailable');
+  try {
+    const value = await administratorRead(actor, () => work(actor));
+    await staffStillSignedIn(request, actor);
+    return value;
+  } catch (error) {
+    if (error instanceof TenantRefusal && error.code === 'scope.denied') throw new UiError(403, 'scope.denied');
+    throw error;
+  }
+}
+
+@ApiExcludeController()
+@UseFilters(UiErrorFilter)
+@UseGuards(StaffSessionGuard)
+@Controller('api/ui')
+export class AdministrationController {
+  @Get('administration/overview')
+  @Header('Cache-Control', 'no-store')
+  overview(@Req() request: Request) { return read(request, actor => overview(actor)); }
+
+  @Get('administration/runtime')
+  @Header('Cache-Control', 'no-store')
+  runtime(@Req() request: Request) { return read(request, async actor => runtime(actor.firmId)); }
+
+  @Get('administration/access')
+  @Header('Cache-Control', 'no-store')
+  access(@Req() request: Request) { return read(request, actor => access(actor.firmId)); }
+
+  @Get('administration/role-catalogue')
+  @Header('Cache-Control', 'no-store')
+  roles(@Req() request: Request) { return read(request, async () => catalogue); }
+
+  @Get('operations')
+  @Header('Cache-Control', 'no-store')
+  operations(@Req() request: Request) { return read(request, actor => operations(actor.firmId)); }
+
+  @Get('operations/discovery')
+  @Header('Cache-Control', 'no-store')
+  discovery(@Req() request: Request, @Query() query: unknown) { return read(request, actor => discover(actor.firmId, query)); }
+}

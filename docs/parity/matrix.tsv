@@ -213,7 +213,7 @@ HTTP	api/ui/accounting	POST	/api/ui/accounting/restatements/{id}/approve		No lit
 HTTP	api/ui/accounting	GET	/api/ui/accounting/reviews	modules/reporting/package-controller.ts	Review behavior	Unverified
 HTTP	api/ui/accounting	GET	/api/ui/accounting/reviews/page	modules/reporting/package-controller.ts	Review behavior	Unverified
 HTTP	api/ui/accounting	GET	/api/ui/accounting/task-owners	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Retained engagement tasks - docs/evidence/C14/handoff.md
-HTTP	api/ui/administration	GET	/api/ui/administration/access		No literal handler found	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/access	modules/microsoft365/administration-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/access/assign		No literal handler found	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/access/assign-invitation		No literal handler found	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/access/bind-manual		No literal handler found	Unverified
@@ -258,7 +258,7 @@ HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/workspaces/c
 HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/workspaces/engagements/{id}/review		No literal handler found	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/workspaces/engagements/provision		No literal handler found	Unverified
 HTTP	api/ui/administration	GET	/api/ui/administration/oversight-access		No literal handler found	Unverified
-HTTP	api/ui/administration	GET	/api/ui/administration/overview		No literal handler found	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/overview	modules/microsoft365/administration-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	GET	/api/ui/administration/pbc-storage/backfill/plan		No literal handler found	Unverified
 HTTP	api/ui/administration	GET	/api/ui/administration/pbc-storage/cleanup/plan		No literal handler found	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/pbc-storage/commands/actions		No literal handler found	Unverified
@@ -266,8 +266,8 @@ HTTP	api/ui/administration	POST	/api/ui/administration/pbc-storage/commands/prev
 HTTP	api/ui/administration	GET	/api/ui/administration/pbc-storage/commands/receipts/{requestId}		No literal handler found	Unverified
 HTTP	api/ui/administration	GET	/api/ui/administration/pbc-storage/commands/state		No literal handler found	Unverified
 HTTP	api/ui/administration	GET	/api/ui/administration/project-progress		No literal handler found	Unverified
-HTTP	api/ui/administration	GET	/api/ui/administration/role-catalogue		No literal handler found	Unverified
-HTTP	api/ui/administration	GET	/api/ui/administration/runtime		No literal handler found	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/role-catalogue	modules/microsoft365/administration-controller.ts	Review behavior	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/runtime	modules/microsoft365/administration-controller.ts	Review behavior	Unverified
 HTTP	api/ui/amendments	POST	/api/ui/amendments/{id}/approve		No literal handler found	Unverified
 HTTP	api/ui/amendments	POST	/api/ui/amendments/{id}/close		No literal handler found	Unverified
 HTTP	api/ui/area-assessments	POST	/api/ui/area-assessments/{id}/review		No literal handler found	Unverified
@@ -682,14 +682,14 @@ HTTP	api/ui/materiality	POST	/api/ui/materiality/{assessmentId}/approve		No lite
 HTTP	api/ui/materiality	POST	/api/ui/materiality/{assessmentId}/rounding		No literal handler found	Unverified
 HTTP	api/ui/me	GET	/api/ui/me/profile	platform/ui-profile-controller.ts	Review behavior	Unverified
 HTTP	api/ui/me	PUT	/api/ui/me/profile	platform/ui-profile-controller.ts	Review behavior	Unverified
-HTTP	api/ui/operations	GET	/api/ui/operations		No literal handler found	Unverified
+HTTP	api/ui/operations	GET	/api/ui/operations	modules/microsoft365/administration-controller.ts	Review behavior	Unverified
 HTTP	api/ui/operations	POST	/api/ui/operations/{id}/cancel		No literal handler found	Unverified
 HTTP	api/ui/operations	POST	/api/ui/operations/{id}/retry		No literal handler found	Unverified
 HTTP	api/ui/operations	POST	/api/ui/operations/commands/actions		No literal handler found	Unverified
 HTTP	api/ui/operations	POST	/api/ui/operations/commands/preview		No literal handler found	Unverified
 HTTP	api/ui/operations	GET	/api/ui/operations/commands/receipts/{requestId}		No literal handler found	Unverified
 HTTP	api/ui/operations	GET	/api/ui/operations/commands/state		No literal handler found	Unverified
-HTTP	api/ui/operations	GET	/api/ui/operations/discovery		No literal handler found	Unverified
+HTTP	api/ui/operations	GET	/api/ui/operations/discovery	modules/microsoft365/administration-controller.ts	Review behavior	Unverified
 HTTP	api/ui/operations	POST	/api/ui/operations/lift-quarantine		No literal handler found	Unverified
 HTTP	api/ui/opportunities	POST	/api/ui/opportunities/{id}/proposals	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/pbc-requests	POST	/api/ui/pbc-requests/{id}/more-files		No literal handler found	Unverified

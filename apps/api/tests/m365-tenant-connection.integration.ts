@@ -29,8 +29,8 @@ function cookies(response: Response): Map<string, { value: string; attributes: s
   return jar;
 }
 
-test('Microsoft 365 administration prepares only the configured tenant and saves reviewed setup labels', { timeout: 150_000 }, async () => {
-  const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_m365_tenant').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
+test('Microsoft 365 administration prepares only the configured tenant and saves reviewed setup labels', { timeout: process.platform === 'win32' ? 480_000 : 150_000 }, async () => {
+  const container = await new PostgreSqlContainer('postgres:18.6').withStartupTimeout(process.platform === 'win32' ? 240_000 : 120_000).withDatabase('auditsphere_m365_tenant').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let issuer: Server | undefined;
   let disconnect: (() => Promise<void>) | undefined;
@@ -86,9 +86,9 @@ test('Microsoft 365 administration prepares only the configured tenant and saves
       SETUP_BOOTSTRAP_PROOF_HASH: createHash('sha256').update(proof, 'utf8').digest('hex'),
       SETUP_INITIAL_ADMINISTRATOR_TENANT_ID: tenantId, SETUP_INITIAL_ADMINISTRATOR_OBJECT_ID: adminOid,
     };
-    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 45_000, stdio: 'pipe' });
+    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
-    const { db, StaffSessionController, StaffSignInController, StaffSessionGuard, InstallationSetupController, TenantAdministrationUiController, TenantConsentCallbackController, readConfiguration } = await import('@auditsphere/server');
+    const { db, StaffSessionController, StaffSignInController, StaffSessionGuard, InstallationSetupController, AdministrationController, TenantAdministrationUiController, TenantConsentCallbackController, readConfiguration } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
 
     // Consent switched on without a separate Microsoft 365 application fails at start-up, not mid-consent.
@@ -97,7 +97,7 @@ test('Microsoft 365 administration prepares only the configured tenant and saves
 
     app = await NestFactory.create((() => {
       class TenantModule {}
-      Module({ controllers: [StaffSessionController, StaffSignInController, InstallationSetupController, TenantAdministrationUiController, TenantConsentCallbackController], providers: [StaffSessionGuard] })(TenantModule);
+      Module({ controllers: [StaffSessionController, StaffSignInController, InstallationSetupController, AdministrationController, TenantAdministrationUiController, TenantConsentCallbackController], providers: [StaffSessionGuard] })(TenantModule);
       return TenantModule;
     })(), new FastifyAdapter(), { logger: false });
     app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'api/ui', 'api/setup/{*splat}', 'auth/{*splat}'] });
@@ -178,6 +178,50 @@ test('Microsoft 365 administration prepares only the configured tenant and saves
     const preparer = await db.user.create({ data: { email: 'preparer@example.test', displayName: 'Preparer', role: 'PREPARER', tenantId, entraObjectId: preparerOid } });
     await db.roleGrant.create({ data: { userId: preparer.id, capability: 'ENGAGEMENT_READ', firmId, grantedBy: preparer.id, reason: 'test' } });
     const other = await staff(preparerOid);
+    const administration = (path: string, who = admin) => fetch(api + '/api/ui/' + path, { headers: { cookie: who.cookie } });
+    const outsiderFirm = await db.firm.create({ data: { name: 'Unrelated firm' } });
+    const seedOperation = async (owner: string, state: string) => {
+      const client = await db.client.create({ data: { firmId: owner, name: 'Synthetic operations client' } });
+      const engagement = await db.engagement.create({ data: { clientId: client.id, firmId: owner, name: 'Synthetic planning' } });
+      return db.backgroundOperation.create({ data: {
+        id: randomUUID(), firmId: owner, clientId: client.id, engagementId: engagement.id, type: 'SyntheticImport',
+        state, startedAt: new Date('2026-01-01'),
+        ...(state === 'FAILED' ? { errorCode: 'IMPORT_FAILED', failedAt: new Date() }
+          : state === 'UNKNOWN' ? { unknownCode: 'TIMEOUT' }
+            : { result: { hidden: 'private-payload' }, completedAt: new Date() }),
+      } });
+    };
+    const outside = await seedOperation(outsiderFirm.id, 'FAILED');
+    const failed = await seedOperation(firmId, 'FAILED');
+    const uncertain = await seedOperation(firmId, 'UNKNOWN');
+    await seedOperation(firmId, 'COMPLETED');
+    for (const path of ['administration/overview', 'administration/runtime', 'administration/access',
+      'administration/role-catalogue', 'operations', 'operations/discovery']) {
+      await refusal(await administration(path, other), 403, 'scope.denied');
+      const reply = await administration(path);
+      assert.equal(reply.status, 200, path + ' ' + await reply.clone().text());
+      assert.match(reply.headers.get('cache-control') ?? '', /no-store/);
+      const result = await reply.json();
+      assert.ok(!JSON.stringify(result).includes(outside.id));
+      assert.ok(!JSON.stringify(result).includes('private-payload'));
+      if (path === 'administration/access') assert.ok(result.users.some((u: { userId: string }) => u.userId === preparer.id));
+      if (path === 'administration/runtime') assert.equal(result.safetyStateRecorded, false);
+      if (path === 'administration/overview') {
+        assert.equal(result.tenantId, tenantId);
+        assert.equal(result.progress.find((s: { key: string }) => s.key === 'consent').state, 'PENDING');
+      }
+    }
+    const discovery = 'operations/discovery?';
+    await refusal(await administration(discovery + 'operationId=' + outside.id), 403, 'scope.denied');
+    await refusal(await administration(discovery + 'pageSize=51'), 400, 'operations.invalid');
+    const firstPage = await (await administration(discovery + 'pageSize=1')).json();
+    assert.ok(firstPage.nextCursor);
+    const secondPage = await (await administration(discovery + 'pageSize=1&cursor=' + firstPage.nextCursor)).json();
+    assert.deepEqual([firstPage.operations[0].id, secondPage.operations[0].id].sort(), [failed.id, uncertain.id].sort());
+    assert.equal(secondPage.nextCursor, null);
+    await refusal(await administration(discovery + 'state=DEAD_LETTER&cursor=' + firstPage.nextCursor), 400, 'operations.invalid');
+    const byId = await (await administration(discovery + 'operationId=' + uncertain.id)).json();
+    assert.equal(byId.operations[0].status, 'RESULT_UNCERTAIN');
     await refusal(await get('', other), 403, 'scope.denied');
     await refusal(await post('/prepare', { draftId: draft.id, expectedRevision: '1', reviewed: true }, other), 403, 'scope.denied');
 

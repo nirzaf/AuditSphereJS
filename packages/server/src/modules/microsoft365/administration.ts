@@ -1,0 +1,109 @@
+import { db } from '../../platform/db.js';
+import { UiError } from '../../platform/ui-errors.js';
+import { currentAdministrator, tenantWorkspace, type TenantActor } from './tenant-administration.js';
+import { selectedResourceWorkspace } from './selected-resources.js';
+
+export const catalogue = ['Administrator', 'Partner', 'Manager', 'Senior', 'Staff', 'RelationshipManager',
+  'FinanceManager', 'FinanceReviewer', 'AccountingPreparer', 'AccountingReviewer', 'ClientUser'] as const;
+
+export async function administratorRead<T>(actor: TenantActor, read: () => Promise<T>): Promise<T> {
+  if (!await currentAdministrator(actor)) throw new UiError(403, 'scope.denied');
+  const result = await read();
+  if (!await currentAdministrator(actor)) throw new UiError(403, 'scope.denied');
+  return result;
+}
+
+export function runtime(firmId: string, env: NodeJS.ProcessEnv = process.env) {
+  const environment = env.NODE_ENV === 'production' ? 'Production' : env.NODE_ENV === 'test' ? 'Test'
+    : env.NODE_ENV === 'development' ? 'Development' : 'CUSTOM';
+  // There is no persisted deployment epoch in this database. Never infer a safe operating mode.
+  return { firmId, environment, safetyStateRecorded: false, operatingMode: null, deploymentEpoch: null,
+    externalEffectsEnabled: env.NOTIFICATION_PROVIDER === 'graph' || env.STORAGE_PROVIDER === 'graph' || env.AUTH_PROVIDER === 'entra',
+    simulationAdaptersAllowed: environment !== 'Production' && env.DEV_AUTH_ENABLED === 'true' };
+}
+
+export async function access(firmId: string, now = new Date()) {
+  const [users, clients, engagements, clientGroups] = await db.$transaction([
+    db.user.findMany({ where: { grants: { some: { firmId } } }, orderBy: [{ displayName: 'asc' }, { id: 'asc' }], take: 2001,
+      select: { id: true, displayName: true, email: true, active: true, role: true, tenantId: true, entraObjectId: true,
+        grants: { where: { firmId }, orderBy: [{ grantedAt: 'asc' }, { id: 'asc' }], take: 501 } } }),
+    db.client.findMany({ where: { firmId }, select: { id: true, name: true }, orderBy: { id: 'asc' }, take: 2001 }),
+    db.engagement.findMany({ where: { firmId }, select: { id: true, name: true, clientId: true }, orderBy: { id: 'asc' }, take: 5001 }),
+    db.consolidationGroup.findMany({ where: { firmId }, select: { id: true, name: true }, orderBy: { id: 'asc' }, take: 2001 }),
+  ], { isolationLevel: 'RepeatableRead' });
+  if (users.length > 2000 || users.some(u => u.grants.length > 500) || clients.length > 2000 ||
+      engagements.length > 5000 || clientGroups.length > 2000) throw new UiError(409, 'access.limit', 'Access records exceed the review window.');
+  const actors = new Map(users.map(u => [u.id, u.displayName || u.email]));
+  const name = (id: string | null) => id && actors.get(id) || 'Unavailable';
+  const rows = users.map(user => {
+    const first = user.grants[0]!;
+    const access = user.grants.filter(g => !g.revokedAt && (!g.expiresAt || g.expiresAt > now)).map(g => ({
+      grantId: g.id, role: user.role + ' · ' + g.capability, scopeKind: g.engagementId ? 'ENGAGEMENT' : g.clientId ? 'CLIENT' : 'FIRM_WIDE',
+      clientId: g.clientId, engagementId: g.engagementId, groupId: null, grantedAt: g.grantedAt, expiresAt: g.expiresAt, groupGrant: false,
+    }));
+    return { userId: user.id, displayName: user.displayName || user.email, microsoftIdentity: user.email,
+      tenantId: user.tenantId ?? 'Unbound', objectId: user.entraObjectId ?? 'Unbound', accountType: 'Staff (' + user.role + ')',
+      directoryStatus: 'NOT_VERIFIED', auditSphereStatus: !user.active ? 'DISABLED' : access.length ? 'ACTIVE' : 'NO_ACTIVE_GRANTS',
+      access, invitationId: null, invitationStatus: 'UNAVAILABLE', lastMicrosoftVerification: null, lastAuditSphereAccess: null,
+      createdBy: name(first.grantedBy), createdDate: first.grantedAt };
+  });
+  const grantHistory = users.flatMap(u => u.grants.flatMap(g => {
+    const role = g.capability;
+    return [{ grantId: g.id, at: g.grantedAt, action: 'GRANTED', priorRole: 'None', newRole: role,
+      reason: g.reason, actor: name(g.grantedBy), source: 'RoleGrant' },
+    ...(g.revokedAt ? [{ grantId: g.id, at: g.revokedAt, action: 'REVOKED', priorRole: role, newRole: 'None',
+      reason: null, actor: name(g.revokedBy), source: 'RoleGrant' }] : [])];
+  })).sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, 4000);
+  return { users: rows.filter(u => u.auditSphereStatus === 'ACTIVE'),
+    disabledOrRevoked: rows.filter(u => u.auditSphereStatus !== 'ACTIVE'), grantHistory,
+    clients: clients.map(c => ({ ...c, parentId: null })), clientGroups: clientGroups.map(c => ({ ...c, parentId: null })),
+    engagements: engagements.map(e => ({ id: e.id, name: e.name, parentId: e.clientId })),
+    operations: [], groups: [], history: [] };
+}
+
+export async function overview(actor: TenantActor) {
+  const { firmId } = actor;
+  const tenant = await tenantWorkspace(actor);
+  const { workspace: resources } = await selectedResourceWorkspace(actor);
+  const { capabilities, setupProgress: p, connection, setupMetadata } = tenant.workspace;
+  const draft = resources.draft;
+  if ((draft?.id ?? null) !== connection.draftId || (draft?.revision ?? null) !== tenant.workspace.draftRevision)
+    throw new UiError(409, 'revision.stale');
+  const counts = await db.clientWorkspace.groupBy({ by: ['state'], where: { firmId }, _count: true });
+  const ready = counts.find(c => c.state === 'READY')?._count ?? 0;
+  const site = capabilities.find(c => c.capability === 'SELECTED_SITE')!;
+  const email = capabilities.find(c => c.capability === 'OUTBOUND_MAIL')!;
+  const verified = site.state === 'VERIFIED' && resources.verification?.state === 'VERIFIED';
+  const sender = process.env.M365_NOTIFICATION_SENDER;
+  const mail = { senderIdentity: sender || 'Not configured', transportState: !email.enabled ? 'DISABLED'
+    : sender && setupMetadata?.mailState === 'CONFIGURED' ? 'CONFIGURED' : 'NOT_CONFIGURED',
+    permissionState: email.state, lastVerification: email.lastVerifiedAt,
+    lastFailure: email.enabled && email.state !== 'VERIFIED' ? email.diagnosticCode : null };
+  const sharePoint = { siteUrl: draft?.siteUrl ?? null, siteId: draft?.siteId ?? null, driveId: draft?.driveId ?? null,
+    rootFolderId: draft?.rootFolderId ?? null, accessProfile: draft?.accessProfile ?? 'Not configured',
+    tenantAuthentication: connection.connectionState ?? 'NOT_CONFIGURED', applicationConsent: connection.consentState ?? 'NOT_VERIFIED',
+    selectedSitePermission: verified ? 'VERIFIED' : resources.verification?.state === 'VERIFIED' ? site.state : resources.verification?.state ?? 'NOT_VERIFIED',
+    libraryAccess: verified && p?.selectedResourcesEvidenceRecorded ? 'VERIFIED' : 'NOT_VERIFIED',
+    workspaceConfiguration: p?.workspaceActivated ? 'ACTIVE' : 'NOT_CONFIGURED',
+    clientTemplate: p?.clientTemplateApproved ? 'APPROVED' : 'PENDING', readyClientWorkspaces: ready,
+    blockedClientWorkspaces: counts.reduce((n, c) => n + c._count, 0) - ready, lastVerification: resources.verification?.observedAt ?? null };
+  const cards = capabilities.map(c => ({ key: c.capability, title: c.displayName, state: c.state, value: c.permission, detail: c.diagnosticCode }));
+  const steps = [
+    ['tenant', 'Tenant connected', p?.connectionPrepared, 'Prepare the configured tenant.'],
+    ['consent', 'Consent verified', p?.consentVerified, 'Connect Microsoft 365 and verify consent.'],
+    ['sharepoint', 'SharePoint access', verified && p?.selectedResourcesEvidenceRecorded, 'Verify the selected site and library.'],
+    ['template', 'Client template', p?.clientTemplateApproved, 'Approve the client workspace template.'],
+    ['workspace', 'Workspace configuration', p?.workspaceActivated, 'Activate the verified workspace.'],
+  ] as const;
+  const progress = steps.map(([key, title, done, action]) => ({ key, title, state: done ? 'DONE' : 'PENDING',
+    detail: done ? title : action, whyBlocked: null, requiredAction: done ? null : action,
+    requiredAuthority: done ? null : 'Administrator', lastVerification: key === 'sharepoint' ? sharePoint.lastVerification : null }));
+  const securityWarnings = capabilities.filter(c => c.enabled && c.state !== 'VERIFIED').map(c => c.displayName + ': ' + c.diagnosticCode);
+  const endpoints: Record<string, string> = { SIGN_IN: 'OpenID Connect', DIRECTORY_READ: '/users', SELECTED_SITE: '/sites',
+    OUTBOUND_MAIL: '/users/{id}/sendMail', TENANT_USER_PROVISIONING: '/users', GUEST_INVITATION: '/invitations', GROUP_MEMBERSHIP: '/groups/{id}/members' };
+  const permissionMatrix = capabilities.map(c => ({ capability: c.capability, displayName: c.displayName, permission: c.permission,
+    graphEndpoint: endpoints[c.capability]!, permissionType: c.capability === 'SIGN_IN' ? 'Delegated' : 'Application',
+    whyRequired: c.displayName, adminConsent: c.capability === 'SIGN_IN' ? 'Tenant policy' : 'Required',
+    requiredEntraRole: c.capability === 'SIGN_IN' ? 'Tenant policy' : 'Privileged Role Administrator', optional: !c.enabled }));
+  return { tenantId: tenant.configuredTenantId, cards, progress, capabilities, sharePoint, mail, securityWarnings, permissionMatrix };
+}
