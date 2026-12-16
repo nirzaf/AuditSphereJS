@@ -301,3 +301,7 @@ Baseline b5c0d96 against a4bbafa. The advanced workspace, schedule submission an
 ## 2026-12-16 · C15 validated package intake
 
 6118ed8 against a4bbafa. All 42 consolidation operations now have candidate handlers (377 HTTP candidates across 970 matrix rows). The worker-backed QAR submission and missing-composition denial passed, including concurrent submission, database rejection and a two-width Chromium panel comparison. Four integration suites, 83 Angular tests, 329 Bun tests and the 108 to 168 migration rehearsal passed. See docs/evidence/C15/handoff.md. Next verify exact composition and independent review authority before allowing internal approval or downstream calculations. C15 remains partial.
+
+## 2026-12-16 · C10 primary statement calculations
+
+Base dfe46b3 versus a4bbafa. The two primary statements and six notes match compiled .NET synthetic output. Five focused Bun tests, 334 total Bun tests and 29 source presentation tests passed. See docs/evidence/C10/handoff.md. No change to the 377 HTTP candidates. The draft presentation still needs supplementary statements, authorized source binding, immutable revisions, artifact composition and review.

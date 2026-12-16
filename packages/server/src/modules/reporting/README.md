@@ -28,3 +28,9 @@ The period record uses a repeatable-read snapshot, the fieldwork period scope an
 Package detail and period labels share the eleven required build checks from FinancialPackageValidationReadiness. Missing supplementary evidence or a missing, duplicate or failed required check keeps the package in REVIEW_REQUIRED. VALIDATED describes only the retained build. It confers no permission to review, approve or release.
 
 The componentPackages facade exposes paged package headers from completed builds to an authorized group workspace. Keep the required checks in package-validation.ts and validated_component_packages aligned. Build validation cannot authorize a composition or release.
+
+## Primary statement calculations
+
+The pure primaryStatements function evaluates a validated layout with separately scoped current and optional comparative balances. Its caller must resolve the published client and framework layout, authorize each package, and provide only the notes and disclosures for that period. Keep canonical and note amounts at six-decimal precision. Apply whole-unit half-even rounding only to displayed primary rows. An absent comparative stays null. Draft disclosures carry no approval authority.
+
+Run bun test packages/server/tests/primary-statements.test.ts for the .NET fixture and refusal cases. The calculator alone cannot produce a complete presentation, authorize pinning or establish artifact integrity.

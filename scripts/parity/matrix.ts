@@ -93,6 +93,7 @@ function suite(path: string, method?: string) {
 }
 // A dated scenario is narrower than a full endpoint contract. Avoid turning presence into a pass.
 function evidence(path: string, method: string) {
+  if (path === '/api/ui/accounting/packages/{id}/presentation') return 'Primary statement and note calculations only, HTTP unverified - docs/evidence/C10/handoff.md';
   if (path === '/api/ui/consolidation/scopes/{scopeId}/components') return 'Partial - docs/evidence/C15/handoff.md';
   if (['consolidation', 'intercompany', 'advanced-consolidation'].includes(suite(path, method) ?? '')) return 'Partial - docs/evidence/C15/handoff.md';
   if (path.startsWith('/api/ui/accounting/remeasurement')) return 'Partial - docs/evidence/C14/handoff.md';

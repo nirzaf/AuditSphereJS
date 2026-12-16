@@ -1,0 +1,843 @@
+{
+  "layout": [
+    {
+      "lineCode": "H_ASSETS",
+      "label": "Assets",
+      "kind": "HEADING",
+      "section": "FINANCIAL_POSITION",
+      "order": 1
+    },
+    {
+      "lineCode": "PPE",
+      "label": "Property and equipment",
+      "kind": "MAPPED_TAXONOMY_BALANCE",
+      "section": "FINANCIAL_POSITION",
+      "order": 2,
+      "taxonomyNodeCode": "PPE"
+    },
+    {
+      "lineCode": "NCA",
+      "label": "Non-current assets",
+      "kind": "SUM_CHILD_LINES",
+      "section": "FINANCIAL_POSITION",
+      "order": 3,
+      "childLineCodes": [
+        "PPE"
+      ],
+      "isSubtotal": true
+    },
+    {
+      "lineCode": "RECV",
+      "label": "Receivables and other receivables",
+      "kind": "MAPPED_TAXONOMY_BALANCE",
+      "section": "FINANCIAL_POSITION",
+      "order": 4,
+      "taxonomyNodeCode": "RECEIVABLES"
+    },
+    {
+      "lineCode": "CASH",
+      "label": "Cash and cash equivalents",
+      "kind": "MAPPED_TAXONOMY_BALANCE",
+      "section": "FINANCIAL_POSITION",
+      "order": 5,
+      "taxonomyNodeCode": "CASH"
+    },
+    {
+      "lineCode": "OTHER",
+      "label": "Other current assets",
+      "kind": "MAPPED_TAXONOMY_BALANCE",
+      "section": "FINANCIAL_POSITION",
+      "order": 6,
+      "taxonomyNodeCode": "OTHER_CA"
+    },
+    {
+      "lineCode": "CA",
+      "label": "Current assets",
+      "kind": "SUM_CHILD_LINES",
+      "section": "FINANCIAL_POSITION",
+      "order": 7,
+      "childLineCodes": [
+        "RECV",
+        "CASH",
+        "OTHER"
+      ],
+      "isSubtotal": true
+    },
+    {
+      "lineCode": "TA",
+      "label": "Total assets",
+      "kind": "SUM_CHILD_LINES",
+      "section": "FINANCIAL_POSITION",
+      "order": 8,
+      "childLineCodes": [
+        "NCA",
+        "CA"
+      ],
+      "isSubtotal": true
+    },
+    {
+      "lineCode": "H_EQL",
+      "label": "Equity and liabilities",
+      "kind": "HEADING",
+      "section": "FINANCIAL_POSITION",
+      "order": 9
+    },
+    {
+      "lineCode": "H_EQ",
+      "label": "Equity",
+      "kind": "HEADING",
+      "section": "FINANCIAL_POSITION",
+      "order": 10
+    },
+    {
+      "lineCode": "SHARE",
+      "label": "Share capital",
+      "kind": "MAPPED_TAXONOMY_BALANCE",
+      "section": "FINANCIAL_POSITION",
+      "order": 11,
+      "displaySign": "INVERTED",
+      "taxonomyNodeCode": "SHARE_CAPITAL"
+    },
+    {
+      "lineCode": "REBF",
+      "label": "Retained earnings brought forward",
+      "kind": "MAPPED_TAXONOMY_BALANCE",
+      "section": "FINANCIAL_POSITION",
+      "order": 12,
+      "displaySign": "INVERTED",
+      "taxonomyNodeCode": "RETAINED_EARNINGS"
+    },
+    {
+      "lineCode": "PROFIT_FP",
+      "label": "Profit for the year",
+      "kind": "TOTAL_REFERENCED_LINES",
+      "section": "FINANCIAL_POSITION",
+      "order": 13,
+      "displaySign": "INVERTED",
+      "referencedLineCodes": [
+        "REV",
+        "GA",
+        "DEP"
+      ],
+      "operations": [
+        "ADD",
+        "ADD",
+        "ADD"
+      ]
+    },
+    {
+      "lineCode": "TEQ",
+      "label": "Total equity",
+      "kind": "SUM_CHILD_LINES",
+      "section": "FINANCIAL_POSITION",
+      "order": 14,
+      "displaySign": "INVERTED",
+      "childLineCodes": [
+        "SHARE",
+        "REBF",
+        "PROFIT_FP"
+      ],
+      "isSubtotal": true
+    },
+    {
+      "lineCode": "H_LIAB",
+      "label": "Liabilities",
+      "kind": "HEADING",
+      "section": "FINANCIAL_POSITION",
+      "order": 15
+    },
+    {
+      "lineCode": "LTL",
+      "label": "Long-term loan",
+      "kind": "MAPPED_TAXONOMY_BALANCE",
+      "section": "FINANCIAL_POSITION",
+      "order": 16,
+      "displaySign": "INVERTED",
+      "taxonomyNodeCode": "LONG_TERM_LOAN"
+    },
+    {
+      "lineCode": "PAY",
+      "label": "Trade and other payables",
+      "kind": "MAPPED_TAXONOMY_BALANCE",
+      "section": "FINANCIAL_POSITION",
+      "order": 17,
+      "displaySign": "INVERTED",
+      "taxonomyNodeCode": "PAYABLES"
+    },
+    {
+      "lineCode": "TLIAB",
+      "label": "Total liabilities",
+      "kind": "SUM_CHILD_LINES",
+      "section": "FINANCIAL_POSITION",
+      "order": 18,
+      "displaySign": "INVERTED",
+      "childLineCodes": [
+        "LTL",
+        "PAY"
+      ],
+      "isSubtotal": true
+    },
+    {
+      "lineCode": "TLE",
+      "label": "Total equity and liabilities",
+      "kind": "SUM_CHILD_LINES",
+      "section": "FINANCIAL_POSITION",
+      "order": 19,
+      "displaySign": "INVERTED",
+      "childLineCodes": [
+        "TEQ",
+        "TLIAB"
+      ],
+      "isSubtotal": true
+    },
+    {
+      "lineCode": "H_REV",
+      "label": "Revenue",
+      "kind": "HEADING",
+      "section": "PROFIT_OR_LOSS",
+      "order": 1
+    },
+    {
+      "lineCode": "REV",
+      "label": "Revenue",
+      "kind": "MAPPED_TAXONOMY_BALANCE",
+      "section": "PROFIT_OR_LOSS",
+      "order": 2,
+      "displaySign": "INVERTED",
+      "taxonomyNodeCode": "REVENUE"
+    },
+    {
+      "lineCode": "H_EXP",
+      "label": "Expenses",
+      "kind": "HEADING",
+      "section": "PROFIT_OR_LOSS",
+      "order": 3
+    },
+    {
+      "lineCode": "GA",
+      "label": "General and administrative expenses",
+      "kind": "MAPPED_TAXONOMY_BALANCE",
+      "section": "PROFIT_OR_LOSS",
+      "order": 4,
+      "taxonomyNodeCode": "GENERAL_ADMIN"
+    },
+    {
+      "lineCode": "DEP",
+      "label": "Depreciation",
+      "kind": "MAPPED_TAXONOMY_BALANCE",
+      "section": "PROFIT_OR_LOSS",
+      "order": 5,
+      "taxonomyNodeCode": "DEPRECIATION"
+    },
+    {
+      "lineCode": "TEXP",
+      "label": "Total expenses",
+      "kind": "SUM_CHILD_LINES",
+      "section": "PROFIT_OR_LOSS",
+      "order": 6,
+      "childLineCodes": [
+        "GA",
+        "DEP"
+      ],
+      "isSubtotal": true
+    },
+    {
+      "lineCode": "PROFIT_PL",
+      "label": "Profit for the year",
+      "kind": "TOTAL_REFERENCED_LINES",
+      "section": "PROFIT_OR_LOSS",
+      "order": 7,
+      "displaySign": "INVERTED",
+      "referencedLineCodes": [
+        "REV",
+        "GA",
+        "DEP"
+      ],
+      "operations": [
+        "ADD",
+        "ADD",
+        "ADD"
+      ]
+    }
+  ],
+  "current": [
+    {
+      "destinationCode": "PPE",
+      "statementSection": "ASSETS",
+      "amount": "70406"
+    },
+    {
+      "destinationCode": "RECEIVABLES",
+      "statementSection": "ASSETS",
+      "amount": "2651857"
+    },
+    {
+      "destinationCode": "CASH",
+      "statementSection": "ASSETS",
+      "amount": "1090993"
+    },
+    {
+      "destinationCode": "OTHER_CA",
+      "statementSection": "ASSETS",
+      "amount": "2359565"
+    },
+    {
+      "destinationCode": "SHARE_CAPITAL",
+      "statementSection": "EQUITY",
+      "amount": "-500000"
+    },
+    {
+      "destinationCode": "RETAINED_EARNINGS",
+      "statementSection": "EQUITY",
+      "amount": "-479299"
+    },
+    {
+      "destinationCode": "LONG_TERM_LOAN",
+      "statementSection": "LIABILITIES",
+      "amount": "-349594"
+    },
+    {
+      "destinationCode": "PAYABLES",
+      "statementSection": "LIABILITIES",
+      "amount": "-1025756"
+    },
+    {
+      "destinationCode": "OCI",
+      "statementSection": "OCI",
+      "amount": "0"
+    },
+    {
+      "destinationCode": "REVENUE",
+      "statementSection": "INCOME",
+      "amount": "-11986252"
+    },
+    {
+      "destinationCode": "GENERAL_ADMIN",
+      "statementSection": "EXPENSE",
+      "amount": "8154593"
+    },
+    {
+      "destinationCode": "DEPRECIATION",
+      "statementSection": "EXPENSE",
+      "amount": "13487"
+    }
+  ],
+  "prior": [
+    {
+      "destinationCode": "PPE",
+      "statementSection": "ASSETS",
+      "amount": "34101"
+    },
+    {
+      "destinationCode": "RECEIVABLES",
+      "statementSection": "ASSETS",
+      "amount": "2258345"
+    },
+    {
+      "destinationCode": "CASH",
+      "statementSection": "ASSETS",
+      "amount": "58372"
+    },
+    {
+      "destinationCode": "OTHER_CA",
+      "statementSection": "ASSETS",
+      "amount": "845533"
+    },
+    {
+      "destinationCode": "SHARE_CAPITAL",
+      "statementSection": "EQUITY",
+      "amount": "-500000"
+    },
+    {
+      "destinationCode": "RETAINED_EARNINGS",
+      "statementSection": "EQUITY",
+      "amount": "508247"
+    },
+    {
+      "destinationCode": "LONG_TERM_LOAN",
+      "statementSection": "LIABILITIES",
+      "amount": "0"
+    },
+    {
+      "destinationCode": "PAYABLES",
+      "statementSection": "LIABILITIES",
+      "amount": "-509273"
+    },
+    {
+      "destinationCode": "OCI",
+      "statementSection": "OCI",
+      "amount": "0"
+    },
+    {
+      "destinationCode": "REVENUE",
+      "statementSection": "INCOME",
+      "amount": "-6442992"
+    },
+    {
+      "destinationCode": "GENERAL_ADMIN",
+      "statementSection": "EXPENSE",
+      "amount": "3700000"
+    },
+    {
+      "destinationCode": "DEPRECIATION",
+      "statementSection": "EXPENSE",
+      "amount": "47667"
+    }
+  ],
+  "notes": [
+    {
+      "noteCode": "5",
+      "faceDestinationCode": "PPE",
+      "amount": "70406",
+      "packageId": null,
+      "currency": "QAR",
+      "evidenceReference": "synthetic-note-source"
+    },
+    {
+      "noteCode": "6",
+      "faceDestinationCode": "RECEIVABLES",
+      "amount": "2651857",
+      "packageId": null,
+      "currency": "QAR",
+      "evidenceReference": "synthetic-note-source"
+    },
+    {
+      "noteCode": "7",
+      "faceDestinationCode": "CASH",
+      "amount": "1090993",
+      "packageId": null,
+      "currency": "QAR",
+      "evidenceReference": "synthetic-note-source"
+    },
+    {
+      "noteCode": "9",
+      "faceDestinationCode": "PAYABLES",
+      "amount": "1025756",
+      "packageId": null,
+      "currency": "QAR",
+      "evidenceReference": "synthetic-note-source"
+    },
+    {
+      "noteCode": "10",
+      "faceDestinationCode": "GENERAL_ADMIN",
+      "amount": "8154593",
+      "packageId": null,
+      "currency": "QAR",
+      "evidenceReference": "synthetic-note-source"
+    },
+    {
+      "noteCode": "11",
+      "faceDestinationCode": "DEPRECIATION",
+      "amount": "13487",
+      "packageId": null,
+      "currency": "QAR",
+      "evidenceReference": "synthetic-note-source"
+    }
+  ],
+  "statements": [
+    {
+      "code": "FINANCIAL_POSITION",
+      "title": "Statement of financial position",
+      "rows": [
+        {
+          "kind": "HEADING",
+          "code": "H_ASSETS",
+          "label": "Assets",
+          "depth": 0,
+          "noteReference": null,
+          "current": null,
+          "prior": null
+        },
+        {
+          "kind": "LINE",
+          "code": "PPE",
+          "label": "Property and equipment",
+          "depth": 2,
+          "noteReference": "1",
+          "current": "70406",
+          "prior": "34101"
+        },
+        {
+          "kind": "SUBTOTAL",
+          "code": "NCA",
+          "label": "Non-current assets",
+          "depth": 1,
+          "noteReference": null,
+          "current": "70406",
+          "prior": "34101"
+        },
+        {
+          "kind": "LINE",
+          "code": "RECV",
+          "label": "Receivables and other receivables",
+          "depth": 2,
+          "noteReference": "2",
+          "current": "2651857",
+          "prior": "2258345"
+        },
+        {
+          "kind": "LINE",
+          "code": "CASH",
+          "label": "Cash and cash equivalents",
+          "depth": 2,
+          "noteReference": "3",
+          "current": "1090993",
+          "prior": "58372"
+        },
+        {
+          "kind": "LINE",
+          "code": "OTHER",
+          "label": "Other current assets",
+          "depth": 2,
+          "noteReference": null,
+          "current": "2359565",
+          "prior": "845533"
+        },
+        {
+          "kind": "SUBTOTAL",
+          "code": "CA",
+          "label": "Current assets",
+          "depth": 1,
+          "noteReference": null,
+          "current": "6102415",
+          "prior": "3162250"
+        },
+        {
+          "kind": "SUBTOTAL",
+          "code": "TA",
+          "label": "Total assets",
+          "depth": 0,
+          "noteReference": null,
+          "current": "6172821",
+          "prior": "3196351"
+        },
+        {
+          "kind": "HEADING",
+          "code": "H_EQL",
+          "label": "Equity and liabilities",
+          "depth": 0,
+          "noteReference": null,
+          "current": null,
+          "prior": null
+        },
+        {
+          "kind": "HEADING",
+          "code": "H_EQ",
+          "label": "Equity",
+          "depth": 0,
+          "noteReference": null,
+          "current": null,
+          "prior": null
+        },
+        {
+          "kind": "LINE",
+          "code": "SHARE",
+          "label": "Share capital",
+          "depth": 2,
+          "noteReference": null,
+          "current": "500000",
+          "prior": "500000"
+        },
+        {
+          "kind": "LINE",
+          "code": "REBF",
+          "label": "Retained earnings brought forward",
+          "depth": 2,
+          "noteReference": null,
+          "current": "479299",
+          "prior": "-508247"
+        },
+        {
+          "kind": "TOTAL",
+          "code": "PROFIT_FP",
+          "label": "Profit for the year",
+          "depth": 2,
+          "noteReference": null,
+          "current": "3818172",
+          "prior": "2695325"
+        },
+        {
+          "kind": "SUBTOTAL",
+          "code": "TEQ",
+          "label": "Total equity",
+          "depth": 1,
+          "noteReference": null,
+          "current": "4797471",
+          "prior": "2687078"
+        },
+        {
+          "kind": "HEADING",
+          "code": "H_LIAB",
+          "label": "Liabilities",
+          "depth": 0,
+          "noteReference": null,
+          "current": null,
+          "prior": null
+        },
+        {
+          "kind": "LINE",
+          "code": "LTL",
+          "label": "Long-term loan",
+          "depth": 2,
+          "noteReference": null,
+          "current": "349594",
+          "prior": "0"
+        },
+        {
+          "kind": "LINE",
+          "code": "PAY",
+          "label": "Trade and other payables",
+          "depth": 2,
+          "noteReference": "4",
+          "current": "1025756",
+          "prior": "509273"
+        },
+        {
+          "kind": "SUBTOTAL",
+          "code": "TLIAB",
+          "label": "Total liabilities",
+          "depth": 1,
+          "noteReference": null,
+          "current": "1375350",
+          "prior": "509273"
+        },
+        {
+          "kind": "SUBTOTAL",
+          "code": "TLE",
+          "label": "Total equity and liabilities",
+          "depth": 0,
+          "noteReference": null,
+          "current": "6172821",
+          "prior": "3196351"
+        }
+      ]
+    },
+    {
+      "code": "PROFIT_OR_LOSS",
+      "title": "Statement of profit or loss and other comprehensive income",
+      "rows": [
+        {
+          "kind": "HEADING",
+          "code": "H_REV",
+          "label": "Revenue",
+          "depth": 0,
+          "noteReference": null,
+          "current": null,
+          "prior": null
+        },
+        {
+          "kind": "LINE",
+          "code": "REV",
+          "label": "Revenue",
+          "depth": 0,
+          "noteReference": null,
+          "current": "11986252",
+          "prior": "6442992"
+        },
+        {
+          "kind": "HEADING",
+          "code": "H_EXP",
+          "label": "Expenses",
+          "depth": 0,
+          "noteReference": null,
+          "current": null,
+          "prior": null
+        },
+        {
+          "kind": "LINE",
+          "code": "GA",
+          "label": "General and administrative expenses",
+          "depth": 1,
+          "noteReference": "5",
+          "current": "8154593",
+          "prior": "3700000"
+        },
+        {
+          "kind": "LINE",
+          "code": "DEP",
+          "label": "Depreciation",
+          "depth": 1,
+          "noteReference": "6",
+          "current": "13487",
+          "prior": "47667"
+        },
+        {
+          "kind": "SUBTOTAL",
+          "code": "TEXP",
+          "label": "Total expenses",
+          "depth": 0,
+          "noteReference": null,
+          "current": "8168080",
+          "prior": "3747667"
+        },
+        {
+          "kind": "TOTAL",
+          "code": "PROFIT_PL",
+          "label": "Profit for the year",
+          "depth": 0,
+          "noteReference": null,
+          "current": "3818172",
+          "prior": "2695325"
+        }
+      ]
+    }
+  ],
+  "presentedNotes": [
+    {
+      "number": 1,
+      "code": "5",
+      "current": {
+        "state": "NOT_SUPPLIED",
+        "text": null,
+        "rationale": null
+      },
+      "comparative": {
+        "state": "NOT_SUPPLIED",
+        "text": null,
+        "rationale": null
+      },
+      "amounts": [
+        {
+          "faceDestinationCode": "PPE",
+          "label": "Property and equipment",
+          "statementSection": "FINANCIAL_POSITION",
+          "currency": "QAR",
+          "current": "70406",
+          "comparative": null,
+          "currentEvidenceReference": "synthetic-note-source",
+          "comparativeEvidenceReference": ""
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "code": "6",
+      "current": {
+        "state": "NOT_SUPPLIED",
+        "text": null,
+        "rationale": null
+      },
+      "comparative": {
+        "state": "NOT_SUPPLIED",
+        "text": null,
+        "rationale": null
+      },
+      "amounts": [
+        {
+          "faceDestinationCode": "RECEIVABLES",
+          "label": "Receivables and other receivables",
+          "statementSection": "FINANCIAL_POSITION",
+          "currency": "QAR",
+          "current": "2651857",
+          "comparative": null,
+          "currentEvidenceReference": "synthetic-note-source",
+          "comparativeEvidenceReference": ""
+        }
+      ]
+    },
+    {
+      "number": 3,
+      "code": "7",
+      "current": {
+        "state": "NOT_SUPPLIED",
+        "text": null,
+        "rationale": null
+      },
+      "comparative": {
+        "state": "NOT_SUPPLIED",
+        "text": null,
+        "rationale": null
+      },
+      "amounts": [
+        {
+          "faceDestinationCode": "CASH",
+          "label": "Cash and cash equivalents",
+          "statementSection": "FINANCIAL_POSITION",
+          "currency": "QAR",
+          "current": "1090993",
+          "comparative": null,
+          "currentEvidenceReference": "synthetic-note-source",
+          "comparativeEvidenceReference": ""
+        }
+      ]
+    },
+    {
+      "number": 4,
+      "code": "9",
+      "current": {
+        "state": "NOT_SUPPLIED",
+        "text": null,
+        "rationale": null
+      },
+      "comparative": {
+        "state": "NOT_SUPPLIED",
+        "text": null,
+        "rationale": null
+      },
+      "amounts": [
+        {
+          "faceDestinationCode": "PAYABLES",
+          "label": "Trade and other payables",
+          "statementSection": "FINANCIAL_POSITION",
+          "currency": "QAR",
+          "current": "1025756",
+          "comparative": null,
+          "currentEvidenceReference": "synthetic-note-source",
+          "comparativeEvidenceReference": ""
+        }
+      ]
+    },
+    {
+      "number": 5,
+      "code": "10",
+      "current": {
+        "state": "NOT_SUPPLIED",
+        "text": null,
+        "rationale": null
+      },
+      "comparative": {
+        "state": "NOT_SUPPLIED",
+        "text": null,
+        "rationale": null
+      },
+      "amounts": [
+        {
+          "faceDestinationCode": "GENERAL_ADMIN",
+          "label": "General and administrative expenses",
+          "statementSection": "PROFIT_OR_LOSS",
+          "currency": "QAR",
+          "current": "8154593",
+          "comparative": null,
+          "currentEvidenceReference": "synthetic-note-source",
+          "comparativeEvidenceReference": ""
+        }
+      ]
+    },
+    {
+      "number": 6,
+      "code": "11",
+      "current": {
+        "state": "NOT_SUPPLIED",
+        "text": null,
+        "rationale": null
+      },
+      "comparative": {
+        "state": "NOT_SUPPLIED",
+        "text": null,
+        "rationale": null
+      },
+      "amounts": [
+        {
+          "faceDestinationCode": "DEPRECIATION",
+          "label": "Depreciation",
+          "statementSection": "PROFIT_OR_LOSS",
+          "currency": "QAR",
+          "current": "13487",
+          "comparative": null,
+          "currentEvidenceReference": "synthetic-note-source",
+          "comparativeEvidenceReference": ""
+        }
+      ]
+    }
+  ]
+}
