@@ -1,4 +1,4 @@
-import { packPage, packDetail, submitPack, decidePack } from './external-packs.js';
+import { pinPack, approvePin, packPage, packDetail, submitPack, decidePack } from './external-packs.js';
 import { scopeWorkspace, ownershipWorkspace, addOwnership, matchOptions, scopeHistory } from './consolidation-workspace.js';
 import { scopeOptions, createScope } from './consolidation-scopes.js';
 import { consolidationOverview, createConsolidationGroup, groupMembers, addGroupMember } from './consolidation-groups.js';
@@ -97,6 +97,19 @@ export class PeriodIntakeController {
     const result = await operation();
     await staffStillSignedIn(request, request.staffActor);
     return result;
+  }
+
+  @Post('consolidation/scopes/:scopeId/external-components')
+  @HttpCode(200)
+  pinPack(@Req() request: Request, @Param('scopeId') id: string,
+    @Body() input: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => pinPack(request.staffActor, guid(id), input));
+  }
+
+  @Post('consolidation/components/:id/approve')
+  @HttpCode(200)
+  approvePin(@Req() request: Request, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => approvePin(request.staffActor, guid(id)));
   }
 
   @Get('consolidation/scopes/:scopeId/external-packs')

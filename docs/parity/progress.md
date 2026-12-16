@@ -466,3 +466,7 @@ From main 63f7cb6 the matrix covers 347 HTTP candidates. The staged checkout pas
 ## 2026-12-16 · C15 retained pack review
 
 From e455885 against a4bbafa, six external pack operations bring C15 to 18/42 partial candidates. See docs/evidence/C15/handoff.md for D-P37, migration 161, reference test, 205-line race and browser evidence. Local verify:affected, lint, contracts and audit passed. Pinning, migration of legacy digests, hosted verification and parity remain open.
+
+## 2026-12-16 · C15 external component submission and approval
+
+From 6cacdb6 against a4bbafa, C15 has 20/42 partial operation candidates and the matrix has 355 HTTP candidates across 970 entries. See docs/evidence/C15/handoff.md for migration 162, independent approval, stale perimeter and visual checks. Local verify:affected, lint, contracts and audit passed. Internal package validation, operational acceptance and full parity remain open.

@@ -324,6 +324,8 @@ model Engagement {
 }
 
 model User {
+  componentPins ComponentPin[]
+  pinApprovals PinApproval[]
   externalPacks ExternalPack[]
   externalPackDecisions ExternalPackDecision[]
   ownershipInterests ConsolidationOwnership[]
@@ -5184,6 +5186,7 @@ model ExternalPack {
   successor ExternalPack? @relation("PackChain")
   submitter User @relation(fields: [submittedByUserId], references: [id])
   decisions ExternalPackDecision[]
+  pin ComponentPin?
   @@unique([scopeId, clientId, version])
   @@index([scopeId, submittedAt(sort: Desc), id(sort: Desc)])
 }
@@ -5198,4 +5201,26 @@ model ExternalPackDecision {
   pack ExternalPack @relation(fields: [packId], references: [id], onUpdate: NoAction)
   actor User @relation(fields: [actorId], references: [id])
   @@unique([packId, action])
+}
+
+model ComponentPin {
+  id String @id @default(uuid()) @db.Uuid
+  packId String @unique @db.Uuid
+  scopeId String @db.Uuid
+  clientId String @db.Uuid
+  packageHash String @db.Char(64)
+  submittedByUserId String @db.Uuid
+  submittedAt DateTime @default(now()) @db.Timestamptz(3)
+  pack ExternalPack @relation(fields: [packId], references: [id], onUpdate: NoAction)
+  submitter User @relation(fields: [submittedByUserId], references: [id])
+  approval PinApproval?
+  @@unique([scopeId, clientId])
+}
+
+model PinApproval {
+  componentId String @id @db.Uuid
+  actorId String @db.Uuid
+  approvedAt DateTime @default(now()) @db.Timestamptz(3)
+  component ComponentPin @relation(fields: [componentId], references: [id], onUpdate: NoAction)
+  actor User @relation(fields: [actorId], references: [id])
 }

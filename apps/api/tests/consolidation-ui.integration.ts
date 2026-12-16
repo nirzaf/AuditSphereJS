@@ -315,20 +315,68 @@ test('consolidation grants isolate effective membership history and serialize co
     assert.equal((await maker.ok(item)).pack.status, 'RETURNED');
     assert.equal((await maker.ok('')).groups[0].scopes[0].approvedExternalPackCount, 1);
     assert.equal(await db.securityEvent.count({ where: { action: 'consolidation.pack.approve' } }), 1);
+    const pinPath = base + '/external-components';
+    const pinBody = { ...review, externalComponentPackId: approvedPack.id, ownershipPercent: '100.000000', controlMethod: 'CONTROLLED' };
+    assert.equal(approvedPack.canPin, true);
+    assert.equal((await foreign.request(pinPath, pinBody)).status, 403);
+    assert.equal((await maker.request(pinPath, pinBody, false)).status, 403);
+    assert.equal((await maker.request(pinPath, { ...pinBody, expectedGroupRevision: 4 })).status, 409);
+    for (const patch of [{ reviewed: false }, { ownershipPercent: '99.999999' }, { ownershipPercent: 100 },
+      { controlMethod: 'EQUITY' }, { externalComponentPackId: first }])
+      assert.equal((await maker.request(pinPath, { ...pinBody, ...patch })).status, 400);
+    const pins = await Promise.all([maker.request(pinPath, pinBody), maker.request(pinPath, pinBody)]);
+    assert.deepEqual(pins.map(r => r.status).sort(), [200, 409]);
+    const componentId = (await pins.find(r => r.ok)!.json()).value;
+    assert.equal((await maker.ok(latest)).pack.canPin, false);
+    const pending = await peer.ok(base + '?componentsPage=2&selectedComponentId=' + componentId);
+    assert.equal(pending.components.length, 0);
+    assert.equal(pending.resolvedComponent.canApprove, true);
+    assert.equal(pending.componentReadiness.value.find((c: { clientId: string }) => c.clientId === clientId).currencyCompatible, false);
+    assert.equal(pending.resolvedComponent.packageHash, approvedPack.packDigest);
+    assert.equal(pending.resolvedComponent.currentnessBlockerCode, 'COMPONENT_APPROVAL_REQUIRED');
+    assert.equal((await maker.ok(base)).components[0].canApprove, false);
+    const approvePath = '/components/' + componentId + '/approve';
+    assert.equal((await foreign.request(approvePath, {})).status, 403);
+    assert.equal((await maker.request(approvePath, {})).status, 400);
+    await assert.rejects(db.pinApproval.create({ data: { componentId, actorId: maker.id } }), /independent review/);
+    const reviews = await Promise.all([peer.request(approvePath, {}), peer.request(approvePath, {})]);
+    assert.deepEqual(reviews.map(r => r.status).sort(), [200, 400]);
+    const reviewed = await maker.ok(base);
+    assert.equal(reviewed.components[0].currentnessState, 'CURRENT');
+    assert.equal(reviewed.components[0].approvedByUserId, peer.id);
+    assert.equal(reviewed.componentReadiness.value.find((c: { clientId: string }) => c.clientId === clientId).componentState, 'APPROVED');
+    assert.equal((await maker.ok(picker + '?selectedSellerClientId=' + clientId)).resolvedSeller.hasApprovedComponent, true);
+    assert.equal((await maker.ok('')).groups[0].scopes[0].approvedComponentCount, 1);
+    await assert.rejects(db.componentPin.delete({ where: { id: componentId } }));
+    await assert.rejects(db.pinApproval.delete({ where: { componentId } }));
+    for (const action of ['consolidation.component.pinned', 'consolidation.component.approved'])
+      assert.equal(await db.securityEvent.count({ where: { action } }), 1);
     if (process.env['RUN_GROUP_BROWSER'] === '1') {
+      const secondAudit = await db.engagement.create({ data: { firmId, clientId: secondClient.id, name: 'Subsidiary audit',
+        serviceRoute: 'AUDIT', periodStart: new Date('2026-01-01'), periodEnd: new Date('2026-06-30') } });
+      const secondPack = (await maker.ok(packs, { ...pack, clientId: secondClient.id, engagementId: secondAudit.id })).value;
+      await peer.ok(packs + '/' + secondPack + '/reconcile', reconcile);
+      await peer.ok(packs + '/' + secondPack + '/approve', review);
       // The browser shares the loopback rate budget with the API scenarios.
       await delay(RATE_LIMIT_WINDOW_MS);
       await member('APPROVER', firmId, false, fixtureUser);
+      await db.consolidationGrant.create({ data: { firmId, groupId, userId: fixtureUser, role: 'MANAGE', grantedByUserId: maker.id } });
       await db.client.create({ data: { firmId, name: 'New member' } });
       await new Promise<void>((done, reject) => {
         const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts',
           '--grep', 'Compare consolidation membership', '--output', 'dist/parity-groups'], {
-          env: { ...process.env, INTAKE_FIXTURE_ORIGIN: origin, INTAKE_FIXTURE_ID: groupId }, stdio: 'inherit',
+          env: { ...process.env, INTAKE_FIXTURE_ORIGIN: origin, INTAKE_FIXTURE_ID: groupId, PIN_SCOPE: version }, stdio: 'inherit',
         });
         child.once('error', reject);
         child.once('exit', code => code === 0 ? done() : reject(new Error('Group browser verification failed')));
       });
     }
+    const additional = await db.client.create({ data: { firmId, name: 'Later member' } });
+    await maker.ok(path, { ...input, clientId: additional.id });
+    const outdated = (await peer.ok(base + '?selectedComponentId=' + componentId)).resolvedComponent;
+    assert.equal(outdated.currentnessState, 'STALE');
+    assert.equal(outdated.currentnessBlockerCode, 'PERIMETER_STALE');
+    assert.equal((await peer.request(approvePath, {})).status, 409);
   } finally {
     await app?.close();
     await disconnect?.();

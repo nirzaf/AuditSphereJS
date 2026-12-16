@@ -1357,7 +1357,7 @@ if (process.env['RUN_GROUP_BROWSER'] === '1') test('Compare consolidation member
     for (const page of [target, reference]) {
       await page.goto(url);
       await page.reload();
-      await page.getByRole('button', { name: 'Manage legal-entity perimeter' }).click();
+      await page.locator('#perimeter h3').filter({ hasText: 'TEST-GROUP' }).locator('xpath=following-sibling::p[1]').getByRole('button', { name: 'Manage legal-entity perimeter' }).click();
       const panel = page.getByRole('region', { name: heading });
       await expect(panel).toContainText('Group revision 2');
       await expect(panel.getByRole('table')).toContainText('Synthetic ownership file');
@@ -1444,6 +1444,27 @@ if (process.env['RUN_GROUP_BROWSER'] === '1') test('Compare consolidation member
       await page.mouse.move(0, 0);
     }
     await compare('Selected retained pack', 'packs');
+    const pinnedUrl = url + '/scopes/' + process.env['PIN_SCOPE'];
+    await target.goto(pinnedUrl);
+    await target.getByRole('button', { name: openPacks }).click();
+    await workbench.getByRole('row').filter({ hasText: 'Subsidiary 50%_A' }).getByRole('button', { name: 'View retained lines and review' }).click();
+    const submitPin = workbench.getByRole('button', { name: 'Submit external component' });
+    await workbench.locator('[name=pinControl]').selectOption('CONTROLLED');
+    await workbench.locator('[name=pinOwnership]').fill('99.999999');
+    await workbench.locator('[name=pinReviewed]').check();
+    await expect(submitPin).toBeDisabled();
+    await workbench.locator('[name=pinOwnership]').fill('100');
+    await expect(workbench.locator('[name=pinReviewed]')).not.toBeChecked();
+    await workbench.locator('[name=pinReviewed]').check();
+    await submitPin.click();
+    await expect(target.locator('#components table')).toContainText('Subsidiary 50%_A');
+    for (const page of [reference, target]) {
+      await page.goto(pinnedUrl);
+      await expect(page.locator('#components table')).toContainText('Restricted client');
+      await expect(page.locator('#components table')).toContainText('Subsidiary 50%_A');
+      await page.mouse.move(0, 0);
+    }
+    await compare('Components & Intake', 'pins');
     expect(errors).toEqual(['409']);
   } finally { await context.close(); }
 });

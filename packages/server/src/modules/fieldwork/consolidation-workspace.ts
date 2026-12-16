@@ -55,9 +55,9 @@ async function load(tx: Tx, a: Actor, role: string, scopeId: string) {
   return { scope, access, window, basis };
 }
 export type Context = Awaited<ReturnType<typeof load>>;
-export function scoped<T>(a: Actor, id: string, write: boolean, action: (tx: Tx, ctx: Context) => Promise<T>) {
+export function scoped<T>(a: Actor, id: string | ((tx: Tx) => Promise<string>), write: boolean, action: (tx: Tx, ctx: Context) => Promise<T>) {
   return guarded(a, write, async (tx, role) => {
-    const ctx = await load(tx, a, role, id);
+    const ctx = await load(tx, a, role, typeof id === 'string' ? id : await id(tx));
     const result = await action(tx, ctx);
     const current = await groupAccess(tx, a, role, ctx.scope.groupId);
     if (current.manage !== ctx.access.manage || current.prepare !== ctx.access.prepare) throw denied();
@@ -65,7 +65,7 @@ export function scoped<T>(a: Actor, id: string, write: boolean, action: (tx: Tx,
   });
 }
 
-// Draft scopes have no component, journal, match, deliverable or run records yet.
+// Draft scopes have no journal, match, deliverable or run records yet.
 // FinancialPackage is an immutable draft and does not prove PACKAGE_VALIDATED.
 const empty = (page: number, pageSize = 100) => ({ items: [], totalCount: 0, page, pageSize });
 const available = <T>(value: T) => ({ available: true, value, errorCode: null, message: null });
@@ -79,6 +79,29 @@ export const scopeWorkspace = (a: Actor, id: string, query: unknown) => scoped(a
   const totalCount = await tx.client.count({ where });
   const clients = await tx.client.findMany({ where, orderBy: { id: 'asc' }, skip: offset(q.readinessPage, 100),
     take: 100, select: { id: true, name: true } });
+  const include = { approval: true, pack: { select: { reportingCurrency: true, periodBasis: true, taxonomyVersion: true,
+    mappingVersion: true, engagement: { select: { client: { select: { name: true } } } } } } } as const;
+  const pins = await tx.componentPin.findMany({ where: { scopeId: id }, include, orderBy: { clientId: 'asc' },
+    skip: offset(q.componentsPage, 100), take: 100 });
+  const selected = q.selectedComponentId && await tx.componentPin.findFirst({ where: { scopeId: id, id: q.selectedComponentId }, include });
+  const required = await tx.componentPin.findMany({ where: { scopeId: id, clientId: { in: clients.map(c => c.id) } }, include });
+  const byClient = new Map(required.map(pin => [pin.clientId, pin]));
+  const stale = s.groupRevision !== basis.currentGroupRevision;
+  const component = (pin: typeof pins[number]) => {
+    const { pack, approval } = pin;
+    const approvalBlocker = stale ? 'The group perimeter changed; create a new scope version.'
+      : approval ? 'Only a submitted component can be approved.'
+      : !access.manage ? 'Current consolidation reviewer authorization is required.'
+      : pin.submittedByUserId === a.userId ? 'The component preparer cannot approve the same submission.' : null;
+    return { id: pin.id, clientId: pin.clientId, clientLegalName: pack.engagement.client.name, sourceType: 'EXTERNAL_PACK',
+      packageId: null, externalComponentPackId: pin.packId, packageHash: pin.packageHash, periodBasis: pack.periodBasis,
+      taxonomyVersion: pack.taxonomyVersion, mappingVersion: pack.mappingVersion, currency: pack.reportingCurrency,
+      ownershipPercent: '100.000000', controlMethod: 'CONTROLLED', status: approval ? 'APPROVED' : 'SUBMITTED',
+      submittedByUserId: pin.submittedByUserId, submittedAt: pin.submittedAt, approvedByUserId: approval?.actorId ?? null,
+      approvedAt: approval?.approvedAt ?? null, canApprove: !approvalBlocker, approvalBlocker,
+      currentnessState: stale ? 'STALE' : approval ? 'CURRENT' : 'UNAVAILABLE',
+      currentnessBlockerCode: stale ? 'PERIMETER_STALE' : approval ? null : 'COMPONENT_APPROVAL_REQUIRED' };
+  };
   const scopeApprovalBlocker = !access.manage ? 'Current consolidation reviewer authorization is required.'
     : s.createdByUserId === a.userId ? 'Only a separate reviewer can approve a consolidation perimeter.'
     : s.groupRevision !== basis.currentGroupRevision ? 'The group perimeter changed; create a new scope version.'
@@ -89,14 +112,19 @@ export const scopeWorkspace = (a: Actor, id: string, query: unknown) => scoped(a
       groupRevision: s.groupRevision, periodId: s.periodId, reportingCurrency: s.reportingCurrency, method: s.method,
       status: 'DRAFT', openingBasis: s.openingBasis, isAdvanced: false, supersedesScopeVersionId: null, supersedesComponentId: null },
     canPrepare: access.prepare, canReview: access.manage, canApproveScope: false, scopeApprovalBlocker,
-    canIssueDeliverable: false, canArchiveDeliverable: false, components: [], resolvedComponent: null,
-    componentPaging: { page: q.componentsPage, pageSize: 100, totalCount: 0 }, eligiblePackages: empty(q.eligiblePackagesPage),
+    canIssueDeliverable: false, canArchiveDeliverable: false, components: pins.map(component), resolvedComponent: selected ? component(selected) : null,
+    componentPaging: { page: q.componentsPage, pageSize: 100, totalCount: await tx.componentPin.count({ where: { scopeId: id } }) }, eligiblePackages: empty(q.eligiblePackagesPage),
     journals: empty(q.journalsPage), runs: empty(q.runsPage),
     latestReport: available({ scopeVersionId: id, runId: null, runHash: null, state: 'NO_RUN', approvedAt: null, lines: [] }),
     readinessPaging: { page: q.readinessPage, pageSize: 100, totalCount },
-    componentReadiness: available(clients.map(c => ({ clientId: c.id, memberName: c.name, componentState: 'NONE',
-      componentId: null, currency: '', periodBasis: '', taxonomyVersion: '', mappingVersion: '', currencyCompatible: false,
-      mismatchReason: 'No component has been pinned for this required member.' }))),
+    componentReadiness: available(clients.map(c => {
+      const pin = byClient.get(c.id);
+      return { clientId: c.id, memberName: c.name, componentState: !pin ? 'NONE' : pin.approval ? 'APPROVED' : 'SUBMITTED',
+        componentId: pin?.id ?? null, currency: pin?.pack.reportingCurrency ?? '', periodBasis: pin?.pack.periodBasis ?? '',
+        taxonomyVersion: pin?.pack.taxonomyVersion ?? '', mappingVersion: pin?.pack.mappingVersion ?? '',
+        currencyCompatible: !!pin?.approval, mismatchReason: !pin ? 'No component has been pinned for this required member.'
+          : pin.approval ? null : 'The pinned component is not independently approved.' };
+    })),
     intercompanyExceptions: available(exceptions(ctx, 1, 100)) };
 });
 
@@ -113,7 +141,8 @@ export const matchOptions = (a: Actor, id: string, query: unknown) => scoped(a, 
   const eligible = { firmId: a.firmId, consolidationMembers: { some: ctx.window } };
   const where = { ...eligible, name: { contains: q.memberSearch.replace(/[\\%_]/g, '\\$&'), mode: 'insensitive' as const } };
   const select = { id: true, name: true };
-  const option = (c: { id: string; name: string }) => ({ clientId: c.id, legalName: c.name, hasApprovedComponent: false });
+  const approved = new Set((await tx.componentPin.findMany({ where: { scopeId: id, approval: { isNot: null } }, select: { clientId: true } })).map(pin => pin.clientId));
+  const option = (c: { id: string; name: string }) => ({ clientId: c.id, legalName: c.name, hasApprovedComponent: approved.has(c.id) });
   const totalCount = await tx.client.count({ where });
   const rows = await tx.client.findMany({ where, select, orderBy: { id: 'asc' }, skip, take: q.membersPageSize });
   const resolve = async (clientId?: string) => {

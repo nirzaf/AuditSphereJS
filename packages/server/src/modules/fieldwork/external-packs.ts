@@ -27,8 +27,8 @@ const submission = review.extend({ clientId: id, engagementId: id, priorPackId: 
   lines: z.array(line).min(1).max(500) }).refine(v => v.periodEnd >= v.periodStart && v.lines.every(l => l.currency === v.reportingCurrency));
 type Line = z.infer<typeof line>;
 type Tx = Prisma.TransactionClient;
-type Summary = Omit<ExternalPack, 'lines'> & { decisions: ExternalPackDecision[]; engagement: { client: { name: string } } };
-const include = { decisions: true, engagement: { select: { client: { select: { name: true } } } } } as const;
+type Summary = Omit<ExternalPack, 'lines'> & { decisions: ExternalPackDecision[]; pin: { id: string } | null; engagement: { client: { name: string } } };
+const include = { decisions: true, pin: { select: { id: true } }, engagement: { select: { client: { select: { name: true } } } } } as const;
 const ordinal = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 const compare = (a: Line, b: Line) => ordinal(a.sourceLineReference, b.sourceLineReference) ||
   ordinal(a.taxonomyCode, b.taxonomyCode) || ordinal(a.currency, b.currency) || ordinal(a.amount, b.amount);
@@ -133,7 +133,7 @@ function summary(a: Actor, ctx: Context, p: Summary) {
   if (!current(ctx)) currentBlockers.push('The group perimeter changed; create a new scope version before continuing.');
   if (active && p.submittedByUserId === a.userId) currentBlockers.push('A user other than the submitter must reconcile, return or approve this pack.');
   if (returned) currentBlockers.push('This retained version was returned; resubmit it as a new linked version before review.');
-  if (approval) currentBlockers.push('This pack is approved; pin it only if no component is already submitted for the entity.');
+  if (p.pin) currentBlockers.push('This entity already has a pinned component.'); else if (approval) currentBlockers.push('This pack is approved; pin it only if no component is already submitted for the entity.');
   if (!reconciliation) currentBlockers.push('Independent reconciliation evidence is required before approval or pinning.');
   const bridge = p.bridgeRequired && approval;
   return { id: p.id, clientId: p.clientId, clientLegalName: p.engagement.client.name, engagementId: p.engagementId,
@@ -150,7 +150,7 @@ function summary(a: Actor, ctx: Context, p: Summary) {
     status, returnReason: returned?.evidence ?? '', submittedByUserId: p.submittedByUserId, submittedAt: p.submittedAt,
     returnedByUserId: returned?.actorId ?? null, returnedAt: returned?.decidedAt ?? null,
     approvedByUserId: approval?.actorId ?? null, approvedAt: approval?.decidedAt ?? null,
-    canReconcile: canReturn && !reconciliation, canReturn, canApprove: canReturn && !!reconciliation, canPin: false, currentBlockers };
+    canReconcile: canReturn && !reconciliation, canReturn, canApprove: canReturn && !!reconciliation, canPin: !!approval && !!reconciliation && !p.pin && current(ctx) && ctx.access.prepare, currentBlockers };
 }
 
 const bounded = (max: number) => z.string().regex(/^\d+$/).transform(Number).pipe(z.int().positive().max(max));
@@ -204,11 +204,62 @@ export const packPage = (a: Actor, scopeId: string, query: unknown) => scoped(a,
     serviceRoute: uiServiceRoute(e), periodStart: uiDate(e.periodStart), periodEnd: uiDate(e.periodEnd), status: uiEngagementStatus(e.state) });
   return { ...ctx.basis, scopeStatus: 'DRAFT', currentUserId: a.userId, reportingCurrency: ctx.scope.reportingCurrency,
     method: ctx.scope.method, canSubmitPack: current(ctx) && prepare, canReviewPacks: current(ctx) && ctx.access.manage,
-    canPinApprovedPacks: false, items: packs.map(p => summary(a, ctx, p)), page: q.page, pageSize: q.pageSize, totalCount,
+    canPinApprovedPacks: current(ctx) && prepare, items: packs.map(p => summary(a, ctx, p)), page: q.page, pageSize: q.pageSize, totalCount,
     eligibleClients: clients.map(clientView), eligibleClientTotalCount: prepare ? await tx.client.count({ where: clientWhere }) : 0,
     eligibleClientPage: q.clientPage, eligibleClientPageSize: q.clientPageSize, clientSearch: q.clientSearch,
     resolvedClient: selected ? clientView(selected) : null, eligibleEngagements: engagements.map(engagementView),
     eligibleEngagementTotalCount: prepare ? await tx.engagement.count({ where: engagementWhere }) : 0,
     eligibleEngagementPage: q.engagementPage, eligibleEngagementPageSize: q.engagementPageSize, engagementSearch: q.engagementSearch,
     resolvedEngagement: resolved ? engagementView(resolved) : null };
+});
+
+const pinInput = review.extend({ externalComponentPackId: id, ownershipPercent: z.string().regex(/^0{0,17}100(\.0{1,6})?$/),
+  controlMethod: z.string().toUpperCase().pipe(z.literal('CONTROLLED')) });
+
+async function validatePin(tx: Tx, ctx: Context, p: ExternalPack & { decisions: ExternalPackDecision[] }) {
+  if (!p.decisions.some(d => d.action === 'APPROVE') || !p.decisions.some(d => d.action === 'RECONCILE'))
+    throw blocked('Only an approved and reconciled external pack can enter consolidation.');
+  if (!await eligible(tx, ctx, p.clientId)) throw blocked('Membership is unavailable.');
+  if (ctx.scope.translationPolicyVersionId) {
+    const policy = await tx.currencyConfiguration.findFirst({ where: { id: ctx.scope.translationPolicyVersionId,
+      firmId: p.firmId, approval: { isNot: null } }, select: { functionalCurrency: true, presentationCurrency: true } });
+    if (!policy || ![policy.functionalCurrency, policy.presentationCurrency].includes(p.reportingCurrency)) throw stale();
+  } else if (p.reportingCurrency !== ctx.scope.reportingCurrency) throw stale();
+  verify(p);
+}
+
+export const pinPack = (a: Actor, scopeId: string, body: unknown) => scoped(a, scopeId, true, async (tx, ctx) => {
+  if (!ctx.access.prepare) throw denied();
+  const input = parse(pinInput, body);
+  checkRevision(ctx, input.expectedGroupRevision);
+  const p = await tx.externalPack.findFirst({ where: { id: input.externalComponentPackId, scopeId, firmId: a.firmId },
+    include: { decisions: true, pin: { select: { id: true } } } });
+  if (!p) throw denied();
+  if (p.pin) throw new UiError(409, 'idempotency.conflict');
+  await validatePin(tx, ctx, p);
+  const pin = await tx.componentPin.create({ data: { scopeId, clientId: p.clientId, packId: p.id,
+    packageHash: p.packDigest, submittedByUserId: a.userId } });
+  await tx.securityEvent.create({ data: { actorId: a.userId, action: 'consolidation.component.pinned',
+    detail: { firmId: a.firmId, scopeId, componentId: pin.id, packId: p.id, packageHash: p.packDigest } } });
+  return { value: pin.id };
+});
+
+export const approvePin = (a: Actor, componentId: string) => scoped(a, async tx => {
+  const pin = await tx.componentPin.findFirst({ where: { id: componentId, pack: { firmId: a.firmId } }, select: { scopeId: true } });
+  if (!pin) throw denied();
+  return pin.scopeId;
+}, true, async (tx, ctx) => {
+  if (!ctx.access.manage) throw denied();
+  if (!current(ctx)) throw stale();
+  const pin = await tx.componentPin.findFirst({ where: { id: componentId, scopeId: ctx.scope.id },
+    include: { approval: true, pack: { include: { decisions: true } } } });
+  if (!pin) throw denied();
+  if (pin.approval) throw blocked('Only a submitted component can be approved.');
+  if (pin.submittedByUserId === a.userId) throw blocked('The component preparer cannot approve the same submission.');
+  if (pin.packageHash !== pin.pack.packDigest) throw stale();
+  await validatePin(tx, ctx, pin.pack);
+  await tx.pinApproval.create({ data: { componentId, actorId: a.userId } });
+  await tx.securityEvent.create({ data: { actorId: a.userId, action: 'consolidation.component.approved',
+    detail: { firmId: a.firmId, scopeId: pin.scopeId, componentId, packId: pin.packId, packageHash: pin.packageHash } } });
+  return { value: true };
 });

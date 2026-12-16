@@ -54,6 +54,7 @@ const accountingProfile = (path: string) => ['/api/ui/accounting/clients', '/api
   '/api/ui/accounting/clients/{id}/profile'].includes(path);
 function suite(path: string, method?: string) {
   const scope = '/api/ui/consolidation/scopes/{scopeId}';
+  if (path === scope + '/external-components' || path === '/api/ui/consolidation/components/{id}/approve') return 'consolidation';
   const packs = scope + '/external-packs';
   if (['', '/{packId}', '/{packId}/reconcile', '/{packId}/return', '/{packId}/approve'].some(s => path === packs + s)) return 'consolidation';
   if (path === scope + '/ownership-interests' || (method === 'GET' && [scope, scope + '/deliverables',

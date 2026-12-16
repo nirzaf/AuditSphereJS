@@ -71,11 +71,17 @@ export const consolidationOverview = (a: Actor) => guarded(a, false, async (tx, 
   const approvals = await tx.externalPack.groupBy({ by: ['scopeId'], where: { firmId: a.firmId,
     groupId: { in: groups.map(g => g.id) }, decisions: { some: { action: 'APPROVE' } } }, _count: { id: true } });
   const approved = new Map(approvals.map(row => [row.scopeId, row._count.id]));
+  const pins = await tx.componentPin.groupBy({ by: ['scopeId'], where: { pack: { firmId: a.firmId,
+    groupId: { in: groups.map(g => g.id) } } }, _count: { id: true } });
+  const counts = new Map(pins.map(row => [row.scopeId, row._count.id]));
+  const reviews = await tx.componentPin.groupBy({ by: ['scopeId'], where: { approval: { isNot: null },
+    pack: { firmId: a.firmId, groupId: { in: groups.map(g => g.id) } } }, _count: { id: true } });
+  const reviewed = new Map(reviews.map(row => [row.scopeId, row._count.id]));
   const stillVisible = await tx.consolidationGroup.count({ where: { firmId: a.firmId,
     id: { in: groups.map(g => g.id) }, grants: { some: active(a) } } });
   if (stillVisible !== groups.length) throw denied();
   return { canCreateGroup, groups: groups.map(({ consolidationScopes, ...g }) => ({ ...g,
-    scopes: consolidationScopes.map(s => scopeRow(s, g.name, s._count.ownershipInterests, s._count.externalPacks, approved.get(s.id) ?? 0)), accessMode: 'OPERATIONAL' })) };
+    scopes: consolidationScopes.map(s => scopeRow(s, g.name, s._count.ownershipInterests, s._count.externalPacks, approved.get(s.id) ?? 0, counts.get(s.id) ?? 0, reviewed.get(s.id) ?? 0)), accessMode: 'OPERATIONAL' })) };
 });
 
 export const createConsolidationGroup = (a: Actor, body: unknown) => guarded(a, true, async (tx, role) => {
@@ -141,10 +147,10 @@ export const addGroupMember = (a: Actor, groupId: string, body: unknown) => guar
 });
 
 // Only initial draft versions exist until components, decisions and runs are retained.
-function scopeRow(s: ConsolidationScope, groupName: string, ownershipEdges: number, externalPackCount: number, approvedExternalPackCount: number) {
+function scopeRow(s: ConsolidationScope, groupName: string, ownershipEdges: number, externalPackCount: number, approvedExternalPackCount: number, componentCount: number, approvedComponentCount: number) {
   return { id: s.id, groupName, version: s.version, method: s.method, currency: s.reportingCurrency,
-    ownershipEdges, groupedMatches: 0, outsideReviews: 0, openMatchCount: 0, componentCount: 0,
-    approvedComponentCount: 0, externalPackCount, approvedExternalPackCount, advancedScheduleCount: 0,
+    ownershipEdges, groupedMatches: 0, outsideReviews: 0, openMatchCount: 0, componentCount,
+    approvedComponentCount, externalPackCount, approvedExternalPackCount, advancedScheduleCount: 0,
     approvedAdvancedScheduleCount: 0, advancedExecutionCount: 0, approvedAdvancedExecutionCount: 0,
     isAdvanced: false, advancedScheduleStatus: 'NOT_APPLICABLE',
     advancedScheduleGuidance: 'The selected bounded profile does not require an advanced-method schedule.',
