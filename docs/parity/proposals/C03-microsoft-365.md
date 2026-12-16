@@ -1,6 +1,7 @@
 # C03 Microsoft 365 setup: build proposal
 
-Status: proposal for the owner's review (2026-12-16). Nothing in this document is built yet.
+Status: approved by the owner on 2026-12-16 with one instruction: make setup the easiest possible. The
+"Easiest setup" section below records how, without weakening the source's security model.
 Decision D-P3 stands: build it, and record live acceptance against a real tenant as not performed.
 
 ## What the source does
@@ -57,6 +58,19 @@ server-side Entra session (D-P2). None of the admin screens in `apps/ui/src/app/
 | Document storage | Provisioning creates and records each engagement's folder bindings. Moving uploads from the fixed drive to those bindings touches fieldwork (Codex's area), so that switch is agreed with Codex and done separately. Existing files stay where they are. | Migrate existing files: not in the source, and risks evidence integrity. |
 | Testing | Integration tests run against a local stand-in for the Microsoft sign-in and Graph endpoints, checking the exact requests and refusing unexpected ones. Live acceptance in your tenant is a manual step for you, recorded as not performed. | None: a real tenant isn't available here. |
 
+## Easiest setup (owner instruction, 2026-12-16)
+
+- **One setup script.** `scripts/m365/setup.ts` registers the Entra apps for the capabilities switched on,
+  creates each certificate locally, grants each app its one Graph application role, and writes the deployment
+  configuration (app ids and certificate paths, never key material in the database). It prints the one admin
+  consent link the setup screen also shows. Re-running it is safe: it finds and reuses what it made before.
+- **Only what's needed is on by default.** Sign-in, selected site and outbound mail. Directory read, tenant user
+  provisioning, guest invitation and group membership stay off until switched on (they belong with C02), and the
+  per-client site worker stays off.
+- **No change until connected.** The env-configured storage and mail keep working until a tenant is verified.
+- **Not done:** merging the capabilities into one app with one client secret. It would save registrations, but
+  one leaked secret would then reach every capability, which the owner's instruction not to weaken security rules out.
+
 ## Delivery order
 
 Each step is a separate push to main with its migration, tests, CI shard entry and parity notes.
@@ -69,10 +83,9 @@ Each step is a separate push to main with its migration, tests, CI shard entry a
 4. Durable external operations with resume, engagement workspace provisioning on activation, and the workspace
    reviews.
 5. Client sites and staff groups behind their switch, with the request and review routes.
-6. Outbound mail authorization evidence and the send-time gate.
+6. Outbound mail authorization evidence, the send-time gate, and the setup script.
 
 ## What you'd need to do for live acceptance
 
-Register the Entra apps (one per capability you switch on), grant each its one Graph application role,
-create and mount their certificates, choose the SharePoint site for Sites.Selected, and run the setup screens
-once in your tenant. I'll write the exact registration steps as part of step 2.
+Run the setup script once as a tenant administrator, choose the SharePoint site for the app, then follow the
+setup screens. Everything else is done by the script and the screens.
