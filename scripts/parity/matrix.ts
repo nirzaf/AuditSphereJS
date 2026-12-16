@@ -52,7 +52,10 @@ const periodMapping = (path: string) => ['/api/ui/accounting/packages/builds', '
   ['/api/ui/accounting/mappings', '/api/ui/accounting/mappings/{id}', '/api/ui/datasets/{id}/mapping-memory', '/api/ui/datasets/{id}/draft-mapping'].includes(path);
 const accountingProfile = (path: string) => ['/api/ui/accounting/clients', '/api/ui/accounting/clients/{id}',
   '/api/ui/accounting/clients/{id}/profile'].includes(path);
-function suite(path: string) {
+function suite(path: string, method?: string) {
+  const scope = '/api/ui/consolidation/scopes/{scopeId}';
+  if (path === scope + '/ownership-interests' || (method === 'GET' && [scope, scope + '/deliverables',
+    scope + '/intercompany-match-options', scope + '/intercompany-matches'].includes(path))) return 'consolidation';
   if (['/api/ui/consolidation', '/api/ui/consolidation/groups', '/api/ui/consolidation/groups/{groupId}/members',
     '/api/ui/consolidation/groups/{groupId}/scope-options', '/api/ui/consolidation/scopes'].includes(path)) return 'consolidation';
   if (path === '/api/ui/accounting/task-owners') return 'period-intake';
@@ -80,7 +83,7 @@ function suite(path: string) {
 }
 // A dated scenario is narrower than a full endpoint contract. Avoid turning presence into a pass.
 function evidence(path: string, method: string) {
-  if (suite(path) === 'consolidation') return 'Partial - docs/evidence/C15/handoff.md';
+  if (suite(path, method) === 'consolidation') return 'Partial - docs/evidence/C15/handoff.md';
   if (path.startsWith('/api/ui/accounting/remeasurement')) return 'Partial - docs/evidence/C14/handoff.md';
   if (path === '/api/ui/accounting/task-owners') return 'Retained engagement tasks - docs/evidence/C14/handoff.md';
   if (accountingProfile(path)) return 'Partial - external accounting profiles - docs/evidence/C14/handoff.md';
@@ -118,7 +121,7 @@ let candidates = 0;
 for (const [method, path, area] of operations) {
   const handler = handlers.get(method + ' ' + normalize(path));
   if (handler) candidates++;
-  matrix.push(['HTTP', area, method, path, handler ?? '', handler ? (suite(path) ? `Review apps/api/tests/${suite(path)}-ui.integration.ts` : 'Review behavior') : 'No literal handler found', evidence(path, method)].join('\t'));
+  matrix.push(['HTTP', area, method, path, handler ?? '', handler ? (suite(path, method) ? `Review apps/api/tests/${suite(path, method)}-ui.integration.ts` : 'Review behavior') : 'No literal handler found', evidence(path, method)].join('\t'));
 }
 const routes = new Set([...read('apps/ui/src/app/app.routes.ts').matchAll(/\bpath:\s*'([^']*)'/g)].map(m => m[1]));
 for (const [path, title] of sourceRoutes) {
@@ -153,6 +156,7 @@ for (const [path, title] of sourceRoutes) {
       : path === 'app/accounting/mappings/:id' ? 'Prior comparison and report impact - docs/evidence/C10/handoff.md'
       : path === 'app/accounting/mappings/:id/edit' ? 'Split preview, creation and receipt recovery - docs/evidence/C10/handoff.md'
       : path === 'app/consolidation' ? 'Group membership and scope options panels - docs/evidence/C15/handoff.md'
+      : path === 'app/consolidation/scopes/:id' ? 'Draft readiness and ownership - docs/evidence/C15/handoff.md'
       : path === 'app/accounting' ? 'Assigned task owners and external profile revision - docs/evidence/C14/handoff.md'
       : path === 'app/accounting/remeasurement' ? 'Preparation and approved review panels - docs/evidence/C14/handoff.md'
       : path === 'app/accounting/currency-configuration' ? 'Reviewed set panel only - docs/evidence/C14/handoff.md'

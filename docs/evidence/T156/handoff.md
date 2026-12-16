@@ -265,3 +265,7 @@ From main 180ef13, four consolidation operations bring the matrix to 339 HTTP ca
 ## 2026-12-16 · C15 scope options and initial drafts
 
 From main 32d94fd, two more operations bring the matrix to 341 HTTP candidates. See docs/evidence/C15/handoff.md for reference and target testing, exact picker screenshots, stale submission recovery, migration and rollback. Next verify the draft scope workspace and deliverable history after successful creation.
+
+## 2026-12-16 · C15 scope workspace and ownership
+
+From main 63f7cb6 the matrix covers 347 HTTP candidates. The staged checkout passed bun --bun run verify:affected (320 Bun tests and both Angular builds), lint, contracts:check, bun scripts/verify-ci-workflow.ts and bun audit (992 packages). See docs/evidence/C15/handoff.md for the PostgreSQL race, migration and restore, three reference cases, browser journey and limits of draft-only histories. External pack intake is next.

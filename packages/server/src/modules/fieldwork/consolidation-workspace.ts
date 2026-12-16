@@ -1,0 +1,186 @@
+import { z } from 'zod';
+import { Prisma } from '../../generated/prisma/client.js';
+import type { StaffSessionActor as Actor } from '../../platform/staff-session.js';
+import { UiError } from '../../platform/ui-errors.js';
+import { groupAccess, guarded } from './consolidation-groups.js';
+
+type Tx = Prisma.TransactionClient;
+const denied = () => new UiError(403, 'scope.denied');
+const invalid = () => new UiError(400, 'mapping.invalid');
+const day = (value: Date) => value.toISOString().slice(0, 10);
+const integer = z.string().regex(/^\d+$/).transform(Number).pipe(z.int().nonnegative().max(2147483647));
+const positive = integer.pipe(z.int().positive());
+const page = positive.refine(n => (n - 1) * 100 <= 2147483647).default(1);
+const size = positive.pipe(z.int().max(100)).default(25);
+const identifier = z.uuid().toLowerCase().refine(v => v !== '00000000-0000-0000-0000-000000000000');
+const history = z.strictObject({ page: positive.default(1), pageSize: size });
+const matches = history.extend({ pageSize: positive.pipe(z.int().max(500)).default(100),
+  unresolvedOnly: z.enum(['true', 'false']).optional() });
+const picker = z.strictObject({ membersPage: positive.default(1), membersPageSize: size,
+  memberSearch: z.string().max(100).regex(/^\P{Cc}*$/u).trim().default(''),
+  selectedSellerClientId: identifier.optional(), selectedBuyerClientId: identifier.optional() });
+const workspace = z.strictObject({ eligiblePackagesPage: page, journalsPage: page, runsPage: page,
+  componentsPage: page, readinessPage: page, selectedComponentId: z.uuid().optional() });
+const ownership = history.extend({ page: integer.default(0), parentClientId: identifier.optional(),
+  childClientId: identifier.optional() }).refine(v => !!v.parentClientId === !!v.childClientId);
+const percent = z.string().regex(/^\d{1,20}(\.\d{1,6})?$/).transform(s => new Prisma.Decimal(s)).refine(v => v.lte(100));
+const date = z.iso.date().refine(v => !v.startsWith('0000-')).transform(v => new Date(v));
+const code = z.string().max(100).trim().min(1).toUpperCase().max(100);
+const edge = z.strictObject({ parentClientId: identifier, childClientId: identifier, effectiveFrom: date,
+  effectiveTo: date.nullish(), ownershipPercent: percent, economicInterestPercent: percent, method: code,
+  controlAssessment: code, evidenceReference: z.string().max(2000).trim().min(1), reviewed: z.literal(true),
+  expectedGroupRevision: z.int().positive() }).refine(v => v.parentClientId !== v.childClientId &&
+    (!v.effectiveTo || v.effectiveTo >= v.effectiveFrom));
+
+function parse<T>(schema: z.ZodType<T>, value: unknown) {
+  const result = schema.safeParse(value);
+  if (!result.success) throw invalid();
+  return result.data;
+}
+function offset(page: number, pageSize: number) {
+  if ((page - 1) * pageSize > 2147483647) throw invalid();
+  return (page - 1) * pageSize;
+}
+
+async function load(tx: Tx, a: Actor, role: string, scopeId: string) {
+  const scope = await tx.consolidationScope.findFirst({ where: { id: scopeId, firmId: a.firmId },
+    include: { group: { select: { code: true, name: true, _count: { select: { members: true } } } },
+      period: { select: { startDate: true, endDate: true } }, _count: { select: { ownershipInterests: true } } } });
+  if (!scope) throw denied();
+  const access = await groupAccess(tx, a, role, scope.groupId);
+  const window = { firmId: a.firmId, groupId: scope.groupId, effectiveFrom: { lte: scope.period.endDate },
+    OR: [{ effectiveTo: null }, { effectiveTo: { gte: scope.period.startDate } }] };
+  const basis = { scopeVersionId: scope.id, groupId: scope.groupId, pinnedGroupRevision: scope.groupRevision,
+    currentGroupRevision: 1 + scope.group._count.members };
+  return { scope, access, window, basis };
+}
+type Context = Awaited<ReturnType<typeof load>>;
+function scoped<T>(a: Actor, id: string, write: boolean, action: (tx: Tx, ctx: Context) => Promise<T>) {
+  return guarded(a, write, async (tx, role) => {
+    const ctx = await load(tx, a, role, id);
+    const result = await action(tx, ctx);
+    const current = await groupAccess(tx, a, role, ctx.scope.groupId);
+    if (current.manage !== ctx.access.manage || current.prepare !== ctx.access.prepare) throw denied();
+    return result;
+  });
+}
+
+// Draft scopes have no component, journal, match, deliverable or run records yet.
+// FinancialPackage is an immutable draft and does not prove PACKAGE_VALIDATED.
+const empty = (page: number, pageSize = 100) => ({ items: [], totalCount: 0, page, pageSize });
+const available = <T>(value: T) => ({ available: true, value, errorCode: null, message: null });
+const exceptions = (ctx: Context, page: number, pageSize: number) => ({ ...ctx.basis, ...empty(page, pageSize),
+  totalUnmatchedDifference: '0', totalGrossUnmatchedExposure: '0' });
+
+export const scopeWorkspace = (a: Actor, id: string, query: unknown) => scoped(a, id, false, async (tx, ctx) => {
+  const q = parse(workspace, query);
+  const { scope: s, access, basis, window } = ctx;
+  const where = { firmId: a.firmId, consolidationMembers: { some: window } };
+  const totalCount = await tx.client.count({ where });
+  const clients = await tx.client.findMany({ where, orderBy: { id: 'asc' }, skip: offset(q.readinessPage, 100),
+    take: 100, select: { id: true, name: true } });
+  const scopeApprovalBlocker = !access.manage ? 'Current consolidation reviewer authorization is required.'
+    : s.createdByUserId === a.userId ? 'Only a separate reviewer can approve a consolidation perimeter.'
+    : s.groupRevision !== basis.currentGroupRevision ? 'The group perimeter changed; create a new scope version.'
+    : s._count.ownershipInterests ? 'Ownership hierarchy data is recorded but intermediate and nested consolidation is not enabled for this calculation profile.'
+    : 'An independently accepted group capability profile is required before perimeter approval.';
+  return { accessMode: 'OPERATIONAL', accessReason: null, currentUserId: a.userId,
+    scope: { id, groupId: s.groupId, groupName: s.group.name, groupCode: s.group.code, version: s.version,
+      groupRevision: s.groupRevision, periodId: s.periodId, reportingCurrency: s.reportingCurrency, method: s.method,
+      status: 'DRAFT', openingBasis: s.openingBasis, isAdvanced: false, supersedesScopeVersionId: null, supersedesComponentId: null },
+    canPrepare: access.prepare, canReview: access.manage, canApproveScope: false, scopeApprovalBlocker,
+    canIssueDeliverable: false, canArchiveDeliverable: false, components: [], resolvedComponent: null,
+    componentPaging: { page: q.componentsPage, pageSize: 100, totalCount: 0 }, eligiblePackages: empty(q.eligiblePackagesPage),
+    journals: empty(q.journalsPage), runs: empty(q.runsPage),
+    latestReport: available({ scopeVersionId: id, runId: null, runHash: null, state: 'NO_RUN', approvedAt: null, lines: [] }),
+    readinessPaging: { page: q.readinessPage, pageSize: 100, totalCount },
+    componentReadiness: available(clients.map(c => ({ clientId: c.id, memberName: c.name, componentState: 'NONE',
+      componentId: null, currency: '', periodBasis: '', taxonomyVersion: '', mappingVersion: '', currencyCompatible: false,
+      mismatchReason: 'No component has been pinned for this required member.' }))),
+    intercompanyExceptions: available(exceptions(ctx, 1, 100)) };
+});
+
+export const scopeHistory = (a: Actor, id: string, query: unknown, kind: 'matches' | 'deliverables') =>
+  scoped(a, id, false, async (_tx, ctx) => {
+    const q = kind === 'matches' ? parse(matches, query) : parse(history, query);
+    offset(q.page, q.pageSize);
+    return kind === 'matches' ? exceptions(ctx, q.page, q.pageSize) : empty(q.page, q.pageSize);
+  });
+
+export const matchOptions = (a: Actor, id: string, query: unknown) => scoped(a, id, false, async (tx, ctx) => {
+  const q = parse(picker, query);
+  const skip = offset(q.membersPage, q.membersPageSize);
+  const eligible = { firmId: a.firmId, consolidationMembers: { some: ctx.window } };
+  const where = { ...eligible, name: { contains: q.memberSearch.replace(/[\\%_]/g, '\\$&'), mode: 'insensitive' as const } };
+  const select = { id: true, name: true };
+  const option = (c: { id: string; name: string }) => ({ clientId: c.id, legalName: c.name, hasApprovedComponent: false });
+  const totalCount = await tx.client.count({ where });
+  const rows = await tx.client.findMany({ where, select, orderBy: { id: 'asc' }, skip, take: q.membersPageSize });
+  const resolve = async (clientId?: string) => {
+    const row = clientId && await tx.client.findFirst({ where: { ...eligible, id: clientId }, select });
+    return row ? option(row) : null;
+  };
+  return { ...ctx.basis, reportingCurrency: ctx.scope.reportingCurrency, periodStartDate: day(ctx.scope.period.startDate),
+    periodEndDate: day(ctx.scope.period.endDate), membershipBlocker: null, members: rows.map(option), membersTruncated: false,
+    taxonomyCodes: [], taxonomyCodesTruncated: false, memberSearch: q.memberSearch,
+    memberPaging: { page: q.membersPage, pageSize: q.membersPageSize, totalCount },
+    resolvedSeller: await resolve(q.selectedSellerClientId), resolvedBuyer: await resolve(q.selectedBuyerClientId) };
+});
+
+export const ownershipWorkspace = (a: Actor, id: string, query: unknown) => scoped(a, id, false, async (tx, ctx) => {
+  const { page, pageSize, parentClientId, childClientId } = parse(ownership, query);
+  const { scope, window, basis, access } = ctx;
+  const where = { firmId: a.firmId, scopeId: id, ...(parentClientId && childClientId && { parentClientId, childClientId }) };
+  const total = await tx.consolidationOwnership.count({ where });
+  const rows = await tx.consolidationOwnership.findMany({ where, skip: offset(page + 1, pageSize), take: pageSize,
+    orderBy: [{ effectiveFrom: 'desc' }, { id: 'asc' }],
+    include: { parent: { select: { name: true } }, child: { select: { name: true } } } });
+  const memberships = await tx.consolidationMember.findMany({ where: window, take: 1001,
+    orderBy: [{ client: { name: 'asc' } }, { clientId: 'asc' }, { effectiveFrom: 'asc' }],
+    select: { clientId: true, effectiveFrom: true, effectiveTo: true, client: { select: { name: true } } } });
+  if (memberships.length > 1000) throw new UiError(400, 'gate.blocked', 'Too many approved membership windows to show all choices.');
+  const choices = new Map<string, { clientId: string; legalName: string; membershipWindows: { effectiveFrom: string; effectiveTo: string | null }[] }>();
+  for (const m of memberships) {
+    const choice = choices.get(m.clientId) ?? { clientId: m.clientId, legalName: m.client.name, membershipWindows: [] };
+    choice.membershipWindows.push({ effectiveFrom: day(m.effectiveFrom), effectiveTo: m.effectiveTo && day(m.effectiveTo) });
+    choices.set(m.clientId, choice);
+  }
+  return { accessMode: 'OPERATIONAL', accessReason: null, scopeId: id, groupId: scope.groupId,
+    groupName: scope.group.name, scopeVersion: scope.version, groupRevision: scope.groupRevision,
+    currentGroupRevision: basis.currentGroupRevision, scopeStatus: 'DRAFT', scopeMethod: scope.method,
+    canAddOwnership: access.manage && scope.groupRevision === basis.currentGroupRevision && choices.size > 1,
+    page, pageSize, total, eligibleMembers: Array.from(choices.values()),
+    interests: rows.map(r => ({ id: r.id, parentClientId: r.parentClientId, childClientId: r.childClientId,
+      parentLegalName: r.parent.name, childLegalName: r.child.name, effectiveFrom: day(r.effectiveFrom),
+      effectiveTo: r.effectiveTo && day(r.effectiveTo), ownershipPercent: r.ownershipPercent.toFixed(),
+      economicInterestPercent: r.economicInterestPercent.toFixed(), controlAssessment: r.controlAssessment,
+      method: r.method, evidenceReference: r.evidenceReference, status: 'APPROVED' })) };
+});
+
+export const addOwnership = (a: Actor, id: string, body: unknown) => scoped(a, id, true, async (tx, ctx) => {
+  if (!ctx.access.manage) throw denied();
+  const v = parse(edge, body);
+  const { currentGroupRevision, pinnedGroupRevision, groupId } = ctx.basis;
+  if (pinnedGroupRevision !== currentGroupRevision || currentGroupRevision !== v.expectedGroupRevision)
+    throw new UiError(409, 'generation.stale', 'The group perimeter changed; create a new scope version.');
+  const { parentClientId, childClientId, effectiveFrom, effectiveTo } = v;
+  const members = await tx.consolidationMember.findMany({ where: { AND: [ctx.window,
+    { clientId: { in: [parentClientId, childClientId] }, effectiveFrom: { lte: effectiveFrom },
+      OR: [{ effectiveTo: null }, ...(effectiveTo ? [{ effectiveTo: { gte: effectiveTo } }] : [])] }] },
+    select: { clientId: true } });
+  if (new Set(members.map(m => m.clientId)).size !== 2)
+    throw new UiError(400, 'gate.blocked', 'Both ownership entities must be approved members of the group perimeter.');
+  const pair = { scopeId: id, parentClientId, childClientId };
+  if (await tx.consolidationOwnership.findFirst({ where: pair, select: { id: true } }))
+    throw new UiError(409, 'idempotency.conflict', 'This ownership relationship already exists in the scope.');
+  const [check] = await tx.$queryRaw<{ cycle: boolean }[]>`SELECT ownership_cycle(${id}::uuid,
+    ${parentClientId}::uuid, ${childClientId}::uuid) AS cycle`;
+  if (check?.cycle !== false) throw new UiError(400, 'mapping.invalid', 'The ownership relationship would create a circular hierarchy.');
+  const result = await tx.consolidationOwnership.create({ data: { ...pair, firmId: a.firmId, groupId,
+    effectiveFrom, effectiveTo: effectiveTo ?? null, ownershipPercent: v.ownershipPercent,
+    economicInterestPercent: v.economicInterestPercent, method: v.method, controlAssessment: v.controlAssessment,
+    evidenceReference: v.evidenceReference, createdByUserId: a.userId } });
+  await tx.securityEvent.create({ data: { actorId: a.userId, action: 'consolidation.ownership.added',
+    detail: { firmId: a.firmId, groupId, scopeId: id, ownershipId: result.id, pinnedGroupRevision } } });
+  return { value: result.id };
+});

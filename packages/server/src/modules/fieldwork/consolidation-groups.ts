@@ -64,7 +64,7 @@ export async function groupAccess(tx: Tx, a: Actor, role: string, groupId: strin
 export const consolidationOverview = (a: Actor) => guarded(a, false, async (tx, role) => {
   const groups = await tx.consolidationGroup.findMany({
     where: { firmId: a.firmId, grants: { some: active(a) } }, take: 501,
-    orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, code: true, name: true, consolidationScopes: { take: 1001, orderBy: [{ version: 'desc' }, { id: 'asc' }] } },
+    orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, code: true, name: true, consolidationScopes: { include: { _count: { select: { ownershipInterests: true } } }, take: 1001, orderBy: [{ version: 'desc' }, { id: 'asc' }] } },
   });
   if (groups.length > 500 || groups.some(g => g.consolidationScopes.length > 1000)) throw new UiError(400, 'scope.limit');
   const canCreateGroup = await canCreate(tx, a, role);
@@ -72,7 +72,7 @@ export const consolidationOverview = (a: Actor) => guarded(a, false, async (tx, 
     id: { in: groups.map(g => g.id) }, grants: { some: active(a) } } });
   if (stillVisible !== groups.length) throw denied();
   return { canCreateGroup, groups: groups.map(({ consolidationScopes, ...g }) => ({ ...g,
-    scopes: consolidationScopes.map(s => scopeRow(s, g.name)), accessMode: 'OPERATIONAL' })) };
+    scopes: consolidationScopes.map(s => scopeRow(s, g.name, s._count.ownershipInterests)), accessMode: 'OPERATIONAL' })) };
 });
 
 export const createConsolidationGroup = (a: Actor, body: unknown) => guarded(a, true, async (tx, role) => {
@@ -138,9 +138,9 @@ export const addGroupMember = (a: Actor, groupId: string, body: unknown) => guar
 });
 
 // Only initial draft versions exist until components, decisions and runs are retained.
-function scopeRow(s: ConsolidationScope, groupName: string) {
+function scopeRow(s: ConsolidationScope, groupName: string, ownershipEdges: number) {
   return { id: s.id, groupName, version: s.version, method: s.method, currency: s.reportingCurrency,
-    ownershipEdges: 0, groupedMatches: 0, outsideReviews: 0, openMatchCount: 0, componentCount: 0,
+    ownershipEdges, groupedMatches: 0, outsideReviews: 0, openMatchCount: 0, componentCount: 0,
     approvedComponentCount: 0, externalPackCount: 0, approvedExternalPackCount: 0, advancedScheduleCount: 0,
     approvedAdvancedScheduleCount: 0, advancedExecutionCount: 0, approvedAdvancedExecutionCount: 0,
     isAdvanced: false, advancedScheduleStatus: 'NOT_APPLICABLE',

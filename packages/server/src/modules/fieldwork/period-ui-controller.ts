@@ -1,3 +1,4 @@
+import { scopeWorkspace, ownershipWorkspace, addOwnership, matchOptions, scopeHistory } from './consolidation-workspace.js';
 import { scopeOptions, createScope } from './consolidation-scopes.js';
 import { consolidationOverview, createConsolidationGroup, groupMembers, addGroupMember } from './consolidation-groups.js';
 import { accountingTaskOwners } from './accounting-task-owners.js';
@@ -95,6 +96,43 @@ export class PeriodIntakeController {
     const result = await operation();
     await staffStillSignedIn(request, request.staffActor);
     return result;
+  }
+
+  @Get('consolidation/scopes/:scopeId')
+  scopeWorkspace(@Req() request: Request, @Param('scopeId') id: string, @Query() input: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => scopeWorkspace(request.staffActor, guid(id), input));
+  }
+
+  @Get('consolidation/scopes/:scopeId/ownership-interests')
+  ownershipWorkspace(@Req() request: Request, @Param('scopeId') id: string, @Query() input: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => ownershipWorkspace(request.staffActor, guid(id), input));
+  }
+
+  @Post('consolidation/scopes/:scopeId/ownership-interests')
+  @HttpCode(200)
+  addOwnership(@Req() request: Request, @Param('scopeId') id: string, @Body() input: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => addOwnership(request.staffActor, guid(id), input));
+  }
+
+  @Get('consolidation/scopes/:scopeId/intercompany-match-options')
+  matchOptions(@Req() request: Request, @Param('scopeId') id: string, @Query() input: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => matchOptions(request.staffActor, guid(id), input));
+  }
+
+  @Get('consolidation/scopes/:scopeId/intercompany-matches')
+  scopeMatches(@Req() request: Request, @Param('scopeId') id: string, @Query() input: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => scopeHistory(request.staffActor, guid(id), input, 'matches'));
+  }
+
+  @Get('consolidation/scopes/:scopeId/deliverables')
+  scopeDeliverables(@Req() request: Request, @Param('scopeId') id: string, @Query() input: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => scopeHistory(request.staffActor, guid(id), input, 'deliverables'));
   }
 
   @Get('consolidation/groups/:groupId/scope-options')

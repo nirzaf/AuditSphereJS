@@ -41,6 +41,8 @@ model Firm {
 /// records can carry a composite (firmId, clientId) reference and the database itself
 /// rejects cross-firm relationships.
 model Client {
+  ownedInterests ConsolidationOwnership[] @relation("OwnershipParent")
+  controllingInterests ConsolidationOwnership[] @relation("OwnershipChild")
   consolidationMembers ConsolidationMember[]
   accountingProfiles AccountingProfileRevision[]
   statementLayouts StatementLayout[]
@@ -321,6 +323,7 @@ model Engagement {
 }
 
 model User {
+  ownershipInterests ConsolidationOwnership[]
   consolidationScopes ConsolidationScope[]
   consolidationGroups ConsolidationGroup[]
   consolidationMembers ConsolidationMember[]
@@ -5095,6 +5098,7 @@ model ConsolidationMember {
 }
 
 model ConsolidationScope {
+  ownershipInterests ConsolidationOwnership[]
   id String @id @default(uuid()) @db.Uuid
   firmId String @db.Uuid
   groupId String @db.Uuid
@@ -5118,4 +5122,28 @@ model ConsolidationScope {
   policy CurrencyApproval? @relation("ScopePolicy", fields: [translationPolicyVersionId], references: [configurationId], onDelete: Restrict)
   @@unique([groupId, periodId, version])
   @@unique([firmId, groupId, id])
+}
+
+model ConsolidationOwnership {
+  id String @id @default(uuid()) @db.Uuid
+  firmId String @db.Uuid
+  groupId String @db.Uuid
+  scopeId String @db.Uuid
+  parentClientId String @db.Uuid
+  childClientId String @db.Uuid
+  effectiveFrom DateTime @db.Date
+  effectiveTo DateTime? @db.Date
+  ownershipPercent Decimal @db.Decimal(9,6)
+  economicInterestPercent Decimal @db.Decimal(9,6)
+  controlAssessment String @db.VarChar(100)
+  method String @db.VarChar(100)
+  evidenceReference String @db.VarChar(2000)
+  createdByUserId String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  creator User @relation(fields: [createdByUserId], references: [id])
+  scope ConsolidationScope @relation(fields: [firmId, groupId, scopeId], references: [firmId, groupId, id], onUpdate: NoAction)
+  parent Client @relation("OwnershipParent", fields: [firmId, parentClientId], references: [firmId, id], onUpdate: NoAction)
+  child Client @relation("OwnershipChild", fields: [firmId, childClientId], references: [firmId, id], onUpdate: NoAction)
+  @@unique([scopeId, parentClientId, childClientId])
+  @@index([scopeId, effectiveFrom(sort: Desc), id])
 }

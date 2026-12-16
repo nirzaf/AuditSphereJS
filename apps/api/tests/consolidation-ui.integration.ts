@@ -21,14 +21,14 @@ test('consolidation grants isolate effective membership history and serialize co
     const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-pricing-policy-token', AUTH_PROVIDER: 'development' };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
-    const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, PeriodIntakeController,
+    const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, PortfolioUiController, PeriodIntakeController,
       createStaffSession, staffXsrfToken } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
     const firmId = randomUUID(), other = randomUUID(), clientId = randomUUID();
     await db.firm.createMany({ data: [firmId, other].map(id => ({ id, name: 'Group fixture' })) });
     await db.client.create({ data: { id: clientId, firmId, name: 'Restricted client' } });
     class TestModule {}
-    Module({ controllers: [StaffSessionController, StaffSignInController, PeriodIntakeController], providers: [StaffSessionGuard] })(TestModule);
+    Module({ controllers: [StaffSessionController, StaffSignInController, PortfolioUiController, PeriodIntakeController], providers: [StaffSessionGuard] })(TestModule);
     app = await NestFactory.create<NestFastifyApplication>(TestModule, createFastifyAdapter(), { logger: false });
     await configureHttpSecurity(app, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
     await app.listen(0, '127.0.0.1');
@@ -179,6 +179,78 @@ test('consolidation grants isolate effective membership history and serialize co
     assert.equal((await maker.ok('')).canCreateGroup, false);
     assert.equal((await maker.ok(path)).canAddMember, true);
     assert.equal(await db.securityEvent.count({ where: { actorId: maker.id, action: 'consolidation.member.added' } }), 2);
+    const earlier = '/scopes/' + firstScope;
+    const history = await maker.ok(earlier + '?eligiblePackagesPage=2&journalsPage=3&runsPage=4&componentsPage=2&readinessPage=2&selectedComponentId=' + randomUUID());
+    assert.equal(history.eligiblePackages.page, 2);
+    assert.equal(history.journals.page, 3);
+    assert.equal(history.runs.page, 4);
+    assert.equal(history.componentPaging.page, 2);
+    assert.equal(history.resolvedComponent, null);
+    assert.deepEqual(history.readinessPaging, { totalCount: 1, page: 2, pageSize: 100 });
+    assert.deepEqual(history.componentReadiness.value, []);
+    assert.match(history.scopeApprovalBlocker, /perimeter changed/);
+    assert.equal(history.canApproveScope, false);
+    assert.equal(history.intercompanyExceptions.value.currentGroupRevision, 3);
+    assert.equal(history.intercompanyExceptions.value.pinnedGroupRevision, 2);
+    const routes = ['', '/intercompany-matches', '/intercompany-match-options', '/ownership-interests', '/deliverables'];
+    for (const suffix of routes) {
+      assert.equal((await foreign.request(earlier + suffix)).status, 403);
+      assert.equal((await peer.request(earlier + suffix)).status, 403);
+    }
+    for (const key of ['eligiblePackagesPage', 'journalsPage', 'runsPage', 'componentsPage', 'readinessPage'])
+      for (const value of ['0', '-1', '2147483647'])
+        assert.equal((await maker.request(earlier + '?' + key + '=' + value)).status, 400);
+    const secondClient = await db.client.create({ data: { firmId, name: 'Subsidiary 50%_A' } });
+    const thirdClient = await db.client.create({ data: { firmId, name: 'Third firm entity' } });
+    for (const client of [secondClient, thirdClient])
+      await maker.ok(path, { ...input, clientId: client.id, effectiveFrom: '2026-02-01' });
+    const version = (await maker.ok('/scopes', { ...draft, expectedGroupRevision: 5 })).value;
+    const base = '/scopes/' + version;
+    const detail = await maker.ok(base);
+    assert.equal(detail.readinessPaging.totalCount, 3);
+    assert.equal(detail.latestReport.value.state, 'NO_RUN');
+    assert.match(detail.scopeApprovalBlocker, /separate reviewer/);
+    assert.equal(detail.componentReadiness.value[0].componentState, 'NONE');
+    const picker = base + '/intercompany-match-options';
+    const filtered = await maker.ok(picker + '?memberSearch=%25_&membersPageSize=1&selectedSellerClientId=' + clientId +
+      '&selectedBuyerClientId=' + outside.id);
+    assert.equal(filtered.memberPaging.totalCount, 1);
+    assert.equal(filtered.members[0].clientId, secondClient.id);
+    assert.equal(filtered.resolvedSeller.clientId, clientId);
+    assert.equal(filtered.resolvedBuyer, null);
+    assert.equal((await maker.ok(picker + '?memberSearch=THIRD')).members[0].clientId, thirdClient.id);
+    assert.equal((await maker.ok(base + '/deliverables?page=2')).page, 2);
+    assert.equal((await maker.ok(base + '/intercompany-matches?unresolvedOnly=true&pageSize=500')).pageSize, 500);
+    for (const suffix of ['/deliverables?pageSize=101', '/intercompany-matches?pageSize=501',
+      '/intercompany-match-options?memberSearch=%0A', '/ownership-interests?parentClientId=' + clientId])
+      assert.equal((await maker.request(base + suffix)).status, 400);
+    const ownership = base + '/ownership-interests';
+    const edge = { parentClientId: clientId, childClientId: secondClient.id, effectiveFrom: '2026-02-01',
+      effectiveTo: '2026-06-30', ownershipPercent: '91.123456', economicInterestPercent: '80.123456',
+      controlAssessment: ' controlled ', method: 'direct', evidenceReference: 'Ownership decision', reviewed: true,
+      expectedGroupRevision: 5 };
+    assert.equal((await maker.request(earlier + '/ownership-interests', edge)).status, 409);
+    assert.equal((await maker.request(ownership, edge, false)).status, 403);
+    for (const patch of [{ effectiveFrom: '2026-01-31' }, { effectiveTo: null }, { childClientId: outside.id },
+      { ownershipPercent: 99 }, { ownershipPercent: '99.0000001' }, { economicInterestPercent: '101' }, { reviewed: false }])
+      assert.equal((await maker.request(ownership, { ...edge, ...patch })).status, 400);
+    const opposite = { ...edge, parentClientId: secondClient.id, childClientId: clientId };
+    const raceEdges = await Promise.all([maker.request(ownership, edge), maker.request(ownership, opposite)]);
+    assert.deepEqual(raceEdges.map(r => r.status).sort(), [200, 400]);
+    const winner = raceEdges[0]!.ok ? edge : opposite;
+    assert.equal((await maker.request(ownership, winner)).status, 409);
+    const receipt = await maker.ok(ownership + '?parentClientId=' + winner.parentClientId + '&childClientId=' + winner.childClientId);
+    assert.equal(receipt.total, 1);
+    assert.equal(receipt.interests[0].ownershipPercent, edge.ownershipPercent);
+    assert.equal(receipt.interests[0].controlAssessment, 'CONTROLLED');
+    await maker.ok(ownership, { ...edge, parentClientId: winner.childClientId, childClientId: thirdClient.id });
+    assert.equal((await maker.request(ownership, { ...edge, parentClientId: thirdClient.id, childClientId: winner.parentClientId })).status, 400);
+    const retained = await db.consolidationOwnership.findUniqueOrThrow({ where: { id: receipt.interests[0].id } });
+    await assert.rejects(db.consolidationOwnership.create({ data: { ...retained, id: randomUUID(),
+      parentClientId: thirdClient.id, childClientId: winner.parentClientId } }), /Circular ownership/);
+    await assert.rejects(db.consolidationOwnership.delete({ where: { id: retained.id } }));
+    assert.equal(await db.securityEvent.count({ where: { action: 'consolidation.ownership.added' } }), 2);
+    assert.equal((await maker.ok('')).groups[0].scopes[0].ownershipEdges, 2);
     if (process.env['RUN_GROUP_BROWSER'] === '1') {
       await member('APPROVER', firmId, false, fixtureUser);
       await db.client.create({ data: { firmId, name: 'New member' } });

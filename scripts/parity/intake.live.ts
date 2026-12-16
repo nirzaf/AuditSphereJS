@@ -1337,7 +1337,7 @@ if (process.env['RUN_GROUP_BROWSER'] === '1') test('Compare consolidation member
     for (const page of [target, reference]) {
       page.on('pageerror', e => errors.push(e.name));
       page.on('response', r => {
-        if (r.url().startsWith(origin + '/api/ui/consolidation') && r.status() >= 400) errors.push(String(r.status()));
+        if (r.url().startsWith(origin + '/api/ui/') && r.status() >= 400) errors.push(String(r.status()));
       });
       await serveBuild(page, page === target ? resolve('dist/ui/browser') : resolve(source), origin);
     }
@@ -1389,6 +1389,37 @@ if (process.env['RUN_GROUP_BROWSER'] === '1') test('Compare consolidation member
     expect((await stale).status()).toBe(409);
     await expect(target.getByRole('region', { name: scopeHeading })).toContainText('Group revision 3');
     await expect(target.getByText(/The group basis changed/)).toBeVisible();
+    await target.locator('[name=scopePeriod]').selectOption({ index: 1 });
+    await target.locator('[name=scopeMethod]').selectOption('FULLY_OWNED_SAME_CURRENCY');
+    await target.locator('[name=scopeCurrency]').selectOption('QAR');
+    await target.getByRole('button', { name: 'Create scope version' }).click();
+    await expect(target).toHaveURL(/\/consolidation\/scopes\/[a-f0-9-]+$/);
+    await expect(target.getByRole('button', { name: 'Approve perimeter' })).toBeDisabled();
+    const interests = target.getByRole('region', { name: 'Ownership relationships' });
+    await interests.locator('[name=parent]').selectOption({ index: 1 });
+    await interests.locator('[name=child]').selectOption({ index: 2 });
+    await interests.locator('[name=from]').fill('2026-03-01');
+    await interests.locator('[name=ownership]').fill('82.123456');
+    await interests.locator('[name=economic]').fill('80');
+    await interests.locator('[name=assessment]').fill('CONTROLLED');
+    await interests.locator('[name=method]').fill('DIRECT');
+    await interests.locator('[name=evidence]').fill('Synthetic relationship');
+    await interests.locator('[name=reviewed]').check();
+    await interests.getByRole('button', { name: 'Add immutable ownership relationship' }).click();
+    await expect(interests.getByRole('table')).toContainText('82.123456%');
+    await reference.goto(target.url());
+    await target.reload();
+    for (const page of [reference, target]) {
+      await expect(page.locator('#ownership table')).toContainText('Synthetic relationship');
+      await expect(page.locator('#readiness table')).toContainText('New member');
+      await expect(page.locator('#readiness table')).toContainText('Restricted client');
+      await expect(page.locator('#scope-approval-blocker')).toContainText('separate reviewer');
+      await page.evaluate(() => document.fonts.ready.then(() => true));
+      await page.mouse.move(0, 0);
+    }
+    const compare = compareRegions([{ page: reference }, { page: target }], info);
+    await compare('Component readiness', 'readiness');
+    await compare('Ownership relationships', 'ownership');
     expect(errors).toEqual(['409']);
   } finally { await context.close(); }
 });
