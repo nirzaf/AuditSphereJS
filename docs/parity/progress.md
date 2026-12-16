@@ -633,3 +633,5 @@ Statutory milestones (read, preview and save), the portfolio deadline calendar a
 
 - Served the engagement communications register under `/api/ui/engagements/{id}/communication-register`: the newest-first page with follow-up staff choices, the append-only record command under the author's request key and the receipt lookup (`practice/communication-register.ts`, migration `202612160097_engagement_communication_register`). Recorded as D-P53.
 - Checked by `communication-register-ui.integration` (CI shard 6) and the `communication-register` unit tests. Closing the register while a file is frozen waits on file freeze.
+
+- C10 [CP-28](../evidence/C10/handoff.md) on abf81bd checks both cash approvals in the review queue. Verified sibling access and revocation using PostgreSQL, the worker and Chromium. Single-period work remains accessible.

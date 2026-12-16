@@ -4,7 +4,7 @@ import { db } from '../../platform/db.js';
 import { grantCoversScope, roleCapabilityAllowed } from '../../platform/authorization.js';
 import type { StaffSessionActor as Actor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
-import { packageReviewContext } from './cash-review.js';
+import { queueCashApproved } from './cash-review.js';
 import { stages } from './package-decisions.js';
 import { BUILD_PACKAGE } from './package-request.js';
 import { requiredPackageChecks } from './package-validation.js';
@@ -98,8 +98,7 @@ export async function reviewPage(actor: Actor, query: unknown) {
     ORDER BY d."packageId", d.stage, d.sequence DESC` : [];
   const eligible: Candidate[] = [];
   for (const row of pending) {
-    const { view } = await packageReviewContext(actor, row.packageId);
-    if (view.approved) eligible.push(row);
+    if (await queueCashApproved(actor, row.packageId)) eligible.push(row);
   }
   const current = await reviewScope(actor);
   const last = window.at(-1);

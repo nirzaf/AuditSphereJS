@@ -386,3 +386,13 @@ RUN_SEALED_COMPARATIVE=1 RUN_PORTAL_PACKAGE_BROWSER=1 RUN_COMPARATIVE_BROWSER=1 
 Bun 1.4.5 macOS arm64. The three statement-xlsx.test.ts tests checked Word and Excel XML, including escaped references. Four pdf-renderer.integration.ts tests passed, including PDF text extraction. On the updated base, tracked snapshot verify:affected passed 382 tests and both production Angular builds. Lint, contracts:check, workflow verification, T049 and bun audit passed (992 packages). The workstation's untracked .agents tree was preserved outside the snapshot. Same engagement only. No sibling grant acceptance, pixel comparison, external signing or release claim.
 
 The default period-intake-ui.integration.ts path passed in 53.73 s after the fast-forward. Focused portal package and presentation Angular tests passed 16 cases.
+
+### CP-28 — 2026-12-16 — Comparative queue and sibling access
+
+Target abf81bdca5f01d5290f60b3cb2fbd2d2a0ed5488, read-only source 66c8b7489dc4cb056ee7a0a0567c038b01de3166. FinancialStatementService.Package.cs lines 113–136 and 553–586 govern linked books. FinancialPackageReviewService.cs lines 453–480 and 749–773 require both cash approvals. The target queue previously checked only the current approval. It now resolves the linked source under the reviewer's authority and checks its latest cash review before listing the row. No schema or contract change. Revert the reporting and fixture changes together for rollback.
+
+Bun 1.4.5 on macOS arm64, isolated PostgreSQL and worker. After build:server, RUN_SIBLING_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts passed in 62.63 s including two Chromium runs. The 2030/2029 row disappears on return and appears on approval. The 2031/2030 fixture links two engagements with case-varied book codes. With both memberships the client received the sealed PDF with matching digest. Revoking prior access denied retrieval and decision without affecting the single-period control. Staff revocation blocked queued work without producing a package, denied new submissions and protected detail, pins and saved content. The remaining reviewer retained access until their own prior grant was revoked. The control stayed visible.
+
+Focused test:ui passed 40 tests in six files. verify:task -- T049 passed. This verifies target behavior against source inspection. Independent .NET execution, visual comparison, external signing and release remain open.
+
+Tracked snapshot verify:affected passed 384 tests and both Angular builds. Lint, contracts:check, workflow checks and bun audit passed (992 packages). Untracked .agents was preserved outside the snapshot.

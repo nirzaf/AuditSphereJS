@@ -2021,3 +2021,34 @@ if (process.env['PRIOR_PACKAGE']) test('Review comparative package from the staf
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 });
+
+if (process.env['SIBLING_PRIOR']) test('Sibling package access follows both staff grants', async ({ browser }) => {
+  const origin = process.env['INTAKE_FIXTURE_ORIGIN']!, id = process.env['INTAKE_FIXTURE_ID']!;
+  const prior = process.env['SIBLING_PRIOR']!;
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) throw new Error('Local package fixture required');
+  const context = await browser.newContext({ reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
+  try {
+    expect((await context.request.get(origin + '/auth/sign-in', { maxRedirects: 0 })).status()).toBe(302);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', e => errors.push(e.name));
+    await serveBuild(page, resolve('dist/ui/browser'), origin);
+    const response = page.waitForResponse(r => r.url() === origin + '/api/ui/accounting/packages/' + id);
+    await page.goto(origin + '/ui/app/accounting/packages/' + id);
+    const link = page.getByRole('link', { name: 'Review comparative package and its cash-flow sources' });
+    if (process.env['SIBLING_REVOKED'] === 'true') {
+      expect((await response).status()).toBe(403);
+      await expect(page.getByRole('alert').first()).toBeVisible();
+      await expect(link).toHaveCount(0);
+      await expect(page.locator('body')).not.toContainText(prior);
+      await expect(page.getByRole('button', { name: 'Save pinned draft' })).toHaveCount(0);
+    } else {
+      expect((await response).status()).toBe(200);
+      for (const year of ['2031', '2030'])
+        await expect(page.getByRole('columnheader', { name: 'As at 31 December ' + year }).first()).toBeVisible();
+      await link.click();
+      await expect(page.getByRole('heading', { name: prior })).toBeVisible();
+    }
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});

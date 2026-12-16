@@ -399,3 +399,7 @@ Base c7886da plus the staged package acknowledgement changes. bun --bun run veri
 ### 2026-12-16 — Sealed comparative approval
 
 [CP-27](../C10/handoff.md) records the linked-period financial fixture, three-format composition, client PDF and recovered management decision, including stale refusal. No external signing, issuance or deployment.
+
+### 2026-12-16 — Comparative review eligibility
+
+[CP-28](../C10/handoff.md) documents review return and reapproval, sibling grant loss during worker processing, staff browser checks and portal access to sealed reports. No production actions.

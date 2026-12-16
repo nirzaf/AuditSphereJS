@@ -7,7 +7,7 @@ import type { db as database } from '@auditsphere/server';
 type Headers = { cookie: string; 'x-xsrf-token': string };
 type Fixture = {
   db: typeof database; firmId: string; clientId: string; engagementId: string; fixtureUser: string; reviewerId: string; secondReviewer: string;
-  base: string; comparisonBase: string; xsrf: Headers; reviewer: Headers; partner: Headers; validatePendingPeriods: () => Promise<number>;
+  base: string; comparisonBase: string; siblingBase: string; xsrf: Headers; reviewer: Headers; partner: Headers; validatePendingPeriods: () => Promise<number>;
   processPackages: (count: number) => void; render: () => void;
 };
 
@@ -63,15 +63,25 @@ export async function exerciseStatementCandidate(f: Fixture) {
   };
   const layout = await publishLayout(framework);
   const packages = base + '/accounting/packages';
-  const prepareYear = async (api: string, year: '2029' | '2030', priorPeriodId?: string) => {
+  const prepareYear = async (api: string, year: '2029' | '2030' | '2031', priorPeriodId?: string, fileId = engagementId) => {
     const periodClient = api + '/accounting/clients/' + clientId;
-    const periodEngagement = api + '/engagements/' + engagementId;
+    const periodEngagement = api + '/engagements/' + fileId;
     const start = year + '-01-01', end = year + '-12-31';
     // Carry the previous cash, investment and retained equity into the second trial balance.
-    const closing = new Map<string, string>(priorPeriodId ? [['001', '280'], ['002', '-250'], ['005', '20']] : []);
+    const [cashBeginning, cashEnding, openingAmount, closingAmount, capital, investment] = ({
+      '2029': ['0', '140', '0', '150', '-100', '10'],
+      '2030': ['140', '280', '150', '300', '-250', '20'],
+      '2031': ['280', '420', '300', '450', '-400', '30'],
+    } as const)[year];
+    const closing = new Map([['001', cashEnding], ['002', capital], ['005', investment]]);
     const period = await write(periodClient + '/periods', { code: year, start, end, priorPeriodId, basis: 'Accrual', currency: 'QAR' });
+    const bookCode = year === '2031' ? 'STATUTORY' : 'Statutory';
+    const book = priorPeriodId ? await write(periodClient + '/books', { periodId: period.id, code: bookCode,
+      basis: 'Accrual', inclusionRule: 'Statutory', currency: 'QAR' }) : null;
     const ingest = async (path: string, lines: string[]) => {
       const form = new FormData();
+      if (book && path === 'tb-intake') form.set('bookId', book.id);
+      if (book && path === 'general-ledger') lines = lines.map((line, i) => line + ',' + (i ? bookCode : 'BookCode'));
       form.set('file', new Blob([lines.join('\n')], { type: 'text/csv' }), 'Candidate.csv');
       const send = (action: string) => fetch(periodEngagement + '/' + path + '/' + action, { method: 'POST', headers: xsrf, body: form }).then(ok);
       const preview = (await send('preview')).value;
@@ -113,7 +123,7 @@ export async function exerciseStatementCandidate(f: Fixture) {
     assert.equal(sources.batchId, ledger.importBatchId);
     const buildRequest = { mappingVersionId, adjustmentPlanId, framework,
       periodStart: start, periodEnd: end, templateVersion: 'candidate-v1',
-      supplementaryInformation: { cashBeginning: priorPeriodId ? '140' : '0', cashEnding: priorPeriodId ? '280' : '140', cashAccountCodes: ['001'],
+      supplementaryInformation: { cashBeginning, cashEnding, cashAccountCodes: ['001'],
         openingCashEvidenceReferences: ['opening'], closingCashEvidenceReferences: ['closing'],
         cashFlowLines: cash.map(([section, amount, offset]) => {
           const counterpart = sources.lines.find((line: { accountCode: string; journal: string }) =>
@@ -124,8 +134,8 @@ export async function exerciseStatementCandidate(f: Fixture) {
             sourceAllocations: [{ generalLedgerLineId: counterpart.lineId, signedAmount: '-' + amount }] };
         }), fxCashAssessment: { state: 'ASSESSED_ZERO', evidenceReference: 'FX report', rationale: 'No foreign currency' },
         disclosures: [{ code: 'N1', response: 'Contributions', notApplicable: false }],
-        equityLines: [{ lineCode: 'CAP', description: 'Equity', openingAmount: priorPeriodId ? '150' : '0', profitOrLossAmount: '40',
-          ociAmount: '10', capitalMovementAmount: '100', dividendsAmount: '0', closingAmount: priorPeriodId ? '300' : '150', evidenceReference: 'Capital schedule' }] },
+        equityLines: [{ lineCode: 'CAP', description: 'Equity', openingAmount, profitOrLossAmount: '40',
+          ociAmount: '10', capitalMovementAmount: '100', dividendsAmount: '0', closingAmount, evidenceReference: 'Capital schedule' }] },
     };
     return { buildRequest, periodId: period.id };
   };
@@ -574,6 +584,9 @@ export async function exerciseStatementCandidate(f: Fixture) {
   assert.match(draftComparison.manifest.noteSourceManifestHash, /^[a-f0-9]{64}$/);
   await decideCash(priorUrl, 'RETURNED');
   await decideCash(compared, 'APPROVED');
+  const listedForReview = async (id: string) => (await get(f.comparisonBase + '/accounting/reviews/page', reviewer)).items
+    .some((entry: { packageId: string }) => entry.packageId === id);
+  assert.equal(await listedForReview(completed.packageId), false);
   const clientComparison = base + '/portal/accounting/packages/' + completed.packageId;
   const readComparison = () => fetch(clientComparison, { headers: figures.headers });
   const act = (body: object) => fetch(clientComparison + '/decision', {
@@ -590,6 +603,7 @@ export async function exerciseStatementCandidate(f: Fixture) {
   }
   assert.equal((await pinBoth()).status, 409);
   await decideCash(priorUrl, 'APPROVED');
+  assert.equal(await listedForReview(completed.packageId), true);
   const safe = await readComparison().then(ok);
   assert.equal(safe.packageHash, comparisonDetail.calculationHash);
   assert.equal(safe.composition, null);
@@ -632,6 +646,7 @@ export async function exerciseStatementCandidate(f: Fixture) {
   const originalBytes = Buffer.from(await exported.arrayBuffer());
   await decideCash(priorUrl, 'RETURNED');
   assert.equal((await readComparison()).status, 400);
+  assert.equal(await listedForReview(completed.packageId), false);
   assert.equal((await get(comparePins))[0].sourceIsCurrent, false);
   assert.deepEqual(Buffer.from(await (await workbook()).arrayBuffer()), originalBytes);
   assert.equal((await post(savedBoth + '/artifacts', { format: 'docx' })).status, 409);
@@ -661,29 +676,36 @@ export async function exerciseStatementCandidate(f: Fixture) {
   const both = comparisonPackages + '/' + built.packageId;
   assert.equal((await get(both)).status, 'VALIDATED');
   await decideCash(both, 'APPROVED');
-  const bothPins = both + '/presentation/pins';
-  const bothDraft = await post(bothPins, { layoutVersionId: layout.layoutVersionId }).then(ok);
-  const bothSaved = bothPins + '/' + bothDraft.revisionId;
-  const bothSnapshot = await get(bothSaved);
-  assert.deepEqual(bothSnapshot.checks.filter((c: { passed: boolean }) => !c.passed).map((c: { code: string }) => c.code),
-    ['NOTE_CONTENT', 'EQUITY_SOURCE_LINEAGE']);
-  const renderBoth = async (url: string, data: object, formats: string[]) => {
-    const response = post(url, data);
-    for (const format of formats) {
-      const job = await Promise.race([queued(built.packageId), response]);
-      if (job instanceof Response) throw new Error('Expected queued ' + format + ', got ' + job.status + ' ' +
-        (await job.text()).slice(0, 180));
-      assert.equal(job.format, format);
-      f.render();
-    }
-    return response;
+  const sealComparison = async (both: string, packageId: string) => {
+    const bothPins = both + '/presentation/pins';
+    const bothDraft = await post(bothPins, { layoutVersionId: layout.layoutVersionId }).then(ok);
+    const bothSaved = bothPins + '/' + bothDraft.revisionId;
+    const bothSnapshot = await get(bothSaved);
+    assert.deepEqual(bothSnapshot.checks.filter((c: { passed: boolean }) => !c.passed).map((c: { code: string }) => c.code),
+      ['NOTE_CONTENT', 'EQUITY_SOURCE_LINEAGE']);
+    const renderBoth = async (url: string, data: object, formats: string[]) => {
+      const response = post(url, data);
+      for (const format of formats) {
+        const job = await Promise.race([queued(packageId), response]);
+        if (job instanceof Response) throw new Error('Expected queued ' + format + ', got ' + job.status + ' ' +
+          (await job.text()).slice(0, 180));
+        assert.equal(job.format, format);
+        f.render();
+      }
+      return response;
+    };
+    assert.equal((await renderBoth(bothSaved + '/artifacts', { format: 'pdf' }, ['pdf'])).status, 200);
+    await post(bothSaved + '/content-review', { requestId: randomUUID(), decision: 'APPROVED', expectedPreviousReviewId: null,
+      expectedSnapshotSha256Hex: bothDraft.snapshotSha256Hex, reason: 'Reviewed both reporting periods' }, reviewer).then(ok);
+    const successor = await renderBoth(bothSaved + '/candidate', {}, ['pdf']).then(ok);
+    const bothCandidate = bothPins + '/' + successor.revisionId;
+    const pairedSnapshot = await get(bothCandidate);
+    assert.ok(pairedSnapshot.checks.every((c: { passed: boolean }) => c.passed));
+    const composition = await renderBoth(bothCandidate + '/composition', {}, ['docx', 'xlsx']).then(ok);
+    assert.ok(composition.value.id);
+    return { successor, pairedSnapshot, composition, bothCandidate, bothDraft };
   };
-  assert.equal((await renderBoth(bothSaved + '/artifacts', { format: 'pdf' }, ['pdf'])).status, 200);
-  await post(bothSaved + '/content-review', { requestId: randomUUID(), decision: 'APPROVED', expectedPreviousReviewId: null,
-    expectedSnapshotSha256Hex: bothDraft.snapshotSha256Hex, reason: 'Reviewed both reporting periods' }, reviewer).then(ok);
-  const successor = await renderBoth(bothSaved + '/candidate', {}, ['pdf']).then(ok);
-  const bothCandidate = bothPins + '/' + successor.revisionId;
-  const pairedSnapshot = await get(bothCandidate);
+  const { successor, pairedSnapshot, composition, bothDraft } = await sealComparison(both, built.packageId);
   assert.equal(pairedSnapshot.header.priorPeriodEnd, '2029-12-31');
   assert.equal(pairedSnapshot.header.currentPeriodEnd, '2030-12-31');
   type Row = { code: string; current: string | null; prior: string | null };
@@ -693,9 +715,6 @@ export async function exerciseStatementCandidate(f: Fixture) {
     const row = rows.find(r => r.code === code);
     assert.deepEqual([row?.current, row?.prior], [now, then], code);
   }
-  assert.ok(pairedSnapshot.checks.every((c: { passed: boolean }) => c.passed));
-  const composition = await renderBoth(bothCandidate + '/composition', {}, ['docx', 'xlsx']).then(ok);
-  assert.ok(composition.value.id);
   assert.equal(pairedSnapshot.manifest.comparativeBasis, 'AS_REPORTED');
   assert.equal(pairedSnapshot.manifest.comparativeEvidenceReference, 'Prior complete statements');
   const portalOrigin = new URL(f.comparisonBase).origin;
@@ -747,4 +766,116 @@ export async function exerciseStatementCandidate(f: Fixture) {
     if (originalOrigin === undefined) delete process.env['WEB_ORIGIN'];
     else process.env['WEB_ORIGIN'] = originalOrigin;
   }
+
+  const siblingId = randomUUID();
+  await db.engagement.create({ data: { id: siblingId, firmId, clientId, name: 'Next audit', state: 'FIELDWORK_EXECUTION' } });
+  const sibling = { firmId, clientId, engagementId: siblingId };
+  await db.membership.createMany({ data: [
+    { ...sibling, userId: fixtureUser, role: 'PREPARER' }, { ...sibling, userId: reviewerId, role: 'REVIEWER' },
+  ] });
+  const grant = { ...sibling, grantedBy: fixtureUser, reason: 'Sibling comparison fixture' };
+  await db.roleGrant.createMany({ data: [
+    { ...grant, userId: fixtureUser, capability: 'ADJUSTMENT_MANAGE' },
+    { ...grant, userId: reviewerId, capability: 'ADJUSTMENT_POST' },
+  ] });
+  const siblingPackages = f.siblingBase + '/accounting/packages';
+  const third = await prepareYear(f.siblingBase, '2031', nextYear.periodId, siblingId);
+  const siblingRoot = f.siblingBase + '/engagements/' + siblingId;
+  const optionsForSibling = async () => (await get(siblingRoot + '/financial-package-inputs')).comparatives
+    .some((row: { id: string }) => row.id === built.packageId);
+  const enqueue = (packageId: string, templateVersion: string) => post(siblingPackages + '/builds', {
+    ...third.buildRequest, templateVersion, supplementaryInformation: { ...third.buildRequest.supplementaryInformation,
+      comparative: { packageId, basis: 'AS_REPORTED', evidenceReference: 'Previous audit' } },
+  });
+  const status = (id: string) => get(siblingRoot + '/financial-package-builds/' + id);
+  assert.ok(await optionsForSibling());
+  assert.equal((await enqueue(result.packageId, 'unlinked')).status, 400);
+  const crossJob = await enqueue(built.packageId, 'linked').then(ok);
+  f.processPackages(1);
+  const cross = await status(crossJob.value);
+  assert.equal(cross.status, 'COMPLETED');
+  const url = siblingPackages + '/' + cross.packageId;
+  assert.equal((await get(url)).comparativePackageId, built.packageId);
+  await decideCash(url, 'APPROVED');
+  const controlJob = await post(siblingPackages + '/builds', third.buildRequest).then(ok);
+  f.processPackages(1);
+  const control = await status(controlJob.value);
+  assert.equal(control.status, 'COMPLETED');
+  const controlUrl = siblingPackages + '/' + control.packageId;
+  await decideCash(controlUrl, 'APPROVED');
+  const paired = await sealComparison(url, cross.packageId);
+  assert.equal(paired.successor.comparativePackageId, built.packageId);
+  const savedPdf = () => post(paired.bothCandidate + '/artifacts', { format: 'pdf' });
+  assert.equal((await savedPdf()).status, 200);
+  await post(url + '/render', {}).then(ok);
+  f.processPackages(1);
+  const textFile = () => post(url + '/artifact', { artifactVersion: 'financial-package-text.v1' });
+  assert.equal((await textFile()).status, 200);
+
+  const siblingOrigin = new URL(f.siblingBase).origin;
+  process.env['WEB_ORIGIN'] = siblingOrigin;
+  try {
+    const clientActor = await participant('sibling@example.test');
+    const headers = { ...clientActor.headers, origin: siblingOrigin };
+    const path = f.siblingBase + '/portal/accounting/packages/' + cross.packageId;
+    const read = () => fetch(path, { headers });
+    const pdf = () => fetch(path + '/compositions/' + paired.composition.value.id + '/pdf', { method: 'POST', headers, body: '{}' });
+    assert.equal((await read()).status, 403);
+    const access = await db.portalMembership.create({ data: { ...sibling, portalUserId: clientActor.access.portalUserId,
+      advanceClearedAt: new Date() } });
+    const view = await read().then(ok);
+    assert.equal(view.composition.compositionManifestDigest, paired.composition.value.manifestDigest);
+    const file = await pdf();
+    assert.equal(file.status, 200);
+    assert.equal(createHash('sha256').update(await file.bytes()).digest('hex'), view.composition.pdfSha256Hex);
+    await db.portalMembership.update({ where: { id: clientActor.access.id }, data: { revokedAt: new Date() } });
+    assert.equal((await read()).status, 403);
+    assert.equal((await pdf()).status, 403);
+    const single = await fetch(path.replace(cross.packageId, control.packageId), { headers }).then(ok);
+    assert.equal(single.packageId, control.packageId);
+    const decision = await fetch(path + '/decision', { method: 'POST', headers, body: JSON.stringify({
+      ...acknowledgement, requestId: randomUUID(), expectedHash: view.packageHash,
+      presentationRevisionId: paired.successor.revisionId, presentationCompositionId: paired.composition.value.id,
+      compositionManifestDigest: paired.composition.value.manifestDigest,
+    }) });
+    assert.equal(decision.status, 403);
+    assert.equal(await db.packageDecision.count({ where: { packageId: cross.packageId } }), 0);
+    assert.equal((await db.portalMembership.findUniqueOrThrow({ where: { id: access.id } })).revokedAt, null);
+  } finally {
+    if (originalOrigin === undefined) delete process.env['WEB_ORIGIN'];
+    else process.env['WEB_ORIGIN'] = originalOrigin;
+  }
+
+  const browserAccess = (revoked: boolean) => new Promise<void>((resolve, reject) => {
+    const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
+      'scripts/parity/visual.config.ts', '--grep', 'Sibling package access', '--output', 'dist/parity-sibling'],
+    { env: { ...process.env, INTAKE_FIXTURE_ID: cross.packageId, INTAKE_FIXTURE_ORIGIN: siblingOrigin,
+      SIBLING_PRIOR: built.packageId, SIBLING_REVOKED: String(revoked) }, stdio: 'inherit' });
+    child.once('error', reject);
+    child.once('exit', code => code === 0 ? resolve() : reject(new Error('Sibling browser check failed')));
+  });
+  if (process.env['RUN_SIBLING_BROWSER'] === '1') await browserAccess(false);
+  const pending = await enqueue(built.packageId, 'before-recall').then(ok);
+  const recall = { revokedAt: new Date(), revokedBy: fixtureUser };
+  await db.roleGrant.updateMany({ where: { firmId, clientId, engagementId, userId: fixtureUser,
+    capability: 'ADJUSTMENT_MANAGE', revokedAt: null }, data: recall });
+  f.processPackages(1);
+  const stopped = await status(pending.value);
+  assert.equal(stopped.status, 'AUTHORIZATION_BLOCKED');
+  assert.equal(stopped.packageId, null);
+  assert.equal(await optionsForSibling(), false);
+  assert.equal((await enqueue(built.packageId, 'after-recall')).status, 403);
+  for (const path of [url, url + '/presentation', url + '/presentation/pins', paired.bothCandidate])
+    assert.equal((await fetch(path, { headers: xsrf })).status, 403);
+  assert.equal((await savedPdf()).status, 403);
+  assert.equal((await textFile()).status, 403);
+  assert.equal((await get(url, reviewer)).comparativePackageId, built.packageId);
+  assert.equal((await get(controlUrl)).id, control.packageId);
+  if (process.env['RUN_SIBLING_BROWSER'] === '1') await browserAccess(true);
+  assert.equal(await listedForReview(cross.packageId), true);
+  await db.roleGrant.updateMany({ where: { firmId, clientId, engagementId, userId: reviewerId,
+    capability: 'ADJUSTMENT_POST', revokedAt: null }, data: recall });
+  assert.equal(await listedForReview(cross.packageId), false);
+  assert.equal(await listedForReview(control.packageId), true);
+  await db.roleGrant.updateMany({ where: sibling, data: recall });
 }

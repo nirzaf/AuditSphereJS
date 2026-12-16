@@ -3151,6 +3151,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       const partner = { cookie: 'auditsphere_session=' + partnerSession + '; XSRF-TOKEN=' + partnerToken, 'x-xsrf-token': partnerToken };
       const candidateServer = await listen();
       const comparisonServer = await listen();
+      const siblingServer = await listen();
       const candidateGrants = await Promise.all([
         db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ADJUSTMENT_POST', userId: partnerId } }),
         chartGrant(reviewerId, 'FIELDWORK_FINALIZE'),
@@ -3159,9 +3160,9 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       ]);
       try {
         await exerciseStatementCandidate({ db, firmId, clientId, engagementId, fixtureUser, reviewerId, secondReviewer, xsrf, reviewer, partner,
-          comparisonBase: comparisonServer.origin + '/api/ui', base: candidateServer.origin + '/api/ui', validatePendingPeriods, processPackages, render });
+          siblingBase: siblingServer.origin + '/api/ui', comparisonBase: comparisonServer.origin + '/api/ui', base: candidateServer.origin + '/api/ui', validatePendingPeriods, processPackages, render });
       } finally {
-        await Promise.all([candidateServer.application.close(), comparisonServer.application.close()]);
+        await Promise.all([candidateServer.application.close(), comparisonServer.application.close(), siblingServer.application.close()]);
         await db.roleGrant.updateMany({ where: { id: { in: candidateGrants.map(g => g.id) } }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
       }
       const booked = await db.clientLedgerBatch.findFirstOrThrow({ where: { engagementId, bookId: localBook } });

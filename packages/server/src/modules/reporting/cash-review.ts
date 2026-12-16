@@ -1,3 +1,4 @@
+import { comparativeSource } from './package-comparative.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
@@ -43,7 +44,8 @@ export async function cashFacts(tx: Tx, scope: Scope, id: string, reviewerId: st
   const { build, lineage } = data;
   const { dataset, ...source } = build.mapping.decision;
   const ledger = await selectedPackageLedger(tx, scope, { ...source, bookId: dataset.bookId });
-  const s = readPackageRequest(build.request).supplementaryInformation;
+  const request = readPackageRequest(build.request);
+  const s = request.supplementaryInformation;
   const fx = s?.fxCashAssessment;
   // Drafts created before migration 044 have no persisted FX identities. Preserve their original review fences.
   let linkDigest = lineage?.linkDigest ?? dotnetJsonHash({ id, requestHash: build.requestHash });
@@ -73,12 +75,26 @@ export async function cashFacts(tx: Tx, scope: Scope, id: string, reviewerId: st
     reviews: lineage?.reviews.map(r => ({ id: r.id, decision: r.decision, reason: r.reason, reviewedByUserId: r.actorId,
       reviewedAt: r.reviewedAt.toISOString(), sourceImportBatchId: lineage.batchId })) ?? [],
     linkDigest, latestReviewId: latest?.id ?? null };
-  return { scope, view, complete, canReview, sequence: (latest?.sequence ?? 0) + 1 };
+  return { scope, view, request, currency: data.currency, complete, canReview, sequence: (latest?.sequence ?? 0) + 1 };
 }
 
 export async function packageReviewContext(actor: Actor, id: string, tx: Tx = db) {
   const { scope, view } = await inspect(tx, actor, id, false);
   return { scope, view };
+}
+
+// A current-period approval cannot qualify a package whose comparative review has been returned.
+export async function queueCashApproved(actor: Actor, id: string) {
+  const { scope, view, request, currency } = await inspect(db, actor, id, false);
+  if (!view.approved || !request.supplementaryInformation?.comparative) return view.approved;
+  try {
+    const prior = await comparativeSource(db, scope, actor.userId, request, currency);
+    return !!prior && (await cashFacts(db, prior.scope, prior.id, null)).view.approved;
+  } catch (error) {
+    // A missing sibling grant excludes this row without hiding unrelated review work.
+    if (error instanceof UiError && error.getStatus() === 403) return false;
+    throw error;
+  }
 }
 
 export async function cashReview(actor: Actor, id: string) {
