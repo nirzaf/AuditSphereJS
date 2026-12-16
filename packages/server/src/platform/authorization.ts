@@ -81,7 +81,7 @@ export function isActive(grant: Pick<GrantRow, 'revokedAt' | 'expiresAt'>, at: D
 
 export async function activeGrants(client: AuthClient, userId: string, capability: Capability, at: Date): Promise<GrantRow[]> {
   return client.roleGrant.findMany({
-    where: { userId, capability, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: at } }] },
+    where: { userId, capability, grantedAt: { lte: at }, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: at } }] },
     select: { capability: true, firmId: true, clientId: true, engagementId: true, revokedAt: true, expiresAt: true },
   }) as Promise<GrantRow[]>;
 }
@@ -104,7 +104,7 @@ export async function planningCapability(client: AuthClient, userId: string, cap
 export async function anyCapability(client: AuthClient, userId: string, scope: Scope, at: Date = new Date()): Promise<boolean> {
   if (!(await isAssignedToScope(client, userId, scope))) return false;
   const grants = (await client.roleGrant.findMany({
-    where: { userId, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: at } }] },
+    where: { userId, grantedAt: { lte: at }, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: at } }] },
     select: { capability: true, firmId: true, clientId: true, engagementId: true, revokedAt: true, expiresAt: true },
   })) as GrantRow[];
   for (const grant of grants) {

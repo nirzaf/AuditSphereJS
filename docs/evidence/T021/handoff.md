@@ -66,3 +66,11 @@ Review result: T021's shared authorization acceptance criteria, including the ro
 Open product requirements: T091/T106 must enforce preparer ownership at workprogram instances; T037/T062/T076/T112 must enforce outbound communication limits; T129/T130 must enforce partner final-release authority. These remain in the requirement map and this T021 closure does not claim them complete.
 Next task by dependency order: T022, now that T021's shared authorization foundation is closed; follow `docs/guides/01-execution-order.md` for subsequent work.
 
+
+## 2026-12-16 — Scheduled grant boundary
+
+Target abc7982231fc12d5bb47ac43ab36a2d046aa4e75. D12 requires current grants in addition to engagement membership. Source 66c8b7489dc4cb056ee7a0a0567c038b01de3166, Security/AuthorizationDecision.cs lines 28, 138 and 169–170, projects expiry without a start time. The target already enforces grantedAt for planning and formal review. Applied that same inclusive start and exclusive end in the shared activeGrants and anyCapability queries. No grant data, API or schema change.
+
+On macOS arm64, Bun 1.4.5 and isolated PostgreSQL 18, bun scripts/run-bun-tests.ts --integration tests/authorization.integration.ts first returned true one millisecond before start. After the fix bun --bun run verify:task -- T021 passed all seven suites including both authorization paths before start, at start, just before expiry, at expiry and cancellation. T049 passed. After build:server, bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts passed in 70.12 s. With the prior posting grant revoked, a scheduled replacement returned 403 on cash review read and return. The authorized preparer confirmed the decision ID remained unchanged.
+
+Tracked snapshot verify:affected passed 384 tests and both Angular production builds. Lint, contracts:check, workflow checks and bun audit passed (992 packages). No UI change or interactive verification. Independent queries outside these helpers need separate review. Reverting the two grant predicates would reopen early access. Retain the boundary in any rollback.

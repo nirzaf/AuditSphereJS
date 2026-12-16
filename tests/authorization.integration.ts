@@ -26,7 +26,7 @@ test('scoped grants decide authorization: expiry, revocation, wrong scope and no
     const uri = container.getConnectionUri();
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env: { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri }, timeout: 45_000, stdio: 'pipe' });
     Object.assign(process.env, { NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri });
-    const { db, hasCapability, requireCapability, revokeGrant } = await import('@auditsphere/server');
+    const { db, anyCapability, hasCapability, requireCapability, revokeGrant } = await import('@auditsphere/server');
     try {
       await db.firm.createMany({ data: [{ id: firmA, name: 'Firm A' }, { id: firmB, name: 'Firm B' }] });
       await db.client.createMany({ data: [{ id: clientA, firmId: firmA, name: 'Client A' }, { id: clientB, firmId: firmB, name: 'Client B' }] });
@@ -56,6 +56,19 @@ test('scoped grants decide authorization: expiry, revocation, wrong scope and no
       const grantFor = (userId: string, data: { capability?: string; firmId?: string; clientId?: string; engagementId?: string; expiresAt?: Date }) =>
         db.roleGrant.create({ data: { userId, capability: 'ENGAGEMENT_READ', grantedBy, ...data } });
       const grant = (data: { capability?: string; firmId?: string; clientId?: string; engagementId?: string; expiresAt?: Date }) => grantFor(user, data);
+
+      // An assigned approver has no financial authority before the scheduled grant starts.
+      const start = Date.now() + 60_000;
+      const end = start + 60_000;
+      const scheduled = await db.roleGrant.create({ data: { ...scopeA, userId: partner, capability: 'ADJUSTMENT_POST',
+        grantedBy, grantedAt: new Date(start), expiresAt: new Date(end) } });
+      for (const [instant, allowed] of [[start - 1, false], [start, true], [end - 1, true], [end, false]] as const) {
+        const at = new Date(instant);
+        assert.equal(await hasCapability(db, partner, 'ADJUSTMENT_POST', scopeA, at), allowed);
+        assert.equal(await anyCapability(db, partner, scopeA, at), allowed);
+      }
+      await revokeGrant(scheduled.id, grantedBy, 'Cancel scheduled posting');
+      assert.equal(await anyCapability(db, partner, scopeA, new Date(start)), false);
 
       // The legacy role string grants nothing by itself.
       assert.equal(await hasCapability(db, user, 'ENGAGEMENT_READ', scopeA), false);

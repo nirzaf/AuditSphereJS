@@ -901,6 +901,15 @@ export async function exerciseStatementCandidate(f: Fixture) {
     capability: 'ADJUSTMENT_POST', revokedAt: null }, data: recall });
   assert.equal(await listedForReview(cross.packageId), false);
   assert.equal(await listedForReview(control.packageId), true);
+  const controlReview = controlUrl + '/cash-flow-source-review';
+  const stateBeforeRecall = await get(controlReview, reviewer);
+  await db.roleGrant.updateMany({ where: { ...sibling, userId: reviewerId, capability: 'ADJUSTMENT_POST' }, data: recall });
+  await db.roleGrant.create({ data: { ...grant, userId: reviewerId, capability: 'ADJUSTMENT_POST',
+    grantedAt: new Date(Date.now() + 3_600_000) } });
+  assert.equal((await fetch(controlReview, { headers: reviewer })).status, 403);
+  assert.equal((await post(controlReview, { requestId: randomUUID(), decision: 'RETURNED', reason: 'Premature review',
+    expectedPreviousReviewId: stateBeforeRecall.latestReviewId, expectedLinkDigest: stateBeforeRecall.linkDigest }, reviewer)).status, 403);
+  assert.equal((await get(controlReview)).latestReviewId, stateBeforeRecall.latestReviewId);
   await db.roleGrant.updateMany({ where: sibling, data: recall });
   assert.equal((await replayApproval()).status, 403);
 }

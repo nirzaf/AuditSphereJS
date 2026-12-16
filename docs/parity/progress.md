@@ -643,3 +643,5 @@ Statutory milestones (read, preview and save), the portfolio deadline calendar a
 - C10 [CP-29](../evidence/C10/handoff.md) on 5e8e308 verifies exact decision recovery and refusal of new comparative decisions after prior access loss.
 
 - C10 [CP-30](../evidence/C10/handoff.md) on 7321ab6 reproduces the executed .NET nine-decision sequence and verifies stored composition links.
+
+- C02/C10 [CP-31](../evidence/C10/handoff.md) on abc7982 closes premature access through shared capability checks and verifies the cash review boundary.

@@ -411,3 +411,7 @@ Base c7886da plus the staged package acknowledgement changes. bun --bun run veri
 ### 2026-12-16 — Formal approval chain
 
 [CP-30](../C10/handoff.md) records the .NET domain suite and target nine-decision sequence. Release readiness comparison remains open.
+
+### 2026-12-16 — Scheduled grants
+
+[T021](../T021/handoff.md) records grant timing and the cash review refusal checks. No live provider or deployment actions.
