@@ -11,6 +11,7 @@ import { configureHttpSecurity, createFastifyAdapter } from '../src/http-securit
 import { png, jpeg, docx, docxType, alteredDocument } from './question-file-fixture.js';
 import { questionUpload, prerequisiteEvidence } from './question-evidence-fixture.js';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { assertQuestionnaireHttpContract } from '../../../packages/server/tests/acceptance-dotnet-contract.js';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
@@ -86,7 +87,7 @@ test('client acceptance answers, specialist reviews and continuance follow the s
       [client, '1', 'NEW_CLIENT', null, null, false]);
     assert.deepEqual([first.canEdit, first.canReview, first.canDecide, first.canStartContinuance, first.canManageScoring, first.canApproveScoring],
       [false, false, false, false, false, false]);
-    assert.equal(first.questions.length, 62);
+    assertQuestionnaireHttpContract('CE', first.questions);
     assert.deepEqual(question(first, 'CE-001'), {
       code: 'CE-001', section: 'A.1', prompt: "Has the client's legal existence been verified?", category: 'Identity', answerType: 'BOOLEAN',
       questionRequirement: 'REQUIRED', attachmentRequirement: 'REQUIRED', answerRiskTreatment: 'MANDATORY_FAVORABLE_RED',
@@ -278,6 +279,7 @@ test('client acceptance answers, specialist reviews and continuance follow the s
     const renewal = await sheet();
     assert.deepEqual([renewal.generation, renewal.path, renewal.priorDecision, renewal.currentDecision, renewal.canEdit, renewal.canStartContinuance, renewal.questions.length],
       ['2', 'CONTINUANCE', 'Accepted', null, true, false, 32]);
+    assertQuestionnaireHttpContract('RV', renewal.questions);
     const opened = await db.clientAcceptanceDecision.findFirst({ where: { clientId: client, decision: 'Pending' } });
     assert.deepEqual([opened?.generation, opened?.path, opened?.priorDecisionId, opened?.serviceRoute], [2n, 'CONTINUANCE', accepted, 'FinancialStatementAudit']);
     await failure(await continuance('2'), 400, 'protected-state.denied');

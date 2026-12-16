@@ -7,6 +7,7 @@ import {
   type ChecklistAnswer, type ChecklistClearance, type ChecklistItem,
 } from '../src/modules/commercial/acceptance-rules.js';
 import { Decimal6 } from '../src/platform/decimal6.js';
+import { assertQuestionnaireDomainContract } from './acceptance-dotnet-contract.js';
 
 const ce = acceptanceQuestionBanks.CE;
 const rv = acceptanceQuestionBanks.RV;
@@ -37,6 +38,12 @@ function rules(bank: typeof ce, bands = [['0', '10', 'RED'], ['10.5', '50', 'AMB
 }
 
 describe('client acceptance question banks', () => {
+  it('matches both pinned .NET seed contracts question by question', () => {
+    for (const bank of ['CE', 'RV'] as const) {
+      assertQuestionnaireDomainContract(bank, acceptanceQuestionBanks[bank], acceptanceTemplates[bank]);
+    }
+  });
+
   it('carries the source banks: 62 onboarding questions and 32 continuance questions', () => {
     expect(ce.length).toBe(62);
     expect(rv.length).toBe(32);

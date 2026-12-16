@@ -703,3 +703,7 @@ Compared the source `PracticeCrmService.ReviseProposalAsync` and `OpportunityAcc
 The existing `proposals-quotations-ui.integration.ts` suite exercises reviewed decline through the real NestJS HTTP preview and command endpoints: a commercial grant alone cannot preview the Partner decision, the scoped Partner can record it, the lead shows `DECLINED` with preparation disabled, and a valid proposal request creates no record or stage change. The separate accepted-opportunity pricing case remains in the suite. This is synthetic scenario evidence, not a .NET runtime comparison, complete C05/C06 parity or a rollout. No new route mapping.
 
 Verification: Bun 1.4.5 frozen install, `verify:affected` (401 tests, both Angular production builds), `lint`, and `verify-ci-workflow.ts` passed. The proposal/quotation suite passed locally against disposable PostgreSQL 18.6 in 6.32 seconds. Only Testcontainers startup was substituted with the loopback PostgreSQL process; the actual migrations, API, HTTP test body and assertions were unchanged. Standard CI still uses Testcontainers.
+
+### 2026-12-16 · C06 — full questionnaire seed contract
+
+The [reference contract checks](../evidence/C06/dotnet-questionnaire-contract-2026-12-16.md) cover every acquisition and continuance question in the domain and scoped HTTP responses against the pinned .NET seed. No route or capability status changed.

@@ -1,0 +1,11 @@
+# Acceptance questionnaire contract, 2026-12-16
+
+Reference: [.NET QuestionnaireSeed.cs at 5f14f0b](https://github.com/nirzaf/AuditSphere/blob/5f14f0b65e862b23139b0556d178a762ef26ddd4/src/AuditSphereOps.Application/Acceptance/QuestionnaireSeed.cs), Git blob `3a2099ec629f3123aa5871e88fb723a70437e379`. Target baseline: `ca2d9dd1447b473de198ea94c584cc0c6cd7afd5`. This comparison adds test evidence only. It changes no questions, policies, routes, migrations, or release gates.
+
+The independent fixture was derived from the reference C# question initializers and static constructor policy lists, not the TypeScript implementation. It captures the name and version of both banks and 94 question IDs in source sort order. Per question, the first SHA-256 is over the compact UTF-8 JSON array of code, section, prompt, category, answer type, question requirement, attachment requirement, answer-risk treatment, template version, effective requires-evidence and escalates-on-change. The second is over the array of sort order and raw adverse answer, using null for absent answers. Use the effective constructor policy, not the obsolete initializer evidence flags. On a source change, inspect the exact new blob and review per-code differences before refreshing any expected digest.
+
+The Bun unit test verifies both domain banks. The existing NestJS client acceptance integration test verifies the projected HTTP fields and order for generation-one acquisition and generation-two continuance. A digest failure names the affected code. The existing workbook comparison independently guards the selected sheet columns and remains unchanged.
+
+Neither test runs the .NET runtime or independently verifies reference databases, scoring outcomes in every scenario, visual parity, provider behavior, deployment, or migration/cutover. No increase in mapped operations or fully verified capability groups is claimed.
+
+Local evidence: the focused Bun suite passed all 16 cases. The NestJS HTTP suite passed in 12.23 seconds on disposable PostgreSQL 18.6; only Testcontainers startup was replaced by the loopback database, using the original migrations and test body. The pinned reference OpenAPI and existing inventory had the same 862 method/path identities.
