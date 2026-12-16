@@ -160,7 +160,13 @@ export async function workflowTaskWorkspace(actor: WorkflowTaskActor, engagement
   });
   const truncated = bindings.length > MAX_TASKS;
   if (truncated) bindings.pop();
-  const tasks = new Map((await db.workTask.findMany({ where: { firmId: actor.firmId, id: { in: bindings.map(b => b.workTaskId) } } })).map(t => [t.id, t]));
+  const tasks = new Map((await db.workTask.findMany({
+    where: { firmId: actor.firmId, clientId: engagement.clientId, engagementId, id: { in: bindings.map(b => b.workTaskId) } },
+  })).map(t => [t.id, t]));
+  const planItems = new Map((await db.workflowTaskPlanReceiptItem.findMany({
+    where: { firmId: actor.firmId, clientId: engagement.clientId, engagementId, workflowTaskBindingId: { in: bindings.map(b => b.id) } },
+    select: { workflowTaskBindingId: true, workTaskId: true, templateRevisionId: true },
+  })).map(item => [item.workflowTaskBindingId, item]));
   const assigneeIds = [...new Set(bindings.flatMap(b => b.assigneeUserIdSnapshot ? [b.assigneeUserIdSnapshot] : []))];
   const names = new Map((await db.user.findMany({ where: { id: { in: assigneeIds } }, select: { id: true, displayName: true, email: true } }))
     .map(u => [u.id, u.displayName ?? u.email]));
@@ -168,7 +174,10 @@ export async function workflowTaskWorkspace(actor: WorkflowTaskActor, engagement
   const manage = await canManage(db, actor, scope);
   const unmet = taskId !== null && bindings.length > 0 ? await unmetTaskDependencies(db, actor.firmId, engagementId, bindings[0].id) : 0;
   const rows: WorkflowTaskRow[] = bindings.map(binding => {
-    const task = tasks.get(binding.workTaskId)!;
+    const task = tasks.get(binding.workTaskId);
+    const item = planItems.get(binding.id);
+    if (!task || (item && item.workTaskId !== task.id) || (!item && binding.sourceKey.startsWith('TEMPLATE:')))
+      throw GATE('The workflow task binding is incomplete. Review its retained source.');
     const active = task.status === OPEN || task.status === IN_PROGRESS;
     const onHold = binding.heldAt !== null;
     const canHold = active && binding.revision < MAX_REVISION && manage;
@@ -177,7 +186,7 @@ export async function workflowTaskWorkspace(actor: WorkflowTaskActor, engagement
       assigneeUserId: binding.assigneeUserIdSnapshot,
       assigneeDisplayName: binding.assigneeUserIdSnapshot ? names.get(binding.assigneeUserIdSnapshot) ?? null : null,
       assignedRole: binding.assignedRole, dueDate: dateText(task.dueDate), plannedEffortMinutes: binding.plannedEffortMinutes,
-      mappingVersionId: task.mappingVersionId, fsliCode: task.fsliCode, templateRevisionId: null, generation: binding.generation,
+      mappingVersionId: task.mappingVersionId, fsliCode: task.fsliCode, templateRevisionId: item?.templateRevisionId ?? null, generation: binding.generation,
       revision: Number(binding.revision), createdAt: binding.createdAt.toISOString(), reminderRuleId: null, reminderRuleRevisionId: null,
       reminderOperationId: null, reminderSource: null, canOpenReminderRule: false, onHold,
       canComplete: active && !onHold && unmet === 0 && (binding.assigneeUserIdSnapshot === actor.userId || manage),
@@ -304,6 +313,37 @@ function creationDigest(engagementId: string, title: string, request: WorkflowTa
   });
 }
 
+/** Called only after locking the engagement's firm/client and checking work authority.
+ * Both manual creation and an approved template plan use the same activity ledger. */
+export async function insertBoundTask(tx: Tx, actor: WorkflowTaskActor, scope: Scope, request: {
+  title: string; phase: string; ordinal: number; dueDate: number | null; plannedEffortMinutes: number | null;
+  assigneeUserId: string | null; mappingVersionId: string | null; fsliCode: string | null; assignedRole: string | null;
+  sourceKey: string; digest: string;
+}, template?: { requiredTask: boolean }) {
+  const { title, assignedRole, sourceKey, digest, fsliCode } = request;
+  if (request.assigneeUserId !== null) await eligibleAssignee(tx, actor, request.assigneeUserId, scope);
+
+  const { engagementId } = scope;
+  const createdAt = new Date();
+  const taskId = uuidv7(), bindingId = uuidv7();
+  await tx.workTask.create({ data: {
+    id: taskId, firmId: actor.firmId, clientId: scope.clientId, engagementId, title, assigneeUserId: request.assigneeUserId,
+    dueDate: request.dueDate === null ? null : dateOfDay(request.dueDate), mappingVersionId: fsliCode === null ? null : request.mappingVersionId,
+    fsliCode, createdAt, status: request.assigneeUserId !== null ? IN_PROGRESS : OPEN,
+  } });
+  const binding = { id: bindingId, clientId: scope.clientId, engagementId, revision: 1n };
+  await tx.workflowTaskBinding.create({ data: {
+    ...binding, firmId: actor.firmId, workTaskId: taskId, phase: request.phase, ordinal: request.ordinal, sourceKey,
+    creationRequestDigest: digest, generation: 1, plannedEffortMinutes: request.plannedEffortMinutes, dueDatePolicy: template && request.dueDate !== null ? 'TEMPLATE_OFFSET' : 'MANUAL',
+    assignedRole, assigneeUserIdSnapshot: request.assigneeUserId, assignmentSource: template ? 'TEMPLATE' : 'MANUAL', requiredTask: template?.requiredTask ?? null,
+    createdAt, createdByUserId: actor.userId,
+  } });
+  await addActivity(tx, actor, taskId, binding, { kind: Kind.Created, occurredAt: createdAt });
+  if (request.assigneeUserId !== null)
+    await addActivity(tx, actor, taskId, binding, { kind: Kind.Assigned, assigneeUserId: request.assigneeUserId, occurredAt: new Date(createdAt.getTime() + 1) });
+  return { taskId, bindingId };
+}
+
 /**
  * Source EngagementWorkflowTaskService.CreateAsync and PracticeTimeService.CreateTaskCoreAsync for a manual workflow task.
  * The request key makes a retry return the first task; the same key with different content conflicts.
@@ -349,24 +389,9 @@ export async function createWorkflowTask(actor: WorkflowTaskActor, engagementId:
       if (!allocation) throw GATE('Choose a destination present in the current approved engagement mapping.');
       fsliCode = allocation.destinationCode;
     }
-    if (request.assigneeUserId !== null) await eligibleAssignee(tx, actor, request.assigneeUserId, scope);
-
-    const createdAt = new Date();
-    const taskId = uuidv7(), bindingId = uuidv7();
-    await tx.workTask.create({ data: {
-      id: taskId, firmId: actor.firmId, clientId: engagement.clientId, engagementId, title, assigneeUserId: request.assigneeUserId,
-      dueDate: request.dueDate === null ? null : dateOfDay(request.dueDate), mappingVersionId: fsliCode === null ? null : request.mappingVersionId,
-      fsliCode, createdAt, status: request.assigneeUserId !== null ? IN_PROGRESS : OPEN,
-    } });
-    const binding = { id: bindingId, clientId: engagement.clientId, engagementId, revision: 1n };
-    await tx.workflowTaskBinding.create({ data: {
-      ...binding, firmId: actor.firmId, workTaskId: taskId, phase: request.phase!, ordinal: request.ordinal, sourceKey,
-      creationRequestDigest: digest, generation: 1, plannedEffortMinutes: request.plannedEffortMinutes, dueDatePolicy: 'MANUAL',
-      assignedRole, assigneeUserIdSnapshot: request.assigneeUserId, assignmentSource: 'MANUAL', createdAt, createdByUserId: actor.userId,
-    } });
-    await addActivity(tx, actor, taskId, binding, { kind: Kind.Created, occurredAt: createdAt });
-    if (request.assigneeUserId !== null)
-      await addActivity(tx, actor, taskId, binding, { kind: Kind.Assigned, assigneeUserId: request.assigneeUserId, occurredAt: new Date(createdAt.getTime() + 1) });
+    const { taskId } = await insertBoundTask(tx, actor, scope, {
+      ...request, title, phase: request.phase!, fsliCode, assignedRole, sourceKey, digest,
+    });
     return taskId;
   });
 }

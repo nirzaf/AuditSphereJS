@@ -59,6 +59,12 @@ try {
   await client.query('GRANT SELECT, INSERT ON "FirmEndOfServiceAccrual" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "FirmEndOfServiceTreatment" TO auditsphere_api');
   await client.query('GRANT UPDATE (status, "confirmedByUserId", "confirmedAt", "confirmationNote") ON "FirmEndOfServiceTreatment" TO auditsphere_api');
+  // Task-plan execution and recovery: append-only receipts and exact task provenance.
+  // Only the mutable assignment, hold, due date and completion projection can change.
+  await client.query('GRANT SELECT, INSERT ON "WorkTask", "WorkflowTaskBinding", "WorkflowTaskActivity", "WorkflowTaskPlanReceipt", "WorkflowTaskPlanReceiptItem" TO auditsphere_api');
+  await client.query('GRANT SELECT ON "WorkflowTaskDependencyRevision", "WorkflowTaskEffectiveDependency", "EngagementMilestonePlan" TO auditsphere_api');
+  await client.query('GRANT UPDATE (status, "assigneeUserId", "dueDate", "completedAt") ON "WorkTask" TO auditsphere_api');
+  await client.query('GRANT UPDATE (revision, "assigneeUserIdSnapshot", "assignmentSource", "heldAt", "holdReason") ON "WorkflowTaskBinding" TO auditsphere_api');
   // Workflow templates (docs/parity D-P28): decisions are append-only; steps, dependencies and evidence declarations are
   // replaced only while their revision is a draft, which the database guards enforce.
   await client.query('GRANT SELECT, INSERT ON "WorkflowTemplate", "WorkflowTemplateRevision", "WorkflowTemplateDecision" TO auditsphere_api');

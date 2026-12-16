@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
@@ -24,7 +24,8 @@ test('workflow templates move from a Partner draft through independent review to
     delete process.env.WORKFLOW_EXPERIENCE_ENABLED;
     const server = await import('@auditsphere/server');
     const {
-      db, fixtureUser, EngagementWorkflowPlanUiController, WorkflowTemplatesUiController, StaffSessionController, StaffSignInController, StaffSessionGuard,
+      db, fixtureUser, EngagementWorkflowPlanUiController, WorkflowTemplatesUiController, WorkflowTasksUiController, WorkspaceUiController,
+      StaffSessionController, StaffSignInController, StaffSessionGuard, createStaffSession,
       archiveWorkflowTemplate, createWorkflowTemplateDraft, engagementWorkflowTemplates, listWorkflowTemplates, publishWorkflowTemplate, reviewWorkflowTemplate,
       updateWorkflowTemplateDraft, workflowTemplateRevision, workflowTemplateDraftInput,
     } = server;
@@ -65,7 +66,8 @@ test('workflow templates move from a Partner draft through independent review to
 
     app = await NestFactory.create<NestFastifyApplication>((() => {
       class TemplatesModule {}
-      Module({ controllers: [StaffSessionController, StaffSignInController, EngagementWorkflowPlanUiController, WorkflowTemplatesUiController], providers: [StaffSessionGuard] })(TemplatesModule);
+      Module({ controllers: [StaffSessionController, StaffSignInController, EngagementWorkflowPlanUiController,
+        WorkflowTemplatesUiController, WorkflowTasksUiController, WorkspaceUiController], providers: [StaffSessionGuard] })(TemplatesModule);
       return TemplatesModule;
     })(), createFastifyAdapter(), { logger: false });
     await configureHttpSecurity(app as NestFastifyApplication, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
@@ -415,6 +417,226 @@ test('workflow templates move from a Partner draft through independent review to
     await failure(await post('/drafts', { ...definition(), templateId }), 403, 'scope.denied', 'Access denied.');
     await assert.rejects(db.workflowTemplate.update({ where: { id: templateId }, data: { archivedAt: null, archivedByUserId: null } }), /one-way archival/);
     await assert.rejects(archiveWorkflowTemplate(actor(fixtureUser, otherFirm), templateId, 'Elsewhere archive.'), refused('scope.denied'));
+
+    // Execute a separately published revision with only native, non-dependent tasks.
+    const executeBase = (id = matching.id) => `${origin}/api/ui/engagements/${id}/task-plan`;
+    const execute = (body: object, id = matching.id, csrf = true) => fetch(executeBase(id) + '/execute', {
+      method: 'POST', body: JSON.stringify(body), headers: { cookie, 'content-type': 'application/json', ...(csrf ? xsrf : {}) },
+    });
+    const receipt = (key: string, id = matching.id) => fetch(executeBase(id) + '/receipts/' + key, { headers: { cookie } });
+    const scope = { firmId, clientId, engagementId: matching.id };
+    // The earlier picker test intentionally compares literal routes. The native progress
+    // route requires a canonical financial-statement audit with its exact period.
+    await db.engagement.update({ where: { id: matching.id }, data: {
+      serviceRoute: 'FinancialStatementAudit', serviceProfileId: 'standard',
+      periodStart: date('2027-01-01'), periodEnd: date('2027-12-31'),
+    } });
+    await db.membership.create({ data: { ...scope, userId: fixtureUser, role: 'APPROVER' } });
+    const configurationGrant = await db.roleGrant.create({ data: { ...scope, userId: fixtureUser,
+      capability: 'REVIEW_RESOLVE', grantedBy: fixtureUser } });
+    await db.roleGrant.create({ data: { ...scope, userId: fixtureUser, capability: 'FIELDWORK_WRITE', grantedBy: fixtureUser } });
+    await db.roleGrant.create({ data: { ...scope, userId: preparer, capability: 'FIELDWORK_WRITE', grantedBy: fixtureUser } });
+    if (process.env.RUN_TASK_PLAN_BROWSER === '1') {
+      const browserEngagement = await db.engagement.create({ data: {
+        firmId, clientId, name: 'Browser task-plan engagement', serviceRoute: 'statutory-audit',
+      } });
+      const browserScope = { firmId, clientId, engagementId: browserEngagement.id };
+      await db.membership.createMany({ data: [
+        { ...browserScope, userId: fixtureUser, role: 'APPROVER' },
+        { ...browserScope, userId: preparer, role: 'PREPARER' },
+      ] });
+      await db.roleGrant.createMany({ data: [
+        { ...browserScope, userId: fixtureUser, capability: 'REVIEW_RESOLVE', grantedBy: fixtureUser },
+        { ...browserScope, userId: fixtureUser, capability: 'FIELDWORK_WRITE', grantedBy: fixtureUser },
+        { ...browserScope, userId: preparer, capability: 'FIELDWORK_WRITE', grantedBy: fixtureUser },
+      ] });
+      await db.engagementMilestonePlan.create({ data: {
+        id: randomUUID(), ...browserScope, scheduledByUserId: fixtureUser, scheduledAt: new Date(), revision: 1n,
+        periodEnd: milestone.periodEnd, statutoryFilingCutoff: milestone.statutoryFilingCutoff,
+        fieldworkStartDate: milestone.fieldworkStartDate, draftReportDate: milestone.draftReportDate,
+        finalReportDate: milestone.finalReportDate, archiveDeadlineDate: milestone.archiveDeadlineDate, warnings: [],
+      } });
+      const browserTemplate = await value(await post('/drafts', { ...definition('Browser task-only plan'), steps: [
+        { ...basic.steps[0], evidenceRequirements: [], title: 'Confirm the browser audit scope' },
+      ] }));
+      const browserRevision = await db.workflowTemplateRevision.findFirstOrThrow({ where: { id: browserTemplate, firmId } });
+      await reviewWorkflowTemplate(actor(partner2), browserRevision.templateId, browserTemplate, 1, 'Reviewed one native browser task.');
+      await publishWorkflowTemplate(actor(partner2), browserRevision.templateId, browserTemplate, 2, 'Published one native browser task.');
+      await new Promise<void>((done, reject) => {
+        const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
+          'scripts/parity/visual.config.ts'], { env: { ...process.env, TASK_PLAN_ORIGIN: origin,
+          TASK_PLAN_ENGAGEMENT_ID: browserEngagement.id, TASK_PLAN_TEMPLATE_REVISION_ID: browserTemplate,
+          TASK_PLAN_ASSIGNEE_ID: preparer }, stdio: 'inherit' });
+        child.once('error', reject);
+        child.once('exit', code => code === 0 ? done() : reject(new Error('Task-plan browser verification failed')));
+      });
+      assert.equal(await db.workflowTaskBinding.count({ where: browserScope }), 1);
+      assert.equal(await db.retainedPbcRequest.count({ where: browserScope }), 0);
+    }
+    const executable = await value(await post('/drafts', { ...definition('Native task plan'), serviceRoute: 'FinancialStatementAudit', steps: [
+      { ...basic.steps[0], evidenceRequirements: [], title: 'Confirm the audit scope' },
+      { stableKey: 'check', phase: 'AUDIT_PLANNING', title: 'Review the timetable', instructions: 'Check dates.',
+        requiredTask: false, sortOrder: 17 },
+    ] }));
+    const executableRevision = await db.workflowTemplateRevision.findFirstOrThrow({ where: { id: executable, firmId } });
+    await reviewWorkflowTemplate(actor(partner2), executableRevision.templateId, executable, 1, 'Reviewed independent native tasks.');
+    await publishWorkflowTemplate(actor(partner2), executableRevision.templateId, executable, 2, 'Published native task plan.');
+    const owners = [{ stepKey: 'plan', assigneeUserId: preparer }, { stepKey: 'check', assigneeUserId: preparer }];
+    const planInput = { templateRevisionId: executable, owners, pbcOwners: [], evidenceSelections: [] };
+    const initialPreview = await value(await preview(matching.id, planInput));
+    assert.equal(initialPreview.canExecute, true);
+    assert.equal(initialPreview.milestonePlanId, milestone.id);
+    assert.equal(initialPreview.steps[0].selectedAssigneeUserId, preparer);
+    assert.equal(initialPreview.steps[0].dueDate, '2028-02-20');
+    assert.equal(initialPreview.steps[1].selectedAssigneeUserId, preparer);
+    const operation = (expectedPreviewDigest: string, idempotencyKey = randomUUID()) =>
+      ({ ...planInput, expectedPreviewDigest, idempotencyKey });
+    const initialAttempt = operation(initialPreview.previewDigest);
+    await failure(await execute(initialAttempt, matching.id, false), 403, 'csrf.invalid');
+    await failure(await execute(initialAttempt, otherEngagement.id), 403, 'scope.denied');
+    const selectedEvidence = await execute({ ...initialAttempt, evidenceSelections: [
+      { stepKey: 'plan', requirementKey: 'not-declared', sourceId: randomUUID() },
+    ] });
+    assert.equal(selectedEvidence.status, 400, await selectedEvidence.clone().text());
+    await failure(await receipt(initialAttempt.idempotencyKey), 403, 'scope.denied');
+    const { sessionToken: preparerToken } = await createStaffSession(preparer);
+    const preparerLogin = await fetch(executeBase() + '/execute', {
+      method: 'POST', body: JSON.stringify(initialAttempt), headers: {
+        cookie: `auditsphere_session=${preparerToken}; XSRF-TOKEN=${server.staffXsrfToken(preparerToken)}`,
+        'x-xsrf-token': server.staffXsrfToken(preparerToken), 'content-type': 'application/json',
+      },
+    });
+    await failure(preparerLogin, 403, 'scope.denied');
+    const currentGeneration = await db.engagement.update({ where: { id: matching.id }, data: { version: { increment: 1 } } });
+    const stale = await execute(initialAttempt);
+    assert.equal(stale.status, 409, await stale.clone().text());
+    assert.ok(['revision.stale', 'generation.stale'].includes((await stale.json()).code));
+    assert.equal(await db.workflowTaskBinding.count({ where: scope }), before, 'Rejected commands wrote no task bindings.');
+    const fresh = await value(await preview(matching.id, planInput));
+    assert.notEqual(fresh.previewDigest, initialPreview.previewDigest);
+
+    const planCounts = async () => Promise.all([
+      db.workTask.count({ where: scope }), db.workflowTaskBinding.count({ where: scope }),
+      db.workflowTaskActivity.count({ where: scope }), db.workflowTaskPlanReceipt.count({ where: scope }),
+      db.workflowTaskPlanReceiptItem.count({ where: scope }),
+    ]);
+    const emptyPlan = await planCounts();
+    assert.deepEqual(emptyPlan, [0, 0, 0, 0, 0]);
+    const hold = await db.engagementHold.create({ data: { ...scope, id: randomUUID(), kind: 'PROFESSIONAL',
+      reason: 'Synthetic task plan hold', createdAt: new Date() } });
+    const heldKey = operation(fresh.previewDigest);
+    await failure(await execute(heldKey), 409, 'revision.stale');
+    const heldPreview = await value(await preview(matching.id, planInput));
+    assert.notEqual(heldPreview.previewDigest, fresh.previewDigest);
+    assert.equal(heldPreview.canExecute, false);
+    await failure(await execute(operation(heldPreview.previewDigest)), 400, 'gate.blocked');
+    assert.deepEqual(await planCounts(), emptyPlan, 'A held plan must not materialize any rows.');
+    await failure(await receipt(heldKey.idempotencyKey), 403, 'scope.denied');
+    await db.engagementHold.update({ where: { id: hold.id }, data: { releasedAt: new Date() } });
+    const resumedPreview = await value(await preview(matching.id, planInput));
+    assert.equal(resumedPreview.canExecute, true);
+
+    // The sequence is deliberately non-transactional so it proves the injected failure
+    // ran after the first WorkTask row existed, even though the plan transaction rolled back.
+    const failing = operation(resumedPreview.previewDigest);
+    await db.$executeRawUnsafe('CREATE SEQUENCE task_plan_rollback_test_hit');
+    try {
+      await db.$executeRawUnsafe(`CREATE FUNCTION task_plan_rollback_test_probe() RETURNS trigger LANGUAGE plpgsql AS $probe$
+        BEGIN
+          IF EXISTS (SELECT 1 FROM "WorkTask" w WHERE w."firmId" = NEW."firmId" AND w."clientId" = NEW."clientId"
+            AND w."engagementId" = NEW."engagementId" AND w.title = 'Confirm the audit scope') THEN
+            PERFORM nextval('task_plan_rollback_test_hit');
+          END IF;
+          RAISE EXCEPTION 'synthetic failure during second task insert';
+        END;
+        $probe$`);
+      await db.$executeRawUnsafe(`CREATE TRIGGER task_plan_rollback_test_trigger BEFORE INSERT ON "WorkTask"
+        FOR EACH ROW WHEN (NEW.title = 'Review the timetable') EXECUTE FUNCTION task_plan_rollback_test_probe()`);
+      await failure(await execute(failing), 500, 'outcome.unknown');
+      const hit = await db.$queryRaw<Array<{ isCalled: boolean }>>`SELECT is_called AS "isCalled" FROM task_plan_rollback_test_hit`;
+      assert.deepEqual(hit, [{ isCalled: true }], 'The real second insert fault ran after the first task row existed.');
+      assert.deepEqual(await planCounts(), emptyPlan, 'The first task, activities, bindings and any receipt all rolled back.');
+      await failure(await receipt(failing.idempotencyKey), 403, 'scope.denied');
+    } finally {
+      await db.$executeRawUnsafe('DROP TRIGGER IF EXISTS task_plan_rollback_test_trigger ON "WorkTask"');
+      await db.$executeRawUnsafe('DROP FUNCTION IF EXISTS task_plan_rollback_test_probe()');
+      await db.$executeRawUnsafe('DROP SEQUENCE task_plan_rollback_test_hit');
+    }
+    const commands = [operation(resumedPreview.previewDigest), operation(resumedPreview.previewDigest)];
+    const outcomes = await Promise.all(commands.map(body => execute(body)));
+    assert.deepEqual(outcomes.map(response => response.status).sort(), [200, 409]);
+    const winningIndex = outcomes.findIndex(response => response.status === 200);
+    const winner = commands[winningIndex];
+    const loser = (await outcomes[1 - winningIndex].json()).code;
+    assert.ok(['idempotency.conflict', 'revision.stale', 'generation.stale'].includes(loser), loser);
+    const executed = await value(outcomes[winningIndex]);
+    assert.deepEqual(executed, { receiptId: executed.receiptId, engagementId: matching.id,
+      templateId: executableRevision.templateId, templateRevisionId: executable, templateVersion: 1,
+      requestDigest: resumedPreview.previewDigest, taskCount: 2, replayed: false,
+      createdAt: executed.createdAt, taskIds: executed.taskIds, pbcDrafts: [] });
+    assert.match(executed.receiptId, /^[0-9a-f-]{36}$/);
+    assert.ok(Number.isFinite(Date.parse(executed.createdAt)));
+    assert.equal(new Set(executed.taskIds).size, 2);
+    assert.deepEqual(await value(await execute(winner)), { ...executed, replayed: true });
+    assert.deepEqual(await ok(await receipt(winner.idempotencyKey)), { ...executed, replayed: true });
+    await failure(await execute({ ...winner, expectedPreviewDigest: 'f'.repeat(64) }), 409, 'idempotency.conflict');
+    await failure(await execute({ ...winner, owners: [{ stepKey: 'plan', assigneeUserId: fixtureUser }, owners[1]] }), 409, 'idempotency.conflict');
+    assert.deepEqual(await value(await execute({ ...winner, owners: [...owners].reverse() })), { ...executed, replayed: true });
+    await failure(await receipt(winner.idempotencyKey, different.id), 403, 'scope.denied');
+    await failure(await receipt(winner.idempotencyKey, otherEngagement.id), 403, 'scope.denied');
+    await failure(await receipt(commands[1 - winningIndex].idempotencyKey), 403, 'scope.denied');
+    const taskRows = await ok(await fetch(`${origin}/api/ui/engagements/${matching.id}/workflow/tasks`, { headers: { cookie } }));
+    assert.deepEqual(taskRows.tasks.map((task: { id: string; title: string; dueDate: string | null; assigneeUserId: string | null }) =>
+      [task.id, task.title, task.dueDate, task.assigneeUserId]), [
+      [executed.taskIds[0], 'Confirm the audit scope', '2028-02-20', preparer],
+      [executed.taskIds[1], 'Review the timetable', null, preparer],
+    ]);
+    assert.deepEqual(taskRows.tasks.map((task: { templateRevisionId: string }) => task.templateRevisionId), [executable, executable]);
+    const instantiated = await value(await preview(matching.id, planInput));
+    assert.equal(instantiated.alreadyInstantiated, true);
+    assert.equal(instantiated.canExecute, false);
+    assert.equal(instantiated.existingTaskCount, 2);
+    assert.deepEqual(instantiated.steps.map((step: { existingTaskId: string | null }) => step.existingTaskId), executed.taskIds);
+    const storedBindings = await db.workflowTaskBinding.findMany({ where: { ...scope, assignmentSource: 'TEMPLATE' },
+      orderBy: { ordinal: 'asc' } });
+    assert.deepEqual(storedBindings.map(binding => [binding.workTaskId, binding.ordinal, binding.sourceKey]), [
+      [executed.taskIds[0], 1, 'TEMPLATE:' + executable.replaceAll('-', '') + ':plan'],
+      [executed.taskIds[1], 17, 'TEMPLATE:' + executable.replaceAll('-', '') + ':check'],
+    ]);
+    const itemOrder = await db.workflowTaskPlanReceiptItem.findMany({ where: { receiptId: executed.receiptId },
+      orderBy: { ordinal: 'asc' }, select: { workTaskId: true, ordinal: true } });
+    assert.deepEqual(itemOrder.map(item => [item.workTaskId, item.ordinal]), [[executed.taskIds[0], 1], [executed.taskIds[1], 2]]);
+    assert.equal(await db.workflowTaskBinding.count({ where: scope }), before + 2);
+    assert.equal((await db.engagement.findUniqueOrThrow({ where: { id: matching.id } })).state, currentGeneration.state);
+    assert.equal(await db.retainedPbcRequest.count({ where: { firmId, engagementId: matching.id } }), 4);
+
+    // Exercise the guards as table owner, not a role already blocked by privileges.
+    // TRUNCATE the referenced and referencing tables together for the header test,
+    // so an ordinary foreign-key refusal cannot masquerade as immutability.
+    const immutable = /append.only|immutable/i;
+    await assert.rejects(db.$executeRaw`UPDATE "WorkflowTaskPlanReceipt" SET "taskCount" = "taskCount" + 1
+      WHERE id = ${executed.receiptId}::uuid`, immutable);
+    await assert.rejects(db.$executeRaw`DELETE FROM "WorkflowTaskPlanReceipt" WHERE id = ${executed.receiptId}::uuid`, immutable);
+    await assert.rejects(db.$executeRaw`UPDATE "WorkflowTaskPlanReceiptItem" SET ordinal = ordinal + 10
+      WHERE "receiptId" = ${executed.receiptId}::uuid`, immutable);
+    await assert.rejects(db.$executeRaw`DELETE FROM "WorkflowTaskPlanReceiptItem" WHERE "receiptId" = ${executed.receiptId}::uuid`, immutable);
+    await assert.rejects(db.$executeRawUnsafe('TRUNCATE TABLE "WorkflowTaskPlanReceiptItem"'), immutable);
+    await assert.rejects(db.$executeRawUnsafe('TRUNCATE TABLE "WorkflowTaskPlanReceipt", "WorkflowTaskPlanReceiptItem"'), immutable);
+    assert.deepEqual((await planCounts()).slice(3), [1, 2]);
+    assert.deepEqual(await ok(await receipt(winner.idempotencyKey)), { ...executed, replayed: true });
+
+    const progress = await ok(await fetch(`${origin}/api/ui/engagements/${matching.id}/progress`, { headers: { cookie } }));
+    assert.deepEqual([progress.serviceRoute, progress.percentComplete, progress.applicableRequired, progress.pendingRequired,
+      progress.optionalApplicable, progress.nextActionLink],
+    ['FinancialStatementAudit', 0, 1, 1, 1, '/app/work?engagementId=' + matching.id + '&taskId=' + executed.taskIds[0]]);
+    assert.deepEqual(progress.steps.map((step: { taskId: string; requirement: string; state: string }) =>
+      [step.taskId, step.requirement, step.state]), [
+      [executed.taskIds[0], 'MANDATORY', 'PENDING'],
+      [executed.taskIds[1], 'OPTIONAL', 'PENDING'],
+    ]);
+    await db.roleGrant.update({ where: { id: configurationGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+    await failure(await execute(winner), 403, 'scope.denied');
+    assert.deepEqual(await ok(await receipt(winner.idempotencyKey)), { ...executed, replayed: true });
   } finally {
     await app?.close();
     await disconnect?.();

@@ -100,6 +100,7 @@ try {
     for (const table of ['RetainedWorkpaper', 'RetainedWorkpaperContent', 'WorkpaperCommand', 'ProcedureRiskLink', 'CurrencyConfiguration', 'CurrencyObservation', 'CurrencyApproval', 'AccountingProfileRevision', 'FxSchedule', 'FxDecision', 'ExternalPack', 'ExternalPackDecision', 'ComponentPin', 'PinApproval', 'IntercompanyMatch', 'MatchApproval', 'GroupProfile', 'GroupAcceptance', 'PerimeterApproval', 'GroupJournal', 'GroupReview', 'MatchReservation', 'ConsolidationRun', 'RunApproval', 'GroupDeliverable', 'GroupDeliveryAction', 'AdvancedSchedule', 'AdvancedExecution', 'ScheduleReview', 'ExecutionReview', 'ConsolidationOwnership', 'ConsolidationScope', 'ConsolidationGroup', 'ConsolidationGrant', 'ConsolidationRevocation', 'ConsolidationMember', 'PlanningReceipt', 'AccountingEvidenceAction', 'RetainedAccountingLink', 'AcceptanceQuestionEvidence', 'EngagementActivation', 'EngagementDirectory', 'EngagementDirectoryCategory', 'ClientOffboardingRecord',
       'StatementPin', 'StatementContentReview', 'StatementArtifact', 'StatementComposition', 'PackageDecision', 'StatementRender', 'ClientLedgerProof', 'ClientLedgerProofReview', 'ClientLedgerBatch', 'ClientLedgerJournal', 'ClientLedgerLine', 'ClientLedgerDecision',
       'ClientDimensionRevision', 'ClientDimensionEdit',
+      'WorkTask', 'WorkflowTaskBinding', 'WorkflowTaskActivity', 'WorkflowTaskPlanReceipt', 'WorkflowTaskPlanReceiptItem',
       'ClientLedgerChart', 'ClientLedgerAccount', 'ClientLedgerAlias', 'ClientLedgerDimension',
       'ClientReportingBook', 'ClientReportingPeriod', 'PeriodDataset', 'PeriodDatasetRow', 'PeriodSourceDecision', 'FirmExpense', 'FirmAccount', 'FirmPeriod', 'FirmJournal', 'FirmJournalLine',
       'FirmPosting', 'FirmPostingLine', 'LedgerSourceLink', 'LedgerPostingReceipt', 'PeriodCloseDecision']) {
@@ -109,6 +110,28 @@ try {
         has_table_privilege('auditsphere_report',$1,'INSERT,UPDATE,DELETE,TRUNCATE') AS report_write,
         has_table_privilege('auditsphere_worker',$1,'INSERT,UPDATE,DELETE,TRUNCATE') AS worker_write`, ['"' + table + '"']);
       assert.deepEqual(result.rows[0], { readable: true, insertable: true, mutable: false, report_write: false, worker_write: false }, table);
+    }
+    const tasks = await client.query(`SELECT
+      has_column_privilege('auditsphere_api','"WorkflowTaskBinding"','revision','UPDATE') AS advance,
+      has_column_privilege('auditsphere_api','"WorkflowTaskBinding"','sourceKey','UPDATE') AS relink,
+      has_column_privilege('auditsphere_api','"WorkTask"','status','UPDATE') AS complete,
+      has_column_privilege('auditsphere_api','"WorkTask"','engagementId','UPDATE') AS move,
+      has_any_column_privilege('auditsphere_api','"WorkflowTaskPlanReceipt"','UPDATE') OR
+      has_any_column_privilege('auditsphere_api','"WorkflowTaskPlanReceiptItem"','UPDATE') AS rewrite`);
+    assert.deepEqual(tasks.rows[0], { advance: true, relink: false, complete: true, move: false, rewrite: false });
+    // Exercise the service's actual lock targets under the non-owner role, not only metadata.
+    await client.query('BEGIN');
+    try {
+      await client.query('SET LOCAL ROLE auditsphere_api');
+      const role = await client.query('SELECT current_user AS name');
+      assert.equal(role.rows[0].name, 'auditsphere_api');
+      await client.query('SELECT "predecessorBindingId", "successorBindingId" FROM "WorkflowTaskEffectiveDependency" LIMIT 1');
+      await client.query('SELECT id FROM "EngagementMilestonePlan" LIMIT 1');
+      for (const table of ['Firm', 'Client', 'Engagement', 'WorkflowTemplate', 'WorkflowTemplateRevision', 'StaffSession', 'User', 'RoleGrant', 'WorkTask', 'WorkflowTaskBinding'])
+        await client.query('SELECT id FROM "' + table + '" WHERE false FOR SHARE');
+      await client.query('SELECT "userId" FROM "Membership" WHERE false FOR SHARE');
+    } finally {
+      await client.query('ROLLBACK');
     }
     const render = await client.query(`SELECT
       has_table_privilege('auditsphere_worker','pending_statement_snapshots','SELECT') AS pending,

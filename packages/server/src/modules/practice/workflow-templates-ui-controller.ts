@@ -4,6 +4,7 @@ import { StaffSessionGuard, staffStillSignedIn as stillSignedIn } from '../../pl
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
 import { BillingRefusal } from './billing.js';
+import { engagementPlanReceipt, executeEngagementPlan } from './workflow-plan-execution.js';
 import { previewEngagementWorkflowPlan } from './workflow-plan-preview.js';
 import {
   archiveWorkflowTemplate, createWorkflowTemplateDraft, engagementWorkflowTemplates, listWorkflowTemplates, publishWorkflowTemplate, reviewWorkflowTemplate,
@@ -162,6 +163,25 @@ export class EngagementWorkflowPlanUiController {
     const engagementId = guid(id), actor = actorOf(request);
     const value = await read(request, actor, () => previewEngagementWorkflowPlan(actor, engagementId, body));
     return { value };
+  }
+
+  @Post('execute')
+  @HttpCode(200)
+  async execute(@Req() request: UiRequest, @Param('engagementId') id: string, @Body() body: unknown,
+    @Res({ passthrough: true }) reply: UiReply) {
+    enabled();
+    reply.header('cache-control', 'no-store');
+    const engagementId = guid(id), actor = actorOf(request);
+    return command(() => executeEngagementPlan(actor, engagementId, body));
+  }
+
+  @Get('receipts/:idempotencyKey')
+  async receipt(@Req() request: UiRequest, @Param('engagementId') id: string, @Param('idempotencyKey') key: string,
+    @Res({ passthrough: true }) reply: UiReply) {
+    enabled();
+    reply.header('cache-control', 'no-store');
+    const engagementId = guid(id), actor = actorOf(request);
+    return read(request, actor, () => engagementPlanReceipt(actor, engagementId, guid(key)));
   }
 
   @Get('templates')

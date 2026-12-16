@@ -1,5 +1,8 @@
 # Engagement task-plan preview: scoped, read-only
 
+This entry records the initial preview-only slice. For executable native task
+plans, retained receipts and their limits, see the [later implementation](engagement-workflow-plan-2026-12-16.md).
+
 Reference: `nirzaf/AuditSphere` master `5f14f0b65e862b23139b0556d178a762ef26ddd4`,
 `UiEndpoints.WorkflowTasks.cs` and `EngagementWorkflowPlanService.LoadPreviewAsync`.
 The existing Angular planner can now preview published task-only templates for the

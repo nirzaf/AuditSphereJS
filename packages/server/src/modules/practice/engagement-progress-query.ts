@@ -8,41 +8,111 @@ const day = (value: Date) => value.toISOString().slice(0, 10);
 
 /**
  * The caller supplies an authorized, scoped lifecycle result from the same repeatable-read transaction.
- * A native manual task has no template rules, professional N/A, linked PBC or rework. Unknown binding
- * origins, mixed retained tasks, or an incomplete dependency graph are not an empty or verified plan.
+ * A native manual task or exact receipt-bound native template task is supported. Neither permits
+ * unproven template evidence, professional N/A, linked PBC or rework. Unknown binding origins, mixed
+ * retained tasks, and incomplete plans or dependency graphs do not produce progress figures.
  */
 export async function nativeEngagementProgress(tx: Tx, scope: Scope, gateOpen: boolean) {
   const { firmId, engagementId } = scope;
   const tasks = await tx.workTask.findMany({
     where: scope, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: MAX_TASKS + 1,
-    select: { id: true, status: true, phase: true, title: true, dueDate: true, assigneeUserId: true, createdAt: true },
+    select: { id: true, status: true, phase: true, title: true, dueDate: true, assigneeUserId: true, createdAt: true,
+      mappingVersionId: true, fsliCode: true },
   });
   if (tasks.length > MAX_TASKS) return null;
   const taskById = new Map(tasks.map(task => [task.id, task]));
   // A binding FK to a work task is firm-scoped, not engagement-scoped. Include both directions
   // so a mismatched binding cannot cause an apparently unbound task (or an omitted commitment).
-  const [bindings, creation, retained, edges] = await Promise.all([
+  const [bindings, creation, retained, edges, receipts, items] = await Promise.all([
     tx.workflowTaskBinding.findMany({
       where: { firmId, OR: [{ engagementId }, { workTaskId: { in: [...taskById.keys()] } }] }, take: MAX_TASKS + 1,
       select: { id: true, clientId: true, engagementId: true, workTaskId: true, phase: true, ordinal: true,
         sourceKey: true, generation: true, assignmentSource: true, assigneeUserIdSnapshot: true, dueDatePolicy: true,
-        requiredTask: true, createdAt: true, createdByUserId: true, heldAt: true },
+        requiredTask: true, createdAt: true, createdByUserId: true, heldAt: true, assignedRole: true, plannedEffortMinutes: true },
     }),
     tx.workflowTaskActivity.findMany({ where: { ...scope, kind: 'TASK_CREATED' }, take: MAX_TASKS + 1,
       select: { workflowTaskBindingId: true, workTaskId: true, actorUserId: true, taskRevision: true, occurredAt: true } }),
     tx.retainedPeriodTask.findFirst({ where: scope, select: { id: true } }),
     effectiveEdges(tx, firmId, engagementId),
+    tx.workflowTaskPlanReceipt.findMany({ where: scope, take: MAX_TASKS + 1,
+      select: { id: true, templateId: true, templateRevisionId: true, templateVersion: true, createdByUserId: true, taskCount: true } }),
+    tx.workflowTaskPlanReceiptItem.findMany({ where: scope, take: MAX_TASKS + 1,
+      select: { receiptId: true, templateRevisionId: true, templateStepId: true, workflowTaskBindingId: true, workTaskId: true, ordinal: true } }),
   ]);
   if (retained || bindings.length > MAX_TASKS || creation.length !== bindings.length || edges.length > MAX_EDGES ||
-      hasCycle(bindings.map(b => b.id), edges)) return null;
+      receipts.length > MAX_TASKS || items.length > bindings.length || hasCycle(bindings.map(b => b.id), edges)) return null;
+  const receiptsById = new Map(receipts.map(receipt => [receipt.id, receipt]));
+  const byBinding = new Map(items.map(item => [item.workflowTaskBindingId, item]));
+  const byStep = new Map(items.map(item => [item.templateStepId, item]));
+  const revisionIds = [...new Set(receipts.map(receipt => receipt.templateRevisionId))];
+  if (revisionIds.length !== receipts.length || new Set(receipts.map(receipt => receipt.templateId)).size !== receipts.length ||
+      byBinding.size !== items.length || byStep.size !== items.length ||
+      items.some(item => !receiptsById.has(item.receiptId))) return null;
+
+  const bindingsById = new Set(bindings.map(binding => binding.id));
+  if (items.some(item => !bindingsById.has(item.workflowTaskBindingId))) return null;
   const origins = new Map(creation.map(c => [c.workflowTaskBindingId, c]));
+  const nativeTemplateSteps = new Map<string, {
+    id: string; templateRevisionId: string; stableKey: string; sortOrder: number; phase: string; title: string;
+    requiredTask: boolean; dueDateOffsetDays: number | null; estimatedEffortMinutes: number | null; suggestedStaffingLevel: string | null;
+  }>();
+  if (revisionIds.length) {
+    const revisionScope = { firmId, templateRevisionId: { in: revisionIds } };
+    const [revisions, steps, templateEvidence, templateDependency] = await Promise.all([
+      tx.workflowTemplateRevision.findMany({ where: { firmId, id: { in: revisionIds }, status: { in: ['PUBLISHED', 'SUPERSEDED'] } },
+        select: { id: true, templateId: true, version: true } }),
+      tx.workflowTemplateStep.findMany({ where: revisionScope, take: MAX_TASKS + 1,
+        orderBy: [{ templateRevisionId: 'asc' }, { sortOrder: 'asc' }, { stableKey: 'asc' }],
+        select: { id: true, templateRevisionId: true, stableKey: true, sortOrder: true, phase: true, title: true,
+          requiredTask: true, dueDateOffsetDays: true, estimatedEffortMinutes: true, suggestedStaffingLevel: true,
+          applicabilityCondition: true, pbcObjective: true, pbcRequestReference: true, pbcEntityScope: true, pbcArea: true,
+          pbcRequestedFormat: true, pbcControlTotals: true, pbcConfidentiality: true, pbcAcceptanceCriteria: true } }),
+      tx.workflowTemplateEvidenceRequirement.findFirst({ where: revisionScope, select: { id: true } }),
+      tx.workflowTemplateDependency.findFirst({ where: revisionScope, select: { id: true } }),
+    ]);
+    if (templateEvidence || templateDependency || revisions.length !== receipts.length || steps.length !== items.length) return null;
+    const revisionsById = new Map(revisions.map(revision => [revision.id, revision]));
+    const perReceipt = new Map<string, number>();
+    for (const step of steps) {
+      const item = byStep.get(step.id);
+      if (!item || step.templateRevisionId !== item.templateRevisionId ||
+          step.applicabilityCondition !== null || step.pbcObjective !== null || step.pbcRequestReference !== null ||
+          step.pbcEntityScope !== null || step.pbcArea !== null || step.pbcRequestedFormat !== null ||
+          step.pbcControlTotals !== null || step.pbcConfidentiality !== null || step.pbcAcceptanceCriteria !== null) return null;
+      nativeTemplateSteps.set(step.id, step);
+      // The receipt is dense; a source step's own sort order need not be.
+      const ordinal = (perReceipt.get(item.receiptId) ?? 0) + 1;
+      if (item.ordinal !== ordinal) return null;
+      perReceipt.set(item.receiptId, ordinal);
+    }
+    for (const receipt of receipts) {
+      const revision = revisionsById.get(receipt.templateRevisionId);
+      if (!revision || revision.templateId !== receipt.templateId || revision.version !== receipt.templateVersion ||
+          receipt.taskCount < 1 || receipt.taskCount !== perReceipt.get(receipt.id)) return null;
+    }
+  }
   for (const b of bindings) {
     const origin = origins.get(b.id), task = taskById.get(b.workTaskId);
-    if (!task || b.engagementId !== engagementId || b.clientId !== scope.clientId ||
-        !/^MANUAL:[0-9a-f]{32}$/i.test(b.sourceKey) || b.generation !== 1 || b.dueDatePolicy !== 'MANUAL' ||
-        !['MANUAL', 'MANUAL_REASSIGNMENT'].includes(b.assignmentSource) || task.assigneeUserId !== b.assigneeUserIdSnapshot ||
-        !origin || origin.workTaskId !== b.workTaskId || origin.actorUserId !== b.createdByUserId || origin.taskRevision !== 1n ||
+    if (!task || b.engagementId !== engagementId || b.clientId !== scope.clientId || b.generation !== 1 ||
+        task.assigneeUserId !== b.assigneeUserIdSnapshot || !origin || origin.workTaskId !== b.workTaskId ||
+        origin.actorUserId !== b.createdByUserId || origin.taskRevision !== 1n ||
         origin.occurredAt.getTime() !== b.createdAt.getTime() || b.createdAt.getTime() !== task.createdAt.getTime()) return null;
+    const item = byBinding.get(b.id);
+    if (!item) {
+      if (!/^MANUAL:[0-9a-f]{32}$/i.test(b.sourceKey) || b.dueDatePolicy !== 'MANUAL' ||
+          !['MANUAL', 'MANUAL_REASSIGNMENT'].includes(b.assignmentSource)) return null;
+      continue;
+    }
+    const receipt = receiptsById.get(item.receiptId);
+    const step = nativeTemplateSteps.get(item.templateStepId);
+    if (!receipt || !step || receipt.templateRevisionId !== item.templateRevisionId || receipt.createdByUserId !== b.createdByUserId ||
+        item.workTaskId !== task.id || step.sortOrder !== b.ordinal ||
+        b.sourceKey !== ('TEMPLATE:' + receipt.templateRevisionId.replaceAll('-', '') + ':' + step.stableKey) ||
+        !['TEMPLATE', 'MANUAL_REASSIGNMENT'].includes(b.assignmentSource) ||
+        b.dueDatePolicy !== (step.dueDateOffsetDays === null ? 'MANUAL' : 'TEMPLATE_OFFSET') ||
+        b.phase !== step.phase || b.requiredTask !== step.requiredTask || task.title !== step.title ||
+        b.assignedRole !== step.suggestedStaffingLevel || b.plannedEffortMinutes !== step.estimatedEffortMinutes ||
+        task.mappingVersionId !== null || task.fsliCode !== null) return null;
   }
   const completed = currentCompletedBindings(bindings.filter(b => taskById.get(b.workTaskId)?.status === 'COMPLETED')
     .map(b => b.id), edges);

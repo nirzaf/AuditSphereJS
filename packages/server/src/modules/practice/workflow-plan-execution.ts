@@ -1,0 +1,132 @@
+import { createHash } from 'node:crypto';
+import { Prisma } from '../../generated/prisma/client.js';
+import { db } from '../../platform/db.js';
+import { dotnetJsonHash } from '../../platform/dotnet-json.js';
+import type { StaffSessionActor } from '../../platform/staff-session.js';
+import { denied, lockClient, lockFirm, refusal } from './billing.js';
+import { uuidv7 } from './firm-ledger.js';
+import { parseDay } from './resource-planning.js';
+import { executeInput, inspectWorkflowPlan, planManagement, planScope } from './workflow-plan-preview.js';
+import { insertBoundTask } from './workflow-tasks.js';
+
+type Tx = Prisma.TransactionClient;
+type Scope = { firmId: string; clientId: string; engagementId: string };
+const stale = () => refusal('revision.stale', 'Engagement, staffing, schedule or template inputs changed after preview. Review a fresh task plan.');
+const conflict = () => refusal('idempotency.conflict', 'This plan was already saved. Recover it with its original request and key.');
+const invalid = () => refusal('workflow.plan-invalid', 'Provide a valid preview digest and non-empty idempotency key for a supported task-only plan.');
+
+async function currentManager(tx: Tx, actor: StaffSessionActor, scope: Scope) {
+  if (!actor.staff || !await planManagement(tx, actor, scope)) throw denied();
+  const session = await tx.staffSession.findFirst({
+    where: { id: actor.sessionId, userId: actor.userId, revokedAt: null, expiresAt: { gt: new Date() } }, select: { createdAt: true },
+  });
+  const revocation = await tx.identitySessionRevocation.findFirst({
+    where: { userId: actor.userId }, orderBy: { revokedBefore: 'desc' }, select: { revokedBefore: true },
+  });
+  if (!session || (revocation && session.createdAt < revocation.revokedBefore) ||
+      String(revocation?.revokedBefore.getTime() ?? 0) !== actor.generation) throw denied();
+}
+
+async function lookup(tx: Tx, scope: Scope, idempotencyKey: string) {
+  return tx.workflowTaskPlanReceipt.findFirst({ where: { ...scope, idempotencyKey }, include: {
+    items: { orderBy: { ordinal: 'asc' }, take: 101 },
+  } });
+}
+function present(record: Awaited<ReturnType<typeof lookup>>, replayed: boolean) {
+  if (!record) throw denied();
+  const { id: receiptId, engagementId, templateId, templateRevisionId, templateVersion, requestDigest,
+    taskCount, createdAt, items } = record;
+  if (taskCount < 1 || taskCount > 100 || taskCount !== items.length || items.some((item, i) =>
+    item.ordinal !== i + 1 || item.firmId !== record.firmId || item.clientId !== record.clientId ||
+    item.engagementId !== engagementId || item.templateRevisionId !== templateRevisionId)) throw stale();
+  return { receiptId, engagementId, templateId, templateRevisionId, templateVersion, requestDigest, taskCount,
+    replayed, createdAt: createdAt.toISOString(), taskIds: items.map(item => item.workTaskId), pbcDrafts: [] };
+}
+
+export async function engagementPlanReceipt(actor: StaffSessionActor, engagementId: string, idempotencyKey: string) {
+  const { firmId } = actor;
+  return db.$transaction(async tx => {
+    const { clientId } = await planScope(tx, actor, engagementId);
+    // Wait for an in-flight execution before reporting a lost acknowledgement.
+    await tx.$queryRaw`SELECT id FROM "Engagement" WHERE id = ${engagementId}::uuid
+      AND "firmId" = ${firmId}::uuid AND "clientId" = ${clientId}::uuid FOR SHARE`;
+    const row = await lookup(tx, { firmId, clientId, engagementId }, idempotencyKey);
+    if ((await planScope(tx, actor, engagementId)).clientId !== clientId) throw denied();
+    return present(row, true);
+  });
+}
+
+/** Store task-only plans atomically. A requested owner change cannot reuse an earlier
+ * key, even when a stale client resends the original digest with the changed body. */
+export async function executeEngagementPlan(actor: StaffSessionActor, engagementId: string, body: unknown) {
+  const { firmId } = actor;
+  const { clientId } = await planScope(db, actor, engagementId);
+  const scope = { firmId, clientId, engagementId };
+  if (!await planManagement(db, actor, scope)) throw denied();
+  const parsed = executeInput.safeParse(body);
+  if (!parsed.success) throw invalid();
+  const input = parsed.data;
+  const { expectedPreviewDigest, templateRevisionId, idempotencyKey } = input;
+  if (input.deferPbcDrafts || input.pbcOwners?.length || input.evidenceSelections?.length) throw invalid();
+  const owners = (input.owners ?? []).map(owner => [owner.stepKey, owner.assigneeUserId])
+    .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+  const executionInputDigest = createHash('sha256').update(JSON.stringify([templateRevisionId, expectedPreviewDigest, owners])).digest('hex');
+  return db.$transaction(async tx => {
+    await lockFirm(tx, firmId);
+    await lockClient(tx, firmId, clientId);
+    await tx.$queryRaw`SELECT id FROM "Engagement" WHERE id = ${engagementId}::uuid
+      AND "firmId" = ${firmId}::uuid AND "clientId" = ${clientId}::uuid FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM "StaffSession" WHERE id = ${actor.sessionId}::uuid FOR SHARE`;
+    if ((await planScope(tx, actor, engagementId)).clientId !== clientId) throw denied();
+    await currentManager(tx, actor, scope);
+    const previous = await lookup(tx, scope, idempotencyKey);
+    if (previous) {
+      if (previous.templateRevisionId !== templateRevisionId || previous.requestDigest !== expectedPreviewDigest ||
+          previous.executionInputDigest !== executionInputDigest) throw conflict();
+      return present(previous, true);
+    }
+    await tx.$queryRaw`SELECT id FROM "WorkflowTemplate" WHERE "firmId" = ${firmId}::uuid AND id =
+      (SELECT "templateId" FROM "WorkflowTemplateRevision" WHERE id = ${templateRevisionId}::uuid AND "firmId" = ${firmId}::uuid) FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM "WorkflowTemplateRevision" WHERE id = ${templateRevisionId}::uuid AND "firmId" = ${firmId}::uuid FOR UPDATE`;
+    const { view } = await inspectWorkflowPlan(tx, actor, engagementId, input);
+    if (view.alreadyInstantiated) throw conflict();
+    if (view.previewDigest !== expectedPreviewDigest) throw stale();
+    if (view.previewOnly || !view.canExecute) throw refusal('gate.blocked', 'This plan cannot be executed. Check its owners and engagement state.');
+
+    const participants = [...new Set([actor.userId, ...view.steps.map(step => step.selectedAssigneeUserId!)])].sort();
+    const ids = Prisma.join(participants.map(id => Prisma.sql`${id}::uuid`));
+    await tx.$queryRaw`SELECT id FROM "User" WHERE id IN (${ids}) ORDER BY id FOR SHARE`;
+    await tx.$queryRaw`SELECT "userId" FROM "Membership" WHERE "engagementId" = ${engagementId}::uuid AND "userId" IN (${ids})
+      ORDER BY "userId" FOR SHARE`;
+    await tx.$queryRaw`SELECT id FROM "RoleGrant" WHERE "userId" IN (${ids}) AND "firmId" = ${firmId}::uuid AND "revokedAt" IS NULL
+      AND capability IN ('ENGAGEMENT_READ', 'FIELDWORK_WRITE', 'REVIEW_RESOLVE') ORDER BY id FOR SHARE`;
+    const receiptId = uuidv7();
+    const items: Prisma.WorkflowTaskPlanReceiptItemCreateManyInput[] = [];
+    for (const step of view.steps) {
+      const { selectedAssigneeUserId, stepKey, templateStepId, dueDate, sortOrder } = step;
+      const dueDay = dueDate === null ? null : parseDay(dueDate);
+      if (!selectedAssigneeUserId || (dueDate !== null && dueDay === null)) throw stale();
+      const { bindingId, taskId } = await insertBoundTask(tx, actor, scope, {
+        sourceKey: 'TEMPLATE:' + templateRevisionId.replaceAll('-', '') + ':' + stepKey,
+        digest: dotnetJsonHash({ previewDigest: view.previewDigest, stepKey, templateStepId, dueDate, selectedAssigneeUserId, sortOrder }),
+        title: step.title, phase: step.phase, ordinal: sortOrder, assignedRole: step.suggestedStaffingLevel, dueDate: dueDay,
+        plannedEffortMinutes: step.plannedEffortMinutes, assigneeUserId: selectedAssigneeUserId, mappingVersionId: null, fsliCode: null,
+      }, { requiredTask: step.requiredTask });
+      items.push({ receiptId, ...scope, templateRevisionId, templateStepId, workflowTaskBindingId: bindingId, workTaskId: taskId, ordinal: items.length + 1 });
+    }
+
+    const end = await inspectWorkflowPlan(tx, actor, engagementId, input, items.map(item => item.workflowTaskBindingId));
+    if (end.clientId !== clientId || end.view.previewDigest !== expectedPreviewDigest || !end.view.canExecute) throw stale();
+    await tx.workflowTaskPlanReceipt.create({ data: {
+      id: receiptId, ...scope, templateId: view.templateId, templateRevisionId, templateVersion: view.templateVersion,
+      engagementGeneration: view.engagementGeneration, milestonePlanId: view.milestonePlanId,
+      milestonePlanRevision: view.milestonePlanRevision === null ? null : BigInt(view.milestonePlanRevision),
+      scheduleBasisDate: view.scheduleBasisDate === null ? null : new Date(view.scheduleBasisDate),
+      idempotencyKey, requestDigest: expectedPreviewDigest, executionInputDigest, taskCount: items.length,
+      createdByUserId: actor.userId, createdAt: new Date(),
+    } });
+    await tx.workflowTaskPlanReceiptItem.createMany({ data: items });
+    await currentManager(tx, actor, scope);
+    return present(await lookup(tx, scope, idempotencyKey), false);
+  }, { timeout: 30_000 });
+}

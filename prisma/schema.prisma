@@ -4636,6 +4636,51 @@ model WorkflowTaskActivity {
   @@index([firmId, workTaskId, occurredAt, id])
 }
 
+/// Exact operational plan provenance. A reviewed template is instantiated once per engagement.
+model WorkflowTaskPlanReceipt {
+  id                   String                        @id @db.Uuid
+  firmId               String                        @db.Uuid
+  clientId             String                        @db.Uuid
+  engagementId         String                        @db.Uuid
+  templateId           String                        @db.Uuid
+  templateRevisionId   String                        @db.Uuid
+  templateVersion      Int
+  engagementGeneration Int
+  milestonePlanId      String?                       @db.Uuid
+  milestonePlanRevision BigInt?
+  scheduleBasisDate    DateTime?                     @db.Date
+  idempotencyKey       String                        @db.Uuid
+  requestDigest        String                        @db.VarChar(64)
+  executionInputDigest String                        @db.VarChar(64)
+  taskCount            Int
+  createdByUserId      String                        @db.Uuid
+  createdAt            DateTime                      @db.Timestamptz(6)
+  items                WorkflowTaskPlanReceiptItem[]
+
+  @@unique([firmId, clientId, engagementId, templateRevisionId, id], map: "task_plan_exact_scope")
+  @@unique([firmId, engagementId, templateId], map: "task_plan_one_template")
+  @@unique([firmId, engagementId, templateRevisionId], map: "task_plan_one_revision")
+  @@unique([firmId, engagementId, idempotencyKey], map: "task_plan_unique_key")
+}
+
+/// Immutable link between an instantiated step, its task binding and its operational task.
+model WorkflowTaskPlanReceiptItem {
+  receiptId              String                  @db.Uuid
+  firmId                 String                  @db.Uuid
+  clientId               String                  @db.Uuid
+  engagementId           String                  @db.Uuid
+  templateRevisionId     String                  @db.Uuid
+  templateStepId         String                  @db.Uuid
+  workflowTaskBindingId  String                  @unique(map: "task_plan_one_binding") @db.Uuid
+  workTaskId             String                  @unique(map: "task_plan_one_task") @db.Uuid
+  ordinal                Int
+  receipt                WorkflowTaskPlanReceipt @relation(fields: [firmId, clientId, engagementId, templateRevisionId, receiptId], references: [firmId, clientId, engagementId, templateRevisionId, id], onDelete: Restrict, onUpdate: Restrict, map: "task_plan_item_header")
+
+  @@id([receiptId, ordinal], map: "task_plan_item_key")
+  @@unique([receiptId, templateStepId], map: "task_plan_one_step")
+  @@index([firmId, clientId, engagementId], map: "task_plan_item_scope")
+}
+
 /// Workflow task dependency amendments (source WorkflowTaskDependencyRevision, docs/parity D-P48). Append-only; the
 /// latest version of each predecessor edge says whether the successor requires it.
 model WorkflowTaskDependencyRevision {
