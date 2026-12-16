@@ -403,3 +403,7 @@ Base c7886da plus the staged package acknowledgement changes. bun --bun run veri
 ### 2026-12-16 — Comparative review eligibility
 
 [CP-28](../C10/handoff.md) documents review return and reapproval, sibling grant loss during worker processing, staff browser checks and portal access to sealed reports. No production actions.
+
+### 2026-12-16 — Formal decision recovery
+
+[CP-29](../C10/handoff.md) verifies receipt recovery, conflicts and denial after grant changes against PostgreSQL. No production actions.

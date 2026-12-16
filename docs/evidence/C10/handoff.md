@@ -396,3 +396,11 @@ Bun 1.4.5 on macOS arm64, isolated PostgreSQL and worker. After build:server, RU
 Focused test:ui passed 40 tests in six files. verify:task -- T049 passed. This verifies target behavior against source inspection. Independent .NET execution, visual comparison, external signing and release remain open.
 
 Tracked snapshot verify:affected passed 384 tests and both Angular builds. Lint, contracts:check, workflow checks and bun audit passed (992 packages). Untracked .agents was preserved outside the snapshot.
+
+### CP-29 — 2026-12-16 — Decision recovery after comparative access changes
+
+Target 5e8e308a6cdffbd567e59b26b9e4ff1541d3e9b8, baseline CI 49741018717 passed. Read-only source 66c8b7489dc4cb056ee7a0a0567c038b01de3166, Accounting/FinancialPackageReviewService.cs lines 125–151 and 179–181. An initial probe expecting 403 observed 200. Source inspection confirmed exact recovery under current engagement authority precedes new candidate authorization. Kept runtime behavior. The target additionally binds offline requests to their original actor. Source explicitly enforces that check only for signed-in decisions. Keep the stronger restriction pending differential review.
+
+Extended the 2031/2030 sibling fixture. Original offline approval retries returned only the same ID before and after losing prior access. Changed intent and a different actor returned 409. A fresh change request returned 403. PostgreSQL retained exactly the original row. Revoking current authority denied even exact recovery.
+
+Bun 1.4.5 macOS arm64, build:server then RUN_SIBLING_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts passed in 68.05 s with both Chromium scenarios. T049 passed. Tracked snapshot verify:affected passed 384 tests and both Angular builds. Lint, contracts:check, workflow checks and bun audit passed (992 packages). No schema, application or contract changes. Revert the fixture addition to roll back. Independent .NET execution and visual comparison remain open.

@@ -639,3 +639,5 @@ Statutory milestones (read, preview and save), the portfolio deadline calendar a
 ### 2026-12-16 — C07 plain client contact and engagement routes
 
 - `POST /api/ui/clients/{id}/contacts` and `POST /api/ui/clients/{id}/engagements` served beside the reviewed workspaces, sharing their authority, locks and receipt writes (`commercial/client-contact-creation-ui.ts`, `commercial/engagement-creation-ui.ts`, D-P54). Checked by `client-plain-creation-ui.integration`, with `client-contact-creation-ui.integration` and `engagement-creation-ui.integration` still passing.
+
+- C10 [CP-29](../evidence/C10/handoff.md) on 5e8e308 verifies exact decision recovery and refusal of new comparative decisions after prior access loss.

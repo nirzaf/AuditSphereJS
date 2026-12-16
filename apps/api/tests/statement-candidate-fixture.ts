@@ -855,6 +855,12 @@ export async function exerciseStatementCandidate(f: Fixture) {
     child.once('exit', code => code === 0 ? resolve() : reject(new Error('Sibling browser check failed')));
   });
   if (process.env['RUN_SIBLING_BROWSER'] === '1') await browserAccess(false);
+  const siblingApproval = { ...management, requestId: randomUUID(), evidenceReference: 'Signed management acknowledgement 2031',
+    presentationRevisionId: paired.successor.revisionId, presentationCompositionId: paired.composition.value.id,
+    compositionManifestDigest: paired.composition.value.manifestDigest };
+  const replayApproval = () => post(url + '/reviews', siblingApproval);
+  const acceptedApproval = await replayApproval().then(ok);
+  assert.deepEqual(await replayApproval().then(ok), acceptedApproval);
   const pending = await enqueue(built.packageId, 'before-recall').then(ok);
   const recall = { revokedAt: new Date(), revokedBy: fixtureUser };
   await db.roleGrant.updateMany({ where: { firmId, clientId, engagementId, userId: fixtureUser,
@@ -867,6 +873,14 @@ export async function exerciseStatementCandidate(f: Fixture) {
   assert.equal((await enqueue(built.packageId, 'after-recall')).status, 403);
   for (const path of [url, url + '/presentation', url + '/presentation/pins', paired.bothCandidate])
     assert.equal((await fetch(path, { headers: xsrf })).status, 403);
+  // The original actor can recover only the recorded ID under current engagement authority.
+  assert.deepEqual(await replayApproval().then(ok), { value: acceptedApproval.value });
+  assert.equal((await post(url + '/reviews', { ...siblingApproval, comment: 'Changed intent' })).status, 409);
+  assert.equal((await post(url + '/reviews', siblingApproval, reviewer)).status, 409);
+  assert.equal((await post(url + '/reviews', { ...siblingApproval, requestId: randomUUID(),
+    expectedLatestDecisionId: acceptedApproval.value, decision: 'CHANGES_REQUIRED' })).status, 403);
+  assert.deepEqual(await db.packageDecision.findMany({ where: { packageId: cross.packageId }, select: { id: true } }),
+    [{ id: acceptedApproval.value }]);
   assert.equal((await savedPdf()).status, 403);
   assert.equal((await textFile()).status, 403);
   assert.equal((await get(url, reviewer)).comparativePackageId, built.packageId);
@@ -878,4 +892,5 @@ export async function exerciseStatementCandidate(f: Fixture) {
   assert.equal(await listedForReview(cross.packageId), false);
   assert.equal(await listedForReview(control.packageId), true);
   await db.roleGrant.updateMany({ where: sibling, data: recall });
+  assert.equal((await replayApproval()).status, 403);
 }
