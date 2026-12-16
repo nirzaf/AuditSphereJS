@@ -12,3 +12,5 @@ export * from "./sql/commercialFeeMilestoneLock.js"
 export * from "./sql/commercialClientIdentityMatches.js"
 
 export * from "./sql/commercialClientGenerationLock.js"
+
+export * from "./sql/practiceDeadlineCalendar.js"

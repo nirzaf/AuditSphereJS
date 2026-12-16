@@ -1,10 +1,11 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
-import { type Capability, grantCoversScope, isActive, roleCapabilityAllowed } from '../../platform/authorization.js';
 import { dotnetJsonHash } from '../../platform/dotnet-json.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { uiEngagementStatus } from '../../platform/ui-scope.js';
 import { denied, lockClient, lockFirm, refusal } from './billing.js';
+import { grantCoversScope, isActive } from '../../platform/authorization.js';
+import { WORK_ROLES, canManageEngagement, canWorkOnEngagement } from './engagement-authority.js';
 import { uuidv7 } from './firm-ledger.js';
 import { dateOfDay, dayOf, isoDay, trimText } from './resource-planning.js';
 
@@ -27,8 +28,6 @@ export type WorkflowTaskActor = Pick<StaffSessionActor, 'userId' | 'firmId'>;
 export const WORKFLOW_TASK_PHASES = ['CLIENT_ONBOARDING', 'AUDIT_PLANNING', 'AUDIT_FIELDWORK', 'MANAGER_REVIEW', 'PARTNER_SIGNOFF', 'REPORT_DELIVERY', 'ARCHIVE_CLOSE'];
 const STAFFING_LEVELS = ['ENGAGEMENT_PARTNER', 'AUDIT_MANAGER', 'SENIOR_AUDITOR', 'STAFF_ASSOCIATE'];
 const OPEN = 'OPEN', IN_PROGRESS = 'IN_PROGRESS', COMPLETED = 'COMPLETED', CANCELLED = 'CANCELLED';
-const WORK_ROLES = ['PREPARER', 'REVIEWER', 'APPROVER'];
-const MANAGEMENT_ROLES = ['REVIEWER', 'APPROVER'];
 const MAX_REVISION = 9_007_199_254_740_991n;
 const MAX_TASKS = 500;
 const MAX_ASSIGNEES = 200;
@@ -49,23 +48,8 @@ const Kind = {
 
 type Scope = { clientId: string; engagementId: string };
 
-/** Source AuthorizationDecision for internal staff on a scope, mapped to an identity role and one scoped capability. */
-async function holds(client: Client, actor: WorkflowTaskActor, scope: Scope, roles: string[], capability: Capability): Promise<boolean> {
-  const at = new Date();
-  const [identity, grants] = await Promise.all([
-    client.user.findUnique({ where: { id: actor.userId }, select: { active: true, role: true } }),
-    client.roleGrant.findMany({
-      where: { userId: actor.userId, firmId: actor.firmId, capability, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: at } }] },
-      select: { firmId: true, clientId: true, engagementId: true, revokedAt: true, expiresAt: true },
-    }),
-  ]);
-  if (!identity?.active || !roles.includes(identity.role) || !roleCapabilityAllowed(identity.role, capability, identity.role)) return false;
-  const target = { firmId: actor.firmId, ...scope };
-  return grants.some(grant => isActive(grant, at) && grantCoversScope(grant, target));
-}
-
-const canWork = (client: Client, actor: WorkflowTaskActor, scope: Scope) => holds(client, actor, scope, WORK_ROLES, 'FIELDWORK_WRITE');
-const canManage = (client: Client, actor: WorkflowTaskActor, scope: Scope) => holds(client, actor, scope, MANAGEMENT_ROLES, 'REVIEW_RESOLVE');
+const canWork = canWorkOnEngagement;
+const canManage = canManageEngagement;
 
 async function requireWork(client: Client, actor: WorkflowTaskActor, scope: Scope) {
   if (!await canWork(client, actor, scope)) throw denied();

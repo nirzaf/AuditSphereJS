@@ -144,6 +144,11 @@ export { workflowTemplateArchiveInput, workflowTemplateDecisionInput, workflowTe
 export { WorkflowReminderRulesUiController } from './modules/practice/workflow-reminder-rules-ui-controller.js';
 export { ResourcePlanningUiController } from './modules/practice/resource-planning-ui-controller.js';
 export { WorkflowTasksUiController } from './modules/practice/workflow-tasks-ui-controller.js';
+export { StatutoryMilestonesUiController } from './modules/practice/statutory-milestones-ui-controller.js';
+export {
+  calendarNotes, deadlineCalendar, defaultMilestones, engagementDeadlineReminders, engagementMilestones, milestoneChronologyError,
+  milestoneWarnings, previewMilestones, saveMilestones,
+} from './modules/practice/statutory-milestones.js';
 export {
   WORKFLOW_TASK_PHASES, cancelWorkflowTask, changeWorkflowTaskDueDate, completeWorkflowTask, createWorkflowTask, holdWorkflowTask,
   reopenWorkflowTask, setWorkflowTaskAssignee, workflowTaskActivity, workflowTaskWorkspace,

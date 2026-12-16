@@ -574,3 +574,7 @@ Engagement workflow tasks are served behind `WORKFLOW_EXPERIENCE_ENABLED`: the w
 ### 2026-12-16 — C10 and C24 package acknowledgement
 
 [CP-22](../evidence/C10/handoff.md) records a client decision on validated figures and verifies that a later sealed report starts pending. Matrix evidence now covers both branches of the existing portal routes. Office exports and comparative reporting remain open.
+
+### 2026-12-16 — C08 statutory milestones and deadlines
+
+Statutory milestones (read, preview and save), the portfolio deadline calendar and engagement deadline reminders are served, checked by `statutory-milestones-ui.integration` and `statutory-milestones.test` (D-P47). The calendar and reminders answer `scope.denied` while `WORKFLOW_EXPERIENCE_ENABLED` is off, as in the source. Next port task dependencies, evidence prerequisites and the template task plan.

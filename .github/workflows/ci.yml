@@ -195,6 +195,7 @@ jobs:
             apps/api/tests/workflow-reminder-rules-ui.integration.ts
             apps/api/tests/resource-planning-ui.integration.ts
             apps/api/tests/workflow-tasks-ui.integration.ts
+            apps/api/tests/statutory-milestones-ui.integration.ts
             apps/api/tests/workflow-templates-ui.integration.ts
           id: 6
         - files: |

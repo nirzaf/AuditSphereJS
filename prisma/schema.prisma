@@ -4515,6 +4515,30 @@ model WorkflowTaskActivity {
   @@index([firmId, workTaskId, occurredAt, id])
 }
 
+/// Statutory milestone plan revisions (source EngagementMilestonePlan, docs/parity D-P47). Append-only; the current plan
+/// is the highest revision for the engagement.
+model EngagementMilestonePlan {
+  id                    String   @id @db.Uuid
+  firmId                String   @db.Uuid
+  clientId              String   @db.Uuid
+  engagementId          String   @db.Uuid
+  periodEnd             DateTime @db.Date
+  statutoryFilingCutoff DateTime @db.Date
+  fieldworkStartDate    DateTime @db.Date
+  draftReportDate       DateTime @db.Date
+  finalReportDate       DateTime @db.Date
+  archiveDeadlineDate   DateTime @db.Date
+  adjustmentReason      String?  @db.VarChar(1000)
+  warningOverrideReason String?  @db.VarChar(1000)
+  warnings              Json
+  revision              BigInt
+  scheduledByUserId     String   @db.Uuid
+  scheduledAt           DateTime @db.Timestamptz(6)
+
+  @@unique([firmId, id], map: "EngagementMilestonePlan_firmId_id_key")
+  @@unique([firmId, engagementId, revision], map: "EngagementMilestonePlan_revision_key")
+}
+
 /// Practice resource planning (source ResourcePlanning, docs/parity D-P30). Planning data only; grants no role.
 model StaffProfile {
   id                       String   @id @db.Uuid
