@@ -1,3 +1,4 @@
+import { reviewedChecks } from './statement-readiness.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { db } from '../../platform/db.js';
@@ -42,7 +43,7 @@ export async function contentReview(actor: Actor, packageId: string, pinId: stri
   await packageReviewContext(actor, packageId);
   return { financialPackageId: packageId, presentationRevisionId: pinId, snapshotSha256Hex: pin.snapshotHash,
     approved: latest?.decision === 'APPROVED' && latest.snapshotHash === pin.snapshotHash,
-    sourceIsCurrent, canReview, latestReviewId: latest?.id ?? null, reviewedChecks: ['NOTE_CONTENT', 'EQUITY_SOURCE_LINEAGE'],
+    sourceIsCurrent, canReview, latestReviewId: latest?.id ?? null, reviewedChecks,
     reviews: pin.contentReviews.map(r => ({ id: r.id, decision: r.decision, reason: r.reason,
       reviewedByUserId: r.actorId, reviewedAt: r.reviewedAt.toISOString(), snapshotSha256Hex: r.snapshotHash })) };
 }

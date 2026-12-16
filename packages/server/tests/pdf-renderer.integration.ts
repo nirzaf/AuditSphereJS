@@ -1,3 +1,7 @@
+import primary from './fixtures/primary-statements.json' with { type: 'json' };
+import supplementary from './fixtures/supplementary-statements.json' with { type: 'json' };
+import { renderStatementDraftPdf } from '../src/modules/reporting/statement-pdf.js';
+
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -79,4 +83,38 @@ test('a failed render cannot publish or mark a document version ready', async ()
   const template = makeTemplate('invalid-fixture-v1', '<html><body>{{missing}}</body></html>');
   await assert.rejects(renderAndPublishPdf({ template, data: {} }, async () => { published = true; }), /missing data/);
   assert.equal(published, false);
+});
+
+test('statement PDF preserves saved values, references, warnings and an unapproved banner on each page', async () => {
+  const id = (i: number) => '00000000-0000-4000-8000-' + String(i).padStart(12, '0');
+  const snapshot = Buffer.from(JSON.stringify({
+    status: 'UNAPPROVED_DRAFT', canPin: false, displayDecimals: 0,
+    header: { entity: 'Example & Co <synthetic>', framework: 'IFRS', currency: 'QAR',
+      currentPeriodEnd: '2025-12-31', priorPeriodEnd: '2024-12-31', reference: 'FSP-00000000-2025-12-31' },
+    manifest: { packageId: id(1), calculationHash: 'a'.repeat(64), layoutVersionId: id(2), layoutHash: 'b'.repeat(64),
+      comparativePackageId: id(3), comparativeCalculationHash: 'c'.repeat(64), noteSourceManifestHash: 'd'.repeat(64),
+      builderVersion: 'auditspherejs.statement-draft.v1', displayPolicy: 'Whole units' },
+    statements: [...primary.statements, ...supplementary.paired.statements], notes: primary.presentedNotes,
+    checks: supplementary.paired.checks, warnings: supplementary.paired.warnings,
+  }));
+  const identity = { snapshotHash: createHash('sha256').update(snapshot).digest('hex'), packageId: id(1),
+    layoutId: id(2), layoutHash: 'b'.repeat(64), packageCalculationHash: 'a'.repeat(64), sourceHash: 'd'.repeat(64), periodId: id(4), bookId: null, basis: 'Accrual', periodStart: '2025-01-01',
+    taxonomyVersion: 'IFRS', templateVersion: 'v1', calculationEngineVersion: 'auditsphere.fs-engine.v1' };
+  await assert.rejects(renderStatementDraftPdf(snapshot, { ...identity, snapshotHash: '0'.repeat(64) }));
+  await assert.rejects(renderStatementDraftPdf(snapshot, { ...identity, packageId: id(5) }));
+  await assert.rejects(renderStatementDraftPdf(snapshot, { ...identity, layoutHash: '0'.repeat(64) }));
+  const pdf = await renderStatementDraftPdf(snapshot, identity);
+  assert.equal(pdf.blockedResourceCount, 0);
+  assert.equal(pdf.sha256, createHash('sha256').update(pdf.bytes).digest('hex'));
+  assert.match(pdf.bytes.subarray(0, 180).toString('latin1'), /CreationDate \(D:20000101000000/);
+  const repeated = await renderStatementDraftPdf(snapshot, identity);
+  assert.equal(pdf.bytes.equals(repeated.bytes), true);
+  assert.ok(pdf.pageCount >= 5);
+  const text = (await textFromPdf(pdf.bytes)).replace(/\s+/g, ' ');
+  assert.equal(text.match(/UNAPPROVED PRESENTATION DRAFT/g)?.length, pdf.pageCount + 1);
+  assert.equal(text.match(/FSP-00000000-2025-12-31 · Page/g)?.length, pdf.pageCount);
+  for (const expected of ['Example & Co <synthetic>', '70,406', '34,101', '31 December 2025', '31 December 2024',
+    'synthetic-note-source', 'Notes and disclosures', 'Basis of this presentation', 'EQUITY_SOURCE_LINEAGE: FAIL',
+    ...primary.statements.map(s => s.title), ...supplementary.paired.statements.map(s => s.title)])
+    assert.ok(text.includes(expected), expected);
 });
