@@ -116,6 +116,23 @@ function bool(fields: Fields, name: string): boolean | null {
   return value;
 }
 
+/** A contextual rule cannot pin a client-selected assessment. Insist on an
+ * explicit boolean decision: omission must never withdraw a requirement. */
+export function workflowEvidenceChangeInput(body: unknown) {
+  const fields = fieldsOf(body);
+  const reason = trimText(text(fields, 'reason') ?? '');
+  const kind = text(fields, 'kind');
+  const required = bool(fields, 'required');
+  const expectedRevision = revisionOf(fields);
+  const idempotencyKey = guid(fields, 'idempotencykey');
+  if (kind !== 'CURRENT_MATERIALITY_APPROVED' || guid(fields, 'sourceid') !== null || required === null ||
+      !reason || reason.length > 1000 || expectedRevision < 1 || !idempotencyKey || idempotencyKey === EMPTY_GUID ||
+      Object.keys(body as object).length !== fields.size) {
+    throw invalidInput('Choose a supported evidence reference, provide its exact source when required, and review a reason and current task revision.');
+  }
+  return { kind, required, reason, expectedRevision, idempotencyKey };
+}
+
 /** Source WorkflowDependencyChangeInput(PredecessorTaskId, Required, ExpectedRevision, ExpectedPredecessorRevision, Reason, IdempotencyKey). */
 export function workflowDependencyChangeInput(body: unknown): WorkflowDependencyChangeRequest {
   const fields = fieldsOf(body);

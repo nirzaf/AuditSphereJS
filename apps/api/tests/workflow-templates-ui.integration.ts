@@ -626,8 +626,8 @@ test('workflow templates move from a Partner draft through independent review to
     await assert.rejects(db.$executeRaw`UPDATE "WorkflowTaskPlanReceiptItem" SET ordinal = ordinal + 10
       WHERE "receiptId" = ${executed.receiptId}::uuid`, immutable);
     await assert.rejects(db.$executeRaw`DELETE FROM "WorkflowTaskPlanReceiptItem" WHERE "receiptId" = ${executed.receiptId}::uuid`, immutable);
-    await assert.rejects(db.$executeRawUnsafe('TRUNCATE TABLE "WorkflowTaskPlanReceiptItem", "WorkflowTaskPlanDependencyPin", "WorkflowTaskPlanEvidenceRule"'), immutable);
-    await assert.rejects(db.$executeRawUnsafe('TRUNCATE TABLE "WorkflowTaskPlanReceipt", "WorkflowTaskPlanReceiptItem", "WorkflowTaskPlanDependencyPin", "WorkflowTaskPlanEvidenceRule"'), immutable);
+    await assert.rejects(db.$executeRawUnsafe('TRUNCATE TABLE "WorkflowTaskPlanReceiptItem", "WorkflowTaskPlanDependencyPin", "WorkflowTaskPlanEvidenceRule", "WorkflowTaskEvidenceAmendment", "WorkflowTaskEvidenceRequestKey"'), immutable);
+    await assert.rejects(db.$executeRawUnsafe('TRUNCATE TABLE "WorkflowTaskPlanReceipt", "WorkflowTaskPlanReceiptItem", "WorkflowTaskPlanDependencyPin", "WorkflowTaskPlanEvidenceRule", "WorkflowTaskEvidenceAmendment", "WorkflowTaskEvidenceRequestKey"'), immutable);
     assert.deepEqual((await planCounts()).slice(3), [1, 2]);
     assert.deepEqual(await ok(await receipt(winner.idempotencyKey)), { ...executed, replayed: true });
 
@@ -855,7 +855,7 @@ test('workflow templates move from a Partner draft through independent review to
         assert.equal(data.engagementId, engagementId);
         assert.equal(data.taskId, taskId);
         assert.equal(data.taskRevision, (await readItem()).revision);
-        assert.equal(data.canManage, false);
+        assert.equal(data.canManage, (await readItem()).status !== 'COMPLETED');
         assert.equal(data.rules.length, 1);
         const [item] = data.rules;
         assert.deepEqual([item.id, item.kind, item.sourceId, item.version, item.state, item.templateRequirementId,
@@ -880,7 +880,7 @@ test('workflow templates move from a Partner draft through independent review to
       assert.equal(initialHistory[2].id, rule.activityId);
       await assert.rejects(db.$executeRaw`UPDATE "WorkflowTaskPlanEvidenceRule" SET reason = 'tampered' WHERE id = ${rule.id}::uuid`, immutable);
       await assert.rejects(db.$executeRaw`DELETE FROM "WorkflowTaskPlanEvidenceRule" WHERE id = ${rule.id}::uuid`, immutable);
-      await assert.rejects(db.$executeRawUnsafe('TRUNCATE TABLE "WorkflowTaskPlanEvidenceRule"'), immutable);
+      await assert.rejects(db.$executeRawUnsafe('TRUNCATE TABLE "WorkflowTaskPlanEvidenceRule", "WorkflowTaskEvidenceAmendment", "WorkflowTaskEvidenceRequestKey"'), immutable);
       const mutateTask = async (action: string, body = {}) => {
         const current = await ok(await fetch(tasksUrl + '/' + taskId + '/dependencies', { headers: { cookie } }));
         return fetch(tasksUrl + '/' + taskId + '/' + action, { method: 'POST',
@@ -948,6 +948,111 @@ test('workflow templates move from a Partner draft through independent review to
       assert.equal((await readItem()).status, 'COMPLETED');
       await ok(await mutateTask('reopen', { reason: 'Recheck current materiality before operational closure.' }));
       await blocked();
+      // A stale contextual prerequisite can be withdrawn operationally, without touching approval history.
+      const evidenceGet = async () => ok(await fetch(evidenceUrl, { headers: { cookie } }));
+      const receiptUrl = (key: string) => tasksUrl + '/' + taskId + '/evidence/receipts/' + key;
+      const receiptGet = (key: string, credentials = cookie) => fetch(receiptUrl(key), { headers: { cookie: credentials } });
+      const originalEvidence = await evidenceGet();
+      assert.equal(originalEvidence.canManage, true);
+      const originalRule = originalEvidence.rules.find((r: { id: string }) => r.id === rule.id);
+      assert.ok(originalRule);
+      assert.equal(originalRule.state, 'REQUIRED');
+      const request = {
+        kind: 'CURRENT_MATERIALITY_APPROVED', sourceId: null, required: false,
+        reason: 'Withdraw the operational prerequisite after separately reviewing planning.',
+        expectedRevision: originalEvidence.taskRevision, idempotencyKey: randomUUID(),
+      };
+      const sendEvidence = (body: object, credentials = cookie, xsrfToken = xsrf['x-xsrf-token']) =>
+        fetch(tasksUrl + '/' + taskId + '/evidence', { method: 'POST', body: JSON.stringify(body), headers: {
+          cookie: credentials, 'x-xsrf-token': xsrfToken, 'content-type': 'application/json',
+        } });
+      const readerX = server.staffXsrfToken(preparerToken);
+      const readerCookie = `auditsphere_session=${preparerToken}; XSRF-TOKEN=${readerX}`;
+      const readerView = await ok(await fetch(tasksUrl + '/' + taskId + '/evidence', { headers: { cookie: readerCookie } }));
+      assert.equal(readerView.canManage, false);
+      await failure(await sendEvidence(request, readerCookie, readerX), 403, 'scope.denied');
+      await failure(await sendEvidence({ ...request, sourceId: '00000000-0000-0000-0000-000000000000' }), 400, 'request.invalid');
+      await failure(await receiptGet(request.idempotencyKey), 400, 'gate.blocked');
+      await failure(await sendEvidence({ ...request, idempotencyKey: rule.idempotencyKey }), 409, 'idempotency.conflict');
+      await failure(await sendEvidence({ ...request, required: undefined }), 400, 'request.invalid');
+      await failure(await sendEvidence({ ...request, kind: 'PBC_ACCEPTED_OR_CLOSED', sourceId: randomUUID() }), 400, 'request.invalid');
+      await failure(await sendEvidence({ ...request, kind: 'AUDIT_PROCEDURE_REVIEWED' }), 400, 'request.invalid');
+      await failure(await sendEvidence({ ...request, reason: '' }), 400, 'request.invalid');
+      await failure(await sendEvidence({ ...request, reason: 'x'.repeat(1001) }), 400, 'request.invalid');
+      await failure(await fetch(evidenceUrl, { method: 'POST', headers: { cookie, 'content-type': 'application/json' },
+        body: JSON.stringify(request) }), 403, 'csrf.invalid');
+      const [withdrawn, raced] = await Promise.all([sendEvidence(request).then(value), sendEvidence(request).then(value)]);
+      assert.deepEqual(raced, withdrawn);
+      assert.deepEqual(withdrawn, {
+        engagementId, taskId, idempotencyKey: request.idempotencyKey,
+        ruleRevisionId: withdrawn.ruleRevisionId, taskRevision: request.expectedRevision + 1,
+      });
+      assert.notEqual(withdrawn.ruleRevisionId, rule.id);
+      assert.deepEqual(await value(await sendEvidence({ ...request, reason: '  ' + request.reason + '  ' })), withdrawn);
+      assert.deepEqual(await ok(await receiptGet(request.idempotencyKey)), withdrawn);
+      await failure(await receiptGet(request.idempotencyKey, readerCookie), 403, 'scope.denied');
+      await failure(await sendEvidence({ ...request, reason: 'Different evidence review.' }), 409, 'idempotency.conflict');
+      await failure(await sendEvidence({ ...request, idempotencyKey: randomUUID() }), 409, 'revision.stale');
+      await failure(await sendEvidence({ ...request, expectedRevision: withdrawn.taskRevision, idempotencyKey: randomUUID() }), 400, 'protected-state.denied');
+      assert.equal((await readItem()).unmetEvidencePrerequisites, 0);
+      assert.equal((await readItem()).canComplete, true);
+      const latestEvidence = await evidenceGet();
+      const withdrawnRule = latestEvidence.rules.find((r: { id: string }) => r.id === withdrawn.ruleRevisionId);
+      assert.ok(withdrawnRule);
+      assert.equal(withdrawnRule.version, 2);
+      assert.equal(withdrawnRule.state, 'WITHDRAWN');
+      assert.equal(withdrawnRule.templateRequirementId, originalRule.templateRequirementId);
+      assert.equal(withdrawnRule.sourceId, null);
+      const restoreRequest = { ...request, required: true, reason: 'Restore the operational prerequisite.',
+        expectedRevision: withdrawn.taskRevision, idempotencyKey: randomUUID() };
+      const restoreRace = await Promise.all([sendEvidence(restoreRequest),
+        sendEvidence({ ...restoreRequest, idempotencyKey: randomUUID() })]);
+      assert.deepEqual(restoreRace.map(response => response.status).sort(), [200, 409]);
+      await failure(restoreRace.find(response => response.status === 409)!, 409, 'revision.stale');
+      const restored = await value(restoreRace.find(response => response.status === 200)!);
+      assert.equal(restored.taskRevision, withdrawn.taskRevision + 1);
+      assert.deepEqual(await ok(await receiptGet(request.idempotencyKey)), withdrawn);
+      await blocked();
+      const amendments = await db.workflowTaskEvidenceAmendment.findMany({
+        where: { templateOriginId: rule.id }, orderBy: { version: 'asc' },
+      });
+      assert.deepEqual(amendments.map(r => [r.id, r.ruleKey, r.version, r.state]), [
+        [withdrawn.ruleRevisionId, rule.ruleKey, 2, 'WITHDRAWN'],
+        [restored.ruleRevisionId, rule.ruleKey, 3, 'REQUIRED'],
+      ]);
+      assert.equal(await db.workflowTaskEvidenceRequestKey.count({ where: { firmId, actorUserId: fixtureUser,
+        idempotencyKey: { in: [rule.idempotencyKey, request.idempotencyKey, restored.idempotencyKey] } } }), 3);
+      await assert.rejects(db.$executeRaw`UPDATE "WorkflowTaskEvidenceAmendment" SET reason = 'rewritten'
+        WHERE id = ${withdrawn.ruleRevisionId}::uuid`, immutable);
+      await assert.rejects(db.$executeRaw`DELETE FROM "WorkflowTaskEvidenceAmendment" WHERE id = ${withdrawn.ruleRevisionId}::uuid`, immutable);
+      await assert.rejects(db.$executeRawUnsafe('TRUNCATE TABLE "WorkflowTaskEvidenceAmendment", "WorkflowTaskEvidenceRequestKey"'), immutable);
+      await assert.rejects(db.$executeRawUnsafe('TRUNCATE TABLE "WorkflowTaskEvidenceRequestKey"'), immutable);
+      const additional = { ...request, expectedRevision: (await readItem(dependentId)).revision, idempotencyKey: randomUUID() };
+      const extraUrl = tasksUrl + '/' + dependentId + '/evidence';
+      const onSecond = (input: object) => fetch(extraUrl, { method: 'POST',
+        headers: { cookie, ...xsrf, 'content-type': 'application/json' }, body: JSON.stringify(input) });
+      await failure(await onSecond(additional), 400, 'gate.blocked');
+      const secondAdded = await value(await onSecond({ ...additional, required: true }));
+      assert.equal(secondAdded.taskRevision, additional.expectedRevision + 1);
+      const [secondRule] = (await ok(await fetch(extraUrl, { headers: { cookie } }))).rules;
+      assert.deepEqual([secondRule.templateRequirementId, secondRule.templateRequirementKey, secondRule.version, secondRule.state,
+        secondRule.sourceState], [null, null, 1, 'REQUIRED', 'STALE']);
+      await failure(await receiptGet(additional.idempotencyKey), 400, 'gate.blocked');
+      await failure(await sendEvidence({ ...request, idempotencyKey: additional.idempotencyKey }), 409, 'idempotency.conflict');
+      assert.equal((await readItem(dependentId)).unmetEvidencePrerequisites, 1);
+      await ok(await fetch(tasksUrl + '/' + dependentId + '/cancel', { method: 'POST',
+        headers: { cookie, ...xsrf, 'content-type': 'application/json' },
+        body: JSON.stringify({ expectedRevision: secondAdded.taskRevision, reason: 'Cancel this redundant review step.' }) }));
+      assert.deepEqual(await value(await onSecond({ ...additional, required: true })), secondAdded);
+      const closedEvidence = await ok(await fetch(extraUrl, { headers: { cookie } }));
+      assert.equal(closedEvidence.canManage, false);
+      await failure(await onSecond({ ...additional, idempotencyKey: randomUUID(), expectedRevision: closedEvidence.taskRevision }),
+        400, 'protected-state.denied');
+      await db.roleGrant.updateMany({ where: { ...materialityScope, userId: fixtureUser, capability: 'REVIEW_RESOLVE' },
+        data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+      await failure(await sendEvidence(request), 403, 'scope.denied');
+      await failure(await receiptGet(request.idempotencyKey), 403, 'scope.denied');
+      assert.equal((await evidenceGet()).canManage, false);
       assert.deepEqual(await db.workflowTaskPlanEvidenceRule.findUniqueOrThrow({ where: { id: rule.id } }), rule);
     }
 

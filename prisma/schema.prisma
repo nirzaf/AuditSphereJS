@@ -4696,7 +4696,49 @@ model WorkflowTaskPlanEvidenceRule {
   @@unique([firmId, activityId], map: "WorkflowTaskPlanEvidenceRule_activity_key")
   @@unique([firmId, ruleKey], map: "WorkflowTaskPlanEvidenceRule_rule_key")
   @@unique([firmId, actorUserId, idempotencyKey], map: "WorkflowTaskPlanEvidenceRule_idempotency_key")
+  @@unique([firmId, actorUserId, idempotencyKey, id], map: "WorkflowTaskPlanEvidenceRule_registry_reference_key")
   @@index([firmId, clientId, engagementId, workflowTaskBindingId], map: "WorkflowTaskPlanEvidenceRule_scope_idx")
+}
+
+/// Reviewed append-only changes to the effective contextual task evidence requirement.
+model WorkflowTaskEvidenceAmendment {
+  id                    String   @id @db.Uuid
+  firmId                String   @db.Uuid
+  clientId              String   @db.Uuid
+  engagementId          String   @db.Uuid
+  workflowTaskBindingId String   @db.Uuid
+  workTaskId            String   @db.Uuid
+  activityId            String   @db.Uuid
+  templateOriginId      String?  @db.Uuid
+  ruleKey               String   @db.Uuid
+  kind                  String   @db.VarChar(40)
+  sourceId              String   @db.Uuid
+  version               Int
+  state                 String   @db.VarChar(24)
+  taskRevision          BigInt
+  actorUserId           String   @db.Uuid
+  idempotencyKey        String   @db.Uuid
+  requestDigest         String   @db.VarChar(64)
+  reason                String   @db.VarChar(1000)
+  occurredAt            DateTime @db.Timestamptz(6)
+
+  @@unique([firmId, workflowTaskBindingId, kind, sourceId, version], map: "WorkflowTaskEvidenceAmendment_rule_version_key")
+  @@unique([firmId, workflowTaskBindingId, taskRevision], map: "WorkflowTaskEvidenceAmendment_binding_revision_key")
+  @@unique([firmId, activityId], map: "WorkflowTaskEvidenceAmendment_activity_key")
+  @@unique([firmId, actorUserId, idempotencyKey], map: "WorkflowTaskEvidenceAmendment_idempotency_key")
+  @@unique([firmId, actorUserId, idempotencyKey, id], map: "WorkflowTaskEvidenceAmendment_registry_reference_key")
+  @@index([firmId, clientId, engagementId, workflowTaskBindingId], map: "WorkflowTaskEvidenceAmendment_scope_idx")
+}
+
+/// Private cross-store request-key identity; populated only by owner-held triggers.
+model WorkflowTaskEvidenceRequestKey {
+  firmId         String  @db.Uuid
+  actorUserId    String  @db.Uuid
+  idempotencyKey String  @db.Uuid
+  originRuleId   String? @db.Uuid
+  amendmentId    String? @db.Uuid
+
+  @@id([firmId, actorUserId, idempotencyKey], map: "WorkflowTaskEvidenceRequestKey_pkey")
 }
 
 model WorkflowTaskPlanReceiptItem {

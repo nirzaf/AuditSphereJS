@@ -101,7 +101,7 @@ try {
       'StatementPin', 'StatementContentReview', 'StatementArtifact', 'StatementComposition', 'PackageDecision', 'StatementRender', 'ClientLedgerProof', 'ClientLedgerProofReview', 'ClientLedgerBatch', 'ClientLedgerJournal', 'ClientLedgerLine', 'ClientLedgerDecision',
       'ClientDimensionRevision', 'ClientDimensionEdit',
       'WorkTask', 'WorkflowTaskBinding', 'WorkflowTaskActivity', 'WorkflowTaskPlanReceipt', 'WorkflowTaskPlanReceiptItem',
-      'WorkflowTaskDependencyRevision', 'WorkflowTaskPlanDependencyPin', 'WorkflowTaskPlanEvidenceRule',
+      'WorkflowTaskDependencyRevision', 'WorkflowTaskPlanDependencyPin', 'WorkflowTaskPlanEvidenceRule', 'WorkflowTaskEvidenceAmendment',
       'ClientLedgerChart', 'ClientLedgerAccount', 'ClientLedgerAlias', 'ClientLedgerDimension',
       'ClientReportingBook', 'ClientReportingPeriod', 'PeriodDataset', 'PeriodDatasetRow', 'PeriodSourceDecision', 'FirmExpense', 'FirmAccount', 'FirmPeriod', 'FirmJournal', 'FirmJournalLine',
       'FirmPosting', 'FirmPostingLine', 'LedgerSourceLink', 'LedgerPostingReceipt', 'PeriodCloseDecision']) {
@@ -121,6 +121,12 @@ try {
       has_any_column_privilege('auditsphere_api','"WorkflowTaskPlanReceiptItem"','UPDATE') OR
       has_any_column_privilege('auditsphere_api','"WorkflowTaskPlanDependencyPin"','UPDATE') OR
       has_any_column_privilege('auditsphere_api','"WorkflowTaskPlanEvidenceRule"','UPDATE') OR
+      has_any_column_privilege('auditsphere_api','"WorkflowTaskEvidenceAmendment"','UPDATE') OR
+      has_table_privilege('auditsphere_api','"WorkflowTaskEffectiveEvidenceRule"','INSERT,UPDATE,DELETE,TRUNCATE') OR
+      has_table_privilege('auditsphere_api','"WorkflowTaskEvidenceRequestKey"','SELECT,INSERT,UPDATE,DELETE,TRUNCATE') OR
+      has_table_privilege('auditsphere_worker','"WorkflowTaskEvidenceRequestKey"','SELECT,INSERT,UPDATE,DELETE,TRUNCATE') OR
+      has_table_privilege('auditsphere_report','"WorkflowTaskEvidenceRequestKey"','SELECT,INSERT,UPDATE,DELETE,TRUNCATE') OR
+      has_function_privilege('auditsphere_api','workflow_task_evidence_cross_store_key()', 'EXECUTE') OR
       has_any_column_privilege('auditsphere_api','"WorkflowTaskDependencyRevision"','UPDATE') AS rewrite`);
     assert.deepEqual(tasks.rows[0], { advance: true, relink: false, complete: true, move: false, rewrite: false });
     // Exercise the service's actual lock targets under the non-owner role, not only metadata.
@@ -130,6 +136,7 @@ try {
       const role = await client.query('SELECT current_user AS name');
       assert.equal(role.rows[0].name, 'auditsphere_api');
       await client.query('SELECT "predecessorBindingId", "successorBindingId" FROM "WorkflowTaskEffectiveDependency" LIMIT 1');
+      await client.query('SELECT "templateOriginId", "ruleKey", state FROM "WorkflowTaskEffectiveEvidenceRule" LIMIT 1');
       await client.query('SELECT id FROM "EngagementMilestonePlan" LIMIT 1');
       for (const table of ['Firm', 'Client', 'Engagement', 'WorkflowTemplate', 'WorkflowTemplateRevision', 'StaffSession', 'User', 'RoleGrant', 'WorkTask', 'WorkflowTaskBinding'])
         await client.query('SELECT id FROM "' + table + '" WHERE false FOR SHARE');

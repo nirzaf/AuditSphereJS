@@ -21,7 +21,7 @@ returned. Commands enforce their own current authorization and revision.
 
 ## Limits
 
-This milestone is read-only for task evidence rules. PBC and audit
+The original milestone was read-only for task evidence rules. PBC and audit
 procedure declarations are not executable. The preview can display
 retained metadata, but this is not provider-verified PBC acceptance or
 a live independent procedure review. No automatic template migration,
@@ -50,3 +50,47 @@ the append-only records and use a compatible version for reads and recovery.
 - Lint, import boundaries, strict test/tool checks, server, web and UI
   builds, 422 Bun tests and 53 focused Angular tests passed. The mapping
   count is 487 of 862 HTTP identities, not replacement readiness.
+
+## Contextual changes and recovery
+
+The follow-up implements the materiality subset of
+`PracticeTimeService.WorkflowEvidence.cs` (9eb7a13f) and
+`WorkflowTaskEvidenceQuery.cs` (f3de529a) from the same reference. A
+scoped manager can require, withdraw or require again this operational
+prerequisite on an open task. The service insists on an explicit decision,
+reason, expected task revision and request key. It rejects a supplied
+assessment ID, even an empty UUID. This does not amend the underlying
+assessment, any approval, the published template or the original receipt.
+
+- `GET /api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/evidence`
+  resolves each effective head and current source under the same snapshot.
+  The response retains a withdrawn rule and its real source state. Only
+  unsatisfied **required** rules block completion.
+- `POST` on that URL serializes the scoped task and appends one amendment,
+  revision and activity. An amended template rule keeps the original
+  requirement and lineage; a new contextual rule begins at version one.
+- `GET` on the same URL plus `/receipts/{key}` recovers the exact saved
+  revision for the same authorized actor, even after a later amendment.
+  A replay needs the same normalized content. The actor must still have
+  management authority.
+- Migration 107 adds an owner-only request-key registry shared across
+  original and amended rules. The API reads the effective view and can
+  append, not rewrite, amendments. Do not serve older binaries after new
+  changes: their completion logic does not read the effective heads.
+  Preserve the full history for any recovery.
+
+The separate exact-task page still presents evidence read-only. The
+optional PBC/procedure source kinds and their amendment paths are not
+supported. This does not assert deployment, role equivalence outside
+the documented capability mapping or exact .NET differential parity.
+
+The authenticated PostgreSQL 18.6 workflow suite checked author-only
+receipts, CSRF, invalid kinds and explicit assessment rejection, same-key
+races, two different keys competing for one reviewed version, grant loss,
+an immutable original and version-two withdrawal plus version-three
+restoration. A second task gained a new rule; cancellation then protected
+that rule while exact replay still recovered the saved result. A fresh
+108 → 198 upgrade, replay, API privileges and isolated restore passed.
+The existing signed-in Chromium path still rendered the scoped warning
+and task ordering; the amendment calls above were HTTP tests, not browser
+editing. The 489/862 inventory is a route count only.

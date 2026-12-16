@@ -9,10 +9,10 @@ import {
   holdWorkflowTask, reopenWorkflowTask, setWorkflowTaskAssignee, workflowTaskActivity, workflowTaskAssignees,
   workflowTaskMappingOptions, workflowTaskWorkspace,
 } from './workflow-tasks.js';
-import { workflowEvidenceWorkspace } from './workflow-task-evidence.js';
+import { changeWorkflowEvidence, workflowEvidenceReceipt, workflowEvidenceWorkspace } from './workflow-task-evidence.js';
 import { changeWorkflowDependency, workflowDependencyReceipt, workflowDependencyWorkspace } from './workflow-dependencies.js';
 import {
-  queryGuid, workflowDependencyChangeInput, workflowTaskActivityQuery, workflowTaskAssignmentInput, workflowTaskCompletionInput, workflowTaskCreateInput,
+  queryGuid, workflowDependencyChangeInput, workflowEvidenceChangeInput, workflowTaskActivityQuery, workflowTaskAssignmentInput, workflowTaskCompletionInput, workflowTaskCreateInput,
   workflowTaskDueDateInput, workflowTaskReasonInput,
 } from './workflow-tasks-input.js';
 
@@ -109,6 +109,27 @@ export class WorkflowTasksUiController {
     const engagementId = guid(engagement), taskId = guid(task);
     const actor = actorOf(request);
     return read(request, actor, () => workflowEvidenceWorkspace(actor, engagementId, taskId));
+  }
+
+  @Get(':taskId/evidence/receipts/:key')
+  async evidenceReceipt(@Req() request: UiRequest, @Param('engagementId') engagement: string, @Param('taskId') task: string,
+    @Param('key') key: string, @Res({ passthrough: true }) reply: UiReply) {
+    enabled();
+    reply.header('cache-control', 'no-store');
+    const engagementId = guid(engagement), taskId = guid(task), idempotencyKey = guid(key);
+    const actor = actorOf(request);
+    return read(request, actor, () => workflowEvidenceReceipt(actor, engagementId, taskId, idempotencyKey));
+  }
+
+  @Post(':taskId/evidence')
+  @HttpCode(200)
+  async changeEvidence(@Req() request: UiRequest, @Param('engagementId') engagement: string, @Param('taskId') task: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    enabled();
+    reply.header('cache-control', 'no-store');
+    const engagementId = guid(engagement), taskId = guid(task);
+    const actor = actorOf(request);
+    return command(() => changeWorkflowEvidence(actor, engagementId, taskId, workflowEvidenceChangeInput(body)));
   }
 
   @Get(':taskId/dependencies')
