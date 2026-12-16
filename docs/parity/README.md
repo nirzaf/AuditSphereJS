@@ -160,3 +160,7 @@ Status values: **Done** (destination implements it and tests prove it), **Partia
 | 7 | Data migration rehearsal and deployment parity | Exact reconciliation and restore evidence |
 
 Progress is appended to `docs/parity/progress.md`.
+
+### 2026-12-16 — C10 deterministic text
+
+[CP-21](../evidence/C10/handoff.md) connects the reference-tested text renderer to the worker, immutable storage and staff download. The artifact route covers the text version only. The inventory now records 406 HTTP candidates across 970 rows.

@@ -11,7 +11,8 @@ import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
 import { packagePresentation } from './package-presentation.js';
 import { periodRecord } from './period-record.js';
 import { cashReview, decideCashReview } from './cash-review.js';
-import { enqueuePackage, packageDetail, packageStatus } from './package-build.js';
+import { enqueueText } from './package-text-job.js';
+import { downloadPackageText, enqueuePackage, packageDetail, packageStatus } from './package-build.js';
 
 type Request = { headers: Record<string, string | string[] | undefined>; staffActor: StaffSessionActor };
 function guid(value: string) {
@@ -28,6 +29,26 @@ export class FinancialPackageController {
     const result = await operation;
     await staffStillSignedIn(request, request.staffActor);
     return result;
+  }
+
+  @Post('accounting/packages/:packageId/render')
+  @HttpCode(200)
+  @Header('cache-control', 'no-store')
+  renderText(@Req() req: Request, @Param('packageId') id: string) {
+    return this.respond(req, enqueueText(req.staffActor, guid(id)));
+  }
+
+  @Post('accounting/packages/:packageId/artifact')
+  @HttpCode(200)
+  @Header('cache-control', 'no-store')
+  @Header('x-content-type-options', 'nosniff')
+  async textFile(@Req() req: Request, @Param('packageId') id: string, @Body() body: unknown,
+    @Res({ passthrough: true }) reply: { header(name: string, value: string): unknown }) {
+    const packageId = guid(id);
+    const bytes = await this.respond(req, downloadPackageText(req.staffActor, packageId, body));
+    reply.header('content-type', 'text/plain; charset=utf-8');
+    reply.header('content-disposition', 'attachment; filename="auditsphere-financial-package-' + packageId + '-r1.txt"');
+    return bytes;
   }
 
   @Get('accounting/reviews')

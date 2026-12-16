@@ -1,3 +1,5 @@
+import { retainedText } from './package-text-job.js';
+import { z } from 'zod';
 import { packageDecisions } from './package-decisions.js';
 import { randomUUID } from 'node:crypto';
 import { db } from '../../platform/db.js';
@@ -64,11 +66,16 @@ export async function packageStatus(actor: Actor, engagementId: string, operatio
     packageId: status === 'COMPLETED' ? build.package?.id ?? null : null };
 }
 
-export async function packageDetail(actor: Actor, id: string) {
+async function packageEngagement(actor: Actor, id: string) {
   const header = await db.financialPackage.findFirst({ where: { id, build: { firmId: actor.firmId } },
     select: { build: { select: { engagementId: true } } } });
   if (!header) throw denied();
   const { engagementId } = header.build;
+  return engagementId;
+}
+
+export async function packageDetail(actor: Actor, id: string) {
+  const engagementId = await packageEngagement(actor, id);
   const scope = await readable(actor, engagementId);
   const result = await db.financialPackage.findFirst({ where: { id, build: { ...scope, operation: { state: 'COMPLETED' } } },
     omit: { lines: true, cashEvidence: true }, include: { build: { select: { request: true } } } });
@@ -76,6 +83,7 @@ export async function packageDetail(actor: Actor, id: string) {
   const { framework, periodStart, periodEnd, templateVersion, supplementaryInformation: s } = readPackageRequest(result.build.request);
   const { currency, calculationHash, supplementaryHash, validations, statementTotals, cashFlow } = result;
   const status = packageValidationStatus(supplementaryHash, validations);
+  const artifact = await retainedText(id);
   const history = await packageDecisions(actor, scope, id, calculationHash, status === 'VALIDATED');
   await readable(actor, engagementId);
   return { id, engagementId, comparativePackageId: null, status, framework, periodStart, periodEnd, currency,
@@ -83,5 +91,16 @@ export async function packageDetail(actor: Actor, id: string) {
     cashEnding: s?.cashEnding ?? null, cashAccountCodes: s?.cashAccountCodes ?? [], openingCashEvidenceReferences: s?.openingCashEvidenceReferences ?? [],
     closingCashEvidenceReferences: s?.closingCashEvidenceReferences ?? [], validations, statementTotals, cashFlow,
     disclosures: s?.disclosures.map(d => ({ ...d, rationale: d.rationale ?? null })) ?? [],
-    artifact: null, ...history };
+    artifact, ...history };
+}
+
+export async function downloadPackageText(actor: Actor, id: string, body: unknown) {
+  if (!z.strictObject({ artifactVersion: z.literal('financial-package-text.v1') }).safeParse(body).success)
+    throw invalidPackage('Select the retained package text format.');
+  const engagementId = await packageEngagement(actor, id);
+  await readable(actor, engagementId);
+  const artifact = await retainedText(id);
+  if (!artifact) throw invalidPackage('The current persisted package artifact is unavailable.');
+  await readable(actor, engagementId);
+  return Buffer.from(artifact.renderedText);
 }

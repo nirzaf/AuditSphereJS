@@ -1814,6 +1814,60 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         assert.equal(built.status, 'COMPLETED');
         assert.equal(built.attemptCount, 1);
         const detail = await ok(await read(packages + '/' + built.packageId, reviewer));
+        const textServer = await listen();
+        try {
+          const root = textServer.origin + '/api/ui/accounting/packages/' + built.packageId;
+          const postText = (action: string, headers = xsrf, body: object = {}) => fetch(root + '/' + action, {
+            method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+          const format = { artifactVersion: 'financial-package-text.v1' };
+          assert.equal(detail.artifact, null);
+          assert.equal((await postText('artifact', reviewer, format)).status, 400);
+          assert.equal((await postText('render', reviewer)).status, 403);
+          assert.equal((await postText('render', { ...xsrf, 'x-xsrf-token': '' })).status, 403);
+          const temporary = await db.roleGrant.create({ data: { ...grant, engagementId, userId: reviewerId, capability: 'ADJUSTMENT_MANAGE' } });
+          const revokedJob = await ok(await postText('render', reviewer));
+          await db.roleGrant.update({ where: { id: temporary.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+          processPackages(1);
+          const failed = await db.packageTextRender.findUniqueOrThrow({ where: { id: revokedJob.value } });
+          assert.equal(failed.state, 'FAILED');
+          assert.equal(failed.bytes, null);
+          assert.equal((await postText('artifact', reviewer, format)).status, 400);
+          const jobs = await Promise.all([0, 1].map(async () => ok(await postText('render'))));
+          assert.deepEqual(jobs[0], jobs[1]);
+          const where = { id: jobs[0].value };
+          assert.equal((await db.packageTextRender.findUniqueOrThrow({ where })).state, 'QUEUED');
+          await assert.rejects(db.packageTextRender.update({ where, data: { state: 'COMPLETED', finishedAt: new Date(),
+            bytes: Buffer.from('invalid'), digest: '0'.repeat(64) } }));
+          processPackages(1);
+          processPackages(0);
+          const retained = await db.packageTextRender.findUniqueOrThrow({ where });
+          assert.equal(retained.state, 'COMPLETED');
+          const artifact = (await ok(await read(root, reviewer))).artifact;
+          assert.ok(artifact.renderedText.includes(detail.cashFlow[0].id + ' | 2025-01-01 | OPERATING | LEGACY'));
+          assert.ok(artifact.renderedText.includes('Calculation Hash: ' + detail.calculationHash));
+          assert.equal((await postText('artifact', reviewer, { ...format, packageId: randomUUID() })).status, 400);
+          const file = await postText('artifact', reviewer, format);
+          assert.equal(file.status, 200);
+          assert.equal(file.headers.get('cache-control'), 'no-store');
+          assert.equal(file.headers.get('x-content-type-options'), 'nosniff');
+          assert.equal(file.headers.get('content-disposition'), 'attachment; filename="auditsphere-financial-package-' + built.packageId + '-r1.txt"');
+          const bytes = Buffer.from(await file.arrayBuffer());
+          assert.equal(bytes.toString(), artifact.renderedText);
+          assert.equal(bytes.length, artifact.byteCount);
+          assert.equal(createHash('sha256').update(bytes).digest('hex'), artifact.artifactSha256Hex);
+          assert.deepEqual(await ok(await postText('render')), jobs[0]);
+          await assert.rejects(db.packageTextRender.delete({ where }));
+          await assert.rejects(db.packageTextRender.update({ where, data: { state: 'FAILED', digest: null, bytes: null } }));
+          assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PACKAGE_TEXT_COMPLETED' } }), 1);
+          if (process.env['RUN_TEXT_BROWSER'] === '1') await new Promise<void>((resolve, reject) => {
+            const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
+              'scripts/parity/visual.config.ts', '--grep', 'Download canonical package', '--output', 'dist/parity-text'],
+            { env: { ...process.env, INTAKE_FIXTURE_ORIGIN: textServer.origin, INTAKE_FIXTURE_ID: built.packageId,
+              PACKAGE_TEXT_HASH: artifact.artifactSha256Hex }, stdio: 'inherit' });
+            child.once('error', reject);
+            child.once('exit', code => code === 0 ? resolve() : reject(new Error('Text browser check failed')));
+          });
+        } finally { await textServer.application.close(); }
         const record = await ok(await read(recordPath, reviewer));
         assert.equal(record.packageId, built.packageId);
         assert.equal(record.mappingId, mappingId);

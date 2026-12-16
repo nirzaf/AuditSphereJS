@@ -369,3 +369,9 @@ Base 75bd91b against 785f442. Added staged candidate rendering and a unique PDF 
 ### 2026-12-16 — C10 CP-20
 
 On 03ad490 plus the staged renderer and tests, bun --bun run verify:affected passed with both Angular builds and 356 backend tests. Lint, contracts:check, bun scripts/verify-ci-workflow.ts and bun audit passed in a tracked-file snapshot excluding the existing untracked .agents directory. The audit checked 992 packages. See C10 CP-20 for the .NET digest comparison and T049 storage recovery. No UI, worker or release acceptance claimed.
+
+### 2026-12-16 — C10 CP-21
+
+From 55a6812 with staged changes, bun --bun run verify:affected passed both Angular builds and 356 backend tests. Lint, contracts:check, bun scripts/verify-ci-workflow.ts and bun audit passed on a tracked snapshot excluding the existing untracked .agents directory. No audit findings across 992 packages. bun --bun run verify:task -- T049 passed with local RustFS. See CP-21 for worker, browser, migration and rollback evidence. No deployment.
+
+Repeated the same checks after integrating 0231377 and renumbering the additive migration to 090. All passed, including 356 backend tests, T049, and the combined workflow-task and package integration runs recorded under CP-21.

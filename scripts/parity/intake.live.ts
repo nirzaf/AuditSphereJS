@@ -1923,3 +1923,30 @@ if (process.env['CLIENT_PACKAGE']) test('Client reviews sealed package and recov
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 });
+
+if (process.env['PACKAGE_TEXT_HASH']) test('Download canonical package text from the staff workspace', async ({ browser }) => {
+  const origin = process.env['INTAKE_FIXTURE_ORIGIN']!, id = process.env['INTAKE_FIXTURE_ID']!;
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) throw new Error('Local package fixture required');
+  const context = await browser.newContext({ reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
+  try {
+    expect((await context.request.get(origin + '/auth/sign-in', { maxRedirects: 0 })).status()).toBe(302);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', e => errors.push(e.name));
+    await serveBuild(page, resolve('dist/ui/browser'), origin);
+    await page.goto(origin + '/ui/app/accounting/packages/' + id);
+    const panel = page.getByRole('region', { name: 'Deterministic package artifact' });
+    await expect(panel).toContainText(process.env['PACKAGE_TEXT_HASH']!);
+    await panel.getByText('View canonical artifact text').click();
+    await expect(panel.locator('pre')).toContainText('Package ID: ' + id);
+    const pending = page.waitForEvent('download');
+    await panel.getByRole('button', { name: 'Download artifact', exact: true }).click();
+    const download = await pending;
+    expect(download.suggestedFilename()).toBe('auditsphere-financial-package-' + id + '-r1.txt');
+    const bytes = await readFile(await download.path());
+    const { createHash } = await import('node:crypto');
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe(process.env['PACKAGE_TEXT_HASH']);
+    await expect(panel.getByRole('status')).toContainText('Artifact download started');
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});

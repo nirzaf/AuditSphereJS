@@ -45,7 +45,8 @@ const periodJournal = (path: string) => path.startsWith('/api/ui/datasets/{id}/a
   ['/api/ui/accounting/journals', '/api/ui/accounting/journals/{id}/workspace', '/api/ui/accounting/journals/{id}/history/{eventId}',
     '/api/ui/accounting/journals/{id}/preview', '/api/ui/accounting/journals/{id}/actions',
     '/api/ui/accounting/journals/{id}/receipts/{requestId}', '/api/ui/accounting/journals/{id}/source-reflection'].includes(path);
-const periodMapping = (path: string) => ['/api/ui/accounting/packages/{id}/presentation/pins',
+const periodMapping = (path: string) => ['/api/ui/accounting/packages/{id}/render',
+  '/api/ui/accounting/packages/{id}/artifact', '/api/ui/accounting/packages/{id}/presentation/pins',
   '/api/ui/accounting/packages/{id}/presentation/pins/{revisionId}/candidate',
   '/api/ui/accounting/packages/{id}/presentation/pins/{revisionId}/artifacts',
   '/api/ui/accounting/packages/{id}/presentation/pins/{revisionId}/content-review',

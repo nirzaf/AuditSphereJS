@@ -1,3 +1,4 @@
+import { processPackageText } from './package-text-job.js';
 import { createStatementSources } from './statement-sources.js';
 import { randomUUID } from 'node:crypto';
 import { db } from '../../platform/db.js';
@@ -74,5 +75,6 @@ async function calculateOne() {
 export async function calculatePendingPackages() {
   let count = 0;
   while (count < 5 && await calculateOne()) count++;
+  if (await processPackageText()) count++;
   return count;
 }

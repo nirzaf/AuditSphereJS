@@ -327,6 +327,7 @@ model Engagement {
 }
 
 model User {
+  packageTextRenders PackageTextRender[]
   packageDecisions PackageDecision[]
   statementRenders StatementRender[]
   statementCompositions StatementComposition[]
@@ -4211,6 +4212,7 @@ model FinancialPackageBuild {
 
 /// Immutable draft. Later decisions and presentation versions are separate records.
 model FinancialPackage {
+  textRenders PackageTextRender[]
   packageDecisions PackageDecision[]
   statementPins StatementPin[]
   componentPins ComponentPin[]
@@ -5699,4 +5701,20 @@ model PackageDecision {
   @@unique([packageId,sequence])
   @@unique([packageId,requestId])
   @@index([compositionId,sequence])
+}
+
+/// The package and its build are immutable. Each failed attempt remains available for audit.
+model PackageTextRender {
+  id String @id @db.Uuid
+  packageId String @db.Uuid
+  actorId String @db.Uuid
+  version String @default("financial-package-text.v1")
+  state String @default("QUEUED")
+  bytes Bytes?
+  digest String? @db.Char(64)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  finishedAt DateTime? @db.Timestamptz(6)
+  package FinancialPackage @relation(fields: [packageId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  @@index([state, createdAt])
 }
