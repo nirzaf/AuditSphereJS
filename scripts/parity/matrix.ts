@@ -91,6 +91,7 @@ function suite(path: string, method?: string) {
     '/api/ui/consolidation/groups/{groupId}/scope-options', '/api/ui/consolidation/scopes'].includes(path)) return 'consolidation';
   if (path.startsWith('/api/ui/accounting/clients/{clientId}/counterparties')) return 'client-acceptance';
   if (path.startsWith('/api/ui/accounting/clients/{clientId}/account-roles')) return 'client-acceptance';
+  if (path.startsWith('/api/ui/accounting/clients/{clientId}/operational-opening-balances')) return 'client-acceptance';
   if (path.startsWith('/api/ui/accounting/clients/{clientId}/operational-journals') ||
       path.startsWith('/api/ui/accounting/clients/{clientId}/operational-posting-receipts/') ||
       path === '/api/ui/accounting/clients/{clientId}/operational-ledger') return 'client-acceptance';
@@ -194,6 +195,8 @@ function evidence(path: string, method: string) {
     return 'Partial: new native clients with accepted bookkeeping only - docs/evidence/C14/native-bookkeeping-2026-12-16.md';
   if (path.startsWith('/api/ui/accounting/clients/{clientId}/account-roles'))
     return 'Partial: approved native chart roles except AR and AP - docs/evidence/C14/native-account-roles-2026-12-16.md';
+  if (path.startsWith('/api/ui/accounting/clients/{clientId}/operational-opening-balances'))
+    return 'Partial: manual native balance-sheet opening before first posting; excludes open items and successors - docs/evidence/C14/native-operational-journals-2026-12-16.md';
   if (path.startsWith('/api/ui/accounting/clients/{clientId}/operational-journals') ||
       path.startsWith('/api/ui/accounting/clients/{clientId}/operational-posting-receipts/') ||
       path === '/api/ui/accounting/clients/{clientId}/operational-ledger')

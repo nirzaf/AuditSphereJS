@@ -668,6 +668,8 @@ test('client acceptance answers, specialist reviews and continuance follow the s
         await noContent(await roleCall(chartPath + '/accounts', { version: '1', reviewed: true, accounts: [
           { stableIdentity: 'role-fixture-parent', accountCode: '400', accountName: 'Income subtotal', accountType: 'INCOME', isPosting: false, normalBalance: 'CREDIT' },
           { stableIdentity: 'role-fixture-revenue', parentStableIdentity: 'role-fixture-parent', accountCode: '410', accountName: 'Synthetic consulting income', accountType: 'INCOME', isPosting: true, normalBalance: 'CREDIT' },
+          { stableIdentity: 'role-fixture-balance-cash', accountCode: '101', accountName: 'Balance cash', accountType: 'ASSET', isPosting: true, normalBalance: 'DEBIT' },
+          { stableIdentity: 'role-fixture-balance-equity', accountCode: '301', accountName: 'Balance equity', accountType: 'EQUITY', isPosting: true, normalBalance: 'CREDIT' },
           { stableIdentity: 'role-fixture-expense', accountCode: '510', accountName: 'Synthetic supplies expense', accountType: 'EXPENSE', isPosting: true, normalBalance: 'DEBIT' },
           { stableIdentity: 'role-fixture-second-expense', accountCode: '520', accountName: 'Synthetic advisory expense', accountType: 'EXPENSE', isPosting: true, normalBalance: 'DEBIT' },
         ] }));
@@ -829,6 +831,81 @@ test('client acceptance answers, specialist reviews and continuance follow the s
           assert.equal(await db.clientReportingPeriod.count({ where: { firmId, clientId: nativeClient } }), 0);
           await failure(await nativeLedger('/periods/' + nativePeriodId + '/evidence/trial-balances', undefined, roleWriter, ledgerOrigin + '/api/ui/accounting'), 403, 'scope.denied');
           await failure(await createNativePeriod(), 400, 'idempotency.conflict');
+          // 134: real first-period opening, independent approval and ledger provenance.
+          const openingOrigin = await nativeListener();
+          const openingCall = (path = '', body?: object, auth = roleWriter) =>
+            roleCall(path, body, auth, openingOrigin + '/api/ui/' + accountingPath);
+          const openingPath = '/operational-opening-balances';
+          const openingDetail = openingPath + '/' + nativePeriodId;
+          const openingLedger = '/operational-ledger?periodId=' + nativePeriodId + '&page=0&pageSize=100&includeZeroAccounts=false';
+          const openingInput = { periodId: nativePeriodId, periodRevision: '1', asOfDate: firstNativePeriod.start, currency: 'QAR',
+            evidenceReference: 'Reviewed synthetic opening worksheet', evidenceSha256: 'b'.repeat(64), reviewed: true, openItems: [],
+            lines: [{ accountCode: '101', debit: '10.000001', credit: '0.000000' },
+              { accountCode: '301', debit: '0.000000', credit: '10.000001' }] };
+          const prepareOpening = (extra: object = {}, auth = roleWriter) => openingCall(openingPath, { ...openingInput, ...extra }, auth);
+          await failure(await prepareOpening(), 403, 'scope.denied');
+          const openPrepare = await roleGrant(fixtureUser, 'NATIVE_OPERATIONAL_OPENING_PREPARE');
+          const openApprove = await roleGrant(roleReviewer, 'NATIVE_OPERATIONAL_OPENING_APPROVE');
+          const openSetup = (await nativeOkay(await openingCall())).nativeBookkeepingSetup.openingSetup;
+          assert.deepEqual([openSetup.period.id, openSetup.canPrepare, openSetup.canApprove], [nativePeriodId, !browserPosted, false]);
+          const openMissing = await openingCall(openingDetail);
+          assert.equal(openMissing.status, 200);
+          assert.equal(await openMissing.text(), '');
+          await failure(await openingCall(openingPath + '/' + randomUUID()), 403, 'scope.denied');
+          let openingApprovedForLedger = false;
+          if (browserPosted) {
+            await failure(await prepareOpening(), 400, 'gate.blocked');
+          } else {
+            if (process.env['RUN_NATIVE_OPENING_BALANCES_BROWSER'] === '1') {
+              await new Promise<void>((done, reject) => {
+                const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
+                  env: { ...process.env, NATIVE_OPENING_BALANCES_ORIGIN: openingOrigin, NATIVE_OPENING_BALANCES_CLIENT_ID: nativeClient,
+                    NATIVE_OPENING_BALANCES_CLIENT_NAME: nativeClientName, NATIVE_OPENING_BALANCES_PERIOD_ID: nativePeriodId,
+                    NATIVE_OPENING_BALANCES_STAFF_COOKIE: cookie.split(';')[0], NATIVE_OPENING_BALANCES_REVIEWER_COOKIE: roleReviewerCookie },
+                  stdio: 'inherit',
+                });
+                child.once('error', reject);
+                child.once('exit', code => code === 0 ? done() : reject(new Error('Native opening balance browser verification failed.')));
+              });
+            } else {
+              await failure(await prepareOpening({ asOfDate: '2026-01-02' }), 400, 'revision.stale');
+              await failure(await prepareOpening({ currency: 'USD' }), 400, 'revision.stale');
+              await failure(await prepareOpening({ periodRevision: '2' }), 400, 'revision.stale');
+              for (const [lines, openItems] of [
+                [[{ ...openingInput.lines[0], debit: '10.0000001' }, openingInput.lines[1]], []],
+                [[{ ...openingInput.lines[0], debit: '10.000002' }, openingInput.lines[1]], []],
+                [[openingInput.lines[0], { ...openingInput.lines[1], accountCode: '101' }], []],
+                [[{ ...openingInput.lines[0], accountCode: '510' }, openingInput.lines[1]], []],
+                [openingInput.lines, [{ role: 'AR' }]],
+              ]) await failure(await prepareOpening({ lines, openItems }), 400, 'mapping.invalid');
+              const prepared = await nativeOkay(await prepareOpening());
+              const pendingOpening = await nativeOkay(await openingCall(openingDetail));
+              assert.deepEqual([pendingOpening.id, pendingOpening.periodId, pendingOpening.createdByUserId, pendingOpening.approvedByUserId],
+                [prepared.id, nativePeriodId, fixtureUser, null]);
+              await failure(await openingCall(openingLedger), 400, 'gate.blocked');
+              const approvePath = openingPath + '/' + prepared.id + '/approve';
+              const approveBody = { periodRevision: '1', manifestSha256: pendingOpening.manifestSha256, reviewed: true };
+              const ownOpeningApproval = await roleGrant(fixtureUser, 'NATIVE_OPERATIONAL_OPENING_APPROVE');
+              await failure(await openingCall(approvePath, approveBody), 403, 'scope.denied');
+              await db.roleGrant.update({ where: { id: ownOpeningApproval.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+              await failure(await openingCall(approvePath, { ...approveBody, manifestSha256: '0'.repeat(64) }, roleReader), 400, 'revision.stale');
+              await noContent(await openingCall(approvePath, approveBody, roleReader));
+              await failure(await openingCall(approvePath, approveBody, roleReader), 403, 'scope.denied');
+            }
+            const approvedOpening = await nativeOkay(await openingCall(openingDetail));
+            assert.equal(approvedOpening.approvedByUserId, roleReviewer);
+            assert.deepEqual(approvedOpening.lines.map((line: { accountCode: string; debit: string; credit: string }) =>
+              [line.accountCode, line.debit, line.credit]), [['101', '10.000001', '0.000000'], ['301', '0.000000', '10.000001']]);
+            const withOpening = await nativeOkay(await openingCall(openingLedger));
+            assert.deepEqual([withOpening.postingSnapshotThrough, withOpening.periodTotalEntries, withOpening.trialBalance.source,
+              withOpening.trialBalance.openingDebit, withOpening.trialBalance.openingCredit],
+            ['1', 0, 'NATIVE_POSTED_ACTIVITY_WITH_REVIEWED_OPENING', '10.000001', '10.000001']);
+            const priorToken = await nativeOkay(await openingCall(openingLedger + '&postingSnapshotThrough=0'));
+            assert.deepEqual([priorToken.postingSnapshotThrough, priorToken.entries, priorToken.trialBalance.rows], ['0', [], []]);
+            openingApprovedForLedger = true;
+          }
+          await db.roleGrant.update({ where: { id: openPrepare.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+          await db.roleGrant.update({ where: { id: openApprove.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
           const journal = { periodId: nativePeriodId, acceptanceDecisionId: mandate.id,
             journalNumber: 'NATIVE-HTTP-001', description: 'Synthetic accounting draft', postingDate: '2026-06-30', reviewed: true, lines: [
               { accountCode: '510', description: 'Reviewed debit', debit: '12.345678', credit: '0.000000' },
@@ -1063,6 +1140,7 @@ test('client acceptance answers, specialist reviews and continuance follow the s
             [true, nativeClient, nativePeriodId, 'QAR']);
           const postingHighWater = (BigInt(ledgerBeforePost.postingSnapshotThrough) + 1n).toString();
           assert.equal(ledgerAfterPost.postingSnapshotThrough, postingHighWater);
+          const rawPostingSequence = (BigInt(postingHighWater) - (openingApprovedForLedger ? 1n : 0n)).toString();
           assert.equal(ledgerAfterPost.periodTotalEntries, ledgerBeforePost.periodTotalEntries + 2);
           assert.deepEqual(ledgerAfterPost.entries.filter((x: { journalId: string }) => x.journalId === created.id)
             .map((x: { lineNumber: number; postingDate: string; debit: string; credit: string }) => [x.lineNumber, x.postingDate, x.debit, x.credit]),
@@ -1075,14 +1153,14 @@ test('client acceptance answers, specialist reviews and continuance follow the s
             FROM "NativeOperationalPostedLedgerLine" WHERE "firmId"=${firmId}::uuid AND "clientId"=${nativeClient}::uuid
               AND "periodId"=${nativePeriodId}::uuid AND "journalId"=${created.id}::uuid ORDER BY "lineNumber"`;
           assert.deepEqual(persistedSigned, [
-            { lineNumber: 1, debit: '32.345678', credit: '0.000000', signed: '32.345678', sequence: postingHighWater },
-            { lineNumber: 2, debit: '0.000000', credit: '32.345678', signed: '-32.345678', sequence: postingHighWater },
+            { lineNumber: 1, debit: '32.345678', credit: '0.000000', signed: '32.345678', sequence: rawPostingSequence },
+            { lineNumber: 2, debit: '0.000000', credit: '32.345678', signed: '-32.345678', sequence: rawPostingSequence },
           ]);
           const retainedPostingRows = await db.nativeOperationalJournalTransition.findMany({ where: { journalId: created.id, action: 'POST' } });
           assert.equal(retainedPostingRows.length, 1);
           const retainedPost = retainedPostingRows[0]!;
           assert.deepEqual([retainedPost.commandId, retainedPost.intentHash, retainedPost.sourceRevision, retainedPost.resultRevision, retainedPost.postingSequence],
-            [postingWinner.commandId, committedNativePost.intentHash, 6n, 7n, BigInt(postingHighWater)]);
+            [postingWinner.commandId, committedNativePost.intentHash, 6n, 7n, BigInt(rawPostingSequence)]);
           assert.ok(retainedPost.ledgerSnapshot);
           assert.equal(retainedPost.snapshot, null);
           await assert.rejects(db.nativeOperationalJournalTransition.update({ where: { id: retainedPost.id }, data: { ledgerSnapshot: { forged: true } } }));

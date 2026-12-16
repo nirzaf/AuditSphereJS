@@ -6,7 +6,8 @@ import { readableUiScope } from '../../platform/ui-scope.js';
 
 type Tx = Prisma.TransactionClient;
 type Power = 'NATIVE_BOOKKEEPING_PROFILE' | 'COUNTERPARTY_MANAGE' | 'COUNTERPARTY_REVIEW' | 'NATIVE_ACCOUNT_ROLE_MANAGE' | 'NATIVE_ACCOUNT_ROLE_REVIEW'
-  | 'NATIVE_PERIOD_MANAGE' | 'NATIVE_OPERATIONAL_JOURNAL_DRAFT' | 'NATIVE_OPERATIONAL_JOURNAL_REVIEW' | 'NATIVE_OPERATIONAL_JOURNAL_POST' | 'NATIVE_OPERATIONAL_JOURNAL_REVERSE';
+  | 'NATIVE_PERIOD_MANAGE' | 'NATIVE_OPERATIONAL_JOURNAL_DRAFT' | 'NATIVE_OPERATIONAL_JOURNAL_REVIEW' | 'NATIVE_OPERATIONAL_JOURNAL_POST' | 'NATIVE_OPERATIONAL_JOURNAL_REVERSE'
+  | 'NATIVE_OPERATIONAL_OPENING_PREPARE' | 'NATIVE_OPERATIONAL_OPENING_APPROVE';
 
 export const nativeBookkeepingEnabled = () => process.env['AUDITSPHERE_NATIVE_BOOKKEEPING_ENABLED'] === 'true';
 
@@ -18,7 +19,8 @@ export async function bookkeepingSeat(tx: Tx, actor: StaffSessionActor, clientId
   const { userId, firmId } = actor;
   const identity = await tx.user.findFirst({ where: { id: userId, active: true }, select: { role: true } });
   const roles = capability === 'COUNTERPARTY_MANAGE' || capability === 'NATIVE_ACCOUNT_ROLE_MANAGE' ||
-    capability === 'NATIVE_OPERATIONAL_JOURNAL_DRAFT' || capability === 'NATIVE_OPERATIONAL_JOURNAL_REVERSE' ? ['PREPARER', 'REVIEWER', 'APPROVER'] : ['REVIEWER', 'APPROVER'];
+    capability === 'NATIVE_OPERATIONAL_JOURNAL_DRAFT' || capability === 'NATIVE_OPERATIONAL_JOURNAL_REVERSE' ||
+    capability === 'NATIVE_OPERATIONAL_OPENING_PREPARE' ? ['PREPARER', 'REVIEWER', 'APPROVER'] : ['REVIEWER', 'APPROVER'];
   if (!identity || !roles.includes(identity.role)) return null;
   const required = ['FIELDWORK_WRITE', capability];
   const grants = await tx.roleGrant.findMany({ where: {
@@ -66,14 +68,15 @@ export async function profileSetup(tx: Tx, actor: StaffSessionActor, clientId: s
     let periodSetup;
     if (operational) {
       const { period, mandateId, profile, manager, writer, reviewer } = operational;
-      periodSetup = { nativePosting: true, canReadLedger: !!period && !!mandateId && !!(writer || reviewer),
+      periodSetup = { nativePosting: true, canReadLedger: !!period && !!mandateId && !!(writer || reviewer) && !operational.openingPending,
         profileId: profile.profileId, acceptanceDecisionId: mandateId,
         canCreate: !!manager && !period && !!mandateId, canReview: !!reviewer && !!period && !!mandateId, canDraft: !!writer && !!period && !!mandateId,
         periods: period ? [{ id: period.id, code: period.periodCode, basis: period.basis,
           start: period.startDate.toISOString().slice(0,10), end: period.endDate.toISOString().slice(0,10),
           currency: period.currency, status: period.status, revision: period.revision.toString() }] : [] };
     }
-    return { ...inactive, active, ...(periodSetup ? { periodSetup } : {}), ...(parties ? { counterparties: parties.permission } : {}),
+    const openingSetup = await nativeOpeningSetup(tx, actor, clientId);
+    return { ...inactive, active, ...(openingSetup ? { openingSetup } : {}), ...(periodSetup ? { periodSetup } : {}), ...(parties ? { counterparties: parties.permission } : {}),
       ...(roles ? { accountRoles: { canPropose: roles.permission.canManage, canReview: roles.permission.canReview } } : {}) };
   }
   if (profile || await tx.clientReportingPeriod.count({ where }) ||
@@ -119,6 +122,17 @@ export async function nativePeriodAccess(tx: Tx, actor: StaffSessionActor, clien
     bookkeepingSeat(tx, actor, clientId, 'NATIVE_OPERATIONAL_JOURNAL_REVERSE'),
   ]);
   if (!manager && !writer && !reviewer) return null;
+  const basis = await nativePeriodBasis(tx, actor, clientId);
+  if (!basis) return null;
+  const openingPending = !!basis.period && !!await tx.nativeOperationalOpeningBalance.findFirst({
+    where: { firmId: actor.firmId, clientId, periodId: basis.period.id, approval: null }, select: { id: true },
+  });
+  const poster = reviewer && postingSeat === reviewer ? reviewer : null;
+  const reverser = writer && reversalSeat === writer ? writer : null;
+  return { manager, writer, reviewer, poster, reverser, openingPending, ...basis };
+}
+
+async function nativePeriodBasis(tx: Tx, actor: StaffSessionActor, clientId: string) {
   const where = { firmId: actor.firmId, clientId };
   const profile = await tx.accountingProfileRevision.findFirst({ where: { ...where, sourceMode: 'NATIVE_BOOKKEEPING',
     revision: 1n, nativeAcceptanceDecisionId: { not: null } }, select: { profileId: true, currency: true } });
@@ -126,7 +140,36 @@ export async function nativePeriodAccess(tx: Tx, actor: StaffSessionActor, clien
   const mandateId = await currentBookkeepingDecision(tx, actor.firmId, clientId);
   const period = await tx.nativeBookkeepingPeriod.findFirst({ where: { ...where, nativeProfileId: profile.profileId,
     profileRevision: 1n, currency: profile.currency, status: 'DRAFT', revision: 1n } });
-  const poster = reviewer && postingSeat === reviewer ? reviewer : null;
-  const reverser = writer && reversalSeat === writer ? writer : null;
-  return { manager, writer, reviewer, poster, reverser, mandateId, profile, period };
+  return { mandateId, profile, period };
+}
+
+export async function nativeOpeningAccess(tx: Tx, actor: StaffSessionActor, clientId: string) {
+  const [preparer, approver] = await Promise.all([
+    bookkeepingSeat(tx, actor, clientId, 'NATIVE_OPERATIONAL_OPENING_PREPARE'),
+    bookkeepingSeat(tx, actor, clientId, 'NATIVE_OPERATIONAL_OPENING_APPROVE'),
+  ]);
+  if (!preparer && !approver) return null;
+  const basis = await nativePeriodBasis(tx, actor, clientId);
+  if (!basis?.period) return null;
+  return { ...basis, period: basis.period, preparer, approver };
+}
+
+async function nativeOpeningSetup(tx: Tx, actor: StaffSessionActor, clientId: string) {
+  const context = await nativeOpeningAccess(tx, actor, clientId);
+  if (!context) return null;
+  const { period, mandateId, approver, preparer } = context;
+  const where = { firmId: actor.firmId, clientId };
+  const opening = await tx.nativeOperationalOpeningBalance.findFirst({
+    where: { ...where, periodId: period.id }, select: { actorId: true, approval: { select: { id: true } } },
+  });
+  const posted = await tx.nativeOperationalJournalTransition.findFirst({
+    where: { ...where, action: 'POST', journal: { periodId: period.id } }, select: { id: true },
+  });
+  return {
+    period: { id: period.id, code: period.periodCode, basis: period.basis, currency: period.currency,
+      start: period.startDate.toISOString().slice(0, 10), end: period.endDate.toISOString().slice(0, 10),
+      status: period.status, revision: period.revision.toString() },
+    canPrepare: !!mandateId && !posted && !!preparer && !opening,
+    canApprove: !!mandateId && !posted && !!approver && !!opening && !opening.approval && opening.actorId !== actor.userId,
+  };
 }

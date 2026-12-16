@@ -13,6 +13,7 @@ import { changeCounterparty, readCounterparties } from './counterparties.js';
 import { accountRoleList, changeAccountRole } from './account-roles.js';
 import { readNativeJournals, createNativeJournal, readNativeJournalProof, changeNativeJournal,
   postNativeJournal, nativeJournalPostReceipt, nativeLedgerPeriod, reverseNativeJournal } from './native-operational-journals.js';
+import { getNativeOpening, prepareNativeOpening, approveNativeOpening } from './native-operational-opening.js';
 import { accountingClients, accountingClient, saveAccountingProfile } from './accounting-profile.js';
 import { currencyCatalogue, currencyDetail, createCurrencyConfiguration, addCurrencyRate, approveCurrencyConfiguration } from './currency-configuration.js';
 import { procedureWorkpaper, planningProcedures } from './procedure-workpaper.js';
@@ -546,6 +547,26 @@ export class PeriodIntakeController {
   approveOperationalJournal(@Req() request: Request, @Param('clientId') client: string, @Param('journalId') journal: string,
     @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => postNativeJournal(request.staffActor, guid(client), guid(journal), body));
+  }
+
+  @Get('accounting/clients/:clientId/operational-opening-balances/:periodId')
+  operationalOpening(@Req() request: Request, @Param('clientId') client: string, @Param('periodId') period: string,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => getNativeOpening(request.staffActor, guid(client), guid(period)));
+  }
+
+  @Post('accounting/clients/:clientId/operational-opening-balances')
+  @HttpCode(200)
+  prepareOperationalOpening(@Req() request: Request, @Param('clientId') client: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => prepareNativeOpening(request.staffActor, guid(client), body));
+  }
+
+  @Post('accounting/clients/:clientId/operational-opening-balances/:openingId/approve')
+  @HttpCode(204)
+  approveOperationalOpening(@Req() request: Request, @Param('clientId') client: string, @Param('openingId') opening: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => approveNativeOpening(request.staffActor, guid(client), guid(opening), body));
   }
 
   @Post('accounting/clients/:clientId/operational-journals/:journalId/reversal')

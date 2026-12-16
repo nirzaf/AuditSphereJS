@@ -181,7 +181,7 @@ export async function readNativeJournals(actor: Actor, clientId: string, journal
   return withJournalRead(actor, clientId, async (tx, authority) => {
     if (periodId && authority.period?.id !== periodId) throw deny();
     const active = !!authority.mandateId && !!authority.period;
-    const support = { nativeDraftOnly: false, nativeJournalReview: true, nativePosting: true, canReadLedger: active, canDraft: active && !!authority.writer,
+    const support = { nativeDraftOnly: false, nativeJournalReview: true, nativePosting: true, canReadLedger: active && !authority.openingPending, canDraft: active && !!authority.writer,
       canReview: active && !!authority.reviewer };
     if (journalId) {
       const journal = await readJournal(tx, actor, clientId, journalId);
@@ -195,7 +195,7 @@ export async function readNativeJournals(actor: Actor, clientId: string, journal
         !reversal.reversalOf && !reversal.reversedBy;
       return { ...support, ...summary(row, journal.status, revision), ...content, clientId, createdAt: row.createdAt.toISOString(),
         postedAt: journal.post?.createdAt.toISOString() ?? null, postedByUserId: journal.post?.actorId ?? null,
-        canPost: postingEnabled() && active && !!authority.poster && !mine && journal.status === 'SUBMITTED', decisions, ...reversal, canEdit, canRework, canReverse,
+        canPost: postingEnabled() && active && !authority.openingPending && !!authority.poster && !mine && journal.status === 'SUBMITTED', decisions, ...reversal, canEdit, canRework, canReverse,
         canSubmit: support.canDraft && mine && (journal.status === 'DRAFT' || journal.status === 'RETURNED'), canReturn: support.canReview && !mine && journal.status === 'SUBMITTED' };
     }
     // Filter by current heads before counting or paging, not by historical origins.
@@ -375,7 +375,7 @@ export async function postNativeJournal(actor: Actor, clientId: string, journalI
       if (prior.journalId !== journalId || prior.actorUserId !== actor.userId || prior.intentHash !== intent.hash) throw duplicate();
       return prior;
     }
-    if (!postingEnabled() || !authority.mandateId) throw blocked();
+    if (!postingEnabled() || !authority.mandateId || authority.openingPending) throw blocked();
     const journal = await readJournal(tx, actor, clientId, journalId);
     if (journal.row.actorId === actor.userId || journal.row.periodId !== authority.period?.id) throw deny();
     if (journal.status === 'POSTED') throw duplicate();

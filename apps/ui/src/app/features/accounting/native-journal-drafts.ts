@@ -542,7 +542,7 @@ export class NativeJournalDrafts {
             const view = decodeOperationalLedger(value, basis.clientId, p.id);
             if (record(value)['nativeManualLedger'] !== true || !view.bookkeepingActive || view.page !== 0 || view.pageSize !== 100 ||
                 view.currency !== p.currency || view.periodCode !== p.code || view.basis !== p.basis ||
-                view.trialBalance.source !== 'NATIVE_POSTED_PERIOD_ACTIVITY' ||
+                !['NATIVE_POSTED_PERIOD_ACTIVITY', 'NATIVE_POSTED_ACTIVITY_WITH_REVIEWED_OPENING'].includes(view.trialBalance.source) ||
                 view.trialBalance.fromDate !== p.start || view.trialBalance.toDate !== p.end ||
                 view.entries.some(e => e.reversesJournalId === e.journalId || e.reversedByJournalId === e.journalId ||
                   (e.reversesJournalId && e.reversedByJournalId) || (e.reversedByJournalId ? e.reversedByStatus !== 'POSTED' : !!e.reversedByStatus)))
