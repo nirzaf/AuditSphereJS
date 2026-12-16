@@ -6,6 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import { configuredGraphStorage, decodeGraphReference, type GraphRepository } from './graph-storage.js';
 import { createCorrelationId, currentCorrelationId } from './observability/correlation.js';
 import { operationalMetrics } from './observability/metrics.js';
+import { localBucketReadiness } from './local-bucket-readiness.js';
 import { safeOperationalCode } from './observability/logging.js';
 export const storageProvider = () => process.env.STORAGE_PROVIDER || (process.env.NODE_ENV === 'production' ? 'graph' : 'local-s3');
 let graphStorage: ReturnType<typeof configuredGraphStorage> | undefined;
@@ -40,19 +41,20 @@ async function trackLocalS3<T>(operation: string, action: (store: LocalStore) =>
     throw error;
   }
 }
+const ensureLocalBucket = localBucketReadiness({
+  head: async () => {
+    const { client, Bucket } = localStore();
+    await client.send(new HeadBucketCommand({ Bucket }));
+  },
+  create: async () => {
+    const { client, Bucket } = localStore();
+    await client.send(new CreateBucketCommand({ Bucket }));
+  },
+});
 export async function ensureBucket() {
   if (storageProvider() === 'graph') { graph(); return; }
   if (storageProvider() !== 'local-s3' || process.env.NODE_ENV === 'production') throw new Error('Production requires Microsoft Graph storage');
-  await trackLocalS3('bucket', async ({ client, Bucket }) => {
-    try { await client.send(new HeadBucketCommand({ Bucket })); }
-    catch (error) {
-      if (error && typeof error === 'object' && '$metadata' in error && (error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 404) {
-        await client.send(new CreateBucketCommand({ Bucket }));
-        return;
-      }
-      throw error;
-    }
-  });
+  await trackLocalS3('bucket', ensureLocalBucket);
 }
 export async function storeBytes(key: string, bytes: Uint8Array, contentType: string, repository?: GraphRepository): Promise<string> {
   await ensureBucket();

@@ -27,10 +27,11 @@ it('does not acquire a Graph token when local nonproduction storage is selected'
   const localRequests: string[] = [];
   const originalFetch = globalThis.fetch;
   const originalEnv = { ...process.env };
+  let bucketCreated = false;
   const s3 = createServer((request, response) => {
     localRequests.push(`${request.method} ${request.url?.split('?')[0]?.replace(/\/$/, '')}`);
-    if (request.method === 'HEAD') { response.writeHead(404); response.end(); return; }
-    if (request.method === 'PUT') { response.writeHead(200); response.end(); return; }
+    if (request.method === 'HEAD') { response.writeHead(bucketCreated ? 200 : 404); response.end(); return; }
+    if (request.method === 'PUT') { bucketCreated = true; response.writeHead(200); response.end(); return; }
     response.writeHead(500); response.end();
   });
   await new Promise<void>(resolve => s3.listen(0, '127.0.0.1', resolve));
@@ -48,7 +49,7 @@ it('does not acquire a Graph token when local nonproduction storage is selected'
     }) as typeof fetch;
     await ensureBucket();
     expect(requests).toEqual([]);
-    expect(localRequests).toEqual(['HEAD /policy-test', 'PUT /policy-test']);
+    expect(localRequests).toEqual(['HEAD /policy-test', 'PUT /policy-test', 'HEAD /policy-test']);
   } finally {
     globalThis.fetch = originalFetch;
     for (const key of Object.keys(process.env)) if (!(key in originalEnv)) delete process.env[key];

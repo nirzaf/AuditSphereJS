@@ -128,3 +128,24 @@ The credentialed live acceptance started the actual worker process with an isola
 ## Addendum — workbook content type (D13, 2026-10-08)
 
 The screened staff upload accepts `.xlsx` in the Trial Balance category, after the ClamAV scan and the ZIP preflight. The content type is checked by magic bytes (`PK`), extension and declared MIME, and PostgreSQL enforces it through migration `202610080003_document_upload_workbook_type`. Existing PDF and CSV behaviour is unchanged. Verified by `pnpm verify:task -- T033` (exit 0) and `tests/xlsx-document-upload.integration.ts`.
+
+## 2026-12-16 · Local bucket readiness under concurrent uploads
+
+In [hosted run 49831247155, integration shard 7](https://github.com/nirzaf/AuditSphereJS/actions/runs/49831247155/job/153539522323),
+the unchanged upload-race suite hit RustFS `NoSuchBucket` (404) during
+`PutObject`. Initial bucket checks and creation previously ran independently
+in each upload; the log does not isolate which server-side request made the
+bucket unavailable. Local-S3 now shares the in-flight readiness check for the
+configured bucket and, after creation, verifies visibility with bounded
+404-only probes. It does not retry object writes, swallow authorization errors,
+make buckets public, or change Microsoft Graph storage.
+
+The three readiness tests cover concurrent first use, confirmed visibility,
+ownership and access errors, and recovery on a later call. The unchanged
+`tests/upload-race.integration.ts` passed in 8.56 s against PostgreSQL 18.6
+and the exact RustFS 1.0.0 binary extracted and digest-verified from the CI
+image. Only container startup was replaced by loopback services; original
+migrations, upload-race, tenant-bound outbox and cleanup assertions ran.
+
+Two more cold-start runs of the unchanged upload-race suite also passed
+(7.36 s and 8.77 s), each with a fresh RustFS volume and PostgreSQL database.
