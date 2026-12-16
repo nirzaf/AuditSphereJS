@@ -41,9 +41,13 @@ export class StatementDrillDown {
   }
   private readonly viewUrl = computed(() => {
     const q = this.location();
-    return this.id() && q
-      ? `${this.base()}/workspace?${new URLSearchParams({ section: q.section, filter: q.filter, page: String(q.page), ...(q.mappingId ? { mappingId: q.mappingId } : {}) })}`
-      : null;
+    if (!this.id() || !q) return null;
+    const options = this.contexts.data()?.filter(option => option.eligible) ?? [];
+    const selection = q.mappingId ? options.find(option => option.mappingId === q.mappingId) : options.length === 1 ? options[0] : null;
+    if (q.section === 'split' && selection?.nativeMappedBalancesOnly) {
+      return `${this.base()}/split?${new URLSearchParams({ filter: q.filter, mappingId: selection.mappingId })}`;
+    }
+    return `${this.base()}/workspace?${new URLSearchParams({ section: q.section, filter: q.filter, page: String(q.page), ...(q.mappingId ? { mappingId: q.mappingId } : {}) })}`;
   });
   readonly view = this.api.resource(
     () => this.viewUrl(),
@@ -83,6 +87,7 @@ export class StatementDrillDown {
     this.navigate({ mappingId: mappingId || null, page: 1, line: null, lineSection: null,
       basis: null, accounts: null, procedures: null, procedure: null });
   }
+  readonly nativeView = computed(() => this.selectedView()?.nativeMappedBalancesOnly === true);
   readonly stale = computed(() => {
     const v = this.selectedView(),
       q = this.location();
@@ -101,7 +106,13 @@ export class StatementDrillDown {
       'EXPENSE',
       'EXPENSES',
     ].includes(q.lineSection.trim().toUpperCase());
-    const reqSec = q.section === 'split' ? (isProfit ? 'profit' : 'position') : q.section;
+    let reqSec = q.section === 'split' ? (isProfit ? 'profit' : 'position') : q.section;
+    if (v.nativeMappedBalancesOnly) {
+      const parts = v.section === 'split' ? [v.profitOrLoss, v.financialPosition] : [{ section: v.section, lines: v.lines }];
+      const exact = parts.filter(p => p?.lines.some(l => l.destinationCode === q.line && l.statementSection === q.lineSection));
+      if (exact.length !== 1 || !exact[0]) return null;
+      reqSec = exact[0].section;
+    }
     return `${this.base()}/contributions?${new URLSearchParams({
       section: reqSec,
       destination: q.line,
@@ -109,7 +120,7 @@ export class StatementDrillDown {
       revision: v.basis.revision,
       page: String(q.accounts),
       procedurePage: String(q.procedures),
-      ...(q.mappingId ? { mappingId: q.mappingId } : {}),
+      ...(v.nativeMappedBalancesOnly || q.mappingId ? { mappingId: v.basis.mappingId } : {}),
     })}`;
   });
   readonly detail = this.api.resource(
@@ -117,7 +128,7 @@ export class StatementDrillDown {
     decodeStatementContributions,
     'This statement line is unavailable in the current scope.',
   );
-  readonly visibleView = computed(() => (this.detail.error() ? null : this.selectedView()));
+  readonly visibleView = computed(() => (this.detail.error() && !this.selectedView()?.nativeMappedBalancesOnly ? null : this.selectedView()));
   readonly currentDetail = computed(() => {
     const v = this.selectedView(),
       d = this.detail.data(),
@@ -126,10 +137,14 @@ export class StatementDrillDown {
       ? d
       : null;
   });
+  readonly legacyDetail = computed(() => {
+    const detail = this.currentDetail();
+    return detail && !detail.nativeMappedBalancesOnly ? detail : null;
+  });
   private readonly evidenceUrl = computed(() => {
-    const d = this.currentDetail(),
+    const d = this.legacyDetail(),
       q = this.location();
-    return d && q?.procedure && d.procedures.some((p) => p.procedureId === q.procedure)
+    return d && !d.nativeMappedBalancesOnly && q?.procedure && d.procedures.some((p) => p.procedureId === q.procedure)
       ? `/api/ui/procedures/${q.procedure}/review`
       : null;
   });
@@ -140,7 +155,7 @@ export class StatementDrillDown {
   );
   readonly currentEvidence = computed(() => {
     const e = this.evidence.data(),
-      d = this.currentDetail(),
+      d = this.legacyDetail(),
       q = this.location();
     return e &&
       d &&
@@ -153,21 +168,21 @@ export class StatementDrillDown {
 
   readonly profitLines = computed(() => {
     const v = this.selectedView();
-    if (!v) return [];
+    if (!v || v.nativeMappedBalancesOnly) return [];
     if (v.profitOrLoss) return v.profitOrLoss.lines;
     return v.section === 'profit' ? v.lines : [];
   });
 
   readonly positionLines = computed(() => {
     const v = this.selectedView();
-    if (!v) return [];
+    if (!v || v.nativeMappedBalancesOnly) return [];
     if (v.financialPosition) return v.financialPosition.lines;
     return v.section === 'position' ? v.lines : [];
   });
 
   readonly profitSummary = computed(() => {
     const v = this.selectedView();
-    if (!v) return null;
+    if (!v || v.nativeMappedBalancesOnly) return null;
     if (v.profitOrLoss) return v.profitOrLoss;
     if (v.section === 'profit') {
       return {
@@ -187,7 +202,7 @@ export class StatementDrillDown {
 
   readonly positionSummary = computed(() => {
     const v = this.selectedView();
-    if (!v) return null;
+    if (!v || v.nativeMappedBalancesOnly) return null;
     if (v.financialPosition) return v.financialPosition;
     if (v.section === 'position') {
       return {
@@ -247,6 +262,18 @@ export class StatementDrillDown {
       queryParamsHandling: 'merge',
     });
   }
+  readonly nativeSections = computed(() => {
+    const v = this.selectedView();
+    if (!v?.nativeMappedBalancesOnly) return [];
+    if (v.section !== 'split') return [{ section: v.section, title: v.title, label: v.totalLabel, total: v.total, lines: v.lines }];
+    return [v.profitOrLoss, v.financialPosition].flatMap(part =>
+      part ? [{ section: part.section, title: part.title, label: part.totalLabel, total: part.currentTotal, lines: part.lines }] : []);
+  });
+  nativePage(page: number): void {
+    const v = this.selectedView();
+    if (v?.nativeMappedBalancesOnly && v.section !== 'split' && page >= 1 && page <= this.pages(v.filteredCount))
+      this.navigate({ page, line: null, lineSection: null, basis: null, accounts: null, procedures: null, procedure: null });
+  }
   section(section: 'profit' | 'position' | 'split'): void {
     this.navigate({
       section,
@@ -302,7 +329,7 @@ export class StatementDrillDown {
   async export(): Promise<void> {
     const v = this.selectedView();
     if (
-      !v ||
+      !v || v.nativeMappedBalancesOnly ||
       this.detail.error() ||
       this.stale() ||
       this.downloading() ||

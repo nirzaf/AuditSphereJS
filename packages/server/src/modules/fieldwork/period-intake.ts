@@ -26,7 +26,7 @@ const profile = (layout: Layout) => layout === 'DEBIT_CREDIT' ? 'tb-debit-credit
 const ordinal = (a: string, b: string) => a === b ? 0 : a < b ? -1 : 1;
 
 /** BinaryWriter.Write(string) prefixes the UTF-8 byte length using 7 bits per byte. */
-function digest(rows: PeriodRow[], layout: Layout) {
+export function periodDatasetDigest(rows: PeriodRow[], layout: Layout) {
   const hash = createHash('sha256');
   const write = (s: string) => {
     let size = Buffer.byteLength(s);
@@ -117,7 +117,7 @@ function parsePeriod(periodCode: string, header: string[], records: string[][]):
   }
   const canonicalCsv = lines.join('');
   if (Buffer.byteLength(canonicalCsv) > MAX_BYTES) throw new IntakeRefusal('Trial-balance file exceeds the 10 MB intake limit.');
-  return { periodCode, canonicalCsv, rawFileSha256Hex: sha(canonicalCsv), normalizedDatasetDigest: digest(rows, layout),
+  return { periodCode, canonicalCsv, rawFileSha256Hex: sha(canonicalCsv), normalizedDatasetDigest: periodDatasetDigest(rows, layout),
     rows, currency, netTotal: net.toFixed(), layout, importProfileVersion: profile(layout) };
 }
 

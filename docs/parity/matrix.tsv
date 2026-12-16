@@ -589,11 +589,11 @@ HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/staffing-change/preview		N
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/staffing-change/receipts/{requestId}		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/staffing/{assignmentId}/revoke		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/statements		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/statements/contexts		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/statements/contributions		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/statements/contexts	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial: unadjusted mapped balances - docs/evidence/C14/statement-basis-2026-12-16.md
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/statements/contributions	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial: unadjusted mapped balances - docs/evidence/C14/statement-basis-2026-12-16.md
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/statements/export		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/statements/split		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/statements/workspace		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/statements/split	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial: unadjusted mapped balances - docs/evidence/C14/statement-basis-2026-12-16.md
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/statements/workspace	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial: unadjusted mapped balances - docs/evidence/C14/statement-basis-2026-12-16.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/tb-intake	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C09/handoff.md
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/tb-intake/import	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C09/handoff.md
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/tb-intake/preview	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C09/handoff.md

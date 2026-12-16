@@ -94,6 +94,7 @@ function suite(path: string, method?: string) {
   if (path.startsWith('/api/ui/accounting/currency-configuration')) return 'currency-configuration';
   if (path === '/api/ui/engagements/{id}/journal-risk/analyze') return 'period-intake';
   if (path === '/api/ui/engagements/{id}/journal-risk/flags') return 'period-intake';
+  if (['contexts','workspace','split','contributions'].some(kind => path === '/api/ui/engagements/{id}/statements/' + kind)) return 'period-intake';
   if (path === '/api/ui/accounting/journals/{id}/workspace/instructions') return 'period-intake';
   if (path.startsWith('/api/ui/accounting/journals/{id}/management')) return 'period-intake';
   if (periodJournal(path) || periodMapping(path) || ledgerProof(path)) return 'period-intake';
@@ -190,6 +191,8 @@ function evidence(path: string, method: string) {
   if (path === '/api/ui/engagements/{id}/activate') return 'Blocked activation only - docs/evidence/C07/handoff.md';
   if (path === '/api/ui/engagements/{id}/journal-risk/analyze') return 'Partial: read-only indicators on explicit GL flags - docs/evidence/C14/gl-journal-risk-2026-12-16.md';
   if (path === '/api/ui/engagements/{id}/journal-risk/flags') return 'Partial: staff-recorded open ledger indicators - docs/evidence/C14/gl-risk-flags-2026-12-16.md';
+  if (['contexts','workspace','split','contributions'].some(kind => path === '/api/ui/engagements/{id}/statements/' + kind))
+    return 'Partial: unadjusted mapped balances - docs/evidence/C14/statement-basis-2026-12-16.md';
   if (path === '/api/ui/accounting/journals/{id}/workspace/instructions') return 'Partial: reviewed offline instructions only - docs/evidence/C14/journal-instructions-2026-12-16.md';
   if (path.startsWith('/api/ui/accounting/journals/{id}/management')) return 'Partial: offline evidence only - docs/evidence/C14/offline-journal-management-2026-12-16.md';
   if (periodJournal(path)) return 'Partial - docs/evidence/C11/handoff.md';

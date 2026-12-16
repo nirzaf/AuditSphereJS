@@ -1,11 +1,11 @@
 <audit-page-header
-  title="Financial statements"
-  eyebrow="Engagement review"
-  description="Review statement lines, exact source contributions and supporting procedures on one approved basis."
+  [title]="nativeView() ? 'Mapped trial-balance inspection' : 'Financial statements'"
+  [eyebrow]="nativeView() ? 'Read-only accounting source' : 'Engagement review'"
+  [description]="nativeView() ? 'Inspect unadjusted mapped balances and exact account contributions.' : 'Review statement lines, exact source contributions and supporting procedures on one approved basis.'"
 />
 <a matButton [routerLink]="['/app/engagements', id()]">Back to engagement</a>
 <button matButton="outlined" (click)="refresh()" [disabled]="downloading()">
-  Refresh approved basis
+  {{ nativeView() ? 'Refresh mapped basis' : 'Refresh approved basis' }}
 </button>
 @if (!location()) {
   <p role="alert">Use a valid statement section, bounded filter and page.</p>
@@ -30,6 +30,74 @@
 <audit-state [loading]="view.loading()" [error]="view.error()" label="statements" />
 <audit-state [error]="detail.error()" label="statement basis" />
 @if (visibleView(); as v) {
+  @if (v.nativeMappedBalancesOnly) {
+    <section class="panel" aria-label="Unadjusted mapped balances">
+      <h2>Unadjusted mapped balances</h2>
+      <p>These are raw balances from the independently reviewed mapping and accepted trial balance. They are not posted, reviewed or released financial statements.</p>
+      <p>Comparatives, audit procedures, risk assessments and statement export are unavailable in this view.</p>
+      <p>{{ v.basis.periodStart }} to {{ v.basis.periodEnd }} · {{ v.basis.currency }} · Mapping version {{ v.basis.mappingVersion }}</p>
+      <details><summary>Exact source and mapping identity</summary>
+        <p>Dataset <code>{{ v.basis.datasetId }}</code> · revision {{ v.basis.datasetRevision }} · digest <code>{{ v.basis.datasetDigest }}</code></p>
+        <p>Mapping <code>{{ v.basis.mappingId }}</code> · basis <code>{{ v.basis.revision }}</code></p>
+      </details>
+      @if (stale()) {
+        <p role="alert">The mapped basis changed. The old contribution is hidden.</p>
+        <button matButton (click)="useCurrent()">Use refreshed mapped basis</button>
+      }
+      <nav class="actions" aria-label="Mapped balance views">
+        <button matButton (click)="section('split')" [attr.aria-pressed]="v.section === 'split'">Split mapped balances</button>
+        <button matButton (click)="section('profit')" [attr.aria-pressed]="v.section === 'profit'">Profit or loss</button>
+        <button matButton (click)="section('position')" [attr.aria-pressed]="v.section === 'position'">Financial position</button>
+      </nav>
+      <form class="filters" (submit)="$event.preventDefault(); apply()">
+        <label>Mapped line filter <input [formField]="fields.filter" /></label>
+        <button matButton type="submit" [disabled]="!fields().valid()">Apply mapped line filter</button>
+      </form>
+      @for (part of nativeSections(); track part.section) {
+        <section class="panel" [attr.aria-label]="part.title">
+          <h3>{{ part.title }}</h3>
+          <p>{{ part.label }}: {{ part.total }} {{ v.basis.currency }}</p>
+          <div class="table-scroll"><table>
+            <caption>{{ part.title }} · exact mapped amounts</caption>
+            <thead><tr><th scope="col">Mapped line</th><th scope="col">Section</th><th scope="col">Amount</th><th scope="col">Accounts</th></tr></thead>
+            <tbody>@for (l of part.lines; track l.statementSection + ':' + l.destinationCode) {
+              <tr><th scope="row"><button matButton type="button" (click)="choose(l.destinationCode, l.statementSection)"
+                [attr.aria-label]="'Inspect mapped line ' + l.destinationCode + ' ' + l.statementSection"
+                [disabled]="stale()">{{ l.destinationCode }}</button></th><td>{{ l.statementSection }}</td>
+                <td>{{ l.amount }}</td><td>{{ l.accountCount }}</td></tr>
+            } @empty { <tr><td colspan="4">No mapped lines match this selection.</td></tr> }</tbody>
+          </table></div>
+        </section>
+      }
+      @if (v.section !== 'split' && pages(v.filteredCount) > 1) {
+        <nav aria-label="Mapped balance pages">
+          <button matButton type="button" (click)="nativePage(v.page - 1)" [disabled]="v.page <= 1">Previous mapped lines</button>
+          <span>Page {{ v.page }} of {{ pages(v.filteredCount) }}</span>
+          <button matButton type="button" (click)="nativePage(v.page + 1)" [disabled]="v.page >= pages(v.filteredCount)">Next mapped lines</button>
+        </nav>
+      }
+      <audit-state [loading]="detail.loading()" [error]="detail.error()" label="exact mapped contributions" />
+      @if (currentDetail(); as d) {
+        <section class="panel" aria-label="Mapped account contributions">
+          <h3>Mapped account contributions</h3>
+          <p>{{ d.destinationCode }} · {{ d.lineTotal }} {{ v.basis.currency }}</p>
+          <div class="table-scroll"><table><caption>Exact mapped account contributions</caption>
+            <thead><tr><th scope="col">Account</th><th scope="col">Name</th><th scope="col">Amount</th></tr></thead>
+            <tbody>@for (account of d.accounts; track account.accountCode) {
+              <tr><th scope="row">{{ account.accountCode }}</th><td>{{ account.accountName }}</td><td>{{ account.amount }}</td></tr>
+            }</tbody>
+          </table></div>
+          @if (pages(d.accountCount) > 1) {
+            <nav aria-label="Mapped account pages">
+              <button matButton type="button" (click)="navigate({ accounts: d.page - 1 })" [disabled]="d.page <= 1">Previous accounts</button>
+              <span>Page {{ d.page }} of {{ pages(d.accountCount) }}</span>
+              <button matButton type="button" (click)="navigate({ accounts: d.page + 1 })" [disabled]="d.page >= pages(d.accountCount)">Next accounts</button>
+            </nav>
+          }
+        </section>
+      }
+    </section>
+  } @else {
   <section class="panel" aria-label="Approved statement basis">
     <h2>Approved statement basis</h2>
     <p>
@@ -490,7 +558,7 @@
       [error]="detail.error()"
       label="statement contributions"
     />
-    @if (currentDetail(); as d) {
+    @if (legacyDetail(); as d) {
       <div class="statement-line-workspace" [class.with-evidence]="!!location()?.procedure">
         <section class="panel" aria-label="Exact account contributions">
           <h3>Statement line {{ d.destinationCode }}</h3>
@@ -640,6 +708,7 @@
         [engagementId]="v.basis.engagementId"
       />
     </section>
+  }
   }
 }
 <audit-command-message [message]="message()" [failed]="failed()" />

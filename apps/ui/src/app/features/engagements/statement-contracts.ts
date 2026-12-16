@@ -116,8 +116,24 @@ export const decodeStatementEvidence = obj({
     1000,
   ),
 });
+const marker = obj({ nativeMappedBalancesOnly: (v, p) => v === undefined ? false : bool(v, p) });
+const mustBeNull = (v: unknown) => { if (v !== null) throw new Error('Unsupported values in read-only mapped balances'); return null; };
+const nativeLine = obj({ destinationCode: str(100), statementSection: str(100), auditArea: str(500), amount: dec, accountCount: nat,
+  procedureCount: mustBeNull, priorAmount: mustBeNull, variance: mustBeNull, percentageVariance: mustBeNull,
+  riskBand: mustBeNull, riskLabel: mustBeNull, assignedPerformer: mustBeNull, requiredReviewer: mustBeNull,
+  reviewStatus: mustBeNull, reviewStatusLabel: mustBeNull, riskExplanation: mustBeNull });
+const nativeSection = obj({ section: oneOf('profit', 'position'), title: str(200), totalLabel: str(200), currentTotal: dec,
+  priorTotal: mustBeNull, varianceTotal: mustBeNull, percentageVarianceTotal: mustBeNull, lineCount: nat, lines: arr(nativeLine, 1000) });
+const nativePage = obj({ basis, section: oneOf('profit', 'position', 'split'), title: str(200), totalLabel: str(200), total: dec,
+  balances: bool, lineCount: nat, filteredCount: nat, page: nat, pageSize: nat, lines: arr(nativeLine, 2000),
+  profitOrLoss: nullable(nativeSection), financialPosition: nullable(nativeSection), policyNote: nullable(str(2000)) });
+const nativeDetail = obj({ basis, section: oneOf('profit', 'position'), destinationCode: str(100), statementSection: str(100),
+  lineTotal: dec, accountCount: nat, page: nat, pageSize: nat, accounts: arr(obj({ accountCode: str(100), accountName: str(2000), amount: dec }), 25),
+  procedureCount: mustBeNull, procedurePage: mustBeNull, procedures: mustBeNull });
 export const decodeStatementPage = (value: unknown, path: string) => {
-  const p = pageShape(value, path);
+  const { nativeMappedBalancesOnly } = marker(value, path);
+  const p = nativeMappedBalancesOnly ? { ...nativePage(value, path), nativeMappedBalancesOnly: true as const }
+    : { ...pageShape(value, path), nativeMappedBalancesOnly: false as const };
   if (
     p.pageSize !== 25 ||
     p.page < 1 ||
@@ -128,13 +144,14 @@ export const decodeStatementPage = (value: unknown, path: string) => {
   return p;
 };
 export const decodeStatementContributions = (value: unknown, path: string) => {
-  const d = detailShape(value, path);
+  const { nativeMappedBalancesOnly } = marker(value, path);
+  const d = nativeMappedBalancesOnly ? { ...nativeDetail(value, path), nativeMappedBalancesOnly: true as const }
+    : { ...detailShape(value, path), nativeMappedBalancesOnly: false as const };
   if (
     d.pageSize !== 25 ||
     d.page < 1 ||
-    d.procedurePage < 1 ||
     d.accounts.length > d.accountCount ||
-    d.procedures.length > d.procedureCount
+    (!d.nativeMappedBalancesOnly && (d.procedurePage < 1 || d.procedures.length > d.procedureCount))
   )
     throw new Error('Unsupported statement detail');
   return d;
@@ -143,6 +160,7 @@ export type StatementPage = ReturnType<typeof decodeStatementPage>;
 export type StatementDetail = ReturnType<typeof decodeStatementContributions>;
 
 export const decodeStatementContexts = arr(obj({
+  nativeMappedBalancesOnly: (v, p) => v === undefined ? false : bool(v, p),
   engagementId: guid,
   clientId: guid,
   mappingId: guid,
@@ -223,6 +241,7 @@ export function sameStatementBasis(
   section: string,
 ): boolean {
   return (
+    detail.nativeMappedBalancesOnly === page.nativeMappedBalancesOnly &&
     JSON.stringify(detail.basis) === JSON.stringify(page.basis) &&
     (page.section === 'split' || detail.section === page.section) &&
     detail.destinationCode === line &&

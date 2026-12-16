@@ -22,6 +22,8 @@ function metadata(period: ReportingPeriod) {
     + `"EndDate":${jsonText(period.endDate)},"Currency":${jsonText(period.currency)},"Basis":${jsonText(period.basis)},"Status":${jsonText(period.status)}}`;
 }
 
+export const reportingPeriodDigest = (period: ReportingPeriod) => hash(metadata(period));
+
 function refusal(result: PeriodResult, period: ReportingPeriod | undefined) {
   const { periodCode: code, parsed } = result;
   if (!parsed) return result.error;
@@ -61,7 +63,7 @@ export function reviewIntake(scope: Scope, file: { fileSha256: string; periods: 
     if (matches.length > 1) throw new IntakeRefusal('Duplicate source identities require reconciliation.');
     const source = matches[0];
     return {
-      periodCode, periodId: period?.id ?? null, periodRevision: period ? hash(metadata(period)) : null,
+      periodCode, periodId: period?.id ?? null, periodRevision: period ? reportingPeriodDigest(period) : null,
       rowCount: parsed?.rows.length ?? 0, currency: parsed?.currency ?? null, netTotal: parsed?.netTotal ?? null,
       balanced: parsed?.netTotal === '0.000000', error: refusal(result, period),
       datasetId: source?.datasetId ?? null, importState: source?.importState ?? null, validationStatus: source?.validationStatus ?? null,

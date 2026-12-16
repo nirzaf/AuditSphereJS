@@ -846,6 +846,101 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     assert.deepEqual(await ok(await read(approvalUrl, reviewer)), approved);
     assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PERIOD_MAPPING_APPROVED' } }), 1);
     await assert.rejects(db.periodMappingReview.delete({ where: { mappingId } }));
+    // Exact independently reviewed mapping, at the approval generation before later GL changes.
+    const statementsServer = await listen();
+    try {
+      const statements = statementsServer.origin + '/api/ui/engagements/' + engagementId + '/statements';
+      const contextsUrl = statements + '/contexts';
+      const workspaceUrl = statements + '/workspace';
+      const splitUrl = statements + '/split';
+      const query = (params: Record<string, string>) => '?' + new URLSearchParams(params).toString();
+      const exact = { mappingId, section: 'position', page: '1', filter: '' };
+      const refusal = async (response: Response, status: number, code?: string) => {
+        assert.equal(response.status, status, await response.clone().text());
+        if (code) assert.equal((await response.json()).code, code);
+      };
+      const source = await db.periodDataset.findUniqueOrThrow({ where: { id: sourceId }, include: { period: true } });
+      const sourceDecision = await db.periodSourceDecision.findUniqueOrThrow({ where: { id: accepted } });
+      const approvedMapping = await db.periodMappingReview.findUniqueOrThrow({ where: { mappingId } });
+      assert.equal(approvedMapping.reviewedByUserId, reviewerId);
+      assert.notEqual(approvedMapping.reviewedByUserId, mapping.createdByUserId);
+      assert.equal(source.importState, 'SEALED');
+      assert.equal(sourceDecision.sourceIdentityHash, source.normalizedDatasetDigest);
+      assert.equal(approved.mappingGeneration, approved.inputGeneration);
+      await refusal(await read(contextsUrl, {}), 401, 'session.unavailable');
+      await refusal(await read(contextsUrl.replace(engagementId, other)), 403, 'scope.denied');
+      await refusal(await read(workspaceUrl.replace(engagementId, other) + query(exact)), 403, 'scope.denied');
+      await refusal(await read(splitUrl.replace(engagementId, other) + query({ mappingId })), 403, 'scope.denied');
+      const catalogue = await ok(await read(contextsUrl));
+      assert.equal(catalogue.length, 1);
+      assert.deepEqual(await ok(await read(contextsUrl, reviewer)), catalogue);
+      assert.deepEqual(catalogue[0], { engagementId, clientId, mappingId, mappingVersion: 1, datasetId: sourceId,
+        datasetRevision: Number(source.revision), periodId: source.periodId, bookId: source.bookId, periodStart: '2025-01-01',
+        periodEnd: '2025-12-31', basis: source.period.basis, currency: 'QAR', legalEntityKey: sourceDecision.entity,
+        datasetDigest: source.normalizedDatasetDigest, eligible: true, blocker: null, nativeMappedBalancesOnly: true });
+      const position = await ok(await read(workspaceUrl + query(exact)));
+      assert.equal(position.nativeMappedBalancesOnly, true);
+      assert.deepEqual([position.basis.engagementId, position.basis.clientId, position.basis.mappingId,
+        position.basis.mappingVersion, position.basis.datasetId, position.basis.datasetDigest, position.basis.generation, position.basis.reviewerId],
+        [engagementId, clientId, mappingId, 1, sourceId, source.normalizedDatasetDigest, approved.inputGeneration, reviewerId]);
+      assert.match(position.basis.revision, /^[0-9a-f]{64}$/);
+      assert.equal(position.section, 'position');
+      assert.equal(position.balances, true);
+      assert.equal(position.total, '0.000000');
+      assert.deepEqual([position.page, position.pageSize, position.lineCount, position.filteredCount], [1, 25, 2, 2]);
+      assert.deepEqual(position.lines.map((line: { destinationCode: string; statementSection: string; amount: string }) =>
+        [line.destinationCode, line.statementSection, line.amount]), [['CASH', 'ASSETS', '9999999999999.999999'], ['CAP', 'EQUITY', '9999999999999.999999']]);
+      for (const line of position.lines) {
+        assert.equal(line.priorAmount, null);
+        assert.equal(line.variance, null);
+        assert.equal(line.percentageVariance, null);
+        assert.equal(line.procedureCount, null);
+        assert.notEqual(line.riskBand, 'Green');
+        assert.notEqual(line.reviewStatus, 'REVIEWED');
+      }
+      assert.deepEqual(await ok(await read(workspaceUrl + query(exact))), position);
+      const filtered = await ok(await read(workspaceUrl + query({ ...exact, filter: 'Cash' })));
+      assert.equal(filtered.basis.revision, position.basis.revision);
+      assert.equal(filtered.filteredCount, 1);
+      assert.equal(filtered.lines[0].destinationCode, 'CASH');
+      const split = await ok(await read(splitUrl + query({ mappingId })));
+      assert.equal(split.nativeMappedBalancesOnly, true);
+      assert.equal(split.basis.revision, position.basis.revision);
+      assert.equal(split.section, 'split');
+      assert.equal(split.financialPosition?.currentTotal, position.total);
+      assert.equal(split.financialPosition?.priorTotal, null);
+      assert.ok(split.profitOrLoss === null || split.profitOrLoss.lines.length === 0);
+      const contributions = statements + '/contributions';
+      const contribution = { mappingId, section: 'position', destination: 'CASH', statementSection: 'ASSETS',
+        revision: position.basis.revision, page: '1', procedurePage: '1' };
+      const account = await ok(await read(contributions + query(contribution)));
+      assert.equal(account.nativeMappedBalancesOnly, true);
+      assert.equal(account.basis.revision, position.basis.revision);
+      assert.equal(account.lineTotal, '9999999999999.999999');
+      assert.equal(account.accountCount, 1);
+      assert.deepEqual(account.accounts, [{ accountCode: '001', accountName: 'Cash', amount: '9999999999999.999999' }]);
+      assert.equal(account.procedureCount, null);
+      assert.equal(account.procedures, null);
+      await refusal(await read(contributions + query({ ...contribution, revision: '0'.repeat(64) })), 409, 'revision.stale');
+      await refusal(await read(contributions.replace(engagementId, other) + query(contribution)), 403, 'scope.denied');
+      const foreignMapping = randomUUID();
+      await refusal(await read(workspaceUrl + query({ ...exact, mappingId: foreignMapping })), 403, 'scope.denied');
+      await refusal(await read(splitUrl + query({ mappingId: foreignMapping })), 403, 'scope.denied');
+      if (process.env['RUN_STATEMENT_BASIS_BROWSER'] === '1') {
+        const staffCookie = xsrf.cookie.split(';')[0]!;
+        assert.match(staffCookie, /^auditsphere_session=.+$/);
+        await new Promise<void>((done, reject) => {
+          const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
+            env: { ...process.env, STATEMENT_BASIS_ORIGIN: statementsServer.origin, STATEMENT_BASIS_STAFF_COOKIE: staffCookie,
+              STATEMENT_BASIS_ENGAGEMENT_ID: engagementId, STATEMENT_BASIS_MAPPING_ID: mappingId }, stdio: 'inherit',
+          });
+          child.once('error', reject);
+          child.once('exit', code => code === 0 ? done() : reject(new Error('Mapped statement basis browser verification failed.')));
+        });
+      }
+      assert.deepEqual(await db.periodMappingReview.findUniqueOrThrow({ where: { mappingId } }), approvedMapping);
+      assert.deepEqual(await db.periodSourceDecision.findUniqueOrThrow({ where: { id: accepted } }), sourceDecision);
+    } finally { await statementsServer.application.close(); }
     const planView = decodePlan(await ok(await read(selectedPlan)), 'plan');
     assert.deepEqual(planView, decodePlan(await ok(await read(auditPlanUrl)), 'implicit'));
     assert.equal(planView.materialityContexts.length, 1);

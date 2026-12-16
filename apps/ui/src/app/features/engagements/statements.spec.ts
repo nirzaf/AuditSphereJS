@@ -184,6 +184,34 @@ describe('Statement review protected async state', () => {
     TestBed.tick();
     return { f, http, c: f.componentInstance };
   }
+  it('renders native mapped balances and no statement approval, risk, evidence or export controls', async () => {
+    const nativeLine = { ...summary.lines[0], procedureCount: null, priorAmount: null, variance: null, percentageVariance: null,
+      riskBand: null, riskLabel: null, assignedPerformer: null, requiredReviewer: null, reviewStatus: null,
+      reviewStatusLabel: null, riskExplanation: null };
+    const mapped = { ...summary, nativeMappedBalancesOnly: true, lines: [nativeLine] };
+    const contributions = { ...detail, nativeMappedBalancesOnly: true, procedureCount: null, procedurePage: null, procedures: null };
+    expect(decodeStatementPage(mapped, '').lines[0]).toMatchObject({ procedureCount: null, riskBand: null, priorAmount: null });
+    expect(decodeStatementContributions(contributions, '')).toMatchObject({ procedureCount: null, procedurePage: null, procedures: null });
+    expect(() => decodeStatementPage({ ...mapped, lines: [{ ...nativeLine, riskBand: 'Green' }] }, '')).toThrow();
+    expect(() => decodeStatementContributions({ ...contributions, procedures: [] }, '')).toThrow();
+    expect(sameStatementBasis(decodeStatementPage(mapped, ''), decodeStatementContributions(contributions, ''), 'CASH', 'ASSETS')).toBe(true);
+    expect(sameStatementBasis(decodeStatementPage(mapped, ''), decodeStatementContributions(detail, ''), 'CASH', 'ASSETS')).toBe(false);
+    const f = TestBed.createComponent(StatementDrillDown);
+    f.detectChanges(); TestBed.tick();
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne(r => r.url.includes('/statements/workspace')).flush(mapped);
+    TestBed.tick();
+    http.expectOne(r => r.url.includes('/statements/contributions')).flush(contributions);
+    f.detectChanges(); TestBed.tick();
+    const root = f.nativeElement as HTMLElement;
+    expect(root.textContent).toContain('Unadjusted mapped balances');
+    expect(root.textContent).toContain('Synthetic cash');
+    expect(root.textContent).not.toContain('Risk Band');
+    expect(root.textContent).not.toContain('Export complete statement contributions');
+    await f.componentInstance.export();
+    http.expectNone(r => r.method === 'POST');
+  });
+
   it('keeps focus on the source contributions heading while the next page loads', () => {
     const { f, http } = open({ ...detail, accountCount: 26 });
     const root = f.nativeElement as HTMLElement;

@@ -28,6 +28,7 @@ import {
 import { createReportingBook, periodEvidence, periodEvidenceIndex } from './period-evidence.js';
 import { proofWorkspace, proofPlan, proofReview, prepareProof, decideProof } from './ledger-proof.js';
 import { ledgerUpload } from './ledger-upload.js';
+import { readMappedBalances } from './statement-basis.js';
 import { journalRiskAnalysis, recordJournalRisk } from './journal-risk.js';
 import { maxLedgerBytes } from './ledger-csv.js';
 import { ledgerCatalogue, ledgerSource, ledgerJournal } from './ledger-source.js';
@@ -1171,6 +1172,30 @@ export class PeriodIntakeController {
   @HttpCode(200)
   reconcileLedger(@Req() request: Upload, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => ledgerUpload(request.staffActor, guid(id), false, () => readUpload(request, false, true)));
+  }
+
+  @Get('engagements/:id/statements/contexts')
+  statementContexts(@Req() req: Request, @Param('id') id: string, @Query() query: Record<string, unknown>,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => readMappedBalances(req.staffActor, guid(id), 'contexts', query));
+  }
+
+  @Get('engagements/:id/statements/workspace')
+  statementWorkspace(@Req() req: Request, @Param('id') id: string, @Query() query: Record<string, unknown>,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => readMappedBalances(req.staffActor, guid(id), 'workspace', query));
+  }
+
+  @Get('engagements/:id/statements/split')
+  statementSplit(@Req() req: Request, @Param('id') id: string, @Query() query: Record<string, unknown>,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => readMappedBalances(req.staffActor, guid(id), 'split', query));
+  }
+
+  @Get('engagements/:id/statements/contributions')
+  statementContributions(@Req() req: Request, @Param('id') id: string, @Query() query: Record<string, unknown>,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => readMappedBalances(req.staffActor, guid(id), 'contributions', query));
   }
 
   @Post('engagements/:id/journal-risk/flags')
