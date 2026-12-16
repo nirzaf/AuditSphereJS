@@ -514,3 +514,7 @@ Base 133238b versus a4bbafa. Five single-period .NET manifest vectors matched, i
 ## 2026-12-16 · C10 immutable single-period drafts
 
 Base b1199ee versus a4bbafa. Save, history and exact snapshot retrieval bring the matrix to 381 HTTP candidates across 970 rows. Concurrent save, audit, review invalidation, reload and the 108 to 170 migration rehearsal passed. See docs/evidence/C10/handoff.md. Independent content review and artifact rendering remain open.
+
+## 2026-12-16 · C10 content review
+
+Base dfb86dd versus a4bbafa. Independent content review adds two handlers, now 383 HTTP candidates across 970 rows. The worker-backed PostgreSQL and Chromium fixture verified return, approval, replay, preparer exclusion and historical state. The migration rehearsal passed through 171 migrations. See docs/evidence/C10/handoff.md. Candidate readiness and pinned artifacts remain open.

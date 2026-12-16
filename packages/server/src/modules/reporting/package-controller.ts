@@ -1,3 +1,4 @@
+import { contentReview, decideContentReview } from './statement-content-review.js';
 import { saveStatementPin, statementPins } from './statement-pins.js';
 import { Body, Controller, Get, Header, HttpCode, Param, Post, Query, Req, UseFilters, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
@@ -74,6 +75,19 @@ export class FinancialPackageController {
   @Header('cache-control', 'no-store')
   saved(@Req() req: Request, @Param('packageId') id: string, @Param('revisionId') revision: string) {
     return this.respond(req, statementPins(req.staffActor, guid(id), guid(revision)));
+  }
+
+  @Get('accounting/packages/:packageId/presentation/pins/:revisionId/content-review')
+  @Header('cache-control', 'no-store')
+  content(@Req() req: Request, @Param('packageId') id: string, @Param('revisionId') revision: string) {
+    return this.respond(req, contentReview(req.staffActor, guid(id), guid(revision)));
+  }
+
+  @Post('accounting/packages/:packageId/presentation/pins/:revisionId/content-review')
+  @Header('cache-control', 'no-store')
+  @HttpCode(200)
+  decideContent(@Req() req: Request, @Param('packageId') id: string, @Param('revisionId') revision: string, @Body() body: unknown) {
+    return this.respond(req, decideContentReview(req.staffActor, guid(id), guid(revision), body));
   }
 
   @Get('accounting/packages/:packageId/cash-flow-source-review')

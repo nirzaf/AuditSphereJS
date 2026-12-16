@@ -70,6 +70,11 @@ export async function saveStatementPin(actor: Actor, packageId: string, body: un
   }, { timeout: 20000 });
 }
 
+export function currentStatementPin(c: Context, pin: StatementPin) {
+  return summary(c, pin, c.draft.manifest.layoutHash === pin.layoutHash).sourceIsCurrent &&
+    sha(pin.snapshot) === pin.snapshotHash;
+}
+
 export async function statementPins(actor: Actor, packageId: string, revisionId?: string) {
   const { scope } = await packageReviewContext(actor, packageId);
   const where = { packageId, package: { build: scope } };
@@ -77,8 +82,7 @@ export async function statementPins(actor: Actor, packageId: string, revisionId?
     const pin = await db.statementPin.findFirst({ where: { ...where, id: revisionId } });
     if (!pin) throw denied();
     const c = await presentationContext(db, actor, packageId, { layoutVersionId: pin.layoutId });
-    if (!summary(c, pin, c.draft.manifest.layoutHash === pin.layoutHash).sourceIsCurrent ||
-        sha(pin.snapshot) !== pin.snapshotHash) throw stale();
+    if (!currentStatementPin(c, pin)) throw stale();
     const saved = JSON.parse(Buffer.from(pin.snapshot).toString('utf8'));
     if (saved.canPin !== false || saved.status !== 'UNAPPROVED_DRAFT' || saved.manifest.packageId !== packageId ||
         saved.manifest.layoutVersionId !== pin.layoutId || saved.manifest.layoutHash !== pin.layoutHash ||

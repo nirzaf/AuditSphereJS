@@ -2485,12 +2485,12 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
           assert.equal((await read(presentation + '?layoutVersionId=bad')).status, 400);
           assert.equal((await read(presentation.replace(pkg.packageId, randomUUID()))).status, 403);
           assert.equal((await read(presentation, otherReviewer)).status, 403);
-          const exercisePresentation = async (savedId = '') => {
+          const exercisePresentation = async (savedId = '', reviewOrigin = '') => {
             if (process.env['RUN_PRESENTATION_BROWSER'] !== '1') return;
             await new Promise<void>((resolve, reject) => {
               const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
                 'scripts/parity/visual.config.ts', '--grep', 'Compare draft presentation', '--output', 'dist/parity-presentation'],
-              { env: { ...process.env, INTAKE_FIXTURE_ORIGIN: componentServer.origin, INTAKE_FIXTURE_ID: pkg.packageId, PRESENTATION_PACKAGE_ID: pkg.packageId, PRESENTATION_PIN: savedId }, stdio: 'inherit' });
+              { env: { ...process.env, INTAKE_FIXTURE_ORIGIN: reviewOrigin || componentServer.origin, CONTENT_REVIEW_BROWSER: reviewOrigin ? '1' : '', INTAKE_FIXTURE_ID: pkg.packageId, PRESENTATION_PACKAGE_ID: pkg.packageId, PRESENTATION_PIN: savedId }, stdio: 'inherit' });
               child.once('error', reject);
               child.once('exit', code => code === 0 ? resolve() : reject(new Error('Presentation browser check failed')));
             });
@@ -2536,10 +2536,82 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
           assert.equal((await read(savedPath.replace(pkg.packageId, reviewedPackageId))).status, 403);
           assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'STATEMENT_DRAFT_PINNED' } }), 1);
           await assert.rejects(db.statementPin.update({ where: { id: pin.revisionId }, data: { sourceHash: '0'.repeat(64) } }));
-          await exercisePresentation(pin.revisionId);
-          await nextReview('RETURNED', approved.value);
-          assert.equal((await read(savedPath)).status, 409);
-          assert.deepEqual(await ok(await read(pins)), [{ ...pin, sourceIsCurrent: false }]);
+          const contentServer = await listen();
+          try {
+            const path = savedPath.replace(componentServer.origin, contentServer.origin) + '/content-review';
+            const initial = await ok(await read(path, reviewer));
+            assert.equal(initial.sourceIsCurrent, true);
+            assert.equal(initial.canReview, true);
+            assert.equal(initial.approved, false);
+            assert.deepEqual(initial.reviewedChecks, ['NOTE_CONTENT', 'EQUITY_SOURCE_LINEAGE']);
+            assert.equal(initial.snapshotSha256Hex, pin.snapshotSha256Hex);
+            assert.equal((await ok(await read(path))).canReview, false);
+            assert.equal((await read(path, otherReviewer)).status, 403);
+            assert.equal((await read(path.replace(pkg.packageId, reviewedPackageId), reviewer)).status, 403);
+            const submitContent = (body: object, headers = reviewer) => fetch(path, { method: 'POST',
+              headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+            const firstIntent = { decision: 'RETURNED', requestId: randomUUID(), reason: 'Check note classification',
+              expectedPreviousReviewId: null, expectedSnapshotSha256Hex: pin.snapshotSha256Hex };
+            assert.equal((await submitContent(firstIntent, xsrf)).status, 403);
+            const preparer = { userId_engagementId: { userId: fixtureUser, engagementId } };
+            await db.membership.update({ where: preparer, data: { role: 'REVIEWER' } });
+            const dual = await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ADJUSTMENT_POST' } });
+            try {
+              assert.equal((await ok(await read(path))).canReview, false);
+              assert.equal((await submitContent(firstIntent, xsrf)).status, 400);
+            } finally {
+              await db.roleGrant.update({ where: { id: dual.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+              await db.membership.update({ where: preparer, data: { role: 'PREPARER' } });
+            }
+            assert.equal((await submitContent({ ...firstIntent, reason: '  ' })).status, 400);
+            assert.equal((await submitContent({ ...firstIntent, expectedSnapshotSha256Hex: '0'.repeat(64) })).status, 409);
+            const [firstDecision, duplicate] = await Promise.all([submitContent(firstIntent).then(ok), submitContent(firstIntent).then(ok)]);
+            assert.deepEqual(firstDecision, duplicate);
+            assert.equal((await submitContent({ ...firstIntent, reason: 'Different' })).status, 409);
+            assert.equal((await submitContent({ ...firstIntent, requestId: randomUUID() })).status, 409);
+            const secondIntent = { ...firstIntent, decision: 'APPROVED', reason: null, requestId: randomUUID(),
+              expectedPreviousReviewId: firstDecision.value };
+            const approval = await ok(await submitContent(secondIntent));
+            assert.deepEqual(await ok(await submitContent({ ...secondIntent, decision: ' approved ', reason: '  ',
+              expectedSnapshotSha256Hex: pin.snapshotSha256Hex.toUpperCase() })), approval);
+            const history = await ok(await read(path, reviewer));
+            assert.equal(history.approved, true);
+            assert.equal(history.latestReviewId, approval.value);
+            assert.deepEqual(history.reviews.map((r: { id: string }) => r.id), [approval.value, firstDecision.value]);
+            assert.equal(await db.auditEvent.count({ where: { engagementId, action: { startsWith: 'STATEMENT_CONTENT_' } } }), 2);
+            await assert.rejects(db.statementContentReview.update({ where: { id: approval.value }, data: { reason: 'Override' } }));
+            const row = await db.statementContentReview.findUniqueOrThrow({ where: { id: approval.value } });
+            await assert.rejects(db.statementContentReview.create({ data: { ...row, id: randomUUID(), requestId: randomUUID(),
+              sequence: 3, previousId: approval.value, actorId: fixtureUser } }), /Invalid independent statement content review/);
+            assert.deepEqual(await ok(await read(savedPath)), snapshot);
+            await exercisePresentation(pin.revisionId);
+            const changed = await nextReview('RETURNED', approved.value);
+            assert.deepEqual(await ok(await read(path, reviewer)), { ...history, canReview: false, sourceIsCurrent: false });
+            assert.deepEqual(await ok(await submitContent(secondIntent)), approval);
+            assert.equal((await submitContent({ ...firstIntent, requestId: randomUUID(), expectedPreviousReviewId: approval.value })).status, 409);
+            assert.equal((await read(savedPath)).status, 409);
+            assert.deepEqual(await ok(await read(pins)), [{ ...pin, sourceIsCurrent: false }]);
+            if (process.env['RUN_PRESENTATION_BROWSER'] === '1') {
+              await nextReview('APPROVED', changed.value);
+              const manage = await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ADJUSTMENT_MANAGE', userId: reviewerId } });
+              const fresh = await pinDraft(reviewer).then(ok);
+              assert.notEqual(fresh.revisionId, pin.revisionId);
+              await db.roleGrant.update({ where: { id: manage.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+              await db.membership.update({ where: preparer, data: { role: 'REVIEWER' } });
+              const reviewGrant = await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ADJUSTMENT_POST' } });
+              try {
+                await exercisePresentation(fresh.revisionId, contentServer.origin);
+                const entries = await db.statementContentReview.findMany({ where: { pinId: fresh.revisionId }, orderBy: { sequence: 'asc' } });
+                assert.deepEqual(entries.map(e => [e.actorId, e.decision, e.previousId]), [
+                  [fixtureUser, 'RETURNED', null], [fixtureUser, 'APPROVED', entries[0]?.id],
+                ]);
+                assert.equal((await ok(await read(path, reviewer))).sourceIsCurrent, false);
+              } finally {
+                await db.roleGrant.update({ where: { id: reviewGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+                await db.membership.update({ where: preparer, data: { role: 'PREPARER' } });
+              }
+            }
+          } finally { await contentServer.application.close(); }
           const root = base + '/consolidation';
           const post = (path: string, body: object, headers = reviewer) => fetch(root + path, { method: 'POST',
             headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) });

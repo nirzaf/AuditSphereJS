@@ -50,3 +50,9 @@ Migration 202612160078 adds nullable statementSources on the immutable package. 
 Migration 202612160079 adds StatementPin. Saving takes the period work locks, verifies the preparer and exact published layout, and checks the accepted source in the package period, book, currency and entity. The worker package generation is part of the revision identity. A later client-wide generation alone does not invalidate a draft. Save strips canPin and stores up to 8 MiB of immutable UTF-8 JSON with the target builder, display policy and unrendered version. Repeating a revision returns its original receipt. Only the first insert adds an audit event.
 
 History returns at most 50 summaries without snapshot bytes. A later cash review changes the source hash. Stale drafts remain visible in history but opening one fails. Reading a current draft verifies its stored bytes, package, layout, source and revision hashes. These are target snapshots. They cannot serve as migrated .NET byte evidence, reviewed content, signing candidates or rendered artifacts.
+
+### Independent content decisions
+
+Migration 202612160080 adds append-only StatementContentReview rows. Each decision binds a saved draft, the SHA-256 of its exact bytes and the previous decision. Require a scoped reviewer independent of the pin creator. A return requires a reason. A retry by the same authorized reviewer with the original normalized intent recovers the recorded ID even after a source change. Fresh decisions require current sources. Read permission is rechecked before returning the 50 most recent decisions.
+
+Approval describes the latest decision on these exact bytes. Check sourceIsCurrent separately. A content decision covers NOTE_CONTENT and EQUITY_SOURCE_LINEAGE only. Preserve manual evidence labels and all mechanical failures. The draft bytes stay immutable and no content decision grants signing or release authority.

@@ -1672,12 +1672,33 @@ if (process.env['PRESENTATION_PACKAGE_ID']) test('Compare draft presentation and
       const errors: string[] = [];
       page.on('pageerror', e => errors.push(e.name));
       page.on('response', r => {
-        if (r.url() === endpoint + '/pins/' + revision + '/content-review' && r.status() === 404) {
-          info.annotations.push({ type: 'unverified', description: 'Draft content review returned 404' });
-        } else if (r.url().startsWith(origin + '/api/ui/') && r.status() >= 400) errors.push(String(r.status()));
+        if (r.url().startsWith(origin + '/api/ui/') && r.status() >= 400) errors.push(String(r.status()));
       });
       await serveBuild(page, resolve('dist/ui/browser'), origin);
       await page.goto(origin + '/ui/app/accounting/packages/' + id);
+      if (process.env['CONTENT_REVIEW_BROWSER'] === '1') {
+        const review = page.getByRole('region', { name: 'Independent content review' });
+        await expect(review).toContainText(revision);
+        const submit = review.getByRole('button', { name: 'Record content decision' });
+        const record = async () => {
+          const posted = page.waitForResponse(r => r.url() === endpoint + '/pins/' + revision + '/content-review' &&
+            r.request().method() === 'POST');
+          await submit.click();
+          expect((await posted).status()).toBe(200);
+        };
+        await review.getByRole('combobox').selectOption('RETURNED');
+        await review.getByRole('textbox').fill('Review disclosure evidence');
+        await record();
+        await expect(review.getByRole('cell', { name: 'Review disclosure evidence' })).toBeVisible();
+        await review.getByRole('combobox').selectOption('APPROVED');
+        await record();
+        await expect(review).toContainText('Approved: the note, disclosure and equity content');
+        await page.reload();
+        await expect(review).toContainText('Approved: the note, disclosure and equity content');
+        await expect(review.getByRole('row')).toHaveCount(3);
+        expect(errors).toEqual([]);
+        return;
+      }
       const save = page.getByRole('button', { name: 'Save pinned draft' });
       await expect(save).toBeVisible();
       const response = page.waitForResponse(r => r.url() === endpoint + '/pins' && r.request().method() === 'POST');
@@ -1690,6 +1711,12 @@ if (process.env['PRESENTATION_PACKAGE_ID']) test('Compare draft presentation and
       await page.reload();
       await page.getByRole('button', { name: 'View saved snapshot' }).click();
       const saved = page.getByRole('region', { name: 'Saved snapshot body · immutable revision' });
+      const content = page.getByRole('region', { name: 'Independent content review' });
+      await expect(content).toContainText('Approved: the note, disclosure and equity content');
+      await expect(content).toContainText('Source current');
+      await expect(content).toContainText(pin.snapshotSha256Hex);
+      await expect(content).toContainText('Check note classification');
+      await expect(content.getByRole('button', { name: 'Record content decision' })).toHaveCount(0);
       await expect(saved).toContainText(pin.snapshotSha256Hex);
       await expect(saved).toContainText('UNAPPROVED_DRAFT');
       await expect(saved).toContainText('10,000,000,000,000');
