@@ -1,3 +1,5 @@
+import type { Prisma } from '../../generated/prisma/client.js';
+import { hasCapability } from '../../platform/authorization.js';
 import { storedCash } from './cash-digest.js';
 import { statementManifest, type SourceReview } from './statement-manifest.js';
 import { readStatementSources } from './statement-sources.js';
@@ -21,15 +23,20 @@ const validations = z.array(z.object({ code: z.string(), passed: z.boolean(), de
 const stale = () => new UiError(409, 'revision.stale', 'Reload the statement package and review its source evidence.');
 
 export async function packagePresentation(actor: StaffSessionActor, id: string, query: unknown) {
+  return (await presentationContext(db, actor, id, query)).draft;
+}
+
+export async function presentationContext(tx: Prisma.TransactionClient, actor: StaffSessionActor, id: string, query: unknown) {
   const parsed = selection.safeParse(query);
   if (!parsed.success) throw new UiError(400, 'request.invalid');
-  const { scope, view } = await packageReviewContext(actor, id);
-  const pack = await db.financialPackage.findFirst({ where: { id, build: { ...scope,
+  const { scope, view } = await packageReviewContext(actor, id, tx);
+  const pack = await tx.financialPackage.findFirst({ where: { id, build: { ...scope,
     operation: { state: 'COMPLETED', type: BUILD_PACKAGE } } }, select: {
     createdAt: true, cashFlow: true, cashEvidence: true, lineage: { select: { batchId: true, movements: true } },
     statementSources: true, calculationHash: true, supplementaryHash: true, currency: true, lines: true, validations: true,
-    build: { select: { actorId: true, mapping: { select: { decision: { select: { periodId: true,
-      dataset: { select: { bookId: true } } } } } }, request: true, requestHash: true, operation: { select: { result: true } } } } } });
+    build: { select: { actorId: true, generation: true, mapping: { select: { taxonomy: { select: { name: true } },
+      decision: { select: { id: true, periodId: true, entity: true,
+      dataset: { select: { bookId: true, period: { select: { basis: true } } } } } } } }, request: true, requestHash: true, operation: { select: { result: true } } } } } });
   if (!pack) throw new UiError(403, 'scope.denied');
   const { calculationHash, currency, build } = pack;
   const request = readPackageRequest(build.request);
@@ -44,7 +51,7 @@ export async function packagePresentation(actor: StaffSessionActor, id: string, 
     const cash = storedCash.safeParse({ cashFlow: pack.cashFlow, evidence: pack.cashEvidence, movements: pack.lineage?.movements ?? [] });
     if (!cash.success) throw stale();
     // The review UI is capped at 50. Read all decisions and preserve UTC microseconds before hashing.
-    const reviews = await db.$queryRaw<SourceReview[]>`
+    const reviews = await tx.$queryRaw<SourceReview[]>`
       SELECT r.id, r.decision, r.reason, r."actorId",
         to_char(r."reviewedAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') AS utc
       FROM "PackageCashReview" r JOIN "FinancialPackage" p ON p.id = r."packageId"
@@ -58,7 +65,7 @@ export async function packagePresentation(actor: StaffSessionActor, id: string, 
       actorId: build.actorId, createdAt: pack.createdAt, batchId: pack.lineage?.batchId ?? null,
       sources, cash: cash.data, schedules: s, reviews });
   }
-  const layout = await db.statementLayout.findFirst({ where: { firmId: scope.firmId, clientId: scope.clientId,
+  const layout = await tx.statementLayout.findFirst({ where: { firmId: scope.firmId, clientId: scope.clientId,
     frameworkPolicy: framework, status: 'PUBLISHED', ...(parsed.data.layoutVersionId && { id: parsed.data.layoutVersionId }) },
     orderBy: [{ versionNumber: 'desc' }, { publishedAt: 'desc' }, { id: 'desc' }],
     select: { id: true, layoutHash: true, lines: true, client: { select: { name: true } } } });
@@ -87,10 +94,15 @@ export async function packagePresentation(actor: StaffSessionActor, id: string, 
     throw invalidPackage('The published layout and package failed the statement check ' + error.message + '.');
   }
   const { primary, equity, cash } = result;
-  const last = await packageReviewContext(actor, id);
+  const { dataset, periodId, entity } = build.mapping.decision;
+  const latest = await tx.periodSourceDecision.findFirst({ where: { ...scope, periodId, currency, entity,
+    dataset: { bookId: dataset.bookId } }, orderBy: { generation: 'desc' }, select: { id: true } });
+  const current = view.approved && noteSourceManifestHash !== null && latest?.id === build.mapping.decision.id;
+  const canPin = current && await hasCapability(tx, actor.userId, 'ADJUSTMENT_MANAGE', scope);
+  const last = await packageReviewContext(actor, id, tx);
   if (JSON.stringify(last.view) !== JSON.stringify(view)) throw stale();
   // Source identity alone does not authorize or persist a presentation revision.
-  return { status: 'UNAPPROVED_DRAFT', canPin: false, displayDecimals: 0,
+  const draft = { status: 'UNAPPROVED_DRAFT', canPin, displayDecimals: 0,
     header: { entity: layout.client.name, framework, currency, currentPeriodEnd: periodEnd, priorPeriodEnd: null,
       reference: 'FSP-' + id.slice(0, 8).toUpperCase() + '-' + periodEnd },
     manifest: { packageId: id, calculationHash, layoutVersionId: layout.id, layoutHash: layout.layoutHash,
@@ -102,4 +114,8 @@ export async function packagePresentation(actor: StaffSessionActor, id: string, 
     warnings: [...primary.warnings, { code: 'NOTE_CONTENT_PENDING',
       detail: 'Displayed note text and references are preparer-supplied and unreviewed. Disclosure applicability, ordered policy approval and complete source-backed schedules remain open.' },
     ...equity.warnings, ...cash.warnings] };
+  return { draft, scope, current, request, generation: build.generation, metadata: {
+    packageId: id, packageCalculationHash: calculationHash, periodId, bookId: dataset.bookId, basis: dataset.period.basis,
+    framework, taxonomyVersion: build.mapping.taxonomy.name, templateVersion: request.templateVersion,
+    calculationEngineVersion: 'auditsphere.fs-engine.v1', currency, periodStart: request.periodStart, periodEnd } };
 }

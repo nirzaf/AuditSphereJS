@@ -1666,15 +1666,41 @@ if (process.env['PRESENTATION_PACKAGE_ID']) test('Compare draft presentation and
     expect((await context.request.get(origin + '/auth/sign-in', { maxRedirects: 0 })).status()).toBe(302);
     const id = process.env['PRESENTATION_PACKAGE_ID'];
     const endpoint = origin + '/api/ui/accounting/packages/' + id + '/presentation';
+    const revision = process.env['PRESENTATION_PIN'];
+    if (revision) {
+      const page = await context.newPage();
+      const errors: string[] = [];
+      page.on('pageerror', e => errors.push(e.name));
+      page.on('response', r => {
+        if (r.url() === endpoint + '/pins/' + revision + '/content-review' && r.status() === 404) {
+          info.annotations.push({ type: 'unverified', description: 'Draft content review returned 404' });
+        } else if (r.url().startsWith(origin + '/api/ui/') && r.status() >= 400) errors.push(String(r.status()));
+      });
+      await serveBuild(page, resolve('dist/ui/browser'), origin);
+      await page.goto(origin + '/ui/app/accounting/packages/' + id);
+      const save = page.getByRole('button', { name: 'Save pinned draft' });
+      await expect(save).toBeVisible();
+      const response = page.waitForResponse(r => r.url() === endpoint + '/pins' && r.request().method() === 'POST');
+      await save.click();
+      const receipt = await response;
+      expect(receipt.status()).toBe(200);
+      const pin = await receipt.json();
+      expect(pin.revisionId).toBe(revision);
+      await expect(page.getByText('Pinned unapproved draft ' + revision, { exact: false })).toBeVisible();
+      await page.reload();
+      await page.getByRole('button', { name: 'View saved snapshot' }).click();
+      const saved = page.getByRole('region', { name: 'Saved snapshot body · immutable revision' });
+      await expect(saved).toContainText(pin.snapshotSha256Hex);
+      await expect(saved).toContainText('UNAPPROVED_DRAFT');
+      await expect(saved).toContainText('10,000,000,000,000');
+      expect(errors).toEqual([]);
+      return;
+    }
     const errors: string[] = [];
     const reference = await context.newPage(), target = await context.newPage();
     for (const page of [reference, target]) {
       page.on('pageerror', e => errors.push(e.name));
       page.on('response', r => {
-        if (r.url() === endpoint + '/pins' && r.status() === 404) {
-          info.annotations.push({ type: 'unverified', description: 'Saved draft history returned 404' });
-          return;
-        }
         if (r.url().startsWith(origin + '/api/ui/') && r.status() >= 400) errors.push(r.status() + ' ' + new URL(r.url()).pathname.replace(/[a-f0-9-]{36}/gi, '{id}'));
       });
       await serveBuild(page, page === target ? resolve('dist/ui/browser') : resolve(source), origin);

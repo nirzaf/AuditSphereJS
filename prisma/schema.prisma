@@ -327,6 +327,7 @@ model Engagement {
 }
 
 model User {
+  statementPins StatementPin[]
   advancedSchedules AdvancedSchedule[]
   advancedExecutions AdvancedExecution[]
   scheduleReviews ScheduleReview[]
@@ -3997,6 +3998,7 @@ model PeriodMappingReview {
 }
 
 model StatementLayout {
+  statementPins StatementPin[]
   id                 String @id @db.Uuid
   firmId             String @db.Uuid
   clientId           String @db.Uuid
@@ -4204,6 +4206,7 @@ model FinancialPackageBuild {
 
 /// Immutable draft. Later decisions and presentation versions are separate records.
 model FinancialPackage {
+  statementPins StatementPin[]
   componentPins ComponentPin[]
   cashEvidence Json?
   statementSources Json?
@@ -5493,4 +5496,26 @@ model ExecutionReview {
   approvedAt DateTime @default(now()) @db.Timestamptz(3)
   execution AdvancedExecution @relation(fields: [executionId], references: [id], onUpdate: NoAction)
   actor User @relation(fields: [actorId], references: [id])
+}
+
+/// Unapproved, byte-stable statement presentation. Approval and artifacts are separate records.
+model StatementPin {
+  id String @id @db.Uuid
+  packageId String @db.Uuid
+  layoutId String @db.Uuid
+  actorId String @db.Uuid
+  sourceHash String @db.Char(64)
+  layoutHash String @db.Char(64)
+  snapshotHash String @db.Char(64)
+  revisionHash String @db.Char(64)
+  snapshot Bytes
+  builderVersion String @db.VarChar(100)
+  rendererVersion String @db.VarChar(100)
+  displayPolicy String @db.VarChar(500)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  package FinancialPackage @relation(fields: [packageId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  layout StatementLayout @relation(fields: [layoutId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  @@unique([packageId, revisionHash])
+  @@index([packageId, createdAt, id])
 }

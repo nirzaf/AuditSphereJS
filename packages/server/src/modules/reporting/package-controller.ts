@@ -1,3 +1,4 @@
+import { saveStatementPin, statementPins } from './statement-pins.js';
 import { Body, Controller, Get, Header, HttpCode, Param, Post, Query, Req, UseFilters, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
@@ -54,6 +55,25 @@ export class FinancialPackageController {
   @Header('cache-control', 'no-store')
   presentation(@Req() req: Request, @Param('packageId') id: string, @Query() query: unknown) {
     return this.respond(req, packagePresentation(req.staffActor, guid(id), query));
+  }
+
+  @Get('accounting/packages/:packageId/presentation/pins')
+  @Header('cache-control', 'no-store')
+  pins(@Req() req: Request, @Param('packageId') id: string) {
+    return this.respond(req, statementPins(req.staffActor, guid(id)));
+  }
+
+  @Post('accounting/packages/:packageId/presentation/pins')
+  @Header('cache-control', 'no-store')
+  @HttpCode(200)
+  savePin(@Req() req: Request, @Param('packageId') id: string, @Body() body: unknown) {
+    return this.respond(req, saveStatementPin(req.staffActor, guid(id), body));
+  }
+
+  @Get('accounting/packages/:packageId/presentation/pins/:revisionId')
+  @Header('cache-control', 'no-store')
+  saved(@Req() req: Request, @Param('packageId') id: string, @Param('revisionId') revision: string) {
+    return this.respond(req, statementPins(req.staffActor, guid(id), guid(revision)));
   }
 
   @Get('accounting/packages/:packageId/cash-flow-source-review')

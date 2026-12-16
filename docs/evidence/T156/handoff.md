@@ -317,3 +317,7 @@ Base 9546b7f versus a4bbafa. New packages persist immutable statement row identi
 ## 2026-12-16 · C10 presentation source hashes
 
 Base 133238b versus a4bbafa. Five single-period .NET manifest vectors matched, including 51 decisions and microsecond timestamps. The worker-backed draft comparison and review replay passed. See docs/evidence/C10/handoff.md. Pinning remains disabled pending verified snapshot and authority checks.
+
+## 2026-12-16 · C10 immutable single-period drafts
+
+Base b1199ee versus a4bbafa. Save, history and exact snapshot retrieval bring the matrix to 381 HTTP candidates across 970 rows. Concurrent save, audit, review invalidation, reload and the 108 to 170 migration rehearsal passed. See docs/evidence/C10/handoff.md. Independent content review and artifact rendering remain open.

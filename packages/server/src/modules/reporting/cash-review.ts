@@ -71,8 +71,8 @@ async function inspect(tx: Tx, actor: Actor, id: string, writing: boolean) {
   return { scope, view, complete, canReview, sequence: (latest?.sequence ?? 0) + 1 };
 }
 
-export async function packageReviewContext(actor: Actor, id: string) {
-  const { scope, view } = await inspect(db, actor, id, false);
+export async function packageReviewContext(actor: Actor, id: string, tx: Tx = db) {
+  const { scope, view } = await inspect(tx, actor, id, false);
   return { scope, view };
 }
 

@@ -2485,15 +2485,17 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
           assert.equal((await read(presentation + '?layoutVersionId=bad')).status, 400);
           assert.equal((await read(presentation.replace(pkg.packageId, randomUUID()))).status, 403);
           assert.equal((await read(presentation, otherReviewer)).status, 403);
-          if (process.env['RUN_PRESENTATION_BROWSER'] === '1') {
+          const exercisePresentation = async (savedId = '') => {
+            if (process.env['RUN_PRESENTATION_BROWSER'] !== '1') return;
             await new Promise<void>((resolve, reject) => {
               const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
                 'scripts/parity/visual.config.ts', '--grep', 'Compare draft presentation', '--output', 'dist/parity-presentation'],
-              { env: { ...process.env, INTAKE_FIXTURE_ORIGIN: componentServer.origin, INTAKE_FIXTURE_ID: pkg.packageId, PRESENTATION_PACKAGE_ID: pkg.packageId }, stdio: 'inherit' });
+              { env: { ...process.env, INTAKE_FIXTURE_ORIGIN: componentServer.origin, INTAKE_FIXTURE_ID: pkg.packageId, PRESENTATION_PACKAGE_ID: pkg.packageId, PRESENTATION_PIN: savedId }, stdio: 'inherit' });
               child.once('error', reject);
               child.once('exit', code => code === 0 ? resolve() : reject(new Error('Presentation browser check failed')));
             });
-          }
+          };
+          await exercisePresentation();
           const cashPath = presentation.replace('/presentation', '/cash-flow-source-review');
           const beforeDecision = await ok(await read(cashPath, reviewer));
           const reviewIntent = { requestId: randomUUID(), decision: 'RETURNED', reason: 'Verify cash source',
@@ -2507,6 +2509,37 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
           assert.equal(afterReturn.manifest.calculationHash, shown.manifest.calculationHash);
           assert.deepEqual(await returnDraft(), returned);
           assert.deepEqual(await ok(await read(presentation)), afterReturn);
+          const pins = presentation + '/pins';
+          const pinDraft = (headers = xsrf, body: object = { layoutVersionId: financial.layoutVersionId }) =>
+            fetch(pins, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+          assert.deepEqual(await ok(await read(pins)), []);
+          assert.equal((await pinDraft()).status, 409);
+          const nextReview = (decision: string, expectedPreviousReviewId: string) => fetch(cashPath, {
+            method: 'POST', headers: { ...reviewer, 'content-type': 'application/json' },
+            body: JSON.stringify({ ...reviewIntent, requestId: randomUUID(), decision, expectedPreviousReviewId }) }).then(ok);
+          const approved = await nextReview('APPROVED', returned.value);
+          const approvedDraft = await ok(await read(presentation));
+          assert.equal(approvedDraft.canPin, true);
+          assert.equal((await ok(await read(presentation, reviewer))).canPin, false);
+          assert.equal((await pinDraft(reviewer)).status, 403);
+          assert.equal((await pinDraft(xsrf, {})).status, 400);
+          assert.equal((await pinDraft(xsrf, { layoutVersionId: unpublished })).status, 400);
+          const [pin, replay] = await Promise.all([pinDraft().then(ok), pinDraft().then(ok)]);
+          assert.deepEqual(pin, replay);
+          assert.equal(pin.sourceIsCurrent, true);
+          assert.equal(pin.noteSourceManifestHash, approvedDraft.manifest.noteSourceManifestHash);
+          assert.deepEqual(await ok(await read(pins, reviewer)), [pin]);
+          const savedPath = pins + '/' + pin.revisionId;
+          const snapshot = await ok(await read(savedPath, reviewer));
+          assert.deepEqual(snapshot, { ...approvedDraft, canPin: false });
+          assert.equal((await read(savedPath, otherReviewer)).status, 403);
+          assert.equal((await read(savedPath.replace(pkg.packageId, reviewedPackageId))).status, 403);
+          assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'STATEMENT_DRAFT_PINNED' } }), 1);
+          await assert.rejects(db.statementPin.update({ where: { id: pin.revisionId }, data: { sourceHash: '0'.repeat(64) } }));
+          await exercisePresentation(pin.revisionId);
+          await nextReview('RETURNED', approved.value);
+          assert.equal((await read(savedPath)).status, 409);
+          assert.deepEqual(await ok(await read(pins)), [{ ...pin, sourceIsCurrent: false }]);
           const root = base + '/consolidation';
           const post = (path: string, body: object, headers = reviewer) => fetch(root + path, { method: 'POST',
             headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) });
