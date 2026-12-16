@@ -13,7 +13,7 @@ const otherTask = '33333333-3333-4333-8333-333333333333';
 const root = `/api/ui/engagements/${engagementId}/workflow/tasks`;
 const row = { id: taskId, revision: 1, title: 'Exact synthetic task', phase: 'AUDIT_PLANNING', status: 'OPEN', dueDate: null };
 
-describe('exact read-only workflow task route', () => {
+describe('exact workflow task route', () => {
   afterEach(() => TestBed.resetTestingModule());
   function open() {
     const paramMap = new BehaviorSubject(convertToParamMap({ engagementId, taskId }));
@@ -99,7 +99,7 @@ describe('exact read-only workflow task route', () => {
       satisfied: false, sourceState: 'MISSING', message: 'Current approved materiality is unavailable.',
       sourceRevision: null, inputGeneration: null, reason: 'Pinned contextual prerequisite', occurredAt: '2026-12-16T00:00:00Z',
     }] : [];
-    http.expectOne({ method: 'GET', url }).flush({ engagementId, taskId, taskRevision: row.revision, canManage: true, rules });
+    http.expectOne({ method: 'GET', url }).flush({ engagementId, taskId, taskRevision: row.revision, canManage: false, rules });
     fixture.detectChanges();
     const panel = host.querySelector('[aria-label="Evidence prerequisites"]')!;
     expect(panel.textContent).toContain(withRule ? 'Not satisfied' : 'No domain-evidence prerequisites are recorded');
@@ -123,6 +123,78 @@ describe('exact read-only workflow task route', () => {
     fixture.detectChanges();
     expect(host.textContent).not.toContain('No domain-evidence prerequisites are recorded');
     expect(host.querySelector('[role="alert"]')).not.toBeNull();
+    http.verify();
+  });
+  it('can check an exact pending receipt after task closure but never reopen the editor or trust a mismatched receipt', async () => {
+    const scope = `auditsphere.exact-materiality:${engagementId}:${engagementId}:${engagementId}:${taskId}`;
+    const saved = JSON.stringify({ key: otherTask, revision: 1 });
+    sessionStorage.setItem(scope, saved);
+    try {
+      const { fixture, http, host } = open();
+      const button = (name: string) => [...host.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.trim() === name)!;
+      const closed = { ...row, status: 'COMPLETED', revision: 3 };
+      const read = () => {
+        http.expectOne(root + '?taskId=' + taskId).flush({ engagementId, tasks: [closed], truncated: false });
+        fixture.detectChanges();
+      };
+      read();
+      button('Review prerequisites').click(); fixture.detectChanges(); TestBed.tick();
+      const url = root + '/' + taskId + '/evidence';
+      const view = { engagementId, taskId, taskRevision: 3, canManage: false, rules: [] };
+      http.expectOne(url).flush(view);
+      fixture.detectChanges();
+      expect(host.querySelector('textarea')).toBeNull();
+      button('Read saved prerequisite change').click();
+      http.expectOne({ method: 'GET', url: url + '/receipts/' + otherTask }).flush({ engagementId, taskId: otherTask,
+        idempotencyKey: otherTask, ruleRevisionId: engagementId, taskRevision: 2 });
+      await Promise.resolve(); await Promise.resolve();
+      read(); TestBed.tick();
+      http.expectOne(url).flush(view);
+      fixture.detectChanges();
+      expect(host.textContent).toContain('No matching saved receipt was confirmed');
+      expect(host.textContent).not.toContain('Prerequisite change confirmed.');
+      expect(sessionStorage.getItem(scope)).toBe(saved);
+      expect(host.querySelector('textarea')).toBeNull();
+      http.expectNone(r => r.method !== 'GET'); http.verify();
+    } finally { sessionStorage.removeItem(scope); }
+  });
+
+  it('reviews exact contextual materiality then recovers an unknown write without resending', async () => {
+    sessionStorage.clear();
+    const { fixture, http, host } = open();
+    const buttons = (label: string) => [...host.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.trim() === label)!;
+    http.expectOne(root + '?taskId=' + taskId).flush({ engagementId, tasks: [row], truncated: false });
+    fixture.detectChanges();
+    buttons('Review prerequisites').click();
+    fixture.detectChanges(); TestBed.tick();
+    const url = root + '/' + taskId + '/evidence';
+    http.expectOne(url).flush({ engagementId, taskId, taskRevision: 1, canManage: true, rules: [] });
+    fixture.detectChanges();
+    const reason = host.querySelector('textarea')!;
+    reason.value = '  Review contextual evidence  ';
+    reason.dispatchEvent(new Event('input'));
+    fixture.detectChanges(); buttons('Review requiring current materiality').click();
+    fixture.detectChanges();
+    expect(buttons('Save reviewed prerequisite').disabled).toBe(true);
+    host.querySelector<HTMLInputElement>('input[type=checkbox]')!.click();
+    fixture.detectChanges(); buttons('Save reviewed prerequisite').click();
+    const command = http.expectOne({ method: 'POST', url }), key = command.request.body.idempotencyKey;
+    expect(command.request.body).toEqual({ kind: 'CURRENT_MATERIALITY_APPROVED', sourceId: null, required: true,
+      reason: 'Review contextual evidence', expectedRevision: 1, idempotencyKey: key });
+    expect(Object.values(sessionStorage).join('')).not.toContain('Review contextual evidence');
+    command.flush({}, { status: 503, statusText: 'Unconfirmed' });
+    await Promise.resolve(); await Promise.resolve(); fixture.detectChanges();
+    buttons('Read saved prerequisite change').click();
+    http.expectOne({ method: 'GET', url: url + '/receipts/' + key }).flush({ engagementId, taskId, idempotencyKey: key,
+      ruleRevisionId: otherTask, taskRevision: 2 });
+    await Promise.resolve(); await Promise.resolve();
+    http.expectOne(root + '?taskId=' + taskId).flush({ engagementId, tasks: [{ ...row, revision: 2 }], truncated: false });
+    TestBed.tick();
+    http.expectOne(url).flush({ engagementId, taskId, taskRevision: 2, canManage: true, rules: [] });
+    fixture.detectChanges();
+    expect(host.textContent).toContain('Prerequisite change confirmed');
+    expect(sessionStorage.length).toBe(0);
+    http.expectNone(r => r.method === 'POST');
     http.verify();
   });
 });

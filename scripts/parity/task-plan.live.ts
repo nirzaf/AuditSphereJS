@@ -139,7 +139,35 @@ test('Create a reviewed task-only plan and recover its exact saved receipt', asy
     await expect(prerequisites).toContainText('Not satisfied');
     await expect(prerequisites).toContainText(/\bmissing\b/i);
     await expect(prerequisites).toContainText('do not grant professional clearance');
-    await expect(prerequisites.getByRole('button')).toHaveCount(0);
+    let changeReceipt: { idempotencyKey: string; taskRevision: number } | undefined;
+    let writes = 0;
+    await page.route(evidenceUrl, async route => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      writes++;
+      const body = route.request().postDataJSON();
+      expect(body).toMatchObject({ kind: 'CURRENT_MATERIALITY_APPROVED', sourceId: null, required: false,
+        expectedRevision: 2, reason: 'Review synthetic operational withdrawal.' });
+      const response = await route.fetch({ maxRedirects: 0 });
+      expect(response.status()).toBe(200);
+      changeReceipt = (await response.json()).value;
+      await route.abort();
+    });
+    await prerequisites.getByLabel('Materiality change reason').fill('Review synthetic operational withdrawal.');
+    await prerequisites.getByRole('button', { name: 'Review materiality withdrawal' }).click();
+    const confirm = prerequisites.getByRole('button', { name: 'Save reviewed prerequisite' });
+    await expect(confirm).toBeDisabled();
+    await prerequisites.getByRole('checkbox', { name: 'I reviewed this exact prerequisite change.' }).check();
+    await confirm.click();
+    await expect.poll(() => changeReceipt).toMatchObject({ taskRevision: 3 });
+    const recoverChange = prerequisites.getByRole('button', { name: 'Read saved prerequisite change' });
+    await expect(recoverChange).toBeEnabled();
+    const recovery = page.waitForResponse(r => r.url() === evidenceUrl + '/receipts/' + changeReceipt!.idempotencyKey);
+    await recoverChange.click();
+    expect((await recovery).status()).toBe(200);
+    await expect(prerequisites).toContainText('Prerequisite change confirmed.');
+    await expect(prerequisites).toContainText('Withdrawn');
+    await expect(ordering).toContainText('Pinned template edge · Pinned template ordering.');
+    expect(writes).toBe(1);
     expect(workQueueReads).toEqual([]);
 
     // Verify the same displayed pin directly through the retained scoped API.

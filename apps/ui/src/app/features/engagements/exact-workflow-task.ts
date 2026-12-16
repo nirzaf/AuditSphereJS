@@ -8,7 +8,7 @@ import { arr, bool, date, guid, int, nullable, obj, str } from '../../core/decod
 import { SessionService } from '../../core/session';
 import { SHARED } from '../../core/ui';
 import { decodeTaskDependencies } from '../practice/workflow-task-dependencies';
-import { decodeTaskEvidence } from '../practice/workflow-task-evidence';
+import { decodeEvidenceReceipt, decodeTaskEvidence } from '../practice/workflow-task-evidence';
 
 const exactTask = obj({ engagementId: guid, truncated: bool,
   tasks: arr(obj({ id: guid, revision: int, title: str(300), phase: str(40), status: str(40), dueDate: nullable(date) }), 1) });
@@ -33,6 +33,24 @@ const exactTask = obj({ engagementId: guid, truncated: bool,
               <h4>Evidence prerequisites</h4>
               <p>These checks apply to this operational task. They do not grant professional clearance or advance the engagement.</p>
               <audit-state [loading]="evidence.loading()" [error]="evidence.error()" label="evidence prerequisites" />
+              @if (changeMessage()) { <p role="status">{{ changeMessage() }}</p> }
+              @if (currentEvidence() && pendingChange()) {
+                <button matButton type="button" [disabled]="savingMateriality()" (click)="recoverMateriality()">Read saved prerequisite change</button>
+              } @else if (canManageMateriality()) {
+                @if (reviewedChange(); as change) {
+                  <p>Review {{ change.required ? 'requiring' : 'withdrawing' }} current materiality approval · Task revision {{ change.revision }} · {{ change.reason }}</p>
+                  <label><input type="checkbox" [checked]="changeConfirmed()" (change)="changeConfirmed.set($any($event.target).checked)" />
+                    I reviewed this exact prerequisite change.</label>
+                  <button matButton type="button" [disabled]="!changeConfirmed() || savingMateriality()" (click)="saveMateriality()">Save reviewed prerequisite</button>
+                  <button matButton type="button" (click)="resetMateriality()">Cancel prerequisite review</button>
+                } @else {
+                  <label>Materiality change reason <textarea maxlength="1000" [value]="changeReason()" (input)="changeReason.set($any($event.target).value)"></textarea></label>
+                  <button matButton type="button" [disabled]="!changeReason().trim() || savingMateriality()" (click)="reviewMateriality()">
+                    {{ materialityRequired() ? 'Review materiality withdrawal' : 'Review requiring current materiality' }}
+                  </button>
+                }
+              }
+
               @if (currentEvidence(); as rules) {
                 <ul>@for (rule of rules; track rule.id) {
                   <li><strong>{{ evidenceLabel(rule.kind) }}</strong> ·
@@ -117,7 +135,7 @@ export class ExactWorkflowTask {
     const view = decodeTaskEvidence(value, path), ctx = this.requestContext();
     if (!ctx || view.engagementId !== ctx.engagementId || view.taskId !== ctx.taskId || view.taskRevision !== this.currentTask()?.revision)
       throw new Error('The selected task prerequisites could not be verified.');
-    return { key: ctx.key, revision: view.taskRevision, rules: view.rules };
+    return { key: ctx.key, revision: view.taskRevision, canManage: view.canManage, rules: view.rules };
   }, 'The selected task prerequisites are unavailable in your current authorized scope.', undefined, () => this.revoked.set(true));
   protected readonly currentEvidence = computed(() => {
     const task = this.currentTask(), response = this.evidence.data();
@@ -129,6 +147,97 @@ export class ExactWorkflowTask {
       case 'PBC_ACCEPTED_OR_CLOSED': return 'Accepted or closed PBC request';
       default: return 'Current procedure review';
     }
+  }
+
+  private readonly managementScope = computed(() => {
+    const actor = this.session.current(), ids = this.identity();
+    return actor?.staff && ids ? `auditsphere.exact-materiality:${actor.firmId}:${actor.userId}:${ids.engagementId}:${ids.taskId}` : null;
+  });
+  protected readonly canManageMateriality = computed(() => this.currentEvidence() !== null && this.evidence.data()?.canManage === true);
+  protected readonly materialityRequired = computed(() => !!this.currentEvidence()?.some(rule =>
+    rule.kind === 'CURRENT_MATERIALITY_APPROVED' && rule.sourceId === null && rule.state === 'REQUIRED'));
+  protected readonly changeReason = linkedSignal({ source: this.requestContext, computation: () => '' });
+  protected readonly changeConfirmed = linkedSignal({ source: this.requestContext, computation: () => false });
+  protected readonly savingMateriality = linkedSignal({ source: this.requestContext, computation: () => false });
+  protected readonly changeMessage = linkedSignal({ source: this.requestContext, computation: () => '' });
+  private readonly change = linkedSignal({ source: this.requestContext, computation:
+    (): { required: boolean; reason: string; revision: number } | null => null });
+  protected readonly reviewedChange = computed(() => {
+    const change = this.change();
+    return this.canManageMateriality() && change?.revision === this.currentTask()?.revision ? change : null;
+  });
+  protected readonly pendingChange = linkedSignal({
+    source: this.requestContext,
+    computation: (): { key: string; revision: number } | 'corrupt' | null => {
+      const scope = this.managementScope();
+      if (!scope) return null;
+      try {
+        const raw = sessionStorage.getItem(scope);
+        if (!raw) return null;
+        const value = JSON.parse(raw);
+        return typeof value.key === 'string' && guidPattern.test(value.key) && Number.isSafeInteger(value.revision) && value.revision > 0
+          ? value : 'corrupt';
+      } catch { return 'corrupt'; }
+    },
+  });
+
+  protected resetMateriality(): void { this.change.set(null); this.changeConfirmed.set(false); }
+
+  protected reviewMateriality(): void {
+    const revision = this.currentTask()?.revision, reason = this.changeReason().trim();
+    if (!this.canManageMateriality() || this.savingMateriality() || this.pendingChange() || !revision || !reason || reason.length > 1000) return;
+    this.change.set({ revision, reason, required: !this.materialityRequired() }); this.changeConfirmed.set(false);
+  }
+
+  protected async saveMateriality(): Promise<void> {
+    const ctx = this.requestContext(), scope = this.managementScope(), change = this.reviewedChange();
+    if (!ctx || !scope || !change || !this.changeConfirmed() || this.savingMateriality() || this.pendingChange()) return;
+    const pending = { key: crypto.randomUUID(), revision: change.revision };
+    try { sessionStorage.setItem(scope, JSON.stringify(pending)); }
+    catch { this.changeMessage.set('The recovery key could not be saved. No change was sent.'); return; }
+    this.pendingChange.set(pending); this.savingMateriality.set(true); this.resetMateriality();
+    const url = `/api/ui/engagements/${ctx.engagementId}/workflow/tasks/${ctx.taskId}/evidence`;
+    try {
+      const result = await this.api.command<unknown>(url, { kind: 'CURRENT_MATERIALITY_APPROVED', sourceId: null,
+        required: change.required, reason: change.reason, expectedRevision: change.revision, idempotencyKey: pending.key });
+      if (ctx.key !== this.requestContext()?.key) return;
+      if (result.ok) this.acceptMateriality(result.value, scope, ctx, pending);
+      else {
+        if (!result.unknown && result.status !== 401 && result.status !== 403) {
+          sessionStorage.removeItem(scope); this.pendingChange.set(null); this.task.reload();
+        }
+        if (result.status === 401 || result.status === 403) this.revoked.set(true);
+        this.changeMessage.set(result.unknown ? 'Outcome unconfirmed. Read the saved prerequisite change; do not resend.' : result.message);
+      }
+    } catch {
+      if (ctx.key === this.requestContext()?.key) this.changeMessage.set('Outcome unconfirmed. Read the saved prerequisite change; do not resend.');
+    } finally { if (ctx.key === this.requestContext()?.key) this.savingMateriality.set(false); }
+  }
+
+  protected async recoverMateriality(): Promise<void> {
+    const ctx = this.requestContext(), scope = this.managementScope(), pending = this.pendingChange();
+    // A task may close between commit and recovery. Only the exact manager receipt
+    // endpoint may confirm that earlier request, never the current can-edit flag.
+    if (!ctx || !scope || !pending || this.savingMateriality() || !this.currentEvidence()) return;
+    if (pending === 'corrupt') { this.changeMessage.set('The saved recovery key could not be verified. No change was sent.'); return; }
+    this.savingMateriality.set(true);
+    try {
+      const value = await this.api.get(`/api/ui/engagements/${ctx.engagementId}/workflow/tasks/${ctx.taskId}/evidence/receipts/${pending.key}`, decodeEvidenceReceipt);
+      if (ctx.key === this.requestContext()?.key) this.acceptMateriality(value, scope, ctx, pending);
+    } catch {
+      if (ctx.key === this.requestContext()?.key) { this.changeMessage.set('No matching saved receipt was confirmed; no change was resent.'); this.task.reload(); }
+    } finally { if (ctx.key === this.requestContext()?.key) this.savingMateriality.set(false); }
+  }
+
+  private acceptMateriality(value: unknown, scope: string, ctx: { engagementId: string; taskId: string },
+    pending: { key: string; revision: number }): void {
+    const receipt = decodeEvidenceReceipt(value, 'receipt');
+    if (receipt.engagementId !== ctx.engagementId || receipt.taskId !== ctx.taskId ||
+        receipt.idempotencyKey !== pending.key || receipt.taskRevision !== pending.revision + 1 ||
+        receipt.ruleRevisionId === '00000000-0000-0000-0000-000000000000') throw new Error('Unmatched prerequisite receipt.');
+    sessionStorage.removeItem(scope); this.pendingChange.set(null); this.changeReason.set('');
+    this.changeMessage.set('Prerequisite change confirmed.');
+    this.task.reload();
   }
 
 }

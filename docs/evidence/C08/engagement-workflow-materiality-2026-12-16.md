@@ -94,3 +94,25 @@ that rule while exact replay still recovered the saved result. A fresh
 The existing signed-in Chromium path still rendered the scoped warning
 and task ordering; the amendment calls above were HTTP tests, not browser
 editing. The 489/862 inventory is a route count only.
+
+### Signed-in management follow-up
+
+From baseline `1544257696995e7a23926975c0c328f2f026a66e` an authorized
+manager can review, confirm and save an exact contextual materiality
+requirement or withdrawal from the task screen. It is still an operational
+prerequisite, not a professional approval or a lifecycle transition. A
+session-scoped recovery record keeps the random key and expected revision,
+not the reason or financial data. On an uncertain write the only follow-up
+is an explicit authenticated receipt lookup for the exact original task.
+A matching receipt requires the original key and the next task revision.
+A later task closure disables editing but does not erase a pending lookup.
+
+Verification: 55 focused Angular cases passed, including refusal of a
+mismatched receipt after closure; production UI build, lint and tools types
+passed. With signed-in Chromium against Nest, Fastify and disposable
+PostgreSQL 18.6, the browser lost the plan acknowledgment, recovered the
+exact task, saw missing materiality and its pinned ordering, then explicitly
+withdrew that prerequisite. The test dropped the successful response,
+recovered the revision-three receipt over GET, and verified the withdrawn
+state and unchanged pin with exactly one mutation. No API response was
+fabricated. This does not add PBC/procedure management or a mapped operation.
