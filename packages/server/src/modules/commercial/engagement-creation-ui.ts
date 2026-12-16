@@ -4,6 +4,7 @@ import { db } from '../../platform/db.js';
 import { clientPreparationScope } from '../../platform/ui-scope.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
+import { validateAnnualReference } from './annual-engagement-preparation.js';
 
 /**
  * Reviewed engagement creation for the ported UI (source EngagementCreationWorkspace).
@@ -17,9 +18,9 @@ import { UiError } from '../../platform/ui-errors.js';
  * Manager or Relationship Manager client role). Creation adds no membership and no grant, as in
  * the source; reading or staffing the new engagement keeps its own authority (docs/parity C07).
  *
- * Annual preparation from a source engagement (the source's AnnualEngagementPreparationWorkspace)
- * needs workflow templates, historical mappings and milestone plans that this application has not
- * ported yet, so requests carrying annual fields are refused rather than half-applied.
+ * Annual preparation from a source engagement (the source's AnnualEngagementPreparationWorkspace,
+ * `annual-engagement-preparation.ts`) uses the same preview and execute: annual fields must still match
+ * the suggestion for their source engagement, which execute locks while creating (D-P49).
  */
 export type EngagementCreationFields = {
   serviceRoute: string; serviceProfile: string; periodStart: string; periodEnd: string;
@@ -96,9 +97,6 @@ function parseRequest(raw: unknown, message: string): CreationRequest {
   const reviewed = input['reviewed'] ?? false, expected = input['expectedRequestHash'] ?? null;
   if (!requestId || typeof input['reviewBasis'] !== 'string' || !HASH.test(input['reviewBasis']) || !fields) throw invalid();
   if (typeof reviewed !== 'boolean' || (expected !== null && typeof expected !== 'string')) throw invalid();
-  if (fields.annualSourceEngagementId) {
-    throw new UiError(400, 'request.invalid', 'Annual engagement preparation is not available in this application yet. Enter the service, profile and period directly.');
-  }
   return { requestId, reviewBasis: input['reviewBasis'], fields, reviewed, expectedRequestHash: expected as string | null };
 }
 
@@ -112,7 +110,7 @@ async function authorized(actor: StaffSessionActor, clientId: string) {
   return !!scope?.clientIds.has(clientId);
 }
 
-type Reader = Pick<typeof db, 'client' | 'engagement'>;
+type Reader = Parameters<typeof validateAnnualReference>[0];
 const day = (value: string) => new Date(`${value}T00:00:00Z`);
 
 async function readState(reader: Reader, actor: StaffSessionActor, clientId: string): Promise<EngagementCreationState | null> {
@@ -134,6 +132,7 @@ async function previewWith(reader: Reader, actor: StaffSessionActor, clientId: s
   const state = await readState(reader, actor, clientId);
   if (!state || !(await authorized(actor, clientId))) throw unavailable();
   if (state.reviewBasis !== request.reviewBasis) throw new UiError(409, 'generation.stale', 'Client context changed. Refresh and review again.');
+  await validateAnnualReference(reader, actor, clientId, request.fields, false);
   const { serviceRoute, periodStart, periodEnd } = request.fields;
   const existing = await reader.engagement.findFirst({
     where: { firmId: actor.firmId, clientId, serviceRoute, periodStart: day(periodStart), periodEnd: day(periodEnd) },
@@ -187,6 +186,7 @@ export async function executeEngagementCreation(actor: StaffSessionActor, client
       }
       return receiptOf(prior);
     }
+    await validateAnnualReference(tx, actor, clientId, request.fields, true);
     const preview = await previewWith(tx, actor, clientId, request);
     if (preview.existingEngagementId) {
       throw new UiError(409, 'engagement.conflict', 'A matching service-period engagement already exists. Inspect it before continuing.');

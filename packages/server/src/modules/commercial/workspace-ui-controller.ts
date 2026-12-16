@@ -44,6 +44,7 @@ import { MAX_SIGNATURE_BYTES, registerFirmSeal, registerSignature } from './sign
 import type { UploadFilePart } from '../../platform/document-uploads.js';
 import { assignClientRouting, clientRoutings, resolveClientRouting, revokeClientRouting } from './client-routing-ui.js';
 import { contactCreationState, executeContactCreation, lookupContactCreation, previewContactCreation } from './client-contact-creation-ui.js';
+import { annualPreparationState } from './annual-engagement-preparation.js';
 import { engagementCreationState, executeEngagementCreation, lookupEngagementCreation, previewEngagementCreation } from './engagement-creation-ui.js';
 
 type UiRequest = { headers: Record<string, string | string[] | undefined>; staffActor?: StaffSessionActor };
@@ -185,6 +186,14 @@ export class WorkspaceUiController {
   async activate(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
     reply.header('cache-control', 'no-store');
     return activateDirect(request.staffActor!, guid(id));
+  }
+
+  @Get('clients/:id/annual-engagement/:sourceEngagementId')
+  async annualPreparation(@Req() request: UiRequest, @Param('id') id: string, @Param('sourceEngagementId') sourceId: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const view = await annualPreparationState(request.staffActor!, guid(id), guid(sourceId));
+    await staffStillSignedIn(request, request.staffActor!);
+    return view;
   }
 
   @Get('clients/:id/engagement-creation')

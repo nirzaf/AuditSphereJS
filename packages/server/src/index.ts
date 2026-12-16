@@ -182,6 +182,7 @@ export { WorkspaceUiController } from './modules/commercial/workspace-ui-control
 export { UiAccountController } from './platform/ui-profile-controller.js';
 export { annualRenewals, RENEWAL_PAGE_SIZE, RENEWAL_LOOKAHEAD_DAYS, RENEWAL_STATUSES } from './modules/commercial/renewals-ui.js';
 export { engagementCreationState, previewEngagementCreation, executeEngagementCreation, lookupEngagementCreation, canonicalFields as canonicalEngagementCreationFields, PERIOD_OVERLAP_MESSAGE } from './modules/commercial/engagement-creation-ui.js';
+export { annualPreparationState, projectAnnualMilestones, suggestAnnualFields } from './modules/commercial/annual-engagement-preparation.js';
 export { contactCreationState, previewContactCreation, executeContactCreation, lookupContactCreation, contactCreationFields } from './modules/commercial/client-contact-creation-ui.js';
 export {
   profileMaintenanceState, previewProfileMaintenance, executeProfileMaintenance, lookupProfileMaintenance, profileMaintenanceFields,

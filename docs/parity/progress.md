@@ -589,3 +589,9 @@ Statutory milestones (read, preview and save), the portfolio deadline calendar a
 ### 2026-12-16 — C10 staff Office exports
 
 [CP-23](../evidence/C10/handoff.md) extends the existing artifact operation to workbook, controlled workbook, Word and PDF. The reference Open XML comparison covers all canonical lines in the sample. Comparative reporting and exact PDF visual equivalence remain open.
+
+### 2026-12-16 — C07 annual engagement preparation
+
+- Served `GET /api/ui/clients/{id}/annual-engagement/{sourceEngagementId}` (`commercial/annual-engagement-preparation.ts`) and the annual fields on engagement creation preview and execute, which now validate the annual reference (execute locks it).
+- Milestone suggestions project the source's current statutory plan; the cutoff is never reused. Task template suggestions stay empty until the task plan lands (D-P49).
+- Checked by `annual-engagement-ui.integration` (CI shard 6), the updated `engagement-creation-ui.integration` and the `annual-engagement-preparation` unit tests.

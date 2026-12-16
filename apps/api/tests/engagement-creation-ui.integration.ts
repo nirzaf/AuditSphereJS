@@ -96,7 +96,7 @@ test('engagement creation previews, creates one blocked draft and recovers its r
     assert.match(preview.requestHash, /^[0-9a-f]{64}$/);
     assert.equal(await db.engagement.count({ where: { clientId: alpha } }), 1, 'a preview creates nothing');
 
-    // Invalid intent, a stale basis, an overlap and unported annual preparation are refused.
+    // Invalid intent, a stale basis, an overlap and an annual source on another client are refused.
     for (const bad of [
       { ...fields, serviceRoute: 'A' },
       { ...fields, serviceProfile: '   ' },
@@ -115,9 +115,9 @@ test('engagement creation previews, creates one blocked draft and recovers its r
     const overlap = await post(`${base(alpha)}/preview`, { ...request, fields: { ...fields, periodStart: '2025-07-01', periodEnd: '2026-06-30' } });
     assert.equal(overlap.status, 409);
     assert.equal((await overlap.json()).code, 'engagement.period-overlap');
-    const annual = await post(`${base(alpha)}/preview`, { ...request, fields: { ...fields, annualSourceEngagementId: alpha2025 } });
-    assert.equal(annual.status, 400);
-    assert.equal((await annual.json()).code, 'request.invalid');
+    const annual = await post(`${base(alpha)}/preview`, { ...request, fields: { ...fields, annualSourceEngagementId: betaAudit } });
+    assert.equal(annual.status, 403);
+    assert.deepEqual(await annual.json(), { code: 'scope.denied', message: 'Annual preparation unavailable.' });
     const matching = await post(`${base(alpha)}/preview`, { ...request, fields: { ...fields, periodStart: '2025-01-01', periodEnd: '2025-12-31' } });
     assert.equal((await matching.json()).value.existingEngagementId, alpha2025, 'an exact service-period match is shown, not created again');
 
