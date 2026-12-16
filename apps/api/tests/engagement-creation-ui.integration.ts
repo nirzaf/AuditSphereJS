@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
@@ -11,16 +11,16 @@ import { PostgreSqlContainer } from '@testcontainers/postgresql';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
-test('engagement creation previews, creates one blocked draft and recovers its receipt', { timeout: 120_000 }, async () => {
+test('engagement creation previews, creates one blocked draft and recovers its receipt', { timeout: process.env['RUN_PROGRESS_BROWSER'] === '1' ? 240_000 : 120_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_creation').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
   try {
     const uri = container.getConnectionUri();
-    const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-creation-token', AUTH_PROVIDER: 'development' };
+    const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-creation-token', AUTH_PROVIDER: 'development', WORKFLOW_EXPERIENCE_ENABLED: 'true' };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
-    const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController, opportunityBasisSha256, updateClientProfile } = await import('@auditsphere/server');
+    const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController, WorkflowTasksUiController, opportunityBasisSha256, updateClientProfile } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
 
     const firmId = randomUUID(), otherFirm = randomUUID();
@@ -43,7 +43,7 @@ test('engagement creation previews, creates one blocked draft and recovers its r
 
     app = await NestFactory.create((() => {
       class CreationModule {}
-      Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController], providers: [StaffSessionGuard] })(CreationModule);
+      Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, WorkflowTasksUiController], providers: [StaffSessionGuard] })(CreationModule);
       return CreationModule;
     })(), new FastifyAdapter(), { logger: false });
     app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'auth/{*splat}'] });
@@ -78,6 +78,102 @@ test('engagement creation previews, creates one blocked draft and recovers its r
     assert.equal((await get(lifecycle(betaAudit))).status, 403);
     assert.equal((await get(lifecycle(randomUUID()))).status, 403);
     assert.equal((await get(lifecycle('not-an-id'))).status, 404);
+    {
+      const progressClient = (await db.client.create({ data: { firmId, name: 'Progress client' } })).id;
+      const progressId = await existing(progressClient, 'FinancialStatementAudit', '2025-01-01', '2025-12-31');
+      const advisoryId = await existing(progressClient, 'TaxAdvisory', '2025-01-01', '2025-12-31');
+      const foreignId = (await db.engagement.create({ data: {
+        firmId: otherFirm, clientId: foreign, name: 'Excluded firm audit', serviceRoute: 'FinancialStatementAudit', serviceProfileId: 'standard',
+        periodStart: new Date('2025-01-01'), periodEnd: new Date('2025-12-31'),
+      } })).id;
+      const progressUrl = (id: string) => `${origin}/api/ui/engagements/${id}/progress`;
+      const workflowUrl = `${origin}/api/ui/engagements/${progressId}/workflow/tasks`;
+      const scopeGrant = (capability: string) => db.roleGrant.create({ data: {
+        userId: fixtureUser, capability, firmId, clientId: progressClient, grantedBy: fixtureUser, reason: 'progress authority test',
+      } });
+      const refuseProgress = async (id: string, status: number, code: string) => {
+        const response = await get(progressUrl(id));
+        assert.equal(response.status, status, await response.clone().text());
+        assert.equal(response.headers.get('cache-control'), 'no-store');
+        const refusal = await response.json();
+        assert.equal(refusal.code, code);
+        assert.ok(!('steps' in refusal), 'refusal never returns partial progress');
+      };
+      const readProgress = async () => {
+        const response = await get(progressUrl(progressId));
+        assert.equal(response.status, 200, await response.clone().text());
+        assert.equal(response.headers.get('cache-control'), 'no-store');
+        return response.json();
+      };
+      const taskCommand = async (suffix: string, payload: unknown) => {
+        const response = await post(workflowUrl + suffix, payload);
+        assert.equal(response.status, 200, await response.clone().text());
+        return (await response.json()).value;
+      };
+      const readGrant = await scopeGrant('ENGAGEMENT_READ');
+      await refuseProgress(progressId, 403, 'scope.denied');
+      const workGrant = await scopeGrant('FIELDWORK_WRITE');
+      await scopeGrant('REVIEW_RESOLVE');
+      await refuseProgress(betaAudit, 403, 'scope.denied');
+      await refuseProgress(foreignId, 403, 'scope.denied');
+      await refuseProgress(advisoryId, 409, 'progress.evidence-unsupported');
+
+      const restrictedGates = ['Some engagement readiness details are restricted to firm-wide management.'];
+      const empty = await readProgress();
+      assert.deepEqual([empty.engagementId, empty.clientId, empty.serviceRoute, empty.lifecycleRoute, empty.stageIndex, empty.canonicalStage,
+        empty.phase, empty.gateOpen, empty.gates, empty.percentComplete, empty.applicableRequired, empty.steps],
+      [progressId, progressClient, 'FinancialStatementAudit', true, 1, 'LEAD_INGESTION', 'Client onboarding',
+        true, restrictedGates, null, 0, []]);
+      assert.deepEqual([empty.nextAction, empty.nextActionLink], [restrictedGates[0], `/app/engagements/${progressId}`]);
+
+      const title = 'Verify signed commercial scope';
+      const taskId = await taskCommand('', { title, phase: 'AUDIT_FIELDWORK', ordinal: 10, idempotencyKey: randomUUID() });
+      const open = await readProgress();
+      assert.deepEqual([open.percentComplete, open.applicableRequired, open.completedRequired, open.pendingRequired, open.blockedRequired,
+        open.steps[0].taskId, open.steps[0].state, open.nextActionLink],
+      [0, 1, 0, 1, 0, taskId, 'PENDING', `/app/work?engagementId=${progressId}&taskId=${taskId}`]);
+      assert.equal(await taskCommand(`/${taskId}/suspend`, { reason: 'Waiting for clarification', expectedRevision: 1 }), true);
+      const held = await readProgress();
+      assert.deepEqual([held.percentComplete, held.pendingRequired, held.blockedRequired, held.steps[0].state, held.nextAction, held.nextActionLink],
+        [0, 0, 1, 'BLOCKED', 'Review the hold with a Manager, Partner or Administrator: ' + title, null]);
+      assert.equal(await taskCommand(`/${taskId}/resume`, { reason: 'Clarification received', expectedRevision: 2 }), true);
+      assert.equal(await taskCommand(`/${taskId}/complete`, { expectedRevision: 3 }), true);
+
+      if (process.env['RUN_PROGRESS_BROWSER'] === '1') {
+        await new Promise<void>((done, reject) => {
+          const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
+            env: { ...process.env, PROGRESS_FIXTURE_ORIGIN: origin, PROGRESS_FIXTURE_ID: progressId }, stdio: 'inherit',
+          });
+          child.once('error', reject);
+          child.once('exit', code => code === 0 ? done() : reject(new Error('Progress browser verification failed')));
+        });
+      }
+
+      // Legacy time tasks have no workflow binding. An unrelated new task must not affect the total.
+      const timeId = randomUUID();
+      const timeTask = { firmId, clientId: progressClient, engagementId: progressId, title: 'Review time notes',
+        status: 'OPEN', phase: 'UNASSIGNED', createdAt: new Date() };
+      await db.workTask.createMany({ data: [
+        { ...timeTask, id: timeId },
+        { ...timeTask, id: randomUUID(), clientId: beta, engagementId: betaAudit, title: 'Excluded other-client task' },
+        { ...timeTask, id: randomUUID(), firmId: otherFirm, clientId: foreign, engagementId: foreignId, title: 'Excluded other-firm task' },
+      ] });
+      const withTime = await readProgress();
+      assert.deepEqual([withTime.applicableRequired, withTime.completedRequired, withTime.pendingRequired, withTime.percentComplete,
+        withTime.steps.map((step: { taskId: string }) => step.taskId), withTime.nextActionLink],
+        [2, 1, 1, 50, [taskId, timeId], `/app/practice/time?taskId=${timeId}`]);
+      await db.workTask.update({ where: { id: timeId }, data: { status: 'COMPLETED', completedAt: new Date() } });
+      const complete = await readProgress();
+      assert.deepEqual([complete.percentComplete, complete.applicableRequired, complete.completedRequired, complete.pendingRequired,
+        complete.gateOpen, complete.gates], [99, 2, 2, 0, true, restrictedGates]);
+
+      await db.roleGrant.update({ where: { id: readGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+      await refuseProgress(progressId, 403, 'scope.denied');
+      await scopeGrant('ENGAGEMENT_READ');
+      assert.equal((await readProgress()).percentComplete, 99);
+      await db.roleGrant.update({ where: { id: workGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+      await refuseProgress(progressId, 403, 'scope.denied');
+    }
     // Separate fixture: the persisted commercial status is not evidence of current acceptance.
     const lifecycleClient = await db.client.create({ data: { firmId, name: 'Exact lifecycle client' } });
     const serviceRoute = 'StatutoryAudit';

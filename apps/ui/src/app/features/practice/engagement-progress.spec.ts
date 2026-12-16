@@ -69,6 +69,65 @@ describe('engagement progress tracker', () => {
     return { http: TestBed.inject(HttpTestingController), fixture: TestBed.createComponent(component) };
   }
 
+  it('renders scoped native workload and preserves exact next-task navigation without conflating earliest due', () => {
+    const { http, fixture } = setup(EngagementProgressTracker);
+    const blockedId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    fixture.componentRef.setInput('engagementId', id);
+    fixture.detectChanges();
+    http.expectOne({ method: 'GET', url: `/api/ui/engagements/${id}/progress` }).flush(progress({
+      canonicalStage: 'PORTAL_ACTIVE_PLANNING', phase: 'Audit planning', stageIndex: 5, stageLabel: 'Planning',
+      evaluationComplete: true, applicableRequired: 3, completedRequired: 1, pendingRequired: 1,
+      blockedRequired: 1, notApplicable: 0, optionalApplicable: 0, percentComplete: 33,
+      nextDueDate: '2027-01-04', nextAction: 'Agree the engagement scope',
+      gates: ['Some engagement readiness details are restricted to firm-wide management.'],
+      steps: [step('PENDING'), step('BLOCKED', 'MANDATORY', { taskId: blockedId,
+        title: 'Held planning task', condition: 'Task is on hold; review the hold before work continues', dueDate: '2027-01-04' }),
+      step('COMPLETED', 'MANDATORY', { taskId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee' })],
+    }));
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelector('.tracker-figure strong')?.textContent).toBe('33%');
+    expect(host.querySelector('[aria-current="step"]')?.textContent).toBe('Audit planning');
+    expect(host.querySelector('.facts')?.textContent).toContain('2027-01-04');
+    expect(host.querySelector('.facts a')?.getAttribute('href')).toBe(`/app/work?engagementId=${id}&taskId=${taskId}`);
+    expect(host.querySelector('.tracker-gates')?.textContent).toContain('Some engagement readiness details are restricted');
+    expect(host.textContent).toContain('Task is on hold');
+    expect(host.textContent).not.toContain('Materiality is not approved.');
+  });
+
+  it('clears a previously rendered 99% when refreshed evidence is unsupported', () => {
+    const { http, fixture } = setup(EngagementProgressTracker);
+    const url = `/api/ui/engagements/${id}/progress`;
+    fixture.componentRef.setInput('engagementId', id);
+    fixture.detectChanges();
+    http.expectOne(url).flush(progress({ completedRequired: 2, pendingRequired: 0,
+      percentComplete: 99, gateOpen: true, steps: [] }));
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelector('.tracker-figure strong')?.textContent).toBe('99%');
+    expect(host.textContent).toContain('open gates prevent completion');
+    vi.advanceTimersByTime(30_000);
+    const message = 'Progress requires supported task and lifecycle evidence. No percentage is available.';
+    http.expectOne(url).flush({ code: 'progress.evidence-unsupported', message }, { status: 409, statusText: 'Conflict' });
+    fixture.detectChanges();
+    expect(host.textContent).toContain(message);
+    expect(host.querySelector('.tracker-figure, mat-progress-bar, .tracker-gates, .facts')).toBeNull();
+    expect(host.textContent).not.toContain('99%');
+  });
+
+  it('shows a verified empty required workload without a task percentage or progress bar', () => {
+    const { http, fixture } = setup(EngagementProgressTracker);
+    fixture.componentRef.setInput('engagementId', id);
+    fixture.detectChanges();
+    http.expectOne(`/api/ui/engagements/${id}/progress`).flush(progress({ applicableRequired: 0, completedRequired: 0,
+      pendingRequired: 0, optionalApplicable: 0, notApplicable: 0, percentComplete: null, steps: [] }));
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelector('.tracker-figure strong')?.textContent).toBe('—');
+    expect(host.textContent).toContain('No applicable required tasks to measure.');
+    expect(host.querySelector('mat-progress-bar')).toBeNull();
+  });
+
   it('explains that a completed task plan remains gated when its service profile is unapproved', () => {
     const { http, fixture } = setup(EngagementProgressTracker);
     fixture.componentRef.setInput('engagementId', id);

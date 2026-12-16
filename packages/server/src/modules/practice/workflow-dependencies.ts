@@ -22,8 +22,8 @@ type Tx = Prisma.TransactionClient;
 type Client = Tx | typeof db;
 export type WorkflowDependencyActor = Pick<StaffSessionActor, 'userId' | 'firmId'>;
 
-const MAX_TASKS = 500;
-const MAX_EDGES = 4000;
+export const MAX_TASKS = 500;
+export const MAX_EDGES = 4000;
 const MAX_REVISION = 9_007_199_254_740_991n;
 const MAX_VERSION = 2_147_483_647;
 const EMPTY_GUID = '00000000-0000-0000-0000-000000000000';
@@ -35,7 +35,7 @@ const GRAPH_BOUND = 'The required task graph exceeds the supported read bound. R
 export type DependencyEdge = { predecessorBindingId: string; successorBindingId: string };
 
 /** Source WorkflowTaskDependencyQuery.Effective: the required edges of one engagement, bounded. */
-async function effectiveEdges(client: Client, firmId: string, engagementId: string): Promise<DependencyEdge[]> {
+export async function effectiveEdges(client: Client, firmId: string, engagementId: string): Promise<DependencyEdge[]> {
   return client.$queryRaw<DependencyEdge[]>`
     SELECT "predecessorBindingId"::text AS "predecessorBindingId", "successorBindingId"::text AS "successorBindingId"
       FROM "WorkflowTaskEffectiveDependency"

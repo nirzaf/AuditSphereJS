@@ -4,6 +4,7 @@ import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { uiServiceRoute } from '../../platform/ui-scope.js';
+import { canWorkOnEngagement, nativeEngagementProgress } from '../practice/public.js';
 import { commercialOnboardingCleared, paidAdvance } from './activation-evidence.js';
 import { isCurrentUnconditionalAcceptance } from './client-acceptance-ui.js';
 import { hasCurrentLetterAcceptance } from './engagement-letter-terms-ui.js';
@@ -38,16 +39,16 @@ const summary = (canonicalStage: string, stageLabel: string, stageIndex: number,
   localArchiveState: null, providerProtectionState: null,
 });
 
-async function snapshot(tx: Tx, actor: Actor, engagementId: string) {
+async function snapshot(tx: Tx, actor: Actor, engagementId: string, requireWork = false) {
   const at = new Date();
   const { firmId } = actor;
   const engagement = await tx.engagement.findFirst({
-    where: { firmId, id: engagementId }, include: { client: { select: { name: true, legalName: true, inputGeneration: true } } },
+    where: { firmId, id: engagementId }, include: { client: { select: { name: true, legalName: true, commercialName: true, inputGeneration: true } } },
   });
   if (!engagement) throw denied();
   const { clientId, client, serviceRoute, periodStart, periodEnd } = engagement;
   const scope = { firmId, clientId, engagementId };
-  if (!await canRead(tx, actor, scope, at)) throw denied();
+  if (!await canRead(tx, actor, scope, at) || (requireWork && !await canWorkOnEngagement(tx, actor, scope))) throw denied();
   // Older records without an exact service and period remain unclassifiable.
   const unsupportedReport = { scope, details: false, report: null };
   if (!serviceRoute || !periodStart || !periodEnd || periodStart > periodEnd) return unsupportedReport;
@@ -60,14 +61,16 @@ async function snapshot(tx: Tx, actor: Actor, engagementId: string) {
 
   const details = await canViewDetails(tx, actor, at);
   const project = (value: ReturnType<typeof summary>) => ({
-    scope, details, report: {
+    scope, details, clientName: client.commercialName ?? client.legalName ?? client.name,
+    periodStart: periodStart.toISOString().slice(0, 10), periodEnd: periodEnd.toISOString().slice(0, 10),
+    report: {
       engagementId, clientId, clientName: client.legalName ?? client.name,
       serviceRoute: uiServiceRoute(engagement), summary: value, evaluatedAtUtc: at.toISOString(),
     },
   });
 
   if (engagement.state === 'PORTAL_ACTIVE_PLANNING') {
-    // Only a just-opened planning workflow is supported here. A mutable stage label
+    // Only the bounded early planning workflow is supported here. A mutable stage label
     // cannot establish activation, or exclude authoritative later evidence.
     if (!activation || activation.clientGeneration !== client.inputGeneration || activation.resultGeneration !== engagement.version ||
         activation.resultGeneration !== activation.engagementGeneration + 1) return unsupportedReport;
@@ -85,7 +88,11 @@ async function snapshot(tx: Tx, actor: Actor, engagementId: string) {
       where: { firmId, clientId, activatedEngagementId: engagementId }, select: { activatedEngagementId: true },
     }) || !await commercialOnboardingCleared(tx, scope)) return unsupportedReport;
     const laterEvidence = await Promise.all([
-      tx.tbImport.findFirst({ where: scope, select: { id: true } }),
+      // A queued/parsing legacy upload has not reached accounting source acceptance.
+      // Any publication or non-transient import is a different evidence model: do not
+      // infer acceptance or approval from its presence, state, or mapping.
+      tx.tbImport.findFirst({ where: { ...scope, status: { notIn: ['QUEUED', 'PARSING'] } }, select: { id: true } }),
+      tx.balancePublication.findFirst({ where: scope, select: { id: true } }),
       tx.periodDataset.findFirst({ where: scope, select: { id: true } }),
       tx.planningReceipt.findFirst({ where: scope, select: { requestId: true } }),
       tx.periodSourceDecision.findFirst({ where: scope, select: { id: true } }),
@@ -186,4 +193,47 @@ export async function engagementLifecycle(actor: Actor, engagementId: string) {
     summary.deepLink = '';
   }
   return value.report;
+}
+
+const progressUnsupported = () => new UiError(409, 'progress.evidence-unsupported',
+  'Progress requires supported task and lifecycle evidence. No percentage is available.');
+
+/** The native audit tracker reads one consistent workload, then revalidates both scopes and detail visibility. */
+export async function engagementProgress(actor: Actor, engagementId: string) {
+  const options = { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 30_000 };
+  const value = await db.$transaction(async tx => {
+    const view = await snapshot(tx, actor, engagementId, true);
+    const { report, scope } = view;
+    if (!report || report.serviceRoute !== 'FinancialStatementAudit' || report.summary.stageIndex > 5) return { scope, result: null };
+    const { summary } = report;
+    const openHold = !!await tx.engagementHold.findFirst({ where: { ...scope, releasedAt: null }, select: { id: true } });
+    const blockers = summary.blockedReasons;
+    const gates = blockers.length ? [...blockers] : [summary.stageLabel + ' must finish before the report is released.'];
+    if (openHold && !blockers.some(reason => reason.startsWith('Open hold: '))) gates.push('An engagement hold remains open.');
+    const safeGates = blockers.length ? [restricted] : [...gates];
+    if (openHold && blockers.length) safeGates.push('An engagement hold remains open.');
+    const workload = await nativeEngagementProgress(tx, scope, gates.length > 0);
+    if (!workload) return { scope, result: null };
+    return { scope, result: { report, details: view.details, workload, gates, safeGates,
+      clientName: view.clientName, periodStart: view.periodStart, periodEnd: view.periodEnd } };
+  }, options);
+  const detailed = await db.$transaction(async tx => {
+    const at = new Date();
+    if (!await canRead(tx, actor, value.scope, at) || !await canWorkOnEngagement(tx, actor, value.scope)) throw denied();
+    return value.result?.details && await canViewDetails(tx, actor, at);
+  }, options);
+  if (!value.result) throw progressUnsupported();
+  const { report, workload, clientName, periodStart, periodEnd } = value.result;
+  const { summary, clientId, serviceRoute, evaluatedAtUtc } = report;
+  const { canonicalStage, stageLabel, stageIndex, responsibleRole } = summary;
+  const { task, ...figures } = workload;
+  const gates = detailed ? value.result.gates : value.result.safeGates;
+  if (gates.length > 50) throw progressUnsupported();
+  return {
+    engagementId, clientId, clientName, serviceRoute, periodStart, periodEnd, lifecycleRoute: true,
+    phase: stageIndex <= 4 ? 'Client onboarding' : 'Audit planning',
+    stageLabel, stageIndex, canonicalStage, evaluationComplete: true, ...figures,
+    gates, disclosure: null, responsibleRole, nextAction: task ? task.action : gates[0],
+    nextActionLink: task ? task.link : detailed ? summary.deepLink : '/app/engagements/' + engagementId, evaluatedAtUtc,
+  };
 }

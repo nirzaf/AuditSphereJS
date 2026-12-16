@@ -509,12 +509,21 @@ test('finance records partial and full fee milestone payments with a voucher for
     const hold = await db.engagementHold.create({ data: {
       id: randomUUID(), firmId, clientId, engagementId, kind: 'RISK', reason: 'Review pending', createdAt: new Date(),
     } });
+    const progressPath = `engagements/${engagementId}/progress`;
+    await db.roleGrant.create({ data: {
+      userId: fixtureUser, capability: 'FIELDWORK_WRITE', firmId, clientId, engagementId,
+      grantedBy: fixtureUser, reason: 'audit tracker fixture',
+    } });
     const lifecycleHeld = await ok(await get(lifecycle));
+    assert.deepEqual((await ok(await get(progressPath))).gates, ['Open hold: Review pending']);
     assert.deepEqual(lifecycleHeld.summary.blockedReasons, ['Open hold: Review pending']);
     await db.roleGrant.update({ where: { id: detailGrant.id }, data: { revokedAt: new Date(), revokedBy: colleague } });
     const hiddenHold = await ok(await get(lifecycle));
     assert.deepEqual(hiddenHold.summary.blockedReasons, ['Some engagement readiness details are restricted to firm-wide management.']);
     assert.ok(!JSON.stringify(hiddenHold).includes('Review pending'));
+    const hiddenProgress = await ok(await get(progressPath));
+    assert.deepEqual(hiddenProgress.gates, [...hiddenHold.summary.blockedReasons, 'An engagement hold remains open.']);
+    assert.ok(!JSON.stringify(hiddenProgress).includes('Review pending'));
     const heldReport = await ok(await get(readiness));
     assert.equal(heldReport.activation.status, 'BLOCKED');
     assert.deepEqual(heldReport.blockers, [{ code: 'ENGAGEMENT_HOLD_OPEN', label: 'Open hold: Review pending' }]);
@@ -565,7 +574,31 @@ test('finance records partial and full fee milestone payments with a voucher for
     assert.deepEqual([planningDetails.summary.blockedReasons, planningDetails.summary.deepLink],
       [['Trial balance intake and acceptance required', 'Materiality calculation and formal Partner planning approval required'],
         `/app/engagements/${engagementId}/audit-plan`]);
+    // The retained upload exists, but the worker has not accepted a source and no Partner
+    // has approved current planning. Neither the upload nor its parsing advances the stage.
+    const queuedDocument = await db.document.create({ data: {
+      engagementId, key: `fixture/${engagementId}/pending-trial-balance.csv`, sha256: 'd'.repeat(64), filename: 'pending-trial-balance.csv',
+    } });
+    const pendingImport = await db.tbImport.create({ data: {
+      firmId, clientId, engagementId, documentId: queuedDocument.id, sha256: queuedDocument.sha256, status: 'QUEUED',
+    } });
+    const queuedPlanning = await ok(await get(lifecycle));
+    assert.deepEqual(queuedPlanning.summary, planningDetails.summary);
+    await db.tbImport.update({ where: { id: pendingImport.id }, data: { status: 'PARSING' } });
+    assert.deepEqual((await ok(await get(lifecycle))).summary, planningDetails.summary);
+    const progress = await ok(await get(progressPath));
+    assert.deepEqual([progress.phase, progress.stageIndex, progress.gates, progress.nextActionLink, progress.gateOpen],
+      ['Audit planning', 5, planningDetails.summary.blockedReasons, planningDetails.summary.deepLink, true]);
+    await db.tbImport.update({ where: { id: pendingImport.id }, data: { status: 'FAILED' } });
+    await failure(await get(lifecycle), 409, 'lifecycle.evidence-unsupported');
+    await failure(await get(progressPath), 409, 'progress.evidence-unsupported');
+    // Restore the synthetic pending import so the later recall test depends on payment, not on an unrelated import.
+    await db.tbImport.update({ where: { id: pendingImport.id }, data: { status: 'PARSING' } });
+
     await db.roleGrant.update({ where: { id: planningGrant.id }, data: { revokedAt: new Date(), revokedBy: colleague } });
+    const restrictedProgress = await ok(await get(progressPath));
+    assert.deepEqual([restrictedProgress.gates, restrictedProgress.nextActionLink],
+      [initialPlanning.summary.blockedReasons, `/app/engagements/${engagementId}`]);
     const activeReport = await ok(await get(readiness));
     assert.deepEqual([activeReport.activation.status, activeReport.canActivate, activeReport.nextActions], ['ACTIVE', false, []]);
     const activated = await ok(await get(review));
@@ -697,6 +730,7 @@ test('finance records partial and full fee milestone payments with a voucher for
     const recalled = await ok(await get(review));
     assert.ok(recalled.blockers.some((b: { code: string }) => b.code === 'advance.unpaid'));
     assert.equal(recalled.activation.id, activationFirst.value.id);
+    await failure(await get(progressPath), 409, 'progress.evidence-unsupported');
     assert.equal((await ok(await get(`clients/${clientId}`))).portalIntent.state, 'AWAITING_ACCEPTANCE');
     await db.client.update({ where: { id: clientId }, data: { inputGeneration: { increment: 1n } } });
     assert.equal((await ok(await get(`clients/${clientId}`))).portalIntent.state, 'AWAITING_ACCEPTANCE');

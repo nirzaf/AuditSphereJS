@@ -52,8 +52,10 @@ mutation. No migration is required for this projection.
 A planning label is insufficient. The workflow must retain a matching immutable
 activation, transition, actor, decision, review basis, time, exact activated
 intent, current client generation, current commercial clearance and unchanged
-engagement version. No trial-balance imports, period datasets or source decisions,
-planning receipts, materiality assessments or retained procedures may yet exist.
+engagement version. A queued or parsing trial-balance upload still leaves both prerequisites
+open. No published balance, non-transient import, period dataset or source
+decision, planning receipt, materiality assessment or retained procedure may
+exist. A failed import is unsupported rather than treated as acceptance.
 Only then does the view report that trial-balance acceptance and formal Partner
 planning approval remain outstanding. A read never activates a portal or
 authorizes an action.
@@ -66,3 +68,6 @@ passed, along with lint and the affected build and unit suite. The next evidence
 milestone is current accepted trial-balance and independent Partner-approved
 materiality; neither may be inferred from a mutable status. This adds no route
 or deployment.
+
+The [native engagement tracker](native-engagement-progress-2026-12-16.md)
+uses the same scoped lifecycle evidence, with a separate task-work authorization.

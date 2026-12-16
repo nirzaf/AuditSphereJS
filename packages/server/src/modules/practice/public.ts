@@ -85,5 +85,6 @@ export { planningStaff } from './planning-staff.js';
 
 /** Practice-owned milestone, authority and calendar reads used by commercial annual preparation (D-P49). */
 export { engagementMilestones, type MilestonePlanView } from './statutory-milestones.js';
-export { READ_ROLES, canReadEngagement, holdsEngagementAuthority, type EngagementScope } from './engagement-authority.js';
+export { READ_ROLES, canReadEngagement, canWorkOnEngagement, holdsEngagementAuthority, type EngagementScope } from './engagement-authority.js';
 export { MAX_DAY, dayOf, isoDay } from './resource-planning.js';
+export { nativeEngagementProgress } from './engagement-progress-query.js';

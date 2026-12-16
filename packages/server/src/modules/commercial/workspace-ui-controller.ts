@@ -1,4 +1,4 @@
-import { engagementLifecycle } from './engagement-lifecycle-ui.js';
+import { engagementLifecycle, engagementProgress } from './engagement-lifecycle-ui.js';
 import { onboardingReadiness } from './onboarding-readiness.js';
 import { activateDirect, activationState, executeActivation, lookupActivation, previewActivation } from '../governance/public.js';
 import { recordEvidence, downloadEvidence, MAX_QUESTION_BYTES } from './question-evidence.js';
@@ -142,6 +142,14 @@ export class WorkspaceUiController {
     const view = await engagementWorkspace(request.staffActor!, guid(id), query);
     await staffStillSignedIn(request, request.staffActor!);
     return view;
+  }
+
+  @Get('engagements/:id/progress')
+  async progress(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const report = await engagementProgress(request.staffActor!, guid(id));
+    await staffStillSignedIn(request, request.staffActor!);
+    return report;
   }
 
   @Get('engagements/:id/lifecycle')

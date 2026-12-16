@@ -2,7 +2,7 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   testDir: '.',
-  testMatch: process.env['EVIDENCE_FIXTURE_ID'] ? 'evidence.live.ts' : (process.env['INTAKE_FIXTURE_ID'] || process.env['CURRENCY_FIXTURE_ORIGIN']) ? 'intake.live.ts' : process.env['ACTIVATION_FIXTURE_ID'] ? 'activation.live.ts' : 'acceptance.visual.ts',
-  outputDir: process.env['EVIDENCE_FIXTURE_ID'] ? '../../dist/parity-evidence' : (process.env['INTAKE_FIXTURE_ID'] || process.env['CURRENCY_FIXTURE_ORIGIN']) ? '../../dist/parity-intake' : process.env['ACTIVATION_FIXTURE_ID'] ? '../../dist/parity-activation' : '../../dist/parity-screenshots',
+  testMatch: process.env['PROGRESS_FIXTURE_ID'] ? 'progress.live.ts' : process.env['EVIDENCE_FIXTURE_ID'] ? 'evidence.live.ts' : (process.env['INTAKE_FIXTURE_ID'] || process.env['CURRENCY_FIXTURE_ORIGIN']) ? 'intake.live.ts' : process.env['ACTIVATION_FIXTURE_ID'] ? 'activation.live.ts' : 'acceptance.visual.ts',
+  outputDir: process.env['PROGRESS_FIXTURE_ID'] ? '../../dist/parity-progress' : process.env['EVIDENCE_FIXTURE_ID'] ? '../../dist/parity-evidence' : (process.env['INTAKE_FIXTURE_ID'] || process.env['CURRENCY_FIXTURE_ORIGIN']) ? '../../dist/parity-intake' : process.env['ACTIVATION_FIXTURE_ID'] ? '../../dist/parity-activation' : '../../dist/parity-screenshots',
   workers: 1, use: { browserName: 'chromium', locale: 'en-US', timezoneId: 'UTC' },
 });
