@@ -19,7 +19,7 @@
 | M1-05 | Advance and activation handoff | M1 | [L423](../requirements/CURRENT.md#L423) | C07 | AC-04, AC-05 | [Activation](../evidence/C07/handoff.md) and [recall](../evidence/T020/handoff.md), partial |
 | M1-06 | Onboarding outcomes and recovery | M1 | [L136](../requirements/CURRENT.md#L136) | C07 | AC-06 | Unverified |
 | M2-01 | Acceptance continuance and independence | M2 | [L440](../requirements/CURRENT.md#L440) | C06 | AC-07 | [Partial checks](progress.md) |
-| M2-02 | Roles assignment and independent review | M2 | [L57](../requirements/CURRENT.md#L57) | C02 | AC-09, AC-22 | [Shared grant windows and cash review refusals](../evidence/T021/handoff.md), broader role parity unverified |
+| M2-02 | Roles assignment and independent review | M2 | [L57](../requirements/CURRENT.md#L57) | C02 | AC-09, AC-22 | [Grant windows for cash reviews, settlements, partner templates and task assignments](../evidence/T021/handoff.md), broader role parity unverified |
 | M2-03 | Quality-review applicability | M2 | [L509](../requirements/CURRENT.md#L509) | C19 | AC-10 | Unverified |
 | M2-04 | Capacity calendar and deadlines | M2 | [L448](../requirements/CURRENT.md#L448) | C08 | AC-11 | Unverified |
 | M2-05 | Workspace and reusable templates | M2 | [L454](../requirements/CURRENT.md#L454) | C08 | AC-12, AC-46 | [Private taxonomy only](../evidence/T064/handoff.md) |

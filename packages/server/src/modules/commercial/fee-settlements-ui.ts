@@ -48,7 +48,7 @@ async function financeScope(actor: StaffSessionActor, client: Client = db): Prom
   const at = new Date();
   const grants = await client.roleGrant.findMany({
     where: {
-      userId: actor.userId, firmId: actor.firmId, capability: { in: [...FINANCE_CAPABILITIES] }, revokedAt: null, engagementId: null,
+      userId: actor.userId, firmId: actor.firmId, capability: { in: [...FINANCE_CAPABILITIES] }, grantedAt: { lte: at }, revokedAt: null, engagementId: null,
       clientId: { not: null }, OR: [{ expiresAt: null }, { expiresAt: { gt: at } }],
     },
     select: { clientId: true, revokedAt: true, expiresAt: true },

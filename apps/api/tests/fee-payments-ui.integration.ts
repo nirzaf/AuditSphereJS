@@ -446,10 +446,22 @@ test('finance records partial and full fee milestone payments with a voucher for
       await db.user.create({ data: { id: userId, email, displayName: email, role: 'BILLING' } });
     await db.roleGrant.create({ data: { userId: scoped, capability: 'PRACTICE_MANAGE', firmId, clientId, grantedBy: fixtureUser, reason: 'client finance' } });
     await db.roleGrant.create({ data: { userId: elsewhere, capability: 'PRACTICE_MANAGE', firmId, clientId: otherClient, grantedBy: fixtureUser, reason: 'client finance' } });
+    // Future grants cannot consume the 1,000-client limit or disclose the active client's agreements.
+    const scheduledClients = Array.from({ length: 1_000 }, (_, index) => ({ id: randomUUID(), firmId, name: 'Scheduled ' + index }));
+    await db.client.createMany({ data: scheduledClients });
+    const grantedAt = new Date(Date.now() + 3_600_000);
+    await db.roleGrant.createMany({ data: scheduledClients.map(c => ({ userId: scoped, firmId, clientId: c.id,
+      capability: 'PRACTICE_MANAGE', grantedAt, grantedBy: fixtureUser, reason: 'Scheduled portfolio' })) });
+    await db.roleGrant.create({ data: { userId: elsewhere, firmId, clientId, capability: 'PRACTICE_MANAGE',
+      grantedAt, grantedBy: fixtureUser, reason: 'Scheduled client' } });
     assert.deepEqual(await server.feeSettlementPage(actor(scoped), '0'), { page: 0, hasMore: false, rows: [queueRow] });
     assert.deepEqual(await server.feeSettlementWorkspace(actor(scoped), agreement.id), settlementView);
     assert.deepEqual(await server.feeSettlementPage(actor(elsewhere), undefined), { page: 0, hasMore: false, rows: [] });
     await assert.rejects(server.feeSettlementWorkspace(actor(elsewhere), agreement.id), uiRefused('scope.denied'));
+    // The same portfolio counts once its grants are effective.
+    assert.equal((await db.roleGrant.updateMany({ where: { userId: scoped, grantedAt },
+      data: { grantedAt: new Date(Date.now() - 60_000) } })).count, scheduledClients.length);
+    await assert.rejects(server.feeSettlementPage(actor(scoped), undefined), uiRefused('scope.limit'));
     // A grant expired or revoked no longer opens the client.
     await db.roleGrant.updateMany({ where: { userId: scoped }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
     await assert.rejects(server.feeSettlementPage(actor(scoped), undefined), uiRefused('scope.denied'));

@@ -26,7 +26,7 @@ export async function holdsEngagementAuthority(client: Client, actor: Engagement
   const [identity, grants] = await Promise.all([
     client.user.findUnique({ where: { id: actor.userId }, select: { active: true, role: true } }),
     client.roleGrant.findMany({
-      where: { userId: actor.userId, firmId: actor.firmId, capability, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: at } }] },
+      where: { userId: actor.userId, firmId: actor.firmId, capability, grantedAt: { lte: at }, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: at } }] },
       select: { firmId: true, clientId: true, engagementId: true, revokedAt: true, expiresAt: true },
     }),
   ]);

@@ -415,3 +415,7 @@ Base c7886da plus the staged package acknowledgement changes. bun --bun run veri
 ### 2026-12-16 — Scheduled grants
 
 [T021](../T021/handoff.md) records grant timing and the cash review refusal checks. No live provider or deployment actions.
+
+### 2026-12-16 — Scheduled workflow and finance access
+
+[T021](../T021/handoff.md) records three PostgreSQL regressions and the active client limit check. No external provider actions.

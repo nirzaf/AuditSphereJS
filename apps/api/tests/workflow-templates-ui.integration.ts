@@ -48,6 +48,8 @@ test('workflow templates move from a Partner draft through independent review to
     await grant(partner2, 'firm partner');
     await grant(preparer, 'firm staff');
     await grant(admin, 'operations');
+    await db.roleGrant.create({ data: { userId: scopedOnly, capability: 'ENGAGEMENT_READ', firmId,
+      grantedBy: fixtureUser, grantedAt: new Date(Date.now() + 3_600_000), reason: 'Scheduled firm access' } });
     await grant(scopedOnly, 'one client', { clientId });
     const actor = (userId: string, firm = firmId) => ({ sessionId: randomUUID(), userId, firmId: firm, generation: '1', staff: true, displayName: null, email: 'x@example.test' });
     const refused = (code: string, message?: string) => (error: unknown) => {
@@ -117,6 +119,7 @@ test('workflow templates move from a Partner draft through independent review to
 
     // Drafting: Partners only, the source's validation message, the CSRF check.
     await failure(await post('/drafts', definition(), false), 403, 'csrf.invalid');
+    await assert.rejects(createWorkflowTemplateDraft(actor(scopedOnly), workflowTemplateDraftInput(definition())), refused('scope.denied'));
     await assert.rejects(createWorkflowTemplateDraft(actor(admin), workflowTemplateDraftInput(definition())), refused('scope.denied'));
     await assert.rejects(createWorkflowTemplateDraft(actor(preparer), workflowTemplateDraftInput(definition())), refused('scope.denied'));
     await failure(await post('/drafts', { ...definition(), steps: [] }), 400, 'workflow.template-invalid', 'A template must contain 1 to 500 steps.');

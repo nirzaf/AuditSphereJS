@@ -49,6 +49,8 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
     await grant(staff, 'FIELDWORK_WRITE', { clientId });
     await grant(admin, 'FIELDWORK_WRITE');
     await grant(outsider, 'FIELDWORK_WRITE', { clientId: otherClient });
+    await db.roleGrant.create({ data: { userId: readOnly, capability: 'FIELDWORK_WRITE', firmId, clientId,
+      grantedBy: fixtureUser, grantedAt: new Date(Date.now() + 3_600_000), reason: 'Next shift' } });
     await grant(readOnly, 'ENGAGEMENT_READ', { clientId });
     const engagementId = (await db.engagement.create({ data: { firmId, clientId, name: 'FY26 audit', serviceRoute: 'FinancialStatementAudit', serviceProfileId: 'standard', periodStart: new Date('2026-01-01T00:00:00Z'), periodEnd: new Date('2026-12-31T00:00:00Z') } })).id;
     const otherEngagement = (await db.engagement.create({ data: { firmId, clientId: otherClient, name: 'Other audit', serviceRoute: 'FinancialStatementAudit', serviceProfileId: 'standard', periodStart: new Date('2026-01-01T00:00:00Z'), periodEnd: new Date('2026-12-31T00:00:00Z') } })).id;
@@ -129,6 +131,7 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
       'An FSLI attribution requires an engagement, approved mapping version and destination code together.');
     await failure(await post('', request({ fsliCode: 'CASH', mappingVersionId: randomUUID() })), 400, 'gate.blocked',
       'Refresh the engagement and select its current approved FSLI mapping.');
+    await failure(await post('', request({ assigneeUserId: readOnly })), 403, 'scope.denied', 'The assignee has no active grant for this scope.');
     await failure(await post('', request({ assigneeUserId: outsider })), 403, 'scope.denied', 'The assignee has no active grant for this scope.');
     await failure(await post('', request({ assigneeUserId: admin })), 403, 'scope.denied', 'The assignee is not an active staff user in this firm.');
     await assert.rejects(createWorkflowTask(actor(admin), engagementId, { ...request(), title: 'x', fsliCode: null, mappingVersionId: null, assigneeUserId: null, dueDate: null, assignedRole: null } as never),

@@ -225,7 +225,7 @@ export async function workflowTaskAssignees(actor: WorkflowTaskActor, engagement
   await requireManagement(db, actor, scope);
   const at = new Date();
   const grants = await db.roleGrant.findMany({
-    where: { firmId: actor.firmId, capability: 'FIELDWORK_WRITE', revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: at } }] },
+    where: { firmId: actor.firmId, capability: 'FIELDWORK_WRITE', grantedAt: { lte: at }, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: at } }] },
     select: { userId: true, firmId: true, clientId: true, engagementId: true, revokedAt: true, expiresAt: true },
   });
   const covered = [...new Set(grants.filter(g => isActive(g, at) && grantCoversScope(g, { firmId: actor.firmId, ...scope })).map(g => g.userId))];

@@ -650,3 +650,5 @@ Statutory milestones (read, preview and save), the portfolio deadline calendar a
 
 - Served `GET /api/setup/session` and `POST /api/setup/bootstrap`. The deployment-approved Microsoft identity signs in to a setup ticket and binds the first firm-wide administrator with the installation proof, once (`microsoft365/installation.ts`, migration `202612160098`, D-P55).
 - Checked by `m365-installation-bootstrap.integration` (CI shard 6) against a local Microsoft sign-in stand-in. Live acceptance against a real tenant is not performed.
+
+- C02/C08 on 192ae5c. [T021](../evidence/T021/handoff.md) verified scheduled grants against workflow tasks, partner template permissions and the fee settlement client limit.

@@ -158,7 +158,7 @@ export async function firmPartnerAuthority(actor: Pick<StaffSessionActor, 'userI
   client: AuthClient = db): Promise<boolean> {
   const [identity, grants] = await Promise.all([
     client.user.findUnique({ where: { id: actor.userId }, select: { active: true, role: true } }),
-    client.roleGrant.findMany({ where: { userId: actor.userId, firmId: actor.firmId, capability: { notIn: ['CURRENCY_CONFIGURE', 'CONSOLIDATION_CREATE'] }, revokedAt: null } }),
+    client.roleGrant.findMany({ where: { userId: actor.userId, firmId: actor.firmId, capability: { notIn: ['CURRENCY_CONFIGURE', 'CONSOLIDATION_CREATE'] }, grantedAt: { lte: at }, revokedAt: null } }),
   ]);
   if (!identity?.active || identity.role !== 'APPROVER') return false;
   return grants.some(grant => isActive(grant, at) && grant.firmId === actor.firmId && (!firmWide || (grant.clientId === null && grant.engagementId === null)));
