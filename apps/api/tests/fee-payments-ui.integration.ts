@@ -1040,6 +1040,111 @@ test('finance records partial and full fee milestone payments with a voucher for
         assert.equal(await db.nativePbcDraftCommunication.count({ where: pbcScope }), communicationBeforeLink + 1);
         assert.equal(await db.retainedPbcRequest.count({ where: pbcScope }), beforeRetained);
         assert.equal(await db.commercialNotification.count({ where: { firmId } }), commercialBeforeLink);
+
+        // 114: a separate real retained plan supports review and materialization
+        // of one strictly pinned, unsent pack item. Keep the 113 path unchanged.
+        const packKey = 'tb-pack';
+        const packTitle = 'Request retained PBC pack schedule';
+        const packDefinition = {
+          objective: 'Request the pinned bank schedule without delivery.', entityScope: 'FinancialStatementAudit',
+          area: 'Cash and bank', requestedFormat: 'PDF', controlTotals: 'Match the named account balances.',
+          confidentiality: 'Confidential', acceptanceCriteria: 'Retain the complete approved bank schedule.',
+        };
+        const packRevision = await valueOf(await call(templateBase + '/drafts', templateAuthor, {
+          name: 'Reviewed nonqueue native PBC pack', serviceRoute: 'FinancialStatementAudit', steps: [{
+            stableKey: packKey, title: packTitle, instructions: 'Use the pinned unsent request only.',
+            phase: 'CLIENT_ONBOARDING', suggestedStaffingLevel: null, requiredTask: true,
+            sortOrder: 1, dueDateOffsetDays: 0, dependsOnStepKeys: [], evidenceRequirements: [], pbcDefinition: packDefinition,
+          }],
+        }));
+        const packRevisionRow = await db.workflowTemplateRevision.findFirstOrThrow({ where: { id: packRevision, firmId } });
+        const packRevisionPath = templateBase + '/' + packRevisionRow.templateId + '/revisions/' + packRevision;
+        await ok(await call(packRevisionPath + '/review', templatePublisher, { expectedRevision: 1, rationale: 'Review the fixed nonqueue pack step.' }));
+        await ok(await call(packRevisionPath + '/publish', templatePublisher, { expectedRevision: 2, rationale: 'Publish the independent single pack step.' }));
+        const packOwners = [{ ...selection, stepKey: packKey }];
+        const packPlan = { ...plan, templateRevisionId: packRevision, pbcOwners: packOwners,
+          owners: [{ stepKey: packKey, assigneeUserId: pbcPreparerId }] };
+        const packExecutionPreview = await valueOf(await call(planBase + '/preview', planAuth, packPlan));
+        assert.equal(packExecutionPreview.canExecute, true);
+        const packExecution = { ...packPlan, expectedPreviewDigest: packExecutionPreview.previewDigest, idempotencyKey: randomUUID() };
+        const packReceipt = await valueOf(await call(planBase + '/execute', planAuth, packExecution));
+        assert.equal(packReceipt.taskCount, 1);
+        assert.deepEqual(packReceipt.pbcDrafts, []);
+        const packTaskId = packReceipt.taskIds[0], packWhere = { ...pbcScope, receiptId: packReceipt.receiptId };
+        const packBinding = await db.workflowTaskBinding.findFirstOrThrow({ where: { ...pbcScope, workTaskId: packTaskId } });
+        const pendingPackPlan = await valueOf(await call(planBase + '/preview', planAuth, { templateRevisionId: packRevision, pbcOwners: packOwners }));
+        const packStep = pendingPackPlan.steps[0];
+        assert.equal(packStep.pbc.state, 'READY_DRAFT');
+        assert.equal(packStep.existingTaskId, packTaskId);
+
+        const packPath = planBase + '/pbc-pack/preview';
+        const packBody = { templateRevisionId: packRevision, pbcOwners: packOwners,
+          pack: { items: [{ stepKey: packKey }], queueForDelivery: false } };
+        const queueBody = { ...packBody, pack: { ...packBody.pack, queueForDelivery: true } };
+        const withPackItem = (override: Record<string, string>) => ({
+          ...packBody, pack: { ...packBody.pack, items: [{ stepKey: packKey, ...override }] },
+        });
+        const mailBeforePack = await db.outboundMessage.count({ where: { engagementId } });
+        const outboxBeforePack = await db.outboxEvent.count({ where: pbcScope });
+        const externalBeforePack = await db.commercialNotification.count({ where: { firmId } });
+        const draftsBeforePack = await db.nativePbcDraft.count({ where: pbcScope });
+        const originsBeforePack = await db.nativePbcDraftCommunication.count({ where: pbcScope });
+
+        await failure(await call(packPath, { cookie: planAuth.cookie }, packBody), 403, 'csrf.invalid');
+        await failure(await call(packPath, pbcAuth, packBody), 403, 'scope.denied');
+        await failure(await call(packPath, planAuth, queueBody), 400, 'workflow.plan-invalid');
+        const packEdits: Record<string, string>[] = [{ dueDate: '2027-08-01' }, { objective: 'Do not accept an altered text.' }];
+        for (const change of packEdits)
+          await failure(await call(packPath, planAuth, withPackItem(change)), 400, 'workflow.plan-pbc-pack-unsupported');
+        const packReview = await valueOf(await call(packPath, planAuth, packBody));
+        assert.match(packReview.reviewDigest, /^[0-9a-f]{64}$/);
+        assert.notEqual(packReview.reviewDigest, pendingPackPlan.previewDigest);
+        assert.deepEqual(packReview, {
+          engagementId, templateRevisionId: packRevision, templateVersion: packRevisionRow.version,
+          reviewDigest: packReview.reviewDigest, queueForDelivery: false, items: [{
+            stepKey: packKey, templateStepId: packStep.templateStepId, title: packTitle, definition: packDefinition,
+            periodStart: '2026-01-01', periodEnd: '2026-12-31', dueDate: packStep.pbc.dueDate,
+            clientOwnerUserId: liaison.id, firmOwnerUserId: planManagerId, reviewerUserId: pbcReviewerId, recipientEmail: null,
+          }],
+        });
+        const packCommand = { ...packBody, expectedPreviewDigest: packReview.reviewDigest };
+        await failure(await call(linkPath, { cookie: planAuth.cookie }, packCommand), 403, 'csrf.invalid');
+        await failure(await call(linkPath, pbcAuth, packCommand), 403, 'scope.denied');
+        await failure(await call(linkPath, planAuth, { ...queueBody, expectedPreviewDigest: packReview.reviewDigest }), 400, 'workflow.plan-invalid');
+        await failure(await call(linkPath, planAuth, { ...packCommand, expectedPreviewDigest: pendingPackPlan.previewDigest }),
+          409, 'revision.stale');
+        await failure(await call(linkPath, planAuth, { ...withPackItem({ objective: 'Alter the reviewed request.' }),
+          expectedPreviewDigest: packReview.reviewDigest }), 400, 'workflow.plan-pbc-pack-unsupported');
+        assert.equal(await db.workflowTaskPlanPbcDraftLink.count({ where: packWhere }), 0);
+        assert.equal(await db.nativePbcDraft.count({ where: pbcScope }), draftsBeforePack);
+
+        const packed = await valueOf(await call(linkPath, planAuth, packCommand));
+        assert.equal(packed.receiptId, packReceipt.receiptId);
+        assert.deepEqual(packed.taskIds, [packTaskId]);
+        assert.deepEqual(packed.pbcDrafts, [{ stepKey: packKey, templateStepId: packStep.templateStepId,
+          taskId: packTaskId, pbcRequestId: packed.pbcDrafts[0].pbcRequestId }]);
+        const packLink = await db.workflowTaskPlanPbcDraftLink.findFirstOrThrow({ where: packWhere });
+        assert.deepEqual([packLink.nativePbcDraftId, packLink.workflowTaskBindingId, packLink.taskRevision],
+          [packed.pbcDrafts[0].pbcRequestId, packBinding.id, packBinding.revision + 1n]);
+        const packedDraft = await db.nativePbcDraft.findUniqueOrThrow({ where: { id: packLink.nativePbcDraftId } });
+        assert.deepEqual([packedDraft.state, packedDraft.revision, packedDraft.planLinkId, packedDraft.objective,
+          packedDraft.dueDate.toISOString().slice(0, 10), packedDraft.clientMembershipId, packedDraft.reviewerUserId],
+        ['DRAFT', 1n, packLink.id, packDefinition.objective, packStep.pbc.dueDate, current.id, pbcReviewerId]);
+        const packedOrigin = await db.nativePbcDraftCommunication.findUniqueOrThrow({ where: { draftId: packedDraft.id } });
+        assert.deepEqual([packedOrigin.kind, packedOrigin.body, packedOrigin.revision, packedOrigin.authorUserId],
+          ['REQUEST', packDefinition.objective, 1n, planManagerId]);
+        assert.deepEqual(await ok(await call(planBase + '/receipts/' + packExecution.idempotencyKey, planAuth)),
+          { ...packed, replayed: true });
+        await failure(await call(linkPath, planAuth, packCommand), 409, 'revision.stale');
+        await failure(await call(taskRows + '/' + packTaskId + '/complete', pbcAuth,
+          { expectedRevision: Number(packLink.taskRevision) }), 400, 'gate.blocked');
+        assert.equal(await db.workflowTaskPlanPbcDraftLink.count({ where: packWhere }), 1);
+        assert.equal(await db.nativePbcDraft.count({ where: pbcScope }), draftsBeforePack + 1);
+        assert.equal(await db.nativePbcDraftCommunication.count({ where: pbcScope }), originsBeforePack + 1);
+        assert.equal(await db.retainedPbcRequest.count({ where: pbcScope }), beforeRetained);
+        assert.equal(await db.outboundMessage.count({ where: { engagementId } }), mailBeforePack);
+        assert.equal(await db.outboxEvent.count({ where: pbcScope }), outboxBeforePack);
+        assert.equal(await db.commercialNotification.count({ where: { firmId } }), externalBeforePack);
       }
       return command;
     });

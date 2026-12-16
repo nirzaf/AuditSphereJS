@@ -91,7 +91,8 @@ function suite(path: string, method?: string) {
   if (periodEvidence(path) || workpaperEvidence(path) || refusedProcedureWrite(path)) return 'period-intake';
   if (externalLedger(path) || path === '/api/ui/gl-sources/{id}/acceptance') return 'period-intake';
   if (clientChart(path) || dimensionSchema(path)) return 'period-intake';
-  if (path === '/api/ui/engagements/{engagementId}/task-plan/pbc-drafts') return 'fee-payments';
+  if (path === '/api/ui/engagements/{engagementId}/task-plan/pbc-drafts' ||
+      path === '/api/ui/engagements/{engagementId}/task-plan/pbc-pack/preview') return 'fee-payments';
   if (portalFinance(path)) return 'fee-payments';
   if (['/api/ui/engagements/{engagementId}/task-plan/templates', '/api/ui/engagements/{engagementId}/task-plan/preview',
     '/api/ui/engagements/{engagementId}/task-plan/execute', '/api/ui/engagements/{engagementId}/task-plan/receipts/{idempotencyKey}'].includes(path)) return 'workflow-templates';
@@ -123,6 +124,7 @@ function evidence(path: string, method: string) {
   if (nativeTaskTime(path)) return 'Partial: self-assigned engagement tasks, nonbillable time review, revision and correction - docs/evidence/C08/native-practice-time-2026-12-16.md';
   if (path === '/api/ui/work/tasks') return 'Partial: eight bounded native views; no PBC, review filters or aggregate summary - docs/evidence/C08/engagement-workflow-queue-2026-12-16.md';
   if (workflowMateriality(path)) return 'Partial: contextual materiality, reviewed amendments and receipts only - docs/evidence/C08/engagement-workflow-materiality-2026-12-16.md';
+  if (path === '/api/ui/engagements/{engagementId}/task-plan/pbc-pack/preview') return 'Partial: one immutable unsent item only; no delivery or modifications - docs/evidence/C18/linked-pbc-draft-2026-12-16.md';
   if (path === '/api/ui/engagements/{engagementId}/task-plan/pbc-drafts') return 'Partial: one reviewed native unsent draft for a retained scheduled task; no dispatch or acceptance - docs/evidence/C18/linked-pbc-draft-2026-12-16.md';
   if (path === '/api/ui/engagements/{engagementId}/task-plan/preview') return 'Partial: ordered task plans, contextual materiality and one typed scheduled document task; no procedure clearance - docs/evidence/C18/deferred-pbc-task-plans-2026-12-16.md';
   if (path === '/api/ui/engagements/{engagementId}/task-plan/execute' || path === '/api/ui/engagements/{engagementId}/task-plan/receipts/{idempotencyKey}') return 'Partial: ordered plan, live materiality and replay; single typed document task by explicit deferral only - docs/evidence/C18/deferred-pbc-task-plans-2026-12-16.md';

@@ -4,7 +4,7 @@ import { StaffSessionGuard, staffStillSignedIn as stillSignedIn } from '../../pl
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
 import { BillingRefusal } from './billing.js';
-import { createDeferredPlanDraft, engagementPlanReceipt, executeEngagementPlan } from './workflow-plan-execution.js';
+import { createDeferredPlanDraft, engagementPlanReceipt, executeEngagementPlan, previewDeferredPlanPack } from './workflow-plan-execution.js';
 import { previewEngagementWorkflowPlan } from './workflow-plan-preview.js';
 import {
   archiveWorkflowTemplate, createWorkflowTemplateDraft, engagementWorkflowTemplates, listWorkflowTemplates, publishWorkflowTemplate, reviewWorkflowTemplate,
@@ -173,6 +173,17 @@ export class EngagementWorkflowPlanUiController {
     reply.header('cache-control', 'no-store');
     const engagementId = guid(id), actor = actorOf(request);
     return command(() => executeEngagementPlan(actor, engagementId, body));
+  }
+
+  @Post('pbc-pack/preview')
+  @HttpCode(200)
+  async draftPack(@Req() request: UiRequest, @Param('engagementId') id: string, @Body() body: unknown,
+    @Res({ passthrough: true }) reply: UiReply) {
+    enabled();
+    reply.header('cache-control', 'no-store');
+    const engagementId = guid(id), actor = actorOf(request);
+    const value = await read(request, actor, () => previewDeferredPlanPack(actor, engagementId, body));
+    return { value };
   }
 
   @Post('pbc-drafts')

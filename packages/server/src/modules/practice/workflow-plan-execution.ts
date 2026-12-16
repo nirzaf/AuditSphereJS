@@ -7,7 +7,8 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { denied, lockClient, lockFirm, refusal } from './billing.js';
 import { uuidv7 } from './firm-ledger.js';
 import { parseDay } from './resource-planning.js';
-import { executeInput, inspectWorkflowPlan, pbcOwner, planManagement, planScope } from './workflow-plan-preview.js';
+import { executeInput, inspectWorkflowPlan, pbcOwner, planManagement, planScope, previewEngagementWorkflowPlan } from './workflow-plan-preview.js';
+import { nativePbcPack, reviewNativePbcPack } from './workflow-pbc-pack.js';
 import { persistPlanDocument } from './workflow-plan-pbc.js';
 import { insertBoundTask } from './workflow-tasks.js';
 
@@ -191,7 +192,27 @@ export async function executeEngagementPlan(actor: StaffSessionActor, engagement
 }
 
 const draftInput = executeInput.pick({ templateRevisionId: true, expectedPreviewDigest: true })
-  .extend({ pbcOwners: z.tuple([pbcOwner]) }).strict();
+  .extend({ pbcOwners: z.tuple([pbcOwner]), pack: nativePbcPack.optional() }).strict();
+const packInput = draftInput.omit({ expectedPreviewDigest: true }).extend({ pack: nativePbcPack }).strict();
+
+function reviewedPack(actor: StaffSessionActor, view: Awaited<ReturnType<typeof previewEngagementWorkflowPlan>>,
+  pack: z.infer<typeof nativePbcPack>) {
+  if (!view.alreadyInstantiated || !view.nativeDraftOnly || !view.canCreatePbcDrafts)
+    throw refusal('workflow.plan-pbc-pack-unavailable', 'Review a current retained, unsent document step.');
+  return reviewNativePbcPack(actor, view, pack);
+}
+
+/** Review only the retained template definition, exact owners and scheduled
+ * date. Hold, session, role and roster checks are the same as on save. */
+export async function previewDeferredPlanPack(actor: StaffSessionActor, engagementId: string, body: unknown) {
+  const { clientId } = await planScope(db, actor, engagementId);
+  if (!await planManagement(db, actor, { clientId, engagementId })) throw denied();
+  const parsed = packInput.safeParse(body);
+  if (!parsed.success) throw refusal('workflow.plan-invalid', 'Review one exact scheduled request without delivery.');
+  const { pack, ...input } = parsed.data;
+  const view = await previewEngagementWorkflowPlan(actor, engagementId, input);
+  return reviewedPack(actor, view, pack);
+}
 
 /** The existing retained item is the unique request boundary. Lock the plan,
  * task and authority, compare the reviewed preview, then link exactly one
@@ -203,7 +224,7 @@ export async function createDeferredPlanDraft(actor: StaffSessionActor, engageme
   if (!await planManagement(db, actor, scope)) throw denied();
   const parsed = draftInput.safeParse(body);
   if (!parsed.success) throw refusal('workflow.plan-invalid', 'Review one exact unsent document draft and its owners.');
-  const { templateRevisionId, expectedPreviewDigest, pbcOwners } = parsed.data;
+  const { templateRevisionId, expectedPreviewDigest, pbcOwners, pack } = parsed.data;
   const input = { templateRevisionId, pbcOwners };
   return db.$transaction(async tx => {
     await lockFirm(tx, firmId);
@@ -226,8 +247,10 @@ export async function createDeferredPlanDraft(actor: StaffSessionActor, engageme
       AND "clientId"=${clientId}::uuid AND "engagementId"=${engagementId}::uuid FOR UPDATE`;
 
     const { view, document } = await inspectWorkflowPlan(tx, actor, engagementId, input);
-    if (!document?.retained || document.retained.item.receiptId !== receipt.id ||
-        view.previewDigest !== expectedPreviewDigest) throw stale();
+    if (!document?.retained || document.retained.item.receiptId !== receipt.id) throw stale();
+    if (pack && document.retained.draft) throw stale();
+    const reviewed = pack ? reviewedPack(actor, view, pack).reviewDigest : view.previewDigest;
+    if (reviewed !== expectedPreviewDigest) throw stale();
     if (!document.retained.draft) {
       if (!view.canCreatePbcDrafts) throw refusal('gate.blocked', 'This task is not ready for a draft.');
       await persistPlanDocument(tx, actor, document);

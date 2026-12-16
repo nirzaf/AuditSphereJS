@@ -28,6 +28,22 @@ original plan receipt lookup also returns that same draft identifier.
 The old preview digest goes stale; a refreshed matching linked preview
 is idempotent. No second write is needed to recover a result.
 
+## Optional pack review
+
+A manager can also inspect one exact item with
+`POST /task-plan/pbc-pack/preview`. Supply the same retained revision and
+owners, one step key in `pack.items`, and `queueForDelivery: false`. A
+different objective or due date, multiple items, or any delivery request
+is refused. The review returns the exact definition, period, participants,
+scheduled date, no recipient address, and a digest scoped to this actor,
+session generation and the current plan. It performs no write.
+
+Use that digest as `expectedPreviewDigest` and return the identical pack
+to `POST /task-plan/pbc-drafts`. The transaction repeats the checks and
+recomputes the reviewed digest under lock. A plan-only digest cannot
+authorize a pack. The original no-pack path remains available. After a
+lost response, recover by reading the retained plan, not by saving again.
+
 ## Evidence and limits
 
 - Real Fastify and PostgreSQL: `apps/api/tests/fee-payments-ui.integration.ts`
@@ -39,7 +55,9 @@ is idempotent. No second write is needed to recover a result.
   with the production UI built to run `scripts/parity/deferred-pbc.live.ts`.
   The manager chooses the client owner and independent reviewer, confirms
   one draft, and recovers the same ID after the browser loses the response.
-  A separate assignee still cannot complete the task. No API is mocked.
+  A separate assignee still cannot complete the task. The responses are
+  from the real local server. Add `RUN_REVIEWED_PACK_BROWSER=1` to exercise
+  the pack preview, exact review digest, save and recovery in one session.
 - Migration 113 adds only the scoped native linkage and immutable activity.
   The app role can insert explicit input columns, not rewrite links,
   draft hashes, computed task revisions or activity IDs. Rehearse upgrade,

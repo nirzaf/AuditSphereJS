@@ -138,7 +138,30 @@ test('Explicitly defer one typed PBC task without an unsent draft or dispatch', 
       expect(draftReview.view).toMatchObject({ nativeDraftOnly: true, canCreatePbcDrafts: true, previewDigest: expect.stringMatching(digest),
         steps: [{ stepKey, existingTaskId: taskId, pbc: { state: 'READY_DRAFT', clientOwnerUserId: clientOwnerId,
           firmOwnerUserId: managerActor.userId, reviewerUserId: reviewerId, pbcRequestId: null } }] });
-      const consent = step.getByRole('checkbox', { name: 'I reviewed this exact unsent PBC draft.', exact: true });
+      const usePack = process.env['RUN_REVIEWED_PACK_BROWSER'] === '1';
+      const pack = { items: [{ stepKey }], queueForDelivery: false };
+      let reviewedDigest = draftReview.view.previewDigest;
+      if (usePack) {
+        let apiResponse: APIResponse | undefined;
+        await page.route(api + '/pbc-pack/preview', async route => {
+          expect(route.request().postDataJSON()).toEqual({ templateRevisionId: revision, pbcOwners, pack });
+          apiResponse = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
+          return route.fulfill({ response: apiResponse });
+        }, { times: 1 });
+        const reviewButton = step.getByRole('button', { name: 'Review unsent one-item pack', exact: true });
+        if (!await reviewButton.isVisible()) await step.locator('summary').first().click();
+        const done = page.waitForResponse(r => r.url() === api + '/pbc-pack/preview' && r.request().method() === 'POST');
+        await reviewButton.click();
+        expect((await done).ok()).toBe(true);
+        const review = (await apiResponse!.json()).value;
+        const pbc = draftReview.view.steps[0].pbc;
+        expect(review).toMatchObject({ engagementId, templateRevisionId: revision, queueForDelivery: false,
+          reviewDigest: expect.stringMatching(digest), items: [{ ...pbcOwners[0], templateStepId: draftReview.view.steps[0].templateStepId,
+            definition: pbc.definition, periodStart: pbc.periodStart, periodEnd: pbc.periodEnd, dueDate: pbc.dueDate, recipientEmail: null }] });
+        await expect(step.getByRole('region', { name: 'Reviewed unsent PBC pack', exact: true })).toContainText(review.reviewDigest);
+        reviewedDigest = review.reviewDigest;
+      }
+      const consent = step.getByRole('checkbox', { name: usePack ? 'I reviewed this exact unsent PBC pack.' : 'I reviewed this exact unsent PBC draft.', exact: true });
       if (!await consent.isVisible()) await step.locator('summary').first().click();
       const save = step.getByRole('button', { name: 'Save linked unsent draft', exact: true });
       await expect(save).toBeDisabled();
@@ -147,7 +170,7 @@ test('Explicitly defer one typed PBC task without an unsent draft or dispatch', 
       await page.route(api + '/pbc-drafts', async route => {
         try {
           expect(route.request().postDataJSON()).toEqual({ templateRevisionId: revision,
-            expectedPreviewDigest: draftReview.view.previewDigest, pbcOwners });
+            expectedPreviewDigest: reviewedDigest, pbcOwners, ...(usePack ? { pack } : {}) });
           const response = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
           expect(response.ok()).toBe(true);
           const saved = (await response.json()).value;
@@ -169,7 +192,7 @@ test('Explicitly defer one typed PBC task without an unsent draft or dispatch', 
       await expect(step.getByText(/Linked unsent draft/)).toContainText(draftId);
       await expect(panel.getByText(/Queue the selected requests for client delivery/)).toHaveCount(0);
       expect(writes.filter(url => url === api + '/pbc-drafts')).toHaveLength(1);
-      expect(writes.filter(url => url.includes('/pbc') && !url.endsWith('/pbc-drafts'))).toEqual([]);
+      expect(writes.filter(url => url.includes('/pbc') && !url.endsWith('/pbc-drafts'))).toEqual(usePack ? [api + '/pbc-pack/preview'] : []);
       const after = await checker.request.get(taskApi + '/dependencies');
       expect(after.status()).toBe(200);
       const afterCompletion = await checker.request.post(taskApi + '/complete', {

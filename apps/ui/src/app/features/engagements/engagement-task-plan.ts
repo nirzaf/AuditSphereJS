@@ -340,8 +340,18 @@ function isPendingPlan(value: unknown): value is PendingPlan {
                             <option value="">Choose independent reviewer</option>@for (owner of preview.pbcReviewers; track owner.userId) { <option [value]="owner.userId">{{ owner.displayName }}</option> }
                           </select></label>
                           @if (nativeReviewedDigest()) {
+                            <button matButton type="button" (click)="previewNativePack()" [disabled]="nativeChoicesLocked()">Review unsent one-item pack</button>
+                            @if (currentNativePack(); as pack) {
+                              <section aria-label="Reviewed unsent PBC pack">
+                                <h6>Reviewed unsent PBC pack</h6>
+                                <p>{{ pack.view.items[0].title }} · {{ pack.view.items[0].definition.objective }} · due {{ pack.view.items[0].dueDate }}</p>
+                                <p>Period {{ pack.view.items[0].periodStart }} to {{ pack.view.items[0].periodEnd }} · {{ pack.view.items[0].definition.requestedFormat }}</p>
+                                <p>Review digest <code>{{ pack.view.reviewDigest }}</code>. No delivery will be queued.</p>
+                              </section>
+                              <button matButton type="button" (click)="discardNativePack()" [disabled]="nativeChoicesLocked()">Clear pack review</button>
+                            }
                             <label><input type="checkbox" [checked]="nativeDraftAssent()" [disabled]="nativeChoicesLocked()"
-                              (change)="nativeDraftAssent.set($any($event.target).checked)" /> I reviewed this exact unsent PBC draft.</label>
+                              (change)="nativeDraftAssent.set($any($event.target).checked)" /> {{ currentNativePack() ? 'I reviewed this exact unsent PBC pack.' : 'I reviewed this exact unsent PBC draft.' }}</label>
                             <button matButton="filled" type="button" (click)="saveNativeDraft()" [disabled]="!nativeDraftAssent() || nativeChoicesLocked()">Save linked unsent draft</button>
                           }
                         }
@@ -567,6 +577,12 @@ export class EngagementTaskPlan {
   readonly deferPbcDrafts = signal(false);
   readonly nativeOwners = signal<Partial<PbcOwners>>({});
   readonly nativeDraftAssent = signal(false);
+  private readonly reviewedNativePack = signal<{ view: ReturnType<typeof packReview>; basis: string; stepKey: string;
+    context: PlanContext } | null>(null);
+  readonly currentNativePack = computed(() => {
+    const retained = this.reviewedNativePack();
+    return retained && this.nativeReviewedDigest() === retained.basis && this.isCurrent(retained.context) ? retained : null;
+  });
   private readonly nativeUnknown = signal(new Map<string, { stepKey: string; templateStepId: string; taskId: string; owners: PbcOwners }>());
   readonly nativeChoicesLocked = computed(() => this.busy() || this.accessBlocked() || !!this.pending() ||
     this.corruptPending() || this.priorRecovery() || this.nativeUnknown().has(this.nativeContextKey()));
@@ -671,7 +687,7 @@ export class EngagementTaskPlan {
         this.deferPbcDrafts.set(false);
         this.nativeStepKey = '';
         this.nativeOwners.set({});
-        this.nativeDraftAssent.set(false);
+        this.discardNativePack();
         this.evidenceSelections.set([]);
         this.pbcOwnerSelections.set({});
         this.pbcExplicitSelections.set({});
@@ -713,7 +729,7 @@ export class EngagementTaskPlan {
     this.selectedRevisionId.set(revisionId);
     this.nativeStepKey = '';
     this.nativeOwners.set({});
-    this.nativeDraftAssent.set(false);
+    this.discardNativePack();
     this.plan.set(null);
     this.receipt.set(null);
     this.ownerSelections.set({});
@@ -900,7 +916,7 @@ export class EngagementTaskPlan {
         preview.steps[0]?.pbc?.state === 'LINKED' || !firm || firm !== this.session.current()?.userId ||
         (value && !options?.some(option => option.userId === value))) return;
     this.nativeOwners.update(current => ({ ...current, firmOwnerUserId: firm, [role]: value }));
-    this.nativeDraftAssent.set(false);
+    this.discardNativePack();
     this.message.set('Preview the exact draft owner and reviewer again before saving.');
   }
 
@@ -928,7 +944,7 @@ export class EngagementTaskPlan {
     const context = this.captureContext();
     if (!context) return;
     const wasNative = this.plan()?.nativeDraftOnly === true || !!this.nativeStepKey || this.nativeUnknown().has(this.nativeContextKey());
-    this.nativeDraftAssent.set(false);
+    this.discardNativePack();
     this.previewContext = null;
     this.confirmedReviewers.set({});
     this.plan.set(null);
@@ -1187,21 +1203,69 @@ export class EngagementTaskPlan {
     if (current && this.packAssent() && !this.packLocked()) await this.createPbcDrafts(current);
   }
 
+  discardNativePack(): void {
+    this.reviewedNativePack.set(null);
+    this.nativeDraftAssent.set(false);
+  }
+
+  async previewNativePack(): Promise<void> {
+    const plan = this.plan(), basis = this.nativeReviewedDigest(), context = this.captureContext();
+    const step = plan?.steps[0], pbc = step?.pbc;
+    if (!plan || !step || !pbc?.clientOwnerUserId || !pbc.firmOwnerUserId || !pbc.reviewerUserId ||
+        !basis || !context || !this.previewContext || !this.isCurrent(this.previewContext) || this.nativeChoicesLocked()) return;
+    this.discardNativePack();
+    this.failed.set(false);
+    this.message.set('');
+    this.busy.set(true);
+    try {
+      const response = await this.api.command<unknown>(this.planUrl('pbc-pack/preview'), {
+        templateRevisionId: plan.templateRevisionId, pbcOwners: [{ stepKey: step.stepKey,
+          clientOwnerUserId: pbc.clientOwnerUserId, firmOwnerUserId: pbc.firmOwnerUserId, reviewerUserId: pbc.reviewerUserId }],
+        pack: { items: [{ stepKey: step.stepKey }], queueForDelivery: false },
+      });
+      if (!this.isCurrent(context) || this.nativeReviewedDigest() !== basis) return;
+      if (!response.ok) {
+        if (response.status === 401 || response.status === 403) { this.denyAccess(); return; }
+        this.failed.set(true); this.message.set('The unsent pack review was not confirmed. Preview again to review the exact contents.');
+        return;
+      }
+      const view = decode(packReview, response.value), item = view.items[0];
+      if (view.engagementId !== plan.engagementId || view.templateRevisionId !== plan.templateRevisionId ||
+          view.templateVersion !== plan.templateVersion || view.queueForDelivery !== false || view.items.length !== 1 ||
+          !/^[0-9a-f]{64}$/.test(view.reviewDigest) ||
+          item.stepKey !== step.stepKey || item.templateStepId !== step.templateStepId || item.title !== step.title ||
+          item.periodStart !== pbc.periodStart || item.periodEnd !== pbc.periodEnd || item.dueDate !== pbc.dueDate ||
+          item.clientOwnerUserId !== pbc.clientOwnerUserId || item.firmOwnerUserId !== pbc.firmOwnerUserId ||
+          item.reviewerUserId !== pbc.reviewerUserId || item.recipientEmail !== null ||
+          JSON.stringify(item.definition) !== JSON.stringify(pbc.definition)) throw new Error('Unexpected unsent PBC pack review.');
+      this.reviewedNativePack.set({ view, basis, stepKey: step.stepKey, context });
+    } catch {
+      if (this.isCurrent(context)) {
+        this.failed.set(true); this.message.set('The unsent pack review did not match the retained task. Preview again.');
+      }
+    } finally {
+      if (this.isCurrent(context)) this.busy.set(false);
+    }
+  }
+
   async saveNativeDraft(): Promise<void> {
     const preview = this.plan(), step = preview?.steps[0], pbc = step?.pbc;
-    const context = this.captureContext(), expectedPreviewDigest = this.nativeReviewedDigest(), key = this.nativeContextKey();
+    const context = this.captureContext(), basis = this.nativeReviewedDigest(), key = this.nativeContextKey();
+    const pack = this.currentNativePack(), expectedPreviewDigest = pack?.view.reviewDigest ?? basis;
     if (!preview || !step?.existingTaskId || !pbc?.clientOwnerUserId || !pbc.firmOwnerUserId || !pbc.reviewerUserId || !context ||
-        !this.previewContext || !this.isCurrent(this.previewContext) || !expectedPreviewDigest || !this.nativeDraftAssent() ||
+        !this.previewContext || !this.isCurrent(this.previewContext) || !basis || !this.nativeDraftAssent() ||
+        (this.reviewedNativePack() !== null && !pack) ||
         this.nativeChoicesLocked()) return;
     const owners = { clientOwnerUserId: pbc.clientOwnerUserId, firmOwnerUserId: pbc.firmOwnerUserId, reviewerUserId: pbc.reviewerUserId };
     const marker = { stepKey: step.stepKey, templateStepId: step.templateStepId, taskId: step.existingTaskId, owners };
     this.nativeUnknown.update(map => new Map(map).set(key, marker));
     this.busy.set(true);
-    this.nativeDraftAssent.set(false);
+    this.discardNativePack();
     let confirmed = false;
     try {
       const result = await this.api.command<unknown>(this.planUrl('pbc-drafts'),
-        { templateRevisionId: preview.templateRevisionId, expectedPreviewDigest, pbcOwners: [{ stepKey: step.stepKey, ...owners }] });
+        { templateRevisionId: preview.templateRevisionId, expectedPreviewDigest, pbcOwners: [{ stepKey: step.stepKey, ...owners }],
+          ...(pack ? { pack: { items: [{ stepKey: pack.stepKey }], queueForDelivery: false } } : {}) });
       if (!this.isCurrent(context)) return;
       if (!result.ok && (result.status === 401 || result.status === 403)) { this.denyAccess(); return; }
       if (result.ok) {

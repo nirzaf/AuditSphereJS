@@ -96,7 +96,7 @@ describe('Engagement task plan preview and receipt recovery', () => {
     http.expectNone(endpoint + '/execute');
   });
 
-  it('saves at most once, then confirms an ambiguous native draft only through the exact retained plan preview', async () => {
+  it.each([false, true])('saves a native draft once and recovers the exact retained plan (reviewed pack: %s)', async usePack => {
     const fixture = open(), component = fixture.componentInstance, http = TestBed.inject(HttpTestingController);
     const portal = templateId, reviewer = alternateEvidenceId;
     const taskId = '66666666-6666-4666-8666-666666666666';
@@ -124,12 +124,35 @@ describe('Engagement task plan preview and receipt recovery', () => {
     previewRequest.flush({ value: { ...retained, canCreatePbcDrafts: true, steps: [{ ...retained.steps[0], pbc: reviewedPbc }] } });
     await reading;
     expect(component.nativeReviewedDigest()).toBe(digest);
+    const reviewDigest = 'b'.repeat(64);
+    const pack = { items: [{ stepKey: 'planning' }], queueForDelivery: false };
+    if (usePack) {
+      const review = { engagementId, templateRevisionId: revisionId, templateVersion: 1, reviewDigest, queueForDelivery: false,
+        items: [{ ...pbcOwners[0], templateStepId: revisionId, title: 'Planning', definition: pbc.definition, periodStart: pbc.periodStart,
+          periodEnd: pbc.periodEnd, dueDate: pbc.dueDate, recipientEmail: null }] };
+      for (const wrong of [{ ...review.items[0], periodStart: '2025-01-01' }, { ...review.items[0], recipientEmail: 'unsafe@example.test' }]) {
+        const rejected = component.previewNativePack();
+        http.expectOne(endpoint + '/pbc-pack/preview').flush({ value: { ...review, items: [wrong] } });
+        await rejected;
+        expect(component.currentNativePack()).toBeNull();
+        expect(component.nativeDraftAssent()).toBe(false);
+      }
+      component.nativeDraftAssent.set(true);
+      const reviewing = component.previewNativePack();
+      const reviewRequest = http.expectOne(endpoint + '/pbc-pack/preview');
+      expect(reviewRequest.request.body).toEqual({ templateRevisionId: revisionId, pbcOwners, pack });
+      reviewRequest.flush({ value: review });
+      await reviewing;
+      expect(component.currentNativePack()?.view.reviewDigest).toBe(reviewDigest);
+      expect(component.nativeDraftAssent()).toBe(false);
+    }
     await component.saveNativeDraft();
     http.expectNone(endpoint + '/pbc-drafts');
     component.nativeDraftAssent.set(true);
     const saving = component.saveNativeDraft();
     const command = http.expectOne({ method: 'POST', url: endpoint + '/pbc-drafts' });
-    expect(command.request.body).toEqual({ templateRevisionId: revisionId, expectedPreviewDigest: digest, pbcOwners });
+    expect(command.request.body).toEqual({ templateRevisionId: revisionId, expectedPreviewDigest: usePack ? reviewDigest : digest, pbcOwners,
+      ...(usePack ? { pack } : {}) });
     command.error(new ProgressEvent('error'));
     await saving;
     expect(component.message()).toContain('do not resend');
