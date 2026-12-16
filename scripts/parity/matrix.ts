@@ -24,6 +24,7 @@ const sourceRoutes = inventoryRows(read('docs/parity/source/routes.tsv'),
   ['path', 'title', 'feature', 'component', 'guard'], summary.angularRoutes);
 validateAreas(operations, summary.operationsByArea);
 // Point reviewers to the focused tests. Execution results belong to the dated handoff.
+const portalBranding = (path: string) => ['/api/ui/portal/branding', '/api/ui/portal/branding/{profileId}/logo'].includes(path);
 const portalFinance = (path: string) => path === '/api/commercial/documents/{documentId}/download' ||
   path === '/api/ui/portal/finance' || path === '/api/ui/portal/finance/agreements/{agreementId}/receipts';
 const clientChart = (path: string) => /^\/api\/ui\/accounting\/clients\/\{id\}\/(charts(?:\/|$)|dimensions$)/.test(path);
@@ -102,6 +103,7 @@ function suite(path: string, method?: string) {
 }
 // A dated scenario is narrower than a full endpoint contract. Avoid turning presence into a pass.
 function evidence(path: string, method: string) {
+  if (portalBranding(path)) return 'Scoped branding and PNG reads - docs/evidence/C24/portal-branding-2026-12-16.md';
   if (['/api/ui/administration/access/preview', '/api/ui/administration/access/assign',
     '/api/ui/administration/access', '/api/ui/administration/access/revoke', '/api/ui/administration/overview',
     '/api/ui/administration/runtime', '/api/ui/administration/role-catalogue', '/api/ui/operations', '/api/ui/operations/discovery'].includes(path))
@@ -145,7 +147,10 @@ let candidates = 0;
 for (const [method, path, area] of operations) {
   const handler = handlers.get(method + ' ' + normalize(path));
   if (handler) candidates++;
-  matrix.push(['HTTP', area, method, path, handler ?? '', handler ? (suite(path, method) ? `Review apps/api/tests/${suite(path, method)}-ui.integration.ts` : 'Review behavior') : 'No literal handler found', evidence(path, method)].join('\t'));
+  const test = suite(path, method);
+  const verification = !handler ? 'No literal handler found' : portalBranding(path) ? 'Review apps/api/tests/portal-auth.integration.ts'
+    : test ? `Review apps/api/tests/${test}-ui.integration.ts` : 'Review behavior';
+  matrix.push(['HTTP', area, method, path, handler ?? '', verification, evidence(path, method)].join('\t'));
 }
 const routes = new Set([...read('apps/ui/src/app/app.routes.ts').matchAll(/\bpath:\s*'([^']*)'/g)].map(m => m[1]));
 for (const [path, title] of sourceRoutes) {

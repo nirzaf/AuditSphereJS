@@ -709,8 +709,8 @@ HTTP	api/ui/portal	POST	/api/ui/portal/accounting/packages/{id}/compositions/{co
 HTTP	api/ui/portal	POST	/api/ui/portal/accounting/packages/{id}/decision	modules/reporting/portal-package-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
 HTTP	api/ui/portal	GET	/api/ui/portal/accounting/packages/{id}/decision-receipts/{requestId}	modules/reporting/portal-package-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
 HTTP	api/ui/portal	GET	/api/ui/portal/activity		No literal handler found	Unverified
-HTTP	api/ui/portal	GET	/api/ui/portal/branding		No literal handler found	Unverified
-HTTP	api/ui/portal	GET	/api/ui/portal/branding/{profileId}/logo		No literal handler found	Unverified
+HTTP	api/ui/portal	GET	/api/ui/portal/branding	modules/commercial/portal-branding-controller.ts	Review apps/api/tests/portal-auth.integration.ts	Scoped branding and PNG reads - docs/evidence/C24/portal-branding-2026-12-16.md
+HTTP	api/ui/portal	GET	/api/ui/portal/branding/{profileId}/logo	modules/commercial/portal-branding-controller.ts	Review apps/api/tests/portal-auth.integration.ts	Scoped branding and PNG reads - docs/evidence/C24/portal-branding-2026-12-16.md
 HTTP	api/ui/portal	POST	/api/ui/portal/bundles/{id}/acknowledge		No literal handler found	Unverified
 HTTP	api/ui/portal	GET	/api/ui/portal/documents		No literal handler found	Unverified
 HTTP	api/ui/portal	POST	/api/ui/portal/documents/{id}/acknowledge		No literal handler found	Unverified

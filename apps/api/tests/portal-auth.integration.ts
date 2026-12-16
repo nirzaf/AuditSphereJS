@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -8,6 +8,7 @@ import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { png } from './question-file-fixture.js';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
@@ -21,7 +22,7 @@ test('client portal invitation, first reset, session isolation and payment gate 
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
     const {
-      db, InternalIdentityController, InternalIdentityGuard, PortalAuthController, authorizeRealtimeJoin, resolvePortalSession,
+      db, InternalIdentityController, InternalIdentityGuard, PortalAuthController, PortalBrandingController, authorizeRealtimeJoin, resolvePortalSession,
       assertPortalUploadAllowed, completePortalPasswordReset, issuePortalInvitation, issuePortalPasswordReset,
     } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
@@ -47,9 +48,9 @@ test('client portal invitation, first reset, session isolation and payment gate 
     assert.notEqual(invitationRow.tokenHash, invite.token, 'only the token digest is stored');
 
     class PortalBoundaryModule {}
-    Module({ controllers: [PortalAuthController, InternalIdentityController], providers: [InternalIdentityGuard] })(PortalBoundaryModule);
+    Module({ controllers: [PortalAuthController, PortalBrandingController, InternalIdentityController], providers: [InternalIdentityGuard] })(PortalBoundaryModule);
     app = await NestFactory.create(PortalBoundaryModule, new FastifyAdapter(), { logger: false });
-    app.setGlobalPrefix('api/v1');
+    app.setGlobalPrefix('api/v1', { exclude: ['api/ui/{*splat}'] });
     await app.listen(0, '127.0.0.1');
     const address = app.getHttpServer().address();
     assert.ok(address && typeof address === 'object');
@@ -109,6 +110,65 @@ test('client portal invitation, first reset, session isolation and payment gate 
     assert.ok(newSessionCookie?.includes('HttpOnly'));
     const newSession = `auditsphere_portal_session=${newSessionCookie?.split(';', 1)[0].split('=', 2)[1]}`;
     assert.equal((await fetch(`${origin}/api/v1/portal/auth/me`, { headers: { cookie: session } })).status, 401, 'first-password changes rotate and revoke the old session');
+    const brandingUrl = origin + '/api/ui/portal/branding';
+    const branding = (suffix = '', cookie = newSession) => fetch(brandingUrl + suffix, { headers: { cookie } });
+    assert.equal((await branding('', '')).status, 401);
+    assert.equal((await branding('', session)).status, 401);
+    const fallback = await branding();
+    assert.equal(fallback.status, 200);
+    assert.equal(fallback.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await fallback.json(), { profileId: null, version: '0', legalName: 'AuditSphere', accentColorHex: '#2B6CB0',
+      hasLogo: false, logoSha256Hex: null });
+    assert.equal(await db.firmCommercialProfile.count(), 0);
+
+    const author = await db.user.create({ data: { id: randomUUID(), email: 'branding-author@example.test', role: 'PREPARER' } });
+    const hash = createHash('sha256').update(png).digest('hex');
+    const profile = (profileFirm: string, version: bigint, logo: Uint8Array | null, digest: string | null) =>
+      db.firmCommercialProfile.create({ data: {
+        id: randomUUID(), firmId: profileFirm, version, legalName: 'Synthetic branding firm', address: 'Private fixture street',
+        contactEmail: 'private-fixture@example.test', contactPhone: 'Private fixture phone', accentColorHex: '#145FA3', closingText: '',
+        firmHistoryAndRegistrations: '', industryCredentials: '', auditMethodology: '', createdByUserId: author.id, createdAt: new Date(),
+        logoPngBytes: logo ? Uint8Array.from(logo) : null, logoSha256Hex: digest,
+      } });
+    const firstProfile = await profile(firmId, 1n, png, hash);
+    const metadata = await branding();
+    assert.equal(metadata.status, 200);
+    assert.deepEqual(await metadata.json(), { profileId: firstProfile.id, version: '1', legalName: 'Synthetic branding firm',
+      accentColorHex: '#145FA3', hasLogo: true, logoSha256Hex: hash });
+    const imagePath = (id: string) => `/${id}/logo`;
+    const image = await branding(imagePath(firstProfile.id));
+    assert.equal(image.status, 200);
+    assert.equal(image.headers.get('content-type'), 'image/png');
+    assert.equal(image.headers.get('cache-control'), 'no-store');
+    assert.equal(image.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(image.headers.get('x-logo-sha256'), hash);
+    assert.deepEqual(Buffer.from(await image.arrayBuffer()), png);
+    assert.equal((await branding(imagePath('00000000-0000-0000-0000-000000000000'))).status, 403);
+
+    const foreignFirm = await db.firm.create({ data: { id: randomUUID(), name: 'Separate branding firm' } });
+    const foreignProfile = await profile(foreignFirm.id, 1n, png, hash);
+    const foreignLogo = await branding(imagePath(foreignProfile.id)), unknownLogo = await branding(imagePath(randomUUID()));
+    assert.equal(foreignLogo.status, 409);
+    assert.equal(unknownLogo.status, 409);
+    assert.deepEqual(await foreignLogo.json(), await unknownLogo.json());
+    const foreignClient = await db.client.create({ data: { id: randomUUID(), firmId: foreignFirm.id, name: 'Separate branding client' } });
+    const foreignEngagement = await db.engagement.create({ data: { id: randomUUID(), firmId: foreignFirm.id, clientId: foreignClient.id, name: 'Separate period' } });
+    const foreignMembership = await db.portalMembership.create({ data: {
+      firmId: foreignFirm.id, clientId: foreignClient.id, portalUserId, engagementId: foreignEngagement.id,
+    } });
+    assert.equal((await branding()).status, 403, 'an ambiguous firm must not fall back to either profile');
+    await db.portalMembership.update({ where: { id: foreignMembership.id }, data: { revokedAt: new Date() } });
+    const removed = await profile(firmId, 2n, null, null);
+    assert.equal((await branding(imagePath(firstProfile.id))).status, 409, 'previous logo is not publicly retained');
+    const removedMetadata = await branding();
+    assert.equal(removedMetadata.status, 200);
+    assert.deepEqual(await removedMetadata.json(), { profileId: removed.id, version: '2', legalName: 'Synthetic branding firm',
+      accentColorHex: '#145FA3', hasLogo: false, logoSha256Hex: null });
+    const corrupt = await profile(firmId, 3n, png, '0'.repeat(64));
+    const badLogo = await branding(imagePath(corrupt.id));
+    assert.equal(badLogo.status, 400);
+    assert.equal((await badLogo.json()).code, 'gate.blocked');
+    assert.equal(await db.firmCommercialProfile.count(), 4);
     const staffRouteWithPortalCookie = await fetch(`${origin}/api/v1/me`, { headers: { cookie: newSession } });
     assert.equal(staffRouteWithPortalCookie.status, 401, 'portal cookies cannot authenticate internal identity routes');
     await assert.doesNotReject(assertPortalUploadAllowed(portalUserId, engagementId), 'uploads unlock only after the paid advance and first reset');
@@ -161,6 +221,7 @@ test('client portal invitation, first reset, session isolation and payment gate 
       origin, cookie: loginSession.split(';')[0] + '; ' + loginCsrf.split(';')[0], 'x-csrf-token': loginCsrf.split(';')[0]!.split('=')[1]!,
     } });
     assert.equal(logout.status, 201);
+    assert.equal((await branding('', loginSession.split(';')[0])).status, 401, 'logout must revoke branding reads');
     for (const path of ['/api/v1/portal', '/api/ui/portal', '/api/commercial/documents']) {
       assert.ok(logout.headers.getSetCookie().some(v => v.startsWith('auditsphere_portal_session=;') &&
         v.includes('Path=' + path + ';') && v.includes('Max-Age=0')));
