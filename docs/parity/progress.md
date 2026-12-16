@@ -618,3 +618,9 @@ Statutory milestones (read, preview and save), the portfolio deadline calendar a
 ### 2026-12-16 — C10 comparative figures in the client portal
 
 [CP-26](../evidence/C10/handoff.md) permits current totals after both cash approvals. Internal source identities stay private. The prior review can block access again. The tested fixture uses one engagement, with sibling engagement access and sealed comparative report approval still open.
+
+### 2026-12-16 — C25 technical library
+
+- Served the technical library under `/api/ui/library`: catalogue, search with snippets, entry and version history, create, draft and second-approver publish (`practice/technical-library.ts`, migration `202612160096_technical_library`). Recorded as D-P52.
+- Partner-and-manager entries stay hidden from other staff; entries and versions are retained and guarded in the database.
+- Checked by `technical-library-ui.integration` (CI shard 6) and the `technical-library` unit tests.

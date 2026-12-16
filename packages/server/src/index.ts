@@ -148,6 +148,8 @@ export { StatutoryMilestonesUiController } from './modules/practice/statutory-mi
 export { BudgetUiController } from './modules/practice/budget-ui-controller.js';
 export { approveEngagementBudget, saveEngagementBudget } from './modules/practice/engagement-budgets.js';
 export { budgetActuals, engagementPlanning } from './modules/practice/engagement-planning.js';
+export { TechnicalLibraryUiController } from './modules/practice/technical-library-ui-controller.js';
+export { createLibraryEntry, draftLibraryVersion, indexOfIgnoreCase, libraryCatalogue, librarySnippet, openLibraryEntry, publishLibraryVersion, searchLibrary, upperInvariant } from './modules/practice/technical-library.js';
 export { canPrepareBudget, executeBudgetApproval, executeBudgetPreparation, previewBudgetApproval, previewBudgetPreparation } from './modules/practice/budget-workspaces.js';
 export {
   calendarNotes, deadlineCalendar, defaultMilestones, engagementDeadlineReminders, engagementMilestones, milestoneChronologyError,

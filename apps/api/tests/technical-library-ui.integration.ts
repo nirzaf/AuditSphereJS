@@ -1,0 +1,218 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { Module } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
+
+const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
+
+test('the technical library keeps versioned entries per audience, published by a second approver and retained', { timeout: process.platform === 'win32' ? 420_000 : 240_000 }, async () => {
+  const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_library').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
+  let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
+  let disconnect: (() => Promise<void>) | undefined;
+  try {
+    const uri = container.getConnectionUri();
+    const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-library-token', AUTH_PROVIDER: 'development' };
+    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
+    Object.assign(process.env, env);
+    const server = await import('@auditsphere/server');
+    const {
+      db, fixtureUser, TechnicalLibraryUiController, StaffSessionController, StaffSignInController, StaffSessionGuard,
+      createLibraryEntry, draftLibraryVersion, publishLibraryVersion, libraryCatalogue, openLibraryEntry, searchLibrary,
+    } = server;
+    disconnect = () => db.$disconnect();
+
+    // Mia (signed in) is a REVIEWER, the source Manager: she curates and reads both audiences. Cal and Pia are APPROVERs,
+    // the source Partners who publish. Sam is a PREPARER who reads staff guidance; Ada is the ADMIN, who reads both
+    // audiences but curates nothing (D-P10); Bea in billing and Rex, whose only grant is revoked, read nothing (D-P52).
+    const firmId = randomUUID(), clientId = randomUUID(), otherFirm = randomUUID();
+    const cal = randomUUID(), pia = randomUUID(), sam = randomUUID(), ada = randomUUID(), bea = randomUUID(), rex = randomUUID();
+    await db.firm.create({ data: { id: firmId, name: 'Library firm' } });
+    await db.firm.create({ data: { id: otherFirm, name: 'Other firm' } });
+    await db.client.create({ data: { id: clientId, firmId, name: 'Client one' } as never });
+    await db.user.create({ data: { id: fixtureUser, email: 'mia@example.test', displayName: 'Mia Manager', role: 'REVIEWER' } });
+    await db.user.create({ data: { id: cal, email: 'cal@example.test', displayName: 'Cal Partner', role: 'APPROVER' } });
+    await db.user.create({ data: { id: pia, email: 'pia@example.test', displayName: 'Pia Partner', role: 'APPROVER' } });
+    await db.user.create({ data: { id: sam, email: 'sam@example.test', displayName: 'Sam Staff', role: 'PREPARER' } });
+    await db.user.create({ data: { id: ada, email: 'ada@example.test', displayName: 'Ada Admin', role: 'ADMIN' } });
+    await db.user.create({ data: { id: bea, email: 'bea@example.test', displayName: 'Bea Billing', role: 'BILLING' } });
+    await db.user.create({ data: { id: rex, email: 'rex@example.test', displayName: 'Rex Revoked', role: 'APPROVER' } });
+    const grant = (userId: string, scope: Record<string, unknown> = {}, firm = firmId) =>
+      db.roleGrant.create({ data: { userId, capability: 'ENGAGEMENT_READ', firmId: firm, grantedBy: fixtureUser, reason: 'staffing', ...scope } as never });
+    for (const user of [fixtureUser, cal, pia, ada, bea]) await grant(user);
+    await grant(sam, { clientId });
+    await grant(rex, { revokedAt: new Date(), revokedBy: fixtureUser });
+    await grant(pia, {}, otherFirm);
+    const actor = (userId: string, firm = firmId) => ({ userId, firmId: firm });
+    const refused = (code: string, message?: string) => (error: unknown) => {
+      assert.equal((error as { code?: string }).code, code, (error as Error).message);
+      if (message) assert.equal((error as Error).message, message);
+      return true;
+    };
+
+    app = await NestFactory.create<NestFastifyApplication>((() => {
+      class LibraryModule {}
+      Module({ controllers: [StaffSessionController, StaffSignInController, TechnicalLibraryUiController], providers: [StaffSessionGuard] })(LibraryModule);
+      return LibraryModule;
+    })(), createFastifyAdapter(), { logger: false });
+    await configureHttpSecurity(app as NestFastifyApplication, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
+    app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'api/commercial/{*splat}', 'auth/{*splat}'] });
+    await app.listen(0, '127.0.0.1');
+    const address = app.getHttpServer().address();
+    assert.ok(address && typeof address === 'object');
+    const origin = `http://127.0.0.1:${address.port}`;
+    const signIn = await fetch(`${origin}/auth/sign-in`, { redirect: 'manual' });
+    const jar = new Map(signIn.headers.getSetCookie().map(line => line.split(';')[0].split('=') as [string, string]));
+    const cookie = `auditsphere_session=${jar.get('auditsphere_session')}; XSRF-TOKEN=${jar.get('XSRF-TOKEN')}`;
+    const xsrf = { 'x-xsrf-token': jar.get('XSRF-TOKEN')! };
+    const get = (path: string) => fetch(`${origin}/api/ui/library${path}`, { headers: { cookie } });
+    const post = (path: string, body: unknown, withXsrf = true) => fetch(`${origin}/api/ui/library${path}`, {
+      method: 'POST', body: JSON.stringify(body), headers: { cookie, 'content-type': 'application/json', ...(withXsrf ? xsrf : {}) },
+    });
+    const failure = async (response: Response, status: number, code: string, message?: string) => {
+      assert.equal(response.status, status, await response.clone().text());
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      const body = await response.json();
+      assert.equal(body.code, code);
+      if (message) assert.equal(body.message, message);
+      return body;
+    };
+    const ok = async (response: Response) => {
+      assert.equal(response.status, 200, await response.clone().text());
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      return response.json();
+    };
+    const value = async (response: Response) => (await ok(response)).value;
+    const today = new Date().toISOString().slice(0, 10);
+    const sha = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
+    const entry = (overrides: Record<string, unknown> = {}) => ({
+      code: ' isa-315 ', title: ' Identifying risks ', category: ' isa ', audience: 'all_staff', body: '  Understand the entity and its environment.  ',
+      sourceReference: ' ISA 315 (Revised 2019) ', ...overrides,
+    });
+
+    // Creation: the input is checked first, then the curator; the code is trimmed, upper-cased and unique in the firm.
+    await failure(await post('', entry(), false), 403, 'csrf.invalid');
+    for (const bad of [{ code: '  ' }, { code: 'x'.repeat(41) }, { title: null }, { category: 'GAAP' }, { audience: 'EVERYONE' }, { code: 7 }])
+      await failure(await post('', entry(bad)), 400, 'library.invalid', 'A code, title, category (IFRS, ISA or firm guidance) and audience are required.');
+    for (const bad of [{ body: ' ' }, { body: 'x'.repeat(200_001) }, { sourceReference: '' }, { sourceReference: null }])
+      await failure(await post('', entry(bad)), 400, 'library.invalid', 'The content and its authoritative source reference are required.');
+    assert.equal(await db.technicalLibraryDocument.count(), 0);
+    await assert.rejects(createLibraryEntry(actor(ada), entry()), refused('scope.denied', 'Access denied.'));
+    await assert.rejects(createLibraryEntry(actor(sam), entry()), refused('scope.denied'));
+    const isa = await value(await post('', entry()));
+    await failure(await post('', entry({ code: 'ISA-315', title: 'Again' })), 409, 'library.duplicate-code',
+      'That library code already exists. Choose another code or open the entry to prepare a new version.');
+    assert.ok(await createLibraryEntry(actor(pia, otherFirm), entry()));
+    const leases = await value(await post('', entry({ code: 'ifrs-16', title: 'Leases', category: 'IFRS', audience: 'PARTNERS_MANAGERS', body: 'Lease LIABILITY measurement for lessees.', sourceReference: 'IFRS 16' })));
+    const first = await db.technicalLibraryVersion.findFirstOrThrow({ where: { documentId: isa } });
+    assert.deepEqual({ ...first, effectiveFrom: first.effectiveFrom.toISOString().slice(0, 10) }, {
+      id: first.id, firmId, documentId: isa, version: 1, body: 'Understand the entity and its environment.', sourceReference: 'ISA 315 (Revised 2019)',
+      effectiveFrom: today, status: 'DRAFT', contentSha256: sha('Understand the entity and its environment.'), preparedByUserId: fixtureUser,
+      preparedAt: first.preparedAt, approvedByUserId: null, publishedAt: null,
+    });
+
+    // Reading before publication: curators see drafts; staff see neither the draft nor the senior audience.
+    assert.deepEqual(await ok(await get('')), [
+      { id: leases, code: 'IFRS-16', title: 'Leases', category: 'IFRS', audience: 'PARTNERS_MANAGERS', publishedVersion: null, hasDraft: true },
+      { id: isa, code: 'ISA-315', title: 'Identifying risks', category: 'ISA', audience: 'ALL_STAFF', publishedVersion: null, hasDraft: true },
+    ]);
+    assert.deepEqual((await libraryCatalogue(actor(sam))).map(item => item.code), ['ISA-315']);
+    assert.deepEqual((await libraryCatalogue(actor(ada))).map(item => item.code), ['IFRS-16', 'ISA-315']);
+    for (const outsider of [bea, rex]) assert.deepEqual(await libraryCatalogue(actor(outsider)), []);
+    await assert.rejects(openLibraryEntry(actor(sam), isa, null), refused('gate.blocked', 'No readable version exists yet.'));
+    await assert.rejects(openLibraryEntry(actor(sam), leases, null), refused('scope.denied', 'Access denied.'));
+    await assert.rejects(openLibraryEntry(actor(bea), isa, null), refused('scope.denied'));
+    const draftView = await ok(await get(`/${isa}`));
+    assert.equal(draftView.version.status, 'DRAFT');
+    assert.equal(draftView.version.body, 'Understand the entity and its environment.');
+    assert.equal(draftView.history[0].body, null);
+
+    // Publication: an APPROVER other than the preparer; the source answers an already published version as done.
+    await failure(await post(`/versions/${first.id}/publish`, {}), 403, 'scope.denied', 'Access denied.');
+    await assert.rejects(publishLibraryVersion(actor(ada), first.id), refused('scope.denied'));
+    await assert.rejects(publishLibraryVersion(actor(pia, otherFirm), first.id), refused('scope.denied', 'Access denied.'));
+    assert.equal(await publishLibraryVersion(actor(cal), first.id), true);
+    assert.equal(await publishLibraryVersion(actor(pia), first.id), true);
+    const published = await db.technicalLibraryVersion.findUniqueOrThrow({ where: { id: first.id } });
+    assert.equal(published.approvedByUserId, cal);
+
+    // A new version: one draft at a time, never published by its preparer; publishing supersedes the previous one.
+    await failure(await post(`/${isa}/versions`, { body: 'v2', sourceReference: 'ISA 315', effectiveFrom: '2027-02-30' }), 400, 'request.invalid', 'Choose an effective date.');
+    await failure(await post(`/${isa}/versions`, { body: '', sourceReference: 'ISA 315', effectiveFrom: '2027-01-01' }), 400, 'library.invalid');
+    await failure(await post(`/${randomUUID()}/versions`, { body: 'v2', sourceReference: 'ISA 315', effectiveFrom: '2027-01-01' }), 403, 'scope.denied', 'Access denied.');
+    await assert.rejects(draftLibraryVersion(actor(sam), isa, { body: 'v2', sourceReference: 'x' }, '2027-01-01'), refused('scope.denied'));
+    const second = await draftLibraryVersion(actor(cal), isa, { body: ' Revised guidance on controls. ', sourceReference: 'ISA 315' }, '2027-01-01');
+    await failure(await post(`/${isa}/versions`, { body: 'v3', sourceReference: 'ISA 315', effectiveFrom: '2027-01-01' }), 400, 'protected-state.denied',
+      'A draft version is already awaiting publication.');
+    await assert.rejects(publishLibraryVersion(actor(cal), second), refused('scope.denied', 'Another Partner or administrator must publish what you prepared.'));
+    await assert.rejects(publishLibraryVersion(actor(pia), randomUUID()), refused('scope.denied', 'Access denied.'));
+    assert.equal(await publishLibraryVersion(actor(pia), second), true);
+    await assert.rejects(publishLibraryVersion(actor(cal), first.id), refused('protected-state.denied', 'Only a draft can be published.'));
+    const third = await value(await post(`/${isa}/versions`, { body: 'Third draft', sourceReference: 'ISA 315', effectiveFrom: '2028-01-01' }));
+
+    // Opening: the published version by default, any visible version on request, drafts in history for curators only.
+    const current = await ok(await get(`/${isa}`));
+    assert.deepEqual(current, {
+      id: isa, code: 'ISA-315', title: 'Identifying risks', category: 'ISA',
+      version: { id: second, version: 2, status: 'PUBLISHED', effectiveFrom: '2027-01-01', sourceReference: 'ISA 315', contentSha256: sha('Revised guidance on controls.'), body: 'Revised guidance on controls.' },
+      history: [
+        { id: third, version: 3, status: 'DRAFT', effectiveFrom: '2028-01-01', sourceReference: 'ISA 315', contentSha256: sha('Third draft'), body: null },
+        { id: second, version: 2, status: 'PUBLISHED', effectiveFrom: '2027-01-01', sourceReference: 'ISA 315', contentSha256: sha('Revised guidance on controls.'), body: null },
+        { id: first.id, version: 1, status: 'SUPERSEDED', effectiveFrom: today, sourceReference: 'ISA 315 (Revised 2019)', contentSha256: sha('Understand the entity and its environment.'), body: null },
+      ],
+    });
+    assert.equal((await ok(await get(`/${isa}?v=1`))).version.body, 'Understand the entity and its environment.');
+    assert.equal((await ok(await get(`/${isa}?v=3`))).version.status, 'DRAFT');
+    await failure(await get(`/${isa}?v=9`), 400, 'gate.blocked', 'No readable version exists yet.');
+    await failure(await get(`/${isa}?v=one`), 400, 'request.invalid');
+    await failure(await get('/not-a-guid'), 404, 'not.found');
+    const staffView = await openLibraryEntry(actor(sam), isa, null);
+    assert.deepEqual(staffView.history.map(version => version.version), [2, 1]);
+    await assert.rejects(openLibraryEntry(actor(sam), isa, 3), refused('gate.blocked'));
+    assert.deepEqual((await ok(await get(''))).find((item: { id: string }) => item.id === isa), {
+      id: isa, code: 'ISA-315', title: 'Identifying risks', category: 'ISA', audience: 'ALL_STAFF', publishedVersion: 2, hasDraft: true,
+    });
+
+    // Search: published versions in the actor's audience, by code, naming the matched version with a snippet.
+    await publishLibraryVersion(actor(cal), (await db.technicalLibraryVersion.findFirstOrThrow({ where: { documentId: leases } })).id);
+    assert.deepEqual(await ok(await get('/search?term=%20liability%20')), [
+      { documentId: leases, code: 'IFRS-16', title: 'Leases', category: 'IFRS', version: 1, effectiveFrom: today, snippet: 'Lease LIABILITY measurement for lessees.' },
+    ]);
+    assert.deepEqual((await ok(await get('/search?term=isa-3'))).map((hit: { code: string; version: number }) => [hit.code, hit.version]), [['ISA-315', 2]]);
+    assert.deepEqual((await ok(await get('/search?term=Third'))), []);
+    assert.deepEqual(await ok(await get('/search?term=l')), []);
+    await failure(await get(`/search?term=${'x'.repeat(101)}`), 400, 'request.invalid', 'Search terms are limited to 100 characters.');
+    await failure(await get('/search'), 400, 'request.invalid');
+    assert.deepEqual(await searchLibrary(actor(sam), 'liability'), []);
+    assert.deepEqual((await searchLibrary(actor(ada), 'liability')).map(hit => hit.code), ['IFRS-16']);
+    assert.deepEqual(await searchLibrary(actor(bea), 'guidance'), []);
+
+    // The database keeps entries unchanged and versions retained, published once and then superseded.
+    const rejects = (work: Promise<unknown>) => assert.rejects(work, (error: unknown) => /retained|only published once|next draft/.test(String((error as Error).message)) || (console.error(error), false));
+    await rejects(db.technicalLibraryDocument.update({ where: { id: isa }, data: { title: 'Renamed' } }));
+    await rejects(db.technicalLibraryDocument.delete({ where: { id: leases } }));
+    await rejects(db.technicalLibraryVersion.delete({ where: { id: third } }));
+    await rejects(db.technicalLibraryVersion.update({ where: { id: second }, data: { body: 'Rewritten' } }));
+    await rejects(db.technicalLibraryVersion.update({ where: { id: first.id }, data: { status: 'PUBLISHED' } }));
+    await rejects(db.technicalLibraryVersion.update({ where: { id: third }, data: { body: 'Edited draft' } }));
+    await rejects(db.technicalLibraryVersion.create({ data: {
+      id: randomUUID(), firmId, documentId: leases, version: 2, body: 'Tampered', sourceReference: 'IFRS 16', effectiveFrom: new Date(), status: 'DRAFT',
+      contentSha256: sha('Other text'), preparedByUserId: fixtureUser, preparedAt: new Date(),
+    } }));
+    await rejects(db.technicalLibraryVersion.create({ data: {
+      id: randomUUID(), firmId, documentId: leases, version: 5, body: 'Skipped', sourceReference: 'IFRS 16', effectiveFrom: new Date(), status: 'DRAFT',
+      contentSha256: sha('Skipped'), preparedByUserId: fixtureUser, preparedAt: new Date(),
+    } }));
+    await assert.rejects(db.technicalLibraryVersion.update({ where: { id: third }, data: { status: 'PUBLISHED', approvedByUserId: fixtureUser, publishedAt: new Date() } }));
+  } finally {
+    await app?.close();
+    await disconnect?.();
+    await container.stop();
+  }
+});

@@ -5840,3 +5840,37 @@ model BudgetApproval {
   @@unique([firmId, actorId, requestId], map: "BudgetApproval_request_key")
   @@unique([firmId, budgetId], map: "BudgetApproval_budget_key")
 }
+
+/// A technical library entry (source TechnicalLibraryDocument): a firm code, title, category and audience, retained unchanged.
+model TechnicalLibraryDocument {
+  id              String   @id @db.Uuid
+  firmId          String   @db.Uuid
+  code            String   @db.VarChar(40)
+  title           String
+  category        String   @db.VarChar(16)
+  audience        String   @db.VarChar(24)
+  createdByUserId String   @db.Uuid
+  createdAt       DateTime @db.Timestamptz(6)
+
+  @@unique([firmId, id], map: "TechnicalLibraryDocument_firmId_id_key")
+  @@unique([firmId, code], map: "TechnicalLibraryDocument_code_key")
+}
+
+/// One retained version of a technical library entry: a draft, then published once, then superseded by the next.
+model TechnicalLibraryVersion {
+  id               String    @id @db.Uuid
+  firmId           String    @db.Uuid
+  documentId       String    @db.Uuid
+  version          Int
+  body             String
+  sourceReference  String
+  effectiveFrom    DateTime  @db.Date
+  status           String    @db.VarChar(16)
+  contentSha256    String    @db.Char(64)
+  preparedByUserId String    @db.Uuid
+  preparedAt       DateTime  @db.Timestamptz(6)
+  approvedByUserId String?   @db.Uuid
+  publishedAt      DateTime? @db.Timestamptz(6)
+
+  @@unique([firmId, documentId, version], map: "TechnicalLibraryVersion_version_key")
+}

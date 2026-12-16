@@ -673,10 +673,10 @@ HTTP	api/ui/leads	POST	/api/ui/leads/{id}/qualify	modules/commercial/workspace-u
 HTTP	api/ui/leads	POST	/api/ui/leads/{id}/unlisted-service-requests	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/unlisted-service-requests-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
 HTTP	api/ui/library	GET	/api/ui/library		No literal handler found	Unverified
 HTTP	api/ui/library	POST	/api/ui/library		No literal handler found	Unverified
-HTTP	api/ui/library	GET	/api/ui/library/{id}		No literal handler found	Unverified
-HTTP	api/ui/library	POST	/api/ui/library/{id}/versions		No literal handler found	Unverified
-HTTP	api/ui/library	GET	/api/ui/library/search		No literal handler found	Unverified
-HTTP	api/ui/library	POST	/api/ui/library/versions/{versionId}/publish		No literal handler found	Unverified
+HTTP	api/ui/library	GET	/api/ui/library/{id}	modules/practice/technical-library-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/library	POST	/api/ui/library/{id}/versions	modules/practice/technical-library-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/library	GET	/api/ui/library/search	modules/practice/technical-library-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/library	POST	/api/ui/library/versions/{versionId}/publish	modules/practice/technical-library-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/locks	POST	/api/ui/locks/{id}/release		No literal handler found	Unverified
 HTTP	api/ui/materiality	POST	/api/ui/materiality/{assessmentId}/approve		No literal handler found	Unverified
 HTTP	api/ui/materiality	POST	/api/ui/materiality/{assessmentId}/rounding		No literal handler found	Unverified
