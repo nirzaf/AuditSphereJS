@@ -7,6 +7,14 @@ test('Set up the first native draft period and record one standard draft without
   const nativeProfileId = env('PROFILE_ID'), acceptanceDecisionId = env('DECISION_ID');
   const debitCode = env('DEBIT_ACCOUNT_CODE'), creditCode = env('CREDIT_ACCOUNT_CODE');
   const cookie = env('STAFF_COOKIE')?.match(/^auditsphere_session=([^;\s=]+)$/)?.[1];
+  const review = process.env['RUN_NATIVE_BOOKKEEPING_JOURNAL_REVIEW_BROWSER'] === '1';
+  const reviewerCookie = env('REVIEWER_COOKIE')?.match(/^auditsphere_session=([^;\s=]+)$/)?.[1];
+  if (review && (!reviewerCookie || reviewerCookie === cookie)) throw new Error('An independent synthetic reviewer session is required.');
+  const rework = process.env['RUN_NATIVE_BOOKKEEPING_JOURNAL_REWORK_BROWSER'] === '1';
+  if (rework && !review) throw new Error('The rework fixture requires the real review workflow first.');
+  const reworkedDescription = 'Browser reworked standard native draft';
+  const replacementAmount = '22.345678';
+  const reason = 'Browser independent return';
   const guid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
   if (!origin || !/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(origin) || !clientName || !client || !guid.test(client) ||
       !nativeProfileId || !guid.test(nativeProfileId) || !acceptanceDecisionId || !guid.test(acceptanceDecisionId) ||
@@ -22,6 +30,7 @@ test('Set up the first native draft period and record one standard draft without
   let periodId: string | undefined;
   let journalId: string | undefined;
   let verifiedDetail = false;
+  let digest: string | undefined;
   const context = await browser.newContext({ locale: 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
   try {
     await context.addCookies([{ name: 'auditsphere_session', value: cookie, url: origin, httpOnly: true, sameSite: 'Lax' }]);
@@ -34,20 +43,46 @@ test('Set up the first native draft period and record one standard draft without
         if (!periodId && request.url() === endpoint + '/periods') expect(request.postDataJSON()).toEqual(periodBody);
         else if (periodId && !journalId && request.url() === endpoint + '/operational-journals')
           expect(request.postDataJSON()).toEqual({ periodId, journalNumber, description, postingDate, reviewed: true, acceptanceDecisionId, lines });
+        else if (review && journalId && request.url() === endpoint + '/operational-journals/' + journalId + '/submit')
+          expect(request.postDataJSON()).toEqual({ revision: '1', previewDigest: digest, reviewed: true });
+        else if (rework && journalId && request.url() === endpoint + '/operational-journals/' + journalId + '/rework')
+          expect(request.postDataJSON()).toEqual({ revision: '3', description: reworkedDescription, postingDate, reviewed: true,
+            lines: lines.map(line => ({ ...line, debit: line.debit === '0' ? '0' : replacementAmount,
+              credit: line.credit === '0' ? '0' : replacementAmount })).map(line => ({
+                ...line, debit: line.debit === '0' ? expect.stringMatching(/^0(?:\.0{1,6})?$/) : line.debit,
+                credit: line.credit === '0' ? expect.stringMatching(/^0(?:\.0{1,6})?$/) : line.credit,
+              })) });
         else return route.abort();
         const response = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
         expect(response.ok()).toBe(true);
         const result = await response.json();
+        if (rework && request.url().endsWith('/rework')) {
+          expect(result).toEqual({ id: journalId });
+          return route.fulfill({ response });
+        }
+        if (review && request.url().endsWith('/submit')) {
+          expect(result).toEqual({ accepted: true });
+          return route.fulfill({ response });
+        }
         expect(typeof result.id === 'string' && guid.test(result.id)).toBe(true);
         if (!periodId) periodId = result.id;
         else journalId = result.id;
         return route.fulfill({ response });
       }
-      if (journalId && request.url() === endpoint + '/operational-journals/' + journalId) {
+      if (review && journalId && request.url() === endpoint + '/operational-journals/' + journalId + '/preview') {
+        const response = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
+        expect(response.ok()).toBe(true);
+        const body = await response.json();
+        expect(body).toMatchObject({ journalId, clientId: client, periodId, revision: '1', status: 'DRAFT' });
+        expect(body.digest).toMatch(/^[0-9a-f]{64}$/);
+        digest = body.digest;
+        return route.fulfill({ response });
+      }
+      if (!verifiedDetail && journalId && request.url() === endpoint + '/operational-journals/' + journalId) {
         const response = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
         expect(response.ok()).toBe(true);
         expect(await response.json()).toMatchObject({ id: journalId, clientId: client, periodId, status: 'DRAFT', revision: '1',
-          journalNumber, description, decisions: [], nativeDraftOnly: true, canDraft: true });
+          journalNumber, description, decisions: [], nativeDraftOnly: !review, canDraft: true });
         verifiedDetail = true;
         return route.fulfill({ response });
       }
@@ -92,8 +127,87 @@ test('Set up the first native draft period and record one standard draft without
     await expect(drafts.getByRole('heading', { name: 'Saved draft ' + journalNumber })).toBeVisible();
     await drafts.getByRole('button', { name: 'Refresh native journal drafts' }).click();
     await expect(drafts.getByRole('row').filter({ hasText: journalNumber })).toContainText('DRAFT · revision 1');
-    await expect(drafts.getByRole('button', { name: /submit|post|approve/i })).toHaveCount(0);
+    await expect(drafts.getByRole('button', { name: /post|approve/i })).toHaveCount(0);
     expect(verifiedDetail).toBe(true);
-    expect(writes).toEqual(['POST:' + endpoint + '/periods', 'POST:' + endpoint + '/operational-journals']);
+    const expected = ['POST:' + endpoint + '/periods', 'POST:' + endpoint + '/operational-journals'];
+    if (review && reviewerCookie && journalId) {
+      const journal = endpoint + '/operational-journals/' + journalId;
+      await drafts.getByRole('button', { name: 'Preview standard journal' }).click();
+      const submission = drafts.getByRole('region', { name: 'Standard journal submission review' });
+      await expect(submission).toContainText('revision 1');
+      await submission.getByRole('checkbox').check();
+      await submission.getByRole('button', { name: 'Submit standard journal for review' }).click();
+      await expect(drafts.getByText(/SUBMITTED · revision 2/)).toBeVisible();
+      await expect(drafts.getByRole('button', { name: 'Return standard journal' })).toHaveCount(0);
+      const independent = await browser.newContext({ locale: 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
+      try {
+        await independent.addCookies([{ name: 'auditsphere_session', value: reviewerCookie, url: origin, httpOnly: true, sameSite: 'Lax' }]);
+        await independent.route('**/*', async route => {
+          const request = route.request(), url = new URL(request.url());
+          if (url.origin !== origin) return route.abort();
+          if (request.method() !== 'GET') {
+            writes.push('reviewer:' + request.method() + ':' + request.url());
+            if (request.method() !== 'POST' || request.url() !== journal + '/return') return route.abort();
+            expect(request.postDataJSON()).toEqual({ revision: '2', reason, reviewed: true });
+            const response = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
+            expect(response.ok()).toBe(true);
+            expect(await response.json()).toEqual({ returned: true });
+            return route.fulfill({ response });
+          }
+          if (!url.pathname.startsWith('/ui/')) return route.continue();
+          const file = resolve(build, request.isNavigationRequest() ? 'index.html' : url.pathname.slice(4));
+          return file.startsWith(build + sep) ? route.fulfill({ path: file }) : route.abort();
+        });
+        const reviewPage = await independent.newPage();
+        await reviewPage.goto(origin + '/ui/app/accounting');
+        const reviewSearch = reviewPage.getByRole('textbox', { name: 'Search client name' });
+        await reviewSearch.fill(clientName);
+        await reviewSearch.press('Enter');
+        await reviewPage.getByRole('button', { name: clientName, exact: true }).click();
+        const reviewDrafts = reviewPage.getByRole('region', { name: 'Native standard journal drafts' });
+        await reviewDrafts.getByRole('combobox', { name: 'Native journal period' }).selectOption({ label: 'NATIVE-2026 · QAR' });
+        await reviewDrafts.getByRole('button', { name: 'Refresh native journal drafts' }).click();
+        await reviewDrafts.getByRole('button', { name: journalNumber, exact: true }).click();
+        const returnView = reviewDrafts.getByRole('region', { name: 'Independent return review' });
+        await returnView.getByLabel('Journal return reason').fill(reason);
+        await returnView.getByRole('checkbox').check();
+        await returnView.getByRole('button', { name: 'Return standard journal' }).click();
+        await expect(reviewDrafts.getByText(/RETURNED · revision 3/)).toBeVisible();
+      } finally { await independent.close(); }
+      await drafts.getByRole('button', { name: 'Refresh native journal drafts' }).click();
+      await drafts.getByRole('button', { name: journalNumber, exact: true }).click();
+      await expect(drafts.getByText('Return reason: ' + reason)).toBeVisible();
+      await drafts.getByRole('button', { name: 'Show retained submission snapshots' }).click();
+      const frozen = drafts.getByRole('region', { name: 'Retained submission snapshot' });
+      await expect(frozen.getByRole('heading', { name: 'Submitted revision 2' })).toBeVisible();
+      await expect(frozen.getByRole('row').filter({ hasText: debitCode })).toContainText('12.345678');
+      expected.push('POST:' + journal + '/submit', 'reviewer:POST:' + journal + '/return');
+      if (rework) {
+        await drafts.getByRole('button', { name: 'Rework returned native journal' }).click();
+        const edit = drafts.getByRole('group', { name: 'Rework returned native draft' });
+        await expect(edit.getByRole('textbox', { name: 'Journal description' })).toHaveValue(description);
+        await expect(edit.getByRole('textbox', { name: 'Journal number' })).toHaveCount(0);
+        await edit.getByRole('textbox', { name: 'Journal description' }).fill(reworkedDescription);
+        const exactLines = edit.getByRole('table', { name: 'Enter balanced journal lines' });
+        const debit = exactLines.getByRole('textbox', { name: 'Debit' }).first();
+        const credit = exactLines.getByRole('textbox', { name: 'Credit' }).nth(1);
+        await expect(debit).toHaveValue('12.345678');
+        await expect(credit).toHaveValue('12.345678');
+        await debit.fill(replacementAmount);
+        await credit.fill(replacementAmount);
+        const saveRework = edit.getByRole('button', { name: 'Save reworked native draft' });
+        await expect(saveRework).toBeDisabled();
+        await edit.getByRole('checkbox', { name: /I reviewed this client, date/ }).check();
+        await saveRework.click();
+        await expect(drafts.getByText(reworkedDescription + ' · QAR · DRAFT · revision 4')).toBeVisible();
+        await expect(drafts.getByRole('table', { name: 'Saved balanced draft lines' })).toContainText(replacementAmount);
+        await drafts.getByRole('button', { name: 'Show retained submission snapshots' }).click();
+        await expect(frozen.getByRole('heading', { name: 'Submitted revision 2' })).toBeVisible();
+        await expect(frozen).toContainText('12.345678');
+        await expect(frozen).not.toContainText(replacementAmount);
+        expected.push('POST:' + journal + '/rework');
+      }
+    }
+    expect(writes).toEqual(expected);
   } finally { await context.close(); }
 });

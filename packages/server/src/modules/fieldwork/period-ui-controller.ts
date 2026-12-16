@@ -11,7 +11,7 @@ import { accountingTaskOwners } from './accounting-task-owners.js';
 import { remeasurementChoices, remeasurementWorkspace, remeasurementDetail, prepareRemeasurement, approveRemeasurement } from './remeasurement.js';
 import { changeCounterparty, readCounterparties } from './counterparties.js';
 import { accountRoleList, changeAccountRole } from './account-roles.js';
-import { readNativeJournals, createNativeJournal } from './native-operational-journals.js';
+import { readNativeJournals, createNativeJournal, readNativeJournalProof, changeNativeJournal } from './native-operational-journals.js';
 import { accountingClients, accountingClient, saveAccountingProfile } from './accounting-profile.js';
 import { currencyCatalogue, currencyDetail, createCurrencyConfiguration, addCurrencyRate, approveCurrencyConfiguration } from './currency-configuration.js';
 import { procedureWorkpaper, planningProcedures } from './procedure-workpaper.js';
@@ -492,6 +492,52 @@ export class PeriodIntakeController {
   saveOperationalJournal(@Req() request: Request, @Param('clientId') client: string, @Body() body: unknown,
     @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => createNativeJournal(request.staffActor, guid(client), body));
+  }
+
+  @Get('accounting/clients/:clientId/operational-journals/:journalId/preview')
+  previewOperationalJournal(@Req() request: Request, @Param('clientId') client: string, @Param('journalId') journal: string,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () =>
+      readNativeJournalProof(request.staffActor, guid(client), guid(journal), 'PREVIEW'));
+  }
+
+  @Get('accounting/clients/:clientId/operational-journals/:journalId/snapshots')
+  snapshotsOperationalJournal(@Req() request: Request, @Param('clientId') client: string, @Param('journalId') journal: string,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () =>
+      readNativeJournalProof(request.staffActor, guid(client), guid(journal), 'SNAPSHOTS'));
+  }
+
+  @Post('accounting/clients/:clientId/operational-journals/:journalId/submit')
+  @HttpCode(200)
+  submitOperationalJournal(@Req() request: Request, @Param('clientId') client: string, @Param('journalId') journal: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () =>
+      changeNativeJournal(request.staffActor, guid(client), guid(journal), 'SUBMIT', body));
+  }
+
+  @Post('accounting/clients/:clientId/operational-journals/:journalId/return')
+  @HttpCode(200)
+  returnOperationalJournal(@Req() request: Request, @Param('clientId') client: string, @Param('journalId') journal: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () =>
+      changeNativeJournal(request.staffActor, guid(client), guid(journal), 'RETURN', body));
+  }
+
+  @Post('accounting/clients/:clientId/operational-journals/:journalId/edit')
+  @HttpCode(200)
+  editOperationalJournal(@Req() request: Request, @Param('clientId') client: string, @Param('journalId') journal: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () =>
+      changeNativeJournal(request.staffActor, guid(client), guid(journal), 'EDIT', body));
+  }
+
+  @Post('accounting/clients/:clientId/operational-journals/:journalId/rework')
+  @HttpCode(200)
+  reworkOperationalJournal(@Req() request: Request, @Param('clientId') client: string, @Param('journalId') journal: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () =>
+      changeNativeJournal(request.staffActor, guid(client), guid(journal), 'REWORK', body));
   }
 
   @Get('accounting/clients')

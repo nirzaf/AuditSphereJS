@@ -260,6 +260,7 @@ model EngagementHold {
 /// Engagement is scoped to a firm and one of that firm's clients. The composite foreign
 /// key means an engagement cannot point at another firm's client.
 model Engagement {
+  nativeOperationalJournalTransitions NativeOperationalJournalTransition[]
   nativeOperationalJournalDrafts NativeOperationalJournalDraft[]
   nativeBookkeepingPeriods NativeBookkeepingPeriod[]
   nativeClientAccountRoles NativeClientAccountRoleConfiguration[] @relation("NativeClientAccountRoleConfigurationAuthority")
@@ -337,6 +338,7 @@ model Engagement {
 }
 
 model User {
+  nativeOperationalJournalTransitions NativeOperationalJournalTransition[]
   nativeOperationalJournalDrafts NativeOperationalJournalDraft[]
   nativeBookkeepingPeriods NativeBookkeepingPeriod[]
   nativeClientAccountRoles NativeClientAccountRoleConfiguration[] @relation("NativeClientAccountRoleConfigurationActor")
@@ -2473,6 +2475,7 @@ model ClientAcceptanceClearance {
 /// Source AcceptanceDecision: a professional acceptance or continuance decision, or the Pending
 /// row that opens a continuance review. Append-only.
 model ClientAcceptanceDecision {
+  nativeOperationalJournalTransitions NativeOperationalJournalTransition[]
   nativeOperationalJournalDrafts NativeOperationalJournalDraft[]
   nativeBookkeepingPeriods NativeBookkeepingPeriod[]
   nativeClientAccountRoles NativeClientAccountRoleConfiguration[] @relation("NativeClientAccountRoleConfigurationMandate")
@@ -7053,6 +7056,7 @@ model NativeBookkeepingPeriod {
 }
 
 model NativeOperationalJournalDraft {
+  transitions NativeOperationalJournalTransition[]
   id String @id @db.Uuid
   firmId String @db.Uuid
   clientId String @db.Uuid
@@ -7104,4 +7108,32 @@ model NativeOperationalJournalDraftLine {
   account ClientLedgerAccount @relation(fields: [firmId,clientId,chartVersionId,accountId], references: [firmId,clientId,chartId,id], onDelete: Restrict, onUpdate: NoAction, map: "native_manual_journal_line_account_fk")
 
   @@unique([firmId,clientId,journalId,lineNumber], map: "native_manual_journal_line_number_key")
+}
+
+model NativeOperationalJournalTransition {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  journalId String @db.Uuid
+  chartVersionId String @db.Uuid
+  mandateId String @db.Uuid
+  authorityEngagementId String @db.Uuid
+  actorId String @db.Uuid
+  actorEpoch BigInt
+  action String @db.VarChar(16)
+  sourceRevision BigInt
+  resultRevision BigInt
+  sourceStatus String @db.VarChar(20)
+  status String @db.VarChar(20)
+  previewDigest String? @db.Char(64)
+  reason String? @db.VarChar(2000)
+  snapshot Json?
+  content Json?
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  journal NativeOperationalJournalDraft @relation(fields: [firmId,clientId,journalId,chartVersionId], references: [firmId,clientId,id,chartVersionId], onDelete: Restrict, onUpdate: NoAction, map: "native_journal_transition_origin_fk")
+  mandate ClientAcceptanceDecision @relation(fields: [firmId,clientId,mandateId], references: [firmId,clientId,id], onDelete: Restrict, onUpdate: NoAction, map: "native_journal_transition_mandate_fk")
+  authorityEngagement Engagement @relation(fields: [firmId,clientId,authorityEngagementId], references: [firmId,clientId,id], onDelete: Restrict, onUpdate: NoAction, map: "native_journal_transition_seat_fk")
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "native_journal_transition_actor_fk")
+
+  @@unique([firmId,clientId,journalId,resultRevision], map: "native_journal_transition_revision_key")
 }

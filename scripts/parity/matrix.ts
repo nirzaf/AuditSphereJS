@@ -193,7 +193,7 @@ function evidence(path: string, method: string) {
   if (path.startsWith('/api/ui/accounting/clients/{clientId}/account-roles'))
     return 'Partial: approved native chart roles except AR and AP - docs/evidence/C14/native-account-roles-2026-12-16.md';
   if (path.startsWith('/api/ui/accounting/clients/{clientId}/operational-journals'))
-    return 'Partial: manual native journal drafts only, no posting - docs/evidence/C14/native-operational-journals-2026-12-16.md';
+    return 'Partial: manual native journal preparation and independent return only - docs/evidence/C14/native-operational-journals-2026-12-16.md';
   if (path === '/api/ui/engagements/{id}/communications') return 'Partial: recorded dispatch and commercial notifications only; excludes PBC and deliverables - docs/evidence/C07/native-engagement-communications-2026-12-16.md';
   if (path === '/api/ui/engagements/{id}/lifecycle') return 'Partial: commercial stages 1-4 and early planning - docs/evidence/C07/commercial-lifecycle-2026-12-16.md and apps/api/tests/engagement-creation-ui.integration.ts';
   if (path === '/api/ui/engagements/{id}/onboarding-readiness') return 'Partial - docs/evidence/C07/handoff.md and apps/api/tests/engagement-letter-terms-ui.integration.ts';

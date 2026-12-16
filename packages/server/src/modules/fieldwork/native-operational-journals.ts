@@ -33,10 +33,12 @@ const contentFields = {
 const draft = z.strictObject({ ...contentFields, reviewed: z.literal(true), periodId: idText,
   acceptanceDecisionId: idText, journalNumber: trim(100) });
 
-async function access(tx: Tx, actor: Actor, clientId: string, mode: 'period' | 'draft' | 'read') {
+async function access(tx: Tx, actor: Actor, clientId: string, mode: 'period' | 'draft' | 'review' | 'read') {
   await requireStaffSession(tx, actor);
   const authority = await nativePeriodAccess(tx, actor, clientId);
-  if (!authority || !(mode === 'period' ? authority.manager : authority.writer)) throw deny();
+  if (!authority) throw deny();
+  if (mode === 'period' ? !authority.manager : mode === 'draft' ? !authority.writer :
+      mode === 'review' ? !authority.reviewer : !authority.writer && !authority.reviewer) throw deny();
   return authority;
 }
 
@@ -112,39 +114,209 @@ export async function createNativeJournal(actor: Actor, clientId: string, input:
   }, { isolationLevel: 'ReadCommitted' });
 }
 
-function summary(row: NativeOperationalJournalDraft) {
+const resolvedLine = z.strictObject({
+  lineNumber: z.number().int().positive(), accountId: idText, accountCode: trim(100),
+  accountName: z.string().min(1).max(200), description: trim(1000, false), debit: amount, credit: amount,
+});
+const renderedContent = z.strictObject({ description: trim(1000), postingDate: z.iso.date(),
+  lines: z.array(resolvedLine).min(2).max(100) });
+
+function summary(row: NativeOperationalJournalDraft, status: string, revision: bigint) {
   return { id: row.id, periodId: row.periodId, journalNumber: row.journalNumber, description: row.description,
-    postingDate: uiDate(row.postingDate), currency: row.currency, status: row.status, revision: row.revision.toString(),
+    postingDate: uiDate(row.postingDate), currency: row.currency, status, revision: revision.toString(),
     createdByUserId: row.actorId, invoiceOrigin: null };
+}
+
+// Content and workflow events share a single revision namespace. Never read draft
+// origin facts as if they were the current lines after an edit or a return.
+async function readJournal(tx: Tx, actor: Actor, clientId: string, id: string) {
+  const row = await tx.nativeOperationalJournalDraft.findFirst({ where: { id, firmId: actor.firmId, clientId },
+    include: { lines: { orderBy: { lineNumber: 'asc' } } } });
+  if (!row) throw deny();
+  const links = await tx.nativeOperationalJournalTransition.findMany({
+    where: { firmId: actor.firmId, clientId, journalId: id }, orderBy: { resultRevision: 'asc' }, take: 10001,
+    select: { action: true, sourceRevision: true, resultRevision: true, status: true, sourceStatus: true,
+      reason: true, actorId: true, createdAt: true },
+  });
+  if (links.length > 10000) throw blocked();
+  let status = row.status, revision = row.revision;
+  for (const link of links) {
+    if (link.sourceRevision !== revision || link.sourceStatus !== status || link.resultRevision !== revision + 1n) throw blocked();
+    status = link.status;
+    revision = link.resultRevision;
+  }
+  const latest = await tx.nativeOperationalJournalTransition.findFirst({ where: { firmId: actor.firmId, clientId,
+    journalId: id, action: { in: ['EDIT','REWORK'] } }, orderBy: { resultRevision: 'desc' }, select: { content: true } });
+  const content = renderedContent.safeParse(latest ? latest.content : {
+    postingDate: uiDate(row.postingDate), description: row.description,
+    lines: row.lines.map(line => ({ lineNumber: line.lineNumber, accountId: line.accountId,
+      accountCode: line.accountCode, accountName: line.accountName, description: line.description,
+      debit: line.debit.toFixed(6), credit: line.credit.toFixed(6) })),
+  });
+  if (!content.success || row.lineCount !== row.lines.length || content.data.lines.some((line, i) => line.lineNumber !== i + 1)
+      || !calculateClientOperationalJournal(content.data.lines).valid) throw blocked();
+  const decisions = links.filter(link => link.action === 'RETURN').map(link => ({
+    revision: link.sourceRevision.toString(), decision: link.action, reason: link.reason,
+    actorUserId: link.actorId, createdAt: link.createdAt.toISOString(),
+  }));
+  return { row, status, revision, content: content.data, decisions };
+}
+
+type Authority = Awaited<ReturnType<typeof access>>;
+async function withJournalRead<T>(actor: Actor, clientId: string, read: (tx: Tx, authority: Authority) => Promise<T>) {
+  const snapshot = await db.$transaction(async tx => {
+    const authority = await access(tx, actor, clientId, 'read');
+    return { authority, result: await read(tx, authority) };
+  }, { isolationLevel: 'RepeatableRead' });
+  if (!isDeepStrictEqual(snapshot.authority, await access(db, actor, clientId, 'read'))) throw deny();
+  return snapshot.result;
 }
 
 export async function readNativeJournals(actor: Actor, clientId: string, journalId: string | null, input: unknown) {
   const parsed = selection.safeParse(input);
   if (!parsed.success) throw invalid();
   const { page, pageSize, periodId, status } = parsed.data;
-  const scope = { firmId: actor.firmId, clientId };
-  const snapshot = await db.$transaction(async tx => {
-    const authority = await access(tx, actor, clientId, 'read');
+  return withJournalRead(actor, clientId, async (tx, authority) => {
     if (periodId && authority.period?.id !== periodId) throw deny();
-    const support = { nativeDraftOnly: true, canDraft: !!authority.mandateId && !!authority.period && !!authority.writer };
+    const active = !!authority.mandateId && !!authority.period;
+    const support = { nativeDraftOnly: false, nativeJournalReview: true, canDraft: active && !!authority.writer,
+      canReview: active && !!authority.reviewer };
     if (journalId) {
-      const row = await tx.nativeOperationalJournalDraft.findFirst({ where: { ...scope, id: journalId },
-        include: { lines: { orderBy: { lineNumber: 'asc' } } } });
-      if (!row || row.periodId !== authority.period?.id) throw deny();
-      const lines = row.lines.map(line => ({ lineNumber: line.lineNumber, accountId: line.accountId,
-        accountCode: line.accountCode, accountName: line.accountName, description: line.description,
-        debit: line.debit.toFixed(6), credit: line.credit.toFixed(6) }));
-      if (row.lineCount !== lines.length || !calculateClientOperationalJournal(lines).valid) throw blocked();
-      return { authority, result: { ...support, ...summary(row), clientId, createdAt: row.createdAt.toISOString(),
-        postedAt: null, postedByUserId: null, lines, decisions: [], reversalOf: null, reversedBy: null } };
+      const journal = await readJournal(tx, actor, clientId, journalId);
+      const { row, revision, content, decisions } = journal;
+      if (row.periodId !== authority.period?.id) throw deny();
+      const mine = row.actorId === actor.userId;
+      const canEdit = support.canDraft && mine && journal.status === 'DRAFT';
+      const canRework = support.canDraft && mine && journal.status === 'RETURNED';
+      return { ...support, ...summary(row, journal.status, revision), ...content, clientId, createdAt: row.createdAt.toISOString(),
+        postedAt: null, postedByUserId: null, decisions, reversalOf: null, reversedBy: null, canEdit, canRework,
+        canSubmit: canEdit || canRework, canReturn: support.canReview && !mine && journal.status === 'SUBMITTED' };
     }
-    const where = { ...scope, ...(periodId ? { periodId } : {}), ...(status ? { status } : {}) };
-    const totalJournals = await tx.nativeOperationalJournalDraft.count({ where });
-    const rows = await tx.nativeOperationalJournalDraft.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      skip: page * pageSize, take: pageSize });
-    return { authority, result: { ...support, clientId, periodId: periodId ?? null, status: status ?? null, page,
-      pageSize, totalJournals, bookkeepingActive: !!authority.mandateId, journals: rows.map(summary) } };
-  }, { isolationLevel: 'RepeatableRead' });
-  if (!isDeepStrictEqual(snapshot.authority, await access(db, actor, clientId, 'read'))) throw deny();
-  return snapshot.result;
+    // Filter by current heads before counting or paging, not by historical origins.
+    const target = periodId ?? null, selected = status ?? null;
+    type Page = { size: number; journals: Prisma.JsonValue };
+    const pages = await tx.$queryRaw<Page[]>`WITH scoped AS MATERIALIZED (
+      SELECT d.id, d."periodId", d."journalNumber", d.currency, d."createdAt", d."actorId" AS "createdByUserId",
+        coalesce(h.status,d.status) AS status, coalesce(h."resultRevision",d.revision)::text AS revision
+      FROM "NativeOperationalJournalDraft" d
+      LEFT JOIN LATERAL (
+        SELECT t.status, t."resultRevision" FROM "NativeOperationalJournalTransition" t
+        WHERE t."firmId"=d."firmId" AND t."clientId"=d."clientId" AND t."journalId"=d.id
+        ORDER BY t."resultRevision" DESC LIMIT 1
+      ) h ON TRUE
+      WHERE d."firmId"=${actor.firmId}::uuid AND d."clientId"=${clientId}::uuid
+        AND (${target}::uuid IS NULL OR d."periodId"=${target}::uuid)
+        AND (${selected}::text IS NULL OR coalesce(h.status,d.status)=${selected}::text)
+    ), windowed AS (
+      SELECT * FROM scoped ORDER BY "createdAt" DESC, id DESC LIMIT ${pageSize} OFFSET ${page * pageSize}
+    )
+    SELECT (SELECT count(*)::int FROM scoped) AS size, coalesce(jsonb_agg(
+      (to_jsonb(w)-'createdAt') || jsonb_build_object('invoiceOrigin', NULL,
+        'description',coalesce(c.content->>'description',d.description),
+        'postingDate',coalesce(c.content->>'postingDate',to_char(d."postingDate",'YYYY-MM-DD')))
+      ORDER BY w."createdAt" DESC,w.id DESC), '[]'::jsonb) AS journals
+    FROM windowed w JOIN "NativeOperationalJournalDraft" d ON d.id=w.id AND d."firmId"=${actor.firmId}::uuid
+      AND d."clientId"=${clientId}::uuid
+    LEFT JOIN LATERAL (
+      SELECT t.content FROM "NativeOperationalJournalTransition" t
+      WHERE t."firmId"=d."firmId" AND t."clientId"=d."clientId" AND t."journalId"=d.id AND t.action IN ('EDIT','REWORK')
+      ORDER BY t."resultRevision" DESC LIMIT 1
+    ) c ON TRUE`;
+    const result = pages[0];
+    if (!result || !Array.isArray(result.journals)) throw blocked();
+    return { ...support, clientId, periodId: target, status: selected, page, pageSize, totalJournals: result.size,
+      bookkeepingActive: !!authority.mandateId, journals: result.journals };
+  });
+}
+
+type Journal = Awaited<ReturnType<typeof readJournal>>;
+async function previewJournal(tx: Tx, actor: Actor, clientId: string, journal: Journal) {
+  const rows = await tx.$queryRaw<{ preview: Prisma.JsonValue }[]>`
+    SELECT public.native_operational_journal_preview(${actor.firmId}::uuid,${clientId}::uuid,
+      ${journal.row.id}::uuid,${actor.userId}::uuid,${BigInt(actor.generation)}::bigint) AS preview`;
+  const proof = rows[0]?.preview;
+  if (!proof || typeof proof !== 'object' || Array.isArray(proof) || typeof proof['digest'] !== 'string' ||
+      proof['journalId'] !== journal.row.id || proof['revision'] !== journal.revision.toString() ||
+      proof['status'] !== journal.status || !isDeepStrictEqual(proof['lines'], journal.content.lines)) throw blocked();
+  // JSONB reorders object keys. Return the exact verified line fields in the displayed order.
+  return { ...proof, digest: proof['digest'], lines: journal.content.lines };
+}
+
+export async function readNativeJournalProof(actor: Actor, clientId: string, id: string, operation: 'PREVIEW' | 'SNAPSHOTS') {
+  return withJournalRead(actor, clientId, async (tx, authority) => {
+    const journal = await readJournal(tx, actor, clientId, id);
+    if (journal.row.periodId !== authority.period?.id) throw deny();
+    if (operation === 'PREVIEW') {
+      if (!authority.reviewer && journal.row.actorId !== actor.userId) throw deny();
+      if (!authority.mandateId) throw blocked();
+      return previewJournal(tx, actor, clientId, journal);
+    }
+    const rows = await tx.nativeOperationalJournalTransition.findMany({
+      where: { firmId: actor.firmId, clientId, journalId: id, action: 'SUBMIT' },
+      orderBy: { resultRevision: 'asc' }, select: { snapshot: true, resultRevision: true }, take: 101,
+    });
+    if (rows.length > 100) throw blocked();
+    return rows.map(({ snapshot, resultRevision }) => {
+      if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot) ||
+          snapshot['journalId'] !== id || snapshot['clientId'] !== clientId ||
+          snapshot['revision'] !== resultRevision.toString()) throw blocked();
+      return snapshot;
+    });
+  });
+}
+
+const reviewFields = { revision: z.string().regex(/^[1-9]\d{0,18}$/).refine(raw => BigInt(raw) <= 9223372036854775807n)
+  .transform(raw => BigInt(raw)), reviewed: z.literal(true) };
+const submissions = z.strictObject({ ...reviewFields, previewDigest: z.string().regex(/^[a-f0-9]{64}$/) });
+const returns = z.strictObject({ ...reviewFields, reason: trim(2000) });
+const corrections = z.strictObject({ ...reviewFields, ...contentFields });
+
+export async function changeNativeJournal(actor: Actor, clientId: string, journalId: string,
+  action: 'SUBMIT' | 'RETURN' | 'EDIT' | 'REWORK', input: unknown) {
+  if (!input || typeof input !== 'object' || !('reviewed' in input) || input.reviewed !== true)
+    throw new UiError(400, 'request.invalid');
+  const data = (action === 'SUBMIT' ? submissions : action === 'RETURN' ? returns : corrections).safeParse(input);
+  if (!data.success) throw invalid();
+  const command = data.data;
+  const mode = action === 'RETURN' ? 'review' : 'draft';
+  const initial = await access(db, actor, clientId, mode);
+  return db.$transaction(async tx => {
+    await lockNativeClient(tx, actor, clientId);
+    const authority = await access(tx, actor, clientId, mode);
+    const seat = mode === 'review' ? authority.reviewer : authority.writer;
+    const journal = await readJournal(tx, actor, clientId, journalId);
+    const { row, revision, status } = journal;
+    const period = authority.period;
+    if (!seat || !period || period.id !== row.periodId || (mode === 'review') === (row.actorId === actor.userId)) throw deny();
+    if (!authority.mandateId) throw blocked();
+    if (command.revision !== revision || !isDeepStrictEqual(authority, initial)) throw stale();
+    const event = { id: randomUUID(), firmId: actor.firmId, clientId, journalId, chartVersionId: row.chartVersionId,
+      actorId: actor.userId, actorEpoch: BigInt(actor.generation), mandateId: authority.mandateId, authorityEngagementId: seat,
+      action, sourceRevision: revision, sourceStatus: status, resultRevision: revision + 1n };
+    if ('previewDigest' in command) {
+      if (status === 'SUBMITTED') return { accepted: true };
+      if (!['DRAFT','RETURNED'].includes(status)) throw blocked();
+      const preview = await previewJournal(tx, actor, clientId, journal);
+      if (preview['digest'] !== command.previewDigest) throw stale();
+      await tx.nativeOperationalJournalTransition.create({ data: {
+        ...event, status: 'SUBMITTED', previewDigest: command.previewDigest,
+      } });
+    } else if ('reason' in command) {
+      if (status !== 'SUBMITTED') throw stale();
+      await tx.nativeOperationalJournalTransition.create({ data: { ...event, status: 'RETURNED', reason: command.reason } });
+    } else {
+      if ((action === 'EDIT' && status !== 'DRAFT') || (action === 'REWORK' && status !== 'RETURNED')) throw stale();
+      const { postingDate, description, lines } = command;
+      if (!calculateClientOperationalJournal(lines).valid) throw invalid();
+      if (postingDate < period.startDate || postingDate > period.endDate) throw blocked();
+      const chart = await chartForDraft(tx, { firmId: actor.firmId, clientId }, postingDate, lines);
+      if (chart.chartVersionId !== row.chartVersionId || chart.chartPublicationDigest !== row.chartPublicationDigest) throw blocked();
+      await tx.nativeOperationalJournalTransition.create({ data: {
+        ...event, status: 'DRAFT', content: { postingDate: uiDate(postingDate), description, lines },
+      } });
+    }
+    if (!isDeepStrictEqual(authority, await access(tx, actor, clientId, mode))) throw deny();
+    if (action === 'SUBMIT') return { accepted: true };
+    return action === 'RETURN' ? { returned: true } : { id: journalId };
+  }, { isolationLevel: 'ReadCommitted' });
 }

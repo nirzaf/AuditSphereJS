@@ -6,7 +6,7 @@ import { readableUiScope } from '../../platform/ui-scope.js';
 
 type Tx = Prisma.TransactionClient;
 type Power = 'NATIVE_BOOKKEEPING_PROFILE' | 'COUNTERPARTY_MANAGE' | 'COUNTERPARTY_REVIEW' | 'NATIVE_ACCOUNT_ROLE_MANAGE' | 'NATIVE_ACCOUNT_ROLE_REVIEW'
-  | 'NATIVE_PERIOD_MANAGE' | 'NATIVE_OPERATIONAL_JOURNAL_DRAFT';
+  | 'NATIVE_PERIOD_MANAGE' | 'NATIVE_OPERATIONAL_JOURNAL_DRAFT' | 'NATIVE_OPERATIONAL_JOURNAL_REVIEW';
 
 export const nativeBookkeepingEnabled = () => process.env['AUDITSPHERE_NATIVE_BOOKKEEPING_ENABLED'] === 'true';
 
@@ -65,9 +65,9 @@ export async function profileSetup(tx: Tx, actor: StaffSessionActor, clientId: s
     const operational = await nativePeriodAccess(tx, actor, clientId);
     let periodSetup;
     if (operational) {
-      const { period, mandateId, profile, manager, writer } = operational;
+      const { period, mandateId, profile, manager, writer, reviewer } = operational;
       periodSetup = { profileId: profile.profileId, acceptanceDecisionId: mandateId,
-        canCreate: !!manager && !period && !!mandateId, canDraft: !!writer && !!period && !!mandateId,
+        canCreate: !!manager && !period && !!mandateId, canReview: !!reviewer && !!period && !!mandateId, canDraft: !!writer && !!period && !!mandateId,
         periods: period ? [{ id: period.id, code: period.periodCode, basis: period.basis,
           start: period.startDate.toISOString().slice(0,10), end: period.endDate.toISOString().slice(0,10),
           currency: period.currency, status: period.status, revision: period.revision.toString() }] : [] };
@@ -110,11 +110,12 @@ export async function lockNativeClient(tx: Tx, actor: StaffSessionActor, clientI
 }
 
 export async function nativePeriodAccess(tx: Tx, actor: StaffSessionActor, clientId: string) {
-  const [manager, writer] = await Promise.all([
+  const [manager, writer, reviewer] = await Promise.all([
     bookkeepingSeat(tx, actor, clientId, 'NATIVE_PERIOD_MANAGE'),
     bookkeepingSeat(tx, actor, clientId, 'NATIVE_OPERATIONAL_JOURNAL_DRAFT'),
+    bookkeepingSeat(tx, actor, clientId, 'NATIVE_OPERATIONAL_JOURNAL_REVIEW'),
   ]);
-  if (!manager && !writer) return null;
+  if (!manager && !writer && !reviewer) return null;
   const where = { firmId: actor.firmId, clientId };
   const profile = await tx.accountingProfileRevision.findFirst({ where: { ...where, sourceMode: 'NATIVE_BOOKKEEPING',
     revision: 1n, nativeAcceptanceDecisionId: { not: null } }, select: { profileId: true, currency: true } });
@@ -122,5 +123,5 @@ export async function nativePeriodAccess(tx: Tx, actor: StaffSessionActor, clien
   const mandateId = await currentBookkeepingDecision(tx, actor.firmId, clientId);
   const period = await tx.nativeBookkeepingPeriod.findFirst({ where: { ...where, nativeProfileId: profile.profileId,
     profileRevision: 1n, currency: profile.currency, status: 'DRAFT', revision: 1n } });
-  return { manager, writer, mandateId, profile, period };
+  return { manager, writer, reviewer, mandateId, profile, period };
 }

@@ -775,18 +775,20 @@ test('client acceptance answers, specialist reviews and continuance follow the s
           await failure(await createNativePeriod(), 403, 'scope.denied');
           const periodPower = await roleGrant(fixtureUser, 'NATIVE_PERIOD_MANAGE');
           const initialPeriodView = (await ledgerWorkspace()).nativeBookkeepingSetup.periodSetup;
-          assert.deepEqual(initialPeriodView, { canCreate: true, profileId, acceptanceDecisionId: mandate.id, periods: [], canDraft: false });
+          assert.deepEqual(initialPeriodView, { canCreate: true, profileId, acceptanceDecisionId: mandate.id, periods: [], canDraft: false, canReview: false });
           await failure(await createNativePeriod({ reviewed: false }), 400, 'request.invalid');
           await failure(await createNativePeriod({ nativeProfileId: randomUUID() }), 400, 'revision.stale');
           await failure(await createNativePeriod({ acceptanceDecisionId: randomUUID() }), 400, 'revision.stale');
           const journalPower = await roleGrant(fixtureUser, 'NATIVE_OPERATIONAL_JOURNAL_DRAFT');
           assert.equal((await ledgerWorkspace()).nativeBookkeepingSetup.periodSetup.canDraft, false);
+          const journalReviewPower = await roleGrant(roleReviewer, 'NATIVE_OPERATIONAL_JOURNAL_REVIEW');
           let browserDraftAlreadySaved = false;
           let nativePeriodId: string;
           if (process.env['RUN_NATIVE_BOOKKEEPING_JOURNAL_BROWSER'] === '1') {
             await new Promise<void>((done, reject) => {
               const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
                 env: { ...process.env, NATIVE_BOOKKEEPING_JOURNAL_ORIGIN: ledgerOrigin,
+                  NATIVE_BOOKKEEPING_JOURNAL_REVIEWER_COOKIE: roleReviewerCookie,
                   NATIVE_BOOKKEEPING_JOURNAL_STAFF_COOKIE: cookie.split(';')[0], NATIVE_BOOKKEEPING_JOURNAL_CLIENT_ID: nativeClient,
                   NATIVE_BOOKKEEPING_JOURNAL_CLIENT_NAME: nativeClientName, NATIVE_BOOKKEEPING_JOURNAL_PROFILE_ID: profileId,
                   NATIVE_BOOKKEEPING_JOURNAL_DECISION_ID: mandate.id, NATIVE_BOOKKEEPING_JOURNAL_DEBIT_ACCOUNT_CODE: '510',
@@ -830,7 +832,7 @@ test('client acceptance answers, specialist reviews and continuance follow the s
           const journalDetailPath = journalPath + '/' + created.id;
           await failure(await nativeLedger(journalDetailPath, undefined, roleWriter, ledgerBase.replace(nativeClient, randomUUID())), 403, 'scope.denied');
           const nativeDetail = await nativeOkay(await nativeLedger(journalDetailPath));
-          assert.deepEqual([nativeDetail.nativeDraftOnly, nativeDetail.canDraft], [true, true]);
+          assert.deepEqual([nativeDetail.nativeDraftOnly, nativeDetail.nativeJournalReview, nativeDetail.canDraft], [false, true, true]);
           const journalRow = await db.nativeOperationalJournalDraft.findUniqueOrThrow({ where: { id: created.id } });
           assert.deepEqual([journalRow.id, journalRow.firmId, journalRow.clientId], [created.id, firmId, nativeClient]);
           assert.equal(await db.nativeOperationalJournalDraftLine.count({ where: { firmId, clientId: nativeClient } }), browserDraftAlreadySaved ? 4 : 2);
@@ -843,11 +845,131 @@ test('client acceptance answers, specialist reviews and continuance follow the s
           ]);
           const list = await nativeOkay(await nativeLedger(journalPath + '?periodId=' + nativePeriodId + '&status=DRAFT&page=0&pageSize=25'));
           assert.deepEqual([list.clientId, list.periodId, list.status, list.page, list.pageSize, list.bookkeepingActive, list.totalJournals],
-            [nativeClient, nativePeriodId, 'DRAFT', 0, 25, true, browserDraftAlreadySaved ? 2 : 1]);
-          assert.deepEqual([list.nativeDraftOnly, list.canDraft], [true, true]);
+            [nativeClient, nativePeriodId, 'DRAFT', 0, 25, true, browserDraftAlreadySaved && (process.env['RUN_NATIVE_BOOKKEEPING_JOURNAL_REVIEW_BROWSER'] !== '1' || process.env['RUN_NATIVE_BOOKKEEPING_JOURNAL_REWORK_BROWSER'] === '1') ? 2 : 1]);
+          assert.deepEqual([list.nativeDraftOnly, list.nativeJournalReview, list.canDraft], [false, true, true]);
           assert.ok(list.journals.some((x: { id: string; revision: string }) => x.id === created.id && x.revision === '1'));
           const posted = await nativeOkay(await nativeLedger(journalPath + '?periodId=' + nativePeriodId + '&status=POSTED&page=0&pageSize=25'));
           assert.deepEqual([posted.totalJournals, posted.journals], [0, []]);
+
+          // 130: original submit/return routes retain exact rev2 evidence, without posting to any ledger.
+          const journalPreview = (auth = roleWriter, base = ledgerBase) =>
+            nativeLedger(journalDetailPath + '/preview', undefined, auth, base);
+          const journalSnapshots = () => nativeLedger(journalDetailPath + '/snapshots').then(nativeOkay);
+          const explicitlyReviewed = { reviewed: true };
+          const submitDraft = (revision: string, previewDigest: string, auth = roleWriter, reviewed = true) =>
+            nativeLedger(journalDetailPath + '/submit', { revision, previewDigest, reviewed }, auth);
+          const returnDraft = (revision: string, reason: string, auth = roleReader) =>
+            nativeLedger(journalDetailPath + '/return', { ...explicitlyReviewed, revision, reason }, auth);
+          const authorViewBefore = await nativeOkay(await nativeLedger(journalDetailPath));
+          assert.deepEqual([authorViewBefore.nativeDraftOnly, authorViewBefore.nativeJournalReview, authorViewBefore.canDraft,
+            authorViewBefore.canReview, authorViewBefore.canSubmit, authorViewBefore.canReturn], [false, true, true, false, true, false]);
+          assert.deepEqual(await journalSnapshots(), []);
+          await failure(await journalPreview(roleWriter, ledgerBase.replace(nativeClient, randomUUID())), 403, 'scope.denied');
+          const preview = await nativeOkay(await journalPreview());
+          assert.deepEqual([preview.journalId, preview.clientId, preview.periodId, preview.currency, preview.status, preview.revision,
+            preview.totalDebit, preview.totalCredit], [created.id, nativeClient, nativePeriodId, 'QAR', 'DRAFT', '1', '12.345678', '12.345678']);
+          assert.deepEqual(preview.lines, authorViewBefore.lines);
+          assert.match(preview.digest, /^[a-f0-9]{64}$/);
+          assert.equal((await nativeOkay(await journalPreview())).digest, preview.digest);
+          await failure(await submitDraft('1', preview.digest, roleReader), 403, 'scope.denied');
+          await failure(await submitDraft('1', preview.digest, roleWriter, false), 400, 'request.invalid');
+          await failure(await submitDraft('1', '0'.repeat(64)), 400, 'revision.stale');
+          await failure(await submitDraft('2', preview.digest), 400, 'revision.stale');
+          assert.equal(await db.nativeOperationalJournalTransition.count({ where: { journalId: created.id } }), 0);
+          const attempts = await Promise.all([submitDraft('1', preview.digest), submitDraft('1', preview.digest)]);
+          const won = attempts.find(x => x.ok)!;
+          assert.equal(attempts.filter(x => x.ok).length, 1);
+          assert.deepEqual(await nativeOkay(won), { accepted: true });
+          await failure(attempts.find(x => !x.ok)!, 400, 'revision.stale');
+          const submitted = await nativeOkay(await nativeLedger(journalDetailPath, undefined, roleReader));
+          assert.deepEqual([submitted.status, submitted.revision, submitted.nativeJournalReview, submitted.canDraft,
+            submitted.canReview, submitted.canSubmit, submitted.canReturn], ['SUBMITTED', '2', true, false, true, false, true]);
+          const submittedList = await nativeOkay(await nativeLedger(journalPath + '?periodId=' + nativePeriodId + '&status=SUBMITTED&page=0&pageSize=25'));
+          assert.deepEqual(submittedList.journals.map((x: { id: string; revision: string }) => [x.id, x.revision]), [[created.id, '2']]);
+          const snapshots = await journalSnapshots();
+          assert.equal(snapshots.length, 1);
+          assert.deepEqual([snapshots[0].journalId, snapshots[0].clientId, snapshots[0].revision, snapshots[0].currency,
+            snapshots[0].journalNumber, snapshots[0].lines], [created.id, nativeClient, '2', 'QAR', journal.journalNumber, preview.lines]);
+          assert.match(snapshots[0].capturedAt, /^\d{4}-\d\d-\d\dT/);
+          const reason = 'Return for independent synthetic supporting evidence';
+          const ownReviewPower = await roleGrant(fixtureUser, 'NATIVE_OPERATIONAL_JOURNAL_REVIEW');
+          await failure(await returnDraft('2', reason, roleWriter), 403, 'scope.denied');
+          await db.roleGrant.update({ where: { id: ownReviewPower.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+          await failure(await returnDraft('1', reason), 400, 'revision.stale');
+          assert.deepEqual(await nativeOkay(await returnDraft('2', reason)), { returned: true });
+          const returned = await nativeOkay(await nativeLedger(journalDetailPath));
+          assert.deepEqual([returned.status, returned.revision, returned.canSubmit, returned.canReturn, returned.postedAt, returned.postedByUserId],
+            ['RETURNED', '3', true, false, null, null]);
+          assert.equal(returned.decisions.length, 1);
+          assert.deepEqual([returned.decisions[0].decision, returned.decisions[0].revision, returned.decisions[0].reason,
+            returned.decisions[0].actorUserId], ['RETURN', '2', reason, roleReviewer]);
+          assert.deepEqual(await journalSnapshots(), snapshots);
+          const transitions = await db.nativeOperationalJournalTransition.findMany({ where: { journalId: created.id }, orderBy: { resultRevision: 'asc' } });
+          assert.deepEqual(transitions.map(x => [x.action, x.actorId, x.sourceStatus, x.sourceRevision, x.status, x.resultRevision,
+            x.previewDigest, x.reason]), [
+            ['SUBMIT', fixtureUser, 'DRAFT', 1n, 'SUBMITTED', 2n, preview.digest, null],
+            ['RETURN', roleReviewer, 'SUBMITTED', 2n, 'RETURNED', 3n, null, reason],
+          ]);
+          assert.ok(transitions[0]!.snapshot);
+          assert.equal(transitions[1]!.snapshot, null);
+          assert.deepEqual(await db.nativeOperationalJournalDraft.findUniqueOrThrow({ where: { id: created.id } }), journalRow);
+
+          // 131: edit and rework retain immutable origin / prior submitted evidence.
+          const reworkDraft = (action: 'edit' | 'rework', body: object, auth = roleWriter) =>
+            nativeLedger(journalDetailPath + '/' + action, body, auth);
+          const corrections = {
+            revision: '3', description: 'Corrected synthetic supporting evidence', postingDate: '2026-06-29', reviewed: true,
+            lines: [{ ...journal.lines[0], debit: '22.345678' }, { ...journal.lines[1], credit: '22.345678' }],
+          };
+          const beforeRework = await nativeOkay(await nativeLedger(journalDetailPath));
+          assert.deepEqual([beforeRework.canEdit, beforeRework.canRework], [false, true]);
+          await failure(await reworkDraft('rework', corrections, roleReader), 403, 'scope.denied');
+          await failure(await reworkDraft('edit', corrections), 400, 'revision.stale');
+          await failure(await reworkDraft('rework', { ...corrections, revision: '2' }), 400, 'revision.stale');
+          await failure(await reworkDraft('rework', { ...corrections, reviewed: false }), 400, 'request.invalid');
+          await failure(await reworkDraft('rework', { ...corrections, postingDate: '2027-01-01' }), 400, 'gate.blocked');
+          assert.deepEqual(await nativeOkay(await reworkDraft('rework', corrections)), { id: created.id });
+          await failure(await reworkDraft('rework', corrections), 400, 'revision.stale');
+          const reworked = await nativeOkay(await nativeLedger(journalDetailPath));
+          assert.deepEqual([reworked.status, reworked.revision, reworked.journalNumber, reworked.periodId, reworked.createdByUserId,
+            reworked.postingDate, reworked.description, reworked.canEdit, reworked.canRework],
+          ['DRAFT', '4', journal.journalNumber, nativePeriodId, fixtureUser, corrections.postingDate, corrections.description, true, false]);
+          assert.deepEqual(reworked.lines.map((x: { debit: string; credit: string }) => [x.debit, x.credit]),
+            [['22.345678', '0.000000'], ['0.000000', '22.345678']]);
+          assert.deepEqual(await journalSnapshots(), snapshots);
+          const previewAfterRework = await nativeOkay(await journalPreview());
+          assert.equal(previewAfterRework.revision, '4');
+          assert.notEqual(previewAfterRework.digest, preview.digest);
+          const edits = { ...corrections, revision: '4', description: 'Corrected and finalized synthetic draft', postingDate: '2026-06-28',
+            lines: [{ ...journal.lines[0], debit: '32.345678' }, { ...journal.lines[1], credit: '32.345678' }] };
+          await failure(await reworkDraft('edit', { ...edits, lines: [{ ...edits.lines[0], accountCode: '400' }, edits.lines[1]] }), 400, 'mapping.invalid');
+          const editsRace = await Promise.all([reworkDraft('edit', edits), reworkDraft('edit', edits)]);
+          assert.equal(editsRace.filter(x => x.ok).length, 1);
+          assert.deepEqual(await nativeOkay(editsRace.find(x => x.ok)!), { id: created.id });
+          await failure(editsRace.find(x => !x.ok)!, 400, 'revision.stale');
+          const previewAfterEdit = await nativeOkay(await journalPreview());
+          assert.deepEqual([previewAfterEdit.status, previewAfterEdit.revision, previewAfterEdit.totalDebit, previewAfterEdit.totalCredit],
+            ['DRAFT', '5', '32.345678', '32.345678']);
+          assert.notEqual(previewAfterEdit.digest, previewAfterRework.digest);
+          await failure(await submitDraft('5', previewAfterRework.digest), 400, 'revision.stale');
+          assert.deepEqual(await journalSnapshots(), snapshots);
+          assert.deepEqual(await nativeOkay(await submitDraft('5', previewAfterEdit.digest)), { accepted: true });
+          const resubmitted = await nativeOkay(await nativeLedger(journalDetailPath));
+          assert.deepEqual([resubmitted.status, resubmitted.revision, resubmitted.postingDate, resubmitted.description,
+            resubmitted.canEdit, resubmitted.canRework, resubmitted.postedAt],
+          ['SUBMITTED', '6', edits.postingDate, edits.description, false, false, null]);
+          const history = await journalSnapshots();
+          assert.deepEqual(history[0], snapshots[0]);
+          assert.equal(history.length, 2);
+          assert.deepEqual([history[1].revision, history[1].postingDate, history[1].description, history[1].lines],
+            ['6', edits.postingDate, edits.description, previewAfterEdit.lines]);
+          const reworks = await db.nativeOperationalJournalTransition.findMany({ where: { journalId: created.id }, orderBy: { resultRevision: 'asc' } });
+          assert.deepEqual(reworks.map(x => [x.action, x.resultRevision, !!x.snapshot, !!x.content]),
+            [['SUBMIT', 2n, true, false], ['RETURN', 3n, false, false], ['REWORK', 4n, false, true], ['EDIT', 5n, false, true], ['SUBMIT', 6n, true, false]]);
+          assert.deepEqual(await db.nativeOperationalJournalDraft.findUniqueOrThrow({ where: { id: created.id } }), journalRow);
+          await db.roleGrant.update({ where: { id: journalReviewPower.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+          await failure(await returnDraft('3', reason), 403, 'scope.denied');
+          assert.deepEqual(await journalSnapshots(), history);
           await db.roleGrant.update({ where: { id: journalPower.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
           await failure(await writeNativeJournal({ journalNumber: 'NATIVE-DENIED' }), 403, 'scope.denied');
           await db.roleGrant.update({ where: { id: periodPower.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });

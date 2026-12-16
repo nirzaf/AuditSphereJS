@@ -101,6 +101,8 @@ try {
   await client.query('GRANT SELECT, INSERT ON "PracticeTimeEntry" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "NativeBookkeepingCounterparty", "NativeCounterpartyAmendment", "NativeCounterpartyAmendmentDecision" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "NativeClientAccountRoleConfiguration", "NativeClientAccountRoleDecision" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "NativeOperationalJournalTransition" TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_operational_journal_preview(uuid, uuid, uuid, uuid, bigint) TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "NativeBookkeepingPeriod", "NativeOperationalJournalDraft", "NativeOperationalJournalDraftLine" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "NativeOpeningBalanceVerification", "NativeOpeningBalanceRevision", "NativeOpeningBalanceReceipt", "NativeJournalManagementDecision", "NativeAnalyticalPreparation", "ClientLedgerRiskProvenance", "NativeJournalRiskFlagPreparation" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "NativeSubsequentEvent", "NativeSubsequentEventRevision", "NativeSubsequentEventReceipt" TO auditsphere_api');

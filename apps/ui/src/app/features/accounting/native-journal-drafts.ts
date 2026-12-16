@@ -5,10 +5,10 @@ import { MatButtonModule } from '@angular/material/button';
 import { Subscription, timeout } from 'rxjs';
 import { guidPattern } from '../../core/contracts';
 import { SessionService } from '../../core/session';
-import { decodeJournalList, decodeOperationalJournal } from './operational-journals';
+import { decodeJournalList, decodeJournalPreview, decodeJournalSnapshots, decodeOperationalJournal } from './operational-journals';
 
 interface NativePeriod { id: string; code: string; start: string; end: string; basis: string; currency: string; status: 'DRAFT'; revision: '1' }
-export interface NativePeriodSetup { canCreate: boolean; profileId: string; acceptanceDecisionId: string | null; periods: NativePeriod[]; canDraft: boolean }
+export interface NativePeriodSetup { canReview?: boolean; canCreate: boolean; profileId: string; acceptanceDecisionId: string | null; periods: NativePeriod[]; canDraft: boolean }
 const nonzero = (v: unknown): v is string => typeof v === 'string' && guidPattern.test(v) && v !== '00000000-0000-0000-0000-000000000000';
 const token = (s: unknown): s is string => typeof s === 'string' && !!s.trim() && !s.includes('\0');
 const date = (s: unknown): s is string => typeof s === 'string' && !s.startsWith('0000') && /^\d{4}-\d\d-\d\d$/.test(s) &&
@@ -23,7 +23,9 @@ export function decodeNativePeriodSetup(value: unknown, profileId: unknown, curr
   if (!nonzero(profileId) || setup['profileId'] !== profileId || typeof canCreate !== 'boolean' || typeof canDraft !== 'boolean' ||
       (acceptanceDecisionId !== null && !nonzero(acceptanceDecisionId)) || !Array.isArray(periods) || periods.length > 1 ||
       (canCreate || canDraft) && (!active || acceptanceDecisionId === null) ||
-      canCreate && periods.length !== 0 || canDraft && periods.length !== 1) throw new Error('Invalid native period scope');
+      canCreate && periods.length !== 0 || canDraft && periods.length !== 1 ||
+      'canReview' in setup && (typeof setup['canReview'] !== 'boolean' ||
+        setup['canReview'] && (!active || acceptanceDecisionId === null || periods.length !== 1))) throw new Error('Invalid native period scope');
   for (const raw of periods) {
     const p = record(raw);
     if (!nonzero(p['id']) || !date(p['start']) || !date(p['end']) || p['start'] > p['end'] || !token(p['code']) ||
@@ -31,11 +33,29 @@ export function decodeNativePeriodSetup(value: unknown, profileId: unknown, curr
   }
   return value as NativePeriodSetup;
 }
-function draftCapability(value: unknown): boolean {
+type Intent = 'submit' | 'return';
+interface ReviewRights { canDraft: boolean; canReview: boolean; canSubmit: boolean; canReturn: boolean; canEdit: boolean; canRework: boolean }
+type EditAction = 'edit' | 'rework';
+interface EditBasis { id: string; revision: string; journalNumber: string; action: EditAction }
+interface PendingEdit extends EditBasis { description: string; postingDate: string; lines: Line[] }
+function capabilities(value: unknown, lifecycle: boolean, detail = false): ReviewRights {
   const v = record(value);
-  if (v['nativeDraftOnly'] !== true || typeof v['canDraft'] !== 'boolean' ||
-      v['bookkeepingActive'] === false && v['canDraft']) throw new Error('Invalid draft-only capability');
-  return v['canDraft'];
+  if (v['nativeDraftOnly'] !== !lifecycle || typeof v['canDraft'] !== 'boolean' ||
+      lifecycle && (v['nativeJournalReview'] !== true || typeof v['canReview'] !== 'boolean') ||
+      !lifecycle && v['nativeJournalReview'] === true ||
+      v['bookkeepingActive'] === false && (v['canDraft'] || v['canReview']) ||
+      lifecycle && detail && (typeof v['canSubmit'] !== 'boolean' || typeof v['canReturn'] !== 'boolean' ||
+        v['canSubmit'] && !v['canDraft'] || v['canReturn'] && !v['canReview']) ||
+      ('canEdit' in v || 'canRework' in v) && (!lifecycle || !detail || typeof v['canEdit'] !== 'boolean' ||
+        typeof v['canRework'] !== 'boolean' || (v['canEdit'] || v['canRework']) && !v['canDraft'])) throw new Error('Invalid native journal capability');
+  return { canDraft: v['canDraft'], canReview: lifecycle && v['canReview'] === true,
+    canSubmit: lifecycle && detail && v['canSubmit'] === true, canReturn: lifecycle && detail && v['canReturn'] === true,
+    canEdit: lifecycle && detail && v['canEdit'] === true, canRework: lifecycle && detail && v['canRework'] === true };
+}
+export function validNativeJournalStatus(status: string, revision: string, lifecycle: boolean): boolean {
+  if (!/^[1-9]\d{0,18}$/.test(revision) || BigInt(revision) > 9223372036854775807n) return false;
+  if (!lifecycle) return status === 'DRAFT' && revision === '1';
+  return ['DRAFT', 'SUBMITTED', 'RETURNED'].includes(status);
 }
 
 const emptyLine = () => ({ accountCode: '', description: '', debit: '', credit: '' });
@@ -60,10 +80,23 @@ export function validDraftLines(lines: Line[]): boolean {
   selector: 'audit-native-journal-drafts', imports: [FormsModule, MatButtonModule],
   template: `<section aria-label="Native standard journal drafts">
     <h3>Native standard journal drafts</h3>
-    <p>Draft capture only. No submission, independent approval, external import or ledger posting occurs here. Use permitted approved account codes; AR and AP control accounts are not available for these drafts.</p>
+    @if (lifecycle()) {
+      <p>Prepare a standard draft, submit it for independent review, or return it with a reason. Rework is available only to the original preparer when granted. This workspace cannot approve, post to the ledger or import external records.</p>
+    } @else {
+      <p>Draft capture only. No submission, independent approval, external import or ledger posting occurs here.</p>
+    }
+    <p>Use permitted approved account codes; AR and AP control accounts are not available for these drafts.</p>
     @if (error()) { <p role="alert">{{ error() }}</p> }
+    @if (pendingEdit()) {
+      <p role="alert">The draft change is unconfirmed. Inspect the exact retained journal. The edit is not automatically replayed.</p>
+      <button matButton type="button" [disabled]="busy()" (click)="inspectEdit()">Inspect exact draft change</button>
+    }
+    @if (pendingReview()) {
+      <p role="alert">The review command is unconfirmed. Reload this exact journal to inspect its retained status; the original command is not retried.</p>
+      <button matButton type="button" [disabled]="busy()" (click)="inspectReview()">Reload exact journal</button>
+    }
     @if (unknown()) { <p role="alert">Draft save unconfirmed. Inspect saved drafts before starting a separate draft.</p> }
-    <label>Native journal period <select [ngModel]="periodId()" (ngModelChange)="selectPeriod($event)" [disabled]="busy()">
+    <label>Native journal period <select [ngModel]="periodId()" (ngModelChange)="selectPeriod($event)" [disabled]="busy() || !!editing() || !!pendingEdit()">
       <option value="">Choose draft period</option> @for (p of setup().periods; track p.id) { <option [value]="p.id">{{ p.code }} · {{ p.currency }}</option> }
     </select></label>
     <button matButton type="button" [disabled]="!period() || busy()" (click)="load()">Refresh native journal drafts</button>
@@ -76,15 +109,56 @@ export function validDraftLines(lines: Line[]): boolean {
       @if (unknown()) { <button matButton type="button" [disabled]="busy()" (click)="startSeparate()">I inspected saved drafts; start a separate draft</button> }
     }
     @if (detail(); as draft) {
-      <h4>Saved draft {{ draft.journalNumber }}</h4><p>{{ draft.description }} · {{ draft.currency }} · {{ draft.status }} · revision {{ draft.revision }}</p>
+      <h4>{{ draft.status === 'DRAFT' ? 'Saved draft' : 'Saved journal' }} {{ draft.journalNumber }}</h4><p>{{ draft.description }} · {{ draft.currency }} · {{ draft.status }} · revision {{ draft.revision }}</p>
       <table><caption>Saved balanced draft lines</caption><thead><tr><th>Account</th><th>Description</th><th>Debit</th><th>Credit</th></tr></thead><tbody>
         @for (line of draft.lines; track line.lineNumber) { <tr><td>{{ line.accountCode }} · {{ line.accountName }}</td><td>{{ line.description }}</td><td>{{ line.debit }}</td><td>{{ line.credit }}</td></tr> }
       </tbody></table>
+      @if (canEditDraft() || canReworkDraft()) {
+        <button matButton type="button" [disabled]="busy()" (click)="beginEdit()">{{ draft.status === 'RETURNED' ? 'Rework returned native journal' : 'Edit native journal draft' }}</button>
+      }
+      @if (lifecycle() && (draft.status !== 'DRAFT' || draft.decisions.length > 0)) {
+        <button matButton type="button" [disabled]="busy()" (click)="readSnapshots()">Show retained submission snapshots</button>
+        @if (draft.status === 'RETURNED') {
+          @for (item of draft.decisions; track item.revision) { <p>Return reason: {{ item.reason }}</p> }
+        }
+        @if (snapshots(); as versions) {
+          @for (version of versions; track version.revision) {
+            <section aria-label="Retained submission snapshot">
+              <h5>Submitted revision {{ version.revision }}</h5>
+              <p>{{ version.journalNumber }} · {{ version.description }} · {{ version.currency }} · {{ version.postingDate }}</p>
+              <table><caption>Retained submitted lines</caption><thead><tr><th>Account</th><th>Debit</th><th>Credit</th></tr></thead><tbody>
+                @for (line of version.lines; track line.lineNumber) { <tr><td>{{ line.accountCode }}</td><td>{{ line.debit }}</td><td>{{ line.credit }}</td></tr> }
+              </tbody></table>
+            </section>
+          }
+        }
+      }
+      @if (canSubmit()) {
+        <button matButton type="button" [disabled]="busy()" (click)="loadPreview()">Preview standard journal</button>
+        @if (preview(); as intent) {
+          <section aria-label="Standard journal submission review">
+            <p>Review exact server preview · {{ intent.currency }} · Debit {{ intent.totalDebit }} · Credit {{ intent.totalCredit }} · revision {{ intent.revision }}</p>
+            <label><input type="checkbox" [ngModel]="reviewedIntent()" (ngModelChange)="reviewedIntent.set($event)" [disabled]="busy()" /> I reviewed this exact standard journal preview for submission.</label>
+            <button matButton type="button" [disabled]="busy() || !reviewedIntent()" (click)="decide('submit')">Submit standard journal for review</button>
+          </section>
+        }
+      }
+      @if (canReturn()) {
+        <section aria-label="Independent return review">
+          <label>Journal return reason <textarea [ngModel]="returnReason" (ngModelChange)="returnReason = $event; reviewedIntent.set(false)" maxlength="2000" [disabled]="busy()"></textarea></label>
+          <label><input type="checkbox" [ngModel]="reviewedIntent()" (ngModelChange)="reviewedIntent.set($event)" [disabled]="busy()" /> I independently reviewed this exact submitted journal for return.</label>
+          <button matButton type="button" [disabled]="busy() || !reviewedIntent() || !returnReason.trim()" (click)="decide('return')">Return standard journal</button>
+        </section>
+      }
     }
-    @if (canWrite()) {
+    @if (canWrite() || editing()) {
       <form #form="ngForm" (ngSubmit)="form.valid && save()"><fieldset [disabled]="busy() || unknown()">
-        <legend>Create standard native journal draft</legend>
-        <label>Journal number <input name="number" [(ngModel)]="number" (ngModelChange)="reviewed.set(false)" required maxlength="100" /></label>
+        <legend>{{ editing()?.action === 'rework' ? 'Rework returned native draft' : editing() ? 'Edit native journal draft' : 'Create standard native journal draft' }}</legend>
+        @if (editing(); as editingBasis) {
+          <p>Journal {{ editingBasis.journalNumber }} · exact revision {{ editingBasis.revision }}. Journal number and period cannot change.</p>
+        } @else {
+          <label>Journal number <input name="number" [(ngModel)]="number" (ngModelChange)="reviewed.set(false)" required maxlength="100" /></label>
+        }
         <label>Journal description <input name="description" [(ngModel)]="description" (ngModelChange)="reviewed.set(false)" required maxlength="1000" /></label>
         <label>Journal accounting date <input name="date" type="date" [(ngModel)]="postingDate" (ngModelChange)="reviewed.set(false)" required /></label>
         <table><caption>Enter balanced journal lines</caption><thead><tr><th>Account code</th><th>Description</th><th>Debit</th><th>Credit</th><th>Action</th></tr></thead><tbody>
@@ -98,7 +172,8 @@ export function validDraftLines(lines: Line[]): boolean {
         </tbody></table>
         <button matButton type="button" [disabled]="lines().length >= 100" (click)="add()">Add journal line</button>
         <label><input name="reviewed" type="checkbox" [(ngModel)]="draftReviewed" /> I reviewed this client, date, accounts and exact balanced amounts for a draft only.</label>
-        <button matButton type="submit" [disabled]="form.invalid || !reviewed() || !validDraft()">Save standard journal draft</button>
+        <button matButton type="submit" [disabled]="form.invalid || !reviewed() || !validDraft() || !!pendingEdit()">{{ editing()?.action === 'rework' ? 'Save reworked native draft' : editing() ? 'Save native draft changes' : 'Save standard journal draft' }}</button>
+        @if (editing()) { <button matButton type="button" [disabled]="busy()" (click)="cancelEdit()">Cancel journal draft changes</button> }
       </fieldset></form>
     }
   </section>`,
@@ -112,7 +187,22 @@ export class NativeJournalDrafts {
   readonly periodId = signal('');
   readonly period = computed(() => this.setup().periods.find(p => p.id === this.periodId()));
   readonly list = signal<ReturnType<typeof decodeJournalList> | null>(null);
+  readonly lifecycle = computed(() => typeof this.setup().canReview === 'boolean');
   readonly listCanDraft = signal(false);
+  readonly rights = signal<ReviewRights | null>(null);
+  readonly preview = signal<ReturnType<typeof decodeJournalPreview> | null>(null);
+  readonly snapshots = signal<ReturnType<typeof decodeJournalSnapshots> | null>(null);
+  readonly reviewedIntent = signal(false);
+  readonly editing = signal<EditBasis | null>(null);
+  readonly pendingEdit = signal<PendingEdit | null>(null);
+  readonly canEditDraft = computed(() => this.canChangeDraft('edit'));
+  readonly canReworkDraft = computed(() => this.canChangeDraft('rework'));
+  readonly pendingReview = signal<{id: string; revision: string; intent: Intent} | null>(null);
+  returnReason = '';
+  readonly canSubmit = computed(() => this.lifecycle() && !this.pendingReview() && !this.editing() && !this.pendingEdit() && this.setup().canDraft && this.rights()?.canSubmit === true &&
+    ['DRAFT', 'RETURNED'].includes(this.detail()?.status ?? '') && this.detail()?.createdByUserId === this.session.current()?.userId);
+  readonly canReturn = computed(() => this.lifecycle() && !this.pendingReview() && this.setup().canReview === true && this.rights()?.canReturn === true &&
+    this.detail()?.status === 'SUBMITTED' && !!this.session.current() && this.detail()?.createdByUserId !== this.session.current()?.userId);
   readonly canWrite = computed(() => this.setup().canDraft && !!this.period() && this.listCanDraft() && this.list()?.bookkeepingActive === true);
   readonly detail = signal<ReturnType<typeof decodeOperationalJournal> | null>(null);
   readonly reviewed = signal(false);
@@ -126,12 +216,12 @@ export class NativeJournalDrafts {
   private readonly scope = effect(() => {
     this.session.invalidation(); this.clientId(); this.setup();
     untracked(() => { this.operation?.unsubscribe(); this.periodId.set(''); this.list.set(null); this.detail.set(null);
-      this.error.set(''); this.busy.set(false); this.unknown.set(false); this.listCanDraft.set(false); this.clearDraft(); });
+      this.error.set(''); this.busy.set(false); this.unknown.set(false); this.listCanDraft.set(false); this.pendingReview.set(null); this.pendingEdit.set(null); this.editing.set(null); this.resetReview(); this.clearDraft(); });
   });
   constructor() { inject(DestroyRef).onDestroy(() => this.operation?.unsubscribe()); }
   selectPeriod(value: string): void {
-    if (this.busy() || this.unknown() && this.periodId() !== value) return;
-    this.periodId.set(value); this.list.set(null); this.detail.set(null); this.error.set(''); this.clearDraft();
+    if (this.busy() || (this.unknown() || this.pendingReview() || this.editing() || this.pendingEdit()) && this.periodId() !== value) return;
+    this.periodId.set(value); this.list.set(null); this.detail.set(null); this.error.set(''); this.resetReview(); this.clearDraft();
   }
   add(): void { if (this.lines().length < 100) this.lines.update(v => [...v, emptyLine()]); this.reviewed.set(false); }
   remove(index: number): void { if (this.lines().length > 2) this.lines.update(v => v.filter((_, i) => i !== index)); this.reviewed.set(false); }
@@ -140,6 +230,7 @@ export class NativeJournalDrafts {
     return !!p && token(this.number) && this.number.length <= 100 && token(this.description) && this.description.length <= 1000 &&
       date(this.postingDate) && this.postingDate >= p.start && this.postingDate <= p.end && validDraftLines(this.lines());
   }
+  private resetReview(): void { this.rights.set(null); this.preview.set(null); this.snapshots.set(null); this.reviewedIntent.set(false); this.returnReason = ''; }
   private clearDraft(): void { this.number = this.description = this.postingDate = ''; this.lines.set([emptyLine(), emptyLine()]); this.reviewed.set(false); }
   startSeparate(): void {
     if (this.list() && !this.busy() && this.unknown()) { this.clearDraft(); this.unknown.set(false); this.error.set(''); }
@@ -152,48 +243,199 @@ export class NativeJournalDrafts {
     const p = this.period(), client = this.clientId(), generation = this.session.invalidation(), decision = this.setup().acceptanceDecisionId;
     if (!p || this.busy() || !this.session.current()) return;
     this.busy.set(true); this.list.set(null); this.listCanDraft.set(false); this.error.set('');
-    this.operation = this.http.get<unknown>(this.url(), { params: { periodId: p.id, status: 'DRAFT', page: String(page), pageSize: '25' } })
+    const lifecycle = this.lifecycle();
+    const params: Record<string, string> = { periodId: p.id, page: String(page), pageSize: '25' };
+    if (!lifecycle) params['status'] = 'DRAFT';
+    this.operation = this.http.get<unknown>(this.url(), { params })
       .pipe(timeout(15000)).subscribe({
         next: value => {
           if (!this.current(client, generation, decision, p.id)) return;
           this.busy.set(false);
           try {
-            const canDraft = draftCapability(value);
-            const list = decodeJournalList(value, client, p.id, 'DRAFT', page);
-            if (list.journals.some(j => j.revision !== '1' || j.currency !== p.currency || j.invoiceOrigin ||
+            const rights = capabilities(value, lifecycle);
+            const list = decodeJournalList(value, client, p.id, lifecycle ? null : 'DRAFT', page);
+            if (list.journals.some(j => !validNativeJournalStatus(j.status, j.revision, lifecycle) || j.currency !== p.currency || j.invoiceOrigin ||
                 !date(j.postingDate) || j.postingDate < p.start || j.postingDate > p.end)) throw new Error('Invalid draft list');
-            this.listCanDraft.set(canDraft); this.list.set(list);
+            this.listCanDraft.set(rights.canDraft); this.list.set(list);
           } catch { this.error.set('The saved draft list could not be verified for this period.'); }
         },
         error: failure => { if (!this.current(client, generation, decision, p.id)) return; this.busy.set(false); this.error.set('Saved drafts are unavailable.'); if (failure.status === 401) this.session.clear(); },
       });
   }
   open(id: string): void {
-    if (!this.list()?.journals.some(j => j.id === id)) return;
+    if (this.editing() || this.pendingEdit() || !this.list()?.journals.some(j => j.id === id)) return;
     this.read(id);
   }
   private read(id: string): void {
     const p = this.period(), client = this.clientId(), generation = this.session.invalidation(), decision = this.setup().acceptanceDecisionId;
     if (!p || this.busy() || !nonzero(id) || !this.session.current()) return;
-    this.busy.set(true); this.detail.set(null); this.error.set('');
+    this.busy.set(true); this.detail.set(null); this.error.set(''); this.resetReview();
     this.operation = this.http.get<unknown>(this.url() + '/' + id).pipe(timeout(15000)).subscribe({
       next: value => {
         if (!this.current(client, generation, decision, p.id)) return;
         this.busy.set(false);
         try {
-          const canDraft = draftCapability(value);
+          const lifecycle = this.lifecycle();
+          const right = capabilities(value, lifecycle, true);
           const j = decodeOperationalJournal(value, client);
-          if (j.id !== id || j.periodId !== p.id || j.currency !== p.currency || j.status !== 'DRAFT' || j.revision !== '1' ||
-              j.decisions.length || j.invoiceOrigin || j.reversalOf || j.reversedBy || !date(j.postingDate) ||
-              j.postingDate < p.start || j.postingDate > p.end || !validDraftLines(j.lines)) throw new Error('Invalid native draft');
-          if (!canDraft) this.listCanDraft.set(false);
-          this.detail.set(j);
+          const actor = this.session.current()?.userId;
+          if (j.id !== id || j.periodId !== p.id || j.currency !== p.currency || !validNativeJournalStatus(j.status, j.revision, lifecycle) ||
+              (j.status === 'RETURNED' && !j.decisions.some(d => BigInt(d.revision) + 1n === BigInt(j.revision))) || !lifecycle && j.decisions.length !== 0 ||
+              new Set(j.decisions.map(d => d.revision)).size !== j.decisions.length ||
+              j.decisions.some(d => d.decision !== 'RETURN' || d.actorUserId === j.createdByUserId || BigInt(d.revision) > BigInt(j.revision)) ||
+              right.canSubmit && (!['DRAFT', 'RETURNED'].includes(j.status) || j.createdByUserId !== actor) ||
+              right.canReturn && (j.status !== 'SUBMITTED' || j.createdByUserId === actor) ||
+              right.canEdit && (j.status !== 'DRAFT' || j.createdByUserId !== actor) ||
+              right.canRework && (j.status !== 'RETURNED' || j.createdByUserId !== actor) ||
+              j.invoiceOrigin || j.reversalOf || j.reversedBy || !date(j.postingDate) ||
+              j.postingDate < p.start || j.postingDate > p.end || !validDraftLines(j.lines)) throw new Error('Invalid native journal');
+          if (!right.canDraft) this.listCanDraft.set(false);
+          const pending = this.pendingReview();
+          if (pending?.id === id && BigInt(j.revision) > BigInt(pending.revision) && (pending.intent === 'return' && j.status === 'RETURNED' ||
+              pending.intent === 'submit' && (j.status === 'SUBMITTED' || j.status === 'RETURNED'))) this.pendingReview.set(null);
+          const pendingEdit = this.pendingEdit();
+          if (pendingEdit?.id === id && this.editConfirmed(pendingEdit, j)) this.pendingEdit.set(null);
+          this.rights.set(right); this.detail.set(j);
         } catch { this.error.set('The retained journal could not be verified as a standard draft in this period.'); }
       },
       error: failure => { if (!this.current(client, generation, decision, p.id)) return; this.busy.set(false); this.error.set('Journal draft is unavailable.'); if (failure.status === 401) this.session.clear(); },
     });
   }
+  inspectReview(): void {
+    const pending = this.pendingReview();
+    if (pending) this.read(pending.id);
+  }
+  loadPreview(): void {
+    const j = this.detail();
+    if (!j || this.busy() || !this.canSubmit()) return;
+    this.preview.set(null); this.reviewedIntent.set(false);
+    this.reviewRead(j.id, j.revision, 'preview', value => this.preview.set(decodeJournalPreview(value, j)));
+  }
+  readSnapshots(): void {
+    const j = this.detail();
+    if (!j || this.busy() || !this.lifecycle() || j.status === 'DRAFT' && j.decisions.length === 0) return;
+    this.snapshots.set(null);
+    this.reviewRead(j.id, j.revision, 'snapshots', value => {
+      const versions = decodeJournalSnapshots(value, j);
+      if (!versions.length || versions.some(version =>
+          BigInt(version.revision) > BigInt(j.revision) || version.invoiceOrigin || version.sourceOrigins?.length ||
+          version.journalNumber !== j.journalNumber || version.currency !== j.currency ||
+          !date(version.postingDate) || !validDraftLines(version.lines)) ||
+          j.decisions.some(d => !versions.some(v => v.revision === d.revision)) ||
+          (j.status === 'SUBMITTED' && !versions.some(v => v.revision === j.revision) ||
+            j.status === 'RETURNED' && !j.decisions.some(d => BigInt(d.revision) + 1n === BigInt(j.revision))))
+        throw new Error('Unsupported submission evidence');
+      this.snapshots.set(versions);
+    });
+  }
+  private reviewRead(id: string, revision: string, name: 'preview' | 'snapshots', receive: (value: unknown) => void): void {
+    const p = this.period(), client = this.clientId(), generation = this.session.invalidation(), decision = this.setup().acceptanceDecisionId;
+    if (!p || !this.session.current()) return;
+    this.busy.set(true); this.error.set('');
+    this.operation = this.http.get<unknown>(this.url() + '/' + id + '/' + name).pipe(timeout(15000)).subscribe({
+      next: value => {
+        if (!this.current(client, generation, decision, p.id) || this.detail()?.id !== id || this.detail()?.revision !== revision) return;
+        this.busy.set(false);
+        try { receive(value); } catch { this.error.set('The retained ' + name + ' could not be verified against this exact journal.'); }
+      },
+      error: failure => { if (!this.current(client, generation, decision, p.id)) return; this.busy.set(false);
+        this.error.set('Journal ' + name + ' unavailable. Reload the saved journal to check its current status.'); if (failure.status === 401) this.session.clear(); },
+    });
+  }
+  decide(intent: Intent): void {
+    const j = this.detail(), p = this.period(), client = this.clientId(), generation = this.session.invalidation(),
+      decision = this.setup().acceptanceDecisionId, preview = this.preview(), reason = this.returnReason.trim();
+    if (!j || !p || this.busy() || !this.reviewedIntent() || !this.session.current()) return;
+    if (intent === 'submit' ? !this.canSubmit() || !preview || preview.journalId !== j.id || preview.revision !== j.revision :
+        !this.canReturn() || !token(reason) || reason.length > 2000) return;
+    const body = intent === 'submit' ? { revision: j.revision, previewDigest: preview!.digest, reviewed: true } :
+      { revision: j.revision, reason, reviewed: true };
+    this.busy.set(true); this.error.set(''); this.reviewedIntent.set(false);
+    this.operation = this.http.post<unknown>(this.url() + '/' + j.id + '/' + intent, body).pipe(timeout(15000)).subscribe({
+      next: value => {
+        if (!this.current(client, generation, decision, p.id)) return;
+        this.busy.set(false); this.resetReview(); this.list.set(null);
+        const ack = value as Record<string, unknown> | null;
+        if (!ack || Object.keys(ack).length !== 1 || ack[intent === 'submit' ? 'accepted' : 'returned'] !== true) {
+          this.pendingReview.set({ id: j.id, revision: j.revision, intent }); return;
+        }
+        this.read(j.id);
+      },
+      error: failure => {
+        if (!this.current(client, generation, decision, p.id)) return;
+        this.busy.set(false); this.resetReview(); this.list.set(null);
+        if (failure.status === 400 || failure.status === 403 || failure.status === 409)
+          this.error.set('The server refused this review. Refresh the journal list and recheck the exact retained revision.');
+        else this.pendingReview.set({ id: j.id, revision: j.revision, intent });
+        if (failure.status === 401) this.session.clear();
+      },
+    });
+  }
+  private canChangeDraft(action: EditAction): boolean {
+    const j = this.detail(), rights = this.rights(), actor = this.session.current()?.userId;
+    if (!j || !rights || !actor || this.editing() || this.pendingEdit() || this.pendingReview() || this.unknown() ||
+        !this.lifecycle() || !this.setup().canDraft || j.createdByUserId !== actor) return false;
+    return action === 'edit' ? j.status === 'DRAFT' && rights.canEdit : j.status === 'RETURNED' && rights.canRework;
+  }
+  beginEdit(): void {
+    const j = this.detail();
+    if (!j || this.busy()) return;
+    const action = j.status === 'RETURNED' ? 'rework' : 'edit';
+    if (!this.canChangeDraft(action)) return;
+    this.editing.set({ id: j.id, revision: j.revision, journalNumber: j.journalNumber, action });
+    this.number = j.journalNumber; this.description = j.description; this.postingDate = j.postingDate;
+    this.lines.set(j.lines.map(({ accountCode, description, debit, credit }) => ({ accountCode, description, debit, credit })));
+    this.preview.set(null); this.reviewedIntent.set(false); this.reviewed.set(false);
+  }
+  cancelEdit(): void { if (!this.busy()) { this.editing.set(null); this.clearDraft(); } }
+  inspectEdit(): void {
+    const pending = this.pendingEdit();
+    if (pending) this.read(pending.id);
+  }
+  private editConfirmed(edit: PendingEdit, j: ReturnType<typeof decodeOperationalJournal>): boolean {
+    return j.status === 'DRAFT' && j.id === edit.id && BigInt(j.revision) === BigInt(edit.revision) + 1n &&
+      j.journalNumber === edit.journalNumber && j.description === edit.description && j.postingDate === edit.postingDate &&
+      j.lines.length === edit.lines.length && j.lines.every((line, i) => {
+        const expected = edit.lines[i];
+        return !!expected && line.accountCode === expected.accountCode && line.description === expected.description &&
+          amount(line.debit) === amount(expected.debit) && amount(line.credit) === amount(expected.credit);
+      });
+  }
+  private saveChange(basis: EditBasis): void {
+    const j = this.detail(), p = this.period(), client = this.clientId(), decision = this.setup().acceptanceDecisionId,
+      generation = this.session.invalidation(), actor = this.session.current()?.userId, rights = this.rights();
+    if (!j || !p || !actor || j.createdByUserId !== actor || this.pendingEdit() || this.pendingReview() ||
+        this.busy() || this.unknown() || !this.validDraft() || this.number !== basis.journalNumber || !this.reviewed() ||
+        j.id !== basis.id || j.revision !== basis.revision || j.journalNumber !== basis.journalNumber ||
+        !this.lifecycle() || !this.setup().canDraft ||
+        (basis.action === 'edit' ? !rights?.canEdit || j.status !== 'DRAFT' : !rights?.canRework || j.status !== 'RETURNED')) return;
+    const edit: PendingEdit = { ...basis, description: this.description.trim(), postingDate: this.postingDate,
+      lines: this.lines().map(line => ({ ...line, accountCode: line.accountCode.trim(), description: line.description.trim() })) };
+    this.busy.set(true); this.reviewed.set(false); this.error.set('');
+    this.operation = this.http.post<unknown>(this.url() + '/' + j.id + '/' + basis.action, {
+      revision: edit.revision, description: edit.description, postingDate: edit.postingDate, lines: edit.lines, reviewed: true,
+    }).pipe(timeout(15000)).subscribe({
+      next: value => {
+        if (!this.current(client, generation, decision, p.id)) return;
+        this.busy.set(false); this.editing.set(null); this.clearDraft(); this.resetReview(); this.list.set(null);
+        this.pendingEdit.set(edit);
+        const ack = value as Record<string, unknown> | null;
+        if (ack && Object.keys(ack).length === 1 && ack['id'] === edit.id) this.read(edit.id);
+      },
+      error: failure => {
+        if (!this.current(client, generation, decision, p.id)) return;
+        this.busy.set(false); this.editing.set(null); this.resetReview(); this.list.set(null);
+        if (failure.status === 400 || failure.status === 403 || failure.status === 409)
+          this.error.set('The server refused this draft change. Reload the exact journal before rechecking.');
+        else this.pendingEdit.set(edit);
+        if (failure.status === 401) this.session.clear();
+      },
+    });
+  }
   save(): void {
+    const edit = this.editing();
+    if (edit) { this.saveChange(edit); return; }
+    if (this.pendingEdit()) return;
     const p = this.period(), client = this.clientId(), generation = this.session.invalidation(), setup = this.setup(), decision = setup.acceptanceDecisionId;
     if (!p || !this.canWrite() || !nonzero(decision) || !this.reviewed() || this.busy() ||
         this.unknown() || !this.validDraft() || !this.session.current()) return;
