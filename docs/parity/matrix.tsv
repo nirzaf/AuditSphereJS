@@ -485,13 +485,13 @@ HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/going-concern-a
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/going-concern-assessments/prepare/preview		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion/going-concern-assessments/receipts/{requestId}		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion/going-concern-assessments/state		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion/opening-balances/{verificationId}		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/opening-balances/{verificationId}/review		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/opening-balances/{verificationId}/review/preview		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/opening-balances/prepare		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/opening-balances/prepare/preview		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion/opening-balances/receipts/{requestId}		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion/opening-balances/state		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion/opening-balances/{verificationId}	modules/fieldwork/opening-balances-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual opening balances - docs/evidence/C17/native-opening-balances-2026-12-16.md
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/opening-balances/{verificationId}/review	modules/fieldwork/opening-balances-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual opening balances - docs/evidence/C17/native-opening-balances-2026-12-16.md
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/opening-balances/{verificationId}/review/preview	modules/fieldwork/opening-balances-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual opening balances - docs/evidence/C17/native-opening-balances-2026-12-16.md
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/opening-balances/prepare	modules/fieldwork/opening-balances-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual opening balances - docs/evidence/C17/native-opening-balances-2026-12-16.md
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/opening-balances/prepare/preview	modules/fieldwork/opening-balances-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual opening balances - docs/evidence/C17/native-opening-balances-2026-12-16.md
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion/opening-balances/receipts/{requestId}	modules/fieldwork/opening-balances-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual opening balances - docs/evidence/C17/native-opening-balances-2026-12-16.md
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion/opening-balances/state	modules/fieldwork/opening-balances-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual opening balances - docs/evidence/C17/native-opening-balances-2026-12-16.md
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/opinion		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/release-candidate		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/reports		No literal handler found	Unverified

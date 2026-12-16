@@ -1,5 +1,6 @@
 <section class="panel" aria-labelledby="opening-balances-heading" data-opening-balances>
   <h2 id="opening-balances-heading">Opening-balance verification</h2>
+  @if (manualOnly() || nativeManual()) { <p>Manual comparison only. Evidence references are required text, not verified workpapers or trial balances. No prior period or procedure is linked.</p> }
   <p>Preparation records the comparison and evidence. A resolved comparison is not independent review and does not waive any unrelated completion requirement.</p>
   <label>Exact as-of date<input type="date" name="obDate" [(ngModel)]="form.asOfDate" (ngModelChange)="selectionChanged()" [disabled]="busy()" /></label>
   <button matButton="outlined" type="button" (click)="load()" [disabled]="busy() || !form.asOfDate">Load exact opening-balance basis</button>
@@ -44,15 +45,17 @@
       <fieldset [disabled]="busy() || !!pending() || unavailable()">
         <legend>Prepare or amend exact opening balances</legend>
         <p>Amending the preparation invalidates its independent review.</p>
+        @if (!manualOnly() && !nativeManual()) {
         <label>Procedure identifier (optional, same engagement)<input name="obProcedure" [(ngModel)]="form.procedureId" (ngModelChange)="inputsChanged()" /></label>
         <label>Prior period identifier (optional, same client)<input name="obPriorPeriod" [(ngModel)]="form.priorPeriodId" (ngModelChange)="inputsChanged()" /></label>
+        }
         <label>Prior reference<input name="obReference" maxlength="200" [(ngModel)]="form.priorReference" (ngModelChange)="inputsChanged()" /></label>
         <label>Currency<input name="obCurrency" maxlength="3" [(ngModel)]="form.currency" (ngModelChange)="inputsChanged()" /></label>
         <label>Opening signed total<input type="text" inputmode="decimal" name="obOpening" [(ngModel)]="form.openingSignedTotal" (ngModelChange)="inputsChanged()" /></label>
         <label>Agreed signed total<input type="text" inputmode="decimal" name="obAgreed" [(ngModel)]="form.agreedSignedTotal" (ngModelChange)="inputsChanged()" /></label>
         <label>Accounting policies consistent<select name="obPolicies" [(ngModel)]="form.accountingPoliciesConsistent" (ngModelChange)="inputsChanged()"><option value="">Unanswered</option><option value="true">Yes</option><option value="false">No</option></select></label>
         <label>Rationale<textarea name="obRationale" maxlength="2000" [(ngModel)]="form.rationale" (ngModelChange)="inputsChanged()"></textarea></label>
-        <label>Exact-scope evidence references (one per line)<textarea name="obEvidence" [(ngModel)]="form.evidenceReferences" (ngModelChange)="inputsChanged()"></textarea></label>
+        <label>{{ manualOnly() || nativeManual() ? 'Manual evidence references (required; one per line)' : 'Exact-scope evidence references (one per line)' }}<textarea name="obEvidence" [(ngModel)]="form.evidenceReferences" (ngModelChange)="inputsChanged()"></textarea></label>
       </fieldset>
       <button matButton="outlined" type="button" (click)="preparePreview('PREPARE')" [disabled]="!canPreview('PREPARE')">Preview preparation</button>
     }

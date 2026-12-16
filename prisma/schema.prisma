@@ -6632,3 +6632,68 @@ model NativeSubsequentEventReceipt {
   @@unique([firmId, actorId, requestId], map: "NativeSubsequentEventReceipt_actor_request_key")
   @@unique([firmId, clientId, engagementId, eventId, resultRevision], map: "NativeSubsequentEventReceipt_result_key")
 }
+
+/// Exact native audit verification by engagement and selected date, independent from operational opening snapshots.
+model NativeOpeningBalanceVerification {
+  id               String   @id @db.Uuid
+  firmId           String   @db.Uuid
+  clientId         String   @db.Uuid
+  engagementId     String   @db.Uuid
+  asOfDate         DateTime @db.Date
+  recordedByUserId String   @db.Uuid
+  createdAt        DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  revisions        NativeOpeningBalanceRevision[]
+
+  @@unique([firmId, clientId, engagementId, id], map: "NativeOpeningBalanceVerification_scope_key")
+  @@unique([firmId, clientId, engagementId, asOfDate], map: "NativeOpeningBalanceVerification_date_key")
+}
+
+model NativeOpeningBalanceRevision {
+  firmId                       String    @db.Uuid
+  clientId                     String    @db.Uuid
+  engagementId                 String    @db.Uuid
+  verificationId               String    @db.Uuid
+  revision                     BigInt
+  action                       String
+  priorReference               String
+  currency                     String    @db.VarChar(3)
+  openingSignedTotal           Decimal   @db.Decimal(19, 6)
+  agreedSignedTotal             Decimal   @db.Decimal(19, 6)
+  differenceAmount             Decimal   @default(dbgenerated()) @db.Decimal(19, 6)
+  accountingPoliciesConsistent Boolean
+  conclusion                   String    @default(dbgenerated())
+  rationale                    String
+  evidenceReferences           String[]
+  recordedAt                   DateTime  @db.Timestamptz(6)
+  reviewedByUserId             String?   @db.Uuid
+  reviewedAt                   DateTime? @db.Timestamptz(6)
+  reviewedBasisRevision        BigInt?
+  reviewComment                String?
+  verification                 NativeOpeningBalanceVerification @relation(fields: [firmId, clientId, engagementId, verificationId], references: [firmId, clientId, engagementId, id], onDelete: Restrict, onUpdate: Restrict, map: "NativeOpeningBalanceRevision_origin_fkey")
+  receipt                      NativeOpeningBalanceReceipt?
+
+  @@id([firmId, clientId, engagementId, verificationId, revision], map: "NativeOpeningBalanceRevision_pkey")
+}
+
+model NativeOpeningBalanceReceipt {
+  id               String   @id @db.Uuid
+  firmId           String   @db.Uuid
+  clientId         String   @db.Uuid
+  engagementId     String   @db.Uuid
+  verificationId   String   @db.Uuid
+  actorId          String   @db.Uuid
+  actorEpoch       BigInt
+  requestId        String   @db.Uuid
+  requestHash      String   @db.VarChar(64)
+  reviewBasis      String   @db.VarChar(64)
+  action           String
+  expectedRevision BigInt
+  resultRevision   BigInt
+  inputJson        String
+  previewJson      String
+  createdAt        DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  revision         NativeOpeningBalanceRevision @relation(fields: [firmId, clientId, engagementId, verificationId, resultRevision], references: [firmId, clientId, engagementId, verificationId, revision], onDelete: Restrict, onUpdate: Restrict, map: "NativeOpeningBalanceReceipt_result_fkey")
+
+  @@unique([firmId, actorId, requestId], map: "NativeOpeningBalanceReceipt_actor_request_key")
+  @@unique([firmId, clientId, engagementId, verificationId, resultRevision], map: "NativeOpeningBalanceReceipt_result_key")
+}

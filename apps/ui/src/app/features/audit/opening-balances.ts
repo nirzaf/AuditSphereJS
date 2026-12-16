@@ -49,6 +49,8 @@ function content(record: Fields) {
 export class OpeningBalancesPanel {
   readonly engagementId = input.required<string>();
   readonly refreshed = output<void>();
+  readonly manualOnly = input(false);
+  readonly nativeManual = signal(false);
   private readonly api = inject(Api);
   private readonly session = inject(SessionService);
   readonly state = signal<State | null>(null);
@@ -71,7 +73,7 @@ export class OpeningBalancesPanel {
       untracked(() => {
         if (context === this.context) return;
         this.context = context; this.invalidate(true); this.history.set(''); Object.assign(this.form, emptyForm());
-        this.pending.set(null); this.unavailable.set(false);
+        this.nativeManual.set(false); this.pending.set(null); this.unavailable.set(false);
         if (context) this.readPending();
       });
     });
@@ -114,7 +116,11 @@ export class OpeningBalancesPanel {
     const p = this.pending(); if (!p) return;
     this.form.asOfDate = p.asOfDate; this.selectionChanged(); await this.load();
   }
-  private validRecord(r: RecordView, state: Pick<State, 'engagementId' | 'asOfDate'>): boolean {
+  private validRecord(r: RecordView, state: Pick<State, 'engagementId' | 'asOfDate'> & Partial<Pick<State, 'nativeManualOpeningBalances'>>): boolean {
+    if (this.manualOnly() || this.nativeManual() || state.nativeManualOpeningBalances) {
+      if (r.procedureId !== null || r.priorPeriodId !== null || !r.evidenceReferences.length ||
+          r.evidenceReferences.some(ref => !trim(ref) || ref !== trim(ref)) || JSON.stringify(r.evidenceReferences).length > 20000) return false;
+    }
     const opening = openingAmount(r.openingSignedTotal), agreed = openingAmount(r.agreedSignedTotal);
     if (opening === null || agreed === null || !/^-?\d{1,14}(\.\d{1,6})?$/.test(r.differenceAmount)) return false;
     const zeroDifference = units(r.differenceAmount) === 0n;
@@ -136,9 +142,10 @@ export class OpeningBalancesPanel {
     try {
       const state = await this.api.get(`${this.base()}/state?asOfDate=${date}`, openingBalanceState);
       if (!this.current(op, context, date)) return false;
-      if (state.engagementId.toLowerCase() !== owner.engagementId || state.asOfDate !== date || !long(state.expectedRevision) ||
+      if ((this.manualOnly() && !state.nativeManualOpeningBalances) || state.engagementId.toLowerCase() !== owner.engagementId || state.asOfDate !== date || !long(state.expectedRevision) ||
         !hashPattern.test(state.reviewBasis) || state.expectedRevision !== (state.record?.revision ?? '0') ||
         state.record && !this.validRecord(state.record, state)) throw new Error('The exact verification basis could not be verified.');
+      this.nativeManual.set(state.nativeManualOpeningBalances);
       this.state.set(state);
       if (state.record) { const r = state.record; Object.assign(this.form, { procedureId: r.procedureId ?? '', priorPeriodId: r.priorPeriodId ?? '',
         priorReference: r.priorReference, currency: r.currency, openingSignedTotal: r.openingSignedTotal, agreedSignedTotal: r.agreedSignedTotal,
@@ -150,6 +157,7 @@ export class OpeningBalancesPanel {
   private base(): string { return `/api/ui/engagements/${this.owner()!.engagementId}/completion/opening-balances`; }
   private fields(): Fields | null {
     const f = this.form, evidence = f.evidenceReferences.split(/\r?\n/).map(trim).filter(Boolean);
+    if ((this.manualOnly() || this.nativeManual()) && (trim(f.procedureId) || trim(f.priorPeriodId))) return null;
     const opening = openingAmount(trim(f.openingSignedTotal)), agreed = openingAmount(trim(f.agreedSignedTotal));
     if (!validDate(f.asOfDate) || !['true', 'false'].includes(f.accountingPoliciesConsistent) || opening === null || agreed === null ||
       !trim(f.priorReference) || trim(f.priorReference).length > 200 || !trim(f.rationale) || trim(f.rationale).length > 2000 ||

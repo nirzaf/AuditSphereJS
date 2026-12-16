@@ -50,7 +50,7 @@ function syntheticPdf(label: string) {
   return Buffer.from(parts.join(''), 'ascii');
 }
 
-test('finance records partial and full fee milestone payments with a voucher for each payment and one settlement receipt', { timeout: process.env['RUN_ACTIVATION_BROWSER'] === '1' || process.env['RUN_PBC_DRAFT_BROWSER'] === '1' || process.env['RUN_DEFERRED_PBC_BROWSER'] === '1' || process.env['RUN_COMMUNICATIONS_BROWSER'] === '1' || process.env['RUN_SUBSEQUENT_EVENTS_BROWSER'] === '1' ? 540_000 : process.platform === 'win32' ? 360_000 : 240_000 }, async () => {
+test('finance records partial and full fee milestone payments with a voucher for each payment and one settlement receipt', { timeout: process.env['RUN_ACTIVATION_BROWSER'] === '1' || process.env['RUN_PBC_DRAFT_BROWSER'] === '1' || process.env['RUN_DEFERRED_PBC_BROWSER'] === '1' || process.env['RUN_COMMUNICATIONS_BROWSER'] === '1' || process.env['RUN_SUBSEQUENT_EVENTS_BROWSER'] === '1' || process.env['RUN_OPENING_BALANCES_BROWSER'] === '1' ? 540_000 : process.platform === 'win32' ? 360_000 : 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_fee_payments').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
@@ -721,7 +721,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       class PbcDraftTestModule {}
       Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.WorkflowTemplatesUiController,
         server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
-        WorkspaceUiController, server.SubsequentEventsUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
+        WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
       const previousFlag = process.env.WORKFLOW_EXPERIENCE_ENABLED;
       process.env.WORKFLOW_EXPERIENCE_ENABLED = 'true';
       let application: NestFastifyApplication | undefined;
@@ -1113,6 +1113,211 @@ test('finance records partial and full fee milestone payments with a voucher for
                 } });
               child.once('error', reject);
               child.once('exit', code => code === 0 ? done() : reject(new Error('Subsequent events browser failed.')));
+            });
+          });
+        }
+        // Manual opening verification exercises exact decimal arithmetic and independent retained approval.
+        await withPbcDraftListener(async openingOrigin => {
+          const base = openingOrigin + '/api/ui/engagements/' + engagementId + '/completion/opening-balances';
+          const asOfDate = '2026-01-02';
+          const call = (path: string, auth: Record<string, string> = pbcAuth, body?: object) => fetch(base + path, {
+            method: body === undefined ? 'GET' : 'POST',
+            headers: { ...auth, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+            ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+          });
+          const state = (auth = pbcAuth) => call('/state?asOfDate=' + asOfDate, auth).then(ok);
+          const preview = async (path: string, body: object, auth = pbcAuth) =>
+            (await ok(await call(path + '/preview', auth, body))).value;
+          const confirm = (body: object, p: { requestHash: string }) => ({ ...body, reviewed: true, expectedRequestHash: p.requestHash });
+          const execute = async (path: string, body: object, p: { requestHash: string }, auth = pbcAuth) =>
+            (await ok(await call(path, auth, confirm(body, p)))).value;
+          const request = (s: { expectedRevision: string; reviewBasis: string; record: { id: string } | null },
+            fields: object | null, comment: string | null = null) => ({
+            requestId: randomUUID(), expectedRevision: s.expectedRevision, reviewBasis: s.reviewBasis,
+            expectedVerificationId: s.record?.id ?? null, fields, comment,
+          });
+          const contents = { procedureId: null, priorPeriodId: null, priorReference: 'Synthetic approved prior audit schedule',
+            asOfDate, currency: 'QAR', openingSignedTotal: '-110.000001', agreedSignedTotal: '-110',
+            accountingPoliciesConsistent: true, rationale: 'Manual verification reconciles signed carried-forward balances.',
+            evidenceReferences: ['Synthetic prior account reconciliation, section 4'] };
+          assert.equal((await call('/state?asOfDate=' + asOfDate, {})).status, 401);
+          const empty = await state();
+          assert.equal(empty.nativeManualOpeningBalances, true);
+          assert.equal(empty.asOfDate, asOfDate);
+          assert.equal(empty.expectedRevision, '0');
+          assert.equal(empty.record, null);
+          assert.equal(empty.canReview, false);
+          assert.equal(empty.canPrepare, true);
+          assert.match(empty.reviewBasis, /^[a-f0-9]{64}$/);
+          await failure(await call('/' + randomUUID()), 403, 'scope.denied');
+          const prepare = request(empty, contents);
+          await failure(await call('/prepare/preview', { cookie: pbcAuth.cookie }, prepare), 403, 'csrf.invalid');
+          await failure(await call('/prepare/preview', pbcAuth, { ...prepare, fields: { ...contents, openingSignedTotal: -110.000001 } }), 400, 'request.invalid');
+          await failure(await call('/prepare/preview', pbcAuth, { ...prepare, fields: { ...contents, evidenceReferences: [' '] } }), 400, 'request.invalid');
+          await failure(await call('/prepare/preview', pbcAuth, { ...prepare, fields: { ...contents, procedureId: randomUUID() } }), 403, 'scope.denied');
+          await failure(await call('/prepare/preview', pbcAuth, { ...prepare, fields: { ...contents, priorPeriodId: randomUUID() } }), 403, 'scope.denied');
+          await failure(await call('/prepare/preview', pbcAuth, { ...prepare, reviewBasis: '0'.repeat(64) }), 409, 'revision.stale');
+          const initialPreview = await preview('/prepare', prepare);
+          assert.equal(initialPreview.canProceed, true);
+          assert.equal(initialPreview.currentRecord, null);
+          assert.match(initialPreview.requestHash, /^[a-f0-9]{64}$/);
+          await failure(await call('/prepare', pbcAuth, { ...confirm(prepare, initialPreview), reviewed: false }), 400, 'request.invalid');
+          const initial = await execute('/prepare', prepare, initialPreview);
+          const id: string = initial.result.id;
+          const reviewPath = '/' + id + '/review';
+          assert.equal(initial.verificationId, id);
+          assert.equal(initial.result.revision, '1');
+          assert.equal(initial.result.recordedByUserId, pbcPreparerId);
+          assert.equal(initial.result.differenceAmount, '-0.000001');
+          assert.equal(initial.result.conclusion, 'DIFFERENCES_UNRESOLVED');
+          assert.equal(initial.result.comparisonResolved, false);
+          assert.equal(initial.result.currentIndependentReview, false);
+          assert.deepEqual(await ok(await call('/' + id)), initial.result);
+          assert.deepEqual(await execute('/prepare', prepare, initialPreview), initial);
+          await failure(await call('/prepare', pbcAuth, confirm({ ...prepare, fields: { ...contents, rationale: 'Alternate basis.' } },
+            initialPreview)), 409, 'idempotency.conflict');
+          const receipt = (cmd: { requestId: string }, p: { requestHash: string }, auth = pbcAuth) =>
+            call('/receipts/' + cmd.requestId + '?requestHash=' + p.requestHash, auth).then(ok);
+          assert.deepEqual(await receipt(prepare, initialPreview), { found: true, receipt: initial });
+          assert.deepEqual(await receipt(prepare, initialPreview, pbcReviewerAuth), { found: false, receipt: null });
+          const unresolved = request(await state(pbcReviewerAuth), null);
+          const unresolvedReview = await preview(reviewPath, unresolved, pbcReviewerAuth);
+          assert.equal(unresolvedReview.canProceed, false);
+          assert.ok(unresolvedReview.blockers.length > 0);
+          await failure(await call(reviewPath, pbcReviewerAuth, confirm(unresolved, unresolvedReview)), 409, 'gate.blocked');
+          const resolved = request(await state(), { ...contents, openingSignedTotal: '-110.000000', accountingPoliciesConsistent: false });
+          const resolvedPreview = await preview('/prepare', resolved);
+          assert.equal(resolvedPreview.canProceed, true);
+          const second = await execute('/prepare', resolved, resolvedPreview);
+          assert.equal(second.result.id, id);
+          assert.equal(second.result.revision, '2');
+          assert.equal(second.result.differenceAmount, '0');
+          assert.equal(second.result.conclusion, 'DIFFERENCES_RESOLVED');
+          assert.equal(second.result.comparisonResolved, true);
+          assert.equal(second.result.currentIndependentReview, false);
+          const self = request(await state(), null);
+          const selfPreview = await preview(reviewPath, self);
+          assert.equal(selfPreview.canProceed, false);
+          await failure(await call(reviewPath, pbcAuth, confirm(self, selfPreview)), 409, 'gate.blocked');
+          const reviewState = await state(pbcReviewerAuth);
+          assert.equal(reviewState.canReview, true);
+          assert.equal(reviewState.canPrepare, false);
+          const review = request(reviewState, null, 'Independently checked signed amounts and purpose.');
+          await failure(await call('/' + randomUUID() + '/review/preview', pbcReviewerAuth, review), 403, 'scope.denied');
+          await failure(await call(reviewPath + '/preview', pbcReviewerAuth, unresolved), 409, 'revision.stale');
+          const reviewPreview = await preview(reviewPath, review, pbcReviewerAuth);
+          const third = await execute(reviewPath, review, reviewPreview, pbcReviewerAuth);
+          assert.equal(third.result.revision, '3');
+          assert.equal(third.result.reviewedBasisRevision, '2');
+          assert.equal(third.result.reviewedByUserId, pbcReviewerId);
+          assert.equal(third.result.recordedByUserId, pbcPreparerId);
+          assert.equal(third.result.currentIndependentReview, true);
+          assert.equal(third.result.reviewComment, review.comment);
+          assert.ok(third.result.reviewedAt);
+          assert.equal((await state(pbcReviewerAuth)).canReview, false);
+          const amendment = request(await state(), { ...contents, openingSignedTotal: '-110', rationale: 'Reverified accounting policy basis.' });
+          const amendmentPreview = await preview('/prepare', amendment);
+          const fourth = await execute('/prepare', amendment, amendmentPreview);
+          assert.equal(fourth.result.id, id);
+          assert.equal(fourth.result.revision, '4');
+          assert.equal(fourth.result.conclusion, 'AGREED');
+          assert.equal(fourth.result.comparisonResolved, true);
+          assert.equal(fourth.result.currentIndependentReview, false);
+          assert.equal(fourth.result.reviewedByUserId, null);
+          assert.equal(fourth.result.reviewedAt, null);
+          assert.equal(fourth.result.reviewedBasisRevision, '2');
+          assert.equal(fourth.result.reviewComment, review.comment);
+          assert.deepEqual(await ok(await call('/' + id, pbcReviewerAuth)), fourth.result);
+          assert.deepEqual(await receipt(review, reviewPreview, pbcReviewerAuth), { found: true, receipt: third });
+          assert.equal((await state(pbcReviewerAuth)).canReview, true);
+
+          // These writes use the fixture's DB owner, not the HTTP permission layer.
+          for (const [table, identity] of [
+            ['NativeOpeningBalanceVerification', 'id'],
+            ['NativeOpeningBalanceRevision', 'verificationId'],
+            ['NativeOpeningBalanceReceipt', 'verificationId'],
+          ] as const) {
+            await assert.rejects(db.$executeRawUnsafe(
+              `UPDATE "${table}" SET "${identity}"="${identity}" WHERE "${identity}"=$1::uuid`, id
+            ), /append-only/);
+            await assert.rejects(db.$executeRawUnsafe(
+              `DELETE FROM "${table}" WHERE "${identity}"=$1::uuid`, id
+            ), /append-only/);
+            await assert.rejects(db.$executeRawUnsafe(`TRUNCATE TABLE "${table}" CASCADE`), /append-only/);
+          }
+          const orphanId = randomUUID();
+          await assert.rejects(db.$transaction(async tx => {
+            await tx.nativeOpeningBalanceVerification.create({ data: {
+              ...pbcScope, id: orphanId, asOfDate: new Date('2026-01-03'), recordedByUserId: pbcPreparerId,
+            } });
+            // Let the deferred check fire at actual COMMIT.
+          }), /first retained preparation receipt/);
+          assert.equal(await db.nativeOpeningBalanceVerification.count({ where: { id: orphanId } }), 0);
+
+          const tryDirectPrepare = (expectedRevision: bigint, options: {
+            author?: string; epoch?: bigint; requestId?: string; reviewBasisRevision?: bigint | null;
+            history?: string | null; opening?: string; agreed?: string; evidence?: string[]; claimedOpening?: string;
+          } = {}) => db.$transaction(async tx => {
+            const resultRevision = expectedRevision + 1n;
+            const opening = options.opening ?? '-110', agreed = options.agreed ?? '-110';
+            const evidenceReferences = options.evidence ?? contents.evidenceReferences;
+            const requestId = options.requestId ?? randomUUID();
+            const requestHash = 'a'.repeat(64), reviewBasis = 'b'.repeat(64);
+            const comment = review.comment;
+            await tx.nativeOpeningBalanceRevision.create({ data: {
+              ...pbcScope, verificationId: id, revision: resultRevision, action: 'PREPARE',
+              priorReference: contents.priorReference, currency: contents.currency,
+              openingSignedTotal: opening, agreedSignedTotal: agreed, accountingPoliciesConsistent: true,
+              rationale: contents.rationale, evidenceReferences, recordedAt: new Date(),
+              reviewedBasisRevision: options.reviewBasisRevision === undefined ? 2n : options.reviewBasisRevision,
+              reviewComment: options.history === undefined ? comment : options.history,
+            } });
+            await tx.nativeOpeningBalanceReceipt.create({ data: {
+              ...pbcScope, id: randomUUID(), verificationId: id, resultRevision,
+              actorId: options.author ?? pbcPreparerId, actorEpoch: options.epoch ?? 0n,
+              requestId, requestHash, reviewBasis, action: 'PREPARE', expectedRevision,
+              inputJson: JSON.stringify({ expectedRevision: String(expectedRevision), reviewBasis, expectedVerificationId: id,
+                fields: { ...contents, openingSignedTotal: options.claimedOpening ?? opening, agreedSignedTotal: agreed, evidenceReferences }, comment: null }),
+              previewJson: JSON.stringify({ requestId, action: 'PREPARE', requestHash, reviewBasis, canProceed: true,
+                expectedRevision: String(expectedRevision), currentRecord: { id, revision: String(expectedRevision) } }),
+            } });
+          });
+          await assert.rejects(tryDirectPrepare(5n), /exact retained predecessor/);
+          await assert.rejects(tryDirectPrepare(4n, { author: pbcReviewerId }), /original author/);
+          await assert.rejects(tryDirectPrepare(4n, { author: checker }), /exact current staff seat/);
+          await assert.rejects(tryDirectPrepare(4n, { epoch: 1n }), /stale staff session/);
+          await assert.rejects(tryDirectPrepare(4n, { reviewBasisRevision: null, history: null }), /cannot rewrite historical review/);
+          await assert.rejects(tryDirectPrepare(4n, { history: 'Forged independent review comment.' }), /cannot rewrite historical review/);
+          await assert.rejects(tryDirectPrepare(4n, { claimedOpening: '-110.000001' }), /exact persisted operands/);
+          await assert.rejects(tryDirectPrepare(4n, { opening: '9999999999999.999999', agreed: '-9999999999999.999999' }), /numeric field overflow|numeric value out of range|22003/i);
+          await assert.rejects(tryDirectPrepare(4n, { evidence: [] }), /check constraint|23514/i);
+          await assert.rejects(tryDirectPrepare(4n, { requestId: prepare.requestId }), /unique constraint/i);
+          const persisted = await db.nativeOpeningBalanceVerification.findUniqueOrThrow({
+            where: { id }, include: { revisions: { orderBy: { revision: 'asc' }, include: { receipt: true } } },
+          });
+          assert.deepEqual(persisted.revisions.map(r => [r.revision, r.conclusion, r.reviewedByUserId, r.reviewedBasisRevision,
+            r.reviewComment, r.receipt?.requestId]), [
+            [1n, 'DIFFERENCES_UNRESOLVED', null, null, null, prepare.requestId],
+            [2n, 'DIFFERENCES_RESOLVED', null, null, null, resolved.requestId],
+            [3n, 'DIFFERENCES_RESOLVED', pbcReviewerId, 2n, review.comment, review.requestId],
+            [4n, 'AGREED', null, 2n, review.comment, amendment.requestId],
+          ]);
+          assert.deepEqual(await receipt(prepare, initialPreview), { found: true, receipt: initial });
+          assert.deepEqual(await receipt(review, reviewPreview, pbcReviewerAuth), { found: true, receipt: third });
+          assert.deepEqual(await ok(await call('/' + id, pbcReviewerAuth)), fourth.result);
+        });
+        if (process.env.RUN_OPENING_BALANCES_BROWSER === '1') {
+          await withPbcDraftListener(async openingOrigin => {
+            await new Promise<void>((done, reject) => {
+              const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
+                'scripts/parity/visual.config.ts'], { stdio: 'inherit', env: { ...process.env,
+                  OPENING_BALANCES_ORIGIN: openingOrigin, OPENING_BALANCES_ENGAGEMENT_ID: engagementId,
+                  OPENING_BALANCES_AS_OF_DATE: '2026-01-01',
+                  OPENING_BALANCES_PREPARER_COOKIE: pbcAuth.cookie.split(';')[0],
+                  OPENING_BALANCES_REVIEWER_COOKIE: pbcReviewerAuth.cookie.split(';')[0],
+                } });
+              child.once('error', reject);
+              child.once('exit', code => code === 0 ? done() : reject(new Error('Opening balances browser failed.')));
             });
           });
         }

@@ -22,9 +22,17 @@ const fields = { procedureId: null, priorPeriodId: null, priorReference: 'Prior 
 const record: RecordView = { ...fields, id: verification, engagementId: engagement, conclusion: 'AGREED', differenceAmount: '0',
   revision: '9007199254740993', recordedByUserId: preparer, reviewedByUserId: null, recordedAt: '2026-12-31T00:00:00Z',
   reviewedAt: null, reviewedBasisRevision: null, reviewComment: null, comparisonResolved: true, currentIndependentReview: false };
-const blank: State = { engagementId: engagement, clientId: client, asOfDate: date, expectedRevision: '0', reviewBasis: 'a'.repeat(64),
+const blank: State = { nativeManualOpeningBalances: false, engagementId: engagement, clientId: client, asOfDate: date, expectedRevision: '0', reviewBasis: 'a'.repeat(64),
   record: null, canPrepare: true, canReview: false, blockers: [] };
 const reviewState: State = { ...blank, record, expectedRevision: record.revision, canPrepare: false, canReview: true };
+
+describe('native manual opening-balance capability', () => {
+  it('decodes a positive capability explicitly rather than inferring it from null links', () => {
+    expect(openingBalanceState({ ...blank, nativeManualOpeningBalances: true }, '').nativeManualOpeningBalances).toBe(true);
+    expect(openingBalanceState({ ...blank, nativeManualOpeningBalances: undefined }, '').nativeManualOpeningBalances).toBe(false);
+    expect(() => openingBalanceState({ ...blank, nativeManualOpeningBalances: 'true' }, '')).toThrow();
+  });
+});
 
 describe('native exact opening-balances commands', () => {
   function setup() {
