@@ -353,3 +353,7 @@ Base 75bd91b against 785f442. Added staged candidate rendering and a unique PDF 
 ### 2026-12-16 — Statement composition
 
 [C10](../C10/handoff.md) verified the retained PDF, Word and Excel digests and one immutable receipt on synthetic data. Signing and live provider acceptance remain open.
+
+### 2026-12-16 — Formal review
+
+[C10](../C10/handoff.md) records synthetic offline management evidence, accounting and partner decisions. No live client approval, signature or release was performed.

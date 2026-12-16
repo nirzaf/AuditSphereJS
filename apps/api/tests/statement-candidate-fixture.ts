@@ -7,7 +7,7 @@ import type { db as database } from '@auditsphere/server';
 type Headers = { cookie: string; 'x-xsrf-token': string };
 type Fixture = {
   db: typeof database; firmId: string; clientId: string; engagementId: string; fixtureUser: string; reviewerId: string; secondReviewer: string;
-  base: string; xsrf: Headers; reviewer: Headers; validatePendingPeriods: () => Promise<number>;
+  base: string; xsrf: Headers; reviewer: Headers; partner: Headers; validatePendingPeriods: () => Promise<number>;
   processPackages: (count: number) => void; render: () => void;
 };
 
@@ -248,4 +248,46 @@ export async function exerciseStatementCandidate(f: Fixture) {
   assert.deepEqual(await promote().then(ok), listed);
   assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'STATEMENT_COMPOSITION_SEALED' } }), 1);
   await assert.rejects(db.statementComposition.delete({ where: { pinId } }));
+  const formal = root + '/reviews';
+  const management = { requestId: randomUUID(), expectedLatestDecisionId: null, stage: 'MANAGEMENT_APPROVAL',
+    decision: 'APPROVED', evidenceMode: 'OFFLINE', evidenceReference: 'Signed management acknowledgement 2029',
+    comment: null, presentationRevisionId: pinId, presentationCompositionId: sealed.value.id, compositionManifestDigest: expected };
+  const accounting = { ...management, requestId: randomUUID(), evidenceMode: 'SIGNED_IN', stage: 'ACCOUNTING_REVIEW',
+    evidenceReference: 'Accounting review 2029' };
+  const final = { ...accounting, requestId: randomUUID(), stage: 'PARTNER_APPROVAL', evidenceReference: 'Partner review 2029' };
+  const send = (data: object, headers = xsrf) => post(formal, data, headers);
+  assert.deepEqual((await get(root, f.partner)).reviewStages, ['MANAGEMENT_APPROVAL', 'ACCOUNTING_REVIEW', 'PARTNER_APPROVAL']);
+  assert.equal((await send({ ...management, evidenceMode: 'SIGNED_IN' })).status, 403);
+  assert.equal((await send({ ...management, evidenceReference: ' ' })).status, 400);
+  assert.equal((await send({ ...management, compositionManifestDigest: '0'.repeat(64) })).status, 409);
+  assert.equal((await send({ ...management, presentationRevisionId: draft.revisionId })).status, 409);
+  assert.equal((await send(accounting)).status, 403);
+  assert.equal((await send(final, reviewer)).status, 403);
+  if (!browser) {
+    assert.equal((await send(accounting, reviewer)).status, 400);
+    const [a, b] = await Promise.all([send(management).then(ok), send(management).then(ok)]);
+    assert.deepEqual(a, b);
+    assert.equal((await send({ ...management, comment: 'different' })).status, 409);
+  }
+  const history = (await get(root, reviewer)).reviews;
+  assert.equal(history.length, 1);
+  assert.equal(history[0].compositionManifestDigest, expected);
+  assert.equal(history[0].evidenceReference, management.evidenceReference);
+  assert.equal((await send(accounting, reviewer)).status, 409);
+  const after = (data: object, expectedLatestDecisionId: string) => ({ ...data, requestId: randomUUID(), expectedLatestDecisionId });
+  assert.equal((await send(after(final, history[0].id), f.partner)).status, 400);
+  assert.equal((await send(after(management, history[0].id))).status, 409);
+  const approvedAccounting = await send(after(accounting, history[0].id), reviewer).then(ok);
+  const approvedPartner = await send(after(final, approvedAccounting.value), f.partner).then(ok);
+  assert.equal((await send(after({ ...accounting, decision: 'REJECTED' }, approvedPartner.value), f.partner)).status, 400);
+  const changes = await send(after({ ...management, decision: 'CHANGES_REQUIRED' }, approvedPartner.value)).then(ok);
+  const renewed = await send(after(management, changes.value)).then(ok);
+  assert.equal((await send(after(final, renewed.value), f.partner)).status, 400);
+  const checked = await send(after(accounting, renewed.value), reviewer).then(ok);
+  const last = await send(after(final, checked.value), f.partner).then(ok);
+  const entries = (await get(root, f.partner)).reviews;
+  assert.equal(entries.length, 7);
+  assert.equal(entries.at(-1).id, last.value);
+  assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PACKAGE_DECISION_RECORDED' } }), 7);
+  await assert.rejects(db.packageDecision.delete({ where: { id: last.value } }));
 }

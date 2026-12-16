@@ -1,3 +1,4 @@
+import { packageDecisions } from './package-decisions.js';
 import { randomUUID } from 'node:crypto';
 import { db } from '../../platform/db.js';
 import { hasCapability } from '../../platform/authorization.js';
@@ -6,9 +7,9 @@ import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { lockPeriodWork, packageContext, requireIntakeScope } from '../fieldwork/public.js';
 import { packageValidationStatus } from './package-validation.js';
-import { invalidPackage, packageRequestHash, readPackageRequest } from './package-request.js';
+import { BUILD_PACKAGE, invalidPackage, packageRequestHash, readPackageRequest } from './package-request.js';
 
-export const BUILD_PACKAGE = 'BuildFinancialPackage.v1';
+export { BUILD_PACKAGE } from './package-request.js';
 const denied = () => new UiError(403, 'scope.denied');
 
 export async function enqueuePackage(actor: Actor, body: unknown) {
@@ -74,11 +75,13 @@ export async function packageDetail(actor: Actor, id: string) {
   if (!result) throw denied();
   const { framework, periodStart, periodEnd, templateVersion, supplementaryInformation: s } = readPackageRequest(result.build.request);
   const { currency, calculationHash, supplementaryHash, validations, statementTotals, cashFlow } = result;
+  const status = packageValidationStatus(supplementaryHash, validations);
+  const history = await packageDecisions(actor, scope, id, calculationHash, status === 'VALIDATED');
   await readable(actor, engagementId);
-  return { id, engagementId, comparativePackageId: null, status: packageValidationStatus(supplementaryHash, validations), framework, periodStart, periodEnd, currency,
+  return { id, engagementId, comparativePackageId: null, status, framework, periodStart, periodEnd, currency,
     templateVersion, calculationHash, supplementaryHash, revision: 1, cashBeginning: s?.cashBeginning ?? null,
     cashEnding: s?.cashEnding ?? null, cashAccountCodes: s?.cashAccountCodes ?? [], openingCashEvidenceReferences: s?.openingCashEvidenceReferences ?? [],
     closingCashEvidenceReferences: s?.closingCashEvidenceReferences ?? [], validations, statementTotals, cashFlow,
     disclosures: s?.disclosures.map(d => ({ ...d, rationale: d.rationale ?? null })) ?? [],
-    reviews: [], artifact: null, canReview: false, reviewStages: [], reviewDecisions: [] };
+    artifact: null, ...history };
 }

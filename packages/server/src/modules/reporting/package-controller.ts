@@ -1,3 +1,4 @@
+import { recordPackageDecision } from './package-decisions.js';
 import { composeStatement, promoteStatement, statementArtifact } from './statement-artifacts.js';
 import { contentReview, decideContentReview } from './statement-content-review.js';
 import { saveStatementPin, statementPins } from './statement-pins.js';
@@ -26,6 +27,13 @@ export class FinancialPackageController {
     const result = await operation;
     await staffStillSignedIn(request, request.staffActor);
     return result;
+  }
+
+  @Post('accounting/packages/:packageId/reviews')
+  @HttpCode(200)
+  @Header('cache-control', 'no-store')
+  formalReview(@Req() req: Request, @Param('packageId') id: string, @Body() body: unknown) {
+    return this.respond(req, recordPackageDecision(req.staffActor, guid(id), body));
   }
 
   @Post('accounting/packages/builds')

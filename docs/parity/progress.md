@@ -546,3 +546,7 @@ Base 75bd91b against 785f442. Added staged candidate rendering and a unique PDF 
 ### 2026-12-16 — C10 composition
 
 [CP-18](../evidence/C10/handoff.md) now binds three worker-rendered files to one immutable candidate. Next implement scoped formal review stages, decision history and exact composition binding in package detail and reviews.
+
+### 2026-12-16 — C10 staff decisions
+
+[Staff review chain](../evidence/C10/handoff.md) covers the sealed single-period composition. Next compare the reference staff review queue and client management routes, including exact scope, pagination and stale approval handling.

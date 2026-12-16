@@ -1826,6 +1826,16 @@ if (process.env['CANDIDATE_PACKAGE']) test('Promote a complete statement and reo
     await expect(published).toContainText(/manifest [a-f0-9]{64}/);
     await expect(published.getByRole('button', { name: 'Use this composition for formal review' })).toBeEnabled();
     await expect(published.getByRole('button', { name: 'Seal candidate PDF, Word and Excel' })).toHaveCount(0);
+    await published.getByRole('button', { name: 'Use this composition for formal review' }).click();
+    const review = page.getByRole('region', { name: 'Package review decisions' });
+    await expect(review).toContainText('Formal review is bound to composition');
+    await expect(review.getByRole('combobox', { name: 'Stage', exact: true })).toHaveValue('MANAGEMENT_APPROVAL');
+    await expect(review.getByRole('combobox', { name: 'Evidence mode' })).toHaveValue('OFFLINE');
+    await review.getByLabel('Evidence reference').fill('Signed management acknowledgement 2029');
+    await review.getByRole('button', { name: 'Record decision' }).click();
+    await expect(review.getByRole('row').filter({ hasText: 'MANAGEMENT_APPROVAL' })).toContainText('Signed management acknowledgement 2029');
+    await page.reload();
+    await expect(review.getByRole('row').filter({ hasText: 'MANAGEMENT_APPROVAL' }).getByRole('cell').nth(1)).toHaveText('approved');
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 });

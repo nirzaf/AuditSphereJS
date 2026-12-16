@@ -167,9 +167,9 @@ const ARTIFACTS: [string, string][] = [['financial-package-xlsx.v1', 'Download w
             <p role="status">@if (selectedComposition(); as composition) { Formal review is bound to composition <code>{{ composition.compositionId }}</code> and manifest <code>{{ composition.manifestDigest }}</code>. }
               @else { Select a sealed, current three-format composition below before recording formal decisions. }</p>
             <form class="inline-form" (submit)="$event.preventDefault(); review(p.id)">
-              <label>Stage <select name="stage" [(ngModel)]="r.stage">@for (s of p.reviewStages; track s) { <option [value]="s">{{ s }}</option> }</select></label>
+              <label>Stage <select name="stage" [ngModel]="stage()" (ngModelChange)="stage.set($event)">@for (s of p.reviewStages; track s) { <option [value]="s">{{ s }}</option> }</select></label>
               <label>Decision <select name="decision" [(ngModel)]="r.decision">@for (d of p.reviewDecisions; track d) { <option [value]="d">{{ d }}</option> }</select></label>
-              <label>Evidence mode <select name="mode" [(ngModel)]="r.mode"><option value="SIGNED_IN">SIGNED_IN</option><option value="OFFLINE">OFFLINE</option></select></label>
+              <label>Evidence mode <select name="mode" [ngModel]="evidenceMode()" disabled><option value="SIGNED_IN">SIGNED_IN</option><option value="OFFLINE">OFFLINE</option></select></label>
               <label>Evidence reference <input name="ref" [(ngModel)]="r.reference" maxlength="2000" required /></label>
               <label>Comment (optional) <textarea name="comment" [(ngModel)]="r.comment" maxlength="4000" rows="3"></textarea></label>
               <button matButton="filled" type="submit" [disabled]="cmd.busy() || !selectedComposition()">{{ cmd.busy() ? 'Recording…' : 'Record decision' }}</button>
@@ -271,7 +271,12 @@ export class FinancialPackage {
   });
   readonly artifactStatus = signal('');
   readonly artifacts = ARTIFACTS;
-  r = { stage: 'ACCOUNTING_REVIEW', decision: 'APPROVED', mode: 'SIGNED_IN', reference: '', comment: '' };
+  readonly stage = linkedSignal(() => {
+    const stages = this.pkg.data()?.reviewStages ?? [];
+    return stages.includes('ACCOUNTING_REVIEW') ? 'ACCOUNTING_REVIEW' : stages[0] ?? '';
+  });
+  evidenceMode(): string { return this.stage() === 'MANAGEMENT_APPROVAL' ? 'OFFLINE' : 'SIGNED_IN'; }
+  r = { decision: 'APPROVED', reference: '', comment: '' };
   passed(p: ReturnType<typeof decodePackage>): number { return p.validations.filter((v) => v.passed).length; }
   reviewSources(id: string): void {
     if (this.sourceIntentRecoveryBlocked()) return;
@@ -305,9 +310,10 @@ export class FinancialPackage {
     if (!composition || !p) return;
     const expectedLatestDecisionId = latestCompositionDecisionId(p.reviews, composition);
     // A lost reply keeps the same identity, so retrying after a reload recovers the stored decision instead of recording a second one.
-    const intent = packageReviewIntentFor(this.pendingReview, this.r, composition, expectedLatestDecisionId, crypto.randomUUID());
+    const form = { ...this.r, stage: this.stage(), mode: this.evidenceMode() };
+    const intent = packageReviewIntentFor(this.pendingReview, form, composition, expectedLatestDecisionId, crypto.randomUUID());
     this.pendingReview = intent;
-    const request = packageReviewRequestFor(this.r, composition, { requestId: intent.requestId, expectedLatestDecisionId });
+    const request = packageReviewRequestFor(form, composition, { requestId: intent.requestId, expectedLatestDecisionId });
     if (!request) return;
     void this.cmd.run(`/api/ui/accounting/packages/${id}/reviews`, request,
       'Decision recorded against the exact selected three-format composition.',

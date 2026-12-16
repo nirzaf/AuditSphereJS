@@ -327,6 +327,7 @@ model Engagement {
 }
 
 model User {
+  packageDecisions PackageDecision[]
   statementRenders StatementRender[]
   statementCompositions StatementComposition[]
   contentReviews StatementContentReview[]
@@ -4209,6 +4210,7 @@ model FinancialPackageBuild {
 
 /// Immutable draft. Later decisions and presentation versions are separate records.
 model FinancialPackage {
+  packageDecisions PackageDecision[]
   statementPins StatementPin[]
   componentPins ComponentPin[]
   cashEvidence Json?
@@ -5584,6 +5586,7 @@ model StatementArtifact {
 }
 
 model StatementComposition {
+  packageDecisions PackageDecision[]
   id String @id @db.Uuid
   pinId String @unique @db.Uuid
   manifestDigest String @db.Char(64)
@@ -5591,4 +5594,29 @@ model StatementComposition {
   selectedAt DateTime @default(now()) @db.Timestamptz(6)
   pin StatementPin @relation(fields: [pinId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+}
+
+model PackageDecision {
+  id String @id @db.Uuid
+  packageId String @db.Uuid
+  compositionId String @db.Uuid
+  actorId String @db.Uuid
+  requestId String @db.Uuid
+  requestHash String @db.Char(64)
+  previousId String? @db.Uuid
+  sequence Int
+  stage String @db.VarChar(24)
+  decision String @db.VarChar(24)
+  evidenceMode String @db.VarChar(12)
+  evidenceReference String @db.VarChar(2000)
+  comment String @db.VarChar(4000)
+  decidedAt DateTime @default(now()) @db.Timestamptz(6)
+  package FinancialPackage @relation(fields: [packageId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  composition StatementComposition @relation(fields: [compositionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  previous PackageDecision? @relation("DecisionChain", fields: [previousId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  successors PackageDecision[] @relation("DecisionChain")
+  @@unique([packageId,sequence])
+  @@unique([packageId,requestId])
+  @@index([compositionId,sequence])
 }

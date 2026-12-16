@@ -153,3 +153,5 @@ export function readPackageRequest(body: unknown) {
 export function packageRequestHash(value: PackageRequest) {
   return createHash('sha256').update(JSON.stringify(request.parse(value))).digest('hex');
 }
+
+export const BUILD_PACKAGE = 'BuildFinancialPackage.v1';

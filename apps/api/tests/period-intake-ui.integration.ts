@@ -741,6 +741,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       } finally { await browserServer.application.close(); }
     };
     await planningBrowser();
+    const partnerId = randomUUID();
     {
       const { decodePlanningFields, decodePlanningState, decodePlanningPreview, decodePlanningReceipt, decodePlanningLookup } =
         await import('../../ui/src/app/features/audit/planning-command-contracts.js');
@@ -867,7 +868,6 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       assert.equal(rounded.result.materiality?.calculationId, assessmentId);
       assert.equal(rounded.result.materiality?.datasetId, sourceId);
       assert.equal(rounded.result.materiality?.rationale, calculate.rationale);
-      const partnerId = randomUUID();
       await db.user.create({ data: { id: partnerId, role: 'APPROVER', email: 'planning-partner@example.test' } });
       await db.membership.create({ data: { ...assignment, userId: partnerId, engagementId, role: 'APPROVER' } });
       for (const capability of ['ENGAGEMENT_READ','MATERIALITY_APPROVE']) {
@@ -3054,14 +3054,18 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       assert.equal(remapped.routing.find(r => r.area === 'Cash recovery')?.band, null);
       assert.equal(remapped.routing.find(r => r.area === 'النقد')?.band, null);
       // Introduce the second approved period only after verifying single-period planning.
+      const partnerSession = (await createStaffSession(partnerId)).sessionToken;
+      const partnerToken = staffXsrfToken(partnerSession);
+      const partner = { cookie: 'auditsphere_session=' + partnerSession + '; XSRF-TOKEN=' + partnerToken, 'x-xsrf-token': partnerToken };
       const candidateServer = await listen();
       const candidateGrants = await Promise.all([
+        db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ADJUSTMENT_POST', userId: partnerId } }),
         chartGrant(reviewerId, 'FIELDWORK_FINALIZE'),
         db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ADJUSTMENT_MANAGE' } }),
         db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ADJUSTMENT_POST', userId: reviewerId } }),
       ]);
       try {
-        await exerciseStatementCandidate({ db, firmId, clientId, engagementId, fixtureUser, reviewerId, secondReviewer, xsrf, reviewer,
+        await exerciseStatementCandidate({ db, firmId, clientId, engagementId, fixtureUser, reviewerId, secondReviewer, xsrf, reviewer, partner,
           base: candidateServer.origin + '/api/ui', validatePendingPeriods, processPackages, render });
       } finally {
         await candidateServer.application.close();
