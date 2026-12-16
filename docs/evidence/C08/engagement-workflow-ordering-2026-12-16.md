@@ -47,3 +47,15 @@ The migration rehearsal is not a production rollback or deployment.
 - Rehearsed the 108-to-196 migration chain, replay, restricted role checks
   and pre-upgrade restoration in a disposable database. The route inventory
   is unchanged: these are stronger behaviors on existing endpoints.
+
+## Exact task handoff
+
+The recovered receipt now links to one staff-guarded, read-only task.
+Chromium followed the rendered successor link from a real receipt, displayed
+its title, requested ordering on demand and displayed the predecessor and
+version-zero template reason. Both calls used the authenticated NestJS
+backend and disposable PostgreSQL. The test also checked that this did not
+read the aggregate Work queue. The selected task and plan tests cover invalid
+identifiers, a mismatched response, changed selection, loss of authorization
+and sign-out (50 Angular tests in the two focused files). This is an
+additional native route, not a claim that the full Work queue is available.

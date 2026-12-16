@@ -109,8 +109,22 @@ test('Create a reviewed task-only plan and recover its exact saved receipt', asy
     expect(attempts.filter(url => url.endsWith('/execute'))).toHaveLength(1);
     expect(attempts.some(url => url.includes('/pbc'))).toBe(false);
     const [predecessor, successor] = written!.taskIds;
-    await expect(receipt).toContainText(successor);
-    // The aggregate Work queue is separate. Verify the saved dependency through the scoped API.
+    const workQueueReads: string[] = [];
+    page.on('request', request => { if (request.url().startsWith(origin + '/api/ui/work/tasks')) workQueueReads.push(request.url()); });
+    const taskLink = receipt.getByRole('link', { name: `Open workflow task ${successor}`, exact: true });
+    const taskPath = `/ui/app/engagements/${engagementId}/workflow/tasks/${successor}`;
+    await expect(taskLink).toHaveAttribute('href', taskPath);
+    await taskLink.click();
+    await expect(page).toHaveURL(origin + taskPath);
+    const taskPanel = page.getByRole('region', { name: 'Exact workflow task' });
+    await expect(taskPanel.getByRole('heading', { name: 'Review the browser scope', exact: true })).toBeVisible();
+    await taskPanel.getByRole('button', { name: 'Review task ordering', exact: true }).click();
+    const ordering = taskPanel.getByRole('region', { name: 'Task ordering', exact: true });
+    await expect(ordering).toContainText('Confirm the browser audit scope');
+    await expect(ordering).toContainText('Pinned template edge · Pinned template ordering.');
+    expect(workQueueReads).toEqual([]);
+
+    // Verify the same displayed pin directly through the retained scoped API.
     const pinRead = await context.request.get(origin +
       `/api/ui/engagements/${engagementId}/workflow/tasks/${successor}/dependencies`);
     expect(pinRead.status()).toBe(200);

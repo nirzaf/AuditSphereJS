@@ -414,7 +414,9 @@ function isPendingPlan(value: unknown): value is PendingPlan {
           <h3 id="plan-receipt-heading">Plan receipt confirmed</h3>
           <p>{{ completed.taskCount }} operational task(s) created from template v{{ completed.templateVersion }} · {{ completed.createdAt }}</p>
           <p>Receipt <code>{{ completed.receiptId }}</code>@if (completed.replayed) { · recovered from the original request }</p>
-          <ul>@for (taskId of completed.taskIds; track taskId) { <li><code>{{ taskId }}</code></li> }</ul>
+          <ul>@for (taskId of completed.taskIds; track taskId) {
+            <li><a [routerLink]="['/app/engagements', completed.engagementId, 'workflow', 'tasks', taskId]">Open workflow task <code>{{ taskId }}</code></a></li>
+          }</ul>
           @if (completed.pbcDrafts.length) { <h4>Linked PBC requests</h4><ul>@for (draft of completed.pbcDrafts; track draft.pbcRequestId) { <li>{{ draft.stepKey }} · task <code>{{ draft.taskId }}</code> · request <code>{{ draft.pbcRequestId }}</code></li> }</ul> }
           <p>These tasks do not change professional approval, engagement lifecycle, or report-release decisions.</p>
         </section>
