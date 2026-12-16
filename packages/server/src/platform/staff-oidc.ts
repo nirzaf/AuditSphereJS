@@ -2,6 +2,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose';
 import { db } from './db.js';
 import { localReturnUrl } from './staff-session.js';
+import { approvedSetupIdentity, installationOptions, type SetupTicket } from './setup-identity.js';
 
 /**
  * Server-side Microsoft Entra sign-in for the AuditSphere UI, as in the source application's
@@ -77,6 +78,7 @@ export type StaffOidcDependencies = { fetch?: typeof fetch; keys?: JWTVerifyGetK
 export type StaffOidcOutcome =
   | { kind: 'signed-in'; userId: string; returnUrl: string }
   | { kind: 'not-assigned' }
+  | { kind: 'setup'; ticket: SetupTicket }
   | { kind: 'failed' };
 
 const keySets = new Map<string, JWTVerifyGetKey>();
@@ -137,6 +139,14 @@ export async function completeStaffOidcSignIn(
     where: { tenantId_entraObjectId: { tenantId: config.tenantId, entraObjectId: objectId.toLowerCase() } },
     select: { id: true, active: true },
   });
+  if (!user && approvedSetupIdentity(installationOptions(), tenantId, objectId)) {
+    // Only proof-backed setup can use this identity: the ticket names no user, firm or role (docs/parity D-P55).
+    const contact = typeof claims.email === 'string' ? claims.email : claims.preferred_username;
+    return { kind: 'setup', ticket: {
+      tenantId: tenantId.toLowerCase(), objectId: objectId.toLowerCase(),
+      email: typeof contact === 'string' && contact.length <= 320 ? contact.trim() : '', displayName: signInDisplayName(claims.name) ?? '',
+    } };
+  }
   if (!user?.active) return { kind: 'not-assigned' };
   const name = signInDisplayName(claims.name);
   if (name) await db.user.updateMany({ where: { id: user.id, active: true }, data: { displayName: name } });

@@ -11,6 +11,7 @@ import {
   ACCESS_NOT_ASSIGNED_PAGE, STAFF_OIDC_STATE_COOKIE, beginStaffOidcSignIn, clearedStaffOidcStateCookie, completeStaffOidcSignIn,
   staffOidcConfig, staffOidcStateCookie,
 } from './staff-oidc.js';
+import { SETUP_ROUTE, clearedSetupTicketCookie, issueSetupTicket, setupTicketCookie } from './setup-identity.js';
 
 type UiRequest = { method?: string; headers: Record<string, string | string[] | undefined>; actorId?: string; staffActor?: StaffSessionActor; staffSessionToken?: string };
 type UiReply = {
@@ -34,6 +35,8 @@ function sessionCookies(sessionToken: string, expiresAt: Date): string[] {
   return [
     `${STAFF_SESSION_COOKIE}=${encodeURIComponent(sessionToken)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure()}`,
     `${STAFF_XSRF_COOKIE}=${staffXsrfToken(sessionToken)}; Path=/; SameSite=Strict; Max-Age=${maxAge}${secure()}`,
+    // An application session replaces any setup ticket from an earlier sign-in.
+    clearedSetupTicketCookie(),
   ];
 }
 function clearedCookies(): string[] {
@@ -142,6 +145,9 @@ export class StaffSignInController {
     const outcome = await completeStaffOidcSignIn(config, cookieFromHeader(header(request, 'cookie'), STAFF_OIDC_STATE_COOKIE), query);
     if (outcome.kind === 'not-assigned') return reply.header('set-cookie', clearedStaffOidcStateCookie()).redirect('/auth/access-not-assigned', 302);
     if (outcome.kind === 'failed') return failed([clearedStaffOidcStateCookie()]);
+    if (outcome.kind === 'setup')
+      return reply.header('set-cookie', [setupTicketCookie(issueSetupTicket(config, outcome.ticket)), clearedStaffOidcStateCookie()])
+        .redirect(SETUP_ROUTE, 302);
     let session: Awaited<ReturnType<typeof createStaffSession>>;
     try { session = await createStaffSession(outcome.userId); }
     catch { return reply.header('set-cookie', clearedStaffOidcStateCookie()).redirect('/auth/access-not-assigned', 302); }

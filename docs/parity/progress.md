@@ -645,3 +645,8 @@ Statutory milestones (read, preview and save), the portfolio deadline calendar a
 - C10 [CP-30](../evidence/C10/handoff.md) on 7321ab6 reproduces the executed .NET nine-decision sequence and verifies stored composition links.
 
 - C02/C10 [CP-31](../evidence/C10/handoff.md) on abc7982 closes premature access through shared capability checks and verifies the cash review boundary.
+
+### 2026-12-16 — C03 initial installation setup
+
+- Served `GET /api/setup/session` and `POST /api/setup/bootstrap`. The deployment-approved Microsoft identity signs in to a setup ticket and binds the first firm-wide administrator with the installation proof, once (`microsoft365/installation.ts`, migration `202612160098`, D-P55).
+- Checked by `m365-installation-bootstrap.integration` (CI shard 6) against a local Microsoft sign-in stand-in. Live acceptance against a real tenant is not performed.

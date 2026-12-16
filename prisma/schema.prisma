@@ -5898,3 +5898,34 @@ model EngagementCommunicationNote {
   @@unique([firmId, engagementId, authorUserId, requestId], map: "EngagementCommunicationNote_request_key")
   @@index([firmId, engagementId, occurredOn(sort: Desc), recordedAt(sort: Desc), id(sort: Desc)], map: "EngagementCommunicationNote_register_idx")
 }
+
+/// Microsoft 365 installation setup session (source Microsoft365SetupSession, docs/parity C03 and D-P55).
+model M365SetupSession {
+  id                 String    @id @db.Uuid
+  firmId             String    @db.Uuid
+  installationId     String    @db.VarChar(200)
+  bootstrapProofHash String    @db.Char(64)
+  capabilityHash     String    @db.Char(64)
+  state              String    @db.VarChar(16)
+  revision           BigInt    @default(1)
+  claimedByUserId    String?   @db.Uuid
+  claimedAt          DateTime  @db.Timestamptz(6)
+  expiresAt          DateTime  @db.Timestamptz(6)
+  consumedAt         DateTime? @db.Timestamptz(6)
+
+  @@unique([firmId, installationId], map: "M365SetupSession_installation_key")
+}
+
+/// Evidence that the first firm-wide administrator was bound from the deployment-approved Microsoft identity.
+model M365AdministratorBootstrap {
+  id             String   @id @db.Uuid
+  firmId         String   @db.Uuid
+  setupSessionId String   @unique(map: "M365AdministratorBootstrap_session_key") @db.Uuid
+  userId         String   @db.Uuid
+  roleGrantId    String   @unique(map: "M365AdministratorBootstrap_grant_key") @db.Uuid
+  tenantId       String   @db.Uuid
+  objectId       String   @db.Uuid
+  recordedAt     DateTime @db.Timestamptz(6)
+
+  @@index([firmId, recordedAt], map: "M365AdministratorBootstrap_firm_idx")
+}

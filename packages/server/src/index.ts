@@ -150,6 +150,8 @@ export { approveEngagementBudget, saveEngagementBudget } from './modules/practic
 export { budgetActuals, engagementPlanning } from './modules/practice/engagement-planning.js';
 export { TechnicalLibraryUiController } from './modules/practice/technical-library-ui-controller.js';
 export { CommunicationRegisterUiController } from './modules/practice/communication-register-ui-controller.js';
+export { InstallationSetupController } from './modules/microsoft365/installation-controller.js';
+export { installationOptions, readSetupTicket, issueSetupTicket, setupXsrfToken, SETUP_COOKIE } from './platform/setup-identity.js';
 export { canonicalCommunication, communicationInput, communicationReceipt, communicationRegister, recordCommunication } from './modules/practice/communication-register.js';
 export { createLibraryEntry, draftLibraryVersion, indexOfIgnoreCase, libraryCatalogue, librarySnippet, openLibraryEntry, publishLibraryVersion, searchLibrary, upperInvariant } from './modules/practice/technical-library.js';
 export { canPrepareBudget, executeBudgetApproval, executeBudgetPreparation, previewBudgetApproval, previewBudgetPreparation } from './modules/practice/budget-workspaces.js';
