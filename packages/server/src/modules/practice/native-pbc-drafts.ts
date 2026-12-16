@@ -222,3 +222,5 @@ export function saveNativePbcDraft(actor: Actor, engagementId: string, r: Reques
     return replay(actor, c, r, saved);
   }, { isolationLevel: 'ReadCommitted', timeout: 25_000 });
 }
+
+export { authority as nativePbcDraftAuthority };

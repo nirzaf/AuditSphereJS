@@ -80,7 +80,7 @@ async function nativeRows(tx: Tx, actor: StaffSessionActor, request: WorkflowQue
     // filtering by owner or limiting the page. No guessed evidence counts.
     const facts = await nativeWorkflowFacts(tx, { firmId: actor.firmId, ...pair });
     if (!facts) throw unsupported();
-    const { taskById, byBinding, nativeTemplateSteps, edges, unmet, incompleteEvidence } = facts;
+    const { taskById, byBinding, nativeTemplateSteps, edges, unmet, evidenceCounts } = facts;
     const done = new Set(facts.bindings.filter(b => taskById.get(b.workTaskId)?.status === 'COMPLETED').map(b => b.id));
     const completedDependents = new Set(edges.filter(d => done.has(d.successorBindingId)).map(d => d.predecessorBindingId));
     const state = uiEngagementStatus(e.state);
@@ -92,7 +92,7 @@ async function nativeRows(tx: Tx, actor: StaffSessionActor, request: WorkflowQue
       const active = task.status === 'OPEN' || task.status === 'IN_PROGRESS';
       const onHold = b.heldAt !== null;
       const unmetTaskDependencies = unmet.get(b.id) ?? 0;
-      const unmetEvidencePrerequisites = incompleteEvidence.has(b.id) ? 1 : 0;
+      const unmetEvidencePrerequisites = evidenceCounts.get(b.id) ?? 0;
       const canAdvance = b.revision < BigInt(Number.MAX_SAFE_INTEGER);
       const canEdit = active && manage && canAdvance;
       result.push({

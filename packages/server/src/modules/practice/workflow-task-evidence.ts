@@ -45,6 +45,7 @@ export async function workflowTaskEvidence(tx: Tx, scope: Scope) {
   const [items, rules, heads] = await Promise.all([
     tx.workflowTaskPlanReceiptItem.findMany({ where: scope, take: MAX_RULES + 1, select: {
       receiptId: true, templateRevisionId: true, templateStepId: true, workflowTaskBindingId: true, workTaskId: true,
+      receipt: { select: { pbcDraftsDeferred: true } },
     } }),
     tx.workflowTaskPlanEvidenceRule.findMany({ where: scope, take: MAX_RULES + 1 }),
     effectiveHeads(tx, scope),
@@ -52,13 +53,25 @@ export async function workflowTaskEvidence(tx: Tx, scope: Scope) {
   if (items.length > MAX_RULES || rules.length > items.length || heads.length > MAX_RULES || heads.length < rules.length) throw incomplete();
   const views = new Map<string, EvidenceRule[]>();
   const unmet = new Set<string>();
+  // A typed deferred request contributes a separate unmet prerequisite. It is
+  // neither an amendable evidence rule nor a received/accepted document.
+  const deferred = new Set(items.filter(i => i.receipt.pbcDraftsDeferred).map(i => i.workflowTaskBindingId));
+  function result() {
+    const counts = new Map<string, number>();
+    for (const id of unmet) counts.set(id, 1);
+    for (const id of deferred) {
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+      unmet.add(id);
+    }
+    return { views, unmet, counts, deferred };
+  }
   const revisionIds = [...new Set(items.map(item => item.templateRevisionId))];
   const declarations = revisionIds.length ? await tx.workflowTemplateEvidenceRequirement.findMany({
     where: { firmId: scope.firmId, templateRevisionId: { in: revisionIds } }, take: MAX_RULES + 1,
     select: { id: true, kind: true, requirementKey: true, templateStepId: true, templateRevisionId: true },
   }) : [];
   if (rules.length !== declarations.length) throw incomplete();
-  if (!heads.length) return { views, unmet };
+  if (!heads.length) return result();
   const requirements = new Map(declarations.map(row => [row.id, row]));
   const origins = new Map(items.map(item => [item.workflowTaskBindingId, item]));
   const pinned = new Map<string, { rule: typeof rules[number]; requirementKey: string }>();
@@ -95,7 +108,7 @@ export async function workflowTaskEvidence(tx: Tx, scope: Scope) {
     }]);
   }
   if (pinned.size) throw incomplete();
-  return { views, unmet };
+  return result();
 }
 
 async function taskScope(tx: Tx, actor: EngagementActor, engagementId: string, taskId: string, managerOnly = false) {

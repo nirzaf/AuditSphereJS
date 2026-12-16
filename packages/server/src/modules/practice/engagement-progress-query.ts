@@ -36,7 +36,7 @@ export async function nativeWorkflowFacts(tx: Tx, scope: Scope) {
     tx.retainedPeriodTask.findFirst({ where: scope, select: { id: true } }),
     effectiveEdges(tx, firmId, engagementId),
     tx.workflowTaskPlanReceipt.findMany({ where: scope, take: MAX_TASKS + 1,
-      select: { id: true, templateId: true, templateRevisionId: true, templateVersion: true, createdByUserId: true, taskCount: true } }),
+      select: { id: true, templateId: true, templateRevisionId: true, templateVersion: true, createdByUserId: true, taskCount: true, pbcDraftsDeferred: true } }),
     tx.workflowTaskPlanReceiptItem.findMany({ where: scope, take: MAX_TASKS + 1,
       select: { receiptId: true, templateRevisionId: true, templateStepId: true, workflowTaskBindingId: true, workTaskId: true, ordinal: true } }),
   ]);
@@ -92,9 +92,14 @@ export async function nativeWorkflowFacts(tx: Tx, scope: Scope) {
     for (const step of steps) {
       const item = byStep.get(step.id);
       if (!item || step.templateRevisionId !== item.templateRevisionId ||
-          step.applicabilityCondition !== null || step.pbcObjective !== null || step.pbcRequestReference !== null ||
-          step.pbcEntityScope !== null || step.pbcArea !== null || step.pbcRequestedFormat !== null ||
-          step.pbcControlTotals !== null || step.pbcConfidentiality !== null || step.pbcAcceptanceCriteria !== null) return null;
+          step.applicabilityCondition !== null || step.pbcRequestReference !== null) return null;
+      const receipt = receiptsById.get(item.receiptId);
+      if (receipt?.pbcDraftsDeferred) {
+        if (receipt.taskCount !== 1 || !step.requiredTask || step.dueDateOffsetDays === null ||
+            !step.pbcObjective || !step.pbcArea || !step.pbcEntityScope || !step.pbcRequestedFormat ||
+            !step.pbcConfidentiality || !step.pbcAcceptanceCriteria) return null;
+      } else if ([step.pbcObjective, step.pbcEntityScope, step.pbcArea, step.pbcRequestedFormat, step.pbcControlTotals,
+        step.pbcConfidentiality, step.pbcAcceptanceCriteria].some(field => field !== null)) return null;
       nativeTemplateSteps.set(step.id, step);
       // The receipt is dense; a source step's own sort order need not be.
       const ordinal = (perReceipt.get(item.receiptId) ?? 0) + 1;
@@ -130,7 +135,7 @@ export async function nativeWorkflowFacts(tx: Tx, scope: Scope) {
         b.assignedRole !== step.suggestedStaffingLevel || b.plannedEffortMinutes !== step.estimatedEffortMinutes ||
         task.mappingVersionId !== null || task.fsliCode !== null) return null;
   }
-  const { unmet: incompleteEvidence } = await workflowTaskEvidence(tx, scope);
+  const { unmet: incompleteEvidence, counts: evidenceCounts } = await workflowTaskEvidence(tx, scope);
   const completed = currentCompletedBindings(bindings.filter(b => !incompleteEvidence.has(b.id) && taskById.get(b.workTaskId)?.status === 'COMPLETED')
     .map(b => b.id), edges);
   const unmet = new Map<string, number>();
@@ -138,13 +143,13 @@ export async function nativeWorkflowFacts(tx: Tx, scope: Scope) {
     if (!completed.has(predecessorBindingId)) unmet.set(successorBindingId, (unmet.get(successorBindingId) ?? 0) + 1);
   const bound = new Map(bindings.map(binding => [binding.workTaskId, binding]));
   if (tasks.some(task => !bound.has(task.id) && task.phase !== 'UNASSIGNED')) return null;
-  return { tasks, taskById, bindings, bound, byBinding, nativeTemplateSteps, edges, unmet, incompleteEvidence };
+  return { tasks, taskById, bindings, bound, byBinding, nativeTemplateSteps, edges, unmet, evidenceCounts };
 }
 
 export async function nativeEngagementProgress(tx: Tx, scope: Scope, gateOpen: boolean) {
   const graph = await nativeWorkflowFacts(tx, scope);
   if (!graph) return null;
-  const { tasks, bound, unmet, incompleteEvidence } = graph;
+  const { tasks, bound, unmet, evidenceCounts } = graph;
   const { firmId, engagementId } = scope;
   let unboundOrdinal = 100000;
   const facts: ProgressFact[] = [];
@@ -153,7 +158,7 @@ export async function nativeEngagementProgress(tx: Tx, scope: Scope, gateOpen: b
     facts.push({
       taskId: task.id, title: task.title, phase: b?.phase ?? task.phase, ordinal: b?.ordinal ?? ++unboundOrdinal,
       requirement: b?.requiredTask === false ? 'OPTIONAL' : 'MANDATORY', taskStatus: task.status,
-      notApplicableRecorded: false, unmetDependencies: b ? unmet.get(b.id) ?? 0 : 0, unmetEvidence: b && incompleteEvidence.has(b.id) ? 1 : 0,
+      notApplicableRecorded: false, unmetDependencies: b ? unmet.get(b.id) ?? 0 : 0, unmetEvidence: b ? evidenceCounts.get(b.id) ?? 0 : 0,
       waitingForClient: false, rework: false, assigneeUserId: task.assigneeUserId, dueDate: task.dueDate ? day(task.dueDate) : null,
       applicabilityCondition: null, unmetNotApplicableApprovals: 0, onHold: b?.heldAt != null,
     });

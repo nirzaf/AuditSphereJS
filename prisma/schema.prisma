@@ -4656,6 +4656,7 @@ model WorkflowTaskPlanReceipt {
   idempotencyKey       String                        @db.Uuid
   requestDigest        String                        @db.VarChar(64)
   executionInputDigest String                        @db.VarChar(64)
+  pbcDraftsDeferred    Boolean                       @default(false)
   taskCount            Int
   createdByUserId      String                        @db.Uuid
   createdAt            DateTime                      @db.Timestamptz(6)

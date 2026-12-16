@@ -101,26 +101,28 @@ async function engagementTasks(client: Client, firmId: string, engagementId: str
   });
 }
 
-/**
- * Source currentness for one bound task: how many of its required predecessors are not currently complete. The graph is
- * read for the whole engagement, which holds the source's predecessor closure.
- */
-export async function unmetTaskDependencies(client: Tx, scope: EngagementScope & { firmId: string }, bindingId: string) {
+/** Compute the whole engagement closure once. Exact commands and list rows
+ * must not disagree about an unmet prerequisite, including a deferred PBC. */
+export async function taskPrerequisites(client: Tx, scope: EngagementScope & { firmId: string }) {
   const { firmId, engagementId } = scope;
-  const { unmet } = await workflowTaskEvidence(client, scope);
-  const evidence = unmet.has(bindingId) ? 1 : 0;
+  const { unmet, counts, deferred } = await workflowTaskEvidence(client, scope);
   const edges = await effectiveEdges(client, firmId, engagementId);
   if (edges.length > MAX_EDGES) throw GATE(GRAPH_BOUND);
-  const incoming = edges.filter(edge => edge.successorBindingId === bindingId);
-  if (incoming.length === 0) return { dependencies: 0, evidence };
-  const tasks = await engagementTasks(client, firmId, engagementId);
-  if (tasks.length > MAX_TASKS) throw GATE(GRAPH_BOUND);
-  const bindings = new Set(tasks.map(task => task.bindingId));
-  if (edges.some(edge => !bindings.has(edge.predecessorBindingId) || !bindings.has(edge.successorBindingId)))
-    throw refusal('revision.stale', 'A required task changed while its prerequisites were read. Refresh before continuing.');
-  const current = currentCompletedBindings(tasks.filter(task => task.status === COMPLETED && !unmet.has(task.bindingId))
-    .map(task => task.bindingId), edges);
-  return { dependencies: incoming.filter(edge => !current.has(edge.predecessorBindingId)).length, evidence };
+  const missing = new Map<string, number>();
+  if (edges.length) {
+    const tasks = await engagementTasks(client, firmId, engagementId);
+    if (tasks.length > MAX_TASKS) throw GATE(GRAPH_BOUND);
+    const bindings = new Set(tasks.map(task => task.bindingId));
+    if (edges.some(edge => !bindings.has(edge.predecessorBindingId) || !bindings.has(edge.successorBindingId)))
+      throw refusal('revision.stale', 'A required task changed while its prerequisites were read. Refresh before continuing.');
+    const current = currentCompletedBindings(tasks.filter(task => task.status === COMPLETED && !unmet.has(task.bindingId))
+      .map(task => task.bindingId), edges);
+    for (const { predecessorBindingId, successorBindingId } of edges) {
+      if (!current.has(predecessorBindingId)) missing.set(successorBindingId, (missing.get(successorBindingId) ?? 0) + 1);
+    }
+  }
+  return (bindingId: string) => ({ dependencies: missing.get(bindingId) ?? 0,
+    evidence: counts.get(bindingId) ?? 0, pendingPbc: deferred.has(bindingId) });
 }
 
 /** Source reopening check: whether a completed task requires this one. */

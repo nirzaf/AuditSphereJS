@@ -11,7 +11,8 @@ import { decodeTaskDependencies } from '../practice/workflow-task-dependencies';
 import { decodeEvidenceReceipt, decodeTaskEvidence } from '../practice/workflow-task-evidence';
 
 const exactTask = obj({ engagementId: guid, truncated: bool,
-  tasks: arr(obj({ id: guid, revision: int, title: str(300), phase: str(40), status: str(40), dueDate: nullable(date) }), 1) });
+  tasks: arr(obj({ id: guid, revision: int, title: str(300), phase: str(40), status: str(40), dueDate: nullable(date),
+    pendingPbc: (value: unknown, path: string) => value === undefined ? false : bool(value, path) }), 1) });
 
 @Component({
   imports: [MatButtonModule, ...SHARED],
@@ -25,6 +26,7 @@ const exactTask = obj({ engagementId: guid, truncated: bool,
         <audit-state [loading]="task.loading()" [error]="task.error()" label="workflow task" />
         @if (currentTask(); as row) {
           <h3>{{ row.title }}</h3>
+          @if (row.pendingPbc) { <p>Client documents are still required. A draft does not satisfy this task.</p> }
           <p>{{ row.phase }} · <audit-status [value]="row.status" /> · Due {{ row.dueDate ?? 'not set' }}</p>
           <button matButton type="button" (click)="showOrdering.set(true)" [disabled]="showOrdering()">Review task ordering</button>
           <button matButton type="button" (click)="showEvidence.set(true)" [disabled]="showEvidence()">Review prerequisites</button>
@@ -57,7 +59,7 @@ const exactTask = obj({ engagementId: guid, truncated: bool,
                     {{ rule.state === 'WITHDRAWN' ? 'Withdrawn' : rule.satisfied ? 'Currently satisfied' : 'Not satisfied' }}
                     <p>Source state: <audit-status [value]="rule.sourceState" /> · {{ rule.message }}</p>
                   </li>
-                } @empty { <li>No domain-evidence prerequisites are recorded for this task.</li> }</ul>
+                } @empty { <li>No separate evidence rules are recorded for this task.</li> }</ul>
               }
             </section>
           }

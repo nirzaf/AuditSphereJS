@@ -50,7 +50,7 @@ function syntheticPdf(label: string) {
   return Buffer.from(parts.join(''), 'ascii');
 }
 
-test('finance records partial and full fee milestone payments with a voucher for each payment and one settlement receipt', { timeout: process.env['RUN_ACTIVATION_BROWSER'] === '1' || process.env['RUN_PBC_DRAFT_BROWSER'] === '1' ? 540_000 : process.platform === 'win32' ? 360_000 : 240_000 }, async () => {
+test('finance records partial and full fee milestone payments with a voucher for each payment and one settlement receipt', { timeout: process.env['RUN_ACTIVATION_BROWSER'] === '1' || process.env['RUN_PBC_DRAFT_BROWSER'] === '1' || process.env['RUN_DEFERRED_PBC_BROWSER'] === '1' ? 540_000 : process.platform === 'win32' ? 360_000 : 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_fee_payments').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
@@ -719,7 +719,9 @@ test('finance records partial and full fee milestone payments with a voucher for
     const pbcReviewerAuth = await issuePbcStaff(pbcReviewerId);
     async function withPbcDraftListener<T>(inspect: (pbcOrigin: string) => Promise<T>): Promise<T> {
       class PbcDraftTestModule {}
-      Module({ controllers: [NativePbcDraftUiController, StaffSessionController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
+      Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.WorkflowTemplatesUiController,
+        server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
+        WorkspaceUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
       const previousFlag = process.env.WORKFLOW_EXPERIENCE_ENABLED;
       process.env.WORKFLOW_EXPERIENCE_ENABLED = 'true';
       let application: NestFastifyApplication | undefined;
@@ -811,6 +813,163 @@ test('finance records partial and full fee milestone payments with a voucher for
         assert.equal(await db.nativePbcDraft.count({ where: pbcScope }), 2);
         assert.equal(await db.nativePbcDraftCommunication.count({ where: pbcScope }), 2);
         assert.equal(await db.retainedPbcRequest.count({ where: pbcScope }), beforeRetained);
+      }
+      // Typed plan execution with explicit PBC deferral retains a blocking task without creating or sending a request.
+      {
+        const planAuthorId = randomUUID(), planPublisherId = randomUUID(), planManagerId = randomUUID();
+        await db.user.createMany({ data: [
+          { id: planAuthorId, email: 'pbc-template-author@gulf.example', role: 'APPROVER' },
+          { id: planPublisherId, email: 'pbc-template-publisher@gulf.example', role: 'APPROVER' },
+          { id: planManagerId, email: 'pbc-plan-manager@gulf.example', role: 'APPROVER' },
+        ] });
+        await db.membership.create({ data: { ...pbcScope, userId: planManagerId, role: 'APPROVER' } });
+        await db.roleGrant.createMany({ data: [
+          ...[planAuthorId, planPublisherId].map(userId => ({ firmId, userId, capability: 'ENGAGEMENT_READ' as const,
+            grantedBy: fixtureUser })),
+          ...(['ENGAGEMENT_READ','FIELDWORK_WRITE','REVIEW_RESOLVE'] as const).map(capability => ({
+            ...pbcScope, userId: planManagerId, capability, grantedBy: fixtureUser,
+          })),
+        ] });
+        await db.practiceStaffGradeAssignment.createMany({ data: [
+          { firmId, userId: pbcPreparerId, grade: 'AUDIT_ASSOCIATE', effectiveFrom: new Date('2025-01-01'), assignedBy: fixtureUser },
+          { firmId, userId: planManagerId, grade: 'AUDIT_MANAGER', effectiveFrom: new Date('2025-01-01'), assignedBy: fixtureUser },
+        ] });
+        const retainedMilestone = await db.engagementMilestonePlan.findFirst({ where: pbcScope, orderBy: { revision: 'desc' } });
+        const milestone = retainedMilestone ?? await db.engagementMilestonePlan.create({ data: {
+          id: randomUUID(), ...pbcScope, revision: 1n, scheduledByUserId: planManagerId, scheduledAt: new Date(),
+          periodEnd: new Date('2026-12-31'), statutoryFilingCutoff: new Date('2027-05-01'),
+          fieldworkStartDate: new Date('2027-01-15'), draftReportDate: new Date('2027-03-01'),
+          finalReportDate: new Date('2027-04-01'), archiveDeadlineDate: new Date('2027-05-31'), warnings: [],
+        } });
+        const planAuth = await issuePbcStaff(planManagerId), templateAuthor = await issuePbcStaff(planAuthorId),
+          templatePublisher = await issuePbcStaff(planPublisherId);
+        const templateBase = '/api/ui/practice/workflow-templates';
+        const planBase = '/api/ui/engagements/' + engagementId + '/task-plan';
+        const call = (path: string, credentials: Record<string, string>, body?: object) => fetch(pbcOrigin + path, {
+          method: body === undefined ? 'GET' : 'POST',
+          headers: { ...credentials, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        });
+        const valueOf = async (response: Response) => (await ok(response)).value;
+        const templateRevisionId = await valueOf(await call(templateBase + '/drafts', templateAuthor, {
+          name: 'Native single deferred PBC plan', serviceRoute: 'FinancialStatementAudit', steps: [{
+            stableKey: 'tb-request', title: 'Request retained trial balance', instructions: 'Use exact PBC owners.',
+            phase: 'CLIENT_ONBOARDING', suggestedStaffingLevel: null, requiredTask: true,
+            sortOrder: 1, dueDateOffsetDays: 0, dependsOnStepKeys: [], evidenceRequirements: [],
+            pbcDefinition: { objective: 'Request trial balance without delivery.', entityScope: 'FinancialStatementAudit',
+              area: 'General ledger', requestedFormat: 'XLSX', confidentiality: 'Internal',
+              acceptanceCriteria: 'Agrees to the trial balance control totals.' },
+          }],
+        }));
+        const template = await db.workflowTemplateRevision.findFirstOrThrow({ where: { id: templateRevisionId, firmId } });
+        const revPath = templateBase + '/' + template.templateId + '/revisions/' + templateRevisionId;
+        await ok(await call(revPath + '/review', templatePublisher, { expectedRevision: 1, rationale: 'Independently review the PBC step.' }));
+        await ok(await call(revPath + '/publish', templatePublisher, { expectedRevision: 2, rationale: 'Publish the typed PBC step.' }));
+        const selection = { stepKey: 'tb-request', clientOwnerUserId: liaison.id, firmOwnerUserId: planManagerId,
+          reviewerUserId: pbcReviewerId };
+        const plan = { templateRevisionId, owners: [{ stepKey: 'tb-request', assigneeUserId: pbcPreparerId }],
+          pbcOwners: [selection], evidenceSelections: [], deferPbcDrafts: true };
+        const beforeDrafts = await db.nativePbcDraft.count({ where: pbcScope });
+        const beforeCommunications = await db.nativePbcDraftCommunication.count({ where: pbcScope });
+        const notDeferred = await valueOf(await call(planBase + '/preview', planAuth, { ...plan, deferPbcDrafts: false }));
+        assert.equal(notDeferred.canExecute, false, 'No implicit request creation or delivery');
+        const noAssignee = await valueOf(await call(planBase + '/preview', planAuth, { ...plan, owners: [] }));
+        assert.equal(noAssignee.canExecute, false, 'The manager must explicitly select an eligible assignee');
+        await failure(await call(planBase + '/preview', pbcAuth, plan), 403, 'scope.denied');
+        await failure(await call(planBase + '/preview', planAuth, { ...plan,
+          pbcOwners: [{ ...selection, clientOwnerUserId: randomUUID() }] }), 403, 'scope.denied');
+        const beforePlan = await valueOf(await call(planBase + '/preview', planAuth, plan));
+        assert.equal(beforePlan.milestonePlanId, milestone.id);
+        assert.equal(beforePlan.canExecute, true);
+        assert.equal(beforePlan.steps.length, 1);
+        const assertSeats = (step: { pbc: Record<string, unknown>; selectedAssigneeUserId: string }) => {
+          assert.equal(step.selectedAssigneeUserId, pbcPreparerId);
+          assert.deepEqual([step.pbc.clientOwnerUserId, step.pbc.firmOwnerUserId, step.pbc.reviewerUserId,
+            step.pbc.pbcRequestId, step.pbc.periodStart, step.pbc.periodEnd],
+          [liaison.id, planManagerId, pbcReviewerId, null, '2026-01-01', '2026-12-31']);
+          assert.equal(step.pbc.state, 'READY_DRAFT');
+        };
+        assertSeats(beforePlan.steps[0]);
+        const execute = { ...plan, expectedPreviewDigest: beforePlan.previewDigest, idempotencyKey: randomUUID() };
+        const completedPlan = await valueOf(await call(planBase + '/execute', planAuth, execute));
+        assert.equal(completedPlan.taskCount, 1);
+        assert.deepEqual(completedPlan.pbcDrafts, []);
+        assert.deepEqual(await ok(await call(planBase + '/receipts/' + execute.idempotencyKey, planAuth)),
+          { ...completedPlan, replayed: true });
+        assert.deepEqual(await valueOf(await call(planBase + '/execute', planAuth, execute)),
+          { ...completedPlan, replayed: true });
+        await failure(await call(planBase + '/execute', planAuth, { ...execute, pbcOwners: [] }), 409, 'idempotency.conflict');
+        const retainedTaskId = completedPlan.taskIds[0];
+        const tasksPath = '/api/ui/engagements/' + engagementId + '/workflow/tasks/' + retainedTaskId;
+        const taskRows = '/api/ui/engagements/' + engagementId + '/workflow/tasks';
+        for (const route of [taskRows, taskRows + '?taskId=' + retainedTaskId]) {
+          const view = await ok(await call(route, pbcAuth));
+          const row = view.tasks.find((item: { id: string }) => item.id === retainedTaskId);
+          assert.deepEqual([row.status, row.pendingPbc, row.unmetEvidencePrerequisites, row.canComplete],
+            ['IN_PROGRESS', true, 1, false]);
+        }
+        const queue = await ok(await call('/api/ui/work/tasks?view=TEAM&engagementFilterId=' + engagementId, planAuth));
+        const retainedRow = queue.tasks.find((row: { taskId: string }) => row.taskId === retainedTaskId);
+        assert.deepEqual([retainedRow.unmetEvidencePrerequisites, retainedRow.canComplete], [1, false]);
+        await assert.rejects(db.workTask.update({ where: { id: retainedTaskId },
+          data: { status: 'COMPLETED', completedAt: new Date() } }), /Deferred PBC task needs authoritative accepted evidence/);
+        const dependency = await ok(await call(tasksPath + '/dependencies', pbcAuth));
+        await failure(await call(tasksPath + '/complete', pbcAuth, { expectedRevision: dependency.taskRevision }),
+          400, 'gate.blocked');
+        const afterPlan = await valueOf(await call(planBase + '/preview', planAuth, plan));
+        assert.equal(afterPlan.alreadyInstantiated, true);
+        assert.equal(afterPlan.canExecute, false);
+        assert.equal(afterPlan.steps[0].existingTaskId, retainedTaskId);
+        assertSeats(afterPlan.steps[0]);
+        assert.equal(await db.nativePbcDraft.count({ where: pbcScope }), beforeDrafts);
+        assert.equal(await db.nativePbcDraftCommunication.count({ where: pbcScope }), beforeCommunications);
+        assert.equal(await db.retainedPbcRequest.count({ where: pbcScope }), beforeRetained);
+        if (process.env.RUN_DEFERRED_PBC_BROWSER === '1') {
+          const freshRevision = await valueOf(await call(templateBase + '/drafts', templateAuthor, {
+            name: 'Browser evidence deferral checklist', serviceRoute: 'FinancialStatementAudit', steps: [{
+              stableKey: 'tb-browser', title: 'Retain browser evidence request task', instructions: 'Keep delivery deferred.',
+              phase: 'CLIENT_ONBOARDING', suggestedStaffingLevel: null, requiredTask: true,
+              sortOrder: 1, dueDateOffsetDays: 0, dependsOnStepKeys: [], evidenceRequirements: [],
+              pbcDefinition: { objective: 'Retain browser evidence request without delivery.', entityScope: 'FinancialStatementAudit',
+                area: 'General ledger', requestedFormat: 'XLSX', confidentiality: 'Internal',
+                acceptanceCriteria: 'Matches the named trial balance.' },
+            }],
+          }));
+          const freshTemplate = await db.workflowTemplateRevision.findFirstOrThrow({ where: { id: freshRevision, firmId } });
+          const freshPath = templateBase + '/' + freshTemplate.templateId + '/revisions/' + freshRevision;
+          await ok(await call(freshPath + '/review', templatePublisher, { expectedRevision: 1, rationale: 'Review the fresh browser plan.' }));
+          await ok(await call(freshPath + '/publish', templatePublisher, { expectedRevision: 2, rationale: 'Publish the fresh browser plan.' }));
+          const freshInput = { ...plan, templateRevisionId: freshRevision,
+            owners: [{ stepKey: 'tb-browser', assigneeUserId: pbcPreparerId }],
+            pbcOwners: [{ ...selection, stepKey: 'tb-browser' }] };
+          const beforeBrowser = await valueOf(await call(planBase + '/preview', planAuth, freshInput));
+          assert.equal(beforeBrowser.alreadyInstantiated, false);
+          assert.equal(beforeBrowser.canExecute, true);
+          const principal = planAuth.cookie.split(';')[0];
+          assert.match(principal, /^auditsphere_session=.+$/);
+          await new Promise<void>((done, reject) => {
+            const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
+              'scripts/parity/visual.config.ts'], {
+                env: { ...process.env, DEFERRED_PBC_ORIGIN: pbcOrigin, DEFERRED_PBC_MANAGER_COOKIE: principal,
+                  DEFERRED_PBC_ENGAGEMENT_ID: engagementId, DEFERRED_PBC_TEMPLATE_REVISION_ID: freshRevision,
+                  DEFERRED_PBC_ASSIGNEE_ID: pbcPreparerId, DEFERRED_PBC_ASSIGNEE_COOKIE: pbcAuth.cookie.split(';')[0],
+                  },
+                stdio: 'inherit',
+              });
+            child.once('error', reject);
+            child.once('exit', (code, signal) => code === 0 ? done() :
+              reject(new Error(`Deferred PBC browser verification failed (${code ?? signal})`)));
+          });
+          const afterBrowser = await valueOf(await call(planBase + '/preview', planAuth, freshInput));
+          assert.equal(afterBrowser.alreadyInstantiated, true);
+          assert.ok(afterBrowser.steps[0].existingTaskId);
+          assert.notEqual(afterBrowser.steps[0].existingTaskId, retainedTaskId);
+          assert.equal(afterBrowser.steps[0].pbc.pbcRequestId, null);
+          assert.equal(await db.workflowTaskPlanReceipt.count({ where: { ...pbcScope, templateRevisionId: freshRevision } }), 1);
+          assert.equal(await db.nativePbcDraft.count({ where: pbcScope }), beforeDrafts);
+          assert.equal(await db.nativePbcDraftCommunication.count({ where: pbcScope }), beforeCommunications);
+          assert.equal(await db.retainedPbcRequest.count({ where: pbcScope }), beforeRetained);
+        }
       }
       return command;
     });

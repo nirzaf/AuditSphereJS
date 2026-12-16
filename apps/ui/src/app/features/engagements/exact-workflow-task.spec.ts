@@ -11,7 +11,7 @@ const engagementId = '11111111-1111-4111-8111-111111111111';
 const taskId = '22222222-2222-4222-8222-222222222222';
 const otherTask = '33333333-3333-4333-8333-333333333333';
 const root = `/api/ui/engagements/${engagementId}/workflow/tasks`;
-const row = { id: taskId, revision: 1, title: 'Exact synthetic task', phase: 'AUDIT_PLANNING', status: 'OPEN', dueDate: null };
+const row = { id: taskId, pendingPbc: true, revision: 1, title: 'Exact synthetic task', phase: 'AUDIT_PLANNING', status: 'OPEN', dueDate: null };
 
 describe('exact workflow task route', () => {
   afterEach(() => TestBed.resetTestingModule());
@@ -32,6 +32,7 @@ describe('exact workflow task route', () => {
     http.expectOne(root + '?taskId=' + taskId).flush({ engagementId, tasks: [row], truncated: false });
     fixture.detectChanges();
     expect(host.textContent).toContain(row.title);
+    expect(host.textContent).toContain('A draft does not satisfy this task.');
     http.expectNone(root + '/' + taskId + '/dependencies');
     host.querySelector<HTMLButtonElement>('button')!.click();
     fixture.detectChanges(); TestBed.tick();
@@ -102,7 +103,7 @@ describe('exact workflow task route', () => {
     http.expectOne({ method: 'GET', url }).flush({ engagementId, taskId, taskRevision: row.revision, canManage: false, rules });
     fixture.detectChanges();
     const panel = host.querySelector('[aria-label="Evidence prerequisites"]')!;
-    expect(panel.textContent).toContain(withRule ? 'Not satisfied' : 'No domain-evidence prerequisites are recorded');
+    expect(panel.textContent).toContain(withRule ? 'Not satisfied' : 'No separate evidence rules are recorded');
     expect(panel.textContent).toContain('do not grant professional clearance');
     expect(panel.querySelector('button, form')).toBeNull();
     expect(panel.textContent).not.toContain('Currently satisfied');
@@ -121,7 +122,7 @@ describe('exact workflow task route', () => {
     http.expectOne(root + '/' + taskId + '/evidence')
       .flush({ engagementId, taskId, taskRevision: row.revision + 1, canManage: false, rules: [] });
     fixture.detectChanges();
-    expect(host.textContent).not.toContain('No domain-evidence prerequisites are recorded');
+    expect(host.textContent).not.toContain('No separate evidence rules are recorded');
     expect(host.querySelector('[role="alert"]')).not.toBeNull();
     http.verify();
   });

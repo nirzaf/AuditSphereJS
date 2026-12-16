@@ -19,9 +19,9 @@ const templateItem = obj({
 const templateCatalog = arr(templateItem, 100);
 const ownerCandidate = obj({ userId: guid, displayName: str(200), staffingLevel: str(80) });
 const pbcCandidate = obj({ userId: guid, displayName: str(200) });
-const pbcDefinitionFields = { entityScope: str(500), area: str(120), requestedFormat: str(120),
-  controlTotals: nullable(str(1000)), confidentiality: str(80), acceptanceCriteria: str(2000) };
-const pbcDefinition = obj({ objective: str(500), ...pbcDefinitionFields });
+const pbcDefinitionFields = { entityScope: str(500), area: str(200), requestedFormat: str(200),
+  controlTotals: nullable(str(2000)), confidentiality: str(100), acceptanceCriteria: str(4000) };
+const pbcDefinition = obj({ objective: str(2000), ...pbcDefinitionFields });
 const pbcPreview = obj({ state: str(40), reference: nullable(str(200)), definition: nullable(pbcDefinition),
   periodStart: date, periodEnd: date, dueDate: nullable(date), clientOwnerUserId: nullable(guid), firmOwnerUserId: nullable(guid),
   reviewerUserId: nullable(guid), pbcRequestId: nullable(guid), pbcRequestState: nullable(str(40)) });
@@ -71,6 +71,7 @@ const planPreview = obj({
   previewDigest: str(64), alreadyInstantiated: bool, existingTaskCount: int,
   templateUpdateNotice: nullable(str(300)), steps: uniquePlanSteps, engagementStatus: str(32),
   pbcClientOwners: arr(pbcCandidate, 100), pbcFirmOwners: arr(pbcCandidate, 100), pbcReviewers: arr(pbcCandidate, 100),
+  nativeDeferredPbc: (v, path) => v === undefined ? false : bool(v, path),
   canExecute: bool, canCreatePbcDrafts: bool, previewOnly: (v, path) => v === undefined ? false : bool(v, path),
 });
 const planReceipt = obj({
@@ -154,7 +155,7 @@ function isPendingPlan(value: unknown): value is PendingPlan {
         <div class="actions">
           @if (selectedRevisionId() && !plan()?.alreadyInstantiated) {
             <label><input type="checkbox" [checked]="deferPbcDrafts()" [disabled]="!canPreview()"
-              (change)="setDeferPbcDrafts($any($event.target).checked)" /> Prepare a reviewed PBC pack after creating the tasks</label>
+              (change)="setDeferPbcDrafts($any($event.target).checked)" /> Defer PBC draft creation until after creating the tasks</label>
           }
           <button #previewTaskPlan matButton="filled" (click)="previewPlan()" [disabled]="!canPreview()">Preview task plan</button>
         </div>
@@ -323,7 +324,9 @@ function isPendingPlan(value: unknown): value is PendingPlan {
                       <p>{{ definition.objective }} · {{ definition.entityScope }} · {{ definition.area }}</p>
                       <p>{{ definition.requestedFormat }} · {{ pbc.periodStart }} to {{ pbc.periodEnd }} · due {{ pbc.dueDate ?? 'No due date' }}</p>
                       <p>Confidentiality: {{ definition.confidentiality }} · Acceptance: {{ definition.acceptanceCriteria }}</p>
-                      @if (pbc.state === 'OWNERS_REQUIRED' || pbc.state === 'READY_DRAFT') {
+                      @if (preview.nativeDeferredPbc) {
+                        <p role="status">Deferred PBC evidence: no draft or request is created or sent. This task cannot complete before verified acceptance.</p>
+                      } @else if (pbc.state === 'OWNERS_REQUIRED' || pbc.state === 'READY_DRAFT') {
                         @if (pbcSelectionDiffers(step.stepKey, pbc)) {
                           <p [id]="planInputId(step.templateStepId, 'pbc-mismatch')" tabindex="-1" role="status">The selections shown are not yet reflected in the server preview. Complete all three choices and preview again.
                             The current preview shows client owner {{ pbcPreviewName(pbc.clientOwnerUserId, preview.pbcClientOwners) }},
@@ -368,11 +371,11 @@ function isPendingPlan(value: unknown): value is PendingPlan {
             <p role="status">Plan creation is blocked. Review any missing evidence source bindings above and the account’s current permissions. Only an authorized Partner, Manager, or Administrator may execute a complete plan.</p>
           }
           @if (!preview.previewOnly && preview.canExecute && !preview.alreadyInstantiated) {
-            @if (deferPbcDrafts()) { <p>Typed PBC tasks stay blocked until a linked request is accepted or closed.</p> }
+            @if (deferPbcDrafts() && !preview.nativeDeferredPbc) { <p>Typed PBC tasks stay blocked until a linked request is accepted or closed.</p> }
             <label class="review-check"><input type="checkbox" [checked]="reviewed()" (change)="reviewed.set($any($event.target).checked)" /> I reviewed this exact plan, staffing, dates, and template revision.</label>
             <button matButton="filled" (click)="executePlan()" [disabled]="!canExecute()">Create operational tasks</button>
           }
-          @if (preview.canCreatePbcDrafts && preview.alreadyInstantiated) {
+          @if (!preview.nativeDeferredPbc && preview.canCreatePbcDrafts && preview.alreadyInstantiated) {
             <section class="pbc-plan" aria-labelledby="pbc-pack-heading">
               <h4 id="pbc-pack-heading">PBC request pack</h4>
               <p>Select requests in the plan above, confirm the independent reviewer for each and set a due date.</p>
@@ -553,7 +556,7 @@ export class EngagementTaskPlan {
   });
   readonly canCreatePbcDrafts = computed(() => {
     const preview = this.plan();
-    return !!preview?.canCreatePbcDrafts && preview.alreadyInstantiated && this.reviewed() && this.previewReady(preview) &&
+    return !!preview?.canCreatePbcDrafts && !preview.nativeDeferredPbc && preview.alreadyInstantiated && this.reviewed() && this.previewReady(preview) &&
       !this.busy() && this.pending() === null && !this.corruptPending() && !this.priorRecovery() && !this.accessBlocked();
   });
   readonly packEdits = signal<ReadonlyMap<string, PackEdit>>(new Map());
@@ -568,7 +571,7 @@ export class EngagementTaskPlan {
   }));
   readonly packIssue = computed(() => {
     const plan = this.plan(), selection = this.packSelection();
-    if (!plan?.alreadyInstantiated || !plan.canCreatePbcDrafts || !this.previewContext || !this.isCurrent(this.previewContext))
+    if (!plan?.alreadyInstantiated || plan.nativeDeferredPbc || !plan.canCreatePbcDrafts || !this.previewContext || !this.isCurrent(this.previewContext))
       return 'Refresh the task plan before previewing a PBC pack.';
     if (!selection.items.length) return 'Select at least one PBC request.';
     for (const item of selection.items) {
@@ -836,6 +839,16 @@ export class EngagementTaskPlan {
 
   private previewReady(preview: PlanPreview, deferPbcDrafts = false): boolean {
     if (!this.previewContext || !this.isCurrent(this.previewContext)) return false;
+    if (preview.nativeDeferredPbc) {
+      const step = preview.steps[0];
+      const explicit = this.ownerPayload();
+      return deferPbcDrafts && preview.engagementStatus === 'Active' && !preview.canCreatePbcDrafts && preview.steps.length === 1 &&
+        step.requiredTask === true && !!step.dueDate && step.dependsOnStepKeys.length === 0 && step.evidenceRequirements.length === 0 &&
+        step.pbc?.state === 'OWNERS_REQUIRED' && !!step.pbc.definition && !!step.pbc.dueDate && !step.pbc.pbcRequestId && !step.pbc.pbcRequestState &&
+        explicit.length === 1 && explicit[0].stepKey === step.stepKey && explicit[0].assigneeUserId === step.selectedAssigneeUserId &&
+        step.eligibleOwners.some(owner => owner.userId === step.selectedAssigneeUserId) &&
+        this.pbcOwnerPayload().length === 0 && this.evidenceSelections().length === 0;
+    }
     for (const [stepKey] of Object.entries(this.pbcOwnerSelections())) {
       const pbc = preview.steps.find(step => step.stepKey === stepKey)?.pbc;
       if (!pbc || this.pbcSelectionDiffers(stepKey, pbc)) return false;

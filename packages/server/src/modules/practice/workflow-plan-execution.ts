@@ -67,10 +67,11 @@ export async function executeEngagementPlan(actor: StaffSessionActor, engagement
   if (!parsed.success) throw invalid();
   const input = parsed.data;
   const { expectedPreviewDigest, templateRevisionId, idempotencyKey } = input;
-  if (input.deferPbcDrafts || input.pbcOwners?.length || input.evidenceSelections?.length) throw invalid();
+  if ((!input.deferPbcDrafts && input.pbcOwners?.length) || input.evidenceSelections?.length) throw invalid();
   const owners = (input.owners ?? []).map(owner => [owner.stepKey, owner.assigneeUserId])
     .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
-  const executionInputDigest = createHash('sha256').update(JSON.stringify([templateRevisionId, expectedPreviewDigest, owners])).digest('hex');
+  const executionInputDigest = createHash('sha256').update(JSON.stringify([templateRevisionId, expectedPreviewDigest, owners,
+    ...(input.deferPbcDrafts ? ['defer-pbc.v1', input.pbcOwners ?? []] : [])])).digest('hex');
   return db.$transaction(async tx => {
     await lockFirm(tx, firmId);
     await lockClient(tx, firmId, clientId);
@@ -120,6 +121,7 @@ export async function executeEngagementPlan(actor: StaffSessionActor, engagement
     const issuedAt = new Date();
     await tx.workflowTaskPlanReceipt.create({ data: {
       id: receiptId, ...scope, templateId: view.templateId, templateRevisionId, templateVersion: view.templateVersion,
+      pbcDraftsDeferred: view.nativeDeferredPbc === true,
       engagementGeneration: view.engagementGeneration, milestonePlanId: view.milestonePlanId,
       milestonePlanRevision: view.milestonePlanRevision === null ? null : BigInt(view.milestonePlanRevision),
       scheduleBasisDate: view.scheduleBasisDate === null ? null : new Date(view.scheduleBasisDate),

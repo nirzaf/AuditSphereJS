@@ -61,6 +61,41 @@ describe('Engagement task plan preview and receipt recovery', () => {
     return fixture;
   }
 
+  it('requires an explicit eligible assignee and reviewed deferral for native typed PBC, without draft controls', async () => {
+    const fixture = open(), component = fixture.componentInstance, http = TestBed.inject(HttpTestingController);
+    component.selectTemplate(revisionId);
+    component.setDeferPbcDrafts(true);
+    const pbc = { state: 'OWNERS_REQUIRED', reference: null, definition: { objective: 'Evidence', entityScope: 'Entity', area: 'Planning',
+      requestedFormat: 'PDF', controlTotals: null, confidentiality: 'Normal', acceptanceCriteria: 'Review' },
+      periodStart: '2026-01-01', periodEnd: '2026-12-31', dueDate: '2026-10-15',
+      clientOwnerUserId: null, firmOwnerUserId: null, reviewerUserId: null, pbcRequestId: null, pbcRequestState: null };
+    const eligibleOwners = [{ userId: firmId, displayName: 'Eligible staff', staffingLevel: 'STAFF' }];
+    const response = { ...preview, nativeDeferredPbc: true, engagementStatus: 'Active',
+      steps: [{ ...preview.steps[0], dueDate: pbc.dueDate, requiredTask: true, selectedAssigneeUserId: firmId, eligibleOwners, pbc }] };
+    const endpoint = `/api/ui/engagements/${engagementId}/task-plan`;
+    let reading = component.previewPlan();
+    http.expectOne({ method: 'POST', url: endpoint + '/preview' }).flush({ value: response });
+    await reading;
+    component.reviewed.set(true);
+    expect(component.canExecute()).toBe(false);
+    component.selectOwner('planning', firmId);
+    reading = component.previewPlan();
+    const req = http.expectOne({ method: 'POST', url: endpoint + '/preview' });
+    expect(req.request.body).toMatchObject({ deferPbcDrafts: true, owners: [{ stepKey: 'planning', assigneeUserId: firmId }], pbcOwners: [] });
+    req.flush({ value: response });
+    await reading;
+    expect(component.canExecute()).toBe(false);
+    component.reviewed.set(true);
+    expect(component.canExecute()).toBe(true);
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.textContent).toContain('cannot complete before verified acceptance');
+    expect(host.textContent).not.toContain('Confirm');
+    expect(host.textContent).not.toContain('Queue the selected requests');
+    expect(host.textContent).not.toContain('Client owner');
+    http.expectNone(endpoint + '/execute');
+  });
+
   it('renders a read-only plan and does not offer execution', async () => {
     const fixture = open(), component = fixture.componentInstance;
     component.selectTemplate(revisionId);

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { effectiveEdges, MAX_EDGES, MAX_TASKS } from './workflow-dependencies.js';
+import { deferredPlanDocument } from './workflow-plan-pbc.js';
 import { previewPlanEvidence } from './workflow-plan-evidence.js';
 import type { EngagementActor } from './engagement-authority.js';
 import { uiEngagementStatus } from '../../platform/ui-scope.js';
@@ -19,9 +20,12 @@ const evidenceSelection = z.object({
   stepKey: z.string().trim().min(1).max(80), requirementKey: z.string().trim().min(1).max(80),
   sourceId: guid.transform(x => x.toLowerCase()).refine(id => id !== emptyId),
 });
+const participantId = guid.transform(x => x.toLowerCase()).refine(id => id !== emptyId);
+export const pbcOwner = z.object({ stepKey: z.string().trim().min(1).max(80),
+  clientOwnerUserId: participantId, firmOwnerUserId: participantId, reviewerUserId: participantId }).strict();
 const previewInput = z.object({
   templateRevisionId: guid.transform(x => x.toLowerCase()), owners: z.array(owner).max(100).nullish(),
-  pbcOwners: z.array(z.unknown()).max(100).nullish(), evidenceSelections: z.array(evidenceSelection).max(800).nullish(),
+  pbcOwners: z.array(pbcOwner).max(100).nullish(), evidenceSelections: z.array(evidenceSelection).max(800).nullish(),
   deferPbcDrafts: z.boolean().optional(),
 });
 const unavailable = (reason: string) => refusal('workflow.plan-preview-unsupported', reason);
@@ -57,8 +61,7 @@ export async function inspectWorkflowPlan(tx: Tx, actor: EngagementActor, engage
   input: z.infer<typeof previewInput>, pendingBindingIds: readonly string[] = []) {
   const engagement = await planScope(tx, actor, engagementId);
   const scope = { firmId: actor.firmId, clientId: engagement.clientId, engagementId };
-  if (input.pbcOwners?.length)
-    throw unavailable('Review PBC owners in the original AuditSphere.');
+
   const wanted = new Map<string, string>();
   for (const { stepKey, assigneeUserId } of input.owners ?? []) {
     if (wanted.has(stepKey) || assigneeUserId === emptyId) throw invalid('Owner selections must have unique stable step keys and valid staff IDs.');
@@ -91,8 +94,9 @@ export async function inspectWorkflowPlan(tx: Tx, actor: EngagementActor, engage
       select: { id: true, templateVersion: true, templateRevisionId: true, taskCount: true } }),
   ]);
   if (!steps.length || steps.length > 100) throw refusal('gate.blocked', 'Choose a published template with one to 100 task steps.');
-  if (steps.some(step => step.pbcObjective !== null || step.pbcRequestReference !== null))
-    throw unavailable('This template defines new PBC work. Preview it in the original AuditSphere.');
+
+  if (steps.some(step => step.pbcRequestReference !== null || (step.pbcObjective !== null && steps.length !== 1)))
+    throw unavailable('Only one scheduled typed PBC step can be deferred in a native plan.');
   const byBinding = new Map(items.map(item => [item.workflowTaskBindingId, item]));
   if (bindings.length > MAX_TASKS || bindings.length !== items.length || byBinding.size !== items.length || bindings.some(binding => {
     const item = byBinding.get(binding.id);
@@ -150,6 +154,8 @@ export async function inspectWorkflowPlan(tx: Tx, actor: EngagementActor, engage
   }
   for (const key of stepKeys.values()) acyclic(key);
 
+  const document = await deferredPlanDocument(tx, actor, engagementId, steps, schedule.dueDates,
+    !schedule.basis || !!edges.length || !!evidence.length || !!input.evidenceSelections?.length, input.pbcOwners ?? []);
   const stepsView = steps.map(step => {
     const eligibleOwners = roster.filter(r => step.suggestedStaffingLevel === null || r.staffingLevel === step.suggestedStaffingLevel);
     const selectedAssigneeUserId = wanted.get(step.stableKey) ??
@@ -161,7 +167,7 @@ export async function inspectWorkflowPlan(tx: Tx, actor: EngagementActor, engage
       plannedEffortMinutes: step.estimatedEffortMinutes, suggestedStaffingLevel: step.suggestedStaffingLevel,
       selectedAssigneeUserId, eligibleOwners, dependsOnStepKeys: (predecessors.get(step.stableKey) ?? []).sort(ordinal),
       missingEligibleAssignee: step.suggestedStaffingLevel !== null && eligibleOwners.length === 0,
-      existingTaskId: retained.get(step.id)?.workTaskId ?? null, pbc: null, evidenceRequirements: byStep.get(step.id) ?? null, taskGroupName: step.taskGroupName, requiredTask: step.requiredTask,
+      existingTaskId: retained.get(step.id)?.workTaskId ?? null, pbc: document?.pbc ?? null, evidenceRequirements: byStep.get(step.id) ?? null, taskGroupName: step.taskGroupName, requiredTask: step.requiredTask,
       applicabilityCondition: step.applicabilityCondition };
   });
   const milestonePlanRevision = schedule.basis ? Number(schedule.basis.revision) : null;
@@ -170,10 +176,10 @@ export async function inspectWorkflowPlan(tx: Tx, actor: EngagementActor, engage
   const facts = { engagementId, engagementGeneration: engagement.version, templateId: template.id,
     templateRevisionId: revision.id, templateVersion: revision.version, templateName: revision.name, templateContentDigest: revision.contentDigest,
     milestonePlanId: schedule.basis?.id ?? null, milestonePlanRevision, scheduleBasisDate: schedule.basis?.statutoryFilingCutoff ?? null,
-    steps: stepsView, engagementStatus: engagement.state };
+    steps: stepsView, engagementStatus: document ? 'Active' : engagement.state };
   const eligibleState = engagement.client.status !== 'ARCHIVED' && !engagement.holds.length &&
     (engagement.state === 'LEAD_INGESTION' || uiEngagementStatus(engagement.state) === 'Active');
-  const supported = evidence.every(row => row.kind === 'CURRENT_MATERIALITY_APPROVED') &&
+  const supported = document ? input.deferPbcDrafts === true && wanted.size === 1 : evidence.every(row => row.kind === 'CURRENT_MATERIALITY_APPROVED') &&
     edges.length <= MAX_EDGES && edges.every(edge => edge.dependencyType === 'TASK_COMPLETED') &&
     !input.deferPbcDrafts && !input.evidenceSelections?.length &&
     steps.every(step => step.applicabilityCondition === null && step.pbcEntityScope === null && step.pbcArea === null &&
@@ -190,8 +196,10 @@ export async function inspectWorkflowPlan(tx: Tx, actor: EngagementActor, engage
     evidence.map(row => [row.id, row.templateStepId, row.requirementKey, row.kind]),
     edges.map(edge => [edge.id, edge.predecessorStepId, edge.successorStepId, edge.dependencyType]),
     engagement.serviceRoute, engagement.periodStart, engagement.periodEnd, eligibleState, withinCapacity, evidenceFingerprint, facts,
+    ...(document ? ['native-deferred-pbc.v1', document.reviewBasis] : []),
     roster.map(person => [person.userId, person.staffingLevel]), previous?.id ?? null, !!input.deferPbcDrafts])).digest('hex');
   return { clientId: engagement.clientId, edges, evidence, view: { ...facts, previewDigest, previewOnly: !supported,
+    ...(document ? { nativeDeferredPbc: true } : {}),
     alreadyInstantiated: !!previous, existingTaskCount: previous?.taskCount ?? 0,
     templateUpdateNotice: previous && !sameRevision ? `Template updated; this engagement retains v${previous.templateVersion}. Explicit plan migration is not available yet.` : null,
     pbcClientOwners: [], pbcFirmOwners: [], pbcReviewers: [], canExecute, canCreatePbcDrafts: false } };
@@ -202,6 +210,12 @@ export async function previewEngagementWorkflowPlan(actor: EngagementActor, enga
     await planScope(tx, actor, engagementId);
     return inspectWorkflowPlan(tx, actor, engagementId, parsePreview(body));
   }, { isolationLevel: 'RepeatableRead' });
+  if (view.nativeDeferredPbc) {
+    const fresh = await db.$transaction(tx => inspectWorkflowPlan(tx, actor, engagementId, parsePreview(body)),
+      { isolationLevel: 'RepeatableRead' });
+    if (fresh.clientId !== clientId || fresh.view.previewDigest !== view.previewDigest)
+      throw refusal('generation.stale', 'The engagement or document participants changed. Refresh the plan preview.');
+  }
   const current = await planScope(db, actor, engagementId);
   if (current.clientId !== clientId || current.version !== view.engagementGeneration)
     throw refusal('generation.stale', 'The engagement changed. Refresh the plan preview.');

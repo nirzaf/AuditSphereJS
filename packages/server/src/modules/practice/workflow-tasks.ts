@@ -7,7 +7,7 @@ import { denied, lockClient, lockFirm, refusal } from './billing.js';
 import { grantCoversScope, isActive } from '../../platform/authorization.js';
 import { WORK_ROLES, canManageEngagement, canWorkOnEngagement } from './engagement-authority.js';
 import { uuidv7 } from './firm-ledger.js';
-import { hasCompletedDependent, unmetTaskDependencies } from './workflow-dependencies.js';
+import { hasCompletedDependent, taskPrerequisites } from './workflow-dependencies.js';
 import { dateOfDay, dayOf, isoDay, trimText } from './resource-planning.js';
 
 /**
@@ -143,13 +143,13 @@ export type WorkflowTaskRow = {
   createdAt: string; reminderRuleId: string | null; reminderRuleRevisionId: string | null; reminderOperationId: string | null;
   reminderSource: null; canOpenReminderRule: boolean; onHold: boolean; canComplete: boolean; canChangeDueDate: boolean;
   canAssign: boolean; canCancel: boolean; canReopen: boolean; canSuspend: boolean; canResume: boolean;
-  unmetTaskDependencies: number; unmetEvidencePrerequisites: number;
+  unmetTaskDependencies: number; unmetEvidencePrerequisites: number; pendingPbc?: boolean;
 };
 
 /**
  * Source EngagementWorkflowTaskService.GetAsync: the authorized engagement's bound tasks by phase, ordinal and id, at most
- * 500, or one exact task in the same scope. For one exact task the required predecessors that are not currently complete
- * and live unmet evidence are counted on the same snapshot. List rows are summaries, never command authority.
+ * 500, or one exact task. Resolve required predecessors and live evidence on
+ * the same scoped snapshot for both. The command always checks again.
  */
 async function taskSnapshot(tx: Tx, actor: WorkflowTaskActor, engagementId: string, taskId: string | null) {
   const engagement = await workOnEngagement(tx, actor, engagementId);
@@ -171,9 +171,9 @@ async function taskSnapshot(tx: Tx, actor: WorkflowTaskActor, engagementId: stri
     .map(u => [u.id, u.displayName ?? u.email]));
   const scope = { clientId: engagement.clientId, engagementId };
   const manage = await canManage(tx, actor, scope);
-  const unmet = taskId !== null && bindings.length ? await unmetTaskDependencies(tx, { firmId: actor.firmId, ...scope }, bindings[0].id) :
-    { dependencies: 0, evidence: 0 };
+  const prerequisites = await taskPrerequisites(tx, { firmId: actor.firmId, ...scope });
   const rows: WorkflowTaskRow[] = bindings.map(binding => {
+    const unmet = prerequisites(binding.id);
     const task = tasks.get(binding.workTaskId);
     const item = planItems.get(binding.id);
     if (!task || (item && item.workTaskId !== task.id) || (!item && binding.sourceKey.startsWith('TEMPLATE:')))
@@ -189,6 +189,7 @@ async function taskSnapshot(tx: Tx, actor: WorkflowTaskActor, engagementId: stri
       mappingVersionId: task.mappingVersionId, fsliCode: task.fsliCode, templateRevisionId: item?.templateRevisionId ?? null, generation: binding.generation,
       revision: Number(binding.revision), createdAt: binding.createdAt.toISOString(), reminderRuleId: null, reminderRuleRevisionId: null,
       reminderOperationId: null, reminderSource: null, canOpenReminderRule: false, onHold,
+      ...(unmet.pendingPbc ? { pendingPbc: true } : {}),
       canComplete: active && !onHold && !unmet.dependencies && !unmet.evidence && (binding.assigneeUserIdSnapshot === actor.userId || manage),
       canChangeDueDate: active && manage, canAssign: active && manage, canCancel: active && manage,
       canReopen: manage && (task.status === CANCELLED || task.status === COMPLETED),
@@ -438,7 +439,7 @@ export function completeWorkflowTask(actor: WorkflowTaskActor, taskId: string, e
     if (task.status === COMPLETED) return true;
     if (task.status === CANCELLED) throw PROTECTED('A cancelled task cannot be completed.');
     if (binding.heldAt !== null) throw GATE('Resume the task before completing it.');
-    const unmet = await unmetTaskDependencies(tx, { firmId: actor.firmId, ...scope }, binding.id);
+    const unmet = (await taskPrerequisites(tx, { firmId: actor.firmId, ...scope }))(binding.id);
     if (unmet.dependencies || unmet.evidence)
       throw GATE('A required prerequisite is not currently complete. Resolve its current evidence before completing this task.');
     await requireWork(tx, actor, scope);
