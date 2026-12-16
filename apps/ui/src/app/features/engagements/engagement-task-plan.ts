@@ -71,7 +71,7 @@ const planPreview = obj({
   previewDigest: str(64), alreadyInstantiated: bool, existingTaskCount: int,
   templateUpdateNotice: nullable(str(300)), steps: uniquePlanSteps, engagementStatus: str(32),
   pbcClientOwners: arr(pbcCandidate, 100), pbcFirmOwners: arr(pbcCandidate, 100), pbcReviewers: arr(pbcCandidate, 100),
-  canExecute: bool, canCreatePbcDrafts: bool,
+  canExecute: bool, canCreatePbcDrafts: bool, previewOnly: (v, path) => v === undefined ? false : bool(v, path),
 });
 const planReceipt = obj({
   receiptId: guid, engagementId: guid, templateId: guid, templateRevisionId: guid,
@@ -362,10 +362,12 @@ function isPendingPlan(value: unknown): value is PendingPlan {
               </li>
             }
           </ol>
-          @if (!preview.canExecute && !preview.alreadyInstantiated) {
+          @if (preview.previewOnly) {
+            <p role="status">Preview only. No tasks or PBC drafts are created. To execute this plan, use the original AuditSphere.</p>
+          } @else if (!preview.canExecute && !preview.alreadyInstantiated) {
             <p role="status">Plan creation is blocked. Review any missing evidence source bindings above and the account’s current permissions. Only an authorized Partner, Manager, or Administrator may execute a complete plan.</p>
           }
-          @if (preview.canExecute && !preview.alreadyInstantiated) {
+          @if (!preview.previewOnly && preview.canExecute && !preview.alreadyInstantiated) {
             @if (deferPbcDrafts()) { <p>Typed PBC tasks stay blocked until a linked request is accepted or closed.</p> }
             <label class="review-check"><input type="checkbox" [checked]="reviewed()" (change)="reviewed.set($any($event.target).checked)" /> I reviewed this exact plan, staffing, dates, and template revision.</label>
             <button matButton="filled" (click)="executePlan()" [disabled]="!canExecute()">Create operational tasks</button>
@@ -544,7 +546,7 @@ export class EngagementTaskPlan {
     this.pending() === null && !this.corruptPending() && !this.priorRecovery() && !this.accessBlocked());
   readonly canExecute = computed(() => {
     const preview = this.plan();
-    return !!preview?.canExecute && !preview.alreadyInstantiated && this.reviewed() && this.previewReady(preview, this.deferPbcDrafts()) &&
+    return !!preview?.canExecute && !preview.previewOnly && !preview.alreadyInstantiated && this.reviewed() && this.previewReady(preview, this.deferPbcDrafts()) &&
       !this.busy() && this.pending() === null && !this.corruptPending() && !this.priorRecovery() && !this.accessBlocked();
   });
   readonly canCreatePbcDrafts = computed(() => {

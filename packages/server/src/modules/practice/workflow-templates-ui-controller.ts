@@ -4,6 +4,7 @@ import { StaffSessionGuard, staffStillSignedIn as stillSignedIn } from '../../pl
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
 import { BillingRefusal } from './billing.js';
+import { previewEngagementWorkflowPlan } from './workflow-plan-preview.js';
 import {
   archiveWorkflowTemplate, createWorkflowTemplateDraft, engagementWorkflowTemplates, listWorkflowTemplates, publishWorkflowTemplate, reviewWorkflowTemplate,
   updateWorkflowTemplateDraft, workflowTemplateRevision,
@@ -152,6 +153,17 @@ export class WorkflowTemplatesUiController {
 @UseGuards(StaffSessionGuard)
 @Controller('api/ui/engagements/:engagementId/task-plan')
 export class EngagementWorkflowPlanUiController {
+  @Post('preview')
+  @HttpCode(200)
+  async preview(@Req() request: UiRequest, @Param('engagementId') id: string, @Body() body: unknown,
+    @Res({ passthrough: true }) reply: UiReply) {
+    enabled();
+    reply.header('cache-control', 'no-store');
+    const engagementId = guid(id), actor = actorOf(request);
+    const value = await read(request, actor, () => previewEngagementWorkflowPlan(actor, engagementId, body));
+    return { value };
+  }
+
   @Get('templates')
   async templates(@Req() request: UiRequest, @Param('engagementId') id: string,
     @Res({ passthrough: true }) reply: UiReply) {

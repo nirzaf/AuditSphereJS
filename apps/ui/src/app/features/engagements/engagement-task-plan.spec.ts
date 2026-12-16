@@ -61,6 +61,22 @@ describe('Engagement task plan preview and receipt recovery', () => {
     return fixture;
   }
 
+  it('renders a read-only plan and does not offer execution', async () => {
+    const fixture = open(), component = fixture.componentInstance;
+    component.selectTemplate(revisionId);
+    const pending = component.previewPlan();
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne({ method: 'POST', url: `/api/ui/engagements/${engagementId}/task-plan/preview` })
+      .flush({ value: { ...preview, previewOnly: true, canExecute: false } });
+    await pending;
+    fixture.detectChanges();
+    const view = (fixture.nativeElement as HTMLElement).querySelector('.preview')?.textContent;
+    expect(view).toContain('Preview only. No tasks or PBC drafts are created.');
+    expect(view).not.toContain('Create operational tasks');
+    await component.executePlan();
+    http.expectNone(`/api/ui/engagements/${engagementId}/task-plan/execute`);
+  });
+
   it('shows missing inputs before lineage and focuses their existing controls', async () => {
     const fixture = open(), component = fixture.componentInstance;
     component.selectTemplate(revisionId);
