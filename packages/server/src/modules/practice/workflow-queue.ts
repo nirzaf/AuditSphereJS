@@ -1,12 +1,10 @@
-import { createHash } from 'node:crypto';
 import type { Prisma } from '../../generated/prisma/client.js';
-import { roleCapabilityAllowed } from '../../platform/authorization.js';
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { uiEngagementStatus } from '../../platform/ui-scope.js';
 import { BillingRefusal } from './billing.js';
-import { MANAGEMENT_ROLES, WORK_ROLES } from './engagement-authority.js';
+import { covers, engagementScope, workAuthority, type Authority } from './native-work-authority.js';
 import { nativeWorkflowFacts } from './engagement-progress-query.js';
 import {
   parseWorkflowQueueRequest, projectWorkflowQueue, workflowQueueContext,
@@ -14,63 +12,19 @@ import {
 } from './workflow-queue-query.js';
 
 type Tx = Prisma.TransactionClient;
-type Pair = { clientId: string; engagementId: string };
-type Grant = { clientId: string | null; engagementId: string | null };
-const MAX_GRANTS = 1000;
 const MAX_ENGAGEMENTS = 32;
 const MAX_BINDINGS = 2000;
 const day = (at: Date) => at.toISOString().slice(0, 10);
 const denied = () => new UiError(403, 'scope.denied', 'Access denied.');
 const unsupported = () => new UiError(409, 'workflow.queue-evidence-unsupported',
   'The full authorized task population cannot be verified in this workspace. No partial page or counts were returned.');
-const covers = (g: Grant, pair: Pair) => (g.clientId === null || g.clientId === pair.clientId) &&
-  (g.engagementId === null || g.engagementId === pair.engagementId);
-
-/** D-P46 work authority, not a portfolio read or a generic staff session.
- * Scoped engagement grants require the exact firm/client/engagement tuple. */
-async function workAuthority(tx: Tx, actor: StaffSessionActor, at: Date) {
-  if (!actor.staff) return null;
-  const [identity, grants] = await Promise.all([
-    tx.user.findUnique({ where: { id: actor.userId }, select: { active: true, role: true } }),
-    tx.roleGrant.findMany({
-      where: { firmId: actor.firmId, userId: actor.userId, capability: { in: ['FIELDWORK_WRITE', 'REVIEW_RESOLVE'] },
-        grantedAt: { lte: at }, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: at } }] },
-      select: { id: true, clientId: true, engagementId: true, capability: true, grantedAt: true, expiresAt: true },
-      orderBy: { id: 'asc' }, take: MAX_GRANTS + 1,
-    }),
-  ]);
-  if (!identity?.active || !WORK_ROLES.includes(identity.role) ||
-      !roleCapabilityAllowed(identity.role, 'FIELDWORK_WRITE', identity.role)) return null;
-  if (grants.length > MAX_GRANTS) throw unsupported();
-  const exact = grants.filter(g => g.engagementId === null || g.clientId !== null);
-  const work = exact.filter(g => g.capability === 'FIELDWORK_WRITE');
-  if (!work.length) return null;
-  const management = MANAGEMENT_ROLES.includes(identity.role) &&
-    roleCapabilityAllowed(identity.role, 'REVIEW_RESOLVE', identity.role) ? exact.filter(g => g.capability === 'REVIEW_RESOLVE') : [];
-  const stamp = createHash('sha256').update(JSON.stringify([
-    actor.firmId, actor.userId, actor.generation, identity.role, work, management,
-  ])).digest('hex');
-  const ends = [...work, ...management].flatMap(g => g.expiresAt ? [g.expiresAt.getTime()] : []);
-  return { work, management, stamp, expiresAt: ends.length ? Math.min(...ends) : Infinity };
-}
-
-type Authority = NonNullable<Awaited<ReturnType<typeof workAuthority>>>;
-
-/** Scope the candidate population in SQL, including off-page rows, before any
- * retained-state checks, upper bounds, timeline reads or task totals. */
-function engagementScope(work: readonly Grant[]): Prisma.EngagementWhereInput {
-  if (work.some(g => !g.clientId && !g.engagementId)) return {};
-  const clients = work.flatMap(g => g.clientId && !g.engagementId ? [g.clientId] : []);
-  const pairs = work.flatMap(g => g.clientId && g.engagementId ? [{ clientId: g.clientId, id: g.engagementId }] : []);
-  return { OR: [{ clientId: { in: clients } }, ...pairs] };
-}
 
 export async function nativeTaskAvailability(actor: StaffSessionActor, at: Date) {
   if (process.env.WORKFLOW_EXPERIENCE_ENABLED !== 'true') return null;
   const unavailable = { nativeTasks: 'not_authorized' as const, expiresAt: Infinity };
   try {
     return await db.$transaction(async tx => {
-      const a = await workAuthority(tx, actor, at);
+      const a = await workAuthority(tx, actor, at, unsupported);
       if (!a || !await tx.engagement.findFirst({
         where: { firmId: actor.firmId, ...engagementScope(a.work) }, select: { id: true },
       })) return unavailable;
@@ -169,7 +123,7 @@ async function nativeRows(tx: Tx, actor: StaffSessionActor, request: WorkflowQue
 export async function workflowQueue(actor: StaffSessionActor, raw: Record<string, unknown>) {
   const at = new Date(), today = day(at);
   const { page, stamp } = await db.$transaction(async tx => {
-    const a = await workAuthority(tx, actor, at);
+    const a = await workAuthority(tx, actor, at, unsupported);
     if (!a) throw denied();
     const parsed = parseWorkflowQueueRequest(raw, actor.userId);
     if (!parsed.ok) throw new UiError(parsed.status, parsed.code, parsed.message);
@@ -191,7 +145,7 @@ export async function workflowQueue(actor: StaffSessionActor, raw: Record<string
   }, { isolationLevel: 'RepeatableRead', timeout: 20000 });
   // A revoked, changed or expired grant must invalidate the entire page.
   // The HTTP boundary also checks the exact staff session after this read.
-  const current = await db.$transaction(tx => workAuthority(tx, actor, new Date()), { isolationLevel: 'RepeatableRead' });
+  const current = await db.$transaction(tx => workAuthority(tx, actor, new Date(), unsupported), { isolationLevel: 'RepeatableRead' });
   if (!current || current.stamp !== stamp || current.expiresAt <= Date.now()) throw denied();
   if (day(new Date()) !== today) throw new UiError(409, 'workflow.queue-day-changed', 'The UTC day changed. Refresh the work queue.');
   return page;

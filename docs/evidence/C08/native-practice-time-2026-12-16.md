@@ -26,4 +26,39 @@ permissions and restores a disposable dump. This is not a live migration.
 Retain the additive tables and the existing parent constraints on application
 rollback; do not delete approved history or convert it into priced entries.
 
+## Staff workspace and review
+
+With the workflow experience enabled, the native mode of `/app/practice/time`
+uses these five operations:
+
+- `GET /api/ui/practice/time` returns only scoped open native workflow tasks,
+  the actor's own records, and independently reviewable submissions. Approval
+  and personal history use separate exclusive cursors. The history cursor
+  keeps the database timestamp at six decimal places instead of rounding to a
+  JavaScript millisecond. The response is not cached. Denial of current grants
+  or a changed authorization snapshot discards the projection.
+- `POST /api/ui/practice/time/entries` saves an unpriced draft. The scope,
+  assignment and native task facts come from the locked database, not the form.
+  Owners need a live work grant and own assignment; management also needs a
+  matching resolution grant to book against tasks assigned to others.
+- `POST /api/ui/practice/time/entries/{id}/submit`, `/return` and `/approve`
+  append to the corresponding record. A repeated submission or approval in
+  the same current state is a no-op. A return or approval cannot be authored
+  by the record owner. Session validity and scoped authority are rechecked.
+
+This intentionally limited mode returns `nativeNonbillableOnly: true` and
+does not expose task setup, period choices, pricing, edits or corrections.
+The workspace rejects oversized scopes rather than truncating them silently.
+Legacy daily priced records and draft records are not interchangeable.
+The UTC work date and whole minutes are kept separately. Input text is bounded
+to the Angular decoder's 20,000 UTF-16 units and valid PostgreSQL text,
+rather than accepting a row that makes the next history read fail.
+
+`apps/api/tests/workflow-tasks-ui.integration.ts` exercises a real Fastify
+listener and PostgreSQL, including both cursors, authorization loss, wrong
+scope, missing CSRF, closed/held tasks, nonbillability, owner exclusion and
+resubmission. Enable `RUN_NATIVE_TIME_BROWSER=1` with the production Angular
+build and the project's Playwright runner to drive two separate staff and
+manager sessions against that listener. No live identities are required.
+
 [MIT License](../../../LICENSE)

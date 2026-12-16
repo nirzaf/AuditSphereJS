@@ -1,0 +1,104 @@
+import type { Prisma } from '../../generated/prisma/client.js';
+import { db } from '../../platform/db.js';
+import type { StaffSessionActor } from '../../platform/staff-session.js';
+import { lockStaffSession, requireStaffSession } from '../../platform/staff-session-lock.js';
+import { denied, lockClient, lockFirm, refusal } from './billing.js';
+import { canManageEngagement, canWorkOnEngagement } from './engagement-authority.js';
+import { uuidv7 } from './firm-ledger.js';
+import type { NativeTimeDraftInput } from './native-time-input.js';
+
+type Tx = Prisma.TransactionClient;
+type Scope = { clientId: string; engagementId: string };
+type Actor = StaffSessionActor;
+type Action = 'SUBMITTED' | 'APPROVED' | 'RETURNED';
+const protectedState = (message: string) => refusal('protected-state.denied', message);
+const blocked = (message: string) => refusal('gate.blocked', message);
+
+/** Authority follows the workflow grant matrix, not the daily priced ledger.
+ * Managers must also have work access; an operational admin is not an approver. */
+async function authorize(tx: Tx, actor: Actor, scope: Scope, elevated: boolean) {
+  if (!actor.staff || !await canWorkOnEngagement(tx, actor, scope) ||
+      (elevated && !await canManageEngagement(tx, actor, scope))) throw denied();
+}
+
+async function taskForUpdate(tx: Tx, actor: Actor, workTaskId: string) {
+  const firmId = actor.firmId;
+  await lockFirm(tx, firmId);
+  const before = await tx.workTask.findFirst({ where: { id: workTaskId, firmId }, select: { clientId: true, engagementId: true } });
+  if (!before?.clientId || !before.engagementId) throw denied();
+  const scope = { firmId, clientId: before.clientId, engagementId: before.engagementId };
+  await lockClient(tx, firmId, scope.clientId);
+  await tx.$queryRaw`SELECT id FROM "WorkTask" WHERE "firmId"=${firmId}::uuid AND id=${workTaskId}::uuid FOR UPDATE`;
+  await tx.$queryRaw`SELECT id FROM "WorkflowTaskBinding" WHERE "firmId"=${firmId}::uuid AND "workTaskId"=${workTaskId}::uuid FOR UPDATE`;
+  const task = await tx.workTask.findFirst({ where: { ...scope, id: workTaskId } });
+  const binding = await tx.workflowTaskBinding.findFirst({ where: { ...scope, workTaskId },
+    select: { id: true, heldAt: true, assigneeUserIdSnapshot: true } });
+  if (!task || !binding || binding.assigneeUserIdSnapshot !== task.assigneeUserId) throw denied();
+  return { task, binding, scope };
+}
+
+/** A nonbillable draft and its immutable origin are one transaction. Never put
+ * drafts in PracticeTimeEntry: that table feeds priced and uninvoiced work. */
+export function saveNativeTime(actor: Actor, draft: NativeTimeDraftInput) {
+  return db.$transaction(async tx => {
+    await lockStaffSession(tx, actor);
+    const { task, binding, scope } = await taskForUpdate(tx, actor, draft.taskId);
+    const elevated = actor.userId !== task.assigneeUserId;
+    await authorize(tx, actor, scope, elevated);
+    if (!['OPEN', 'IN_PROGRESS'].includes(task.status)) throw blocked('Time cannot be added to a closed task.');
+    if (binding.heldAt) throw blocked('Time cannot be added while the task is on hold.');
+    const { workDate, startMinute, durationMinutes, role, activity, narrative } = draft;
+    const workDay = new Date(workDate + 'T00:00:00.000Z');
+    // Locking the firm serializes all native writes, including across tasks and
+    // clients. The exclusion constraint independently closes the database race.
+    const overlap = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM "NativePracticeTimeEntry"
+      WHERE "firmId"=${actor.firmId}::uuid AND "ownerUserId"=${actor.userId}::uuid AND "workDate"=${workDate}::date
+        AND "startMinute" < ${startMinute + durationMinutes} AND "startMinute" + "durationMinutes" > ${startMinute}
+      LIMIT 1`;
+    if (overlap.length) throw refusal('time.overlap', 'The time entry overlaps another active entry.');
+    const id = uuidv7();
+    await tx.nativePracticeTimeEntry.create({ data: {
+      id, ...scope, ownerUserId: actor.userId, workflowTaskBindingId: binding.id, workTaskId: task.id,
+      assigneeUserIdSnapshot: task.assigneeUserId, workDate: workDay, startMinute, durationMinutes,
+      role, activity, narrative, narrativeVisibility: 'INTERNAL', billable: false, phase: task.phase,
+      riskArea: task.riskArea, mappingVersionId: task.mappingVersionId, fsliCode: task.fsliCode,
+    } });
+    await tx.nativePracticeTimeEvent.create({ data: { id: uuidv7(), firmId: actor.firmId, entryId: id,
+      action: 'DRAFT_CREATED', sequence: 1, submissionRound: 0, actorUserId: actor.userId } });
+    await requireStaffSession(tx, actor);
+    await authorize(tx, actor, scope, elevated);
+    return id;
+  });
+}
+
+export function reviewNativeTime(actor: Actor, entryId: string, action: Action, reason: string | null = null) {
+  return db.$transaction(async tx => {
+    await lockStaffSession(tx, actor);
+    const firmId = actor.firmId;
+    const entry = await tx.nativePracticeTimeEntry.findFirst({ where: { firmId, id: entryId },
+      select: { clientId: true, engagementId: true, workTaskId: true, workflowTaskBindingId: true, ownerUserId: true } });
+    if (!entry) throw denied();
+    const { binding, scope } = await taskForUpdate(tx, actor, entry.workTaskId);
+    if (binding.id !== entry.workflowTaskBindingId || scope.clientId !== entry.clientId || scope.engagementId !== entry.engagementId)
+      throw denied();
+    const owner = entry.ownerUserId === actor.userId;
+    const elevated = action !== 'SUBMITTED' || !owner;
+    await authorize(tx, actor, scope, elevated);
+    if (owner && action !== 'SUBMITTED') throw protectedState('Time preparers cannot decide their own entry.');
+    const previous = await tx.nativePracticeTimeEvent.findFirst({ where: { firmId, entryId }, orderBy: { sequence: 'desc' } });
+    if (!previous) throw blocked('This time entry has no verified history.');
+    if (previous.action === action && action !== 'RETURNED') return true;
+    if (action === 'SUBMITTED' ? !['DRAFT_CREATED', 'RETURNED'].includes(previous.action) :
+      previous.action !== 'SUBMITTED' || previous.submissionRound < 1)
+      throw protectedState('This action is not available for the current time entry state.');
+    const submissionRound = previous.submissionRound + (action === 'SUBMITTED' ? 1 : 0);
+    if (previous.sequence >= 2147483647 || submissionRound > 2147483647)
+      throw protectedState('This time entry has reached its review history limit.');
+    await tx.nativePracticeTimeEvent.create({ data: { id: uuidv7(), firmId, entryId, action,
+      sequence: previous.sequence + 1, submissionRound, actorUserId: actor.userId, reason } });
+    await requireStaffSession(tx, actor);
+    await authorize(tx, actor, scope, elevated);
+    return true;
+  });
+}

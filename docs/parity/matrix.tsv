@@ -763,14 +763,14 @@ HTTP	api/ui/practice	POST	/api/ui/practice/resources/commands	modules/practice/r
 HTTP	api/ui/practice	POST	/api/ui/practice/resources/preview	modules/practice/resource-planning-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/practice	POST	/api/ui/practice/resources/profiles	modules/practice/resource-planning-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/practice	GET	/api/ui/practice/resources/receipts/{requestId}	modules/practice/resource-planning-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/practice	GET	/api/ui/practice/time		No literal handler found	Unverified
-HTTP	api/ui/practice	POST	/api/ui/practice/time/entries		No literal handler found	Unverified
-HTTP	api/ui/practice	POST	/api/ui/practice/time/entries/{id}/approve		No literal handler found	Unverified
+HTTP	api/ui/practice	GET	/api/ui/practice/time	modules/practice/native-time-ui-controller.ts	Review apps/api/tests/workflow-tasks-ui.integration.ts	Partial: nonbillable native task drafts, submit and independent approval or return only - docs/evidence/C08/native-practice-time-2026-12-16.md
+HTTP	api/ui/practice	POST	/api/ui/practice/time/entries	modules/practice/native-time-ui-controller.ts	Review apps/api/tests/workflow-tasks-ui.integration.ts	Partial: nonbillable native task drafts, submit and independent approval or return only - docs/evidence/C08/native-practice-time-2026-12-16.md
+HTTP	api/ui/practice	POST	/api/ui/practice/time/entries/{id}/approve	modules/practice/native-time-ui-controller.ts	Review apps/api/tests/workflow-tasks-ui.integration.ts	Partial: nonbillable native task drafts, submit and independent approval or return only - docs/evidence/C08/native-practice-time-2026-12-16.md
 HTTP	api/ui/practice	GET	/api/ui/practice/time/entries/{id}/changes		No literal handler found	Unverified
 HTTP	api/ui/practice	POST	/api/ui/practice/time/entries/{id}/changes		No literal handler found	Unverified
 HTTP	api/ui/practice	GET	/api/ui/practice/time/entries/{id}/changes/requests/{requestId}		No literal handler found	Unverified
-HTTP	api/ui/practice	POST	/api/ui/practice/time/entries/{id}/return		No literal handler found	Unverified
-HTTP	api/ui/practice	POST	/api/ui/practice/time/entries/{id}/submit		No literal handler found	Unverified
+HTTP	api/ui/practice	POST	/api/ui/practice/time/entries/{id}/return	modules/practice/native-time-ui-controller.ts	Review apps/api/tests/workflow-tasks-ui.integration.ts	Partial: nonbillable native task drafts, submit and independent approval or return only - docs/evidence/C08/native-practice-time-2026-12-16.md
+HTTP	api/ui/practice	POST	/api/ui/practice/time/entries/{id}/submit	modules/practice/native-time-ui-controller.ts	Review apps/api/tests/workflow-tasks-ui.integration.ts	Partial: nonbillable native task drafts, submit and independent approval or return only - docs/evidence/C08/native-practice-time-2026-12-16.md
 HTTP	api/ui/practice	POST	/api/ui/practice/time/tasks		No literal handler found	Unverified
 HTTP	api/ui/practice	GET	/api/ui/practice/workflow-templates	modules/practice/workflow-templates-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/practice	POST	/api/ui/practice/workflow-templates/{templateId}/archive	modules/practice/workflow-templates-ui-controller.ts	Review behavior	Unverified

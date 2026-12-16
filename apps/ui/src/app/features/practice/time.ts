@@ -63,12 +63,15 @@ const approvalCursor = obj({ workDate: date, entryId: guid });
 type ApprovalCursor = ReturnType<typeof approvalCursor>;
 const approvalPageShape = obj({ pageSize: nat, hasMore: bool, nextCursor: nullable(approvalCursor) });
 const optionalApprovalPage = (value: unknown, path: string) => value == null ? null : approvalPageShape(value, path);
-const timeWorkspaceShape = obj({ firmWide: bool, isApprover: bool, periods: arr(obj({ id: guid, clientId: guid, label: text }), 5000),
+const timeWorkspaceShape = obj({ nativeNonbillableOnly: (value: unknown, path: string) => value === undefined ? false : bool(value, path), firmWide: bool, isApprover: bool, periods: arr(obj({ id: guid, clientId: guid, label: text }), 5000),
   engagements: arr(obj({ id: guid, clientId: guid, label: text, mappingVersionId: nullable(guid), fsliCodes: arr(str(100), 2000) }), 5000),
   openTasks: arr(taskOption, 5000), myEntries: arr(entry, 500), awaitingApproval: arr(entry, 500), approvalPage: optionalApprovalPage, entriesPage: optionalHistoryPage });
 const approvalPosition = (row: { workDate: string; id: string }) => row.workDate + '/' + row.id.toLowerCase();
 export const decodeTime = (value: unknown, path: string) => {
   const workspace = timeWorkspaceShape(value, path), page = workspace.approvalPage;
+  if (workspace.nativeNonbillableOnly && (workspace.periods.length || workspace.engagements.length ||
+      [...workspace.myEntries, ...workspace.awaitingApproval].some(row => row.billableClassification !== 'NON_BILLABLE')))
+    throw new DecodeError(`${path}: invalid nonbillable native workspace`);
   if (page) {
     const rows = workspace.awaitingApproval, last = rows.at(-1), cursor = page.nextCursor;
     if (page.pageSize < 1 || page.pageSize > 100 || rows.length > page.pageSize || page.hasMore !== !!cursor ||
@@ -96,12 +99,17 @@ export const decodeTime = (value: unknown, path: string) => {
   imports: [FormsModule, MatButtonModule, MatDialogModule, RouterLink, TimeEntryChangePanel, ...SHARED],
   template: `
     <audit-page-header title="Practice time & task records" eyebrow="Work & collaboration"
-      description="Time entries are recorded against assigned firm tasks with exact integer minutes, immutable rate snapshots, and independent approval segregation." />
+      description="Time entries are recorded against assigned firm tasks with exact integer minutes and independent approvals." />
     <audit-state [loading]="view.loading()" [error]="view.error()" label="time records" />
     @if (view.error()) { <button matButton type="button" (click)="reloadTimeWorkspace()" [disabled]="view.loading() || cmd.busy() || !!activeTimeChange()">Reload time workspace from start</button> }
     @if (view.data(); as v) {
       <p role="status" class="hint">{{ v.openTasks.length }} open tasks in scope · {{ v.myEntries.length }} of my time entries shown{{ v.isApprover ? ' · ' + v.awaitingApproval.length + ' awaiting my review shown' : '' }}</p>
       @if (timeChangeNotice()) { <p role="status" aria-live="polite">{{ timeChangeNotice() }}</p> }
+      @if (v.nativeNonbillableOnly) {
+        <p role="status">This workspace records nonbillable time against authorized open engagement tasks. Task setup, rate cards and edits or corrections are unavailable here.</p>
+        @if (cmd.uncertain()) { <p role="alert">A previous draft save is unconfirmed. Check your recorded time or contact your administrator before trying again.</p> }
+      }
+      @if (!v.nativeNonbillableOnly) {
       <section class="panel" aria-labelledby="task-heading">
         <h2 id="task-heading">Create work task</h2>
         <p>Scope a task to an authorized client period or engagement. Budget phase is optional. Engagement tasks can also optionally pin a destination from the current approved FSLI mapping; the exact mapping and code are copied to time entries. Due dates are never inferred.</p>
@@ -128,10 +136,11 @@ export const decodeTime = (value: unknown, path: string) => {
           <button matButton="filled" type="submit" [disabled]="cmd.busy()">Create task</button>
         </form>
       </section>
+      }
       <section class="panel" aria-labelledby="log-heading">
         <h2 id="log-heading">Record time draft</h2>
         @if (taskContextNotice()) { <p role="status">{{ taskContextNotice() }}</p> }
-        @if (!v.openTasks.length) { <p>No open tasks are currently available to book time against. Create or assign an open task first.</p> }
+        @if (!v.openTasks.length) { <p>No open tasks are currently available to book time against.</p> }
         @else {
           <form class="inline-form" (submit)="$event.preventDefault(); saveDraft()">
             <label>Work task <select name="task" [(ngModel)]="draft.task" (ngModelChange)="touchDraft()" required>@for (t of v.openTasks; track t.id) { <option [value]="t.id">{{ t.title }} ({{ t.status | codeLabel }}) · {{ phaseLabel(t.phase) }}{{ t.fsliCode ? ' · FSLI ' + t.fsliCode + ' · map ' + (t.mappingVersionId ?? '').slice(0, 8) : '' }}</option> }</select></label>
@@ -140,7 +149,9 @@ export const decodeTime = (value: unknown, path: string) => {
             <label>Duration (minutes) <input type="number" name="minutes" min="1" max="1440" step="1" [(ngModel)]="draft.minutes" (ngModelChange)="touchDraft()" required /></label>
             <label>Role <input name="role" [(ngModel)]="draft.role" (ngModelChange)="touchDraft()" placeholder="Staff, Manager, Partner" required /></label>
             <label>Activity <input name="activity" [(ngModel)]="draft.activity" (ngModelChange)="touchDraft()" placeholder="Fieldwork, Review, Planning" required /></label>
+            @if (!v.nativeNonbillableOnly) {
             <label><span><input type="checkbox" name="billable" [(ngModel)]="draft.billable" (ngModelChange)="touchDraft()" /> Billable to client (optional)</span></label>
+            }
             <label>Narrative (optional) <textarea name="narrative" [(ngModel)]="draft.narrative" (ngModelChange)="touchDraft()" rows="2" maxlength="2000"></textarea></label>
             <button matButton="filled" type="submit" [disabled]="cmd.busy() || cmd.uncertain()">Save time draft</button>
           </form>
@@ -206,10 +217,12 @@ export const decodeTime = (value: unknown, path: string) => {
               <td><audit-status [value]="e.status" />@if (e.lastReturnReason) { <small class="return-feedback">Latest return feedback: {{ e.lastReturnReason }}</small> }</td>
               <td class="time-entry-actions">
                 @if (e.status === 'DRAFT' || e.status === 'RETURNED') { <button matButton (click)="act(e.id, 'submit', e.status === 'RETURNED' ? 'Returned time was resubmitted for approval.' : 'Time entry was submitted for approval.')" [disabled]="cmd.busy() || !!activeTimeChange()">{{ e.status === 'RETURNED' ? 'Resubmit' : 'Submit' }}</button> }
-                @if (e.canEdit) { <button matButton type="button" (click)="openTimeChange(e, 'EDIT_UNAPPROVED')" [disabled]="!!activeTimeChange()">Edit time</button> }
-                @if (e.canCorrect) { <button matButton type="button" (click)="openTimeChange(e, 'CORRECT_APPROVED')" [disabled]="!!activeTimeChange()">Correct approved time</button> }
-                <button matButton type="button" (click)="openTimeChange(e, 'HISTORY')" [disabled]="!!activeTimeChange()">Change history</button>
-                @if (e.supersedesId) {
+                @if (!v.nativeNonbillableOnly && e.canEdit) { <button matButton type="button" (click)="openTimeChange(e, 'EDIT_UNAPPROVED')" [disabled]="!!activeTimeChange()">Edit time</button> }
+                @if (!v.nativeNonbillableOnly && e.canCorrect) { <button matButton type="button" (click)="openTimeChange(e, 'CORRECT_APPROVED')" [disabled]="!!activeTimeChange()">Correct approved time</button> }
+                @if (!v.nativeNonbillableOnly) {
+                  <button matButton type="button" (click)="openTimeChange(e, 'HISTORY')" [disabled]="!!activeTimeChange()">Change history</button>
+                }
+                @if (!v.nativeNonbillableOnly && e.supersedesId) {
                   <small>Supersedes <code>{{ e.supersedesId }}</code></small>
                   @if (!e.hasChanges) {
                     <small>Correction reason: {{ e.correctionReason ?? 'No correction reason was retained.' }}</small>
@@ -219,16 +232,18 @@ export const decodeTime = (value: unknown, path: string) => {
               </td></tr>
           } @empty { <tr><td colspan="8">No recorded time entries on this page in your current firm scope.</td></tr> }</tbody>
         </table></div>
-        @if (activeTimeChange(); as active) {
+        @if (!v.nativeNonbillableOnly ? activeTimeChange() : null; as active) {
           <audit-time-entry-change [entry]="activeChangeEntry()" [requestedEntryId]="active.entryId" [action]="active.action"
             [focusOnOpen]="active.focusOnOpen" [focusOrigin]="active.focusOrigin"
             (closeRequested)="closeTimeChangePanel()" (completed)="timeEntryChangeCompleted($event)" />
         }
       </section>
+      @if (!v.nativeNonbillableOnly) {
       <section class="panel" aria-labelledby="rates-heading">
         <h2 id="rates-heading">Charge-out rates</h2>
         <p>A time entry captures the approved charge-out rate for its role and activity as a snapshot. Rates are governed on the <a routerLink="/app/practice/rate-cards">charge-out rates</a> page, where a rate takes effect only after a separate approver approves it.</p>
       </section>
+      }
       @if (v.isApprover) {
         <section class="panel" aria-labelledby="queue-heading">
           <h2 id="queue-heading" #approvalHeading tabindex="-1">Time approval queue</h2>
@@ -354,6 +369,7 @@ export class PracticeTime implements NavigationProtected {
   constructor() {
     effect(() => {
       const data = this.view.data();
+      if (data?.nativeNonbillableOnly) this.draft.billable = false;
       if (!data || !this.linkedTaskId || this.linkedTaskResolved) return;
       this.linkedTaskResolved = true;
       const task = data.openTasks.find(t => t.id.toLowerCase() === this.linkedTaskId);
@@ -394,6 +410,7 @@ export class PracticeTime implements NavigationProtected {
       this.session.invalidation();
       const session = this.session.current();
       const data = this.view.data();
+      if (data?.nativeNonbillableOnly) { this.activeTimeChange.set(null); return; }
       if (!session || !data || this.activeTimeChange()) return;
       const pending = pendingTimeChangeForSession(session);
       if (!pending) return;
@@ -543,7 +560,7 @@ export class PracticeTime implements NavigationProtected {
     else this.resetTimePages();
   };
   createTask(): Promise<boolean> {
-    if (this.activeTimeChange()) return Promise.resolve(false);
+    if (!this.view.data() || this.view.data()?.nativeNonbillableOnly || this.activeTimeChange()) return Promise.resolve(false);
     const engagement = this.selectedEngagement();
     return this.cmd.run('/api/ui/practice/time/tasks', { title: this.task.title, reportingPeriodId: this.task.period || null,
       dueDate: this.task.due || null, engagementId: engagement?.id ?? null,
@@ -553,7 +570,14 @@ export class PracticeTime implements NavigationProtected {
   }
   async saveDraft(): Promise<void> {
     if (this.cmd.busy() || this.cmd.uncertain() || this.activeTimeChange()) return;
-    const taskId = this.draft.task || this.view.data()?.openTasks[0]?.id;
+    const workspace = this.view.data();
+    if (!workspace) return;
+    const native = workspace.nativeNonbillableOnly;
+    if (native) this.draft.billable = false;
+    const taskId = this.draft.task || (!native ? workspace.openTasks[0]?.id : undefined);
+    if (native && (!taskId || !workspace.openTasks.some(row => row.id === taskId))) {
+      this.cmd.failed.set(true); this.cmd.message.set('Choose an exact currently authorized work task.'); return;
+    }
     const minutes = Number(this.draft.minutes);
     const timeMatch = /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.exec(this.draft.startTime);
     const startMinute = timeMatch ? Number(this.draft.startTime.slice(0, 2)) * 60 + Number(this.draft.startTime.slice(3, 5)) : -1;
@@ -563,7 +587,7 @@ export class PracticeTime implements NavigationProtected {
     const generation = this.session.invalidation();
     const segment = this.selectedSegment();
     const saved = await this.cmd.run('/api/ui/practice/time/entries', { taskId, workDate: this.draft.date, startMinute, durationMinutes: minutes, role: this.draft.role,
-      activity: this.draft.activity, billable: this.draft.billable, narrative: this.draft.narrative },
+      activity: this.draft.activity, billable: native ? false : this.draft.billable, narrative: this.draft.narrative },
       `Time draft recorded (${minutes}m).`, () => { this.draft.narrative = ''; this.drafts.clear('practice-time-draft'); });
     if (generation !== this.session.invalidation()) { this.clearCommandOutcome(); return; }
     if (saved && segment !== null) {
@@ -625,6 +649,7 @@ export class PracticeTime implements NavigationProtected {
     this.setEntriesPosition([null]);
   }
   openTimeChange(entry: TimeEntryChangeSource, action: TimeEntryChangeAction): void {
+    if (this.view.data()?.nativeNonbillableOnly) return;
     if (this.activeTimeChange() || this.view.loading() || this.cmd.busy() || this.returningTimeId() || !this.session.current()?.staff ||
         entry.userId.toLowerCase() !== this.session.current()?.userId.toLowerCase()) return;
     if (action !== 'HISTORY' && hasOtherPendingTimeChange(this.session.current(), entry.id)) {

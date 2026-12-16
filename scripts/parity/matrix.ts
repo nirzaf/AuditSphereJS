@@ -61,7 +61,13 @@ const periodMapping = (path: string) => [
   ['/api/ui/accounting/mappings', '/api/ui/accounting/mappings/{id}', '/api/ui/datasets/{id}/mapping-memory', '/api/ui/datasets/{id}/draft-mapping'].includes(path);
 const accountingProfile = (path: string) => ['/api/ui/accounting/clients', '/api/ui/accounting/clients/{id}',
   '/api/ui/accounting/clients/{id}/profile'].includes(path);
+const nativeTaskTime = (path: string) => [
+  '/api/ui/practice/time', '/api/ui/practice/time/entries', '/api/ui/practice/time/entries/{id}/submit',
+  '/api/ui/practice/time/entries/{id}/return', '/api/ui/practice/time/entries/{id}/approve',
+].includes(path);
+
 function suite(path: string, method?: string) {
+  if (nativeTaskTime(path)) return 'workflow-tasks';
   const scope = '/api/ui/consolidation/scopes/{scopeId}';
   if (/^\/api\/ui\/consolidation\/(advanced|schedules|executions)\//.test(path)) return 'advanced-consolidation';
   if (path.startsWith(scope + '/deliverables/')) return 'intercompany';
@@ -112,6 +118,7 @@ function suite(path: string, method?: string) {
 }
 // A dated scenario is narrower than a full endpoint contract. Avoid turning presence into a pass.
 function evidence(path: string, method: string) {
+  if (nativeTaskTime(path)) return 'Partial: nonbillable native task drafts, submit and independent approval or return only - docs/evidence/C08/native-practice-time-2026-12-16.md';
   if (path === '/api/ui/work/tasks') return 'Partial: eight bounded native views; no PBC, review filters or aggregate summary - docs/evidence/C08/engagement-workflow-queue-2026-12-16.md';
   if (workflowMateriality(path)) return 'Partial: contextual materiality, reviewed amendments and receipts only - docs/evidence/C08/engagement-workflow-materiality-2026-12-16.md';
   if (path === '/api/ui/engagements/{engagementId}/task-plan/preview') return 'Partial: ordered task plans and contextual materiality; scoped PBC preview only; procedure clearance unverified - docs/evidence/C08/engagement-workflow-materiality-2026-12-16.md';

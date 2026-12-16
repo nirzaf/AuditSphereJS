@@ -46,6 +46,30 @@ async function settleFlushedRead(fixture: { whenStable(): Promise<unknown>; dete
 }
 
 describe('foreground practice time tracker integration', () => {
+  it('limits native time UI and refuses to send billable or retry an uncertain draft', async () => {
+    const { fixture, component, http } = open({ ...workspace, nativeNonbillableOnly: true });
+    try {
+      fixture.detectChanges();
+      const host = fixture.nativeElement as HTMLElement;
+      expect(host.textContent).toContain('records nonbillable time');
+      expect(host.querySelector('[name="billable"], #task-heading, #rates-heading')).toBeNull();
+      expect(host.textContent).not.toContain('Change history');
+      await component.createTask();
+      http.expectNone('/api/ui/practice/time/tasks');
+      component.draft = { ...component.draft, task: taskId, billable: true, minutes: 30, startTime: '09:00' };
+      const save = component.saveDraft();
+      const request = http.expectOne({ method: 'POST', url: '/api/ui/practice/time/entries' });
+      expect(request.request.body).toMatchObject({ taskId, billable: false, durationMinutes: 30, startMinute: 540 });
+      request.flush({}, { status: 503, statusText: 'Unconfirmed' });
+      await save;
+      http.expectOne('/api/ui/practice/time').flush({ ...workspace, nativeNonbillableOnly: true });
+      fixture.detectChanges();
+      expect(component.cmd.uncertain()).toBe(true);
+      await component.saveDraft();
+      http.expectNone(r => r.method === 'POST');
+      http.verify();
+    } finally { fixture.destroy(); TestBed.resetTestingModule(); }
+  });
   it('clears task and manual-time drafts on identity changes and fences queued autosaves', async () => {
     vi.useFakeTimers();
     const oldTaskKey = `auditsphere-draft:${userId}:${userId}:practice-task`;
