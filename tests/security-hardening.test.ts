@@ -68,6 +68,8 @@ describe('HTTP security envelope', () => {
     expect(rateLimitPolicyFor('GET', '/api/ui/datasets/:id/source?filter=1')).toBe(requestRateLimitPolicies.expensiveReads);
     expect(rateLimitPolicyFor('POST', '/api/ui/datasets/:id/source/export')).toBe(requestRateLimitPolicies.expensiveReads);
     expect(requestRateLimitPolicies.credentials.max).toBeLessThan(requestRateLimitPolicies.uploads.max);
+    for (const path of ['issued', ':deliverableId', 'issued/download', ':deliverableId/download'])
+      expect(rateLimitPolicyFor('GET', '/api/ui/consolidation/scopes/:scopeId/deliverables/' + path)).toBe(requestRateLimitPolicies.expensiveReads);
     expect(requestRateLimitPolicies.uploads.max).toBeLessThan(requestRateLimitPolicies.expensiveReads.max);
     expect(requestRateLimitPolicies.expensiveReads.max).toBeLessThan(requestRateLimitPolicies.general.max);
   });

@@ -2,7 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { spawn } from 'node:child_process';
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { consolidationFixture } from './consolidation-fixture.js';
 
 test('intercompany matches preserve signed differences, gross exposure and independent review', async () => {
@@ -210,22 +210,85 @@ test('intercompany matches preserve signed differences, gross exposure and indep
     assert.equal((await maker.ok('')).groups[0].scopes[0].report.runHash, current.runHash);
     assert.deepEqual((await maker.ok(scope + '?runsPage=2')).runs.items, []);
     await assert.rejects(db.consolidationRun.delete({ where: { id: a.value } }));
+    const deliveries = scope + '/deliverables';
+    const buildPath = deliveries + '/build';
+    const build = { runId: a.value, expectedRunHash: current.runHash, expectedGroupRevision: 4, requestKey: randomUUID() };
+    assert.equal((await maker.request(buildPath, { ...build, requestKey: 'bad' })).status, 400);
+    assert.equal((await maker.request(buildPath, build, false)).status, 403);
+    assert.equal((await foreign.request(buildPath, build)).status, 403);
+    assert.equal((await maker.request(buildPath, { ...build, expectedGroupRevision: 5 })).status, 409);
+    const [firstBuild, replay] = await Promise.all([maker.ok(buildPath, build), maker.ok(buildPath, build)]);
+    assert.deepEqual(replay, firstBuild);
+    assert.equal((await peer.request(buildPath, build)).status, 409);
+    const built = firstBuild.value;
+    const artifactPath = deliveries + '/' + built.deliverableId;
+    assert.equal(built.status, 'BUILT');
+    assert.equal(built.inputManifestDigest, current.runHash);
+    assert.equal(createHash('sha256').update(built.deliverableJson).digest('hex'), built.deliverableSha256);
+    const payload = JSON.parse(built.deliverableJson);
+    assert.equal(payload.components.length, 2);
+    assert.equal(payload.lines.length, 4);
+    assert.ok(built.deliverableJson.includes('"eliminationAmount":-' + amount + ','));
+    assert.deepEqual(await maker.ok(artifactPath), built);
+    assert.equal((await foreign.request(artifactPath + '/download')).status, 403);
+    const issue = { expectedDeliverableRevision: 1, expectedGroupRevision: 4, expectedDeliverableSha256: built.deliverableSha256,
+      authorizedReleaseKey: 'Fixture review', requestKey: randomUUID() };
+    const archive = { expectedDeliverableRevision: 2, expectedDeliverableSha256: built.deliverableSha256,
+      reason: 'Synthetic close', requestKey: randomUUID() };
+    assert.equal((await maker.request(artifactPath + '/issue', issue)).status, 403);
+    assert.equal((await peer.request(artifactPath + '/archive', archive)).status, 409);
+    assert.equal((await peer.request(artifactPath + '/issue', { ...issue, expectedDeliverableSha256: '0'.repeat(64) })).status, 409);
+    await assert.rejects(db.groupDeliveryAction.create({ data: { scopeId, deliverableId: built.deliverableId,
+      action: 'ISSUE', requestKey: randomUUID(), actorId: maker.id, detail: 'Denied' } }), /Independent issuer/);
+    const issued = await peer.ok(artifactPath + '/issue', issue);
+    assert.equal(issued.value.status, 'ISSUED');
+    assert.deepEqual(await peer.ok(deliveries + '/issued'), issued.value);
+    assert.equal((await peer.request(artifactPath + '/issue', { ...issue, authorizedReleaseKey: 'Changed' })).status, 409);
+    const pendingDelivery = (await maker.ok(buildPath, { ...build, requestKey: randomUUID() })).value;
+    assert.equal((await maker.ok(deliveries + '?page=2&pageSize=1')).items.length, 1);
+    await assert.rejects(db.groupDeliverable.delete({ where: { id: pendingDelivery.deliverableId } }));
     const change = async (journalNumber: string) => {
       const entry = await maker.ok(journals, { ...journal, journalNumber });
       assert.equal((await approveEntry(entry.value)).status, 200);
     };
     await change('EJ-008');
+    assert.equal((await maker.request(buildPath, { ...build, requestKey: randomUUID() })).status, 409);
+    assert.equal((await peer.request(deliveries + '/' + pendingDelivery.deliverableId + '/issue', { ...issue,
+      expectedDeliverableSha256: pendingDelivery.deliverableSha256, requestKey: randomUUID() })).status, 409);
     assert.equal((await report()).state, 'STALE');
     assert.deepEqual((await report()).lines, []);
     assert.deepEqual((await maker.ok('')).groups[0].scopes[0].report.lines, []);
     const staleRun = (await maker.ok(run, {})).value;
     await change('EJ-009');
     assert.equal((await peer.request(reviewRun(staleRun), {})).status, 409);
-    await peer.ok(reviewRun((await maker.ok(run, {})).value), {});
-    assert.equal((await report()).state, 'CURRENT_APPROVED');
+    const peerRun = (await peer.ok(run, {})).value;
+    await maker.ok(reviewRun(peerRun), {});
+    const finalReport = await report();
+    assert.equal(finalReport.state, 'CURRENT_APPROVED');
+    const independentBuild = (await maker.ok(buildPath, { ...build, runId: peerRun, expectedRunHash: finalReport.runHash,
+      requestKey: randomUUID() })).value;
+    assert.equal((await peer.request(deliveries + '/' + independentBuild.deliverableId + '/issue', { ...issue,
+      expectedDeliverableSha256: independentBuild.deliverableSha256, requestKey: randomUUID() })).status, 400);
+    await assert.rejects(db.groupDeliverable.create({ data: { scopeId, runId: peerRun, runHash: finalReport.runHash,
+      createdAt: new Date(), createdByUserId: maker.id, requestKey: randomUUID(), deliverableSha256: independentBuild.deliverableSha256,
+      deliverableJson: independentBuild.deliverableJson + ' ' } }), /valid_payload/);
     const remaining = (await peer.ok(matches + '?unresolvedOnly=true')).items[0];
     const later = await db.client.create({ data: { firmId, name: 'Later' } });
     await maker.ok(members, { ...membership, clientId: later.id });
+    const archived = await peer.ok(artifactPath + '/archive', archive);
+    assert.equal(archived.value.status, 'ARCHIVED');
+    assert.deepEqual(await peer.ok(artifactPath + '/archive', archive), archived);
+    assert.deepEqual(await peer.ok(artifactPath + '/issue', issue), issued);
+    assert.deepEqual(await maker.ok(buildPath, build), firstBuild);
+    assert.deepEqual(await maker.ok(deliveries + '/issued'), archived.value);
+    for (const path of [artifactPath, deliveries + '/issued']) {
+      const file = await maker.request(path + '/download');
+      assert.equal(file.status, 200);
+      assert.equal(file.headers.get('cache-control'), 'no-store');
+      assert.equal(file.headers.get('etag'), '"' + built.deliverableSha256 + '"');
+      assert.match(file.headers.get('content-disposition') ?? '', /^attachment; filename="group-deliverable-/);
+      assert.equal(await file.text(), built.deliverableJson);
+    }
     assert.equal((await approveEntry(both)).status, 409);
     assert.equal((await maker.request(journals, { ...journal, journalNumber: 'STALE' })).status, 409);
     assert.equal((await peer.request(approve(remaining.matchId), review)).status, 409);

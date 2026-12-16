@@ -1,3 +1,4 @@
+import { buildDeliverable, decideDelivery, readDelivery } from './group-deliverables.js';
 import { createGroupJournal, decideJournal } from './group-journals.js';
 import { addMatch, approveMatch } from './intercompany.js';
 import { pinPack, approvePin, packPage, packDetail, submitPack, decidePack } from './external-packs.js';
@@ -244,6 +245,53 @@ export class PeriodIntakeController {
   scopeMatches(@Req() request: Request, @Param('scopeId') id: string, @Query() input: unknown,
     @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => scopeHistory(request.staffActor, guid(id), input, 'matches'));
+  }
+
+  @Post('consolidation/scopes/:scopeId/deliverables/build')
+  @HttpCode(200)
+  buildDelivery(@Req() request: Request, @Param('scopeId') id: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => buildDeliverable(request.staffActor, guid(id), body));
+  }
+
+  @Post('consolidation/scopes/:scopeId/deliverables/:deliverableId/issue')
+  @HttpCode(200)
+  issueDelivery(@Req() request: Request, @Param('scopeId') id: string,
+    @Param('deliverableId') item: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => decideDelivery(request.staffActor, guid(id), guid(item), 'ISSUE', body));
+  }
+
+  @Post('consolidation/scopes/:scopeId/deliverables/:deliverableId/archive')
+  @HttpCode(200)
+  archiveDelivery(@Req() request: Request, @Param('scopeId') id: string,
+    @Param('deliverableId') item: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => decideDelivery(request.staffActor, guid(id), guid(item), 'ARCHIVE', body));
+  }
+
+  @Get('consolidation/scopes/:scopeId/deliverables/issued')
+  issuedDelivery(@Req() request: Request, @Param('scopeId') id: string,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => readDelivery(request.staffActor, guid(id), null));
+  }
+
+  @Get('consolidation/scopes/:scopeId/deliverables/issued/download')
+  async downloadIssued(@Req() request: Request, @Param('scopeId') id: string,
+    @Res({ passthrough: true }) reply: Reply) {
+    const d = await this.respond(request, reply, () => readDelivery(request.staffActor, guid(id), null));
+    return deliveryFile(d, reply);
+  }
+
+  @Get('consolidation/scopes/:scopeId/deliverables/:deliverableId')
+  deliveryDetail(@Req() request: Request, @Param('scopeId') id: string,
+    @Param('deliverableId') item: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => readDelivery(request.staffActor, guid(id), guid(item)));
+  }
+
+  @Get('consolidation/scopes/:scopeId/deliverables/:deliverableId/download')
+  async downloadDelivery(@Req() request: Request, @Param('scopeId') id: string,
+    @Param('deliverableId') item: string, @Res({ passthrough: true }) reply: Reply) {
+    const d = await this.respond(request, reply, () => readDelivery(request.staffActor, guid(id), guid(item)));
+    return deliveryFile(d, reply);
   }
 
   @Get('consolidation/scopes/:scopeId/deliverables')
@@ -1046,4 +1094,11 @@ export class PeriodIntakeController {
   reconcile(@Req() request: Upload, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => periodUpload(request.staffActor, guid(id), false, () => readUpload(request, false)));
   }
+}
+
+function deliveryFile(d: Awaited<ReturnType<typeof readDelivery>>, reply: Reply) {
+  const name = 'group-deliverable-' + d.scopeVersionId.replaceAll('-', '') + '-' + d.runHash.slice(0, 8) + '.json';
+  reply.header('etag', '"' + d.deliverableSha256 + '"').header('content-type', 'application/json')
+    .header('content-disposition', 'attachment; filename="' + name + '"');
+  return Buffer.from(d.deliverableJson, 'utf8');
 }

@@ -54,7 +54,7 @@ async function load(tx: Tx, a: Actor, role: string, scopeId: string) {
     OR: [{ effectiveTo: null }, { effectiveTo: { gte: scope.period.startDate } }] };
   const basis = { scopeVersionId: scope.id, groupId: scope.groupId, pinnedGroupRevision: scope.groupRevision,
     currentGroupRevision: 1 + scope.group._count.members };
-  return { scope, access, window, basis };
+  return { scope, access, window, basis, canRelease: access.manage && role === 'APPROVER' };
 }
 export type Context = Awaited<ReturnType<typeof load>>;
 export function scoped<T>(a: Actor, id: string | ((tx: Tx) => Promise<string>), write: boolean, action: (tx: Tx, ctx: Context) => Promise<T>) {
@@ -66,7 +66,6 @@ export function scoped<T>(a: Actor, id: string | ((tx: Tx) => Promise<string>), 
     return result;
   });
 }
-// Draft scopes have no journal, deliverable or run records yet.
 // FinancialPackage is an immutable draft and does not prove PACKAGE_VALIDATED.
 const empty = (page: number, pageSize = 100) => ({ items: [], totalCount: 0, page, pageSize });
 async function journalPage(tx: Tx, scopeId: string, page: number) {
@@ -136,7 +135,7 @@ export const scopeWorkspace = (a: Actor, id: string, query: unknown) => scoped(a
       groupRevision: s.groupRevision, periodId: s.periodId, reportingCurrency: s.reportingCurrency, method: s.method,
       status: s.approval ? 'APPROVED' : 'DRAFT', openingBasis: s.openingBasis, isAdvanced: false, supersedesScopeVersionId: null, supersedesComponentId: null },
     canPrepare: access.prepare, canReview: access.manage, canApproveScope: !scopeApprovalBlocker, scopeApprovalBlocker,
-    canIssueDeliverable: false, canArchiveDeliverable: false, components: pins.map(component), resolvedComponent: selected ? component(selected) : null,
+    canIssueDeliverable: ctx.canRelease, canArchiveDeliverable: ctx.canRelease, components: pins.map(component), resolvedComponent: selected ? component(selected) : null,
     componentPaging: { page: q.componentsPage, pageSize: 100, totalCount: await tx.componentPin.count({ where: { scopeId: id } }) }, eligiblePackages: empty(q.eligiblePackagesPage),
     journals: await journalPage(tx, id, q.journalsPage), runs: await runPage(tx, id, q.runsPage),
     latestReport: available(await latestReport(tx, s)),
@@ -156,7 +155,18 @@ export const scopeHistory = (a: Actor, id: string, query: unknown, kind: 'matche
   scoped(a, id, false, async (tx, ctx) => {
     const q = kind === 'matches' ? parse(matches, query) : parse(history, query);
     offset(q.page, q.pageSize);
-    return kind === 'matches' ? exceptions(tx, ctx, q.page, q.pageSize, 'unresolvedOnly' in q && q.unresolvedOnly === 'true') : empty(q.page, q.pageSize);
+    if (kind === 'matches') return exceptions(tx, ctx, q.page, q.pageSize, 'unresolvedOnly' in q && q.unresolvedOnly === 'true');
+    const where = { scopeId: id };
+    const totalCount = await tx.groupDeliverable.count({ where });
+    const rows = await tx.groupDeliverable.findMany({ where, skip: offset(q.page, q.pageSize), take: q.pageSize,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { id: true, createdAt: true, createdByUserId: true,
+        runHash: true, deliverableSha256: true, actions: { select: { action: true, actorId: true, decidedAt: true } } } });
+    return { page: q.page, pageSize: q.pageSize, totalCount, items: rows.map(({ id, actions, ...row }) => {
+      const issue = actions.find(x => x.action === 'ISSUE'), archive = actions.find(x => x.action === 'ARCHIVE');
+      return { ...row, deliverableId: id, status: archive ? 'ARCHIVED' : issue ? 'ISSUED' : 'BUILT', revision: actions.length + 1,
+        issuedAt: issue?.decidedAt ?? null, issuedByUserId: issue?.actorId ?? null,
+        archivedAt: archive?.decidedAt ?? null, archivedByUserId: archive?.actorId ?? null };
+    }) };
   });
 
 export const matchOptions = (a: Actor, id: string, query: unknown) => scoped(a, id, false, async (tx, ctx) => {

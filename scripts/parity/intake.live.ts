@@ -1494,8 +1494,20 @@ if (process.env['RUN_MATCH_BROWSER'] === '1') test('Compare intercompany history
       await runs.getByRole('button', { name: 'Calculate consolidation run' }).click();
       expect((await response).status()).toBe(200);
       await expect(runs.getByRole('button', { name: 'Calculate consolidation run' })).toBeEnabled();
+      await runs.getByRole('button', { name: 'Build group deliverable' }).click();
+      const delivery = runs.getByRole('row').filter({ hasText: 'Download exact artifact' });
+      await expect(delivery).toContainText('BUILT');
+      for (const [label, button] of [['Authorized release key', 'Issue exact artifact'], ['Archive reason', 'Archive exact artifact']] as const) {
+        await delivery.getByRole('textbox', { name: label, exact: true }).fill('Synthetic review');
+        const submit = delivery.getByRole('button', { name: button });
+        await expect(submit).toBeDisabled();
+        await delivery.getByRole('checkbox').check();
+        await submit.click();
+      }
+      await expect(delivery).toContainText('ARCHIVED');
       for (const page of [target, reference]) {
         await page.goto(url);
+        await expect(page.locator('#runs')).toContainText('ARCHIVED');
         await expect(page.locator('#runs tbody').first().locator('tr'), JSON.stringify({ target: page === target, errors })).toHaveCount(1);
         await expect(page.getByRole('table', { name: 'Authoritative consolidated report' }).locator('tbody tr')).toHaveCount(4);
         await page.evaluate(() => document.fonts.ready.then(() => true));

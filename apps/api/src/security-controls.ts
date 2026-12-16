@@ -93,6 +93,8 @@ export function rateLimitPolicyFor(method: string, routeUrl: string): RequestRat
       (verb === 'POST' && /^\/api\/ui\/datasets\/(?:[0-9a-f-]{36}|:id)\/source\/export$/i.test(path))) {
     return requestRateLimitPolicies.expensiveReads;
   }
+  if (verb === 'GET' && /^\/api\/ui\/consolidation\/scopes\/[^/]+\/deliverables\/[^/]+(?:\/download)?$/.test(path))
+    return requestRateLimitPolicies.expensiveReads;
   if (verb === 'GET' && /\/(?:rows|suggestions|summary|adjusted-balances|audit-chain|audit-events)$/.test(path)) {
     return requestRateLimitPolicies.expensiveReads;
   }

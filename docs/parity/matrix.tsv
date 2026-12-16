@@ -368,13 +368,13 @@ HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes/{id}/approve	modules
 HTTP	api/ui/consolidation	GET	/api/ui/consolidation/scopes/{scopeId}	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/consolidation-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
 HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes/{scopeId}/components		No literal handler found	Unverified
 HTTP	api/ui/consolidation	GET	/api/ui/consolidation/scopes/{scopeId}/deliverables	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/consolidation-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
-HTTP	api/ui/consolidation	GET	/api/ui/consolidation/scopes/{scopeId}/deliverables/{deliverableId}		No literal handler found	Unverified
-HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes/{scopeId}/deliverables/{deliverableId}/archive		No literal handler found	Unverified
-HTTP	api/ui/consolidation	GET	/api/ui/consolidation/scopes/{scopeId}/deliverables/{deliverableId}/download		No literal handler found	Unverified
-HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes/{scopeId}/deliverables/{deliverableId}/issue		No literal handler found	Unverified
-HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes/{scopeId}/deliverables/build		No literal handler found	Unverified
-HTTP	api/ui/consolidation	GET	/api/ui/consolidation/scopes/{scopeId}/deliverables/issued		No literal handler found	Unverified
-HTTP	api/ui/consolidation	GET	/api/ui/consolidation/scopes/{scopeId}/deliverables/issued/download		No literal handler found	Unverified
+HTTP	api/ui/consolidation	GET	/api/ui/consolidation/scopes/{scopeId}/deliverables/{deliverableId}	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/intercompany-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes/{scopeId}/deliverables/{deliverableId}/archive	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/intercompany-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
+HTTP	api/ui/consolidation	GET	/api/ui/consolidation/scopes/{scopeId}/deliverables/{deliverableId}/download	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/intercompany-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes/{scopeId}/deliverables/{deliverableId}/issue	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/intercompany-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes/{scopeId}/deliverables/build	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/intercompany-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
+HTTP	api/ui/consolidation	GET	/api/ui/consolidation/scopes/{scopeId}/deliverables/issued	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/intercompany-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
+HTTP	api/ui/consolidation	GET	/api/ui/consolidation/scopes/{scopeId}/deliverables/issued/download	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/intercompany-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
 HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes/{scopeId}/external-components	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/consolidation-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
 HTTP	api/ui/consolidation	GET	/api/ui/consolidation/scopes/{scopeId}/external-packs	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/consolidation-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
 HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes/{scopeId}/external-packs	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/consolidation-ui.integration.ts	Partial - docs/evidence/C15/handoff.md

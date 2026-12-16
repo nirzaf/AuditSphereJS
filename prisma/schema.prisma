@@ -326,6 +326,8 @@ model Engagement {
 }
 
 model User {
+  builtDeliverables GroupDeliverable[]
+  deliverableActions GroupDeliveryAction[]
   consolidationRuns ConsolidationRun[]
   runApprovals RunApproval[]
   groupProfiles GroupProfile[]
@@ -5363,6 +5365,7 @@ model MatchReservation {
 }
 
 model ConsolidationRun {
+  deliverables GroupDeliverable[]
   id String @id @default(uuid()) @db.Uuid
   scopeId String @db.Uuid
   engineVersion String
@@ -5385,4 +5388,36 @@ model RunApproval {
   approvedAt DateTime @default(now()) @db.Timestamptz(3)
   run ConsolidationRun @relation(fields: [runId], references: [id], onUpdate: NoAction)
   actor User @relation(fields: [actorId], references: [id])
+}
+
+model GroupDeliverable {
+  id String @id @default(uuid()) @db.Uuid
+  scopeId String @db.Uuid
+  runId String @db.Uuid
+  runHash String @db.Char(64)
+  deliverableSha256 String @db.Char(64)
+  deliverableJson String
+  requestKey String @db.Uuid
+  createdByUserId String @db.Uuid
+  createdAt DateTime @db.Timestamptz(3)
+  run ConsolidationRun @relation(fields: [runId], references: [id], onUpdate: NoAction)
+  creator User @relation(fields: [createdByUserId], references: [id])
+  actions GroupDeliveryAction[]
+  @@unique([scopeId, requestKey])
+  @@index([scopeId, createdAt(sort: Desc), id(sort: Desc)])
+}
+
+model GroupDeliveryAction {
+  deliverableId String @db.Uuid
+  scopeId String @db.Uuid
+  action String
+  requestKey String @db.Uuid
+  detail String
+  actorId String @db.Uuid
+  decidedAt DateTime @default(now()) @db.Timestamptz(3)
+  deliverable GroupDeliverable @relation(fields: [deliverableId], references: [id], onUpdate: NoAction)
+  actor User @relation(fields: [actorId], references: [id])
+  @@id([deliverableId, action])
+  @@unique([scopeId, action, requestKey])
+  @@index([scopeId, action, decidedAt(sort: Desc), deliverableId(sort: Desc)])
 }
