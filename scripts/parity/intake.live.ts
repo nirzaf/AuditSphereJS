@@ -1468,3 +1468,60 @@ if (process.env['RUN_GROUP_BROWSER'] === '1') test('Compare consolidation member
     expect(errors).toEqual(['409']);
   } finally { await context.close(); }
 });
+
+if (process.env['RUN_MATCH_BROWSER'] === '1') test('Compare intercompany history and review a retained match', async ({ browser }, info) => {
+  const origin = process.env['INTAKE_FIXTURE_ORIGIN']!, source = process.env['AUDITSPHERE_REFERENCE_BUILD'];
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) || !source) throw new Error('Local intercompany fixture required');
+  const context = await browser.newContext({ reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
+  try {
+    expect((await context.request.get(origin + '/auth/sign-in', { maxRedirects: 0 })).status()).toBe(302);
+    const errors: string[] = [];
+    const target = await context.newPage(), reference = await context.newPage();
+    const url = origin + '/ui/app/consolidation/scopes/' + process.env['INTAKE_FIXTURE_ID'];
+    for (const page of [target, reference]) {
+      page.on('pageerror', e => errors.push(e.name));
+      page.on('response', r => {
+        if (r.url().startsWith(origin + '/api/ui/') && r.status() >= 400) errors.push(String(r.status()));
+      });
+      await serveBuild(page, page === target ? resolve('dist/ui/browser') : resolve(source), origin);
+    }
+    await target.goto(url);
+    const panel = target.locator('#intercompany');
+    await panel.getByRole('button', { name: 'Unresolved exceptions' }).click();
+    const pending = panel.getByRole('row').filter({ hasText: 'IC-3' });
+    await pending.locator('summary').click();
+    await expect(pending).toContainText('0.123456');
+    const approve = pending.getByRole('button', { name: 'Approve match' });
+    await expect(approve).toBeDisabled();
+    await pending.getByRole('checkbox').check();
+    await approve.click();
+    await expect(panel).toContainText('No unresolved exceptions found');
+    const form = panel.getByRole('form', { name: 'Record intercompany match' });
+    await form.locator('[name=intercompanyNature]').selectOption('RECEIVABLE_PAYABLE');
+    await form.locator('[name=sellerMember]').selectOption({ label: 'Restricted client' });
+    await form.locator('[name=buyerMember]').selectOption({ label: 'Subsidiary' });
+    for (const [name, value] of Object.entries({ intercompanyPeriod: 'H1', intercompanyTransaction: 'IC-4',
+      sellerExactAmount: '10', buyerExactAmount: '-10', matchedExactAmount: '9.999999', sellerTaxonomy: 'AR',
+      buyerTaxonomy: 'AP', intercompanyEvidence: 'Synthetic invoice' })) await form.locator('[name=' + name + ']').fill(value);
+    const submit = form.getByRole('button', { name: 'Submit for independent review' });
+    await expect(submit).toBeDisabled();
+    await form.locator('[name=intercompanyDifferenceReason]').fill('Partial settlement');
+    await form.locator('[name=reviewedIntercompanyMatch]').check();
+    await submit.click();
+    await expect(panel.locator('table')).toContainText('IC-4');
+    for (const page of [reference, target]) {
+      await page.goto(url);
+      const history = page.locator('#intercompany');
+      await history.getByRole('button', { name: 'All matches & history' }).click();
+      await expect(history.locator('table')).toContainText('IC-1');
+      const row = history.getByRole('row').filter({ hasText: 'IC-4' });
+      await row.locator('summary').click();
+      await expect(row).toContainText('0.000002');
+      await expect(row).toContainText('preparers cannot approve');
+      await page.evaluate(() => document.fonts.ready.then(() => true));
+      await page.mouse.move(0, 0);
+    }
+    await compareRegions([{ page: reference }, { page: target }], info)('Intercompany matches & exceptions', 'matches');
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});

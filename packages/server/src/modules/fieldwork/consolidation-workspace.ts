@@ -65,12 +65,28 @@ export function scoped<T>(a: Actor, id: string | ((tx: Tx) => Promise<string>), 
   });
 }
 
-// Draft scopes have no journal, match, deliverable or run records yet.
+// Draft scopes have no journal, deliverable or run records yet.
 // FinancialPackage is an immutable draft and does not prove PACKAGE_VALIDATED.
 const empty = (page: number, pageSize = 100) => ({ items: [], totalCount: 0, page, pageSize });
 const available = <T>(value: T) => ({ available: true, value, errorCode: null, message: null });
-const exceptions = (ctx: Context, page: number, pageSize: number) => ({ ...ctx.basis, ...empty(page, pageSize),
-  totalUnmatchedDifference: '0', totalGrossUnmatchedExposure: '0' });
+async function exceptions(tx: Tx, ctx: Context, page: number, pageSize: number, unresolvedOnly = false) {
+  // Database constraints require an explanation for every nonzero difference or residual.
+  const where = { scopeId: ctx.scope.id, firmId: ctx.scope.firmId, ...(unresolvedOnly && { approval: null }) };
+  const totals = await tx.intercompanyMatch.aggregate({ where, _count: true, _sum: { difference: true, unmatchedResidual: true } });
+  const rows = await tx.intercompanyMatch.findMany({ where, include: { approval: true },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], skip: offset(page, pageSize), take: pageSize });
+  return { ...ctx.basis, page, pageSize, totalCount: totals._count,
+    totalUnmatchedDifference: totals._sum.difference?.toFixed(6) ?? '0',
+    totalGrossUnmatchedExposure: totals._sum.unmatchedResidual?.toFixed(6) ?? '0',
+    items: rows.map(m => ({ matchId: m.id, sellerClientId: m.sellerClientId, buyerClientId: m.buyerClientId,
+      accountNature: m.accountNature, matchMode: m.matchMode, periodCode: m.periodCode, currency: m.currency,
+      transactionReference: m.transactionReference, sellerAmount: m.sellerAmount.toFixed(6), buyerAmount: m.buyerAmount.toFixed(6),
+      matchedAmount: m.matchedAmount.toFixed(6), difference: m.difference.toFixed(6), unmatchedResidual: m.unmatchedResidual.toFixed(6),
+      differenceReason: m.differenceReason, status: m.approval ? 'APPROVED' : 'SUBMITTED', outsidePerimeterReview: m.outsidePerimeterReview,
+      evidenceReference: m.evidenceReference, sellerTaxonomyCode: m.sellerTaxonomyCode, buyerTaxonomyCode: m.buyerTaxonomyCode,
+      matchGroupReference: m.matchGroupReference, createdByUserId: m.createdByUserId, createdAt: m.createdAt,
+      reviewedByUserId: m.approval?.actorId ?? null, reviewedAt: m.approval?.approvedAt ?? null })) };
+}
 
 export const scopeWorkspace = (a: Actor, id: string, query: unknown) => scoped(a, id, false, async (tx, ctx) => {
   const q = parse(workspace, query);
@@ -125,14 +141,14 @@ export const scopeWorkspace = (a: Actor, id: string, query: unknown) => scoped(a
         currencyCompatible: !!pin?.approval, mismatchReason: !pin ? 'No component has been pinned for this required member.'
           : pin.approval ? null : 'The pinned component is not independently approved.' };
     })),
-    intercompanyExceptions: available(exceptions(ctx, 1, 100)) };
+    intercompanyExceptions: available(await exceptions(tx, ctx, 1, 100)) };
 });
 
 export const scopeHistory = (a: Actor, id: string, query: unknown, kind: 'matches' | 'deliverables') =>
-  scoped(a, id, false, async (_tx, ctx) => {
+  scoped(a, id, false, async (tx, ctx) => {
     const q = kind === 'matches' ? parse(matches, query) : parse(history, query);
     offset(q.page, q.pageSize);
-    return kind === 'matches' ? exceptions(ctx, q.page, q.pageSize) : empty(q.page, q.pageSize);
+    return kind === 'matches' ? exceptions(tx, ctx, q.page, q.pageSize, 'unresolvedOnly' in q && q.unresolvedOnly === 'true') : empty(q.page, q.pageSize);
   });
 
 export const matchOptions = (a: Actor, id: string, query: unknown) => scoped(a, id, false, async (tx, ctx) => {
@@ -142,6 +158,14 @@ export const matchOptions = (a: Actor, id: string, query: unknown) => scoped(a, 
   const where = { ...eligible, name: { contains: q.memberSearch.replace(/[\\%_]/g, '\\$&'), mode: 'insensitive' as const } };
   const select = { id: true, name: true };
   const approved = new Set((await tx.componentPin.findMany({ where: { scopeId: id, approval: { isNot: null } }, select: { clientId: true } })).map(pin => pin.clientId));
+  const codes = await tx.$queryRaw<{ code: string }[]>`
+    SELECT DISTINCT (line->>'taxonomyCode') COLLATE "C" AS code
+    FROM (SELECT c."packId" FROM "ComponentPin" c JOIN "PinApproval" r ON r."componentId" = c.id
+          WHERE c."scopeId" = ${id}::uuid ORDER BY c."clientId" LIMIT 501) approved
+    JOIN "ExternalPack" p ON p.id = approved."packId"
+    CROSS JOIN LATERAL jsonb_array_elements(p.lines) line
+    WHERE p."firmId" = ${a.firmId}::uuid AND p."scopeId" = ${id}::uuid
+    ORDER BY code LIMIT 501`;
   const option = (c: { id: string; name: string }) => ({ clientId: c.id, legalName: c.name, hasApprovedComponent: approved.has(c.id) });
   const totalCount = await tx.client.count({ where });
   const rows = await tx.client.findMany({ where, select, orderBy: { id: 'asc' }, skip, take: q.membersPageSize });
@@ -151,7 +175,7 @@ export const matchOptions = (a: Actor, id: string, query: unknown) => scoped(a, 
   };
   return { ...ctx.basis, reportingCurrency: ctx.scope.reportingCurrency, periodStartDate: day(ctx.scope.period.startDate),
     periodEndDate: day(ctx.scope.period.endDate), membershipBlocker: null, members: rows.map(option), membersTruncated: false,
-    taxonomyCodes: [], taxonomyCodesTruncated: false, memberSearch: q.memberSearch,
+    taxonomyCodes: codes.map(c => c.code).sort().slice(0, 500), taxonomyCodesTruncated: approved.size > 500 || codes.length > 500, memberSearch: q.memberSearch,
     memberPaging: { page: q.membersPage, pageSize: q.membersPageSize, totalCount },
     resolvedSeller: await resolve(q.selectedSellerClientId), resolvedBuyer: await resolve(q.selectedBuyerClientId) };
 });

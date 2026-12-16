@@ -138,6 +138,7 @@ jobs:
             tests/tb-statutory-period.integration.ts
           id: 3
         - files: |
+            apps/api/tests/intercompany-ui.integration.ts
             apps/api/tests/auth-boundary.integration.ts
             apps/api/tests/client-archive-ui.integration.ts
             apps/api/tests/client-profile-maintenance-ui.integration.ts

@@ -357,7 +357,7 @@ HTTP	api/ui/consolidation	POST	/api/ui/consolidation/groups	modules/fieldwork/pe
 HTTP	api/ui/consolidation	GET	/api/ui/consolidation/groups/{groupId}/members	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/consolidation-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
 HTTP	api/ui/consolidation	POST	/api/ui/consolidation/groups/{groupId}/members	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/consolidation-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
 HTTP	api/ui/consolidation	GET	/api/ui/consolidation/groups/{groupId}/scope-options	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/consolidation-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
-HTTP	api/ui/consolidation	POST	/api/ui/consolidation/intercompany-matches/{matchId}/approve		No literal handler found	Unverified
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/intercompany-matches/{matchId}/approve	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/intercompany-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
 HTTP	api/ui/consolidation	POST	/api/ui/consolidation/journals/{id}/approve		No literal handler found	Unverified
 HTTP	api/ui/consolidation	POST	/api/ui/consolidation/journals/{id}/resubmit		No literal handler found	Unverified
 HTTP	api/ui/consolidation	POST	/api/ui/consolidation/journals/{id}/return		No literal handler found	Unverified
@@ -383,8 +383,8 @@ HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes/{scopeId}/external-p
 HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes/{scopeId}/external-packs/{packId}/reconcile	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/consolidation-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
 HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes/{scopeId}/external-packs/{packId}/return	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/consolidation-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
 HTTP	api/ui/consolidation	GET	/api/ui/consolidation/scopes/{scopeId}/intercompany-match-options	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/consolidation-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
-HTTP	api/ui/consolidation	GET	/api/ui/consolidation/scopes/{scopeId}/intercompany-matches	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/consolidation-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
-HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes/{scopeId}/intercompany-matches		No literal handler found	Unverified
+HTTP	api/ui/consolidation	GET	/api/ui/consolidation/scopes/{scopeId}/intercompany-matches	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/intercompany-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes/{scopeId}/intercompany-matches	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/intercompany-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
 HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes/{scopeId}/journals		No literal handler found	Unverified
 HTTP	api/ui/consolidation	GET	/api/ui/consolidation/scopes/{scopeId}/ownership-interests	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/consolidation-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
 HTTP	api/ui/consolidation	POST	/api/ui/consolidation/scopes/{scopeId}/ownership-interests	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/consolidation-ui.integration.ts	Partial - docs/evidence/C15/handoff.md

@@ -41,6 +41,8 @@ model Firm {
 /// records can carry a composite (firmId, clientId) reference and the database itself
 /// rejects cross-firm relationships.
 model Client {
+  matchSales IntercompanyMatch[] @relation("MatchSeller")
+  matchPurchases IntercompanyMatch[] @relation("MatchBuyer")
   ownedInterests ConsolidationOwnership[] @relation("OwnershipParent")
   controllingInterests ConsolidationOwnership[] @relation("OwnershipChild")
   consolidationMembers ConsolidationMember[]
@@ -324,6 +326,8 @@ model Engagement {
 }
 
 model User {
+  preparedMatches IntercompanyMatch[]
+  reviewedMatches MatchApproval[]
   componentPins ComponentPin[]
   pinApprovals PinApproval[]
   externalPacks ExternalPack[]
@@ -5103,6 +5107,7 @@ model ConsolidationMember {
 }
 
 model ConsolidationScope {
+  matches IntercompanyMatch[]
   externalPacks ExternalPack[]
   ownershipInterests ConsolidationOwnership[]
   id String @id @default(uuid()) @db.Uuid
@@ -5222,5 +5227,47 @@ model PinApproval {
   actorId String @db.Uuid
   approvedAt DateTime @default(now()) @db.Timestamptz(3)
   component ComponentPin @relation(fields: [componentId], references: [id], onUpdate: NoAction)
+  actor User @relation(fields: [actorId], references: [id])
+}
+
+model IntercompanyMatch {
+  id String @id @default(uuid()) @db.Uuid
+  firmId String @db.Uuid
+  groupId String @db.Uuid
+  scopeId String @db.Uuid
+  sellerClientId String @db.Uuid
+  buyerClientId String @db.Uuid
+  accountNature String @db.VarChar(100)
+  periodCode String @db.VarChar(100)
+  currency String @db.Char(3)
+  transactionReference String @db.VarChar(200)
+  sellerAmount Decimal @db.Decimal(19,6)
+  buyerAmount Decimal @db.Decimal(19,6)
+  matchedAmount Decimal @db.Decimal(19,6)
+  difference Decimal @db.Decimal(20,6)
+  unmatchedResidual Decimal @db.Decimal(20,6)
+  evidenceReference String @db.VarChar(2000)
+  sellerTaxonomyCode String @db.VarChar(100)
+  buyerTaxonomyCode String @db.VarChar(100)
+  differenceReason String @db.VarChar(2000)
+  matchMode String @db.VarChar(30)
+  matchGroupReference String @db.VarChar(200)
+  outsidePerimeterReview Boolean
+  createdByUserId String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  scope ConsolidationScope @relation(fields: [firmId, groupId, scopeId], references: [firmId, groupId, id], onUpdate: NoAction)
+  seller Client @relation("MatchSeller", fields: [firmId, sellerClientId], references: [firmId, id], onUpdate: NoAction)
+  buyer Client @relation("MatchBuyer", fields: [firmId, buyerClientId], references: [firmId, id], onUpdate: NoAction)
+  creator User @relation(fields: [createdByUserId], references: [id])
+  approval MatchApproval?
+  @@index([scopeId, createdAt, id])
+  @@index([scopeId, matchGroupReference])
+}
+
+model MatchApproval {
+  matchId String @id @db.Uuid
+  actorId String @db.Uuid
+  approvedAt DateTime @default(now()) @db.Timestamptz(3)
+  match IntercompanyMatch @relation(fields: [matchId], references: [id], onUpdate: NoAction)
   actor User @relation(fields: [actorId], references: [id])
 }

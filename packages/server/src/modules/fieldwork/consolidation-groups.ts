@@ -77,11 +77,18 @@ export const consolidationOverview = (a: Actor) => guarded(a, false, async (tx, 
   const reviews = await tx.componentPin.groupBy({ by: ['scopeId'], where: { approval: { isNot: null },
     pack: { firmId: a.firmId, groupId: { in: groups.map(g => g.id) } } }, _count: { id: true } });
   const reviewed = new Map(reviews.map(row => [row.scopeId, row._count.id]));
+  const matchWhere = { firmId: a.firmId, groupId: { in: groups.map(g => g.id) } };
+  const matchCounts = async (filter: Prisma.IntercompanyMatchWhereInput) => new Map((await tx.intercompanyMatch.groupBy({
+    by: ['scopeId'], where: { ...matchWhere, ...filter }, _count: { id: true },
+  })).map(row => [row.scopeId, row._count.id]));
+  const grouped = await matchCounts({ matchMode: 'GROUPED' });
+  const outside = await matchCounts({ outsidePerimeterReview: true });
+  const open = await matchCounts({ approval: null });
   const stillVisible = await tx.consolidationGroup.count({ where: { firmId: a.firmId,
     id: { in: groups.map(g => g.id) }, grants: { some: active(a) } } });
   if (stillVisible !== groups.length) throw denied();
   return { canCreateGroup, groups: groups.map(({ consolidationScopes, ...g }) => ({ ...g,
-    scopes: consolidationScopes.map(s => scopeRow(s, g.name, s._count.ownershipInterests, s._count.externalPacks, approved.get(s.id) ?? 0, counts.get(s.id) ?? 0, reviewed.get(s.id) ?? 0)), accessMode: 'OPERATIONAL' })) };
+    scopes: consolidationScopes.map(s => scopeRow(s, g.name, s._count.ownershipInterests, s._count.externalPacks, approved.get(s.id) ?? 0, counts.get(s.id) ?? 0, reviewed.get(s.id) ?? 0, { groupedMatches: grouped.get(s.id) ?? 0, outsideReviews: outside.get(s.id) ?? 0, openMatchCount: open.get(s.id) ?? 0 })), accessMode: 'OPERATIONAL' })) };
 });
 
 export const createConsolidationGroup = (a: Actor, body: unknown) => guarded(a, true, async (tx, role) => {
@@ -147,9 +154,9 @@ export const addGroupMember = (a: Actor, groupId: string, body: unknown) => guar
 });
 
 // Only initial draft versions exist until components, decisions and runs are retained.
-function scopeRow(s: ConsolidationScope, groupName: string, ownershipEdges: number, externalPackCount: number, approvedExternalPackCount: number, componentCount: number, approvedComponentCount: number) {
+function scopeRow(s: ConsolidationScope, groupName: string, ownershipEdges: number, externalPackCount: number, approvedExternalPackCount: number, componentCount: number, approvedComponentCount: number, matches: { groupedMatches: number; outsideReviews: number; openMatchCount: number }) {
   return { id: s.id, groupName, version: s.version, method: s.method, currency: s.reportingCurrency,
-    ownershipEdges, groupedMatches: 0, outsideReviews: 0, openMatchCount: 0, componentCount,
+    ownershipEdges, ...matches, componentCount,
     approvedComponentCount, externalPackCount, approvedExternalPackCount, advancedScheduleCount: 0,
     approvedAdvancedScheduleCount: 0, advancedExecutionCount: 0, approvedAdvancedExecutionCount: 0,
     isAdvanced: false, advancedScheduleStatus: 'NOT_APPLICABLE',

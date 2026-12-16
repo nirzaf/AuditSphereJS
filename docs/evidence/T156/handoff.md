@@ -277,3 +277,7 @@ From e455885 against a4bbafa, six external pack operations bring C15 to 18/42 pa
 ## 2026-12-16 · C15 external component submission and approval
 
 From 6cacdb6 against a4bbafa, C15 has 20/42 partial operation candidates and the matrix has 355 HTTP candidates across 970 entries. See docs/evidence/C15/handoff.md for migration 162, independent approval, stale perimeter and visual checks. Local verify:affected, lint, contracts and audit passed. Internal package validation, operational acceptance and full parity remain open.
+
+## 2026-12-16 · C15 intercompany matching
+
+Baseline 3900741 against a4bbafa. Submission, independent approval, paged history, unresolved exposure and approved external taxonomy suggestions bring C15 to 22/42 partial operation candidates and the matrix to 357 HTTP candidates across 970 entries. See docs/evidence/C15/handoff.md for migration 163, source and target checks, browser comparisons and limitations. Journals, runs, internal packages, acceptance and full parity remain open.

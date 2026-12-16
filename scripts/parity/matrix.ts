@@ -54,6 +54,7 @@ const accountingProfile = (path: string) => ['/api/ui/accounting/clients', '/api
   '/api/ui/accounting/clients/{id}/profile'].includes(path);
 function suite(path: string, method?: string) {
   const scope = '/api/ui/consolidation/scopes/{scopeId}';
+  if (path === scope + '/intercompany-matches' || path === '/api/ui/consolidation/intercompany-matches/{matchId}/approve') return 'intercompany';
   if (path === scope + '/external-components' || path === '/api/ui/consolidation/components/{id}/approve') return 'consolidation';
   const packs = scope + '/external-packs';
   if (['', '/{packId}', '/{packId}/reconcile', '/{packId}/return', '/{packId}/approve'].some(s => path === packs + s)) return 'consolidation';
@@ -86,7 +87,7 @@ function suite(path: string, method?: string) {
 }
 // A dated scenario is narrower than a full endpoint contract. Avoid turning presence into a pass.
 function evidence(path: string, method: string) {
-  if (suite(path, method) === 'consolidation') return 'Partial - docs/evidence/C15/handoff.md';
+  if (['consolidation', 'intercompany'].includes(suite(path, method) ?? '')) return 'Partial - docs/evidence/C15/handoff.md';
   if (path.startsWith('/api/ui/accounting/remeasurement')) return 'Partial - docs/evidence/C14/handoff.md';
   if (path === '/api/ui/accounting/task-owners') return 'Retained engagement tasks - docs/evidence/C14/handoff.md';
   if (accountingProfile(path)) return 'Partial - external accounting profiles - docs/evidence/C14/handoff.md';

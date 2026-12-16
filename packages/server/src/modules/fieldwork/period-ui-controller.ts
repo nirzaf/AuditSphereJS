@@ -1,3 +1,4 @@
+import { addMatch, approveMatch } from './intercompany.js';
 import { pinPack, approvePin, packPage, packDetail, submitPack, decidePack } from './external-packs.js';
 import { scopeWorkspace, ownershipWorkspace, addOwnership, matchOptions, scopeHistory } from './consolidation-workspace.js';
 import { scopeOptions, createScope } from './consolidation-scopes.js';
@@ -175,6 +176,20 @@ export class PeriodIntakeController {
   matchOptions(@Req() request: Request, @Param('scopeId') id: string, @Query() input: unknown,
     @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => matchOptions(request.staffActor, guid(id), input));
+  }
+
+  @Post('consolidation/scopes/:scopeId/intercompany-matches')
+  @HttpCode(200)
+  addMatch(@Req() request: Request, @Param('scopeId') id: string, @Body() input: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => addMatch(request.staffActor, guid(id), input));
+  }
+
+  @Post('consolidation/intercompany-matches/:matchId/approve')
+  @HttpCode(200)
+  approveMatch(@Req() request: Request, @Param('matchId') id: string, @Body() input: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => approveMatch(request.staffActor, guid(id), input));
   }
 
   @Get('consolidation/scopes/:scopeId/intercompany-matches')
