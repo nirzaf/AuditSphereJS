@@ -416,7 +416,12 @@ export async function exerciseStatementCandidate(f: Fixture) {
   const after = (data: object, expectedLatestDecisionId: string) => ({ ...data, requestId: randomUUID(), expectedLatestDecisionId });
   assert.equal((await send(after(final, history[0].id), f.partner)).status, 400);
   assert.equal((await send(after(management, history[0].id))).status, 409);
-  const approvedAccounting = await send(after(accounting, history[0].id), reviewer).then(ok);
+  // Match the reference decision chain with a management return both before and after partner approval.
+  const earlyReturn = await send(after({ ...management, decision: 'CHANGES_REQUIRED', comment: 'Fix note 3' }, history[0].id)).then(ok);
+  assert.equal((await send(after(accounting, earlyReturn.value), reviewer)).status, 400);
+  const corrected = await send(after(management, earlyReturn.value)).then(ok);
+  assert.equal((await send(after(management, corrected.value))).status, 409);
+  const approvedAccounting = await send(after(accounting, corrected.value), reviewer).then(ok);
   assert.equal((await item()).nextAction, 'PARTNER_APPROVAL_REQUIRED');
   assert.equal((await item(f.partner)).nextAction, 'PARTNER_APPROVAL');
   if (browser && windowUrl === page) {
@@ -451,9 +456,14 @@ export async function exerciseStatementCandidate(f: Fixture) {
   const last = await send(after(final, checked.value), f.partner).then(ok);
   assert.equal(await item(), undefined);
   const entries = (await get(root, f.partner)).reviews;
-  assert.equal(entries.length, 8);
+  const sequence = [history[0].id, earlyReturn.value, corrected.value, approvedAccounting.value, approvedPartner.value,
+    changes.value, renewed.value, checked.value, last.value];
+  assert.deepEqual(entries.slice(1).map((entry: { id: string }) => entry.id), sequence);
+  const storedChain = await db.packageDecision.findMany({ where: { packageId: result.packageId, compositionId: sealed.value.id },
+    orderBy: { sequence: 'asc' }, select: { id: true, previousId: true } });
+  assert.deepEqual(storedChain, sequence.map((id, index) => ({ id, previousId: sequence[index - 1] ?? null })));
   assert.equal(entries.at(-1).id, last.value);
-  assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PACKAGE_DECISION_RECORDED' } }), 8);
+  assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PACKAGE_DECISION_RECORDED' } }), sequence.length + 1);
   await assert.rejects(db.packageDecision.delete({ where: { id: last.value } }));
   const originalOrigin = process.env['WEB_ORIGIN'];
   process.env['WEB_ORIGIN'] = origin;

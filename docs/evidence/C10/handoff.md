@@ -404,3 +404,17 @@ Target 5e8e308a6cdffbd567e59b26b9e4ff1541d3e9b8, baseline CI 49741018717 passed.
 Extended the 2031/2030 sibling fixture. Original offline approval retries returned only the same ID before and after losing prior access. Changed intent and a different actor returned 409. A fresh change request returned 403. PostgreSQL retained exactly the original row. Revoking current authority denied even exact recovery.
 
 Bun 1.4.5 macOS arm64, build:server then RUN_SIBLING_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts passed in 68.05 s with both Chromium scenarios. T049 passed. Tracked snapshot verify:affected passed 384 tests and both Angular builds. Lint, contracts:check, workflow checks and bun audit passed (992 packages). No schema, application or contract changes. Revert the fixture addition to roll back. Independent .NET execution and visual comparison remain open.
+
+### CP-30 — 2026-12-16 — Executed formal review sequence
+
+Target 7321ab67dfad0eaaf9dd5d69d1fa950de3681158 (CI 49741821538 passed), source master 66c8b7489dc4cb056ee7a0a0567c038b01de3166. Git blob checks of the local reference snapshot matched the domain tests and production C# files. Three unrelated files differed in the API and E2E test projects, neither used here. Ran the existing Domain.Tests build with SDK 11.0.101. The PostgreSQL 18 attempt failed its version prerequisite for 13 tests. A separate loopback PostgreSQL 19 instance with the auditsphere_tests database passed 15/15 in 78 s, zero skipped. Stopped that instance afterward.
+
+From tests/AuditSphereOps.Domain.Tests on the built reference copy:
+
+```sh
+dotnet test --no-build --no-restore --filter 'FullyQualifiedName~StatementFinalReadinessAndDecisionChainTests|FullyQualifiedName~FinancialPackageGateTests|FullyQualifiedName~FinancialPackageBuildInputs_EnumeratesComparativesOnlyWithIndependentPriorEngagementAccess|FullyQualifiedName~FinancialPackageReviewQueue_FiltersScopeBeforeApplyingPageLimit|FullyQualifiedName~CashFlowContractTests.SourceReview_Replay'
+```
+
+StatementFinalReadinessAndDecisionChainTests.FormalDecisions_FollowTheLatestEffectivePredecessor_AndRecoverTheirOriginalRequest exercised management approval, return and reapproval, accounting and partner approvals, then a second management return and fresh approvals at all three stages. The target fixture now executes that same order and checks all nine IDs against API history and every persisted predecessor on the composition, starting with null. It excludes the separate pre-seal portal decision from the composition chain and counts that decision in audit history. Both refuse accounting after return, reject duplicate current approval, and require fresh downstream approvals after management changes. The source checks release readiness directly. The target checks the queue and decision commands. Independent financial datasets, no same-data rendering or cross-engagement replay equivalence claim.
+
+Bun 1.4.5, PostgreSQL 18 and real worker on macOS arm64. Corrected a duplicate fixture variable caught on the first run. After build:server, bun scripts/run-bun-tests.ts --integration apps/api/tests/period-intake-ui.integration.ts passed in 69.02 s. T049, tracked snapshot verify:affected (384 tests, both Angular builds), lint, contracts:check, workflow verification and bun audit (992 packages) passed. No interactive browser run. Fixture and evidence only. Revert the fixture addition for rollback.

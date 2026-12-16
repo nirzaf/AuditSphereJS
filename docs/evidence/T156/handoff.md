@@ -407,3 +407,7 @@ Base c7886da plus the staged package acknowledgement changes. bun --bun run veri
 ### 2026-12-16 — Formal decision recovery
 
 [CP-29](../C10/handoff.md) verifies receipt recovery, conflicts and denial after grant changes against PostgreSQL. No production actions.
+
+### 2026-12-16 — Formal approval chain
+
+[CP-30](../C10/handoff.md) records the .NET domain suite and target nine-decision sequence. Release readiness comparison remains open.
