@@ -691,3 +691,7 @@ The [administration evidence](../evidence/C02/platform-2026-12-16.md) records si
 ## 2026-12-16 C02 local access review
 
 [Reviewed assignment](../evidence/C02/platform-2026-12-16.md) adds preview and assignment to the existing role dialog. The matrix records 458 HTTP candidates and 970 total rows. Full administration parity remains open.
+
+### Local progress verification
+
+Run `bun --bun run parity:report /path/to/read-only-dotnet-checkout` for the local commit and worktree status, exact HTTP identity comparison against that checkout, and per-area counts of mapped and unmapped operations. Without a checkout argument, it checks only the pinned inventory, not a fresh reference. It does not change either checkout or treat a route mapping as end-to-end verification or deployment.
