@@ -663,3 +663,8 @@ Statutory milestones (read, preview and save), the portfolio deadline calendar a
 
 - Served `GET /api/ui/administration/microsoft365/resources`, `POST …/resources/save`, `POST …/templates/save`, `POST …/templates/approve`, `POST …/resources/verify` and `POST …/resources/activate`. The firm-wide Administrator saves the exact SharePoint site, library and root, saves and approves immutable folder templates, checks the exact resources plus a refused unrelated site, and activates the verified site with an approved client template (`microsoft365/selected-resources.ts`, migration `202612160100`, D-P57). Setup progress now reports the approved template and the active workspace.
 - Checked by `m365-selected-resources.integration` (CI shard 6) against local Microsoft sign-in and Graph stand-ins. Live acceptance against a real tenant is not performed.
+
+### 2026-12-16 — C03 workspace provisioning on engagement activation
+
+- The worker now queues one `ProvisionEngagementWorkspace.v1` operation for each Partner-activated engagement while the firm has an active working site, creates the client folder and the engagement tree from the approved templates in the selected SharePoint library, tests the PBC intake folder with a disposable upload, read-back and delete, and records the client workspace as READY and the engagement repository binding with its test result (`microsoft365/workspace-provisioning.ts`, `microsoft365/selected-site-drive.ts`, migration `202612160101`, D-P58). Microsoft throttling waits five minutes and retries; refusals are kept on the operation and the client workspace.
+- Checked by `m365-workspace-provisioning.integration` (CI shard 6) against an in-memory Graph library. Live acceptance against a real tenant is not performed.

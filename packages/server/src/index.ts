@@ -154,6 +154,7 @@ export { InstallationSetupController } from './modules/microsoft365/installation
 export { TenantAdministrationUiController } from './modules/microsoft365/tenant-ui-controller.js';
 export { SelectedResourcesUiController } from './modules/microsoft365/selected-resources-controller.js';
 export { TenantConsentCallbackController } from './modules/microsoft365/tenant-consent-controller.js';
+export { provisionPendingWorkspaces, folderName, steClientName, steEngagementName, PROVISION_WORKSPACE } from './modules/microsoft365/workspace-provisioning.js';
 export { installationOptions, readSetupTicket, issueSetupTicket, setupXsrfToken, SETUP_COOKIE } from './platform/setup-identity.js';
 export { canonicalCommunication, communicationInput, communicationReceipt, communicationRegister, recordCommunication } from './modules/practice/communication-register.js';
 export { createLibraryEntry, draftLibraryVersion, indexOfIgnoreCase, libraryCatalogue, librarySnippet, openLibraryEntry, publishLibraryVersion, searchLibrary, upperInvariant } from './modules/practice/technical-library.js';

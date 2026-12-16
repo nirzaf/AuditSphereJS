@@ -2538,6 +2538,15 @@ model ClientWorkspace {
   revision             BigInt                   @default(1)
   lastVerifiedAt       DateTime?                @db.Timestamptz(6)
   createdAt            DateTime                 @db.Timestamptz(6)
+  /// Where the Microsoft 365 client folder was provisioned (docs/parity C03 and D-P58); all set once READY.
+  connectionRevisionId    String?               @db.Uuid
+  folderTemplateVersionId String?               @db.Uuid
+  tenantId                String?               @db.Uuid
+  siteId                  String?               @db.VarChar(500)
+  driveId                 String?               @db.VarChar(500)
+  rootFolderId            String?               @db.VarChar(500)
+  remoteItemId            String?               @db.VarChar(500)
+  lastErrorCode           String?               @db.VarChar(120)
   client               Client                   @relation(fields: [firmId, clientId], references: [firmId, id], onDelete: Restrict, map: "ClientWorkspace_client_fkey")
   acceptanceDecision   ClientAcceptanceDecision @relation(fields: [firmId, acceptanceDecisionId], references: [firmId, id], onDelete: Restrict, map: "ClientWorkspace_decision_fkey")
 
@@ -6090,4 +6099,30 @@ model M365FirmWorkspaceConfiguration {
   folderTemplateVersionId String   @db.Uuid
   defaultForFutureClients Boolean
   createdAt               DateTime @db.Timestamptz(6)
+}
+
+/// The exact tested engagement PBC intake folder and its last disposable upload, read-back and delete test (source
+/// RepositoryBinding with IntegrationCapability; docs/parity C03 and D-P58). The tested target never changes.
+model M365RepositoryBinding {
+  id                   String   @id @db.Uuid
+  firmId               String   @db.Uuid
+  clientId             String   @db.Uuid
+  engagementId         String   @db.Uuid
+  clientWorkspaceId    String   @db.Uuid
+  connectionRevisionId String   @db.Uuid
+  tenantId             String   @db.Uuid
+  siteId               String   @db.VarChar(500)
+  driveId              String   @db.VarChar(500)
+  rootFolderId         String   @db.VarChar(500)
+  engagementFolderId   String   @db.VarChar(500)
+  classification       String   @db.VarChar(16)
+  desiredAccess        String   @db.VarChar(16)
+  observedAccess       String   @db.VarChar(16)
+  capabilityProfile    String   @db.VarChar(32)
+  healthStatus         String   @db.VarChar(16)
+  testedAt             DateTime @db.Timestamptz(6)
+  testedPermissions    Json
+  createdAt            DateTime @db.Timestamptz(6)
+
+  @@unique([firmId, engagementId, classification, capabilityProfile], map: "M365RepositoryBinding_working_key")
 }

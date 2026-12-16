@@ -63,10 +63,13 @@ const clip = (value: string, max: number) => !value ? '-' : value.length <= max 
 /** Source TenantAdministration.AddEvent. */
 export async function addEvent(client: Client, actor: TenantActor, operation: string, now: Date, event: {
   oldState: string; newState: string; reason: string; result: string; targetTenantId?: string | null; targetObjectId?: string | null;
+  roleScopeChange?: string | null; providerCorrelationId?: string | null;
 }) {
   await client.m365AdministrationEvent.create({ data: {
     id: uuidv7(), firmId: actor.firmId, actorUserId: actor.userId, operation,
     targetTenantId: event.targetTenantId ?? null, targetObjectId: event.targetObjectId ?? null,
+    roleScopeChange: event.roleScopeChange ? clip(event.roleScopeChange, 600) : null,
+    providerCorrelationId: event.providerCorrelationId ? clip(event.providerCorrelationId, 200) : null,
     oldState: clip(event.oldState, 300), newState: clip(event.newState, 300),
     reason: clip(event.reason.trim() || '-', 1000), result: clip(event.result, 60), createdAt: now,
   } });

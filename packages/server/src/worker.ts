@@ -19,6 +19,8 @@ import { createScheduledDeadlineProcessor, enqueueDueDeadlines } from './platfor
 import { configuredGraphMailProvider, dispatchPendingNotifications } from './platform/notifications.js';
 import { feeInvoiceAutomationPolicy } from './platform/fee-invoice-automation-config.js';
 import { feeInvoiceDiscovery, runFeeInvoiceDrafts } from './modules/commercial/fee-invoice-drafting.js';
+import { provisionPendingWorkspaces } from './modules/microsoft365/workspace-provisioning.js';
+import { selectedSiteConfig } from './platform/selected-site-config.js';
 import { RuntimeModule, Readiness, OPERATIONAL_METRICS } from './platform/runtime.js';
 import { CLOCK } from './platform/clock.js';
 import { readConfiguration } from './platform/config.js';
@@ -229,6 +231,14 @@ export async function runWorker() {
   const renderTimer = setInterval(() => { void renderOnce(); }, 2000);
   void renderOnce();
 
+  // Microsoft 365 folders for activated engagements (docs/parity C03 and D-P58), only once the selected-site check is configured.
+  let workspaceInFlight: Promise<void> | undefined;
+  const provisionWorkspacesOnce = () => workspaceInFlight ??= provisionPendingWorkspaces().then(pass => {
+    if (pass.queued || pass.completed || pass.failed || pass.retried) console.log('Microsoft 365 workspaces', JSON.stringify(pass));
+  }).catch(() => { console.error('Microsoft 365 workspace provisioning pass failed; queued operations remain available for the next pass'); })
+    .finally(() => { workspaceInFlight = undefined; });
+  const workspaceTimer = selectedSiteConfig(process.env) ? setInterval(() => { void provisionWorkspacesOnce(); }, 15_000) : undefined;
+
   // Automatic fee invoice drafts (docs/parity D-P16), off by default: queue eligible milestones, then draft queued ones.
   const feePolicy = feeInvoiceAutomationPolicy();
   const feeDiscovery = feeInvoiceDiscovery();
@@ -277,7 +287,8 @@ export async function runWorker() {
     clearInterval(renderTimer);
     clearInterval(notificationTimer);
     if (feeDraftTimer) clearInterval(feeDraftTimer);
-    await Promise.allSettled([relayInFlight, renderInFlight, validationInFlight, sweepInFlight, notificationInFlight, deadlineScanInFlight, feeDraftInFlight].filter((job): job is Promise<void> => !!job));
+    if (workspaceTimer) clearInterval(workspaceTimer);
+    await Promise.allSettled([relayInFlight, renderInFlight, validationInFlight, sweepInFlight, notificationInFlight, deadlineScanInFlight, feeDraftInFlight, workspaceInFlight].filter((job): job is Promise<void> => !!job));
     // close() stops new claims and waits for the current import to reach its transaction boundary.
     await Promise.all([worker.close(), deadlineWorker.close()]);
     await Promise.all([queue.close(), deadlineQueue.close()]);
