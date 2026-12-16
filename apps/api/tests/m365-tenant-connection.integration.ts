@@ -36,6 +36,7 @@ test('Microsoft 365 administration prepares only the configured tenant and saves
   let disconnect: (() => Promise<void>) | undefined;
   try {
     const tenantId = randomUUID(), clientId = randomUUID(), clientSecret = randomBytes(24).toString('base64url');
+    const consentClientId = randomUUID(), consentSecret = randomBytes(24).toString('base64url');
     const signing = generateKeyPairSync('rsa', { modulusLength: 2048 });
     const jwk = { ...signing.publicKey.export({ format: 'jwk' }), kid: 'k1', alg: 'RS256', use: 'sig' };
     type Pending = { challenge: string; nonce: string; claims: Record<string, unknown> };
@@ -52,13 +53,16 @@ test('Microsoft 365 administration prepares only the configured tenant and saves
         for await (const chunk of request) body += chunk;
         const form = new URLSearchParams(body);
         const pending = codes.get(form.get('code') ?? '');
-        if (!pending || createHash('sha256').update(form.get('code_verifier') ?? '').digest('base64url') !== pending.challenge) {
+        const identityLeg = form.get('client_id') === consentClientId;
+        if (!pending || (identityLeg
+          ? form.get('client_secret') !== consentSecret || form.get('redirect_uri') !== 'http://127.0.0.1/auth/m365-consent/identity-callback'
+          : createHash('sha256').update(form.get('code_verifier') ?? '').digest('base64url') !== pending.challenge)) {
           response.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'invalid_grant' }));
           return;
         }
         codes.delete(form.get('code')!);
         const now = Math.floor(Date.now() / 1000);
-        const idToken = signJwt({ iss: `${origin}/${tenantId}/v2.0`, aud: clientId, tid: tenantId, nonce: pending.nonce, iat: now, exp: now + 600, ...pending.claims }, signing.privateKey);
+        const idToken = signJwt({ iss: `${origin}/${tenantId}/v2.0`, aud: identityLeg ? consentClientId : clientId, tid: tenantId, nonce: pending.nonce, iat: now, exp: now + 600, ...pending.claims }, signing.privateKey);
         response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ id_token: idToken }));
         return;
       }
@@ -74,7 +78,7 @@ test('Microsoft 365 administration prepares only the configured tenant and saves
     const env = {
       ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri,
       DEV_AUTH_ENABLED: 'false', DEV_AUTH_TOKEN: '', AUTH_PROVIDER: 'entra', NOTIFICATION_PROVIDER: 'disabled',
-      M365_TENANT_ID: tenantId, M365_CLIENT_ID: randomUUID(), M365_CLIENT_SECRET: randomBytes(24).toString('base64url'),
+      M365_TENANT_ID: tenantId, M365_CLIENT_ID: consentClientId, M365_CLIENT_SECRET: consentSecret,
       M365_TENANT_CONSENT_ENABLED: 'true',
       ENTRA_WEB_CLIENT_ID: clientId, ENTRA_WEB_CLIENT_SECRET: clientSecret, ENTRA_WEB_REDIRECT_URI: 'http://127.0.0.1/auth/signin-oidc',
       ENTRA_WEB_AUTHORITY_ROOT: origin,
@@ -84,7 +88,7 @@ test('Microsoft 365 administration prepares only the configured tenant and saves
     };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
-    const { db, StaffSessionController, StaffSignInController, StaffSessionGuard, InstallationSetupController, TenantAdministrationUiController, readConfiguration } = await import('@auditsphere/server');
+    const { db, StaffSessionController, StaffSignInController, StaffSessionGuard, InstallationSetupController, TenantAdministrationUiController, TenantConsentCallbackController, readConfiguration } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
 
     // Consent switched on without a separate Microsoft 365 application fails at start-up, not mid-consent.
@@ -93,7 +97,7 @@ test('Microsoft 365 administration prepares only the configured tenant and saves
 
     app = await NestFactory.create((() => {
       class TenantModule {}
-      Module({ controllers: [StaffSessionController, StaffSignInController, InstallationSetupController, TenantAdministrationUiController], providers: [StaffSessionGuard] })(TenantModule);
+      Module({ controllers: [StaffSessionController, StaffSignInController, InstallationSetupController, TenantAdministrationUiController, TenantConsentCallbackController], providers: [StaffSessionGuard] })(TenantModule);
       return TenantModule;
     })(), new FastifyAdapter(), { logger: false });
     app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'api/ui', 'api/setup/{*splat}', 'auth/{*splat}'] });
@@ -243,23 +247,101 @@ test('Microsoft 365 administration prepares only the configured tenant and saves
     revision = view.workspace.draftRevision;
     await refusal(await post('/setup/commands', { ...preview, requestId: randomUUID(), reviewed: true }), 400, 'm365.setup.review');
 
-    // 6. A protected draft cannot be prepared or edited in place.
+    // 6. Consent starts only from a reviewed request, at the configured tenant's admin-consent endpoint.
+    await refusal(await post('/connect', { draftId: draft.id, reviewed: false }), 400, 'gate.blocked');
+    await refusal(await post('/connect', { draftId: draft.id, reviewed: true }, other), 403, 'scope.denied');
+    await refusal(await post('/connect', { draftId: randomUUID(), reviewed: true }), 403, 'scope.denied');
+    const connect = async () => {
+      const response = await post('/connect', { draftId: draft.id, reviewed: true });
+      assert.equal(response.status, 200);
+      const redirect = new URL((await response.json() as { value: { redirect: string } }).value.redirect);
+      assert.equal(`${redirect.origin}${redirect.pathname}`, `${origin}/${tenantId}/v2.0/adminconsent`);
+      assert.deepEqual([redirect.searchParams.get('client_id'), redirect.searchParams.get('scope'), redirect.searchParams.get('redirect_uri')],
+        [consentClientId, 'https://graph.microsoft.com/.default', 'http://127.0.0.1/auth/m365-consent/callback']);
+      return redirect.searchParams.get('state')!;
+    };
+    const callback = (query: string, cookie: string | null = admin.cookie) =>
+      fetch(`${api}/auth/m365-consent/callback?${query}`, { redirect: 'manual', headers: cookie ? { cookie } : {} });
+    const identityCallback = (query: string) =>
+      fetch(`${api}/auth/m365-consent/identity-callback?${query}`, { redirect: 'manual', headers: { cookie: admin.cookie } });
+    const page = '/ui/app/administration/microsoft365/tenant-connection';
+
+    // A declined consent is recorded as denied, and the state cannot be used again.
+    const declined = await connect();
+    const declinedAttempt = await db.m365TenantConsentAttempt.findFirstOrThrow({ where: { stateHash: createHash('sha256').update(declined).digest('hex') } });
+    assert.equal((await callback(`state=${declined}&tenant=${tenantId}`, null)).status, 403);
+    assert.equal((await callback(`state=${declined}&state=${declined}&tenant=${tenantId}&admin_consent=True`)).headers.get('location'), `${page}?result=blocked`);
+    const refusedConsent = await callback(`state=${declined}&tenant=${tenantId}&error=access_denied`);
+    assert.equal(refusedConsent.headers.get('location'), `${page}?result=blocked`);
+    assert.equal(refusedConsent.headers.get('referrer-policy'), 'no-referrer');
+    assert.equal((await db.m365TenantConsentAttempt.findUniqueOrThrow({ where: { id: declinedAttempt.id } })).state, 'DENIED');
+    assert.equal((await callback(`state=${declined}&tenant=${tenantId}&admin_consent=True`)).headers.get('location'), `${page}?result=blocked`);
+
+    // A granted consent continues to a nonce-bound sign-in at the same tenant.
+    const granted = await connect();
+    const challengeResponse = await callback(`state=${granted}&tenant=${tenantId.toUpperCase()}&admin_consent=True`);
+    assert.equal(challengeResponse.status, 302);
+    const challenge = new URL(challengeResponse.headers.get('location')!);
+    assert.equal(`${challenge.origin}${challenge.pathname}`, `${origin}/${tenantId}/oauth2/v2.0/authorize`);
+    assert.deepEqual([challenge.searchParams.get('client_id'), challenge.searchParams.get('response_type'), challenge.searchParams.get('scope'), challenge.searchParams.get('redirect_uri')],
+      [consentClientId, 'code', 'openid profile', 'http://127.0.0.1/auth/m365-consent/identity-callback']);
+    const attempt = await db.m365TenantConsentAttempt.findFirstOrThrow({ where: { stateHash: createHash('sha256').update(granted).digest('hex') } });
+    assert.equal(attempt.state, 'IDENTITY_PENDING');
+    assert.notEqual(attempt.nonceHash, challenge.searchParams.get('nonce'));
+    view = await workspace();
+    assert.equal(view.workspace.connection.lastAttemptState, 'IDENTITY_PENDING');
+    assert.equal(view.workspace.consentingAdministrator, null);
+
+    // A sign-in that answers a different nonce is rejected, and that attempt is spent.
+    const wrongCode = randomBytes(16).toString('hex');
+    codes.set(wrongCode, { challenge: '', nonce: 'another-nonce', claims: { oid: adminOid } });
+    assert.equal((await identityCallback(`state=${challenge.searchParams.get('state')}&code=${wrongCode}`)).headers.get('location'), `${page}?result=identity-blocked`);
+    assert.equal((await db.m365TenantConsentAttempt.findUniqueOrThrow({ where: { id: attempt.id } })).state, 'DENIED');
+    assert.equal(await db.m365AdministrationEvent.count({ where: { firmId, operation: 'TENANT_CONSENT_IDENTITY_REJECTED' } }), 1);
+    assert.equal((await db.m365ConnectionRevision.findUniqueOrThrow({ where: { id: connectionId } })).consentState, 'REQUIRED');
+
+    // The matching administrator sign-in verifies consent, records tenant evidence and a capability check.
+    const second = await connect();
+    const secondChallenge = new URL((await callback(`state=${second}&tenant=${tenantId}&admin_consent=True`)).headers.get('location')!);
+    const goodCode = randomBytes(16).toString('hex');
+    codes.set(goodCode, { challenge: '', nonce: secondChallenge.searchParams.get('nonce')!, claims: { oid: adminOid } });
+    const verifiedResponse = await identityCallback(`state=${secondChallenge.searchParams.get('state')}&code=${goodCode}`);
+    assert.equal(verifiedResponse.headers.get('location'), `${page}?result=verified`);
+    assert.equal(verifiedResponse.headers.get('cache-control'), 'no-store');
+    const verifiedAttempt = await db.m365TenantConsentAttempt.findFirstOrThrow({ where: { state: 'CONSENT_VERIFIED' } });
+    assert.deepEqual([verifiedAttempt.consentingTenantId, verifiedAttempt.consentingObjectId], [tenantId, adminOid]);
+    assert.equal((await db.m365ConnectionRevision.findUniqueOrThrow({ where: { id: connectionId } })).consentState, 'VERIFIED');
+    const evidence = await db.m365IntegrationVerificationEvidence.findFirstOrThrow({ where: { firmId, resourceKind: 'TENANT', operation: 'CONSENT' } });
+    assert.deepEqual([evidence.result, evidence.resourceId, evidence.identityReference], ['PASS', tenantId, adminOid]);
+    assert.equal(await db.m365AdministrationEvent.count({ where: { firmId, operation: 'CAPABILITIES_VERIFIED' } }), 1);
+    assert.equal((await identityCallback(`state=${secondChallenge.searchParams.get('state')}&code=${goodCode}`)).headers.get('location'), `${page}?result=identity-blocked`);
+    view = await workspace();
+    assert.deepEqual(view.workspace.consentingAdministrator.objectId, adminOid);
+    assert.deepEqual([view.workspace.connection.consentState, view.workspace.connection.lastAttemptState], ['VERIFIED', 'CONSENT_VERIFIED']);
+    assert.deepEqual([view.workspace.setupProgress.consentEvidenceRecorded, view.workspace.setupProgress.consentVerified], [true, true]);
+    const checked = await post('/verify', {});
+    assert.equal(checked.status, 200);
+    const statuses = (await checked.json() as { value: Json[] }).value;
+    assert.deepEqual(statuses.map(row => row.state), ['VERIFIED', 'DISABLED', 'NOT_VERIFIED', 'DISABLED', 'DISABLED', 'DISABLED', 'DISABLED']);
+    await refusal(await post('/verify', {}, other), 403, 'scope.denied');
+    revision = (await workspace()).workspace.draftRevision;
+
+    // 7. A protected draft cannot be prepared or edited in place.
     await db.m365SetupDraft.update({ where: { id: draft.id }, data: { state: 'ACTIVE', updatedAt: new Date() } });
     await refusal(await post('/prepare', { draftId: draft.id, expectedRevision: revision, reviewed: true }), 400, 'protected-state.denied');
     await refusal(await post('/setup/preview', { ...edit, requestId: randomUUID(), expectedRevision: revision }), 400, 'protected-state.denied');
 
-    // 7. History and evidence are retained; consent attempts and verified consent only move forward.
+    // 8. History and evidence are retained; consent attempts and verified consent only move forward.
     await assert.rejects(db.m365AdministrationEvent.update({ where: { id: event.id }, data: { reason: 'changed' } }), /retained unchanged/);
     await assert.rejects(db.m365AdministrationEvent.delete({ where: { id: event.id } }), /retained unchanged/);
     await assert.rejects(db.m365SetupDraft.delete({ where: { id: draft.id } }), /drafts are retained/);
     await assert.rejects(db.m365SetupDraft.update({ where: { id: draft.id }, data: { revision: 1n } }), /retained unchanged/);
-    const attempt = await db.m365TenantConsentAttempt.create({ data: {
+    const manualAttempt = await db.m365TenantConsentAttempt.create({ data: {
       id: randomUUID(), firmId, setupDraftId: draft.id, initiatedByUserId: preparer.id, initiatingSessionGeneration: '0', initiatorObjectId: adminOid,
       expectedTenantId: tenantId, applicationClientId: env.M365_CLIENT_ID, stateHash: 'd'.repeat(64), createdAt: new Date(), expiresAt: new Date(Date.now() + 600_000),
     } });
-    await assert.rejects(db.m365TenantConsentAttempt.update({ where: { id: attempt.id }, data: { state: 'CONSENT_VERIFIED' } }), /move forward only|check constraint/);
-    await assert.rejects(db.m365TenantConsentAttempt.delete({ where: { id: attempt.id } }), /attempts are retained/);
-    await db.m365ConnectionRevision.update({ where: { id: connectionId }, data: { consentState: 'VERIFIED' } });
+    await assert.rejects(db.m365TenantConsentAttempt.update({ where: { id: manualAttempt.id }, data: { state: 'CONSENT_VERIFIED' } }), /move forward only|check constraint/);
+    await assert.rejects(db.m365TenantConsentAttempt.delete({ where: { id: manualAttempt.id } }), /attempts are retained/);
     await assert.rejects(db.m365ConnectionRevision.update({ where: { id: connectionId }, data: { consentState: 'REQUIRED' } }), /retained unchanged/);
     const verification = await db.m365TenantCapabilityVerification.create({ data: {
       id: randomUUID(), firmId, connectionRevisionId: connectionId, tenantId, capability: 'SELECTED_SITE', permission: 'Sites.Selected',

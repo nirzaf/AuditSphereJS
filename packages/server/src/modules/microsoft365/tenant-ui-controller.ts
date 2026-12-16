@@ -2,7 +2,9 @@ import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, Res, UseFilte
 import { ApiExcludeController } from '@nestjs/swagger';
 import { StaffSessionGuard, staffStillSignedIn as stillSignedIn } from '../../platform/staff-session-controller.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
+import { consentRedirect, tenantConsentConfig } from '../../platform/tenant-consent-config.js';
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
+import { beginConsent, verifyCapabilities } from './tenant-consent.js';
 import {
   TenantRefusal, currentAdministrator, lookupSetupReceipt, parseRevision, prepareTenant, previewSetup, saveSetup, tenantWorkspace,
   type SetupEdit,
@@ -52,8 +54,8 @@ function setupEdit(body: unknown): SetupEdit {
 
 /**
  * Microsoft 365 tenant administration (source UiEndpoints.Administration Microsoft 365 routes, docs/parity C03 and
- * D-P56): the workspace, preparing the configured tenant's connection, and the reviewed local setup labels. Consent and
- * its verification follow in C03 step 2b.
+ * D-P56): the workspace, preparing the configured tenant's connection, starting administrator consent, recording a
+ * capability check, and the reviewed local setup labels.
  */
 @ApiExcludeController()
 @UseFilters(UiErrorFilter)
@@ -79,6 +81,31 @@ export class TenantAdministrationUiController {
         throw new UiError(400, 'request.invalid', 'A reviewed setup revision is required.');
       return prepareTenant(actor, { draftId: b.draftId.toLowerCase(), expectedRevision: revision, reviewed: b.reviewed === true });
     });
+  }
+
+  /** Source POST /administration/microsoft365/connect: a reviewed request starts consent at Microsoft's fixed endpoint. */
+  @Post('connect')
+  @HttpCode(200)
+  async connect(@Req() request: UiRequest, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request), b = fields(body);
+    return command(async () => {
+      if (!(await currentAdministrator(actor))) throw new TenantRefusal('scope.denied', 'Access denied.');
+      const config = tenantConsentConfig();
+      if (b.reviewed !== true || !config)
+        throw new TenantRefusal('gate.blocked', 'Review the requested permissions and configure the deployment-owned consent callback first.');
+      const begun = await beginConsent(actor, typeof b.draftId === 'string' ? b.draftId : '', config);
+      return { redirect: consentRedirect(config, begun.state) };
+    });
+  }
+
+  /** Source POST /administration/microsoft365/verify. */
+  @Post('verify')
+  @HttpCode(200)
+  async verify(@Req() request: UiRequest, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    return command(() => verifyCapabilities(actor));
   }
 
   @Post('setup/preview')

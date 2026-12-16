@@ -236,7 +236,7 @@ HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/client-sites	
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/client-sites/{id}/request		No literal handler found	Unverified
 HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/client-sites/{id}/review		No literal handler found	Unverified
 HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/client-sites/{id}/staff-review		No literal handler found	Unverified
-HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/connect		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/connect	modules/microsoft365/tenant-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/mail-authorization-evidence/enroll		No literal handler found	Unverified
 HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/operations/{id}		No literal handler found	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/operations/{id}/resume		No literal handler found	Unverified
@@ -251,7 +251,7 @@ HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/setup/previe
 HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/setup/receipts/{requestId}	modules/microsoft365/tenant-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/templates/approve		No literal handler found	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/templates/save		No literal handler found	Unverified
-HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/verify		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/verify	modules/microsoft365/tenant-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/workspaces		No literal handler found	Unverified
 HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/workspaces/clients/{id}/review		No literal handler found	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/workspaces/clients/provision		No literal handler found	Unverified
@@ -857,8 +857,8 @@ HTTP	api/ui/work	GET	/api/ui/work/tasks		No literal handler found	Unverified
 HTTP	api/ui/workspace-availability	GET	/api/ui/workspace-availability	modules/practice/portfolio-ui-controller.ts	Review behavior	Unverified
 HTTP	auth/access-not-assigned	GET	/auth/access-not-assigned	platform/staff-session-controller.ts	Review behavior	Unverified
 HTTP	auth/landing	GET	/auth/landing		No literal handler found	Unverified
-HTTP	auth/m365-consent/callback	GET	/auth/m365-consent/callback		No literal handler found	Unverified
-HTTP	auth/m365-consent/identity-callback	GET	/auth/m365-consent/identity-callback		No literal handler found	Unverified
+HTTP	auth/m365-consent/callback	GET	/auth/m365-consent/callback	modules/microsoft365/tenant-consent-controller.ts	Review behavior	Unverified
+HTTP	auth/m365-consent/identity-callback	GET	/auth/m365-consent/identity-callback	modules/microsoft365/tenant-consent-controller.ts	Review behavior	Unverified
 HTTP	auth/sign-in	GET	/auth/sign-in	platform/staff-session-controller.ts	Review behavior	Unverified
 HTTP	auth/sign-out	POST	/auth/sign-out		No literal handler found	Unverified
 Angular	Initial administrator setup	GET	setup/microsoft365	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
