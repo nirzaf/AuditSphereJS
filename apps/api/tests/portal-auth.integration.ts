@@ -156,6 +156,36 @@ test('client portal invitation, first reset, session isolation and payment gate 
     const foreignMembership = await db.portalMembership.create({ data: {
       firmId: foreignFirm.id, clientId: foreignClient.id, portalUserId, engagementId: foreignEngagement.id,
     } });
+
+    const termsVersion = 'PORTAL-SECURITY-2026-1';
+    const receiptScope = { firmId, clientId, engagementId, portalUserId, membershipId: membership.id };
+    const receiptData = { ...receiptScope, termsVersion, identityPath: 'PROVISIONED_MEMBER' as const, observedSignInAt: new Date(Date.now() - 60_000) };
+    await assert.rejects(db.portalFirstSignInReceipt.create({ data: { ...receiptData, observedSignInAt: null } }), /observation_check/);
+    await assert.rejects(db.portalFirstSignInReceipt.create({ data: { ...receiptData, observedSignInAt: new Date(Date.now() + 60_000) } }), /observation_check/);
+    await assert.rejects(db.portalFirstSignInReceipt.create({ data: { ...receiptData, identityPath: 'EXTERNAL_IDENTITY' } }), /observation_check/);
+    for (const termsVersion of ['', ' ', '\t\n']) {
+      await assert.rejects(db.portalFirstSignInReceipt.create({ data: { ...receiptData, termsVersion } }), /terms_check/);
+    }
+    await assert.rejects(db.portalFirstSignInReceipt.create({ data: {
+      ...receiptData, membershipId: foreignMembership.id,
+    } }), /scope_fkey/);
+    const unrelated = await db.portalUser.create({ data: { email: 'unrelated-first-signin@example.test' } });
+    await assert.rejects(db.portalFirstSignInReceipt.create({ data: { ...receiptData, portalUserId: unrelated.id } }), /user_fkey/);
+
+    const competingWrites = await Promise.all([0, 1].map(() => db.portalFirstSignInReceipt.createMany({
+      data: [receiptData], skipDuplicates: true,
+    })));
+    assert.deepEqual(competingWrites.map(({ count }) => count).sort(), [0, 1]);
+    const receipt = await db.portalFirstSignInReceipt.findUniqueOrThrow({ where: { firmId_portalUserId: { firmId, portalUserId } } });
+    assert.deepEqual({
+      firmId: receipt.firmId, clientId: receipt.clientId, engagementId: receipt.engagementId,
+      portalUserId: receipt.portalUserId, membershipId: receipt.membershipId, termsVersion: receipt.termsVersion,
+      identityPath: receipt.identityPath, observedSignInAt: receipt.observedSignInAt,
+    }, receiptData);
+    await assert.rejects(db.portalFirstSignInReceipt.update({ where: { id: receipt.id }, data: { termsVersion: 'mutated' } }), /immutable/);
+    await assert.rejects(db.portalFirstSignInReceipt.delete({ where: { id: receipt.id } }), /immutable/);
+    await assert.rejects(db.$executeRaw`TRUNCATE TABLE "PortalFirstSignInReceipt"`, /immutable/);
+    assert.equal(await db.portalFirstSignInReceipt.count({ where: { firmId, portalUserId } }), 1);
     assert.equal((await branding()).status, 403, 'an ambiguous firm must not fall back to either profile');
     await db.portalMembership.update({ where: { id: foreignMembership.id }, data: { revokedAt: new Date() } });
     const removed = await profile(firmId, 2n, null, null);

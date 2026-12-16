@@ -511,6 +511,8 @@ model PortalMembership {
   portalUser       PortalUser              @relation(fields: [portalUserId], references: [id], onDelete: Restrict)
   engagement       Engagement              @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict)
   credentialTokens PortalCredentialToken[]
+  firstSignInScopeReceipts PortalFirstSignInReceipt[] @relation("FirstSignInMembershipScope")
+  firstSignInUserReceipts PortalFirstSignInReceipt[] @relation("FirstSignInMembershipUser")
 
   @@unique([portalUserId, engagementId])
   @@unique([portalUserId, id])
@@ -536,6 +538,30 @@ model PortalCredentialToken {
   membership         PortalMembership? @relation(fields: [portalUserId, portalMembershipId], references: [portalUserId, id], onDelete: Restrict)
 
   @@index([portalUserId, purpose, expiresAt])
+}
+
+enum PortalFirstSignInIdentityPath {
+  PROVISIONED_MEMBER
+  EXTERNAL_IDENTITY
+  UNOBSERVED
+}
+
+/// Retained acceptance of portal terms. Storage only; no API writer is enabled.
+model PortalFirstSignInReceipt {
+  id               String                        @id @default(uuid()) @db.Uuid
+  firmId           String                        @db.Uuid
+  clientId         String                        @db.Uuid
+  engagementId     String                        @db.Uuid
+  portalUserId     String                        @db.Uuid
+  membershipId     String                        @db.Uuid
+  identityPath     PortalFirstSignInIdentityPath
+  termsVersion     String
+  observedSignInAt DateTime?
+  completedAt      DateTime                      @default(now())
+  scopeMembership  PortalMembership              @relation("FirstSignInMembershipScope", fields: [firmId, clientId, engagementId, membershipId], references: [firmId, clientId, engagementId, id], onDelete: Restrict, onUpdate: Restrict, map: "PortalFirstSignInReceipt_scope_fkey")
+  userMembership   PortalMembership              @relation("FirstSignInMembershipUser", fields: [portalUserId, membershipId], references: [portalUserId, id], onDelete: Restrict, onUpdate: Restrict, map: "PortalFirstSignInReceipt_user_fkey")
+
+  @@unique([firmId, portalUserId])
 }
 
 /// Opaque client web sessions; staff bearer-token middleware never consults this table.
