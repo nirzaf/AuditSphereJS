@@ -5676,9 +5676,11 @@ model StatementComposition {
 }
 
 model PackageDecision {
+  textRenderId String? @db.Uuid
+  textRender PackageTextRender? @relation(fields: [textRenderId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   id String @id @db.Uuid
   packageId String @db.Uuid
-  compositionId String @db.Uuid
+  compositionId String? @db.Uuid
   actorId String? @db.Uuid
   portalMembershipId String? @db.Uuid
   portalUserId String? @db.Uuid
@@ -5694,7 +5696,7 @@ model PackageDecision {
   comment String @db.VarChar(4000)
   decidedAt DateTime @default(now()) @db.Timestamptz(6)
   package FinancialPackage @relation(fields: [packageId], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  composition StatementComposition @relation(fields: [compositionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  composition StatementComposition? @relation(fields: [compositionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   actor User? @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   previous PackageDecision? @relation("DecisionChain", fields: [previousId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   successors PackageDecision[] @relation("DecisionChain")
@@ -5705,6 +5707,7 @@ model PackageDecision {
 
 /// The package and its build are immutable. Each failed attempt remains available for audit.
 model PackageTextRender {
+  acknowledgements PackageDecision[]
   id String @id @db.Uuid
   packageId String @db.Uuid
   actorId String @db.Uuid

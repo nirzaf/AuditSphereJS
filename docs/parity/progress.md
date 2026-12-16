@@ -570,3 +570,7 @@ Engagement workflow tasks are served behind `WORKFLOW_EXPERIENCE_ENABLED`: the w
 ### 2026-12-16 — C10 staff package export
 
 [CP-21](../evidence/C10/handoff.md) adds durable single-period canonical text rendering and scoped download. 406 HTTP candidates in 970 inventory rows. Office versions and package-only portal acknowledgement remain open.
+
+### 2026-12-16 — C10 and C24 package acknowledgement
+
+[CP-22](../evidence/C10/handoff.md) records a client decision on validated figures and verifies that a later sealed report starts pending. Matrix evidence now covers both branches of the existing portal routes. Office exports and comparative reporting remain open.

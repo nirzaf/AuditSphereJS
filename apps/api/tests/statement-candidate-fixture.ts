@@ -167,6 +167,71 @@ export async function exerciseStatementCandidate(f: Fixture) {
     // The 100 build commands share the normal API mutation quota with the remaining decision journey.
     await new Promise(resolve => setTimeout(resolve, Math.max(0, 60_100 - (Date.now() - started))));
   }
+  const origin = new URL(base).origin;
+  const { issuePortalInvitation, redeemPortalInvitation, completePortalFirstLogin } = await import('@auditsphere/server');
+  const participant = async (email: string) => {
+    const user = await db.portalUser.create({ data: { email } });
+    const access = await db.portalMembership.create({ data: { portalUserId: user.id, firmId, clientId, engagementId, advanceClearedAt: new Date() } });
+    const invitation = await issuePortalInvitation(access.id);
+    const first = await redeemPortalInvitation(invitation.token);
+    const password = randomUUID() + 'Aa2';
+    const ready = await completePortalFirstLogin(first.sessionToken, first.csrfToken, password);
+    return { access, password, headers: { cookie: 'auditsphere_portal_session=' + ready.sessionToken +
+      '; auditsphere_portal_csrf=' + ready.csrfToken, 'x-csrf-token': ready.csrfToken, origin, 'content-type': 'application/json' } };
+  };
+  const figures = await participant('figures@example.test');
+  const figuresPath = base + '/portal/accounting/packages/' + result.packageId;
+  const figuresView = () => fetch(figuresPath, { headers: figures.headers }).then(ok);
+  const acknowledgement = { decision: 'APPROVED', reviewed: true, expectedHash: detail.calculationHash,
+    requestId: String(randomUUID()), expectedLatestDecisionId: null, presentationRevisionId: null,
+    presentationCompositionId: null, compositionManifestDigest: null, comment: '', evidenceReference: 'Figures only' };
+  const acknowledge = (data: object) => fetch(figuresPath + '/decision', { method: 'POST', headers: figures.headers,
+    body: JSON.stringify(data) });
+  const previousOrigin = process.env['WEB_ORIGIN'];
+  process.env['WEB_ORIGIN'] = origin;
+  try {
+    const before = await figuresView();
+    assert.equal(before.composition, null);
+    assert.equal(before.managementDecision, 'PENDING');
+    assert.equal('artifact' in before || 'renderedText' in before, false);
+    assert.equal((await acknowledge(acknowledgement)).status, 400);
+    const job = await post(root + '/render', {}).then(ok);
+    f.processPackages(1);
+    assert.equal((await acknowledge({ ...acknowledgement, presentationRevisionId: randomUUID() })).status, 409);
+    if (process.env['RUN_PORTAL_PACKAGE_BROWSER'] === '1') {
+      await new Promise<void>((resolve, reject) => {
+        const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
+          'scripts/parity/visual.config.ts', '--grep', 'Client acknowledges figures', '--output', 'dist/parity-client-figures'],
+        { env: { ...process.env, INTAKE_FIXTURE_ID: engagementId, INTAKE_FIXTURE_ORIGIN: origin,
+          FIGURES_PACKAGE: result.packageId, CLIENT_FIXTURE_PASSWORD: figures.password }, stdio: 'inherit' });
+        child.once('error', reject);
+        child.once('exit', code => code === 0 ? resolve() : reject(new Error('Package acknowledgement browser failed')));
+      });
+      const recorded = await db.packageDecision.findFirstOrThrow({ where: { packageId: result.packageId,
+        portalMembershipId: figures.access.id, textRenderId: job.value } });
+      acknowledgement.requestId = recorded.requestId;
+    }
+    const [one, two] = await Promise.all([acknowledge(acknowledgement).then(ok), acknowledge(acknowledgement).then(ok)]);
+    assert.deepEqual(one, two);
+    const row = await db.packageDecision.findUniqueOrThrow({ where: { id: one.value } });
+    assert.equal(row.textRenderId, job.value);
+    const next = { ...row, id: randomUUID(), requestId: randomUUID(), decision: 'CHANGES_REQUIRED', sequence: 2 };
+    await assert.rejects(db.packageDecision.create({ data: { ...next, previousId: null } }), /Invalid package decision chain/);
+    await assert.rejects(db.packageDecision.create({ data: { ...next, previousId: row.id, textRenderId: null } }),
+      /package_decision_target/);
+    assert.equal(row.compositionId, null);
+    assert.equal((await figuresView()).latestDecisionId, row.id);
+    assert.equal((await item()).nextAction, 'ACCOUNTING_REVIEW');
+    const receipt = await fetch(figuresPath + '/decision-receipts/' + acknowledgement.requestId, { headers: figures.headers }).then(ok);
+    assert.equal(receipt.decisionId, row.id);
+    assert.equal(receipt.presentationRevisionId, null);
+    assert.equal(receipt.presentationCompositionId, null);
+    assert.equal(receipt.compositionManifestDigest, null);
+    assert.equal((await acknowledge({ ...acknowledgement, requestId: randomUUID(), decision: 'REJECTED' })).status, 409);
+  } finally {
+    if (previousOrigin === undefined) delete process.env['WEB_ORIGIN'];
+    else process.env['WEB_ORIGIN'] = previousOrigin;
+  }
   const pins = root + '/presentation/pins';
   const draft = await post(pins, { layoutVersionId: layout.layoutVersionId }).then(ok);
   const saved = pins + '/' + draft.revisionId;
@@ -287,6 +352,13 @@ export async function exerciseStatementCandidate(f: Fixture) {
   assert.deepEqual(await promote().then(ok), listed);
   assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'STATEMENT_COMPOSITION_SEALED' } }), 1);
   await assert.rejects(db.statementComposition.delete({ where: { pinId } }));
+  if (!browser) {
+    const afterSeal = await figuresView();
+    assert.equal(afterSeal.managementDecision, 'PENDING');
+    assert.equal(afterSeal.latestDecisionId, null);
+    assert.equal(afterSeal.composition.compositionId, sealed.value.id);
+    assert.equal((await item()).nextAction, 'MANAGEMENT_APPROVAL');
+  }
   const formal = root + '/reviews';
   const management = { requestId: randomUUID(), expectedLatestDecisionId: null, stage: 'MANAGEMENT_APPROVAL',
     decision: 'APPROVED', evidenceMode: 'OFFLINE', evidenceReference: 'Signed management acknowledgement 2029',
@@ -309,7 +381,10 @@ export async function exerciseStatementCandidate(f: Fixture) {
     assert.equal((await send({ ...management, comment: 'different' })).status, 409);
   }
   assert.equal((await item()).nextAction, 'ACCOUNTING_REVIEW');
-  const history = (await get(root, reviewer)).reviews;
+  const allReviews = (await get(root, reviewer)).reviews;
+  assert.equal(allReviews[0].compositionId, null);
+  assert.equal(allReviews[0].presentationRevisionId, null);
+  const history = allReviews.slice(1);
   assert.equal(history.length, 1);
   assert.equal(history[0].compositionManifestDigest, expected);
   assert.equal(history[0].evidenceReference, management.evidenceReference);
@@ -352,25 +427,15 @@ export async function exerciseStatementCandidate(f: Fixture) {
   const last = await send(after(final, checked.value), f.partner).then(ok);
   assert.equal(await item(), undefined);
   const entries = (await get(root, f.partner)).reviews;
-  assert.equal(entries.length, 7);
+  assert.equal(entries.length, 8);
   assert.equal(entries.at(-1).id, last.value);
-  assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PACKAGE_DECISION_RECORDED' } }), 7);
+  assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PACKAGE_DECISION_RECORDED' } }), 8);
   await assert.rejects(db.packageDecision.delete({ where: { id: last.value } }));
   const originalOrigin = process.env['WEB_ORIGIN'];
-  const origin = new URL(base).origin;
   process.env['WEB_ORIGIN'] = origin;
   try {
-    const { issuePortalInvitation, redeemPortalInvitation, completePortalFirstLogin } = await import('@auditsphere/server');
-    const participant = async (email: string) => {
-      const user = await db.portalUser.create({ data: { email } });
-      const access = await db.portalMembership.create({ data: { portalUserId: user.id, firmId, clientId, engagementId, advanceClearedAt: new Date() } });
-      const invitation = await issuePortalInvitation(access.id);
-      const first = await redeemPortalInvitation(invitation.token);
-      const password = randomUUID() + 'Aa2';
-      const ready = await completePortalFirstLogin(first.sessionToken, first.csrfToken, password);
-      return { access, password, headers: { cookie: 'auditsphere_portal_session=' + ready.sessionToken +
-        '; auditsphere_portal_csrf=' + ready.csrfToken, 'x-csrf-token': ready.csrfToken, origin, 'content-type': 'application/json' } };
-    };
+    assert.equal((await acknowledge({ ...acknowledgement, requestId: randomUUID() })).status, 409);
+    assert.equal((await acknowledge(acknowledgement)).status, 200);
     const clientEmail = 'management@example.test';
     const manager = await participant(clientEmail);
     const colleague = await participant('another@example.test');

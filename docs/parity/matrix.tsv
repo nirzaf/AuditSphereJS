@@ -704,10 +704,10 @@ HTTP	api/ui/portal	GET	/api/ui/portal/accounting/journals/{id}		No literal handl
 HTTP	api/ui/portal	POST	/api/ui/portal/accounting/journals/{id}		No literal handler found	Unverified
 HTTP	api/ui/portal	POST	/api/ui/portal/accounting/journals/{id}/preview		No literal handler found	Unverified
 HTTP	api/ui/portal	GET	/api/ui/portal/accounting/journals/{id}/receipts/{requestId}		No literal handler found	Unverified
-HTTP	api/ui/portal	GET	/api/ui/portal/accounting/packages/{id}	modules/reporting/portal-package-controller.ts	Review behavior	Unverified
-HTTP	api/ui/portal	POST	/api/ui/portal/accounting/packages/{id}/compositions/{compositionId}/pdf	modules/reporting/portal-package-controller.ts	Review behavior	Unverified
-HTTP	api/ui/portal	POST	/api/ui/portal/accounting/packages/{id}/decision	modules/reporting/portal-package-controller.ts	Review behavior	Unverified
-HTTP	api/ui/portal	GET	/api/ui/portal/accounting/packages/{id}/decision-receipts/{requestId}	modules/reporting/portal-package-controller.ts	Review behavior	Unverified
+HTTP	api/ui/portal	GET	/api/ui/portal/accounting/packages/{id}	modules/reporting/portal-package-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
+HTTP	api/ui/portal	POST	/api/ui/portal/accounting/packages/{id}/compositions/{compositionId}/pdf	modules/reporting/portal-package-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
+HTTP	api/ui/portal	POST	/api/ui/portal/accounting/packages/{id}/decision	modules/reporting/portal-package-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
+HTTP	api/ui/portal	GET	/api/ui/portal/accounting/packages/{id}/decision-receipts/{requestId}	modules/reporting/portal-package-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
 HTTP	api/ui/portal	GET	/api/ui/portal/activity		No literal handler found	Unverified
 HTTP	api/ui/portal	GET	/api/ui/portal/branding		No literal handler found	Unverified
 HTTP	api/ui/portal	GET	/api/ui/portal/branding/{profileId}/logo		No literal handler found	Unverified
@@ -868,7 +868,7 @@ Angular	Users & Access	GET	app/administration/users	apps/ui/src/app/app.routes.t
 Angular	Oversight access	GET	app/administration/oversight-access	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Administration	GET	app/administration	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Journal management response	GET	portal/accounting/journals/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Management review	GET	portal/accounting/packages/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Management review	GET	portal/accounting/packages/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Partial - figures and sealed report decisions - docs/evidence/C10/handoff.md
 Angular	Document request	GET	portal/requests/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Client portal	GET	portal	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Group consolidation	GET	app/consolidation	apps/ui/src/app/app.routes.ts	Review rendered workflow	Group membership and scope options panels - docs/evidence/C15/handoff.md

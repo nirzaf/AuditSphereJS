@@ -71,3 +71,7 @@ No migration, package or versioned Swagger change. The test creates explicit mem
 ### 2026-12-16 — Client report decisions
 
 bun --bun run verify:task -- T020 passed. [C10](../C10/handoff.md) records migration 202612160088, portal authentication, decision recovery and rollback limits. The sealed PDF endpoint uses the expensive-read budget.
+
+### 2026-12-16 — Figures-only portal acknowledgement
+
+bun --bun run verify:task -- T020 passed. [CP-22](../C10/handoff.md) records scoped participant access, durable evidence and the separate report chain.

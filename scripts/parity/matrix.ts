@@ -45,7 +45,11 @@ const periodJournal = (path: string) => path.startsWith('/api/ui/datasets/{id}/a
   ['/api/ui/accounting/journals', '/api/ui/accounting/journals/{id}/workspace', '/api/ui/accounting/journals/{id}/history/{eventId}',
     '/api/ui/accounting/journals/{id}/preview', '/api/ui/accounting/journals/{id}/actions',
     '/api/ui/accounting/journals/{id}/receipts/{requestId}', '/api/ui/accounting/journals/{id}/source-reflection'].includes(path);
-const periodMapping = (path: string) => ['/api/ui/accounting/packages/{id}/render',
+const periodMapping = (path: string) => [
+  '/api/ui/portal/accounting/packages/{id}', '/api/ui/portal/accounting/packages/{id}/decision',
+  '/api/ui/portal/accounting/packages/{id}/decision-receipts/{requestId}',
+  '/api/ui/portal/accounting/packages/{id}/compositions/{compositionId}/pdf',
+  '/api/ui/accounting/packages/{id}/render',
   '/api/ui/accounting/packages/{id}/artifact', '/api/ui/accounting/packages/{id}/presentation/pins',
   '/api/ui/accounting/packages/{id}/presentation/pins/{revisionId}/candidate',
   '/api/ui/accounting/packages/{id}/presentation/pins/{revisionId}/artifacts',
@@ -163,6 +167,7 @@ for (const [path, title] of sourceRoutes) {
       : path === 'app/engagements/:id/general-ledger/upload' ? 'Review, seal, replay and preview screenshots - docs/evidence/C09/handoff.md'
       : path === 'app/engagements/:id/tb-intake' ? 'Upload and source review - docs/evidence/C09/handoff.md'
       : ['app/accounting/sources/:id/acceptance', 'app/accounting/gl-sources/:id/acceptance'].includes(path) ? 'Receipt only - docs/evidence/C09/handoff.md'
+      : path === 'portal/accounting/packages/:id' ? 'Partial - figures and sealed report decisions - docs/evidence/C10/handoff.md'
       : ['app/engagements/:id/financial-package', 'app/accounting/packages/:id'].includes(path) ? 'Draft build and validation results - docs/evidence/C10/handoff.md'
       : path === 'app/accounting/sources/:id/adjustment-plan' || path.startsWith('app/accounting/adjustment-plans') ? 'Selection, recovery and retained calculation - docs/evidence/C11/handoff.md'
       : path === 'app/accounting/sources/:id/journal-draft' ? 'Draft preview and receipt recovery - docs/evidence/C11/handoff.md'

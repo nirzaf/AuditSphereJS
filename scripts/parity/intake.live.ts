@@ -1950,3 +1950,35 @@ if (process.env['PACKAGE_TEXT_HASH']) test('Download canonical package text from
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 });
+
+if (process.env['FIGURES_PACKAGE']) test('Client acknowledges figures before a report is sealed', async ({ browser }) => {
+  const origin = process.env['INTAKE_FIXTURE_ORIGIN']!, id = process.env['FIGURES_PACKAGE']!;
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) throw new Error('Local portal fixture required');
+  const context = await browser.newContext({ reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
+  try {
+    const login = await context.request.post(origin + '/api/v1/portal/auth/login', { headers: { origin },
+      data: { email: 'figures@example.test', password: process.env['CLIENT_FIXTURE_PASSWORD'] }, maxRedirects: 0 });
+    expect(login.status()).toBe(201);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', e => errors.push(e.name));
+    page.on('response', r => {
+      if (r.url().startsWith(origin + '/api/') && r.status() >= 400) errors.push(String(r.status()));
+    });
+    await serveBuild(page, resolve('dist/ui/browser'), origin);
+    await page.goto(origin + '/ui/portal/accounting/packages/' + id);
+    await expect(page.getByText(/No sealed report has been issued/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Download the report PDF' })).toHaveCount(0);
+    await expect(page.getByRole('table')).toContainText('ASSETS');
+    const save = page.getByRole('button', { name: 'Record decision' });
+    await page.getByLabel('Evidence reference').fill('Figures only');
+    await expect(save).toBeDisabled();
+    await page.getByRole('checkbox', { name: /I reviewed this exact package/ }).check();
+    await save.click();
+    await expect(page.getByText('Management decision recorded for this exact package.')).toBeVisible();
+    await page.reload();
+    await expect(page.getByText(/No sealed report has been issued/)).toBeVisible();
+    await expect(save).toHaveCount(0);
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});

@@ -164,3 +164,7 @@ Progress is appended to `docs/parity/progress.md`.
 ### 2026-12-16 — C10 deterministic text
 
 [CP-21](../evidence/C10/handoff.md) connects the reference-tested text renderer to the worker, immutable storage and staff download. The artifact route covers the text version only. The inventory now records 406 HTTP candidates across 970 rows.
+
+### 2026-12-16 — C10 and C24 figures-only decisions
+
+[CP-22](../evidence/C10/handoff.md) verifies client acknowledgement against retained text before sealing and separate management approval of the later composition. The same four portal operations serve both branches.

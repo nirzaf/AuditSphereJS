@@ -375,3 +375,7 @@ On 03ad490 plus the staged renderer and tests, bun --bun run verify:affected pas
 From 55a6812 with staged changes, bun --bun run verify:affected passed both Angular builds and 356 backend tests. Lint, contracts:check, bun scripts/verify-ci-workflow.ts and bun audit passed on a tracked snapshot excluding the existing untracked .agents directory. No audit findings across 992 packages. bun --bun run verify:task -- T049 passed with local RustFS. See CP-21 for worker, browser, migration and rollback evidence. No deployment.
 
 Repeated the same checks after integrating 0231377 and renumbering the additive migration to 090. All passed, including 356 backend tests, T049, and the combined workflow-task and package integration runs recorded under CP-21.
+
+### 2026-12-16 — C10 CP-22
+
+Base c7886da plus the staged package acknowledgement changes. bun --bun run verify:affected passed both Angular builds and 356 backend tests in the tracked snapshot excluding existing untracked .agents. Lint, contracts:check, bun scripts/verify-ci-workflow.ts, T020, T029 and T049 passed. bun audit reported no findings for 992 packages. bun --bun run test:ui --include='apps/ui/src/app/features/portal/package*.spec.ts' passed seven tests. See CP-22 for the two Chromium journeys, migration and rollback limitations. No deployment.

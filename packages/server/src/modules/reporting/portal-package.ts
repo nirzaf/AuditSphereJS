@@ -1,3 +1,5 @@
+import { accountingGeneration } from '../fieldwork/public.js';
+import { packageValidationStatus } from './package-validation.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
@@ -19,7 +21,7 @@ const guid = z.uuid().toLowerCase().refine(v => v !== '00000000-0000-0000-0000-0
 const hash = z.string().regex(/^[0-9a-f]{64}$/);
 const input = z.strictObject({ decision: z.enum(['APPROVED', 'CHANGES_REQUIRED', 'REJECTED']),
   requestId: guid, expectedLatestDecisionId: guid.nullable(), expectedHash: hash, reviewed: z.boolean(),
-  presentationRevisionId: guid, presentationCompositionId: guid, compositionManifestDigest: hash,
+  presentationRevisionId: guid.nullable(), presentationCompositionId: guid.nullable(), compositionManifestDigest: hash.nullable(),
   evidenceReference: z.string().trim().min(1).max(2000).refine(v => !v.includes('\0')),
   comment: z.string().trim().max(4000).refine(v => !v.includes('\0')).nullish().transform(v => v ?? '') });
 
@@ -34,22 +36,19 @@ async function membership(tx: Tx, grants: PortalFinanceGrant[], packageId: strin
   return grant;
 }
 
-async function current(tx: Tx, grant: PortalFinanceGrant, packageId: string) {
-  const { firmId, clientId, engagementId } = grant;
-  const scope = { firmId, clientId, engagementId };
-  const facts = await cashFacts(tx, scope, packageId, null);
-  if (!facts.view.approved) throw unavailable();
+async function currentSeal(tx: Tx, packageId: string, facts: Awaited<ReturnType<typeof cashFacts>>) {
+  const { scope } = facts;
   // Never substitute a prior composition when the latest candidate has gone stale.
   const seal = await tx.statementComposition.findFirst({ where: { pin: { packageId, predecessorId: { not: null }, package: { build: scope } } },
     orderBy: [{ selectedAt: 'desc' }, { id: 'desc' }], include: { pin: { include: {
-      package: { select: { calculationHash: true, currency: true, statementTotals: true, build: { select: { request: true } } } },
+      package: { select: { calculationHash: true } },
       artifacts: { select: { format: true, renderId: true, render: { select: { digest: true, state: true } } } },
     } } } });
-  if (!seal) throw unavailable();
+  if (!seal) return null;
   const { pin } = seal;
   const c = await clientPresentation(tx, packageId, pin.layoutId, facts);
   if (!c.validated || !currentStatementPin(c, pin)) throw unavailable();
-  const { calculationHash: packageHash, currency, build } = pin.package;
+  const { calculationHash: packageHash } = pin.package;
   const formats = ['pdf', 'docx', 'xlsx'].map(Format => {
     const a = pin.artifacts.find(a => a.format === Format);
     if (!a?.render.digest || a.render.state !== 'COMPLETED') throw unavailable();
@@ -57,16 +56,32 @@ async function current(tx: Tx, grant: PortalFinanceGrant, packageId: string) {
   });
   if (statementHash({ Version: 'statement-composition.v1', PresentationRevisionId: pin.id,
     PackageCalculationHash: packageHash, Formats: formats }) !== seal.manifestDigest) throw unavailable();
-  const { framework, periodStart, periodEnd, templateVersion, supplementaryInformation: s } = readPackageRequest(build.request);
-  const where = { packageId, compositionId: seal.id };
-  const management = await tx.packageDecision.findFirst({ where: { ...where, stage: 'MANAGEMENT_APPROVAL' },
-    orderBy: { sequence: 'desc' }, select: { decision: true, decidedAt: true } });
-  const latest = await tx.packageDecision.findFirst({ where, orderBy: { sequence: 'desc' }, select: { id: true } });
-  const totals = z.array(z.object({ section: z.string(), amount: z.string() })).parse(pin.package.statementTotals);
   const composition = { presentationRevisionId: pin.id, compositionId: seal.id, compositionManifestDigest: seal.manifestDigest,
     pdfSha256Hex: formats[0]!.ArtifactSha256Hex, wordSha256Hex: formats[1]!.ArtifactSha256Hex,
     excelSha256Hex: formats[2]!.ArtifactSha256Hex, selectedAt: seal.selectedAt.toISOString() };
-  return { pdfId: formats[0]!.ArtifactId, view: { packageId, framework, periodStart, periodEnd, currency, templateVersion,
+  return { pdfId: formats[0]!.ArtifactId, composition };
+}
+
+async function current(tx: Tx, grant: PortalFinanceGrant, packageId: string) {
+  const { firmId, clientId, engagementId } = grant;
+  const scope = { firmId, clientId, engagementId };
+  const facts = await cashFacts(tx, scope, packageId, null);
+  if (!facts.view.approved) throw unavailable();
+  const pkg = await tx.financialPackage.findFirst({ where: { id: packageId, build: scope },
+    select: { calculationHash: true, currency: true, statementTotals: true, supplementaryHash: true, validations: true,
+      build: { select: { request: true, generation: true } } } });
+  if (!pkg || packageValidationStatus(pkg.supplementaryHash, pkg.validations) !== 'VALIDATED' ||
+      BigInt((await accountingGeneration(tx, scope)).inputGeneration) !== pkg.build.generation) throw unavailable();
+  const { calculationHash: packageHash, currency, build } = pkg;
+  const seal = await currentSeal(tx, packageId, facts);
+  const composition = seal?.composition ?? null;
+  const { framework, periodStart, periodEnd, templateVersion, supplementaryInformation: s } = readPackageRequest(build.request);
+  const where = { packageId, compositionId: composition?.compositionId ?? null };
+  const management = await tx.packageDecision.findFirst({ where: { ...where, stage: 'MANAGEMENT_APPROVAL' },
+    orderBy: { sequence: 'desc' }, select: { decision: true, decidedAt: true } });
+  const latest = await tx.packageDecision.findFirst({ where, orderBy: { sequence: 'desc' }, select: { id: true } });
+  const totals = z.array(z.object({ section: z.string(), amount: z.string() })).parse(pkg.statementTotals);
+  return { pdfId: seal?.pdfId, view: { packageId, framework, periodStart, periodEnd, currency, templateVersion,
     packageHash, hasCashFlow: !!s?.cashFlowLines.length, hasDisclosures: !!s?.disclosures.length,
     managementDecision: management?.decision ?? 'PENDING', managementDecidedAt: management?.decidedAt.toISOString() ?? null,
     statementTotals: totals.map(t => ({ statementSection: t.section, amount: t.amount })), composition,
@@ -80,7 +95,7 @@ export function clientPackage(token: string, packageId: string) {
 export function clientPdf(token: string, packageId: string, compositionId: string) {
   return portalFinanceSnapshot(token, async (tx, grants) => {
     const { pdfId, view } = await current(tx, await membership(tx, grants, packageId), packageId);
-    if (compositionId !== view.composition.compositionId) throw stale();
+    if (!pdfId || !view.composition || compositionId !== view.composition.compositionId) throw stale();
     const render = await tx.statementRender.findUnique({ where: { id: pdfId }, select: { bytes: true } });
     const digest = view.composition.pdfSha256Hex;
     if (!render?.bytes || createHash('sha256').update(render.bytes).digest('hex') !== digest) throw unavailable();
@@ -96,8 +111,8 @@ export function clientReceipt(token: string, packageId: string, requestId: strin
       stage: 'MANAGEMENT_APPROVAL', evidenceMode: 'SIGNED_IN' }, select: { id: true, decision: true, decidedAt: true,
       package: { select: { calculationHash: true } }, composition: { select: { id: true, pinId: true, manifestDigest: true } } } });
     return { requestId, found: !!row, decisionId: row?.id ?? null, decision: row?.decision ?? null,
-      packageHash: row?.package.calculationHash ?? null, presentationRevisionId: row?.composition.pinId ?? null,
-      presentationCompositionId: row?.composition.id ?? null, compositionManifestDigest: row?.composition.manifestDigest ?? null,
+      packageHash: row?.package.calculationHash ?? null, presentationRevisionId: row?.composition?.pinId ?? null,
+      presentationCompositionId: row?.composition?.id ?? null, compositionManifestDigest: row?.composition?.manifestDigest ?? null,
       decidedAt: row?.decidedAt.toISOString() ?? null };
   });
 }
@@ -133,17 +148,23 @@ export async function clientDecision(token: string, packageId: string, body: unk
       holds: { none: { releasedAt: null } } } })) throw unavailable();
     const { view } = await current(tx, grant, packageId);
     if (data.expectedHash !== view.packageHash || data.expectedLatestDecisionId !== view.latestDecisionId ||
-        data.presentationRevisionId !== view.composition.presentationRevisionId || compositionId !== view.composition.compositionId ||
-        data.compositionManifestDigest !== view.composition.compositionManifestDigest) throw stale();
+        data.presentationRevisionId !== (view.composition?.presentationRevisionId ?? null) || compositionId !== (view.composition?.compositionId ?? null) ||
+        data.compositionManifestDigest !== (view.composition?.compositionManifestDigest ?? null)) throw stale();
     if (view.managementDecision === decision) throw conflict();
+    // The retained staff text is evidence only. Never project internal references into the portal.
+    const text = compositionId ? null : await tx.packageTextRender.findFirst({ where: { packageId,
+      state: 'COMPLETED', version: 'financial-package-text.v1' }, select: { id: true, bytes: true, digest: true } });
+    if (!compositionId && (!text?.bytes?.length || createHash('sha256').update(text.bytes).digest('hex') !== text.digest))
+      throw unavailable();
     const tail = await tx.packageDecision.findFirst({ where: { packageId }, orderBy: { sequence: 'desc' }, select: { sequence: true } });
     const id = randomUUID();
-    await tx.packageDecision.create({ data: { id, packageId, compositionId, portalUserId: first.session.portalUserId, portalMembershipId: grant.id, requestId, requestHash,
+    await tx.packageDecision.create({ data: { id, packageId, compositionId, textRenderId: text?.id ?? null, portalUserId: first.session.portalUserId, portalMembershipId: grant.id, requestId, requestHash,
       previousId: view.latestDecisionId, sequence: (tail?.sequence ?? 0) + 1, stage: 'MANAGEMENT_APPROVAL',
       evidenceMode: 'SIGNED_IN', decision, evidenceReference, comment } });
     await tx.auditEvent.create({ data: { engagementId, actorKind: 'PORTAL', actorId: first.session.portalUserId,
       action: 'PACKAGE_DECISION_RECORDED', payload: { packageId, compositionId, decisionId: id, requestHash,
-        manifestDigest: view.composition.compositionManifestDigest, stage: 'MANAGEMENT_APPROVAL', decision, evidenceMode: 'SIGNED_IN' } } });
+        manifestDigest: view.composition?.compositionManifestDigest ?? null, textRenderId: text?.id ?? null,
+        textDigest: text?.digest ?? null, stage: 'MANAGEMENT_APPROVAL', decision, evidenceMode: 'SIGNED_IN' } } });
     await recheck();
     return { value: id };
   }, { timeout: 30000 });

@@ -51,7 +51,7 @@ export async function packageDecisions(actor: Actor, scope: Scope, packageId: st
       evidenceReference: true, decidedAt: true, compositionId: true, composition: { select: { pinId: true, manifestDigest: true } } } });
   return { canReview: reviewStages.length > 0, reviewStages, reviewDecisions: validated ? decisions : [],
     reviews: rows.reverse().map(({ composition, ...row }) => ({ ...row, packageHash, decidedAt: row.decidedAt.toISOString(),
-      presentationRevisionId: composition.pinId, compositionManifestDigest: composition.manifestDigest })) };
+      presentationRevisionId: composition?.pinId ?? null, compositionManifestDigest: composition?.manifestDigest ?? null })) };
 }
 
 export async function recordPackageDecision(actor: Actor, packageId: string, body: unknown) {

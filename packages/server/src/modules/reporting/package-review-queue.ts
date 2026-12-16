@@ -91,7 +91,10 @@ export async function reviewPage(actor: Actor, query: unknown) {
       WHERE "packageId" IN (${Prisma.join(pending.map(p => Prisma.sql`${p.packageId}::uuid`))}) AND stage = 'MANAGEMENT_APPROVAL'
       ORDER BY "packageId", sequence DESC)
     SELECT DISTINCT ON (d."packageId",d.stage) d."packageId",d.stage,d.decision,d.sequence
-    FROM management m JOIN "PackageDecision" d USING ("packageId","compositionId")
+    FROM management m JOIN "PackageDecision" d ON d."packageId" = m."packageId"
+      AND d."compositionId" IS NOT DISTINCT FROM m."compositionId"
+    WHERE m."compositionId" IS NOT NULL OR NOT EXISTS (SELECT FROM "StatementComposition" c
+      JOIN "StatementPin" p ON p.id = c."pinId" WHERE p."packageId" = m."packageId")
     ORDER BY d."packageId", d.stage, d.sequence DESC` : [];
   const eligible: Candidate[] = [];
   for (const row of pending) {
