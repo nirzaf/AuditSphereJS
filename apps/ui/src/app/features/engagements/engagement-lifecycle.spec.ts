@@ -213,6 +213,22 @@ describe('Engagement lifecycle rendered projection', () => {
     expect(new URLSearchParams(action?.search).get('opportunityId')).toBe(opportunityId);
   });
 
+  it('takes authorized managers from a just-activated engagement to its exact planning workspace', () => {
+    const { fixture, http, host } = open();
+    const plan = '/app/engagements/' + id + '/audit-plan';
+    http.expectOne(path).flush({ ...stageOne, summary: {
+      ...stageOne.summary, canonicalStage: 'PORTAL_ACTIVE_PLANNING', stageLabel: 'Portal Active & Planning', stageIndex: 5,
+      deepLink: plan, responsibleRole: 'AuditManager',
+      blockedReasons: ['Trial balance intake and acceptance required', 'Materiality calculation and formal Partner planning approval required'],
+    } });
+    fixture.detectChanges();
+    expect(host.querySelector('[aria-current="step"]')?.textContent).toContain(CANONICAL_STAGES[4].label);
+    expect(host.querySelector<HTMLAnchorElement>('article a')?.getAttribute('href')).toBe(plan);
+    expect(host.textContent).toContain('Trial balance intake and acceptance required');
+    expect(host.textContent).toContain('Materiality calculation and formal Partner planning approval required');
+    http.expectNone(request => request.method !== 'GET');
+  });
+
   it('states unsupported evidence after a server 409 without leaving a prior progress view', () => {
     const { fixture, http, host } = open();
     http.expectOne(path).flush(stageOne);
@@ -222,7 +238,7 @@ describe('Engagement lifecycle rendered projection', () => {
     http.expectOne(path).flush({ code: 'lifecycle.evidence-unsupported' }, { status: 409, statusText: 'Conflict' });
     fixture.detectChanges();
     expect(host.querySelector('[role="alert"]')?.textContent).toContain(
-      'This lifecycle view is available only for commercial onboarding records with an identified service and period.',
+      'This lifecycle view does not yet support the evidence recorded for this engagement.',
     );
     expect(host.querySelector('.stages-stepper, article, a')).toBeNull();
     expect(host.textContent).not.toContain('Synthetic scoped blocker');

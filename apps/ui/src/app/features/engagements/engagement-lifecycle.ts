@@ -88,7 +88,7 @@ export class EngagementLifecycle {
             err.status === 403
               ? 'Access denied to engagement lifecycle.'
               : err.status === 409 && err.error?.code === 'lifecycle.evidence-unsupported'
-                ? 'This lifecycle view is available only for commercial onboarding records with an identified service and period.'
+                ? 'This lifecycle view does not yet support the evidence recorded for this engagement.'
                 : 'Engagement lifecycle projection unavailable.',
           );
         },

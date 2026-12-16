@@ -554,7 +554,18 @@ test('finance records partial and full fee milestone payments with a voucher for
     await failure(await get(lookup + 'd'.repeat(64)), 409, 'idempotency.conflict');
     assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'ENGAGEMENT_DIRECTORY_CREATED' } }), 1);
     assert.equal(await db.engagementDirectoryCategory.count({ where: { engagementId } }), 5);
-    await failure(await get(lifecycle), 409, 'lifecycle.evidence-unsupported');
+    const initialPlanning = await ok(await get(lifecycle));
+    assert.deepEqual([initialPlanning.summary.stageIndex, initialPlanning.summary.canonicalStage,
+      initialPlanning.summary.isArchived, initialPlanning.summary.blockedReasons],
+      [5, 'PORTAL_ACTIVE_PLANNING', false, ['Some engagement readiness details are restricted to firm-wide management.']]);
+    const planningGrant = await db.roleGrant.create({ data: {
+      userId: fixtureUser, capability: 'ENGAGEMENT_READ', firmId, grantedBy: fixtureUser, reason: 'stage 5 lifecycle fixture',
+    } });
+    const planningDetails = await ok(await get(lifecycle));
+    assert.deepEqual([planningDetails.summary.blockedReasons, planningDetails.summary.deepLink],
+      [['Trial balance intake and acceptance required', 'Materiality calculation and formal Partner planning approval required'],
+        `/app/engagements/${engagementId}/audit-plan`]);
+    await db.roleGrant.update({ where: { id: planningGrant.id }, data: { revokedAt: new Date(), revokedBy: colleague } });
     const activeReport = await ok(await get(readiness));
     assert.deepEqual([activeReport.activation.status, activeReport.canActivate, activeReport.nextActions], ['ACTIVE', false, []]);
     const activated = await ok(await get(review));
@@ -682,6 +693,7 @@ test('finance records partial and full fee milestone payments with a voucher for
     const recallReport = await ok(await get(readiness));
     assert.deepEqual([recallReport.activation.status, recallReport.advancePayment.status, recallReport.advancePayment.outstanding,
       recallReport.blockers[0].code], ['ACTIVE', 'PARTIALLY_ALLOCATED', '0.010000', 'ADVANCE_NOT_ALLOCATED']);
+    await failure(await get(lifecycle), 409, 'lifecycle.evidence-unsupported');
     const recalled = await ok(await get(review));
     assert.ok(recalled.blockers.some((b: { code: string }) => b.code === 'advance.unpaid'));
     assert.equal(recalled.activation.id, activationFirst.value.id);
@@ -691,6 +703,7 @@ test('finance records partial and full fee milestone payments with a voucher for
     const staleReport = await ok(await get(readiness));
     assert.deepEqual([staleReport.clientApproval.status, staleReport.partnerRisk.status, staleReport.engagementLetter.status,
       staleReport.activation.status], ['CURRENT', 'STALE', 'STALE', 'ACTIVE']);
+    await failure(await get(lifecycle), 409, 'lifecycle.evidence-unsupported');
     const stale = await ok(await get(review));
     assert.ok(stale.blockers.some((b: { code: string }) => b.code === 'acceptance.stale'));
     assert.equal(stale.activation.id, activationFirst.value.id);
@@ -702,6 +715,15 @@ test('finance records partial and full fee milestone payments with a voucher for
     await db.roleGrant.updateMany({ where: { firmId, userId: fixtureUser, capability: 'COMMERCIAL_MANAGE', engagementId: null },
       data: { revokedAt: new Date(), revokedBy: colleague } });
     await failure(await get(readiness), 403, 'scope.denied');
+    // A mutable stage on an unrelated draft does not establish an activation receipt.
+    const unsupportedId = (await db.engagement.create({ data: {
+      firmId, clientId, name: 'Unverified legacy planning fixture', serviceRoute: 'FinancialStatementAudit', serviceProfileId: 'standard',
+      periodStart: new Date('2028-01-01T00:00:00Z'), periodEnd: new Date('2028-12-31T00:00:00Z'), state: 'PORTAL_ACTIVE_PLANNING',
+    } })).id;
+    await db.membership.create({ data: { userId: fixtureUser, firmId, clientId, engagementId: unsupportedId, role: 'APPROVER' } });
+    await db.roleGrant.create({ data: { userId: fixtureUser, capability: 'ENGAGEMENT_READ', firmId, clientId,
+      engagementId: unsupportedId, grantedBy: colleague, reason: 'unsupported stage fixture' } });
+    await failure(await get(`engagements/${unsupportedId}/lifecycle`), 409, 'lifecycle.evidence-unsupported');
 
     await db.user.update({ where: { id: fixtureUser }, data: { role: 'BILLING' } });
     // A billing source that names the unbilled balance milestone without its invoice link needs reconciliation before finance can read the settlement.

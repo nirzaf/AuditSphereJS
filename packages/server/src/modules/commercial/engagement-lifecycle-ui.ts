@@ -4,7 +4,7 @@ import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { uiServiceRoute } from '../../platform/ui-scope.js';
-import { paidAdvance } from './activation-evidence.js';
+import { commercialOnboardingCleared, paidAdvance } from './activation-evidence.js';
 import { isCurrentUnconditionalAcceptance } from './client-acceptance-ui.js';
 import { hasCurrentLetterAcceptance } from './engagement-letter-terms-ui.js';
 import { latestEngagementRiskDecision } from './engagement-risk-evidence.js';
@@ -16,7 +16,7 @@ type Tx = Prisma.TransactionClient;
 type Actor = StaffSessionActor;
 type Scope = { firmId: string; clientId: string; engagementId: string };
 const denied = () => new UiError(403, 'scope.denied', 'Engagement unavailable.');
-const unsupported = () => new UiError(409, 'lifecycle.evidence-unsupported', 'This engagement does not have a supported commercial lifecycle projection.');
+const unsupported = () => new UiError(409, 'lifecycle.evidence-unsupported', 'This engagement does not have a supported lifecycle projection.');
 const commercialStates = new Set(['LEAD_INGESTION', 'PROPOSAL_GENERATION', 'DUAL_KEY_PENDING', 'ADVANCE_BILLING']);
 const restricted = 'Some engagement readiness details are restricted to firm-wide management.';
 
@@ -48,10 +48,15 @@ async function snapshot(tx: Tx, actor: Actor, engagementId: string) {
   const { clientId, client, serviceRoute, periodStart, periodEnd } = engagement;
   const scope = { firmId, clientId, engagementId };
   if (!await canRead(tx, actor, scope, at)) throw denied();
-  // This initial slice cannot infer later stages from a retained activation, or classify older
-  // records whose exact service/period is missing. Refuse rather than show a misleading step.
-  if (!serviceRoute || !periodStart || !periodEnd || periodStart > periodEnd || !commercialStates.has(engagement.state) ||
-      await tx.engagementActivation.findFirst({ where: scope, select: { id: true } })) return { scope, details: false, report: null };
+  // Older records without an exact service and period remain unclassifiable.
+  const unsupportedReport = { scope, details: false, report: null };
+  if (!serviceRoute || !periodStart || !periodEnd || periodStart > periodEnd) return unsupportedReport;
+  const activation = await tx.engagementActivation.findFirst({ where: scope, select: {
+    id: true, actorId: true, engagementGeneration: true, resultGeneration: true, reviewBasis: true, activatedAt: true,
+    clientGeneration: true, acceptanceDecisionId: true,
+  } });
+  if (engagement.state !== 'PORTAL_ACTIVE_PLANNING' && (!commercialStates.has(engagement.state) || activation))
+    return unsupportedReport;
 
   const details = await canViewDetails(tx, actor, at);
   const project = (value: ReturnType<typeof summary>) => ({
@@ -60,6 +65,42 @@ async function snapshot(tx: Tx, actor: Actor, engagementId: string) {
       serviceRoute: uiServiceRoute(engagement), summary: value, evaluatedAtUtc: at.toISOString(),
     },
   });
+
+  if (engagement.state === 'PORTAL_ACTIVE_PLANNING') {
+    // Only a just-opened planning workflow is supported here. A mutable stage label
+    // cannot establish activation, or exclude authoritative later evidence.
+    if (!activation || activation.clientGeneration !== client.inputGeneration || activation.resultGeneration !== engagement.version ||
+        activation.resultGeneration !== activation.engagementGeneration + 1) return unsupportedReport;
+    const transition = await tx.engagementTransition.findFirst({
+      where: { engagementId, actorId: activation.actorId, command: 'ACTIVATE_PORTAL',
+        toState: 'PORTAL_ACTIVE_PLANNING', fromState: { in: [...commercialStates] },
+        createdAt: activation.activatedAt, version: activation.engagementGeneration,
+        AND: [{ evidence: { path: ['activationId'], equals: activation.id } },
+          { evidence: { path: ['reviewBasis'], equals: activation.reviewBasis } },
+          { evidence: { path: ['acceptanceDecisionId'], equals: activation.acceptanceDecisionId } }] }, select: { id: true },
+    });
+    // The portal-access helper exempts historical clients without an intent. This
+    // projection requires the positive, exact activated intent as well as clearance.
+    if (!transition || !await tx.clientPortalIntent.findFirst({
+      where: { firmId, clientId, activatedEngagementId: engagementId }, select: { activatedEngagementId: true },
+    }) || !await commercialOnboardingCleared(tx, scope)) return unsupportedReport;
+    const laterEvidence = await Promise.all([
+      tx.tbImport.findFirst({ where: scope, select: { id: true } }),
+      tx.periodDataset.findFirst({ where: scope, select: { id: true } }),
+      tx.planningReceipt.findFirst({ where: scope, select: { requestId: true } }),
+      tx.periodSourceDecision.findFirst({ where: scope, select: { id: true } }),
+      tx.materialityAssessment.findFirst({ where: scope, select: { id: true } }),
+      tx.retainedAuditProcedure.findFirst({ where: scope, select: { id: true } }),
+    ]);
+    if (laterEvidence.some(Boolean)) return unsupportedReport;
+    const holds = details
+      ? (await tx.engagementHold.findMany({ where: { ...scope, releasedAt: null }, select: { reason: true },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 98 })).map(hold => `Open hold: ${hold.reason}`.slice(0, 2000))
+      : [];
+    return project(summary('PORTAL_ACTIVE_PLANNING', 'Portal Active & Planning', 5, [...holds,
+      'Trial balance intake and acceptance required', 'Materiality calculation and formal Partner planning approval required'],
+      'AuditManager', `/app/engagements/${engagementId}/audit-plan`));
+  }
 
   const proposal = await resolveProposal(tx, engagement);
   const risk = await latestEngagementRiskDecision(tx, firmId, engagement);

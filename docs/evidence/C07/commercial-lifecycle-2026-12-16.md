@@ -24,9 +24,9 @@ authority with a firm-wide read grant. The view never grants action authority.
 
 The JS role model is not a one-to-one copy of source roles. It withholds
 sensitive details from limited readers and never exposes the underlying
-commercial records in this response. The initial projection rejects unsupported
-legacy, activated and post-commercial scopes with a distinct unavailable state.
-Stages 5–11, the original guided blocker details, and visual differential
+commercial records in this response. The initial release projected pre-activation records; the subsequent extension
+covers only the provable start of stage 5, described below.
+Further planning, stages 6–11, the original guided blocker details, and visual differential
 verification are still open. This is a partial read route, not an activation
 mutation. No migration is required for this projection.
 
@@ -37,7 +37,7 @@ mutation. No migration is required for this projection.
   passed against disposable databases with only database process startup
   adapted. They cover scope denial, redaction after losing detail access,
   the exact opportunity basis, ambiguity, an unrelated offer, a missing
-  receipt, a one-cent shortfall, fully paid but inactive, and the explicit
+  receipt, a one-cent shortfall, fully paid but inactive, and (in the initial version) the explicit
   unsupported response after activation. Stages 2 and 3 use synthetic
   persisted opportunity/offer projections, not an external dispatch.
 * All 9 Angular lifecycle tests passed, including path/query navigation,
@@ -45,3 +45,24 @@ mutation. No migration is required for this projection.
   Angular TestBed uses mocked HTTP, not a live browser.
 * Lint, type checks, both Angular builds and the 409-test Bun suite passed.
   None of these checks demonstrate a deployment or parity beyond this scope.
+
+
+### Start of planning (stage 5 only)
+
+A planning label is insufficient. The workflow must retain a matching immutable
+activation, transition, actor, decision, review basis, time, exact activated
+intent, current client generation, current commercial clearance and unchanged
+engagement version. No trial-balance imports, period datasets or source decisions,
+planning receipts, materiality assessments or retained procedures may yet exist.
+Only then does the view report that trial-balance acceptance and formal Partner
+planning approval remain outstanding. A read never activates a portal or
+authorizes an action.
+
+The authenticated fee/payments suite passed on disposable PostgreSQL 18.6,
+including the exact planning link for a manager, redaction with restricted
+access, refusal after recall or input drift, and refusal of an unrelated draft
+with a planning label but no activation. All 10 focused Angular lifecycle tests
+passed, along with lint and the affected build and unit suite. The next evidence
+milestone is current accepted trial-balance and independent Partner-approved
+materiality; neither may be inferred from a mutable status. This adds no route
+or deployment.
