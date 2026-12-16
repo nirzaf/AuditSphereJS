@@ -1,5 +1,6 @@
 <section class="panel" aria-labelledby="subsequent-events-heading" data-subsequent-events>
   <h2 id="subsequent-events-heading">Subsequent events</h2>
+  @if (manualOnly() || nativeManual()) { <p>Manual assessments only. Evidence references are recorded as text, not verified workpapers.</p> }
   <p>Each event is assessed separately. Saving a pending assessment is not independent review. These observations do not waive unrelated completion gates.</p>
   <button matButton="outlined" type="button" (click)="loadList()" [disabled]="busy()">Refresh event list</button>
   @if (records().length) {
@@ -55,7 +56,7 @@
         <label>Financial effect (optional; blank means not recorded)<input name="seEffect" inputmode="decimal" [(ngModel)]="form.financialEffect" (ngModelChange)="inputsChanged()" /></label>
         <label>Currency<input name="seCurrency" maxlength="3" [(ngModel)]="form.currency" (ngModelChange)="inputsChanged()" /></label>
         <label>Rationale<textarea name="seRationale" maxlength="4000" [(ngModel)]="form.rationale" (ngModelChange)="inputsChanged()"></textarea></label>
-        <label>Procedure identifier (optional)<input name="seProcedure" [(ngModel)]="form.procedureId" (ngModelChange)="inputsChanged()" /></label>
+        @if (!manualOnly() && !nativeManual()) { <label>Procedure identifier (optional)<input name="seProcedure" [(ngModel)]="form.procedureId" (ngModelChange)="inputsChanged()" /></label> }
         <label>Evidence references (optional; one per line)<textarea name="seEvidence" [(ngModel)]="form.evidenceReferences" (ngModelChange)="inputsChanged()"></textarea></label>
       </fieldset>
       <button matButton="outlined" type="button" (click)="preparePreview('PREPARE')" [disabled]="!canPreview('PREPARE')">Preview event preparation</button>

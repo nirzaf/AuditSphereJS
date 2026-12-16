@@ -49,6 +49,7 @@ export { FieldworkController } from './modules/fieldwork/controller.js';
 export { GovernanceController } from './modules/governance/controller.js';
 export { applyLifecycleCommand, lifecycleHistory, lifecycleGates, transitions, permittedCommands, canApply } from './modules/governance/lifecycle.js';
 export { deriveBenchmark, validateMateriality, evaluatePracticalRounding, calculateMateriality, materialityInputHash, riskBand, minimumRiskOwnerRank, riskRoute, materialityBenchmarks, materialityPolicyVersion, riskBandRuleVersion, roundingPolicyMessage, practicalRoundingLimitPercent } from './modules/governance/materiality.js';
+export { SubsequentEventsUiController } from './modules/fieldwork/subsequent-events-ui-controller.js';
 export { PlanningUiController } from './modules/governance/planning-ui-controller.js';
 export { MaterialityController } from './modules/governance/materiality-controller.js';
 export { roundMaterialityAssessment, calculateMaterialityAssessment, approveMaterialityAssessment, latestMaterialityAssessment, listMaterialityAssessments } from './modules/governance/materiality-service.js';

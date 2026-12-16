@@ -75,6 +75,7 @@ export class EngagementDetail {
     { path: 'audit-plan', label: 'Audit plan' },
     { path: 'audit-fieldwork', label: 'Fieldwork' },
     { path: 'completion', label: 'Completion' },
+    { path: 'completion/subsequent-events', label: 'Subsequent events' },
     { path: 'statements', label: 'Statements' },
     { path: 'tb-intake', label: 'Trial balance intake' },
     { path: 'general-ledger', label: 'General ledger' },

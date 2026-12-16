@@ -100,6 +100,7 @@ try {
     for (const table of ['RetainedWorkpaper', 'RetainedWorkpaperContent', 'WorkpaperCommand', 'ProcedureRiskLink', 'CurrencyConfiguration', 'CurrencyObservation', 'CurrencyApproval', 'AccountingProfileRevision', 'FxSchedule', 'FxDecision', 'ExternalPack', 'ExternalPackDecision', 'ComponentPin', 'PinApproval', 'IntercompanyMatch', 'MatchApproval', 'GroupProfile', 'GroupAcceptance', 'PerimeterApproval', 'GroupJournal', 'GroupReview', 'MatchReservation', 'ConsolidationRun', 'RunApproval', 'GroupDeliverable', 'GroupDeliveryAction', 'AdvancedSchedule', 'AdvancedExecution', 'ScheduleReview', 'ExecutionReview', 'ConsolidationOwnership', 'ConsolidationScope', 'ConsolidationGroup', 'ConsolidationGrant', 'ConsolidationRevocation', 'ConsolidationMember', 'PlanningReceipt', 'AccountingEvidenceAction', 'RetainedAccountingLink', 'AcceptanceQuestionEvidence', 'EngagementActivation', 'EngagementDirectory', 'EngagementDirectoryCategory', 'ClientOffboardingRecord',
       'StatementPin', 'StatementContentReview', 'StatementArtifact', 'StatementComposition', 'PackageDecision', 'StatementRender', 'ClientLedgerProof', 'ClientLedgerProofReview', 'ClientLedgerBatch', 'ClientLedgerJournal', 'ClientLedgerLine', 'ClientLedgerDecision',
       'ClientDimensionRevision', 'ClientDimensionEdit',
+      'NativeSubsequentEvent', 'NativeSubsequentEventRevision', 'NativeSubsequentEventReceipt',
       'NativePracticeTimeTask', 'NativePracticeTimeEntry', 'NativePracticeTimeEvent',
       'WorkTask', 'WorkflowTaskBinding', 'WorkflowTaskActivity', 'WorkflowTaskPlanReceipt', 'WorkflowTaskPlanReceiptItem',
       'WorkflowTaskDependencyRevision', 'WorkflowTaskPlanDependencyPin', 'WorkflowTaskPlanEvidenceRule', 'WorkflowTaskEvidenceAmendment',
@@ -112,6 +113,12 @@ try {
         has_table_privilege('auditsphere_report',$1,'INSERT,UPDATE,DELETE,TRUNCATE') AS report_write,
         has_table_privilege('auditsphere_worker',$1,'INSERT,UPDATE,DELETE,TRUNCATE') AS worker_write`, ['"' + table + '"']);
       assert.deepEqual(result.rows[0], { readable: true, insertable: true, mutable: false, report_write: false, worker_write: false }, table);
+    }
+    for (const table of ['NativeSubsequentEvent', 'NativeSubsequentEventRevision', 'NativeSubsequentEventReceipt']) {
+      const restricted = await client.query(`SELECT has_table_privilege('auditsphere_worker',$1,'SELECT')
+        OR has_table_privilege('auditsphere_report',$1,'SELECT')
+        OR has_any_column_privilege('auditsphere_api',$1,'UPDATE') AS exposed`, ['"' + table + '"']);
+      assert.equal(restricted.rows[0].exposed, false, table);
     }
     const tasks = await client.query(`SELECT
       has_column_privilege('auditsphere_api','"WorkflowTaskBinding"','revision','UPDATE') AS advance,

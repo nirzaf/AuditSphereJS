@@ -19,7 +19,7 @@ const fields = { procedureId: null, periodEndDate: '2026-12-31', eventDate: '202
   currency: 'QAR', rationale: 'Conditions arose after period end', financialEffect: '250000.123456', evidenceReferences: ['news-article'] };
 const record: RecordView = { ...fields, id: event, clientId: client, engagementId: engagement,
   revision: '9007199254740993', recordedByUserId: preparer, reviewedByUserId: null, recordedAt: '2027-01-21T00:00:00Z', reviewedAt: null, reviewedRevision: null };
-const blank: State = { engagementId: engagement, clientId: client, selectedRecordId: null, expectedRevision: '0', reviewBasis: 'a'.repeat(64),
+const blank: State = { nativeManualEvents: false, engagementId: engagement, clientId: client, selectedRecordId: null, expectedRevision: '0', reviewBasis: 'a'.repeat(64),
   record: null, canPrepare: true, canReview: false, blockers: [] };
 const reviewState: State = { ...blank, selectedRecordId: event, record, expectedRevision: record.revision, canPrepare: false, canReview: true };
 
@@ -57,6 +57,19 @@ describe('native exact subsequent-event commands', () => {
     await vi.waitFor(() => { req = s.http.match(url)[0] ?? req; expect(req).toBeDefined(); }); return req!;
   }
   afterEach(() => { TestBed.inject(HttpTestingController).verify(); TestBed.resetTestingModule(); vi.restoreAllMocks(); sessionStorage.clear(); });
+
+  it('suppresses procedures and keeps explicit manual evidence references as text', async () => {
+    const s = setup(); s.fixture.componentRef.setInput('manualOnly', true);
+    await load(s, { ...blank, nativeManualEvents: true });
+    fill(s);
+    const root = s.fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('[name="seProcedure"]')).toBeNull();
+    expect(root.textContent).toContain('Evidence references are recorded as text, not verified workpapers.');
+    s.page.form.procedureId = event;
+    expect(s.page.canPreview('PREPARE')).toBe(false);
+    s.page.form.procedureId = '';
+    await preview(s, { ...blank, nativeManualEvents: true });
+  });
 
   it('requires explicit unanswered choices, allows nullable effect/free evidence, and does not infer professional classification', async () => {
     const s = setup(); await load(s); expect(s.page.form.classification).toBe(''); expect(s.page.form.adjustmentRequired).toBe(''); expect(s.page.form.disclosureRequired).toBe('');

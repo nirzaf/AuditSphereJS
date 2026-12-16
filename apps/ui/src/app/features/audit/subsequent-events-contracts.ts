@@ -13,9 +13,10 @@ export const subsequentEventRecord = obj({ id: guid, clientId: guid, engagementI
   adjustmentRequired: bool, disclosureRequired: bool, disclosureReference: nil(str(200)), rationale: nil(str(4000)), currency: str(3),
   financialEffect: nil(str(21)), evidenceReferences: arr(text, 5000), revision: text, recordedByUserId: guid,
   reviewedByUserId: nil(guid), recordedAt: time, reviewedAt: nil(time), reviewedRevision: nil(text) });
-export const subsequentEventState = obj({ engagementId: guid, clientId: guid, selectedRecordId: nil(guid), expectedRevision: text,
+const nativeManualEvents = (v: unknown, p: string) => v === undefined ? false : bool(v, p);
+export const subsequentEventState = obj({ nativeManualEvents, engagementId: guid, clientId: guid, selectedRecordId: nil(guid), expectedRevision: text,
   reviewBasis: text, record: nil(subsequentEventRecord), canPrepare: bool, canReview: bool, blockers: arr(text, 100) });
-export const subsequentEventList = obj({ records: arr(subsequentEventRecord, 100), hasMore: bool });
+export const subsequentEventList = obj({ nativeManualEvents, records: arr(subsequentEventRecord, 100), hasMore: bool });
 export const subsequentEventPreview = obj({ requestId: guid, action: oneOf('PREPARE', 'REVIEW'), requestHash: text,
   reviewBasis: text, expectedRevision: text, canProceed: bool, blockers: arr(text, 100), currentRecord: nil(subsequentEventRecord), summary: text });
 export const subsequentEventReceipt = obj({ id: guid, engagementId: guid, subsequentEventReviewId: guid, actorId: guid,

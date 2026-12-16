@@ -496,13 +496,13 @@ HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/opinion		No lit
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/release-candidate		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/reports		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/srm		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion/subsequent-events		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/subsequent-events/{eventId}/review		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/subsequent-events/{eventId}/review/preview		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/subsequent-events/prepare		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/subsequent-events/prepare/preview		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion/subsequent-events/receipts/{requestId}		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion/subsequent-events/state		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion/subsequent-events	modules/fieldwork/subsequent-events-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual subsequent events - docs/evidence/C17/native-subsequent-events-2026-12-16.md
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/subsequent-events/{eventId}/review	modules/fieldwork/subsequent-events-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual subsequent events - docs/evidence/C17/native-subsequent-events-2026-12-16.md
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/subsequent-events/{eventId}/review/preview	modules/fieldwork/subsequent-events-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual subsequent events - docs/evidence/C17/native-subsequent-events-2026-12-16.md
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/subsequent-events/prepare	modules/fieldwork/subsequent-events-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual subsequent events - docs/evidence/C17/native-subsequent-events-2026-12-16.md
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/subsequent-events/prepare/preview	modules/fieldwork/subsequent-events-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual subsequent events - docs/evidence/C17/native-subsequent-events-2026-12-16.md
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion/subsequent-events/receipts/{requestId}	modules/fieldwork/subsequent-events-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual subsequent events - docs/evidence/C17/native-subsequent-events-2026-12-16.md
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion/subsequent-events/state	modules/fieldwork/subsequent-events-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual subsequent events - docs/evidence/C17/native-subsequent-events-2026-12-16.md
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/variance-investigations/{varianceId}/review		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/variance-investigations/{varianceId}/review/preview		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/variance-investigations/prepare		No literal handler found	Unverified

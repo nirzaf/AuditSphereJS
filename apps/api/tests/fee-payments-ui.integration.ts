@@ -50,7 +50,7 @@ function syntheticPdf(label: string) {
   return Buffer.from(parts.join(''), 'ascii');
 }
 
-test('finance records partial and full fee milestone payments with a voucher for each payment and one settlement receipt', { timeout: process.env['RUN_ACTIVATION_BROWSER'] === '1' || process.env['RUN_PBC_DRAFT_BROWSER'] === '1' || process.env['RUN_DEFERRED_PBC_BROWSER'] === '1' || process.env['RUN_COMMUNICATIONS_BROWSER'] === '1' ? 540_000 : process.platform === 'win32' ? 360_000 : 240_000 }, async () => {
+test('finance records partial and full fee milestone payments with a voucher for each payment and one settlement receipt', { timeout: process.env['RUN_ACTIVATION_BROWSER'] === '1' || process.env['RUN_PBC_DRAFT_BROWSER'] === '1' || process.env['RUN_DEFERRED_PBC_BROWSER'] === '1' || process.env['RUN_COMMUNICATIONS_BROWSER'] === '1' || process.env['RUN_SUBSEQUENT_EVENTS_BROWSER'] === '1' ? 540_000 : process.platform === 'win32' ? 360_000 : 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_fee_payments').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
@@ -721,7 +721,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       class PbcDraftTestModule {}
       Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.WorkflowTemplatesUiController,
         server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
-        WorkspaceUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
+        WorkspaceUiController, server.SubsequentEventsUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
       const previousFlag = process.env.WORKFLOW_EXPERIENCE_ENABLED;
       process.env.WORKFLOW_EXPERIENCE_ENABLED = 'true';
       let application: NestFastifyApplication | undefined;
@@ -919,6 +919,202 @@ test('finance records partial and full fee milestone payments with a voucher for
           }
           await db.roleGrant.update({ where: { id: timelineGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
           await failure(await communications(), 403, 'scope.denied');
+        }
+        // Exercise the manual event owner independently from the native PBC workflow and its limits.
+        await withPbcDraftListener(async eventOrigin => {
+          const eventBase = eventOrigin + '/api/ui/engagements/' + engagementId + '/completion/subsequent-events';
+          const eventCall = (suffix: string, auth: Record<string, string> = pbcAuth, body?: object) => fetch(eventBase + suffix, {
+            method: body === undefined ? 'GET' : 'POST',
+            headers: { ...auth, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+            ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+          });
+          const eventState = (auth = pbcAuth, id?: string) =>
+            eventCall('/state' + (id ? '?selectedRecordId=' + id : ''), auth).then(ok);
+          const absent = await eventState();
+          assert.equal(absent.nativeManualEvents, true);
+          assert.equal(absent.selectedRecordId, null);
+          assert.equal(absent.record, null);
+          assert.equal(absent.expectedRevision, '0');
+          assert.equal(absent.canPrepare, true);
+          assert.equal(absent.canReview, false);
+          assert.match(absent.reviewBasis, /^[a-f0-9]{64}$/);
+          const before = await ok(await eventCall(''));
+          assert.equal(before.nativeManualEvents, true);
+          assert.equal(before.hasMore, false);
+          assert.deepEqual(before.records, []);
+          assert.equal((await eventCall('/state', {})).status, 401);
+          await failure(await eventCall('/state?selectedRecordId=' + randomUUID()), 403, 'scope.denied');
+          const baseFields = { procedureId: null, periodEndDate: '2026-12-31', eventDate: '2027-01-15',
+            description: 'Synthetic independent manual event', classification: 'NON_ADJUSTING',
+            adjustmentRequired: false, disclosureRequired: false, disclosureReference: null,
+            rationale: 'Conditions arose after the reporting period.', currency: 'QAR', financialEffect: '1.000001',
+            evidenceReferences: ['Synthetic event workpaper reference'] };
+          const bodyFor = (state: { expectedRevision: string; reviewBasis: string; selectedRecordId: string | null },
+            fields: object | null) => ({ requestId: randomUUID(), expectedRevision: state.expectedRevision,
+            reviewBasis: state.reviewBasis, selectedRecordId: state.selectedRecordId, fields });
+          const initial = bodyFor(absent, baseFields);
+          await failure(await eventCall('/prepare/preview', { cookie: pbcAuth.cookie }, initial), 403, 'csrf.invalid');
+          await failure(await eventCall('/prepare/preview', pbcAuth, { ...initial, fields: {
+            ...baseFields, financialEffect: 1.000001,
+          } }), 400, 'request.invalid');
+          await failure(await eventCall('/prepare/preview', pbcAuth, { ...initial, reviewBasis: '0'.repeat(64) }), 409, 'generation.stale');
+          const preparePreview = async (input: object) => (await ok(await eventCall('/prepare/preview', pbcAuth, input))).value;
+          const confirm = (input: object, preview: { requestHash: string }) =>
+            ({ ...input, expectedRequestHash: preview.requestHash, reviewed: true });
+          const initialPreview = await preparePreview(initial);
+          assert.equal(initialPreview.action, 'PREPARE');
+          assert.equal(initialPreview.canProceed, true);
+          assert.equal(initialPreview.currentRecord, null);
+          assert.match(initialPreview.requestHash, /^[a-f0-9]{64}$/);
+          await failure(await eventCall('/prepare', pbcAuth, { ...confirm(initial, initialPreview), reviewed: false }), 400, 'request.invalid');
+          const initialCommand = confirm(initial, initialPreview);
+          const [first, retry] = await Promise.all([
+            eventCall('/prepare', pbcAuth, initialCommand).then(ok),
+            eventCall('/prepare', pbcAuth, initialCommand).then(ok),
+          ]);
+          const event = first.value.result, eventReview = '/' + event.id + '/review';
+          assert.deepEqual(first, retry);
+          assert.equal(event.revision, '1');
+          assert.equal(event.recordedByUserId, pbcPreparerId);
+          assert.equal(event.financialEffect, '1.000001');
+          assert.equal(event.reviewedByUserId, null);
+          assert.deepEqual(event.evidenceReferences, baseFields.evidenceReferences);
+          assert.equal(first.value.subsequentEventReviewId, event.id);
+          await failure(await eventCall('/prepare', pbcAuth, { ...initialCommand, fields: {
+            ...baseFields, rationale: 'Different retained intent.',
+          } }), 409, 'idempotency.conflict');
+          const receiptUrl = (cmd: { requestId: string }, preview: { requestHash: string }) =>
+            '/receipts/' + cmd.requestId + '?requestHash=' + preview.requestHash;
+          assert.deepEqual(await ok(await eventCall(receiptUrl(initial, initialPreview))), { found: true, receipt: first.value });
+          assert.deepEqual(await ok(await eventCall(receiptUrl(initial, initialPreview), pbcReviewerAuth)), { found: false, receipt: null });
+          const preparerState = await eventState(pbcAuth, event.id);
+          assert.equal(preparerState.canReview, false);
+          const selfReview = bodyFor(preparerState, null);
+          const selfPreview = (await ok(await eventCall(eventReview + '/preview', pbcAuth, selfReview))).value;
+          assert.equal(selfPreview.canProceed, false);
+          assert.ok(selfPreview.blockers.length > 0);
+          assert.match(selfPreview.requestHash, /^[a-f0-9]{64}$/);
+          await failure(await eventCall(eventReview, pbcAuth, confirm(selfReview, selfPreview)), 409, 'gate.blocked');
+          const independentState = await eventState(pbcReviewerAuth, event.id);
+          assert.equal(independentState.canReview, true);
+          assert.equal(independentState.expectedRevision, '1');
+          const reviewed = bodyFor(independentState, null);
+          // A mismatched request and path are invalid before lookup; a well-formed unknown target is scoped out.
+          const unknownEvent = randomUUID();
+          await failure(await eventCall('/' + unknownEvent + '/review/preview', pbcReviewerAuth, reviewed), 400, 'request.invalid');
+          await failure(await eventCall('/' + unknownEvent + '/review/preview', pbcReviewerAuth,
+            { ...reviewed, selectedRecordId: unknownEvent }), 403, 'scope.denied');
+          const reviewPreview = (await ok(await eventCall(eventReview + '/preview', pbcReviewerAuth, reviewed))).value;
+          assert.equal(reviewPreview.canProceed, true);
+          const reviewReceipt = (await ok(await eventCall(eventReview, pbcReviewerAuth, confirm(reviewed, reviewPreview)))).value;
+          assert.equal(reviewReceipt.result.revision, '2');
+          assert.equal(reviewReceipt.result.reviewedRevision, '1');
+          assert.equal(reviewReceipt.result.reviewedByUserId, pbcReviewerId);
+          assert.equal(reviewReceipt.result.recordedByUserId, pbcPreparerId);
+          assert.ok(reviewReceipt.result.reviewedAt);
+          const latest = await eventState(pbcAuth, event.id);
+          const amendedFields = { ...baseFields, rationale: 'Pending further corroboration.',
+            classification: 'PENDING_ASSESSMENT', financialEffect: null, evidenceReferences: [] };
+          const amendment = bodyFor(latest, amendedFields);
+          await failure(await eventCall('/prepare/preview', pbcAuth, { ...amendment,
+            expectedRevision: preparerState.expectedRevision, reviewBasis: preparerState.reviewBasis }), 409, 'generation.stale');
+          const amendmentPreview = await preparePreview(amendment);
+          assert.equal(amendmentPreview.canProceed, true);
+          const amendmentReceipt = (await ok(await eventCall('/prepare', pbcAuth, confirm(amendment, amendmentPreview)))).value;
+          assert.equal(amendmentReceipt.result.id, event.id);
+          assert.equal(amendmentReceipt.result.revision, '3');
+          assert.equal(amendmentReceipt.result.classification, 'PENDING_ASSESSMENT');
+          assert.equal(amendmentReceipt.result.reviewedByUserId, null);
+          assert.equal(amendmentReceipt.result.reviewedAt, null);
+          assert.deepEqual(await ok(await eventCall(receiptUrl(reviewed, reviewPreview), pbcReviewerAuth)), { found: true, receipt: reviewReceipt });
+          const pendingState = await eventState(pbcReviewerAuth, event.id);
+          assert.equal(pendingState.canReview, false);
+          const pending = bodyFor(pendingState, null);
+          const pendingPreview = (await ok(await eventCall(eventReview + '/preview', pbcReviewerAuth, pending))).value;
+          assert.equal(pendingPreview.canProceed, false);
+          assert.match(pendingPreview.requestHash, /^[a-f0-9]{64}$/);
+          await failure(await eventCall(eventReview, pbcReviewerAuth, confirm(pending, pendingPreview)), 409, 'gate.blocked');
+          assert.deepEqual(await ok(await eventCall(receiptUrl(pending, pendingPreview), pbcReviewerAuth)), { found: false, receipt: null });
+          const listed = await ok(await eventCall(''));
+          assert.equal(listed.nativeManualEvents, true);
+          assert.equal(listed.hasMore, false);
+          assert.deepEqual(listed.records, [amendmentReceipt.result]);
+
+          // Go through the table owner, rather than relying on API grants or HTTP checks to reject mutation.
+          for (const [table, identity] of [
+            ['NativeSubsequentEvent', 'id'],
+            ['NativeSubsequentEventRevision', 'eventId'],
+            ['NativeSubsequentEventReceipt', 'eventId'],
+          ] as const) {
+            await assert.rejects(db.$executeRawUnsafe(
+              `UPDATE "${table}" SET "${identity}"="${identity}" WHERE "${identity}"=$1::uuid`, event.id
+            ), /append-only/);
+            await assert.rejects(db.$executeRawUnsafe(
+              `DELETE FROM "${table}" WHERE "${identity}"=$1::uuid`, event.id
+            ), /append-only/);
+            await assert.rejects(db.$executeRawUnsafe(`TRUNCATE TABLE "${table}" CASCADE`), /append-only/);
+          }
+
+          const orphanId = randomUUID();
+          await assert.rejects(db.$transaction(async tx => {
+            await tx.nativeSubsequentEvent.create({ data: {
+              ...pbcScope, id: orphanId, eventDate: new Date('2027-02-01'), description: 'Synthetic orphan event',
+              recordedByUserId: pbcPreparerId,
+            } });
+            // No SET CONSTRAINTS here: the transaction must fail at COMMIT, not merely in application code.
+          }), /first retained preparation receipt/);
+          assert.equal(await db.nativeSubsequentEvent.count({ where: { id: orphanId } }), 0);
+
+          const injectedFields = { ...amendedFields, rationale: 'Synthetic direct authoring probe.' };
+          const tryDirectRevision = (expectedRevision: bigint, actorId: string, epoch: bigint, requestId = randomUUID()) =>
+            db.$transaction(async tx => {
+              const recordedAt = new Date();
+              const resultRevision = expectedRevision + 1n;
+              await tx.nativeSubsequentEventRevision.create({ data: {
+                ...pbcScope, eventId: event.id, revision: resultRevision, action: 'PREPARE',
+                periodEndDate: new Date(injectedFields.periodEndDate), classification: injectedFields.classification,
+                adjustmentRequired: injectedFields.adjustmentRequired, disclosureRequired: injectedFields.disclosureRequired,
+                disclosureReference: injectedFields.disclosureReference, rationale: injectedFields.rationale,
+                currency: injectedFields.currency, financialEffect: null, evidenceReferences: [], recordedAt,
+              } });
+              const requestHash = 'a'.repeat(64), reviewBasis = 'b'.repeat(64);
+              await tx.nativeSubsequentEventReceipt.create({ data: {
+                ...pbcScope, id: randomUUID(), eventId: event.id, resultRevision, actorId, actorEpoch: epoch,
+                requestId, requestHash, reviewBasis, action: 'PREPARE', expectedRevision,
+                inputJson: JSON.stringify({ selectedRecordId: event.id, fields: injectedFields }),
+                previewJson: JSON.stringify({ requestId, action: 'PREPARE', requestHash, reviewBasis, canProceed: true,
+                  expectedRevision: String(expectedRevision), currentRecord: { id: event.id, revision: String(expectedRevision) } }),
+              } });
+            });
+          await assert.rejects(tryDirectRevision(4n, pbcPreparerId, 0n), /exact retained predecessor/);
+          await assert.rejects(tryDirectRevision(3n, pbcReviewerId, 0n), /original author/);
+          await assert.rejects(tryDirectRevision(3n, checker, 0n), /exact current staff seat/);
+          await assert.rejects(tryDirectRevision(3n, pbcPreparerId, 1n), /stale staff session/);
+          await assert.rejects(tryDirectRevision(3n, pbcPreparerId, 0n, initial.requestId), /unique constraint/i);
+          const retainedEvent = await db.nativeSubsequentEvent.findUniqueOrThrow({
+            where: { id: event.id }, include: { revisions: { orderBy: { revision: 'asc' }, include: { receipt: true } } },
+          });
+          assert.deepEqual(retainedEvent.revisions.map(r => [r.revision, r.action, r.reviewedByUserId, r.receipt?.requestId]), [
+            [1n, 'PREPARE', null, initial.requestId], [2n, 'REVIEW', pbcReviewerId, reviewed.requestId],
+            [3n, 'PREPARE', null, amendment.requestId],
+          ]);
+          assert.deepEqual(await ok(await eventCall(receiptUrl(initial, initialPreview))), { found: true, receipt: first.value });
+          assert.deepEqual((await ok(await eventCall(''))).records, [amendmentReceipt.result]);
+        });
+        if (process.env.RUN_SUBSEQUENT_EVENTS_BROWSER === '1') {
+          await withPbcDraftListener(async eventOrigin => {
+            await new Promise<void>((done, reject) => {
+              const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
+                'scripts/parity/visual.config.ts'], { stdio: 'inherit', env: { ...process.env,
+                  SUBSEQUENT_EVENTS_ORIGIN: eventOrigin, SUBSEQUENT_EVENTS_ENGAGEMENT_ID: engagementId,
+                  SUBSEQUENT_EVENTS_PERIOD_END: '2026-12-31',
+                  SUBSEQUENT_EVENTS_PREPARER_COOKIE: pbcAuth.cookie.split(';')[0],
+                  SUBSEQUENT_EVENTS_REVIEWER_COOKIE: pbcReviewerAuth.cookie.split(';')[0],
+                } });
+              child.once('error', reject);
+              child.once('exit', code => code === 0 ? done() : reject(new Error('Subsequent events browser failed.')));
+            });
+          });
         }
         const templateBase = '/api/ui/practice/workflow-templates';
         const planBase = '/api/ui/engagements/' + engagementId + '/task-plan';

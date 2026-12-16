@@ -6567,3 +6567,68 @@ model NativePracticeTimeChangeReceipt {
   @@index([firmId, clientId, engagementId, sourceEntryId, createdAt(sort: Desc), id(sort: Desc)], map: "NativePracticeTimeChangeReceipt_source_history_idx")
   @@index([firmId, clientId, engagementId, resultEntryId, createdAt(sort: Desc), id(sort: Desc)], map: "NativePracticeTimeChangeReceipt_result_history_idx")
 }
+
+/// Exact identity for an internal, manual subsequent-event assessment. Authored facts and independent reviews are appended separately.
+model NativeSubsequentEvent {
+  id               String   @id @db.Uuid
+  firmId           String   @db.Uuid
+  clientId         String   @db.Uuid
+  engagementId     String   @db.Uuid
+  eventDate        DateTime @db.Date
+  description      String
+  recordedByUserId String   @db.Uuid
+  createdAt        DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  revisions        NativeSubsequentEventRevision[]
+
+  @@unique([firmId, clientId, engagementId, id], map: "NativeSubsequentEvent_scope_key")
+  @@index([firmId, clientId, engagementId, eventDate, id], map: "NativeSubsequentEvent_list_idx")
+}
+
+model NativeSubsequentEventRevision {
+  firmId              String   @db.Uuid
+  clientId            String   @db.Uuid
+  engagementId        String   @db.Uuid
+  eventId             String   @db.Uuid
+  revision            BigInt
+  action              String
+  periodEndDate       DateTime @db.Date
+  classification      String
+  adjustmentRequired  Boolean
+  disclosureRequired  Boolean
+  disclosureReference String?
+  rationale           String?
+  currency            String   @db.VarChar(3)
+  financialEffect     Decimal? @db.Decimal(19, 6)
+  evidenceReferences  String[]
+  recordedAt          DateTime @db.Timestamptz(6)
+  reviewedByUserId    String?  @db.Uuid
+  reviewedAt          DateTime? @db.Timestamptz(6)
+  reviewedRevision    BigInt?
+  event               NativeSubsequentEvent @relation(fields: [firmId, clientId, engagementId, eventId], references: [firmId, clientId, engagementId, id], onDelete: Restrict, onUpdate: Restrict, map: "NativeSubsequentEventRevision_origin_fkey")
+  receipt             NativeSubsequentEventReceipt?
+
+  @@id([firmId, clientId, engagementId, eventId, revision], map: "NativeSubsequentEventRevision_pkey")
+}
+
+model NativeSubsequentEventReceipt {
+  id               String   @id @db.Uuid
+  firmId           String   @db.Uuid
+  clientId         String   @db.Uuid
+  engagementId     String   @db.Uuid
+  eventId          String   @db.Uuid
+  actorId          String   @db.Uuid
+  actorEpoch       BigInt
+  requestId        String   @db.Uuid
+  requestHash      String   @db.VarChar(64)
+  reviewBasis      String   @db.VarChar(64)
+  action           String
+  expectedRevision BigInt
+  resultRevision   BigInt
+  inputJson        String
+  previewJson      String
+  createdAt        DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  revision         NativeSubsequentEventRevision @relation(fields: [firmId, clientId, engagementId, eventId, resultRevision], references: [firmId, clientId, engagementId, eventId, revision], onDelete: Restrict, onUpdate: Restrict, map: "NativeSubsequentEventReceipt_result_fkey")
+
+  @@unique([firmId, actorId, requestId], map: "NativeSubsequentEventReceipt_actor_request_key")
+  @@unique([firmId, clientId, engagementId, eventId, resultRevision], map: "NativeSubsequentEventReceipt_result_key")
+}

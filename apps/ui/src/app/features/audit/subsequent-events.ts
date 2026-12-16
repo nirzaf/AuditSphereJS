@@ -47,6 +47,8 @@ function content(record: Fields) {
 export class SubsequentEvents {
   readonly engagementId = input.required<string>();
   readonly refreshed = output<void>();
+  readonly manualOnly = input(false);
+  readonly nativeManual = signal(false);
   private readonly api = inject(Api);
   private readonly session = inject(SessionService);
   readonly state = signal<State | null>(null);
@@ -73,7 +75,7 @@ export class SubsequentEvents {
       untracked(() => {
         if (context === this.context) return;
         this.context = context; this.invalidate(true); this.history.set(''); Object.assign(this.form, emptyForm());
-        this.pending.set(null); this.unavailable.set(false); this.selectedId.set(null); this.records.set([]); this.hasMore.set(false); this.pageOffset.set(0);
+        this.nativeManual.set(false); this.pending.set(null); this.unavailable.set(false); this.selectedId.set(null); this.records.set([]); this.hasMore.set(false); this.pageOffset.set(0);
         if (context) this.readPending();
       });
     });
@@ -105,12 +107,14 @@ export class SubsequentEvents {
       const scope = await this.api.get(`${this.base()}/state`, subsequentEventState);
       if (!this.current(op, context, selection)) return;
       if (scope.engagementId.toLowerCase() !== this.owner()!.engagementId || scope.selectedRecordId !== null || scope.record !== null ||
-        scope.expectedRevision !== '0' || !hashPattern.test(scope.reviewBasis)) throw new Error('The event list scope could not be verified.');
+        (this.manualOnly() && !scope.nativeManualEvents) || scope.expectedRevision !== '0' || !hashPattern.test(scope.reviewBasis)) throw new Error('The event list scope could not be verified.');
       const list = await this.api.get(`${this.base()}?skip=${offset}`, subsequentEventList);
       if (!this.current(op, context, selection)) return;
+      if (scope.nativeManualEvents !== list.nativeManualEvents) throw new Error('The event list scope could not be verified.');
       if (new Set(list.records.map(r => r.id.toLowerCase())).size !== list.records.length ||
         list.records.some(r => !this.validRecord(r, scope)))
         throw new Error('The event list could not be verified.');
+      this.nativeManual.set(scope.nativeManualEvents);
       this.records.set(list.records); this.pageOffset.set(offset); this.hasMore.set(list.hasMore);
     } catch (e) { if (this.current(op, context, selection)) { this.records.set([]); this.hasMore.set(false); this.error.set(e instanceof Error ? e.message : 'Event list unavailable.'); } }
     finally { if (this.current(op, context, selection)) this.busy.set(false); }
@@ -136,8 +140,8 @@ export class SubsequentEvents {
     const p = this.pending(); if (!p) return;
     this.select(p.eventId); await this.load();
   }
-  private validRecord(r: RecordView, scope: { clientId: string; engagementId: string }): boolean {
-    return r.clientId.toLowerCase() === scope.clientId.toLowerCase() && r.engagementId.toLowerCase() === scope.engagementId.toLowerCase() &&
+  private validRecord(r: RecordView, scope: { clientId: string; engagementId: string; nativeManualEvents?: boolean }): boolean {
+    return (!(this.manualOnly() || this.nativeManual() || scope.nativeManualEvents) || r.procedureId === null) && r.clientId.toLowerCase() === scope.clientId.toLowerCase() && r.engagementId.toLowerCase() === scope.engagementId.toLowerCase() &&
       validDate(r.periodEndDate) && validDate(r.eventDate) && r.eventDate >= r.periodEndDate &&
       long(r.revision) && r.revision !== '0' && (r.reviewedRevision === null || long(r.reviewedRevision)) &&
       (r.reviewedByUserId === null ? r.reviewedAt === null && r.reviewedRevision === null :
@@ -159,9 +163,10 @@ export class SubsequentEvents {
     try {
       const state = await this.api.get(`${this.base()}/state${selection ? `?selectedRecordId=${selection}` : ''}`, subsequentEventState);
       if (!this.current(op, context, selection)) return false;
-      if (state.engagementId.toLowerCase() !== owner.engagementId || state.selectedRecordId?.toLowerCase() !== selection && !(state.selectedRecordId === null && selection === null) || !long(state.expectedRevision) ||
+      if ((this.manualOnly() && !state.nativeManualEvents) || state.engagementId.toLowerCase() !== owner.engagementId || state.selectedRecordId?.toLowerCase() !== selection && !(state.selectedRecordId === null && selection === null) || !long(state.expectedRevision) ||
         !hashPattern.test(state.reviewBasis) || state.expectedRevision !== (state.record?.revision ?? '0') ||
         (state.record?.id.toLowerCase() ?? null) !== selection || state.record && !this.validRecord(state.record, state)) throw new Error('The exact event basis could not be verified.');
+      this.nativeManual.set(state.nativeManualEvents);
       this.state.set(state);
       if (state.record) {
         const r = state.record;
@@ -176,6 +181,7 @@ export class SubsequentEvents {
   private base(): string { return `/api/ui/engagements/${this.owner()!.engagementId}/completion/subsequent-events`; }
   private fields(): Fields | null {
     const f = this.form, evidence = f.evidenceReferences.split(/\r?\n/).map(trim).filter(Boolean);
+    if ((this.manualOnly() || this.nativeManual()) && trim(f.procedureId)) return null;
     if (!validDate(f.periodEndDate) || !validDate(f.eventDate) || f.eventDate < f.periodEndDate ||
       !['true', 'false'].includes(f.adjustmentRequired) || !['true', 'false'].includes(f.disclosureRequired) ||
       !['ADJUSTING', 'NON_ADJUSTING', 'PENDING_ASSESSMENT'].includes(f.classification) ||

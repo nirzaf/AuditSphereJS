@@ -144,6 +144,8 @@ export const routes: Routes = [
     loadComponent: () => import('./features/engagements/pbc-drafts').then(m => m.PbcDrafts) },
   { path: 'app/engagements/:id/pbc', canActivate: [staffGuard], title: 'PBC requests · AuditSphere',
     loadComponent: () => import('./features/engagements/pbc').then(m => m.PbcInbox) },
+  { path: 'app/engagements/:id/completion/subsequent-events', canActivate: [staffGuard], title: 'Subsequent events · AuditSphere',
+    loadComponent: () => import('./features/audit/subsequent-events-page').then(m => m.SubsequentEventsPage) },
   { path: 'app/engagements/:id/completion', canActivate: [staffGuard], title: 'Engagement completion · AuditSphere',
     loadComponent: () => import('./features/audit/completion').then(m => m.EngagementCompletion) },
   { path: 'app/completion/:id', canActivate: [staffGuard], title: 'Engagement completion · AuditSphere',

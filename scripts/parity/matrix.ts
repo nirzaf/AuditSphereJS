@@ -68,6 +68,7 @@ const nativeTaskTime = (path: string) => [
 ].includes(path);
 
 function suite(path: string, method?: string) {
+  if (path.startsWith('/api/ui/engagements/{id}/completion/subsequent-events')) return 'fee-payments';
   if (['/api/ui/portfolio', '/api/ui/portfolio/workspace'].includes(path)) return 'portfolio';
   if (nativeTaskTime(path)) return 'workflow-tasks';
   const scope = '/api/ui/consolidation/scopes/{scopeId}';
@@ -122,6 +123,8 @@ function suite(path: string, method?: string) {
 }
 // A dated scenario is narrower than a full endpoint contract. Avoid turning presence into a pass.
 function evidence(path: string, method: string) {
+  if (path.startsWith('/api/ui/engagements/{id}/completion/subsequent-events'))
+    return 'Partial: manual subsequent events - docs/evidence/C17/native-subsequent-events-2026-12-16.md';
   if (method === 'GET' && ['/api/ui/portfolio', '/api/ui/portfolio/workspace'].includes(path))
     return 'Partial: scoped client page and native counters - docs/evidence/C07/native-portfolio-page-2026-12-16.md';
   if (nativeTaskTime(path)) return 'Partial: self-assigned engagement tasks, nonbillable time review, revision and correction - docs/evidence/C08/native-practice-time-2026-12-16.md';
