@@ -86,7 +86,7 @@ export class FinancialPackageController {
     const file = await this.respond(req, statementArtifact(req.staffActor, guid(id), pinId, body));
     reply.header('cache-control', 'no-store');
     reply.header('x-content-type-options', 'nosniff');
-    reply.header('content-type', 'application/pdf');
+    reply.header('content-type', file.contentType);
     reply.header('content-disposition', 'attachment; filename="' + file.name + '"');
     reply.header('x-statement-presentation-revision', pinId);
     reply.header('x-statement-presentation-sha256', file.digest);

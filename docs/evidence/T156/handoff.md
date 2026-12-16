@@ -333,3 +333,7 @@ Base 7af07d3 against a4bbafa. A synthetic six-page statement rendered twice with
 ## 2026-12-16 · C10 worker PDF receipts
 
 Base 75bef48 against a4bbafa. The isolated 172-migration rehearsal, affected checks, contracts, lint and synthetic browser integration passed. Concurrent downloads retained one audited PDF. Returning the source before completion blocked retention. See docs/evidence/C10/handoff.md for role provisioning, limits and open format and promotion checks.
+
+## 2026-12-16 · C10 Excel downloads
+
+From e6dd792 against 785f442, the worker produced a workbook matching all 89 cells in one compiled reference fixture. Open XML validation, Chromium downloads, historical retrieval, affected checks and the 173-migration rehearsal passed. See docs/evidence/C10/handoff.md for scope and rollback. Desktop Office verification remains open.

@@ -2621,14 +2621,27 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
             await assert.rejects(db.statementArtifact.deleteMany({ where: { pinId: pin.revisionId } }));
             await assert.rejects(db.statementRender.updateMany({ where: { pinId: pin.revisionId }, data: { state: 'FAILED' } }));
             assert.deepEqual(await ok(await read(pins)), [{ ...pin, artifactFormats: ['pdf'] }]);
+            const workbook = download(xsrf, ' XLSX ');
+            for (let count = 0; count < 100 && !await db.statementRender.count({ where: { format: 'xlsx' } }); count++)
+              await new Promise(resolve => setTimeout(resolve, 50));
+            render();
+            const excel = await workbook;
+            assert.equal(excel.status, 200);
+            assert.equal(excel.headers.get('content-type'), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+            const xlsx = Buffer.from(await excel.arrayBuffer());
+            assert.equal(xlsx.readUInt32BE(), 0x504b0304);
+            assert.equal(excel.headers.get('x-statement-presentation-sha256'), createHash('sha256').update(xlsx).digest('hex'));
+            assert.equal(await db.statementArtifact.count(), 2);
             await exercisePresentation(pin.revisionId);
             const changed = await nextReview('RETURNED', approved.value);
             assert.deepEqual(await ok(await read(path, reviewer)), { ...history, canReview: false, sourceIsCurrent: false });
             assert.deepEqual(await ok(await submitContent(secondIntent)), approval);
             assert.equal((await submitContent({ ...firstIntent, requestId: randomUUID(), expectedPreviousReviewId: approval.value })).status, 409);
             assert.equal((await read(savedPath)).status, 409);
-            assert.deepEqual(await ok(await read(pins)), [{ ...pin, sourceIsCurrent: false, artifactFormats: ['pdf'] }]);
+            assert.deepEqual(await ok(await read(pins)), [{ ...pin, sourceIsCurrent: false, artifactFormats: ['pdf', 'xlsx'] }]);
             assert.ok(pdf.equals(await readFile(await download())));
+            assert.ok(xlsx.equals(Buffer.from(await (await download(reviewer, 'xlsx')).arrayBuffer())));
+            assert.equal((await download(otherReviewer, 'xlsx')).status, 403);
             assert.equal((await download(otherReviewer)).status, 403);
             if (process.env['RUN_PRESENTATION_BROWSER'] === '1') {
               const refreshed = await nextReview('APPROVED', changed.value);

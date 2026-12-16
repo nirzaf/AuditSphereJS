@@ -112,7 +112,8 @@ try {
     const render = await client.query(`SELECT
       has_table_privilege('auditsphere_worker','pending_statement_snapshots','SELECT') AS pending,
       has_table_privilege('auditsphere_worker','"StatementPin"','SELECT') AS all_pins,
-      has_column_privilege('auditsphere_worker','"StatementRender"','bytes','UPDATE') AS render,
+      has_column_privilege('auditsphere_worker','"StatementRender"','bytes','UPDATE') AND
+      has_column_privilege('auditsphere_worker','"StatementRender"','format','SELECT') AS render,
       has_column_privilege('auditsphere_worker','"StatementRender"','identity','UPDATE') AS retarget,
       has_column_privilege('auditsphere_api','"StatementRender"','bytes','UPDATE') AS overwrite`);
     assert.deepEqual(render.rows[0], { pending: true, all_pins: false, render: true, retarget: false, overwrite: false });

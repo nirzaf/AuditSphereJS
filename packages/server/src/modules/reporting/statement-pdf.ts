@@ -26,7 +26,7 @@ const draft = z.object({
 });
 const digest = (input: string | Uint8Array) => createHash('sha256').update(input).digest('hex');
 const date = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'UTC' });
-const longDate = (iso: string) => date.format(new Date(iso));
+export const longDate = (iso: string) => date.format(new Date(iso));
 
 export function statementAmount(value: string | null) {
   if (value === null) return 'Not available';
@@ -36,14 +36,13 @@ export function statementAmount(value: string | null) {
   return units < 0n ? '(' + digits + ')' : digits;
 }
 
-type Identity = { snapshotHash: string; layoutHash: string; packageCalculationHash: string; packageId: string; layoutId: string; sourceHash: string;
+export type Identity = { snapshotHash: string; layoutHash: string; packageCalculationHash: string; packageId: string; layoutId: string; sourceHash: string;
   periodId: string; bookId: string | null; basis: string; periodStart: string; taxonomyVersion: string;
   templateVersion: string; calculationEngineVersion: string };
 
 const banner = 'UNAPPROVED PRESENTATION DRAFT — not reviewed, not sealed, not for issue';
 
-// Only the worker renders. All user-controlled strings become escaped scalar template slots.
-export async function renderStatementDraftPdf(snapshot: Uint8Array, identity: Identity) {
+export function verifiedDraft(snapshot: Uint8Array, identity: Identity) {
   if (!snapshot.length || snapshot.length > 8 * 1024 * 1024 || digest(snapshot) !== identity.snapshotHash) throw new PdfRenderError();
   const parsed = draft.safeParse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(snapshot)));
   if (!parsed.success) throw new PdfRenderError();
@@ -51,6 +50,28 @@ export async function renderStatementDraftPdf(snapshot: Uint8Array, identity: Id
   if (m.calculationHash !== identity.packageCalculationHash || m.layoutHash !== identity.layoutHash ||
       m.packageId !== identity.packageId || m.layoutVersionId !== identity.layoutId || m.noteSourceManifestHash !== identity.sourceHash ||
     !!h.priorPeriodEnd !== !!m.comparativePackageId || !!m.comparativePackageId !== !!m.comparativeCalculationHash) throw new PdfRenderError();
+  const basis = [
+    'Status: UNAPPROVED_DRAFT — ' + banner, 'Package: ' + m.packageId + ' · calculation hash ' + m.calculationHash,
+    'Statement layout: ' + m.layoutVersionId + ' · layout hash ' + m.layoutHash,
+    m.comparativePackageId ? 'Comparative package: ' + m.comparativePackageId + ' · calculation hash ' + m.comparativeCalculationHash :
+      'Comparative package: none supplied', 'Note source manifest: ' + m.noteSourceManifestHash,
+    'Source context: period ' + identity.periodId + ' · book ' + (identity.bookId ?? 'not linked') + ' · basis ' + identity.basis,
+    'Policy inputs: framework ' + h.framework + ' · taxonomy ' + identity.taxonomyVersion + ' · template ' + identity.templateVersion +
+      ' · engine ' + identity.calculationEngineVersion,
+    'Reporting period: ' + identity.periodStart + ' to ' + h.currentPeriodEnd + ' · currency ' + h.currency,
+    ...(m.comparativePackageId ? [] : ['Comparative basis: none supplied']),
+    'Presentation: ' + m.builderVersion + ' · ' + m.displayPolicy,
+    'Notes and disclosures: ' + notes.length + ' logical note(s); supplied content remains unreviewed preparer input',
+    'Framework: ' + h.framework + ' · currency ' + h.currency + ' · reference ' + h.reference,
+    ...warnings.map(w => (w.code === 'DISPLAY_ROUNDING' ? 'Rounding note: ' : 'Readiness note: ') + w.detail),
+    ...checks.map(c => 'Check ' + c.code + ': ' + (c.passed ? 'PASS' : 'FAIL') + ' — ' + c.detail),
+  ];
+  return { ...parsed.data, basis };
+}
+
+// Only the worker renders. All user-controlled strings become escaped scalar template slots.
+export async function renderStatementDraftPdf(snapshot: Uint8Array, identity: Identity) {
+  const { header: h, statements, notes, basis } = verifiedDraft(snapshot, identity);
   const data: Record<string, string> = {};
   let count = 0;
   const slot = (value: string) => {
@@ -112,22 +133,6 @@ export async function renderStatementDraftPdf(snapshot: Uint8Array, identity: Id
           ' period; not independently verified): ' + ref) + '</p>';
     }
   }
-  const basis = [
-    'Status: UNAPPROVED_DRAFT — ' + banner, 'Package: ' + m.packageId + ' · calculation hash ' + m.calculationHash,
-    'Statement layout: ' + m.layoutVersionId + ' · layout hash ' + m.layoutHash,
-    m.comparativePackageId ? 'Comparative package: ' + m.comparativePackageId + ' · calculation hash ' + m.comparativeCalculationHash :
-      'Comparative package: none supplied', 'Note source manifest: ' + m.noteSourceManifestHash,
-    'Source context: period ' + identity.periodId + ' · book ' + (identity.bookId ?? 'not linked') + ' · basis ' + identity.basis,
-    'Policy inputs: framework ' + h.framework + ' · taxonomy ' + identity.taxonomyVersion + ' · template ' + identity.templateVersion +
-      ' · engine ' + identity.calculationEngineVersion,
-    'Reporting period: ' + identity.periodStart + ' to ' + h.currentPeriodEnd + ' · currency ' + h.currency,
-    ...(m.comparativePackageId ? [] : ['Comparative basis: none supplied']),
-    'Presentation: ' + m.builderVersion + ' · ' + m.displayPolicy,
-    'Notes and disclosures: ' + notes.length + ' logical note(s); supplied content remains unreviewed preparer input',
-    'Framework: ' + h.framework + ' · currency ' + h.currency + ' · reference ' + h.reference,
-    ...warnings.map(w => (w.code === 'DISPLAY_ROUNDING' ? 'Rounding note: ' : 'Readiness note: ') + w.detail),
-    ...checks.map(c => 'Check ' + c.code + ': ' + (c.passed ? 'PASS' : 'FAIL') + ' — ' + c.detail),
-  ];
   html += '</section><div class="basis"><h2>Basis of this presentation</h2>' +
     basis.map(line => '<p>' + slot(line) + '</p>').join('') + '</div></body></html>';
   const artifact = await renderTrustedPdf({ template: { id: 'statement-draft', version: 1, html, sha256: digest(html) }, data });
