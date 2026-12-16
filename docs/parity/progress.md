@@ -609,3 +609,8 @@ Statutory milestones (read, preview and save), the portfolio deadline calendar a
 - Served budget preparation and approval: the plain `budgets` and `approve` routes and the reviewed `budget-preparation` and `budget-approval` previews, commands and receipt lookups (`practice/engagement-budgets.ts`, `practice/budget-workspaces.ts`, migration `202612160095_engagement_budgets`).
 - Lines are priced from approved rate cards (with STE role aliases); approval needs a different authorized practitioner. Versions, lines and receipts are append-only in the database. Recorded as D-P50.
 - Checked by `engagement-budgets-ui.integration` (CI shard 6) and the `engagement-budgets` unit tests. The planning workspace read and staffing come next.
+
+### 2026-12-16 — C08 engagement planning read
+
+- Served `GET /api/ui/engagements/{id}/planning` (`practice/engagement-planning.ts`), so the planning tab and budget screen load: team by staffing grade, approved budget against retained time, draft and candidates for managers. Recorded as D-P51.
+- Checked by the extended `engagement-budgets-ui.integration` and the `engagement-budgets` unit tests. Staffing commands stay open for a staffing-model decision.

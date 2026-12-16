@@ -9,6 +9,7 @@ import {
   previewBudgetPreparation,
 } from './budget-workspaces.js';
 import { approveEngagementBudget, saveEngagementBudget } from './engagement-budgets.js';
+import { engagementPlanning } from './engagement-planning.js';
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The source routes declare {id:guid}; any other segment matches no route. */
@@ -50,7 +51,7 @@ async function read<T>(request: UiRequest, actor: StaffSessionActor, work: () =>
 }
 
 /**
- * Engagement budgets (source UiEndpoints budgets, UiEndpoints.BudgetPreparation and UiEndpoints.BudgetApproval,
+ * Engagement planning and budgets (source UiEndpoints planning and budgets, UiEndpoints.BudgetPreparation and UiEndpoints.BudgetApproval,
  * docs/parity D-P50). The two plain routes answer the source's { id } or { code } shapes; the reviewed workspaces answer
  * the UI value envelope, and receipt lookups answer the lookup directly. Every response is uncached.
  */
@@ -59,6 +60,21 @@ async function read<T>(request: UiRequest, actor: StaffSessionActor, work: () =>
 @UseGuards(StaffSessionGuard)
 @Controller('api/ui')
 export class BudgetUiController {
+  /** Source GET /api/ui/engagements/{id}/planning: a refusal answers 403 with its code only. */
+  @Get('engagements/:id/planning')
+  async planning(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const engagementId = guid(id);
+    const actor = actorOf(request);
+    try {
+      const view = await engagementPlanning(actor, engagementId);
+      await stillSignedIn(request, actor);
+      return view;
+    } catch (error) {
+      throw error instanceof BillingRefusal ? new UiError(403, error.code) : error;
+    }
+  }
+
   @Post('engagements/:id/budgets')
   @HttpCode(200)
   async save(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {

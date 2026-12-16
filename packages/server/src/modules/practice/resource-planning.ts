@@ -88,7 +88,7 @@ export function normalizeSkills(value: string | null): string {
 
 // ---------------------------------------------------------------- authority
 
-const ACTIVE_GRANT = (firmId: string, at: Date) =>
+export const ACTIVE_GRANT = (firmId: string, at: Date) =>
   ({ firmId, capability: { notIn: ['CURRENCY_CONFIGURE', 'CONSOLIDATION_CREATE'] }, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: at } }] }) satisfies Prisma.RoleGrantWhereInput;
 
 /** Source planning roles with RequireFirmWide (D-P30): a firm-wide Partner. */

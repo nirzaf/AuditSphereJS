@@ -36,7 +36,7 @@ export const normalizePhase = (phase: string | null) => (phase === null || phase
 
 /** Six-decimal text of a stored money value (D-P50: budget amounts render at the source's money scale). */
 export const moneyText = (value: Prisma.Decimal) => value.toFixed(6);
-const minorOf = (value: Prisma.Decimal) => BigInt(value.toFixed(6).replace('.', ''));
+export const minorOf = (value: Prisma.Decimal) => BigInt(value.toFixed(6).replace('.', ''));
 const minorText = (minor: bigint) => {
   const text = minor.toString().padStart(7, '0');
   return `${text.slice(0, -6)}.${text.slice(-6)}`;

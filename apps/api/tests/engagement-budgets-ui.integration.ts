@@ -12,7 +12,7 @@ import { configureHttpSecurity, createFastifyAdapter } from '../src/http-securit
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
-test('engagement budgets are priced from approved rates, prepared and independently approved with retained receipts', { timeout: process.platform === 'win32' ? 420_000 : 240_000 }, async () => {
+test('engagement budgets are priced from approved rates, prepared and independently approved with retained receipts, and planning projects them', { timeout: process.platform === 'win32' ? 420_000 : 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_budgets').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
@@ -25,7 +25,7 @@ test('engagement budgets are priced from approved rates, prepared and independen
     const {
       db, fixtureUser, BudgetUiController, StaffSessionController, StaffSignInController, StaffSessionGuard,
       saveEngagementBudget, approveEngagementBudget, canPrepareBudget, previewBudgetPreparation, executeBudgetPreparation,
-      previewBudgetApproval, executeBudgetApproval,
+      previewBudgetApproval, executeBudgetApproval, engagementPlanning,
     } = server;
     disconnect = () => db.$disconnect();
 
@@ -50,6 +50,8 @@ test('engagement budgets are priced from approved rates, prepared and independen
       await grant(user, 'REVIEW_RESOLVE');
     }
     await grant(staff, 'FIELDWORK_WRITE', { clientId });
+    for (const user of [fixtureUser, rita]) await grant(user, 'ENGAGEMENT_READ');
+    await grant(staff, 'ENGAGEMENT_READ', { clientId });
     await grant(admin, 'FIELDWORK_WRITE');
     await grant(admin, 'REVIEW_RESOLVE');
     const engagement = (client: string, name: string, firm = firmId) => db.engagement.create({ data: { firmId: firm, clientId: client, name, serviceRoute: 'FinancialStatementAudit', serviceProfileId: 'standard', periodStart: new Date('2026-01-01T00:00:00Z'), periodEnd: new Date('2026-12-31T00:00:00Z') } });
@@ -232,6 +234,57 @@ test('engagement budgets are priced from approved rates, prepared and independen
     const open = await saveEngagementBudget(actor(rita), engagementId, { currency: 'QAR', expectedVersion: '3', lines: plainLines });
     await assert.rejects(insertLine(open.id, '8.333334'));
     assert.equal(await insertLine(open.id, '8.333333'), 1);
+
+    // Planning: the graded members by level, the latest approved budget with retained uncorrected time as actuals,
+    // the open draft and candidates for managers, and the latest version.
+    for (const [userId, role] of [[fixtureUser, 'REVIEWER'], [rita, 'REVIEWER'], [staff, 'PREPARER']])
+      await db.membership.create({ data: { userId, firmId, clientId, engagementId, role } });
+    const gradeOf = (userId: string, grade: string) => db.practiceStaffGradeAssignment.create({ data: { firmId, userId, grade, effectiveFrom: new Date('2026-01-01T00:00:00Z'), assignedBy: colleague } });
+    const miaGrade = await gradeOf(fixtureUser, 'AUDIT_MANAGER');
+    const samGrade = await gradeOf(staff, 'AUDIT_SENIOR');
+    const rateCard = (await db.practiceRateCard.create({ data: { firmId, grade: 'AUDIT_MANAGER', currency: 'QAR', hourlyRate: '300', effectiveFrom: new Date('2026-01-01T00:00:00Z'), createdBy: fixtureUser } })).id;
+    const timeEntry = async (minutes: number, phase: string | null) => (await db.practiceTimeEntry.create({ data: {
+      firmId, clientId, engagementId, staffUserId: fixtureUser, gradeAssignmentId: miaGrade.id, rateCardId: rateCard, workDate: new Date('2026-11-02T00:00:00Z'),
+      minutes, grade: 'AUDIT_MANAGER', currency: 'QAR', hourlyRateSnapshot: '300', chargeOutValueSnapshot: String(minutes * 5), phase,
+    } })).id;
+    await timeEntry(90, 'FIELDWORK');
+    await timeEntry(30, null);
+    const replaced = await timeEntry(600, 'FIELDWORK');
+    const replacement = await timeEntry(1, 'PLANNING');
+    await db.practiceTimeEntryCorrection.create({ data: { firmId, engagementId, staffUserId: fixtureUser, originalEntryId: replaced, replacementEntryId: replacement, reason: 'Wrong duration', correctedBy: fixtureUser } });
+    const planning = await ok(await get('/planning'));
+    assert.deepEqual(planning.team, [
+      { assignmentId: miaGrade.id, userId: fixtureUser, name: 'Mia Manager', levelLabel: 'Audit Manager', authorizationRole: 'REVIEWER', certified: false },
+      { assignmentId: samGrade.id, userId: staff, name: 'Sam Staff', levelLabel: 'Audit Senior', authorizationRole: 'PREPARER', certified: false },
+    ]);
+    assert.equal(planning.budgetState, 'APPROVED');
+    assert.deepEqual(planning.budget, {
+      id: ritaDraft.id, version: '3', currency: 'QAR', forecastMinutes: 60, forecastCost: '800.000000', actualMinutes: 121, actualCost: '605.000000',
+      rows: [
+        { phase: 'PLANNING', riskArea: '—', forecastMinutes: 0, forecastCost: '0', actualMinutes: 1, actualCost: '5.000000' },
+        { phase: 'FIELDWORK', riskArea: '—', forecastMinutes: 0, forecastCost: '0', actualMinutes: 90, actualCost: '450.000000' },
+        { phase: 'UNASSIGNED', riskArea: '—', forecastMinutes: 60, forecastCost: '800.000000', actualMinutes: 30, actualCost: '150.000000' },
+      ],
+    });
+    assert.equal(planning.latestBudgetVersion, '4');
+    assert.deepEqual(planning.draft, { id: open.id, version: '4', currency: 'QAR', canApprove: true, lines: [
+      { role: 'Audit Supervisor', activity: 'General', phase: 'PLANNING', riskArea: null, minutes: 1, cost: '8.333333' },
+      { role: 'Audit Manager', activity: 'General', phase: 'UNASSIGNED', riskArea: null, minutes: 60, cost: '800.000000' },
+    ] });
+    assert.equal(planning.canManageStaffing, true);
+    assert.equal(planning.canPrepareBudget, true);
+    assert.deepEqual(planning.candidates, [
+      { userId: admin, name: 'Ada Admin', department: null, certified: false },
+      { userId: rita, name: 'Rita Reviewer', department: null, certified: false },
+    ]);
+    const ritaView = await engagementPlanning(actor(rita), engagementId);
+    assert.equal(ritaView.draft?.canApprove, false);
+    const staffView = await engagementPlanning(actor(staff), engagementId);
+    assert.deepEqual([staffView.canManageStaffing, staffView.canPrepareBudget, staffView.draft, staffView.candidates], [false, false, null, []]);
+    assert.equal(staffView.budget?.actualCost, '605.000000');
+    await assert.rejects(engagementPlanning(actor(admin), engagementId), refused('scope.denied', 'Planning unavailable.'));
+    assert.deepEqual(await failure(await get('/planning', `engagements/${otherEngagement}`), 403, 'scope.denied'), { code: 'scope.denied' });
+    await failure(await get('/planning', 'engagements/nope'), 404, 'not.found');
   } finally {
     await app?.close();
     await disconnect?.();

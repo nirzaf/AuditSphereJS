@@ -75,3 +75,21 @@ describe('engagement budgets (source EngagementPlanningQuery and BudgetPreparati
     expect(costText(10_000_000, rate('999999.999999'))).toBe('166666666666.500000');
   });
 });
+
+describe('budget actuals (source CalculateBudgetActuals over retained time, D-P23)', () => {
+  const entry = (minutes: number, phase: string | null, currency = 'QAR', rate = '300') => ({ minutes, phase, currency, hourlyRateSnapshot: new Prisma.Decimal(rate) });
+  test('rows group by phase, round once per row and stay incomplete outside the budget currency', async () => {
+    const { budgetActuals } = await import('../src/modules/practice/engagement-planning.js');
+    const actual = budgetActuals('qar', [entry(1, 'FIELDWORK', 'QAR', '0.000030'), entry(1, 'FIELDWORK', 'QAR', '0.000030'), entry(30, null)]);
+    expect(actual.minutes).toBe(32);
+    // Two half-units are summed before rounding: 0.000001, not two rounded zeros.
+    expect(actual.rows.get('FIELDWORK\n—')?.cost).toBe(1n);
+    expect(actual.rows.get('UNASSIGNED\n—')?.cost).toBe(150_000_000n);
+    expect(actual.cost).toBe(150_000_001n);
+    const mixed = budgetActuals('QAR', [entry(60, 'PLANNING', 'USD'), entry(60, 'REPORTING')]);
+    expect(mixed.rows.get('PLANNING\n—')?.cost).toBeNull();
+    expect(mixed.rows.get('REPORTING\n—')?.cost).toBe(300_000_000n);
+    expect(mixed.cost).toBeNull();
+    expect(budgetActuals('QAR', []).cost).toBe(0n);
+  });
+});
