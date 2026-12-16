@@ -252,7 +252,7 @@ HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/setup/receipt
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/templates/approve	modules/microsoft365/selected-resources-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/templates/save	modules/microsoft365/selected-resources-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/verify	modules/microsoft365/tenant-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/workspaces		No literal handler found	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/workspaces	modules/microsoft365/selected-resources-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/workspaces/clients/{id}/review		No literal handler found	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/workspaces/clients/provision		No literal handler found	Unverified
 HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/workspaces/engagements/{id}/review		No literal handler found	Unverified

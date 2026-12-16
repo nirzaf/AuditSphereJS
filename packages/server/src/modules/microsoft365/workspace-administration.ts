@@ -1,0 +1,286 @@
+import { Prisma } from '../../generated/prisma/client.js';
+import { db } from '../../platform/db.js';
+import { selectedSiteConfig, type SelectedSiteConfig } from '../../platform/selected-site-config.js';
+import { ENGAGEMENT_WORKSPACE } from './folder-templates.js';
+import { SelectedSiteDrive, SelectedSiteUnavailable, type RemoteCapabilityTest, type RemoteFolder } from './selected-site-drive.js';
+import { SelectedSiteBlocked, SelectedSiteThrottled, type ProbeDependencies } from './selected-site-probe.js';
+import { TenantRefusal, addEvent, currentAdministrator, denied, fingerprint, type TenantActor } from './tenant-administration.js';
+import {
+  ENGAGEMENTS_NODE_KEY, PBC_NODE_KEY, ProvisioningRefused, activeSite, applyEngagementBinding, displayName, ensureTree, findNode,
+  folderName, hasPlaceholder, lockPublication, periodEndText, steClientName, steEngagementName, type ActiveSite,
+} from './workspace-provisioning.js';
+
+/**
+ * The administrator's Microsoft 365 workspace page (source WorkspaceProvisioningAdministration, PbcRepositoryProvisioningQuery and
+ * PbcRepositoryProvisioningService.ProvisionClientWorkspaceAsync / ProvisionEngagementRepositoryAsync; docs/parity C03 and D-P58).
+ * Every target is reviewed against its exact local inputs; the browser supplies only the target id, the review token and a
+ * reason, never a tenant, site, library or folder. A provision re-reviews under the library lock before anything is recorded.
+ */
+type Client = Prisma.TransactionClient | typeof db;
+const PAGE_SIZE = 25;
+const ENGAGEMENTS_PER_CLIENT = 25;
+const ENGAGEMENT_SCAN_LIMIT = 2500;
+
+export type EngagementRepositoryRow = { engagementId: string; label: string; bindingState: string; testedAt: Date | null };
+export type ClientWorkspaceRow = {
+  clientId: string; clientName: string; workspaceState: string; lastErrorCode: string | null; lastVerifiedAt: Date | null;
+  engagements: EngagementRepositoryRow[];
+};
+export type WorkspaceAdministrationPage = { page: number; hasMore: boolean; clients: ClientWorkspaceRow[] };
+export type WorkspaceTargetReview = {
+  targetId: string; kind: 'CLIENT' | 'ENGAGEMENT'; name: string; currentState: string; reviewToken: string; eligible: boolean;
+  requiredAction: string; tenantId: string | null; siteId: string | null; driveId: string | null; rootFolderId: string | null;
+  clientTemplateId: string | null; engagementTemplateId: string | null;
+};
+export type WorkspaceProvisioningResult = { workspaceOrBindingId: string; state: string; message: string; diagnosticCode: string | null };
+
+const configured = (env: NodeJS.ProcessEnv): SelectedSiteConfig | null => {
+  try { return selectedSiteConfig(env); } catch { return null; }
+};
+const engagementLabel = (engagement: { id: string; serviceRoute: string | null; periodEnd: Date | null }) => {
+  const label = [engagement.serviceRoute ?? '', periodEndText(engagement)].filter(part => part.trim()).join(' ');
+  return label.length > 0 ? label : `Engagement ${engagement.id.slice(0, 8)}`;
+};
+async function administrator(actor: TenantActor, client: Client = db) {
+  if (!(await currentAdministrator(actor, client))) throw denied();
+}
+
+/** One bounded page of primary client workspaces with their engagement repositories. */
+export async function workspaceAdministration(actor: TenantActor, page: number, env: NodeJS.ProcessEnv = process.env)
+  : Promise<{ workspace: WorkspaceAdministrationPage; providerConfigured: boolean }> {
+  await administrator(actor);
+  if (!Number.isSafeInteger(page) || page < 0 || page > 100_000) throw new TenantRefusal('request.invalid', 'Use a bounded workspace page.');
+  const workspaces = await db.clientWorkspace.findMany({
+    where: { firmId: actor.firmId, purpose: 'PRIMARY' },
+    orderBy: [{ client: { legalName: { sort: 'asc', nulls: 'last' } } }, { client: { name: 'asc' } }, { clientId: 'asc' }],
+    skip: page * PAGE_SIZE, take: PAGE_SIZE,
+    select: { clientId: true, state: true, lastErrorCode: true, lastVerifiedAt: true,
+      client: { select: { id: true, name: true, legalName: true, commercialName: true } } },
+  });
+  const clientIds = workspaces.map(workspace => workspace.clientId);
+  const engagements = clientIds.length === 0 ? [] : await db.engagement.findMany({
+    where: { firmId: actor.firmId, clientId: { in: clientIds } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: ENGAGEMENT_SCAN_LIMIT,
+    select: { id: true, clientId: true, serviceRoute: true, periodEnd: true },
+  });
+  const bindings = engagements.length === 0 ? [] : await db.m365RepositoryBinding.findMany({
+    where: { firmId: actor.firmId, clientId: { in: clientIds }, engagementId: { in: engagements.map(engagement => engagement.id) },
+      classification: 'working', capabilityProfile: 'selected-site' },
+    select: { engagementId: true, healthStatus: true, testedAt: true },
+  });
+  const total = await db.clientWorkspace.count({ where: { firmId: actor.firmId, purpose: 'PRIMARY' } });
+  await administrator(actor);
+  const clients = workspaces.map(workspace => ({
+    clientId: workspace.clientId, clientName: displayName(workspace.client), workspaceState: workspace.state,
+    lastErrorCode: workspace.lastErrorCode, lastVerifiedAt: workspace.lastVerifiedAt,
+    engagements: engagements.filter(engagement => engagement.clientId === workspace.clientId).slice(0, ENGAGEMENTS_PER_CLIENT).map(engagement => {
+      const binding = bindings.find(candidate => candidate.engagementId === engagement.id);
+      return { engagementId: engagement.id, label: engagementLabel(engagement), bindingState: binding?.healthStatus ?? 'NOT_PROVISIONED',
+        testedAt: binding?.testedAt ?? null };
+    }),
+  })).sort((a, b) => a.clientName < b.clientName ? -1 : a.clientName > b.clientName ? 1 : 0);
+  return { workspace: { page, hasMore: total > (page + 1) * PAGE_SIZE, clients }, providerConfigured: configured(env) !== null };
+}
+
+type Reviewed = {
+  view: WorkspaceTargetReview;
+  workspace: { id: string; state: string; revision: bigint; remoteItemId: string | null; connectionRevisionId: string | null; driveId: string | null };
+  client: { id: string; name: string; legalName: string | null; commercialName: string | null };
+  engagement: { id: string; clientId: string; serviceRoute: string | null; periodEnd: Date | null; createdAt: Date } | null;
+  siblings: { id: string; serviceRoute: string | null; periodEnd: Date | null; createdAt: Date }[];
+  active: ActiveSite | null;
+  engagementTemplate: { id: string; manifestJson: string; manifestDigest: string } | null;
+};
+
+async function review(client: Client, actor: TenantActor, targetId: string, engagement: boolean): Promise<Reviewed> {
+  await administrator(actor, client);
+  const firmId = actor.firmId;
+  const target = engagement ? await client.engagement.findFirst({ where: { firmId, id: targetId },
+    select: { id: true, clientId: true, serviceRoute: true, periodEnd: true, createdAt: true, version: true } }) : null;
+  if (engagement && !target) throw denied();
+  const clientId = target?.clientId ?? targetId;
+  const owner = await client.client.findFirst({ where: { firmId, id: clientId }, select: { id: true, name: true, legalName: true, commercialName: true } });
+  const workspace = await client.clientWorkspace.findFirst({ where: { firmId, clientId, purpose: 'PRIMARY' },
+    select: { id: true, state: true, revision: true, acceptanceDecisionId: true, remoteItemId: true, connectionRevisionId: true, driveId: true } });
+  if (!owner || !workspace) throw denied();
+  const accepted = (await client.clientAcceptanceDecision.count({ where: {
+    firmId, clientId, id: workspace.acceptanceDecisionId, decision: 'Accepted' } })) > 0;
+  const active = await activeSite(client, firmId);
+  const template = engagement ? await client.m365FolderTemplateVersion.findFirst({
+    where: { firmId, purpose: ENGAGEMENT_WORKSPACE, approvedAt: { not: null } }, orderBy: { version: 'desc' },
+    select: { id: true, manifestJson: true, manifestDigest: true },
+  }) : null;
+  const binding = target ? await client.m365RepositoryBinding.findFirst({ where: {
+    firmId, engagementId: target.id, classification: 'working', capabilityProfile: 'selected-site' },
+    select: { id: true, rootFolderId: true, observedAccess: true, healthStatus: true, testedAt: true } }) : null;
+  // Literal-name templates only (D-P58): the source accepts {{…}} names but never fills them in.
+  const placeholders = (active !== null && hasPlaceholder(active.clientTemplate.manifestJson)) || (template !== null && hasPlaceholder(template.manifestJson));
+  const eligible = accepted && active !== null && !placeholders && (!engagement || (workspace.state === 'READY' && workspace.remoteItemId !== null
+    && workspace.connectionRevisionId === active.connection.id && workspace.driveId === active.config.driveId && template !== null
+    && findNode(template.manifestJson, PBC_NODE_KEY) !== null));
+  const requiredAction = !accepted ? 'Complete an Accepted client decision before provisioning.'
+    : active === null ? 'An active, consent-verified working-site connection with an approved client template is required.'
+      : placeholders ? 'Approve folder templates whose folder names are literal text; name placeholders are not filled in.'
+        : engagement && workspace.state !== 'READY' ? 'Provision the client workspace first.'
+          : !eligible ? 'Review the active connection and approve an engagement template containing a PBC folder.'
+            : 'Review this exact target and resource binding before provisioning. Folder names are idempotent; a lost response requires persisted-state review.';
+  const siblings = target ? await client.engagement.findMany({ where: { firmId, clientId, id: { not: targetId } },
+    select: { id: true, serviceRoute: true, periodEnd: true, createdAt: true } }) : [];
+  const targetFolderName = target ? steEngagementName(target, siblings) : null;
+  const config = active?.config ?? null, connection = active?.connection ?? null, clientTemplate = active?.clientTemplate ?? null;
+  const reviewToken = fingerprint(firmId, targetId, engagement ? 'True' : 'False', workspace.id, workspace.revision.toString(),
+    workspace.acceptanceDecisionId, accepted ? 'True' : 'False', workspace.remoteItemId, workspace.state, owner.legalName ?? owner.name,
+    owner.commercialName, target ? String(target.version) : null, target ? periodEndText(target) : null, target?.serviceRoute,
+    target?.createdAt.toISOString(), targetFolderName, connection?.id, connection ? 'ACTIVE' : null, connection ? 'VERIFIED' : null,
+    connection?.runtimeCredentialReference, config?.id, config?.tenantId, config?.siteId, config?.driveId, config?.rootFolderId,
+    config?.accessProfile, clientTemplate?.id, clientTemplate?.manifestDigest, template?.id, template?.manifestDigest, binding?.id,
+    binding?.rootFolderId, binding?.observedAccess, binding?.healthStatus, binding?.testedAt?.toISOString());
+  await administrator(actor, client);
+  const name = target ? [displayName(owner), target.serviceRoute ?? '', periodEndText(target)].filter(part => part.trim()).join(' · ') : displayName(owner);
+  return {
+    view: {
+      targetId, kind: engagement ? 'ENGAGEMENT' : 'CLIENT', name, currentState: engagement ? binding?.healthStatus ?? 'NOT_PROVISIONED' : workspace.state,
+      reviewToken, eligible, requiredAction, tenantId: config?.tenantId ?? null, siteId: config?.siteId ?? null, driveId: config?.driveId ?? null,
+      rootFolderId: config?.rootFolderId ?? null, clientTemplateId: clientTemplate?.id ?? null, engagementTemplateId: template?.id ?? null,
+    },
+    workspace, client: owner, engagement: target, siblings, active, engagementTemplate: template,
+  };
+}
+
+/** The exact inputs of one client workspace or engagement repository and whether they can be provisioned now. */
+export async function reviewWorkspaceTarget(actor: TenantActor, targetId: string, engagement: boolean): Promise<WorkspaceTargetReview> {
+  return (await review(db, actor, targetId, engagement)).view;
+}
+
+/** Microsoft failures that end the request; anything else is a defect and is not reported as a provider answer. */
+const providerFault = (error: unknown) => error instanceof SelectedSiteBlocked || error instanceof SelectedSiteThrottled
+  || error instanceof SelectedSiteUnavailable;
+const providerCode = (error: unknown) => error instanceof SelectedSiteBlocked ? error.code : 'provider-request-failed';
+
+/** Locks the workspace row and confirms the review the administrator saw still holds, under the library lock. */
+async function stillReviewed(tx: Prisma.TransactionClient, actor: TenantActor, reviewed: Reviewed, engagement: boolean, token: string) {
+  await lockPublication(tx, reviewed.active!.config.tenantId, reviewed.active!.config.driveId);
+  await administrator(actor, tx);
+  const [locked] = await tx.$queryRaw<{ revision: bigint }[]>`
+    SELECT "revision" FROM "ClientWorkspace" WHERE "id" = ${reviewed.workspace.id}::uuid AND "firmId" = ${actor.firmId}::uuid FOR UPDATE`;
+  if (!locked || locked.revision !== reviewed.workspace.revision) return false;
+  const current = await review(tx, actor, engagement ? reviewed.engagement!.id : reviewed.client.id, engagement);
+  return current.view.reviewToken === token && current.view.eligible;
+}
+
+const ownedByAnotherClient = async (client: Client, active: ActiveSite, clientId: string, remoteItemId: string) =>
+  (await client.clientWorkspace.count({ where: {
+    tenantId: active.config.tenantId, driveId: active.config.driveId, remoteItemId, clientId: { not: clientId } } })) > 0;
+
+async function provisionClient(actor: TenantActor, reviewed: Reviewed, token: string, reason: string, siteConfig: SelectedSiteConfig,
+  dependencies: ProbeDependencies, now: Date): Promise<WorkspaceProvisioningResult> {
+  const { workspace, client: owner } = reviewed, active = reviewed.active!;
+  if (workspace.state === 'READY' && workspace.remoteItemId !== null && workspace.connectionRevisionId === active.connection.id
+    && workspace.driveId === active.config.driveId)
+    return { workspaceOrBindingId: workspace.id, state: workspace.state, message: 'The client workspace is already provisioned.', diagnosticCode: null };
+  const drive = new SelectedSiteDrive(siteConfig, { tenantId: active.config.tenantId, siteId: active.config.siteId, driveId: active.config.driveId,
+    credentialReference: active.connection.runtimeCredentialReference }, dependencies);
+  let clientFolder: RemoteFolder;
+  try {
+    const ste = findNode(active.clientTemplate.manifestJson, ENGAGEMENTS_NODE_KEY) === null;
+    clientFolder = await drive.ensureFolder(active.config.rootFolderId, ste ? steClientName(owner) : folderName(displayName(owner), owner.id));
+    if (ste && await ownedByAnotherClient(db, active, owner.id, clientFolder.itemId))
+      clientFolder = await drive.ensureFolder(active.config.rootFolderId, folderName(displayName(owner), owner.id));
+    await ensureTree(drive, clientFolder.itemId, active.clientTemplate.manifestJson);
+  } catch (error) {
+    if (!providerFault(error)) throw error;
+    const code = providerCode(error);
+    const recorded = await db.$transaction(async tx => {
+      if (!await stillReviewed(tx, actor, reviewed, false, token)) return false;
+      await tx.clientWorkspace.update({ where: { id: workspace.id }, data: {
+        state: 'BLOCKED_CONFIGURATION', lastErrorCode: code, revision: { increment: 1 } } });
+      await addEvent(tx, actor, 'CLIENT_WORKSPACE_PROVISION_FAILED', now, {
+        oldState: workspace.state, newState: 'BLOCKED_CONFIGURATION', reason, result: code,
+        targetTenantId: active.config.tenantId, targetObjectId: workspace.id, roleScopeChange: `CLIENT ${owner.id}`,
+      });
+      return true;
+    }, { timeout: 30_000 });
+    if (!recorded) throw new TenantRefusal('revision.stale', 'The workspace changed while the provider request was in flight. Refresh persisted state.');
+    throw new TenantRefusal('gate.blocked', 'SharePoint did not accept the client workspace. Check the selected-site grant and try again.');
+  }
+  await db.$transaction(async tx => {
+    if (!await stillReviewed(tx, actor, reviewed, false, token))
+      throw new TenantRefusal('revision.stale', 'The workspace or selected resource changed during provisioning. Refresh before reconciliation.');
+    if (await ownedByAnotherClient(tx, active, owner.id, clientFolder.itemId))
+      throw new TenantRefusal('revision.stale', 'The folder is unavailable to this client. Refresh and reconcile using its stable identity.');
+    await tx.clientWorkspace.update({ where: { id: workspace.id }, data: {
+      state: 'READY', connectionRevisionId: active.connection.id, folderTemplateVersionId: active.clientTemplate.id,
+      tenantId: active.config.tenantId, siteId: active.config.siteId, driveId: active.config.driveId, rootFolderId: active.config.rootFolderId,
+      remoteItemId: clientFolder.itemId, lastErrorCode: null, lastVerifiedAt: now, revision: { increment: 1 },
+    } });
+    await addEvent(tx, actor, 'CLIENT_WORKSPACE_PROVISIONED', now, {
+      oldState: workspace.state, newState: 'READY', reason, result: 'READY', targetTenantId: active.config.tenantId,
+      targetObjectId: workspace.id, roleScopeChange: `CLIENT ${owner.id}`,
+    });
+  }, { timeout: 30_000 });
+  return { workspaceOrBindingId: workspace.id, state: 'READY', message: 'Client workspace created in the approved SharePoint site.', diagnosticCode: null };
+}
+
+async function provisionEngagement(actor: TenantActor, reviewed: Reviewed, token: string, reason: string, siteConfig: SelectedSiteConfig,
+  dependencies: ProbeDependencies, now: Date): Promise<WorkspaceProvisioningResult> {
+  const { workspace, client: owner } = reviewed, active = reviewed.active!, engagement = reviewed.engagement!;
+  const template = reviewed.engagementTemplate!;
+  const drive = new SelectedSiteDrive(siteConfig, { tenantId: active.config.tenantId, siteId: active.config.siteId, driveId: active.config.driveId,
+    credentialReference: active.connection.runtimeCredentialReference }, dependencies);
+  let engagementFolder: RemoteFolder, pbc: RemoteFolder, test: RemoteCapabilityTest;
+  try {
+    const engagementsNode = findNode(active.clientTemplate.manifestJson, ENGAGEMENTS_NODE_KEY);
+    let parent = workspace.remoteItemId!;
+    if (engagementsNode !== null) parent = (await drive.ensureFolder(parent, engagementsNode)).itemId;
+    const label = [periodEndText(engagement), engagement.serviceRoute ?? ''].filter(part => part.trim()).join(' ');
+    const name = engagementsNode === null ? steEngagementName(engagement, reviewed.siblings)
+      : folderName(label.length > 0 ? label : 'Engagement', engagement.id);
+    engagementFolder = await drive.ensureFolder(parent, name);
+    pbc = (await ensureTree(drive, engagementFolder.itemId, template.manifestJson)).get(PBC_NODE_KEY)!;
+    test = await drive.testReadWrite(pbc.itemId);
+  } catch (error) {
+    if (!providerFault(error)) throw error;
+    throw new TenantRefusal('gate.blocked', `SharePoint did not accept the engagement repository (${providerCode(error)}).`);
+  }
+  const binding = await db.$transaction(async tx => {
+    if (!await stillReviewed(tx, actor, reviewed, true, token))
+      throw new TenantRefusal('revision.stale', 'The workspace, templates or resource binding changed during provisioning. Refresh before reconciliation.');
+    try {
+      return await applyEngagementBinding(tx, actor, {
+        firmId: actor.firmId, clientId: owner.id, engagementId: engagement.id, workspaceId: workspace.id, connectionId: active.connection.id,
+        tenantId: active.config.tenantId, siteId: active.config.siteId, driveId: active.config.driveId, engagementFolderId: engagementFolder.itemId,
+        pbcFolderId: pbc.itemId, passed: test.passed, diagnostic: test.diagnosticCode, correlationId: test.correlationId, reason, now,
+      });
+    } catch (error) {
+      if (error instanceof ProvisioningRefused && error.code === 'pbc.binding-conflict')
+        throw new TenantRefusal('pbc.binding-conflict', 'A different working repository binding already exists for this engagement; review it before provisioning.');
+      throw error;
+    }
+  }, { timeout: 30_000 });
+  return test.passed
+    ? { workspaceOrBindingId: binding.bindingId, state: 'VERIFIED', diagnosticCode: null,
+      message: 'Engagement PBC repository created and verified with a disposable upload and exact read-back.' }
+    : { workspaceOrBindingId: binding.bindingId, state: 'FAILED', diagnosticCode: test.diagnosticCode,
+      message: 'The engagement folders exist, but the upload/read-back test failed; PBC uploads stay blocked.' };
+}
+
+/**
+ * Provisions a reviewed client workspace or engagement repository. The review token must still match the current inputs and
+ * the target must be eligible; the Microsoft calls run outside any transaction and the outcome is recorded only after the same
+ * review holds again under the library lock.
+ */
+export async function provisionWorkspaceTarget(actor: TenantActor, input: { targetId: string; engagement: boolean; reviewToken: string; reason: string },
+  env: NodeJS.ProcessEnv = process.env, dependencies: ProbeDependencies = {}, now = new Date()): Promise<WorkspaceProvisioningResult> {
+  await administrator(actor);
+  if (!input.reason.trim() || input.reason.length > 1000 || !/^[0-9a-f]{64}$/i.test(input.reviewToken))
+    throw new TenantRefusal('review.required', 'Review the exact target and provide a bounded reason.');
+  const reviewed = await review(db, actor, input.targetId, input.engagement);
+  if (reviewed.view.reviewToken !== input.reviewToken.toLowerCase())
+    throw new TenantRefusal('revision.stale', 'The workspace, resource binding or templates changed. Refresh and review again.');
+  if (!reviewed.view.eligible) throw new TenantRefusal('gate.blocked', reviewed.view.requiredAction);
+  const siteConfig = configured(env);
+  if (!siteConfig) throw new TenantRefusal('gate.blocked', 'The selected-site credential is not configured on this server.');
+  const reason = input.reason.trim();
+  return input.engagement
+    ? provisionEngagement(actor, reviewed, reviewed.view.reviewToken, reason, siteConfig, dependencies, now)
+    : provisionClient(actor, reviewed, reviewed.view.reviewToken, reason, siteConfig, dependencies, now);
+}

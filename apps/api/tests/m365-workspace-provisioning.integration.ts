@@ -93,7 +93,8 @@ test('Microsoft 365 folders are provisioned once for each activated engagement a
     };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
-    const { db, provisionPendingWorkspaces, folderName, steClientName, steEngagementName, PROVISION_WORKSPACE } = await import('@auditsphere/server');
+    const { db, provisionPendingWorkspaces, folderName, steClientName, steEngagementName, PROVISION_WORKSPACE, workspaceAdministration, reviewWorkspaceTarget,
+      provisionWorkspaceTarget } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
 
     // Folder names follow the source rules exactly.
@@ -127,10 +128,11 @@ test('Microsoft 365 folders are provisioned once for each activated engagement a
         logicalKey: `client-workspace/${firmId}/${clientId}`, createdAt: now } });
       return { clientId, decisionId };
     };
-    const seedEngagement = async (owner: { clientId: string; decisionId: string }, serviceRoute: string, createdAt: Date) => {
+    const seedEngagement = async (owner: { clientId: string; decisionId: string }, serviceRoute: string, createdAt: Date, activate = true) => {
       const engagementId = randomUUID();
       await db.engagement.create({ data: { id: engagementId, firmId, clientId: owner.clientId, name: `${serviceRoute} 2026`, serviceRoute,
         periodStart: new Date('2026-01-01'), periodEnd: new Date('2026-12-31'), createdAt, state: 'PORTAL_ACTIVE_PLANNING' } });
+      if (!activate) return engagementId;
       await db.engagementActivation.create({ data: { id: randomUUID(), firmId, clientId: owner.clientId, engagementId, actorId: partnerId, actorGeneration: '0',
         requestId: randomUUID(), requestHash: sha(engagementId), reviewBasis: sha(`basis-${engagementId}`), acceptanceDecisionId: owner.decisionId,
         acceptancePath: 'NEW_CLIENT', clientGeneration: 1n, engagementGeneration: 1, resultGeneration: 2, activatedAt: createdAt, evidence: {} } });
@@ -243,6 +245,86 @@ test('Microsoft 365 folders are provisioned once for each activated engagement a
     await assert.rejects(db.m365RepositoryBinding.delete({ where: { id: binding.id } }));
     await assert.rejects(db.clientWorkspace.update({ where: { id: workspace.id }, data: { remoteItemId: null } }), 'a ready workspace keeps its folder');
     await assert.rejects(db.clientWorkspace.update({ where: { id: twinWorkspace.id }, data: { remoteItemId: clientFolder.id } }), 'one folder belongs to one client');
+
+    // The administrator's workspace page: only the firm-wide Administrator reads it, and each target is reviewed before provisioning.
+    await db.roleGrant.create({ data: { userId: adminId, capability: 'PRACTICE_MANAGE', firmId, grantedBy: adminId, reason: 'test' } });
+    const admin = { userId: adminId, firmId, generation: '0' }, partner = { userId: partnerId, firmId, generation: '0' };
+    const refusedWith = async (work: Promise<unknown>, code: string, message?: string) => {
+      const error = await work.then(() => null, (caught: unknown) => caught as { code?: string; message?: string });
+      assert.equal(error?.code, code, `expected ${code}, got ${error?.code}: ${error?.message}`);
+      if (message) assert.equal(error?.message, message);
+    };
+    await refusedWith(workspaceAdministration(partner, 0, env), 'scope.denied');
+    await refusedWith(reviewWorkspaceTarget(partner, acme.clientId, false), 'scope.denied');
+    await refusedWith(workspaceAdministration(admin, -1, env), 'request.invalid');
+    const listed = await workspaceAdministration(admin, 0, env);
+    assert.equal(listed.providerConfigured, true);
+    assert.equal(listed.workspace.hasMore, false);
+    assert.equal(listed.workspace.clients.length, 3);
+    const acmeRow = listed.workspace.clients.find(row => row.clientId === acme.clientId)!;
+    assert.equal(acmeRow.workspaceState, 'READY');
+    assert.deepEqual(acmeRow.engagements.map(row => [row.engagementId, row.label, row.bindingState]),
+      [[audit, 'Statutory audit 2026-12-31', 'VERIFIED'], [tax, 'Tax review 2026-12-31', 'FAILED']]);
+    assert.equal(listed.workspace.clients.find(row => row.clientId === declined.clientId)!.lastErrorCode, 'client-not-accepted');
+    assert.equal((await workspaceAdministration(admin, 0, { ...env, M365_SELECTED_SITE_NEGATIVE_CONTROL_URL: '' })).providerConfigured, false);
+
+    const declinedReview = await reviewWorkspaceTarget(admin, declined.clientId, false);
+    assert.equal(declinedReview.eligible, false);
+    assert.equal(declinedReview.requiredAction, 'Complete an Accepted client decision before provisioning.');
+
+    const beacon = await seedClient('Beacon Logistics');
+    const beaconAudit = await seedEngagement(beacon, 'Statutory audit', t1, false);
+    const early = await reviewWorkspaceTarget(admin, beaconAudit, true);
+    assert.equal(early.eligible, false);
+    assert.equal(early.requiredAction, 'Provision the client workspace first.');
+    assert.equal(early.currentState, 'NOT_PROVISIONED');
+    assert.equal(early.name, 'Beacon Logistics · Statutory audit · 2026-12-31');
+    await refusedWith(provisionWorkspaceTarget(admin, { targetId: beaconAudit, engagement: true, reviewToken: early.reviewToken, reason: 'Set up' }, env),
+      'gate.blocked', 'Provision the client workspace first.');
+
+    let clientReview = await reviewWorkspaceTarget(admin, beacon.clientId, false);
+    assert.deepEqual([clientReview.kind, clientReview.name, clientReview.currentState, clientReview.eligible, clientReview.driveId, clientReview.clientTemplateId],
+      ['CLIENT', 'Beacon Logistics', 'WAITING_FOR_INTEGRATION', true, driveId, clientTemplateId]);
+    await refusedWith(provisionWorkspaceTarget(admin, { targetId: beacon.clientId, engagement: false, reviewToken: clientReview.reviewToken, reason: '  ' }, env), 'review.required');
+    await refusedWith(provisionWorkspaceTarget(admin, { targetId: beacon.clientId, engagement: false, reviewToken: sha('other'), reason: 'Set up' }, env), 'revision.stale');
+    await refusedWith(provisionWorkspaceTarget(partner, { targetId: beacon.clientId, engagement: false, reviewToken: clientReview.reviewToken, reason: 'Set up' }, env), 'scope.denied');
+    await refusedWith(provisionWorkspaceTarget(admin, { targetId: beacon.clientId, engagement: false, reviewToken: clientReview.reviewToken, reason: 'Set up' },
+      { ...env, M365_SELECTED_SITE_NEGATIVE_CONTROL_URL: '' }), 'gate.blocked', 'The selected-site credential is not configured on this server.');
+
+    // A Microsoft refusal is recorded on the workspace and the next review sees the change.
+    graph.throttle = 1;
+    await refusedWith(provisionWorkspaceTarget(admin, { targetId: beacon.clientId, engagement: false, reviewToken: clientReview.reviewToken, reason: 'Set up' }, env),
+      'gate.blocked', 'SharePoint did not accept the client workspace. Check the selected-site grant and try again.');
+    const blocked = await db.clientWorkspace.findFirstOrThrow({ where: { firmId, clientId: beacon.clientId } });
+    assert.deepEqual([blocked.state, blocked.lastErrorCode], ['BLOCKED_CONFIGURATION', 'provider-request-failed']);
+    await refusedWith(provisionWorkspaceTarget(admin, { targetId: beacon.clientId, engagement: false, reviewToken: clientReview.reviewToken, reason: 'Set up' }, env), 'revision.stale');
+
+    clientReview = await reviewWorkspaceTarget(admin, beacon.clientId, false);
+    assert.equal(clientReview.currentState, 'BLOCKED_CONFIGURATION');
+    const createdClient = await provisionWorkspaceTarget(admin, { targetId: beacon.clientId, engagement: false, reviewToken: clientReview.reviewToken, reason: 'Set up' }, env);
+    assert.deepEqual([createdClient.state, createdClient.message], ['READY', 'Client workspace created in the approved SharePoint site.']);
+    const beaconFolder = childOf(rootFolderId, 'Beacon Logistics')!;
+    const beaconWorkspace = await db.clientWorkspace.findFirstOrThrow({ where: { firmId, clientId: beacon.clientId } });
+    assert.deepEqual([beaconWorkspace.state, beaconWorkspace.remoteItemId, beaconWorkspace.lastErrorCode], ['READY', beaconFolder.id, null]);
+    clientReview = await reviewWorkspaceTarget(admin, beacon.clientId, false);
+    assert.equal((await provisionWorkspaceTarget(admin, { targetId: beacon.clientId, engagement: false, reviewToken: clientReview.reviewToken, reason: 'Again' }, env)).message,
+      'The client workspace is already provisioned.');
+
+    const engagementReview = await reviewWorkspaceTarget(admin, beaconAudit, true);
+    assert.deepEqual([engagementReview.eligible, engagementReview.engagementTemplateId], [true, engagementTemplateId]);
+    const verified = await provisionWorkspaceTarget(admin, { targetId: beaconAudit, engagement: true, reviewToken: engagementReview.reviewToken, reason: 'PBC intake' }, env);
+    assert.deepEqual([verified.state, verified.message, verified.diagnosticCode],
+      ['VERIFIED', 'Engagement PBC repository created and verified with a disposable upload and exact read-back.', null]);
+    const beaconBinding = await db.m365RepositoryBinding.findFirstOrThrow({ where: { firmId, engagementId: beaconAudit } });
+    assert.equal(beaconBinding.id, verified.workspaceOrBindingId);
+    assert.equal(beaconBinding.rootFolderId, childOf(childOf(beaconFolder.id, '2026')!.id, '02_Trial Balance & Schedules')!.id);
+    assert.equal((await reviewWorkspaceTarget(admin, beaconAudit, true)).currentState, 'VERIFIED');
+    assert.equal([...items.values()].filter(item => !item.folder).length, 0, 'the disposable probe file is deleted');
+    const adminEvents = await db.m365AdministrationEvent.findMany({ where: { firmId, actorUserId: adminId }, orderBy: { createdAt: 'asc' } });
+    assert.deepEqual(adminEvents.map(event => [event.operation, event.newState, event.reason]), [
+      ['CLIENT_WORKSPACE_PROVISION_FAILED', 'BLOCKED_CONFIGURATION', 'Set up'], ['CLIENT_WORKSPACE_PROVISIONED', 'READY', 'Set up'],
+      ['PBC_REPOSITORY_VERIFIED', 'VERIFIED', 'PBC intake'],
+    ]);
   } finally {
     await disconnect?.();
     await new Promise<void>(done => issuer ? issuer.close(() => done()) : done());

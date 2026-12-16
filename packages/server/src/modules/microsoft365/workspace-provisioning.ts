@@ -55,10 +55,10 @@ export function folderName(display: string, id: string): string {
   return `${value.length === 0 ? 'Folder' : value} (${id.replaceAll('-', '').slice(0, 8).toLowerCase()})`;
 }
 
-type NamedClient = { id: string; name: string; legalName: string | null; commercialName: string | null };
-type NamedEngagement = { id: string; serviceRoute: string | null; periodEnd: Date | null; createdAt: Date };
-const displayName = (client: NamedClient) => client.commercialName ?? client.legalName ?? client.name;
-const periodEndText = (engagement: { periodEnd: Date | null }) => engagement.periodEnd ? engagement.periodEnd.toISOString().slice(0, 10) : '';
+export type NamedClient = { id: string; name: string; legalName: string | null; commercialName: string | null };
+export type NamedEngagement = { id: string; serviceRoute: string | null; periodEnd: Date | null; createdAt: Date };
+export const displayName = (client: NamedClient) => client.commercialName ?? client.legalName ?? client.name;
+export const periodEndText = (engagement: { periodEnd: Date | null }) => engagement.periodEnd ? engagement.periodEnd.toISOString().slice(0, 10) : '';
 
 /** Exact client folder name from the display name with unsafe path characters removed. */
 export function steClientName(client: NamedClient): string {
@@ -107,12 +107,12 @@ export function findNode(manifestJson: string, key: string): string | null {
 }
 
 /** Template name placeholders are accepted by the editor but never filled in by the source (D-P58): provisioning refuses them. */
-const hasPlaceholder = (manifestJson: string): boolean => {
+export const hasPlaceholder = (manifestJson: string): boolean => {
   const walk = (nodes: TemplateNode[]): boolean => nodes.some(node => /\{\{/.test(node.name) || (node.children ? walk(node.children) : false));
   return walk(nodesOf(manifestJson));
 };
 
-async function ensureTree(drive: SelectedSiteDrive, parentItemId: string, manifestJson: string): Promise<Map<string, RemoteFolder>> {
+export async function ensureTree(drive: SelectedSiteDrive, parentItemId: string, manifestJson: string): Promise<Map<string, RemoteFolder>> {
   const created = new Map<string, RemoteFolder>();
   const walk = async (nodes: TemplateNode[], parent: string) => {
     for (const node of nodes) {
@@ -258,7 +258,7 @@ export function bindingDigest(binding: {
 }
 
 /** Serialize ownership publication of one exact library without holding anything during the Microsoft calls. */
-async function lockPublication(tx: Prisma.TransactionClient, tenantId: string, driveId: string) {
+export async function lockPublication(tx: Prisma.TransactionClient, tenantId: string, driveId: string) {
   const key = JSON.stringify([tenantId, driveId]);
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 137921))`;
 }
@@ -291,39 +291,61 @@ export async function publishResult(tx: Prisma.TransactionClient, firmId: string
       targetTenantId: current.config.tenantId, targetObjectId: workspace.id,
     });
   }
+  const binding = await applyEngagementBinding(tx, actor, {
+    firmId, clientId: current.client.id, engagementId, workspaceId: workspace.id, connectionId: current.connection.id,
+    tenantId: current.config.tenantId, siteId: current.config.siteId, driveId: current.config.driveId,
+    engagementFolderId: remote.engagementFolderId, pbcFolderId: remote.pbcFolderId, passed: remote.testPassed,
+    diagnostic: remote.diagnostic, correlationId: remote.correlationId, reason: actorOverride ? 'Provisioned by an administrator' : REASON, now,
+  });
+  return { workspaceId: workspace.id, ...binding };
+}
+
+export type BindingInput = {
+  firmId: string; clientId: string; engagementId: string; workspaceId: string; connectionId: string; tenantId: string; siteId: string;
+  driveId: string; engagementFolderId: string; pbcFolderId: string; passed: boolean; diagnostic: string; correlationId: string | null;
+  reason: string; now: Date;
+};
+
+/**
+ * Records the engagement's working binding and its evidence from a real remote test (source ApplyEngagementBindingAsync).
+ * Shared by the automatic operation and the administrator's action so both write identical evidence; the caller owns the
+ * transaction and the library lock.
+ */
+export async function applyEngagementBinding(tx: Prisma.TransactionClient, actor: TenantActor, input: BindingInput)
+  : Promise<{ bindingId: string; healthStatus: 'VERIFIED' | 'FAILED' }> {
   const existing = await tx.m365RepositoryBinding.findFirst({ where: {
-    firmId, clientId: current.client.id, engagementId, classification: 'working', capabilityProfile: 'selected-site',
+    firmId: input.firmId, clientId: input.clientId, engagementId: input.engagementId, classification: 'working', capabilityProfile: 'selected-site',
   } });
-  if (existing && (existing.driveId !== current.config.driveId || existing.rootFolderId !== remote.pbcFolderId))
+  if (existing && (existing.driveId !== input.driveId || existing.rootFolderId !== input.pbcFolderId))
     throw new ProvisioningRefused('pbc.binding-conflict');
-  const observedAccess = remote.testPassed ? 'read-write' : 'none';
-  const healthStatus = remote.testPassed ? 'VERIFIED' as const : 'FAILED' as const;
+  const observedAccess = input.passed ? 'read-write' : 'none';
+  const healthStatus = input.passed ? 'VERIFIED' as const : 'FAILED' as const;
   const identity = existing ?? {
-    id: uuidv7(), firmId, clientId: current.client.id, engagementId, tenantId: current.config.tenantId, siteId: current.config.siteId,
-    driveId: current.config.driveId, rootFolderId: remote.pbcFolderId, classification: 'working', desiredAccess: 'read-write',
+    id: uuidv7(), firmId: input.firmId, clientId: input.clientId, engagementId: input.engagementId, tenantId: input.tenantId,
+    siteId: input.siteId, driveId: input.driveId, rootFolderId: input.pbcFolderId, classification: 'working', desiredAccess: 'read-write',
     capabilityProfile: 'selected-site',
   };
   const testedPermissions = {
     bindingSha256: bindingDigest({ ...identity, observedAccess }),
-    operations: remote.testPassed ? ['PBC_UPLOAD', 'PBC_READBACK'] : [],
-    diagnostic: remote.diagnostic, correlationId: remote.correlationId,
+    operations: input.passed ? ['PBC_UPLOAD', 'PBC_READBACK'] : [],
+    diagnostic: input.diagnostic, correlationId: input.correlationId,
   };
   if (existing) {
     await tx.m365RepositoryBinding.update({ where: { id: existing.id }, data: {
-      observedAccess, healthStatus, testedAt: now, testedPermissions,
+      observedAccess, healthStatus, testedAt: input.now, testedPermissions,
     } });
   } else {
     await tx.m365RepositoryBinding.create({ data: {
-      ...identity, clientWorkspaceId: workspace.id, connectionRevisionId: current.connection.id, engagementFolderId: remote.engagementFolderId,
-      observedAccess, healthStatus, testedAt: now, testedPermissions, createdAt: now,
+      ...identity, clientWorkspaceId: input.workspaceId, connectionRevisionId: input.connectionId, engagementFolderId: input.engagementFolderId,
+      observedAccess, healthStatus, testedAt: input.now, testedPermissions, createdAt: input.now,
     } });
   }
-  await addEvent(tx, actor, remote.testPassed ? 'PBC_REPOSITORY_VERIFIED' : 'PBC_REPOSITORY_TEST_FAILED', now, {
-    oldState: '-', newState: healthStatus, reason: actorOverride ? 'Provisioned by an administrator' : REASON, result: remote.diagnostic,
-    targetTenantId: current.config.tenantId, targetObjectId: engagementId, providerCorrelationId: remote.correlationId,
-    roleScopeChange: `CLIENT ${current.client.id}; ENGAGEMENT ${engagementId}`,
+  await addEvent(tx, actor, input.passed ? 'PBC_REPOSITORY_VERIFIED' : 'PBC_REPOSITORY_TEST_FAILED', input.now, {
+    oldState: '-', newState: healthStatus, reason: input.reason, result: input.diagnostic,
+    targetTenantId: input.tenantId, targetObjectId: input.engagementId, providerCorrelationId: input.correlationId,
+    roleScopeChange: `CLIENT ${input.clientId}; ENGAGEMENT ${input.engagementId}`,
   });
-  return { workspaceId: workspace.id, bindingId: identity.id, healthStatus };
+  return { bindingId: identity.id, healthStatus };
 }
 
 /** Runs the Microsoft work for one engagement from a fresh plan; refusals and waits are raised, never swallowed. */

@@ -205,6 +205,15 @@ test('Microsoft 365 selected site checks the exact resources and an unrelated-si
     await db.roleGrant.create({ data: { userId: preparer.id, capability: 'ENGAGEMENT_READ', firmId, grantedBy: preparer.id, reason: 'test' } });
     const other = await staff(preparerOid);
     await refusal(await get('/resources', other), 403, 'scope.denied');
+    await refusal(await get('/workspaces', other), 403, 'scope.denied');
+    const workspacePage = await get('/workspaces?page=0');
+    assert.equal(workspacePage.status, 200);
+    assert.equal(workspacePage.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await workspacePage.json(), { workspace: { page: 0, hasMore: false, clients: [] }, providerConfigured: true });
+    await refusal(await get('/workspaces?page=first'), 400, 'request.invalid');
+    assert.equal((await get(`/workspaces/archives/${randomUUID()}/review`)).status, 404);
+    await refusal(await get(`/workspaces/clients/${randomUUID()}/review`), 403, 'scope.denied');
+    await refusal(await post('/workspaces/clients/provision', { targetId: randomUUID(), reason: 'x', reviewed: false }), 400, 'review.required');
     await refusal(await post('/templates/save', { purpose: 'CLIENT_WORKSPACE', manifestJson: view.workspace.clientDefaultManifest, expectedVersion: '0', reviewed: true }, other), 403, 'scope.denied');
 
     // 3. The selected resource is saved only from a review of the current revision, as an exact HTTPS SharePoint site.

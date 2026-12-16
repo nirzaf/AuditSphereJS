@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Post, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { StaffSessionGuard, staffStillSignedIn as stillSignedIn } from '../../platform/staff-session-controller.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
@@ -7,6 +7,7 @@ import {
   activateSelectedResource, approveFolderTemplate, saveFolderTemplate, saveSelectedResource, selectedResourceWorkspace, verifySelectedResource,
 } from './selected-resources.js';
 import { TenantRefusal, currentAdministrator, denied, parseRevision } from './tenant-administration.js';
+import { provisionWorkspaceTarget, reviewWorkspaceTarget, workspaceAdministration } from './workspace-administration.js';
 
 type UiRequest = { headers: Record<string, string | string[] | undefined>; staffActor?: StaffSessionActor };
 type UiReply = { header(name: string, value: string): UiReply };
@@ -41,8 +42,15 @@ async function administrator(actor: StaffSessionActor) {
   if (!(await currentAdministrator(actor))) throw denied();
 }
 
+const KINDS = { clients: false, engagements: true } as const;
+function kind(value: string): boolean {
+  if (value !== 'clients' && value !== 'engagements') throw new UiError(404, 'not.found', 'Not found.');
+  return KINDS[value];
+}
+
 /**
- * Selected SharePoint resources and folder templates (source UiEndpoints.SelectedResources, docs/parity C03 and D-P57).
+ * Selected SharePoint resources, folder templates and workspace provisioning (source UiEndpoints.SelectedResources and
+ * UiEndpoints.WorkspaceProvisioning, docs/parity C03, D-P57 and D-P58).
  * The secondary archive activation route is not served yet (D-P57): it needs the archive copy store.
  */
 @ApiExcludeController()
@@ -128,6 +136,46 @@ export class SelectedResourcesUiController {
       if (b.reviewed !== true || revision === null)
         throw new TenantRefusal('review.required', 'Review the verified resource and approved client template before activation.');
       return activateSelectedResource(actor, draftId, revision, templateId);
+    });
+  }
+
+  @Get('workspaces')
+  async workspaces(@Req() request: UiRequest, @Query('page') page: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    try {
+      await administrator(actor);
+      const parsed = page === undefined ? 0 : typeof page === 'string' && /^-?[0-9]{1,10}$/.test(page) ? Number(page) : Number.NaN;
+      if (!Number.isSafeInteger(parsed)) throw new TenantRefusal('request.invalid', 'Use a bounded workspace page.');
+      const view = await workspaceAdministration(actor, parsed);
+      await stillSignedIn(request, actor);
+      return view;
+    } catch (error) { throw refused(error); }
+  }
+
+  @Get('workspaces/:kind/:id/review')
+  async reviewWorkspace(@Req() request: UiRequest, @Param('kind') rawKind: string, @Param('id') id: string,
+    @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request), engagement = kind(rawKind), targetId = guid(id);
+    try {
+      const view = await reviewWorkspaceTarget(actor, targetId, engagement);
+      await stillSignedIn(request, actor);
+      return view;
+    } catch (error) { throw refused(error); }
+  }
+
+  @Post('workspaces/:kind/provision')
+  @HttpCode(200)
+  async provisionWorkspace(@Req() request: UiRequest, @Param('kind') rawKind: string, @Body() body: unknown,
+    @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request), engagement = kind(rawKind), b = fields(body), targetId = guid(b.targetId);
+    return command(async () => {
+      await administrator(actor);
+      if (b.reviewed !== true || typeof b.reviewToken !== 'string' || typeof b.reason !== 'string')
+        throw new TenantRefusal('review.required', 'Review the exact target, resource binding and templates and provide a reason before provisioning.');
+      return provisionWorkspaceTarget(actor, { targetId, engagement, reviewToken: b.reviewToken, reason: b.reason });
     });
   }
 }
