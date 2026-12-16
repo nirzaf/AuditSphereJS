@@ -78,9 +78,10 @@ export function readSetupTicket(config: StaffOidcConfig | null, value: string | 
   const dot = value.indexOf('.');
   if (dot <= 0) return null;
   const payload = value.slice(0, dot);
-  let received: Buffer;
-  try { received = Buffer.from(value.slice(dot + 1), 'base64url'); } catch { return null; }
-  const expected = mac(keyFor(config), payload);
+  // Compare the canonical unpadded signature that was issued. A permissive
+  // base64 decoder can accept multiple strings for the same signed bytes.
+  const received = Buffer.from(value.slice(dot + 1), 'utf8');
+  const expected = Buffer.from(mac(keyFor(config), payload).toString('base64url'), 'utf8');
   if (received.length !== expected.length || !timingSafeEqual(received, expected)) return null;
   try {
     const ticket = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as Partial<SignedTicket>;

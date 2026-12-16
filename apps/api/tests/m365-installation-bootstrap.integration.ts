@@ -145,7 +145,13 @@ test('Initial installation setup binds only the deployment-approved Microsoft id
 
     // 3. Setup reads need the ticket; a forged one, or one for an unapproved identity, is refused.
     await refusal(await read(), 401, 'session.unavailable');
-    await refusal(await read(`auditsphere_setup=${ticket.value.slice(0, -2)}xx`), 401, 'session.unavailable');
+    // Change a full signature character deterministically. Also reject a
+    // noncanonical spelling even if a decoder would yield identical bytes.
+    const [payload, signature] = ticket.value.split('.');
+    assert.match(signature, /^[A-Za-z0-9_-]{43}$/);
+    const changed = (signature[0] === 'A' ? 'B' : 'A') + signature.slice(1);
+    await refusal(await read(`auditsphere_setup=${payload}.${changed}`), 401, 'session.unavailable');
+    await refusal(await read(setupCookie + '='), 401, 'session.unavailable');
     const config = staffOidcConfig()!;
     const unapproved = issueSetupTicket(config, { tenantId, objectId: randomUUID(), email: 'x@example.test', displayName: 'X' });
     await refusal(await read(`auditsphere_setup=${unapproved}`), 403, 'scope.denied');
