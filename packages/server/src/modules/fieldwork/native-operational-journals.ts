@@ -7,6 +7,7 @@ import { UiError } from '../../platform/ui-errors.js';
 import { uiDate } from '../../platform/ui-scope.js';
 import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import type { StaffSessionActor as Actor } from '../../platform/staff-session.js';
+import { readNativeOperationalLedger } from './native-operational-ledger.js';
 import { nativePeriodAccess, lockNativeClient } from './native-bookkeeping.js';
 import { clientNativeStoredAmount, calculateClientOperationalJournal } from './client-operational-journal-calculator.js';
 
@@ -155,11 +156,12 @@ async function readJournal(tx: Tx, actor: Actor, clientId: string, id: string) {
   });
   if (!content.success || row.lineCount !== row.lines.length || content.data.lines.some((line, i) => line.lineNumber !== i + 1)
       || !calculateClientOperationalJournal(content.data.lines).valid) throw blocked();
-  const decisions = links.filter(link => link.action === 'RETURN').map(link => ({
-    revision: link.sourceRevision.toString(), decision: link.action, reason: link.reason,
+  const post = links.find(link => link.action === 'POST');
+  const decisions = links.filter(link => link.action === 'RETURN' || link.action === 'POST').map(link => ({
+    revision: link.sourceRevision.toString(), decision: link.action === 'POST' ? 'APPROVE' : 'RETURN', reason: link.reason,
     actorUserId: link.actorId, createdAt: link.createdAt.toISOString(),
   }));
-  return { row, status, revision, content: content.data, decisions };
+  return { row, status, revision, content: content.data, decisions, post };
 }
 
 type Authority = Awaited<ReturnType<typeof access>>;
@@ -179,7 +181,7 @@ export async function readNativeJournals(actor: Actor, clientId: string, journal
   return withJournalRead(actor, clientId, async (tx, authority) => {
     if (periodId && authority.period?.id !== periodId) throw deny();
     const active = !!authority.mandateId && !!authority.period;
-    const support = { nativeDraftOnly: false, nativeJournalReview: true, canDraft: active && !!authority.writer,
+    const support = { nativeDraftOnly: false, nativeJournalReview: true, nativePosting: true, canReadLedger: active, canDraft: active && !!authority.writer,
       canReview: active && !!authority.reviewer };
     if (journalId) {
       const journal = await readJournal(tx, actor, clientId, journalId);
@@ -189,7 +191,8 @@ export async function readNativeJournals(actor: Actor, clientId: string, journal
       const canEdit = support.canDraft && mine && journal.status === 'DRAFT';
       const canRework = support.canDraft && mine && journal.status === 'RETURNED';
       return { ...support, ...summary(row, journal.status, revision), ...content, clientId, createdAt: row.createdAt.toISOString(),
-        postedAt: null, postedByUserId: null, decisions, reversalOf: null, reversedBy: null, canEdit, canRework,
+        postedAt: journal.post?.createdAt.toISOString() ?? null, postedByUserId: journal.post?.actorId ?? null,
+        canPost: postingEnabled() && active && !!authority.poster && !mine && journal.status === 'SUBMITTED', decisions, reversalOf: null, reversedBy: null, canEdit, canRework,
         canSubmit: canEdit || canRework, canReturn: support.canReview && !mine && journal.status === 'SUBMITTED' };
     }
     // Filter by current heads before counting or paging, not by historical origins.
@@ -319,4 +322,83 @@ export async function changeNativeJournal(actor: Actor, clientId: string, journa
     if (action === 'SUBMIT') return { accepted: true };
     return action === 'RETURN' ? { returned: true } : { id: journalId };
   }, { isolationLevel: 'ReadCommitted' });
+}
+
+const postInput = submissions.extend({ commandId: idText.refine(value => value !== '00000000-0000-0000-0000-000000000000'),
+  reason: trim(2000) });
+const postingEnabled = () => process.env['AUDITSPHERE_NATIVE_MANUAL_POSTING_ENABLED'] === 'true';
+
+async function recordedPost(tx: Tx, actor: Actor, clientId: string, commandId: string, onlyMine: boolean) {
+  const row = await tx.nativeOperationalJournalTransition.findFirst({ where: { firmId: actor.firmId, clientId,
+    commandId, action: 'POST', status: 'POSTED', ...(onlyMine ? { actorId: actor.userId } : {}) },
+    select: { journalId: true, actorId: true, sourceRevision: true, resultRevision: true,
+      intentHash: true, previewDigest: true, createdAt: true } });
+  if (!row) return null;
+  if (!row.previewDigest || !row.intentHash || row.sourceRevision + 1n !== row.resultRevision) throw blocked();
+  return { commandId, clientId, journalId: row.journalId, actorUserId: row.actorId,
+    submittedRevision: row.sourceRevision.toString(), postedRevision: row.resultRevision.toString(),
+    previewDigest: row.previewDigest, intentHash: row.intentHash, recordedAt: row.createdAt.toISOString(),
+    status: 'POSTED', invoiceOrigin: null };
+}
+
+export async function nativeJournalPostReceipt(actor: Actor, clientId: string, commandId: string) {
+  return withJournalRead(actor, clientId, async (tx, authority) => {
+    if (!authority.poster) throw deny();
+    const receipt = await recordedPost(tx, actor, clientId, commandId, true);
+    if (!receipt) throw new UiError(404, 'command.receipt-not-found');
+    return receipt;
+  });
+}
+
+export async function postNativeJournal(actor: Actor, clientId: string, journalId: string, input: unknown) {
+  if (!input || typeof input !== 'object' || !('reviewed' in input) || input.reviewed !== true)
+    throw new UiError(400, 'request.invalid');
+  const parsed = postInput.safeParse(input);
+  if (!parsed.success) throw invalid();
+  const { commandId, revision, previewDigest, reason } = parsed.data;
+  const initial = await access(db, actor, clientId, 'review');
+  if (!initial.poster) throw deny();
+  return db.$transaction(async tx => {
+    await lockNativeClient(tx, actor, clientId);
+    const authority = await access(tx, actor, clientId, 'review');
+    if (!authority.poster) throw deny();
+    const [intent] = await tx.$queryRaw<{ hash: string }[]>`
+      SELECT public.native_operational_journal_post_intent(${actor.firmId}::uuid,${clientId}::uuid,
+        ${journalId}::uuid,${actor.userId}::uuid,${revision}::bigint,${reason}::text,${previewDigest}::text) AS hash`;
+    if (!intent?.hash) throw blocked();
+    const prior = await recordedPost(tx, actor, clientId, commandId, false);
+    if (prior) {
+      if (prior.journalId !== journalId || prior.actorUserId !== actor.userId || prior.intentHash !== intent.hash) throw duplicate();
+      return prior;
+    }
+    if (!postingEnabled() || !authority.mandateId) throw blocked();
+    const journal = await readJournal(tx, actor, clientId, journalId);
+    if (journal.row.actorId === actor.userId || journal.row.periodId !== authority.period?.id) throw deny();
+    if (journal.status === 'POSTED') throw duplicate();
+    if (journal.status !== 'SUBMITTED' || journal.revision !== revision || !isDeepStrictEqual(authority, initial)) throw stale();
+    const preview = await previewJournal(tx, actor, clientId, journal);
+    if (preview['digest'] !== previewDigest) throw stale();
+    // One immutable fact stores the approval, client-local posting sequence, command
+    // receipt and exact ledger snapshot. No external system or firm/practice journal.
+    await tx.nativeOperationalJournalTransition.create({ data: { id: randomUUID(), firmId: actor.firmId, clientId,
+      journalId, chartVersionId: journal.row.chartVersionId, mandateId: authority.mandateId, actorId: actor.userId,
+      actorEpoch: BigInt(actor.generation), authorityEngagementId: authority.poster, action: 'POST',
+      sourceRevision: revision, sourceStatus: journal.status, resultRevision: revision + 1n, status: 'POSTED',
+      commandId, intentHash: intent.hash, previewDigest, reason } });
+    const receipt = await recordedPost(tx, actor, clientId, commandId, true);
+    if (!receipt || receipt.intentHash !== intent.hash) throw blocked();
+    if (!isDeepStrictEqual(authority, await access(tx, actor, clientId, 'review'))) throw deny();
+    return receipt;
+  }, { isolationLevel: 'ReadCommitted' });
+}
+
+export async function nativeLedgerPeriod(actor: Actor, clientId: string, query: unknown) {
+  return withJournalRead(actor, clientId, async (tx, authority) => {
+    const period = authority.period;
+    if (!period) throw deny();
+    if (!authority.mandateId) throw blocked();
+    return readNativeOperationalLedger(tx, { firmId: actor.firmId, clientId, periodId: period.id,
+      periodCode: period.periodCode, basis: period.basis, currency: period.currency, startDate: period.startDate,
+      endDate: period.endDate, bookkeepingActive: true }, query);
+  });
 }

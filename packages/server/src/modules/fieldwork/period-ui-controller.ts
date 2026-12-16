@@ -11,7 +11,8 @@ import { accountingTaskOwners } from './accounting-task-owners.js';
 import { remeasurementChoices, remeasurementWorkspace, remeasurementDetail, prepareRemeasurement, approveRemeasurement } from './remeasurement.js';
 import { changeCounterparty, readCounterparties } from './counterparties.js';
 import { accountRoleList, changeAccountRole } from './account-roles.js';
-import { readNativeJournals, createNativeJournal, readNativeJournalProof, changeNativeJournal } from './native-operational-journals.js';
+import { readNativeJournals, createNativeJournal, readNativeJournalProof, changeNativeJournal,
+  postNativeJournal, nativeJournalPostReceipt, nativeLedgerPeriod } from './native-operational-journals.js';
 import { accountingClients, accountingClient, saveAccountingProfile } from './accounting-profile.js';
 import { currencyCatalogue, currencyDetail, createCurrencyConfiguration, addCurrencyRate, approveCurrencyConfiguration } from './currency-configuration.js';
 import { procedureWorkpaper, planningProcedures } from './procedure-workpaper.js';
@@ -538,6 +539,25 @@ export class PeriodIntakeController {
     @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () =>
       changeNativeJournal(request.staffActor, guid(client), guid(journal), 'REWORK', body));
+  }
+
+  @Post('accounting/clients/:clientId/operational-journals/:journalId/post')
+  @HttpCode(200)
+  approveOperationalJournal(@Req() request: Request, @Param('clientId') client: string, @Param('journalId') journal: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => postNativeJournal(request.staffActor, guid(client), guid(journal), body));
+  }
+
+  @Get('accounting/clients/:clientId/operational-posting-receipts/:commandId')
+  operationalReceipt(@Req() request: Request, @Param('clientId') client: string, @Param('commandId') command: string,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => nativeJournalPostReceipt(request.staffActor, guid(client), guid(command)));
+  }
+
+  @Get('accounting/clients/:clientId/operational-ledger')
+  operationalLedger(@Req() request: Request, @Param('clientId') client: string, @Query() query: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => nativeLedgerPeriod(request.staffActor, guid(client), query));
   }
 
   @Get('accounting/clients')

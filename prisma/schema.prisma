@@ -7128,6 +7128,10 @@ model NativeOperationalJournalTransition {
   previewDigest String? @db.Char(64)
   reason String? @db.VarChar(2000)
   snapshot Json?
+  commandId String? @db.Uuid
+  intentHash String? @db.Char(64)
+  postingSequence BigInt?
+  ledgerSnapshot Json?
   content Json?
   createdAt DateTime @default(now()) @db.Timestamptz(6)
   journal NativeOperationalJournalDraft @relation(fields: [firmId,clientId,journalId,chartVersionId], references: [firmId,clientId,id,chartVersionId], onDelete: Restrict, onUpdate: NoAction, map: "native_journal_transition_origin_fk")
@@ -7136,4 +7140,6 @@ model NativeOperationalJournalTransition {
   actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "native_journal_transition_actor_fk")
 
   @@unique([firmId,clientId,journalId,resultRevision], map: "native_journal_transition_revision_key")
+  @@unique([firmId,clientId,commandId], map: "native_journal_post_command_key")
+  @@unique([firmId,clientId,postingSequence], map: "native_journal_post_sequence_key")
 }

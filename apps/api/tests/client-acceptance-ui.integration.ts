@@ -417,6 +417,8 @@ test('client acceptance answers, specialist reviews and continuance follow the s
     await failure(await get(`clients/${client}/acceptance`), 403, 'scope.denied');
 
     // Separate real client-wide BOOKKEEPING acceptance and first native profile; no preloaded mandate or periods.
+    const postingBefore = process.env['AUDITSPHERE_NATIVE_MANUAL_POSTING_ENABLED'];
+    process.env['AUDITSPHERE_NATIVE_MANUAL_POSTING_ENABLED'] = 'true';
     const nativeBefore = process.env.AUDITSPHERE_NATIVE_BOOKKEEPING_ENABLED;
     process.env.AUDITSPHERE_NATIVE_BOOKKEEPING_ENABLED = 'true';
     const nativeServers: Awaited<ReturnType<typeof startFixture>>[] = [];
@@ -775,13 +777,15 @@ test('client acceptance answers, specialist reviews and continuance follow the s
           await failure(await createNativePeriod(), 403, 'scope.denied');
           const periodPower = await roleGrant(fixtureUser, 'NATIVE_PERIOD_MANAGE');
           const initialPeriodView = (await ledgerWorkspace()).nativeBookkeepingSetup.periodSetup;
-          assert.deepEqual(initialPeriodView, { canCreate: true, profileId, acceptanceDecisionId: mandate.id, periods: [], canDraft: false, canReview: false });
+          assert.deepEqual(initialPeriodView, { nativePosting: true, canReadLedger: false, canCreate: true, profileId, acceptanceDecisionId: mandate.id, periods: [], canDraft: false, canReview: false });
           await failure(await createNativePeriod({ reviewed: false }), 400, 'request.invalid');
           await failure(await createNativePeriod({ nativeProfileId: randomUUID() }), 400, 'revision.stale');
           await failure(await createNativePeriod({ acceptanceDecisionId: randomUUID() }), 400, 'revision.stale');
           const journalPower = await roleGrant(fixtureUser, 'NATIVE_OPERATIONAL_JOURNAL_DRAFT');
           assert.equal((await ledgerWorkspace()).nativeBookkeepingSetup.periodSetup.canDraft, false);
           const journalReviewPower = await roleGrant(roleReviewer, 'NATIVE_OPERATIONAL_JOURNAL_REVIEW');
+          const browserNativeJournalPostPower = process.env['RUN_NATIVE_BOOKKEEPING_JOURNAL_POST_BROWSER'] === '1'
+            ? await roleGrant(roleReviewer, 'NATIVE_OPERATIONAL_JOURNAL_POST') : null;
           let browserDraftAlreadySaved = false;
           let nativePeriodId: string;
           if (process.env['RUN_NATIVE_BOOKKEEPING_JOURNAL_BROWSER'] === '1') {
@@ -802,6 +806,10 @@ test('client acceptance answers, specialist reviews and continuance follow the s
           } else {
             nativePeriodId = (await nativeOkay(await createNativePeriod())).id;
           }
+          if (browserNativeJournalPostPower) await db.roleGrant.update({
+            where: { id: browserNativeJournalPostPower.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser },
+          });
+          const browserPosted = browserDraftAlreadySaved && !!browserNativeJournalPostPower;
           const retainedPeriod = (await ledgerWorkspace()).nativeBookkeepingSetup.periodSetup.periods;
           assert.deepEqual(retainedPeriod, [{ id: nativePeriodId, code: firstNativePeriod.code, start: firstNativePeriod.start,
             end: firstNativePeriod.end, basis: firstNativePeriod.basis, currency: firstNativePeriod.currency, status: 'DRAFT', revision: '1' }]);
@@ -845,11 +853,11 @@ test('client acceptance answers, specialist reviews and continuance follow the s
           ]);
           const list = await nativeOkay(await nativeLedger(journalPath + '?periodId=' + nativePeriodId + '&status=DRAFT&page=0&pageSize=25'));
           assert.deepEqual([list.clientId, list.periodId, list.status, list.page, list.pageSize, list.bookkeepingActive, list.totalJournals],
-            [nativeClient, nativePeriodId, 'DRAFT', 0, 25, true, browserDraftAlreadySaved && (process.env['RUN_NATIVE_BOOKKEEPING_JOURNAL_REVIEW_BROWSER'] !== '1' || process.env['RUN_NATIVE_BOOKKEEPING_JOURNAL_REWORK_BROWSER'] === '1') ? 2 : 1]);
+            [nativeClient, nativePeriodId, 'DRAFT', 0, 25, true, browserDraftAlreadySaved && !browserPosted && (process.env['RUN_NATIVE_BOOKKEEPING_JOURNAL_REVIEW_BROWSER'] !== '1' || process.env['RUN_NATIVE_BOOKKEEPING_JOURNAL_REWORK_BROWSER'] === '1') ? 2 : 1]);
           assert.deepEqual([list.nativeDraftOnly, list.nativeJournalReview, list.canDraft], [false, true, true]);
           assert.ok(list.journals.some((x: { id: string; revision: string }) => x.id === created.id && x.revision === '1'));
           const posted = await nativeOkay(await nativeLedger(journalPath + '?periodId=' + nativePeriodId + '&status=POSTED&page=0&pageSize=25'));
-          assert.deepEqual([posted.totalJournals, posted.journals], [0, []]);
+          assert.deepEqual([posted.totalJournals, posted.journals.length], browserPosted ? [1, 1] : [0, 0]);
 
           // 130: original submit/return routes retain exact rev2 evidence, without posting to any ledger.
           const journalPreview = (auth = roleWriter, base = ledgerBase) =>
@@ -967,6 +975,120 @@ test('client acceptance answers, specialist reviews and continuance follow the s
           assert.deepEqual(reworks.map(x => [x.action, x.resultRevision, !!x.snapshot, !!x.content]),
             [['SUBMIT', 2n, true, false], ['RETURN', 3n, false, false], ['REWORK', 4n, false, true], ['EDIT', 5n, false, true], ['SUBMIT', 6n, true, false]]);
           assert.deepEqual(await db.nativeOperationalJournalDraft.findUniqueOrThrow({ where: { id: created.id } }), journalRow);
+
+          // 132: independent real post, actor-private receipt and exact manual-only native ledger.
+          const postDraft = (body: object, auth = roleReader, base = ledgerBase) =>
+            nativeLedger(journalDetailPath + '/post', body, auth, base);
+          const postingReceipt = (commandId: string, auth = roleReader, base = ledgerBase) =>
+            nativeLedger('/operational-posting-receipts/' + commandId, undefined, auth, base);
+          const nativeManualLedger = (auth = roleWriter, extra = '', targetPeriod = nativePeriodId) => nativeLedger(
+            '/operational-ledger?periodId=' + targetPeriod + '&page=0&pageSize=100&includeZeroAccounts=false' + extra,
+            undefined, auth);
+          const postReason = 'Independently approved synthetic manual operational journal';
+          const pendingPost = { revision: '6', reason: postReason, reviewed: true, previewDigest: '0'.repeat(64), commandId: randomUUID() };
+          const reviewerPreview = await nativeOkay(await journalPreview(roleReader));
+          const authorPreviewBeforePost = await nativeOkay(await journalPreview(roleWriter));
+          assert.deepEqual([reviewerPreview.status, reviewerPreview.revision, reviewerPreview.totalDebit, reviewerPreview.totalCredit],
+            ['SUBMITTED', '6', '32.345678', '32.345678']);
+          assert.notEqual(reviewerPreview.digest, authorPreviewBeforePost.digest);
+          assert.deepEqual(reviewerPreview.lines, history[1].lines);
+          assert.equal((await nativeOkay(await nativeLedger(journalDetailPath, undefined, roleReader))).canPost, false);
+          await failure(await postDraft({ ...pendingPost, previewDigest: reviewerPreview.digest }), 403, 'scope.denied');
+          const nativePostingPower = await roleGrant(roleReviewer, 'NATIVE_OPERATIONAL_JOURNAL_POST');
+          const readyToPost = await nativeOkay(await nativeLedger(journalDetailPath, undefined, roleReader));
+          assert.deepEqual([readyToPost.nativePosting, readyToPost.canPost], [true, true]);
+          assert.deepEqual([(await ledgerWorkspace()).nativeBookkeepingSetup.periodSetup.nativePosting,
+            (await ledgerWorkspace()).nativeBookkeepingSetup.periodSetup.canReadLedger], [true, true]);
+          await failure(await postingReceipt(randomUUID()), 404, 'command.receipt-not-found');
+          await failure(await postDraft({ ...pendingPost, previewDigest: reviewerPreview.digest, reviewed: false }), 400, 'request.invalid');
+          await failure(await postDraft({ ...pendingPost, previewDigest: authorPreviewBeforePost.digest }), 400, 'revision.stale');
+          await failure(await postDraft({ ...pendingPost, previewDigest: reviewerPreview.digest, revision: '5' }), 400, 'revision.stale');
+          const ownNativeReviewPower = await roleGrant(fixtureUser, 'NATIVE_OPERATIONAL_JOURNAL_REVIEW');
+          const ownNativePostPower = await roleGrant(fixtureUser, 'NATIVE_OPERATIONAL_JOURNAL_POST');
+          await failure(await postDraft({ ...pendingPost, previewDigest: authorPreviewBeforePost.digest }, roleWriter), 403, 'scope.denied');
+          const ledgerBeforePost = await nativeOkay(await nativeManualLedger());
+          assert.equal(ledgerBeforePost.nativeManualLedger, true);
+          assert.ok(!ledgerBeforePost.entries.some((entry: { journalId: string }) => entry.journalId === created.id));
+          const nonNativeBefore = await Promise.all([
+            db.clientReportingPeriod.count({ where: { firmId, clientId: nativeClient } }),
+            db.periodDataset.count({ where: { firmId, clientId: nativeClient } }),
+            db.clientLedgerBatch.count({ where: { firmId, clientId: nativeClient } }),
+            db.practiceJournal.count({ where: { firmId } }),
+          ]);
+          const exactPost = { ...pendingPost, previewDigest: reviewerPreview.digest };
+          const competingPost = { ...exactPost, commandId: randomUUID() };
+          const postingAttempts = await Promise.all([postDraft(exactPost), postDraft(competingPost)]);
+          assert.equal(postingAttempts.filter(x => x.ok).length, 1);
+          const postingWinner = postingAttempts[0]!.ok ? exactPost : competingPost;
+          const lost = postingAttempts[0]!.ok ? competingPost : exactPost;
+          const committedNativePost = await nativeOkay(postingAttempts.find(x => x.ok)!);
+          await failure(postingAttempts.find(x => !x.ok)!, 400, 'idempotency.conflict');
+          assert.deepEqual([committedNativePost.commandId, committedNativePost.clientId, committedNativePost.journalId,
+            committedNativePost.actorUserId, committedNativePost.submittedRevision, committedNativePost.postedRevision,
+            committedNativePost.previewDigest, committedNativePost.status, committedNativePost.invoiceOrigin],
+          [postingWinner.commandId, nativeClient, created.id, roleReviewer, '6', '7', postingWinner.previewDigest, 'POSTED', null]);
+          assert.match(committedNativePost.intentHash, /^[a-f0-9]{64}$/);
+          assert.match(committedNativePost.recordedAt, /^\d{4}-\d\d-\d\dT/);
+          assert.deepEqual(await nativeOkay(await postDraft(postingWinner)), committedNativePost);
+          assert.deepEqual(await nativeOkay(await postingReceipt(postingWinner.commandId)), committedNativePost);
+          await failure(await postingReceipt(lost.commandId), 404, 'command.receipt-not-found');
+          await failure(await postingReceipt(postingWinner.commandId, roleWriter), 404, 'command.receipt-not-found');
+          await failure(await postingReceipt(postingWinner.commandId, roleReader, ledgerBase.replace(nativeClient, randomUUID())), 403, 'scope.denied');
+          await failure(await postDraft({ ...postingWinner, reason: postReason + ' changed' }), 400, 'idempotency.conflict');
+          await db.roleGrant.update({ where: { id: ownNativePostPower.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+          await db.roleGrant.update({ where: { id: ownNativeReviewPower.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+          const postedDetail = await nativeOkay(await nativeLedger(journalDetailPath, undefined, roleReader));
+          assert.deepEqual([postedDetail.status, postedDetail.revision, postedDetail.postedByUserId, postedDetail.postedAt,
+            postedDetail.canPost, postedDetail.canReturn, postedDetail.canEdit, postedDetail.canRework],
+          ['POSTED', '7', roleReviewer, committedNativePost.recordedAt, false, false, false, false]);
+          assert.deepEqual(postedDetail.lines, history[1].lines);
+          const lastDecision = postedDetail.decisions.at(-1);
+          assert.deepEqual([lastDecision.decision, lastDecision.revision, lastDecision.reason, lastDecision.actorUserId],
+            ['APPROVE', '6', postingWinner.reason, roleReviewer]);
+          assert.deepEqual(await journalSnapshots(), history);
+          const postedList = await nativeOkay(await nativeLedger(journalPath + '?periodId=' + nativePeriodId + '&status=POSTED&page=0&pageSize=25'));
+          assert.equal(postedList.nativePosting, true);
+          assert.equal(postedList.journals.filter((j: { id: string; revision: string }) => j.id === created.id && j.revision === '7').length, 1);
+          const ledgerAfterPost = await nativeOkay(await nativeManualLedger(roleReader));
+          assert.deepEqual([ledgerAfterPost.nativeManualLedger, ledgerAfterPost.clientId, ledgerAfterPost.periodId, ledgerAfterPost.currency],
+            [true, nativeClient, nativePeriodId, 'QAR']);
+          const postingHighWater = (BigInt(ledgerBeforePost.postingSnapshotThrough) + 1n).toString();
+          assert.equal(ledgerAfterPost.postingSnapshotThrough, postingHighWater);
+          assert.equal(ledgerAfterPost.periodTotalEntries, ledgerBeforePost.periodTotalEntries + 2);
+          assert.deepEqual(ledgerAfterPost.entries.filter((x: { journalId: string }) => x.journalId === created.id)
+            .map((x: { lineNumber: number; postingDate: string; debit: string; credit: string }) => [x.lineNumber, x.postingDate, x.debit, x.credit]),
+          [[1, edits.postingDate, '32.345678', '0.000000'], [2, edits.postingDate, '0.000000', '32.345678']]);
+          const pinnedEarlier = await nativeOkay(await nativeManualLedger(roleReader, '&postingSnapshotThrough=' + ledgerBeforePost.postingSnapshotThrough));
+          assert.ok(!pinnedEarlier.entries.some((entry: { journalId: string }) => entry.journalId === created.id));
+          await failure(await nativeManualLedger(roleReader, '', randomUUID()), 403, 'scope.denied');
+          const persistedSigned = await db.$queryRaw<{ lineNumber: number; debit: string; credit: string; signed: string; sequence: string }[]>`
+            SELECT "lineNumber", debit::text, credit::text, "signedAmount"::text AS signed, "postingSequence"::text AS sequence
+            FROM "NativeOperationalPostedLedgerLine" WHERE "firmId"=${firmId}::uuid AND "clientId"=${nativeClient}::uuid
+              AND "periodId"=${nativePeriodId}::uuid AND "journalId"=${created.id}::uuid ORDER BY "lineNumber"`;
+          assert.deepEqual(persistedSigned, [
+            { lineNumber: 1, debit: '32.345678', credit: '0.000000', signed: '32.345678', sequence: postingHighWater },
+            { lineNumber: 2, debit: '0.000000', credit: '32.345678', signed: '-32.345678', sequence: postingHighWater },
+          ]);
+          const retainedPostingRows = await db.nativeOperationalJournalTransition.findMany({ where: { journalId: created.id, action: 'POST' } });
+          assert.equal(retainedPostingRows.length, 1);
+          const retainedPost = retainedPostingRows[0]!;
+          assert.deepEqual([retainedPost.commandId, retainedPost.intentHash, retainedPost.sourceRevision, retainedPost.resultRevision, retainedPost.postingSequence],
+            [postingWinner.commandId, committedNativePost.intentHash, 6n, 7n, BigInt(postingHighWater)]);
+          assert.ok(retainedPost.ledgerSnapshot);
+          assert.equal(retainedPost.snapshot, null);
+          await assert.rejects(db.nativeOperationalJournalTransition.update({ where: { id: retainedPost.id }, data: { ledgerSnapshot: { forged: true } } }));
+          await assert.rejects(db.nativeOperationalJournalTransition.update({ where: { id: reworks[4]!.id }, data: { snapshot: { forged: true } } }));
+          await assert.rejects(db.nativeOperationalJournalTransition.delete({ where: { id: retainedPost.id } }));
+          await assert.rejects(db.nativeOperationalJournalDraft.delete({ where: { id: created.id } }));
+          assert.deepEqual(await db.nativeOperationalJournalDraft.findUniqueOrThrow({ where: { id: created.id } }), journalRow);
+          assert.deepEqual(await journalSnapshots(), history);
+          assert.deepEqual(await Promise.all([
+            db.clientReportingPeriod.count({ where: { firmId, clientId: nativeClient } }),
+            db.periodDataset.count({ where: { firmId, clientId: nativeClient } }),
+            db.clientLedgerBatch.count({ where: { firmId, clientId: nativeClient } }),
+            db.practiceJournal.count({ where: { firmId } }),
+          ]), nonNativeBefore);
+          await db.roleGrant.update({ where: { id: nativePostingPower.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
           await db.roleGrant.update({ where: { id: journalReviewPower.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
           await failure(await returnDraft('3', reason), 403, 'scope.denied');
           assert.deepEqual(await journalSnapshots(), history);
@@ -983,6 +1105,8 @@ test('client acceptance answers, specialist reviews and continuance follow the s
       }
     } finally {
       await Promise.all(nativeServers.map(f => f.server.close()));
+      if (postingBefore === undefined) delete process.env['AUDITSPHERE_NATIVE_MANUAL_POSTING_ENABLED'];
+      else process.env['AUDITSPHERE_NATIVE_MANUAL_POSTING_ENABLED'] = postingBefore;
       if (nativeBefore === undefined) delete process.env.AUDITSPHERE_NATIVE_BOOKKEEPING_ENABLED;
       else process.env.AUDITSPHERE_NATIVE_BOOKKEEPING_ENABLED = nativeBefore;
     }

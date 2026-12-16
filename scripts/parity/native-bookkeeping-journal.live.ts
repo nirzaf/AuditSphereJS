@@ -12,6 +12,10 @@ test('Set up the first native draft period and record one standard draft without
   if (review && (!reviewerCookie || reviewerCookie === cookie)) throw new Error('An independent synthetic reviewer session is required.');
   const rework = process.env['RUN_NATIVE_BOOKKEEPING_JOURNAL_REWORK_BROWSER'] === '1';
   if (rework && !review) throw new Error('The rework fixture requires the real review workflow first.');
+  const posting = process.env['RUN_NATIVE_BOOKKEEPING_JOURNAL_POST_BROWSER'] === '1';
+  if (posting && !rework) throw new Error('The posting fixture requires the real rework workflow first.');
+  const postReason = 'Native browser fixture independently approved this exact reviewed draft';
+  let submitRevision = '1';
   const reworkedDescription = 'Browser reworked standard native draft';
   const replacementAmount = '22.345678';
   const reason = 'Browser independent return';
@@ -44,7 +48,7 @@ test('Set up the first native draft period and record one standard draft without
         else if (periodId && !journalId && request.url() === endpoint + '/operational-journals')
           expect(request.postDataJSON()).toEqual({ periodId, journalNumber, description, postingDate, reviewed: true, acceptanceDecisionId, lines });
         else if (review && journalId && request.url() === endpoint + '/operational-journals/' + journalId + '/submit')
-          expect(request.postDataJSON()).toEqual({ revision: '1', previewDigest: digest, reviewed: true });
+          expect(request.postDataJSON()).toEqual({ revision: submitRevision, previewDigest: digest, reviewed: true });
         else if (rework && journalId && request.url() === endpoint + '/operational-journals/' + journalId + '/rework')
           expect(request.postDataJSON()).toEqual({ revision: '3', description: reworkedDescription, postingDate, reviewed: true,
             lines: lines.map(line => ({ ...line, debit: line.debit === '0' ? '0' : replacementAmount,
@@ -73,7 +77,7 @@ test('Set up the first native draft period and record one standard draft without
         const response = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
         expect(response.ok()).toBe(true);
         const body = await response.json();
-        expect(body).toMatchObject({ journalId, clientId: client, periodId, revision: '1', status: 'DRAFT' });
+        expect(body).toMatchObject({ journalId, clientId: client, periodId, revision: submitRevision, status: 'DRAFT' });
         expect(body.digest).toMatch(/^[0-9a-f]{64}$/);
         digest = body.digest;
         return route.fulfill({ response });
@@ -206,6 +210,97 @@ test('Set up the first native draft period and record one standard draft without
         await expect(frozen).toContainText('12.345678');
         await expect(frozen).not.toContainText(replacementAmount);
         expected.push('POST:' + journal + '/rework');
+        if (posting) {
+          submitRevision = '4';
+          await drafts.getByRole('button', { name: 'Preview standard journal' }).click();
+          const exact = drafts.getByRole('region', { name: 'Standard journal submission review' });
+          await expect(exact).toContainText('revision 4');
+          await exact.getByRole('checkbox').check();
+          await exact.getByRole('button', { name: 'Submit standard journal for review' }).click();
+          await expect(drafts.getByText(/SUBMITTED · revision 5/)).toBeVisible();
+          expected.push('POST:' + journal + '/submit');
+          const poster = await browser.newContext({ locale: 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
+          try {
+            let reviewerDigest: string | undefined;
+            let commandId: string | undefined;
+            let confirmed = false;
+            let ledgerRead = false;
+            await poster.addCookies([{ name: 'auditsphere_session', value: reviewerCookie, url: origin, httpOnly: true, sameSite: 'Lax' }]);
+            await poster.route('**/*', async route => {
+              const req = route.request(), url = new URL(req.url());
+              if (url.origin !== origin) return route.abort();
+              if (req.method() !== 'GET') {
+                writes.push('poster:' + req.method() + ':' + req.url());
+                if (req.method() !== 'POST' || req.url() !== journal + '/post' || commandId) return route.abort();
+                const body = req.postDataJSON();
+                expect(body).toEqual({ revision: '5', previewDigest: reviewerDigest, reason: postReason, reviewed: true, commandId: expect.stringMatching(guid) });
+                commandId = body.commandId;
+                const ack = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
+                expect(ack.ok()).toBe(true);
+                expect(await ack.json()).toMatchObject({ commandId, journalId, submittedRevision: '5', postedRevision: '6', status: 'POSTED' });
+                return route.abort();
+              }
+              if (req.url() === journal + '/preview') {
+                const result = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
+                expect(result.ok()).toBe(true);
+                const body = await result.json();
+                expect(body).toMatchObject({ journalId, clientId: client, periodId, revision: '5', status: 'SUBMITTED' });
+                expect(body.digest).toMatch(/^[0-9a-f]{64}$/);
+                reviewerDigest = body.digest;
+                return route.fulfill({ response: result });
+              }
+              if (commandId && req.url() === endpoint + '/operational-posting-receipts/' + commandId) {
+                const result = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
+                expect(result.ok()).toBe(true);
+                expect(await result.json()).toMatchObject({ commandId, journalId, submittedRevision: '5', postedRevision: '6',
+                  previewDigest: reviewerDigest, status: 'POSTED' });
+                confirmed = true;
+                return route.fulfill({ response: result });
+              }
+              if (url.pathname.endsWith('/operational-ledger')) {
+                expect(confirmed).toBe(true);
+                const result = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
+                expect(result.ok()).toBe(true);
+                const body = await result.json();
+                expect(body).toMatchObject({ nativeManualLedger: true, periodId, page: 0 });
+                expect(body.entries.filter((row: { journalId: string }) => row.journalId === journalId)).toEqual([
+                  expect.objectContaining({ accountCode: debitCode, debit: replacementAmount, credit: expect.stringMatching(/^0(?:\.0{1,6})?$/) }),
+                  expect.objectContaining({ accountCode: creditCode, credit: replacementAmount, debit: expect.stringMatching(/^0(?:\.0{1,6})?$/) }),
+                ]);
+                ledgerRead = true;
+                return route.fulfill({ response: result });
+              }
+              if (!url.pathname.startsWith('/ui/')) return route.continue();
+              const file = resolve(build, req.isNavigationRequest() ? 'index.html' : url.pathname.slice(4));
+              return file.startsWith(build + sep) ? route.fulfill({ path: file }) : route.abort();
+            });
+            const posterPage = await poster.newPage();
+            await posterPage.goto(origin + '/ui/app/accounting');
+            const posterSearch = posterPage.getByRole('textbox', { name: 'Search client name' });
+            await posterSearch.fill(clientName);
+            await posterSearch.press('Enter');
+            await posterPage.getByRole('button', { name: clientName, exact: true }).click();
+            const postingView = posterPage.getByRole('region', { name: 'Native standard journal drafts' });
+            await postingView.getByRole('combobox', { name: 'Native journal period' }).selectOption({ label: 'NATIVE-2026 · QAR' });
+            await postingView.getByRole('button', { name: 'Refresh native journal drafts' }).click();
+            await postingView.getByRole('button', { name: journalNumber, exact: true }).click();
+            await postingView.getByRole('button', { name: 'Preview native journal for posting' }).click();
+            const reviewView = postingView.getByRole('region', { name: 'Independent native posting review' });
+            await reviewView.getByLabel('Native posting reason').fill(postReason);
+            await reviewView.getByRole('checkbox').check();
+            await reviewView.getByRole('button', { name: 'Approve and post native journal' }).click();
+            await expect(postingView.getByText(/Posting outcome unconfirmed/)).toBeVisible();
+            await expect(postingView.getByRole('button', { name: /retry.*post/i })).toHaveCount(0);
+            await postingView.getByRole('button', { name: 'Recover posting receipt' }).click();
+            await expect(postingView.getByText(/Confirmed native journal posting.*posted revision 6/)).toBeVisible();
+            await postingView.getByRole('button', { name: 'Show native manual posted ledger' }).click();
+            const ledger = postingView.getByRole('region', { name: 'Native manual ledger journal movements' });
+            await expect(ledger.getByRole('row').filter({ hasText: debitCode })).toContainText('+' + replacementAmount);
+            await expect(ledger.getByRole('row').filter({ hasText: creditCode })).toContainText('-' + replacementAmount);
+            expect(confirmed && ledgerRead).toBe(true);
+            expected.push('poster:POST:' + journal + '/post');
+          } finally { await poster.close(); }
+        }
       }
     }
     expect(writes).toEqual(expected);

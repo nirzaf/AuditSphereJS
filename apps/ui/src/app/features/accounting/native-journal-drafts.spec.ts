@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { SessionService } from '../../core/session';
-import { decodeNativePeriodSetup, NativeJournalDrafts, validDraftLines, validNativeJournalStatus } from './native-journal-drafts';
+import { decodeNativePeriodSetup, NativeJournalDrafts, validDraftLines, validNativeJournalStatus, signedPostedMovement } from './native-journal-drafts';
 
 const client = '11111111-1111-4111-8111-111111111111';
 const profileId = '22222222-2222-4222-8222-222222222222';
@@ -102,6 +102,17 @@ describe('Native bookkeeping draft scope', () => {
     expect(ui.detail()?.journalNumber).toBe('D1');
     expect(ui.canEditDraft()).toBe(true);
     http.verify();
+  });
+
+  it('requires an explicit native posting marker and keeps the sign and six decimal places', () => {
+    const basis = { ...setup, canReview: true, nativePosting: true, canReadLedger: true };
+    expect(decodeNativePeriodSetup(basis, profileId, 'QAR', true)).toEqual(basis);
+    expect(() => decodeNativePeriodSetup({ ...setup, canReadLedger: true }, profileId, 'QAR', true)).toThrow();
+    expect(validNativeJournalStatus('POSTED', '6', true)).toBe(false);
+    expect(validNativeJournalStatus('POSTED', '6', true, true)).toBe(true);
+    expect(signedPostedMovement('22.345678', '0')).toBe('+22.345678');
+    expect(signedPostedMovement('0.0', '22.345678')).toBe('-22.345678');
+    expect(() => signedPostedMovement('22.345678', '1')).toThrow();
   });
 
 });

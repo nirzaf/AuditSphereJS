@@ -5,10 +5,10 @@ import { MatButtonModule } from '@angular/material/button';
 import { Subscription, timeout } from 'rxjs';
 import { guidPattern } from '../../core/contracts';
 import { SessionService } from '../../core/session';
-import { decodeJournalList, decodeJournalPreview, decodeJournalSnapshots, decodeOperationalJournal } from './operational-journals';
+import { decodeJournalList, decodeJournalPreview, decodeJournalSnapshots, decodeOperationalJournal, decodeOperationalLedger, decodePostingReceipt } from './operational-journals';
 
 interface NativePeriod { id: string; code: string; start: string; end: string; basis: string; currency: string; status: 'DRAFT'; revision: '1' }
-export interface NativePeriodSetup { canReview?: boolean; canCreate: boolean; profileId: string; acceptanceDecisionId: string | null; periods: NativePeriod[]; canDraft: boolean }
+export interface NativePeriodSetup { nativePosting?: true; canReadLedger?: boolean; canReview?: boolean; canCreate: boolean; profileId: string; acceptanceDecisionId: string | null; periods: NativePeriod[]; canDraft: boolean }
 const nonzero = (v: unknown): v is string => typeof v === 'string' && guidPattern.test(v) && v !== '00000000-0000-0000-0000-000000000000';
 const token = (s: unknown): s is string => typeof s === 'string' && !!s.trim() && !s.includes('\0');
 const date = (s: unknown): s is string => typeof s === 'string' && !s.startsWith('0000') && /^\d{4}-\d\d-\d\d$/.test(s) &&
@@ -25,7 +25,10 @@ export function decodeNativePeriodSetup(value: unknown, profileId: unknown, curr
       (canCreate || canDraft) && (!active || acceptanceDecisionId === null) ||
       canCreate && periods.length !== 0 || canDraft && periods.length !== 1 ||
       'canReview' in setup && (typeof setup['canReview'] !== 'boolean' ||
-        setup['canReview'] && (!active || acceptanceDecisionId === null || periods.length !== 1))) throw new Error('Invalid native period scope');
+        setup['canReview'] && (!active || acceptanceDecisionId === null || periods.length !== 1)) ||
+      ('nativePosting' in setup || 'canReadLedger' in setup) && (setup['nativePosting'] !== true ||
+        typeof setup['canReview'] !== 'boolean' || typeof setup['canReadLedger'] !== 'boolean' ||
+        setup['canReadLedger'] && (!active || periods.length !== 1))) throw new Error('Invalid native period scope');
   for (const raw of periods) {
     const p = record(raw);
     if (!nonzero(p['id']) || !date(p['start']) || !date(p['end']) || p['start'] > p['end'] || !token(p['code']) ||
@@ -34,11 +37,13 @@ export function decodeNativePeriodSetup(value: unknown, profileId: unknown, curr
   return value as NativePeriodSetup;
 }
 type Intent = 'submit' | 'return';
-interface ReviewRights { canDraft: boolean; canReview: boolean; canSubmit: boolean; canReturn: boolean; canEdit: boolean; canRework: boolean }
+interface ReviewRights { canPost: boolean; canReadLedger: boolean; canDraft: boolean; canReview: boolean; canSubmit: boolean; canReturn: boolean; canEdit: boolean; canRework: boolean }
 type EditAction = 'edit' | 'rework';
 interface EditBasis { id: string; revision: string; journalNumber: string; action: EditAction }
+interface PostBasis { id: string; revision: string; periodId: string; clientId: string; actor: string; generation: number;
+  commandId: string; digest: string; lines: ReturnType<typeof decodeOperationalJournal>['lines']; postingDate: string; journalNumber: string }
 interface PendingEdit extends EditBasis { description: string; postingDate: string; lines: Line[] }
-function capabilities(value: unknown, lifecycle: boolean, detail = false): ReviewRights {
+function capabilities(value: unknown, lifecycle: boolean, detail = false, posting = false): ReviewRights {
   const v = record(value);
   if (v['nativeDraftOnly'] !== !lifecycle || typeof v['canDraft'] !== 'boolean' ||
       lifecycle && (v['nativeJournalReview'] !== true || typeof v['canReview'] !== 'boolean') ||
@@ -47,15 +52,18 @@ function capabilities(value: unknown, lifecycle: boolean, detail = false): Revie
       lifecycle && detail && (typeof v['canSubmit'] !== 'boolean' || typeof v['canReturn'] !== 'boolean' ||
         v['canSubmit'] && !v['canDraft'] || v['canReturn'] && !v['canReview']) ||
       ('canEdit' in v || 'canRework' in v) && (!lifecycle || !detail || typeof v['canEdit'] !== 'boolean' ||
-        typeof v['canRework'] !== 'boolean' || (v['canEdit'] || v['canRework']) && !v['canDraft'])) throw new Error('Invalid native journal capability');
-  return { canDraft: v['canDraft'], canReview: lifecycle && v['canReview'] === true,
+        typeof v['canRework'] !== 'boolean' || (v['canEdit'] || v['canRework']) && !v['canDraft']) ||
+      posting && (v['nativePosting'] !== true || (!detail && typeof v['canReadLedger'] !== 'boolean') ||
+        (detail && typeof v['canPost'] !== 'boolean')) ||
+      !posting && (v['nativePosting'] === true || v['canPost'] === true || v['canReadLedger'] === true)) throw new Error('Invalid native journal capability');
+  return { canPost: posting && detail && v['canPost'] === true, canReadLedger: posting && !detail && v['canReadLedger'] === true, canDraft: v['canDraft'], canReview: lifecycle && v['canReview'] === true,
     canSubmit: lifecycle && detail && v['canSubmit'] === true, canReturn: lifecycle && detail && v['canReturn'] === true,
     canEdit: lifecycle && detail && v['canEdit'] === true, canRework: lifecycle && detail && v['canRework'] === true };
 }
-export function validNativeJournalStatus(status: string, revision: string, lifecycle: boolean): boolean {
+export function validNativeJournalStatus(status: string, revision: string, lifecycle: boolean, posting = false): boolean {
   if (!/^[1-9]\d{0,18}$/.test(revision) || BigInt(revision) > 9223372036854775807n) return false;
   if (!lifecycle) return status === 'DRAFT' && revision === '1';
-  return ['DRAFT', 'SUBMITTED', 'RETURNED'].includes(status);
+  return ['DRAFT', 'SUBMITTED', 'RETURNED'].includes(status) || posting && status === 'POSTED';
 }
 
 const emptyLine = () => ({ accountCode: '', description: '', debit: '', credit: '' });
@@ -64,6 +72,12 @@ function amount(value: string): bigint | null {
   if (!/^(?:0|[1-9]\d{0,12})(?:\.\d{1,6})?$/.test(value)) return null;
   const [whole, fraction = ''] = value.split('.');
   return BigInt(whole) * 1_000_000n + BigInt(fraction.padEnd(6, '0'));
+}
+export function signedPostedMovement(debit: string, credit: string): string {
+  const d = amount(debit), c = amount(credit);
+  if (d === null || c === null || (d === 0n) === (c === 0n)) throw new Error('Invalid signed manual movement');
+  const n = d - c, absolute = n < 0n ? -n : n;
+  return (n < 0n ? '-' : '+') + absolute / 1_000_000n + '.' + String(absolute % 1_000_000n).padStart(6, '0');
 }
 export function validDraftLines(lines: Line[]): boolean {
   if (lines.length < 2 || lines.length > 100) return false;
@@ -81,12 +95,32 @@ export function validDraftLines(lines: Line[]): boolean {
   template: `<section aria-label="Native standard journal drafts">
     <h3>Native standard journal drafts</h3>
     @if (lifecycle()) {
-      <p>Prepare a standard draft, submit it for independent review, or return it with a reason. Rework is available only to the original preparer when granted. This workspace cannot approve, post to the ledger or import external records.</p>
+      <p>Prepare a standard draft, submit it for independent review, or return it with a reason. Rework is available only to the original preparer when granted. No external records are imported. Posting is available only when separately authorized for this exact standard journal.</p>
     } @else {
       <p>Draft capture only. No submission, independent approval, external import or ledger posting occurs here.</p>
     }
     <p>Use permitted approved account codes; AR and AP control accounts are not available for these drafts.</p>
     @if (error()) { <p role="alert">{{ error() }}</p> }
+    @if (pendingPost(); as pending) {
+      <p role="alert">Posting outcome unconfirmed. Check the original receipt only; this posting command will not be retried.</p>
+      <p>Posting command ID: <code>{{ pending.commandId }}</code></p>
+      <button matButton type="button" [disabled]="busy()" (click)="recoverPost()">Recover posting receipt</button>
+    }
+    @if (receipt(); as posted) {
+      <p>Confirmed native journal posting · submitted revision {{ posted.submittedRevision }} · posted revision {{ posted.postedRevision }}</p>
+      @if (showLedgerAllowed()) {
+        <button matButton type="button" [disabled]="busy()" (click)="readLedger()">Show native manual posted ledger</button>
+      }
+    }
+    @if (ledger(); as currentLedger) {
+      <section aria-label="Native manual ledger journal movements">
+        <h4>Native manual posted ledger</h4>
+        <p>Exact signed movements for the confirmed journal. This is not an external, opening-balance or full ledger report.</p>
+        <table><caption>Confirmed manual journal movements</caption><thead><tr><th>Account</th><th>Date</th><th>Signed movement</th></tr></thead><tbody>
+          @for (row of currentLedger; track row.lineNumber) { <tr><td>{{ row.accountCode }}</td><td>{{ row.postingDate }}</td><td>{{ row.signed }}</td></tr> }
+        </tbody></table>
+      </section>
+    }
     @if (pendingEdit()) {
       <p role="alert">The draft change is unconfirmed. Inspect the exact retained journal. The edit is not automatically replayed.</p>
       <button matButton type="button" [disabled]="busy()" (click)="inspectEdit()">Inspect exact draft change</button>
@@ -143,6 +177,17 @@ export function validDraftLines(lines: Line[]): boolean {
           </section>
         }
       }
+      @if (canPost()) {
+        <button matButton type="button" [disabled]="busy()" (click)="loadPreview(true)">Preview native journal for posting</button>
+        @if (preview(); as exact) {
+          <section aria-label="Independent native posting review">
+            <p>Confirm these current server amounts · {{ exact.currency }} · debit {{ exact.totalDebit }} · credit {{ exact.totalCredit }} · revision {{ exact.revision }}</p>
+            <label>Native posting reason <textarea [ngModel]="postReason" (ngModelChange)="postReason = $event; reviewedPost.set(false)" maxlength="2000" [disabled]="busy()"></textarea></label>
+            <label><input type="checkbox" [ngModel]="reviewedPost()" (ngModelChange)="reviewedPost.set($event)" [disabled]="busy()" /> I independently reviewed this exact journal and approve posting these amounts to the native ledger.</label>
+            <button matButton type="button" [disabled]="busy() || !reviewedPost() || !postReason.trim()" (click)="post()">Approve and post native journal</button>
+          </section>
+        }
+      }
       @if (canReturn()) {
         <section aria-label="Independent return review">
           <label>Journal return reason <textarea [ngModel]="returnReason" (ngModelChange)="returnReason = $event; reviewedIntent.set(false)" maxlength="2000" [disabled]="busy()"></textarea></label>
@@ -188,6 +233,20 @@ export class NativeJournalDrafts {
   readonly period = computed(() => this.setup().periods.find(p => p.id === this.periodId()));
   readonly list = signal<ReturnType<typeof decodeJournalList> | null>(null);
   readonly lifecycle = computed(() => typeof this.setup().canReview === 'boolean');
+  readonly posting = computed(() => this.setup().nativePosting === true);
+  readonly pendingPost = signal<PostBasis | null>(null);
+  readonly receipt = signal<ReturnType<typeof decodePostingReceipt> | null>(null);
+  readonly ledger = signal<{ lineNumber: number; accountCode: string; postingDate: string; signed: string }[] | null>(null);
+  readonly listCanReadLedger = signal(false);
+  private postingBasis: PostBasis | null = null;
+  postReason = '';
+  readonly reviewedPost = signal(false);
+  readonly canPost = computed(() => this.posting() && !this.pendingPost() && !this.pendingReview() &&
+    !this.editing() && !this.pendingEdit() && this.rights()?.canPost === true && this.detail()?.status === 'SUBMITTED' &&
+    !!this.session.current() && this.detail()?.createdByUserId !== this.session.current()?.userId);
+  readonly showLedgerAllowed = computed(() => this.posting() && this.setup().canReadLedger === true && this.listCanReadLedger() &&
+    this.receipt()?.status === 'POSTED' && this.detail()?.id === this.receipt()?.journalId &&
+    this.detail()?.revision === this.receipt()?.postedRevision && this.detail()?.status === 'POSTED');
   readonly listCanDraft = signal(false);
   readonly rights = signal<ReviewRights | null>(null);
   readonly preview = signal<ReturnType<typeof decodeJournalPreview> | null>(null);
@@ -201,9 +260,9 @@ export class NativeJournalDrafts {
   returnReason = '';
   readonly canSubmit = computed(() => this.lifecycle() && !this.pendingReview() && !this.editing() && !this.pendingEdit() && this.setup().canDraft && this.rights()?.canSubmit === true &&
     ['DRAFT', 'RETURNED'].includes(this.detail()?.status ?? '') && this.detail()?.createdByUserId === this.session.current()?.userId);
-  readonly canReturn = computed(() => this.lifecycle() && !this.pendingReview() && this.setup().canReview === true && this.rights()?.canReturn === true &&
+  readonly canReturn = computed(() => this.lifecycle() && !this.pendingPost() && !this.pendingReview() && this.setup().canReview === true && this.rights()?.canReturn === true &&
     this.detail()?.status === 'SUBMITTED' && !!this.session.current() && this.detail()?.createdByUserId !== this.session.current()?.userId);
-  readonly canWrite = computed(() => this.setup().canDraft && !!this.period() && this.listCanDraft() && this.list()?.bookkeepingActive === true);
+  readonly canWrite = computed(() => !this.pendingPost() && this.setup().canDraft && !!this.period() && this.listCanDraft() && this.list()?.bookkeepingActive === true);
   readonly detail = signal<ReturnType<typeof decodeOperationalJournal> | null>(null);
   readonly reviewed = signal(false);
   readonly busy = signal(false);
@@ -216,12 +275,12 @@ export class NativeJournalDrafts {
   private readonly scope = effect(() => {
     this.session.invalidation(); this.clientId(); this.setup();
     untracked(() => { this.operation?.unsubscribe(); this.periodId.set(''); this.list.set(null); this.detail.set(null);
-      this.error.set(''); this.busy.set(false); this.unknown.set(false); this.listCanDraft.set(false); this.pendingReview.set(null); this.pendingEdit.set(null); this.editing.set(null); this.resetReview(); this.clearDraft(); });
+      this.error.set(''); this.busy.set(false); this.unknown.set(false); this.listCanDraft.set(false); this.listCanReadLedger.set(false); this.pendingPost.set(null); this.receipt.set(null); this.ledger.set(null); this.postingBasis = null; this.pendingReview.set(null); this.pendingEdit.set(null); this.editing.set(null); this.resetReview(); this.clearDraft(); });
   });
   constructor() { inject(DestroyRef).onDestroy(() => this.operation?.unsubscribe()); }
   selectPeriod(value: string): void {
-    if (this.busy() || (this.unknown() || this.pendingReview() || this.editing() || this.pendingEdit()) && this.periodId() !== value) return;
-    this.periodId.set(value); this.list.set(null); this.detail.set(null); this.error.set(''); this.resetReview(); this.clearDraft();
+    if (this.busy() || (this.unknown() || this.pendingReview() || this.editing() || this.pendingEdit() || this.pendingPost()) && this.periodId() !== value) return;
+    this.periodId.set(value); this.list.set(null); this.detail.set(null); this.error.set(''); this.ledger.set(null); this.receipt.set(null); this.postingBasis = null; this.resetReview(); this.clearDraft();
   }
   add(): void { if (this.lines().length < 100) this.lines.update(v => [...v, emptyLine()]); this.reviewed.set(false); }
   remove(index: number): void { if (this.lines().length > 2) this.lines.update(v => v.filter((_, i) => i !== index)); this.reviewed.set(false); }
@@ -230,7 +289,7 @@ export class NativeJournalDrafts {
     return !!p && token(this.number) && this.number.length <= 100 && token(this.description) && this.description.length <= 1000 &&
       date(this.postingDate) && this.postingDate >= p.start && this.postingDate <= p.end && validDraftLines(this.lines());
   }
-  private resetReview(): void { this.rights.set(null); this.preview.set(null); this.snapshots.set(null); this.reviewedIntent.set(false); this.returnReason = ''; }
+  private resetReview(): void { this.rights.set(null); this.preview.set(null); this.snapshots.set(null); this.reviewedIntent.set(false); this.reviewedPost.set(false); this.postReason = ''; this.returnReason = ''; }
   private clearDraft(): void { this.number = this.description = this.postingDate = ''; this.lines.set([emptyLine(), emptyLine()]); this.reviewed.set(false); }
   startSeparate(): void {
     if (this.list() && !this.busy() && this.unknown()) { this.clearDraft(); this.unknown.set(false); this.error.set(''); }
@@ -242,7 +301,7 @@ export class NativeJournalDrafts {
   load(page = 0): void {
     const p = this.period(), client = this.clientId(), generation = this.session.invalidation(), decision = this.setup().acceptanceDecisionId;
     if (!p || this.busy() || !this.session.current()) return;
-    this.busy.set(true); this.list.set(null); this.listCanDraft.set(false); this.error.set('');
+    this.busy.set(true); this.list.set(null); this.listCanDraft.set(false); this.listCanReadLedger.set(false); this.error.set('');
     const lifecycle = this.lifecycle();
     const params: Record<string, string> = { periodId: p.id, page: String(page), pageSize: '25' };
     if (!lifecycle) params['status'] = 'DRAFT';
@@ -252,11 +311,11 @@ export class NativeJournalDrafts {
           if (!this.current(client, generation, decision, p.id)) return;
           this.busy.set(false);
           try {
-            const rights = capabilities(value, lifecycle);
+            const rights = capabilities(value, lifecycle, false, this.posting());
             const list = decodeJournalList(value, client, p.id, lifecycle ? null : 'DRAFT', page);
-            if (list.journals.some(j => !validNativeJournalStatus(j.status, j.revision, lifecycle) || j.currency !== p.currency || j.invoiceOrigin ||
+            if (list.journals.some(j => !validNativeJournalStatus(j.status, j.revision, lifecycle, this.posting()) || j.currency !== p.currency || j.invoiceOrigin ||
                 !date(j.postingDate) || j.postingDate < p.start || j.postingDate > p.end)) throw new Error('Invalid draft list');
-            this.listCanDraft.set(rights.canDraft); this.list.set(list);
+            this.listCanDraft.set(rights.canDraft); this.listCanReadLedger.set(rights.canReadLedger); this.list.set(list);
           } catch { this.error.set('The saved draft list could not be verified for this period.'); }
         },
         error: failure => { if (!this.current(client, generation, decision, p.id)) return; this.busy.set(false); this.error.set('Saved drafts are unavailable.'); if (failure.status === 401) this.session.clear(); },
@@ -276,13 +335,17 @@ export class NativeJournalDrafts {
         this.busy.set(false);
         try {
           const lifecycle = this.lifecycle();
-          const right = capabilities(value, lifecycle, true);
+          const right = capabilities(value, lifecycle, true, this.posting());
           const j = decodeOperationalJournal(value, client);
           const actor = this.session.current()?.userId;
-          if (j.id !== id || j.periodId !== p.id || j.currency !== p.currency || !validNativeJournalStatus(j.status, j.revision, lifecycle) ||
+          if (j.id !== id || j.periodId !== p.id || j.currency !== p.currency || !validNativeJournalStatus(j.status, j.revision, lifecycle, this.posting()) ||
               (j.status === 'RETURNED' && !j.decisions.some(d => BigInt(d.revision) + 1n === BigInt(j.revision))) || !lifecycle && j.decisions.length !== 0 ||
               new Set(j.decisions.map(d => d.revision)).size !== j.decisions.length ||
-              j.decisions.some(d => d.decision !== 'RETURN' || d.actorUserId === j.createdByUserId || BigInt(d.revision) > BigInt(j.revision)) ||
+              j.decisions.some(d => (d.decision !== 'RETURN' && !(this.posting() && j.status === 'POSTED' && d.decision === 'APPROVE')) ||
+                d.actorUserId === j.createdByUserId || BigInt(d.revision) >= BigInt(j.revision)) ||
+              j.status === 'POSTED' && (j.decisions.filter(d => d.decision === 'APPROVE').length !== 1 ||
+                !j.decisions.some(d => d.decision === 'APPROVE' && BigInt(d.revision) + 1n === BigInt(j.revision))) ||
+              right.canPost && (j.status !== 'SUBMITTED' || !actor || j.createdByUserId === actor) ||
               right.canSubmit && (!['DRAFT', 'RETURNED'].includes(j.status) || j.createdByUserId !== actor) ||
               right.canReturn && (j.status !== 'SUBMITTED' || j.createdByUserId === actor) ||
               right.canEdit && (j.status !== 'DRAFT' || j.createdByUserId !== actor) ||
@@ -295,6 +358,12 @@ export class NativeJournalDrafts {
               pending.intent === 'submit' && (j.status === 'SUBMITTED' || j.status === 'RETURNED'))) this.pendingReview.set(null);
           const pendingEdit = this.pendingEdit();
           if (pendingEdit?.id === id && this.editConfirmed(pendingEdit, j)) this.pendingEdit.set(null);
+          const receipt = this.receipt(), basis = this.postingBasis;
+          if (receipt?.journalId === j.id && (!basis || j.status !== 'POSTED' || j.revision !== receipt.postedRevision ||
+              j.postingDate !== basis.postingDate || j.journalNumber !== basis.journalNumber ||
+              JSON.stringify(j.lines) !== JSON.stringify(basis.lines) ||
+              !j.decisions.some(d => d.decision === 'APPROVE' && d.actorUserId === receipt.actorUserId && d.revision === receipt.submittedRevision)))
+            throw new Error('Posted journal does not match confirmed manual receipt');
           this.rights.set(right); this.detail.set(j);
         } catch { this.error.set('The retained journal could not be verified as a standard draft in this period.'); }
       },
@@ -305,10 +374,10 @@ export class NativeJournalDrafts {
     const pending = this.pendingReview();
     if (pending) this.read(pending.id);
   }
-  loadPreview(): void {
+  loadPreview(posting = false): void {
     const j = this.detail();
-    if (!j || this.busy() || !this.canSubmit()) return;
-    this.preview.set(null); this.reviewedIntent.set(false);
+    if (!j || this.busy() || (posting ? !this.canPost() : !this.canSubmit())) return;
+    this.preview.set(null); this.reviewedIntent.set(false); this.reviewedPost.set(false);
     this.reviewRead(j.id, j.revision, 'preview', value => this.preview.set(decodeJournalPreview(value, j)));
   }
   readSnapshots(): void {
@@ -345,7 +414,7 @@ export class NativeJournalDrafts {
   decide(intent: Intent): void {
     const j = this.detail(), p = this.period(), client = this.clientId(), generation = this.session.invalidation(),
       decision = this.setup().acceptanceDecisionId, preview = this.preview(), reason = this.returnReason.trim();
-    if (!j || !p || this.busy() || !this.reviewedIntent() || !this.session.current()) return;
+    if (!j || !p || this.busy() || this.pendingPost() || !this.reviewedIntent() || !this.session.current()) return;
     if (intent === 'submit' ? !this.canSubmit() || !preview || preview.journalId !== j.id || preview.revision !== j.revision :
         !this.canReturn() || !token(reason) || reason.length > 2000) return;
     const body = intent === 'submit' ? { revision: j.revision, previewDigest: preview!.digest, reviewed: true } :
@@ -371,9 +440,88 @@ export class NativeJournalDrafts {
       },
     });
   }
+  post(): void {
+    const j = this.detail(), p = this.period(), preview = this.preview(), actor = this.session.current()?.userId;
+    const reason = this.postReason.trim(), generation = this.session.invalidation(), clientId = this.clientId();
+    if (!j || !p || !actor || !this.canPost() || this.busy() || !this.reviewedPost() || !token(reason) ||
+        reason.length > 2000 || !preview || preview.journalId !== j.id || preview.revision !== j.revision) return;
+    const pending: PostBasis = { id: j.id, revision: j.revision, clientId, periodId: p.id, actor, generation,
+      commandId: crypto.randomUUID(), digest: preview.digest, lines: j.lines, postingDate: j.postingDate, journalNumber: j.journalNumber };
+    this.pendingPost.set(pending); this.receipt.set(null); this.ledger.set(null); this.postingBasis = pending;
+    this.commandPosting(pending, reason);
+  }
+  recoverPost(): void {
+    const pending = this.pendingPost();
+    if (pending && !this.busy()) this.commandPosting(pending);
+  }
+  private commandPosting(pending: PostBasis, reason?: string): void {
+    const decision = this.setup().acceptanceDecisionId;
+    if (!this.posting() || this.session.current()?.userId !== pending.actor ||
+        !this.current(pending.clientId, pending.generation, decision, pending.periodId)) return;
+    this.busy.set(true); this.error.set(''); this.reviewedPost.set(false); this.postReason = '';
+    const request = reason === undefined
+      ? this.http.get<unknown>('/api/ui/accounting/clients/' + pending.clientId + '/operational-posting-receipts/' + pending.commandId)
+      : this.http.post<unknown>(this.url() + '/' + pending.id + '/post', { revision: pending.revision, previewDigest: pending.digest,
+          reason, reviewed: true, commandId: pending.commandId });
+    this.operation = request.pipe(timeout(15000)).subscribe({
+      next: value => {
+        if (!this.current(pending.clientId, pending.generation, decision, pending.periodId) ||
+            this.session.current()?.userId !== pending.actor || this.pendingPost() !== pending) return;
+        this.busy.set(false);
+        try {
+          const receipt = decodePostingReceipt(value, pending.clientId, pending.commandId, pending.actor);
+          if (receipt.journalId !== pending.id || receipt.submittedRevision !== pending.revision || receipt.previewDigest !== pending.digest ||
+              receipt.invoiceOrigin || Number.isNaN(Date.parse(receipt.recordedAt))) throw new Error('Receipt does not match native journal');
+          this.receipt.set(receipt); this.pendingPost.set(null); this.read(receipt.journalId);
+        } catch { this.error.set('The retained receipt could not be verified against the exact native posting command.'); }
+      },
+      error: failure => {
+        if (!this.current(pending.clientId, pending.generation, decision, pending.periodId)) return;
+        this.busy.set(false); this.error.set('Posting is unconfirmed. Only a matching committed receipt can confirm this command.');
+        if (failure.status === 401) this.session.clear();
+      },
+    });
+  }
+  readLedger(): void {
+    const receipt = this.receipt(), basis = this.postingBasis, p = this.period(), decision = this.setup().acceptanceDecisionId;
+    if (!receipt || !basis || !p || this.busy() || !this.showLedgerAllowed()) return;
+    this.busy.set(true); this.error.set(''); this.ledger.set(null);
+    const url = '/api/ui/accounting/clients/' + basis.clientId + '/operational-ledger';
+    this.operation = this.http.get<unknown>(url, { params: { periodId: p.id, page: '0', pageSize: '100', includeZeroAccounts: 'false' } })
+      .pipe(timeout(15000)).subscribe({
+        next: value => {
+          if (!this.current(basis.clientId, basis.generation, decision, p.id) || this.receipt() !== receipt || !this.showLedgerAllowed()) return;
+          this.busy.set(false);
+          try {
+            const view = decodeOperationalLedger(value, basis.clientId, p.id);
+            if (record(value)['nativeManualLedger'] !== true || !view.bookkeepingActive || view.page !== 0 || view.pageSize !== 100 ||
+                view.currency !== p.currency || view.periodCode !== p.code || view.basis !== p.basis ||
+                view.trialBalance.source !== 'NATIVE_POSTED_PERIOD_ACTIVITY' ||
+                view.trialBalance.fromDate !== p.start || view.trialBalance.toDate !== p.end ||
+                view.entries.some(e => e.reversesJournalId || e.reversedByJournalId)) throw new Error('Unsupported native ledger');
+            const found = view.entries.filter(e => e.journalId === receipt.journalId);
+            if (found.length !== basis.lines.length || new Set(found.map(e => e.lineNumber)).size !== found.length)
+              throw new Error('Confirmed journal not complete in current ledger page');
+            this.ledger.set(found.map(row => {
+              const corresponding = basis.lines.find(l => l.lineNumber === row.lineNumber);
+              if (!corresponding || row.accountCode !== corresponding.accountCode || row.postingDate !== basis.postingDate ||
+                  row.journalNumber !== basis.journalNumber || amount(row.debit) !== amount(corresponding.debit) ||
+                  amount(row.credit) !== amount(corresponding.credit)) throw new Error('Native posted line mismatch');
+              return { lineNumber: row.lineNumber, accountCode: row.accountCode, postingDate: row.postingDate,
+                signed: signedPostedMovement(row.debit, row.credit) };
+            }));
+          } catch { this.error.set('The confirmed receipt is retained, but this ledger page did not prove all matching journal movements.'); }
+        },
+        error: failure => {
+          if (!this.current(basis.clientId, basis.generation, decision, p.id)) return;
+          this.busy.set(false); this.error.set('The confirmed receipt is retained; the native ledger could not be read.');
+          if (failure.status === 401) this.session.clear();
+        },
+      });
+  }
   private canChangeDraft(action: EditAction): boolean {
     const j = this.detail(), rights = this.rights(), actor = this.session.current()?.userId;
-    if (!j || !rights || !actor || this.editing() || this.pendingEdit() || this.pendingReview() || this.unknown() ||
+    if (!j || !rights || !actor || this.editing() || this.pendingEdit() || this.pendingReview() || this.pendingPost() || this.unknown() ||
         !this.lifecycle() || !this.setup().canDraft || j.createdByUserId !== actor) return false;
     return action === 'edit' ? j.status === 'DRAFT' && rights.canEdit : j.status === 'RETURNED' && rights.canRework;
   }

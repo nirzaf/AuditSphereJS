@@ -1078,7 +1078,7 @@
                   },
                   "capabilities": {
                     "minItems": 1,
-                    "maxItems": 39,
+                    "maxItems": 40,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -1108,6 +1108,7 @@
                         "NATIVE_OPERATIONAL_JOURNAL_DRAFT",
                         "NATIVE_PERIOD_MANAGE",
                         "NATIVE_OPERATIONAL_JOURNAL_REVIEW",
+                        "NATIVE_OPERATIONAL_JOURNAL_POST",
                         "NATIVE_ACCOUNT_ROLE_MANAGE",
                         "NATIVE_ACCOUNT_ROLE_REVIEW",
                         "ADJUSTMENT_POST",
@@ -1207,6 +1208,7 @@
                           "NATIVE_OPERATIONAL_JOURNAL_DRAFT",
                           "NATIVE_PERIOD_MANAGE",
                           "NATIVE_OPERATIONAL_JOURNAL_REVIEW",
+                          "NATIVE_OPERATIONAL_JOURNAL_POST",
                           "NATIVE_ACCOUNT_ROLE_MANAGE",
                           "NATIVE_ACCOUNT_ROLE_REVIEW",
                           "ADJUSTMENT_POST",
