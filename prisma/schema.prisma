@@ -4437,6 +4437,82 @@ model WorkflowReminderRuleDecision {
   @@index([firmId, ruleId, occurredAt, id])
 }
 
+/// Engagement workflow tasks (source WorkTask, WorkflowTaskBinding, WorkflowTaskActivity, docs/parity D-P46). Operational
+/// records only; completion never satisfies a professional gate. Database guards keep scope immutable, advance a binding's
+/// revision by exactly one per change and keep activity append-only.
+model WorkTask {
+  id               String    @id @db.Uuid
+  firmId           String    @db.Uuid
+  clientId         String?   @db.Uuid
+  engagementId     String?   @db.Uuid
+  title            String    @db.VarChar(300)
+  status           String    @db.VarChar(20)
+  assigneeUserId   String?   @db.Uuid
+  dueDate          DateTime? @db.Date
+  phase            String    @default("UNASSIGNED") @db.VarChar(20)
+  riskArea         String?   @db.VarChar(120)
+  mappingVersionId String?   @db.Uuid
+  fsliCode         String?   @db.VarChar(100)
+  createdAt        DateTime  @db.Timestamptz(6)
+  completedAt      DateTime? @db.Timestamptz(6)
+
+  @@unique([firmId, id], map: "WorkTask_firmId_id_key")
+  @@index([firmId, status, createdAt])
+  @@index([firmId, assigneeUserId, status])
+}
+
+model WorkflowTaskBinding {
+  id                     String    @id @db.Uuid
+  firmId                 String    @db.Uuid
+  clientId               String    @db.Uuid
+  engagementId           String    @db.Uuid
+  workTaskId             String    @db.Uuid
+  phase                  String    @db.VarChar(40)
+  ordinal                Int
+  sourceKey              String    @db.VarChar(160)
+  creationRequestDigest  String    @db.VarChar(64)
+  generation             Int
+  plannedEffortMinutes   Int?
+  dueDatePolicy          String    @db.VarChar(32)
+  assignedRole           String?   @db.VarChar(40)
+  assigneeUserIdSnapshot String?   @db.Uuid
+  assignmentSource       String    @db.VarChar(40)
+  requiredTask           Boolean?
+  createdAt              DateTime  @db.Timestamptz(6)
+  createdByUserId        String    @db.Uuid
+  revision               BigInt
+  heldAt                 DateTime? @db.Timestamptz(6)
+  holdReason             String?   @db.VarChar(2000)
+
+  @@unique([firmId, id], map: "WorkflowTaskBinding_firmId_id_key")
+  @@unique([firmId, clientId, engagementId, id], map: "WorkflowTaskBinding_scope_id_key")
+  @@unique([firmId, workTaskId], map: "WorkflowTaskBinding_firmId_workTaskId_key")
+  @@unique([firmId, engagementId, sourceKey, generation], map: "WorkflowTaskBinding_source_generation_key")
+  @@index([firmId, engagementId, phase, ordinal])
+  @@index([firmId, assigneeUserIdSnapshot, phase])
+}
+
+model WorkflowTaskActivity {
+  id                    String    @id @db.Uuid
+  firmId                String    @db.Uuid
+  clientId              String    @db.Uuid
+  engagementId          String    @db.Uuid
+  workTaskId            String    @db.Uuid
+  workflowTaskBindingId String    @db.Uuid
+  kind                  String    @db.VarChar(32)
+  actorUserId           String    @db.Uuid
+  assigneeUserId        String?   @db.Uuid
+  taskRevision          BigInt
+  previousDueDate       DateTime? @db.Date
+  newDueDate            DateTime? @db.Date
+  occurredAt            DateTime  @db.Timestamptz(6)
+  reason                String?   @db.VarChar(2000)
+
+  @@unique([firmId, id], map: "WorkflowTaskActivity_firmId_id_key")
+  @@index([firmId, engagementId, occurredAt, id])
+  @@index([firmId, workTaskId, occurredAt, id])
+}
+
 /// Practice resource planning (source ResourcePlanning, docs/parity D-P30). Planning data only; grants no role.
 model StaffProfile {
   id                       String   @id @db.Uuid

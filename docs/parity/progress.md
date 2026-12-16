@@ -562,3 +562,7 @@ Base 75bd91b against 785f442. Added staged candidate rendering and a unique PDF 
 ### 2026-12-16 — C10 package text
 
 [CP-20](../evidence/C10/handoff.md) matches two .NET 11 reference digests for single-period text. The next step is the durable render operation and immutable artifact read path. No HTTP inventory row changed.
+
+### 2026-12-16 — C08 engagement workflow tasks
+
+Engagement workflow tasks are served behind `WORKFLOW_EXPERIENCE_ENABLED`: the workspace, mapping and assignee options, creation, assignment, completion, due dates, cancellation, hold, reopening and the activity timeline, checked by `workflow-tasks-ui.integration` (D-P46). Next port task dependencies, evidence prerequisites and applicability, then the template task plan, portfolio deadlines and progress.

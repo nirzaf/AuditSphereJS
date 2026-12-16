@@ -143,6 +143,11 @@ export type { WorkflowTemplateDraftRequest, WorkflowTemplateStepRequest } from '
 export { workflowTemplateArchiveInput, workflowTemplateDecisionInput, workflowTemplateDraftInput } from './modules/practice/workflow-templates-input.js';
 export { WorkflowReminderRulesUiController } from './modules/practice/workflow-reminder-rules-ui-controller.js';
 export { ResourcePlanningUiController } from './modules/practice/resource-planning-ui-controller.js';
+export { WorkflowTasksUiController } from './modules/practice/workflow-tasks-ui-controller.js';
+export {
+  WORKFLOW_TASK_PHASES, cancelWorkflowTask, changeWorkflowTaskDueDate, completeWorkflowTask, createWorkflowTask, holdWorkflowTask,
+  reopenWorkflowTask, setWorkflowTaskAssignee, workflowTaskActivity, workflowTaskWorkspace,
+} from './modules/practice/workflow-tasks.js';
 export {
   addStaffAvailability, addStaffCertification, buildWeekCells, normalizeSkills, resourceGrid, resourcePlanningWorkspace, saveStaffProfile,
   setStaffAllocation, utilizationPercent,

@@ -421,28 +421,28 @@ HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/task-plan/templat
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow-evidence-sources		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow/tasks		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/activity		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/activity	modules/practice/workflow-tasks-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/applicability		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/applicability/decisions		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/applicability/history		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/applicability/proposals		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/applicability/receipts/{key}		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/assign		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/cancel		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/complete		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/assign	modules/practice/workflow-tasks-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/cancel	modules/practice/workflow-tasks-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/complete	modules/practice/workflow-tasks-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/dependencies		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/dependencies		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/dependencies/receipts/{key}		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/due-date		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/due-date	modules/practice/workflow-tasks-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/evidence		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/evidence		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/evidence/receipts/{key}		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/reassign		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/reopen		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/resume		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/suspend		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow/tasks/assignees		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow/tasks/mapping-options		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/reassign	modules/practice/workflow-tasks-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/reopen	modules/practice/workflow-tasks-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/resume	modules/practice/workflow-tasks-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/suspend	modules/practice/workflow-tasks-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow/tasks/assignees	modules/practice/workflow-tasks-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow/tasks/mapping-options	modules/practice/workflow-tasks-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/activate	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Blocked activation only - docs/evidence/C07/handoff.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/activation-review	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial - docs/evidence/C07/handoff.md

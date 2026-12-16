@@ -1,0 +1,282 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { Module } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
+
+const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
+
+test('engagement workflow tasks are created, assigned, held, completed, cancelled and reopened with revisioned activity', { timeout: process.platform === 'win32' ? 420_000 : 240_000 }, async () => {
+  const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_wft').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
+  let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
+  let disconnect: (() => Promise<void>) | undefined;
+  try {
+    const uri = container.getConnectionUri();
+    const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-wft-token', AUTH_PROVIDER: 'development' };
+    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
+    Object.assign(process.env, env);
+    delete process.env.WORKFLOW_EXPERIENCE_ENABLED;
+    const server = await import('@auditsphere/server');
+    const {
+      db, fixtureUser, WorkflowTasksUiController, StaffSessionController, StaffSignInController, StaffSessionGuard,
+      createWorkflowTask, completeWorkflowTask, setWorkflowTaskAssignee, workflowTaskWorkspace, cancelWorkflowTask,
+    } = server;
+    disconnect = () => db.$disconnect();
+
+    // The signed-in user is a firm-wide REVIEWER with work and review grants: the source Manager (D-P46). Sam is a
+    // PREPARER on this client only (source Staff); Ada is the operational ADMIN, who holds no business authority (D-P10).
+    const firmId = randomUUID(), otherFirm = randomUUID(), clientId = randomUUID(), otherClient = randomUUID();
+    const staff = randomUUID(), admin = randomUUID(), outsider = randomUUID(), readOnly = randomUUID();
+    await db.firm.create({ data: { id: firmId, name: 'Task firm' } });
+    await db.firm.create({ data: { id: otherFirm, name: 'Other firm' } });
+    await db.client.create({ data: { id: clientId, firmId, name: 'Client one' } as never });
+    await db.client.create({ data: { id: otherClient, firmId, name: 'Client two' } as never });
+    await db.user.create({ data: { id: fixtureUser, email: 'mia@example.test', displayName: 'Mia Manager', role: 'REVIEWER' } });
+    await db.user.create({ data: { id: staff, email: 'sam@example.test', displayName: 'Sam Staff', role: 'PREPARER' } });
+    await db.user.create({ data: { id: admin, email: 'ada@example.test', displayName: 'Ada Admin', role: 'ADMIN' } });
+    await db.user.create({ data: { id: outsider, email: 'oli@example.test', displayName: 'Oli Other', role: 'PREPARER' } });
+    await db.user.create({ data: { id: readOnly, email: 'rae@example.test', displayName: null, role: 'PREPARER' } });
+    const grant = (userId: string, capability: string, scope: Record<string, string> = {}, firm = firmId) =>
+      db.roleGrant.create({ data: { userId, capability, firmId: firm, grantedBy: fixtureUser, reason: 'staffing', ...scope } as never });
+    await grant(fixtureUser, 'FIELDWORK_WRITE');
+    await grant(fixtureUser, 'REVIEW_RESOLVE');
+    await grant(staff, 'FIELDWORK_WRITE', { clientId });
+    await grant(admin, 'FIELDWORK_WRITE');
+    await grant(outsider, 'FIELDWORK_WRITE', { clientId: otherClient });
+    await grant(readOnly, 'ENGAGEMENT_READ', { clientId });
+    const engagementId = (await db.engagement.create({ data: { firmId, clientId, name: 'FY26 audit', serviceRoute: 'FinancialStatementAudit', serviceProfileId: 'standard', periodStart: new Date('2026-01-01T00:00:00Z'), periodEnd: new Date('2026-12-31T00:00:00Z') } })).id;
+    const otherEngagement = (await db.engagement.create({ data: { firmId, clientId: otherClient, name: 'Other audit', serviceRoute: 'FinancialStatementAudit', serviceProfileId: 'standard', periodStart: new Date('2026-01-01T00:00:00Z'), periodEnd: new Date('2026-12-31T00:00:00Z') } })).id;
+    const actor = (userId: string, firm = firmId) => ({ sessionId: randomUUID(), userId, firmId: firm, generation: '1', staff: true, displayName: null, email: 'x@example.test' });
+    const refused = (code: string, message?: string) => (error: unknown) => {
+      assert.equal((error as { code?: string }).code, code, (error as Error).message);
+      if (message) assert.equal((error as Error).message, message);
+      return true;
+    };
+
+    app = await NestFactory.create<NestFastifyApplication>((() => {
+      class TasksModule {}
+      Module({ controllers: [StaffSessionController, StaffSignInController, WorkflowTasksUiController], providers: [StaffSessionGuard] })(TasksModule);
+      return TasksModule;
+    })(), createFastifyAdapter(), { logger: false });
+    await configureHttpSecurity(app as NestFastifyApplication, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
+    app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'api/commercial/{*splat}', 'auth/{*splat}'] });
+    await app.listen(0, '127.0.0.1');
+    const address = app.getHttpServer().address();
+    assert.ok(address && typeof address === 'object');
+    const origin = `http://127.0.0.1:${address.port}`;
+    const signIn = await fetch(`${origin}/auth/sign-in`, { redirect: 'manual' });
+    const jar = new Map(signIn.headers.getSetCookie().map(line => line.split(';')[0].split('=') as [string, string]));
+    const cookie = `auditsphere_session=${jar.get('auditsphere_session')}; XSRF-TOKEN=${jar.get('XSRF-TOKEN')}`;
+    const xsrf = { 'x-xsrf-token': jar.get('XSRF-TOKEN')! };
+    const base = `engagements/${engagementId}/workflow/tasks`;
+    const get = (path: string, root = base) => fetch(`${origin}/api/ui/${root}${path}`, { headers: { cookie } });
+    const post = (path: string, body: unknown, withXsrf = true, root = base) => fetch(`${origin}/api/ui/${root}${path}`, {
+      method: 'POST', body: JSON.stringify(body), headers: { cookie, 'content-type': 'application/json', ...(withXsrf ? xsrf : {}) },
+    });
+    const failure = async (response: Response, status: number, code: string, message?: string) => {
+      assert.equal(response.status, status, await response.clone().text());
+      const body = await response.json();
+      assert.equal(body.code, code);
+      if (message) assert.equal(body.message, message);
+    };
+    const ok = async (response: Response) => {
+      assert.equal(response.status, 200, await response.clone().text());
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      return response.json();
+    };
+    const value = async (response: Response) => (await ok(response)).value;
+    const task = async (id: string) => (await ok(await get(`?taskId=${id}`))).tasks[0];
+
+    const request = (overrides: Record<string, unknown> = {}) => ({
+      title: '  Confirm bank balances  ', phase: 'AUDIT_FIELDWORK', ordinal: 10, dueDate: '2027-01-15', plannedEffortMinutes: 90,
+      assignedRole: ' SENIOR_AUDITOR ', idempotencyKey: randomUUID(), ...overrides,
+    });
+
+    // The experience is off by default, as in the source: every route answers 404.
+    await failure(await get(''), 404, 'not.found');
+    await failure(await post('', request()), 404, 'not.found');
+    process.env.WORKFLOW_EXPERIENCE_ENABLED = 'true';
+
+    assert.deepEqual(await ok(await get('')), { engagementId, tasks: [], truncated: false });
+    await failure(await get('', 'engagements/not-a-guid/workflow/tasks'), 404, 'not.found');
+    await failure(await get('?taskId=nope'), 400, 'request.invalid');
+    await failure(await get('', `engagements/${randomUUID()}/workflow/tasks`), 403, 'scope.denied');
+    await assert.rejects(workflowTaskWorkspace(actor(admin), engagementId, null), refused('scope.denied'));
+    await assert.rejects(workflowTaskWorkspace(actor(readOnly), engagementId, null), refused('scope.denied'));
+    await assert.rejects(workflowTaskWorkspace(actor(fixtureUser, otherFirm), engagementId, null), refused('scope.denied'));
+    assert.deepEqual(await ok(await get('/mapping-options')), { engagementId, mappingVersionId: null, fsliCodes: [], truncated: false });
+    assert.deepEqual(await ok(await get('/assignees')), [
+      { userId: fixtureUser, displayName: 'Mia Manager' }, { userId: staff, displayName: 'Sam Staff' },
+    ]);
+
+    // Creation: the source's validation, the CSRF check, the route's due-date check and a stable request key.
+    await failure(await post('', request(), false), 403, 'csrf.invalid');
+    await failure(await post('', request({ title: '   ' })), 400, 'workflow.task-invalid', 'Enter a task title of 1 to 300 characters.');
+    await failure(await post('', request({ phase: 'LUNCH' })), 400, 'workflow.task-invalid', 'Choose a valid workflow phase and positive ordering number.');
+    await failure(await post('', request({ ordinal: 0 })), 400, 'workflow.task-invalid', 'Choose a valid workflow phase and positive ordering number.');
+    await failure(await post('', request({ plannedEffortMinutes: 0 })), 400, 'workflow.task-invalid', 'Planned effort must be between 1 and 1,000,000 minutes.');
+    await failure(await post('', request({ idempotencyKey: undefined })), 400, 'workflow.task-invalid', 'A stable task request key is required.');
+    await failure(await post('', request({ assignedRole: 'INTERN' })), 400, 'workflow.task-invalid', 'Choose a supported staffing level for the optional role requirement.');
+    await failure(await post('', request({ dueDate: '15/01/2027' })), 400, 'request.invalid', 'Enter the due date as a date.');
+    await failure(await post('', request({ ordinal: null })), 400, 'request.invalid');
+    await failure(await post('', request({ fsliCode: 'CASH' })), 400, 'time.invalid',
+      'An FSLI attribution requires an engagement, approved mapping version and destination code together.');
+    await failure(await post('', request({ fsliCode: 'CASH', mappingVersionId: randomUUID() })), 400, 'gate.blocked',
+      'Refresh the engagement and select its current approved FSLI mapping.');
+    await failure(await post('', request({ assigneeUserId: outsider })), 403, 'scope.denied', 'The assignee has no active grant for this scope.');
+    await failure(await post('', request({ assigneeUserId: admin })), 403, 'scope.denied', 'The assignee is not an active staff user in this firm.');
+    await assert.rejects(createWorkflowTask(actor(admin), engagementId, { ...request(), title: 'x', fsliCode: null, mappingVersionId: null, assigneeUserId: null, dueDate: null, assignedRole: null } as never),
+      refused('scope.denied'));
+
+    const key = randomUUID();
+    const first = await value(await post('', request({ idempotencyKey: key })));
+    assert.equal(await value(await post('', request({ idempotencyKey: key }))), first, 'a retry returns the first task');
+    await failure(await post('', request({ idempotencyKey: key, title: 'Something else' })), 409, 'idempotency.conflict',
+      'This task request key was already used for different content.');
+    let row = await task(first);
+    assert.deepEqual({ ...row, createdAt: undefined }, {
+      id: first, title: 'Confirm bank balances', phase: 'AUDIT_FIELDWORK', ordinal: 10, status: 'OPEN', assigneeUserId: null,
+      assigneeDisplayName: null, assignedRole: 'SENIOR_AUDITOR', dueDate: '2027-01-15', plannedEffortMinutes: 90, mappingVersionId: null,
+      fsliCode: null, templateRevisionId: null, generation: 1, revision: 1, createdAt: undefined, reminderRuleId: null,
+      reminderRuleRevisionId: null, reminderOperationId: null, reminderSource: null, canOpenReminderRule: false, onHold: false,
+      canComplete: true, canChangeDueDate: true, canAssign: true, canCancel: true, canReopen: false, canSuspend: true, canResume: false,
+      unmetTaskDependencies: 0, unmetEvidencePrerequisites: 0,
+    });
+    // An assigned creation starts in progress and records the assignment a millisecond after the creation.
+    const assigned = await value(await post('', request({ title: 'Count petty cash', ordinal: 5, assigneeUserId: staff, dueDate: null })));
+    row = await task(assigned);
+    assert.equal(row.status, 'IN_PROGRESS');
+    assert.equal(row.assigneeDisplayName, 'Sam Staff');
+    const workspace = await ok(await get(''));
+    assert.deepEqual(workspace.tasks.map((item: { id: string }) => item.id), [assigned, first], 'ordered by phase, then ordinal');
+    // Staff see only the actions their authority allows.
+    const staffView = (await workflowTaskWorkspace(actor(staff), engagementId, null)).tasks;
+    assert.deepEqual(staffView.map(item => [item.canComplete, item.canAssign, item.canCancel]), [[true, false, false], [false, false, false]]);
+
+    // Tasks belong to their engagement: another engagement's route never reaches them.
+    await failure(await post(`/${first}/complete`, { expectedRevision: 1 }, true, `engagements/${otherEngagement}/workflow/tasks`), 403, 'scope.denied');
+    await failure(await post(`/${randomUUID()}/complete`, { expectedRevision: 1 }), 403, 'scope.denied');
+    await failure(await post(`/not-a-guid/complete`, { expectedRevision: 1 }), 404, 'not.found');
+
+    // Assignment: management authority, the reviewed revision, then reassignment.
+    await assert.rejects(setWorkflowTaskAssignee(actor(staff), first, staff, false, 1), refused('scope.denied'));
+    await failure(await post(`/${first}/assign`, { assigneeUserId: staff, expectedRevision: 2 }), 409, 'revision.stale',
+      'The workflow task changed. Refresh it and try again.');
+    assert.equal(await value(await post(`/${first}/assign`, { assigneeUserId: staff, expectedRevision: 1 })), true);
+    await failure(await post(`/${first}/assign`, { assigneeUserId: fixtureUser, expectedRevision: 2 }), 400, 'protected-state.denied',
+      'The task is already assigned; use reassign.');
+    assert.equal(await value(await post(`/${first}/reassign`, { assigneeUserId: staff, expectedRevision: 2 })), true, 'the same assignee is a no-op');
+    assert.equal(await value(await post(`/${first}/reassign`, { assigneeUserId: fixtureUser, expectedRevision: 2 })), true);
+    row = await task(first);
+    assert.deepEqual([row.status, row.assigneeUserId, row.revision], ['IN_PROGRESS', fixtureUser, 3]);
+
+    // Due dates: a change advances the revision; the same date is a no-op; a blank date clears it.
+    await failure(await post(`/${first}/due-date`, { dueDate: 'soon', expectedRevision: 3 }), 400, 'request.invalid', 'Enter the due date as a date.');
+    assert.equal(await value(await post(`/${first}/due-date`, { dueDate: '2027-01-15', expectedRevision: 3 })), true);
+    assert.equal((await task(first)).revision, 3);
+    assert.equal(await value(await post(`/${first}/due-date`, { dueDate: '2027-02-01', expectedRevision: 3 })), true);
+    assert.equal(await value(await post(`/${first}/due-date`, { dueDate: ' ', expectedRevision: 4 })), true);
+    row = await task(first);
+    assert.deepEqual([row.dueDate, row.revision], [null, 5]);
+
+    // Hold: a held task cannot be completed until it is resumed; a retry of the same hold is recovered.
+    const reasonMessage = 'Review the current task revision and enter a reason of 1 to 2000 characters.';
+    await failure(await post(`/${first}/suspend`, { reason: ' ', expectedRevision: 5 }), 400, 'request.invalid', reasonMessage);
+    await failure(await post(`/${first}/suspend`, { reason: 'x'.repeat(2001), expectedRevision: 5 }), 400, 'request.invalid', reasonMessage);
+    await failure(await post(`/${first}/resume`, { reason: 'Back', expectedRevision: 5 }), 400, 'protected-state.denied', 'The task is not on hold.');
+    assert.equal(await value(await post(`/${first}/suspend`, { reason: 'Waiting for the client', expectedRevision: 5 })), true);
+    assert.equal(await value(await post(`/${first}/suspend`, { reason: 'Waiting for the client', expectedRevision: 5 })), true, 'a retry is recovered');
+    await failure(await post(`/${first}/suspend`, { reason: 'Different', expectedRevision: 5 }), 409, 'idempotency.conflict',
+      'This hold revision was already used for different content.');
+    row = await task(first);
+    assert.deepEqual([row.onHold, row.canComplete, row.canSuspend, row.canResume, row.revision], [true, false, false, true, 6]);
+    await failure(await post(`/${first}/complete`, { expectedRevision: 6 }), 400, 'gate.blocked', 'Resume the task before completing it.');
+    assert.equal(await value(await post(`/${first}/resume`, { reason: 'Client replied', expectedRevision: 6 })), true);
+
+    // Completion: the assignee or a manager; Staff cannot complete someone else's task.
+    await assert.rejects(completeWorkflowTask(actor(staff), first, 7), refused('scope.denied', 'Only the assignee or an authorized manager can complete this task.'));
+    assert.equal(await completeWorkflowTask(actor(staff), assigned, 1), true);
+    assert.equal(await value(await post(`/${first}/complete`, { expectedRevision: 7 })), true);
+    row = await task(first);
+    assert.deepEqual([row.status, row.canReopen, row.canComplete, row.revision], ['COMPLETED', true, false, 8]);
+    await failure(await post(`/${first}/assign`, { assigneeUserId: staff, expectedRevision: 8 }), 400, 'protected-state.denied', 'A closed task cannot be assigned.');
+    await failure(await post(`/${first}/due-date`, { dueDate: '2027-03-01', expectedRevision: 8 }), 400, 'protected-state.denied',
+      "A closed task's due date cannot be changed.");
+    await failure(await post(`/${first}/cancel`, { reason: 'Not needed', expectedRevision: 8 }), 400, 'protected-state.denied',
+      'Only an open or in-progress task can be cancelled.');
+
+    // Reopening returns completed work to active work for correction, with a reason.
+    await failure(await post(`/${first}/reopen`, { reason: '', expectedRevision: 8 }), 400, 'request.invalid',
+      'Review the current task revision and enter a reopening reason of 1 to 2000 characters.');
+    assert.equal(await value(await post(`/${first}/reopen`, { reason: 'Balance confirmation was wrong', expectedRevision: 8 })), true);
+    row = await task(first);
+    assert.deepEqual([row.status, row.revision], ['OPEN', 9]);
+
+    // Cancellation clears a hold, is recovered on retry and can itself be reopened.
+    await failure(await post(`/${first}/cancel`, { reason: '  ', expectedRevision: 9 }), 400, 'request.invalid',
+      'Review the current task revision and enter a cancellation reason of 1 to 2000 characters.');
+    await assert.rejects(cancelWorkflowTask(actor(staff), first, 'Mine', 9), refused('scope.denied'));
+    assert.equal(await value(await post(`/${first}/suspend`, { reason: 'Paused', expectedRevision: 9 })), true);
+    assert.equal(await value(await post(`/${first}/cancel`, { reason: 'Covered by another task', expectedRevision: 10 })), true);
+    assert.equal(await value(await post(`/${first}/cancel`, { reason: 'Covered by another task', expectedRevision: 10 })), true);
+    await failure(await post(`/${first}/cancel`, { reason: 'Other words', expectedRevision: 10 }), 409, 'idempotency.conflict',
+      'This cancellation revision was already used for different content.');
+    row = await task(first);
+    assert.deepEqual([row.status, row.onHold, row.canReopen, row.revision], ['CANCELLED', false, true, 11]);
+    await failure(await post(`/${first}/complete`, { expectedRevision: 11 }), 400, 'protected-state.denied', 'A cancelled task cannot be completed.');
+    assert.equal(await value(await post(`/${first}/reopen`, { reason: 'Still needed after all', expectedRevision: 11 })), true);
+
+    // Completed work in a completed engagement stays completed.
+    await db.$executeRawUnsafe('UPDATE "Engagement" SET state = $1 WHERE id = $2::uuid', 'COMPLIANCE_COUNTDOWN', engagementId)
+      .catch(() => db.engagement.update({ where: { id: engagementId }, data: { state: 'COMPLIANCE_COUNTDOWN' } as never }));
+    await failure(await post(`/${assigned}/reopen`, { reason: 'Recount', expectedRevision: 2 }), 400, 'protected-state.denied',
+      'Completed work in a completed or closed engagement cannot be reopened.');
+
+    // The activity timeline: newest first, keyset paged, with each event at its revision.
+    await failure(await get(`/${first}/activity?pageSize=0`), 400, 'workflow.activity-invalid',
+      'Choose a page size from 1 to 100 and complete both date and cursor values when supplied.');
+    await failure(await get(`/${first}/activity?from=2026-01-01&to=2026-12-31`), 400, 'workflow.activity-invalid',
+      'Choose a UTC date range no longer than 90 days.');
+    await failure(await get(`/${first}/activity?from=2026-12-01`), 400, 'workflow.activity-invalid');
+    await failure(await get(`/${first}/activity?pageSize=x`), 400, 'request.invalid');
+    const page = await ok(await get(`/${first}/activity?pageSize=5`));
+    assert.equal(page.hasMore, true);
+    assert.deepEqual(page.events.map((event: { kind: string; taskRevision: number }) => [event.kind, event.taskRevision]), [
+      ['TASK_REOPENED', 12], ['TASK_CANCELLED', 11], ['TASK_SUSPENDED', 10], ['TASK_REOPENED', 9], ['TASK_COMPLETED', 8],
+    ]);
+    assert.equal(page.events[1].reason, 'Covered by another task');
+    assert.equal(page.events[1].sourceLabel, 'Operational Task');
+    assert.equal(page.events[1].actorDisplayName, 'Mia Manager');
+    const rest = await ok(await get(`/${first}/activity?pageSize=100&afterOccurredAt=${encodeURIComponent(page.nextCursor.occurredAt)}&afterActivityId=${page.nextCursor.activityId}`));
+    assert.equal(rest.hasMore, false);
+    assert.equal(rest.nextCursor, null);
+    assert.deepEqual(rest.events.map((event: { kind: string; taskRevision: number }) => [event.kind, event.taskRevision]), [
+      ['TASK_RESUMED', 7], ['TASK_SUSPENDED', 6], ['TASK_DUE_DATE_CHANGED', 5], ['TASK_DUE_DATE_CHANGED', 4], ['TASK_REASSIGNED', 3],
+      ['TASK_ASSIGNED', 2], ['TASK_CREATED', 1],
+    ]);
+    assert.deepEqual([rest.events[2].previousDueDate, rest.events[2].newDueDate], ['2027-02-01', null]);
+    assert.equal(rest.events[4].assigneeDisplayName, 'Mia Manager');
+    const assignedHistory = await ok(await get(`/${assigned}/activity`));
+    const creation = assignedHistory.events.slice(-2);
+    assert.deepEqual(creation.map((event: { kind: string }) => event.kind), ['TASK_ASSIGNED', 'TASK_CREATED']);
+    assert.equal(Date.parse(creation[0].occurredAt) - Date.parse(creation[1].occurredAt), 1);
+
+    // The database keeps tasks, bindings and activity: no delete, no rewrite and no skipped revision.
+    await assert.rejects(db.$executeRawUnsafe('DELETE FROM "WorkTask" WHERE id = $1::uuid', first));
+    await assert.rejects(db.$executeRawUnsafe('DELETE FROM "WorkflowTaskActivity" WHERE "workTaskId" = $1::uuid', first));
+    await assert.rejects(db.$executeRawUnsafe('UPDATE "WorkflowTaskActivity" SET reason = $1 WHERE "workTaskId" = $2::uuid', 'x', first));
+    await assert.rejects(db.$executeRawUnsafe('UPDATE "WorkflowTaskBinding" SET revision = revision + 2 WHERE "workTaskId" = $1::uuid', first));
+    await assert.rejects(db.$executeRawUnsafe('UPDATE "WorkTask" SET "engagementId" = $1::uuid WHERE id = $2::uuid', otherEngagement, first));
+  } finally {
+    delete process.env.WORKFLOW_EXPERIENCE_ENABLED;
+    await app?.close();
+    await disconnect?.();
+    await container.stop();
+  }
+});
