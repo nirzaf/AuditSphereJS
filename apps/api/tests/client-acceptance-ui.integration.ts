@@ -668,6 +668,8 @@ test('client acceptance answers, specialist reviews and continuance follow the s
         await noContent(await roleCall(chartPath + '/accounts', { version: '1', reviewed: true, accounts: [
           { stableIdentity: 'role-fixture-parent', accountCode: '400', accountName: 'Income subtotal', accountType: 'INCOME', isPosting: false, normalBalance: 'CREDIT' },
           { stableIdentity: 'role-fixture-revenue', parentStableIdentity: 'role-fixture-parent', accountCode: '410', accountName: 'Synthetic consulting income', accountType: 'INCOME', isPosting: true, normalBalance: 'CREDIT' },
+          { stableIdentity: 'role-fixture-trade-ar', accountCode: '111', accountName: 'Trade receivables control', accountType: 'ASSET', isPosting: true, normalBalance: 'DEBIT' },
+          { stableIdentity: 'role-fixture-trade-ap', accountCode: '211', accountName: 'Trade payables control', accountType: 'LIABILITY', isPosting: true, normalBalance: 'CREDIT' },
           { stableIdentity: 'role-fixture-balance-cash', accountCode: '101', accountName: 'Balance cash', accountType: 'ASSET', isPosting: true, normalBalance: 'DEBIT' },
           { stableIdentity: 'role-fixture-balance-equity', accountCode: '301', accountName: 'Balance equity', accountType: 'EQUITY', isPosting: true, normalBalance: 'CREDIT' },
           { stableIdentity: 'role-fixture-expense', accountCode: '510', accountName: 'Synthetic supplies expense', accountType: 'EXPENSE', isPosting: true, normalBalance: 'DEBIT' },
@@ -702,11 +704,13 @@ test('client acceptance answers, specialist reviews and continuance follow the s
         const initial = await listRoles();
         assert.equal(initial.clientId, nativeClient);
         assert.deepEqual([initial.bookkeepingActive, initial.canPropose, initial.canReview], [true, true, false]);
+        assert.equal(initial.nativeControlRoles, true);
         assert.deepEqual(new Set(initial.supportedRoles), new Set([
+          'AR', 'AP',
           'TAX_RECOVERABLE', 'TAX_PAYABLE', 'REVENUE', 'PURCHASE_EXPENSE', 'PURCHASE_ASSET', 'RETAINED_EARNINGS', 'ROUNDING', 'FX',
         ]));
         assert.deepEqual(initial.configurations, []);
-        assert.deepEqual((await nativeProfile()).nativeBookkeepingSetup.accountRoles, { canPropose: true, canReview: false });
+        assert.deepEqual((await nativeProfile()).nativeBookkeepingSetup.accountRoles, { nativeControlRoles: true, canPropose: true, canReview: false });
         const independent = await listRoles(roleReader, '?page=0&accountSearch=consulting');
         assert.deepEqual([independent.canPropose, independent.canReview], [false, true]);
         assert.deepEqual(independent.accounts.map((x: { id: string }) => x.id), [accountId('410')]);
@@ -715,8 +719,37 @@ test('client acceptance answers, specialist reviews and continuance follow the s
         await failure(await proposeRole({}, roleWriter, false), 400, 'request.invalid');
         await failure(await proposeRole({ effectiveTo: '2025-12-31' }), 400, 'mapping.invalid');
         await failure(await proposeRole({ accountId: accountId('410') }), 400, 'mapping.invalid');
-        await failure(await proposeRole({ role: 'AR' }), 400, 'gate.blocked');
-        await failure(await proposeRole({ role: 'AP' }), 400, 'gate.blocked');
+        await failure(await proposeRole({ role: 'AR', accountId: accountId('211') }), 400, 'mapping.invalid');
+        await failure(await proposeRole({ role: 'AP', accountId: accountId('111') }), 400, 'mapping.invalid');
+        const ar = { role: 'AR', accountId: accountId('111'), effectiveTo: null, reason: 'Fixture trade receivables control' };
+        const arRole = (await nativeOkay(await proposeRole(ar))).id;
+        assert.deepEqual(await nativeOkay(await reviewRole(arRole,'APPROVE','Independent AR control review')), { saved:true });
+        const arCompeting = await proposeRole({...ar,reason:'Conflicting same account and interval'});
+        if (arCompeting.ok) {
+          const competingId = (await arCompeting.json()).id;
+          await failure(await reviewRole(competingId,'APPROVE','Independently detect AR conflict'),400,'gate.blocked');
+        } else await failure(arCompeting,400,'gate.blocked');
+        if (process.env['RUN_NATIVE_CONTROL_ROLES_BROWSER'] === '1') {
+          await new Promise<void>((done,reject)=>{
+            const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+              env:{...process.env,RUN_BOOKKEEPING_ROLES_BROWSER:'1',RUN_NATIVE_CONTROL_ROLES_BROWSER:'1',
+                BOOKKEEPING_ROLES_ORIGIN:rolesOrigin,BOOKKEEPING_ROLES_CLIENT_ID:nativeClient,BOOKKEEPING_ROLES_CLIENT_NAME:nativeClientName,
+                BOOKKEEPING_ROLES_ACCOUNT_ID:accountId('211'),BOOKKEEPING_ROLES_CHART_VERSION_ID:chartId,
+                BOOKKEEPING_ROLES_PROPOSER_COOKIE:cookie.split(';')[0],BOOKKEEPING_ROLES_REVIEWER_COOKIE:roleReviewerCookie},
+              stdio:'inherit',
+            });
+            child.once('error',reject);
+            child.once('exit',code=>code===0?done():reject(new Error('Native control accounts browser verification failed.')));
+          });
+        } else {
+          const apRole = (await nativeOkay(await proposeRole({role:'AP',accountId:accountId('211'),effectiveTo:null,
+            reason:'Fixture trade payables control'}))).id;
+          assert.deepEqual(await nativeOkay(await reviewRole(apRole,'APPROVE','Independent AP control review')), { saved:true });
+        }
+        const approvedControls = (await listRoles()).configurations.filter((x:{ role:string; decision:string })=>
+          ['AR','AP'].includes(x.role)&&x.decision==='APPROVE');
+        assert.deepEqual(new Map(approvedControls.map((x:{ role:string; accountId:string })=>[x.role,x.accountId])),
+          new Map([['AR',accountId('111')],['AP',accountId('211')]]));
         const id = (await nativeOkay(await proposeRole())).id;
         // Source proposals have no replay key. A separate identical proposal is still
         // pending until independent review, and may not double-approve the interval.
@@ -753,7 +786,7 @@ test('client acceptance answers, specialist reviews and continuance follow the s
         if (process.env['RUN_BOOKKEEPING_ROLES_BROWSER'] === '1') {
           await new Promise<void>((done, reject) => {
             const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
-              env: { ...process.env, BOOKKEEPING_ROLES_ORIGIN: rolesOrigin, BOOKKEEPING_ROLES_CLIENT_ID: nativeClient,
+              env: { ...process.env, RUN_NATIVE_CONTROL_ROLES_BROWSER:'0', BOOKKEEPING_ROLES_ORIGIN: rolesOrigin, BOOKKEEPING_ROLES_CLIENT_ID: nativeClient,
                 BOOKKEEPING_ROLES_CLIENT_NAME: nativeClientName, BOOKKEEPING_ROLES_ACCOUNT_ID: accountId('410'),
                 BOOKKEEPING_ROLES_CHART_VERSION_ID: chartId, BOOKKEEPING_ROLES_PROPOSER_COOKIE: cookie.split(';')[0],
                 BOOKKEEPING_ROLES_REVIEWER_COOKIE: roleReviewerCookie }, stdio: 'inherit',
@@ -852,6 +885,10 @@ test('client acceptance answers, specialist reviews and continuance follow the s
           assert.equal(openMissing.status, 200);
           assert.equal(await openMissing.text(), '');
           await failure(await openingCall(openingPath + '/' + randomUUID()), 403, 'scope.denied');
+          if (!browserPosted) {
+            await failure(await prepareOpening({lines:[{...openingInput.lines[0],accountCode:'111'},openingInput.lines[1]]}),400,'gate.blocked');
+            await failure(await prepareOpening({lines:[openingInput.lines[0],{...openingInput.lines[1],accountCode:'211'}]}),400,'gate.blocked');
+          }
           let openingApprovedForLedger = false;
           if (browserPosted) {
             await failure(await prepareOpening(), 400, 'gate.blocked');
@@ -920,6 +957,8 @@ test('client acceptance answers, specialist reviews and continuance follow the s
           await failure(await writeNativeJournal({ lines: [{ ...journal.lines[0], credit: '1.000000' }, journal.lines[1]] }), 400, 'mapping.invalid');
           await failure(await writeNativeJournal({ lines: [{ ...journal.lines[0], debit: '12.3456789' }, journal.lines[1]] }), 400, 'mapping.invalid');
           await failure(await writeNativeJournal({ lines: [{ ...journal.lines[0], accountCode: '400' }, journal.lines[1]] }), 400, 'mapping.invalid');
+          await failure(await writeNativeJournal({lines:[{...journal.lines[0],accountCode:'111'},journal.lines[1]]}),400,'gate.blocked');
+          await failure(await writeNativeJournal({lines:[journal.lines[0],{...journal.lines[1],accountCode:'211'}]}),400,'gate.blocked');
           const created = await nativeOkay(await writeNativeJournal());
           assert.match(created.id, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
           await failure(await writeNativeJournal(), 400, 'idempotency.conflict');

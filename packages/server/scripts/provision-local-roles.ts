@@ -108,6 +108,7 @@ try {
   await client.query('GRANT SELECT, INSERT ON "NativeOperationalOpeningBalance", "NativeOperationalOpeningApproval" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "NativeOperationalInvoiceDraft" TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION public.native_operational_invoice_intent(uuid,uuid,uuid,text,jsonb) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_operational_control_account(uuid,uuid,uuid,uuid,date) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION public.native_operational_invoice_edit_intent(uuid,uuid,uuid,text,uuid,bigint,jsonb) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION public.native_operational_journal_reversal_intent(uuid, uuid, uuid, uuid, bigint, uuid, text, date, text, text) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION public.native_operational_journal_preview(uuid, uuid, uuid, uuid, bigint) TO auditsphere_api');

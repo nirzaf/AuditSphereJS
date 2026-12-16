@@ -82,7 +82,7 @@ export async function profileSetup(tx: Tx, actor: StaffSessionActor, clientId: s
         start: invoice.period.startDate.toISOString().slice(0,10), end: invoice.period.endDate.toISOString().slice(0,10),
         status: invoice.period.status, revision: invoice.period.revision.toString() } } : null;
     return { ...inactive, active, ...(invoiceSetup ? { invoiceSetup } : {}), ...(openingSetup ? { openingSetup } : {}), ...(periodSetup ? { periodSetup } : {}), ...(parties ? { counterparties: parties.permission } : {}),
-      ...(roles ? { accountRoles: { canPropose: roles.permission.canManage, canReview: roles.permission.canReview } } : {}) };
+      ...(roles ? { accountRoles: { nativeControlRoles: true, canPropose: roles.permission.canManage, canReview: roles.permission.canReview } } : {}) };
   }
   if (profile || await tx.clientReportingPeriod.count({ where }) ||
       !await bookkeepingSeat(tx, actor, clientId, 'NATIVE_BOOKKEEPING_PROFILE')) return inactive;

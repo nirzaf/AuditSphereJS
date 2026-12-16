@@ -1,5 +1,6 @@
 // Controlled first-period, balance-sheet-only opening. No open items, successors or external postings.
 import { randomUUID } from 'node:crypto';
+import { assertManualAccounts } from './native-account-controls.js';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
@@ -65,6 +66,7 @@ async function chartForOpening(tx: Tx, scope: Scope, start: Date, lines: readonl
   const byCode = new Map(accounts.map(account => [account.accountCode, account]));
   if (accounts.length !== lines.length || byCode.size !== lines.length || lines.some(row => !byCode.has(row.accountCode)))
     throw invalid();
+  await assertManualAccounts(tx, scope, chart.id, accounts);
   return { chartVersionId: chart.id, chartPublicationDigest: chart.publicationDigest, byCode };
 }
 

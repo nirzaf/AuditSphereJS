@@ -1,4 +1,5 @@
 import { supportedRoles, supportsAccountRole } from './account-role-types.js';
+import { assertRoleInterval } from './native-account-controls.js';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
@@ -63,7 +64,7 @@ export async function accountRoleList(actor: Actor, clientId: string, query: unk
     }));
     return { authority, result: { clientId, page, bookkeepingActive: !!authority.mandateId,
       canReview: authority.permission.canReview, canPropose: authority.permission.canManage,
-      supportedRoles, hasMore: rows.length > 25, hasMoreAccounts: accounts.length > 50,
+      nativeControlRoles: true, supportedRoles, hasMore: rows.length > 25, hasMoreAccounts: accounts.length > 50,
       configurations, accounts: accounts.slice(0,50) } };
   }, { isolationLevel: 'RepeatableRead' });
   if (!isDeepStrictEqual(snapshot.authority, await access(db, actor, clientId))) throw deny();
@@ -101,10 +102,10 @@ export async function changeAccountRole(actor: Actor, clientId: string, configur
       actorId: actor.userId, actorEpoch: BigInt(actor.generation), profileRevision: 1n };
     if ('proposal' in command) {
       const details = command.proposal;
-      if (details.role === 'AR' || details.role === 'AP') throw blocked();
       const account = await approvedAccount(tx, where, details.chartVersionId, details.accountId);
       if (!account || !supportsAccountRole(details.role, account.accountType) || details.effectiveFrom < account.start ||
           (account.end && (!details.effectiveTo || details.effectiveTo > account.end))) throw invalid();
+      await assertRoleInterval(tx, where, details, false);
       await tx.nativeClientAccountRoleConfiguration.create({ data: {
         ...audit, ...details, chartPublicationDigest: account.digest,
       } });
@@ -122,12 +123,7 @@ export async function changeAccountRole(actor: Actor, clientId: string, configur
           const account = await approvedAccount(tx, where, row.chartVersionId, row.accountId);
           if (!account || !supportsAccountRole(row.role, account.accountType) || account.digest !== row.chartPublicationDigest)
             throw blocked();
-          const overlap = await tx.nativeClientAccountRoleConfiguration.count({ where: { ...where,
-            role: row.role, chartVersionId: row.chartVersionId, decision: { is: { decision: 'APPROVE' } },
-            ...(row.effectiveTo ? { effectiveFrom: { lte: row.effectiveTo } } : {}),
-            OR: [{ effectiveTo: null }, { effectiveTo: { gte: row.effectiveFrom } }],
-          } });
-          if (overlap) throw blocked();
+          await assertRoleInterval(tx, where, row, true);
         }
         await tx.nativeClientAccountRoleDecision.create({ data: { ...audit, configurationId,
           decision: command.decision, reason: command.reason } });

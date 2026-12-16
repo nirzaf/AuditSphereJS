@@ -19,6 +19,14 @@ describe('Reviewed client account roles', () => {
     expect(() => decodeAccountRoles({ ...nativeResponse, supportedRoles: [...supportedRoles.slice(0, -1), 'AP'] }, client, 0, true)).toThrow();
     expect(() => decodeAccountRoles({ ...nativeResponse, bookkeepingActive: false }, client, 0, true)).toThrow();
   });
+  it('accepts AR and AP only with the exact ten-role explicit native control marker', () => {
+    const ten = ['AR', 'AP', ...supportedRoles];
+    expect(decodeAccountRoles({ ...nativeResponse, configurations: [proposal], nativeControlRoles: true, supportedRoles: ten },
+      client, 0, true).supportedRoles).toEqual(ten);
+    expect(() => decodeAccountRoles({ ...nativeResponse, supportedRoles: ten }, client, 0, true)).toThrow();
+    expect(() => decodeAccountRoles({ ...nativeResponse, nativeControlRoles: true }, client, 0, true)).toThrow();
+    expect(() => decodeAccountRoles({ ...nativeResponse, nativeControlRoles: false, supportedRoles: ten }, client, 0, true)).toThrow();
+  });
   let http: HttpTestingController;
   beforeEach(() => { TestBed.configureTestingModule({imports:[ClientAccountRoles],providers:[provideHttpClient(),provideHttpClientTesting()]});http=TestBed.inject(HttpTestingController);TestBed.inject(SessionService).current.set({userId:maker,firmId:id,generation:'1',staff:true}); });
   afterEach(() => {http.verify({ignoreCancelled:true});TestBed.resetTestingModule();});

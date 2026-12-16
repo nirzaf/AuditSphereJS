@@ -196,7 +196,7 @@ function evidence(path: string, method: string) {
   if (path.startsWith('/api/ui/accounting/clients/{clientId}/counterparties'))
     return 'Partial: new native clients with accepted bookkeeping only - docs/evidence/C14/native-bookkeeping-2026-12-16.md';
   if (path.startsWith('/api/ui/accounting/clients/{clientId}/account-roles'))
-    return 'Partial: approved native chart roles except AR and AP - docs/evidence/C14/native-account-roles-2026-12-16.md';
+    return 'Partial: approved native chart roles, including guarded AR/AP reservations; no invoice posting - docs/evidence/C14/native-account-roles-2026-12-16.md';
   if (path.startsWith('/api/ui/accounting/clients/{clientId}/sales-invoice-draft') ||
       path.startsWith('/api/ui/accounting/clients/{clientId}/purchase-invoice-drafts'))
     return 'Partial: maker-only native sales and purchase draft revisions; untaxed, no issue or post - docs/evidence/C14/native-operational-journals-2026-12-16.md';

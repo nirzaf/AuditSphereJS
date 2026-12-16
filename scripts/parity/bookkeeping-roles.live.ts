@@ -17,7 +17,8 @@ test('Independently approve an exact native posting account role without a ledge
       !proposer || !reviewer || proposer === reviewer) throw new Error('Isolated bookkeeping roles fixture required.');
   const endpoint = origin + '/api/ui/accounting/clients/' + client + '/account-roles';
   const build = resolve('dist/ui/browser');
-  const basis = { chartVersionId, accountId, role: 'REVENUE', effectiveFrom: '2026-01-01', effectiveTo: null, reason: 'Browser role proposal' };
+  const control = process.env['RUN_NATIVE_CONTROL_ROLES_BROWSER'] === '1';
+  const basis = { chartVersionId, accountId, role: control ? 'AP' : 'REVENUE', effectiveFrom: '2026-01-01', effectiveTo: null, reason: 'Browser role proposal' };
   const reason = 'Browser independently verified this account and effective date';
   let proposalId: string | undefined;
   const writes: string[] = [];
@@ -55,20 +56,27 @@ test('Independently approve an exact native posting account role without a ledge
     await search.press('Enter');
     await page.getByRole('button', { name: clientName, exact: true }).click();
     await page.getByText('Client posting account roles', { exact: true }).click();
+    const roleRead = page.waitForResponse(r => r.request().method() === 'GET' && r.url().startsWith(endpoint + '?'));
     await page.getByRole('button', { name: 'Refresh client account roles' }).click();
+    const payload = await (await roleRead).json();
+    const hasControls = payload.nativeControlRoles === true;
+    if (control) {
+      expect(hasControls).toBe(true);
+      expect(payload.accounts).toEqual(expect.arrayContaining([expect.objectContaining({ id: accountId, accountCode: '211', accountType: 'LIABILITY' })]));
+    }
     await expect(page.getByRole('table', { name: 'Retained client account-role history' })).toBeVisible();
-    return page;
+    return { page, hasControls };
   }
 
   const author = await browser.newContext({ locale: 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
   const approver = await browser.newContext({ locale: 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
   try {
-    const authorPage = await prepare(author, proposer, 'proposer');
+    const { page: authorPage, hasControls } = await prepare(author, proposer, 'proposer');
     const account = authorPage.getByRole('combobox', { name: 'Client role account', exact: true });
     const kind = authorPage.getByRole('combobox', { name: 'Posting account role', exact: true });
     await expect(account).toHaveValue('');
     await expect(kind).toHaveValue('');
-    await expect(kind.locator('option[value="AR"], option[value="AP"]')).toHaveCount(0);
+    await expect(kind.locator('option[value="AR"], option[value="AP"]')).toHaveCount(hasControls ? 2 : 0);
     await account.selectOption(basis.accountId);
     await kind.selectOption(basis.role);
     await authorPage.getByLabel('Role effective from').fill(basis.effectiveFrom);
@@ -77,10 +85,10 @@ test('Independently approve an exact native posting account role without a ledge
     await authorPage.getByRole('button', { name: 'Propose client account role' }).click();
     const pending = authorPage.getByRole('row').filter({ hasText: basis.reason });
     await expect(pending).toContainText('Pending independent review');
-    await expect(pending.getByRole('button', { name: 'Review role REVENUE' })).toHaveCount(0);
-    const reviewerPage = await prepare(approver, reviewer, 'reviewer');
+    await expect(pending.getByRole('button', { name: 'Review role ' + basis.role })).toHaveCount(0);
+    const { page: reviewerPage } = await prepare(approver, reviewer, 'reviewer');
     const reviewed = reviewerPage.getByRole('row').filter({ hasText: basis.reason });
-    await reviewed.getByRole('button', { name: 'Review role REVENUE' }).click();
+    await reviewed.getByRole('button', { name: 'Review role ' + basis.role }).click();
     const review = reviewerPage.getByRole('region', { name: 'Independent account role review' });
     await expect(review).toContainText(basis.chartVersionId);
     await expect(review).toContainText(basis.accountId);

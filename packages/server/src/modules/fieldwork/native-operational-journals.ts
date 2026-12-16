@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { assertManualAccounts } from './native-account-controls.js';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import type { Prisma, NativeOperationalJournalDraft } from '../../generated/prisma/client.js';
@@ -81,6 +82,7 @@ async function chartForDraft(tx: Tx, scope: { firmId: string; clientId: string }
     select: { id: true, accountCode: true, accountName: true } });
   const byCode = new Map(accounts.map(account => [account.accountCode, account]));
   if (accounts.length !== codes.length || byCode.size !== codes.length || codes.some(code => !byCode.has(code))) throw invalid();
+  await assertManualAccounts(tx, scope, chart.id, accounts, postingDate);
   return { chartVersionId: chart.id, chartPublicationDigest: chart.publicationDigest, byCode };
 }
 
