@@ -1,4 +1,5 @@
-import { Component, DestroyRef, effect, inject, input, signal, untracked } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { MatButtonModule } from '@angular/material/button';
@@ -16,6 +17,7 @@ type DimensionValue = { code: string; name: string; effectiveFrom: string; effec
 type DimensionDefinition = { dimensionType: string; code: string; name: string; required: boolean; values: DimensionValue[]; definitionId?: string | null };
 type DimensionDraftBody = { baseRevisionRef: string | null; definitions: DimensionDefinition[]; draftRevisionRef?: string; impactAcknowledged?: boolean; expectedCanonicalDigest?: string };
 type DimensionDraftReceipt = { draftRevisionRef: string; schemaId: string; revision: number; canonicalDigestVersion: number; canonicalDigest: string; definitions: DimensionDefinition[] };
+type DimensionReview = DimensionDraftReceipt & { clientId: string; baseRevisionRef: string | null };
 type DimensionPublication = { schemaRevisionRef: string; schemaId: string; revision: number; canonicalDigestVersion: number; canonicalDigest: string; status: string };
 type ResolvedDimensionRevision = { firmId: string; clientId: string; reference: { schemaId: string; revisionId: string; revision: number; canonicalDigestVersion: number; canonicalDigest: string } };
 
@@ -50,10 +52,17 @@ export function decodeDimensionDraftReceipt(value: unknown): DimensionDraftRecei
       value['canonicalDigestVersion'] !== 1 || typeof value['canonicalDigest'] !== 'string' || !/^[a-f0-9]{64}$/.test(value['canonicalDigest'])) throw new Error('Invalid dimension draft receipt.');
   return { ...(value as unknown as DimensionDraftReceipt), definitions: dimensionDefinitions(value['definitions']) };
 }
+function decodeDimensionReview(value: unknown): DimensionReview {
+  if (!record(value) || typeof value['clientId'] !== 'string' || !guidPattern.test(value['clientId']) ||
+      !(value['baseRevisionRef'] === null || typeof value['baseRevisionRef'] === 'string' && guidPattern.test(value['baseRevisionRef'])))
+    throw new Error('Invalid dimension draft review response.');
+  return { ...decodeDimensionDraftReceipt(value), clientId: value['clientId'], baseRevisionRef: value['baseRevisionRef'] };
+}
+
 export function decodeDimensionPublication(value: unknown): DimensionPublication {
   if (!record(value) || typeof value['schemaRevisionRef'] !== 'string' || !guidPattern.test(value['schemaRevisionRef']) ||
       typeof value['schemaId'] !== 'string' || !guidPattern.test(value['schemaId']) || !Number.isSafeInteger(value['revision']) || Number(value['revision']) < 1 ||
-      value['canonicalDigestVersion'] !== 1 || typeof value['canonicalDigest'] !== 'string' || !/^[a-f0-9]{64}$/.test(value['canonicalDigest']) || typeof value['status'] !== 'string')
+      value['canonicalDigestVersion'] !== 1 || typeof value['canonicalDigest'] !== 'string' || !/^[a-f0-9]{64}$/.test(value['canonicalDigest']) || value['status'] !== 'APPROVED')
     throw new Error('Invalid dimension publication receipt.');
   return value as unknown as DimensionPublication;
 }
@@ -114,8 +123,10 @@ export function decodeAliases(value: unknown): Alias[] {
   }
   return value as Alias[];
 }
-@Component({ selector: 'audit-accounting-charts', imports: [FormsModule, MatButtonModule], template: `
-  <section><h3>Chart of accounts</h3><p>Client chart revisions and account hierarchy. Published revisions retain their original identities.</p>
+@Component({ selector: 'audit-accounting-charts', imports: [FormsModule, MatButtonModule, RouterLink], template: `
+  <section>
+    @if (!reviewOnly()) {
+    <h3>Chart of accounts</h3><p>Client chart revisions and account hierarchy. Published revisions retain their original identities.</p>
     <button matButton [disabled]="busy()" (click)="load()">Refresh chart revisions</button>
     @if (loading()) { <p role="status">Loading chart data…</p> }
     @if (error()) { <p role="alert">{{ error() }}</p> }
@@ -180,7 +191,8 @@ export function decodeAliases(value: unknown): Alias[] {
       @if (!aliasList.length) { <p>No source account aliases configured for this revision.</p> }
       @if (aliasesTruncated()) { <p>Showing the first 1,000 source aliases for this revision.</p> }
     }
-    @if (data(); as schemaAccess) {
+    }
+    @if (dimensionAccess(); as schemaAccess) {
       <section aria-labelledby="dimension-schema-heading">
         <h3 id="dimension-schema-heading">Client dimension schema revisions</h3>
         <p>Save an exact client-owned draft and have a different authorized reviewer publish it. Publication does not activate a reporting context.</p>
@@ -191,31 +203,49 @@ export function decodeAliases(value: unknown): Alias[] {
         @if (dimensionMessage()) { <p [attr.role]="dimensionUnknown() ? 'alert' : 'status'">{{ dimensionMessage() }}</p> }
         @if (schemaAccess.canSaveDimensionSchema) {
           <label>Exact published base revision ID (leave blank for the first revision)
-            <input name="dimensionBaseRevision" [(ngModel)]="dimensionBaseRevisionRef" (ngModelChange)="dimensionInputChanged()" maxlength="36" />
+            <input name="dimensionBaseRevision" [disabled]="dimensionBusy()" [(ngModel)]="dimensionBaseRevisionRef" (ngModelChange)="dimensionInputChanged()" maxlength="36" />
           </label>
           <label>Dimension definitions JSON
-            <textarea name="dimensionDefinitions" [(ngModel)]="dimensionDefinitionsJson" (ngModelChange)="dimensionInputChanged()" rows="12" maxlength="200000"></textarea>
+            <textarea name="dimensionDefinitions" [disabled]="dimensionBusy()" [(ngModel)]="dimensionDefinitionsJson" (ngModelChange)="dimensionInputChanged()" rows="12" maxlength="200000"></textarea>
           </label>
           @if (dimensionDraft(); as draft) {
-            <p>Saved draft revision {{ draft.revision }} · schema {{ draft.schemaId }} · SHA-256 <code>{{ draft.canonicalDigest }}</code></p>
+            <p>Saved draft revision {{ draft.revision }} · schema {{ draft.schemaId }} · draft {{ draft.draftRevisionRef }} · SHA-256 <code>{{ draft.canonicalDigest }}</code></p>
+            <a [routerLink]="['/app/accounting/clients', clientId(), 'dimension-review']">Open independent dimension review</a>
           }
           <button matButton type="button" (click)="saveDimensionDraft()"
             [disabled]="dimensionBusy() || dimensionUnknown() || !schemaAccess.canSaveDimensionSchema || dimensionDefinitionsJson.length > 200000">
             {{ dimensionDraft() ? 'Save changes to this exact draft' : 'Save dimension schema draft' }}
           </button>
-          @if (dimensionDraft(); as draft) {
-            @if (!schemaAccess.canPublishDimensionSchema) { <p role="status">An independently authorized reviewer must publish this draft.</p> }
-            <label><input type="checkbox" name="dimensionReviewed" [(ngModel)]="dimensionReviewed" /> I reviewed the exact saved definitions and base revision shown above.</label>
-            <label><input type="checkbox" name="dimensionImpactAcknowledged" [(ngModel)]="dimensionImpactAcknowledged" /> I reviewed the schema impact acknowledgement.</label>
-            <button matButton type="button" (click)="publishDimensionDraft()"
-              [disabled]="dimensionBusy() || dimensionUnknown() || !schemaAccess.canPublishDimensionSchema || !dimensionReviewed || !dimensionImpactAcknowledged || !dimensionDraftMatchesInput()">
-              Publish reviewed dimension schema
-            </button>
-          }
+        }
+        @if (schemaAccess.canPublishDimensionSchema) {
+          <fieldset [disabled]="dimensionBusy() || dimensionUnknown()">
+            <legend>Open an exact draft for independent review</legend>
+            <label>Schema ID <input maxlength="36" [value]="reviewSchemaId()" (input)="changeReviewField('schema', $event)" /></label>
+            <label>Draft revision ID <input maxlength="36" [value]="reviewRevisionId()" (input)="changeReviewField('revision', $event)" /></label>
+            <label>Draft SHA-256 <input maxlength="64" [value]="reviewDigest()" (input)="changeReviewField('digest', $event)" /></label>
+            <button matButton type="button" [disabled]="!canOpenDimensionReview()" (click)="openDimensionReview()">Open exact draft</button>
+            @if (dimensionReview(); as review) {
+              <p>Draft revision {{ review.revision }} · schema {{ review.schemaId }} · draft {{ review.draftRevisionRef }} · SHA-256 <code>{{ review.canonicalDigest }}</code></p>
+              <p>Published base: {{ review.baseRevisionRef ?? 'None (first revision)' }}</p>
+              <ul>@for (definition of review.definitions; track $index) {
+                <li><strong>{{ definition.name }}</strong> · {{ definition.code }} · {{ definition.dimensionType }} · {{ definition.required ? 'Required' : 'Optional' }}
+                  <ul>@for (value of definition.values; track $index) {
+                    <li>{{ value.name }} · {{ value.code }} · {{ value.effectiveFrom }} to {{ value.effectiveTo ?? 'open ended' }} · {{ value.active ? 'Active' : 'Inactive' }}</li>
+                  }</ul>
+                </li>
+              }</ul>
+              <label><input type="checkbox" name="dimensionReviewed" [(ngModel)]="dimensionReviewed" /> I reviewed the exact saved definitions and base revision shown above.</label>
+              <label><input type="checkbox" name="dimensionImpactAcknowledged" [(ngModel)]="dimensionImpactAcknowledged" /> I reviewed the schema impact acknowledgement.</label>
+              <button matButton type="button" (click)="publishDimensionDraft()"
+                [disabled]="!dimensionReviewed || !dimensionImpactAcknowledged">Publish reviewed dimension schema</button>
+            }
+          </fieldset>
         }
         @if (dimensionPublication(); as publication) {
           <p>Published schema {{ publication.schemaId }} · revision {{ publication.revision }} · <code>{{ publication.canonicalDigest }}</code></p>
-          <button matButton type="button" (click)="readDimensionRevision()" [disabled]="dimensionBusy()">Resolve this exact published revision</button>
+          @if (schemaAccess.canSaveDimensionSchema) {
+            <button matButton type="button" (click)="readDimensionRevision()" [disabled]="dimensionBusy()">Resolve this exact published revision</button>
+          }
           <button matButton type="button" (click)="usePublishedDimensionBase()" [disabled]="dimensionBusy() || dimensionUnknown() || !schemaAccess.canSaveDimensionSchema">Prepare a successor from this exact revision</button>
         }
         @if (dimensionResolved(); as resolved) {
@@ -233,6 +263,11 @@ export class AccountingCharts {
   readonly loading = signal(false); readonly error = signal(''); selected = '';
   private readonly http = inject(HttpClient); private readonly session = inject(SessionService);
   private readonly api = inject(Api);
+  readonly reviewOnly = input(false);
+  readonly dimensionAccess = computed(() => this.reviewOnly()
+    ? (this.session.current()?.staff && guidPattern.test(this.clientId()) ? {
+      canSaveDimensionSchema: false, canPublishDimensionSchema: true,
+    } : null) : this.data());
   private request?: Subscription; private detail?: Subscription; private write?: Subscription; private publicationRead?: Subscription;
   private aliasRead?: Subscription;
   private dimensionWrite?: Subscription; private dimensionRead?: Subscription;
@@ -253,12 +288,13 @@ export class AccountingCharts {
   dimensionBaseRevisionRef = '';
   dimensionReviewed = false;
   dimensionImpactAcknowledged = false;
-  private dimensionDraftBody: DimensionDraftBody | null = null;
-  private dimensionSavedInput = '';
-  private dimensionSavedBase = '';
+  readonly dimensionReview = signal<DimensionReview | null>(null);
+  readonly reviewSchemaId = signal('');
+  readonly reviewRevisionId = signal('');
+  readonly reviewDigest = signal('');
   constructor() {
-    effect(() => { this.clientId(); this.session.invalidation(); const staff = this.session.current()?.staff;
-      untracked(() => { this.request?.unsubscribe(); this.detail?.unsubscribe(); this.write?.unsubscribe(); this.publicationRead?.unsubscribe(); this.aliasRead?.unsubscribe(); this.publication.set(null); this.publicationReviewed = false; this.busy.set(false); this.creationReviewed = false; this.accountReviewed = false; this.aliasReviewed = false; this.aliasLoading.set(false); this.aliasError.set(''); this.aliasesTruncated.set(false); this.sourceScope = ''; this.effectiveFrom = ''; this.account = { stable: '', code: '', name: '', type: '', balance: 'DEBIT', parent: '', posting: true }; this.alias = { accountId: '', sourceSystem: '', code: '', name: '' }; this.data.set(null); this.accounts.set(null); this.aliases.set(null); this.selected = ''; this.loading.set(false); if (staff) this.load(); }); });
+    effect(() => { this.clientId(); this.session.invalidation(); const staff = this.session.current()?.staff, reviewOnly = this.reviewOnly();
+      untracked(() => { this.request?.unsubscribe(); this.detail?.unsubscribe(); this.write?.unsubscribe(); this.publicationRead?.unsubscribe(); this.aliasRead?.unsubscribe(); this.publication.set(null); this.publicationReviewed = false; this.busy.set(false); this.creationReviewed = false; this.accountReviewed = false; this.aliasReviewed = false; this.aliasLoading.set(false); this.aliasError.set(''); this.aliasesTruncated.set(false); this.sourceScope = ''; this.effectiveFrom = ''; this.account = { stable: '', code: '', name: '', type: '', balance: 'DEBIT', parent: '', posting: true }; this.alias = { accountId: '', sourceSystem: '', code: '', name: '' }; this.data.set(null); this.accounts.set(null); this.aliases.set(null); this.selected = ''; this.loading.set(false); if (staff && !reviewOnly) this.load(); }); });
     inject(DestroyRef).onDestroy(() => { this.request?.unsubscribe(); this.detail?.unsubscribe(); this.write?.unsubscribe(); this.publicationRead?.unsubscribe(); this.aliasRead?.unsubscribe(); this.publication.set(null); this.publicationReviewed = false; });
     effect(() => {
       this.clientId(); this.session.invalidation(); this.session.current();
@@ -267,13 +303,13 @@ export class AccountingCharts {
         this.dimensionDraft.set(null); this.dimensionPublication.set(null); this.dimensionResolved.set(null);
         this.dimensionBusy.set(false); this.dimensionUnknown.set(false); this.dimensionMessage.set(''); this.dimensionError.set('');
         this.dimensionDefinitionsJson = '[]'; this.dimensionBaseRevisionRef = ''; this.dimensionReviewed = false;
-        this.dimensionImpactAcknowledged = false; this.dimensionDraftBody = null; this.dimensionSavedInput = ''; this.dimensionSavedBase = '';
+        this.dimensionImpactAcknowledged = false; this.reviewSchemaId.set(''); this.reviewRevisionId.set(''); this.reviewDigest.set(''); this.dimensionReview.set(null);
       });
     });
     inject(DestroyRef).onDestroy(() => { this.dimensionWrite?.unsubscribe(); this.dimensionRead?.unsubscribe(); });
   }
   load(): void {
-    if (this.busy()) return;
+    if (this.busy() || this.reviewOnly()) return;
     this.request?.unsubscribe(); this.detail?.unsubscribe(); this.write?.unsubscribe(); this.publicationRead?.unsubscribe(); this.aliasRead?.unsubscribe(); this.publication.set(null); this.publicationReviewed = false; this.busy.set(false); this.creationReviewed = false; this.accountReviewed = false; this.aliasReviewed = false; this.aliasLoading.set(false); this.aliasError.set(''); this.aliasesTruncated.set(false); this.sourceScope = ''; this.effectiveFrom = ''; this.account = { stable: '', code: '', name: '', type: '', balance: 'DEBIT', parent: '', posting: true }; this.alias = { accountId: '', sourceSystem: '', code: '', name: '' }; this.data.set(null); this.accounts.set(null); this.aliases.set(null); this.error.set(''); this.loading.set(true);
     const generation = this.session.invalidation(), client = this.clientId();
     this.request = this.http.get<unknown>('/api/ui/accounting/clients/' + client + '/charts').pipe(timeout(15000)).subscribe({
@@ -360,9 +396,42 @@ export class AccountingCharts {
     this.dimensionError.set('');
   }
 
-  dimensionDraftMatchesInput(): boolean {
-    return !!this.dimensionDraftBody && this.dimensionDefinitionsJson === this.dimensionSavedInput &&
-      this.dimensionBaseRevisionRef.trim().toLowerCase() === this.dimensionSavedBase;
+  changeReviewField(field: 'schema' | 'revision' | 'digest', event: Event): void {
+    const value = (event.target as HTMLInputElement).value.trim();
+    (field === 'schema' ? this.reviewSchemaId : field === 'revision' ? this.reviewRevisionId : this.reviewDigest).set(value);
+    this.clearDimensionReview();
+    this.dimensionError.set('');
+  }
+
+  private clearDimensionReview(): void {
+    this.dimensionReview.set(null);
+    this.dimensionReviewed = false;
+    this.dimensionImpactAcknowledged = false;
+  }
+
+  canOpenDimensionReview(): boolean {
+    return Boolean(this.dimensionAccess()?.canPublishDimensionSchema && !this.dimensionBusy() && !this.dimensionUnknown() &&
+      guidPattern.test(this.reviewSchemaId()) && guidPattern.test(this.reviewRevisionId()) && /^[a-f0-9]{64}$/.test(this.reviewDigest()));
+  }
+
+  async openDimensionReview(): Promise<void> {
+    if (!this.canOpenDimensionReview()) return;
+    const client = this.clientId(), generation = this.session.invalidation(), schemaId = this.reviewSchemaId().toLowerCase(),
+      draftId = this.reviewRevisionId().toLowerCase(), digest = this.reviewDigest();
+    const current = () => generation === this.session.invalidation() && client === this.clientId() && !!this.session.current()?.staff;
+    this.clearDimensionReview(); this.dimensionBusy.set(true); this.dimensionError.set(''); this.dimensionMessage.set('');
+    try {
+      const review = await this.api.get(
+        `/api/ui/clients/${client}/dimension-schemas/${schemaId}/drafts/${draftId}/review?expectedCanonicalDigest=${digest}`, decodeDimensionReview);
+      if (!current() || this.reviewSchemaId().toLowerCase() !== schemaId || this.reviewRevisionId().toLowerCase() !== draftId || this.reviewDigest() !== digest) return;
+      if (review.clientId !== client || review.schemaId !== schemaId || review.draftRevisionRef !== draftId || review.canonicalDigest !== digest)
+        throw new Error('Exact draft identity mismatch.');
+      this.dimensionReview.set(review);
+    } catch (error) {
+      if (current()) this.dimensionError.set(error instanceof Error ? error.message : 'The exact draft is unavailable for independent review.');
+    } finally {
+      if (current()) this.dimensionBusy.set(false);
+    }
   }
 
   async saveDimensionDraft(): Promise<void> {
@@ -395,14 +464,10 @@ export class AccountingCharts {
         return;
       }
       const receipt = decodeDimensionDraftReceipt(result.value);
-      const normalizedBody: DimensionDraftBody = { baseRevisionRef: body.baseRevisionRef, definitions: receipt.definitions,
-        draftRevisionRef: receipt.draftRevisionRef, expectedCanonicalDigest: receipt.canonicalDigest };
       this.dimensionDraft.set(receipt);
-      this.dimensionDraftBody = normalizedBody;
+      this.clearDimensionReview();
       this.dimensionBaseRevisionRef = body.baseRevisionRef ?? '';
       this.dimensionDefinitionsJson = JSON.stringify(receipt.definitions, null, 2);
-      this.dimensionSavedInput = this.dimensionDefinitionsJson;
-      this.dimensionSavedBase = this.dimensionBaseRevisionRef.trim().toLowerCase();
       this.dimensionReviewed = false;
       this.dimensionImpactAcknowledged = false;
       this.dimensionMessage.set('Exact dimension schema draft saved. A different authorized reviewer must publish it.');
@@ -415,9 +480,11 @@ export class AccountingCharts {
   }
 
   async publishDimensionDraft(): Promise<void> {
-    const workspace = this.data(), receipt = this.dimensionDraft(), body = this.dimensionDraftBody;
-    if (!workspace?.canPublishDimensionSchema || !receipt || !body || !this.dimensionReviewed || !this.dimensionImpactAcknowledged ||
-        !this.dimensionDraftMatchesInput() || this.dimensionBusy() || this.dimensionUnknown()) return;
+    const workspace = this.dimensionAccess(), receipt = this.dimensionReview();
+    if (!workspace?.canPublishDimensionSchema || !receipt || !this.dimensionReviewed || !this.dimensionImpactAcknowledged ||
+        this.dimensionBusy() || this.dimensionUnknown()) return;
+    const body: DimensionDraftBody = { baseRevisionRef: receipt.baseRevisionRef, definitions: receipt.definitions,
+      draftRevisionRef: receipt.draftRevisionRef, expectedCanonicalDigest: receipt.canonicalDigest };
     this.dimensionBusy.set(true); this.dimensionMessage.set(''); this.dimensionError.set('');
     const client = this.clientId(), generation = this.session.invalidation();
     try {
@@ -427,20 +494,20 @@ export class AccountingCharts {
       if (!result.ok) {
         this.dimensionUnknown.set(result.unknown);
         this.dimensionMessage.set(result.message);
-        this.dimensionReviewed = false;
+        this.clearDimensionReview();
         return;
       }
       const published = decodeDimensionPublication(result.value);
-      if (published.schemaId !== receipt.schemaId || published.revision !== receipt.revision) throw new Error('Published revision mismatch.');
+      if (published.schemaId !== receipt.schemaId || published.revision !== receipt.revision ||
+          published.schemaRevisionRef !== receipt.draftRevisionRef || published.canonicalDigest !== receipt.canonicalDigest)
+        throw new Error('Published revision mismatch.');
       this.dimensionPublication.set(published);
-      this.dimensionDraft.set(null);
-      this.dimensionDraftBody = null;
-      this.dimensionReviewed = false;
-      this.dimensionImpactAcknowledged = false;
+      this.clearDimensionReview();
       this.dimensionMessage.set('Dimension schema revision published by an independent reviewer.');
-      await this.readDimensionRevision(generation, client);
+      if (workspace.canSaveDimensionSchema) await this.readDimensionRevision(generation, client);
     } catch {
       if (generation === this.session.invalidation() && client === this.clientId()) {
+        this.clearDimensionReview();
         this.dimensionUnknown.set(true);
         this.dimensionMessage.set('The publication response could not be verified. Do not submit the command again.');
       }
@@ -451,7 +518,7 @@ export class AccountingCharts {
 
   async readDimensionRevision(generation = this.session.invalidation(), client = this.clientId()): Promise<void> {
     const publication = this.dimensionPublication();
-    if (!publication) return;
+    if (!publication || !this.data()?.canSaveDimensionSchema) return;
     this.dimensionRead?.unsubscribe(); this.dimensionResolved.set(null); this.dimensionError.set('');
     try {
       const reference = await this.api.get<ResolvedDimensionRevision>(
@@ -474,7 +541,7 @@ export class AccountingCharts {
     if (!publication || this.dimensionBusy() || this.dimensionUnknown() || !this.data()?.canSaveDimensionSchema) return;
     this.dimensionBaseRevisionRef = publication.schemaRevisionRef;
     this.dimensionDefinitionsJson = '[]';
-    this.dimensionDraft.set(null); this.dimensionDraftBody = null; this.dimensionSavedInput = ''; this.dimensionSavedBase = '';
+    this.dimensionDraft.set(null); this.clearDimensionReview();
     this.dimensionReviewed = false; this.dimensionImpactAcknowledged = false;
     this.dimensionMessage.set('The exact published revision is selected as the successor base. Enter and review the new definitions.');
     this.dimensionInputChanged();

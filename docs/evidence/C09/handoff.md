@@ -260,3 +260,58 @@ Base 094614e against 6213c33. Migration 054 adds immutable accounting receipts, 
 - Byte-compared staged implementation excluding untracked .agents/ passed verify:affected (296 Bun tests, both Angular builds), lint, contracts:check, bun scripts/verify-ci-workflow.ts and 20 Angular tests covering actions, review and queue.
 
 Both browser builds used NestJS and disposable synthetic data. The source stores changed status on mutable records. The target overlays append-only decisions. Historical conversion, native procedure execution, direct .NET HTTP comparison and production rollout remain open. Before rollback stop writers and reconcile committed decisions. Older readers cannot display the action overlay. Preserve the tables and audit trail.
+
+## 2026-12-16 · Exact client dimension schema revisions (C12)
+
+Baseline: `f96a676` and read-only .NET `bf9f4413`. Sources:
+[HTTP contracts](https://github.com/nirzaf/AuditSphere/blob/bf9f44137377c850af4f750dc42fd75f71a67755/src/AuditSphereOps.Api/Ui/UiEndpoints.Charts.cs),
+[exact draft mapping](https://github.com/nirzaf/AuditSphere/blob/bf9f44137377c850af4f750dc42fd75f71a67755/src/AuditSphereOps.Application/Accounting/ClientAccountingDimensionSchema.Application.cs),
+[revision rules](https://github.com/nirzaf/AuditSphere/blob/bf9f44137377c850af4f750dc42fd75f71a67755/src/AuditSphereOps.Domain/Accounting/ClientAccountingDimensionSchema.cs) and
+[transaction/approval checks](https://github.com/nirzaf/AuditSphere/blob/bf9f44137377c850af4f750dc42fd75f71a67755/src/AuditSphereOps.Application/Accounting/ClientAccounting/ClientAccountingService.Dimensions.cs).
+
+- An authorized client preparer saves definitions, effective dates and stable
+  IDs. Edits must carry the original revision, base and SHA-256; a successor
+  needs the immediately preceding published revision. Published lookup checks
+  the exact firm, client, schema, revision ID, ordinal and versioned digest,
+  then rebuilds the stored snapshot. No lookup substitutes the latest record.
+- Existing chart authorization is the local boundary: client- or firm-wide
+  capability plus eligible scoped membership, with a fresh check before return
+  or commit. Saving and resolving require `FIELDWORK_WRITE`; publishing requires
+  `FIELDWORK_FINALIZE`. Exact independent review requires that finalization
+  capability and `ENGAGEMENT_READ`. These capabilities are not proof of
+  complete equivalence with the upstream accounting role matrix.
+- Corrected two source handoff gaps. The original chart editor retains the
+  publish payload only in the preparer's session, while its API rejects the
+  creator but does not retain all intervening editors. The target keeps
+  immutable editor receipts and disallows *any* author or editor as publisher.
+  A second staff member can open the preparer's client-specific review link
+  and supply the exact schema ID, draft ID and digest. The separate read-only
+  form cannot list clients or edit drafts. A reviewed definition set and
+  impact acknowledgement are required before publication. This extra
+  exact-review read and Angular page do not count as upstream API operations.
+- Migration `202612160103` is additive. Composite foreign keys, a single client
+  sequence, a locked draft and retained edit seals protect member identities.
+  PostgreSQL disallows rewriting published records. There is no implicit
+  selection of a schema in GL intake, or change to postings, flat dimensions,
+  existing reporting periods or archived evidence.
+
+Local verification: the focused schema rules, six Angular chart tests, the
+production UI build, lint, type checks and 422 Bun tests passed. On an isolated
+PostgreSQL 18.6 database, the authenticated period-intake HTTP suite exercises
+competing edits, rejection of stale and cross-client requests, creator/editor
+separation, published immutability, successive revisions and historical lookup.
+The opt-in `RUN_DIMENSION_BROWSER=1` path in that suite also exercised the
+built UI and the listening API in two independent Chromium contexts, from
+draft entry through reviewer-only publication. PostgreSQL upgrade, role and
+restore rehearsal passed on synthetic data. Local database startup used a
+loopback adapter in place of container provisioning, not a mocked application
+or mock database.
+
+Digest tests use an independently framed UTF-8 example, not a live .NET oracle.
+Ordinal case handling across all Unicode characters, downstream schema use,
+external practitioner-role equivalence and production rollout are unverified.
+
+The full period-intake run above used UTC. A separate local Asia/Qatar
+cluster passed the two-browser handoff but failed a later financial-package
+review cursor assertion (`statement-candidate-fixture.ts`, timestamp equality).
+This remains a separate issue to diagnose, not proof of non-UTC compatibility.

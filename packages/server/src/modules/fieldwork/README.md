@@ -98,3 +98,14 @@ AdvancedSchedule retains source and input JSON and their hashes. ScheduleReview 
 A draft consolidation scope may pin one validated internal package or external pack per member. Internal submissions retain the exact calculation digest, source versions, currency and ownership. Approval stays closed until the independently reviewed package composition can be proven. Never use the external pack calculation path for an internal component.
 
 Approved taxonomy lines support OCI separately from profit or loss for equity schedules. The legacy two-bucket summary still groups non-profit sections together.
+
+### Client dimension revisions
+
+`client-schema-revision.ts` validates bounded, date-effective definitions,
+stable member identities and the versioned canonical digest.
+`client-dimension-schema.ts` owns the scoped draft, retained edit seals,
+independent publication and exact revision reads in `period-ui-controller.ts`.
+Chart access never grants an unrelated client or engagement access to a
+revision. A reviewer must name the exact draft and digest and cannot be its
+author or an editor. The legacy flat dimension list is not a revision fallback.
+See [the C09/C12 evidence](../../../../../docs/evidence/C09/handoff.md).

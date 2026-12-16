@@ -63,7 +63,7 @@ describe('Chart contracts', () => {
     }] }] })).toThrow();
 
     const publication = decodeDimensionPublication({ schemaRevisionRef: revisionId, schemaId, revision: 1,
-      canonicalDigestVersion: 1, canonicalDigest: digest, status: 'PUBLISHED' });
+      canonicalDigestVersion: 1, canonicalDigest: digest, status: 'APPROVED' });
     expect(publication.schemaRevisionRef).toBe(revisionId);
     expect(() => decodeDimensionPublication({ ...publication, schemaRevisionRef: 'bad' })).toThrow();
 
@@ -74,24 +74,24 @@ describe('Chart contracts', () => {
     expect(() => decodeResolvedDimensionRevision({ ...resolved, clientId: 'bad' })).toThrow();
   });
 
-  it('saves an authorized draft once, withholds publication for preparers, then resolves a reviewer publication', async () => {
+  it('saves an authorized draft once, withholds publication for preparers, then publishes a server-loaded draft as a reviewer without write capability', async () => {
     const clientId = '11111111-1111-4111-8111-111111111111';
     const schemaId = '22222222-2222-4222-8222-222222222222';
     const revisionId = '33333333-3333-4333-8333-333333333333';
     const digest = 'b'.repeat(64);
     const definitions = [{ dimensionType: 'DEPARTMENT', code: 'OPS', name: 'Operations', required: false, values: [] }];
     const draft = { draftRevisionRef: revisionId, schemaId, revision: 1, canonicalDigestVersion: 1, canonicalDigest: digest, definitions };
-    const publication = { schemaRevisionRef: revisionId, schemaId, revision: 1, canonicalDigestVersion: 1, canonicalDigest: digest, status: 'PUBLISHED' };
-    const resolved = { firmId: '44444444-4444-4444-8444-444444444444', clientId,
-      reference: { schemaId, revisionId, revision: 1, canonicalDigestVersion: 1, canonicalDigest: digest } };
+    const publication = { schemaRevisionRef: revisionId, schemaId, revision: 1, canonicalDigestVersion: 1, canonicalDigest: digest, status: 'APPROVED' };
+    const review = { ...draft, clientId, baseRevisionRef: null };
+    const staff = signal<null | { staff: boolean }>(null);
     const command = vi.fn()
       .mockResolvedValueOnce({ ok: true, value: draft })
       .mockResolvedValueOnce({ ok: true, value: publication });
-    const get = vi.fn().mockResolvedValue(resolved);
+    const get = vi.fn().mockResolvedValue(review);
     TestBed.configureTestingModule({
       imports: [AccountingCharts],
       providers: [provideHttpClient(), { provide: SessionService, useValue: {
-        current: signal(null), invalidation: signal(0), refresh: vi.fn(),
+        current: staff, invalidation: signal(0), refresh: vi.fn(),
       } }, { provide: Api, useValue: { command, get } }],
     });
     const fixture = TestBed.createComponent(AccountingCharts);
@@ -111,16 +111,31 @@ describe('Chart contracts', () => {
     await component.publishDimensionDraft();
     expect(command).toHaveBeenCalledTimes(1);
 
+    staff.set({ staff: true });
     component.data.set(decodeCharts({ clientId, items: [], hasMore: false,
-      canSaveDimensionSchema: true, canPublishDimensionSchema: true }));
+      canSaveDimensionSchema: false, canPublishDimensionSchema: true }));
+    component.reviewSchemaId.set(schemaId);
+    component.reviewRevisionId.set(revisionId);
+    component.reviewDigest.set(digest);
+    component.dimensionDefinitionsJson = 'unsaved local editor input';
+    get.mockResolvedValueOnce({ ...review, canonicalDigest: 'c'.repeat(64) });
+    await component.openDimensionReview();
+    expect(component.dimensionReview()).toBeNull();
+    await component.openDimensionReview();
+    expect(get).toHaveBeenLastCalledWith(
+      `/api/ui/clients/${clientId}/dimension-schemas/${schemaId}/drafts/${revisionId}/review?expectedCanonicalDigest=${digest}`, expect.any(Function));
+    expect(component.dimensionDefinitionsJson).toBe('unsaved local editor input');
+    expect(component.dimensionReview()?.definitions[0].name).toBe('Operations');
+    await component.publishDimensionDraft();
+    expect(command).toHaveBeenCalledTimes(1);
     component.dimensionReviewed = true;
     component.dimensionImpactAcknowledged = true;
     await component.publishDimensionDraft();
     expect(command).toHaveBeenCalledTimes(2);
     expect(command.mock.calls[1][0]).toBe(`/api/ui/clients/${clientId}/dimension-schemas/${schemaId}/publish`);
     expect(command.mock.calls[1][1]).toMatchObject({ impactAcknowledged: true, expectedCanonicalDigest: digest });
-    expect(get).toHaveBeenCalledOnce();
-    expect(component.dimensionResolved()?.reference.revisionId).toBe(revisionId);
+    expect(get).toHaveBeenCalledTimes(2); // exact draft reads only; this actor cannot resolve the publication
+    expect(component.dimensionPublication()?.schemaRevisionRef).toBe(revisionId);
     fixture.destroy();
     TestBed.resetTestingModule();
   });

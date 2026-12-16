@@ -288,9 +288,9 @@ HTTP	api/ui/audit	GET	/api/ui/audit/workpapers/{id}/commands/state	modules/field
 HTTP	api/ui/audit	POST	/api/ui/audit/workpapers/{id}/draft		No literal handler found	Unverified
 HTTP	api/ui/audit	POST	/api/ui/audit/workpapers/{id}/draft/discard		No literal handler found	Unverified
 HTTP	api/ui/audit	POST	/api/ui/audit/workpapers/{id}/submit		No literal handler found	Unverified
-HTTP	api/ui/clients	POST	/api/ui/clients/{clientId}/dimension-schemas/{schemaId}/publish		No literal handler found	Unverified
-HTTP	api/ui/clients	GET	/api/ui/clients/{clientId}/dimension-schemas/{schemaId}/revisions/{revision}		No literal handler found	Unverified
-HTTP	api/ui/clients	POST	/api/ui/clients/{clientId}/dimension-schemas/drafts		No literal handler found	Unverified
+HTTP	api/ui/clients	POST	/api/ui/clients/{clientId}/dimension-schemas/{schemaId}/publish	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - exact dimension drafts, independent publication and lookup - docs/evidence/C09/handoff.md
+HTTP	api/ui/clients	GET	/api/ui/clients/{clientId}/dimension-schemas/{schemaId}/revisions/{revision}	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - exact dimension drafts, independent publication and lookup - docs/evidence/C09/handoff.md
+HTTP	api/ui/clients	POST	/api/ui/clients/{clientId}/dimension-schemas/drafts	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - exact dimension drafts, independent publication and lookup - docs/evidence/C09/handoff.md
 HTTP	api/ui/clients	GET	/api/ui/clients/{id}	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/clients	GET	/api/ui/clients/{id}/acceptance	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-acceptance-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
 HTTP	api/ui/clients	POST	/api/ui/clients/{id}/acceptance/answers/{code}	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-acceptance-ui.integration.ts	Partial - docs/evidence/C06/handoff.md

@@ -1,3 +1,4 @@
+import { saveDimensionDraft, reviewDimensionDraft, publishDimensionDraft, resolveDimensionRevision } from './client-dimension-schema.js';
 import { advancedWorkspace, submitSchedule, reviewSchedule, runAdvanced, reviewExecution } from './advanced-consolidation.js';
 import { buildDeliverable, decideDelivery, readDelivery } from './group-deliverables.js';
 import { createGroupJournal, decideJournal } from './group-journals.js';
@@ -480,6 +481,33 @@ export class PeriodIntakeController {
   approveCurrencyPolicy(@Req() request: Request, @Param('id') id: string, @Body() body: unknown,
     @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => approveCurrencyConfiguration(request.staffActor, 'POLICY', guid(id), body));
+  }
+
+  @Post('clients/:clientId/dimension-schemas/drafts')
+  @HttpCode(200)
+  saveDimensionDraft(@Req() request: Request, @Param('clientId') clientId: string, @Body() body: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => saveDimensionDraft(request.staffActor, guid(clientId), body));
+  }
+
+  @Get('clients/:clientId/dimension-schemas/:schemaId/drafts/:draftId/review')
+  reviewDimensionDraft(@Req() request: Request, @Param('clientId') clientId: string, @Param('schemaId') schemaId: string,
+    @Param('draftId') draftId: string, @Query('expectedCanonicalDigest') expected: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => reviewDimensionDraft(request.staffActor, guid(clientId), guid(schemaId), guid(draftId), expected));
+  }
+
+  @Post('clients/:clientId/dimension-schemas/:schemaId/publish')
+  @HttpCode(200)
+  publishDimensionDraft(@Req() request: Request, @Param('clientId') clientId: string, @Param('schemaId') schemaId: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => publishDimensionDraft(request.staffActor, guid(clientId), guid(schemaId), body));
+  }
+
+  @Get('clients/:clientId/dimension-schemas/:schemaId/revisions/:revision')
+  resolveDimensionRevision(@Req() request: Request, @Param('clientId') clientId: string, @Param('schemaId') schemaId: string,
+    @Param('revision') revision: string, @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => resolveDimensionRevision(request.staffActor, guid(clientId), guid(schemaId), revision, query));
   }
 
   @Get('accounting/clients/:id/charts')

@@ -94,13 +94,17 @@ async function chartOf(tx: Tx, scope: Scope, id: string, version?: number) {
   return chart;
 }
 
+export { authorized as clientChartAuthorized, change as changeClientChart };
+
 export function clientCharts(actor: Actor, clientId: string) {
   return read(actor, clientId, async (tx, scope) => {
     const rows = await tx.clientLedgerChart.findMany({ where: scope, orderBy: { version: 'desc' }, take: 101 });
     return { clientId, items: rows.slice(0, 100).map(c => ({
       id: c.id, version: String(c.version), sourceScope: c.sourceScope, status: c.status, effectiveFrom: uiDate(c.effectiveFrom),
       effectiveTo: c.effectiveTo && uiDate(c.effectiveTo), preparedBy: c.createdByUserId, publishedBy: c.publishedByUserId, publishedAt: c.publishedAt,
-    })), hasMore: rows.length > 100, canSaveDimensionSchema: false, canPublishDimensionSchema: false };
+    })), hasMore: rows.length > 100,
+      canSaveDimensionSchema: await authorized(tx, actor, clientId, 'FIELDWORK_WRITE'),
+      canPublishDimensionSchema: await authorized(tx, actor, clientId, 'FIELDWORK_FINALIZE') };
   });
 }
 

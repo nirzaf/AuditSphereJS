@@ -51,6 +51,7 @@ model Client {
   statementLayouts StatementLayout[]
   ledgerCharts ClientLedgerChart[]
   ledgerDimensions ClientLedgerDimension[]
+  dimensionRevisions ClientDimensionRevision[]
   reportingPeriods ClientReportingPeriod[]
   offboardingRecords ClientOffboardingRecord[]
   questionEvidence AcceptanceQuestionEvidence[]
@@ -390,6 +391,9 @@ model User {
   clientLedgerAccounts ClientLedgerAccount[]
   clientLedgerAliases ClientLedgerAlias[]
   clientLedgerDimensions ClientLedgerDimension[]
+  dimensionRevisionsPrepared ClientDimensionRevision[] @relation("DimensionPreparer")
+  dimensionRevisionsPublished ClientDimensionRevision[] @relation("DimensionPublisher")
+  dimensionEdits ClientDimensionEdit[]
   sourceDecisions PeriodSourceDecision[]
   reportingPeriods ClientReportingPeriod[]
   periodDatasets PeriodDataset[]
@@ -3801,6 +3805,88 @@ model ClientLedgerAlias {
   createdBy       User @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
 
   @@index([firmId, clientId, chartId, clientAccountId])
+}
+
+/// Exact client-level dimension snapshots. Stable member IDs repeat only in a successor.
+/// The published identity is never resolved by "latest". Edits retain author and digest history.
+model ClientDimensionRevision {
+  id                     String   @id @db.Uuid
+  firmId                 String   @db.Uuid
+  clientId               String   @db.Uuid
+  schemaId               String   @db.Uuid
+  revision               BigInt
+  baseRevisionId         String?  @db.Uuid
+  status                 String   @default("DRAFT") @db.VarChar(30)
+  canonicalDigestVersion Int      @default(1)
+  canonicalDigest        String   @db.Char(64)
+  editVersion            Int      @default(1)
+  impactAcknowledged     Boolean
+  createdByUserId        String   @db.Uuid
+  createdAt              DateTime @db.Timestamptz(6)
+  validatedAt            DateTime? @db.Timestamptz(6)
+  publishedByUserId      String?  @db.Uuid
+  publishedAt            DateTime? @db.Timestamptz(6)
+  client                 Client @relation(fields: [firmId, clientId], references: [firmId, id], onDelete: Restrict, onUpdate: NoAction)
+  preparedBy             User @relation("DimensionPreparer", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  publishedBy            User? @relation("DimensionPublisher", fields: [publishedByUserId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  base                   ClientDimensionRevision? @relation("DimensionLineage", fields: [firmId, clientId, schemaId, baseRevisionId], references: [firmId, clientId, schemaId, id], onDelete: Restrict, onUpdate: NoAction, map: "dimension_exact_base")
+  successors             ClientDimensionRevision[] @relation("DimensionLineage")
+  definitions            ClientDimensionDefinition[]
+  edits                  ClientDimensionEdit[]
+
+  @@unique([firmId, clientId, id], map: "dimension_scoped_revision")
+  @@unique([firmId, clientId, schemaId, id], map: "dimension_scoped_lineage")
+  @@unique([firmId, clientId, revision], map: "dimension_revision_sequence")
+}
+
+model ClientDimensionEdit {
+  firmId           String   @db.Uuid
+  clientId         String   @db.Uuid
+  schemaRevisionId String   @db.Uuid
+  editVersion      Int
+  editorId         String   @db.Uuid
+  canonicalDigest  String   @db.Char(64)
+  recordedAt       DateTime @db.Timestamptz(6)
+  revision         ClientDimensionRevision @relation(fields: [firmId, clientId, schemaRevisionId], references: [firmId, clientId, id], onDelete: Restrict, onUpdate: NoAction, map: "dimension_edit_scope")
+  editor           User @relation(fields: [editorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@id([schemaRevisionId, editVersion])
+}
+
+model ClientDimensionDefinition {
+  firmId           String   @db.Uuid
+  clientId         String   @db.Uuid
+  schemaRevisionId String   @db.Uuid
+  id               String   @db.Uuid
+  dimensionType    String   @db.VarChar(40)
+  code             String   @db.VarChar(100)
+  codeKey          String   @db.VarChar(100)
+  name             String   @db.VarChar(300)
+  isRequired       Boolean
+  revision         ClientDimensionRevision @relation(fields: [firmId, clientId, schemaRevisionId], references: [firmId, clientId, id], onDelete: Restrict, onUpdate: NoAction, map: "dimension_definition_scope")
+  values           ClientDimensionValue[]
+
+  @@id([schemaRevisionId, id])
+  @@unique([firmId, clientId, schemaRevisionId, id], map: "dimension_scoped_definition")
+  @@unique([schemaRevisionId, dimensionType], map: "dimension_type_per_revision")
+}
+
+model ClientDimensionValue {
+  firmId           String   @db.Uuid
+  clientId         String   @db.Uuid
+  schemaRevisionId String   @db.Uuid
+  definitionId     String   @db.Uuid
+  id               String   @db.Uuid
+  code             String   @db.VarChar(100)
+  codeKey          String   @db.VarChar(100)
+  name             String   @db.VarChar(300)
+  isActive         Boolean
+  effectiveFrom    DateTime @db.Date
+  effectiveTo      DateTime? @db.Date
+  definition       ClientDimensionDefinition @relation(fields: [firmId, clientId, schemaRevisionId, definitionId], references: [firmId, clientId, schemaRevisionId, id], onDelete: Restrict, onUpdate: NoAction, map: "dimension_value_definition")
+
+  @@id([schemaRevisionId, id])
+  @@unique([schemaRevisionId, definitionId, codeKey], map: "dimension_unique_value_code")
 }
 
 model ClientLedgerDimension {

@@ -99,6 +99,7 @@ try {
     assert.deepEqual(await snapshot(client), before.rows);
     for (const table of ['RetainedWorkpaper', 'RetainedWorkpaperContent', 'WorkpaperCommand', 'ProcedureRiskLink', 'CurrencyConfiguration', 'CurrencyObservation', 'CurrencyApproval', 'AccountingProfileRevision', 'FxSchedule', 'FxDecision', 'ExternalPack', 'ExternalPackDecision', 'ComponentPin', 'PinApproval', 'IntercompanyMatch', 'MatchApproval', 'GroupProfile', 'GroupAcceptance', 'PerimeterApproval', 'GroupJournal', 'GroupReview', 'MatchReservation', 'ConsolidationRun', 'RunApproval', 'GroupDeliverable', 'GroupDeliveryAction', 'AdvancedSchedule', 'AdvancedExecution', 'ScheduleReview', 'ExecutionReview', 'ConsolidationOwnership', 'ConsolidationScope', 'ConsolidationGroup', 'ConsolidationGrant', 'ConsolidationRevocation', 'ConsolidationMember', 'PlanningReceipt', 'AccountingEvidenceAction', 'RetainedAccountingLink', 'AcceptanceQuestionEvidence', 'EngagementActivation', 'EngagementDirectory', 'EngagementDirectoryCategory', 'ClientOffboardingRecord',
       'StatementPin', 'StatementContentReview', 'StatementArtifact', 'StatementComposition', 'PackageDecision', 'StatementRender', 'ClientLedgerProof', 'ClientLedgerProofReview', 'ClientLedgerBatch', 'ClientLedgerJournal', 'ClientLedgerLine', 'ClientLedgerDecision',
+      'ClientDimensionRevision', 'ClientDimensionEdit',
       'ClientLedgerChart', 'ClientLedgerAccount', 'ClientLedgerAlias', 'ClientLedgerDimension',
       'ClientReportingBook', 'ClientReportingPeriod', 'PeriodDataset', 'PeriodDatasetRow', 'PeriodSourceDecision', 'FirmExpense', 'FirmAccount', 'FirmPeriod', 'FirmJournal', 'FirmJournalLine',
       'FirmPosting', 'FirmPostingLine', 'LedgerSourceLink', 'LedgerPostingReceipt', 'PeriodCloseDecision']) {
@@ -125,6 +126,19 @@ try {
       has_column_privilege('auditsphere_api','"ClientLedgerChart"','publicationDigest','UPDATE') AS publish,
       has_column_privilege('auditsphere_api','"ClientLedgerChart"','sourceScope','UPDATE') AS edit`);
     assert.deepEqual(charts.rows[0], { publish: true, edit: false });
+    const schema = await client.query(`SELECT
+      has_column_privilege('auditsphere_api','"ClientDimensionRevision"','validatedAt','UPDATE') AS validate,
+      has_column_privilege('auditsphere_api','"ClientDimensionRevision"','createdByUserId','UPDATE') AS reassign`);
+    assert.deepEqual(schema.rows[0], { validate: true, reassign: false });
+    for (const table of ['ClientDimensionDefinition', 'ClientDimensionValue']) {
+      const access = await client.query(`SELECT
+        has_table_privilege('auditsphere_api',$1::text,'SELECT') AND has_table_privilege('auditsphere_api',$1::text,'INSERT')
+          AND has_table_privilege('auditsphere_api',$1::text,'DELETE') AS replace,
+        has_table_privilege('auditsphere_api',$1::text,'UPDATE,TRUNCATE') AS mutate,
+        has_table_privilege('auditsphere_report',$1::text,'INSERT,UPDATE,DELETE,TRUNCATE') AS report_write,
+        has_table_privilege('auditsphere_worker',$1::text,'INSERT,UPDATE,DELETE,TRUNCATE') AS worker_write`, ['"' + table + '"']);
+      assert.deepEqual(access.rows[0], { replace: true, mutate: false, report_write: false, worker_write: false }, table);
+    }
     for (const table of ['RetainedPeriodTask', 'RetainedPbcRequest', 'RetainedReconciliation', 'RetainedReconciliationProof', 'RetainedReconciliationItem', 'RetainedReconciliationPreparation', 'RetainedValuationPreparation', 'RetainedValuation', 'RetainedJournalRisk', 'RetainedAnalyticalReview', 'RetainedAuditProcedure', 'RetainedProcedureDefinition', 'CurrentAuditProcedure', 'RetainedWorkpaperDraft', 'RetainedProcedureResult']) {
       const access = await client.query(`SELECT
         has_table_privilege('auditsphere_api', $1::text, 'SELECT') AS readable,
@@ -157,7 +171,7 @@ try {
     assert.deepEqual(await history(client), before.migrations);
     assert.equal((await client.query(`SELECT to_regclass('"EngagementDirectory"') AS receipt`)).rows[0].receipt, null);
   });
-  console.log(`Verified ${split} -> ${ids.length} migrations, replay, 30 table checks, ledger, retained evidence and validator privileges and isolated restore of two synthetic firms.`);
+  console.log(`Verified ${split} -> ${ids.length} migrations, replay, dimension revision and member privileges, ledger, retained evidence and validator privileges and isolated restore of two synthetic firms.`);
 } finally {
   if (dirname(realpathSync(work)) === parent && basename(work).startsWith('upgrade-'))
     rmSync(work, { recursive: true, force: false });

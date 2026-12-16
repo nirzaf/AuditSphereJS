@@ -21,6 +21,7 @@ validateAreas(operations, summary.operationsByArea);
 const portalBranding = (path: string) => ['/api/ui/portal/branding', '/api/ui/portal/branding/{profileId}/logo'].includes(path);
 const portalFinance = (path: string) => path === '/api/commercial/documents/{documentId}/download' ||
   path === '/api/ui/portal/finance' || path === '/api/ui/portal/finance/agreements/{agreementId}/receipts';
+const dimensionSchema = (path: string) => path.startsWith('/api/ui/clients/{clientId}/dimension-schemas/');
 const clientChart = (path: string) => /^\/api\/ui\/accounting\/clients\/\{id\}\/(charts(?:\/|$)|dimensions$)/.test(path);
 const externalLedger = (path: string) => /^\/api\/ui\/engagements\/\{id\}\/general-ledger(?:\/(?:preview|import|reconcile|\{batchId\}(?:\/journal)?))?$/.test(path);
 const refusedProcedureWrite = (path: string) => ['/api/ui/procedures/{id}/results', '/api/ui/procedure-results/{id}/review'].includes(path);
@@ -78,7 +79,7 @@ function suite(path: string, method?: string) {
   if (periodJournal(path) || periodMapping(path) || ledgerProof(path)) return 'period-intake';
   if (periodEvidence(path) || workpaperEvidence(path) || refusedProcedureWrite(path)) return 'period-intake';
   if (externalLedger(path) || path === '/api/ui/gl-sources/{id}/acceptance') return 'period-intake';
-  if (clientChart(path)) return 'period-intake';
+  if (clientChart(path) || dimensionSchema(path)) return 'period-intake';
   if (portalFinance(path)) return 'fee-payments';
   if (path === '/api/ui/engagements/{engagementId}/task-plan/templates') return 'workflow-templates';
   if (path === '/api/ui/engagements/{engagementId}/workflow-evidence-sources') return 'workflow-tasks';
@@ -126,6 +127,7 @@ function evidence(path: string, method: string) {
   if (path === '/api/ui/procedures/{id}/workpaper') return 'Partial - controlled workpaper creation and reopen - docs/evidence/C17/handoff.md';
   if (workpaperEvidence(path)) return 'Partial - workpaper inspection, drafts and submission - docs/evidence/C17/handoff.md';
   if (periodEvidence(path)) return 'Partial - reporting books and scoped evidence - docs/evidence/C09/handoff.md';
+  if (dimensionSchema(path)) return 'Partial - exact dimension drafts, independent publication and lookup - docs/evidence/C09/handoff.md';
   if (clientChart(path)) return 'Partial - chart publication and dimensions - docs/evidence/C09/handoff.md';
   if (portalFinance(path)) return 'Partial - docs/evidence/T020/handoff.md';
   if (path === '/api/ui/gl-sources/{id}/acceptance') return 'Partial - external GL decision - docs/evidence/C09/handoff.md';

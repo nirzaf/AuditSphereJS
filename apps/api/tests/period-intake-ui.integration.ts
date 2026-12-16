@@ -422,6 +422,154 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     assert.equal((await add([{ ...parent, accountCode: '099', stableIdentity: 'another' }])).status, 400);
     await assert.rejects(db.clientLedgerAccount.delete({ where: { id: bank.id } }));
     await assert.rejects(db.clientLedgerChart.update({ where: { id: chartId }, data: { sourceScope: 'Replaced' } }));
+    const verifyDimensionSchema = async () => {
+      // Use the exact client schema command body; unlike legacy chart writes there is no "reviewed" member.
+      const schemaServer = await listen();
+      try {
+        const schemas = schemaServer.origin + '/api/ui/clients/' + clientId + '/dimension-schemas';
+        const saveUrl = schemas + '/drafts';
+        const postSchema = (url: string, body: object, headers = xsrf) => fetch(url, {
+          method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body),
+        });
+        const initial = { baseRevisionRef: null, definitions: [{ dimensionType: 'BRANCH', code: 'BRANCH', name: 'Branch',
+          required: true, values: [{ code: 'DOHA', name: 'Doha', effectiveFrom: '2025-01-01', effectiveTo: null, active: true }] }] };
+        const refusedSchema = async (res: Response, status: number) => {
+          assert.equal(res.status, status, await res.clone().text());
+          assert.equal(JSON.stringify(await res.json()).includes('DOHA'), false, 'errors do not expose definitions');
+        };
+        await refusedSchema(await postSchema(saveUrl, initial, reviewer), 403);
+        await refusedSchema(await postSchema(saveUrl.replace(clientId, randomUUID()), initial), 403);
+        await refusedSchema(await postSchema(saveUrl, { ...initial, firmId }), 400);
+        for (const value of [
+          { ...initial, definitions: [{ ...initial.definitions[0], dimensionType: 'UNSUPPORTED' }] },
+          { ...initial, definitions: [{ ...initial.definitions[0], values: [{ ...initial.definitions[0].values[0], effectiveFrom: '2025-02-29' }] }] },
+        ]) await refusedSchema(await postSchema(saveUrl, value), 400);
+        const initialWriter = await chartGrant(secondReviewer, 'FIELDWORK_WRITE');
+        const original = (await ok(await postSchema(saveUrl, initial, otherReviewer))).value;
+        assert.equal(original.revision, 1);
+        assert.equal(original.canonicalDigestVersion, 1);
+        assert.match(original.canonicalDigest, /^[a-f0-9]{64}$/);
+        const publishUrl = schemas + '/' + original.schemaId + '/publish';
+        const publishInput = { baseRevisionRef: null, draftRevisionRef: original.draftRevisionRef,
+          expectedCanonicalDigest: original.canonicalDigest, definitions: original.definitions, impactAcknowledged: true };
+        await refusedSchema(await postSchema(publishUrl, publishInput, otherReviewer), 400);
+        // An editor with client-wide finalization must not be allowed to sign changes they made.
+        const editorPower = await chartGrant(reviewerId, 'FIELDWORK_WRITE');
+        const edit = { baseRevisionRef: null, draftRevisionRef: original.draftRevisionRef,
+          expectedCanonicalDigest: original.canonicalDigest,
+          definitions: [{ ...original.definitions[0], name: 'Registered branch' }] };
+        const changed = (await ok(await postSchema(saveUrl, edit, reviewer))).value;
+        assert.equal(changed.draftRevisionRef, original.draftRevisionRef);
+        assert.notEqual(changed.canonicalDigest, original.canonicalDigest);
+        await refusedSchema(await postSchema(saveUrl, edit, reviewer), 400);
+        const sign = { ...publishInput, expectedCanonicalDigest: changed.canonicalDigest, definitions: changed.definitions };
+        await refusedSchema(await postSchema(publishUrl, sign, reviewer), 400);
+        await refusedSchema(await postSchema(publishUrl, sign, otherReviewer), 400);
+        const signerId = randomUUID();
+        await db.user.create({ data: { id: signerId, email: 'dimension-signer@example.test', role: 'REVIEWER' } });
+        await db.membership.create({ data: { ...assignment, userId: signerId, engagementId, role: 'REVIEWER' } });
+        await chartGrant(signerId, 'ENGAGEMENT_READ');
+        await chartGrant(signerId, 'FIELDWORK_FINALIZE');
+        const signerSession = (await createStaffSession(signerId)).sessionToken;
+        const signerToken = staffXsrfToken(signerSession);
+        const signer = { cookie: `auditsphere_session=${signerSession}; XSRF-TOKEN=${signerToken}`, 'x-xsrf-token': signerToken };
+        const reviewUrl = schemas + '/' + original.schemaId + '/drafts/' + original.draftRevisionRef +
+          '/review?expectedCanonicalDigest=' + changed.canonicalDigest;
+        const readOnly = await ok(await read(schemaServer.origin + '/api/ui/accounting/clients/' + clientId + '/charts', signer));
+        assert.deepEqual([readOnly.canSaveDimensionSchema, readOnly.canPublishDimensionSchema], [false, true]);
+        await refusedSchema(await read(reviewUrl, otherReviewer), 403);
+        await refusedSchema(await read(reviewUrl, reviewer), 403);
+        await refusedSchema(await read(reviewUrl), 403);
+        await refusedSchema(await read(reviewUrl.replace(clientId, randomUUID()), signer), 403);
+        await refusedSchema(await read(reviewUrl.replace(changed.canonicalDigest, original.canonicalDigest), signer), 409);
+        const actualReview = await read(reviewUrl, signer);
+        assert.equal(actualReview.headers.get('cache-control'), 'no-store');
+        assert.deepEqual(await ok(actualReview), { ...changed, clientId, baseRevisionRef: null });
+        await refusedSchema(await postSchema(publishUrl, { ...sign, impactAcknowledged: false }, signer), 400);
+        await refusedSchema(await postSchema(publishUrl.replace(original.schemaId, randomUUID()), sign, signer), 403);
+        await refusedSchema(await postSchema(publishUrl, publishInput, signer), 409);
+        const submitted = await Promise.all([postSchema(publishUrl, sign, signer), postSchema(publishUrl, sign, signer)]);
+        assert.deepEqual(submitted.map(r => r.status).sort(), [200, 400]);
+        const published = (await ok(submitted.find(r => r.ok)!)).value;
+        await refusedSchema(await read(reviewUrl, signer), 409);
+        assert.deepEqual([published.schemaId, published.schemaRevisionRef, published.revision, published.canonicalDigest,
+          published.status], [original.schemaId, original.draftRevisionRef, 1, changed.canonicalDigest, 'APPROVED']);
+        const resolve = schemas + '/' + published.schemaId + '/revisions/1?revisionId=' + published.schemaRevisionRef +
+          '&canonicalDigestVersion=1&canonicalDigest=' + published.canonicalDigest;
+        const resolved = await ok(await read(resolve));
+        assert.deepEqual(resolved.reference, { schemaId: published.schemaId, revisionId: published.schemaRevisionRef, revision: 1,
+          canonicalDigestVersion: 1, canonicalDigest: published.canonicalDigest });
+        await refusedSchema(await read(resolve, signer), 403);
+        await refusedSchema(await read(resolve.replace(clientId, randomUUID())), 403);
+        await refusedSchema(await read(resolve.replace(published.canonicalDigest, '0'.repeat(64))), 409);
+        await refusedSchema(await postSchema(publishUrl, sign, signer), 400);
+        await refusedSchema(await postSchema(saveUrl, { ...edit, expectedCanonicalDigest: changed.canonicalDigest }, reviewer), 400);
+        const schemaRevisionId = published.schemaRevisionRef;
+        const definition = await db.clientDimensionDefinition.findFirstOrThrow({ where: { schemaRevisionId } });
+        const value = await db.clientDimensionValue.findFirstOrThrow({ where: { schemaRevisionId } });
+        await assert.rejects(db.clientDimensionRevision.update({
+          where: { id: schemaRevisionId }, data: { canonicalDigest: 'f'.repeat(64) },
+        }));
+        await assert.rejects(db.clientDimensionRevision.delete({ where: { id: schemaRevisionId } }));
+        await assert.rejects(db.clientDimensionDefinition.updateMany({ where: { schemaRevisionId }, data: { name: 'Changed' } }));
+        await assert.rejects(db.clientDimensionValue.deleteMany({ where: { schemaRevisionId } }));
+        await assert.rejects(db.clientDimensionDefinition.createMany({ data: [{ ...definition, id: randomUUID(),
+          code: 'EXTRA', dimensionType: 'DEPARTMENT' }] }));
+        await assert.rejects(db.clientDimensionValue.createMany({ data: [{ ...value, id: randomUUID(), code: 'EXTRA' }] }));
+        const next = (await ok(await postSchema(saveUrl, { baseRevisionRef: published.schemaRevisionRef,
+          definitions: changed.definitions }))).value;
+        assert.equal(next.revision, 2);
+        assert.equal(next.schemaId, published.schemaId);
+        assert.notEqual(next.draftRevisionRef, published.schemaRevisionRef);
+        assert.deepEqual((await ok(await read(resolve))).reference, resolved.reference);
+        await db.roleGrant.updateMany({ where: { id: { in: [initialWriter.id, editorPower.id] } },
+          data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+
+        if (process.env['RUN_DIMENSION_BROWSER'] === '1') {
+          // Two independent real sessions, with neither an approval grant for the author
+          // nor a write/list grant for the reviewer on this isolated client.
+          const browserClient = randomUUID(), browserEngagement = randomUUID();
+          await db.client.create({ data: { id: browserClient, firmId, name: 'Client schema handoff' } });
+          await db.engagement.create({ data: { id: browserEngagement, firmId, clientId: browserClient,
+            name: 'Dimension review', state: 'PORTAL_ACTIVE_PLANNING' } });
+          const member = { firmId, clientId: browserClient, engagementId: browserEngagement };
+          await db.membership.createMany({ data: [
+            { ...member, userId: fixtureUser, role: 'PREPARER' }, { ...member, userId: signerId, role: 'REVIEWER' },
+          ] });
+          const power = { firmId, clientId: browserClient, reason: 'Dimension handoff fixture', grantedBy: fixtureUser };
+          await db.roleGrant.createMany({ data: [
+            { ...power, userId: fixtureUser, capability: 'ENGAGEMENT_READ' },
+            { ...power, userId: fixtureUser, capability: 'FIELDWORK_WRITE' },
+            { ...power, userId: signerId, capability: 'ENGAGEMENT_READ' },
+            { ...power, userId: signerId, capability: 'FIELDWORK_FINALIZE' },
+          ] });
+          const isolated = await listen();
+          try {
+            const session = await createStaffSession(signerId);
+            await new Promise<void>((done, reject) => {
+              const { PATH, TMPDIR, HOME, PLAYWRIGHT_BROWSERS_PATH, AUDITSPHERE_NODE_BIN, LD_LIBRARY_PATH } = process.env;
+              const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright',
+                '--config', 'scripts/parity/visual.config.ts'], { stdio: 'inherit',
+                env: { PATH, TMPDIR, HOME, PLAYWRIGHT_BROWSERS_PATH, AUDITSPHERE_NODE_BIN, LD_LIBRARY_PATH,
+                  DIMENSION_CLIENT_ID: browserClient, DIMENSION_ORIGIN: isolated.origin,
+                  DIMENSION_REVIEWER_COOKIE: 'auditsphere_session=' + session.sessionToken },
+              });
+              child.once('error', reject);
+              child.once('exit', code => code === 0 ? done() : reject(new Error('Dimension review browser verification failed')));
+            });
+            const saved = await db.clientDimensionRevision.findFirstOrThrow({ where: { firmId, clientId: browserClient } });
+            assert.deepEqual([saved.createdByUserId, saved.publishedByUserId, saved.status], [fixtureUser, signerId, 'APPROVED']);
+          } finally {
+            await isolated.application.close();
+            await db.roleGrant.updateMany({ where: { firmId, clientId: browserClient, revokedAt: null },
+              data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+          }
+        }
+      } finally {
+        await schemaServer.application.close();
+      }
+    };
+    await verifyDimensionSchema();
     const dims = books + '/dimensions';
     const dimension = { dimensionType: 'BRANCH', code: 'QA', name: 'Qatar' };
     assert.equal((await write(dims, { dimensions: [dimension] })).status, 204);

@@ -25,6 +25,9 @@ try {
   await client.query('GRANT SELECT, INSERT, UPDATE, DELETE ON "Firm", "Client", "User", "Membership", "Engagement", "Document", "TbImport", "TbRow", "CommandReceipt" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "ClientLedgerBatch", "ClientLedgerJournal", "ClientLedgerLine", "ClientLedgerDecision" TO auditsphere_api');
   await client.query('GRANT UPDATE ("importState") ON "ClientLedgerBatch" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "ClientDimensionRevision", "ClientDimensionEdit" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT, DELETE ON "ClientDimensionDefinition", "ClientDimensionValue" TO auditsphere_api');
+  await client.query('GRANT UPDATE (status, "canonicalDigest", "editVersion", "impactAcknowledged", "validatedAt", "publishedByUserId", "publishedAt") ON "ClientDimensionRevision" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "ClientLedgerChart", "ClientLedgerAccount", "ClientLedgerAlias", "ClientLedgerDimension" TO auditsphere_api');
   await client.query('GRANT UPDATE (status, "publishedByUserId", "publishedAt", "publicationDigest") ON "ClientLedgerChart" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "ClientReportingBook", "ClientReportingPeriod", "PeriodDataset", "PeriodDatasetRow", "PeriodSourceDecision" TO auditsphere_api');
