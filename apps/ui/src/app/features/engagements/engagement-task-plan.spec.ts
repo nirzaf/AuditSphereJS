@@ -77,6 +77,110 @@ describe('Engagement task plan preview and receipt recovery', () => {
     http.expectNone(`/api/ui/engagements/${engagementId}/task-plan/execute`);
   });
 
+  it('previews contextual materiality through the visible controls without enabling task creation', async () => {
+    const fixture = open(), component = fixture.componentInstance;
+    const host = fixture.nativeElement as HTMLElement;
+    const http = TestBed.inject(HttpTestingController);
+    const button = () => [...host.querySelectorAll('button')].find(el => el.textContent?.trim() === 'Preview task plan')!;
+    expect(button().disabled).toBe(true);
+    host.querySelector<HTMLInputElement>('input[name="taskPlanTemplate"]')!.click();
+    fixture.detectChanges();
+    expect(button().disabled).toBe(false);
+
+    const evidence = {
+      requirementKey: 'materiality', kind: 'CURRENT_MATERIALITY_APPROVED', sourceId: alternateEvidenceId,
+      bindingRequired: false, sourceRevision: 1, inputGeneration: 1,
+    };
+    const requestPreview = async (sourceState: 'STALE' | 'APPROVED', satisfied: boolean, message: string) => {
+      button().click();
+      const request = http.expectOne({ method: 'POST', url: `/api/ui/engagements/${engagementId}/task-plan/preview` });
+      expect(request.request.body).toEqual({ templateRevisionId: revisionId, owners: [], pbcOwners: [], evidenceSelections: [] });
+      request.flush({ value: { ...preview, previewOnly: true, canExecute: false,
+        steps: [{ ...preview.steps[0], evidenceRequirements: [{ ...evidence, sourceState, satisfied, message }] }],
+      } });
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+    const evidenceSection = () => host.querySelector<HTMLElement>('section[aria-label="Authoritative evidence prerequisites"]')!;
+    await requestPreview('STALE', false, 'Recalculate or independently approve the current materiality in audit planning.');
+    const unresolved = host.querySelector<HTMLElement>('[aria-labelledby="plan-unresolved-heading"]')!;
+    expect(unresolved.textContent).toContain('materiality: STALE (evidence not yet satisfied)');
+    expect(evidenceSection().textContent).toContain('Recalculate or independently approve the current materiality in audit planning.');
+    expect(evidenceSection().querySelector('audit-workflow-evidence-source-picker, input')).toBeNull();
+
+    await requestPreview('APPROVED', true, 'Current source-bound materiality has independent Partner approval.');
+    expect(host.textContent).not.toContain('materiality: STALE (evidence not yet satisfied)');
+    expect(evidenceSection().textContent).toContain('Current source-bound materiality has independent Partner approval.');
+    expect(evidenceSection().querySelector('code')?.textContent).toBe(alternateEvidenceId);
+    expect(evidenceSection().querySelector('audit-workflow-evidence-source-picker, input')).toBeNull();
+    expect(host.textContent).toContain('Preview only. No tasks or PBC drafts are created.');
+    expect(host.textContent).not.toContain('Create operational tasks');
+    await component.executePlan();
+    http.expectNone(`/api/ui/engagements/${engagementId}/task-plan/execute`);
+  });
+
+  it('re-previews exact PBC and procedure picks and distinguishes acceptance from unverified review', async () => {
+    const fixture = open(), component = fixture.componentInstance;
+    const host = fixture.nativeElement as HTMLElement;
+    const http = TestBed.inject(HttpTestingController);
+    const pbcId = alternateEvidenceId;
+    const procedureId = '66666666-6666-4666-8666-666666666666';
+    const reviewWarning = 'The retained review cannot prove all current approval checks. Verify this procedure in the original AuditSphere.';
+    const pbc = { requirementKey: 'pbc', kind: 'PBC_ACCEPTED_OR_CLOSED' };
+    const procedure = { requirementKey: 'procedure', kind: 'CURRENT_PROCEDURE_REVIEWED' };
+    const missing = { bindingRequired: true, sourceId: null, satisfied: false,
+      sourceState: 'SOURCE_REQUIRED', message: 'Select an exact source.', sourceRevision: null, inputGeneration: null };
+    const accepted = { ...missing, ...pbc, sourceId: pbcId, sourceState: 'ACCEPTED',
+      sourceRevision: 2, inputGeneration: 1, satisfied: true, message: 'The exact PBC request is accepted or closed.' };
+    const unverified = { ...missing, ...procedure, sourceId: procedureId, sourceState: 'REVIEW_PROVENANCE_UNVERIFIED',
+      sourceRevision: 3, inputGeneration: 1, message: reviewWarning };
+    const pbcSelection = { stepKey: 'planning', requirementKey: 'pbc', sourceId: pbcId };
+    const procedureSelection = { stepKey: 'planning', requirementKey: 'procedure', sourceId: procedureId };
+    const requestPreview = async (evidenceRequirements: object[], evidenceSelections: object[]) => {
+      [...host.querySelectorAll('button')].find(el => el.textContent?.trim() === 'Preview task plan')!.click();
+      const request = http.expectOne({ method: 'POST', url: `/api/ui/engagements/${engagementId}/task-plan/preview` });
+      expect(request.request.body).toEqual({ templateRevisionId: revisionId, owners: [], pbcOwners: [], evidenceSelections });
+      request.flush({ value: { ...preview, previewOnly: true, canExecute: false,
+        steps: [{ ...preview.steps[0], evidenceRequirements }],
+      } });
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+    const pick = (requirement: typeof pbc, id: string, label: string, state: string) => {
+      host.querySelector<HTMLButtonElement>(`button[aria-label^="Open evidence source search"][aria-label$=" — ${requirement.requirementKey}"]`)!.click();
+      fixture.detectChanges();
+      TestBed.tick();
+      http.expectOne({ method: 'GET', url:
+        `/api/ui/engagements/${engagementId}/workflow-evidence-sources?kind=${requirement.kind}&query=&page=0&pageSize=25` })
+        .flush({ engagementId, kind: requirement.kind, page: 0, pageSize: 25, hasMore: false, selected: null,
+          items: [{ id, label, state, revision: '2' }] });
+      fixture.detectChanges();
+      host.querySelector<HTMLButtonElement>(`button[aria-label^="Select evidence source"][aria-label*="${id}"]`)!.click();
+      fixture.detectChanges();
+      expect(host.querySelector('.preview')).toBeNull();
+    };
+
+    host.querySelector<HTMLInputElement>('input[name="taskPlanTemplate"]')!.click();
+    fixture.detectChanges();
+    await requestPreview([{ ...pbc, ...missing }, { ...procedure, ...missing }], []);
+    expect(host.textContent).toContain('select source for pbc');
+    expect(host.textContent).toContain('select source for procedure');
+    pick(pbc, pbcId, 'Accepted bank evidence request', 'ACCEPTED');
+    await requestPreview([accepted, { ...procedure, ...missing }], [pbcSelection]);
+    expect(host.textContent).toContain(accepted.message);
+    expect(host.textContent).not.toContain('select source for pbc');
+    pick(procedure, procedureId, 'Retained procedure review', 'Reviewed');
+    await requestPreview([accepted, unverified], [pbcSelection, procedureSelection]);
+    const unresolved = host.querySelector<HTMLElement>('[aria-labelledby="plan-unresolved-heading"]')!;
+    expect(unresolved.textContent).toContain('procedure: REVIEW_PROVENANCE_UNVERIFIED (evidence not yet satisfied)');
+    expect(unresolved.textContent).not.toContain('pbc: ACCEPTED');
+    expect(host.textContent).toContain(reviewWarning);
+    expect(host.textContent).toContain('Preview only. No tasks or PBC drafts are created.');
+    expect(host.textContent).not.toContain('Create operational tasks');
+    await component.executePlan();
+    http.expectNone(r => r.url.endsWith('/task-plan/execute'));
+  });
+
   it('shows missing inputs before lineage and focuses their existing controls', async () => {
     const fixture = open(), component = fixture.componentInstance;
     component.selectTemplate(revisionId);

@@ -100,7 +100,7 @@ function suite(path: string, method?: string) {
 }
 // A dated scenario is narrower than a full endpoint contract. Avoid turning presence into a pass.
 function evidence(path: string, method: string) {
-  if (path === '/api/ui/engagements/{engagementId}/task-plan/preview') return 'Partial: task-only read-only preview - docs/evidence/C08/engagement-workflow-preview-2026-12-16.md';
+  if (path === '/api/ui/engagements/{engagementId}/task-plan/preview') return 'Partial: read-only plan, scoped PBC and materiality; procedure clearance unverified - docs/evidence/C08/engagement-workflow-preview-2026-12-16.md';
   if (path === '/api/ui/engagements/{engagementId}/task-plan/templates') return 'Scoped published catalog - docs/evidence/C08/engagement-workflow-templates-2026-12-16.md';
   if (path === '/api/ui/engagements/{engagementId}/workflow-evidence-sources') return 'Scoped picker reads - docs/evidence/C08/workflow-evidence-sources-2026-12-16.md';
   if (path === '/api/ui/datasets/{id}/currency-review') return 'Scoped read-only closing comparison - docs/evidence/C09/currency-review-2026-12-16.md';

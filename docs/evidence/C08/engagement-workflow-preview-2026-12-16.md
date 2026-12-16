@@ -1,4 +1,4 @@
-# Engagement task-plan preview: task-only, read-only
+# Engagement task-plan preview: scoped, read-only
 
 Reference: `nirzaf/AuditSphere` master `5f14f0b65e862b23139b0556d178a762ef26ddd4`,
 `UiEndpoints.WorkflowTasks.cs` and `EngagementWorkflowPlanService.LoadPreviewAsync`.
@@ -9,8 +9,8 @@ It projects due dates, dependency keys, and eligible owners without creating tas
 The view is explicitly read-only; the digest identifies this preview, not a
 .NET-equivalent execution basis.
 
-Templates needing PBC, evidence binding, or previously instantiated workflows
-are not supported by this slice and fail closed. No data is written; the
+In the initial slice, templates needing PBC, evidence binding, or prior workflows
+were unsupported and failed closed. No data is written; the
 execution or PBC buttons remain disabled. This is a partial endpoint candidate,
 not feature or replacement parity.
 
@@ -28,8 +28,7 @@ the latest scoped assessment is current and independently approved. A missing,
 draft, invalidated or superseded calculation never satisfies the prerequisite.
 The preview includes the observed client input generation and binds its review
 digest to the exact assessment basis. No approvals, task creation or PBC
-changes occur. Explicit PBC/procedure evidence selection still requires the
-original application.
+changes occur. Explicit PBC/procedure evidence selection was added in the next slice.
 
 The source comparator is `WorkflowTaskEvidenceQuery.EvaluateSourceAsync`
 (blob `f3de529a5968501b926e1eb45fa7d1307988248b` at the pinned .NET commit).
@@ -41,3 +40,34 @@ the materiality persistence and preview suite passed (10.69 s), proving
 draft, stale publication, independently approved, and replacement-draft
 transitions with real published balances. Only the disposable database
 bootstrap differed from hosted Testcontainers setup.
+
+## Exact prerequisite selection
+
+The preview now accepts exact PBC request and procedure selections from the
+planner. Published step and requirement keys are case-sensitive. One step
+cannot reuse one source for two requirements of the same kind. A missing
+selection stays unresolved; an inaccessible or unknown source receives the
+same denial. The scoped request must be accepted or closed to satisfy its
+prerequisite. The preview digest binds the selection and retained state,
+independently of request order. The response omits owner and reviewer IDs,
+private objectives and underlying result payloads. No task, draft or approval
+is created. Typed PBC creation and already-instantiated plans remain unsupported.
+
+Source basis: the previously pinned evidence query and
+`AuditFieldworkService.ProcedureEvidence.cs` (blob
+`6d7086383de2e6d6eff1f6d115ddc12c70b659b3`). Procedures with missing results,
+stale generations or revisions, self-review, or a new native submission remain
+unsatisfied. Even a retained reviewed result with a distinct reviewer returns
+`REVIEW_PROVENANCE_UNVERIFIED`: a current independent review event and revision,
+program-definition and planning basis, and open procedure review-note checks
+cannot yet all be proven. The v3 digest is a local read-only fingerprint, not
+an execution token or a source-equivalent receipt.
+
+Verification with disposable PostgreSQL 18.6 and real NestJS HTTP routing:
+workflow templates passed (8.47 s) and materiality persistence passed (9.68 s).
+Only the database startup replaced Testcontainers. The focused Angular suite
+passed 47 component tests (TestBed and simulated HTTP, not a live browser).
+Server and both UI builds passed with 409 Bun tests. Roll back the code
+together to restore the earlier read-only behavior; no migration is needed.
+This is additional evidence on an existing route, not a new route or proof
+of deployment or full parity.

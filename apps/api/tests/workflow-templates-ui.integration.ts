@@ -210,7 +210,7 @@ test('workflow templates move from a Partner draft through independent review to
     await db.roleGrant.update({ where: { id: oneEngagement.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
     await assert.rejects(engagementWorkflowTemplates(actor(scopedOnly), matching.id), refused('scope.denied'));
 
-    // The task-only preview refuses evidence/PBC rather than returning fabricated clearance.
+    // Typed PBC creation requires its own authorization and bindings.
     await failure(await preview(matching.id, { templateRevisionId: draft }), 400, 'workflow.plan-preview-unsupported');
     const basic = definition('Task-only audit checklist');
     const basicId = await value(await post('/drafts', { ...basic, steps: [
@@ -263,6 +263,125 @@ test('workflow templates move from a Partner draft through independent review to
     assert.notEqual(reassessed.previewDigest, previewed.previewDigest);
     assert.equal(await db.workflowTaskBinding.count({ where: { firmId, engagementId: matching.id } }), before);
     await archiveWorkflowTemplate(actor(fixtureUser), basicRevision.templateId, 'Archive the reviewed preview fixture.');
+
+    // A request selected as evidence is not a definition for creating a PBC draft.
+    const requirements = [
+      { requirementKey: 'bank', kind: 'PBC_ACCEPTED_OR_CLOSED' },
+      { requirementKey: 'statement', kind: 'PBC_ACCEPTED_OR_CLOSED' },
+      { requirementKey: 'materiality', kind: 'CURRENT_MATERIALITY_APPROVED' },
+      { requirementKey: 'testing', kind: 'CURRENT_PROCEDURE_REVIEWED' },
+    ];
+    const withEvidence = await value(await post('/drafts', { ...definition('Evidence preview'), steps: [
+      { ...basic.steps[0], evidenceRequirements: requirements },
+      { ...basic.steps[2], dependsOnStepKeys: ['plan'], evidenceRequirements: [requirements[0]] },
+    ] }));
+    const evidenceTemplate = await db.workflowTemplateRevision.findFirstOrThrow({ where: { id: withEvidence, firmId } });
+    await reviewWorkflowTemplate(actor(partner2), evidenceTemplate.templateId, withEvidence, 1, 'Review declared prerequisites.');
+    await publishWorkflowTemplate(actor(partner2), evidenceTemplate.templateId, withEvidence, 2, 'Publish exact sources template.');
+    const choose = (requirementKey: string, sourceId: string, stepKey = 'plan') => ({ stepKey, requirementKey, sourceId });
+    const evidencePlan = (...evidenceSelections: ReturnType<typeof choose>[]) =>
+      preview(matching.id, { templateRevisionId: withEvidence, evidenceSelections });
+    const initial = await value(await evidencePlan());
+    assert.deepEqual(initial.steps[0].evidenceRequirements.map((r: { requirementKey: string; sourceState: string }) =>
+      [r.requirementKey, r.sourceState]), [['bank', 'SOURCE_REQUIRED'], ['materiality', 'MISSING'],
+      ['statement', 'SOURCE_REQUIRED'], ['testing', 'SOURCE_REQUIRED']]);
+    assert.deepEqual(initial.steps[0].evidenceRequirements[0], { requirementKey: 'bank', kind: 'PBC_ACCEPTED_OR_CLOSED',
+      sourceId: null, bindingRequired: true, satisfied: false, sourceState: 'SOURCE_REQUIRED',
+      message: 'Select the exact PBC request in this engagement.', sourceRevision: null, inputGeneration: null });
+    const accepted = randomUUID(), pending = randomUUID(), closed = randomUUID(), elsewhere = randomUUID(), foreign = randomUUID();
+    const oversized = randomUUID();
+    const pbc = { firmId, clientId, engagementId: matching.id, area: 'Cash', objective: 'Private banking request',
+      periodStart: date('2027-01-01'), periodEnd: date('2027-12-31'), dueDate: '2028-01-01',
+      clientOwnerUserId: randomUUID(), firmOwnerUserId: preparer, reviewerUserId: partner2, revision: 3n, updatedAt: new Date() };
+    await db.retainedPbcRequest.createMany({ data: [
+      { ...pbc, id: accepted, state: 'ACCEPTED', acceptedByUserId: partner2, acceptedAt: new Date(), latestAcceptanceReceiptId: randomUUID() },
+      { ...pbc, id: pending, state: 'SENT' }, { ...pbc, id: closed, state: 'CLOSED' },
+      { ...pbc, id: elsewhere, engagementId: different.id, state: 'CLOSED' },
+      { ...pbc, id: foreign, firmId: otherFirm, clientId: otherClient.id, engagementId: otherEngagement.id, state: 'CLOSED' },
+      { ...pbc, id: oversized, state: 'CLOSED', revision: 9007199254740993n },
+    ] });
+    for (const id of [elsewhere, foreign, randomUUID()]) {
+      await failure(await evidencePlan(choose('bank', id)), 403, 'scope.denied', 'Access denied.');
+    }
+    await failure(await evidencePlan(choose('bank', oversized)), 400, 'gate.blocked');
+    await failure(await evidencePlan(choose('bank', accepted), choose('bank ', pending)), 400, 'workflow.plan-invalid');
+    await failure(await evidencePlan(choose('bank', accepted), choose('statement', accepted.toUpperCase())), 400, 'workflow.plan-invalid');
+    await failure(await evidencePlan(choose('bank', accepted, 'PLAN')), 400, 'workflow.plan-invalid');
+    await failure(await evidencePlan(choose('testing', accepted, 'sign')), 400, 'workflow.plan-invalid');
+    await failure(await evidencePlan(choose('unknown', accepted)), 400, 'workflow.plan-invalid');
+    await failure(await evidencePlan(choose('bank', '00000000-0000-0000-0000-000000000000')), 400, 'workflow.plan-invalid');
+    await failure(await evidencePlan(choose('bank', 'bad')), 400, 'workflow.plan-invalid');
+    await failure(await evidencePlan(choose('testing', accepted)), 403, 'scope.denied');
+    const selections = [choose(' bank ', accepted.toUpperCase(), ' plan '), choose('statement', pending), choose('bank', accepted, 'sign')];
+    const chosen = await value(await evidencePlan(...selections));
+    assert.notEqual(initial.previewDigest, chosen.previewDigest);
+    assert.equal((await value(await evidencePlan(...[...selections].reverse()))).previewDigest, chosen.previewDigest);
+    assert.equal(chosen.canExecute || chosen.canCreatePbcDrafts, false);
+    assert.equal(chosen.previewOnly, true);
+    assert.equal(JSON.stringify(chosen).includes(pbc.objective), false);
+    assert.equal(JSON.stringify(chosen).includes(pbc.clientOwnerUserId), false);
+    assert.deepEqual(chosen.steps[0].evidenceRequirements[0], { requirementKey: 'bank', kind: 'PBC_ACCEPTED_OR_CLOSED',
+      sourceId: accepted, bindingRequired: true, satisfied: true, sourceState: 'ACCEPTED',
+      message: 'The exact PBC request is accepted or closed.', sourceRevision: 3, inputGeneration: 1 });
+    assert.equal(chosen.steps[0].evidenceRequirements[2].satisfied, false);
+    assert.equal(chosen.steps[0].evidenceRequirements[2].sourceState, 'SENT');
+    assert.equal(chosen.steps[1].evidenceRequirements[0].satisfied, true, 'Distinct steps can select the same PBC.');
+    const closedView = await value(await evidencePlan(choose('statement', closed)));
+    assert.equal(closedView.steps[0].evidenceRequirements[2].satisfied, true);
+    assert.equal(closedView.steps[0].evidenceRequirements[2].sourceState, 'CLOSED');
+
+    // The retained label and a distinct reviewer are not proof of a current independent decision.
+    const procedureId = randomUUID(), outsideProcedure = randomUUID(), workpaperId = randomUUID();
+    const procedure = { firmId, clientId, engagementId: matching.id, procedureCode: 'BANK-01', status: 'REVIEWED', currentResultRevision: 1 };
+    await db.retainedAuditProcedure.createMany({ data: [
+      { ...procedure, id: procedureId }, { ...procedure, id: outsideProcedure, engagementId: different.id },
+    ] });
+    await failure(await evidencePlan(choose('testing', outsideProcedure)), 403, 'scope.denied');
+    await failure(await evidencePlan(choose('bank', procedureId)), 403, 'scope.denied');
+    const inspect = () => evidencePlan(choose('testing', procedureId)).then(value);
+    const unproven = await inspect();
+    assert.equal(unproven.steps[0].evidenceRequirements[3].sourceState, 'MISSING_RESULT');
+    assert.equal(unproven.steps[0].evidenceRequirements[3].satisfied, false);
+    await db.retainedWorkpaper.create({ data: { id: workpaperId, procedureId } });
+    const result = { id: randomUUID(), procedureId, workpaperId, revision: 1, status: 'REVIEWED', inputGeneration: 1n,
+      preparedByUserId: preparer, reviewedByUserId: partner2, reviewedAt: new Date() };
+    await db.retainedProcedureResult.create({ data: result });
+    const observed = await inspect();
+    assert.notEqual(observed.previewDigest, unproven.previewDigest);
+    assert.equal(observed.steps[0].evidenceRequirements[3].sourceState, 'REVIEW_PROVENANCE_UNVERIFIED');
+    assert.equal(observed.steps[0].evidenceRequirements[3].satisfied, false);
+    assert.equal(JSON.stringify(observed).includes(result.id), false);
+    assert.equal(JSON.stringify(observed).includes(partner2), false);
+    await db.retainedProcedureResult.create({ data: { ...result, id: randomUUID(), revision: 2 } });
+    const newer = await inspect();
+    assert.equal(newer.steps[0].evidenceRequirements[3].sourceState, 'STALE_RESULT');
+    assert.equal(newer.steps[0].evidenceRequirements[3].satisfied, false);
+    assert.notEqual(newer.previewDigest, observed.previewDigest);
+    await db.retainedProcedureResult.create({ data: { ...result, id: randomUUID(), revision: 3, inputGeneration: 2n } });
+    const outdated = await inspect();
+    assert.equal(outdated.steps[0].evidenceRequirements[3].sourceState, 'STALE_GENERATION');
+    assert.equal(outdated.steps[0].evidenceRequirements[3].satisfied, false);
+    assert.equal(outdated.steps[0].evidenceRequirements[3].inputGeneration, 1, 'Report current generation, not the stale result value.');
+    assert.equal(await db.workflowTaskBinding.count({ where: { firmId, engagementId: matching.id } }), before);
+    const self = randomUUID(), selfPaper = randomUUID();
+    await db.retainedAuditProcedure.create({ data: { ...procedure, id: self, procedureCode: 'BANK-02' } });
+    await db.retainedWorkpaper.create({ data: { id: selfPaper, procedureId: self } });
+    await db.retainedProcedureResult.create({ data: { ...result, id: randomUUID(), workpaperId: selfPaper,
+      procedureId: self, reviewedByUserId: preparer } });
+    const selfReview = await value(await evidencePlan(choose('testing', self)));
+    assert.equal(selfReview.steps[0].evidenceRequirements[3].sourceState, 'SELF_REVIEW');
+    assert.equal(selfReview.steps[0].evidenceRequirements[3].satisfied, false);
+    // A native submission with the retained result's revision is not another independent review.
+    await db.retainedWorkpaperContent.create({ data: { workpaperId: selfPaper, policyGeneration: 1n, record: {} } });
+    await db.workpaperCommand.create({ data: { workpaperId: selfPaper, sequence: 1n, firmId, actorId: preparer,
+      actorEpoch: '1', requestId: randomUUID(), requestHash: 'a'.repeat(64), action: 'SUBMIT',
+      draft: {}, submission: { revision: '1' }, receipt: {} } });
+    const submitted = await value(await evidencePlan(choose('testing', self)));
+    assert.equal(submitted.steps[0].evidenceRequirements[3].sourceState, 'WORKPAPER_SUBMITTED');
+    assert.equal(submitted.steps[0].evidenceRequirements[3].satisfied, false);
+    assert.notEqual(submitted.previewDigest, selfReview.previewDigest);
+    assert.equal(await db.retainedPbcRequest.count({ where: { firmId, engagementId: matching.id } }), 4);
+    await archiveWorkflowTemplate(actor(fixtureUser), evidenceTemplate.templateId, 'Archive the evidence preview fixture.');
 
     // The published content is locked in the database.
     await assert.rejects(db.workflowTemplateStep.updateMany({ where: { templateRevisionId: draft }, data: { title: 'Rewritten' } }), /only change while/);
