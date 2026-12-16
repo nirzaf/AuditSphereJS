@@ -139,10 +139,11 @@ test('engagement creation previews, creates one blocked draft and recovers its r
       assert.equal(await taskCommand(`/${taskId}/resume`, { reason: 'Clarification received', expectedRevision: 2 }), true);
       assert.equal(await taskCommand(`/${taskId}/complete`, { expectedRevision: 3 }), true);
 
-      const browseProgress = async (clientId?: string) => {
+      const browseProgress = async (clientId?: string, grouped = false) => {
         await new Promise<void>((done, reject) => {
           const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
-            env: { ...process.env, PROGRESS_FIXTURE_ORIGIN: origin, PROGRESS_FIXTURE_ID: progressId, PROGRESS_CLIENT_ID: clientId ?? '' }, stdio: 'inherit',
+            env: { ...process.env, PROGRESS_FIXTURE_ORIGIN: origin, PROGRESS_FIXTURE_ID: progressId, PROGRESS_CLIENT_ID: clientId ?? '',
+              PROGRESS_GROUPED: grouped ? '1' : '' }, stdio: 'inherit',
           });
           child.once('error', reject);
           child.once('exit', code => code === 0 ? done() : reject(new Error('Progress browser verification failed')));
@@ -219,6 +220,61 @@ test('engagement creation previews, creates one blocked draft and recovers its r
       const exactClient = await listView(clientProgress);
       assert.deepEqual([exactClient.total, exactClient.items.map((item: { engagementId: string }) => item.engagementId)],
         [1, [progressId]]);
+      {
+        const groupedUrl = `${origin}/api/ui/portfolio/client-progress`;
+        const groupedDetail = (id: string) => `${groupedUrl}/${id}/engagements`;
+        const extraAuditIds: string[] = [];
+        const extraWorkIds: string[] = [];
+        for (const year of [2026, 2027, 2028]) {
+          const id = await existing(progressClient, 'FinancialStatementAudit', `${year}-01-01`, `${year}-12-31`);
+          extraAuditIds.unshift(id);
+          extraWorkIds.push((await grantWorkFor(progressClient, id)).id);
+        }
+        const grouped = await listView(groupedUrl);
+        assert.deepEqual([grouped.filter, grouped.page, grouped.pageSize, grouped.totalClients, grouped.totalVisibleEngagements,
+          grouped.zeroVisibleEngagementClients, grouped.serviceOptions], [
+          { search: '', clientState: 'current', service: null, periodFrom: null, periodTo: null },
+          0, 10, 2, 5, 0, ['FinancialStatementAudit'],
+        ]);
+        assert.deepEqual(grouped.items.map((item: { clientId: string }) => item.clientId), [beta, progressClient]);
+        const clientRow = grouped.items[1];
+        assert.deepEqual([clientRow.clientId, clientRow.clientName, clientRow.isArchived, clientRow.visibleEngagementCount,
+          clientRow.canOpenClient, clientRow.hasMoreEngagements], [progressClient, 'Progress client', false, 4, true, true]);
+        assert.deepEqual(clientRow.engagementPreview.map((item: { engagementId: string }) => item.engagementId), extraAuditIds);
+        for (const preview of clientRow.engagementPreview) {
+          assert.equal(preview.clientId, progressClient);
+          assert.deepEqual(preview.steps, []);
+          assert.deepEqual(preview.gates, restrictedGates);
+        }
+
+        const detail = await listView(groupedDetail(progressClient));
+        assert.deepEqual([detail.clientId, detail.page, detail.pageSize, detail.totalVisibleEngagements], [progressClient, 0, 10, 4]);
+        assert.deepEqual(detail.items.map((item: { engagementId: string }) => item.engagementId), [...extraAuditIds, progressId]);
+        assert.deepEqual(detail.items[3], { ...complete, steps: [], evaluatedAtUtc: detail.items[3].evaluatedAtUtc });
+        const pageTwo = await listView(groupedDetail(progressClient) + '?page=1');
+        assert.deepEqual([pageTwo.page, pageTwo.pageSize, pageTwo.totalVisibleEngagements, pageTwo.items], [1, 10, 4, []]);
+
+        const query = '?search=%20pRoGrEsS%20&service=FinancialStatementAudit&periodFrom=2026-12-31&periodTo=2027-01-01&pageSize=10';
+        const expectedFilter = { search: 'pRoGrEsS', clientState: 'current', service: 'FinancialStatementAudit',
+          periodFrom: '2026-12-31', periodTo: '2027-01-01' };
+        const filtered = await listView(groupedUrl + query);
+        assert.deepEqual([filtered.filter, filtered.totalClients, filtered.totalVisibleEngagements, filtered.zeroVisibleEngagementClients,
+          filtered.items[0]?.visibleEngagementCount, filtered.items[0]?.hasMoreEngagements],
+          [expectedFilter, 1, 2, null, 2, false]);
+        assert.deepEqual(filtered.items[0].engagementPreview.map((item: { engagementId: string }) => item.engagementId), extraAuditIds.slice(1));
+        const detailFilteredOut = await listView(groupedDetail(beta) + query);
+        assert.deepEqual([detailFilteredOut.clientId, detailFilteredOut.filter, detailFilteredOut.totalVisibleEngagements, detailFilteredOut.items],
+          [beta, expectedFilter, 0, []]);
+        const archivedOnly = await listView(groupedUrl + '?clientState=archived');
+        assert.deepEqual([archivedOnly.totalClients, archivedOnly.totalVisibleEngagements, archivedOnly.items], [0, 0, []]);
+
+        await listRefused(groupedDetail(foreign), 403, 'scope.denied');
+        await listRefused(groupedDetail(randomUUID()), 403, 'scope.denied');
+        for (const invalid of ['?search=' + 'a'.repeat(101), '?pageSize=50', '?periodFrom=2025-02-29', '?service=TaxAdvisory', '?page=10001'])
+          await listRefused(groupedUrl + invalid, 400, 'request.invalid');
+        if (process.env['RUN_PROGRESS_BROWSER'] === '1') await browseProgress(progressClient, true);
+        await db.roleGrant.updateMany({ where: { id: { in: extraWorkIds } }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+      }
       const bothClients = await listView(portfolioProgress);
       assert.deepEqual([bothClients.total, bothClients.items.map((item: { engagementId: string }) => item.engagementId)],
         [2, [otherAudit, progressId]], 'latest period ends sort first across the authorized portfolio');

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import { resolve, sep } from 'node:path';
 
 // The fixture serves real staff sessions, engagement records and progress. Only the
@@ -10,6 +10,7 @@ test('engagement progress keeps the release blocked after the required work is d
   const source = process.env['AUDITSPHERE_REFERENCE_BUILD'];
   if (!origin || !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) || !id) throw new Error('Local progress fixture required');
   const clientId = process.env['PROGRESS_CLIENT_ID'];
+  const grouped = process.env['PROGRESS_GROUPED'] === '1';
   const roots = source ? [resolve(source), resolve('dist/ui/browser')] : [resolve('dist/ui/browser')];
   const context = await browser.newContext({ reducedMotion: 'reduce' });
   const signIn = await context.request.get(origin + '/auth/sign-in', { maxRedirects: 0 });
@@ -26,6 +27,54 @@ test('engagement progress keeps the release blocked after the required work is d
       if (!file.startsWith(root + sep)) return route.abort();
       return route.fulfill({ path: file });
     });
+    const comparePanel = async (tracker: Locator, panel: string) => {
+      await page.evaluate(() => document.fonts.ready.then(() => true));
+      for (const width of [390, 1440]) {
+        await page.setViewportSize({ width, height: 2200 });
+        await page.mouse.move(0, 0);
+        await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+        await tracker.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+        const name = panel + '-' + width;
+        const path = info.outputPath(name + (source && root === roots[0] ? '-source' : '-target') + '.png');
+        const image = await tracker.screenshot({ path, animations: 'disabled', caret: 'hide' });
+        if (source && root === roots[0]) originals.set(name, image);
+        else if (source) expect.soft(image.equals(originals.get(name)!), 'progress ' + name).toBe(true);
+      }
+    };
+    if (clientId && grouped) {
+      const url = origin + '/api/ui/portfolio/client-progress';
+      const list = page.waitForResponse(r => r.url().startsWith(url + '?'));
+      await page.goto(origin + '/ui/app?view=progress');
+      const result = await list;
+      expect(result.status()).toBe(200);
+      expect(result.headers()['cache-control']).toBe('no-store');
+      const tracker = page.locator('audit-client-progress-tracker');
+      const rows = tracker.locator('.client-progress-rows > tbody > tr');
+      await expect(rows).toHaveCount(2);
+      const row = rows.filter({ hasText: 'Progress client' });
+      await expect(row.getByRole('link', { name: 'Open client' })).toHaveAttribute('href', '/ui/app/clients/' + clientId);
+      const pending = page.waitForResponse(r => r.url().startsWith(url + '/' + clientId + '/engagements?'));
+      await row.getByRole('button', { name: 'View matching engagements' }).click();
+      const detail = await pending;
+      expect(detail.status()).toBe(200);
+      expect(detail.headers()['cache-control']).toBe('no-store');
+      const section = tracker.getByRole('region', { name: 'Engagements for Progress client' });
+      await expect(section).toContainText('4 matching visible engagements.');
+      const table = section.getByRole('table', { name: 'Matching engagement details' });
+      await expect(table.locator('tbody tr')).toHaveCount(4);
+      await expect(table).toContainText('99%');
+      await comparePanel(table, 'grouped');
+      await tracker.locator('input[name=search]').fill('Progress');
+      await tracker.locator('input[name=periodFrom]').fill('2026-12-31');
+      await tracker.locator('input[name=periodTo]').fill('2027-01-01');
+      const filtered = page.waitForResponse(r => r.url().startsWith(url + '?') && r.url().includes('periodFrom=2026-12-31'));
+      await tracker.getByRole('button', { name: 'Apply' }).click();
+      expect((await filtered).status()).toBe(200);
+      await expect(rows).toHaveCount(1);
+      await expect(tracker.locator('.progress-metrics dd')).toHaveText(['1', '2']);
+      await expect(row).toContainText('2 matching visible engagements');
+      continue;
+    }
     if (clientId) {
       for (const [path, endpoint, heading, count] of [
         ['/ui/app/clients/' + clientId, '/api/ui/clients/' + clientId + '/progress', 'Progress by engagement', 1],
@@ -45,18 +94,7 @@ test('engagement progress keeps the release blocked after the required work is d
         await expect(row).toContainText('Some engagement readiness details are restricted to firm-wide management.');
         await expect(row.getByRole('rowheader').getByRole('link')).toHaveAttribute('href', '/ui/app/engagements/' + id);
         await expect(tracker.getByRole('button', { name: 'Next progress page' })).toBeDisabled();
-        await page.evaluate(() => document.fonts.ready.then(() => true));
-        for (const width of [390, 1440]) {
-          await page.setViewportSize({ width, height: 2200 });
-          await page.mouse.move(0, 0);
-          await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
-          await tracker.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
-          const name = (count === 1 ? 'client' : 'portfolio') + '-' + width;
-          const path = info.outputPath(name + (source && root === roots[0] ? '-source' : '-target') + '.png');
-          const image = await tracker.screenshot({ path, animations: 'disabled', caret: 'hide' });
-          if (source && root === roots[0]) originals.set(name, image);
-          else if (source) expect.soft(image.equals(originals.get(name)!), 'progress ' + name).toBe(true);
-        }
+        await comparePanel(tracker, count === 1 ? 'client' : 'portfolio');
       }
       continue;
     }
@@ -77,7 +115,7 @@ test('engagement progress keeps the release blocked after the required work is d
     views.push({ page, tracker });
   }
   if (clientId) {
-    expect(originals.size).toBe(source ? 4 : 0);
+    expect(originals.size).toBe(source ? grouped ? 2 : 4 : 0);
     await context.close();
     return;
   }

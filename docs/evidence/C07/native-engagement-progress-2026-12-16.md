@@ -85,3 +85,29 @@ same NestJS fixture produced identical summary captures (SHA-256):
 | Portfolio | `290163b0e43e7ec59980ecacddbbfda8c1596fe821eff56eefccfdb7770d27e2` | `8af019622c9e407d14304ded4d1c3c66dbb18ac2281f16f0a7edc097371c6aeb` |
 
 These comparisons do not exercise a .NET database or establish coverage of all states.
+
+## Grouped tracker and drill-down (partial)
+
+[Client progress query](https://github.com/nirzaf/AuditSphere/blob/bf9f44137377c850af4f750dc42fd75f71a67755/src/AuditSphereOps.Application/Practice/PortfolioQuery.ClientProgress.cs)
+is the comparison basis. Both grouped routes filter only the scoped cohort
+described above. Each page contains at most ten clients or ten engagements.
+Client rows preview at most three engagements, ordered by descending period
+end and then ID. Service options reflect the authorized set before filtering.
+The API checks the session, scope and every contributing identity again before
+returning the response. Unsupported matched services or lifecycle states
+return a conflict, never partial totals. Task-level evidence is evaluated only
+for the rendered summaries. Source grant-only clients with no qualifying
+engagements remain outside the target scope; name sorting is ordinal, not
+verified against every database collation. This is not full portfolio parity.
+
+The PostgreSQL creation fixture exercises both actual GETs, the fourth
+engagement beyond a three-row preview, empty pages, inclusive date overlap,
+mixed-case search, archive filtering, tenant refusal and invalid filters.
+The Angular portfolio workspace file passed 22 tests. The optional Playwright
+run above opened the real grouped tracker, expanded four engagements
+and filtered the totals down to one client and two overlapping engagements.
+The drill-down table matched the same source build at 390 px
+(`fa8ea37f238266e4d4662f8690cbc274fa6e032a15e3ce2b1e2bb1a95a96fc6b`)
+and 1,440 px
+(`63011e23c57283e962007be869890a268459817ddaeb34fedfe0179f0449d61c`).
+The comparison excludes the changing evaluation timestamp outside the table.

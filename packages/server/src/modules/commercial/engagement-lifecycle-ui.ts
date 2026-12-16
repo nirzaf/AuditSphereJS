@@ -22,7 +22,7 @@ const unsupported = () => new UiError(409, 'lifecycle.evidence-unsupported', 'Th
 const commercialStates = new Set(['LEAD_INGESTION', 'PROPOSAL_GENERATION', 'DUAL_KEY_PENDING', 'ADVANCE_BILLING']);
 const restricted = 'Some engagement readiness details are restricted to firm-wide management.';
 
-async function canViewDetails(tx: Tx | typeof db, actor: Actor, at: Date) {
+export async function canViewDetails(tx: Tx | typeof db, actor: Actor, at: Date) {
   const identity = await tx.user.findUnique({ where: { id: actor.userId }, select: { active: true, role: true } });
   if (!identity?.active || !['APPROVER', 'REVIEWER'].includes(identity.role)) return false;
   return (await activeGrants(tx, actor.userId, 'ENGAGEMENT_READ', at))
@@ -196,8 +196,8 @@ export async function engagementLifecycle(actor: Actor, engagementId: string) {
   return value.report;
 }
 
-const progressRead = { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 30_000 };
-async function progressSnapshot(tx: Tx, actor: Actor, engagementId: string) {
+export const progressRead = { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 30_000 };
+export async function progressSnapshot(tx: Tx, actor: Actor, engagementId: string) {
   const view = await snapshot(tx, actor, engagementId, true);
   const { report, scope } = view;
   if (!report || report.serviceRoute !== 'FinancialStatementAudit' || report.summary.stageIndex > 5) return { scope, result: null };
@@ -215,7 +215,7 @@ async function progressSnapshot(tx: Tx, actor: Actor, engagementId: string) {
 }
 
 type ProgressSnapshot = Awaited<ReturnType<typeof progressSnapshot>>;
-function renderProgress(value: ProgressSnapshot, detailed: boolean, includeSteps: boolean) {
+export function renderProgress(value: ProgressSnapshot, detailed: boolean, includeSteps: boolean) {
   if (!value.result) throw progressUnsupported();
   const { report, workload, clientName, periodStart, periodEnd } = value.result;
   const { summary, engagementId, clientId, serviceRoute, evaluatedAtUtc } = report;

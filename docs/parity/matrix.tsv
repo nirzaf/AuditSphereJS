@@ -729,8 +729,8 @@ HTTP	api/ui/portal	GET	/api/ui/portal/requests/{id}/reply-receipts/{requestId}		
 HTTP	api/ui/portal	POST	/api/ui/portal/requests/{id}/uploads		No literal handler found	Unverified
 HTTP	api/ui/portal	POST	/api/ui/portal/requests/{id}/uploads/{uploadId}/resume		No literal handler found	Unverified
 HTTP	api/ui/portfolio	GET	/api/ui/portfolio		No literal handler found	Unverified
-HTTP	api/ui/portfolio	GET	/api/ui/portfolio/client-progress		No literal handler found	Unverified
-HTTP	api/ui/portfolio	GET	/api/ui/portfolio/client-progress/{id}/engagements		No literal handler found	Unverified
+HTTP	api/ui/portfolio	GET	/api/ui/portfolio/client-progress	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/engagement-creation-ui.integration.ts	Partial: scoped early audit client groups - docs/evidence/C07/native-engagement-progress-2026-12-16.md
+HTTP	api/ui/portfolio	GET	/api/ui/portfolio/client-progress/{id}/engagements	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/engagement-creation-ui.integration.ts	Partial: scoped early audit client groups - docs/evidence/C07/native-engagement-progress-2026-12-16.md
 HTTP	api/ui/portfolio	GET	/api/ui/portfolio/context-choices	modules/practice/portfolio-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/portfolio	GET	/api/ui/portfolio/deadlines	modules/practice/statutory-milestones-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/portfolio	POST	/api/ui/portfolio/export	modules/practice/portfolio-ui-controller.ts	Review behavior	Unverified

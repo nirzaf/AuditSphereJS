@@ -87,6 +87,7 @@ function suite(path: string, method?: string) {
   if (path.startsWith('/api/ui/engagements/{id}/tb-intake') || path === '/api/ui/accounting/clients/{id}/periods') return 'period-intake';
   if (path.startsWith('/api/ui/clients/{id}/offboarding-')) return 'client-archive';
   if (path === '/api/ui/engagements/{id}/lifecycle') return 'fee-payments';
+  if (['/api/ui/portfolio/client-progress', '/api/ui/portfolio/client-progress/{id}/engagements'].includes(path)) return 'engagement-creation';
   if (['/api/ui/engagements/{id}/progress', '/api/ui/clients/{id}/progress', '/api/ui/portfolio/progress'].includes(path)) return 'engagement-creation';
   if (path === '/api/ui/engagements/{id}/onboarding-readiness' || path.startsWith('/api/ui/engagements/{id}/activat') ||
       ['/api/ui/fee-agreements/{id}/advance-payment', '/api/ui/fee-agreements/{id}/engagement'].includes(path)) return 'fee-payments';
@@ -134,6 +135,8 @@ function evidence(path: string, method: string) {
   if (suite(path) === 'client-archive') return 'Partial - docs/evidence/C04/handoff.md';
   if (method === 'POST' && ['/api/ui/clients/{id}/engagement-creation', '/api/ui/engagements/{id}/activation-review'].includes(path))
     return 'Partial - docs/evidence/C07/handoff.md and docs/evidence/T064/handoff.md';
+  if (method === 'GET' && ['/api/ui/portfolio/client-progress', '/api/ui/portfolio/client-progress/{id}/engagements'].includes(path))
+    return 'Partial: scoped early audit client groups - docs/evidence/C07/native-engagement-progress-2026-12-16.md';
   if (method === 'GET' && ['/api/ui/clients/{id}/progress', '/api/ui/portfolio/progress'].includes(path))
     return 'Partial: scoped early audit summaries - docs/evidence/C07/native-engagement-progress-2026-12-16.md';
   if (method === 'GET' && path === '/api/ui/engagements/{id}/progress') return 'Partial: native audit tasks and early lifecycle gates - docs/evidence/C07/native-engagement-progress-2026-12-16.md';

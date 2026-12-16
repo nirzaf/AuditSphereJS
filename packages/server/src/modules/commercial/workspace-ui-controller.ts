@@ -1,3 +1,4 @@
+import { groupedProgress, type GroupedProgressQuery } from './grouped-progress-ui.js';
 import { engagementLifecycle, engagementProgress, engagementProgressPage } from './engagement-lifecycle-ui.js';
 import { onboardingReadiness } from './onboarding-readiness.js';
 import { activateDirect, activationState, executeActivation, lookupActivation, previewActivation } from '../governance/public.js';
@@ -149,6 +150,24 @@ export class WorkspaceUiController {
     @Res({ passthrough: true }) reply: UiReply) {
     reply.header('cache-control', 'no-store');
     const report = await engagementProgressPage(request.staffActor!, page, guid(id));
+    await staffStillSignedIn(request, request.staffActor!);
+    return report;
+  }
+
+  @Get('portfolio/client-progress')
+  async groupedProgressSummary(@Req() request: UiRequest, @Query() query: GroupedProgressQuery,
+    @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const report = await groupedProgress(request.staffActor!, query);
+    await staffStillSignedIn(request, request.staffActor!);
+    return report;
+  }
+
+  @Get('portfolio/client-progress/:id/engagements')
+  async groupedProgressDetail(@Req() request: UiRequest, @Param('id') id: string, @Query() query: GroupedProgressQuery,
+    @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const report = await groupedProgress(request.staffActor!, query, guid(id));
     await staffStillSignedIn(request, request.staffActor!);
     return report;
   }
