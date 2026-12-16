@@ -1,4 +1,4 @@
-import { engagementLifecycle, engagementProgress } from './engagement-lifecycle-ui.js';
+import { engagementLifecycle, engagementProgress, engagementProgressPage } from './engagement-lifecycle-ui.js';
 import { onboardingReadiness } from './onboarding-readiness.js';
 import { activateDirect, activationState, executeActivation, lookupActivation, previewActivation } from '../governance/public.js';
 import { recordEvidence, downloadEvidence, MAX_QUESTION_BYTES } from './question-evidence.js';
@@ -142,6 +142,23 @@ export class WorkspaceUiController {
     const view = await engagementWorkspace(request.staffActor!, guid(id), query);
     await staffStillSignedIn(request, request.staffActor!);
     return view;
+  }
+
+  @Get('clients/:id/progress')
+  async clientProgress(@Req() request: UiRequest, @Param('id') id: string, @Query('page') page: unknown,
+    @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const report = await engagementProgressPage(request.staffActor!, page, guid(id));
+    await staffStillSignedIn(request, request.staffActor!);
+    return report;
+  }
+
+  @Get('portfolio/progress')
+  async portfolioProgress(@Req() request: UiRequest, @Query('page') page: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const report = await engagementProgressPage(request.staffActor!, page);
+    await staffStillSignedIn(request, request.staffActor!);
+    return report;
   }
 
   @Get('engagements/:id/progress')

@@ -9,6 +9,7 @@ import { commercialOnboardingCleared, paidAdvance } from './activation-evidence.
 import { isCurrentUnconditionalAcceptance } from './client-acceptance-ui.js';
 import { hasCurrentLetterAcceptance } from './engagement-letter-terms-ui.js';
 import { latestEngagementRiskDecision } from './engagement-risk-evidence.js';
+import { progressPageIndex, progressUnsupported, visibleProgressRows } from './progress-page-scope.js';
 import { resolveProposal } from './onboarding-readiness.js';
 import { isCurrentAcceptedResponse } from './proposal-response-evidence.js';
 import { latestQuotation } from './quotation-evidence.js';
@@ -195,36 +196,29 @@ export async function engagementLifecycle(actor: Actor, engagementId: string) {
   return value.report;
 }
 
-const progressUnsupported = () => new UiError(409, 'progress.evidence-unsupported',
-  'Progress requires supported task and lifecycle evidence. No percentage is available.');
+const progressRead = { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 30_000 };
+async function progressSnapshot(tx: Tx, actor: Actor, engagementId: string) {
+  const view = await snapshot(tx, actor, engagementId, true);
+  const { report, scope } = view;
+  if (!report || report.serviceRoute !== 'FinancialStatementAudit' || report.summary.stageIndex > 5) return { scope, result: null };
+  const { summary } = report;
+  const openHold = !!await tx.engagementHold.findFirst({ where: { ...scope, releasedAt: null }, select: { id: true } });
+  const blockers = summary.blockedReasons;
+  const gates = blockers.length ? [...blockers] : [summary.stageLabel + ' must finish before the report is released.'];
+  if (openHold && !blockers.some(reason => reason.startsWith('Open hold: '))) gates.push('An engagement hold remains open.');
+  const safeGates = blockers.length ? [restricted] : [...gates];
+  if (openHold && blockers.length) safeGates.push('An engagement hold remains open.');
+  const workload = await nativeEngagementProgress(tx, scope, gates.length > 0);
+  if (!workload) return { scope, result: null };
+  return { scope, result: { report, details: view.details, workload, gates, safeGates,
+    clientName: view.clientName, periodStart: view.periodStart, periodEnd: view.periodEnd } };
+}
 
-/** The native audit tracker reads one consistent workload, then revalidates both scopes and detail visibility. */
-export async function engagementProgress(actor: Actor, engagementId: string) {
-  const options = { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 30_000 };
-  const value = await db.$transaction(async tx => {
-    const view = await snapshot(tx, actor, engagementId, true);
-    const { report, scope } = view;
-    if (!report || report.serviceRoute !== 'FinancialStatementAudit' || report.summary.stageIndex > 5) return { scope, result: null };
-    const { summary } = report;
-    const openHold = !!await tx.engagementHold.findFirst({ where: { ...scope, releasedAt: null }, select: { id: true } });
-    const blockers = summary.blockedReasons;
-    const gates = blockers.length ? [...blockers] : [summary.stageLabel + ' must finish before the report is released.'];
-    if (openHold && !blockers.some(reason => reason.startsWith('Open hold: '))) gates.push('An engagement hold remains open.');
-    const safeGates = blockers.length ? [restricted] : [...gates];
-    if (openHold && blockers.length) safeGates.push('An engagement hold remains open.');
-    const workload = await nativeEngagementProgress(tx, scope, gates.length > 0);
-    if (!workload) return { scope, result: null };
-    return { scope, result: { report, details: view.details, workload, gates, safeGates,
-      clientName: view.clientName, periodStart: view.periodStart, periodEnd: view.periodEnd } };
-  }, options);
-  const detailed = await db.$transaction(async tx => {
-    const at = new Date();
-    if (!await canRead(tx, actor, value.scope, at) || !await canWorkOnEngagement(tx, actor, value.scope)) throw denied();
-    return value.result?.details && await canViewDetails(tx, actor, at);
-  }, options);
+type ProgressSnapshot = Awaited<ReturnType<typeof progressSnapshot>>;
+function renderProgress(value: ProgressSnapshot, detailed: boolean, includeSteps: boolean) {
   if (!value.result) throw progressUnsupported();
   const { report, workload, clientName, periodStart, periodEnd } = value.result;
-  const { summary, clientId, serviceRoute, evaluatedAtUtc } = report;
+  const { summary, engagementId, clientId, serviceRoute, evaluatedAtUtc } = report;
   const { canonicalStage, stageLabel, stageIndex, responsibleRole } = summary;
   const { task, ...figures } = workload;
   const gates = detailed ? value.result.gates : value.result.safeGates;
@@ -232,8 +226,42 @@ export async function engagementProgress(actor: Actor, engagementId: string) {
   return {
     engagementId, clientId, clientName, serviceRoute, periodStart, periodEnd, lifecycleRoute: true,
     phase: stageIndex <= 4 ? 'Client onboarding' : 'Audit planning',
-    stageLabel, stageIndex, canonicalStage, evaluationComplete: true, ...figures,
+    stageLabel, stageIndex, canonicalStage, evaluationComplete: true, ...figures, steps: includeSteps ? figures.steps : [],
     gates, disclosure: null, responsibleRole, nextAction: task ? task.action : gates[0],
     nextActionLink: task ? task.link : detailed ? summary.deepLink : '/app/engagements/' + engagementId, evaluatedAtUtc,
   };
+}
+
+/** The native audit tracker reads one consistent workload, then revalidates both scopes and detail visibility. */
+export async function engagementProgress(actor: Actor, engagementId: string) {
+  const value = await db.$transaction(tx => progressSnapshot(tx, actor, engagementId), progressRead);
+  const detailed = await db.$transaction(async tx => {
+    const at = new Date();
+    if (!await canRead(tx, actor, value.scope, at) || !await canWorkOnEngagement(tx, actor, value.scope)) throw denied();
+    return !!value.result?.details && await canViewDetails(tx, actor, at);
+  }, progressRead);
+  return renderProgress(value, detailed, true);
+}
+
+/** Summary pages share the single-engagement projection and never emit the task list or silently trim the total. */
+export async function engagementProgressPage(actor: Actor, rawPage: unknown, clientId?: string) {
+  const page = progressPageIndex(rawPage), pageSize = clientId ? 50 : 10;
+  const { rows, snapshots } = await db.$transaction(async tx => {
+    const rows = await visibleProgressRows(tx, actor, clientId);
+    const snapshots: ProgressSnapshot[] = [];
+    for (const row of rows.slice(page * pageSize, (page + 1) * pageSize))
+      snapshots.push(await progressSnapshot(tx, actor, row.id));
+    return { rows, snapshots };
+  }, progressRead);
+  const details = await db.$transaction(async tx => {
+    // Recheck the whole visible set, not just returned rows. A revoked off-page grant
+    // can change the total, positions, and whether this page may disclose anything.
+    const fresh = await visibleProgressRows(tx, actor, clientId);
+    if (fresh.length !== rows.length || fresh.some((row, i) => row.id !== rows[i]?.id ||
+        row.clientId !== rows[i]?.clientId || row.periodEnd?.getTime() !== rows[i]?.periodEnd?.getTime()))
+      throw new UiError(409, 'scope.changed', 'Progress scope changed. Refresh to try again.');
+    return canViewDetails(tx, actor, new Date());
+  }, progressRead);
+  const items = snapshots.map(value => renderProgress(value, !!value.result?.details && details, false));
+  return { items, total: rows.length, page, pageSize };
 }

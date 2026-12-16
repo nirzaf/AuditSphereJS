@@ -28,7 +28,7 @@ than 500 tasks or 4,000 edges, unsupported routes and later lifecycle states
 return `409 progress.evidence-unsupported` instead of misleading counts. The
 calculator has synthetic conditional/rework vectors; this does not certify an
 actual template, PBC, review, professional N/A or evidence-rule workflow.
-This change does not expose client/portfolio lists or authorize a release.
+No progress operation authorizes a release.
 
 ## Reproduction and evidence
 
@@ -58,3 +58,30 @@ This change does not expose client/portfolio lists or authorize a release.
   These are paired-run digests, not stable golden images: the panel includes the
   evaluation time. Only that panel and state were compared. The local browser
   differs from the Playwright download. No production rollout was tested.
+
+## Client and portfolio audit summaries (partial)
+
+The client (50/page) and portfolio (10/page) GETs follow the source
+`PortfolioQuery.Progress.cs` and `PortfolioQuery.Scope.cs` at the revision
+above for ordering, zero-based pages, totals before paging and summary-only
+steps. The port intentionally requires a live membership and **both** matching
+engagement read and work grants before counting. No accessible engagement is
+403, not an empty grant-only workspace. This is narrower than the source.
+Read and recheck the complete bounded visible scope, including off-page IDs,
+and recheck on-page detail authority and staff session before returning totals.
+Reject more than 100 visible assignments, mixed unsupported services/states
+or an unprovable on-page workload with an explicit 409. No hidden row counts,
+partial gate details or inferred completion are returned.
+
+The PostgreSQL engagement creation suite covers both pages, empty next pages,
+redaction, invalid paging, unsupported mixed services, period order, foreign
+scope and loss of each grant. The optional browser run above also loaded the
+signed-in client and portfolio lists. The paired Angular builds against the
+same NestJS fixture produced identical summary captures (SHA-256):
+
+| Panel | 390 px | 1,440 px |
+| --- | --- | --- |
+| Client | `cfa83f9a3cf756c891cce8dfcb767024128c719baa3c1b1309db6e51ba6a39ce` | `d6f156263e1d94107a849a671bfe9efdefec8acf78038526fba2e8297d8aae72` |
+| Portfolio | `290163b0e43e7ec59980ecacddbbfda8c1596fe821eff56eefccfdb7770d27e2` | `8af019622c9e407d14304ded4d1c3c66dbb18ac2281f16f0a7edc097371c6aeb` |
+
+These comparisons do not exercise a .NET database or establish coverage of all states.
