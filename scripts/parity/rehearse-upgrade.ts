@@ -101,6 +101,7 @@ try {
       'StatementPin', 'StatementContentReview', 'StatementArtifact', 'StatementComposition', 'PackageDecision', 'StatementRender', 'ClientLedgerProof', 'ClientLedgerProofReview', 'ClientLedgerBatch', 'ClientLedgerJournal', 'ClientLedgerLine', 'ClientLedgerDecision',
       'ClientDimensionRevision', 'ClientDimensionEdit',
       'WorkTask', 'WorkflowTaskBinding', 'WorkflowTaskActivity', 'WorkflowTaskPlanReceipt', 'WorkflowTaskPlanReceiptItem',
+      'WorkflowTaskDependencyRevision', 'WorkflowTaskPlanDependencyPin',
       'ClientLedgerChart', 'ClientLedgerAccount', 'ClientLedgerAlias', 'ClientLedgerDimension',
       'ClientReportingBook', 'ClientReportingPeriod', 'PeriodDataset', 'PeriodDatasetRow', 'PeriodSourceDecision', 'FirmExpense', 'FirmAccount', 'FirmPeriod', 'FirmJournal', 'FirmJournalLine',
       'FirmPosting', 'FirmPostingLine', 'LedgerSourceLink', 'LedgerPostingReceipt', 'PeriodCloseDecision']) {
@@ -117,7 +118,9 @@ try {
       has_column_privilege('auditsphere_api','"WorkTask"','status','UPDATE') AS complete,
       has_column_privilege('auditsphere_api','"WorkTask"','engagementId','UPDATE') AS move,
       has_any_column_privilege('auditsphere_api','"WorkflowTaskPlanReceipt"','UPDATE') OR
-      has_any_column_privilege('auditsphere_api','"WorkflowTaskPlanReceiptItem"','UPDATE') AS rewrite`);
+      has_any_column_privilege('auditsphere_api','"WorkflowTaskPlanReceiptItem"','UPDATE') OR
+      has_any_column_privilege('auditsphere_api','"WorkflowTaskPlanDependencyPin"','UPDATE') OR
+      has_any_column_privilege('auditsphere_api','"WorkflowTaskDependencyRevision"','UPDATE') AS rewrite`);
     assert.deepEqual(tasks.rows[0], { advance: true, relink: false, complete: true, move: false, rewrite: false });
     // Exercise the service's actual lock targets under the non-owner role, not only metadata.
     await client.query('BEGIN');

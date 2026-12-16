@@ -117,15 +117,29 @@ export async function executeEngagementPlan(actor: StaffSessionActor, engagement
 
     const end = await inspectWorkflowPlan(tx, actor, engagementId, input, items.map(item => item.workflowTaskBindingId));
     if (end.clientId !== clientId || end.view.previewDigest !== expectedPreviewDigest || !end.view.canExecute) throw stale();
+    const issuedAt = new Date();
     await tx.workflowTaskPlanReceipt.create({ data: {
       id: receiptId, ...scope, templateId: view.templateId, templateRevisionId, templateVersion: view.templateVersion,
       engagementGeneration: view.engagementGeneration, milestonePlanId: view.milestonePlanId,
       milestonePlanRevision: view.milestonePlanRevision === null ? null : BigInt(view.milestonePlanRevision),
       scheduleBasisDate: view.scheduleBasisDate === null ? null : new Date(view.scheduleBasisDate),
       idempotencyKey, requestDigest: expectedPreviewDigest, executionInputDigest, taskCount: items.length,
-      createdByUserId: actor.userId, createdAt: new Date(),
+      createdByUserId: actor.userId, createdAt: issuedAt,
     } });
     await tx.workflowTaskPlanReceiptItem.createMany({ data: items });
+    if (end.edges.length) {
+      const bindingFor = new Map(items.map(item => [item.templateStepId, item.workflowTaskBindingId]));
+      const pins = end.edges.map(edge => {
+        const predecessorBindingId = bindingFor.get(edge.predecessorStepId);
+        const successorBindingId = bindingFor.get(edge.successorStepId);
+        if (!predecessorBindingId || !successorBindingId || edge.dependencyType !== 'TASK_COMPLETED') throw stale();
+        return { id: uuidv7(), ...scope, receiptId, templateRevisionId, templateDependencyId: edge.id,
+          predecessorTemplateStepId: edge.predecessorStepId, successorTemplateStepId: edge.successorStepId,
+          predecessorBindingId, successorBindingId, dependencyType: edge.dependencyType,
+          createdByUserId: actor.userId, createdAt: issuedAt };
+      });
+      await tx.workflowTaskPlanDependencyPin.createMany({ data: pins });
+    }
     await currentManager(tx, actor, scope);
     return present(await lookup(tx, scope, idempotencyKey), false);
   }, { timeout: 30_000 });

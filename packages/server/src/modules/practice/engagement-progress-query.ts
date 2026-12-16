@@ -58,7 +58,7 @@ export async function nativeEngagementProgress(tx: Tx, scope: Scope, gateOpen: b
   }>();
   if (revisionIds.length) {
     const revisionScope = { firmId, templateRevisionId: { in: revisionIds } };
-    const [revisions, steps, templateEvidence, templateDependency] = await Promise.all([
+    const [revisions, steps, templateEvidence, dependencies, pins] = await Promise.all([
       tx.workflowTemplateRevision.findMany({ where: { firmId, id: { in: revisionIds }, status: { in: ['PUBLISHED', 'SUPERSEDED'] } },
         select: { id: true, templateId: true, version: true } }),
       tx.workflowTemplateStep.findMany({ where: revisionScope, take: MAX_TASKS + 1,
@@ -68,9 +68,25 @@ export async function nativeEngagementProgress(tx: Tx, scope: Scope, gateOpen: b
           applicabilityCondition: true, pbcObjective: true, pbcRequestReference: true, pbcEntityScope: true, pbcArea: true,
           pbcRequestedFormat: true, pbcControlTotals: true, pbcConfidentiality: true, pbcAcceptanceCriteria: true } }),
       tx.workflowTemplateEvidenceRequirement.findFirst({ where: revisionScope, select: { id: true } }),
-      tx.workflowTemplateDependency.findFirst({ where: revisionScope, select: { id: true } }),
+      tx.workflowTemplateDependency.findMany({ where: revisionScope, take: MAX_EDGES + 1 }),
+      tx.workflowTaskPlanDependencyPin.findMany({ where: scope, take: MAX_EDGES + 1 }),
     ]);
-    if (templateEvidence || templateDependency || revisions.length !== receipts.length || steps.length !== items.length) return null;
+    if (templateEvidence || revisions.length !== receipts.length || steps.length !== items.length ||
+        dependencies.length > MAX_EDGES || pins.length !== dependencies.length) return null;
+    // Validate immutable template provenance independently of the current graph.
+    // A later reviewed withdrawal masks, but never erases, its underlying pin.
+    const byEdge = new Map(pins.map(pin => [pin.templateDependencyId, pin]));
+    if (byEdge.size !== pins.length) return null;
+    for (const edge of dependencies) {
+      const pin = byEdge.get(edge.id);
+      const from = byStep.get(edge.predecessorStepId), to = byStep.get(edge.successorStepId);
+      if (!pin || !from || !to || pin.receiptId !== from.receiptId || pin.receiptId !== to.receiptId ||
+          pin.templateRevisionId !== edge.templateRevisionId || from.templateRevisionId !== edge.templateRevisionId ||
+          to.templateRevisionId !== edge.templateRevisionId || edge.dependencyType !== 'TASK_COMPLETED' ||
+          pin.dependencyType !== edge.dependencyType || pin.predecessorTemplateStepId !== from.templateStepId ||
+          pin.successorTemplateStepId !== to.templateStepId || pin.predecessorBindingId !== from.workflowTaskBindingId ||
+          pin.successorBindingId !== to.workflowTaskBindingId || pin.createdByUserId !== receiptsById.get(pin.receiptId)?.createdByUserId) return null;
+    }
     const revisionsById = new Map(revisions.map(revision => [revision.id, revision]));
     const perReceipt = new Map<string, number>();
     for (const step of steps) {

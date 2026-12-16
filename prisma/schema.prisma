@@ -4474,6 +4474,7 @@ model WorkflowTemplateDependency {
   dependencyType     String @db.VarChar(40)
 
   @@unique([firmId, templateRevisionId, predecessorStepId, successorStepId], map: "WorkflowTemplateDependency_edge_key")
+  @@unique([firmId, templateRevisionId, id, predecessorStepId, successorStepId], map: "WorkflowTemplateDependency_exact_pin_key")
 }
 
 model WorkflowTemplateDecision {
@@ -4678,11 +4679,33 @@ model WorkflowTaskPlanReceiptItem {
 
   @@id([receiptId, ordinal], map: "task_plan_item_key")
   @@unique([receiptId, templateStepId], map: "task_plan_one_step")
+  @@unique([firmId, clientId, engagementId, receiptId, templateRevisionId, templateStepId, workflowTaskBindingId], map: "WorkflowTaskPlanReceiptItem_exact_pin_key")
   @@index([firmId, clientId, engagementId], map: "task_plan_item_scope")
 }
 
-/// Workflow task dependency amendments (source WorkflowTaskDependencyRevision, docs/parity D-P48). Append-only; the
-/// latest version of each predecessor edge says whether the successor requires it.
+/// The original reviewed ordering is a receipt-bound, immutable pin, not an authored amendment.
+model WorkflowTaskPlanDependencyPin {
+  id                        String   @id @db.Uuid
+  firmId                    String   @db.Uuid
+  clientId                  String   @db.Uuid
+  engagementId              String   @db.Uuid
+  receiptId                 String   @db.Uuid
+  templateRevisionId        String   @db.Uuid
+  templateDependencyId      String   @db.Uuid
+  predecessorTemplateStepId String   @db.Uuid
+  successorTemplateStepId   String   @db.Uuid
+  predecessorBindingId      String   @db.Uuid
+  successorBindingId        String   @db.Uuid
+  dependencyType            String   @db.VarChar(32)
+  createdByUserId           String   @db.Uuid
+  createdAt                 DateTime @db.Timestamptz(6)
+
+  @@unique([firmId, receiptId, templateDependencyId], map: "WorkflowTaskPlanDependencyPin_receipt_edge_key")
+  @@unique([firmId, predecessorBindingId, successorBindingId], map: "WorkflowTaskPlanDependencyPin_binding_pair_key")
+  @@index([firmId, clientId, engagementId, successorBindingId], map: "WorkflowTaskPlanDependencyPin_target_idx")
+}
+
+/// Append-only dependency amendments (docs/parity D-P48). The latest version overrides any pin.
 model WorkflowTaskDependencyRevision {
   id                   String   @id @db.Uuid
   firmId               String   @db.Uuid

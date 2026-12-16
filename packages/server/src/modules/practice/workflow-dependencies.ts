@@ -3,7 +3,7 @@ import { db } from '../../platform/db.js';
 import { dotnetJsonHash } from '../../platform/dotnet-json.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { denied, lockClient, lockFirm, refusal } from './billing.js';
-import { canManageEngagement, canWorkOnEngagement } from './engagement-authority.js';
+import { canManageEngagement, canWorkOnEngagement, type EngagementScope } from './engagement-authority.js';
 import { uuidv7 } from './firm-ledger.js';
 import { trimText } from './resource-planning.js';
 
@@ -12,8 +12,8 @@ import { trimText } from './resource-planning.js';
  * the dependency part of WorkflowTaskCurrentnessQuery, docs/parity D-P48). A dependency only controls whether an
  * operational task may be completed or reopened; it never satisfies an audit, commercial or lifecycle gate. Amendments are
  * append-only: each toggles one predecessor edge of one successor task, binds both reviewed task revisions and advances
- * the successor's revision by exactly one. Template-pinned ordering arrives with the task plan, so today every required
- * edge is an amendment.
+ * the successor's revision by exactly one. The retained plan pins the initial ordering separately. A first amendment
+ * may withdraw a real template pin without rewriting it; subsequent amendments continue toggling the prior head.
  *
  * Authority (D-P46): the source read roles become the workflow-task work authority and the source management roles the
  * workflow-task management authority, both over the engagement.
@@ -120,8 +120,9 @@ export async function unmetTaskDependencies(client: Client, firmId: string, enga
 
 /** Source reopening check: whether a completed task requires this one. */
 export async function hasCompletedDependent(client: Client, firmId: string, engagementId: string, bindingId: string): Promise<boolean> {
-  const successors = (await effectiveEdges(client, firmId, engagementId))
-    .filter(edge => edge.predecessorBindingId === bindingId).map(edge => edge.successorBindingId);
+  const edges = await effectiveEdges(client, firmId, engagementId);
+  if (edges.length > MAX_EDGES) throw GATE(GRAPH_BOUND);
+  const successors = edges.filter(edge => edge.predecessorBindingId === bindingId).map(edge => edge.successorBindingId);
   if (successors.length === 0) return false;
   const bindings = await client.workflowTaskBinding.findMany({ where: { firmId, engagementId, id: { in: successors } }, select: { workTaskId: true } });
   return await client.workTask.count({ where: { firmId, id: { in: bindings.map(binding => binding.workTaskId) }, status: COMPLETED } }) > 0;
@@ -130,11 +131,12 @@ export async function hasCompletedDependent(client: Client, firmId: string, enga
 // ---------------------------------------------------------------- reads
 
 /** The latest amendment of each predecessor edge of one successor. */
-async function heads(client: Client, firmId: string, successorBindingId: string) {
+async function heads(client: Client, firmId: string, scope: EngagementScope, successorBindingId: string) {
   return client.$queryRaw<{ predecessorBindingId: string; required: boolean; version: number; reason: string }[]>`
     SELECT DISTINCT ON ("predecessorBindingId") "predecessorBindingId"::text AS "predecessorBindingId", "required", "version", "reason"
       FROM "WorkflowTaskDependencyRevision"
-     WHERE "firmId" = ${firmId}::uuid AND "successorBindingId" = ${successorBindingId}::uuid
+     WHERE "firmId" = ${firmId}::uuid AND "clientId" = ${scope.clientId}::uuid
+       AND "engagementId" = ${scope.engagementId}::uuid AND "successorBindingId" = ${successorBindingId}::uuid
      ORDER BY "predecessorBindingId", "version" DESC
      LIMIT ${MAX_EDGES + 1}`;
 }
@@ -157,21 +159,36 @@ export async function workflowDependencyWorkspace(actor: WorkflowDependencyActor
     throw GATE('Task ordering supports engagements with at most 500 workflow tasks; no partial graph is editable.');
   const target = tasks.find(task => task.taskId === taskId);
   if (!target) throw denied();
-  const amended = await heads(db, actor.firmId, target.bindingId);
+  const [amended, pinned] = await Promise.all([
+    heads(db, actor.firmId, scope, target.bindingId),
+    db.workflowTaskPlanDependencyPin.findMany({
+      where: { firmId: actor.firmId, ...scope, successorBindingId: target.bindingId },
+      orderBy: { predecessorBindingId: 'asc' }, take: MAX_EDGES + 1, select: { predecessorBindingId: true },
+    }),
+  ]);
   if (amended.length > MAX_EDGES) throw GATE('The dependency history exceeds the read bound.');
+  if (pinned.length > MAX_EDGES) throw GATE('The dependency graph exceeds the read bound.');
   const byBinding = new Map(tasks.map(task => [task.bindingId, task]));
-  const saved = await db.workflowTaskBinding.count({ where: { firmId: actor.firmId, id: target.bindingId, revision: target.revision } });
-  if (amended.some(head => !byBinding.has(head.predecessorBindingId)) || saved !== 1)
+  const saved = await db.workflowTaskBinding.count({
+    where: { firmId: actor.firmId, ...scope, id: target.bindingId, revision: target.revision },
+  });
+  if ([...amended, ...pinned].some(edge => byBinding.get(edge.predecessorBindingId)?.clientId !== scope.clientId) || saved !== 1)
     throw refusal('revision.stale', 'Task ordering changed while it was read. Refresh the complete graph before reviewing.');
   const manage = await canManageEngagement(db, actor, scope);
   if (!await canWorkOnEngagement(db, actor, scope)) throw denied();
+  const covered = new Set(amended.map(head => head.predecessorBindingId));
   return {
     engagementId, taskId, taskRevision: Number(target.revision),
     canManage: manage && target.status !== COMPLETED && target.status !== CANCELLED,
     tasks: tasks.map(task => ({ taskId: task.taskId, bindingId: task.bindingId, title: task.title, status: task.status, revision: Number(task.revision) })),
-    references: amended.map(head => ({
-      predecessorTaskId: byBinding.get(head.predecessorBindingId)!.taskId, required: head.required, version: head.version, reason: head.reason,
-    })),
+    references: [
+      ...amended.map(head => ({
+        predecessorTaskId: byBinding.get(head.predecessorBindingId)!.taskId, required: head.required, version: head.version, reason: head.reason,
+      })),
+      ...pinned.filter(pin => !covered.has(pin.predecessorBindingId)).map(pin => ({
+        predecessorTaskId: byBinding.get(pin.predecessorBindingId)!.taskId, required: true, version: 0, reason: 'Pinned template ordering.',
+      })),
+    ],
   };
 }
 
@@ -232,7 +249,8 @@ export function changeWorkflowDependency(actor: WorkflowDependencyActor, engagem
     if (!task || !predecessorTask || !successor || !predecessor) throw denied();
     if (successor.engagementId !== engagementId || predecessor.engagementId !== engagementId ||
         successor.clientId !== engagement.clientId || predecessor.clientId !== engagement.clientId ||
-        task.engagementId !== engagementId || predecessorTask.engagementId !== engagementId) throw denied();
+        task.engagementId !== engagementId || predecessorTask.engagementId !== engagementId ||
+        task.clientId !== scope.clientId || predecessorTask.clientId !== scope.clientId) throw denied();
     const digest = dotnetJsonHash({
       engagementId, taskId, PredecessorTaskId: request.predecessorTaskId, Required: request.required,
       ExpectedRevision: request.expectedRevision, ExpectedPredecessorRevision: request.expectedPredecessorRevision, reason,
@@ -260,8 +278,10 @@ export function changeWorkflowDependency(actor: WorkflowDependencyActor, engagem
     if (request.required) proposed.push({ predecessorBindingId: predecessor.id, successorBindingId: successor.id });
     if (proposed.length > MAX_EDGES || hasCycle(nodes.map(node => node.id), proposed))
       throw GATE('The reviewed dependency would create a cycle or exceed the complete-graph bound.');
+    // Pins are version zero and have no amendment receipt. The effective view above
+    // authorizes a first withdrawal only for a genuine pin; it records amendment v1.
     const previous = await tx.workflowTaskDependencyRevision.findFirst({
-      where: { firmId: actor.firmId, successorBindingId: successor.id, predecessorBindingId: predecessor.id },
+      where: { firmId: actor.firmId, ...scope, successorBindingId: successor.id, predecessorBindingId: predecessor.id },
       orderBy: { version: 'desc' }, select: { version: true },
     });
     if (previous?.version === MAX_VERSION) throw PROTECTED('The dependency version cannot advance further.');

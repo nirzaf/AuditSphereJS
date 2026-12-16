@@ -458,10 +458,12 @@ test('workflow templates move from a Partner draft through independent review to
       } });
       const browserTemplate = await value(await post('/drafts', { ...definition('Browser task-only plan'), steps: [
         { ...basic.steps[0], evidenceRequirements: [], title: 'Confirm the browser audit scope' },
+        { ...basic.steps[0], stableKey: 'confirm', sortOrder: 2, title: 'Review the browser scope',
+          dependsOnStepKeys: ['plan'], evidenceRequirements: [] },
       ] }));
       const browserRevision = await db.workflowTemplateRevision.findFirstOrThrow({ where: { id: browserTemplate, firmId } });
-      await reviewWorkflowTemplate(actor(partner2), browserRevision.templateId, browserTemplate, 1, 'Reviewed one native browser task.');
-      await publishWorkflowTemplate(actor(partner2), browserRevision.templateId, browserTemplate, 2, 'Published one native browser task.');
+      await reviewWorkflowTemplate(actor(partner2), browserRevision.templateId, browserTemplate, 1, 'Reviewed both browser tasks and their pinned dependency.');
+      await publishWorkflowTemplate(actor(partner2), browserRevision.templateId, browserTemplate, 2, 'Published browser tasks with exact pinned ordering.');
       await new Promise<void>((done, reject) => {
         const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
           'scripts/parity/visual.config.ts'], { env: { ...process.env, TASK_PLAN_ORIGIN: origin,
@@ -470,7 +472,7 @@ test('workflow templates move from a Partner draft through independent review to
         child.once('error', reject);
         child.once('exit', code => code === 0 ? done() : reject(new Error('Task-plan browser verification failed')));
       });
-      assert.equal(await db.workflowTaskBinding.count({ where: browserScope }), 1);
+      assert.equal(await db.workflowTaskBinding.count({ where: browserScope }), 2);
       assert.equal(await db.retainedPbcRequest.count({ where: browserScope }), 0);
     }
     const executable = await value(await post('/drafts', { ...definition('Native task plan'), serviceRoute: 'FinancialStatementAudit', steps: [
@@ -620,8 +622,8 @@ test('workflow templates move from a Partner draft through independent review to
     await assert.rejects(db.$executeRaw`UPDATE "WorkflowTaskPlanReceiptItem" SET ordinal = ordinal + 10
       WHERE "receiptId" = ${executed.receiptId}::uuid`, immutable);
     await assert.rejects(db.$executeRaw`DELETE FROM "WorkflowTaskPlanReceiptItem" WHERE "receiptId" = ${executed.receiptId}::uuid`, immutable);
-    await assert.rejects(db.$executeRawUnsafe('TRUNCATE TABLE "WorkflowTaskPlanReceiptItem"'), immutable);
-    await assert.rejects(db.$executeRawUnsafe('TRUNCATE TABLE "WorkflowTaskPlanReceipt", "WorkflowTaskPlanReceiptItem"'), immutable);
+    await assert.rejects(db.$executeRawUnsafe('TRUNCATE TABLE "WorkflowTaskPlanReceiptItem", "WorkflowTaskPlanDependencyPin"'), immutable);
+    await assert.rejects(db.$executeRawUnsafe('TRUNCATE TABLE "WorkflowTaskPlanReceipt", "WorkflowTaskPlanReceiptItem", "WorkflowTaskPlanDependencyPin"'), immutable);
     assert.deepEqual((await planCounts()).slice(3), [1, 2]);
     assert.deepEqual(await ok(await receipt(winner.idempotencyKey)), { ...executed, replayed: true });
 
@@ -634,6 +636,133 @@ test('workflow templates move from a Partner draft through independent review to
       [executed.taskIds[0], 'MANDATORY', 'PENDING'],
       [executed.taskIds[1], 'OPTIONAL', 'PENDING'],
     ]);
+    // The published dependency pins are version zero, separate from user amendments.
+    const pinEngagement = await db.engagement.create({ data: {
+      firmId, clientId, name: 'Native task pin chain', serviceRoute: 'FinancialStatementAudit',
+      serviceProfileId: 'standard', periodStart: date('2027-01-01'), periodEnd: date('2027-12-31'),
+    } });
+    const pinScope = { firmId, clientId, engagementId: pinEngagement.id };
+    await db.membership.createMany({ data: [
+      { ...pinScope, userId: fixtureUser, role: 'APPROVER' },
+      { ...pinScope, userId: preparer, role: 'PREPARER' },
+    ] });
+    await db.roleGrant.createMany({ data: [
+      { ...pinScope, userId: fixtureUser, capability: 'REVIEW_RESOLVE', grantedBy: fixtureUser },
+      { ...pinScope, userId: fixtureUser, capability: 'FIELDWORK_WRITE', grantedBy: fixtureUser },
+      { ...pinScope, userId: preparer, capability: 'FIELDWORK_WRITE', grantedBy: fixtureUser },
+    ] });
+    await db.engagementMilestonePlan.create({ data: {
+      id: randomUUID(), ...pinScope, scheduledByUserId: fixtureUser, scheduledAt: new Date(), revision: 1n,
+      periodEnd: milestone.periodEnd, statutoryFilingCutoff: milestone.statutoryFilingCutoff,
+      fieldworkStartDate: milestone.fieldworkStartDate, draftReportDate: milestone.draftReportDate,
+      finalReportDate: milestone.finalReportDate, archiveDeadlineDate: milestone.archiveDeadlineDate, warnings: [],
+    } });
+    const chain = await value(await post('/drafts', { ...definition('Native dependency chain'), serviceRoute: 'FinancialStatementAudit',
+      steps: ['first', 'second', 'third'].map((stableKey, index, keys) => ({
+        ...basic.steps[0], stableKey, title: `Dependency task ${stableKey}`, sortOrder: index + 1,
+        evidenceRequirements: [], dependsOnStepKeys: index ? [keys[index - 1]] : [],
+      })),
+    }));
+    const chainRevision = await db.workflowTemplateRevision.findFirstOrThrow({ where: { id: chain, firmId } });
+    await reviewWorkflowTemplate(actor(partner2), chainRevision.templateId, chain, 1, 'Independently reviewed the dependency chain.');
+    await publishWorkflowTemplate(actor(partner2), chainRevision.templateId, chain, 2, 'Published the dependency chain.');
+    const chainInput = { templateRevisionId: chain, owners: ['first', 'second', 'third'].map(stepKey => ({
+      stepKey, assigneeUserId: preparer,
+    })), pbcOwners: [], evidenceSelections: [] };
+    const chainPreview = await value(await preview(pinEngagement.id, chainInput));
+    assert.equal(chainPreview.canExecute, true);
+    assert.deepEqual(chainPreview.steps.map((step: { dependsOnStepKeys: string[] }) => step.dependsOnStepKeys),
+      [[], ['first'], ['second']]);
+    const chainCommand = { ...chainInput, expectedPreviewDigest: chainPreview.previewDigest, idempotencyKey: randomUUID() };
+    // Suppress one pin in an isolated transaction. The deferred DB guard must
+    // reject the incomplete plan despite all three task writes succeeding.
+    await db.$executeRawUnsafe(`CREATE FUNCTION test_skip_chain_pin() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF EXISTS (SELECT 1 FROM "WorkflowTemplateStep" s WHERE s.id = NEW."successorTemplateStepId"
+          AND s."stableKey" = 'third' AND s.title = 'Dependency task third') THEN RETURN NULL; END IF;
+        RETURN NEW;
+      END $$`);
+    await db.$executeRawUnsafe(`CREATE TRIGGER test_skip_chain_pin BEFORE INSERT ON "WorkflowTaskPlanDependencyPin"
+      FOR EACH ROW EXECUTE FUNCTION test_skip_chain_pin()`);
+    try {
+      await failure(await execute(chainCommand, pinEngagement.id), 500, 'outcome.unknown');
+      await failure(await receipt(chainCommand.idempotencyKey, pinEngagement.id), 403, 'scope.denied');
+      assert.equal(await db.workTask.count({ where: pinScope }), 0);
+      assert.equal(await db.workflowTaskBinding.count({ where: pinScope }), 0);
+      assert.equal(await db.workflowTaskPlanDependencyPin.count({ where: pinScope }), 0);
+      assert.equal(await db.workflowTaskPlanReceipt.count({ where: pinScope }), 0);
+    } finally {
+      await db.$executeRawUnsafe('DROP TRIGGER test_skip_chain_pin ON "WorkflowTaskPlanDependencyPin"');
+      await db.$executeRawUnsafe('DROP FUNCTION test_skip_chain_pin()');
+    }
+    const chainReceipt = await value(await execute(chainCommand, pinEngagement.id));
+    assert.deepEqual(await value(await execute(chainCommand, pinEngagement.id)), { ...chainReceipt, replayed: true });
+    assert.equal(await db.workflowTaskPlanDependencyPin.count({ where: pinScope }), 2);
+    const pinId = pinEngagement.id;
+    await assert.rejects(db.$executeRaw`UPDATE "WorkflowTaskPlanDependencyPin" SET "createdAt" = now()
+      WHERE "engagementId" = ${pinId}::uuid`, immutable);
+    await assert.rejects(db.$executeRaw`DELETE FROM "WorkflowTaskPlanDependencyPin" WHERE "engagementId" = ${pinId}::uuid`, immutable);
+    await assert.rejects(db.$executeRawUnsafe('TRUNCATE TABLE "WorkflowTaskPlanDependencyPin"'), immutable);
+    await assert.rejects(db.$executeRawUnsafe('TRUNCATE TABLE "WorkflowTaskDependencyRevision"'), immutable);
+    const chainProgress = async () => {
+      const current = await ok(await fetch(`${origin}/api/ui/engagements/${pinId}/progress`, { headers: { cookie } }));
+      return [current.applicableRequired, current.completedRequired, current.blockedRequired, current.percentComplete];
+    };
+    assert.deepEqual(await chainProgress(), [3, 0, 2, 0]);
+    assert.equal(chainReceipt.taskCount, 3);
+    assert.deepEqual(chainReceipt.pbcDrafts, []);
+    const [firstTask, secondTask, thirdTask] = chainReceipt.taskIds as [string, string, string];
+    const taskUrl = (id: string, action: string) =>
+      `${origin}/api/ui/engagements/${pinEngagement.id}/workflow/tasks/${id}/${action}`;
+    const dependency = (id: string) => fetch(taskUrl(id, 'dependencies'), { headers: { cookie } }).then(ok);
+    const taskPost = (id: string, action: string, body: object) => fetch(taskUrl(id, action), {
+      method: 'POST', body: JSON.stringify(body), headers: { cookie, ...xsrf, 'content-type': 'application/json' },
+    });
+    const refs = async (id: string) => (await dependency(id)).references;
+    assert.deepEqual(await refs(firstTask), []);
+    assert.deepEqual(await refs(secondTask), [{
+      predecessorTaskId: firstTask, required: true, version: 0, reason: 'Pinned template ordering.',
+    }]);
+    assert.deepEqual(await refs(thirdTask), [{
+      predecessorTaskId: secondTask, required: true, version: 0, reason: 'Pinned template ordering.',
+    }]);
+    assert.equal(await db.workflowTaskDependencyRevision.count({ where: pinScope }), 0, 'Pin creation does not fabricate amendments.');
+    const amendment = async (required: boolean, reason: string) => ({
+      predecessorTaskId: firstTask, required, reason, idempotencyKey: randomUUID(),
+      expectedRevision: (await dependency(secondTask)).taskRevision,
+      expectedPredecessorRevision: (await dependency(firstTask)).taskRevision,
+    });
+    const amend = (command: Awaited<ReturnType<typeof amendment>>) => taskPost(secondTask, 'dependencies', command).then(value);
+    const noEdge = { predecessorTaskId: thirdTask, required: false, reason: 'Review dependency in this chain.',
+      idempotencyKey: randomUUID(), expectedRevision: 1, expectedPredecessorRevision: 1 };
+    await failure(await taskPost(firstTask, 'dependencies', noEdge), 400, 'protected-state.denied');
+    await failure(await taskPost(firstTask, 'dependencies', { ...noEdge, required: true }), 400, 'gate.blocked');
+    const withdrawn = 'Withdraw first ordering edge for operational review.';
+    const withdrawal = await amendment(false, withdrawn);
+    const withdrawnReceipt = await amend(withdrawal);
+    assert.deepEqual(await amend(withdrawal), withdrawnReceipt);
+    assert.deepEqual(await chainProgress(), [3, 0, 1, 0]);
+    assert.deepEqual(await refs(secondTask), [{ predecessorTaskId: firstTask, required: false, version: 1, reason: withdrawn }]);
+    const restored = 'Restore independently reviewed operational ordering.';
+    await amend(await amendment(true, restored));
+    assert.deepEqual(await chainProgress(), [3, 0, 2, 0]);
+    assert.deepEqual(await refs(secondTask), [{ predecessorTaskId: firstTask, required: true, version: 2, reason: restored }]);
+    assert.equal(await db.workflowTaskDependencyRevision.count({ where: pinScope }), 2);
+    assert.equal((await refs(thirdTask))[0].version, 0);
+    const completeTask = async (id: string) => taskPost(id, 'complete', { expectedRevision: (await dependency(id)).taskRevision });
+    await failure(await completeTask(secondTask), 400, 'gate.blocked');
+    await failure(await completeTask(thirdTask), 400, 'gate.blocked');
+    await ok(await completeTask(firstTask));
+    await failure(await completeTask(thirdTask), 400, 'gate.blocked');
+    await ok(await completeTask(secondTask));
+    await failure(await taskPost(firstTask, 'reopen', { expectedRevision: (await dependency(firstTask)).taskRevision,
+      reason: 'Review earlier completed task.' }), 400, 'gate.blocked');
+    await ok(await completeTask(thirdTask));
+    // Three operational completions do not unlock the still-open professional gate.
+    assert.deepEqual(await chainProgress(), [3, 3, 0, 99]);
+    assert.equal((await db.engagement.findUniqueOrThrow({ where: { id: pinEngagement.id } })).state, pinEngagement.state);
+    assert.equal(await db.retainedPbcRequest.count({ where: pinScope }), 0);
+
     await db.roleGrant.update({ where: { id: configurationGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
     await failure(await execute(winner), 403, 'scope.denied');
     assert.deepEqual(await ok(await receipt(winner.idempotencyKey)), { ...executed, replayed: true });

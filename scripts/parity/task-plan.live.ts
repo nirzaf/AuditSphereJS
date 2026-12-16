@@ -41,20 +41,27 @@ test('Create a reviewed task-only plan and recover its exact saved receipt', asy
     await previewButton.click();
     const initialResponse = await pendingPreview;
     expect(initialResponse.status()).toBe(200);
-    const initial = (await initialResponse.json()).value;
-    expect(initial.steps).toHaveLength(1);
-    expect(initial.steps[0].dependsOnStepKeys).toEqual([]);
-    expect(initial.steps[0].evidenceRequirements ?? []).toEqual([]);
-    expect(initial.steps[0].pbc ?? null).toBeNull();
-    expect(initial.steps[0].dueDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    const assignee = panel.getByRole('combobox', { name: 'Assigned engagement staff', exact: true });
-    if (!await assignee.isVisible()) {
-      await panel.locator('.plan-steps > li > details > summary').first().click();
-    }
+    let current = (await initialResponse.json()).value;
+    expect(current.steps).toHaveLength(2);
+    expect(current.steps.map((step: { dependsOnStepKeys: string[] }) => step.dependsOnStepKeys)).toEqual([[], ['plan']]);
     const owners: { stepKey: string; assigneeUserId: string }[] = [];
-    if (await assignee.inputValue() !== assigneeId) {
-      await assignee.selectOption(assigneeId);
-      owners.push({ stepKey: initial.steps[0].stepKey, assigneeUserId: assigneeId });
+    for (let index = 0; index < 2; index++) {
+      const step = current.steps[index];
+      expect(step.evidenceRequirements ?? []).toEqual([]);
+      expect(step.pbc ?? null).toBeNull();
+      expect(step.dueDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      const details = panel.locator('.plan-steps > li > details').nth(index);
+      const assignee = details.getByRole('combobox', { name: 'Assigned engagement staff', exact: true });
+      if (!await assignee.isVisible()) await details.locator('summary').first().click();
+      if (await assignee.inputValue() !== assigneeId) {
+        await assignee.selectOption(assigneeId);
+        owners.push({ stepKey: step.stepKey, assigneeUserId: assigneeId });
+        const updated = preview();
+        await previewButton.click();
+        const result = await updated;
+        expect(result.status()).toBe(200);
+        current = (await result.json()).value;
+      }
     }
     pendingPreview = preview();
     await previewButton.click();
@@ -64,7 +71,7 @@ test('Create a reviewed task-only plan and recover its exact saved receipt', asy
     expect(final).toMatchObject({ engagementId, templateRevisionId, canExecute: true });
     expect(final.previewOnly).not.toBe(true);
     expect(final.previewDigest).toMatch(digest);
-    expect(final.steps[0].selectedAssigneeUserId).toBe(assigneeId);
+    expect(final.steps.map((step: { selectedAssigneeUserId: string }) => step.selectedAssigneeUserId)).toEqual([assigneeId, assigneeId]);
 
     const execute = panel.getByRole('button', { name: 'Create operational tasks', exact: true });
     await expect(execute).toBeDisabled();
@@ -87,7 +94,7 @@ test('Create a reviewed task-only plan and recover its exact saved receipt', asy
     await expect(recover).toBeVisible();
     await expect.poll(() => written).toMatchObject({ requestDigest: final.previewDigest, pbcDrafts: [] });
     await expect(recover).toBeEnabled();
-    expect(written?.taskIds).toHaveLength(1);
+    expect(written?.taskIds).toHaveLength(2);
     const recovered = page.waitForResponse(res => res.url() === endpoint + '/receipts/' + retainedKey &&
       res.request().method() === 'GET');
     await recover.click();
@@ -96,11 +103,20 @@ test('Create a reviewed task-only plan and recover its exact saved receipt', asy
     expect(await retained.json()).toMatchObject({ engagementId, templateRevisionId,
       receiptId: written?.receiptId, taskIds: written?.taskIds, requestDigest: final.previewDigest, pbcDrafts: [] });
     const receipt = panel.getByRole('status', { name: 'Plan receipt confirmed' });
-    await expect(receipt).toContainText('1 operational task(s) created');
+    await expect(receipt).toContainText('2 operational task(s) created');
     await expect(receipt).toContainText(written!.receiptId);
     await expect(receipt).toContainText(written!.taskIds[0]);
     expect(attempts.filter(url => url.endsWith('/execute'))).toHaveLength(1);
     expect(attempts.some(url => url.includes('/pbc'))).toBe(false);
+    const [predecessor, successor] = written!.taskIds;
+    await expect(receipt).toContainText(successor);
+    // The aggregate Work queue is separate. Verify the saved dependency through the scoped API.
+    const pinRead = await context.request.get(origin +
+      `/api/ui/engagements/${engagementId}/workflow/tasks/${successor}/dependencies`);
+    expect(pinRead.status()).toBe(200);
+    expect(await pinRead.json()).toMatchObject({ engagementId, taskId: successor, references: [{
+      predecessorTaskId: predecessor, required: true, version: 0, reason: 'Pinned template ordering.',
+    }] });
   } finally {
     await context.close();
   }

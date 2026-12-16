@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
-import { MAX_TASKS } from './workflow-dependencies.js';
+import { effectiveEdges, MAX_EDGES, MAX_TASKS } from './workflow-dependencies.js';
 import { previewPlanEvidence } from './workflow-plan-evidence.js';
 import type { EngagementActor } from './engagement-authority.js';
 import { uiEngagementStatus } from '../../platform/ui-scope.js';
@@ -126,7 +126,7 @@ export async function inspectWorkflowPlan(tx: Tx, actor: EngagementActor, engage
   const ordinal = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
   roster.sort((a, b) => ordinal(a.staffingLevel, b.staffingLevel) || ordinal(a.displayName, b.displayName) || ordinal(a.userId, b.userId));
 
-  const edges = await tx.workflowTemplateDependency.findMany({ where: templateScope, take: 4951 });
+  const edges = await tx.workflowTemplateDependency.findMany({ where: templateScope, orderBy: { id: 'asc' }, take: 4951 });
   if (edges.length > 4950) throw refusal('gate.blocked', 'The published template has too many task dependencies.');
   const stepKeys = new Map(steps.map(step => [step.id, step.stableKey]));
   const { byStep, fingerprint: evidenceFingerprint } = await previewPlanEvidence(tx,
@@ -173,20 +173,23 @@ export async function inspectWorkflowPlan(tx: Tx, actor: EngagementActor, engage
     steps: stepsView, engagementStatus: engagement.state };
   const eligibleState = engagement.client.status !== 'ARCHIVED' && !engagement.holds.length &&
     (engagement.state === 'LEAD_INGESTION' || uiEngagementStatus(engagement.state) === 'Active');
-  const supported = !evidence.length && !edges.length && !input.deferPbcDrafts && !input.evidenceSelections?.length &&
+  const supported = !evidence.length && edges.length <= MAX_EDGES && edges.every(edge => edge.dependencyType === 'TASK_COMPLETED') &&
+    !input.deferPbcDrafts && !input.evidenceSelections?.length &&
     steps.every(step => step.applicabilityCondition === null && step.pbcEntityScope === null && step.pbcArea === null &&
       step.pbcRequestedFormat === null && step.pbcControlTotals === null && step.pbcConfidentiality === null && step.pbcAcceptanceCriteria === null);
   // Never create a plan that pushes the complete engagement graph beyond its read limit.
   // Exclude only our own uncommitted inserts during the post-write check.
-  const withinCapacity = !supported || !!previous || await tx.workflowTaskBinding.count({
-    where: { ...scope, id: { notIn: [...pendingBindingIds] } },
-  }) <= MAX_TASKS - steps.length;
+  const withinCapacity = !supported || !!previous || (
+    await tx.workflowTaskBinding.count({ where: { ...scope, id: { notIn: [...pendingBindingIds] } } }) <= MAX_TASKS - steps.length &&
+    (await effectiveEdges(tx, actor.firmId, engagementId)).length <= MAX_EDGES - edges.length
+  );
   const canExecute = supported && eligibleState && withinCapacity && !previous && stepsView.every(step => step.selectedAssigneeUserId !== null) &&
     await planManagement(tx, actor, scopeOfEngagement);
-  const previewDigest = createHash('sha256').update(JSON.stringify(['AuditSphereJS native task plan v4', scope,
+  const previewDigest = createHash('sha256').update(JSON.stringify(['AuditSphereJS native task plan v5', scope,
+    edges.map(edge => [edge.id, edge.predecessorStepId, edge.successorStepId, edge.dependencyType]),
     engagement.serviceRoute, engagement.periodStart, engagement.periodEnd, eligibleState, withinCapacity, evidenceFingerprint, facts,
     roster.map(person => [person.userId, person.staffingLevel]), previous?.id ?? null, !!input.deferPbcDrafts])).digest('hex');
-  return { clientId: engagement.clientId, view: { ...facts, previewDigest, previewOnly: !supported,
+  return { clientId: engagement.clientId, edges, view: { ...facts, previewDigest, previewOnly: !supported,
     alreadyInstantiated: !!previous, existingTaskCount: previous?.taskCount ?? 0,
     templateUpdateNotice: previous && !sameRevision ? `Template updated; this engagement retains v${previous.templateVersion}. Explicit plan migration is not available yet.` : null,
     pbcClientOwners: [], pbcFirmOwners: [], pbcReviewers: [], canExecute, canCreatePbcDrafts: false } };

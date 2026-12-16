@@ -105,8 +105,8 @@ function suite(path: string, method?: string) {
 }
 // A dated scenario is narrower than a full endpoint contract. Avoid turning presence into a pass.
 function evidence(path: string, method: string) {
-  if (path === '/api/ui/engagements/{engagementId}/task-plan/preview') return 'Partial: task-only execution, scoped PBC and materiality preview; procedure clearance unverified - docs/evidence/C08/engagement-workflow-plan-2026-12-16.md';
-  if (path === '/api/ui/engagements/{engagementId}/task-plan/execute' || path === '/api/ui/engagements/{engagementId}/task-plan/receipts/{idempotencyKey}') return 'Partial: task-only plan; scoped receipt and replay - docs/evidence/C08/engagement-workflow-plan-2026-12-16.md';
+  if (path === '/api/ui/engagements/{engagementId}/task-plan/preview') return 'Partial: ordered task execution; scoped PBC and materiality preview only; procedure clearance unverified - docs/evidence/C08/engagement-workflow-ordering-2026-12-16.md';
+  if (path === '/api/ui/engagements/{engagementId}/task-plan/execute' || path === '/api/ui/engagements/{engagementId}/task-plan/receipts/{idempotencyKey}') return 'Partial: task-only plan with pinned dependencies, scoped receipt and replay - docs/evidence/C08/engagement-workflow-ordering-2026-12-16.md';
   if (path === '/api/ui/engagements/{engagementId}/task-plan/templates') return 'Scoped published catalog - docs/evidence/C08/engagement-workflow-templates-2026-12-16.md';
   if (path === '/api/ui/engagements/{engagementId}/workflow-evidence-sources') return 'Scoped picker reads - docs/evidence/C08/workflow-evidence-sources-2026-12-16.md';
   if (path === '/api/ui/datasets/{id}/currency-review') return 'Scoped read-only closing comparison - docs/evidence/C09/currency-review-2026-12-16.md';

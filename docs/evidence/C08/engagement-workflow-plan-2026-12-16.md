@@ -1,5 +1,8 @@
 # C08 · Reviewed native task plans, 16 December 2026
 
+This entry records the initial task-only implementation. For published template
+ordering, see [receipt-bound dependencies](engagement-workflow-ordering-2026-12-16.md).
+
 This entry builds on [task-plan previews](engagement-workflow-preview-2026-12-16.md).
 It covers operational work allocation only. A task does not authorize professional
 work, open an engagement, satisfy an approval, release a package or send a message.
