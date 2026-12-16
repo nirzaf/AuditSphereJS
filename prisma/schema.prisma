@@ -5929,3 +5929,133 @@ model M365AdministratorBootstrap {
 
   @@index([firmId, recordedAt], map: "M365AdministratorBootstrap_firm_idx")
 }
+
+/// The firm's Microsoft 365 setup draft, one for each setup session (source Microsoft365SetupDraft, docs/parity D-P56).
+model M365SetupDraft {
+  id                   String   @id @db.Uuid
+  firmId               String   @db.Uuid
+  setupSessionId       String   @unique(map: "M365SetupDraft_session_key") @db.Uuid
+  revision             BigInt   @default(1)
+  state                String   @default("DRAFT") @db.VarChar(24)
+  expectedTenantId     String?  @db.Uuid
+  tenantDisplayName    String?  @db.VarChar(300)
+  siteUrl              String?  @db.VarChar(2048)
+  siteId               String?  @db.VarChar(500)
+  driveId              String?  @db.VarChar(500)
+  rootFolderId         String?  @db.VarChar(500)
+  connectionRevisionId String?  @db.Uuid
+  accessProfile        String   @default("APP_MEDIATED") @db.VarChar(32)
+  mailState            String   @default("NOT_CONFIGURED") @db.VarChar(16)
+  recordsState         String   @default("NOT_CONFIGURED") @db.VarChar(16)
+  createdAt            DateTime @db.Timestamptz(6)
+  updatedAt            DateTime @db.Timestamptz(6)
+
+  @@index([firmId, updatedAt], map: "M365SetupDraft_firm_idx")
+}
+
+/// A prepared Microsoft 365 tenant connection (source Microsoft365ConnectionRevision); it names credentials by reference only.
+model M365ConnectionRevision {
+  id                         String    @id @db.Uuid
+  firmId                     String    @db.Uuid
+  revision                   BigInt
+  tenantId                   String    @db.Uuid
+  loginClientIdReference     String    @db.VarChar(500)
+  runtimeCredentialReference String    @db.VarChar(500)
+  cloudProfile               String    @default("PUBLIC") @db.VarChar(16)
+  state                      String    @db.VarChar(24)
+  consentState               String    @default("REQUIRED") @db.VarChar(16)
+  createdByUserId            String?   @db.Uuid
+  approvedByUserId           String?   @db.Uuid
+  createdAt                  DateTime  @db.Timestamptz(6)
+  verifiedAt                 DateTime? @db.Timestamptz(6)
+  activatedAt                DateTime? @db.Timestamptz(6)
+
+  @@unique([firmId, revision], map: "M365ConnectionRevision_revision_key")
+}
+
+/// One administrator consent attempt (source TenantConsentAttempt); state and nonce are kept as digests only.
+model M365TenantConsentAttempt {
+  id                          String    @id @db.Uuid
+  firmId                      String    @db.Uuid
+  setupDraftId                String    @db.Uuid
+  initiatedByUserId           String    @db.Uuid
+  initiatingSessionGeneration String    @db.VarChar(32)
+  initiatorObjectId           String    @db.Uuid
+  expectedTenantId            String    @db.Uuid
+  applicationClientId         String    @db.Uuid
+  stateHash                   String    @db.Char(64)
+  state                       String    @default("PENDING") @db.VarChar(24)
+  createdAt                   DateTime  @db.Timestamptz(6)
+  expiresAt                   DateTime  @db.Timestamptz(6)
+  returnedAt                  DateTime? @db.Timestamptz(6)
+  returnedTenantId            String?   @db.Uuid
+  identityStateHash           String?   @db.Char(64)
+  nonceHash                   String?   @db.Char(64)
+  identityExpiresAt           DateTime? @db.Timestamptz(6)
+  consentingTenantId          String?   @db.Uuid
+  consentingObjectId          String?   @db.Uuid
+  consentVerifiedAt           DateTime? @db.Timestamptz(6)
+
+  @@unique([firmId, stateHash], map: "M365TenantConsentAttempt_state_key")
+  @@index([firmId, setupDraftId, createdAt], map: "M365TenantConsentAttempt_draft_idx")
+}
+
+/// One recorded capability check (source TenantCapabilityVerification); append-only.
+model M365TenantCapabilityVerification {
+  id                    String   @id @db.Uuid
+  firmId                String   @db.Uuid
+  connectionRevisionId  String?  @db.Uuid
+  consentAttemptId      String?  @db.Uuid
+  tenantId              String   @db.Uuid
+  capability            String   @db.VarChar(40)
+  permission            String   @db.VarChar(100)
+  state                 String   @db.VarChar(24)
+  diagnosticCode        String   @db.VarChar(100)
+  providerCorrelationId String?  @db.VarChar(200)
+  observedByUserId      String   @db.Uuid
+  observedAt            DateTime @db.Timestamptz(6)
+
+  @@index([firmId, tenantId, connectionRevisionId, consentAttemptId, observedAt(sort: Desc), id(sort: Desc)], map: "M365TenantCapabilityVerification_current_idx")
+}
+
+/// Setup verification evidence (source IntegrationVerificationEvidence); append-only.
+model M365IntegrationVerificationEvidence {
+  id                   String   @id @db.Uuid
+  firmId               String   @db.Uuid
+  setupDraftId         String   @db.Uuid
+  connectionRevisionId String?  @db.Uuid
+  resourceKind         String   @db.VarChar(24)
+  resourceId           String   @db.VarChar(500)
+  operation            String   @db.VarChar(100)
+  identityReference    String   @db.VarChar(500)
+  result               String   @db.VarChar(16)
+  evidenceReference    String   @db.VarChar(1000)
+  observedAt           DateTime @db.Timestamptz(6)
+
+  @@index([firmId, setupDraftId, connectionRevisionId, observedAt], map: "M365IntegrationVerificationEvidence_draft_idx")
+}
+
+/// Microsoft 365 administration history (source Microsoft365AdministrationEvent); append-only.
+model M365AdministrationEvent {
+  id                    String   @id @db.Uuid
+  firmId                String   @db.Uuid
+  actorUserId           String   @db.Uuid
+  operation             String   @db.VarChar(100)
+  setupRequestId        String?  @db.Uuid
+  setupRequestHash      String?  @db.Char(64)
+  setupDraftId          String?  @db.Uuid
+  setupRevisionAfter    BigInt?
+  targetTenantId        String?  @db.Uuid
+  targetObjectId        String?  @db.VarChar(200)
+  targetUserId          String?  @db.Uuid
+  oldState              String   @db.VarChar(300)
+  newState              String   @db.VarChar(300)
+  roleScopeChange       String?  @db.VarChar(600)
+  reason                String   @db.VarChar(1000)
+  externalOperationId   String?  @db.Uuid
+  providerCorrelationId String?  @db.VarChar(200)
+  result                String   @db.VarChar(60)
+  createdAt             DateTime @db.Timestamptz(6)
+
+  @@index([firmId, createdAt], map: "M365AdministrationEvent_firm_idx")
+}

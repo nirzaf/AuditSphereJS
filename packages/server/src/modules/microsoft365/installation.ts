@@ -96,6 +96,10 @@ export async function bootstrapInstallation(
           id: randomUUID(), firmId: approved.firmId, installationId: approved.installationId, bootstrapProofHash: approved.proofHash,
           capabilityHash, state: 'CLAIMED', claimedAt: now, expiresAt: new Date(now.getTime() + SETUP_WINDOW_MS),
         } });
+      // As in the source, each new setup session carries the firm's setup draft (D-P56).
+      if (!existing) await tx.m365SetupDraft.create({ data: {
+        id: randomUUID(), firmId: approved.firmId, setupSessionId: session.id, createdAt: now, updatedAt: now,
+      } });
 
       // Bind (source CompleteInitialAdministratorBootstrapAsync).
       if (!email.includes('@') || /\s/.test(email)) throw new Refused(CONTACT);

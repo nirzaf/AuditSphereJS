@@ -1,0 +1,275 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash, createSign, generateKeyPairSync, randomBytes, randomUUID, type KeyObject } from 'node:crypto';
+import { createServer, type Server } from 'node:http';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { Module } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import { FastifyAdapter } from '@nestjs/platform-fastify';
+import { PostgreSqlContainer } from '@testcontainers/postgresql';
+
+const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
+
+/** A minimal RS256 signer, so the test does not depend on the server's JOSE library. */
+function signJwt(claims: Record<string, unknown>, key: KeyObject): string {
+  const part = (value: unknown) => Buffer.from(JSON.stringify(value), 'utf8').toString('base64url');
+  const input = `${part({ alg: 'RS256', typ: 'JWT', kid: 'k1' })}.${part(claims)}`;
+  return `${input}.${createSign('RSA-SHA256').update(input).sign(key).toString('base64url')}`;
+}
+
+function cookies(response: Response): Map<string, { value: string; attributes: string }> {
+  const jar = new Map<string, { value: string; attributes: string }>();
+  for (const line of response.headers.getSetCookie()) {
+    const [pair, ...rest] = line.split(';');
+    const index = pair.indexOf('=');
+    jar.set(pair.slice(0, index), { value: decodeURIComponent(pair.slice(index + 1)), attributes: rest.join(';') });
+  }
+  return jar;
+}
+
+test('Microsoft 365 administration prepares only the configured tenant and saves reviewed setup labels', { timeout: 150_000 }, async () => {
+  const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_m365_tenant').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
+  let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
+  let issuer: Server | undefined;
+  let disconnect: (() => Promise<void>) | undefined;
+  try {
+    const tenantId = randomUUID(), clientId = randomUUID(), clientSecret = randomBytes(24).toString('base64url');
+    const signing = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const jwk = { ...signing.publicKey.export({ format: 'jwk' }), kid: 'k1', alg: 'RS256', use: 'sig' };
+    type Pending = { challenge: string; nonce: string; claims: Record<string, unknown> };
+    const codes = new Map<string, Pending>();
+    let origin = '';
+    issuer = createServer(async (request, response) => {
+      const path = new URL(request.url ?? '/', 'http://issuer').pathname;
+      if (request.method === 'GET' && path === `/${tenantId}/discovery/v2.0/keys`) {
+        response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ keys: [jwk] }));
+        return;
+      }
+      if (request.method === 'POST' && path === `/${tenantId}/oauth2/v2.0/token`) {
+        let body = '';
+        for await (const chunk of request) body += chunk;
+        const form = new URLSearchParams(body);
+        const pending = codes.get(form.get('code') ?? '');
+        if (!pending || createHash('sha256').update(form.get('code_verifier') ?? '').digest('base64url') !== pending.challenge) {
+          response.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'invalid_grant' }));
+          return;
+        }
+        codes.delete(form.get('code')!);
+        const now = Math.floor(Date.now() / 1000);
+        const idToken = signJwt({ iss: `${origin}/${tenantId}/v2.0`, aud: clientId, tid: tenantId, nonce: pending.nonce, iat: now, exp: now + 600, ...pending.claims }, signing.privateKey);
+        response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ id_token: idToken }));
+        return;
+      }
+      response.writeHead(404).end();
+    });
+    await new Promise<void>(done => issuer!.listen(0, '127.0.0.1', done));
+    const issuerAddress = issuer.address();
+    assert.ok(issuerAddress && typeof issuerAddress === 'object');
+    origin = `http://127.0.0.1:${issuerAddress.port}`;
+
+    const firmId = randomUUID(), adminOid = randomUUID(), proof = randomBytes(32).toString('base64url');
+    const uri = container.getConnectionUri();
+    const env = {
+      ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri,
+      DEV_AUTH_ENABLED: 'false', DEV_AUTH_TOKEN: '', AUTH_PROVIDER: 'entra', NOTIFICATION_PROVIDER: 'disabled',
+      M365_TENANT_ID: tenantId, M365_CLIENT_ID: randomUUID(), M365_CLIENT_SECRET: randomBytes(24).toString('base64url'),
+      M365_TENANT_CONSENT_ENABLED: 'true',
+      ENTRA_WEB_CLIENT_ID: clientId, ENTRA_WEB_CLIENT_SECRET: clientSecret, ENTRA_WEB_REDIRECT_URI: 'http://127.0.0.1/auth/signin-oidc',
+      ENTRA_WEB_AUTHORITY_ROOT: origin,
+      SETUP_FIRM_ID: firmId, SETUP_FIRM_NAME: 'Installed Audit Firm', SETUP_INSTALLATION_ID: 'production-1',
+      SETUP_BOOTSTRAP_PROOF_HASH: createHash('sha256').update(proof, 'utf8').digest('hex'),
+      SETUP_INITIAL_ADMINISTRATOR_TENANT_ID: tenantId, SETUP_INITIAL_ADMINISTRATOR_OBJECT_ID: adminOid,
+    };
+    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 45_000, stdio: 'pipe' });
+    Object.assign(process.env, env);
+    const { db, StaffSessionController, StaffSignInController, StaffSessionGuard, InstallationSetupController, TenantAdministrationUiController, readConfiguration } = await import('@auditsphere/server');
+    disconnect = () => db.$disconnect();
+
+    // Consent switched on without a separate Microsoft 365 application fails at start-up, not mid-consent.
+    assert.throws(() => readConfiguration({ ...env, M365_CLIENT_ID: clientId }), /must not be the web sign-in application/);
+    assert.throws(() => readConfiguration({ ...env, M365_TENANT_CONSENT_ENABLED: 'yes' }), /true or false/);
+
+    app = await NestFactory.create((() => {
+      class TenantModule {}
+      Module({ controllers: [StaffSessionController, StaffSignInController, InstallationSetupController, TenantAdministrationUiController], providers: [StaffSessionGuard] })(TenantModule);
+      return TenantModule;
+    })(), new FastifyAdapter(), { logger: false });
+    app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'api/ui', 'api/setup/{*splat}', 'auth/{*splat}'] });
+    await app.listen(0, '127.0.0.1');
+    const address = app.getHttpServer().address();
+    assert.ok(address && typeof address === 'object');
+    const api = `http://127.0.0.1:${address.port}`;
+
+    const signIn = async (claims: Record<string, unknown>) => {
+      const started = await fetch(`${api}/auth/sign-in?returnUrl=%2Fui%2Fsetup%2Fmicrosoft365`, { redirect: 'manual' });
+      const location = new URL(started.headers.get('location')!);
+      const code = randomBytes(16).toString('hex');
+      codes.set(code, { challenge: location.searchParams.get('code_challenge')!, nonce: location.searchParams.get('nonce')!, claims });
+      return fetch(`${api}/auth/signin-oidc?${new URLSearchParams({ code, state: location.searchParams.get('state')! })}`, {
+        redirect: 'manual', headers: { cookie: `auditsphere_oidc=${cookies(started).get('auditsphere_oidc')!.value}` },
+      });
+    };
+    const staff = async (oid: string) => {
+      const signedIn = await signIn({ oid, name: 'Staff', preferred_username: `${oid}@example.test` });
+      const cookie = `auditsphere_session=${cookies(signedIn).get('auditsphere_session')!.value}`;
+      const session = await fetch(`${api}/api/ui/session`, { headers: { cookie } });
+      assert.equal(session.status, 200);
+      return { cookie, xsrf: cookies(session).get('XSRF-TOKEN')!.value };
+    };
+
+    // The deployment-approved identity binds the first administrator, which creates the firm's setup draft.
+    const ticketResponse = await signIn({ oid: adminOid, name: 'First Admin', preferred_username: 'first.admin@example.test' });
+    const ticket = `auditsphere_setup=${cookies(ticketResponse).get('auditsphere_setup')!.value}`;
+    const setupXsrf = cookies(await fetch(`${api}/api/setup/session`, { headers: { cookie: ticket } })).get('XSRF-TOKEN')!.value;
+    const bound = await fetch(`${api}/api/setup/bootstrap`, {
+      method: 'POST', headers: { cookie: ticket, 'content-type': 'application/json', 'x-xsrf-token': setupXsrf }, body: JSON.stringify({ proof, reviewed: true }),
+    });
+    assert.equal(bound.status, 200);
+    const draft = await db.m365SetupDraft.findFirstOrThrow({ where: { firmId } });
+    assert.deepEqual([draft.revision, draft.state, draft.expectedTenantId, draft.accessProfile, draft.mailState, draft.recordsState],
+      [1n, 'DRAFT', null, 'APP_MEDIATED', 'NOT_CONFIGURED', 'NOT_CONFIGURED']);
+    const admin = await staff(adminOid);
+
+    type Json = Record<string, any>;
+    const get = async (path: string, who = admin) => fetch(`${api}/api/ui/administration/microsoft365${path}`, { headers: { cookie: who.cookie } });
+    const post = (path: string, body: unknown, who = admin, xsrf = true) => fetch(`${api}/api/ui/administration/microsoft365${path}`, {
+      method: 'POST', headers: { cookie: who.cookie, 'content-type': 'application/json', ...(xsrf ? { 'x-xsrf-token': who.xsrf } : {}) }, body: JSON.stringify(body),
+    });
+    const refusal = async (response: Response, status: number, code: string) => {
+      assert.equal(response.status, status);
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      assert.equal((await response.json() as { code: string }).code, code);
+    };
+    const workspace = async () => {
+      const response = await get('');
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      return await response.json() as Json;
+    };
+
+    // 1. The workspace shows the configured tenant, the draft and the permission matrix before anything is prepared.
+    let view = await workspace();
+    assert.deepEqual([view.consentConfigured, view.directoryConfigured, view.simulation, view.preparationConfigured, view.configuredTenantId, view.mailAuthorizationEnrollmentAvailable],
+      [true, false, false, true, tenantId, false]);
+    assert.deepEqual(view.workspace.connection, { draftId: draft.id, expectedTenantId: null, draftState: 'DRAFT', connectionState: null, consentState: null,
+      lastAttemptState: null, lastAttemptAt: null, directoryCapabilityState: 'NOT_VERIFIED', directoryLastCheckedAt: null });
+    assert.deepEqual(view.workspace.capabilities.map((row: Json) => [row.capability, row.permission, row.enabled, row.state, row.diagnosticCode]), [
+      ['SIGN_IN', 'openid profile email', true, 'VERIFIED', 'sign-in-configured'],
+      ['DIRECTORY_READ', 'User.Read.All', false, 'DISABLED', 'capability-disabled'],
+      ['SELECTED_SITE', 'Sites.Selected', true, 'NOT_VERIFIED', 'not-verified'],
+      ['OUTBOUND_MAIL', 'Mail.Send', false, 'DISABLED', 'capability-disabled'],
+      ['TENANT_USER_PROVISIONING', 'User.Create', false, 'DISABLED', 'capability-disabled'],
+      ['GUEST_INVITATION', 'User.Invite.All', false, 'DISABLED', 'capability-disabled'],
+      ['GROUP_MEMBERSHIP', 'GroupMember.ReadWrite.All', false, 'DISABLED', 'capability-disabled'],
+    ]);
+    assert.equal(view.workspace.draftRevision, '1');
+    assert.equal(Object.values(view.workspace.setupProgress).some(Boolean), false);
+    assert.deepEqual(view.workspace.setupMetadata, { tenantDisplayName: null, mailState: 'NOT_CONFIGURED', recordsState: 'NOT_CONFIGURED' });
+    assert.equal(view.workspace.consentingAdministrator, null);
+
+    // 2. Anyone other than the firm-wide Administrator is refused.
+    const preparerOid = randomUUID();
+    const preparer = await db.user.create({ data: { email: 'preparer@example.test', displayName: 'Preparer', role: 'PREPARER', tenantId, entraObjectId: preparerOid } });
+    await db.roleGrant.create({ data: { userId: preparer.id, capability: 'ENGAGEMENT_READ', firmId, grantedBy: preparer.id, reason: 'test' } });
+    const other = await staff(preparerOid);
+    await refusal(await get('', other), 403, 'scope.denied');
+    await refusal(await post('/prepare', { draftId: draft.id, expectedRevision: '1', reviewed: true }, other), 403, 'scope.denied');
+
+    // 3. Preparing needs the anti-forgery token, a review and the current revision.
+    await refusal(await post('/prepare', { draftId: draft.id, expectedRevision: '1', reviewed: true }, admin, false), 403, 'csrf.invalid');
+    await refusal(await post('/prepare', { draftId: draft.id, expectedRevision: 'one', reviewed: true }), 400, 'request.invalid');
+    await refusal(await post('/prepare', { draftId: draft.id, expectedRevision: '1', reviewed: false }), 400, 'review.required');
+    await refusal(await post('/prepare', { draftId: draft.id, expectedRevision: '2', reviewed: true }), 409, 'revision.stale');
+    await refusal(await post('/prepare', { draftId: randomUUID(), expectedRevision: '1', reviewed: true }), 403, 'scope.denied');
+    assert.equal(await db.m365ConnectionRevision.count(), 0);
+
+    // 4. The reviewed revision records the configured tenant and a consent-required connection; credentials appear by name only.
+    const prepared = await post('/prepare', { draftId: draft.id, expectedRevision: '1', reviewed: true });
+    assert.equal(prepared.status, 200);
+    const connectionId = (await prepared.json() as { value: string }).value;
+    const connection = await db.m365ConnectionRevision.findUniqueOrThrow({ where: { id: connectionId } });
+    assert.deepEqual([connection.revision, connection.tenantId, connection.state, connection.consentState, connection.cloudProfile, connection.loginClientIdReference, connection.runtimeCredentialReference],
+      [1n, tenantId, 'CONSENT_REQUIRED', 'REQUIRED', 'PUBLIC', 'configuration:ENTRA_WEB_CLIENT_ID', 'configuration:M365_CLIENT_ID']);
+    view = await workspace();
+    assert.deepEqual([view.workspace.connection.expectedTenantId, view.workspace.connection.draftState, view.workspace.connection.connectionState, view.workspace.connection.consentState],
+      [tenantId, 'CONSENT_REQUIRED', 'CONSENT_REQUIRED', 'REQUIRED']);
+    assert.equal(view.workspace.draftRevision, '3');
+    assert.deepEqual([view.workspace.setupProgress.tenantRecorded, view.workspace.setupProgress.connectionPrepared, view.workspace.setupProgress.consentVerified],
+      [true, true, false]);
+    // Preparing again for the same credentials keeps the one connection.
+    const again = await post('/prepare', { draftId: draft.id, expectedRevision: '3', reviewed: true });
+    assert.equal((await again.json() as { value: string }).value, connectionId);
+    assert.equal(await db.m365ConnectionRevision.count(), 1);
+
+    // 5. Local labels are saved only from an exact review of the current values, once per request.
+    let revision = (await workspace()).workspace.draftRevision as string;
+    const requestId = randomUUID();
+    const edit = { requestId, draftId: draft.id, expectedRevision: revision, fields: { tenantDisplayName: '  Contoso Audit  ', mailState: 'CONFIGURED', recordsState: 'NOT_CONFIGURED' } };
+    await refusal(await post('/setup/preview', { ...edit, fields: { ...edit.fields, tenantDisplayName: 'Bad\u0007name' } }), 400, 'm365.setup.review');
+    await refusal(await post('/setup/preview', { ...edit, fields: { ...edit.fields, mailState: 'ON' } }), 400, 'm365.setup.review');
+    await refusal(await post('/setup/preview', { ...edit, expectedRevision: '1' }), 409, 'revision.stale');
+    const previewed = await post('/setup/preview', edit);
+    assert.equal(previewed.status, 200);
+    const preview = (await previewed.json() as { value: Json }).value;
+    assert.equal(preview.requestId, requestId);
+    assert.deepEqual(preview.fields, { tenantDisplayName: 'Contoso Audit', mailState: 'CONFIGURED', recordsState: 'NOT_CONFIGURED' });
+    assert.deepEqual(preview.before, { tenantDisplayName: null, mailState: 'NOT_CONFIGURED', recordsState: 'NOT_CONFIGURED' });
+    assert.match(preview.requestHash, /^[0-9a-f]{64}$/);
+    assert.match(preview.reviewBasis, /^[0-9a-f]{64}$/);
+    await refusal(await post('/setup/commands', { ...preview, reviewed: false }), 400, 'm365.setup.review');
+    await refusal(await post('/setup/commands', { ...preview, requestHash: 'a'.repeat(64), reviewed: true }), 400, 'm365.setup.review');
+    await refusal(await post('/setup/commands', { ...preview, reviewBasis: 'b'.repeat(64), reviewed: true }), 409, 'revision.stale');
+    const missing = await get(`/setup/receipts/${requestId}?requestHash=${preview.requestHash}`);
+    assert.deepEqual(await missing.json(), { found: false, receipt: null });
+    const saved = await post('/setup/commands', { ...preview, reviewed: true });
+    assert.equal(saved.status, 200);
+    const receipt = (await saved.json() as { value: Json }).value;
+    assert.deepEqual([receipt.requestId, receipt.draftId, receipt.requestHash, receipt.appliedRevision, receipt.previousFingerprint],
+      [requestId, draft.id, preview.requestHash, (BigInt(revision) + 1n).toString(), preview.reviewBasis]);
+    assert.match(receipt.recordedAt, /Z$/);
+    const replay = await post('/setup/commands', { ...preview, reviewed: true });
+    assert.deepEqual((await replay.json() as { value: Json }).value, receipt);
+    const found = await get(`/setup/receipts/${requestId}?requestHash=${preview.requestHash}`);
+    assert.deepEqual(await found.json(), { found: true, receipt });
+    await refusal(await get(`/setup/receipts/${requestId}?requestHash=${'c'.repeat(64)}`), 400, 'm365.setup.review');
+    view = await workspace();
+    assert.deepEqual(view.workspace.setupMetadata, { tenantDisplayName: 'Contoso Audit', mailState: 'CONFIGURED', recordsState: 'NOT_CONFIGURED' });
+    assert.equal(view.workspace.draftRevision, receipt.appliedRevision);
+    const event = await db.m365AdministrationEvent.findFirstOrThrow({ where: { firmId, operation: 'TENANT_SETUP_METADATA_SAVED' } });
+    assert.deepEqual([event.result, event.setupRequestId, event.oldState], ['SAVED_LOCAL_METADATA', requestId, preview.reviewBasis]);
+    // A review made before the save no longer matches.
+    revision = view.workspace.draftRevision;
+    await refusal(await post('/setup/commands', { ...preview, requestId: randomUUID(), reviewed: true }), 400, 'm365.setup.review');
+
+    // 6. A protected draft cannot be prepared or edited in place.
+    await db.m365SetupDraft.update({ where: { id: draft.id }, data: { state: 'ACTIVE', updatedAt: new Date() } });
+    await refusal(await post('/prepare', { draftId: draft.id, expectedRevision: revision, reviewed: true }), 400, 'protected-state.denied');
+    await refusal(await post('/setup/preview', { ...edit, requestId: randomUUID(), expectedRevision: revision }), 400, 'protected-state.denied');
+
+    // 7. History and evidence are retained; consent attempts and verified consent only move forward.
+    await assert.rejects(db.m365AdministrationEvent.update({ where: { id: event.id }, data: { reason: 'changed' } }), /retained unchanged/);
+    await assert.rejects(db.m365AdministrationEvent.delete({ where: { id: event.id } }), /retained unchanged/);
+    await assert.rejects(db.m365SetupDraft.delete({ where: { id: draft.id } }), /drafts are retained/);
+    await assert.rejects(db.m365SetupDraft.update({ where: { id: draft.id }, data: { revision: 1n } }), /retained unchanged/);
+    const attempt = await db.m365TenantConsentAttempt.create({ data: {
+      id: randomUUID(), firmId, setupDraftId: draft.id, initiatedByUserId: preparer.id, initiatingSessionGeneration: '0', initiatorObjectId: adminOid,
+      expectedTenantId: tenantId, applicationClientId: env.M365_CLIENT_ID, stateHash: 'd'.repeat(64), createdAt: new Date(), expiresAt: new Date(Date.now() + 600_000),
+    } });
+    await assert.rejects(db.m365TenantConsentAttempt.update({ where: { id: attempt.id }, data: { state: 'CONSENT_VERIFIED' } }), /move forward only|check constraint/);
+    await assert.rejects(db.m365TenantConsentAttempt.delete({ where: { id: attempt.id } }), /attempts are retained/);
+    await db.m365ConnectionRevision.update({ where: { id: connectionId }, data: { consentState: 'VERIFIED' } });
+    await assert.rejects(db.m365ConnectionRevision.update({ where: { id: connectionId }, data: { consentState: 'REQUIRED' } }), /retained unchanged/);
+    const verification = await db.m365TenantCapabilityVerification.create({ data: {
+      id: randomUUID(), firmId, connectionRevisionId: connectionId, tenantId, capability: 'SELECTED_SITE', permission: 'Sites.Selected',
+      state: 'VERIFIED', diagnosticCode: 'verified', observedByUserId: preparer.id, observedAt: new Date(),
+    } });
+    await assert.rejects(db.m365TenantCapabilityVerification.update({ where: { id: verification.id }, data: { state: 'FAILED' } }), /retained unchanged/);
+  } finally {
+    await app?.close();
+    await disconnect?.();
+    await new Promise(done => issuer ? issuer.close(done) : done(undefined));
+    await container.stop();
+  }
+});

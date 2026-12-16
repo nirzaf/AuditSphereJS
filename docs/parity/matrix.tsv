@@ -240,15 +240,15 @@ HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/connect		No 
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/mail-authorization-evidence/enroll		No literal handler found	Unverified
 HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/operations/{id}		No literal handler found	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/operations/{id}/resume		No literal handler found	Unverified
-HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/prepare		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/prepare	modules/microsoft365/tenant-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/resources		No literal handler found	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/resources/activate		No literal handler found	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/resources/activate-archive		No literal handler found	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/resources/save		No literal handler found	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/resources/verify		No literal handler found	Unverified
-HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/setup/commands		No literal handler found	Unverified
-HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/setup/preview		No literal handler found	Unverified
-HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/setup/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/setup/commands	modules/microsoft365/tenant-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/setup/preview	modules/microsoft365/tenant-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/setup/receipts/{requestId}	modules/microsoft365/tenant-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/templates/approve		No literal handler found	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/templates/save		No literal handler found	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/verify		No literal handler found	Unverified

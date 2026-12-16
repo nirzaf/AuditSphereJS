@@ -652,3 +652,8 @@ Statutory milestones (read, preview and save), the portfolio deadline calendar a
 - Checked by `m365-installation-bootstrap.integration` (CI shard 6) against a local Microsoft sign-in stand-in. Live acceptance against a real tenant is not performed.
 
 - C02/C08 on 192ae5c. [T021](../evidence/T021/handoff.md) verified scheduled grants against workflow tasks, partner template permissions and the fee settlement client limit.
+
+### 2026-12-16 — C03 tenant administration workspace and connection preparation
+
+- Served `GET /api/ui/administration/microsoft365`, `POST …/prepare`, `POST …/setup/preview`, `POST …/setup/commands` and `GET …/setup/receipts/{requestId}`. The firm-wide Administrator sees the permission matrix, the draft and setup progress; the approved installation administrator records the configured tenant and a consent-required connection; reviewed local setup labels save once per request with an append-only receipt (`microsoft365/tenant-administration.ts`, migration `202612160099`, D-P56).
+- Checked by `m365-tenant-connection.integration` (CI shard 6). Consent and its administrator identity check follow in C03 step 2b. Live acceptance against a real tenant is not performed.
