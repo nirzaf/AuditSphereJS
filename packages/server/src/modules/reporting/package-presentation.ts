@@ -1,3 +1,5 @@
+import { storedCash } from './cash-digest.js';
+import { statementManifest, type SourceReview } from './statement-manifest.js';
 import { readStatementSources } from './statement-sources.js';
 import { z } from 'zod';
 import { db } from '../../platform/db.js';
@@ -24,8 +26,10 @@ export async function packagePresentation(actor: StaffSessionActor, id: string, 
   const { scope, view } = await packageReviewContext(actor, id);
   const pack = await db.financialPackage.findFirst({ where: { id, build: { ...scope,
     operation: { state: 'COMPLETED', type: BUILD_PACKAGE } } }, select: {
+    createdAt: true, cashFlow: true, cashEvidence: true, lineage: { select: { batchId: true, movements: true } },
     statementSources: true, calculationHash: true, supplementaryHash: true, currency: true, lines: true, validations: true,
-    build: { select: { request: true, requestHash: true, operation: { select: { result: true } } } } } });
+    build: { select: { actorId: true, mapping: { select: { decision: { select: { periodId: true,
+      dataset: { select: { bookId: true } } } } } }, request: true, requestHash: true, operation: { select: { result: true } } } } } });
   if (!pack) throw new UiError(403, 'scope.denied');
   const { calculationHash, currency, build } = pack;
   const request = readPackageRequest(build.request);
@@ -34,7 +38,26 @@ export async function packagePresentation(actor: StaffSessionActor, id: string, 
   if (!z.object({ id: z.literal(id), calculationHash: z.literal(calculationHash) }).safeParse(build.operation.result).success ||
       packageRequestHash(request) !== build.requestHash ||
       (s ? supplementaryDigest(s, currency) : null) !== pack.supplementaryHash) throw stale();
-  if (pack.statementSources !== null) readStatementSources(pack.statementSources, id, currency, s);
+  let noteSourceManifestHash: string | null = null;
+  if (pack.statementSources !== null) {
+    const sources = readStatementSources(pack.statementSources, id, currency, s);
+    const cash = storedCash.safeParse({ cashFlow: pack.cashFlow, evidence: pack.cashEvidence, movements: pack.lineage?.movements ?? [] });
+    if (!cash.success) throw stale();
+    // The review UI is capped at 50. Read all decisions and preserve UTC microseconds before hashing.
+    const reviews = await db.$queryRaw<SourceReview[]>`
+      SELECT r.id, r.decision, r.reason, r."actorId",
+        to_char(r."reviewedAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') AS utc
+      FROM "PackageCashReview" r JOIN "FinancialPackage" p ON p.id = r."packageId"
+      JOIN "FinancialPackageBuild" b ON b."operationId" = p."operationId"
+      WHERE p.id = ${id}::uuid AND b."firmId" = ${scope.firmId}::uuid AND b."clientId" = ${scope.clientId}::uuid
+        AND b."engagementId" = ${scope.engagementId}::uuid ORDER BY r.sequence DESC`;
+    if ((reviews[0]?.id ?? null) !== view.latestReviewId) throw stale();
+    const { periodId, dataset } = build.mapping.decision;
+    noteSourceManifestHash = statementManifest({ ...scope, id, periodId, bookId: dataset.bookId, currency,
+      periodStart: request.periodStart, periodEnd, supplementaryHash: pack.supplementaryHash,
+      actorId: build.actorId, createdAt: pack.createdAt, batchId: pack.lineage?.batchId ?? null,
+      sources, cash: cash.data, schedules: s, reviews });
+  }
   const layout = await db.statementLayout.findFirst({ where: { firmId: scope.firmId, clientId: scope.clientId,
     frameworkPolicy: framework, status: 'PUBLISHED', ...(parsed.data.layoutVersionId && { id: parsed.data.layoutVersionId }) },
     orderBy: [{ versionNumber: 'desc' }, { publishedAt: 'desc' }, { id: 'desc' }],
@@ -66,14 +89,14 @@ export async function packagePresentation(actor: StaffSessionActor, id: string, 
   const { primary, equity, cash } = result;
   const last = await packageReviewContext(actor, id);
   if (JSON.stringify(last.view) !== JSON.stringify(view)) throw stale();
-  // The target does not retain all v8 source identities yet. Never pin a partial source manifest.
+  // Source identity alone does not authorize or persist a presentation revision.
   return { status: 'UNAPPROVED_DRAFT', canPin: false, displayDecimals: 0,
     header: { entity: layout.client.name, framework, currency, currentPeriodEnd: periodEnd, priorPeriodEnd: null,
       reference: 'FSP-' + id.slice(0, 8).toUpperCase() + '-' + periodEnd },
     manifest: { packageId: id, calculationHash, layoutVersionId: layout.id, layoutHash: layout.layoutHash,
       comparativePackageId: null, comparativeCalculationHash: null, builderVersion: 'auditspherejs.statement-draft.v1',
       displayPolicy: 'whole units; half-even rounding of displayed amounts; negatives in brackets; zero shown as a dash',
-      noteSourceManifestHash: null },
+      noteSourceManifestHash },
     statements: [...primary.statements, equity.statement, cash.statement], notes: primary.notes,
     checks: [...primary.checks, ...equity.checks, ...cash.checks],
     warnings: [...primary.warnings, { code: 'NOTE_CONTENT_PENDING',

@@ -2467,7 +2467,8 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
           assert.equal(shown.manifest.layoutVersionId, financial.layoutVersionId);
           assert.equal(shown.manifest.layoutHash, financial.resultLayoutHash);
           assert.equal(shown.canPin, false);
-          assert.equal(shown.manifest.noteSourceManifestHash, null);
+          assert.match(shown.manifest.noteSourceManifestHash, /^[a-f0-9]{64}$/);
+          assert.notEqual(shown.manifest.noteSourceManifestHash, sources.noteHash);
           assert.equal('statementSources' in shown, false);
           assert.deepEqual(shown.statements.map((x: { code: string }) => x.code), ['FINANCIAL_POSITION', 'CHANGES_IN_EQUITY', 'CASH_FLOWS']);
           assert.equal(shown.statements[0].rows[2].current, '10000000000000');
@@ -2493,6 +2494,19 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
               child.once('exit', code => code === 0 ? resolve() : reject(new Error('Presentation browser check failed')));
             });
           }
+          const cashPath = presentation.replace('/presentation', '/cash-flow-source-review');
+          const beforeDecision = await ok(await read(cashPath, reviewer));
+          const reviewIntent = { requestId: randomUUID(), decision: 'RETURNED', reason: 'Verify cash source',
+            expectedPreviousReviewId: null, expectedLinkDigest: beforeDecision.linkDigest };
+          const returnDraft = () => fetch(cashPath, { method: 'POST', headers: { ...reviewer, 'content-type': 'application/json' },
+            body: JSON.stringify(reviewIntent) }).then(ok);
+          const returned = await returnDraft();
+          const afterReturn = await ok(await read(presentation));
+          assert.match(afterReturn.manifest.noteSourceManifestHash, /^[a-f0-9]{64}$/);
+          assert.notEqual(afterReturn.manifest.noteSourceManifestHash, shown.manifest.noteSourceManifestHash);
+          assert.equal(afterReturn.manifest.calculationHash, shown.manifest.calculationHash);
+          assert.deepEqual(await returnDraft(), returned);
+          assert.deepEqual(await ok(await read(presentation)), afterReturn);
           const root = base + '/consolidation';
           const post = (path: string, body: object, headers = reviewer) => fetch(root + path, { method: 'POST',
             headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) });

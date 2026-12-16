@@ -506,3 +506,7 @@ Base c7db3c7 against a4bbafa. The worker-backed single-period draft now presents
 ## 2026-12-16 · C10 source identities
 
 Base 9546b7f versus a4bbafa. New packages persist immutable statement row identities. The v1 note digest matched both compiled .NET vectors. The worker, draft browser check and 108 to 169 migration rehearsal passed. See docs/evidence/C10/handoff.md. Next bind the full package and uncapped review history at PostgreSQL timestamp precision. The draft remains unpinnable.
+
+## 2026-12-16 · C10 presentation source hashes
+
+Base 133238b versus a4bbafa. Five single-period .NET manifest vectors matched, including 51 decisions and microsecond timestamps. The worker-backed draft comparison and review replay passed. See docs/evidence/C10/handoff.md. Pinning remains disabled pending verified snapshot and authority checks.
