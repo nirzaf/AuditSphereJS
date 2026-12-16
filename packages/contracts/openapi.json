@@ -1078,7 +1078,7 @@
                   },
                   "capabilities": {
                     "minItems": 1,
-                    "maxItems": 36,
+                    "maxItems": 38,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -1105,6 +1105,8 @@
                         "NATIVE_BOOKKEEPING_PROFILE",
                         "COUNTERPARTY_MANAGE",
                         "COUNTERPARTY_REVIEW",
+                        "NATIVE_OPERATIONAL_JOURNAL_DRAFT",
+                        "NATIVE_PERIOD_MANAGE",
                         "NATIVE_ACCOUNT_ROLE_MANAGE",
                         "NATIVE_ACCOUNT_ROLE_REVIEW",
                         "ADJUSTMENT_POST",
@@ -1201,6 +1203,8 @@
                           "NATIVE_BOOKKEEPING_PROFILE",
                           "COUNTERPARTY_MANAGE",
                           "COUNTERPARTY_REVIEW",
+                          "NATIVE_OPERATIONAL_JOURNAL_DRAFT",
+                          "NATIVE_PERIOD_MANAGE",
                           "NATIVE_ACCOUNT_ROLE_MANAGE",
                           "NATIVE_ACCOUNT_ROLE_REVIEW",
                           "ADJUSTMENT_POST",

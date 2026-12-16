@@ -11,6 +11,7 @@ import { accountingTaskOwners } from './accounting-task-owners.js';
 import { remeasurementChoices, remeasurementWorkspace, remeasurementDetail, prepareRemeasurement, approveRemeasurement } from './remeasurement.js';
 import { changeCounterparty, readCounterparties } from './counterparties.js';
 import { accountRoleList, changeAccountRole } from './account-roles.js';
+import { readNativeJournals, createNativeJournal } from './native-operational-journals.js';
 import { accountingClients, accountingClient, saveAccountingProfile } from './accounting-profile.js';
 import { currencyCatalogue, currencyDetail, createCurrencyConfiguration, addCurrencyRate, approveCurrencyConfiguration } from './currency-configuration.js';
 import { procedureWorkpaper, planningProcedures } from './procedure-workpaper.js';
@@ -472,6 +473,25 @@ export class PeriodIntakeController {
   reviewAccountRole(@Req() request: Request, @Param('clientId') clientId: string,
     @Param('configurationId') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => changeAccountRole(request.staffActor, guid(clientId), guid(id), body));
+  }
+
+  @Get('accounting/clients/:clientId/operational-journals')
+  operationalJournals(@Req() request: Request, @Param('clientId') client: string, @Query() query: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => readNativeJournals(request.staffActor, guid(client), null, query));
+  }
+
+  @Get('accounting/clients/:clientId/operational-journals/:journalId')
+  operationalJournal(@Req() request: Request, @Param('clientId') client: string, @Param('journalId') journal: string,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => readNativeJournals(request.staffActor, guid(client), guid(journal), {}));
+  }
+
+  @Post('accounting/clients/:clientId/operational-journals')
+  @HttpCode(200)
+  saveOperationalJournal(@Req() request: Request, @Param('clientId') client: string, @Body() body: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => createNativeJournal(request.staffActor, guid(client), body));
   }
 
   @Get('accounting/clients')

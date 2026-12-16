@@ -5,6 +5,7 @@ import { db } from '../../platform/db.js';
 import { UiError } from '../../platform/ui-errors.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { clientAcceptanceAuthority, readableUiScope, uiDate } from '../../platform/ui-scope.js';
+import { createNativePeriod } from './native-operational-journals.js';
 import { parsePeriodUpload } from './period-parser.js';
 import { DIGEST_VERSION, IntakeRefusal } from './period-intake.js';
 import { canEditTrialBalance } from './trial-balance-state.js';
@@ -45,6 +46,15 @@ export async function createReportingPeriod(actor: StaffSessionActor, clientId: 
       (code + basis).includes('\0') || typeof input['currency'] !== 'string' || input['currency'].length !== 3 ||
       (prior !== null && (typeof prior !== 'string' || !uuid.test(prior)))) throw invalid();
   if (startDate > endDate || !/^[A-Z]{3}$/.test(currency)) throw new UiError(400, 'mapping.invalid');
+  if ('nativeProfileId' in input || 'acceptanceDecisionId' in input) {
+    if (prior !== null || Object.keys(input).some(key =>
+      !['nativeProfileId','acceptanceDecisionId','code','basis','start','end','currency','priorPeriodId','reviewed'].includes(key)))
+      throw invalid();
+    const profile = input['nativeProfileId'], mandate = input['acceptanceDecisionId'];
+    if (typeof profile !== 'string' || !uuid.test(profile) || typeof mandate !== 'string' || !uuid.test(mandate)) throw invalid();
+    return createNativePeriod(actor, clientId, profile.toLowerCase(), mandate.toLowerCase(),
+      { periodCode: code, basis, startDate, endDate, currency });
+  }
   const { firmId, userId } = actor;
   await requireClientWrite(db, actor, clientId);
   return db.$transaction(async tx => {

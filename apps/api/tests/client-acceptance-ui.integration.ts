@@ -759,6 +759,100 @@ test('client acceptance answers, specialist reviews and continuance follow the s
           });
           assert.ok((await listRoles()).configurations.some((x: { role: string; decision: string }) => x.role === 'REVENUE' && x.decision === 'APPROVE'));
         }
+        {
+          // 129: isolated draft period + standard draft against the independently published 128 chart.
+          const ledgerOrigin = await nativeListener();
+          const ledgerBase = ledgerOrigin + '/api/ui/' + accountingPath;
+          const nativeLedger = (path = '', body?: object, auth = roleWriter, base = ledgerBase) => roleCall(path, body, auth, base);
+          const ledgerWorkspace = () => nativeLedger().then(nativeOkay);
+          const periodPath = '/periods';
+          const journalPath = '/operational-journals';
+          const firstNativePeriod = {
+            nativeProfileId: profileId, acceptanceDecisionId: mandate.id, code: 'NATIVE-2026',
+            start: '2026-01-01', end: '2026-12-31', basis: 'STATUTORY', currency: 'QAR', reviewed: true,
+          };
+          const createNativePeriod = (extra: object = {}, auth = roleWriter) => nativeLedger(periodPath, { ...firstNativePeriod, ...extra }, auth);
+          await failure(await createNativePeriod(), 403, 'scope.denied');
+          const periodPower = await roleGrant(fixtureUser, 'NATIVE_PERIOD_MANAGE');
+          const initialPeriodView = (await ledgerWorkspace()).nativeBookkeepingSetup.periodSetup;
+          assert.deepEqual(initialPeriodView, { canCreate: true, profileId, acceptanceDecisionId: mandate.id, periods: [], canDraft: false });
+          await failure(await createNativePeriod({ reviewed: false }), 400, 'request.invalid');
+          await failure(await createNativePeriod({ nativeProfileId: randomUUID() }), 400, 'revision.stale');
+          await failure(await createNativePeriod({ acceptanceDecisionId: randomUUID() }), 400, 'revision.stale');
+          const journalPower = await roleGrant(fixtureUser, 'NATIVE_OPERATIONAL_JOURNAL_DRAFT');
+          assert.equal((await ledgerWorkspace()).nativeBookkeepingSetup.periodSetup.canDraft, false);
+          let browserDraftAlreadySaved = false;
+          let nativePeriodId: string;
+          if (process.env['RUN_NATIVE_BOOKKEEPING_JOURNAL_BROWSER'] === '1') {
+            await new Promise<void>((done, reject) => {
+              const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
+                env: { ...process.env, NATIVE_BOOKKEEPING_JOURNAL_ORIGIN: ledgerOrigin,
+                  NATIVE_BOOKKEEPING_JOURNAL_STAFF_COOKIE: cookie.split(';')[0], NATIVE_BOOKKEEPING_JOURNAL_CLIENT_ID: nativeClient,
+                  NATIVE_BOOKKEEPING_JOURNAL_CLIENT_NAME: nativeClientName, NATIVE_BOOKKEEPING_JOURNAL_PROFILE_ID: profileId,
+                  NATIVE_BOOKKEEPING_JOURNAL_DECISION_ID: mandate.id, NATIVE_BOOKKEEPING_JOURNAL_DEBIT_ACCOUNT_CODE: '510',
+                  NATIVE_BOOKKEEPING_JOURNAL_CREDIT_ACCOUNT_CODE: '410' }, stdio: 'inherit',
+              });
+              child.once('error', reject);
+              child.once('exit', code => code === 0 ? done() : reject(new Error('Native period and draft browser verification failed.')));
+            });
+            nativePeriodId = (await ledgerWorkspace()).nativeBookkeepingSetup.periodSetup.periods[0].id;
+            browserDraftAlreadySaved = true;
+          } else {
+            nativePeriodId = (await nativeOkay(await createNativePeriod())).id;
+          }
+          const retainedPeriod = (await ledgerWorkspace()).nativeBookkeepingSetup.periodSetup.periods;
+          assert.deepEqual(retainedPeriod, [{ id: nativePeriodId, code: firstNativePeriod.code, start: firstNativePeriod.start,
+            end: firstNativePeriod.end, basis: firstNativePeriod.basis, currency: firstNativePeriod.currency, status: 'DRAFT', revision: '1' }]);
+          const nativePeriodRow = await db.nativeBookkeepingPeriod.findUniqueOrThrow({ where: { id: nativePeriodId } });
+          assert.deepEqual([nativePeriodRow.id, nativePeriodRow.firmId, nativePeriodRow.clientId], [nativePeriodId, firmId, nativeClient]);
+          assert.equal((await ledgerWorkspace()).nativeBookkeepingSetup.periodSetup.canDraft, true);
+          assert.deepEqual((await ledgerWorkspace()).periods, []);
+          assert.equal(await db.clientReportingPeriod.count({ where: { firmId, clientId: nativeClient } }), 0);
+          await failure(await nativeLedger('/periods/' + nativePeriodId + '/evidence/trial-balances', undefined, roleWriter, ledgerOrigin + '/api/ui/accounting'), 403, 'scope.denied');
+          await failure(await createNativePeriod(), 400, 'idempotency.conflict');
+          const journal = { periodId: nativePeriodId, acceptanceDecisionId: mandate.id,
+            journalNumber: 'NATIVE-HTTP-001', description: 'Synthetic accounting draft', postingDate: '2026-06-30', reviewed: true, lines: [
+              { accountCode: '510', description: 'Reviewed debit', debit: '12.345678', credit: '0.000000' },
+              { accountCode: '410', description: 'Reviewed credit', debit: '0.000000', credit: '12.345678' },
+            ] };
+          const writeNativeJournal = (extra: object = {}, auth = roleWriter, base = ledgerBase) => nativeLedger(journalPath, { ...journal, ...extra }, auth, base);
+          await failure(await writeNativeJournal({}, roleReader), 403, 'scope.denied');
+          await failure(await writeNativeJournal({ reviewed: false }), 400, 'request.invalid');
+          await failure(await writeNativeJournal({ periodId: randomUUID() }), 403, 'scope.denied');
+          await failure(await writeNativeJournal({ acceptanceDecisionId: randomUUID() }), 400, 'revision.stale');
+          await failure(await writeNativeJournal({ postingDate: '2027-01-01' }), 400, 'gate.blocked');
+          await failure(await writeNativeJournal({ lines: [{ ...journal.lines[0], credit: '1.000000' }, journal.lines[1]] }), 400, 'mapping.invalid');
+          await failure(await writeNativeJournal({ lines: [{ ...journal.lines[0], debit: '12.3456789' }, journal.lines[1]] }), 400, 'mapping.invalid');
+          await failure(await writeNativeJournal({ lines: [{ ...journal.lines[0], accountCode: '400' }, journal.lines[1]] }), 400, 'mapping.invalid');
+          const created = await nativeOkay(await writeNativeJournal());
+          assert.match(created.id, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+          await failure(await writeNativeJournal(), 400, 'idempotency.conflict');
+          const journalDetailPath = journalPath + '/' + created.id;
+          await failure(await nativeLedger(journalDetailPath, undefined, roleWriter, ledgerBase.replace(nativeClient, randomUUID())), 403, 'scope.denied');
+          const nativeDetail = await nativeOkay(await nativeLedger(journalDetailPath));
+          assert.deepEqual([nativeDetail.nativeDraftOnly, nativeDetail.canDraft], [true, true]);
+          const journalRow = await db.nativeOperationalJournalDraft.findUniqueOrThrow({ where: { id: created.id } });
+          assert.deepEqual([journalRow.id, journalRow.firmId, journalRow.clientId], [created.id, firmId, nativeClient]);
+          assert.equal(await db.nativeOperationalJournalDraftLine.count({ where: { firmId, clientId: nativeClient } }), browserDraftAlreadySaved ? 4 : 2);
+          assert.deepEqual([nativeDetail.id, nativeDetail.clientId, nativeDetail.periodId, nativeDetail.journalNumber, nativeDetail.postingDate, nativeDetail.currency,
+            nativeDetail.status, nativeDetail.revision, nativeDetail.createdByUserId, nativeDetail.postedAt, nativeDetail.postedByUserId, nativeDetail.decisions],
+          [created.id, nativeClient, nativePeriodId, journal.journalNumber, journal.postingDate, 'QAR', 'DRAFT', '1', fixtureUser, null, null, []]);
+          assert.deepEqual(nativeDetail.lines.map((x: { lineNumber: number; accountCode: string; accountId: string; debit: string; credit: string }) =>
+            [x.lineNumber, x.accountId, x.accountCode, x.debit, x.credit]), [
+            [1, accountId('510'), '510', '12.345678', '0.000000'], [2, accountId('410'), '410', '0.000000', '12.345678'],
+          ]);
+          const list = await nativeOkay(await nativeLedger(journalPath + '?periodId=' + nativePeriodId + '&status=DRAFT&page=0&pageSize=25'));
+          assert.deepEqual([list.clientId, list.periodId, list.status, list.page, list.pageSize, list.bookkeepingActive, list.totalJournals],
+            [nativeClient, nativePeriodId, 'DRAFT', 0, 25, true, browserDraftAlreadySaved ? 2 : 1]);
+          assert.deepEqual([list.nativeDraftOnly, list.canDraft], [true, true]);
+          assert.ok(list.journals.some((x: { id: string; revision: string }) => x.id === created.id && x.revision === '1'));
+          const posted = await nativeOkay(await nativeLedger(journalPath + '?periodId=' + nativePeriodId + '&status=POSTED&page=0&pageSize=25'));
+          assert.deepEqual([posted.totalJournals, posted.journals], [0, []]);
+          await db.roleGrant.update({ where: { id: journalPower.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+          await failure(await writeNativeJournal({ journalNumber: 'NATIVE-DENIED' }), 403, 'scope.denied');
+          await db.roleGrant.update({ where: { id: periodPower.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+          await failure(await createNativePeriod({ code: 'NATIVE-DENIED' }), 403, 'scope.denied');
+        }
         await db.roleGrant.update({ where: { id: reviewCapability.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
         await failure(await roleCall(rolesPath, undefined, roleReader), 403, 'scope.denied');
         await db.roleGrant.update({ where: { id: proposeCapability.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });

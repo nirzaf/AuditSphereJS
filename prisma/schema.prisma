@@ -260,6 +260,8 @@ model EngagementHold {
 /// Engagement is scoped to a firm and one of that firm's clients. The composite foreign
 /// key means an engagement cannot point at another firm's client.
 model Engagement {
+  nativeOperationalJournalDrafts NativeOperationalJournalDraft[]
+  nativeBookkeepingPeriods NativeBookkeepingPeriod[]
   nativeClientAccountRoles NativeClientAccountRoleConfiguration[] @relation("NativeClientAccountRoleConfigurationAuthority")
   nativeClientAccountRoleDecisions NativeClientAccountRoleDecision[] @relation("NativeClientAccountRoleDecisionAuthority")
   nativeCounterparties NativeBookkeepingCounterparty[] @relation("NativeBookkeepingCounterpartyAuthority")
@@ -335,6 +337,8 @@ model Engagement {
 }
 
 model User {
+  nativeOperationalJournalDrafts NativeOperationalJournalDraft[]
+  nativeBookkeepingPeriods NativeBookkeepingPeriod[]
   nativeClientAccountRoles NativeClientAccountRoleConfiguration[] @relation("NativeClientAccountRoleConfigurationActor")
   nativeClientAccountRoleDecisions NativeClientAccountRoleDecision[] @relation("NativeClientAccountRoleDecisionActor")
   nativeCounterparties NativeBookkeepingCounterparty[] @relation("NativeBookkeepingCounterpartyActor")
@@ -2469,6 +2473,8 @@ model ClientAcceptanceClearance {
 /// Source AcceptanceDecision: a professional acceptance or continuance decision, or the Pending
 /// row that opens a continuance review. Append-only.
 model ClientAcceptanceDecision {
+  nativeOperationalJournalDrafts NativeOperationalJournalDraft[]
+  nativeBookkeepingPeriods NativeBookkeepingPeriod[]
   nativeClientAccountRoles NativeClientAccountRoleConfiguration[] @relation("NativeClientAccountRoleConfigurationMandate")
   nativeClientAccountRoleDecisions NativeClientAccountRoleDecision[] @relation("NativeClientAccountRoleDecisionMandate")
   nativeCounterparties NativeBookkeepingCounterparty[] @relation("NativeBookkeepingCounterpartyMandate")
@@ -3759,6 +3765,7 @@ model PeriodSourceDecision {
 
 /// Client chart and dimensions for external accounting sources. Firm accounts remain in practice.
 model ClientLedgerChart {
+  nativeOperationalJournalDrafts NativeOperationalJournalDraft[]
   nativeClientAccountRoles NativeClientAccountRoleConfiguration[]
   periodMappings PeriodMapping[]
   ledgerImports ClientLedgerBatch[]
@@ -3785,6 +3792,7 @@ model ClientLedgerChart {
 }
 
 model ClientLedgerAccount {
+  nativeOperationalJournalDraftLines NativeOperationalJournalDraftLine[]
   nativeClientAccountRoles NativeClientAccountRoleConfiguration[]
   id              String  @id @db.Uuid
   firmId          String  @db.Uuid
@@ -5540,6 +5548,8 @@ model AccountingProfileModeClaim {
 }
 
 model AccountingProfileRevision {
+  nativeOperationalJournalDrafts NativeOperationalJournalDraft[]
+  nativeBookkeepingPeriods NativeBookkeepingPeriod[]
   nativeClientAccountRoles NativeClientAccountRoleConfiguration[] @relation("NativeClientAccountRoleConfigurationProfile")
   nativeClientAccountRoleDecisions NativeClientAccountRoleDecision[] @relation("NativeClientAccountRoleDecisionProfile")
   nativeCounterparties NativeBookkeepingCounterparty[] @relation("NativeBookkeepingCounterpartyProfile")
@@ -5568,6 +5578,7 @@ model AccountingProfileRevision {
   client Client @relation(fields: [firmId, clientId], references: [firmId, id], onDelete: Restrict, onUpdate: NoAction)
   @@id([firmId, clientId, revision])
   @@unique([profileId, revision])
+  @@unique([firmId,clientId,profileId,revision], map: "native_period_profile_identity_key")
 }
 
 model FxSchedule {
@@ -7010,4 +7021,87 @@ model NativeClientAccountRoleDecision {
   configuration NativeClientAccountRoleConfiguration @relation(fields: [firmId,clientId,configurationId], references: [firmId,clientId,id], onDelete: Restrict, onUpdate: NoAction, map: "native_account_role_decision_configuration_fk")
 
   @@unique([firmId,clientId,configurationId], map: "native_account_role_one_decision_key")
+}
+
+model NativeBookkeepingPeriod {
+  nativeOperationalJournalDrafts NativeOperationalJournalDraft[]
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  nativeProfileId String @db.Uuid
+  profileRevision BigInt
+  mandateId String @db.Uuid
+  authorityEngagementId String @db.Uuid
+  actorId String @db.Uuid
+  actorEpoch BigInt
+  periodCode String @db.VarChar(50)
+  basis String @db.VarChar(50)
+  currency String @db.VarChar(3)
+  startDate DateTime @db.Date
+  endDate DateTime @db.Date
+  status String @default("DRAFT") @db.VarChar(20)
+  revision BigInt @default(1)
+  priorPeriodId String? @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  profile AccountingProfileRevision @relation(fields: [firmId,clientId,nativeProfileId,profileRevision], references: [firmId,clientId,profileId,revision], onDelete: Restrict, onUpdate: NoAction, map: "native_bookkeeping_period_profile_fk")
+  mandate ClientAcceptanceDecision @relation(fields: [firmId,clientId,mandateId], references: [firmId,clientId,id], onDelete: Restrict, onUpdate: NoAction, map: "native_bookkeeping_period_mandate_fk")
+  authorityEngagement Engagement @relation(fields: [firmId,clientId,authorityEngagementId], references: [firmId,clientId,id], onDelete: Restrict, onUpdate: NoAction, map: "native_bookkeeping_period_seat_fk")
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "native_bookkeeping_period_actor_fk")
+
+  @@unique([firmId,clientId,id], map: "native_bookkeeping_period_scope_key")
+  @@unique([firmId,clientId], map: "native_bookkeeping_period_one_client_key")
+}
+
+model NativeOperationalJournalDraft {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  periodId String @db.Uuid
+  nativeProfileId String @db.Uuid
+  profileRevision BigInt
+  mandateId String @db.Uuid
+  authorityEngagementId String @db.Uuid
+  actorId String @db.Uuid
+  actorEpoch BigInt
+  chartVersionId String @db.Uuid
+  chartPublicationDigest String @db.Char(64)
+  journalNumber String @db.VarChar(100)
+  description String @db.VarChar(1000)
+  postingDate DateTime @db.Date
+  currency String @db.VarChar(3)
+  lineCount Int
+  status String @default("DRAFT") @db.VarChar(20)
+  revision BigInt @default(1)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  creationXid Unsupported("xid8") @default(dbgenerated("pg_current_xact_id()"))
+  period NativeBookkeepingPeriod @relation(fields: [firmId,clientId,periodId], references: [firmId,clientId,id], onDelete: Restrict, onUpdate: NoAction, map: "native_manual_journal_period_fk")
+  profile AccountingProfileRevision @relation(fields: [firmId,clientId,nativeProfileId,profileRevision], references: [firmId,clientId,profileId,revision], onDelete: Restrict, onUpdate: NoAction, map: "native_manual_journal_profile_fk")
+  mandate ClientAcceptanceDecision @relation(fields: [firmId,clientId,mandateId], references: [firmId,clientId,id], onDelete: Restrict, onUpdate: NoAction, map: "native_manual_journal_mandate_fk")
+  authorityEngagement Engagement @relation(fields: [firmId,clientId,authorityEngagementId], references: [firmId,clientId,id], onDelete: Restrict, onUpdate: NoAction, map: "native_manual_journal_seat_fk")
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "native_manual_journal_actor_fk")
+  chart ClientLedgerChart @relation(fields: [firmId,clientId,chartVersionId], references: [firmId,clientId,id], onDelete: Restrict, onUpdate: NoAction, map: "native_manual_journal_chart_fk")
+  lines NativeOperationalJournalDraftLine[]
+
+  @@unique([firmId,clientId,id,chartVersionId], map: "native_manual_journal_chart_scope_key")
+  @@unique([firmId,clientId,periodId,journalNumber], map: "native_manual_journal_number_key")
+  @@index([firmId,clientId,createdAt(sort: Desc),id(sort: Desc)], map: "native_manual_journal_history_idx")
+}
+
+model NativeOperationalJournalDraftLine {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  journalId String @db.Uuid
+  chartVersionId String @db.Uuid
+  accountId String @db.Uuid
+  lineNumber Int
+  accountCode String @db.VarChar(100)
+  accountName String @db.VarChar(200)
+  description String @db.VarChar(1000)
+  debit Decimal @db.Decimal
+  credit Decimal @db.Decimal
+  journal NativeOperationalJournalDraft @relation(fields: [firmId,clientId,journalId,chartVersionId], references: [firmId,clientId,id,chartVersionId], onDelete: Restrict, onUpdate: NoAction, map: "native_manual_journal_line_journal_fk")
+  account ClientLedgerAccount @relation(fields: [firmId,clientId,chartVersionId,accountId], references: [firmId,clientId,chartId,id], onDelete: Restrict, onUpdate: NoAction, map: "native_manual_journal_line_account_fk")
+
+  @@unique([firmId,clientId,journalId,lineNumber], map: "native_manual_journal_line_number_key")
 }

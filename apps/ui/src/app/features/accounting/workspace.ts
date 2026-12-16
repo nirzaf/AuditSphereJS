@@ -5,6 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { PeriodLifecycle } from './lifecycle';
 import { AccountingCharts } from './charts';
 import { ClientOperationalJournals } from './operational-journals';
+import { NativeJournalDrafts, decodeNativePeriodSetup, type NativePeriodSetup } from './native-journal-drafts';
 import { ClientOperationalOpeningBalances } from './operational-opening-balances';
 import { ClientCounterparties } from './counterparties';
 import { decodePartyAuthority, type PartyAuthority } from './counterparties-contract';
@@ -27,7 +28,7 @@ interface Book { id: string; periodId: string; revision: string; code: string; b
 interface Amendment { id: string; periodId: string; previousRevision: string; revision: string; reason: string; actorId: string; recordedAt: string }
 interface SourcePackage { id: string; hash: string; currency: string }
 interface Opening { id: string; periodId: string; priorPeriodId: string | null; sourcePackageId: string | null; sourceHash: string; priorClosing: string; currentOpening: string; residual: string; status: string; evidence: string; approvedBy: string | null; approvedAt: string | null; priorRevision: string | null; current: boolean; canReview: boolean; reviewBlocker: string | null; currentReviewId: string | null; currentReviewerId: string | null; currentReviewedAt: string | null }
-interface NativeBookkeepingSetup { accountRoles?: AccountRoleAuthority; counterparties?: PartyAuthority; canCreate: boolean; acceptanceDecisionId: string | null; active: boolean }
+interface NativeBookkeepingSetup { periodSetup?: NativePeriodSetup; accountRoles?: AccountRoleAuthority; counterparties?: PartyAuthority; canCreate: boolean; acceptanceDecisionId: string | null; active: boolean }
 interface Workspace { nativeBookkeepingSetup?: NativeBookkeepingSetup; clientId: string; name: string; profile: Profile | null; periods: Period[]; hasMorePeriods: boolean; books: Book[]; hasMoreBooks: boolean; amendments: Amendment[]; hasMoreAmendments: boolean; openingBridges: Opening[]; canReviewOpening: boolean }
 export interface Dimension { id: string; dimensionType: string; code: string; name: string; status: string; revision: number; createdAt: string }
 function record(value: unknown): Record<string, unknown> {
@@ -102,6 +103,11 @@ export function decodeWorkspace(value: unknown): Workspace {
         throw new Error('Counterparty capabilities require a native profile');
       decodePartyAuthority(record(setup['counterparties']), setup['active'], true);
     }
+    if ('periodSetup' in setup) {
+      const profile = record(v['profile']);
+      if (profile['sourceMode'] !== 'NATIVE_BOOKKEEPING') throw new Error('Invalid native period profile');
+      decodeNativePeriodSetup(setup['periodSetup'], profile['id'], profile['currency'], setup['active']);
+    }
     if ('accountRoles' in setup) {
       if (v['profile'] === null || record(v['profile'])['sourceMode'] !== 'NATIVE_BOOKKEEPING')
         throw new Error('Account-role capabilities require a native profile');
@@ -156,7 +162,7 @@ function isProfileSaveAcknowledgement(value: unknown, profile: Profile | null): 
   }
 }
 @Component({
-  selector: 'audit-accounting', imports: [RouterLink, AccountingCharts, SalesInvoiceDrafts, PurchaseInvoiceWorkflow, PurchaseCreditNoteWorkflow, OpenItemAllocations, ClientAccountRoles, ClientCounterparties, ClientOperationalJournals, ClientOperationalOpeningBalances, PeriodLifecycle, FormsModule, MatButtonModule, MatProgressBarModule],
+  selector: 'audit-accounting', imports: [RouterLink, AccountingCharts, SalesInvoiceDrafts, PurchaseInvoiceWorkflow, PurchaseCreditNoteWorkflow, OpenItemAllocations, ClientAccountRoles, ClientCounterparties, ClientOperationalJournals, NativeJournalDrafts, ClientOperationalOpeningBalances, PeriodLifecycle, FormsModule, MatButtonModule, MatProgressBarModule],
   template: `
     <p class="eyebrow">Client-owned books · Explicit client scope</p><h1>Accounting workspace</h1>
     <p>Import-first preparation and reporting. Firm books and group consolidation remain separate.</p>
@@ -206,7 +212,28 @@ function isProfileSaveAcknowledgement(value: unknown, profile: Profile | null): 
         } @else { <p>Accounting profile is not configured.</p> }
         @if (nativeSetupProfileOnly(w)) {
           <p>Native bookkeeping profile setup only. The client-level bookkeeping mandate is {{ w.nativeBookkeepingSetup?.active ? 'current' : 'not current' }}.</p>
-          <p>Native books, reporting periods, external imports and ledger actions are not enabled here.</p>
+          <p>Native books, external imports and ledger posting are not enabled here.</p>
+          @if (w.nativeBookkeepingSetup?.periodSetup; as setup) {
+            <section aria-label="Initial native reporting period">
+              <h3>Native reporting period</h3>
+              <p>This sets up one draft reporting period. It does not activate the period, post to a ledger, or create a reporting book.</p>
+              @for (nativePeriod of setup.periods; track nativePeriod.id) {
+                <p>{{ nativePeriod.code }} · {{ nativePeriod.start }} to {{ nativePeriod.end }} · {{ nativePeriod.currency }} · DRAFT · revision {{ nativePeriod.revision }}</p>
+              }
+              @if (setup.canCreate) {
+                <form #nativePeriodForm="ngForm" (ngSubmit)="nativePeriodForm.valid && createPeriod()">
+                  <label>Native period code <input name="nativeCode" [(ngModel)]="period.code" (ngModelChange)="periodReviewed = false" required maxlength="50" /></label>
+                  <label>Native period start <input name="nativeStart" type="date" [(ngModel)]="period.start" (ngModelChange)="periodReviewed = false" required /></label>
+                  <label>Native period end <input name="nativeEnd" type="date" [(ngModel)]="period.end" (ngModelChange)="periodReviewed = false" required /></label>
+                  <label>Native period reporting basis <input name="nativeBasis" [(ngModel)]="period.basis" (ngModelChange)="periodReviewed = false" required maxlength="50" /></label>
+                  <p>Native reporting currency: {{ w.profile?.currency }}</p>
+                  <label><input name="nativePeriodReviewed" type="checkbox" [(ngModel)]="periodReviewed" /> I reviewed the client, dates and profile currency for this first native period.</label>
+                  <button matButton type="submit" [disabled]="nativePeriodForm.invalid || period.start > period.end || !periodReviewed || saving() || writeBlocked()">Create first native period</button>
+                </form>
+              }
+            </section>
+            @if (setup.periods.length) { <audit-native-journal-drafts [clientId]="w.clientId" [setup]="setup" /> }
+          }
           @if (w.nativeBookkeepingSetup?.counterparties; as authority) {
             <audit-client-counterparties [clientId]="w.clientId" [nativeAuthority]="authority" />
           }
@@ -597,14 +624,29 @@ export class AccountingWorkspace {
   createPeriod(): void {
     const w = this.workspace();
     if (!w || !this.periodReviewed || this.saving() || this.writeBlocked()) return;
+    const native = this.nativeSetupProfileOnly(w);
+    const setup = w.nativeBookkeepingSetup?.periodSetup;
+    if (native && (!setup?.canCreate || !setup.acceptanceDecisionId || !w.profile || setup.profileId !== w.profile.id ||
+        this.period.prior || !this.period.code.trim() || !this.period.basis.trim() || !this.period.start || !this.period.end || this.period.start > this.period.end)) return;
     if (this.period.prior && !w.periods.some(p => p.id === this.period.prior)) return;
     const generation = this.session.invalidation();
     this.saving.set(true); this.error.set('');
     this.write = this.http.post('/api/ui/accounting/clients/' + w.clientId + '/periods', {
       code: this.period.code, start: this.period.start, end: this.period.end, basis: this.period.basis,
-      currency: this.period.currency, priorPeriodId: this.period.prior || null, reviewed: true,
+      currency: native ? w.profile?.currency : this.period.currency, priorPeriodId: this.period.prior || null, reviewed: true,
+      ...(native && setup ? { nativeProfileId: setup.profileId, acceptanceDecisionId: setup.acceptanceDecisionId } : {}),
     }).pipe(timeout(15000)).subscribe({
-      next: () => { if (generation !== this.session.invalidation()) return; this.saving.set(false); this.select(w.clientId); },
+      next: value => {
+        if (generation !== this.session.invalidation()) return;
+        this.saving.set(false);
+        const receipt = value as { id?: unknown } | null;
+        if (native && (typeof receipt?.id !== 'string' || !guidPattern.test(receipt.id))) {
+          this.periodReviewed = false; this.uncertain.set(true);
+          this.error.set('Native period creation was not confirmed. Reopen this client to inspect persisted periods before another attempt.');
+          return;
+        }
+        this.select(w.clientId);
+      },
       error: failure => {
         if (generation !== this.session.invalidation()) return;
         this.saving.set(false);
