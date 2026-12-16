@@ -417,7 +417,7 @@ HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/task-plan/pbc-dr
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/task-plan/pbc-pack/preview		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/task-plan/preview		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/task-plan/receipts/{idempotencyKey}		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/task-plan/templates		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/task-plan/templates	modules/practice/workflow-templates-ui-controller.ts	Review apps/api/tests/workflow-templates-ui.integration.ts	Scoped published catalog - docs/evidence/C08/engagement-workflow-templates-2026-12-16.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow-evidence-sources	modules/practice/workflow-evidence-sources-controller.ts	Review apps/api/tests/workflow-tasks-ui.integration.ts	Scoped picker reads - docs/evidence/C08/workflow-evidence-sources-2026-12-16.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow/tasks	modules/practice/workflow-tasks-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks	modules/practice/workflow-tasks-ui-controller.ts	Review behavior	Unverified

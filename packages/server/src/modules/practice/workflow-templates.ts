@@ -6,6 +6,7 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { firmPartnerAuthority } from '../../platform/ui-scope.js';
 import { denied, lockFirm, refusal } from './billing.js';
 import { uuidv7 } from './firm-ledger.js';
+import { canReadEngagement } from './engagement-authority.js';
 
 /**
  * Practice workflow templates (source WorkflowTemplateService, docs/parity D-P28): firm-wide operational checklist
@@ -331,6 +332,40 @@ export async function listWorkflowTemplates(actor: Actor) {
       } : null,
     };
   });
+}
+
+/** Source EngagementWorkflowPlanService.TemplatesAsync: at most 100 published choices for the exact engagement. */
+export async function engagementWorkflowTemplates(actor: Actor, engagementId: string) {
+  async function scope(client: Tx | typeof db) {
+    const engagement = await client.engagement.findFirst({ where: { id: engagementId, firmId: actor.firmId },
+      select: { clientId: true, serviceRoute: true } });
+    if (!engagement || !await canReadEngagement(client, actor, { engagementId, clientId: engagement.clientId })) throw denied();
+    return engagement;
+  }
+
+  type Choice = { templateId: string; revisionId: string; version: number; name: string;
+    serviceRoute: string; industryKey: string | null; contentDigest: string; createdAt: Date };
+  const { engagement, rows } = await db.$transaction(async tx => {
+    const engagement = await scope(tx);
+    // The Prisma models intentionally have no generated relation. Join on both firm and template;
+    // keep sorting and the limit in PostgreSQL so drafts can never consume a result slot.
+    const rows = engagement.serviceRoute === null ? [] : await tx.$queryRaw<Choice[]>`
+      SELECT t.id "templateId", r.id "revisionId", r.version, r.name, r."serviceRoute",
+        r."industryKey", r."contentDigest", t."createdAt"
+      FROM "WorkflowTemplate" t
+      JOIN "WorkflowTemplateRevision" r ON r."firmId" = t."firmId" AND r."templateId" = t.id
+      WHERE t."firmId" = ${actor.firmId}::uuid AND t."archivedAt" IS NULL
+        AND r.status = 'PUBLISHED' AND r."serviceRoute" = ${engagement.serviceRoute}
+      ORDER BY r.name ASC, t.id ASC LIMIT 100`;
+    return { engagement, rows };
+  }, { isolationLevel: 'RepeatableRead' });
+  const current = await scope(db);
+  if (engagement.clientId !== current.clientId || engagement.serviceRoute !== current.serviceRoute) throw denied();
+  return rows.map(({ templateId, createdAt, ...published }) => ({
+    templateId, latestRevisionId: published.revisionId, version: published.version, name: published.name,
+    serviceRoute: published.serviceRoute, industryKey: published.industryKey, revisionStatus: PUBLISHED,
+    archived: false, createdAt: createdAt.toISOString(), currentPublishedRevision: published,
+  }));
 }
 
 /** Source GetRevisionAsync: a revision of another template or firm is refused as access denied. */

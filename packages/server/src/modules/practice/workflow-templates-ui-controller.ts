@@ -5,7 +5,7 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
 import { BillingRefusal } from './billing.js';
 import {
-  archiveWorkflowTemplate, createWorkflowTemplateDraft, listWorkflowTemplates, publishWorkflowTemplate, reviewWorkflowTemplate,
+  archiveWorkflowTemplate, createWorkflowTemplateDraft, engagementWorkflowTemplates, listWorkflowTemplates, publishWorkflowTemplate, reviewWorkflowTemplate,
   updateWorkflowTemplateDraft, workflowTemplateRevision,
 } from './workflow-templates.js';
 import { workflowTemplateArchiveInput, workflowTemplateDecisionInput, workflowTemplateDraftInput } from './workflow-templates-input.js';
@@ -143,5 +143,21 @@ export class WorkflowTemplatesUiController {
     const template = guid(templateId);
     const actor = actorOf(request);
     return command(() => archiveWorkflowTemplate(actor, template, workflowTemplateArchiveInput(body).rationale));
+  }
+}
+
+/** Read-only engagement picker. Firm template administration remains separately scoped. */
+@ApiExcludeController()
+@UseFilters(UiErrorFilter)
+@UseGuards(StaffSessionGuard)
+@Controller('api/ui/engagements/:engagementId/task-plan')
+export class EngagementWorkflowPlanUiController {
+  @Get('templates')
+  async templates(@Req() request: UiRequest, @Param('engagementId') id: string,
+    @Res({ passthrough: true }) reply: UiReply) {
+    enabled();
+    reply.header('cache-control', 'no-store');
+    const engagementId = guid(id), actor = actorOf(request);
+    return read(request, actor, () => engagementWorkflowTemplates(actor, engagementId));
   }
 }

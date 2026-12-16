@@ -80,6 +80,7 @@ function suite(path: string, method?: string) {
   if (externalLedger(path) || path === '/api/ui/gl-sources/{id}/acceptance') return 'period-intake';
   if (clientChart(path)) return 'period-intake';
   if (portalFinance(path)) return 'fee-payments';
+  if (path === '/api/ui/engagements/{engagementId}/task-plan/templates') return 'workflow-templates';
   if (path === '/api/ui/engagements/{engagementId}/workflow-evidence-sources') return 'workflow-tasks';
   if (path === '/api/ui/datasets/{id}/currency-review') return 'currency-configuration';
   if (['/api/ui/datasets/{id}/source', '/api/ui/datasets/{id}/source/export', '/api/ui/datasets/{id}/source/acceptance'].includes(path)) return 'period-intake';
@@ -99,6 +100,7 @@ function suite(path: string, method?: string) {
 }
 // A dated scenario is narrower than a full endpoint contract. Avoid turning presence into a pass.
 function evidence(path: string, method: string) {
+  if (path === '/api/ui/engagements/{engagementId}/task-plan/templates') return 'Scoped published catalog - docs/evidence/C08/engagement-workflow-templates-2026-12-16.md';
   if (path === '/api/ui/engagements/{engagementId}/workflow-evidence-sources') return 'Scoped picker reads - docs/evidence/C08/workflow-evidence-sources-2026-12-16.md';
   if (path === '/api/ui/datasets/{id}/currency-review') return 'Scoped read-only closing comparison - docs/evidence/C09/currency-review-2026-12-16.md';
   if (portalBranding(path)) return 'Scoped branding and PNG reads - docs/evidence/C24/portal-branding-2026-12-16.md';

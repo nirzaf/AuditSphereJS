@@ -707,3 +707,7 @@ Verification: Bun 1.4.5 frozen install, `verify:affected` (401 tests, both Angul
 ### 2026-12-16 · C06 — full questionnaire seed contract
 
 The [reference contract checks](../evidence/C06/dotnet-questionnaire-contract-2026-12-16.md) cover every acquisition and continuance question in the domain and scoped HTTP responses against the pinned .NET seed. No route or capability status changed.
+
+### 2026-12-16 · C08 — engagement task-plan template choices
+
+The [scoped published-template catalog](../evidence/C08/engagement-workflow-templates-2026-12-16.md) now serves the existing plan picker. Preview, execution and PBC drafting remain open. One new mapped HTTP operation; no complete capability group.

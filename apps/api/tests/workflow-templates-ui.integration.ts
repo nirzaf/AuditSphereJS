@@ -24,8 +24,8 @@ test('workflow templates move from a Partner draft through independent review to
     delete process.env.WORKFLOW_EXPERIENCE_ENABLED;
     const server = await import('@auditsphere/server');
     const {
-      db, fixtureUser, WorkflowTemplatesUiController, StaffSessionController, StaffSignInController, StaffSessionGuard,
-      archiveWorkflowTemplate, createWorkflowTemplateDraft, listWorkflowTemplates, publishWorkflowTemplate, reviewWorkflowTemplate,
+      db, fixtureUser, EngagementWorkflowPlanUiController, WorkflowTemplatesUiController, StaffSessionController, StaffSignInController, StaffSessionGuard,
+      archiveWorkflowTemplate, createWorkflowTemplateDraft, engagementWorkflowTemplates, listWorkflowTemplates, publishWorkflowTemplate, reviewWorkflowTemplate,
       updateWorkflowTemplateDraft, workflowTemplateRevision, workflowTemplateDraftInput,
     } = server;
     disconnect = () => db.$disconnect();
@@ -37,6 +37,9 @@ test('workflow templates move from a Partner draft through independent review to
     await db.firm.create({ data: { id: firmId, name: 'Template firm' } });
     await db.firm.create({ data: { id: otherFirm, name: 'Other firm' } });
     await db.client.create({ data: { id: clientId, firmId, name: 'Client one' } as never });
+    const matching = await db.engagement.create({ data: { firmId, clientId, name: 'Audit', serviceRoute: 'statutory-audit' } });
+    const different = await db.engagement.create({ data: { firmId, clientId, name: 'Other service', serviceRoute: 'Statutory-Audit' } });
+    const unclassified = await db.engagement.create({ data: { firmId, clientId, name: 'Historical no-service engagement' } });
     await db.user.create({ data: { id: fixtureUser, email: 'pia@example.test', displayName: 'Pia Partner', role: 'APPROVER' } });
     await db.user.create({ data: { id: partner2, email: 'pax@example.test', displayName: 'Pax Partner', role: 'APPROVER' } });
     await db.user.create({ data: { id: preparer, email: 'sam@example.test', displayName: 'Sam Staff', role: 'PREPARER' } });
@@ -60,7 +63,7 @@ test('workflow templates move from a Partner draft through independent review to
 
     app = await NestFactory.create<NestFastifyApplication>((() => {
       class TemplatesModule {}
-      Module({ controllers: [StaffSessionController, StaffSignInController, WorkflowTemplatesUiController], providers: [StaffSessionGuard] })(TemplatesModule);
+      Module({ controllers: [StaffSessionController, StaffSignInController, EngagementWorkflowPlanUiController, WorkflowTemplatesUiController], providers: [StaffSessionGuard] })(TemplatesModule);
       return TemplatesModule;
     })(), createFastifyAdapter(), { logger: false });
     await configureHttpSecurity(app as NestFastifyApplication, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
@@ -74,6 +77,7 @@ test('workflow templates move from a Partner draft through independent review to
     const cookie = `auditsphere_session=${jar.get('auditsphere_session')}; XSRF-TOKEN=${jar.get('XSRF-TOKEN')}`;
     const xsrf = { 'x-xsrf-token': jar.get('XSRF-TOKEN')! };
     const base = 'practice/workflow-templates';
+    const plan = (id: string) => fetch(`${origin}/api/ui/engagements/${id}/task-plan/templates`, { headers: { cookie } });
     const get = (path: string) => fetch(`${origin}/api/ui/${base}${path}`, { headers: { cookie } });
     const post = (path: string, body: unknown, withXsrf = true) => fetch(`${origin}/api/ui/${base}${path}`, {
       method: 'POST', body: JSON.stringify(body), headers: { cookie, 'content-type': 'application/json', ...(withXsrf ? xsrf : {}) },
@@ -107,11 +111,15 @@ test('workflow templates move from a Partner draft through independent review to
 
     // The experience is off by default, as in the source: every route answers 404.
     await failure(await get(''), 404, 'not.found');
+    await failure(await plan(matching.id), 404, 'not.found');
     await failure(await post('/drafts', definition()), 404, 'not.found');
     process.env.WORKFLOW_EXPERIENCE_ENABLED = 'true';
 
     // Reads: firm-wide staff and Partners; a client-scoped grant reads nothing.
     assert.deepEqual(await ok(await get('')), []);
+    assert.deepEqual(await ok(await plan(matching.id)), []);
+    await failure(await plan('not-a-guid'), 404, 'not.found');
+    await failure(await plan(randomUUID()), 403, 'scope.denied');
     assert.deepEqual(await listWorkflowTemplates(actor(preparer)), []);
     assert.deepEqual(await listWorkflowTemplates(actor(admin)), []);
     await assert.rejects(listWorkflowTemplates(actor(scopedOnly)), refused('scope.denied', 'Access denied.'));
@@ -125,6 +133,7 @@ test('workflow templates move from a Partner draft through independent review to
     await failure(await post('/drafts', { ...definition(), steps: [] }), 400, 'workflow.template-invalid', 'A template must contain 1 to 500 steps.');
     await failure(await post('/drafts', { ...definition(), steps: [null] }), 400, 'request.invalid');
     const draft = await value(await post('/drafts', definition()));
+    assert.deepEqual(await ok(await plan(matching.id)), [], 'Draft revisions never appear in the plan picker');
     const [item] = await ok(await get(''));
     const templateId = item.templateId as string;
     assert.deepEqual({ ...item, createdAt: undefined }, {
@@ -176,6 +185,25 @@ test('workflow templates move from a Partner draft through independent review to
     const published = await ok(await get(`/${templateId}/revisions/${draft}`));
     assert.equal(published.status, 'PUBLISHED');
     assert.equal(published.revision, 4);
+    const [choice] = await ok(await plan(matching.id));
+    assert.deepEqual(choice, {
+      templateId, latestRevisionId: draft, version: 1, name: 'Statutory audit', serviceRoute: 'statutory-audit',
+      industryKey: 'retail', revisionStatus: 'PUBLISHED', archived: false, createdAt: item.createdAt,
+      currentPublishedRevision: { revisionId: draft, version: 1, name: 'Statutory audit', serviceRoute: 'statutory-audit',
+        industryKey: 'retail', contentDigest: published.contentDigest },
+    });
+    assert.deepEqual(await ok(await plan(different.id)), [], 'Service matching is exact and case-sensitive');
+    assert.deepEqual(await ok(await plan(unclassified.id)), [], 'Do not infer a historical service route');
+    assert.deepEqual(await engagementWorkflowTemplates(actor(scopedOnly), matching.id), [choice]);
+    await assert.rejects(engagementWorkflowTemplates(actor(fixtureUser, otherFirm), matching.id), refused('scope.denied'));
+    const oneEngagement = await db.roleGrant.create({ data: { userId: scopedOnly, capability: 'ENGAGEMENT_READ', firmId,
+      clientId, engagementId: matching.id, grantedBy: fixtureUser, reason: 'one engagement' } });
+    await db.roleGrant.updateMany({ where: { userId: scopedOnly, clientId, engagementId: null },
+      data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+    assert.deepEqual(await engagementWorkflowTemplates(actor(scopedOnly), matching.id), [choice]);
+    await assert.rejects(engagementWorkflowTemplates(actor(scopedOnly), different.id), refused('scope.denied'));
+    await db.roleGrant.update({ where: { id: oneEngagement.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+    await assert.rejects(engagementWorkflowTemplates(actor(scopedOnly), matching.id), refused('scope.denied'));
 
     // The published content is locked in the database.
     await assert.rejects(db.workflowTemplateStep.updateMany({ where: { templateRevisionId: draft }, data: { title: 'Rewritten' } }), /only change while/);
@@ -193,6 +221,7 @@ test('workflow templates move from a Partner draft through independent review to
     const [afterPublish] = await ok(await get(''));
     assert.equal(afterPublish.version, 2);
     assert.equal(afterPublish.currentPublishedRevision.revisionId, next);
+    assert.deepEqual((await ok(await plan(matching.id))).map((option: { latestRevisionId: string }) => option.latestRevisionId), [next]);
     assert.equal((await ok(await get(`/${templateId}/revisions/${draft}`))).status, 'SUPERSEDED');
     const decisions = await db.workflowTemplateDecision.findMany({ where: { templateId }, orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }] });
     assert.deepEqual(decisions.map(d => d.kind), ['DRAFT_CREATED', 'DRAFT_EDITED', 'REVIEWED', 'PUBLISHED', 'DRAFT_CREATED', 'DRAFT_EDITED', 'REVIEWED', 'SUPERSEDED', 'PUBLISHED']);
@@ -204,6 +233,7 @@ test('workflow templates move from a Partner draft through independent review to
     assert.equal(await value(await post(`/${templateId}/archive`, { rationale: 'Retired checklist.' })), true);
     assert.equal(await value(await post(`/${templateId}/archive`, { rationale: 'Retired checklist.' })), true);
     assert.equal((await ok(await get('')))[0].archived, true);
+    assert.deepEqual(await ok(await plan(matching.id)), []);
     await failure(await post('/drafts', { ...definition(), templateId }), 403, 'scope.denied', 'Access denied.');
     await assert.rejects(db.workflowTemplate.update({ where: { id: templateId }, data: { archivedAt: null, archivedByUserId: null } }), /one-way archival/);
     await assert.rejects(archiveWorkflowTemplate(actor(fixtureUser, otherFirm), templateId, 'Elsewhere archive.'), refused('scope.denied'));
