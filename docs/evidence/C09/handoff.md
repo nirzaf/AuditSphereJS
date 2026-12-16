@@ -315,3 +315,20 @@ The full period-intake run above used UTC. A separate local Asia/Qatar
 cluster passed the two-browser handoff but failed a later financial-package
 review cursor assertion (`statement-candidate-fixture.ts`, timestamp equality).
 This remains a separate issue to diagnose, not proof of non-UTC compatibility.
+
+## 2026-12-16 · Time-zone regression in the accounting review cursor
+
+Reproduced against a fresh PostgreSQL 18.6 server with Asia/Qatar as the
+default time zone: both API and worker read a stored 12:00:00.123 UTC as
+15:00:00.123 UTC. PostgreSQL retained the correct epoch. The pinned adapter
+rewrites the offset on the returned text without shifting its wall time.
+The full period-intake fixture consequently included an item at its own
+exclusive cursor. On `f021d20` the same suite passed against UTC.
+
+Each new application connection now enters UTC before first use, without
+altering the server, stored values or the public cursor contract. The API
+test keeps a separate statement timeout while requesting Qatar time; a
+separate worker process connects with New York time. Both returned the same
+actual instant. The original exact-boundary and one-microsecond-later HTTP
+assertions passed unchanged on the Asia/Qatar server. This does not verify
+arbitrary transaction-pooling proxies, deployed data or live operation.

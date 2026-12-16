@@ -29,3 +29,16 @@ The platform owns cross-module mechanisms and shared records: identity and autho
 - Graph production storage requires an explicit client-to-evidence repository binding. Local S3-compatible storage is limited to non-production fixtures.
 - A `DocumentVersion` and its render provenance are immutable. New bytes create another version; approved artifacts are never overwritten.
 - Failed renders create no stored object. Failed post-storage authorization or metadata commits leave an unreferenced, tracked object for cleanup and create no `DocumentVersion`.
+
+## Timestamp precision
+
+The API and worker use one `databasePool`. The pinned `@prisma/adapter-pg`
+7.10.0 text parser treats a `timestamptz` offset as UTC without adjusting
+the wall clock. The pool's awaited `onConnect` hook sets only that physical
+session's time zone to UTC before any query. It runs after startup options
+and rejects unusable connections rather than racing the first query. This
+leaves stored instants, other connection settings and calendar-only dates
+unchanged. A transaction-pooling proxy must itself maintain UTC on every
+backend; a one-time session setting is not a guarantee across backend swaps.
+The PostgreSQL regression in `tests/database.integration.ts` exercises both
+runtime processes with non-UTC startup options.

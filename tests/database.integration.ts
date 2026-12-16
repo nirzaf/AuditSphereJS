@@ -19,11 +19,34 @@ test('empty disposable PostgreSQL 18.6 database migrates, keeps monetary precisi
   try {
     const uri = container.getConnectionUri();
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env: { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri }, timeout: 45_000, stdio: 'pipe' });
-    Object.assign(process.env, { NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri });
+    // A non-UTC server default or caller-supplied startup option must not shift
+    // TIMESTAMPTZ on read. Check the worker against a different offset, too.
+    const applicationUrl = new URL(uri);
+    applicationUrl.searchParams.set('options', '-c TimeZone=Asia/Qatar -c statement_timeout=60000');
+    const workerUrl = new URL(uri);
+    workerUrl.searchParams.set('options', '-c TimeZone=America/New_York -c statement_timeout=60000');
+    Object.assign(process.env, { NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: applicationUrl.href, MIGRATION_DATABASE_URL: uri });
     const { db } = await import('@auditsphere/server');
     try {
       const version = await db.$queryRaw<Array<{ version: string }>>`SELECT current_setting('server_version') AS version`;
       assert.match(version[0].version, /^18\.6(?:\.|\s)/, 'integration database must match the PostgreSQL 18.6 service line');
+
+      const [probe] = await db.$queryRaw<Array<{ zone: string; stamp: Date; timeout: number }>>`
+        SELECT current_setting('TimeZone') AS zone, TIMESTAMPTZ '2026-12-16 15:00:00.123+03' AS stamp,
+          (SELECT setting::int FROM pg_settings WHERE name = 'statement_timeout') AS timeout`;
+      assert.equal(probe.zone, 'UTC');
+      assert.equal(probe.timeout, 60_000, 'the session must preserve unrelated startup options');
+      assert.equal(probe.stamp.toISOString(), '2026-12-16T12:00:00.123Z');
+      const [same] = await db.$queryRaw<Array<{ before: boolean }>>`
+        SELECT TIMESTAMPTZ '2026-12-16 12:00:00.123Z' < ${probe.stamp.toISOString()}::timestamptz AS before`;
+      assert.equal(same.before, false, 'a cursor at the exact stored instant must exclude that row');
+      const worker = execFileSync(process.execPath, ['-e', [
+        "import { db } from '@auditsphere/server';",
+        "try { const [row] = await db.$queryRaw`SELECT current_setting('TimeZone') AS zone, TIMESTAMPTZ '2026-12-16 07:00:00.123-05' AS stamp`;",
+        "console.log(row.zone, row.stamp.toISOString()); } finally { await db.$disconnect(); }",
+      ].join(' ')], { timeout: 20_000, stdio: 'pipe', encoding: 'utf8', env: { ...process.env,
+        SERVICE_NAME: 'auditsphere-worker', WORKER_DATABASE_URL: workerUrl.href, DATABASE_URL: '', MIGRATION_DATABASE_URL: '' } });
+      assert.equal(worker.trim(), 'UTC 2026-12-16T12:00:00.123Z');
 
       const migrations = await db.$queryRaw<Array<{ count: number }>>`SELECT count(*)::int AS count FROM _prisma_migrations WHERE finished_at IS NOT NULL`;
       assert.equal(migrations[0].count, reviewedMigrations, 'every reviewed migration must be applied');
