@@ -14,6 +14,9 @@ import { accountRoleList, changeAccountRole } from './account-roles.js';
 import { readNativeJournals, createNativeJournal, readNativeJournalProof, changeNativeJournal,
   postNativeJournal, nativeJournalPostReceipt, nativeLedgerPeriod, reverseNativeJournal } from './native-operational-journals.js';
 import { getNativeOpening, prepareNativeOpening, approveNativeOpening } from './native-operational-opening.js';
+import { nativePurchaseHistory, nativeSalesLifecycle } from './native-invoice-history.js';
+import { previewNativeInvoice, submitNativeInvoice, previewNativeInvoiceReturn,
+  returnNativeInvoice, nativeInvoiceReceipt } from './native-invoice-review.js';
 import { getNativeInvoice, listNativePurchaseDrafts, saveNativeInvoice } from './native-invoices.js';
 import { accountingClients, accountingClient, saveAccountingProfile } from './accounting-profile.js';
 import { currencyCatalogue, currencyDetail, createCurrencyConfiguration, addCurrencyRate, approveCurrencyConfiguration } from './currency-configuration.js';
@@ -548,6 +551,84 @@ export class PeriodIntakeController {
   approveOperationalJournal(@Req() request: Request, @Param('clientId') client: string, @Param('journalId') journal: string,
     @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => postNativeJournal(request.staffActor, guid(client), guid(journal), body));
+  }
+
+  @Get('accounting/clients/:clientId/sales-invoices/:invoiceId/lifecycle')
+  salesInvoiceLifecycle(@Req() request: Request, @Param('clientId') client: string, @Param('invoiceId') invoice: string,
+    @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => nativeSalesLifecycle(request.staffActor, guid(client), guid(invoice), query));
+  }
+
+  @Get('accounting/clients/:clientId/purchase-invoices')
+  purchaseInvoiceSubmissions(@Req() request: Request, @Param('clientId') client: string,
+    @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => nativePurchaseHistory(request.staffActor, guid(client), query));
+  }
+
+  @Post('accounting/clients/:clientId/sales-invoices/:invoiceId/preview')
+  @HttpCode(200)
+  salesInvoiceSubmitPreview(@Req() request: Request, @Param('clientId') client: string, @Param('invoiceId') target: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => previewNativeInvoice(request.staffActor, guid(client), 'SALES', guid(target), body));
+  }
+
+  @Post('accounting/clients/:clientId/sales-invoices/:invoiceId/submit')
+  @HttpCode(200)
+  salesInvoiceSubmit(@Req() request: Request, @Param('clientId') client: string, @Param('invoiceId') target: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => submitNativeInvoice(request.staffActor, guid(client), 'SALES', guid(target), body));
+  }
+
+  @Get('accounting/clients/:clientId/sales-invoice-submissions/:submissionId/preview')
+  salesInvoiceReviewPreview(@Req() request: Request, @Param('clientId') client: string, @Param('submissionId') target: string,
+    @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => previewNativeInvoiceReturn(request.staffActor, guid(client), 'SALES', guid(target), query));
+  }
+
+  @Post('accounting/clients/:clientId/sales-invoice-reviews')
+  @HttpCode(200)
+  salesInvoiceReview(@Req() request: Request, @Param('clientId') client: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => returnNativeInvoice(request.staffActor, guid(client), 'SALES', body));
+  }
+
+  @Get('accounting/clients/:clientId/sales-invoice-requests/:commandId')
+  salesInvoiceCommandReceipt(@Req() request: Request, @Param('clientId') client: string, @Param('commandId') target: string,
+    @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => nativeInvoiceReceipt(request.staffActor, guid(client), 'SALES', guid(target), query));
+  }
+
+  @Post('accounting/clients/:clientId/purchase-invoices/:invoiceId/preview')
+  @HttpCode(200)
+  purchaseInvoiceSubmitPreview(@Req() request: Request, @Param('clientId') client: string, @Param('invoiceId') target: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => previewNativeInvoice(request.staffActor, guid(client), 'PURCHASE', guid(target), body));
+  }
+
+  @Post('accounting/clients/:clientId/purchase-invoices/:invoiceId/submit')
+  @HttpCode(200)
+  purchaseInvoiceSubmit(@Req() request: Request, @Param('clientId') client: string, @Param('invoiceId') target: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => submitNativeInvoice(request.staffActor, guid(client), 'PURCHASE', guid(target), body));
+  }
+
+  @Get('accounting/clients/:clientId/purchase-invoice-submissions/:submissionId/preview')
+  purchaseInvoiceReviewPreview(@Req() request: Request, @Param('clientId') client: string, @Param('submissionId') target: string,
+    @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => previewNativeInvoiceReturn(request.staffActor, guid(client), 'PURCHASE', guid(target), query));
+  }
+
+  @Post('accounting/clients/:clientId/purchase-invoice-reviews')
+  @HttpCode(200)
+  purchaseInvoiceReview(@Req() request: Request, @Param('clientId') client: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => returnNativeInvoice(request.staffActor, guid(client), 'PURCHASE', body));
+  }
+
+  @Get('accounting/clients/:clientId/purchase-invoice-requests/:commandId')
+  purchaseInvoiceCommandReceipt(@Req() request: Request, @Param('clientId') client: string, @Param('commandId') target: string,
+    @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => nativeInvoiceReceipt(request.staffActor, guid(client), 'PURCHASE', guid(target), query));
   }
 
   @Post('accounting/clients/:clientId/sales-invoice-drafts')

@@ -260,6 +260,8 @@ model EngagementHold {
 /// Engagement is scoped to a firm and one of that firm's clients. The composite foreign
 /// key means an engagement cannot point at another firm's client.
 model Engagement {
+ nativeInvoiceSubmissions NativeOperationalInvoiceSubmission[]
+ nativeInvoiceReturns NativeOperationalInvoiceReturn[]
  nativeOperationalInvoiceDrafts NativeOperationalInvoiceDraft[]
  native_opening_approval NativeOperationalOpeningApproval[]
  native_opening_balance NativeOperationalOpeningBalance[]
@@ -342,6 +344,8 @@ model Engagement {
 }
 
 model User {
+ nativeInvoiceSubmissions NativeOperationalInvoiceSubmission[]
+ nativeInvoiceReturns NativeOperationalInvoiceReturn[]
  nativeOperationalInvoiceDrafts NativeOperationalInvoiceDraft[]
  native_opening_approval NativeOperationalOpeningApproval[]
  native_opening_balance NativeOperationalOpeningBalance[]
@@ -3809,6 +3813,7 @@ model ClientLedgerChart {
 }
 
 model ClientLedgerAccount {
+ nativeInvoiceSubmissionLines NativeOperationalInvoiceSubmissionLine[]
   nativeOperationalJournalDraftLines NativeOperationalJournalDraftLine[]
   nativeClientAccountRoles NativeClientAccountRoleConfiguration[]
   id              String  @id @db.Uuid
@@ -6992,6 +6997,7 @@ model NativeCounterpartyAmendmentDecision {
 }
 
 model NativeClientAccountRoleConfiguration {
+ invoiceSubmissions NativeOperationalInvoiceSubmission[]
   id String @id @db.Uuid
   firmId String @db.Uuid
   clientId String @db.Uuid
@@ -7023,6 +7029,7 @@ model NativeClientAccountRoleConfiguration {
 }
 
 model NativeClientAccountRoleDecision {
+ invoiceSubmissions NativeOperationalInvoiceSubmission[]
   id String @id @db.Uuid
   firmId String @db.Uuid
   clientId String @db.Uuid
@@ -7260,6 +7267,7 @@ model NativeOperationalOpeningApproval {
 }
 
 model NativeOperationalInvoiceDraft {
+ submissions NativeOperationalInvoiceSubmission[]
  id String @id @db.Uuid
  invoiceId String @db.Uuid
  firmId String @db.Uuid
@@ -7316,4 +7324,83 @@ model NativeOperationalInvoiceDraft {
  chart ClientLedgerChart @relation(fields:[firmId,clientId,chartVersionId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_invoice_chart_fk")
  party NativeBookkeepingCounterparty @relation(fields:[firmId,clientId,partyId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_invoice_party_fk")
  amendment NativeCounterpartyAmendment? @relation(fields:[firmId,clientId,partyId,partyAmendmentId,partyRevision],references:[firmId,clientId,counterpartyId,id,revision],onDelete:Restrict,onUpdate:NoAction,map:"native_invoice_amendment_fk")
+}
+
+model NativeOperationalInvoiceSubmission {
+ id String @id @db.Uuid
+ firmId String @db.Uuid
+ clientId String @db.Uuid
+ kind String @db.VarChar(8)
+ invoiceId String @db.Uuid
+ draftId String @db.Uuid
+ draftRevision BigInt
+ actorId String @db.Uuid
+ actorEpoch BigInt
+ commandId String @db.Uuid
+ authorityEngagementId String @db.Uuid
+ controlRoleId String @db.Uuid
+ controlRoleDecisionId String @default("00000000-0000-0000-0000-000000000000") @db.Uuid
+ chartVersionId String @default("00000000-0000-0000-0000-000000000000") @db.Uuid
+ journalId String @default("00000000-0000-0000-0000-000000000000") @db.Uuid
+ journalSubmittedRevision BigInt @default(0)
+ journalNumber String @default("")
+ journalDescription String @default("")
+ noTaxReason String @db.VarChar(2000)
+ sourceBasis String @db.VarChar(2000)
+ previewDigest String @db.Char(64)
+ intentHash String @db.Char(64)
+ manifest Json @default("{}")
+ manifestHash String @default(dbgenerated("repeat('0'::text, 64)")) @db.Char(64)
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ draft NativeOperationalInvoiceDraft @relation(fields:[firmId,clientId,kind,invoiceId,draftId,draftRevision],references:[firmId,clientId,kind,invoiceId,id,revision],onDelete:Restrict,onUpdate:NoAction,map:"native_invoice_submission_draft_fk")
+ actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ seat Engagement @relation(fields:[firmId,clientId,authorityEngagementId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_invoice_submission_seat_fk")
+ role NativeClientAccountRoleConfiguration @relation(fields:[firmId,clientId,controlRoleId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_invoice_submission_role_fk")
+ roleDecision NativeClientAccountRoleDecision @relation(fields:[controlRoleDecisionId],references:[id],onDelete:Restrict,onUpdate:NoAction,map:"native_invoice_submission_decision_fk")
+ lines NativeOperationalInvoiceSubmissionLine[]
+ returned NativeOperationalInvoiceReturn?
+ @@unique([firmId,clientId,kind,actorId,commandId],map:"native_invoice_submission_command")
+ @@unique([firmId,clientId,kind,invoiceId,draftRevision],map:"native_invoice_one_submission_per_draft")
+ @@unique([journalId,journalSubmittedRevision],map:"native_invoice_submission_journal_revision")
+ @@unique([firmId,clientId,kind,id],map:"native_invoice_submission_exact")
+ @@unique([firmId,clientId,id,chartVersionId],map:"native_invoice_submission_exact_chart")
+}
+model NativeOperationalInvoiceSubmissionLine {
+ firmId String @db.Uuid
+ clientId String @db.Uuid
+ submissionId String @db.Uuid
+ chartVersionId String @db.Uuid
+ lineNumber Int
+ accountId String @db.Uuid
+ accountCode String
+ accountName String
+ description String
+ debit Decimal @db.Decimal(19,6)
+ credit Decimal @db.Decimal(19,6)
+ submission NativeOperationalInvoiceSubmission @relation(fields:[firmId,clientId,submissionId,chartVersionId],references:[firmId,clientId,id,chartVersionId],onDelete:Restrict,onUpdate:NoAction,map:"native_invoice_sub_line_submission_fk")
+ account ClientLedgerAccount @relation(fields:[firmId,clientId,chartVersionId,accountId],references:[firmId,clientId,chartId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_invoice_sub_line_account_fk")
+ @@id([submissionId,lineNumber])
+}
+model NativeOperationalInvoiceReturn {
+ id String @id @db.Uuid
+ firmId String @db.Uuid
+ clientId String @db.Uuid
+ kind String @db.VarChar(8)
+ submissionId String @unique @db.Uuid
+ actorId String @db.Uuid
+ actorEpoch BigInt
+ commandId String @db.Uuid
+ authorityEngagementId String @db.Uuid
+ reason String @db.VarChar(2000)
+ duplicateResolutionReason String @db.VarChar(2000)
+ previewDigest String @db.Char(64)
+ intentHash String @db.Char(64)
+ journalRevision BigInt @default(0)
+ reviewContextJson String @default("")
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ submission NativeOperationalInvoiceSubmission @relation(fields:[firmId,clientId,kind,submissionId],references:[firmId,clientId,kind,id],onDelete:Restrict,onUpdate:NoAction,map:"native_invoice_return_exact_submission_fk")
+ actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ seat Engagement @relation(fields:[firmId,clientId,authorityEngagementId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_invoice_return_exact_seat_fk")
+ @@unique([firmId,clientId,kind,actorId,commandId],map:"native_invoice_return_command")
+ @@unique([firmId,clientId,kind,submissionId],map:"native_invoice_return_exact_unique")
 }

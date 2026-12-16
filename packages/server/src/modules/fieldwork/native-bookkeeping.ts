@@ -7,7 +7,7 @@ import { readableUiScope } from '../../platform/ui-scope.js';
 type Tx = Prisma.TransactionClient;
 type Power = 'NATIVE_BOOKKEEPING_PROFILE' | 'COUNTERPARTY_MANAGE' | 'COUNTERPARTY_REVIEW' | 'NATIVE_ACCOUNT_ROLE_MANAGE' | 'NATIVE_ACCOUNT_ROLE_REVIEW'
   | 'NATIVE_PERIOD_MANAGE' | 'NATIVE_OPERATIONAL_JOURNAL_DRAFT' | 'NATIVE_OPERATIONAL_JOURNAL_REVIEW' | 'NATIVE_OPERATIONAL_JOURNAL_POST' | 'NATIVE_OPERATIONAL_JOURNAL_REVERSE'
-  | 'NATIVE_OPERATIONAL_OPENING_PREPARE' | 'NATIVE_OPERATIONAL_OPENING_APPROVE' | 'NATIVE_INVOICE_DRAFT';
+  | 'NATIVE_OPERATIONAL_OPENING_PREPARE' | 'NATIVE_OPERATIONAL_OPENING_APPROVE' | 'NATIVE_INVOICE_DRAFT' | 'NATIVE_INVOICE_SUBMIT' | 'NATIVE_INVOICE_REVIEW';
 
 export const nativeBookkeepingEnabled = () => process.env['AUDITSPHERE_NATIVE_BOOKKEEPING_ENABLED'] === 'true';
 
@@ -20,7 +20,7 @@ export async function bookkeepingSeat(tx: Tx, actor: StaffSessionActor, clientId
   const identity = await tx.user.findFirst({ where: { id: userId, active: true }, select: { role: true } });
   const roles = capability === 'COUNTERPARTY_MANAGE' || capability === 'NATIVE_ACCOUNT_ROLE_MANAGE' ||
     capability === 'NATIVE_OPERATIONAL_JOURNAL_DRAFT' || capability === 'NATIVE_OPERATIONAL_JOURNAL_REVERSE' ||
-    capability === 'NATIVE_OPERATIONAL_OPENING_PREPARE' || capability === 'NATIVE_INVOICE_DRAFT' ? ['PREPARER', 'REVIEWER', 'APPROVER'] : ['REVIEWER', 'APPROVER'];
+    capability === 'NATIVE_OPERATIONAL_OPENING_PREPARE' || capability === 'NATIVE_INVOICE_DRAFT' || capability === 'NATIVE_INVOICE_SUBMIT' ? ['PREPARER', 'REVIEWER', 'APPROVER'] : ['REVIEWER', 'APPROVER'];
   if (!identity || !roles.includes(identity.role)) return null;
   const required = ['FIELDWORK_WRITE', capability];
   const grants = await tx.roleGrant.findMany({ where: {
@@ -77,11 +77,12 @@ export async function profileSetup(tx: Tx, actor: StaffSessionActor, clientId: s
     }
     const openingSetup = await nativeOpeningSetup(tx, actor, clientId);
     const invoice = parties?.permission.canManage ? await nativeInvoiceAccess(tx, actor, clientId) : null;
+    const invoiceReview = await invoiceReviewSetup(tx, actor, clientId, invoice);
     const invoiceSetup = invoice ? { canCreate: !!invoice.mandateId,
       period: { id: invoice.period.id, code: invoice.period.periodCode, basis: invoice.period.basis, currency: invoice.period.currency,
         start: invoice.period.startDate.toISOString().slice(0,10), end: invoice.period.endDate.toISOString().slice(0,10),
         status: invoice.period.status, revision: invoice.period.revision.toString() } } : null;
-    return { ...inactive, active, ...(invoiceSetup ? { invoiceSetup } : {}), ...(openingSetup ? { openingSetup } : {}), ...(periodSetup ? { periodSetup } : {}), ...(parties ? { counterparties: parties.permission } : {}),
+    return { ...inactive, active, ...(invoiceSetup ? { invoiceSetup } : {}), ...(invoiceReview ? { invoiceReview } : {}), ...(openingSetup ? { openingSetup } : {}), ...(periodSetup ? { periodSetup } : {}), ...(parties ? { counterparties: parties.permission } : {}),
       ...(roles ? { accountRoles: { nativeControlRoles: true, canPropose: roles.permission.canManage, canReview: roles.permission.canReview } } : {}) };
   }
   if (profile || await tx.clientReportingPeriod.count({ where }) ||
@@ -180,12 +181,45 @@ async function nativeOpeningSetup(tx: Tx, actor: StaffSessionActor, clientId: st
 }
 
 export async function nativeInvoiceAccess(tx: Tx, actor: StaffSessionActor, clientId: string) {
-  const [seat, partySeat] = await Promise.all([
+  const [seat, partySeat, submit] = await Promise.all([
     bookkeepingSeat(tx, actor, clientId, 'NATIVE_INVOICE_DRAFT'),
     bookkeepingSeat(tx, actor, clientId, 'COUNTERPARTY_MANAGE'),
+    bookkeepingSeat(tx, actor, clientId, 'NATIVE_INVOICE_SUBMIT'),
   ]);
   if (!seat || seat !== partySeat) return null;
   const basis = await nativePeriodBasis(tx, actor, clientId);
   if (!basis?.period) return null;
-  return { ...basis, period: basis.period, seat };
+  return { ...basis, period: basis.period, seat, maySubmit: submit === seat };
+}
+
+// A return reviewer may inspect an exact submitted proposal without an
+// independent grant to the maker's drafts or client contact catalogue.
+export async function nativeInvoiceReviewAccess(tx: Tx, actor: StaffSessionActor, clientId: string) {
+  const seat = await bookkeepingSeat(tx, actor, clientId, 'NATIVE_INVOICE_REVIEW');
+  if (!seat) return null;
+  const basis = await nativePeriodBasis(tx, actor, clientId);
+  return basis?.period ? { ...basis, period: basis.period, seat } : null;
+}
+
+async function invoiceReviewSetup(tx: Tx, actor: StaffSessionActor, clientId: string,
+  invoice: Awaited<ReturnType<typeof nativeInvoiceAccess>>) {
+  const review = await nativeInvoiceReviewAccess(tx, actor, clientId);
+  const submit = invoice?.maySubmit ? invoice : null;
+  if (!submit && !review) return null;
+  const roles = submit?.mandateId ? await tx.nativeClientAccountRoleConfiguration.findMany({
+    where: { firmId: actor.firmId, clientId, role: { in: ['AR','AP'] },
+      decision: { is: { decision: 'APPROVE' } },
+      effectiveFrom: { lte: submit.period.endDate },
+      OR: [{ effectiveTo: null }, { effectiveTo: { gte: submit.period.startDate } }],
+      chart: { is: { status: 'APPROVED', publicationDigest: { not: null } } },
+      account: { is: { status: 'ACTIVE', isPosting: true } } },
+    select: { id: true, role: true, effectiveFrom: true, effectiveTo: true,
+      account: { select: { accountCode: true, accountName: true } } },
+    orderBy: [{ role: 'asc' }, { effectiveFrom: 'desc' }, { id: 'asc' }], take: 101,
+  }) : [];
+  const controlRoles = roles.length > 100 ? [] : roles.map(r => ({
+    id: r.id, role: r.role, accountCode: r.account.accountCode, accountName: r.account.accountName,
+    effectiveFrom: r.effectiveFrom.toISOString().slice(0,10), effectiveTo: r.effectiveTo?.toISOString().slice(0,10) ?? null,
+  }));
+  return { canSubmit: !!submit?.mandateId && controlRoles.length !== 0, canReturn: !!review?.mandateId, controlRoles };
 }

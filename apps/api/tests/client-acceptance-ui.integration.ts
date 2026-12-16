@@ -1399,10 +1399,161 @@ test('client acceptance answers, specialist reviews and continuance follow the s
           assert.deepEqual(await nativeOkay(await nativeLedger(signedLedgerPath)),ledgerBeforeInvoices);
           await db.roleGrant.update({where:{id:rivalInvoicePower.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
           await db.roleGrant.update({where:{id:rivalPartyPower.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+          // 138: real AR/AP-backed submit and independently reviewed RETURN; no invoice posting.
+          const invoiceLifecycleOrigin = await nativeListener();
+          const invoiceLifecycleBase = invoiceLifecycleOrigin + '/api/ui/' + accountingPath;
+          const invoiceLifecycle = (suffix:string, body?:object, auth=roleWriter, base=invoiceLifecycleBase) => roleCall(suffix,body,auth,base);
+          const invoiceSubmitPower = await roleGrant(fixtureUser,'NATIVE_INVOICE_SUBMIT');
+          const invoiceReviewPower = await roleGrant(roleReviewer,'NATIVE_INVOICE_REVIEW');
+          const retainedControl = (await listRoles()).configurations as { id:string; role:string; decision:string }[];
+          const arRoleId = retainedControl.find(x=>x.role==='AR'&&x.decision==='APPROVE')?.id;
+          const apRoleId = retainedControl.find(x=>x.role==='AP'&&x.decision==='APPROVE')?.id;
+          assert.ok(arRoleId&&apRoleId);
+          const saleFirst = {...salesInput,commandId:randomUUID(),draftReference:'SYN-NATIVE-SUBMIT-SALE',sourceReference:'Invoice submit unique source'};
+          const purchaseFirst = {...purchaseInput,commandId:randomUUID(),voucherReference:'SYN-NATIVE-SUBMIT-PURCHASE',
+            supplierInvoiceReference:'SYN Unique Reviewed Supplier 002'};
+          const saleSubmitDraft = await nativeOkay(await invoiceLifecycle(salePath,saleFirst));
+          const purchaseSubmitDraft = await nativeOkay(await invoiceLifecycle(purchasePath,purchaseFirst));
+          const beforeNativeInvoiceLedger = await nativeOkay(await nativeLedger(signedLedgerPath));
+
+          const invoicePurchaseHistory = (auth=roleWriter) => invoiceLifecycle('/purchase-invoices',undefined,auth).then(nativeOkay);
+          assert.deepEqual(await invoicePurchaseHistory(),[]);
+          await failure(await invoiceLifecycle('/purchase-invoices',undefined,roleWriter,
+            invoiceLifecycleBase.replace(nativeClient,randomUUID())),403,'scope.denied');
+          for (const fixture of [
+            {isSale:true,slug:'sales',kind:'SALES',draft:saleSubmitDraft,draftPath:salePath,controlId:arRoleId,controlCode:'111',ordinaryCode:'410'},
+            {isSale:false,slug:'purchase',kind:'PURCHASE',draft:purchaseSubmitDraft,draftPath:purchasePath,controlId:apRoleId,controlCode:'211',ordinaryCode:'510'},
+          ] as const) {
+            const invoiceId=fixture.draft.invoiceId;
+            const workflowPath='/' + fixture.slug + '-invoices/' + invoiceId;
+
+            const lifecyclePath=workflowPath+'/lifecycle';
+            const currentSaleLifecycle=(auth=roleWriter)=>invoiceLifecycle(lifecyclePath,undefined,auth).then(nativeOkay);
+            if(fixture.isSale){
+              const initial=await currentSaleLifecycle();
+              assert.deepEqual([initial.nativeReturnOnly,initial.clientId,initial.invoiceId,initial.draftRevision,initial.state,initial.canRevise,
+                initial.canSubmit,initial.canReview,initial.posted,initial.issued,initial.issueStatus,initial.submissionId,initial.journalId],
+              [true,nativeClient,invoiceId,'1','DRAFT',true,true,false,false,false,'NOT_REQUESTED',null,null]);
+              await failure(await invoiceLifecycle(lifecyclePath,undefined,roleReader),403,'scope.denied');
+              await failure(await invoiceLifecycle(lifecyclePath,undefined,roleWriter,
+                invoiceLifecycleBase.replace(nativeClient,randomUUID())),403,'scope.denied');
+            }
+            const submitShape=fixture.isSale
+              ? {receivableRoleId:fixture.controlId,noTaxReason:'Synthetic untaxed non-issued draft',sourceReceiptId:null,
+                sourceBasis:'Synthetic manually reviewed source document'}
+              : {payableRoleId:fixture.controlId};
+            const command = {...submitShape,commandId:randomUUID(),expectedDraftRevision:'1',previewDigest:'',reviewed:false};
+            await failure(await invoiceLifecycle(workflowPath+'/preview',command,roleReader),403,'scope.denied');
+            await failure(await invoiceLifecycle(workflowPath+'/preview',{...command,expectedDraftRevision:'2'}),400,'revision.stale');
+            const pre=await nativeOkay(await invoiceLifecycle(workflowPath+'/preview',command));
+            assert.deepEqual([pre.nativeReturnOnly,pre.makerId,pre.clientId,pre.periodId,pre.invoiceId],
+              [true,fixtureUser,nativeClient,nativePeriodId,invoiceId]);
+            assert.match(pre.digest,/^[a-f0-9]{64}$/);
+            await failure(await invoiceLifecycle(workflowPath+'/submit',{...command,reviewed:true,previewDigest:'0'.repeat(64)}),400,'revision.stale');
+            const admitted={...command,reviewed:true,previewDigest:pre.digest};
+            const submittedReceipt=await nativeOkay(await invoiceLifecycle(workflowPath+'/submit',admitted));
+            assert.deepEqual([submittedReceipt.commandId,submittedReceipt.invoiceId,submittedReceipt.actorUserId,submittedReceipt.kind,
+              submittedReceipt.outcome,submittedReceipt.decisionId],[command.commandId,invoiceId,fixtureUser,'SUBMIT','SUBMITTED',null]);
+            assert.deepEqual(await nativeOkay(await invoiceLifecycle(workflowPath+'/submit',admitted)),submittedReceipt);
+            const submitRequest='/' + fixture.slug + '-invoice-requests/' + command.commandId + '?kind=SUBMIT';
+            const recovery=await nativeOkay(await invoiceLifecycle(submitRequest));
+            assert.deepEqual(fixture.isSale?recovery:recovery.receipt,submittedReceipt);
+            const draftEdit=fixture.isSale ? {...saleFirst,commandId:randomUUID(),invoiceId,expectedRevision:'1',evidenceReference:'Revised source',lines:[{...saleFirst.lines[0]!,description:'New unsubmitted private revision'}]}
+              : {...purchaseFirst,commandId:randomUUID(),invoiceId,expectedRevision:1,evidenceReference:'Revised purchase evidence'};
+            const frozen=await invoiceLifecycle(fixture.draftPath,draftEdit);
+            assert.ok(!frozen.ok,await frozen.clone().text());
+            const reviewPath='/' + fixture.slug + '-invoice-submissions/' + submittedReceipt.submissionId + '/preview';
+            const review=await nativeOkay(await invoiceLifecycle(reviewPath,undefined,roleReader));
+            assert.deepEqual([review.nativeReturnOnly,review.canReturn,review.canPost,review.makerId,review.clientId,review.periodId,
+              review.submissionId,review.journalRevision],[true,true,false,fixtureUser,nativeClient,nativePeriodId,submittedReceipt.submissionId,'2']);
+            const stored = await db.nativeOperationalInvoiceSubmission.findUniqueOrThrow({where:{id:review.submissionId}});
+
+            if(fixture.isSale){
+              const maker=await currentSaleLifecycle(), reviewer=await currentSaleLifecycle(roleReader);
+              assert.deepEqual([maker.state,maker.canRevise,maker.canSubmit,maker.canReview,maker.submissionId,maker.journalId,
+                maker.journalRevision,maker.decision],['SUBMITTED',false,false,false,stored.id,stored.journalId,'2',null]);
+              assert.deepEqual([reviewer.state,reviewer.canRevise,reviewer.canSubmit,reviewer.canReview],['SUBMITTED',false,false,true]);
+            } else {
+              const history=await invoicePurchaseHistory(roleReader);
+              assert.equal(history.length,1);
+              assert.deepEqual([history[0].invoiceId,history[0].state,history[0].submissionId,history[0].journalId,
+                history[0].decision,history[0].hasOpenItem],[invoiceId,'SUBMITTED',stored.id,stored.journalId,null,false]);
+            }
+            assert.deepEqual([stored.actorId,stored.invoiceId,stored.journalId,stored.draftRevision],
+              [fixtureUser,invoiceId,review.journalId,1n]);
+            const lines=await db.nativeOperationalInvoiceSubmissionLine.findMany({where:{firmId,clientId:nativeClient,submissionId:stored.id},
+              orderBy:{lineNumber:'asc'}});
+            assert.equal(lines.length,2);
+            const control = lines.find(x=>x.accountCode===fixture.controlCode), ordinary=lines.find(x=>x.accountCode===fixture.ordinaryCode);
+            assert.ok(control&&ordinary);
+            assert.deepEqual([control.debit.toFixed(6),control.credit.toFixed(6),ordinary.debit.toFixed(6),ordinary.credit.toFixed(6)],
+              fixture.isSale?['12.500000','0.000000','0.000000','12.500000']:['0.000000','12.500000','12.500000','0.000000']);
+            assert.equal(await db.nativeOperationalJournalDraft.count({where:{id:stored.journalId}}),0);
+            const reviewBody={commandId:randomUUID(),submissionId:review.submissionId,decision:'RETURN',
+              reason:'Independent native invoice correction requested',reviewed:true,previewDigest:review.digest,
+              ...(fixture.isSale?{}:{duplicateResolutionReason:''})};
+            const reviews='/' + fixture.slug + '-invoice-reviews';
+            await failure(await invoiceLifecycle(reviews,reviewBody),403,'scope.denied');
+            await failure(await invoiceLifecycle(reviews,{...reviewBody,decision:'APPROVE'},roleReader),400,'gate.blocked');
+            await failure(await invoiceLifecycle(reviews,{...reviewBody,previewDigest:'0'.repeat(64)},roleReader),400,'revision.stale');
+            const reviewed=await nativeOkay(await invoiceLifecycle(reviews,reviewBody,roleReader));
+            assert.deepEqual([reviewed.commandId,reviewed.invoiceId,reviewed.submissionId,reviewed.actorUserId,reviewed.kind,reviewed.outcome],
+              [reviewBody.commandId,invoiceId,review.submissionId,roleReviewer,'REVIEW','RETURNED']);
+            assert.deepEqual(await nativeOkay(await invoiceLifecycle(reviews,reviewBody,roleReader)),reviewed);
+            await failure(await invoiceLifecycle(reviews,{...reviewBody,reason:'Altered review replay'},roleReader),400,'idempotency.conflict');
+            const reviewRequest='/' + fixture.slug + '-invoice-requests/' + reviewBody.commandId + '?kind=REVIEW';
+            const readReview=await nativeOkay(await invoiceLifecycle(reviewRequest,undefined,roleReader));
+            assert.deepEqual(fixture.isSale?readReview:readReview.receipt,reviewed);
+            const storedReturn=await db.nativeOperationalInvoiceReturn.findUniqueOrThrow({where:{id:reviewed.decisionId}});
+            assert.deepEqual([storedReturn.submissionId,storedReturn.actorId,storedReturn.journalRevision],
+              [stored.id,roleReviewer,3n]);
+
+            if(fixture.isSale){
+              const returnedLifecycle=await currentSaleLifecycle();
+              assert.deepEqual([returnedLifecycle.state,returnedLifecycle.canRevise,returnedLifecycle.canSubmit,returnedLifecycle.canReview,
+                returnedLifecycle.journalRevision,returnedLifecycle.decision,returnedLifecycle.decisionReason],
+              ['RETURNED',true,false,false,'3','RETURN',reviewBody.reason]);
+              assert.equal((await currentSaleLifecycle(roleReader)).canReview,false);
+            } else {
+              const history=await invoicePurchaseHistory();
+              assert.deepEqual(history.map((x:{state:string;decision:string;hasOpenItem:boolean})=>[x.state,x.decision,x.hasOpenItem]),
+                [['RETURNED','RETURN',false]]);
+            }
+            const amended=await nativeOkay(await invoiceLifecycle(fixture.draftPath,draftEdit));
+            assert.equal(amended.revision,'2');
+
+            if(fixture.isSale){
+              const maker=await currentSaleLifecycle();
+              assert.deepEqual([maker.state,maker.draftRevision,maker.canRevise,maker.canSubmit,maker.canReview,
+                maker.sourceLines[0].description],['DRAFT','2',true,true,false,saleFirst.lines[0]!.description]);
+              await failure(await invoiceLifecycle(lifecyclePath,undefined,roleReader),403,'scope.denied');
+            }
+            const second={...command,commandId:randomUUID(),expectedDraftRevision:'2'};
+            const secondPreview=await nativeOkay(await invoiceLifecycle(workflowPath+'/preview',second));
+            const secondReceipt=await nativeOkay(await invoiceLifecycle(workflowPath+'/submit',
+              {...second,reviewed:true,previewDigest:secondPreview.digest}));
+            const later=await db.nativeOperationalInvoiceSubmission.findUniqueOrThrow({where:{id:secondReceipt.submissionId}});
+            assert.deepEqual([later.journalId,later.journalSubmittedRevision,later.draftRevision],[stored.journalId,5n,2n]);
+            assert.deepEqual(await db.nativeOperationalInvoiceSubmission.findUniqueOrThrow({where:{id:stored.id}}),stored);
+
+            if(fixture.isSale){
+              const reviewer=await currentSaleLifecycle(roleReader);
+              assert.deepEqual([reviewer.state,reviewer.journalRevision,reviewer.draftRevision,reviewer.canReview,reviewer.posted,reviewer.issued,
+                reviewer.sourceLines[0].description],['SUBMITTED','5','2',true,false,false,'New unsubmitted private revision']);
+            } else {
+              const history=await invoicePurchaseHistory(roleReader);
+              assert.deepEqual(history.map((x:{invoiceId:string;state:string;submissionId:string;hasOpenItem:boolean})=>
+                [x.invoiceId,x.state,x.submissionId,x.hasOpenItem]),[[invoiceId,'SUBMITTED',later.id,false],[invoiceId,'RETURNED',stored.id,false]]);
+            }
+          }
+          assert.deepEqual(await nativeOkay(await nativeLedger(signedLedgerPath)),beforeNativeInvoiceLedger);
+          // Retain grants through the opt-in 135/136/138 browser invocation; revoke afterward.
           if (process.env['RUN_NATIVE_INVOICE_BROWSER'] === '1') {
             await new Promise<void>((done, reject) => {
               const child = spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'], {
-                env: { ...process.env, NATIVE_INVOICE_ORIGIN: invoiceOrigin, NATIVE_INVOICE_CLIENT_ID:nativeClient,
+                env: { ...process.env, NATIVE_INVOICE_ORIGIN: invoiceOrigin,
+                  NATIVE_INVOICE_REVIEWER_COOKIE:roleReviewerCookie, NATIVE_INVOICE_AR_ROLE_ID:arRoleId,
+                  NATIVE_INVOICE_AP_ROLE_ID:apRoleId, NATIVE_INVOICE_CLIENT_ID:nativeClient,
                   NATIVE_INVOICE_CLIENT_NAME:nativeClientName,NATIVE_INVOICE_STAFF_COOKIE:cookie.split(';')[0],
                   NATIVE_INVOICE_INCOME_CODE:'410',NATIVE_INVOICE_EXPENSE_CODE:'510',
                   NATIVE_INVOICE_CUSTOMER_NAME:invoiceCustomerName,NATIVE_INVOICE_SUPPLIER_NAME:invoiceSupplierName },stdio:'inherit',
@@ -1412,6 +1563,9 @@ test('client acceptance answers, specialist reviews and continuance follow the s
             });
           }
           assert.deepEqual(await nativeOkay(await nativeLedger(signedLedgerPath)),ledgerBeforeInvoices);
+          for (const capability of [invoiceSubmitPower,invoiceReviewPower]) {
+            await db.roleGrant.update({where:{id:capability.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+          }
           await db.roleGrant.update({where:{id:invoicePower.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
           await failure(await invoiceCall(saleAck),403,'scope.denied');
           await failure(await invoiceCall(purchasePath,{...purchaseInput,commandId:randomUUID()}),403,'scope.denied');

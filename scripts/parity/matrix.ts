@@ -91,6 +91,9 @@ function suite(path: string, method?: string) {
     '/api/ui/consolidation/groups/{groupId}/scope-options', '/api/ui/consolidation/scopes'].includes(path)) return 'consolidation';
   if (path.startsWith('/api/ui/accounting/clients/{clientId}/counterparties')) return 'client-acceptance';
   if (path.startsWith('/api/ui/accounting/clients/{clientId}/account-roles')) return 'client-acceptance';
+  if (path === '/api/ui/accounting/clients/{clientId}/sales-invoices/{invoiceId}/lifecycle' ||
+      path === '/api/ui/accounting/clients/{clientId}/purchase-invoices') return 'client-acceptance';
+  if (/^\/api\/ui\/accounting\/clients\/\{clientId\}\/(?:sales|purchase)-invoice(?:s\/\{invoiceId\}\/(?:preview|submit)|-submissions\/\{submissionId\}\/preview|-reviews|-requests\/\{commandId\})$/u.test(path)) return 'client-acceptance';
   if (path.startsWith('/api/ui/accounting/clients/{clientId}/sales-invoice-draft') ||
       path.startsWith('/api/ui/accounting/clients/{clientId}/purchase-invoice-drafts')) return 'client-acceptance';
   if (path.startsWith('/api/ui/accounting/clients/{clientId}/operational-opening-balances')) return 'client-acceptance';
@@ -197,6 +200,11 @@ function evidence(path: string, method: string) {
     return 'Partial: new native clients with accepted bookkeeping only - docs/evidence/C14/native-bookkeeping-2026-12-16.md';
   if (path.startsWith('/api/ui/accounting/clients/{clientId}/account-roles'))
     return 'Partial: approved native chart roles, including guarded AR/AP reservations; no invoice posting - docs/evidence/C14/native-account-roles-2026-12-16.md';
+  if (path === '/api/ui/accounting/clients/{clientId}/sales-invoices/{invoiceId}/lifecycle' ||
+      path === '/api/ui/accounting/clients/{clientId}/purchase-invoices')
+    return 'Partial: retained manual sales lifecycle and up to 100 purchase submissions; no posting, issue or settlements - docs/evidence/C14/native-operational-journals-2026-12-16.md';
+  if (/^\/api\/ui\/accounting\/clients\/\{clientId\}\/(?:sales|purchase)-invoice(?:s\/\{invoiceId\}\/(?:preview|submit)|-submissions\/\{submissionId\}\/preview|-reviews|-requests\/\{commandId\})$/u.test(path))
+    return 'Partial: manual native invoices only, controlled submission and independent return; no invoice approval or posting - docs/evidence/C14/native-operational-journals-2026-12-16.md';
   if (path.startsWith('/api/ui/accounting/clients/{clientId}/sales-invoice-draft') ||
       path.startsWith('/api/ui/accounting/clients/{clientId}/purchase-invoice-drafts'))
     return 'Partial: maker-only native sales and purchase draft revisions; untaxed, no issue or post - docs/evidence/C14/native-operational-journals-2026-12-16.md';

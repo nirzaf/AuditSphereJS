@@ -38,7 +38,12 @@ async function authorized(tx: Tx, actor: Actor, clientId: string) {
   return auth;
 }
 
-function detail(row: Draft, canRevise: boolean) {
+const headState = {
+  successors: { select: { id: true }, take: 1 },
+  submissions: { select: { returned: { select: { id: true } } }, take: 1 },
+} as const;
+
+function detail(row: Draft, canRevise: boolean, maySubmit: boolean) {
   const saved = snapshot.safeParse(row.snapshot);
   if (!saved.success || saved.data.version !== (row.kind === 'SALES' ? 'client-sales-draft-v1' : 'client-purchase-invoice-v1') ||
       saved.data.profileId !== row.nativeProfileId || saved.data.chartVersionId !== row.chartVersionId ||
@@ -47,7 +52,8 @@ function detail(row: Draft, canRevise: boolean) {
         !row.previousRevisionId || row.previousRevision !== row.revision - 1n) ||
       !row.net.eq(row.gross)) throw blocked();
   const common = { nativeDraftOnly: true, id: row.id, invoiceId: row.invoiceId, clientId: row.clientId,
-    periodId: row.periodId, commandId: row.commandId, revision: row.revision.toString(), previousRevisionId: row.previousRevisionId, canRevise,
+    periodId: row.periodId, commandId: row.commandId, revision: row.revision.toString(), previousRevisionId: row.previousRevisionId,
+    canRevise, canSubmit: canRevise && maySubmit && row.gross.gt(0),
     createdByUserId: row.actorId, createdAt: row.createdAt.toISOString(), snapshotHash: row.snapshotHash,
     snapshot: row.snapshot, posted: false, issued: false };
   if (row.kind === 'SALES') return { ...common, status: row.status };
@@ -57,10 +63,10 @@ function detail(row: Draft, canRevise: boolean) {
 }
 
 async function read<T>(actor: Actor, clientId: string,
-  project: (tx: Tx, scope: Scope & { actorId: string; periodId: string }, active: boolean) => Promise<T>) {
+  project: (tx: Tx, scope: Scope & { actorId: string; periodId: string }, active: boolean, maySubmit: boolean) => Promise<T>) {
   const view = await db.$transaction(async tx => {
     const access = await authorized(tx, actor, clientId);
-    const data = await project(tx, { firmId: actor.firmId, clientId, actorId: actor.userId, periodId: access.period.id }, !!access.mandateId);
+    const data = await project(tx, { firmId: actor.firmId, clientId, actorId: actor.userId, periodId: access.period.id }, !!access.mandateId, access.maySubmit);
     return { access, data };
   }, { isolationLevel: 'RepeatableRead' });
   if (!isDeepStrictEqual(view.access, await authorized(db, actor, clientId))) throw deny();
@@ -70,15 +76,16 @@ async function read<T>(actor: Actor, clientId: string,
 // The current native scope is maker-only, including command recovery and list totals.
 export function getNativeInvoice(actor: Actor, clientId: string, kind: InvoiceKind,
   key: { invoiceId: string } | { commandId: string }, query: unknown) {
-  return read(actor, clientId, async (tx, scope, active) => {
+  return read(actor, clientId, async (tx, scope, active, maySubmit) => {
     const filter = z.strictObject({ revision: revision.optional() }).safeParse(query);
     if (!filter.success || (filter.data.revision && (kind !== 'SALES' || 'commandId' in key))) throw invalid();
     const row = await tx.nativeOperationalInvoiceDraft.findFirst({ where: { ...scope, ...key, kind,
       ...(filter.data.revision ? { revision: BigInt(filter.data.revision) } : {}) }, orderBy: { revision: 'desc' },
-      include: { successors: { select: { id: true }, take: 1 } } });
+      include: headState });
     if (!row && 'commandId' in key) throw new UiError(404, 'command.receipt-not-found');
     if (!row) throw deny();
-    return detail(row, active && !row.successors.length);
+    return detail(row, active && !row.successors.length && row.submissions.every(s => !!s.returned),
+      maySubmit && !row.submissions.length);
   });
 }
 
@@ -87,7 +94,8 @@ export function listNativePurchaseDrafts(actor: Actor, clientId: string, query: 
     const parsed = pageQuery.safeParse(query);
     if (!parsed.success) throw invalid();
     const { page, pageSize } = parsed.data;
-    const drafts = await tx.nativeOperationalInvoiceDraft.findMany({ where: { ...scope, kind: 'PURCHASE', status: 'DRAFT', successors: { none: {} } },
+    const drafts = await tx.nativeOperationalInvoiceDraft.findMany({ where: { ...scope, kind: 'PURCHASE', status: 'DRAFT', successors: { none: {} },
+      submissions: { none: { returned: null } } },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: page * pageSize, take: pageSize + 1,
       select: { invoiceId: true, periodId: true, partyId: true, actorId: true, commandId: true,
         reference: true, sourceReference: true, revision: true, status: true, snapshot: true } });
@@ -149,21 +157,24 @@ export async function saveNativeInvoice(actor: Actor, clientId: string, kind: In
       : await tx.$queryRaw<{ hash: string }[]>`SELECT public.native_operational_invoice_intent(
         ${actor.firmId}::uuid,${clientId}::uuid,${actor.userId}::uuid,${kind}::text,${JSON.stringify(payload)}::jsonb) AS hash`;
     if (!proof?.hash) throw blocked();
-    const prior = await tx.nativeOperationalInvoiceDraft.findFirst({ where: command, include: { successors: { select: { id: true }, take: 1 } } });
+    const prior = await tx.nativeOperationalInvoiceDraft.findFirst({ where: command, include: headState });
     if (prior) {
       if (prior.intentHash !== proof.hash) throw conflict();
       if (!isDeepStrictEqual(access, await authorized(tx, actor, clientId))) throw deny();
-      return detail(prior, !!mandateId && !prior.successors.length);
+      return detail(prior, !!mandateId && !prior.successors.length && prior.submissions.every(s => !!s.returned),
+        access.maySubmit && !prior.submissions.length);
     }
     if (period.id !== input.periodId) throw deny();
     if (!mandateId || input.currency !== period.currency ||
         input.accountingDate < uiDate(period.startDate) || input.accountingDate > uiDate(period.endDate)) throw blocked();
     const previous = input.invoiceId ? await tx.nativeOperationalInvoiceDraft.findFirst({ where: {
       ...scope, kind, invoiceId: input.invoiceId, actorId: actor.userId, periodId: period.id,
-    }, orderBy: { revision: 'desc' }, select: { id: true, revision: true, reference: true, status: true } }) : null;
+    }, orderBy: { revision: 'desc' }, select: { id: true, revision: true, reference: true, status: true,
+      submissions: { where: { returned: null }, select: { id: true }, take: 1 } } }) : null;
     if (input.invoiceId) {
       if (!previous) throw deny();
       if (previous.revision !== expectedRevision || previous.status !== 'DRAFT') throw new UiError(400, 'revision.stale');
+      if (previous.submissions.length) throw blocked();
       if (previous.reference !== payload.reference) throw new UiError(400, 'mapping.invalid');
     } else if (await tx.nativeOperationalInvoiceDraft.findFirst({
       where: { ...scope, kind, reference: payload.reference, revision: 1n }, select: { id: true },
@@ -190,7 +201,7 @@ export async function saveNativeInvoice(actor: Actor, clientId: string, kind: In
             line.net !== (kind === 'SALES' ? fixedAt(wanted.net, input.policy.decimalPlaces) : wanted.net);
         })) throw blocked();
     if (!isDeepStrictEqual(access, await authorized(tx, actor, clientId))) throw deny();
-    return detail(saved, true);
+    return detail(saved, true, access.maySubmit);
   }, { isolationLevel: 'ReadCommitted', timeout: 30000 });
 }
 

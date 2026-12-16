@@ -1,3 +1,4 @@
+import { NativeInvoiceReview, type NativeInvoiceReviewSetup } from './native-invoice-review';
 import { Component, DestroyRef, effect, inject, input, signal, untracked } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
@@ -38,11 +39,11 @@ export function decodeInvoiceSetup(value: unknown, currency: unknown): NativeInv
 const exactPolicy = (currency: string) => ({ currency, decimalPlaces: 2, midpointRule: 'TO_EVEN', residualTreatment: 'REJECT',
   maximumResidualMinorUnits: 0, roundingAccountCode: '' });
 interface PendingInvoice { expectedRevision: string; invoiceId: string | null; previousRevisionId: string | null; mode: Mode; commandId: string; actor: string; partyId: string; reference: string }
-interface SavedInvoice { revision: string; revisionId: string; canRevise: boolean; sourceReference: string; evidence: string;
+interface SavedInvoice { canSubmit: boolean; periodId: string; revision: string; revisionId: string; canRevise: boolean; sourceReference: string; evidence: string;
   documentDate: string; accountingDate: string; supplyDate: string; dueDate: string; receiptDate: string; stated: string; id: string; command: string; partyId: string; reference: string; gross: string; currency: string;
   lines: { accountCode: string; description: string; quantity: string; unitPrice: string; discount: string; net: string }[] }
 @Component({
-  selector: 'audit-native-invoice-drafts', imports: [FormsModule, MatButtonModule],
+  selector: 'audit-native-invoice-drafts', imports: [FormsModule, MatButtonModule, NativeInvoiceReview],
   template: `<section aria-label="Native manual invoice drafts">
     <h3>Native manual invoice drafts</h3>
     <p>{{ setup().period.code }} · {{ setup().period.currency }}. Preparation only. No tax, AR/AP balances, submission, issuing, sending or posting. The evidence reference is staff-entered text, not a verified upload.</p>
@@ -98,6 +99,11 @@ interface SavedInvoice { revision: string; revisionId: string; canRevise: boolea
     <button matButton type="button" [disabled]="busy() || !!pending()" (click)="open(openId, mode() === 'sales' ? salesRevision.trim() : '')">Open my exact invoice draft</button>
     @if (saved(); as d) {
       <h4>Retained {{ mode() }} draft {{ d.reference }}</h4><p>{{ d.id }} · DRAFT · revision {{ d.revision }} · {{ d.gross }} {{ d.currency }}</p>
+      @if (reviewSetup(); as review) {
+        @if (review.canSubmit && d.canSubmit && !revisionBasis() && !pending()) {
+          <audit-native-invoice-review [clientId]="clientId()" [setup]="review" [makerDraft]="d" [initialMode]="mode()" />
+        }
+      }
       @if (d.canRevise && setup().canCreate && !revisionBasis()) {
         <button matButton type="button" [disabled]="busy() || !!pending()" (click)="beginRevision()">Revise exact retained draft</button>
       }
@@ -110,6 +116,7 @@ interface SavedInvoice { revision: string; revisionId: string; canRevise: boolea
 export class NativeInvoiceDrafts {
   readonly clientId = input.required<string>();
   readonly setup = input.required<NativeInvoiceSetup>();
+  readonly reviewSetup = input<NativeInvoiceReviewSetup | null>(null);
   readonly mode = signal<Mode>('sales');
   readonly parties = signal<ReturnType<typeof decodeCounterparties> | null>(null);
   readonly pending = signal<PendingInvoice | null>(null);
@@ -235,7 +242,7 @@ export class NativeInvoiceDrafts {
         pending.mode !== this.mode() || pending.partyId !== party || pending.reference !== ref ||
         pending.invoiceId !== null && d.invoiceId !== pending.invoiceId || BigInt(d.revision) !== BigInt(pending.expectedRevision) + 1n ||
         (v['previousRevisionId'] ?? null) !== pending.previousRevisionId)) throw new Error('Draft request identity mismatch');
-    this.saved.set({ id: d.invoiceId, revisionId: d.id, revision: d.revision, canRevise: !historical && v['canRevise'] === true,
+    this.saved.set({ canSubmit: !historical && v['canSubmit'] === true, periodId: d.periodId, id: d.invoiceId, revisionId: d.id, revision: d.revision, canRevise: !historical && v['canRevise'] === true,
       command: v['commandId'], partyId: party, reference: ref, gross: s.gross, currency: s.currency, lines: s.lines,
       sourceReference, receiptDate, stated, evidence: s.evidenceReference, documentDate: s.documentDate, accountingDate: s.accountingDate,
       supplyDate: s.supplyDate, dueDate: s.dueDate });
