@@ -683,3 +683,7 @@ Statutory milestones (read, preview and save), the portfolio deadline calendar a
 ### 2026-12-16 — C01, C02, C03 and C26 administration reads
 
 The [administration evidence](../evidence/C02/platform-2026-12-16.md) records six new reads on the existing Angular routes, with current firm-wide administrator and session checks. The matrix counts 455 HTTP candidates across 970 rows. Full platform parity remains open.
+
+### 2026-12-16 — C02 reviewed local grant revocation
+
+[Administration](../evidence/C02/platform-2026-12-16.md) now covers reviewed local firm and client grant revocation, retained reasons and session invalidation on scope loss. The matrix identifies 456 HTTP candidates. Group management and new assignments are still open.

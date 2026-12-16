@@ -392,6 +392,36 @@ test('Microsoft 365 administration prepares only the configured tenant and saves
       state: 'VERIFIED', diagnosticCode: 'verified', observedByUserId: preparer.id, observedAt: new Date(),
     } });
     await assert.rejects(db.m365TenantCapabilityVerification.update({ where: { id: verification.id }, data: { state: 'FAILED' } }), /retained unchanged/);
+    // Revocation preserves grant history and must not switch a session to another firm.
+    const reason = 'End of synthetic assignment';
+    const revoke = (grantId: string, who = admin, reviewed = true, xsrf = true) =>
+      fetch(api + '/api/ui/administration/access/revoke', { method: 'POST',
+        headers: { cookie: who.cookie, 'content-type': 'application/json', ...(xsrf ? { 'x-xsrf-token': who.xsrf } : {}) },
+        body: JSON.stringify({ grantId, reason, reviewed, groupGrant: false }) });
+    const localGrant = await db.roleGrant.findFirstOrThrow({ where: { firmId, userId: preparer.id } });
+    const own = await db.roleGrant.findFirstOrThrow({ where: { firmId, user: { entraObjectId: adminOid } } });
+    const foreign = await db.roleGrant.create({ data: { userId: preparer.id, capability: 'ENGAGEMENT_READ',
+      firmId: outsiderFirm.id, grantedBy: preparer.id, reason: 'Other firm' } });
+    await refusal(await revoke(localGrant.id, admin, true, false), 403, 'csrf.invalid');
+    await refusal(await revoke(localGrant.id, other), 403, 'scope.denied');
+    await refusal(await revoke(localGrant.id, admin, false), 400, 'review.required');
+    await refusal(await revoke(own.id), 400, 'roles.self-admin-change');
+    await refusal(await revoke(foreign.id), 403, 'scope.denied');
+    const attempts = await Promise.all([revoke(localGrant.id), revoke(localGrant.id)]);
+    for (const response of attempts) {
+      assert.equal(response.status, 200, await response.clone().text());
+      assert.deepEqual(await response.json(), { value: true });
+    }
+    const retainedGrant = await db.roleGrant.findUniqueOrThrow({ where: { id: localGrant.id } });
+    assert.equal(retainedGrant.reason, 'test');
+    assert.equal(retainedGrant.revokedBy, own.userId);
+    assert.equal((await db.roleGrant.findUniqueOrThrow({ where: { id: foreign.id } })).revokedAt, null);
+    assert.equal(await db.securityEvent.count({ where: { action: 'ACCESS_GRANT_REVOKED', actorId: own.userId,
+      detail: { path: ['grantId'], equals: localGrant.id } } }), 1);
+    const roster = await (await administration('administration/access')).json();
+    assert.ok(roster.disabledOrRevoked.some((u: { userId: string }) => u.userId === preparer.id));
+    assert.ok(roster.grantHistory.some((e: { grantId: string; reason: string }) => e.grantId === localGrant.id && e.reason === reason));
+    assert.equal((await administration('administration/access', other)).status, 401);
   } finally {
     await app?.close();
     await disconnect?.();

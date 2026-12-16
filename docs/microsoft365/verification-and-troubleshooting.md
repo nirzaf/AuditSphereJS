@@ -85,3 +85,7 @@ Current identity and Practice gate recheck â€” 2026-10-04: the built-in browser 
 ### 2026-12-16 · Administration overview
 
 The overview uses local connection, capability, resource, template and workspace records. The transport configuration and mail permission checks are separate. Investigate pending or stale results through Tenant connection. Staff grant history describes local access only. The current implementation has no retained deployment epoch and reports missing safety state. Synthetic tenant tests cannot establish live consent, directory access, selected-site access or mail delivery.
+
+### 2026-12-16 · Revoking a local grant
+
+Review the specific client or firm grant in Users & Access, enter the reason and confirm the review. A second administrator must handle a change to the acting administrator. Use the engagement team workflow for an engagement assignment. Revocation affects local authority only. It leaves Microsoft directory membership and consent unchanged. If the selected firm changes, the affected staff member must sign in again.

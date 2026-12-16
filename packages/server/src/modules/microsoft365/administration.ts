@@ -23,13 +23,15 @@ export function runtime(firmId: string, env: NodeJS.ProcessEnv = process.env) {
 }
 
 export async function access(firmId: string, now = new Date()) {
-  const [users, clients, engagements, clientGroups] = await db.$transaction([
+  const [users, clients, engagements, clientGroups, revoked] = await db.$transaction([
     db.user.findMany({ where: { grants: { some: { firmId } } }, orderBy: [{ displayName: 'asc' }, { id: 'asc' }], take: 2001,
       select: { id: true, displayName: true, email: true, active: true, role: true, tenantId: true, entraObjectId: true,
         grants: { where: { firmId }, orderBy: [{ grantedAt: 'asc' }, { id: 'asc' }], take: 501 } } }),
     db.client.findMany({ where: { firmId }, select: { id: true, name: true }, orderBy: { id: 'asc' }, take: 2001 }),
     db.engagement.findMany({ where: { firmId }, select: { id: true, name: true, clientId: true }, orderBy: { id: 'asc' }, take: 5001 }),
     db.consolidationGroup.findMany({ where: { firmId }, select: { id: true, name: true }, orderBy: { id: 'asc' }, take: 2001 }),
+    db.securityEvent.findMany({ where: { action: 'ACCESS_GRANT_REVOKED', detail: { path: ['firmId'], equals: firmId } },
+      select: { detail: true }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 4000 }),
   ], { isolationLevel: 'RepeatableRead' });
   if (users.length > 2000 || users.some(u => u.grants.length > 500) || clients.length > 2000 ||
       engagements.length > 5000 || clientGroups.length > 2000) throw new UiError(409, 'access.limit', 'Access records exceed the review window.');
@@ -47,12 +49,18 @@ export async function access(firmId: string, now = new Date()) {
       access, invitationId: null, invitationStatus: 'UNAVAILABLE', lastMicrosoftVerification: null, lastAuditSphereAccess: null,
       createdBy: name(first.grantedBy), createdDate: first.grantedAt };
   });
+  const revocationReasons = new Map<string, string>();
+  for (const { detail } of revoked) {
+    if (detail && typeof detail === 'object' && !Array.isArray(detail) &&
+        typeof detail.grantId === 'string' && typeof detail.reason === 'string')
+      revocationReasons.set(detail.grantId, detail.reason);
+  }
   const grantHistory = users.flatMap(u => u.grants.flatMap(g => {
     const role = g.capability;
     return [{ grantId: g.id, at: g.grantedAt, action: 'GRANTED', priorRole: 'None', newRole: role,
       reason: g.reason, actor: name(g.grantedBy), source: 'RoleGrant' },
     ...(g.revokedAt ? [{ grantId: g.id, at: g.revokedAt, action: 'REVOKED', priorRole: role, newRole: 'None',
-      reason: null, actor: name(g.revokedBy), source: 'RoleGrant' }] : [])];
+      reason: revocationReasons.get(g.id) ?? null, actor: name(g.revokedBy), source: 'RoleGrant' }] : [])];
   })).sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, 4000);
   return { users: rows.filter(u => u.auditSphereStatus === 'ACTIVE'),
     disabledOrRevoked: rows.filter(u => u.auditSphereStatus !== 'ACTIVE'), grantHistory,

@@ -102,6 +102,9 @@ function suite(path: string, method?: string) {
 }
 // A dated scenario is narrower than a full endpoint contract. Avoid turning presence into a pass.
 function evidence(path: string, method: string) {
+  if (['/api/ui/administration/access', '/api/ui/administration/access/revoke', '/api/ui/administration/overview',
+    '/api/ui/administration/runtime', '/api/ui/administration/role-catalogue', '/api/ui/operations', '/api/ui/operations/discovery'].includes(path))
+    return 'Partial - docs/evidence/C02/platform-2026-12-16.md and apps/api/tests/m365-tenant-connection.integration.ts';
   if (path === '/api/ui/consolidation/scopes/{scopeId}/components') return 'Partial - docs/evidence/C15/handoff.md';
   if (['consolidation', 'intercompany', 'advanced-consolidation'].includes(suite(path, method) ?? '')) return 'Partial - docs/evidence/C15/handoff.md';
   if (path.startsWith('/api/ui/accounting/remeasurement')) return 'Partial - docs/evidence/C14/handoff.md';

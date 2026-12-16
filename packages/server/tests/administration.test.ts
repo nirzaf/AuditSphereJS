@@ -2,6 +2,16 @@ import { test, expect } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { discoveryInput, summary } from '../src/modules/microsoft365/operation-discovery.js';
 import { runtime } from '../src/modules/microsoft365/administration.js';
+import { revocation } from '../src/modules/microsoft365/access-revocation.js';
+
+test('revocation requires an explicit review of one grant and a meaningful reason', () => {
+  const valid = { grantId: randomUUID(), reviewed: true, groupGrant: false, reason: '  Transfer complete  ' };
+  expect(revocation.parse(valid).reason).toBe('Transfer complete');
+  for (const invalid of [{ reviewed: false }, { reason: '      ' }, { groupGrant: true }, { reason: 'a'.repeat(1001) },
+    { grantId: 'unknown' }, { firmId: randomUUID() }, { userId: randomUUID() }]) {
+    expect(revocation.safeParse({ ...valid, ...invalid }).success).toBe(false);
+  }
+});
 
 test('administration runtime never infers persisted safety or production simulation from environment flags', () => {
   const firmId = randomUUID();
