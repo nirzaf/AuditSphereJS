@@ -26,13 +26,17 @@ const media = {
   jpeg: 'image/jpeg', png: 'image/png',
 } as const;
 
-async function verifiedType(name: string, bytes: Uint8Array, declared?: string) {
+function evidenceFormat(name: string, declared?: string): keyof typeof media | null {
   const ext = /^.+\.(pdf|docx|png|jpe?g)$/i.exec(name)?.[1]?.toLowerCase();
   const format = ext === 'jpg' ? 'jpeg' : ext;
   if (format !== 'pdf' && format !== 'docx' && format !== 'jpeg' && format !== 'png') return null;
   const type = media[format];
   if (declared && declared !== 'application/octet-stream' && declared.toLowerCase() !== type) return null;
-  return await inspectReadability(bytes, format) ? type : null;
+  return format;
+}
+
+function admissible(bytes: Uint8Array, format: keyof typeof media) {
+  return inspectReadability(bytes, format === 'pdf' ? format : `${format}-admission`);
 }
 
 export async function recordEvidence(actor: StaffSessionActor, clientId: string, code: string, input: unknown, file?: Upload) {
@@ -49,7 +53,11 @@ export async function recordEvidence(actor: StaffSessionActor, clientId: string,
   if (file && (!fileName || fileName.length < 5 || fileName.length > 255 ||
       /[\/\\]|\.\.|\p{Cc}/u.test(fileName) || file.bytes.length > MAX_QUESTION_BYTES)) throw invalid();
   if (!(await acceptanceAuthorityFor(actor, 'FIELDWORK_WRITE', clientId))) throw denied();
-  if (file && !(await verifiedType(fileName!, file.bytes, file.mediaType))) throw invalid();
+  const format = file && fileName ? evidenceFormat(fileName, file.mediaType) : null;
+  if (file && !format) throw invalid();
+  // Inspect untrusted content outside the write transaction. Existing exact,
+  // authorized receipts remain replayable even after upload rules tighten.
+  const admitted = !file || (format !== null && await admissible(file.bytes, format));
   const contentSha256 = file ? digest(file.bytes) : null;
   const action = file ? 'ATTACHED' : 'SKIPPED';
   const { firmId, userId: actorUserId } = actor;
@@ -67,6 +75,7 @@ export async function recordEvidence(actor: StaffSessionActor, clientId: string,
       if (prior.requestSha256 !== requestSha256) throw new UiError(409, 'idempotency.conflict');
       return { id: prior.id };
     }
+    if (!admitted) throw invalid();
     if (generation !== current) throw new UiError(409, 'generation.stale');
     const checklist = await loadChecklist(tx, firmId, clientId, engagementId, generation, serviceRoute, opportunityId);
     const item = checklist.items.find(i => i.question.code === questionCode);
@@ -95,7 +104,7 @@ export async function recordEvidence(actor: StaffSessionActor, clientId: string,
   });
 }
 
-export async function downloadEvidence(actor: StaffSessionActor, clientId: string, id: string) {
+export async function downloadEvidence(actor: StaffSessionActor, clientId: string, id: string, preview = false) {
   if (!(await acceptanceAuthorityFor(actor, 'ENGAGEMENT_READ', clientId))) throw denied();
   const row = await db.acceptanceQuestionEvidence.findFirst({
     where: { id, firmId: actor.firmId, clientId, action: 'ATTACHED' },
@@ -103,7 +112,12 @@ export async function downloadEvidence(actor: StaffSessionActor, clientId: strin
   });
   if (!row?.content || !row.fileName || row.byteCount !== row.content.length || digest(row.content) !== row.contentSha256 ||
       row.content.length > MAX_QUESTION_BYTES) throw denied();
-  const mediaType = await verifiedType(row.fileName, row.content);
-  if (!mediaType || !(await acceptanceAuthorityFor(actor, 'ENGAGEMENT_READ', clientId))) throw denied();
-  return { mediaType, fileName: row.fileName, content: Buffer.from(row.content) };
+  const format = evidenceFormat(row.fileName);
+  if (!format) throw denied();
+  // Retained PDFs and Word files are download-only. An image receives an
+  // inline disposition only when its exact bytes pass current admission.
+  const inline = preview && (format === 'jpeg' || format === 'png') && await admissible(row.content, format);
+  if (!inline && !await inspectReadability(row.content, format)) throw denied();
+  if (!await acceptanceAuthorityFor(actor, 'ENGAGEMENT_READ', clientId)) throw denied();
+  return { mediaType: media[format], fileName: row.fileName, content: Buffer.from(row.content), inline };
 }

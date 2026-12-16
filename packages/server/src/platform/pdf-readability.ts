@@ -11,7 +11,7 @@ export async function isReadablePdf(bytes: Uint8Array): Promise<boolean> {
   return inspectReadability(bytes, 'pdf');
 }
 
-export async function inspectReadability(bytes: Uint8Array, format: 'pdf' | 'jpeg' | 'png' | 'docx'): Promise<boolean> {
+export async function inspectReadability(bytes: Uint8Array, format: 'pdf' | 'jpeg' | 'png' | 'docx' | 'docx-admission' | 'jpeg-admission' | 'png-admission'): Promise<boolean> {
   if (bytes.length < 5) return false;
   const copy = new Uint8Array(bytes).buffer;
   return new Promise<boolean>((resolve, reject) => {

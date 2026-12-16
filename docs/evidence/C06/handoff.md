@@ -112,3 +112,42 @@ With the local OrbStack Docker socket and container socket override /var/run/doc
 A subsequent browser run timed out during disposable database migration while concurrent installs were active. After reducing disk contention, `RUN_EVIDENCE_BROWSER=1 bun scripts/run-bun-tests.mjs --integration apps/api/tests/client-acceptance-ui.integration.ts` passed with Node 26.15.0 and Chromium 145.0.7632.6. The API test took 84.07 seconds, including a 6.0 second Playwright pass for deferral and subsequent evidence. The new second continuance assertions run over HTTP. Browser coverage of the second continuance itself remains open.
 
 Using the same socket settings, separate runs of `bun scripts/run-bun-tests.mjs --integration` for apps/api/tests/client-assessment-ui.integration.ts and apps/api/tests/acceptance-scoring-ui.integration.ts each passed one test (30.40 and 17.52 seconds respectively).
+
+## 2026-12-16 · Scoped image preview and admission checks
+
+Compared the source at `bf9f44137377c850af4f750dc42fd75f71a67755`
+(`UiEndpoints.Acceptance.cs`, `AcceptanceEvidenceFile.cs`, `AcceptanceQuestionEvidenceService.cs`)
+with the target at `2c95fc95c8d5aea48efeaa027af4ad5975f3677c`. This extends existing operations,
+not the route inventory. No database migration, assignment of access, or scoring-policy change.
+
+- The checklist opens attached JPEG/PNG images separately using the existing scoped download URL
+  plus `?preview=true`. The server verifies the exact stored byte count and SHA-256, decodes the
+  image, checks current read authority and session again, and sends `inline` only for a qualifying
+  image. The ordinary link remains an attachment. Responses are no-store, nosniff and sandboxed.
+- New images and inline previews allow up to 16 million pixels. Previously accepted images can
+  still download within their old 40 million limit. Newly submitted DOCX files face additional
+  relationship, embedded-part and field checks. A retained, authorized, exact request can be
+  replayed without re-admitting that file in a new revision. Historical files are not rewritten.
+- The JS questionnaire's required-evidence, deferral and final decision gates are unchanged. The
+  reference's newer optional-evidence policy is not applied here. Word files and PDFs remain
+  attachment-only. Binary Word `.doc`, full resolved PDF object validation, PDF previews and
+  persisted canonical MIME metadata remain open. These checks do not establish malware clearance.
+
+### Verification on synthetic data
+
+- `bun --bun run verify:affected`: boundaries, server build, type checks, both Angular builds and
+  411 Bun tests. Focused: four question-file tests and 25 Angular assessment tests. After the
+  fixture split below, the test TypeScript project and lint were checked again.
+- `client-assessment-ui.integration.ts`: real HTTP and PostgreSQL 18.6. New DOCX rejection,
+  exact retained download/replay, JPEG and PNG, PDF/DOCX fallback, malformed preview flags,
+  byte equality, revocation and wrong-client/wrong-firm denial.
+- `client-acceptance-ui.integration.ts`: passed with the direct HTTP path and separately with
+  `RUN_EVIDENCE_BROWSER=1`. The browser and protocol suite initially shared one loopback rate
+  bucket and hit 429. Each test client now uses its own secured Nest listener over the same
+  isolated database, with unchanged production limits. Playwright drove the built Angular page:
+  answered and deferred CE-001, attached DOCX later, uploaded and opened a PNG from CE-005 in a
+  separate tab without an opener, retrieved the original bytes, and checked Green/Amber/Red.
+- Local infrastructure: disposable native loopback PostgreSQL replaced container startup only.
+  The browser used Debian Chromium 156 and Node 26.15.0; it was not a run against Playwright's
+  pinned Chromium build or a pixel comparison to the reference. Hosted workflows and a live
+  deployment are separate checks.

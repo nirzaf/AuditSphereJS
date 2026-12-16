@@ -40,17 +40,22 @@ test('client acceptance answers, specialist reviews and continuance follow the s
       await db.roleGrant.create({ data: { userId, capability: 'PRACTICE_READ', firmId: firm, grantedBy: fixtureUser, reason: 'staff' } });
     }
 
-    app = await NestFactory.create((() => {
-      class AcceptanceModule {}
-      Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController], providers: [StaffSessionGuard] })(AcceptanceModule);
-      return AcceptanceModule;
-    })(), createFastifyAdapter(), { logger: false });
-    await configureHttpSecurity(app as NestFastifyApplication, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
-    app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'auth/{*splat}'] });
-    await app.listen(0, '127.0.0.1');
-    const address = app.getHttpServer().address();
-    assert.ok(address && typeof address === 'object');
-    const origin = `http://127.0.0.1:${address.port}`;
+    const startFixture = async () => {
+      const server = await NestFactory.create((() => {
+        class AcceptanceModule {}
+        Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController], providers: [StaffSessionGuard] })(AcceptanceModule);
+        return AcceptanceModule;
+      })(), createFastifyAdapter(), { logger: false });
+      await configureHttpSecurity(server as NestFastifyApplication, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
+      server.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'auth/{*splat}'] });
+      await server.listen(0, '127.0.0.1');
+      const address = server.getHttpServer().address();
+      assert.ok(address && typeof address === 'object');
+      return { server, origin: `http://127.0.0.1:${address.port}` };
+    };
+    const fixture = await startFixture();
+    app = fixture.server;
+    const { origin } = fixture;
     const signIn = await fetch(`${origin}/auth/sign-in`, { redirect: 'manual' });
     const jar = new Map(signIn.headers.getSetCookie().map(line => line.split(';')[0].split('=') as [string, string]));
     const cookie = `auditsphere_session=${jar.get('auditsphere_session')}; XSRF-TOKEN=${jar.get('XSRF-TOKEN')}`;
@@ -233,6 +238,7 @@ test('client acceptance answers, specialist reviews and continuance follow the s
       const response = await get(`clients/${client}/acceptance/evidence/${file}`);
       assert.equal(response.headers.get('content-type'), media);
       assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+      assert.match(response.headers.get('content-disposition') ?? '', /^attachment;/);
       assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes);
       const row = await db.acceptanceQuestionEvidence.findUniqueOrThrow({ where: { id: file } });
       assert.equal(row.contentSha256, createHash('sha256').update(bytes).digest('hex'));
@@ -349,13 +355,21 @@ test('client acceptance answers, specialist reviews and continuance follow the s
     assert.deepEqual((await evaluation()).missingEvidence, ['CE-001']);
     assert.equal((await evaluation()).status, 'AMBER');
     if (process.env['RUN_EVIDENCE_BROWSER'] === '1') {
-      await new Promise<void>((done, reject) => {
-        const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
-          env: { ...process.env, EVIDENCE_FIXTURE_ID: sibling, EVIDENCE_FIXTURE_ORIGIN: origin }, stdio: 'inherit',
+      // The browser and the protocol matrix are independent test clients on one
+      // loopback IP. Give each its own fully secured HTTP listener; share only
+      // the disposable database so the API can verify the browser's saved state.
+      const browserFixture = await startFixture();
+      try {
+        await new Promise<void>((done, reject) => {
+          const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
+            env: { ...process.env, EVIDENCE_FIXTURE_ID: sibling, EVIDENCE_FIXTURE_ORIGIN: browserFixture.origin }, stdio: 'inherit',
+          });
+          child.once('error', reject);
+          child.once('exit', status => status === 0 ? done() : reject(new Error('Evidence browser failed')));
         });
-        child.once('error', reject);
-        child.once('exit', status => status === 0 ? done() : reject(new Error('Evidence browser failed')));
-      });
+      } finally {
+        await browserFixture.server.close();
+      }
     } else {
       assert.equal((await post(path + '/answers/CE-001/evidence/skip', { generation: '1', evidenceRevision: '0',
         requestId: randomUUID(), reason: 'Registration pending', response: { answer: 'Yes', revision: '0' } })).status, 204);

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { resolve, sep } from 'node:path';
-import { docx, docxType } from '../../apps/api/tests/question-file-fixture.js';
+import { docx, docxType, png } from '../../apps/api/tests/question-file-fixture.js';
 
 // Only Angular assets come from disk. Every request under /api/ui uses the isolated live service.
 test('defer required evidence and later attach the registration certificate without re-answering', async ({ browser }, info) => {
@@ -60,6 +60,42 @@ test('defer required evidence and later attach the registration certificate with
   await expect(summary).toContainText('Green · Good to proceed');
   await expect(summary).toContainText('Score: 49');
   await expect(summary.getByText('CE-001', { exact: true })).toHaveCount(0);
+  await expect(question.getByRole('link', { name: 'Preview attached image for CE-001' })).toHaveCount(0);
+
+  // Open the separate image view from the actual Angular link, not a hand-built
+  // URL. Fetching the ordinary link must still download the original bytes.
+  const optional = page.getByRole('region', { name: 'CE-005 assessment question' });
+  await page.locator('#CE-005-attachment').setInputFiles({ name: 'support.png', mimeType: 'image/png', buffer: png });
+  const imageSaved = page.waitForResponse(r => r.url().endsWith('/CE-005/evidence') && r.request().method() === 'POST');
+  await optional.getByRole('button', { name: 'Attach evidence' }).click();
+  const imageResponse = await imageSaved;
+  expect(imageResponse.status()).toBe(200);
+  const imageId = (await imageResponse.json()).id;
+  const imagePath = origin + '/api/ui/clients/' + id + '/acceptance/evidence/' + imageId;
+  const preview = optional.getByRole('link', { name: 'Preview attached image for CE-005' });
+  await expect(preview).toBeVisible({ timeout: 15000 });
+  const opened = context.waitForEvent('page');
+  const navigated = context.waitForEvent('response', r => r.url() === imagePath + '?preview=true');
+  await preview.click();
+  const [imagePage, inlined] = await Promise.all([opened, navigated]);
+  expect(inlined.status()).toBe(200);
+  expect(inlined.headers()['content-disposition']).toBe('inline');
+  expect(inlined.headers()['content-security-policy']).toBe('sandbox');
+  expect(inlined.headers()['x-content-type-options']).toBe('nosniff');
+  expect(inlined.headers()['cache-control']).toBe('no-store');
+  await expect(imagePage).toHaveURL(imagePath + '?preview=true');
+  await expect(imagePage.locator('img')).toHaveJSProperty('naturalWidth', 1);
+  expect(await imagePage.evaluate(() => window.opener === null)).toBe(true);
+  await imagePage.close();
+  const download = optional.getByRole('link', { name: 'Download attached evidence for CE-005' });
+  await expect(download).toHaveAttribute('href', imagePath.slice(origin.length));
+  const original = await context.request.get(imagePath);
+  expect(original.status()).toBe(200);
+  expect(original.headers()['content-disposition']).toMatch(/^attachment;/);
+  expect(await original.body()).toEqual(png);
+  await expect(summary).toContainText('Green · Good to proceed');
+  await expect(summary).toContainText('Score: 49');
+
   // Fit the complete calculation below the sticky workspace header for each capture.
   await page.setViewportSize({ width: 1440, height: 2400 });
   const captureReview = async (name: string) => {

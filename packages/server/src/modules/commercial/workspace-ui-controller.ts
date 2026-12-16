@@ -928,12 +928,13 @@ export class WorkspaceUiController {
   }
 
   @Get('clients/:id/acceptance/evidence/:evidenceId')
-  async questionPdf(@Req() request: UiRequest, @Param('id') id: string, @Param('evidenceId') evidenceId: string,
-    @Res() reply: UiReply & { send(payload: Buffer): unknown }) {
-    const file = await downloadEvidence(request.staffActor!, guid(id), guid(evidenceId));
+  async questionEvidence(@Req() request: UiRequest, @Param('id') id: string, @Param('evidenceId') evidenceId: string,
+    @Query('preview') preview: unknown, @Res() reply: UiReply & { send(payload: Buffer): unknown }) {
+    const file = await downloadEvidence(request.staffActor!, guid(id), guid(evidenceId), preview === 'true');
     await staffStillSignedIn(request, request.staffActor!);
     reply.header('cache-control', 'no-store').header('x-content-type-options', 'nosniff')
-      .header('content-type', file.mediaType).header('content-disposition', disposition(file.fileName));
+      .header('content-security-policy', 'sandbox')
+      .header('content-type', file.mediaType).header('content-disposition', file.inline ? 'inline' : disposition(file.fileName));
     return reply.send(file.content);
   }
 

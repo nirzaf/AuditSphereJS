@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { alteredDocument, docx, docxType, jpeg, png } from './question-file-fixture.js';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -179,7 +180,10 @@ test('reviewed client assessment actions publish receipts and the assessment wor
     assert.equal(blocked.message, 'Resolve required evidence and specialist blockers before acceptance.');
     const upload = questionUpload(origin, client, cookie, jar.get('XSRF-TOKEN')!);
     const attachment = await upload('CE-001');
-    assert.equal(attachment.status, 200, await attachment.text());
+    assert.equal(attachment.status, 200, await attachment.clone().text());
+    const requestedPdf = await get(`clients/${client}/acceptance/evidence/${(await attachment.json()).id}?preview=true`);
+    assert.equal(requestedPdf.status, 200);
+    assert.match(requestedPdf.headers.get('content-disposition') ?? '', /^attachment;/);
     await db.acceptanceQuestionEvidence.createMany({
       data: acceptanceQuestionBanks.CE.filter(q => q.requiresEvidence && q.code !== 'CE-001')
         .map(q => prerequisiteEvidence(firmId, client, fixtureUser, q.code)),
@@ -227,9 +231,71 @@ test('reviewed client assessment actions publish receipts and the assessment wor
     assert.equal(retained.selectedDecision.decision, 'Accepted');
     assert.equal(retained.checklist.canDecide, false);
 
+    // New files undergo stricter checks. Exact historical receipts remain readable
+    // and replayable, but their bytes do not become valid for a new revision.
+    const legacy = (await db.client.create({ data: { firmId, name: 'Historical files fixture', commercialStatus: 'PROSPECT' } })).id;
+    await grant('ENGAGEMENT_READ', legacy);
+    await grant('FIELDWORK_WRITE', legacy);
+    const legacyUpload = questionUpload(origin, legacy, cookie, jar.get('XSRF-TOKEN')!);
+    const forbidden = alteredDocument('word/_rels/document.xml.rels',
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" ' +
+      'Target="https://example.invalid/" TargetMode="External"/></Relationships>');
+    const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
+    const fileName = 'retained.docx';
+    const contentSha256 = digest(forbidden);
+    const historical = await db.acceptanceQuestionEvidence.create({ data: {
+      ...prerequisiteEvidence(firmId, legacy, fixtureUser, 'CE-005'),
+      fileName, contentSha256, content: new Uint8Array(forbidden), byteCount: forbidden.length,
+      requestSha256: digest(JSON.stringify([fixtureUser, legacy, 'CE-005', '1', '0', 'ATTACHED', fileName, contentSha256, null, null, null, null])),
+    } });
+    const retainedDownload = await get(`clients/${legacy}/acceptance/evidence/${historical.id}?preview=true`);
+    assert.equal(retainedDownload.status, 200);
+    assert.match(retainedDownload.headers.get('content-disposition') ?? '', /^attachment;/);
+    assert.deepEqual(Buffer.from(await retainedDownload.arrayBuffer()), forbidden);
+    const replay = await legacyUpload('CE-005', '0', historical.requestId, forbidden, fileName, docxType);
+    assert.equal(replay.status, 200, await replay.clone().text());
+    assert.deepEqual(await replay.json(), { id: historical.id });
+    await failure(await legacyUpload('CE-005', '0', historical.requestId, forbidden, fileName, 'image/png'), 400, 'acceptance.evidence.invalid');
+    await failure(await legacyUpload('CE-005', '1', randomUUID(), forbidden, fileName, docxType), 400, 'acceptance.evidence.invalid');
+    assert.equal(await db.acceptanceQuestionEvidence.count({ where: { clientId: legacy } }), 1);
+
+    // Keep preview probes in the assessment fixture, separate from the live
+    // browser journey. Both use the production request limits.
+    const otherFirm = await db.firm.create({ data: { id: randomUUID(), name: 'Separate evidence firm' } });
+    const foreign = (await db.client.create({ data: { firmId: otherFirm.id, name: 'Separate evidence client' } })).id;
+    let evidenceRevision = 1, previewImage = '';
+    for (const [bytes, filename, media] of [[docx, 'certificate.docx', docxType], [jpeg, 'copy.JPEG', 'image/jpeg'],
+      [png, 'copy.png', 'image/png']] as const) {
+      const saved = await legacyUpload('CE-005', String(evidenceRevision++), randomUUID(), bytes, filename, media);
+      assert.equal(saved.status, 200, await saved.clone().text());
+      const file = (await saved.json()).id;
+      const path = `clients/${legacy}/acceptance/evidence/${file}`;
+      const preview = await get(path + '?preview=true');
+      assert.equal(preview.status, 200);
+      assert.equal(preview.headers.get('content-type'), media);
+      assert.equal(preview.headers.get('x-content-type-options'), 'nosniff');
+      assert.equal(preview.headers.get('cache-control'), 'no-store');
+      assert.equal(preview.headers.get('content-security-policy'), 'sandbox');
+      if (media.startsWith('image/')) {
+        previewImage = path + '?preview=true';
+        assert.equal(preview.headers.get('content-disposition'), 'inline');
+        for (const opt of ['?preview=TRUE', '?preview=true&preview=false']) {
+          const wrongQuery = await get(path + opt);
+          assert.equal(wrongQuery.status, 200);
+          assert.match(wrongQuery.headers.get('content-disposition') ?? '', /^attachment;/);
+        }
+      } else assert.match(preview.headers.get('content-disposition') ?? '', /^attachment;/);
+      assert.deepEqual(Buffer.from(await preview.arrayBuffer()), bytes);
+      await failure(await get(`clients/${client}/acceptance/evidence/${file}?preview=true`), 403, 'scope.denied');
+      await failure(await get(`clients/${foreign}/acceptance/evidence/${file}?preview=true`), 403, 'scope.denied');
+    }
+
     // Losing the read grant closes the workspace and the route.
     await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: 'ENGAGEMENT_READ' }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
     await failure(await get(`clients/${client}/assessment`), 403, 'scope.denied');
+    assert.ok(previewImage);
+    await failure(await get(previewImage), 403, 'scope.denied');
     await failure(await get(`assessments/${client}`), 403, 'scope.denied');
   } finally {
     await app?.close();

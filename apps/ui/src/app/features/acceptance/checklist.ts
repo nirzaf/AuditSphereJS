@@ -399,6 +399,9 @@ export class AcceptanceChecklist implements NavigationProtected {
   evidenceDownloadUrl(clientId: string, evidenceId: string): string {
     return '/api/ui/clients/' + encodeURIComponent(clientId) + '/acceptance/evidence/' + encodeURIComponent(evidenceId);
   }
+  canPreviewEvidence(fileName: string | null): boolean {
+    return fileName !== null && /^.+\.(?:jpe?g|png)$/i.test(fileName);
+  }
   private scoringScope(checklist: Checklist): { bank: 'CE' | 'RV'; templateVersion: string } | null {
     if (!checklist.questions.length) return null;
     const versions = [...new Set(checklist.questions.map((question) => question.templateVersion))];

@@ -380,6 +380,40 @@ describe('Assessment Signal Forms and retained request recovery', () => {
     expect(question.textContent).toContain('Key continuance change item');
     TestBed.inject(HttpTestingController).expectNone(r => r.method === 'POST');
   });
+  it.each([
+    ['scan.PNG', true], ['scan.JPG', true], ['scan.jpeg', true],
+    ['scan.pdf', false], ['scan.docx', false], ['scan.doc', false], ['scan.svg', false], ['scan.png.zip', false],
+  ])('offers a separate scoped inline link only for attached images (%s)', (fileName, previewImage) => {
+    const f = open();
+    read({
+      ...workspace,
+      checklist: {
+        ...workspace.checklist,
+        questions: [{
+          ...question, evidenceRevision: '1',
+          attachment: { id: other, revision: '1', action: 'ATTACHED', fileName,
+            contentSha256: hash, byteCount: 100, skipReason: null, createdAt: '2026-10-03T12:30:00Z' },
+        }],
+      },
+    });
+    f.detectChanges();
+    const host = f.nativeElement as HTMLElement;
+    const links = [...host.querySelectorAll<HTMLAnchorElement>('a')];
+    const download = links.find(link => link.textContent?.includes('Download attached evidence for CE-001'));
+    const inline = links.find(link => link.textContent?.includes('Preview attached image for CE-001'));
+    const scope = `/api/ui/clients/${id}/acceptance/evidence/${other}`;
+    expect(download?.getAttribute('href')).toBe(scope);
+    if (previewImage) {
+      expect(inline?.getAttribute('href')).toBe(scope + '?preview=true');
+      expect(inline?.getAttribute('target')).toBe('_blank');
+      expect(inline?.getAttribute('rel')).toBe('noopener');
+    } else {
+      expect(inline).toBeUndefined();
+    }
+    expect(host.querySelector('iframe, object, embed')).toBeNull();
+    TestBed.inject(HttpTestingController).expectNone(r => r.method === 'POST' || r.url === scope);
+  });
+
   it('renders exact review, requires fresh assent and invalidates it on model changes', async () => {
     const f = open();
     read();
