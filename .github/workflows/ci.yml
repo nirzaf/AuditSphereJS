@@ -203,6 +203,7 @@ jobs:
             apps/api/tests/client-plain-creation-ui.integration.ts
             apps/api/tests/m365-installation-bootstrap.integration.ts
             apps/api/tests/m365-tenant-connection.integration.ts
+            apps/api/tests/m365-selected-resources.integration.ts
             apps/api/tests/annual-engagement-ui.integration.ts
             apps/api/tests/workflow-templates-ui.integration.ts
           id: 6

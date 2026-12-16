@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
+import { SELECTED_SITE_CREDENTIAL_REFERENCE } from '../../platform/selected-site-config.js';
 import { approvedSetupIdentity, installationOptions } from '../../platform/setup-identity.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { tenantConsentConfig } from '../../platform/tenant-consent-config.js';
@@ -148,10 +149,7 @@ async function connectionSnapshot(client: Client, firmId: string, now: Date) {
   } };
 }
 
-/**
- * Source Microsoft365SetupProgressQuery. Folder templates and workspace activation arrive with C03 steps 3 and 4; until
- * then this deployment holds no approved client template and no active workspace, so both read as pending.
- */
+/** Source Microsoft365SetupProgressQuery. */
 async function setupProgress(client: Client, firmId: string, draft: NonNullable<Awaited<ReturnType<typeof connectionSnapshot>>['draft']>) {
   const connection = draft.connectionRevisionId && draft.expectedTenantId ? await client.m365ConnectionRevision.findFirst({
     where: { id: draft.connectionRevisionId, firmId, tenantId: draft.expectedTenantId },
@@ -166,10 +164,17 @@ async function setupProgress(client: Client, firmId: string, draft: NonNullable<
   })) > 0;
   const resources = ([['SITE', draft.siteId], ['DRIVE', draft.driveId], ['ROOT', draft.rootFolderId]] as const)
     .every(([kind, id]) => !!id && id.trim() !== '' && evidence.some(row => row.resourceKind === kind && row.resourceId === id));
+  const clientTemplateApproved = (await client.m365FolderTemplateVersion.count({
+    where: { firmId, purpose: 'CLIENT_WORKSPACE', approvedAt: { not: null } },
+  })) > 0;
+  const workspaceActivated = connection?.state === 'ACTIVE' && !!draft.siteId && !!draft.driveId && !!draft.rootFolderId
+    && (await client.m365FirmWorkspaceConfiguration.count({ where: {
+      firmId, connectionRevisionId: connection.id, tenantId: connection.tenantId, siteId: draft.siteId, driveId: draft.driveId, rootFolderId: draft.rootFolderId,
+    } })) > 0;
   return {
     tenantRecorded: !!draft.expectedTenantId, siteUrlRecorded: !!draft.siteUrl?.trim(), connectionPrepared: connection !== null,
     consentEvidenceRecorded: consent, consentVerified, selectedResourcesEvidenceRecorded: resources,
-    clientTemplateApproved: false, workspaceActivated: false,
+    clientTemplateApproved, workspaceActivated,
   };
 }
 
@@ -218,7 +223,8 @@ const credentialReference = (value: string) => {
   return trimmed.length > 0 && trimmed.length <= 500 && !/[\r\n]/.test(trimmed) && !/BEGIN |password|client_secret/i.test(trimmed);
 };
 export const LOGIN_REFERENCE = 'configuration:ENTRA_WEB_CLIENT_ID';
-export const RUNTIME_REFERENCE = 'configuration:M365_CLIENT_ID';
+/** The selected-site check signs in with this same application (D-P57). */
+export const RUNTIME_REFERENCE = SELECTED_SITE_CREDENTIAL_REFERENCE;
 
 /**
  * Source Microsoft365InstallationService.PrepareTenantAsync, with its resume of the bound setup session, its draft save
@@ -310,7 +316,7 @@ const intentHash = (actor: TenantActor, input: SetupEdit) => fingerprint(actor.f
   input.draftId, input.expectedRevision, input.fields.tenantDisplayName, input.fields.mailState, input.fields.recordsState);
 
 /** Source LockActorAsync: the firm and the actor are locked, then the actor must still be the firm-wide Administrator. */
-async function lockActor(tx: Prisma.TransactionClient, actor: TenantActor) {
+export async function lockActor(tx: Prisma.TransactionClient, actor: TenantActor) {
   const firm = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Firm" WHERE "id" = ${actor.firmId}::uuid FOR UPDATE`;
   const user = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "User" WHERE "id" = ${actor.userId}::uuid FOR UPDATE`;
   if (firm.length !== 1 || user.length !== 1 || !(await currentAdministrator(actor, tx))) throw denied();

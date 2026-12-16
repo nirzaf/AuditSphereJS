@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { staffOidcConfig } from './staff-oidc-config.js';
+import { selectedSiteConfig } from './selected-site-config.js';
 import { tenantConsentConfig } from './tenant-consent-config.js';
 import { feeInvoiceAutomationPolicy } from './fee-invoice-automation-config.js';
 const schema = z.object({
@@ -42,6 +43,7 @@ export function readConfiguration(env = process.env) {
   }
   staffOidcConfig(env);
   tenantConsentConfig(env);
+  selectedSiteConfig(env);
   feeInvoiceAutomationPolicy(env);
   if (config.NOTIFICATION_PROVIDER === 'graph' && (!config.M365_MAIL_TENANT_ID || !config.M365_MAIL_CLIENT_ID || !config.M365_MAIL_CLIENT_SECRET || !config.M365_NOTIFICATION_SENDER)) {
     throw new Error('Graph notifications require separate M365_MAIL credentials and M365_NOTIFICATION_SENDER');

@@ -6059,3 +6059,35 @@ model M365AdministrationEvent {
 
   @@index([firmId, createdAt], map: "M365AdministrationEvent_firm_idx")
 }
+
+/// An immutable folder-template version (source FolderTemplateVersion); approved once, never edited.
+model M365FolderTemplateVersion {
+  id               String    @id @db.Uuid
+  firmId           String    @db.Uuid
+  purpose          String    @db.VarChar(32)
+  version          BigInt
+  manifestJson     String
+  manifestDigest   String    @db.Char(64)
+  createdByUserId  String    @db.Uuid
+  createdAt        DateTime  @db.Timestamptz(6)
+  approvedByUserId String?   @db.Uuid
+  approvedAt       DateTime? @db.Timestamptz(6)
+
+  @@unique([firmId, purpose, version], map: "M365FolderTemplateVersion_version_key")
+}
+
+/// The activated working site for future client workspaces (source FirmWorkspaceConfiguration).
+model M365FirmWorkspaceConfiguration {
+  id                      String   @id @db.Uuid
+  firmId                  String   @db.Uuid
+  connectionRevisionId    String   @unique(map: "M365FirmWorkspaceConfiguration_connection_key") @db.Uuid
+  tenantId                String   @db.Uuid
+  siteId                  String   @db.VarChar(500)
+  driveId                 String   @db.VarChar(500)
+  rootFolderId            String   @db.VarChar(500)
+  displayUrl              String   @db.VarChar(2048)
+  accessProfile           String   @db.VarChar(32)
+  folderTemplateVersionId String   @db.Uuid
+  defaultForFutureClients Boolean
+  createdAt               DateTime @db.Timestamptz(6)
+}

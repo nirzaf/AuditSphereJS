@@ -241,16 +241,16 @@ HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/mail-authori
 HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/operations/{id}		No literal handler found	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/operations/{id}/resume		No literal handler found	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/prepare	modules/microsoft365/tenant-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/resources		No literal handler found	Unverified
-HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/resources/activate		No literal handler found	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/resources	modules/microsoft365/selected-resources-controller.ts	Review behavior	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/resources/activate	modules/microsoft365/selected-resources-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/resources/activate-archive		No literal handler found	Unverified
-HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/resources/save		No literal handler found	Unverified
-HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/resources/verify		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/resources/save	modules/microsoft365/selected-resources-controller.ts	Review behavior	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/resources/verify	modules/microsoft365/selected-resources-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/setup/commands	modules/microsoft365/tenant-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/setup/preview	modules/microsoft365/tenant-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/setup/receipts/{requestId}	modules/microsoft365/tenant-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/templates/approve		No literal handler found	Unverified
-HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/templates/save		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/templates/approve	modules/microsoft365/selected-resources-controller.ts	Review behavior	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/templates/save	modules/microsoft365/selected-resources-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/verify	modules/microsoft365/tenant-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/workspaces		No literal handler found	Unverified
 HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/workspaces/clients/{id}/review		No literal handler found	Unverified

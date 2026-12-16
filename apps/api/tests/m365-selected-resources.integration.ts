@@ -1,0 +1,326 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash, createSign, generateKeyPairSync, randomBytes, randomUUID, type KeyObject } from 'node:crypto';
+import { createServer, type Server } from 'node:http';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { Module } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import { FastifyAdapter } from '@nestjs/platform-fastify';
+import { PostgreSqlContainer } from '@testcontainers/postgresql';
+
+const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
+
+/** A minimal RS256 signer, so the test does not depend on the server's JOSE library. */
+function signJwt(claims: Record<string, unknown>, key: KeyObject): string {
+  const part = (value: unknown) => Buffer.from(JSON.stringify(value), 'utf8').toString('base64url');
+  const input = `${part({ alg: 'RS256', typ: 'JWT', kid: 'k1' })}.${part(claims)}`;
+  return `${input}.${createSign('RSA-SHA256').update(input).sign(key).toString('base64url')}`;
+}
+
+function cookies(response: Response): Map<string, { value: string; attributes: string }> {
+  const jar = new Map<string, { value: string; attributes: string }>();
+  for (const line of response.headers.getSetCookie()) {
+    const [pair, ...rest] = line.split(';');
+    const index = pair.indexOf('=');
+    jar.set(pair.slice(0, index), { value: decodeURIComponent(pair.slice(index + 1)), attributes: rest.join(';') });
+  }
+  return jar;
+}
+
+/** An unsigned-looking access token is enough: the server reads its claims as a fence only, after a direct TLS exchange. */
+const accessToken = (claims: Record<string, unknown>) =>
+  `${Buffer.from('{"alg":"RS256","typ":"JWT"}').toString('base64url')}.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.c2lnbmF0dXJl`;
+
+test('Microsoft 365 selected site checks the exact resources and an unrelated-site denial before activation', { timeout: 180_000 }, async () => {
+  const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_m365_resources').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
+  let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
+  let issuer: Server | undefined;
+  let disconnect: (() => Promise<void>) | undefined;
+  try {
+    const tenantId = randomUUID(), clientId = randomUUID(), clientSecret = randomBytes(24).toString('base64url');
+    const runtimeClientId = randomUUID(), runtimeSecret = randomBytes(24).toString('base64url');
+    const signing = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const jwk = { ...signing.publicKey.export({ format: 'jwk' }), kid: 'k1', alg: 'RS256', use: 'sig' };
+    type Pending = { challenge: string; nonce: string; claims: Record<string, unknown> };
+    const codes = new Map<string, Pending>();
+    const siteUrl = 'https://contoso.sharepoint.com/sites/Audit', controlUrl = 'https://contoso.sharepoint.com/sites/Unrelated';
+    const siteId = `contoso.sharepoint.com,${randomUUID()},${randomUUID()}`, driveId = `b!${randomBytes(12).toString('base64url')}`, rootFolderId = `01${randomBytes(10).toString('hex').toUpperCase()}`;
+    // How the stand-in Microsoft answers the selected-site check.
+    const graph = { roles: ['Sites.Selected'], control: 403, site: 200, requests: [] as string[] };
+    let origin = '';
+    issuer = createServer(async (request, response) => {
+      const url = new URL(request.url ?? '/', 'http://issuer');
+      const path = url.pathname;
+      const json = (status: number, value: unknown) => response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value));
+      if (request.method === 'GET' && path === `/${tenantId}/discovery/v2.0/keys`) return json(200, { keys: [jwk] });
+      if (request.method === 'POST' && path === `/${tenantId}/oauth2/v2.0/token`) {
+        let body = '';
+        for await (const chunk of request) body += chunk;
+        const form = new URLSearchParams(body);
+        const now = Math.floor(Date.now() / 1000);
+        if (form.get('grant_type') === 'client_credentials') {
+          if (form.get('client_id') !== runtimeClientId || form.get('client_secret') !== runtimeSecret || form.get('scope') !== 'https://graph.microsoft.com/.default')
+            return json(401, { error: 'invalid_client' });
+          return json(200, { access_token: accessToken({ tid: tenantId, aud: 'https://graph.microsoft.com', appid: runtimeClientId, roles: graph.roles, exp: now + 600 }), token_type: 'Bearer' });
+        }
+        const pending = codes.get(form.get('code') ?? '');
+        const identityLeg = form.get('client_id') === runtimeClientId;
+        if (!pending || (identityLeg
+          ? form.get('client_secret') !== runtimeSecret || form.get('redirect_uri') !== 'http://127.0.0.1/auth/m365-consent/identity-callback'
+          : createHash('sha256').update(form.get('code_verifier') ?? '').digest('base64url') !== pending.challenge))
+          return json(400, { error: 'invalid_grant' });
+        codes.delete(form.get('code')!);
+        const idToken = signJwt({ iss: `${origin}/${tenantId}/v2.0`, aud: identityLeg ? runtimeClientId : clientId, tid: tenantId, nonce: pending.nonce, iat: now, exp: now + 600, ...pending.claims }, signing.privateKey);
+        return json(200, { id_token: idToken });
+      }
+      if (request.method === 'GET' && path.startsWith('/v1.0/')) {
+        const resource = decodeURIComponent(path.slice('/v1.0'.length));
+        graph.requests.push(resource);
+        if (request.headers.authorization?.startsWith('Bearer ') !== true) return json(401, {});
+        if (resource === `/sites/${siteId}`) return graph.site === 200 ? json(200, { id: siteId, webUrl: siteUrl }) : json(graph.site, {});
+        if (resource === `/sites/${siteId}/drives`) return json(200, { value: [{ id: `b!other` }, { id: driveId }] });
+        if (resource === `/drives/${driveId}/items/${rootFolderId}`)
+          return json(200, { id: rootFolderId, folder: { childCount: 0 }, parentReference: { driveId }, webUrl: `${siteUrl}/Shared Documents/AuditSphere` });
+        if (resource === '/sites/contoso.sharepoint.com:/sites/Unrelated') return json(graph.control, graph.control === 200 ? { id: 'unrelated' } : { error: { code: 'accessDenied' } });
+        return json(404, {});
+      }
+      response.writeHead(404).end();
+    });
+    await new Promise<void>(done => issuer!.listen(0, '127.0.0.1', done));
+    const issuerAddress = issuer.address();
+    assert.ok(issuerAddress && typeof issuerAddress === 'object');
+    origin = `http://127.0.0.1:${issuerAddress.port}`;
+
+    const firmId = randomUUID(), adminOid = randomUUID(), proof = randomBytes(32).toString('base64url');
+    const uri = container.getConnectionUri();
+    const env = {
+      ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri,
+      DEV_AUTH_ENABLED: 'false', DEV_AUTH_TOKEN: '', AUTH_PROVIDER: 'entra', NOTIFICATION_PROVIDER: 'disabled',
+      M365_TENANT_ID: tenantId, M365_CLIENT_ID: runtimeClientId, M365_CLIENT_SECRET: runtimeSecret, M365_TENANT_CONSENT_ENABLED: 'true',
+      M365_SELECTED_SITE_NEGATIVE_CONTROL_URL: controlUrl, M365_GRAPH_ROOT: origin,
+      ENTRA_WEB_CLIENT_ID: clientId, ENTRA_WEB_CLIENT_SECRET: clientSecret, ENTRA_WEB_REDIRECT_URI: 'http://127.0.0.1/auth/signin-oidc',
+      ENTRA_WEB_AUTHORITY_ROOT: origin,
+      SETUP_FIRM_ID: firmId, SETUP_FIRM_NAME: 'Installed Audit Firm', SETUP_INSTALLATION_ID: 'production-1',
+      SETUP_BOOTSTRAP_PROOF_HASH: createHash('sha256').update(proof, 'utf8').digest('hex'),
+      SETUP_INITIAL_ADMINISTRATOR_TENANT_ID: tenantId, SETUP_INITIAL_ADMINISTRATOR_OBJECT_ID: adminOid,
+    };
+    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 45_000, stdio: 'pipe' });
+    Object.assign(process.env, env);
+    const {
+      db, StaffSessionController, StaffSignInController, StaffSessionGuard, InstallationSetupController, TenantAdministrationUiController,
+      SelectedResourcesUiController, TenantConsentCallbackController, readConfiguration,
+    } = await import('@auditsphere/server');
+    disconnect = () => db.$disconnect();
+
+    // A half-configured selected-site check fails at start-up.
+    assert.throws(() => readConfiguration({ ...env, M365_SELECTED_SITE_NEGATIVE_CONTROL_URL: 'http://contoso.sharepoint.com/sites/x' }), /exact HTTPS address of a SharePoint site/);
+    assert.throws(() => readConfiguration({ ...env, M365_CLIENT_SECRET: 'replace-me-later' }), /generated client secret/);
+    assert.throws(() => readConfiguration({ ...env, ENTRA_WEB_AUTHORITY_ROOT: '', NODE_ENV: 'development' }), /M365_GRAPH_ROOT may be overridden only in tests/);
+
+    app = await NestFactory.create((() => {
+      class ResourcesModule {}
+      Module({ controllers: [StaffSessionController, StaffSignInController, InstallationSetupController, TenantAdministrationUiController, SelectedResourcesUiController, TenantConsentCallbackController], providers: [StaffSessionGuard] })(ResourcesModule);
+      return ResourcesModule;
+    })(), new FastifyAdapter(), { logger: false });
+    app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'api/ui', 'api/setup/{*splat}', 'auth/{*splat}'] });
+    await app.listen(0, '127.0.0.1');
+    const address = app.getHttpServer().address();
+    assert.ok(address && typeof address === 'object');
+    const api = `http://127.0.0.1:${address.port}`;
+
+    const signIn = async (claims: Record<string, unknown>) => {
+      const started = await fetch(`${api}/auth/sign-in?returnUrl=%2Fui%2Fsetup%2Fmicrosoft365`, { redirect: 'manual' });
+      const location = new URL(started.headers.get('location')!);
+      const code = randomBytes(16).toString('hex');
+      codes.set(code, { challenge: location.searchParams.get('code_challenge')!, nonce: location.searchParams.get('nonce')!, claims });
+      return fetch(`${api}/auth/signin-oidc?${new URLSearchParams({ code, state: location.searchParams.get('state')! })}`, {
+        redirect: 'manual', headers: { cookie: `auditsphere_oidc=${cookies(started).get('auditsphere_oidc')!.value}` },
+      });
+    };
+    const staff = async (oid: string) => {
+      const signedIn = await signIn({ oid, name: 'Staff', preferred_username: `${oid}@example.test` });
+      const cookie = `auditsphere_session=${cookies(signedIn).get('auditsphere_session')!.value}`;
+      const session = await fetch(`${api}/api/ui/session`, { headers: { cookie } });
+      assert.equal(session.status, 200);
+      return { cookie, xsrf: cookies(session).get('XSRF-TOKEN')!.value };
+    };
+
+    // Set-up as far as verified consent: bootstrap, prepare, consent and the administrator's sign-in.
+    const ticketResponse = await signIn({ oid: adminOid, name: 'First Admin', preferred_username: 'first.admin@example.test' });
+    const ticket = `auditsphere_setup=${cookies(ticketResponse).get('auditsphere_setup')!.value}`;
+    const setupXsrf = cookies(await fetch(`${api}/api/setup/session`, { headers: { cookie: ticket } })).get('XSRF-TOKEN')!.value;
+    assert.equal((await fetch(`${api}/api/setup/bootstrap`, {
+      method: 'POST', headers: { cookie: ticket, 'content-type': 'application/json', 'x-xsrf-token': setupXsrf }, body: JSON.stringify({ proof, reviewed: true }),
+    })).status, 200);
+    const draft = await db.m365SetupDraft.findFirstOrThrow({ where: { firmId } });
+    const admin = await staff(adminOid);
+
+    type Json = Record<string, any>;
+    const get = async (path: string, who = admin) => fetch(`${api}/api/ui/administration/microsoft365${path}`, { headers: { cookie: who.cookie } });
+    const post = (path: string, body: unknown, who = admin) => fetch(`${api}/api/ui/administration/microsoft365${path}`, {
+      method: 'POST', headers: { cookie: who.cookie, 'content-type': 'application/json', 'x-xsrf-token': who.xsrf }, body: JSON.stringify(body),
+    });
+    const refusal = async (response: Response, status: number, code: string, message?: string) => {
+      assert.equal(response.status, status);
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      const body = await response.json() as { code: string; message: string };
+      assert.equal(body.code, code);
+      if (message) assert.equal(body.message, message);
+    };
+    const value = async (response: Response) => {
+      assert.equal(response.status, 200, await response.clone().text());
+      return (await response.json() as { value: any }).value;
+    };
+    const resources = async () => {
+      const response = await get('/resources');
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      return await response.json() as Json;
+    };
+
+    const connectionId = await value(await post('/prepare', { draftId: draft.id, expectedRevision: '1', reviewed: true }));
+    const connectResponse = await post('/connect', { draftId: draft.id, reviewed: true });
+    const state = new URL((await value(connectResponse)).redirect).searchParams.get('state')!;
+    const challenge = new URL((await fetch(`${api}/auth/m365-consent/callback?state=${state}&tenant=${tenantId}&admin_consent=True`, { redirect: 'manual', headers: { cookie: admin.cookie } })).headers.get('location')!);
+    const consentCode = randomBytes(16).toString('hex');
+    codes.set(consentCode, { challenge: '', nonce: challenge.searchParams.get('nonce')!, claims: { oid: adminOid } });
+    assert.match((await fetch(`${api}/auth/m365-consent/identity-callback?state=${challenge.searchParams.get('state')}&code=${consentCode}`, { redirect: 'manual', headers: { cookie: admin.cookie } })).headers.get('location')!, /result=verified$/);
+    assert.equal((await db.m365ConnectionRevision.findUniqueOrThrow({ where: { id: connectionId } })).consentState, 'VERIFIED');
+
+    // 1. The workspace shows the draft, no templates yet, the default manifests and that the check is configured.
+    let view = await resources();
+    assert.equal(view.probeConfigured, true);
+    assert.deepEqual([view.workspace.draft.id, view.workspace.draft.tenantId, view.workspace.draft.siteUrl, view.workspace.draft.connectionRevisionId, view.workspace.draft.connectionState, view.workspace.draft.consentState],
+      [draft.id, tenantId, null, connectionId, 'CONSENT_REQUIRED', 'VERIFIED']);
+    assert.deepEqual([view.workspace.templates, view.workspace.verification], [[], null]);
+    for (const key of ['clientDefaultManifest', 'engagementDefaultManifest', 'engagementSteManifest']) assert.ok(JSON.parse(view.workspace[key]).nodes.length > 0, key);
+    // The STE client layout has no intermediate folder, so years sit directly under the client folder.
+    assert.equal(view.workspace.clientSteManifest, '{"nodes":[]}');
+
+    // 2. Only the firm-wide Administrator may read or change it.
+    const preparerOid = randomUUID();
+    const preparer = await db.user.create({ data: { email: 'preparer@example.test', displayName: 'Preparer', role: 'PREPARER', tenantId, entraObjectId: preparerOid } });
+    await db.roleGrant.create({ data: { userId: preparer.id, capability: 'ENGAGEMENT_READ', firmId, grantedBy: preparer.id, reason: 'test' } });
+    const other = await staff(preparerOid);
+    await refusal(await get('/resources', other), 403, 'scope.denied');
+    await refusal(await post('/templates/save', { purpose: 'CLIENT_WORKSPACE', manifestJson: view.workspace.clientDefaultManifest, expectedVersion: '0', reviewed: true }, other), 403, 'scope.denied');
+
+    // 3. The selected resource is saved only from a review of the current revision, as an exact HTTPS SharePoint site.
+    let revision = view.workspace.draft.revision as string;
+    const resource = { draftId: draft.id, expectedRevision: revision, siteUrl, siteId, driveId, rootFolderId, accessProfile: 'APP_MEDIATED', reviewed: true };
+    await refusal(await post('/resources/save', { ...resource, reviewed: false }), 400, 'review.required');
+    await refusal(await post('/resources/save', { ...resource, draftId: 'not-a-guid' }), 400, 'request.invalid');
+    await refusal(await post('/resources/save', { ...resource, siteUrl: 'https://contoso.example.com/sites/Audit' }), 400, 'm365.setup.invalid');
+    await refusal(await post('/resources/save', { ...resource, siteUrl: `${siteUrl}?x=1` }), 400, 'm365.setup.invalid');
+    await refusal(await post('/resources/save', { ...resource, accessProfile: 'EVERYONE' }), 400, 'm365.setup.invalid');
+    await refusal(await post('/resources/save', { ...resource, expectedRevision: (BigInt(revision) + 5n).toString() }), 409, 'revision.stale');
+    await refusal(await post('/resources/save', { ...resource, draftId: randomUUID() }), 403, 'scope.denied');
+    assert.equal(await value(await post('/resources/save', { ...resource, siteUrl: `  ${siteUrl}`.trim() })), draft.id);
+    view = await resources();
+    assert.deepEqual([view.workspace.draft.siteUrl, view.workspace.draft.siteId, view.workspace.draft.driveId, view.workspace.draft.rootFolderId, view.workspace.draft.state],
+      [siteUrl, siteId, driveId, rootFolderId, 'VALIDATING']);
+    assert.deepEqual([view.workspace.verification.state, view.workspace.verification.diagnosticCode], ['BLOCKED_EXTERNAL', 'selected-resource-draft-edited']);
+    assert.equal(await db.m365AdministrationEvent.count({ where: { firmId, operation: 'SELECTED_RESOURCE_DRAFT_SAVED', result: draft.id } }), 1);
+    revision = view.workspace.draft.revision;
+
+    // 4. A folder template is saved as an exact, bounded manifest and approved once against its reviewed digest.
+    const template = { purpose: 'CLIENT_WORKSPACE', manifestJson: view.workspace.clientDefaultManifest, expectedVersion: '0', reviewed: true };
+    await refusal(await post('/templates/save', { ...template, expectedVersion: '-1' }), 400, 'review.required');
+    await refusal(await post('/templates/save', { ...template, manifestJson: '{"nodes":[{"key":"a","name":"A","key":"b"}]}' }), 400, 'm365.template.invalid');
+    await refusal(await post('/templates/save', { ...template, manifestJson: '{"nodes":[{"key":"a","name":"../etc"}]}' }), 400, 'm365.template.invalid');
+    await refusal(await post('/templates/save', { ...template, purpose: 'ENGAGEMENT_WORKSPACE', manifestJson: '{"nodes":[]}' }), 400, 'm365.template.invalid');
+    await refusal(await post('/templates/save', { ...template, expectedVersion: '1' }), 409, 'revision.stale');
+    const saved = await value(await post('/templates/save', template));
+    assert.deepEqual([saved.purpose, saved.version], ['CLIENT_WORKSPACE', 1]);
+    assert.match(saved.manifestDigest, /^[0-9a-f]{64}$/);
+    assert.equal(saved.manifestDigest, createHash('sha256').update(saved.manifestJson, 'utf8').digest('hex'));
+    assert.deepEqual(await value(await post('/templates/save', { ...template, expectedVersion: '1' })), saved);
+    await refusal(await post('/templates/save', template), 409, 'revision.stale');
+    view = await resources();
+    assert.deepEqual(view.workspace.templates.map((row: Json) => [row.id, row.version, row.approvedAt]), [[saved.id, '1', null]]);
+    await refusal(await post('/templates/approve', { templateId: saved.id, expectedDigest: saved.manifestDigest, reviewed: false }), 400, 'review.required');
+    await refusal(await post('/templates/approve', { templateId: randomUUID(), expectedDigest: saved.manifestDigest, reviewed: true }), 403, 'scope.denied');
+    await refusal(await post('/templates/approve', { templateId: saved.id, expectedDigest: 'a'.repeat(64), reviewed: true }), 409, 'revision.stale');
+    // Activation is refused before the boundary is checked.
+    await refusal(await post('/resources/activate', { draftId: draft.id, expectedRevision: revision, templateId: saved.id, reviewed: true }), 400, 'gate.blocked',
+      'Connection evidence and an approved client template are required before activation.');
+    assert.equal(await value(await post('/templates/approve', { templateId: saved.id, expectedDigest: saved.manifestDigest, reviewed: true })), true);
+    assert.equal(await value(await post('/templates/approve', { templateId: saved.id, expectedDigest: saved.manifestDigest, reviewed: true })), true);
+    assert.equal(await db.m365AdministrationEvent.count({ where: { firmId, operation: 'FOLDER_TEMPLATE_APPROVED' } }), 1);
+
+    // 5. The boundary check fails closed: a broader application, an unrelated site that answers, and a throttled read.
+    const blockedMessage = 'BLOCKED_EXTERNAL: verify Microsoft consent, the selected-site grant, exact resource IDs and the approved unrelated-site denial control.';
+    const verify = { draftId: draft.id, expectedRevision: revision, reviewed: true };
+    await refusal(await post('/resources/verify', { ...verify, reviewed: false }), 400, 'review.required');
+    await refusal(await post('/resources/verify', { ...verify, draftId: randomUUID() }), 403, 'scope.denied');
+    await refusal(await post('/resources/verify', { ...verify, expectedRevision: '1' }), 409, 'revision.stale');
+    graph.roles = ['Sites.Selected', 'Sites.Read.All'];
+    await refusal(await post('/resources/verify', verify), 400, 'gate.blocked', blockedMessage);
+    graph.roles = ['Sites.Selected'];
+    graph.control = 200;
+    await refusal(await post('/resources/verify', verify), 400, 'gate.blocked', blockedMessage);
+    graph.control = 404;
+    await refusal(await post('/resources/verify', verify), 400, 'gate.blocked', blockedMessage);
+    graph.control = 403;
+    graph.site = 429;
+    await refusal(await post('/resources/verify', verify), 400, 'gate.blocked',
+      'Microsoft temporarily limited the check. Refresh persisted verification status before requesting it again.');
+    graph.site = 200;
+    view = await resources();
+    assert.deepEqual([view.workspace.verification.state, view.workspace.verification.diagnosticCode], ['BLOCKED_EXTERNAL', 'boundary-verification-in-progress']);
+    assert.equal(await db.m365IntegrationVerificationEvidence.count({ where: { firmId, operation: 'GRAPH_BOUNDARY_READ' } }), 0);
+    assert.equal(view.workspace.draft.revision, revision);
+
+    // 6. The exact read and the unrelated-site denial record evidence and move the connection and draft to verified.
+    graph.requests.length = 0;
+    assert.equal(await value(await post('/resources/verify', verify)), true);
+    assert.deepEqual(graph.requests, [`/sites/${siteId}`, `/sites/${siteId}/drives`, `/drives/${driveId}/items/${rootFolderId}`, '/sites/contoso.sharepoint.com:/sites/Unrelated']);
+    view = await resources();
+    assert.deepEqual([view.workspace.draft.state, view.workspace.draft.connectionState, view.workspace.verification.state, view.workspace.verification.diagnosticCode],
+      ['VERIFIED', 'VERIFIED', 'VERIFIED', 'exact-resource-and-control-denial']);
+    const evidence = await db.m365IntegrationVerificationEvidence.findMany({ where: { firmId, operation: 'GRAPH_BOUNDARY_READ' }, orderBy: { resourceKind: 'asc' } });
+    assert.deepEqual(evidence.map(row => [row.resourceKind, row.resourceId, row.result, row.identityReference]),
+      [['DRIVE', driveId, 'PASS', 'configuration:M365_CLIENT_ID'], ['ROOT', rootFolderId, 'PASS', 'configuration:M365_CLIENT_ID'], ['SITE', siteId, 'PASS', 'configuration:M365_CLIENT_ID']]);
+    assert.equal(evidence[0]!.evidenceReference, `Exact resource read; denied synthetic control ${controlUrl}`);
+    await refusal(await post('/resources/verify', verify), 409, 'revision.stale');
+    revision = view.workspace.draft.revision;
+
+    // 7. Activation needs the approved client template; it binds the verified site as the default for future clients.
+    const activation = { draftId: draft.id, expectedRevision: revision, templateId: saved.id, reviewed: true };
+    await refusal(await post('/resources/activate', { ...activation, reviewed: false }), 400, 'review.required');
+    await refusal(await post('/resources/activate', { ...activation, templateId: randomUUID() }), 403, 'scope.denied');
+    await refusal(await post('/resources/activate', { ...activation, expectedRevision: '2' }), 409, 'revision.stale');
+    await refusal(await post('/resources/activate', activation, other), 403, 'scope.denied');
+    const sessionBefore = await db.m365SetupSession.findUniqueOrThrow({ where: { id: draft.setupSessionId } });
+    const workspaceId = await value(await post('/resources/activate', activation));
+    const configuration = await db.m365FirmWorkspaceConfiguration.findUniqueOrThrow({ where: { id: workspaceId } });
+    assert.deepEqual([configuration.connectionRevisionId, configuration.tenantId, configuration.siteId, configuration.driveId, configuration.rootFolderId, configuration.displayUrl, configuration.folderTemplateVersionId, configuration.defaultForFutureClients],
+      [connectionId, tenantId, siteId, driveId, rootFolderId, siteUrl, saved.id, true]);
+    const connection = await db.m365ConnectionRevision.findUniqueOrThrow({ where: { id: connectionId } });
+    assert.deepEqual([connection.state, connection.approvedByUserId !== null, connection.activatedAt !== null], ['ACTIVE', true, true]);
+    const sessionAfter = await db.m365SetupSession.findUniqueOrThrow({ where: { id: draft.setupSessionId } });
+    assert.deepEqual([sessionAfter.state, sessionAfter.revision, sessionAfter.consumedAt], ['ACTIVE', sessionBefore.revision + 1n, sessionBefore.consumedAt]);
+    const progress = (await (await get('')).json() as Json).workspace.setupProgress;
+    assert.deepEqual([progress.selectedResourcesEvidenceRecorded, progress.clientTemplateApproved, progress.workspaceActivated], [true, true, true]);
+    view = await resources();
+    assert.equal(view.workspace.draft.state, 'ACTIVE');
+    // An active configuration is protected from in-place edits and from a second activation.
+    await refusal(await post('/resources/save', { ...resource, expectedRevision: view.workspace.draft.revision }), 400, 'protected-state.denied');
+    await refusal(await post('/resources/activate', { ...activation, expectedRevision: view.workspace.draft.revision }), 400, 'gate.blocked');
+
+    // 8. Templates and working-site configurations are retained; a configuration only stops being the default.
+    await assert.rejects(db.m365FolderTemplateVersion.update({ where: { id: saved.id }, data: { manifestJson: '{"nodes":[]}' } }), /immutable and approved once/);
+    await assert.rejects(db.m365FolderTemplateVersion.delete({ where: { id: saved.id } }), /templates are retained/);
+    await assert.rejects(db.m365FirmWorkspaceConfiguration.update({ where: { id: workspaceId }, data: { siteId: 'other' } }), /only stop being the default/);
+    await assert.rejects(db.m365FirmWorkspaceConfiguration.delete({ where: { id: workspaceId } }), /configurations are retained/);
+    await db.m365FirmWorkspaceConfiguration.update({ where: { id: workspaceId }, data: { defaultForFutureClients: false } });
+    await assert.rejects(db.m365FirmWorkspaceConfiguration.update({ where: { id: workspaceId }, data: { defaultForFutureClients: true } }), /only stop being the default/);
+  } finally {
+    await app?.close();
+    await disconnect?.();
+    await new Promise(done => issuer ? issuer.close(done) : done(undefined));
+    await container.stop();
+  }
+});

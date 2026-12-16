@@ -152,6 +152,7 @@ export { TechnicalLibraryUiController } from './modules/practice/technical-libra
 export { CommunicationRegisterUiController } from './modules/practice/communication-register-ui-controller.js';
 export { InstallationSetupController } from './modules/microsoft365/installation-controller.js';
 export { TenantAdministrationUiController } from './modules/microsoft365/tenant-ui-controller.js';
+export { SelectedResourcesUiController } from './modules/microsoft365/selected-resources-controller.js';
 export { TenantConsentCallbackController } from './modules/microsoft365/tenant-consent-controller.js';
 export { installationOptions, readSetupTicket, issueSetupTicket, setupXsrfToken, SETUP_COOKIE } from './platform/setup-identity.js';
 export { canonicalCommunication, communicationInput, communicationReceipt, communicationRegister, recordCommunication } from './modules/practice/communication-register.js';
