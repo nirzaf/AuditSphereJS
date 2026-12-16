@@ -170,3 +170,7 @@ Progress is appended to `docs/parity/progress.md`.
 ### 2026-12-16 — C10 and C24 figures-only decisions
 
 [CP-22](../evidence/C10/handoff.md) verifies client acknowledgement against retained text before sealing and separate management approval of the later composition. The same four portal operations serve both branches.
+
+### 2026-12-16 — C10 staff exports
+
+[CP-23](../evidence/C10/handoff.md) covers the four binary versions alongside CP-21 text. Both spreadsheets preserve literal cells. The controlled workbook uses schema-valid calculation settings and one trusted formula. The staff exports remain separate from the client report.

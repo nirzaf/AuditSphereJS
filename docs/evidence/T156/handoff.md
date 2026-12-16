@@ -379,3 +379,7 @@ Repeated the same checks after integrating 0231377 and renumbering the additive 
 ### 2026-12-16 — C10 CP-22
 
 Base c7886da plus the staged package acknowledgement changes. bun --bun run verify:affected passed both Angular builds and 356 backend tests in the tracked snapshot excluding existing untracked .agents. Lint, contracts:check, bun scripts/verify-ci-workflow.ts, T020, T029 and T049 passed. bun audit reported no findings for 992 packages. bun --bun run test:ui --include='apps/ui/src/app/features/portal/package*.spec.ts' passed seven tests. See CP-22 for the two Chromium journeys, migration and rollback limitations. No deployment.
+
+### 2026-12-16 — C10 CP-23
+
+08ac918 plus staged exports. bun --bun run verify:affected passed both Angular builds and 365 backend tests. Lint, contracts:check, bun scripts/verify-ci-workflow.ts and bun audit passed in a tracked snapshot excluding existing untracked .agents. No findings across 992 packages. T049 passed with isolated RustFS. See CP-23 for worker role tests, browser downloads, Open XML validation, PDF limitations and rollback. No deployment.

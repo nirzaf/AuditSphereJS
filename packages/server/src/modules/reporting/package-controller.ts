@@ -12,7 +12,7 @@ import { packagePresentation } from './package-presentation.js';
 import { periodRecord } from './period-record.js';
 import { cashReview, decideCashReview } from './cash-review.js';
 import { enqueueText } from './package-text-job.js';
-import { downloadPackageText, enqueuePackage, packageDetail, packageStatus } from './package-build.js';
+import { downloadPackageArtifact, enqueuePackage, packageDetail, packageStatus } from './package-build.js';
 
 type Request = { headers: Record<string, string | string[] | undefined>; staffActor: StaffSessionActor };
 function guid(value: string) {
@@ -42,12 +42,12 @@ export class FinancialPackageController {
   @HttpCode(200)
   @Header('cache-control', 'no-store')
   @Header('x-content-type-options', 'nosniff')
-  async textFile(@Req() req: Request, @Param('packageId') id: string, @Body() body: unknown,
+  async packageFile(@Req() req: Request, @Param('packageId') id: string, @Body() body: unknown,
     @Res({ passthrough: true }) reply: { header(name: string, value: string): unknown }) {
     const packageId = guid(id);
-    const bytes = await this.respond(req, downloadPackageText(req.staffActor, packageId, body));
-    reply.header('content-type', 'text/plain; charset=utf-8');
-    reply.header('content-disposition', 'attachment; filename="auditsphere-financial-package-' + packageId + '-r1.txt"');
+    const { bytes, contentType, extension } = await this.respond(req, downloadPackageArtifact(req.staffActor, packageId, body));
+    reply.header('content-type', contentType);
+    reply.header('content-disposition', 'attachment; filename="auditsphere-financial-package-' + packageId + '-r1.' + extension + '"');
     return bytes;
   }
 

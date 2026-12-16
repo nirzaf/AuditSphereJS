@@ -1821,6 +1821,8 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
             method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) });
           const format = { artifactVersion: 'financial-package-text.v1' };
           assert.equal(detail.artifact, null);
+          await assert.rejects(db.packageTextRender.create({ data: { id: randomUUID(), actorId: fixtureUser,
+            packageId: built.packageId, version: 'financial-package-docx.v1' } }), /Missing canonical package text/);
           assert.equal((await postText('artifact', reviewer, format)).status, 400);
           assert.equal((await postText('render', reviewer)).status, 403);
           assert.equal((await postText('render', { ...xsrf, 'x-xsrf-token': '' })).status, 403);
@@ -1859,11 +1861,47 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
           await assert.rejects(db.packageTextRender.delete({ where }));
           await assert.rejects(db.packageTextRender.update({ where, data: { state: 'FAILED', digest: null, bytes: null } }));
           assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PACKAGE_TEXT_COMPLETED' } }), 1);
+          const exports = ['xlsx', 'xlsx-controlled', 'docx', 'pdf'];
+          const exportFile = (kind: string, headers = xsrf) =>
+            postText('artifact', headers, { artifactVersion: 'financial-package-' + kind + '.v1' });
+          assert.equal((await exportFile('xlsm')).status, 400);
+          assert.equal((await exportFile('docx', reviewer)).status, 403);
+          const requests = exports.map(kind => exportFile(kind));
+          const repeat = exportFile('xlsx-controlled');
+          const pending = { packageId: built.packageId, state: 'QUEUED' };
+          const deadline = Date.now() + 10000;
+          while (await db.packageTextRender.count({ where: pending }) < exports.length && Date.now() < deadline)
+            await new Promise(resolve => setTimeout(resolve, 50));
+          assert.equal(await db.packageTextRender.count({ where: pending }), exports.length);
+          const pdfJob = await db.packageTextRender.findFirstOrThrow({ where: { ...pending, version: 'financial-package-pdf.v1' } });
+          const wrong = Buffer.from('not a PDF');
+          await assert.rejects(db.packageTextRender.update({ where: { id: pdfJob.id }, data: { state: 'COMPLETED',
+            bytes: wrong, digest: createHash('sha256').update(wrong).digest('hex'), finishedAt: new Date() } }), /package_export_signature/);
+          for (let i = 0; i < exports.length; i++) processPackages(1);
+          const hashes: Record<string, string> = {};
+          for (const [i, kind] of exports.entries()) {
+            const response = await requests[i]!;
+            assert.equal(response.status, 200, kind);
+            const extension = kind.split('-')[0];
+            assert.equal(response.headers.get('content-disposition'),
+              'attachment; filename="auditsphere-financial-package-' + built.packageId + '-r1.' + extension + '"');
+            assert.equal(response.headers.get('cache-control'), 'no-store');
+            const data = Buffer.from(await response.arrayBuffer());
+            assert.equal(data.subarray(0, 2).toString(), kind === 'pdf' ? '%P' : 'PK');
+            hashes[kind] = createHash('sha256').update(data).digest('hex');
+            const saved = await db.packageTextRender.findFirstOrThrow({ where: { packageId: built.packageId,
+              version: 'financial-package-' + kind + '.v1', state: 'COMPLETED' } });
+            assert.equal(saved.digest, hashes[kind]);
+            assert.deepEqual(Buffer.from(await (await exportFile(kind)).arrayBuffer()), data);
+            if (kind === 'xlsx-controlled') assert.deepEqual(Buffer.from(await (await repeat).arrayBuffer()), data);
+          }
+          assert.equal(new Set(Object.values(hashes)).size, 4);
+          assert.equal((await ok(await read(root, reviewer))).artifact.artifactSha256Hex, artifact.artifactSha256Hex);
           if (process.env['RUN_TEXT_BROWSER'] === '1') await new Promise<void>((resolve, reject) => {
             const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
               'scripts/parity/visual.config.ts', '--grep', 'Download canonical package', '--output', 'dist/parity-text'],
             { env: { ...process.env, INTAKE_FIXTURE_ORIGIN: textServer.origin, INTAKE_FIXTURE_ID: built.packageId,
-              PACKAGE_TEXT_HASH: artifact.artifactSha256Hex }, stdio: 'inherit' });
+              PACKAGE_EXPORT_HASHES: JSON.stringify(hashes), PACKAGE_TEXT_HASH: artifact.artifactSha256Hex }, stdio: 'inherit' });
             child.once('error', reject);
             child.once('exit', code => code === 0 ? resolve() : reject(new Error('Text browser check failed')));
           });

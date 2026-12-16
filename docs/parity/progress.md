@@ -585,3 +585,7 @@ Statutory milestones (read, preview and save), the portfolio deadline calendar a
 - Completion is refused while a required predecessor is not currently complete, and reopening while a completed task requires the task. The task workspace counts unmet prerequisites for one exact task.
 - Database guards keep amendments append-only and toggling, bind both saved task revisions and keep the graph acyclic and bounded. Recorded as D-P48.
 - Checked by `workflow-dependencies-ui.integration` (CI shard 6) and the `workflow-dependencies` unit tests.
+
+### 2026-12-16 — C10 staff Office exports
+
+[CP-23](../evidence/C10/handoff.md) extends the existing artifact operation to workbook, controlled workbook, Word and PDF. The reference Open XML comparison covers all canonical lines in the sample. Comparative reporting and exact PDF visual equivalence remain open.

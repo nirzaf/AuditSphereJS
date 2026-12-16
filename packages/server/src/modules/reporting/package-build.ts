@@ -1,4 +1,5 @@
-import { retainedText } from './package-text-job.js';
+import { isPackageVersion, packageFormats } from './package-office.js';
+import { officeDownload, retainedText } from './package-text-job.js';
 import { z } from 'zod';
 import { packageDecisions } from './package-decisions.js';
 import { randomUUID } from 'node:crypto';
@@ -94,13 +95,16 @@ export async function packageDetail(actor: Actor, id: string) {
     artifact, ...history };
 }
 
-export async function downloadPackageText(actor: Actor, id: string, body: unknown) {
-  if (!z.strictObject({ artifactVersion: z.literal('financial-package-text.v1') }).safeParse(body).success)
-    throw invalidPackage('Select the retained package text format.');
+export async function downloadPackageArtifact(actor: Actor, id: string, body: unknown) {
+  const parsed = z.strictObject({ artifactVersion: z.string() }).safeParse(body);
+  if (!parsed.success || !isPackageVersion(parsed.data.artifactVersion)) throw invalidPackage('Unsupported package format.');
+  const version = parsed.data.artifactVersion;
+  const format = packageFormats[version];
+  if (version !== 'financial-package-text.v1') return { ...format, bytes: await officeDownload(actor, id, version) };
   const engagementId = await packageEngagement(actor, id);
   await readable(actor, engagementId);
   const artifact = await retainedText(id);
   if (!artifact) throw invalidPackage('The current persisted package artifact is unavailable.');
   await readable(actor, engagementId);
-  return Buffer.from(artifact.renderedText);
+  return { ...format, bytes: Buffer.from(artifact.renderedText) };
 }

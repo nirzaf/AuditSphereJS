@@ -1946,6 +1946,14 @@ if (process.env['PACKAGE_TEXT_HASH']) test('Download canonical package text from
     const bytes = await readFile(await download.path());
     const { createHash } = await import('node:crypto');
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(process.env['PACKAGE_TEXT_HASH']);
+    const hashes = JSON.parse(process.env['PACKAGE_EXPORT_HASHES']!) as Record<string, string>;
+    for (const [format, name] of [['xlsx', 'Download workbook'], ['xlsx-controlled', 'Download controlled workbook'],
+      ['docx', 'Download Word document'], ['pdf', 'Download PDF']] as const) {
+      const next = page.waitForEvent('download');
+      await panel.getByRole('button', { name, exact: true }).click();
+      const file = await next;
+      expect(createHash('sha256').update(await readFile(await file.path())).digest('hex')).toBe(hashes[format]);
+    }
     await expect(panel.getByRole('status')).toContainText('Artifact download started');
     expect(errors).toEqual([]);
   } finally { await context.close(); }

@@ -144,6 +144,10 @@ export async function renderStatementDraftPdf(snapshot: Uint8Array, identity: Id
   html += '</section><div class="basis"><h2>Basis of this presentation</h2>' +
     basis.map(line => '<p>' + slot(line) + '</p>').join('') + '</div></body></html>';
   const artifact = await renderTrustedPdf({ template: { id: 'statement-draft', version: 1, html, sha256: digest(html) }, data });
+  return normalizeStatementPdf(artifact);
+}
+
+export function normalizeStatementPdf(artifact: Awaited<ReturnType<typeof renderTrustedPdf>>) {
   // Normalize only Chromium's document-info dictionary, preserving all byte offsets and stream contents.
   const bytes = artifact.bytes;
   const prefix = bytes.subarray(0, 1024).toString('latin1');
