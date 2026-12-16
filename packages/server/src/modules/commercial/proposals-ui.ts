@@ -187,7 +187,10 @@ export async function reviseProposal(actor: StaffSessionActor, opportunityId: st
     const opportunity = locked.length ? await tx.opportunity.findFirst({ where: { firmId: actor.firmId, id: opportunityId } }) : null;
     if (!opportunity) throw refuse('scope.denied');
     if (opportunity.stage === 'LOST' || opportunity.stage === 'WON') throw refuse('gate.blocked');
-    if (!(await isCurrentUnconditionalAcceptance(tx, actor.firmId, opportunity.id))) throw refuse('gate.blocked');
+    if (!(await isCurrentUnconditionalAcceptance(tx, actor.firmId, opportunity.id))) {
+      throw new UiError(400, 'gate.blocked',
+        'A current unconditional Partner acceptance or continuance decision for this exact opportunity is required before proposal preparation.');
+    }
     const scope = netTrim(input.scope), periodStart = netTrim(input.periodStart), periodEnd = netTrim(input.periodEnd);
     if (scope !== opportunity.entityScope || periodStart !== day(opportunity.periodStart) || periodEnd !== day(opportunity.periodEnd)) throw refuse('revision.stale');
     const previous = await tx.opportunityProposal.findFirst({ where: { firmId: actor.firmId, opportunityId }, orderBy: { revision: 'desc' } });

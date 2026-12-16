@@ -695,3 +695,11 @@ The [administration evidence](../evidence/C02/platform-2026-12-16.md) records si
 ### Local progress verification
 
 Run `bun --bun run parity:report /path/to/read-only-dotnet-checkout` for the local commit and worktree status, exact HTTP identity comparison against that checkout, and per-area counts of mapped and unmapped operations. Without a checkout argument, it checks only the pinned inventory, not a fresh reference. It does not change either checkout or treat a route mapping as end-to-end verification or deployment.
+
+### 2026-12-16 · C05/C06 — reviewed decline blocks proposal preparation
+
+Compared the source `PracticeCrmService.ReviseProposalAsync` and `OpportunityAcceptanceGate.IsCurrentUnconditionalAsync` at .NET `0f5b1fbe7d8bb40e0639ce0dd763d04e47db26a9` with JS `1be726e881250a7b35df3b235386759b85bbb662`. Both require a current unconditional Partner decision on the exact opportunity. JS now gives the same actionable explanation for this refusal; the HTTP 400 and `gate.blocked` code and decision policy are unchanged.
+
+The existing `proposals-quotations-ui.integration.ts` suite exercises reviewed decline through the real NestJS HTTP preview and command endpoints: a commercial grant alone cannot preview the Partner decision, the scoped Partner can record it, the lead shows `DECLINED` with preparation disabled, and a valid proposal request creates no record or stage change. The separate accepted-opportunity pricing case remains in the suite. This is synthetic scenario evidence, not a .NET runtime comparison, complete C05/C06 parity or a rollout. No new route mapping.
+
+Verification: Bun 1.4.5 frozen install, `verify:affected` (401 tests, both Angular production builds), `lint`, and `verify-ci-workflow.ts` passed. The proposal/quotation suite passed locally against disposable PostgreSQL 18.6 in 6.32 seconds. Only Testcontainers startup was substituted with the loopback PostgreSQL process; the actual migrations, API, HTTP test body and assertions were unchanged. Standard CI still uses Testcontainers.

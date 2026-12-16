@@ -52,9 +52,11 @@ test('proposals are revised, priced by versioned quotations, approved and review
       method: 'POST', ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       headers: { cookie, ...(body === undefined ? {} : { 'content-type': 'application/json' }), 'x-xsrf-token': jar.get('XSRF-TOKEN')! },
     });
-    const failure = async (response: Response, status: number, code: string) => {
+    const failure = async (response: Response, status: number, code: string, message?: string) => {
       assert.equal(response.status, status, await response.clone().text());
-      assert.equal((await response.json()).code, code);
+      const problem = await response.json();
+      assert.equal(problem.code, code);
+      if (message !== undefined) assert.equal(problem.message, message);
     };
     const ok = async (response: Response, status = 200) => {
       assert.equal(response.status, status, await response.clone().text());
@@ -95,7 +97,53 @@ test('proposals are revised, priced by versioned quotations, approved and review
       revision({ periodStart: '2026-13-01' }), revision({ periodStart: '2027-01-01' })])
       await failure(await post(`opportunities/${opportunityId}/proposals`, body), 400, 'crm.invalid');
     // Pricing waits for a current unconditional acceptance of this exact opportunity.
-    await failure(await post(`opportunities/${opportunityId}/proposals`, revision()), 400, 'gate.blocked');
+    const acceptanceRequired = 'A current unconditional Partner acceptance or continuance decision for this exact opportunity is required before proposal preparation.';
+    await failure(await post(`opportunities/${opportunityId}/proposals`, revision()), 400, 'gate.blocked', acceptanceRequired);
+    // A reviewed Partner decline must block commercial preparation on the exact opportunity.
+    const declinedClient = await db.client.create({ data: {
+      firmId, name: 'Synthetic declined prospect', legalName: 'Synthetic declined prospect', commercialStatus: 'PROSPECT',
+    } });
+    const declinedLead = await db.lead.create({ data: {
+      firmId, source: 'EMAIL', legalName: declinedClient.name, contactName: 'Test Contact', contactEmail: 'contact@example.test',
+      status: 'QUALIFIED', createdBy: fixtureUser,
+    } });
+    const declinedOpportunity = await db.opportunity.create({ data: {
+      id: randomUUID(), firmId, leadId: declinedLead.id, acceptanceClientId: declinedClient.id, discoveryIdentitySha256: 'b'.repeat(64),
+      serviceRoute: 'FinancialStatementAudit', entityScope: scope, periodStart: new Date('2026-01-01'), periodEnd: new Date('2026-12-31'),
+      entityScopeConfirmedByUserId: fixtureUser, entityScopeConfirmedAt: new Date(), ownerUserId: fixtureUser, stage: 'DISCOVERY',
+    } });
+    await db.roleGrant.create({ data: {
+      userId: fixtureUser, capability: 'ENGAGEMENT_READ', firmId, clientId: declinedClient.id, grantedBy: fixtureUser, reason: 'assessment visibility',
+    } });
+    const assessment = `clients/${declinedClient.id}/assessment`;
+    const decisionRequestId = randomUUID();
+    const fields = {
+      kind: 'DECISION', generation: declinedClient.inputGeneration.toString(), revision: null, questionCode: null, answer: null,
+      answerState: 'ANSWERED', applicabilityReason: null, evidence: null, area: null, specialist: null, reviewId: null, status: null,
+      expectedStatus: null, conditions: null, serviceRoute: declinedOpportunity.serviceRoute, decision: 'Declined',
+      rationale: 'Synthetic independence concern.', engagementId: null, opportunityId: declinedOpportunity.id,
+    };
+    const reviewRequest = { requestId: decisionRequestId, fields };
+    await failure(await post(assessment + '/preview', reviewRequest), 403, 'scope.denied');
+    await db.roleGrant.create({ data: {
+      userId: fixtureUser, capability: 'RISK_PARTNER_CLEAR', firmId, clientId: declinedClient.id, grantedBy: fixtureUser, reason: 'Partner decision',
+    } });
+    const { value: declinePreview } = await ok(await post(assessment + '/preview', reviewRequest));
+    await ok(await post(assessment + '/commands', {
+      ...reviewRequest, reviewBasis: declinePreview.reviewBasis, requestHash: declinePreview.requestHash, reviewed: true,
+    }));
+    const recordedDecline = await db.clientAcceptanceDecision.findFirstOrThrow({ where: { opportunityId: declinedOpportunity.id } });
+    assert.deepEqual([recordedDecline.decision, recordedDecline.decidedByUserId, recordedDecline.opportunityBasisSha256],
+      ['Declined', fixtureUser, opportunityBasisSha256(declinedOpportunity, declinedClient)]);
+    const declinedWorkspace = await ok(await get(`leads/${declinedLead.id}`));
+    assert.deepEqual(declinedWorkspace.opportunities.map((opportunity: Record<string, unknown>) =>
+      [opportunity.id, opportunity.acceptanceStatus, opportunity.canPrepareCommercial]),
+    [[declinedOpportunity.id, 'DECLINED', false]]);
+    await failure(await post(`opportunities/${declinedOpportunity.id}/proposals`, revision({ requestId: randomUUID() })),
+      400, 'gate.blocked', acceptanceRequired);
+    assert.equal(await db.opportunityProposal.count({ where: { opportunityId: declinedOpportunity.id } }), 0);
+    assert.equal((await db.opportunity.findUniqueOrThrow({ where: { id: declinedOpportunity.id } })).stage, 'DISCOVERY');
+
     const prospect = await db.client.findUniqueOrThrow({ where: { id: prospectId } });
     await db.clientAcceptanceDecision.create({ data: {
       id: randomUUID(), firmId, clientId: prospectId, opportunityId, path: 'NEW_CLIENT', generation: prospect.inputGeneration, serviceRoute: 'FinancialStatementAudit',
