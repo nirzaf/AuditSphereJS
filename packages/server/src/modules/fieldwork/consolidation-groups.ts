@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Prisma } from '../../generated/prisma/client.js';
+import { Prisma, type ConsolidationScope } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { roleCapabilityAllowed } from '../../platform/authorization.js';
 import type { StaffSessionActor as Actor } from '../../platform/staff-session.js';
@@ -25,7 +25,7 @@ const pageInput = z.strictObject({
   clientId: z.uuid().optional(), effectiveFrom: day.optional(),
 }).refine(v => v.page * v.pageSize <= 2147483647 && !!v.clientId === !!v.effectiveFrom);
 
-function guarded<T>(a: Actor, write: boolean, work: (tx: Tx, role: string) => Promise<T>) {
+export function guarded<T>(a: Actor, write: boolean, work: (tx: Tx, role: string) => Promise<T>) {
   return db.$transaction(async tx => {
     if (!a.staff) throw denied();
     await tx.$queryRaw`SELECT id FROM "Firm" WHERE id = ${a.firmId}::uuid ${write ? Prisma.sql`FOR UPDATE` : Prisma.sql`FOR SHARE`}`;
@@ -53,24 +53,26 @@ function active(a: Actor) {
     OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] };
 }
 
-async function authority(tx: Tx, a: Actor, role: string, groupId: string) {
-  const grant = await tx.consolidationGrant.findFirst({ where: { ...active(a), groupId },
-    orderBy: { role: 'asc' }, select: { role: true } });
-  if (!grant) throw denied();
-  return grant.role === 'MANAGE' && role !== 'PREPARER';
+export async function groupAccess(tx: Tx, a: Actor, role: string, groupId: string) {
+  const grants = await tx.consolidationGrant.findMany({ where: { ...active(a), groupId },
+    distinct: ['role'], select: { role: true } });
+  if (!grants.length) throw denied();
+  const manage = role !== 'PREPARER' && grants.some(g => g.role === 'MANAGE');
+  return { manage, prepare: manage || grants.some(g => g.role === 'PREPARE') };
 }
 
 export const consolidationOverview = (a: Actor) => guarded(a, false, async (tx, role) => {
   const groups = await tx.consolidationGroup.findMany({
     where: { firmId: a.firmId, grants: { some: active(a) } }, take: 501,
-    orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, code: true, name: true },
+    orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, code: true, name: true, consolidationScopes: { take: 1001, orderBy: [{ version: 'desc' }, { id: 'asc' }] } },
   });
-  if (groups.length > 500) throw new UiError(400, 'scope.limit');
+  if (groups.length > 500 || groups.some(g => g.consolidationScopes.length > 1000)) throw new UiError(400, 'scope.limit');
   const canCreateGroup = await canCreate(tx, a, role);
   const stillVisible = await tx.consolidationGroup.count({ where: { firmId: a.firmId,
     id: { in: groups.map(g => g.id) }, grants: { some: active(a) } } });
   if (stillVisible !== groups.length) throw denied();
-  return { canCreateGroup, groups: groups.map(g => ({ ...g, scopes: [], accessMode: 'OPERATIONAL' })) };
+  return { canCreateGroup, groups: groups.map(({ consolidationScopes, ...g }) => ({ ...g,
+    scopes: consolidationScopes.map(s => scopeRow(s, g.name)), accessMode: 'OPERATIONAL' })) };
 });
 
 export const createConsolidationGroup = (a: Actor, body: unknown) => guarded(a, true, async (tx, role) => {
@@ -94,7 +96,7 @@ export const groupMembers = (a: Actor, groupId: string, query: unknown) => guard
   const input = pageInput.safeParse(query);
   if (!input.success) throw invalid('Membership page or reconciliation filter is invalid.');
   const { page, pageSize, clientId, effectiveFrom } = input.data;
-  const canAddMember = await authority(tx, a, role, groupId);
+  const canAddMember = (await groupAccess(tx, a, role, groupId)).manage;
   const firmId = a.firmId;
   const group = await tx.consolidationGroup.findUniqueOrThrow({ where: { firmId_id: { firmId, id: groupId } },
     include: { _count: { select: { members: true } } } });
@@ -105,7 +107,7 @@ export const groupMembers = (a: Actor, groupId: string, query: unknown) => guard
   const clients = canAddMember ? await tx.client.findMany({ where: { firmId }, take: 10001,
     orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, name: true } }) : [];
   if (clients.length > 10000) throw new UiError(400, 'scope.limit');
-  if (canAddMember !== await authority(tx, a, role, groupId)) throw denied();
+  if (canAddMember !== (await groupAccess(tx, a, role, groupId)).manage) throw denied();
   return { groupId, groupCode: group.code, groupName: group.name, groupRevision: 1 + group._count.members,
     page, pageSize, total, canAddMember, accessMode: 'OPERATIONAL', accessReason: null,
     eligibleClients: clients.map(c => ({ id: c.id, legalName: c.name })),
@@ -119,7 +121,7 @@ export const groupMembers = (a: Actor, groupId: string, query: unknown) => guard
 export const addGroupMember = (a: Actor, groupId: string, body: unknown) => guarded(a, true, async (tx, role) => {
   const input = memberInput.safeParse(body);
   if (!input.success) throw invalid('A group membership needs valid dates, method, ownership and evidence.');
-  if (!await authority(tx, a, role, groupId)) throw denied();
+  if (!(await groupAccess(tx, a, role, groupId)).manage) throw denied();
   const { firmId, userId } = a;
   const { clientId, effectiveFrom, effectiveTo } = input.data;
   if (!await tx.client.findFirst({ where: { firmId, id: clientId }, select: { id: true } })) throw denied();
@@ -131,6 +133,19 @@ export const addGroupMember = (a: Actor, groupId: string, body: unknown) => guar
     firmId, groupId, createdByUserId: userId } });
   await tx.securityEvent.create({ data: { actorId: userId, action: 'consolidation.member.added',
     detail: { firmId, groupId, memberId: member.id, clientId } } });
-  if (!await authority(tx, a, role, groupId)) throw denied();
+  if (!(await groupAccess(tx, a, role, groupId)).manage) throw denied();
   return { value: true };
 });
+
+// Only initial draft versions exist until components, decisions and runs are retained.
+function scopeRow(s: ConsolidationScope, groupName: string) {
+  return { id: s.id, groupName, version: s.version, method: s.method, currency: s.reportingCurrency,
+    ownershipEdges: 0, groupedMatches: 0, outsideReviews: 0, openMatchCount: 0, componentCount: 0,
+    approvedComponentCount: 0, externalPackCount: 0, approvedExternalPackCount: 0, advancedScheduleCount: 0,
+    approvedAdvancedScheduleCount: 0, advancedExecutionCount: 0, approvedAdvancedExecutionCount: 0,
+    isAdvanced: false, advancedScheduleStatus: 'NOT_APPLICABLE',
+    advancedScheduleGuidance: 'The selected bounded profile does not require an advanced-method schedule.',
+    rateSetStatus: s.exchangeRateSetVersionId ? 'APPROVED' : 'SAME_CURRENCY_PROFILE',
+    translationPolicyStatus: s.translationPolicyVersionId ? 'APPROVED' : 'NOT_CONFIGURED',
+    eliminationJournalCount: 0, approvedEliminationJournalCount: 0, status: 'DRAFT', runStatus: 'NO_RUN', report: null };
+}

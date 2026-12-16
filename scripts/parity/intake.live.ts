@@ -1366,6 +1366,29 @@ if (process.env['RUN_GROUP_BROWSER'] === '1') test('Compare consolidation member
       await page.mouse.move(0, 0);
     }
     await compareRegions([{ page: reference }, { page: target }], info)(heading, 'groups');
-    expect(errors).toEqual([]);
+    const scopeHeading = 'Start or roll forward a consolidation scope';
+    for (const page of [target, reference]) {
+      await page.locator('[name=scopeGroup]').selectOption({ label: 'Controlled entities · TEST-GROUP' });
+      await expect(page.locator('[name=scopePeriod] option')).toHaveCount(3);
+      await expect(page.locator('[name=scopePeriod]')).not.toContainText('PRE');
+      await page.locator('[name=scopePeriod]').selectOption({ index: 1 });
+      await page.locator('[name=scopeMethod]').selectOption('FULLY_OWNED_SAME_CURRENCY');
+      await page.locator('[name=scopeCurrency]').selectOption('QAR');
+      await page.locator('[name=scopeCurrency]').blur();
+      await page.mouse.move(0, 0);
+    }
+    await compareRegions([{ page: reference }, { page: target }], info)(scopeHeading, 'scope-options');
+    const second = reference.getByRole('region', { name: heading });
+    await second.locator('select[name=clientId]').selectOption({ label: 'New member' });
+    await second.locator('[name=effectiveFrom]').fill('2026-03-01');
+    await second.locator('[name=evidenceReference]').fill('New control agreement');
+    await second.getByRole('button', { name: 'Add membership' }).click();
+    await expect(second).toContainText('Group revision 3');
+    const stale = target.waitForResponse(r => r.url() === origin + '/api/ui/consolidation/scopes' && r.request().method() === 'POST');
+    await target.getByRole('button', { name: 'Create scope version' }).click();
+    expect((await stale).status()).toBe(409);
+    await expect(target.getByRole('region', { name: scopeHeading })).toContainText('Group revision 3');
+    await expect(target.getByText(/The group basis changed/)).toBeVisible();
+    expect(errors).toEqual(['409']);
   } finally { await context.close(); }
 });

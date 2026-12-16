@@ -454,3 +454,7 @@ The accounting workspace now reads scoped task counts. See docs/evidence/C14/han
 ## 2026-12-16 · C15 group creation and membership
 
 From main 180ef13, four consolidation operations bring the matrix to 339 HTTP candidates. See docs/evidence/C15/handoff.md for two reference cases, migration and restore, the isolated NestJS suite, 17 Angular tests and exact Chromium perimeter comparisons. D-P34 is provisional. Scope options and version creation are next.
+
+## 2026-12-16 · C15 scope options and initial drafts
+
+From main 32d94fd, two more operations bring the matrix to 341 HTTP candidates. See docs/evidence/C15/handoff.md for reference and target testing, exact picker screenshots, stale submission recovery, migration and rollback. Next verify the draft scope workspace and deliverable history after successful creation.

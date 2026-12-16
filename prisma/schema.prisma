@@ -321,6 +321,7 @@ model Engagement {
 }
 
 model User {
+  consolidationScopes ConsolidationScope[]
   consolidationGroups ConsolidationGroup[]
   consolidationMembers ConsolidationMember[]
   consolidationGrants ConsolidationGrant[] @relation("GroupRecipient")
@@ -3549,6 +3550,7 @@ model ClientOffboardingRecord {
 
 /// Reporting dates and basis belong to the audit client, independent of firm ledger periods.
 model ClientReportingPeriod {
+  consolidationScopes ConsolidationScope[]
   fxSchedules FxSchedule[]
   analyticalReviews RetainedAnalyticalReview[] @relation("AnalyticalPeriod")
   analyticalComparisons RetainedAnalyticalReview[] @relation("AnalyticalComparison")
@@ -4967,6 +4969,8 @@ model CurrencyObservation {
 }
 
 model CurrencyApproval {
+  scopeSets ConsolidationScope[] @relation("ScopeSet")
+  scopePolicies ConsolidationScope[] @relation("ScopePolicy")
   configurationId String @id @db.Uuid
   configuration CurrencyConfiguration @relation(fields: [configurationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   approvedByUserId String @db.Uuid
@@ -5032,6 +5036,7 @@ model FxDecision {
 }
 
 model ConsolidationGroup {
+  consolidationScopes ConsolidationScope[]
   id String @id @default(uuid()) @db.Uuid
   firmId String @db.Uuid
   code String @db.VarChar(100)
@@ -5087,4 +5092,30 @@ model ConsolidationMember {
   client Client @relation(fields: [firmId, clientId], references: [firmId, id])
   creator User @relation(fields: [createdByUserId], references: [id])
   @@index([groupId, effectiveFrom(sort: Desc), clientId, id])
+}
+
+model ConsolidationScope {
+  id String @id @default(uuid()) @db.Uuid
+  firmId String @db.Uuid
+  groupId String @db.Uuid
+  groupRevision Int
+  clientId String @db.Uuid
+  periodId String @db.Uuid
+  version Int
+  reportingCurrency String
+  method String
+  openingBasis String
+  exchangeRateSetVersionId String? @db.Uuid
+  translationPolicyVersionId String? @db.Uuid
+  translationRateDate DateTime? @db.Date
+  translationRateType String
+  createdByUserId String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  creator User @relation(fields: [createdByUserId], references: [id])
+  group ConsolidationGroup @relation(fields: [firmId, groupId], references: [firmId, id])
+  period ClientReportingPeriod @relation(fields: [firmId, clientId, periodId], references: [firmId, clientId, id], onUpdate: NoAction)
+  rateSet CurrencyApproval? @relation("ScopeSet", fields: [exchangeRateSetVersionId], references: [configurationId], onDelete: Restrict)
+  policy CurrencyApproval? @relation("ScopePolicy", fields: [translationPolicyVersionId], references: [configurationId], onDelete: Restrict)
+  @@unique([groupId, periodId, version])
+  @@unique([firmId, groupId, id])
 }

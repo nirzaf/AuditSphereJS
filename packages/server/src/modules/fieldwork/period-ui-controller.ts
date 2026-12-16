@@ -1,3 +1,4 @@
+import { scopeOptions, createScope } from './consolidation-scopes.js';
 import { consolidationOverview, createConsolidationGroup, groupMembers, addGroupMember } from './consolidation-groups.js';
 import { accountingTaskOwners } from './accounting-task-owners.js';
 import { remeasurementChoices, remeasurementWorkspace, remeasurementDetail, prepareRemeasurement, approveRemeasurement } from './remeasurement.js';
@@ -94,6 +95,17 @@ export class PeriodIntakeController {
     const result = await operation();
     await staffStillSignedIn(request, request.staffActor);
     return result;
+  }
+
+  @Get('consolidation/groups/:groupId/scope-options')
+  scopeOptions(@Req() request: Request, @Param('groupId') groupId: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => scopeOptions(request.staffActor, guid(groupId)));
+  }
+
+  @Post('consolidation/scopes')
+  @HttpCode(200)
+  createScope(@Req() request: Request, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => createScope(request.staffActor, body));
   }
 
   @Get('consolidation')

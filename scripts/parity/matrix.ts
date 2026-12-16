@@ -53,7 +53,8 @@ const periodMapping = (path: string) => ['/api/ui/accounting/packages/builds', '
 const accountingProfile = (path: string) => ['/api/ui/accounting/clients', '/api/ui/accounting/clients/{id}',
   '/api/ui/accounting/clients/{id}/profile'].includes(path);
 function suite(path: string) {
-  if (['/api/ui/consolidation', '/api/ui/consolidation/groups', '/api/ui/consolidation/groups/{groupId}/members'].includes(path)) return 'consolidation';
+  if (['/api/ui/consolidation', '/api/ui/consolidation/groups', '/api/ui/consolidation/groups/{groupId}/members',
+    '/api/ui/consolidation/groups/{groupId}/scope-options', '/api/ui/consolidation/scopes'].includes(path)) return 'consolidation';
   if (path === '/api/ui/accounting/task-owners') return 'period-intake';
   if (accountingProfile(path) || path.startsWith('/api/ui/accounting/remeasurement')) return 'period-intake';
   if (path.startsWith('/api/ui/accounting/currency-configuration')) return 'currency-configuration';
@@ -151,7 +152,7 @@ for (const [path, title] of sourceRoutes) {
       : path === 'app/accounting/mappings' ? 'Scoped queue to version 2 - docs/evidence/C10/handoff.md'
       : path === 'app/accounting/mappings/:id' ? 'Prior comparison and report impact - docs/evidence/C10/handoff.md'
       : path === 'app/accounting/mappings/:id/edit' ? 'Split preview, creation and receipt recovery - docs/evidence/C10/handoff.md'
-      : path === 'app/consolidation' ? 'Group membership panel - docs/evidence/C15/handoff.md'
+      : path === 'app/consolidation' ? 'Group membership and scope options panels - docs/evidence/C15/handoff.md'
       : path === 'app/accounting' ? 'Assigned task owners and external profile revision - docs/evidence/C14/handoff.md'
       : path === 'app/accounting/remeasurement' ? 'Preparation and approved review panels - docs/evidence/C14/handoff.md'
       : path === 'app/accounting/currency-configuration' ? 'Reviewed set panel only - docs/evidence/C14/handoff.md'

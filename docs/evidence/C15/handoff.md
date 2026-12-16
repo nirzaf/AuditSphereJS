@@ -16,3 +16,19 @@ Four operations in PeriodIntakeController call consolidation-groups.ts. Group cr
 ## Open
 
 The overview has no persisted scopes yet. Next implement scope-options against overlapping approved members, reporting periods and approved FX inputs, then revision-pinned scope creation. Remaining scope lifecycle, component, ownership, advanced, journal, run, legacy data migration, audited oversight, external sign-off and full visual coverage remain open.
+
+## 2026-12-16 · Initial scope versions
+
+Baseline main 32d94fdb038763fabe018fc084ed8bb91ee348ef and source master a4bbafa0c5ab2568253fb2d74de1727f8c56166a. Compared ConsolidationScopeCreationQuery, ConsolidationService.Scopes, ConsolidationOverviewQuery, UiEndpoints.Consolidation and the Angular overview. Reference SDK 11.0.101 dotnet vstest with the ConsolidationWorkspaceApiTests.ScopeCreationOptions filter passed one case on disposable PostgreSQL 19 in 81 seconds. That reference case also tests workspace paging, which remains open on the target.
+
+GET group scope-options selects up to 500 periods intersecting any approved membership, including historical dates, and 200 approved configurations per kind. POST scopes pins the reviewed revision, eligible client period and any approved FX inputs. Concurrent creates allocate distinct versions. Group overview and exact receipt recovery read the retained drafts. PREPARE is independent from membership changes. READ does not expose the picker. No existing grants changed.
+
+Migration 202612160068 adds the PREPARE grant option, scoped period keys, currency approval references, perimeter and input validation, per-period version uniqueness and immutable history. Reapply role provisioning. Roll back application routes while retaining data and withholding new grants. Before returning to the previous application, revoke PREPARE grants through the append-only revocation table. Test a pre-change restore separately and reconcile any later activity before cutover.
+
+Limits include initial draft versions only. Same-currency inputs with FX pins are refused even though the source service can retain them. No external data or provider action. The overview counters represent empty downstream collections. Scope detail and deliverables after successful navigation, approvals, corrections, approved-run roll-forward and advanced methods require further work. Keep D-P35 provisional.
+
+Verification on macOS arm64 with Bun 1.4.5 and PostgreSQL 18.6
+
+- bun scripts/parity/rehearse-upgrade.ts passed 108 to 159 migrations, replay, role provisioning, 30 table checks and isolated restore of two synthetic firms.
+- bun --bun run build:server and RUN_GROUP_BROWSER=1 bun scripts/run-bun-tests.ts --integration apps/api/tests/consolidation-ui.integration.ts passed. Cases include cross-firm and expired access, missing pins, interval boundaries, distinct concurrent versions, stale revisions, FX approvals, direct database rejection, audit counts and immutable drafts. Chromium selected the period, method and currency, compared both populated forms at 390 and 1440 pixels against the reference build on the same Nest fixture, changed membership in a second tab and verified HTTP 409 plus the visible revision reload. Successful creation was tested via HTTP. The browser did not exercise successful detail navigation.
+- bun --bun run test:ui with the same two include filters passed 17 tests. After correcting an inferred UUID type in the test helper, the staged checkout passed verify:affected, lint, contracts:check, bun scripts/verify-ci-workflow.ts and bun audit (992 packages).

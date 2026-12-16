@@ -86,7 +86,73 @@ test('consolidation grants isolate effective membership history and serialize co
     const attempts = await Promise.all([maker.request(path, input), maker.request(path, input)]);
     assert.deepEqual(attempts.map(r => r.status).sort(), [200, 400]);
     assert.equal((await maker.request(path, { ...input, effectiveFrom: '2026-06-30', effectiveTo: null })).status, 400);
+    const options = '/groups/' + groupId + '/scope-options';
+    const period = (code: string, start: string, end: string, client: string = clientId, firm: string = firmId) =>
+      db.clientReportingPeriod.create({ data: { firmId: firm, clientId: client, periodCode: code, basis: 'IFRS', currency: 'QAR',
+        startDate: new Date(start), endDate: new Date(end), createdAt: new Date(), createdByUserId: maker.id } });
+    const current = await period('H1', '2026-01-01', '2026-06-30');
+    const before = await period('PRE', '2025-01-01', '2025-12-31');
+    const after = await period('H2', '2026-07-01', '2026-12-31');
+    const otherPeriod = await period('OTHER', '2026-01-01', '2026-06-30', outside.id, other);
+    const initial = await maker.ok(options);
+    assert.deepEqual(initial.periods.map((p: { id: string }) => p.id), [current.id]);
+    assert.deepEqual(initial.currencies, ['QAR']);
+    assert.equal(initial.methods[1].enabled, false);
+    assert.equal(initial.groupRevision, 2);
+    const draft = { groupId, periodId: current.id, method: 'FULLY_OWNED_SAME_CURRENCY', reportingCurrency: 'QAR',
+      openingBasis: 'INITIAL_CONSOLIDATION', expectedGroupRevision: initial.groupRevision };
+    for (const user of [foreign, peer]) {
+      assert.equal((await user.request(options)).status, 403);
+      assert.equal((await user.request('/scopes', draft)).status, 403);
+    }
+    assert.equal((await maker.request('/scopes', draft, false)).status, 403);
+    for (const patch of [{ expectedGroupRevision: 0 }, { periodId: before.id }, { periodId: after.id }, { periodId: otherPeriod.id },
+      { priorScopeVersionId: randomUUID() }, { supersedesComponentId: randomUUID() }, { method: 'UNKNOWN' }])
+      assert.equal((await maker.request('/scopes', { ...draft, ...patch })).status, 400);
+    const preparer = await member('PREPARER');
+    const prepare = await db.consolidationGrant.create({ data: { firmId, groupId, role: 'PREPARE',
+      userId: preparer.id, grantedByUserId: maker.id } });
+    assert.equal((await preparer.request(path, input)).status, 403);
+    const firstScope = (await preparer.ok('/scopes', draft)).value;
+    const concurrent = await Promise.all([maker.ok('/scopes', draft), preparer.ok('/scopes', draft)]);
+    assert.notEqual(concurrent[0].value, concurrent[1].value);
+    assert.deepEqual((await maker.ok('')).groups[0].scopes.map((s: { version: number }) => s.version), [3, 2, 1]);
+    assert.equal((await maker.ok(options)).existingScopes[2].id, firstScope);
+    await db.consolidationRevocation.create({ data: { grantId: prepare.id, revokedByUserId: maker.id } });
+    assert.equal((await preparer.request('/scopes', draft)).status, 403);
+    const configuration = { firmId, createdByUserId: maker.id };
+    const policy = await db.currencyConfiguration.create({ data: { ...configuration, kind: 'POLICY', code: 'USD',
+      functionalCurrency: 'QAR', presentationCurrency: 'USD' } });
+    const set = await db.currencyConfiguration.create({ data: { ...configuration, kind: 'SET', code: 'BANK', version: 1, source: 'Fixture' } });
+    const fx = { ...draft, reportingCurrency: 'USD', method: 'CONTROLLED_FOREIGN_OPERATION_TRANSLATION_V1',
+      translationRateDate: '2026-06-30', translationRateType: 'CLOSING', exchangeRateSetVersionId: set.id,
+      translationPolicyVersionId: policy.id };
+    assert.equal((await maker.request('/scopes', fx)).status, 400);
+    await db.currencyObservation.create({ data: { configurationId: set.id, createdByUserId: maker.id, rateType: 'CLOSING',
+      rateDate: new Date(fx.translationRateDate), rate: '0.274725', fromCurrency: 'QAR', toCurrency: 'USD' } });
+    await db.currencyApproval.createMany({ data: [policy, set].map(c => ({ configurationId: c.id,
+      approvedByUserId: peer.id, revision: 'a'.repeat(64) })) });
+    assert.equal((await maker.ok(options)).methods[1].enabled, true);
+    for (const patch of [{ reportingCurrency: 'QAR' }, { translationRateType: 'SPOT' }, { exchangeRateSetVersionId: policy.id }])
+      assert.equal((await maker.request('/scopes', { ...fx, ...patch })).status, 400);
+    const translated = (await maker.ok('/scopes', fx)).value;
+    const saved = await db.consolidationScope.findUniqueOrThrow({ where: { id: translated } });
+    assert.equal(saved.version, 4);
+    assert.equal(saved.translationRateDate?.toISOString().slice(0, 10), fx.translationRateDate);
+    assert.equal(saved.translationPolicyVersionId, policy.id);
+    assert.equal(saved.exchangeRateSetVersionId, set.id);
+    await assert.rejects(db.consolidationScope.update({ where: { id: translated }, data: { groupRevision: 6 } }));
+    await assert.rejects(db.consolidationScope.create({ data: { ...saved, id: randomUUID(), version: 5, reportingCurrency: 'QAR' } }),
+      /Invalid consolidation currency basis/);
     assert.deepEqual(await maker.ok(path, { ...input, effectiveFrom: '2026-07-01', effectiveTo: null }), { value: true });
+    const stale = await maker.request('/scopes', draft);
+    assert.equal(stale.status, 409);
+    assert.equal((await stale.json()).code, 'generation.stale');
+    const updated = await maker.ok(options);
+    assert.equal(updated.groupRevision, 3);
+    assert.equal(updated.existingScopes[0].groupRevision, 2);
+    assert.equal(updated.periods[0].id, after.id);
+    assert.equal(await db.securityEvent.count({ where: { action: 'consolidation.scope.created' } }), 4);
     const view = await peer.ok(path + '?page=1&pageSize=1');
     assert.equal(view.groupRevision, 3);
     assert.equal(view.total, 2);
@@ -115,6 +181,7 @@ test('consolidation grants isolate effective membership history and serialize co
     assert.equal(await db.securityEvent.count({ where: { actorId: maker.id, action: 'consolidation.member.added' } }), 2);
     if (process.env['RUN_GROUP_BROWSER'] === '1') {
       await member('APPROVER', firmId, false, fixtureUser);
+      await db.client.create({ data: { firmId, name: 'New member' } });
       await new Promise<void>((done, reject) => {
         const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts',
           '--grep', 'Compare consolidation membership', '--output', 'dist/parity-groups'], {
