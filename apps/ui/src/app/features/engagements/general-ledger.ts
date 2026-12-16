@@ -208,6 +208,9 @@ type JournalRiskCandidate = ReturnType<typeof decodeJournalRiskCandidates>[numbe
             <section class="panel" aria-labelledby="journal-risk-heading">
               <h3 id="journal-risk-heading">Journal-risk review indicators</h3>
               <p>Indicators support human review; they are not fraud conclusions. This uses the exact sealed source above.</p>
+              @if (s.context.nativeJournalRiskReadOnly) {
+                <p>Calculated indicators only. This view does not record, review or recover flags, and indicators are not findings of fraud.</p>
+              }
               <form class="filters" (submit)="$event.preventDefault(); runJournalRiskAnalysis()">
                 <label>Analysis year end (within this source period)
                   <input type="date" [value]="riskYearEnd()" (input)="setRiskYearEnd($event)" required />
@@ -228,13 +231,15 @@ type JournalRiskCandidate = ReturnType<typeof decodeJournalRiskCandidates>[numbe
                 <p role="status">{{ candidates.length }} bounded review indicators. No indicator is a professional conclusion.</p>
                 @if (candidates.length) {
                   <div class="table-scroll" tabindex="0" role="region" aria-label="Journal risk indicators">
-                    <table><thead><tr><th>Journal</th><th>Date</th><th>Indicator</th><th>Score</th><th>Amount</th><th>Action</th></tr></thead>
+                    <table><thead><tr><th>Journal</th><th>Date</th><th>Indicator</th><th>Score</th><th>Amount</th>@if (!s.context.nativeJournalRiskReadOnly) { <th>Action</th> }</tr></thead>
                       <tbody>@for (candidate of riskCandidatePage(); track candidate.transactionId + candidate.ruleCode) {
                         <tr><td>{{ candidate.stableJournalId }}</td><td>{{ candidate.postingDate }}</td><td>{{ candidate.ruleCode }} · {{ candidate.reason }}</td>
-                          <td>{{ candidate.score }}</td><td>{{ candidate.absoluteAmount }}</td><td>
+                          <td>{{ candidate.score }}</td><td>{{ candidate.absoluteAmount }}</td>
+                          @if (!s.context.nativeJournalRiskReadOnly) { <td>
                             <button matButton type="button" (click)="beginJournalRiskFlag(candidate)"
                               [disabled]="stale() || riskFlagBusy() || riskFlagUnknown() || isRiskFlagPending(candidate)">Review indicator</button>
-                          </td></tr>
+                          </td> }
+                        </tr>
                       }</tbody>
                     </table>
                   </div>
@@ -245,7 +250,7 @@ type JournalRiskCandidate = ReturnType<typeof decodeJournalRiskCandidates>[numbe
                   </nav>
                 }
               }
-              @if (riskFlagCandidate(); as candidate) {
+              @if (!s.context.nativeJournalRiskReadOnly && riskFlagCandidate(); as candidate) {
                 <form class="filters" aria-label="Review journal risk indicator" (submit)="$event.preventDefault(); recordJournalRiskFlag()">
                   <h4>{{ candidate.ruleCode }} · {{ candidate.stableJournalId }}</h4>
                   <p>{{ candidate.reason }} Score {{ candidate.score }}. Confirm the source indicator and add an exact supporting evidence reference.</p>
@@ -267,6 +272,8 @@ type JournalRiskCandidate = ReturnType<typeof decodeJournalRiskCandidates>[numbe
                 </form>
               }
             </section>
+          } @else if (s.context.nativeJournalRiskReadOnly) {
+            <p role="status">Journal-risk analysis is unavailable for this source.</p>
           }
           @if (!stale()) {
             <p>
@@ -673,7 +680,7 @@ export class GeneralLedger {
 
   beginJournalRiskFlag(candidate: JournalRiskCandidate): void {
     const source = this.source.data();
-    if (!source?.context.canAnalyzeJournalRisk || this.stale() || this.riskFlagBusy() || this.isRiskFlagPending(candidate)) return;
+    if (!source?.context.canAnalyzeJournalRisk || source.context.nativeJournalRiskReadOnly || this.stale() || this.riskFlagBusy() || this.isRiskFlagPending(candidate)) return;
     if (!this.riskCandidates()?.some(x => x.transactionId === candidate.transactionId && x.ruleCode === candidate.ruleCode)) return;
     this.riskFlagCandidate.set(candidate);
     this.riskEvidenceReference.set(''); this.riskManagementExplanation.set(''); this.riskCorroborationReference.set('');
@@ -688,7 +695,7 @@ export class GeneralLedger {
   async recordJournalRiskFlag(): Promise<void> {
     const source = this.source.data(), candidate = this.riskFlagCandidate();
     const evidenceReference = this.riskEvidenceReference().trim();
-    if (!source?.context.canAnalyzeJournalRisk || !candidate || this.stale() || this.riskFlagBusy() || this.riskFlagUnknown() ||
+    if (!source?.context.canAnalyzeJournalRisk || source.context.nativeJournalRiskReadOnly || !candidate || this.stale() || this.riskFlagBusy() || this.riskFlagUnknown() ||
         !this.riskFlagReviewed() || !evidenceReference || evidenceReference.length > 2000 ||
         this.riskManagementExplanation().trim().length > 4000 || this.riskCorroborationReference().trim().length > 2000) return;
     const engagementId = this.id(), clientId = source.context.clientId, batchId = source.context.batchId;

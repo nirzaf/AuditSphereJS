@@ -5,7 +5,7 @@ import { Decimal6 } from '../../platform/decimal6.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { uiDate } from '../../platform/ui-scope.js';
-import { GL_PROFILE, ledgerDimensions, LedgerRefusal, validateLedgerFile, type LedgerFile } from './ledger-csv.js';
+import { GL_PROFILE, GL_EXPLICIT_FLAGS, ledgerDimensions, LedgerRefusal, validateLedgerFile, type LedgerFile } from './ledger-csv.js';
 import { parseLedgerUpload } from './period-parser.js';
 import { lockIntake, requireIntakeScope, type IntakeScope, type IntakeForm } from './period-ui.js';
 
@@ -77,16 +77,20 @@ async function assess(tx: Tx, actor: StaffSessionActor, scope: IntakeScope, file
   const blocker = frozen ? 'The engagement file is frozen. An approved amendment is required.' :
     existing ? 'This exact file already has a retained source. Inspect it; do not import it again.' :
     equivalent ? 'Equivalent normalized GL rows already exist with different file bytes. Resolve the source identity rather than creating a duplicate.' : null;
+  // Existing raw bytes keep their original parser provenance on every retry. In
+  // particular, reading an old file with a newer parser cannot upgrade it in place.
+  const parserVersion = existing?.parserVersion ?? (file.explicitRiskMetadata ? GL_EXPLICIT_FLAGS : GL_PROFILE);
+  if (parserVersion !== GL_PROFILE && (parserVersion !== GL_EXPLICIT_FLAGS || !file.explicitRiskMetadata)) throw stale();
   // Bind all reviewed inputs. Receipt creation must not invalidate an exact, concurrent retry.
   const revision = createHash('sha256').update(JSON.stringify({
-    profile: GL_PROFILE, firmId, clientId, engagementId, userId: actor.userId, generation: actor.generation,
+    profile: GL_PROFILE, ...(parserVersion === GL_EXPLICIT_FLAGS && { parserVersion }), firmId, clientId, engagementId, userId: actor.userId, generation: actor.generation,
     state: engagement.state, version: engagement.version, clientGeneration: String(engagement.client.inputGeneration), frozen,
     fileSha256, normalizedDatasetDigest, periodId, periodCode, start: period.startDate, end: period.endDate,
     currency, basis: period.basis, status: period.status, periodRevision: String(period.revision),
     book: book ? { ...book, revision: String(book.revision) } : null,
     chartId: chart.id, digest: chart.publicationDigest, dimensions,
   })).digest('hex');
-  return { chartId: chart.id, review: {
+  return { chartId: chart.id, parserVersion, review: {
     clientId, engagementId, periodId, periodCode, bookId, bookCode, entity, currency, fileSha256, revision,
     ...summarize(file), lineCount, importBatchId: existing?.id ?? null, importState: existing?.importState ?? null,
     sourceHash: existing?.normalizedDatasetDigest ?? null, canImport: !blocker, blocker,
@@ -95,12 +99,12 @@ async function assess(tx: Tx, actor: StaffSessionActor, scope: IntakeScope, file
 
 async function persist(tx: Tx, actor: StaffSessionActor, scope: IntakeScope, file: LedgerFile,
   plan: Awaited<ReturnType<typeof assess>>) {
-  const { chartId, review } = plan;
+  const { chartId, review, parserVersion } = plan;
   const id = randomUUID();
   await tx.clientLedgerBatch.create({ data: {
     ...scope, id, chartId, periodId: review.periodId, bookId: review.bookId, entity: file.entity, currency: file.currency,
     rawFileSha256: file.fileSha256, normalizedDatasetDigest: file.normalizedDatasetDigest,
-    profileVersion: GL_PROFILE, parserVersion: GL_PROFILE, reviewRevision: review.revision,
+    profileVersion: GL_PROFILE, parserVersion, reviewRevision: review.revision,
     journalCount: review.journalCount, rowCount: review.lineCount, importedAt: new Date(), importedByUserId: actor.userId,
   } });
   const lines: Prisma.ClientLedgerLineCreateManyInput[] = [];
@@ -113,6 +117,13 @@ async function persist(tx: Tx, actor: StaffSessionActor, scope: IntakeScope, fil
   await tx.clientLedgerJournal.createMany({ data: journals });
   for (let start = 0; start < lines.length; start += 500)
     await tx.clientLedgerLine.createMany({ data: lines.slice(start, start + 500) });
+  if (parserVersion === GL_EXPLICIT_FLAGS) {
+    const manifest = file.transactions.flatMap(({ stableJournalId, isManual, isYearEnd, lines: rows }) =>
+      rows.map(({ stableLineId }) => ({ stableLineId, stableJournalId, isManual, isYearEnd })));
+    await tx.clientLedgerRiskProvenance.create({ data: { ...scope, batchId: id, parserVersion,
+      rawFileSha256: file.fileSha256, normalizedDatasetDigest: file.normalizedDatasetDigest,
+      reviewRevision: review.revision, journalCount: review.journalCount, rowCount: review.lineCount, manifest } });
+  }
   await requireIntakeScope(tx, actor, scope.engagementId, true, 'general-ledger');
   await tx.clientLedgerBatch.update({ where: { id }, data: { importState: 'SEALED' } });
   await tx.auditEvent.create({ data: {

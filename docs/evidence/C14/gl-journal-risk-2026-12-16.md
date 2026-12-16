@@ -1,0 +1,16 @@
+# C14 · Journal-risk analysis of explicitly tagged ledger imports
+
+This maps one operation from AuditSphere 68b7367, `POST /api/ui/engagements/{id}/journal-risk/analyze`. Analysis is a read, not an instruction to retain a flag, review it, alter a ledger or conclude fraud. No upstream catalogue or production evidence is included.
+
+## Scope and lineage
+
+* External GL CSV v1 stays usable with optional flags. New uploads with both IsManual and IsYearEnd explicitly supplied on **every** row use parser `gl-csv-v1-explicit-journal-metadata.v1`. Repeated journal headers must agree. Missing metadata is not a negative answer. Older false values are displayed as unknown unless the original strict parser evidence exists.
+* Migration 202612160118 checks an immutable per-line parser attestation against the exact scoped batch, file and normalized digests, reviewed revision, counts and staged journal/line values. Both sides of the multiset must match. The attestation and seal commit together. It proves what the parser received, not the accuracy of the underlying declarations. Replaying an older import cannot upgrade its provenance or backfill a sealed batch.
+* Scope requires a current staff session, matching seat, ENGAGEMENT_READ, FIELDWORK_WRITE and an explicit JOURNAL_RISK_ANALYZE grant. No role gains it by default. The active client, open engagement without a hold, matching period currency and latest independently accepted ledger are checked before calculation and again in a fresh snapshot before response. This is deliberately narrower than the source operation.
+* Input is a calendar year-end in the period, positive decimal text and an optional 0–90 day window (default five). Source amounts are sums of the original debit columns per journal. Rules emit manual (70), year-end (60), high-value (80), reversal (50) and missing-origin (90) indicators in source order. The admitted importer requires origin data; it does not manufacture a missing-origin case. The analysis cap is 5,000 journals; interactive GL CSV intake remains limited to 1,000 journals and 5,000 lines.
+
+## Evidence and rollback
+
+Synthetic Bun cases cover explicit versus absent flags, bounded input, exact amounts, calendar edges, ordering, invalid rows and limits. The production Angular build and focused general-ledger tests cover the read-only marker and disabled controls. The authenticated PostgreSQL 18.6 period-intake fixture checks real strict import/acceptance, legacy refusal, immutable proof, authority and revocation, CSRF-bearing requests, exact indicators, unchanged flags and unchanged source selection. With RUN_JOURNAL_RISK_BROWSER=1 the Chromium journey uses the actual sealed batch and a zero-day window on the May posting. This is a date match, not an explicit positive year-end field. The database upgrade, restricted-role checks and dump restore use disposable local data.
+
+To stop this read, revoke the dedicated grant. Retain migration 118, attestations, sealed rows and history. A reader without the provenance-aware parser cannot be assumed to present unknown values safely. The focused runs passed 10 parser/analysis cases and 11 Angular cases. The broader 462-case Bun run passed alongside strict type, API contract and build checks. This does not promote an API, authorize a production import or establish full ledger parity.

@@ -4,6 +4,7 @@ import { jsonText } from '../../platform/dotnet-json.js';
 
 // External audit-client ledger only. The firm's practice journals use a different chart and authority.
 export const GL_PROFILE = 'gl-csv-v1';
+export const GL_EXPLICIT_FLAGS = 'gl-csv-v1-explicit-journal-metadata.v1';
 export const GL_COLUMNS = 'PeriodCode,Entity,Currency,JournalId,LineId,DocumentNumber,PostingDate,SourceSystem,SourceUser,AccountCode,Debit,Credit,OriginalCurrency,OriginalAmount,FunctionalAmount';
 const required = GL_COLUMNS.split(',');
 const optional = ['BookCode', 'DocumentDate', 'ServiceDate', 'ReversalReference', 'IsManual', 'IsYearEnd',
@@ -58,7 +59,7 @@ type Journal = {
   isManual: boolean; isYearEnd: boolean; lines: Line[];
 };
 type Identity = { periodCode: string; bookCode: string; entity: string; currency: string };
-export type LedgerFile = Identity & { transactions: Journal[]; fileSha256: string; chunkDigest: string; normalizedDatasetDigest: string };
+export type LedgerFile = Identity & { explicitRiskMetadata: boolean; transactions: Journal[]; fileSha256: string; chunkDigest: string; normalizedDatasetDigest: string };
 const digest = (data: string | Uint8Array) => createHash('sha256').update(data).digest('hex');
 
 function decodeRow(row: string[], columns: Map<string, number>, n: number) {
@@ -152,11 +153,16 @@ export function parseLedgerCsv(name: string, bytes: Uint8Array): LedgerFile {
   if (columns.size !== header.length || !required.every(key => columns.has(key)) || !header.every(key => supported.has(key)))
     reject('Use the exact GL CSV v1 columns. Missing, duplicate or unsupported columns are refused.');
   const groups = new Map<string, Journal>();
+  // Missing metadata remains valid for ordinary GL intake. It is never evidence
+  // of a negative answer to either analysis question.
+  const manual = columns.get('IsManual'), yearEnd = columns.get('IsYearEnd');
+  let explicitRiskMetadata = manual !== undefined && yearEnd !== undefined;
   let scope: Identity | undefined;
   let n = 1;
   for (const row of rows) {
     if (++n > maxLines + 1) reject(countError);
     const { identity, header: info, line } = decodeRow(row, columns, n);
+    if (manual === undefined || yearEnd === undefined || !row[manual].trim() || !row[yearEnd].trim()) explicitRiskMetadata = false;
     if (scope && JSON.stringify(scope) !== JSON.stringify(identity))
       reject(`CSV row ${n}: one file must describe one exact period, book, entity and functional currency.`);
     scope ??= identity;
@@ -173,7 +179,7 @@ export function parseLedgerCsv(name: string, bytes: Uint8Array): LedgerFile {
   }
   if (!scope) reject(countError);
   const transactions = [...groups.values()];
-  return { ...scope, transactions, fileSha256: digest(bytes), ...fingerprint(scope.currency, transactions) };
+  return { ...scope, explicitRiskMetadata, transactions, fileSha256: digest(bytes), ...fingerprint(scope.currency, transactions) };
 }
 
 export const ledgerDimensions = {

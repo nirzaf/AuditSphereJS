@@ -87,3 +87,18 @@ describe('external client GL CSV v1', () => {
     await expect(parseLedgerUpload('a.csv', Buffer.from(csv))).resolves.toEqual(parse(csv));
   });
 });
+
+it('separates explicit physical journal metadata from legacy false defaults without changing economic identity', async () => {
+  const all = [header + ',IsYearEnd', credit + ',false', debit + ',false'].join('\r\n');
+  const legacy = parse(csv), strict = parse(all);
+  expect(strict.explicitRiskMetadata).toBe(true);
+  expect(legacy.explicitRiskMetadata).toBe(false);
+  expect(strict.normalizedDatasetDigest).toBe(legacy.normalizedDatasetDigest);
+  expect(strict.fileSha256).not.toBe(legacy.fileSha256);
+  expect((await parseLedgerUpload('explicit.csv', Buffer.from(all))).explicitRiskMetadata).toBe(true);
+  expect(parse(all.replace(',false', ',   ')).explicitRiskMetadata).toBe(false);
+  expect(parse(all.replaceAll(',true,', ',false,').replace(',false,', ',,')).explicitRiskMetadata).toBe(false);
+  expect(parse(all.replaceAll(',false', ',true')).explicitRiskMetadata).toBe(true);
+  expect(() => parse(all.replace(',false', ',true'))).toThrow('metadata differs');
+  expect(() => parse(all.replace(',false', ',0'))).toThrow('use true or false');
+});

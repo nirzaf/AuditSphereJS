@@ -559,7 +559,7 @@ HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/general-ledger/import	modu
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/general-ledger/preview	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - external GL import and inspection - docs/evidence/C09/handoff.md
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/general-ledger/reconcile	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - external GL import and inspection - docs/evidence/C09/handoff.md
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/holding-letter/dispatch		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/journal-risk/analyze		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/journal-risk/analyze	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial: read-only indicators on explicit GL flags - docs/evidence/C14/gl-journal-risk-2026-12-16.md
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/journal-risk/flags		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/lifecycle	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: commercial stages 1-4 and early planning - docs/evidence/C07/commercial-lifecycle-2026-12-16.md and apps/api/tests/engagement-creation-ui.integration.ts
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/locks		No literal handler found	Unverified

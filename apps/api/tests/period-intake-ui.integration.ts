@@ -581,11 +581,11 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     try {
       const root = `${glServer.origin}/api/ui/engagements/${engagementId}/general-ledger`;
       const glCsv = [
-        'PeriodCode,Entity,Currency,JournalId,LineId,DocumentNumber,PostingDate,SourceSystem,SourceUser,AccountCode,Debit,Credit,OriginalCurrency,OriginalAmount,FunctionalAmount,Branch,IntercompanyCounterparty,IsManual',
-        '2025,HQ,QAR,J-2,B,D-1,2025-05-01,ERP,Staff,001,0,99999999999999.999999,QAR,-99999999999999.999999,-99999999999999.999999,QA,,true',
-        '2025,HQ,QAR,J-2,A,D-1,2025-05-01,ERP,Staff,001,99999999999999.999999,0,QAR,99999999999999.999999,99999999999999.999999,QA,IC,true',
-        '2025,HQ,QAR,J-1,D,D-2,2025-01-01,ERP,Staff,003,0,0.000001,QAR,-0.000001,-0.000001,QA,,false',
-        '2025,HQ,QAR,J-1,C,D-2,2025-01-01,ERP,Staff,001,0.000001,0,USD,0.000003,0.000001,QA,,false',
+        'PeriodCode,Entity,Currency,JournalId,LineId,DocumentNumber,PostingDate,SourceSystem,SourceUser,AccountCode,Debit,Credit,OriginalCurrency,OriginalAmount,FunctionalAmount,Branch,IntercompanyCounterparty,IsManual,IsYearEnd',
+        '2025,HQ,QAR,J-2,B,D-1,2025-05-01,ERP,Staff,001,0,99999999999999.999999,QAR,-99999999999999.999999,-99999999999999.999999,QA,,true,false',
+        '2025,HQ,QAR,J-2,A,D-1,2025-05-01,ERP,Staff,001,99999999999999.999999,0,QAR,99999999999999.999999,99999999999999.999999,QA,IC,true,false',
+        '2025,HQ,QAR,J-1,D,D-2,2025-01-01,ERP,Staff,003,0,0.000001,QAR,-0.000001,-0.000001,QA,,false,false',
+        '2025,HQ,QAR,J-1,C,D-2,2025-01-01,ERP,Staff,001,0.000001,0,USD,0.000003,0.000001,QA,,false,false',
       ].join('\n');
       const send = (action: string, file = glCsv, receipt?: { revision: string; fileSha256: string },
         url = root, headers: Record<string, string> = xsrf) => {
@@ -682,7 +682,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       await assert.rejects(db.clientLedgerLine.update({ where: { id: line.id }, data: { accountCode: 'changed' } }));
       await assert.rejects(db.clientLedgerBatch.delete({ where: { id: batchId } }));
       const withBook = glCsv.replaceAll('J-', 'LOCAL-').split('\n')
-        .map((line, i) => line + (i ? ',Local' : ',BookCode')).join('\n');
+        .map((line, i) => line.slice(0, line.lastIndexOf(',')) + (i ? ',Local' : ',BookCode')).join('\n');
       assert.equal((await send('preview', withBook.replaceAll(',Local', ',Unknown'))).status, 400);
       const bookReview = (await ok(await send('preview', withBook))).value;
       assert.equal(bookReview.bookId, localBook);
@@ -1353,6 +1353,93 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     assert.equal(glAccepted.canAccept, false);
     assert.equal(glAccepted.selected.importBatchId, ledgerBatch.id);
     assert.equal(glAccepted.selected.trialBalanceDatasetId, null);
+    // Journal risk is analysis-only and requires the selected exact current GL with explicit metadata.
+    const riskServer = await listen();
+    try {
+      const riskEngagement = riskServer.origin + '/api/ui/engagements/' + engagementId;
+      const riskEndpoint = riskEngagement + '/journal-risk/analyze';
+      const analyze = (url: string, input: object) => fetch(url, { method: 'POST',
+        headers: { ...xsrf, 'content-type': 'application/json' }, body: JSON.stringify(input) });
+      const riskSource = (batchId: string) => riskEngagement + '/general-ledger/' + batchId;
+      const riskBody = { clientId, importBatchId: ledgerBatch.id, yearEnd: '2025-01-01',
+        highValueThreshold: '99999999999999.999999', yearEndWindowDays: 0 };
+      const refuseRisk = async (response: Response, status: number, code: string) => {
+        assert.equal(response.status, status, await response.clone().text());
+        assert.equal((await response.json()).code, code);
+      };
+      assert.equal(ledgerBatch.parserVersion, 'gl-csv-v1-explicit-journal-metadata.v1');
+      const proof = await db.clientLedgerRiskProvenance.findUniqueOrThrow({ where: { batchId: ledgerBatch.id } });
+      assert.deepEqual([proof.rawFileSha256, proof.normalizedDatasetDigest, proof.journalCount, proof.rowCount, proof.reviewRevision],
+        [ledgerBatch.rawFileSha256, ledgerBatch.normalizedDatasetDigest, 2, 4, ledgerBatch.reviewRevision]);
+      assert.ok(Array.isArray(proof.manifest));
+      assert.equal(proof.manifest.length, 4);
+      await assert.rejects(db.clientLedgerRiskProvenance.update({ where: { batchId: ledgerBatch.id }, data: { manifest: [] } }));
+      await assert.rejects(db.clientLedgerRiskProvenance.delete({ where: { batchId: ledgerBatch.id } }));
+      await assert.rejects(db.$executeRaw`TRUNCATE TABLE "ClientLedgerRiskProvenance"`);
+      const noAnalysis = (await ok(await read(riskSource(ledgerBatch.id)))).context;
+      assert.equal(noAnalysis.canAnalyzeJournalRisk, false);
+      assert.deepEqual(noAnalysis.selected, glAccepted.selected);
+      await refuseRisk(await analyze(riskEndpoint, riskBody), 403, 'scope.denied');
+      const analysisGrant = await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'JOURNAL_RISK_ANALYZE' } });
+      try {
+        const authorized = (await ok(await read(riskSource(ledgerBatch.id)))).context;
+        assert.equal(authorized.canAnalyzeJournalRisk, true);
+        assert.equal(authorized.nativeJournalRiskReadOnly, true);
+        assert.deepEqual(authorized.selected, glAccepted.selected);
+        assert.equal((await ok(await read(riskSource(ledgerBatch.id), reviewer))).context.canAnalyzeJournalRisk, false);
+        const old = await db.clientLedgerBatch.findFirstOrThrow({ where: { engagementId, bookId: localBook } });
+        assert.notEqual(old.parserVersion, ledgerBatch.parserVersion);
+        const oldContext = (await ok(await read(riskSource(old.id)))).context;
+        assert.equal(oldContext.canAnalyzeJournalRisk, false);
+        assert.equal(await db.clientLedgerRiskProvenance.count({ where: { batchId: old.id } }), 0);
+        assert.ok(oldContext.unavailableMetadata.length);
+        await assert.rejects(db.clientLedgerRiskProvenance.create({ data: { ...proof, batchId: old.id,
+          rawFileSha256: old.rawFileSha256, normalizedDatasetDigest: old.normalizedDatasetDigest,
+          reviewRevision: old.reviewRevision, manifest: proof.manifest } }));
+        await refuseRisk(await analyze(riskEndpoint, { ...riskBody, importBatchId: old.id }), 400, 'gate.blocked');
+        await refuseRisk(await analyze(riskEndpoint, { ...riskBody, importBatchId: randomUUID() }), 403, 'scope.denied');
+        await refuseRisk(await analyze(riskEndpoint, { ...riskBody, clientId: randomUUID() }), 403, 'scope.denied');
+        await refuseRisk(await analyze(riskEndpoint.replace(engagementId, other), riskBody), 403, 'scope.denied');
+        for (const invalid of [{ yearEnd: '2025-02-29' }, { yearEndWindowDays: 91 }, { highValueThreshold: '0.0000001' },
+          { highValueThreshold: 1 }, { yearEnd: '2026-01-01' }])
+          await refuseRisk(await analyze(riskEndpoint, { ...riskBody, ...invalid }), 400, 'request.invalid');
+        const flagsBefore = await db.retainedJournalRisk.count({ where: { batchId: ledgerBatch.id } });
+        const owned = await db.clientLedgerJournal.findMany({ where: { batchId: ledgerBatch.id }, orderBy: { stableJournalId: 'asc' } });
+        const beforeBasis = await db.clientLedgerDecision.findUniqueOrThrow({ where: { id: decisionId } });
+        const candidates = (await ok(await analyze(riskEndpoint, riskBody))).value;
+        assert.deepEqual(candidates.map((c: { stableJournalId: string; transactionId: string; ruleCode: string;
+          score: string; absoluteAmount: string; sourceOriginAvailable: boolean }) =>
+          [c.stableJournalId, c.transactionId, c.ruleCode, c.score, c.absoluteAmount, c.sourceOriginAvailable]), [
+          ['J-1', owned[0]!.id, 'YEAR_END_ENTRY', '60', '0.000001', true],
+          ['J-2', owned[1]!.id, 'MANUAL_ENTRY', '70', '99999999999999.999999', true],
+          ['J-2', owned[1]!.id, 'HIGH_VALUE_ENTRY', '80', '99999999999999.999999', true],
+        ]);
+        assert.ok(candidates.every((c: { criteriaVersion: string; reason: string }) =>
+          c.criteriaVersion === 'journal-risk.v1' && c.reason.includes('not a fraud conclusion')));
+        assert.deepEqual((await ok(await analyze(riskEndpoint, riskBody))).value, candidates);
+        assert.equal(await db.retainedJournalRisk.count({ where: { batchId: ledgerBatch.id } }), flagsBefore);
+        assert.deepEqual(await db.clientLedgerDecision.findUniqueOrThrow({ where: { id: decisionId } }), beforeBasis);
+        assert.deepEqual((await ok(await read(riskSource(ledgerBatch.id)))).context.selected, glAccepted.selected);
+        if (process.env['RUN_JOURNAL_RISK_BROWSER'] === '1') {
+          const riskStaffCookie = xsrf.cookie.split(';')[0]!;
+          assert.match(riskStaffCookie, /^auditsphere_session=.+$/);
+          await new Promise<void>((done, reject) => {
+            const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
+              env: { ...process.env, JOURNAL_RISK_ORIGIN: riskServer.origin, JOURNAL_RISK_STAFF_COOKIE: riskStaffCookie,
+                JOURNAL_RISK_ENGAGEMENT_ID: engagementId, JOURNAL_RISK_BATCH_ID: ledgerBatch.id, JOURNAL_RISK_CLIENT_ID: clientId },
+              stdio: 'inherit',
+            });
+            child.once('error', reject);
+            child.once('exit', code => code === 0 ? done() : reject(new Error('Journal risk browser verification failed.')));
+          });
+          assert.equal(await db.retainedJournalRisk.count({ where: { batchId: ledgerBatch.id } }), flagsBefore);
+        }
+      } finally {
+        await db.roleGrant.update({ where: { id: analysisGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+      }
+      await refuseRisk(await analyze(riskEndpoint, riskBody), 403, 'scope.denied');
+      assert.equal((await ok(await read(riskSource(ledgerBatch.id)))).context.canAnalyzeJournalRisk, false);
+    } finally { await riskServer.application.close(); }
     const inspected = await ok(await read(`${origin}/api/ui/engagements/${engagementId}/general-ledger/${ledgerBatch.id}`));
     assert.deepEqual(inspected.context.selected, glAccepted.selected);
     const tbEvidence = (await ok(await read(evidencePage('trial-balances')))).items[0];

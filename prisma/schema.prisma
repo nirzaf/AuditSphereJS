@@ -3908,6 +3908,7 @@ model ClientLedgerDimension {
 /// External client GL evidence. Row content is immutable after the single staging-to-sealed transition.
 model ClientLedgerBatch {
   riskFlags RetainedJournalRisk[]
+  riskProvenance ClientLedgerRiskProvenance?
   packageLinks PackageCashLineage[]
   proofs ClientLedgerProof[]
   bookId                  String? @db.Uuid
@@ -3940,7 +3941,27 @@ model ClientLedgerBatch {
   @@unique([firmId, clientId, engagementId, rawFileSha256], map: "client_gl_raw")
   @@unique([firmId, clientId, engagementId, periodId, normalizedDatasetDigest], map: "client_gl_normalized")
   @@index([firmId, engagementId, importedAt, id])
+  @@unique([firmId, clientId, engagementId, id], map: "ClientLedgerBatch_risk_scope_key")
 }
+
+/// One parser attestation covering every explicitly supplied manual/year-end GL flag.
+model ClientLedgerRiskProvenance {
+  batchId                 String @id @db.Uuid
+  firmId                  String @db.Uuid
+  clientId                String @db.Uuid
+  engagementId            String @db.Uuid
+  rowCount                Int
+  journalCount            Int
+  parserVersion           String @db.VarChar(100)
+  rawFileSha256            String @db.Char(64)
+  normalizedDatasetDigest String @db.Char(64)
+  reviewRevision           String @db.Char(64)
+  manifest                 Json
+  batch                    ClientLedgerBatch @relation(fields: [firmId, clientId, engagementId, batchId], references: [firmId, clientId, engagementId, id], onDelete: Restrict, onUpdate: Restrict, map: "ClientLedgerRiskProvenance_scope_fkey")
+
+  @@unique([firmId, clientId, engagementId, batchId], map: "ClientLedgerRiskProvenance_scope_key")
+}
+
 
 model ClientLedgerJournal {
   id                String @id @db.Uuid

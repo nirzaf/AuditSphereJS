@@ -56,6 +56,7 @@ const context = obj({
   originKind: oneOf('EXTERNAL', 'NATIVE_LEDGER'),
   unavailableMetadata: arr(str(2000), 100),
   canAnalyzeJournalRisk: bool,
+  nativeJournalRiskReadOnly: (value, path) => value === undefined ? false : bool(value, path),
   sourceHash: sha256,
   profileVersion: str(100),
   parserVersion: str(100),

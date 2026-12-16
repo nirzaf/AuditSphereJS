@@ -136,7 +136,7 @@ describe('Native bounded general ledger inspection', () => {
     TestBed.inject(HttpTestingController).verify({ ignoreCancelled: true });
     TestBed.resetTestingModule();
   });
-  function open(value = source) {
+  function open(value: typeof source & { context: { nativeJournalRiskReadOnly?: boolean } } = source) {
     const f = TestBed.createComponent(GeneralLedger);
     f.detectChanges();
     TestBed.tick();
@@ -342,6 +342,41 @@ describe('Native bounded general ledger inspection', () => {
     await record;
     expect(c.riskFlagCandidate()).toBeNull();
     expect(c.riskMessage()).toContain('independent review');
+    f.destroy();
+  });
+
+  it('renders native risk as calculated indicators only and refuses a forced flag write', async () => {
+    const { f, c, http } = open({ ...source, context: { ...context, nativeJournalRiskReadOnly: true } });
+    c.riskYearEnd.set('2026-06-30');
+    const calculation = c.runJournalRiskAnalysis();
+    const analyze = http.expectOne({ method: 'POST', url: `/api/ui/engagements/${id}/journal-risk/analyze` });
+    expect(analyze.request.body).toEqual({ clientId: id, importBatchId: batch,
+      yearEnd: '2026-06-30', highValueThreshold: c.riskThreshold(), yearEndWindowDays: Number(c.riskWindowDays()) });
+    const candidate = { criteriaVersion: 'journal-risk.v1', transactionId: other, stableJournalId: 'J-001',
+      postingDate: '2026-06-30', ruleCode: 'YEAR_END_ENTRY', reason: 'Review indicator only.', score: '60',
+      sourceOriginAvailable: true, absoluteAmount: '100.000000' };
+    analyze.flush({ value: [candidate] });
+    await calculation;
+    c.beginJournalRiskFlag(c.riskCandidates()![0]);
+    expect(c.riskFlagCandidate()).toBeNull();
+    c.riskFlagCandidate.set(c.riskCandidates()![0]);
+    c.riskEvidenceReference.set('Synthetic reference');
+    c.riskFlagReviewed.set(true);
+    await c.recordJournalRiskFlag();
+    http.expectNone(`/api/ui/engagements/${id}/journal-risk/flags`);
+    f.detectChanges();
+    expect(f.nativeElement.textContent).toContain('Calculated indicators only');
+    expect(Array.from((f.nativeElement as HTMLElement).querySelectorAll('button')).some(b => b.textContent?.trim() === 'Review indicator')).toBe(false);
+    expect(f.nativeElement.textContent).not.toContain('Record reviewed indicator');
+    f.destroy();
+  });
+
+  it('labels native analysis unavailable despite the marker when the capability is false', async () => {
+    const { f, c, http } = open({ ...source, context: { ...context, nativeJournalRiskReadOnly: true, canAnalyzeJournalRisk: false } });
+    expect(f.nativeElement.textContent).toContain('Journal-risk analysis is unavailable for this source');
+    c.riskYearEnd.set('2026-06-30');
+    await c.runJournalRiskAnalysis();
+    http.expectNone(`/api/ui/engagements/${id}/journal-risk/analyze`);
     f.destroy();
   });
 

@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { isDeepStrictEqual } from 'node:util';
+import { GL_EXPLICIT_FLAGS } from './ledger-csv.js';
+import { canAnalyzeJournalRisk } from './journal-risk.js';
 import { Prisma, type ClientLedgerLine } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
@@ -50,8 +53,18 @@ export function ledgerCatalogue(actor: StaffSessionActor, engagementId: string, 
   });
 }
 
-async function sourceContext(scope: IntakeScope, batchId: string) {
-  return db.$transaction(tx => ledgerContext(tx, scope, batchId), { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+async function sourceContext(actor: StaffSessionActor, scope: IntakeScope, batchId: string) {
+  const load = () => db.$transaction(async tx => {
+    const context = await ledgerContext(tx, scope, batchId);
+    const explicit = context.parserVersion === GL_EXPLICIT_FLAGS;
+    return { ...context, nativeJournalRiskReadOnly: true, canAnalyzeJournalRisk: explicit &&
+      await canAnalyzeJournalRisk(tx, actor, scope, batchId), unavailableMetadata: explicit ? [] :
+      ['The original import does not prove explicit manual and year-end flags on every line.'] };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  const first = await load();
+  const last = await load();
+  if (!isDeepStrictEqual(first, last)) throw new UiError(409, 'revision.stale', 'Review the current ledger.');
+  return last;
 }
 
 export async function ledgerContext(tx: Prisma.TransactionClient, scope: IntakeScope, batchId: string) {
@@ -85,7 +98,7 @@ async function totals(where: Prisma.ClientLedgerLineWhereInput) {
 
 export function ledgerSource(actor: StaffSessionActor, engagementId: string, batchId: string, q: Query) {
   return inspect(actor, engagementId, async scope => {
-    const context = await sourceContext(scope, batchId);
+    const context = await sourceContext(actor, scope, batchId);
     const pageSize = 100;
     const { page, skip } = paging(q, pageSize);
     const parsed = filters.safeParse(q);
@@ -113,7 +126,7 @@ export function ledgerSource(actor: StaffSessionActor, engagementId: string, bat
 
 export function ledgerJournal(actor: StaffSessionActor, engagementId: string, batchId: string, q: Query) {
   return inspect(actor, engagementId, async scope => {
-    const context = await sourceContext(scope, batchId);
+    const context = await sourceContext(actor, scope, batchId);
     const key = q['journal'];
     if (typeof key !== 'string' || !key.trim() || key.length > 200) throw invalid();
     const record = await db.clientLedgerJournal.findFirst({ where: { batchId, stableJournalId: key.trim() } });
@@ -124,7 +137,9 @@ export function ledgerJournal(actor: StaffSessionActor, engagementId: string, ba
     if (lines.length > journalLineLimit) throw new UiError(400, 'gate.blocked', 'This journal exceeds the interactive drill-down limit.');
     const { totalCount, ...sums } = await totals(where);
     return { context, journalLineLimit, journal: { stableJournalId: record.stableJournalId, postingDate: uiDate(record.postingDate),
-      documentNumber: record.documentNumber, currency: context.currency, isManual: record.isManual, isYearEnd: record.isYearEnd,
+      documentNumber: record.documentNumber, currency: context.currency,
+      isManual: context.parserVersion === GL_EXPLICIT_FLAGS || record.isManual ? record.isManual : null,
+      isYearEnd: context.parserVersion === GL_EXPLICIT_FLAGS || record.isYearEnd ? record.isYearEnd : null,
       reversalReference: record.reversalReference, lines: lines.map(amounts), lineCount: totalCount, ...sums } };
   });
 }
