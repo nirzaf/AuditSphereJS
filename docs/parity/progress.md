@@ -628,3 +628,8 @@ Statutory milestones (read, preview and save), the portfolio deadline calendar a
 ### 2026-12-16 — C10 sealed comparative reports
 
 [CP-27](../evidence/C10/handoff.md) adds the comparative basis and evidence reference to newly generated presentation snapshots and verifies the same-engagement report from linked periods through the client receipt. Exact visual comparison, sibling engagement grants and final release remain open.
+
+### 2026-12-16 — C08 communications register
+
+- Served the engagement communications register under `/api/ui/engagements/{id}/communication-register`: the newest-first page with follow-up staff choices, the append-only record command under the author's request key and the receipt lookup (`practice/communication-register.ts`, migration `202612160097_engagement_communication_register`). Recorded as D-P53.
+- Checked by `communication-register-ui.integration` (CI shard 6) and the `communication-register` unit tests. Closing the register while a file is frozen waits on file freeze.

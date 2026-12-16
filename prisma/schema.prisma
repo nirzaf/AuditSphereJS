@@ -5874,3 +5874,27 @@ model TechnicalLibraryVersion {
 
   @@unique([firmId, documentId, version], map: "TechnicalLibraryVersion_version_key")
 }
+
+/// An internal, append-only engagement communication note with any follow-up commitment (source EngagementCommunicationNote, D-P53).
+model EngagementCommunicationNote {
+  id                      String    @id @db.Uuid
+  firmId                  String    @db.Uuid
+  clientId                String    @db.Uuid
+  engagementId            String    @db.Uuid
+  authorUserId            String    @db.Uuid
+  requestId               String    @db.Uuid
+  requestDigest           String    @db.Char(64)
+  kind                    String    @db.VarChar(16)
+  occurredOn              DateTime  @db.Date
+  subject                 String    @db.VarChar(200)
+  notes                   String    @db.VarChar(6000)
+  correspondenceReference String?   @db.VarChar(250)
+  commitment              String?   @db.VarChar(2000)
+  followUpOn              DateTime? @db.Date
+  responsibleUserId       String?   @db.Uuid
+  recordedAt              DateTime  @db.Timestamptz(6)
+
+  @@unique([firmId, id], map: "EngagementCommunicationNote_firmId_id_key")
+  @@unique([firmId, engagementId, authorUserId, requestId], map: "EngagementCommunicationNote_request_key")
+  @@index([firmId, engagementId, occurredOn(sort: Desc), recordedAt(sort: Desc), id(sort: Desc)], map: "EngagementCommunicationNote_register_idx")
+}

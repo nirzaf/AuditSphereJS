@@ -472,7 +472,7 @@ HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/budgets	modules/practice/b
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/budgets/{budgetId}/approve	modules/practice/budget-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/communication-register		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/communication-register		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/communication-register/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/communication-register/receipts/{requestId}	modules/practice/communication-register-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/communications		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/bundle		No literal handler found	Unverified

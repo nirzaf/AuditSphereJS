@@ -149,6 +149,8 @@ export { BudgetUiController } from './modules/practice/budget-ui-controller.js';
 export { approveEngagementBudget, saveEngagementBudget } from './modules/practice/engagement-budgets.js';
 export { budgetActuals, engagementPlanning } from './modules/practice/engagement-planning.js';
 export { TechnicalLibraryUiController } from './modules/practice/technical-library-ui-controller.js';
+export { CommunicationRegisterUiController } from './modules/practice/communication-register-ui-controller.js';
+export { canonicalCommunication, communicationInput, communicationReceipt, communicationRegister, recordCommunication } from './modules/practice/communication-register.js';
 export { createLibraryEntry, draftLibraryVersion, indexOfIgnoreCase, libraryCatalogue, librarySnippet, openLibraryEntry, publishLibraryVersion, searchLibrary, upperInvariant } from './modules/practice/technical-library.js';
 export { canPrepareBudget, executeBudgetApproval, executeBudgetPreparation, previewBudgetApproval, previewBudgetPreparation } from './modules/practice/budget-workspaces.js';
 export {
