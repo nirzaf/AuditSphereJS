@@ -58,8 +58,11 @@ async function authority(tx: CompletionTx, actor: CompletionActor, engagementId:
     engagement.periodStart, engagement.periodEnd, engagement.currency, engagement.client.status,
     String(engagement.client.inputGeneration), held, writable]);
   return { scope, prepare, review, obstacle, basis, currency: engagement.currency,
+    engagementVersion: engagement.version, stage: engagement.state, serviceRoute: engagement.serviceRoute,
     periodStart: engagement.periodStart.toISOString().slice(0, 10), periodEnd: engagement.periodEnd.toISOString().slice(0, 10) };
 }
+// Shared native audit safety context. Accounting commands must still enforce their own explicit grant.
+export { authority as completionAuthority };
 export type CompletionAuthority = Awaited<ReturnType<typeof authority>>;
 type Operation<T> = (tx: CompletionTx, context: CompletionAuthority) => Promise<T>;
 

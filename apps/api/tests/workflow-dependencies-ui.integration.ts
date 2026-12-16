@@ -163,18 +163,26 @@ test('workflow task dependencies are amended append-only, stay acyclic and gate 
     await value(await post(`/${c}/dependencies`, change(b, true, 1, 2)));
     await failure(await post(`/${a}/dependencies`, change(c, true, 1, 2)), 400, 'gate.blocked', 'The reviewed dependency would create a cycle or exceed the complete-graph bound.');
 
-    // The workspace counts unmet prerequisites for one exact task and completion is refused until A completes.
+    // List and exact detail share the same live evaluator. Assert each row, not just
+    // the first returned task, and ensure the adjacent engagement stays outside this list.
+    const assertChain = async (expected: readonly [number, boolean][]) => {
+      const { tasks } = await ok(await get(''));
+      assert.deepEqual(tasks.map((t: { id: string; unmetTaskDependencies: number; canComplete: boolean }) =>
+        [t.id, t.unmetTaskDependencies, t.canComplete]), [a, b, c].map((id, i) => [id, ...expected[i]]));
+    };
     const blocked = await task(b);
     assert.equal(blocked.unmetTaskDependencies, 1);
     assert.equal(blocked.canComplete, false);
-    assert.equal((await ok(await get(''))).tasks.every((t: { unmetTaskDependencies: number }) => t.unmetTaskDependencies === 0), true);
+    await assertChain([[0, true], [1, false], [1, false]]);
     const notCurrent = 'A required prerequisite is not currently complete. Resolve its current evidence before completing this task.';
     await failure(await post(`/${b}/complete`, { expectedRevision: 2 }), 400, 'gate.blocked', notCurrent);
     await value(await post(`/${a}/complete`, { expectedRevision: 1 }));
     assert.equal((await task(b)).unmetTaskDependencies, 0);
     assert.equal((await task(b)).canComplete, true);
+    await assertChain([[0, false], [0, true], [1, false]]);
     await value(await post(`/${b}/complete`, { expectedRevision: 2 }));
     assert.equal((await task(c)).unmetTaskDependencies, 0);
+    await assertChain([[0, false], [0, false], [0, true]]);
 
     // A closed successor's ordering is protected, and A cannot be reopened while B, which requires it, is completed.
     await failure(await post(`/${b}/dependencies`, change(a, false, 3, 2)), 400, 'protected-state.denied', 'Closed successors and cancelled required predecessors cannot be changed.');

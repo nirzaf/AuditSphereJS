@@ -9,7 +9,7 @@ import { accountingGeneration } from './period-acceptance.js';
 import { denied, digest } from './period-journal.js';
 import { authorizeEvidence } from './specialist-inspection.js';
 
-function replay(a: RetainedAnalyticalReview, hash: string | null) {
+export function validateAnalyticalInputs(a: RetainedAnalyticalReview, hash: string | null) {
   const raw = a.inputSnapshotJson;
   if (!hash || !raw || raw.length > 64000 || createHash('sha256').update(raw).digest('hex') !== hash) return false;
   // Bun supplies each numeric token's original text, including digits beyond binary64 precision.
@@ -50,7 +50,7 @@ async function read(actor: StaffSessionActor, id: string, page: number, db: Data
   const { inputGeneration: currentGeneration } = await accountingGeneration(db, scope);
   const inputGeneration = Number(a.inputGeneration);
   const replayDigest = /^[a-f0-9]{64}$/i.test(a.inputHash) ? a.inputHash.toLowerCase() : null;
-  const replayMatchesInputs = replay(a, replayDigest);
+  const replayMatchesInputs = validateAnalyticalInputs(a, replayDigest);
   const blockers: string[] = [];
   if (!replayMatchesInputs) blockers.push('The replay digest or typed analytical input snapshot does not match the retained inputs. No replay is inferred.');
   if (!a.ratio) blockers.push('The prior amount does not provide a denominator. Insufficient data is retained explicitly; no zero ratio is supplied.');

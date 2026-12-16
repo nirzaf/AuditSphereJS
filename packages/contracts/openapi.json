@@ -1078,7 +1078,7 @@
                   },
                   "capabilities": {
                     "minItems": 1,
-                    "maxItems": 28,
+                    "maxItems": 29,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -1099,6 +1099,7 @@
                         "REVIEW_RESOLVE",
                         "ADJUSTMENT_MANAGE",
                         "ADJUSTMENT_MANAGEMENT_EVIDENCE",
+                        "ANALYTICAL_PREPARATION",
                         "ADJUSTMENT_POST",
                         "LIFECYCLE_COMMAND",
                         "COMMERCIAL_MANAGE",
@@ -1187,6 +1188,7 @@
                           "REVIEW_RESOLVE",
                           "ADJUSTMENT_MANAGE",
                           "ADJUSTMENT_MANAGEMENT_EVIDENCE",
+                          "ANALYTICAL_PREPARATION",
                           "ADJUSTMENT_POST",
                           "LIFECYCLE_COMMAND",
                           "COMMERCIAL_MANAGE",

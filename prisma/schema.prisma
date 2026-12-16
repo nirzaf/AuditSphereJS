@@ -5284,6 +5284,8 @@ model RetainedAnalyticalReview {
   engagement Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict, onUpdate: NoAction)
   period ClientReportingPeriod @relation("AnalyticalPeriod", fields: [firmId, clientId, periodId], references: [firmId, clientId, id], onDelete: Restrict, onUpdate: NoAction)
   comparison ClientReportingPeriod? @relation("AnalyticalComparison", fields: [firmId, clientId, comparisonPeriodId], references: [firmId, clientId, id], onDelete: Restrict, onUpdate: NoAction)
+  preparation NativeAnalyticalPreparation?
+  @@unique([firmId, clientId, engagementId, id], map: "RetainedAnalyticalReview_native_scope_key")
   @@index([firmId, engagementId, periodId])
 }
 
@@ -6731,4 +6733,40 @@ model NativeJournalRequestKey {
   requestId String @db.Uuid
 
   @@id([firmId, actorId, requestId])
+}
+
+/// Native analytical preparation command receipt, with one independently immutable inspection record.
+model NativeAnalyticalPreparation {
+  id                       String   @id @db.Uuid
+  evidenceId               String   @unique(map: "NativeAnalyticalPreparation_evidence_key") @db.Uuid
+  firmId                   String   @db.Uuid
+  clientId                 String   @db.Uuid
+  engagementId             String   @db.Uuid
+  periodId                 String   @db.Uuid
+  comparisonPeriodId       String?  @db.Uuid
+  periodRevision           BigInt
+  comparisonPeriodRevision BigInt?
+  engagementVersion        Int
+  inputGeneration          BigInt
+  actorId                  String   @db.Uuid
+  actorEpoch               BigInt
+  requestId                String   @db.Uuid
+  requestHash              String   @db.VarChar(64)
+  reviewBasis              String   @db.VarChar(64)
+  area                     String   @db.VarChar(80)
+  measure                  String   @db.VarChar(100)
+  currentAmount            Decimal  @db.Decimal(19, 6)
+  priorAmount              Decimal  @db.Decimal(19, 6)
+  budgetAmount             Decimal? @db.Decimal(19, 6)
+  denominatorBasis         String   @db.VarChar(200)
+  formulaVersion           String   @db.VarChar(100)
+  explanation              String   @db.VarChar(4000)
+  seasonalityExplanation   String   @db.VarChar(2000)
+  reason                   String   @db.VarChar(4000)
+  evidenceReference        String   @db.VarChar(2000)
+  createdAt                DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  evidence                 RetainedAnalyticalReview @relation(fields: [firmId, clientId, engagementId, evidenceId], references: [firmId, clientId, engagementId, id], onDelete: Restrict, onUpdate: Restrict, map: "NativeAnalyticalPreparation_evidence_fkey")
+
+  @@unique([firmId, actorId, requestId], map: "NativeAnalyticalPreparation_request_key")
+  @@unique([firmId, clientId, engagementId, evidenceId], map: "NativeAnalyticalPreparation_evidence_scope_key")
 }

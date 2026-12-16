@@ -721,7 +721,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       class PbcDraftTestModule {}
       Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.WorkflowTemplatesUiController,
         server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
-        WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
+        WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
       const previousFlag = process.env.WORKFLOW_EXPERIENCE_ENABLED;
       process.env.WORKFLOW_EXPERIENCE_ENABLED = 'true';
       let application: NestFastifyApplication | undefined;
@@ -1623,6 +1623,121 @@ test('finance records partial and full fee milestone payments with a voucher for
         assert.equal(await db.outboundMessage.count({ where: { engagementId } }), mailBeforePack);
         assert.equal(await db.outboxEvent.count({ where: pbcScope }), outboxBeforePack);
         assert.equal(await db.commercialNotification.count({ where: { firmId } }), externalBeforePack);
+      }
+      // Exact activated source fixture; retain its original planning stage after the independent PBC assertions above.
+      const analyticalBefore = await db.engagement.findUniqueOrThrow({ where: { id: engagementId } });
+      assert.ok(await db.engagementActivation.count({ where: pbcScope }));
+      assert.ok(await db.clientPortalIntent.count({ where: { firmId, clientId, activatedEngagementId: engagementId } }));
+      assert.ok(analyticalBefore.periodStart && analyticalBefore.periodEnd);
+      const analyticalCurrent = randomUUID(), analyticalPrior = randomUUID(), analyticalOther = randomUUID();
+      const analyticalPeriod = { firmId, clientId, basis: 'Accrual', status: 'DRAFT', revision: 1n,
+        currency: 'QAR', createdAt: new Date(), createdByUserId: pbcPreparerId };
+      await db.clientReportingPeriod.createMany({ data: [
+        { ...analyticalPeriod, id: analyticalCurrent, periodCode: 'AN-2026',
+          startDate: analyticalBefore.periodStart, endDate: analyticalBefore.periodEnd },
+        { ...analyticalPeriod, id: analyticalPrior, periodCode: 'AN-2025',
+          startDate: new Date('2025-01-01T00:00:00Z'), endDate: new Date('2025-12-31T00:00:00Z') },
+        { ...analyticalPeriod, id: analyticalOther, periodCode: 'AN-2024-USD', currency: 'USD',
+          startDate: new Date('2024-01-01T00:00:00Z'), endDate: new Date('2024-12-31T00:00:00Z') },
+      ] });
+      assert.equal(analyticalBefore.state, 'PORTAL_ACTIVE_PLANNING');
+      {
+        await withPbcDraftListener(async analyticalOrigin => {
+          const base = analyticalOrigin + '/api/ui/engagements/' + engagementId + '/analytical-preparation';
+          const call = (suffix: string, auth: Record<string, string> = pbcAuth, input?: object) => fetch(base + suffix, {
+            method: input === undefined ? 'GET' : 'POST',
+            headers: { ...auth, ...(input === undefined ? {} : { 'content-type': 'application/json' }) },
+            ...(input === undefined ? {} : { body: JSON.stringify(input) }),
+          });
+          const statePath = '/state?periodId=' + analyticalCurrent + '&comparisonPeriodId=' + analyticalPrior;
+          assert.equal((await call('', {})).status, 401);
+          await failure(await call(''), 403, 'scope.denied');
+          const grant = await db.roleGrant.create({ data: { ...pbcScope, userId: pbcPreparerId,
+            capability: 'ANALYTICAL_PREPARATION', grantedBy: fixtureUser } });
+          try {
+            await failure(await call('', pbcReviewerAuth), 403, 'scope.denied');
+            const context = await ok(await call(''));
+            assert.equal(context.engagementId, engagementId);
+            assert.equal(context.clientId, clientId);
+            assert.ok(context.inputGeneration >= 1);
+            assert.equal(context.periods.find((p: { id: string }) => p.id === analyticalCurrent)?.canPrepare, true);
+            const state = await ok(await call(statePath));
+            assert.deepEqual([state.engagementId, state.clientId, state.periodId, state.comparisonPeriodId, state.currency, state.canPrepare],
+              [engagementId, clientId, analyticalCurrent, analyticalPrior, 'QAR', true]);
+            assert.match(state.reviewBasis, /^[a-f0-9]{64}$/);
+            await failure(await call(statePath.replace(analyticalPrior, randomUUID())), 403, 'scope.denied');
+            await failure(await call(statePath.replace(analyticalPrior, analyticalCurrent)), 403, 'scope.denied');
+            const mismatched = await ok(await call(statePath.replace(analyticalPrior, analyticalOther)));
+            assert.equal(mismatched.canPrepare, false);
+            assert.match(mismatched.blockers.join(' '), /currency/);
+            const fields = { periodId: analyticalCurrent, comparisonPeriodId: analyticalPrior, area: 'Fixture analytical review',
+              measure: 'Fictional cash movement', currentAmount: '1.999997', priorAmount: '2', budgetAmount: '4.000000',
+              denominatorBasis: 'Absolute prior balance', formulaVersion: 'fixture-v1', explanation: 'Synthetic manual figures only',
+              seasonalityExplanation: 'Fictional seasonal shift' };
+            const command = { requestId: randomUUID(), reviewBasis: state.reviewBasis, fields,
+              reason: 'Reviewed the fictional period and selected prior figures',
+              evidenceReference: 'Fixture-only workpaper reference', reviewed: false };
+            await failure(await call('/preview', { cookie: pbcAuth.cookie }, command), 403, 'csrf.invalid');
+            await failure(await call('/preview', pbcAuth, { ...command, fields: { ...fields, currentAmount: 1.999997 } }), 400, 'request.invalid');
+            await failure(await call('/preview', pbcAuth, { ...command, reviewBasis: '0'.repeat(64) }), 409, 'revision.stale');
+            await failure(await call('', pbcAuth, command), 400, 'request.invalid');
+            const prepared = (await ok(await call('/preview', pbcAuth, command))).value;
+            assert.deepEqual([prepared.canProceed, prepared.resultStatus, prepared.varianceRatio, prepared.currentAmount,
+              prepared.priorAmount, prepared.budgetAmount], [true, 'DRAFT', '-0.000002', '1.999997', '2.000000', '4.000000']);
+            assert.match(prepared.requestHash, /^[a-f0-9]{64}$/);
+            const receiptPath = '/receipts/' + command.requestId + '?requestHash=' + prepared.requestHash;
+            assert.deepEqual(await ok(await call(receiptPath)), { found: false, receipt: null });
+            const dispatch = { ...command, reviewed: true };
+            const [first, replay] = await Promise.all([call('', pbcAuth, dispatch).then(ok), call('', pbcAuth, dispatch).then(ok)]);
+            assert.deepEqual(first, replay);
+            assert.deepEqual([first.value.actorId, first.value.requestId, first.value.requestHash, first.value.result.kind,
+              first.value.result.varianceRatio, first.value.result.status],
+              [pbcPreparerId, command.requestId, prepared.requestHash, 'ANALYTICAL', '-0.000002', 'DRAFT']);
+            assert.deepEqual(await ok(await call(receiptPath)), { found: true, receipt: first.value });
+            await failure(await call(receiptPath, pbcReviewerAuth), 403, 'scope.denied');
+            await failure(await call('', pbcAuth, { ...dispatch, reason: 'Conflicting text on same receipt' }), 409, 'idempotency.conflict');
+            const retained = await db.nativeAnalyticalPreparation.findUniqueOrThrow({ where: { id: first.value.id }, include: { evidence: true } });
+            assert.equal(retained.evidenceId, first.value.evidenceId);
+            assert.equal(retained.evidence.ratio?.toFixed(6), '-0.000002');
+            assert.equal(retained.evidence.movementFlags, 'SEASONAL_MOVEMENT');
+            assert.equal(retained.evidence.reviewedByUserId, null);
+            assert.equal(retained.evidence.reviewedAt, null);
+            assert.equal(retained.evidence.inputHash, createHash('sha256').update(retained.evidence.inputSnapshotJson).digest('hex'));
+            assert.equal(await db.nativeAnalyticalPreparation.count({ where: { ...pbcScope, actorId: pbcPreparerId } }), 1);
+            await assert.rejects(db.retainedAnalyticalReview.update({ where: { id: retained.evidenceId }, data: { status: 'APPROVED' } }));
+            await assert.rejects(db.nativeAnalyticalPreparation.delete({ where: { id: retained.id } }));
+            const noPrior = { ...command, requestId: randomUUID(), fields: { ...fields, priorAmount: '0', budgetAmount: '' } };
+            const unavailable = (await ok(await call('/preview', pbcAuth, noPrior))).value;
+            assert.deepEqual([unavailable.canProceed, unavailable.resultStatus, unavailable.varianceRatio], [true, 'INSUFFICIENT_DATA', null]);
+            const noPriorSaved = (await ok(await call('', pbcAuth, { ...noPrior, reviewed: true }))).value;
+            const noPriorRow = await db.retainedAnalyticalReview.findUniqueOrThrow({ where: { id: noPriorSaved.evidenceId } });
+            assert.deepEqual([noPriorRow.status, noPriorRow.ratio, noPriorRow.budgetAmount], ['INSUFFICIENT_DATA', null, null]);
+            const hold = await db.engagementHold.create({ data: { id: randomUUID(), ...pbcScope, kind: 'PROFESSIONAL', reason: 'Synthetic analytical hold', createdAt: new Date() } });
+            try {
+              const held = await ok(await call(statePath));
+              assert.equal(held.canPrepare, false);
+              assert.notEqual(held.reviewBasis, state.reviewBasis);
+              assert.ok(held.blockers.length > 0);
+            } finally { await db.engagementHold.update({ where: { id: hold.id }, data: { releasedAt: new Date() } }); }
+            if (process.env['RUN_ANALYTICAL_PREPARATION_BROWSER'] === '1') {
+              const analyticalStaffCookie = pbcAuth.cookie.split(';')[0]!;
+              assert.match(analyticalStaffCookie, /^auditsphere_session=.+$/);
+              await new Promise<void>((done, reject) => {
+                const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
+                  env: { ...process.env, ANALYTICAL_PREPARATION_ORIGIN: analyticalOrigin,
+                    ANALYTICAL_PREPARATION_STAFF_COOKIE: analyticalStaffCookie, ANALYTICAL_PREPARATION_ENGAGEMENT_ID: engagementId,
+                    ANALYTICAL_PREPARATION_PERIOD_ID: analyticalCurrent, ANALYTICAL_PREPARATION_COMPARISON_PERIOD_ID: analyticalPrior },
+                  stdio: 'inherit',
+                });
+                child.once('error', reject);
+                child.once('exit', code => code === 0 ? done() : reject(new Error('Analytical preparation browser verification failed.')));
+              });
+            }
+          } finally {
+            await db.roleGrant.update({ where: { id: grant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+          }
+          await failure(await call(''), 403, 'scope.denied');
+        });
       }
       return command;
     });

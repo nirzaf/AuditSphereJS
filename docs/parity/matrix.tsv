@@ -451,11 +451,11 @@ HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/activation-review/preview	
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/activation-review/receipts/{requestId}	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial - docs/evidence/C07/handoff.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/activity		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/amendments		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/analytical-preparation		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/analytical-preparation		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/analytical-preparation/preview		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/analytical-preparation/receipts/{requestId}		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/analytical-preparation/state		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/analytical-preparation	modules/fieldwork/analytical-preparation-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual draft and retained receipts - docs/evidence/C14/analytical-preparation-2026-12-16.md
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/analytical-preparation	modules/fieldwork/analytical-preparation-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual draft and retained receipts - docs/evidence/C14/analytical-preparation-2026-12-16.md
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/analytical-preparation/preview	modules/fieldwork/analytical-preparation-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual draft and retained receipts - docs/evidence/C14/analytical-preparation-2026-12-16.md
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/analytical-preparation/receipts/{requestId}	modules/fieldwork/analytical-preparation-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual draft and retained receipts - docs/evidence/C14/analytical-preparation-2026-12-16.md
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/analytical-preparation/state	modules/fieldwork/analytical-preparation-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual draft and retained receipts - docs/evidence/C14/analytical-preparation-2026-12-16.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/archive		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/audit-plan	modules/governance/planning-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/audit-plan/findings		No literal handler found	Unverified
@@ -960,7 +960,7 @@ Angular	Opportunity pipeline	GET	app/practice/pipeline	apps/ui/src/app/app.route
 Angular	Leads	GET	app/practice/leads	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Acceptance	GET	app/clients/:id/assessment	apps/ui/src/app/app.routes.ts	Review scripts/parity/evidence.live.ts and scripts/parity/acceptance.visual.ts	Live deferral and later attachment - docs/evidence/C06/handoff.md
 Angular	Review activation	GET	app/engagements/:id/activation	apps/ui/src/app/app.routes.ts	Review scripts/parity/activation.live.ts and docs/evidence/C07/handoff.md	Live review and recovery - docs/evidence/C07/handoff.md
-Angular	Prepare analytical review	GET	app/engagements/:id/analysis/new	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Prepare analytical review	GET	app/engagements/:id/analysis/new	apps/ui/src/app/app.routes.ts	Review scripts/parity/analytical-preparation.live.ts	Partial: manual draft and retained receipts - docs/evidence/C14/analytical-preparation-2026-12-16.md
 Angular	Prepare reconciliation	GET	app/engagements/:id/reconciliation/new	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Prepare specialist schedule	GET	app/engagements/:id/specialists/new	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Engagement	GET	app/engagements/:id	apps/ui/src/app/app.routes.ts	Review scripts/parity/activation.live.ts and docs/evidence/C07/handoff.md	Partial: readiness and supported communications - docs/evidence/C07/native-engagement-communications-2026-12-16.md

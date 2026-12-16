@@ -69,6 +69,7 @@ const nativeTaskTime = (path: string) => [
 
 function suite(path: string, method?: string) {
   if (path.startsWith('/api/ui/administration/microsoft365/workspaces/')) return 'm365-workspace-provisioning';
+  if (path.startsWith('/api/ui/engagements/{id}/analytical-preparation')) return 'fee-payments';
   if (path.startsWith('/api/ui/engagements/{id}/completion/opening-balances')) return 'fee-payments';
   if (path.startsWith('/api/ui/engagements/{id}/completion/subsequent-events')) return 'fee-payments';
   if (['/api/ui/portfolio', '/api/ui/portfolio/workspace'].includes(path)) return 'portfolio';
@@ -126,6 +127,8 @@ function suite(path: string, method?: string) {
 }
 // A dated scenario is narrower than a full endpoint contract. Avoid turning presence into a pass.
 function evidence(path: string, method: string) {
+  if (path.startsWith('/api/ui/engagements/{id}/analytical-preparation'))
+    return 'Partial: manual draft and retained receipts - docs/evidence/C14/analytical-preparation-2026-12-16.md';
   if (path.startsWith('/api/ui/administration/microsoft365/workspaces/'))
     return 'Partial: synthetic provider only - docs/evidence/C03/workspace-targets-2026-12-16.md';
   if (path.startsWith('/api/ui/engagements/{id}/completion/opening-balances'))
@@ -207,6 +210,7 @@ const routes = new Set([...read('apps/ui/src/app/app.routes.ts').matchAll(/\bpat
 for (const [path, title] of sourceRoutes) {
   matrix.push(['Angular', title, 'GET', path, routes.has(path) ? 'apps/ui/src/app/app.routes.ts' : '',
     path === 'app' ? 'Review scripts/parity/native-portfolio.live.ts'
+      : path === 'app/engagements/:id/analysis/new' ? 'Review scripts/parity/analytical-preparation.live.ts'
       : path === 'app/accounting/journals/:id/management' ? 'Review scripts/parity/journal-management.live.ts'
       : path === 'app/clients/:id/assessment' ? 'Review scripts/parity/evidence.live.ts and scripts/parity/acceptance.visual.ts'
       : path === 'app/practice/leads/:id' ? 'Review scripts/parity/acceptance.visual.ts'
@@ -219,6 +223,7 @@ for (const [path, title] of sourceRoutes) {
         'app/accounting/gl-sources/:id/completeness', 'app/engagements/:id/general-ledger', 'app/engagements/:id/general-ledger/upload', 'app/accounting/gl-sources/:id/acceptance'].includes(path) ? 'Review scripts/parity/intake.live.ts'
       : routes.has(path) ? 'Review rendered workflow' : 'No literal path found',
     path === 'app' ? 'Partial: scoped dashboard - docs/evidence/C07/native-portfolio-page-2026-12-16.md'
+      : path === 'app/engagements/:id/analysis/new' ? 'Partial: manual draft and retained receipts - docs/evidence/C14/analytical-preparation-2026-12-16.md'
       : path === 'app/accounting/journals/:id/management' ? 'Partial: offline evidence only - docs/evidence/C14/offline-journal-management-2026-12-16.md'
       : path === 'app/engagements/:id/activation' ? 'Live review and recovery - docs/evidence/C07/handoff.md'
       : path === 'app/audit/workpapers/:id' ? 'Partial - autosave and reviewed submission - docs/evidence/C17/handoff.md'
