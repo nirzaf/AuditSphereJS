@@ -188,6 +188,23 @@ describe('Native portfolio reads and export fences', () => {
     expect(text).toContain('No active Microsoft 365 configuration'); expect(text).toContain('No financial packages');
     expect(f.nativeElement.querySelectorAll('.portfolio-clients tbody tr').length).toBe(1);
   });
+  it('shows native operations and connection evidence without presenting unknown release metrics as zero', () => {
+    const f = open();
+    read().flush({ ...payload, nativePortfolioMetrics: true, hasActiveMicrosoftConfiguration: true, candidateTotal: 0, candidates: [],
+      metrics: { ...payload.metrics, pendingOperations: 7, readyCandidates: 0 } });
+    TestBed.tick();
+    const root = f.nativeElement as HTMLElement;
+    const text = root.textContent;
+    expect(text).toContain('Queued or running engagement operations7');
+    expect(text).toContain('An active Microsoft 365 tenant connection is recorded.');
+    expect(text).toContain('does not verify live Microsoft service health or any SharePoint site');
+    expect(text).toContain('Ready candidatesUnavailable');
+    expect(text).toContain('Issued releasesUnavailable');
+    expect(text).not.toContain('No financial packages');
+    expect(text).not.toContain('No release candidates');
+    expect(root.querySelectorAll('.portfolio-clients tbody tr')).toHaveLength(1);
+  });
+
   it('cancels old reads and refuses mismatched search/page responses', () => {
     const f = open(), old = read(); params.next(convertToParamMap({ search: 'NEXT', page: '1' })); TestBed.tick();
     expect(old.cancelled).toBe(true); read().flush(payload); TestBed.tick();

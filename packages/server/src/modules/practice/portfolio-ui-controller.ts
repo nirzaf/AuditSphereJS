@@ -3,7 +3,7 @@ import { ApiExcludeController } from '@nestjs/swagger';
 import { StaffSessionGuard, staffStillSignedIn as stillSignedIn } from '../../platform/staff-session-controller.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
-import { portfolioContextChoices, portfolioExport, portfolioWorkspace, workspaceAvailability } from './portfolio-ui.js';
+import { portfolioClients, portfolioContextChoices, portfolioExport, portfolioWorkspace, workspaceAvailability } from './portfolio-ui.js';
 import type { PortfolioWorkspaceQuery } from './portfolio-ui.js';
 import { approveRateCard, initializeSteRateBaseline, rateCardWorkspace, saveRateCard } from './rate-cards-ui.js';
 
@@ -34,6 +34,15 @@ export class PortfolioUiController {
     const view = await workspaceAvailability(actor);
     await stillSignedIn(request, actor);
     return view;
+  }
+
+  @Get('portfolio')
+  async clients(@Req() request: UiRequest, @Query() query: PortfolioWorkspaceQuery, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    const page = await portfolioClients(actor, query);
+    await stillSignedIn(request, actor);
+    return page;
   }
 
   @Get('portfolio/workspace')

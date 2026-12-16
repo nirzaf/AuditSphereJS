@@ -68,6 +68,7 @@ const nativeTaskTime = (path: string) => [
 ].includes(path);
 
 function suite(path: string, method?: string) {
+  if (['/api/ui/portfolio', '/api/ui/portfolio/workspace'].includes(path)) return 'portfolio';
   if (nativeTaskTime(path)) return 'workflow-tasks';
   const scope = '/api/ui/consolidation/scopes/{scopeId}';
   if (/^\/api\/ui\/consolidation\/(advanced|schedules|executions)\//.test(path)) return 'advanced-consolidation';
@@ -121,6 +122,8 @@ function suite(path: string, method?: string) {
 }
 // A dated scenario is narrower than a full endpoint contract. Avoid turning presence into a pass.
 function evidence(path: string, method: string) {
+  if (method === 'GET' && ['/api/ui/portfolio', '/api/ui/portfolio/workspace'].includes(path))
+    return 'Partial: scoped client page and native counters - docs/evidence/C07/native-portfolio-page-2026-12-16.md';
   if (nativeTaskTime(path)) return 'Partial: self-assigned engagement tasks, nonbillable time review, revision and correction - docs/evidence/C08/native-practice-time-2026-12-16.md';
   if (path === '/api/ui/work/tasks') return 'Partial: eight bounded native views; no PBC, review filters or aggregate summary - docs/evidence/C08/engagement-workflow-queue-2026-12-16.md';
   if (workflowMateriality(path)) return 'Partial: contextual materiality, reviewed amendments and receipts only - docs/evidence/C08/engagement-workflow-materiality-2026-12-16.md';
@@ -192,7 +195,8 @@ for (const [method, path, area] of operations) {
 const routes = new Set([...read('apps/ui/src/app/app.routes.ts').matchAll(/\bpath:\s*'([^']*)'/g)].map(m => m[1]));
 for (const [path, title] of sourceRoutes) {
   matrix.push(['Angular', title, 'GET', path, routes.has(path) ? 'apps/ui/src/app/app.routes.ts' : '',
-    path === 'app/clients/:id/assessment' ? 'Review scripts/parity/evidence.live.ts and scripts/parity/acceptance.visual.ts'
+    path === 'app' ? 'Review scripts/parity/native-portfolio.live.ts'
+      : path === 'app/clients/:id/assessment' ? 'Review scripts/parity/evidence.live.ts and scripts/parity/acceptance.visual.ts'
       : path === 'app/practice/leads/:id' ? 'Review scripts/parity/acceptance.visual.ts'
       : ['app/engagements/:id', 'app/engagements/:id/activation'].includes(path) ? 'Review scripts/parity/activation.live.ts and docs/evidence/C07/handoff.md'
       : path === 'app/clients/:id' ? 'Review scripts/parity/activation.live.ts and docs/evidence/C04/handoff.md'
@@ -202,7 +206,8 @@ for (const [path, title] of sourceRoutes) {
         'app/engagements/:id/tb-intake', 'app/accounting/sources/:id/acceptance',
         'app/accounting/gl-sources/:id/completeness', 'app/engagements/:id/general-ledger', 'app/engagements/:id/general-ledger/upload', 'app/accounting/gl-sources/:id/acceptance'].includes(path) ? 'Review scripts/parity/intake.live.ts'
       : routes.has(path) ? 'Review rendered workflow' : 'No literal path found',
-    path === 'app/engagements/:id/activation' ? 'Live review and recovery - docs/evidence/C07/handoff.md'
+    path === 'app' ? 'Partial: scoped dashboard - docs/evidence/C07/native-portfolio-page-2026-12-16.md'
+      : path === 'app/engagements/:id/activation' ? 'Live review and recovery - docs/evidence/C07/handoff.md'
       : path === 'app/audit/workpapers/:id' ? 'Partial - autosave and reviewed submission - docs/evidence/C17/handoff.md'
       : path === 'app/engagements/:id' ? 'Partial: readiness and supported communications - docs/evidence/C07/native-engagement-communications-2026-12-16.md'
       : path === 'app/clients/:id/assessment' ? 'Live deferral and later attachment - docs/evidence/C06/handoff.md'

@@ -51,7 +51,12 @@
 @if (location() && !accessCurrent()) { <p role="status">Portfolio access is being checked or is unavailable.</p> }
 <audit-command-message [message]="message()" [failed]="failed()" />
 @if (workspaceData(); as result) {
-  @if (!result.hasActiveMicrosoftConfiguration) {
+  @if (result.nativePortfolioMetrics) {
+    <aside class="configuration-note" aria-label="Microsoft configuration status">
+      {{ result.hasActiveMicrosoftConfiguration ? 'An active Microsoft 365 tenant connection is recorded.' : 'No active Microsoft 365 tenant connection is recorded.' }}
+      This does not verify live Microsoft service health or any SharePoint site.
+    </aside>
+  } @else if (!result.hasActiveMicrosoftConfiguration) {
     <aside class="configuration-note" aria-label="Microsoft configuration status">
       No active Microsoft 365 configuration is recorded. An administrator can review tenant setup.
       Local portfolio access does not establish external capability verification.
@@ -61,13 +66,17 @@
     <article><span class="tile-icon" aria-hidden="true"><audit-nav-icon name="users-round" /></span><h2>Clients</h2><strong>{{ result.metrics.clients }}</strong></article>
     <article><span class="tile-icon" aria-hidden="true"><audit-nav-icon name="briefcase-business" /></span><h2>Engagements</h2><strong>{{ result.metrics.engagements }}</strong></article>
     <article><span class="tile-icon" aria-hidden="true"><audit-nav-icon name="scale" /></span><h2>Open holds</h2><strong>{{ result.metrics.openHolds }}</strong></article>
-    <article><span class="tile-icon" aria-hidden="true"><audit-nav-icon name="activity" /></span><h2>Pending operations</h2><strong>{{ result.metrics.pendingOperations }}</strong></article>
-    <article><span class="tile-icon" aria-hidden="true"><audit-nav-icon name="clipboard-check" /></span><h2>Ready candidates</h2><strong>{{ result.metrics.readyCandidates }}</strong></article>
-    <article><span class="tile-icon" aria-hidden="true"><audit-nav-icon name="file-check-2" /></span><h2>Issued releases</h2><strong>{{ result.metrics.issuedReleases }}</strong></article>
+    <article><span class="tile-icon" aria-hidden="true"><audit-nav-icon name="activity" /></span><h2>{{ result.nativePortfolioMetrics ? 'Queued or running engagement operations' : 'Pending operations' }}</h2><strong>{{ result.metrics.pendingOperations }}</strong></article>
+    <article><span class="tile-icon" aria-hidden="true"><audit-nav-icon name="clipboard-check" /></span><h2>Ready candidates</h2><strong>{{ result.nativePortfolioMetrics ? 'Unavailable' : result.metrics.readyCandidates }}</strong></article>
+    <article><span class="tile-icon" aria-hidden="true"><audit-nav-icon name="file-check-2" /></span><h2>Issued releases</h2><strong>{{ result.nativePortfolioMetrics ? 'Unavailable' : result.metrics.issuedReleases }}</strong></article>
   </section>
   <p class="hint">Summary counts cover your current scope and are unaffected by search.</p>
   <button matButton="outlined" (click)="download()" [disabled]="exporting()">{{ exporting() ? 'Preparing CSV…' : 'Download scoped CSV' }}</button>
-  <p class="hint">Export includes matching clients (up to 1,000) and matching records from the latest {{ result.recentLimit }} candidates and packages in your scope.</p>
+  @if (result.nativePortfolioMetrics) {
+    <p class="hint">The scoped CSV includes matching clients. Release candidates and financial package data are unavailable in this view.</p>
+  } @else {
+    <p class="hint">Export includes matching clients (up to 1,000) and matching records from the latest {{ result.recentLimit }} candidates and packages in your scope.</p>
+  }
   <audit-portfolio-progress />
   <h2>Clients in this search</h2>
   <p class="hint">Search includes archived clients; their existing history remains available within your current authorization.</p>
@@ -139,6 +148,8 @@
   </section>
   <section class="panel" aria-label="Recent release candidates">
     <h2>Recent release candidates</h2>
+    @if (result.nativePortfolioMetrics) { <p>Release candidates are unavailable in this view.</p> }
+    @else {
     <p class="hint">Search within the latest {{ result.recentLimit }} records; {{ result.candidateTotal }} candidates exist in your current scope.</p>
     @if (!result.candidates.length) { <p>No release candidates match in this recent window.</p> }
     @else { <div class="table-scroll"><table><caption>Recent authorized release candidates</caption>
@@ -155,9 +166,12 @@
       <span>Page {{ candidates().page + 1 }} · {{ candidates().total }} matches in the recent window</span>
       <button matButton [disabled]="(candidates().page + 1) * candidates().pageSize >= candidates().total" (click)="recentPage('candidate', candidates().page + 1)">Next candidates</button>
     </nav> }
+    }
   </section>
   <section class="panel" aria-label="Recent financial packages">
     <h2>Recent financial packages</h2>
+    @if (result.nativePortfolioMetrics) { <p>Financial packages are unavailable in this view.</p> }
+    @else {
     <p class="hint">Search within the latest {{ result.recentLimit }} records; {{ result.packageTotal }} packages exist in your current scope.</p>
     @if (!result.packages.length) { <p>No financial packages match in this recent window.</p> }
     @else { <div class="table-scroll"><table><caption>Recent authorized financial packages</caption>
@@ -173,6 +187,7 @@
       <span>Page {{ packages().page + 1 }} · {{ packages().total }} matches in the recent window</span>
       <button matButton [disabled]="(packages().page + 1) * packages().pageSize >= packages().total" (click)="recentPage('package', packages().page + 1)">Next packages</button>
     </nav> }
+    }
   </section>
 }
 }

@@ -20,6 +20,7 @@ const revision = (v: unknown): string => {
   return v;
 };
 const workspaceDecoder = obj({
+  nativePortfolioMetrics: (value, path) => value === undefined ? false : bool(value, path),
   search: str(100), clients: (v: unknown) => decodePortfolio(v),
   metrics: obj({ clients: nat, engagements: nat, openHolds: nat, pendingOperations: nat, readyCandidates: nat, issuedReleases: nat }),
   hasActiveMicrosoftConfiguration: bool, recentLimit: nat, candidateTotal: nat, packageTotal: nat,

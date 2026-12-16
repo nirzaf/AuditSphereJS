@@ -728,7 +728,7 @@ HTTP	api/ui/portal	POST	/api/ui/portal/requests/{id}/reply		No literal handler f
 HTTP	api/ui/portal	GET	/api/ui/portal/requests/{id}/reply-receipts/{requestId}		No literal handler found	Unverified
 HTTP	api/ui/portal	POST	/api/ui/portal/requests/{id}/uploads		No literal handler found	Unverified
 HTTP	api/ui/portal	POST	/api/ui/portal/requests/{id}/uploads/{uploadId}/resume		No literal handler found	Unverified
-HTTP	api/ui/portfolio	GET	/api/ui/portfolio		No literal handler found	Unverified
+HTTP	api/ui/portfolio	GET	/api/ui/portfolio	modules/practice/portfolio-ui-controller.ts	Review apps/api/tests/portfolio-ui.integration.ts	Partial: scoped client page and native counters - docs/evidence/C07/native-portfolio-page-2026-12-16.md
 HTTP	api/ui/portfolio	GET	/api/ui/portfolio/client-progress	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/engagement-creation-ui.integration.ts	Partial: scoped early audit client groups - docs/evidence/C07/native-engagement-progress-2026-12-16.md
 HTTP	api/ui/portfolio	GET	/api/ui/portfolio/client-progress/{id}/engagements	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/engagement-creation-ui.integration.ts	Partial: scoped early audit client groups - docs/evidence/C07/native-engagement-progress-2026-12-16.md
 HTTP	api/ui/portfolio	GET	/api/ui/portfolio/context-choices	modules/practice/portfolio-ui-controller.ts	Review behavior	Unverified
@@ -736,7 +736,7 @@ HTTP	api/ui/portfolio	GET	/api/ui/portfolio/deadlines	modules/practice/statutory
 HTTP	api/ui/portfolio	POST	/api/ui/portfolio/export	modules/practice/portfolio-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/portfolio	GET	/api/ui/portfolio/progress	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/engagement-creation-ui.integration.ts	Partial: scoped early audit summaries - docs/evidence/C07/native-engagement-progress-2026-12-16.md
 HTTP	api/ui/portfolio	GET	/api/ui/portfolio/renewals	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/portfolio	GET	/api/ui/portfolio/workspace	modules/practice/portfolio-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/portfolio	GET	/api/ui/portfolio/workspace	modules/practice/portfolio-ui-controller.ts	Review apps/api/tests/portfolio-ui.integration.ts	Partial: scoped client page and native counters - docs/evidence/C07/native-portfolio-page-2026-12-16.md
 HTTP	api/ui/practice	GET	/api/ui/practice/analytics		No literal handler found	Unverified
 HTTP	api/ui/practice	GET	/api/ui/practice/forecasts		No literal handler found	Unverified
 HTTP	api/ui/practice	GET	/api/ui/practice/rate-cards	modules/practice/portfolio-ui-controller.ts	Review behavior	Unverified
@@ -967,5 +967,5 @@ Angular	Engagement	GET	app/engagements/:id	apps/ui/src/app/app.routes.ts	Review 
 Angular	Create blocked engagement	GET	app/clients/:id/engagements/new	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Add client contact	GET	app/clients/:id/contacts/new	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Client profile	GET	app/clients/:id	apps/ui/src/app/app.routes.ts	Review scripts/parity/activation.live.ts and docs/evidence/C04/handoff.md	Offboarding review only - docs/evidence/C04/handoff.md
-Angular	Portfolio	GET	app	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Portfolio	GET	app	apps/ui/src/app/app.routes.ts	Review scripts/parity/native-portfolio.live.ts	Partial: scoped dashboard - docs/evidence/C07/native-portfolio-page-2026-12-16.md
 Angular		GET		apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified

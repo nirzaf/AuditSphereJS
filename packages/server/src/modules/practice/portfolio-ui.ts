@@ -1,4 +1,6 @@
 import { db } from '../../platform/db.js';
+import { activeGrants, roleCapabilityAllowed } from '../../platform/authorization.js';
+import type { Prisma } from '../../generated/prisma/client.js';
 import { nativeTaskAvailability } from './workflow-queue.js';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { readableUiScope, uiDate, uiEngagementStatus, uiServiceRoute } from '../../platform/ui-scope.js';
@@ -44,40 +46,109 @@ const integer = (value: unknown, fallback: number): number | null => {
 
 export type PortfolioWorkspaceQuery = { search?: unknown; page?: unknown; pageSize?: unknown };
 
+const portfolioReadRoles = ['PREPARER', 'REVIEWER', 'APPROVER', 'ADMIN'];
+
+/** Dedicated legacy client page, scoped to the native membership-backed cohort.
+ * A firm/client grant is not a substitute for a real engagement staff seat.
+ * This read does not consume the dashboard's unrelated capability placeholders. */
+async function exactPortfolioRows(tx: Prisma.TransactionClient, actor: StaffSessionActor) {
+  const at = new Date();
+  const [identity, grants] = await Promise.all([
+    tx.user.findUnique({ where: { id: actor.userId }, select: { active: true, role: true } }),
+    activeGrants(tx, actor.userId, 'ENGAGEMENT_READ', at),
+  ]);
+  if (!actor.staff || !identity?.active || !portfolioReadRoles.includes(identity.role)) throw scopeDenied();
+  const firm = grants.filter(g => g.firmId === actor.firmId);
+  const broad = firm.some(g => g.clientId === null && g.engagementId === null);
+  const clients = new Set(firm.flatMap(g => g.clientId && !g.engagementId ? [g.clientId] : []));
+  const exact = new Set(firm.flatMap(g => g.clientId && g.engagementId ? [g.clientId + ':' + g.engagementId] : []));
+  if (!broad && !clients.size && !exact.size) throw scopeDenied();
+
+  const memberships = await tx.membership.findMany({
+    where: { userId: actor.userId, firmId: actor.firmId, role: { in: portfolioReadRoles } },
+    select: { role: true, clientId: true, engagementId: true,
+      engagement: { select: { client: { select: { name: true, status: true } } } } },
+    // Use database name ordering, then the source's UUID tie-breaker.
+    orderBy: [{ engagement: { client: { name: 'asc' } } }, { clientId: 'asc' }, { engagementId: 'asc' }],
+  });
+  const visible = memberships.filter(m => roleCapabilityAllowed(m.role, 'ENGAGEMENT_READ', identity.role) &&
+    (broad || clients.has(m.clientId) || exact.has(m.clientId + ':' + m.engagementId)));
+  if (!visible.length) throw scopeDenied();
+  return visible;
+}
+
+export async function portfolioClients(actor: StaffSessionActor, query: PortfolioWorkspaceQuery) {
+  const page = integer(query.page, 0), pageSize = integer(query.pageSize, 25);
+  const search = query.search === undefined ? '' : query.search;
+  if (page === null || pageSize === null || typeof search !== 'string' || page < 0 || page > 10000 ||
+      pageSize < 1 || pageSize > 100 || search.length > 100)
+    throw new UiError(400, 'request.invalid', 'Invalid pagination or search.');
+
+  const snapshot = () => db.$transaction(tx => exactPortfolioRows(tx, actor), { isolationLevel: 'RepeatableRead' });
+  const visible = await snapshot();
+  // This projection includes only scoped input rows. Check the entire ordered basis
+  // again (including off-page input) before returning any search, count or item.
+  const fresh = await snapshot();
+  if (JSON.stringify(fresh) !== JSON.stringify(visible)) throw scopeDenied();
+
+  const byClient = new Map<string, PortfolioClient>();
+  for (const { clientId, engagement: { client } } of visible) {
+    const row = byClient.get(clientId) ?? { id: clientId, name: client.name, engagements: 0, isArchived: client.status === 'ARCHIVED' };
+    row.engagements++;
+    byClient.set(clientId, row);
+  }
+  const matched = matchClients([...byClient.values()], search);
+  return { items: matched.slice(page * pageSize, page * pageSize + pageSize), total: matched.length, page, pageSize };
+}
+
 export async function portfolioWorkspace(actor: StaffSessionActor, query: PortfolioWorkspaceQuery) {
   const page = integer(query.page, 0), pageSize = integer(query.pageSize, 25);
   const search = query.search === undefined ? '' : query.search;
   if (page === null || pageSize === null || typeof search !== 'string' || page < 0 || page > 10000 || pageSize < 1 || pageSize > 100 || search.length > 100)
     throw new UiError(400, 'request.invalid', 'Invalid pagination or search.');
-  const { scope, openHolds } = await db.$transaction(async tx => {
+  const snapshot = () => db.$transaction(async tx => {
     const scope = await readableUiScope(actor, 'ENGAGEMENT_READ', new Date(), undefined, tx);
     if (!scope) throw scopeDenied();
-    let openHolds = 0;
-    // Engagement IDs are globally unique and the hold has an exact composite firm/client/engagement FK.
-    // Chunk the authorized IDs to stay below database parameter limits.
+    let openHolds = 0, pendingOperations = 0;
+    // Both tables are linked by exact composite scope FKs. Chunk the already
+    // authorized globally unique engagement IDs before either aggregation.
     const ids = scope.engagements.map(e => e.id);
     for (let offset = 0; offset < ids.length; offset += 1000) {
-      openHolds += await tx.engagementHold.count({ where: {
-        firmId: actor.firmId, engagementId: { in: ids.slice(offset, offset + 1000) }, releasedAt: null,
-      } });
+      const where = { firmId: actor.firmId, engagementId: { in: ids.slice(offset, offset + 1000) } };
+      const [holds, operations] = await Promise.all([
+        tx.engagementHold.count({ where: { ...where, releasedAt: null } }),
+        tx.backgroundOperation.count({ where: { ...where, state: { in: ['QUEUED', 'RUNNING'] } } }),
+      ]);
+      openHolds += holds;
+      pendingOperations += operations;
     }
-    return { scope, openHolds };
+    // Read metadata only. An ACTIVE row does not prove live provider health,
+    // and ambiguous concurrently-active rows do not establish a connection.
+    const revisions = await tx.m365ConnectionRevision.findMany({
+      where: { firmId: actor.firmId, state: 'ACTIVE' }, take: 2, orderBy: { id: 'asc' },
+      select: { id: true, consentState: true, verifiedAt: true, activatedAt: true },
+    });
+    const active = revisions.length === 1 && revisions[0]?.consentState === 'VERIFIED' &&
+      revisions[0].verifiedAt !== null && revisions[0].activatedAt !== null ? revisions[0].id : null;
+    return { scope, openHolds, pendingOperations, active };
   }, { isolationLevel: 'RepeatableRead' });
-  const current = await db.$transaction(
-    tx => readableUiScope(actor, 'ENGAGEMENT_READ', new Date(), undefined, tx),
-    { isolationLevel: 'RepeatableRead' },
-  );
-  const authorized = new Set(current?.engagements.map(e => e.clientId + ':' + e.id));
-  if (!current || current.validUntil && current.validUntil.getTime() <= Date.now() ||
-      scope.engagements.some(e => !authorized.has(e.clientId + ':' + e.id))) throw scopeDenied();
+  const observed = await snapshot();
+  const current = await snapshot();
+  const orderedScope = (scope: UiScope) => scope.engagements.map(e => [e.clientId, e.id, e.membershipRole, e.clientName, e.clientStatus])
+    .sort((a, b) => compareText(a[1]!, b[1]!));
+  if ((current.scope.validUntil && current.scope.validUntil.getTime() <= Date.now()) ||
+      JSON.stringify(orderedScope(observed.scope)) !== JSON.stringify(orderedScope(current.scope))) throw scopeDenied();
+  const { scope, openHolds, pendingOperations, active } = current;
   const all = visibleClients(scope);
   const matched = matchClients(all, search);
   return {
     search: search.trim(),
     clients: { items: matched.slice(page * pageSize, page * pageSize + pageSize), total: matched.length, page, pageSize },
-    // Operations, release and package fields retain legacy placeholders; they are not verified counts.
-    metrics: { clients: all.length, engagements: scope.engagements.length, openHolds, pendingOperations: 0, readyCandidates: 0, issuedReleases: 0 },
-    hasActiveMicrosoftConfiguration: false,
+    // Compatibility placeholders for release/package fields remain unavailable.
+    // The marker lets the dashboard avoid portraying them as verified zeroes.
+    nativePortfolioMetrics: true,
+    metrics: { clients: all.length, engagements: scope.engagements.length, openHolds, pendingOperations, readyCandidates: 0, issuedReleases: 0 },
+    hasActiveMicrosoftConfiguration: active !== null,
     recentLimit: PORTFOLIO_RECENT_LIMIT,
     candidateTotal: 0,
     packageTotal: 0,

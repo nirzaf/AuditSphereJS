@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
@@ -11,7 +12,7 @@ import { PostgreSqlContainer } from '@testcontainers/postgresql';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
-test('the ported UI portfolio and workspace availability show only the current readable scope', { timeout: 120_000 }, async () => {
+test('the ported UI portfolio and workspace availability show only the current readable scope', { timeout: process.env.RUN_NATIVE_PORTFOLIO_BROWSER === '1' ? 240_000 : 120_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_portfolio').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
@@ -75,6 +76,10 @@ test('the ported UI portfolio and workspace availability show only the current r
     assert.equal(anonymous.status, 401);
     assert.equal((await anonymous.json()).code, 'session.unavailable');
 
+    const anonymousPortfolio = await fetch(`${origin}/api/ui/portfolio`);
+    assert.equal(anonymousPortfolio.status, 401);
+    assert.equal((await anonymousPortfolio.json()).code, 'session.unavailable');
+
     const signIn = await fetch(`${origin}/auth/sign-in`, { redirect: 'manual' });
     const jar = new Map(signIn.headers.getSetCookie().map(line => line.split(';')[0].split('=') as [string, string]));
     const cookie = `auditsphere_session=${jar.get('auditsphere_session')}; XSRF-TOKEN=${jar.get('XSRF-TOKEN')}`;
@@ -100,6 +105,29 @@ test('the ported UI portfolio and workspace availability show only the current r
     assert.deepEqual(view.destinations, ['portfolio']);
     assert.ok(view.validForMs >= 1 && view.validForMs <= 12_000, 'availability never outlives the earliest expiring grant');
 
+    const nativeOperation = (firmId: string, clientId: string, engagementId: string, state = 'QUEUED') => ({
+      id: randomUUID(), firmId, clientId, engagementId, type: 'SYNTHETIC_PORTFOLIO', state,
+      ...(state === 'COMPLETED' ? { completedAt: now } : {}),
+      ...(state === 'FAILED' ? { failedAt: now, errorCode: 'SYNTHETIC' } : {}),
+      ...(state === 'UNKNOWN' ? { unknownCode: 'SYNTHETIC' } : {}),
+    });
+    await db.backgroundOperation.createMany({ data: [
+      nativeOperation(firmId, beta, beta1), nativeOperation(firmId, alpha, alpha1, 'RUNNING'),
+      nativeOperation(firmId, gamma, gamma1), nativeOperation(firmId, beta, beta1, 'FAILED'),
+      nativeOperation(firmId, beta, beta1, 'UNKNOWN'), nativeOperation(firmId, beta, beta1, 'COMPLETED'),
+      nativeOperation(firmId, beta, beta2), nativeOperation(firmId, hidden, hidden1),
+      nativeOperation(otherFirmId, foreign, foreign1),
+    ] });
+    const connection = (firmId: string, state: string, consentState: string) => ({
+      id: randomUUID(), firmId, revision: 1n, tenantId: randomUUID(),
+      // Opaque required schema placeholders, not connected credentials.
+      loginClientIdReference: 'fixture:unused', runtimeCredentialReference: 'fixture:unused',
+      state, consentState, createdAt: now, verifiedAt: consentState === 'VERIFIED' ? now : null,
+      activatedAt: state === 'ACTIVE' ? now : null,
+    });
+    await db.m365ConnectionRevision.create({ data: connection(otherFirmId, 'ACTIVE', 'VERIFIED'), select: { id: true } });
+    const local = await db.m365ConnectionRevision.create({ data: connection(firmId, 'DRAFT', 'REQUIRED'), select: { id: true } });
+
     const workspace = await get('/api/ui/portfolio/workspace');
     assert.equal(workspace.status, 200);
     assert.deepEqual(await workspace.json(), {
@@ -109,10 +137,17 @@ test('the ported UI portfolio and workspace availability show only the current r
         { id: beta, name: 'Beta Trading', engagements: 1, isArchived: false },
         { id: gamma, name: 'Gamma Archive', engagements: 1, isArchived: true },
       ], total: 3, page: 0, pageSize: 25 },
-      metrics: { clients: 3, engagements: 4, openHolds: 2, pendingOperations: 0, readyCandidates: 0, issuedReleases: 0 },
+      nativePortfolioMetrics: true,
+      metrics: { clients: 3, engagements: 4, openHolds: 2, pendingOperations: 3, readyCandidates: 0, issuedReleases: 0 },
       hasActiveMicrosoftConfiguration: false, recentLimit: 25, candidateTotal: 0, packageTotal: 0, candidates: [], packages: [],
     });
+    await db.m365ConnectionRevision.update({ where: { id: local.id },
+      data: { state: 'ACTIVE', consentState: 'VERIFIED', activatedAt: now, verifiedAt: now }, select: { id: true } });
     const searched = await (await get('/api/ui/portfolio/workspace?search=BETA')).json();
+    assert.equal(searched.hasActiveMicrosoftConfiguration, true);
+    assert.equal(searched.metrics.pendingOperations, 3, 'operation count uses the authorized scope, not the search');
+    await db.m365ConnectionRevision.update({ where: { id: local.id }, data: { state: 'SUSPENDED' }, select: { id: true } });
+    assert.equal((await (await get('/api/ui/portfolio/workspace')).json()).hasActiveMicrosoftConfiguration, false);
     assert.deepEqual(searched.clients.items.map((row: { id: string }) => row.id), [beta]);
     assert.equal(searched.search, 'BETA');
     assert.equal(searched.metrics.openHolds, 2);
@@ -127,6 +162,42 @@ test('the ported UI portfolio and workspace availability show only the current r
       assert.equal(refused.status, 400, bad);
       assert.equal((await refused.json()).code, 'request.invalid');
     }
+
+    // Root source wire is a standalone client page, not the dashboard object.
+    const clientsPage = await get('/api/ui/portfolio');
+    assert.equal(clientsPage.status, 200);
+    assert.equal(clientsPage.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await clientsPage.json(), { items: [
+      { id: alpha, name: '=Alpha Holdings', engagements: 2, isArchived: false },
+      { id: beta, name: 'Beta Trading', engagements: 1, isArchived: false },
+      { id: gamma, name: 'Gamma Archive', engagements: 1, isArchived: true },
+    ], total: 3, page: 0, pageSize: 25 });
+    const legacyPage = (query: string) => get('/api/ui/portfolio?' + query).then(async reply => {
+      assert.equal(reply.status, 200);
+      return reply.json();
+    });
+    assert.deepEqual(await legacyPage('page=1&pageSize=2'), { items: [
+      { id: gamma, name: 'Gamma Archive', engagements: 1, isArchived: true },
+    ], total: 3, page: 1, pageSize: 2 });
+    assert.deepEqual(await legacyPage('search=%20BETA%20&pageSize=1'), { items: [
+      { id: beta, name: 'Beta Trading', engagements: 1, isArchived: false },
+    ], total: 1, page: 0, pageSize: 1 });
+    assert.deepEqual(await legacyPage(`search=${gamma.slice(0, 10)}`), { items: [
+      { id: gamma, name: 'Gamma Archive', engagements: 1, isArchived: true },
+    ], total: 1, page: 0, pageSize: 25 });
+    for (const search of [hidden, foreign, 'Other%20firm']) {
+      assert.deepEqual(await legacyPage('search=' + search), { items: [], total: 0, page: 0, pageSize: 25 });
+    }
+    for (const bad of ['page=10001', 'page=-1', 'page=abc', 'pageSize=0', 'pageSize=101', `search=${'x'.repeat(101)}`]) {
+      const result = await get('/api/ui/portfolio?' + bad);
+      assert.equal(result.status, 400);
+      assert.equal((await result.json()).code, 'request.invalid');
+    }
+    // A real future engagement grant cannot affect current client totals.
+    const future = await db.roleGrant.create({ data: { userId: fixtureUser, firmId, clientId: beta, engagementId: beta2,
+      capability: 'ENGAGEMENT_READ', grantedBy: fixtureUser, grantedAt: new Date(Date.now() + 3600_000) } });
+    assert.equal((await legacyPage('search=beta')).items[0].engagements, 1);
+    await db.roleGrant.update({ where: { id: future.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
 
     const noXsrf = await fetch(`${origin}/api/ui/portfolio/export`, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ search: '' }) });
     assert.equal(noXsrf.status, 403);
@@ -145,10 +216,33 @@ test('the ported UI portfolio and workspace availability show only the current r
     await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: 'ENGAGEMENT_READ', id: { not: gammaGrant.id } }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
     const narrowed = await (await get('/api/ui/portfolio/workspace')).json();
     assert.equal(narrowed.metrics.openHolds, 0);
+    assert.equal(narrowed.metrics.pendingOperations, 1);
     assert.deepEqual(narrowed.clients.items.map((row: { id: string }) => row.id), [gamma]);
     await db.roleGrant.update({ where: { id: gammaGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
     assert.equal((await get('/api/ui/portfolio/workspace')).status, 403);
+    const deniedClientPage = await get('/api/ui/portfolio');
+    assert.equal(deniedClientPage.status, 403);
+    assert.equal((await deniedClientPage.json()).code, 'scope.denied');
     assert.deepEqual((await (await get('/api/ui/workspace-availability')).json()).destinations, []);
+
+    if (process.env.RUN_NATIVE_PORTFOLIO_BROWSER === '1') {
+      // All expiry and revocation assertions are finished. Restore only the three synthetic scopes used in the browser.
+      await grant({ firmId, clientId: alpha });
+      await grant({ firmId, clientId: beta, engagementId: beta1 });
+      await grant({ firmId, clientId: gamma, engagementId: gamma1 });
+      await db.m365ConnectionRevision.update({ where: { id: local.id }, data: { state: 'ACTIVE' }, select: { id: true } });
+      const active = await get('/api/ui/portfolio/workspace');
+      assert.equal(active.status, 200);
+      const data = await active.json();
+      assert.equal(data.hasActiveMicrosoftConfiguration, true);
+      assert.equal(data.metrics.pendingOperations, 3);
+      const staff = jar.get('auditsphere_session');
+      assert.ok(staff);
+      await promisify(execFile)(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
+        timeout: 90_000, env: { ...process.env, NATIVE_PORTFOLIO_ORIGIN: origin,
+          NATIVE_PORTFOLIO_STAFF_COOKIE: `auditsphere_session=${staff}` },
+      });
+    }
   } finally {
     await app?.close();
     await disconnect?.();
