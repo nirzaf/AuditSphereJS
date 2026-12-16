@@ -1,5 +1,5 @@
 import { auditPlan } from './audit-plan.js';
-import { planningCommand, planningLookup, planningState } from './planning-commands.js';
+import { approvePeriodMateriality, planningCommand, planningLookup, planningState } from './planning-commands.js';
 import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
@@ -19,6 +19,16 @@ export class PlanningUiController {
     const result = await operation();
     await staffStillSignedIn(request, request.staffActor);
     return result;
+  }
+
+  @Post('materiality/:assessmentId/approve')
+  @HttpCode(200)
+  async approve(@Req() request: Request, @Param('assessmentId') id: string, @Body() body: unknown,
+    @Res() reply: Reply & { type(value: string): unknown; send(body: string): unknown }) {
+    const json = await this.respond(request, reply, () => approvePeriodMateriality(request.staffActor, id, body));
+    // Preserve the original numeric JSON contract without passing Decimal(28,6) through Number.
+    reply.type('application/json; charset=utf-8');
+    return reply.send(json);
   }
 
   @Get('engagements/:id/audit-plan')

@@ -1182,6 +1182,73 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       assert.equal(reviewed.routing.find(r => r.riskId === risk.riskId)?.band, 'RED');
       assert.equal(reviewed.latestCalculation?.state, 'APPROVED');
       assert.equal(reviewed.latestCalculation?.rounding?.adjustedPlanningMateriality, '101000000000.000000');
+
+      // Exercise the compatibility route independently, after the reviewed command and
+      // dependent browser/risk checks. Do not substitute it for the reviewed approval test.
+      const latestForLegacy = decodePlanningState(await ok(await read(exactUrl)), 'legacy source');
+      const legacyFields = decodePlanningFields({ action: 'CALCULATE_MATERIALITY',
+        calculate: { ...calculate, ratePercent: '0.9', rationale: 'Independent legacy approval fixture' } }, 'legacy calculation');
+      const legacyInput = { fields: legacyFields, requestId: randomUUID(), reviewBasis: latestForLegacy.reviewBasis,
+        reviewed: false, expectedRequestHash: null };
+      const reviewedLegacy = decodePlanningPreview((await ok(await write(planningUrl + 'preview', legacyInput))).value, 'legacy preview');
+      const newAssessment = decodePlanningReceipt((await ok(await write(actions, { ...legacyInput,
+        fields: reviewedLegacy.canonicalInput, reviewed: true, expectedRequestHash: reviewedLegacy.requestHash }))).value,
+      'legacy fixture').result.resultId;
+      const postLegacy = (id: string, headers: Record<string, string> = partner, empty = false) =>
+        fetch(origin + '/api/ui/materiality/' + id + '/approve', { method: 'POST',
+          headers: empty ? headers : { ...headers, 'content-type': 'application/json' }, ...(empty ? {} : { body: '{}' }) });
+      const refusedLegacy = async (response: Response, status: number, code: string) => {
+        assert.equal(response.status, status, await response.clone().text());
+        assert.equal((await response.json()).code, code);
+      };
+      await refusedLegacy(await postLegacy(newAssessment, { cookie: partner.cookie }), 403, 'csrf.invalid');
+      await refusedLegacy(await postLegacy(newAssessment, reviewer), 403, 'scope.denied');
+      await refusedLegacy(await postLegacy(randomUUID()), 403, 'scope.denied');
+      await refusedLegacy(await postLegacy(effective), 400, 'protected-state.denied');
+      await refusedLegacy(await write(origin + '/api/ui/materiality/' + newAssessment + '/approve',
+        { assessmentId: effective }, partner), 400, 'audit-planning.invalid');
+      const foreignFirm = randomUUID(), outsideActor = randomUUID();
+      await db.firm.create({ data: { id: foreignFirm, name: 'Other approval firm' } });
+      await db.user.create({ data: { id: outsideActor, email: 'outside-approver@example.test', role: 'APPROVER' } });
+      await db.roleGrant.create({ data: { userId: outsideActor, firmId: foreignFirm, grantedBy: outsideActor,
+        reason: 'Unrelated firm', capability: 'ENGAGEMENT_READ' } });
+      const outsideSession = (await createStaffSession(outsideActor)).sessionToken;
+      const outsideToken = staffXsrfToken(outsideSession);
+      await refusedLegacy(await postLegacy(newAssessment, { cookie: 'auditsphere_session=' + outsideSession +
+        '; XSRF-TOKEN=' + outsideToken, 'x-xsrf-token': outsideToken }), 403, 'scope.denied');
+      // Temporarily equip the calculator and the earlier rounding manager with the
+      // real scoped approval capability. Neither may approve their own work.
+      for (const [userId, target, headers] of [[fixtureUser, newAssessment, xsrf], [reviewerId, effective, reviewer]] as const) {
+        const member = { userId_engagementId: { userId, engagementId } };
+        await db.membership.update({ where: member, data: { role: 'APPROVER' } });
+        const decision = await db.roleGrant.create({ data: { ...grant, userId, engagementId, capability: 'MATERIALITY_APPROVE' } });
+        try { await refusedLegacy(await postLegacy(target, headers), 403, 'scope.denied'); }
+        finally {
+          await db.roleGrant.update({ where: { id: decision.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+          await db.membership.update({ where: member, data: { role: 'REVIEWER' } });
+        }
+      }
+      const draftLegacy = await db.materialityAssessment.findUniqueOrThrow({ where: { id: newAssessment } });
+      assert.equal(draftLegacy.status, 'DRAFT');
+      const attempts = await Promise.all([postLegacy(newAssessment, partner, true), postLegacy(newAssessment)]);
+      assert.deepEqual(attempts.map(r => r.status).sort(), [200, 400]);
+      await refusedLegacy(attempts.find(r => r.status === 400)!, 400, 'protected-state.denied');
+      const legacySuccess = attempts.find(r => r.status === 200)!;
+      assert.equal(legacySuccess.headers.get('cache-control'), 'no-store');
+      assert.equal(legacySuccess.status, 200, await legacySuccess.clone().text());
+      assert.match(legacySuccess.headers.get('content-type') ?? '', /^application\/json/);
+      assert.equal(await legacySuccess.text(), '{"value":{"assessmentId":"' + newAssessment +
+        '","overallMateriality":' + draftLegacy.planningMateriality.toFixed(6) +
+        ',"performanceMateriality":' + draftLegacy.tolerableError.toFixed(6) +
+        ',"clearlyTrivialThreshold":' + draftLegacy.sadThreshold.toFixed(6) + ',"status":"APPROVED"}}');
+      const savedLegacy = await db.materialityAssessment.findUniqueOrThrow({ where: { id: newAssessment } });
+      assert.equal(savedLegacy.approvedBy, partnerId);
+      assert.equal(savedLegacy.status, 'APPROVED');
+      await refusedLegacy(await postLegacy(newAssessment), 400, 'protected-state.denied');
+      assert.equal(await db.auditEvent.count({ where: { engagementId, actorId: partnerId,
+        action: 'MATERIALITY_APPROVED', payload: { path: ['assessmentId'], equals: newAssessment } } }), 1);
+      await assert.rejects(db.materialityAssessment.update({ where: { id: newAssessment }, data: { approvedBy: reviewerId } }), /immutable/);
+      assert.equal((await db.materialityAssessment.findUniqueOrThrow({ where: { id: effective } })).approvedBy, partnerId);
       await db.roleGrant.update({ where: { id: calculatorGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
       await db.membership.update({ where: calculatorMember, data: { role: 'PREPARER' } });
       assert.equal((await read(calculateState)).status, 403);

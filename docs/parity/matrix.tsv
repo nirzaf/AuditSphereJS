@@ -678,7 +678,7 @@ HTTP	api/ui/library	POST	/api/ui/library/{id}/versions	modules/practice/technica
 HTTP	api/ui/library	GET	/api/ui/library/search	modules/practice/technical-library-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/library	POST	/api/ui/library/versions/{versionId}/publish	modules/practice/technical-library-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/locks	POST	/api/ui/locks/{id}/release		No literal handler found	Unverified
-HTTP	api/ui/materiality	POST	/api/ui/materiality/{assessmentId}/approve		No literal handler found	Unverified
+HTTP	api/ui/materiality	POST	/api/ui/materiality/{assessmentId}/approve	modules/governance/planning-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial: current mapped period draft, independent approval only - docs/evidence/C09/materiality-approval-2026-12-16.md
 HTTP	api/ui/materiality	POST	/api/ui/materiality/{assessmentId}/rounding		No literal handler found	Unverified
 HTTP	api/ui/me	GET	/api/ui/me/profile	platform/ui-profile-controller.ts	Review behavior	Unverified
 HTTP	api/ui/me	PUT	/api/ui/me/profile	platform/ui-profile-controller.ts	Review behavior	Unverified

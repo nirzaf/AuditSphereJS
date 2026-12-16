@@ -87,6 +87,7 @@ function suite(path: string, method?: string) {
   if (portalFinance(path)) return 'fee-payments';
   if (['/api/ui/engagements/{engagementId}/task-plan/templates', '/api/ui/engagements/{engagementId}/task-plan/preview',
     '/api/ui/engagements/{engagementId}/task-plan/execute', '/api/ui/engagements/{engagementId}/task-plan/receipts/{idempotencyKey}'].includes(path)) return 'workflow-templates';
+  if (path === '/api/ui/materiality/{assessmentId}/approve') return 'period-intake';
   if (path === '/api/ui/work/tasks') return 'workflow-tasks';
   if (workflowMateriality(path)) return 'workflow-templates';
   if (path === '/api/ui/engagements/{engagementId}/workflow-evidence-sources') return 'workflow-tasks';
@@ -157,6 +158,7 @@ function evidence(path: string, method: string) {
   if (path === '/api/ui/engagements/{id}/activate') return 'Blocked activation only - docs/evidence/C07/handoff.md';
   if (periodJournal(path)) return 'Partial - docs/evidence/C11/handoff.md';
   if (periodMapping(path)) return 'Partial - docs/evidence/C10/handoff.md';
+  if (path === '/api/ui/materiality/{assessmentId}/approve') return 'Partial: current mapped period draft, independent approval only - docs/evidence/C09/materiality-approval-2026-12-16.md';
   if (suite(path) === 'period-intake') return 'Partial - docs/evidence/C09/handoff.md';
   if (['fee-payments', 'billing-fee-invoices', 'proposal-dispatch'].includes(suite(path) ?? '')) return 'Partial - docs/evidence/C07/handoff.md';
   if (path.startsWith('/api/ui/clients/{id}/engagement-creation') && !path.includes('/receipts/')) return 'Partial - docs/evidence/C07/handoff.md';

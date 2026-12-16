@@ -15,6 +15,7 @@ import { isAuditManagerAt } from '../practice/public.js';
 import { evaluatePracticalRounding, materialityBenchmarks, minimumRiskOwnerRank, reviewedRiskRuleVersion } from './materiality.js';
 import { approveMaterialityAssessment, roundMaterialityAssessment } from './materiality-service.js';
 import { assignRiskOwner, clearRiskBand, riskOwnerLevel, riskStaffingRanks, identifiedRisk, identifyRisk, planningRisk, reviewedAssessment, riskProposal, saveRiskBand } from './risk-service.js';
+import { legacyMaterialityApprovalJson } from './materiality-legacy-approval.js';
 import { planningBasis } from './planning-basis.js';
 
 const guid = z.uuid().toLowerCase().refine(id => id !== '00000000-0000-0000-0000-000000000000');
@@ -158,6 +159,46 @@ async function state(tx: Tx, actor: Actor, { scope, engagement }: Context, inten
   const reviewBasis = dotnetJsonHash({ scope, engagement, actor: actor.userId, epoch: actor.generation, intent, materiality, blockers, inputGeneration, owners, risk, ...(linkState && { linkState }), riskRule: reviewedRiskRuleVersion, ...(source && { source, explicit: !!expected?.mappingId }) });
   return { selected, view, basis, linkState, current: { engagementId: scope.engagementId, clientId: scope.clientId, action: intent, reviewBasis, canProceed: !blockers.length,
     blockers, materiality, source, owners, risk, procedure: linkState?.procedure ?? null } };
+}
+
+/** Source-compatible path-only approval for an already calculated period assessment.
+ * Never substitute the newest assessment or approve the legacy publication model.
+ * The explicit review/receipt contract used by the Angular planner is unchanged.
+ */
+export function approvePeriodMateriality(actor: Actor, id: string, body: unknown) {
+  const parsed = guid.safeParse(id);
+  if (!actor.staff || !parsed.success) throw denied();
+  if (body !== undefined && !z.strictObject({}).safeParse(body).success) throw invalid();
+  const assessmentId = parsed.data;
+  return runUnitOfWork(async unit => {
+    const tx = unit.client;
+    const row = await tx.materialityAssessment.findFirst({ where: { firmId: actor.firmId, id: assessmentId },
+      select: { clientId: true, engagementId: true, calculatedBy: true, roundedBy: true, periodMappingId: true } });
+    if (!row) throw denied();
+    const context = await lock(tx, actor, row.engagementId);
+    const { scope } = context;
+    const intent = 'APPROVE_MATERIALITY';
+    if (scope.clientId !== row.clientId || !await authorized(tx, actor, scope, intent) ||
+        row.calculatedBy === actor.userId || row.roundedBy === actor.userId) throw denied();
+    const { basis, current } = await state(tx, actor, context, intent);
+    if (basis.assessment?.id !== assessmentId)
+      throw new UiError(400, 'protected-state.denied', 'Approve the current assessment, not a superseded version.');
+    if (!row.periodMappingId || !basis.policyCurrent)
+      throw new UiError(400, 'gate.blocked', 'Recalculate materiality from an approved period mapping and current policy.');
+    if (!basis.current || basis.assessment.invalidation) throw new UiError(409, 'generation.stale');
+    if (basis.assessment.status !== 'DRAFT' || basis.assessment.approvedAt || basis.assessment.approvedBy)
+      throw new UiError(400, 'protected-state.denied', 'Only a draft assessment can be approved.');
+    if (!current.canProceed) throw new UiError(400, 'gate.blocked', current.blockers.join(' '));
+    await approveMaterialityAssessment(actor.userId, scope.engagementId, assessmentId,
+      { idempotencyKey: randomUUID() }, unit, 'planning');
+    const saved = await detail(tx, scope, assessmentId);
+    const json = saved && legacyMaterialityApprovalJson(assessmentId, actor.userId, saved);
+    if (!json) throw stale();
+    await requireStaffSession(tx, actor);
+    if (!await authorized(tx, actor, scope, intent) ||
+        !await planningCapability(tx, actor.userId, 'ENGAGEMENT_READ', scope)) throw denied();
+    return json;
+  });
 }
 
 export function planningState(actor: Actor, id: string, query: unknown) {
