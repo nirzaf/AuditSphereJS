@@ -49,3 +49,30 @@ The .NET 11.0.100 comparison used the source TrialBalanceCalculator.ApplyJournal
 The combined browser scenario reached HTTP 429. The plan scenario now uses its own Nest listener and signed-in synthetic session against the same disposable PostgreSQL database. Rate limits are unchanged. `RUN_INTAKE_BROWSER=1 bun scripts/run-bun-tests.mjs --integration apps/api/tests/period-intake-ui.integration.ts` passed in 42.45s including both Chromium scenarios. The target recovered the draft after a lost response and reload. Both builds showed one eligible and one excluded entry and the same final hash. Matched captures cover selection [390](plan-selection-390.png) and [1440](plan-selection-1440.png), final preview [390](plan-final-390.png) and [1440](plan-final-1440.png), and retained calculation [390](plan-retained-390.png) and [1440](plan-retained-1440.png). Both builds used Nest. Separate .NET service persistence, restricted API database role, larger operational volumes, management decisions, downstream financial packages and reassessment remain open.
 
 The initial test type check caught a nullable JSON input in the attempted snapshot substitution. With the fixture corrected, the byte-compared tracked copy passed `bun --bun run verify:affected` (252 tests), lint, contracts, CI workflow checks, parity inventory and the T103 and T104 recipes. Untracked local skills remain untouched.
+
+## 2026-12-16 · Native adjustment journal detail
+
+Read-only source [AccountingRecordsQuery.JournalAsync](https://github.com/nirzaf/AuditSphere/blob/bf9f44137377c850af4f750dc42fd75f71a67755/src/AuditSphereOps.Application/Accounting/AccountingRecordsQuery.cs).
+`GET /api/ui/accounting/journals/{id}` returns a scoped, non-cacheable view
+of one retained native period journal. It takes two repeatable-read snapshots,
+rechecks current membership, effective adjustment authority, exact dataset
+and retained creator, and refuses mixed revisions. Responses include the
+current lines by account code and exact six-place decimal totals. They do not
+include action history, reasons, review hashes or evidence references.
+
+This is a narrower compatibility read, not a new browser journey. The Angular
+screen still uses `/workspace`. The legacy source exposes JSON numeric
+amounts and broader role-based posting hints. The target keeps decimal strings
+and only exposes posting for an independent reviewer when the current
+workspace permits it. It does not infer external management consent from an
+internal approval. Management decision fields are null and export stays
+disabled; imported or historic rows without native creation evidence and
+their policy equivalence remain open.
+
+Verification on local PostgreSQL 18.6 with synthetic data: the existing
+period-intake integration exercised the authenticated Nest/Fastify route
+through draft, submission, independent review and posting. It verified an
+exact change from 10.000001 to 10.000002, refused a read-only member and an
+unknown ID, and checked the complete narrow response shape. Local lint,
+builds, type checks and unit tests also passed. No production, independent
+.NET runtime comparison, management consent or deployment is inferred.

@@ -38,7 +38,7 @@ const periodEvidence = (path: string) => path === '/api/ui/accounting/evidence' 
 const ledgerProof = (path: string) => /^\/api\/ui\/(gl-sources\/\{id\}\/completeness(?:\/plan)?|gl-completeness\/\{id\}(?:\/review)?)$/.test(path);
 const periodJournal = (path: string) => path.startsWith('/api/ui/datasets/{id}/adjustment-plans') ||
   path.startsWith('/api/ui/accounting/adjustment-plans') || path.startsWith('/api/ui/datasets/{id}/journal-drafts') ||
-  ['/api/ui/accounting/journals', '/api/ui/accounting/journals/{id}/workspace', '/api/ui/accounting/journals/{id}/history/{eventId}',
+  ['/api/ui/accounting/journals', '/api/ui/accounting/journals/{id}', '/api/ui/accounting/journals/{id}/workspace', '/api/ui/accounting/journals/{id}/history/{eventId}',
     '/api/ui/accounting/journals/{id}/preview', '/api/ui/accounting/journals/{id}/actions',
     '/api/ui/accounting/journals/{id}/receipts/{requestId}', '/api/ui/accounting/journals/{id}/source-reflection'].includes(path);
 const periodMapping = (path: string) => [

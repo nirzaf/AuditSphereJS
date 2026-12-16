@@ -40,7 +40,7 @@ import { specialistContext, specialistState, specialistLookup, prepareSpecialist
 import { packageInputs, scheduleSources } from './package-inputs.js';
 import { planOptions, planQueue, planReview, planHistory } from './adjustment-plan.js';
 import { executePlan, lookupPlan, previewPlan } from './plan-commands.js';
-import { journalWorkspace, journalHistory } from './journal-review.js';
+import { journalDetail, journalWorkspace, journalHistory } from './journal-review.js';
 import { previewAction, executeAction, actionLookup, reconcileJournal } from './journal-actions.js';
 import { createPeriodJournal, journalQueue, journalReceipt, journalSource, previewJournal } from './period-journal.js';
 import { readTrialBalanceCurrencyReview } from './trial-balance-currency-review.js';
@@ -885,6 +885,11 @@ export class PeriodIntakeController {
   @Get('accounting/journals')
   journalRecords(@Req() req: Request, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(req, reply, () => journalQueue(req.staffActor));
+  }
+
+  @Get('accounting/journals/:id')
+  journalRecord(@Req() req: Request, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => journalDetail(req.staffActor, guid(id)));
   }
 
   @Get('accounting/journals/:id/workspace')

@@ -249,7 +249,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     // Client charts carry client-wide authority. The existing engagement-only grants are insufficient.
     const books = origin + '/api/ui/accounting/clients/' + clientId;
     const charts = books + '/charts';
-    const read = (url: string, headers = xsrf) => fetch(url, { headers });
+    const read = (url: string, headers: Record<string, string> = xsrf) => fetch(url, { headers });
     const write = (url: string, body: object, headers = xsrf) => fetch(url, {
       method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ reviewed: true, ...body }),
     });
@@ -1602,6 +1602,18 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         assert.equal(review.history[0].id, race[0].value.id);
         assert.equal(review.revision, 1);
         assert.equal(review.totalDebit, '10.000001');
+        const detailResponse = await read(journalUrl, reviewer);
+        assert.equal(detailResponse.headers.get('cache-control'), 'no-store');
+        const journalDetail = await ok(detailResponse);
+        const journalRow = await db.adjustmentJournal.findUniqueOrThrow({ where: { id: journalId } });
+        assert.deepEqual(journalDetail, { id: journalId, journalNumber: 'AJ-001', status: 'Draft', revision: 1,
+          baseDatasetId: sourceId, createdAt: journalRow.createdAt.toISOString(), createdByUserId: fixtureUser,
+          lines: planned.lines, totalDebit: '10.000001', totalCredit: '10.000001',
+          managementDecision: null, managementEvidenceMode: null, managementJournalRevision: null,
+          canPost: false, canExport: false });
+        assert.deepEqual(await ok(await read(journalUrl)), journalDetail);
+        assert.equal((await read(journalUrl, { cookie: 'auditsphere_session=' + secondSession })).status, 403);
+        assert.equal((await read(journalList + '/' + randomUUID(), reviewer)).status, 403);
         assert.equal((await read(journalUrl + '/workspace?historyPage=2')).status, 400);
         assert.equal((await read(journalUrl + '/history/' + randomUUID())).status, 403);
         const history = await ok(await read(journalUrl + '/history/' + race[0].value.id, reviewer));
@@ -1643,6 +1655,8 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         const submittedView = await workspace(reviewer);
         assert.equal(submittedView.canPost, true);
         assert.equal(submittedView.canReturn, true);
+        assert.equal((await ok(await read(journalUrl, reviewer))).canPost, true);
+        assert.equal((await ok(await read(journalUrl))).canPost, false);
         await db.membership.update({ where: { userId_engagementId: { userId: fixtureUser, engagementId } }, data: { role: 'REVIEWER' } });
         const both = await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ADJUSTMENT_POST' } });
         const conflicted = await workspace();
@@ -1677,6 +1691,9 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         assert.equal(posted.revision, 2);
         assert.equal(posted.status, 'Posted');
         assert.equal(posted.historyCount, 6);
+        const postedDetail = await ok(await read(journalUrl, reviewer));
+        assert.deepEqual(postedDetail, { ...journalDetail, status: 'Posted', revision: 2, lines: posted.lines,
+          totalDebit: '10.000002', totalCredit: '10.000002' });
         assert.equal(posted.canReconcileReflection, true);
         assert.equal((await ok(await read(journalList)))[0].status, 'Posted');
         assert.equal((await command(intent(await workspace(), 'SUBMIT'))).status, 400);

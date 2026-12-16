@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { PeriodJournalAction, PeriodJournalCreation, Prisma } from '../../generated/prisma/client.js';
 import type { StaffSessionActor as Actor } from '../../platform/staff-session.js';
+import { planningCapability } from '../../platform/authorization.js';
 import { db } from '../../platform/db.js';
 import { Decimal6 } from '../../platform/decimal6.js';
 import { UiError } from '../../platform/ui-errors.js';
@@ -33,7 +34,7 @@ async function snapshot(tx: Tx, row: PeriodJournalCreation, revision: number, st
 
 export async function review(tx: Tx, actor: Actor, journalId: string, historyPage = 1) {
   const row = await tx.periodJournalCreation.findFirst({ where: { journalId, firmId: actor.firmId },
-    include: { decision: { select: { datasetId: true } }, journal: { select: { id: true, reference: true, version: true, status: true,
+    include: { decision: { select: { datasetId: true } }, journal: { select: { id: true, reference: true, version: true, status: true, createdAt: true, createdBy: true,
         reverses: { select: { id: true, version: true } }, reversedBy: { select: { periodSource: true } } } },
       reflections: { orderBy: { sequence: 'desc' }, take: 1 }, actions: { orderBy: { sequence: 'desc' }, take: 1000 } } });
   if (!row) throw denied();
@@ -70,7 +71,7 @@ export async function review(tx: Tx, actor: Actor, journalId: string, historyPag
     historyCount, historyPage, history, managementDecision: null, postBlocker,
     sourceReflection: reflection ? { state: reflection.state, evidence: reflection.evidence, reviewedByUserId: reflection.actorId,
       reviewedAt: reflection.createdAt.toISOString(), isExactRevision: reflection.revision === revision } : null };
-  return { scope, view, manage, post, decisionId: row.decisionId, reflectionSequence: reflection?.sequence ?? 0, sourceBasis: value.reviewBasis };
+  return { scope, view, manage, post, createdAt: row.journal.createdAt, createdBy: row.journal.createdBy, decisionId: row.decisionId, reflectionSequence: reflection?.sequence ?? 0, sourceBasis: value.reviewBasis };
 }
 
 export async function journalWorkspace(actor: Actor, journalId: string, page: string) {
@@ -79,6 +80,33 @@ export async function journalWorkspace(actor: Actor, journalId: string, page: st
   const last = await review(db, actor, journalId, Number(page));
   if (first.view.reviewBasis !== last.view.reviewBasis) throw stale();
   return last.view;
+}
+
+// The legacy read exposes only current, retained native audit adjustments. The richer
+// workspace remains the owner of the write rules and native review capability.
+export async function journalDetail(actor: Actor, journalId: string) {
+  const inspect = () => db.$transaction(async tx => {
+    const { scope, view, createdAt, createdBy } = await review(tx, actor, journalId);
+    const [manage, post] = await Promise.all([
+      planningCapability(tx, actor.userId, 'ADJUSTMENT_MANAGE', scope),
+      planningCapability(tx, actor.userId, 'ADJUSTMENT_POST', scope),
+    ]);
+    if (!manage && !post) throw denied();
+    if (createdBy !== view.preparerId) throw stale();
+    return { view, createdAt: createdAt.toISOString(), createdBy, post };
+  }, { isolationLevel: 'RepeatableRead' });
+  const first = await inspect();
+  const last = await inspect();
+  if (first.view.reviewBasis !== last.view.reviewBasis || first.post !== last.post ||
+      first.createdAt !== last.createdAt || first.createdBy !== last.createdBy) throw stale();
+  const { view } = last;
+  // Keep the canonical decimal strings, not IEEE-754 JSON numbers.
+  const lines = view.lines.toSorted((a, b) => a.accountCode < b.accountCode ? -1 : a.accountCode > b.accountCode ? 1 : 0);
+  return { id: view.journalId, journalNumber: view.journalNumber, status: view.status, revision: view.revision,
+    baseDatasetId: view.datasetId, createdAt: last.createdAt, createdByUserId: last.createdBy,
+    lines, totalDebit: view.totalDebit, totalCredit: view.totalCredit,
+    managementDecision: null, managementEvidenceMode: null, managementJournalRevision: null,
+    canPost: last.post && view.canPost, canExport: false };
 }
 
 export async function journalHistory(actor: Actor, journalId: string, eventId: string) {
