@@ -188,12 +188,15 @@ export async function readNativeJournals(actor: Actor, clientId: string, journal
       const { row, revision, content, decisions } = journal;
       if (row.periodId !== authority.period?.id) throw deny();
       const mine = row.actorId === actor.userId;
-      const canEdit = support.canDraft && mine && journal.status === 'DRAFT';
-      const canRework = support.canDraft && mine && journal.status === 'RETURNED';
+      const reversal = await journalReversal(tx, actor, clientId, journal);
+      const canEdit = support.canDraft && mine && !reversal.reversalOf && journal.status === 'DRAFT';
+      const canRework = support.canDraft && mine && !reversal.reversalOf && journal.status === 'RETURNED';
+      const canReverse = postingEnabled() && active && !!authority.reverser && journal.status === 'POSTED' &&
+        !reversal.reversalOf && !reversal.reversedBy;
       return { ...support, ...summary(row, journal.status, revision), ...content, clientId, createdAt: row.createdAt.toISOString(),
         postedAt: journal.post?.createdAt.toISOString() ?? null, postedByUserId: journal.post?.actorId ?? null,
-        canPost: postingEnabled() && active && !!authority.poster && !mine && journal.status === 'SUBMITTED', decisions, reversalOf: null, reversedBy: null, canEdit, canRework,
-        canSubmit: canEdit || canRework, canReturn: support.canReview && !mine && journal.status === 'SUBMITTED' };
+        canPost: postingEnabled() && active && !!authority.poster && !mine && journal.status === 'SUBMITTED', decisions, ...reversal, canEdit, canRework, canReverse,
+        canSubmit: support.canDraft && mine && (journal.status === 'DRAFT' || journal.status === 'RETURNED'), canReturn: support.canReview && !mine && journal.status === 'SUBMITTED' };
     }
     // Filter by current heads before counting or paging, not by historical origins.
     const target = periodId ?? null, selected = status ?? null;
@@ -293,6 +296,7 @@ export async function changeNativeJournal(actor: Actor, clientId: string, journa
     if (!seat || !period || period.id !== row.periodId || (mode === 'review') === (row.actorId === actor.userId)) throw deny();
     if (!authority.mandateId) throw blocked();
     if (command.revision !== revision || !isDeepStrictEqual(authority, initial)) throw stale();
+    if (row.reversalOriginId && (action === 'EDIT' || action === 'REWORK')) throw blocked();
     const event = { id: randomUUID(), firmId: actor.firmId, clientId, journalId, chartVersionId: row.chartVersionId,
       actorId: actor.userId, actorEpoch: BigInt(actor.generation), mandateId: authority.mandateId, authorityEngagementId: seat,
       action, sourceRevision: revision, sourceStatus: status, resultRevision: revision + 1n };
@@ -401,4 +405,92 @@ export async function nativeLedgerPeriod(actor: Actor, clientId: string, query: 
       periodCode: period.periodCode, basis: period.basis, currency: period.currency, startDate: period.startDate,
       endDate: period.endDate, bookkeepingActive: true }, query);
   });
+}
+
+async function journalReversal(tx: Tx, actor: Actor, clientId: string, journal: Journal) {
+  const scope = { firmId: actor.firmId, clientId };
+  const links = await tx.nativeOperationalJournalReversal.findMany({
+    where: { ...scope, OR: [{ originalJournalId: journal.row.id }, { reversalJournalId: journal.row.id }] }, take: 2,
+  });
+  const link = links[0];
+  if (!link) {
+    if (journal.row.reversalOriginId) throw blocked();
+    return { reversalOf: null, reversedBy: null };
+  }
+  const isReversal = link.reversalJournalId === journal.row.id;
+  if (links.length !== 1 || (isReversal ? link.id !== journal.row.reversalOriginId || link.actorId !== journal.row.actorId :
+    journal.status !== 'POSTED' || journal.revision !== link.originalPostedRevision || journal.row.reversalOriginId)) throw blocked();
+  const reversal = isReversal ? journal : await readJournal(tx, actor, clientId, link.reversalJournalId);
+  if (reversal.row.reversalOriginId !== link.id || reversal.row.actorId !== link.actorId ||
+      reversal.row.periodId !== journal.row.periodId) throw blocked();
+  const reference = { originalJournalId: link.originalJournalId, reversalJournalId: link.reversalJournalId,
+    originalRevision: link.originalPostedRevision.toString(), reason: link.reason, evidenceReference: link.evidenceReference,
+    preparedByUserId: link.actorId, preparedAt: link.createdAt.toISOString(), reversalStatus: reversal.status };
+  return { reversalOf: isReversal ? reference : null, reversedBy: isReversal ? null : reference };
+}
+
+const reversalCommand = z.strictObject({ ...reviewFields, periodId: idText, journalNumber: trim(100),
+  postingDate: contentFields.postingDate, reason: trim(2000), evidenceReference: trim(1000) });
+const originalPosting = z.strictObject({ source: z.literal('NATIVE_JOURNAL'), journalId: idText, periodId: idText,
+  postRevision: z.string(), journalNumber: trim(100), journalDescription: trim(1000), postingDate: z.iso.date(),
+  currency: z.string(), lines: renderedContent.shape.lines });
+
+// The retained POST, rather than the original draft or any caller-supplied lines, is the reversal source.
+export async function reverseNativeJournal(actor: Actor, clientId: string, journalId: string, input: unknown) {
+  if (!input || typeof input !== 'object' || !('reviewed' in input) || input.reviewed !== true)
+    throw new UiError(400, 'request.invalid');
+  const parsed = reversalCommand.safeParse(input);
+  if (!parsed.success) throw invalid();
+  const { revision, periodId, journalNumber, postingDate, reason, evidenceReference } = parsed.data;
+  const scope = { firmId: actor.firmId, clientId };
+  const initial = await access(db, actor, clientId, 'draft');
+  if (!initial.reverser) throw deny();
+  return db.$transaction(async tx => {
+    await lockNativeClient(tx, actor, clientId);
+    const authority = await access(tx, actor, clientId, 'draft');
+    const { reverser, mandateId, period, profile } = authority;
+    if (!reverser || !period || period.id !== periodId) throw deny();
+    const journal = await readJournal(tx, actor, clientId, journalId);
+    if (journal.row.periodId !== periodId) throw deny();
+    if (journal.row.reversalOriginId || !postingEnabled() || !mandateId) throw blocked();
+    if (revision !== journal.revision || !isDeepStrictEqual(initial, authority)) throw stale();
+    if (journal.status !== 'POSTED' || postingDate < period.startDate || postingDate > period.endDate) throw blocked();
+    const [intent] = await tx.$queryRaw<{ hash: string }[]>`
+      SELECT public.native_operational_journal_reversal_intent(${actor.firmId}::uuid,${clientId}::uuid,
+        ${journalId}::uuid,${actor.userId}::uuid,${revision}::bigint,${periodId}::uuid,${journalNumber}::text,
+        ${postingDate}::date,${reason}::text,${evidenceReference}::text) AS hash`;
+    if (!intent?.hash) throw blocked();
+    const prior = await tx.nativeOperationalJournalReversal.findFirst({ where: { ...scope, originalJournalId: journalId } });
+    if (prior) {
+      if (prior.actorId !== actor.userId || prior.intentHash !== intent.hash) throw duplicate();
+      return { id: prior.reversalJournalId };
+    }
+    if (await tx.nativeOperationalJournalDraft.count({ where: { ...scope, periodId, journalNumber } })) throw duplicate();
+    const receipt = await tx.nativeOperationalJournalTransition.findFirst({ where: { ...scope, journalId,
+      action: 'POST', status: 'POSTED', resultRevision: revision }, select: { ledgerSnapshot: true, commandId: true } });
+    const retained = originalPosting.safeParse(receipt?.ledgerSnapshot);
+    if (!receipt?.commandId || !retained.success) throw blocked();
+    const proof = retained.data;
+    if (proof.journalId !== journalId || proof.periodId !== periodId || proof.currency !== period.currency ||
+        proof.postRevision !== revision.toString() || proof.journalNumber !== journal.row.journalNumber ||
+        proof.journalDescription !== journal.content.description || proof.postingDate !== journal.content.postingDate ||
+        !isDeepStrictEqual(proof.lines, journal.content.lines)) throw blocked();
+    const { chartVersionId, chartPublicationDigest, byCode } = await chartForDraft(tx, scope, postingDate, proof.lines);
+    if (chartVersionId !== journal.row.chartVersionId || chartPublicationDigest !== journal.row.chartPublicationDigest ||
+        proof.lines.some(line => byCode.get(line.accountCode)?.id !== line.accountId ||
+          byCode.get(line.accountCode)?.accountName !== line.accountName)) throw blocked();
+    const id = randomUUID(), linkId = randomUUID();
+    const origin = { ...scope, mandateId, actorId: actor.userId, actorEpoch: BigInt(actor.generation), authorityEngagementId: reverser };
+    await tx.nativeOperationalJournalDraft.create({ data: { ...origin, id, periodId, journalNumber, postingDate,
+      description: 'Reversal of ' + proof.journalNumber, nativeProfileId: profile.profileId, profileRevision: 1n,
+      chartVersionId, chartPublicationDigest, currency: period.currency, lineCount: proof.lines.length, reversalOriginId: linkId } });
+    await tx.nativeOperationalJournalDraftLine.createMany({ data: proof.lines.map(line => ({
+      ...scope, id: randomUUID(), journalId: id, chartVersionId, ...line, debit: line.credit, credit: line.debit,
+    })) });
+    await tx.nativeOperationalJournalReversal.create({ data: { ...origin, id: linkId,
+      originalJournalId: journalId, reversalJournalId: id, originalPostCommandId: receipt.commandId,
+      originalPostedRevision: revision, intentHash: intent.hash, reason, evidenceReference } });
+    if (!isDeepStrictEqual(authority, await access(tx, actor, clientId, 'draft'))) throw deny();
+    return { id };
+  }, { isolationLevel: 'ReadCommitted' });
 }

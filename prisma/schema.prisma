@@ -260,6 +260,7 @@ model EngagementHold {
 /// Engagement is scoped to a firm and one of that firm's clients. The composite foreign
 /// key means an engagement cannot point at another firm's client.
 model Engagement {
+  nativeOperationalJournalReversals NativeOperationalJournalReversal[]
   nativeOperationalJournalTransitions NativeOperationalJournalTransition[]
   nativeOperationalJournalDrafts NativeOperationalJournalDraft[]
   nativeBookkeepingPeriods NativeBookkeepingPeriod[]
@@ -338,6 +339,7 @@ model Engagement {
 }
 
 model User {
+  nativeOperationalJournalReversals NativeOperationalJournalReversal[]
   nativeOperationalJournalTransitions NativeOperationalJournalTransition[]
   nativeOperationalJournalDrafts NativeOperationalJournalDraft[]
   nativeBookkeepingPeriods NativeBookkeepingPeriod[]
@@ -2475,6 +2477,7 @@ model ClientAcceptanceClearance {
 /// Source AcceptanceDecision: a professional acceptance or continuance decision, or the Pending
 /// row that opens a continuance review. Append-only.
 model ClientAcceptanceDecision {
+  nativeOperationalJournalReversals NativeOperationalJournalReversal[]
   nativeOperationalJournalTransitions NativeOperationalJournalTransition[]
   nativeOperationalJournalDrafts NativeOperationalJournalDraft[]
   nativeBookkeepingPeriods NativeBookkeepingPeriod[]
@@ -7089,6 +7092,11 @@ model NativeOperationalJournalDraft {
   @@unique([firmId,clientId,id,chartVersionId], map: "native_manual_journal_chart_scope_key")
   @@unique([firmId,clientId,periodId,journalNumber], map: "native_manual_journal_number_key")
   @@index([firmId,clientId,createdAt(sort: Desc),id(sort: Desc)], map: "native_manual_journal_history_idx")
+  reversalOriginId String? @db.Uuid
+  reversalOrigin NativeOperationalJournalReversal? @relation("NativeOperationalReversalOrigin", fields: [firmId,clientId,id,reversalOriginId], references: [firmId,clientId,reversalJournalId,id], onDelete: NoAction, onUpdate: NoAction, map: "native_manual_journal_reversal_origin_fk")
+  reversalLink NativeOperationalJournalReversal? @relation("NativeOperationalReversalTarget")
+
+  @@unique([firmId,clientId,id], map: "native_manual_journal_reversal_scope_key")
 }
 
 model NativeOperationalJournalDraftLine {
@@ -7132,6 +7140,7 @@ model NativeOperationalJournalTransition {
   intentHash String? @db.Char(64)
   postingSequence BigInt?
   ledgerSnapshot Json?
+  nativeOperationalJournalReversals NativeOperationalJournalReversal[]
   content Json?
   createdAt DateTime @default(now()) @db.Timestamptz(6)
   journal NativeOperationalJournalDraft @relation(fields: [firmId,clientId,journalId,chartVersionId], references: [firmId,clientId,id,chartVersionId], onDelete: Restrict, onUpdate: NoAction, map: "native_journal_transition_origin_fk")
@@ -7142,4 +7151,33 @@ model NativeOperationalJournalTransition {
   @@unique([firmId,clientId,journalId,resultRevision], map: "native_journal_transition_revision_key")
   @@unique([firmId,clientId,commandId], map: "native_journal_post_command_key")
   @@unique([firmId,clientId,postingSequence], map: "native_journal_post_sequence_key")
+  @@unique([firmId,clientId,journalId,resultRevision,commandId], map: "native_manual_journal_post_origin_scope_key")
+}
+
+model NativeOperationalJournalReversal {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  originalJournalId String @db.Uuid
+  reversalJournalId String @db.Uuid
+  originalPostCommandId String @db.Uuid
+  originalPostedRevision BigInt
+  authorityEngagementId String @db.Uuid
+  actorId String @db.Uuid
+  actorEpoch BigInt
+  mandateId String @db.Uuid
+  intentHash String @db.Char(64)
+  reason String @db.VarChar(2000)
+  evidenceReference String @db.VarChar(1000)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  originalPost NativeOperationalJournalTransition @relation(fields: [firmId,clientId,originalJournalId,originalPostedRevision,originalPostCommandId], references: [firmId,clientId,journalId,resultRevision,commandId], onDelete: Restrict, onUpdate: NoAction, map: "native_manual_reversal_post_fk")
+  targetJournal NativeOperationalJournalDraft @relation("NativeOperationalReversalTarget", fields: [firmId,clientId,reversalJournalId], references: [firmId,clientId,id], onDelete: Restrict, onUpdate: NoAction, map: "native_manual_reversal_target_fk")
+  claimedDrafts NativeOperationalJournalDraft[] @relation("NativeOperationalReversalOrigin")
+  mandate ClientAcceptanceDecision @relation(fields: [firmId,clientId,mandateId], references: [firmId,clientId,id], onDelete: Restrict, onUpdate: NoAction, map: "native_manual_reversal_mandate_fk")
+  authorityEngagement Engagement @relation(fields: [firmId,clientId,authorityEngagementId], references: [firmId,clientId,id], onDelete: Restrict, onUpdate: NoAction, map: "native_manual_reversal_seat_fk")
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "native_manual_reversal_actor_fk")
+
+  @@unique([firmId,clientId,originalJournalId], map: "native_manual_reversal_one_original_key")
+  @@unique([firmId,clientId,reversalJournalId], map: "native_manual_reversal_one_target_key")
+  @@unique([firmId,clientId,reversalJournalId,id], map: "native_manual_reversal_target_origin_key")
 }

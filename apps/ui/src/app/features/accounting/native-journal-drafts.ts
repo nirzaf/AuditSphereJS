@@ -37,7 +37,9 @@ export function decodeNativePeriodSetup(value: unknown, profileId: unknown, curr
   return value as NativePeriodSetup;
 }
 type Intent = 'submit' | 'return';
-interface ReviewRights { canPost: boolean; canReadLedger: boolean; canDraft: boolean; canReview: boolean; canSubmit: boolean; canReturn: boolean; canEdit: boolean; canRework: boolean }
+interface ReviewRights { canReverse: boolean; canPost: boolean; canReadLedger: boolean; canDraft: boolean; canReview: boolean; canSubmit: boolean; canReturn: boolean; canEdit: boolean; canRework: boolean }
+type JournalDetail = ReturnType<typeof decodeOperationalJournal>;
+interface PendingReversal { original: JournalDetail; revision: string; number: string; postingDate: string; reason: string; evidence: string; actor: string; draftId?: string }
 type EditAction = 'edit' | 'rework';
 interface EditBasis { id: string; revision: string; journalNumber: string; action: EditAction }
 interface PostBasis { id: string; revision: string; periodId: string; clientId: string; actor: string; generation: number;
@@ -55,8 +57,9 @@ function capabilities(value: unknown, lifecycle: boolean, detail = false, postin
         typeof v['canRework'] !== 'boolean' || (v['canEdit'] || v['canRework']) && !v['canDraft']) ||
       posting && (v['nativePosting'] !== true || (!detail && typeof v['canReadLedger'] !== 'boolean') ||
         (detail && typeof v['canPost'] !== 'boolean')) ||
+      ('canReverse' in v && (!posting || !detail || typeof v['canReverse'] !== 'boolean' || v['canReverse'] && !v['canDraft'])) ||
       !posting && (v['nativePosting'] === true || v['canPost'] === true || v['canReadLedger'] === true)) throw new Error('Invalid native journal capability');
-  return { canPost: posting && detail && v['canPost'] === true, canReadLedger: posting && !detail && v['canReadLedger'] === true, canDraft: v['canDraft'], canReview: lifecycle && v['canReview'] === true,
+  return { canReverse: posting && detail && v['canReverse'] === true, canPost: posting && detail && v['canPost'] === true, canReadLedger: posting && !detail && v['canReadLedger'] === true, canDraft: v['canDraft'], canReview: lifecycle && v['canReview'] === true,
     canSubmit: lifecycle && detail && v['canSubmit'] === true, canReturn: lifecycle && detail && v['canReturn'] === true,
     canEdit: lifecycle && detail && v['canEdit'] === true, canRework: lifecycle && detail && v['canRework'] === true };
 }
@@ -101,6 +104,10 @@ export function validDraftLines(lines: Line[]): boolean {
     }
     <p>Use permitted approved account codes; AR and AP control accounts are not available for these drafts.</p>
     @if (error()) { <p role="alert">{{ error() }}</p> }
+    @if (pendingReversal()) {
+      <p role="alert">Reversal draft unconfirmed. Check the original journal’s retained reversal link. This request is not replayed.</p>
+      <button matButton type="button" [disabled]="busy()" (click)="inspectReversal()">Inspect original reversal link</button>
+    }
     @if (pendingPost(); as pending) {
       <p role="alert">Posting outcome unconfirmed. Check the original receipt only; this posting command will not be retried.</p>
       <p>Posting command ID: <code>{{ pending.commandId }}</code></p>
@@ -147,6 +154,22 @@ export function validDraftLines(lines: Line[]): boolean {
       <table><caption>Saved balanced draft lines</caption><thead><tr><th>Account</th><th>Description</th><th>Debit</th><th>Credit</th></tr></thead><tbody>
         @for (line of draft.lines; track line.lineNumber) { <tr><td>{{ line.accountCode }} · {{ line.accountName }}</td><td>{{ line.description }}</td><td>{{ line.debit }}</td><td>{{ line.credit }}</td></tr> }
       </tbody></table>
+      @if (draft.reversalOf; as reversal) { <p>Immutable full reversal draft of {{ reversal.originalJournalId }} · original revision {{ reversal.originalRevision }}</p> }
+      @if (draft.reversedBy; as linked) { <p>Linked reversal {{ linked.reversalJournalId }} · {{ linked.reversalStatus }}. The original remains posted.</p> }
+      @if (canReverse()) {
+        <section aria-label="Prepare full native reversal">
+          <p>Verify the posted ledger before creating an opposite draft for {{ draft.journalNumber }} · {{ draft.postingDate }} · revision {{ draft.revision }}. The original remains unchanged.</p>
+          <button matButton type="button" [disabled]="busy()" (click)="readLedger(true)">Check original posted movements</button>
+          @if (reversalVerified() === draft.id) {
+            <label>Reversal journal number <input [ngModel]="reversalNumber" (ngModelChange)="reversalNumber = $event; reversalReviewed.set(false)" maxlength="100" /></label>
+            <label>Reversal posting date <input type="date" [ngModel]="reversalDate" (ngModelChange)="reversalDate = $event; reversalReviewed.set(false)" /></label>
+            <label>Reversal reason <textarea [ngModel]="reversalReason" (ngModelChange)="reversalReason = $event; reversalReviewed.set(false)" maxlength="2000"></textarea></label>
+            <label>Reversal evidence reference <input [ngModel]="reversalEvidence" (ngModelChange)="reversalEvidence = $event; reversalReviewed.set(false)" maxlength="500" /></label>
+            <label><input type="checkbox" [ngModel]="reversalReviewed()" (ngModelChange)="reversalReviewed.set($event)" /> I reviewed this exact original journal and current ledger and want an immutable opposite draft only.</label>
+            <button matButton type="button" [disabled]="busy() || !reversalReviewed() || !validReversal()" (click)="reverse()">Create full reversal draft</button>
+          }
+        </section>
+      }
       @if (canEditDraft() || canReworkDraft()) {
         <button matButton type="button" [disabled]="busy()" (click)="beginEdit()">{{ draft.status === 'RETURNED' ? 'Rework returned native journal' : 'Edit native journal draft' }}</button>
       }
@@ -233,6 +256,13 @@ export class NativeJournalDrafts {
   readonly period = computed(() => this.setup().periods.find(p => p.id === this.periodId()));
   readonly list = signal<ReturnType<typeof decodeJournalList> | null>(null);
   readonly lifecycle = computed(() => typeof this.setup().canReview === 'boolean');
+  readonly pendingReversal = signal<PendingReversal | null>(null);
+  readonly reversalVerified = signal<string | null>(null);
+  readonly reversalReviewed = signal(false);
+  reversalNumber = ''; reversalDate = ''; reversalReason = ''; reversalEvidence = '';
+  readonly canReverse = computed(() => this.posting() && this.setup().canDraft && this.setup().canReadLedger === true &&
+    this.listCanReadLedger() && this.rights()?.canReverse === true && this.detail()?.status === 'POSTED' &&
+    !this.detail()?.reversalOf && !this.detail()?.reversedBy && !this.pendingReversal() && !this.pendingPost());
   readonly posting = computed(() => this.setup().nativePosting === true);
   readonly pendingPost = signal<PostBasis | null>(null);
   readonly receipt = signal<ReturnType<typeof decodePostingReceipt> | null>(null);
@@ -275,12 +305,12 @@ export class NativeJournalDrafts {
   private readonly scope = effect(() => {
     this.session.invalidation(); this.clientId(); this.setup();
     untracked(() => { this.operation?.unsubscribe(); this.periodId.set(''); this.list.set(null); this.detail.set(null);
-      this.error.set(''); this.busy.set(false); this.unknown.set(false); this.listCanDraft.set(false); this.listCanReadLedger.set(false); this.pendingPost.set(null); this.receipt.set(null); this.ledger.set(null); this.postingBasis = null; this.pendingReview.set(null); this.pendingEdit.set(null); this.editing.set(null); this.resetReview(); this.clearDraft(); });
+      this.error.set(''); this.busy.set(false); this.unknown.set(false); this.listCanDraft.set(false); this.listCanReadLedger.set(false); this.pendingReversal.set(null); this.resetReversal(); this.pendingPost.set(null); this.receipt.set(null); this.ledger.set(null); this.postingBasis = null; this.pendingReview.set(null); this.pendingEdit.set(null); this.editing.set(null); this.resetReview(); this.clearDraft(); });
   });
   constructor() { inject(DestroyRef).onDestroy(() => this.operation?.unsubscribe()); }
   selectPeriod(value: string): void {
-    if (this.busy() || (this.unknown() || this.pendingReview() || this.editing() || this.pendingEdit() || this.pendingPost()) && this.periodId() !== value) return;
-    this.periodId.set(value); this.list.set(null); this.detail.set(null); this.error.set(''); this.ledger.set(null); this.receipt.set(null); this.postingBasis = null; this.resetReview(); this.clearDraft();
+    if (this.busy() || (this.unknown() || this.pendingReview() || this.editing() || this.pendingEdit() || this.pendingPost() || this.pendingReversal()) && this.periodId() !== value) return;
+    this.periodId.set(value); this.list.set(null); this.detail.set(null); this.error.set(''); this.ledger.set(null); this.resetReversal(); this.receipt.set(null); this.postingBasis = null; this.resetReview(); this.clearDraft();
   }
   add(): void { if (this.lines().length < 100) this.lines.update(v => [...v, emptyLine()]); this.reviewed.set(false); }
   remove(index: number): void { if (this.lines().length > 2) this.lines.update(v => v.filter((_, i) => i !== index)); this.reviewed.set(false); }
@@ -328,7 +358,7 @@ export class NativeJournalDrafts {
   private read(id: string): void {
     const p = this.period(), client = this.clientId(), generation = this.session.invalidation(), decision = this.setup().acceptanceDecisionId;
     if (!p || this.busy() || !nonzero(id) || !this.session.current()) return;
-    this.busy.set(true); this.detail.set(null); this.error.set(''); this.resetReview();
+    this.busy.set(true); this.detail.set(null); this.error.set(''); this.resetReview(); this.resetReversal();
     this.operation = this.http.get<unknown>(this.url() + '/' + id).pipe(timeout(15000)).subscribe({
       next: value => {
         if (!this.current(client, generation, decision, p.id)) return;
@@ -350,7 +380,12 @@ export class NativeJournalDrafts {
               right.canReturn && (j.status !== 'SUBMITTED' || j.createdByUserId === actor) ||
               right.canEdit && (j.status !== 'DRAFT' || j.createdByUserId !== actor) ||
               right.canRework && (j.status !== 'RETURNED' || j.createdByUserId !== actor) ||
-              j.invoiceOrigin || j.reversalOf || j.reversedBy || !date(j.postingDate) ||
+              right.canReverse && (j.status !== 'POSTED' || !!j.reversalOf || !!j.reversedBy) ||
+              (j.reversalOf || j.reversedBy) && (!this.posting() || typeof record(value)['canReverse'] !== 'boolean') ||
+              j.reversalOf && (right.canEdit || right.canRework || j.reversalOf.reversalStatus !== j.status ||
+                j.reversalOf.originalJournalId === j.id || j.createdByUserId !== j.reversalOf.preparedByUserId) ||
+              j.reversedBy && (j.status !== 'POSTED' || j.reversedBy.originalRevision !== j.revision) ||
+              j.invoiceOrigin || !date(j.postingDate) ||
               j.postingDate < p.start || j.postingDate > p.end || !validDraftLines(j.lines)) throw new Error('Invalid native journal');
           if (!right.canDraft) this.listCanDraft.set(false);
           const pending = this.pendingReview();
@@ -365,6 +400,14 @@ export class NativeJournalDrafts {
               !j.decisions.some(d => d.decision === 'APPROVE' && d.actorUserId === receipt.actorUserId && d.revision === receipt.submittedRevision)))
             throw new Error('Posted journal does not match confirmed manual receipt');
           this.rights.set(right); this.detail.set(j);
+          const reversal = this.pendingReversal();
+          if (reversal?.original.id === j.id && j.reversedBy && this.sameReversalLink(reversal, j.reversedBy)) {
+            this.read(j.reversedBy.reversalJournalId);
+          } else if (reversal && j.reversalOf && this.sameReversalLink(reversal, j.reversalOf) &&
+              j.id === j.reversalOf.reversalJournalId && j.status === 'DRAFT' && j.revision === '1' &&
+              j.postingDate === reversal.postingDate && j.journalNumber === reversal.number && this.mirrored(j, reversal.original)) {
+            this.pendingReversal.set(null);
+          }
         } catch { this.error.set('The retained journal could not be verified as a standard draft in this period.'); }
       },
       error: failure => { if (!this.current(client, generation, decision, p.id)) return; this.busy.set(false); this.error.set('Journal draft is unavailable.'); if (failure.status === 401) this.session.clear(); },
@@ -482,15 +525,18 @@ export class NativeJournalDrafts {
       },
     });
   }
-  readLedger(): void {
-    const receipt = this.receipt(), basis = this.postingBasis, p = this.period(), decision = this.setup().acceptanceDecisionId;
-    if (!receipt || !basis || !p || this.busy() || !this.showLedgerAllowed()) return;
+  readLedger(forReversal = false): void {
+    const receipt = this.receipt(), original = this.detail(), p = this.period(), decision = this.setup().acceptanceDecisionId;
+    if (!p || !original || this.busy() || (forReversal ? !this.canReverse() : !receipt || !this.showLedgerAllowed())) return;
+    const basis = { clientId: original.clientId, generation: this.session.invalidation(), lines: original.lines,
+      postingDate: original.postingDate, journalNumber: original.journalNumber };
+    if (forReversal) { this.reversalVerified.set(null); this.reversalReviewed.set(false); }
     this.busy.set(true); this.error.set(''); this.ledger.set(null);
     const url = '/api/ui/accounting/clients/' + basis.clientId + '/operational-ledger';
     this.operation = this.http.get<unknown>(url, { params: { periodId: p.id, page: '0', pageSize: '100', includeZeroAccounts: 'false' } })
       .pipe(timeout(15000)).subscribe({
         next: value => {
-          if (!this.current(basis.clientId, basis.generation, decision, p.id) || this.receipt() !== receipt || !this.showLedgerAllowed()) return;
+          if (!this.current(basis.clientId, basis.generation, decision, p.id) || this.detail() !== original || (forReversal ? !this.canReverse() : this.receipt() !== receipt || !this.showLedgerAllowed())) return;
           this.busy.set(false);
           try {
             const view = decodeOperationalLedger(value, basis.clientId, p.id);
@@ -498,31 +544,92 @@ export class NativeJournalDrafts {
                 view.currency !== p.currency || view.periodCode !== p.code || view.basis !== p.basis ||
                 view.trialBalance.source !== 'NATIVE_POSTED_PERIOD_ACTIVITY' ||
                 view.trialBalance.fromDate !== p.start || view.trialBalance.toDate !== p.end ||
-                view.entries.some(e => e.reversesJournalId || e.reversedByJournalId)) throw new Error('Unsupported native ledger');
-            const found = view.entries.filter(e => e.journalId === receipt.journalId);
+                view.entries.some(e => e.reversesJournalId === e.journalId || e.reversedByJournalId === e.journalId ||
+                  (e.reversesJournalId && e.reversedByJournalId) || (e.reversedByJournalId ? e.reversedByStatus !== 'POSTED' : !!e.reversedByStatus)))
+              throw new Error('Unsupported native ledger');
+            const found = view.entries.filter(e => e.journalId === original.id);
             if (found.length !== basis.lines.length || new Set(found.map(e => e.lineNumber)).size !== found.length)
               throw new Error('Confirmed journal not complete in current ledger page');
+            const expectedReverses = original.reversalOf?.originalJournalId ?? null;
+            const expectedReversedBy = original.reversedBy?.reversalStatus === 'POSTED' ? original.reversedBy.reversalJournalId : null;
             this.ledger.set(found.map(row => {
               const corresponding = basis.lines.find(l => l.lineNumber === row.lineNumber);
-              if (!corresponding || row.accountCode !== corresponding.accountCode || row.postingDate !== basis.postingDate ||
+              if (!corresponding || (row.reversesJournalId ?? null) !== expectedReverses ||
+                  (row.reversedByJournalId ?? null) !== expectedReversedBy ||
+                  row.accountCode !== corresponding.accountCode || row.postingDate !== basis.postingDate ||
                   row.journalNumber !== basis.journalNumber || amount(row.debit) !== amount(corresponding.debit) ||
                   amount(row.credit) !== amount(corresponding.credit)) throw new Error('Native posted line mismatch');
               return { lineNumber: row.lineNumber, accountCode: row.accountCode, postingDate: row.postingDate,
                 signed: signedPostedMovement(row.debit, row.credit) };
             }));
-          } catch { this.error.set('The confirmed receipt is retained, but this ledger page did not prove all matching journal movements.'); }
+            if (forReversal) this.reversalVerified.set(original.id);
+          } catch { this.error.set('This ledger page did not prove all matching journal movements.'); }
         },
         error: failure => {
           if (!this.current(basis.clientId, basis.generation, decision, p.id)) return;
-          this.busy.set(false); this.error.set('The confirmed receipt is retained; the native ledger could not be read.');
+          this.busy.set(false); this.error.set('The native ledger could not be read.');
           if (failure.status === 401) this.session.clear();
         },
       });
   }
+  private resetReversal(): void {
+    this.reversalVerified.set(null); this.reversalReviewed.set(false);
+    this.reversalNumber = this.reversalDate = this.reversalReason = this.reversalEvidence = '';
+  }
+  private sameReversalLink(context: PendingReversal, link: NonNullable<JournalDetail['reversalOf']>): boolean {
+    return link.originalJournalId === context.original.id && link.originalRevision === context.revision &&
+      (!context.draftId || link.reversalJournalId === context.draftId) && link.reversalJournalId !== context.original.id &&
+      link.reason === context.reason && link.evidenceReference === context.evidence && link.preparedByUserId === context.actor;
+  }
+  private mirrored(draft: JournalDetail, original: JournalDetail): boolean {
+    return draft.clientId === original.clientId && draft.periodId === original.periodId && draft.currency === original.currency &&
+      draft.lines.length === original.lines.length && draft.lines.every(line => {
+        const before = original.lines.find(row => row.lineNumber === line.lineNumber);
+        return !!before && before.accountId === line.accountId && before.accountCode === line.accountCode &&
+          amount(before.debit) === amount(line.credit) && amount(before.credit) === amount(line.debit);
+      });
+  }
+  validReversal(): boolean {
+    const p = this.period(), j = this.detail();
+    return !!p && !!j && token(this.reversalNumber) && this.reversalNumber.trim() !== j.journalNumber && this.reversalNumber.length <= 100 &&
+      date(this.reversalDate) && this.reversalDate >= p.start && this.reversalDate <= p.end && token(this.reversalReason) &&
+      this.reversalReason.length <= 2000 && token(this.reversalEvidence) && this.reversalEvidence.length <= 500;
+  }
+  inspectReversal(): void {
+    const pending = this.pendingReversal();
+    if (pending && this.session.current()?.userId === pending.actor) this.read(pending.original.id);
+  }
+  reverse(): void {
+    const j = this.detail(), p = this.period(), client = this.clientId(), actor = this.session.current()?.userId,
+      generation = this.session.invalidation(), decision = this.setup().acceptanceDecisionId;
+    if (!j || !p || !actor || !this.canReverse() || this.busy() || this.reversalVerified() !== j.id ||
+        !this.reversalReviewed() || !this.validReversal()) return;
+    const pending: PendingReversal = { original: j, revision: j.revision, number: this.reversalNumber.trim(), postingDate: this.reversalDate,
+      reason: this.reversalReason.trim(), evidence: this.reversalEvidence.trim(), actor };
+    this.pendingReversal.set(pending); this.busy.set(true); this.reversalReviewed.set(false); this.error.set('');
+    this.operation = this.http.post<unknown>(this.url() + '/' + j.id + '/reversal', {
+      revision: j.revision, periodId: p.id, postingDate: pending.postingDate, journalNumber: pending.number, reason: pending.reason,
+      evidenceReference: pending.evidence, reviewed: true,
+    }).pipe(timeout(15000)).subscribe({
+      next: value => {
+        if (!this.current(client, generation, decision, p.id)) return;
+        this.busy.set(false);
+        const saved = value as { id?: unknown } | null;
+        if (nonzero(saved?.id) && saved.id !== j.id) {
+          this.pendingReversal.set({ ...pending, draftId: saved.id }); this.read(j.id);
+        }
+      },
+      error: failure => {
+        if (!this.current(client, generation, decision, p.id)) return;
+        this.busy.set(false); this.error.set('Reversal draft is unconfirmed. Inspect the retained original link before continuing.');
+        if (failure.status === 401) this.session.clear();
+      },
+    });
+  }
   private canChangeDraft(action: EditAction): boolean {
     const j = this.detail(), rights = this.rights(), actor = this.session.current()?.userId;
     if (!j || !rights || !actor || this.editing() || this.pendingEdit() || this.pendingReview() || this.pendingPost() || this.unknown() ||
-        !this.lifecycle() || !this.setup().canDraft || j.createdByUserId !== actor) return false;
+        !this.lifecycle() || !this.setup().canDraft || !!j.reversalOf || j.createdByUserId !== actor) return false;
     return action === 'edit' ? j.status === 'DRAFT' && rights.canEdit : j.status === 'RETURNED' && rights.canRework;
   }
   beginEdit(): void {

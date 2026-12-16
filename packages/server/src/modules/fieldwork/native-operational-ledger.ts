@@ -23,7 +23,7 @@ const schema = z.strictObject({
   accountCodeFrom: code.optional(),
   accountCodeTo: code.optional(),
   reference: code.optional(),
-  sourceType: z.string().max(100).trim().transform(x => x.toUpperCase()).pipe(z.enum(['', 'NATIVE_JOURNAL'])).optional(),
+  sourceType: z.string().max(100).trim().transform(x => x.toUpperCase()).pipe(z.enum(['', 'NATIVE_JOURNAL', 'REVERSAL'])).optional(),
   includeZeroAccounts: z.literal('false').optional(),
   postingSnapshotThrough: digits.transform(BigInt).refine(x => x <= maxSignedBigint).optional(),
 });
@@ -46,7 +46,8 @@ type AccountRow = AccountIdentity & { debitMovement: string; creditMovement: str
 type TrialBalanceRow = AccountIdentity & { openingDebit: string; openingCredit: string; periodDebit: string; periodCredit: string;
   closingDebit: string; closingCredit: string };
 type EntryRow = { journalId: string; journalNumber: string; postingDate: string; lineNumber: number;
-  accountCode: string; accountName: string; description: string; debit: string; credit: string };
+  accountCode: string; accountName: string; description: string; debit: string; credit: string; reversesJournalId: string | null;
+  reversedByJournalId: string | null; reversedByStatus: string | null };
 type Summary = Omit<TrialBalanceRow, keyof AccountIdentity>;
 
 const currencySides = ['openingDebit','openingCredit','periodDebit','periodCredit','closingDebit','closingCredit'] as const;
@@ -68,10 +69,11 @@ export async function readNativeOperationalLedger(tx: Tx, scope: NativeLedgerSco
   // strpos gives exact case-sensitive substring semantics without LIKE wildcard reinterpretation.
   const reference = q.reference === undefined ? Prisma.empty :
     Prisma.sql` AND (strpos("journalNumber",${q.reference})>0 OR strpos("journalDescription",${q.reference})>0)`;
-  const entryScope = Prisma.sql`${scoped} AND ${periodRange} ${accountRange} ${reference}`;
+  const source = q.sourceType ? Prisma.sql` AND "sourceType"=${q.sourceType}` : Prisma.empty;
+  const entryScope = Prisma.sql`${scoped} AND ${periodRange} ${accountRange} ${reference} ${source}`;
   const grouped = Prisma.sql`"accountId","accountCode","accountName"`;
   const [counts] = await tx.$queryRaw<{ totalEntries: bigint; periodTotalEntries: bigint }[]>`
-    SELECT count(*) FILTER(WHERE true ${accountRange} ${reference}) AS "totalEntries", count(*) AS "periodTotalEntries"
+    SELECT count(*) FILTER(WHERE true ${accountRange} ${reference} ${source}) AS "totalEntries", count(*) AS "periodTotalEntries"
     FROM "NativeOperationalPostedLedgerLine" WHERE ${scoped} AND ${periodRange}`;
   if (!counts || counts.periodTotalEntries > 2147483647n || counts.totalEntries > 2147483647n) throw invalid();
   const accounts = await tx.$queryRaw<AccountRow[]>`
@@ -82,7 +84,9 @@ export async function readNativeOperationalLedger(tx: Tx, scope: NativeLedgerSco
   if (accounts.length > maxSummaries) throw invalid();
   const entries = await tx.$queryRaw<EntryRow[]>`
     SELECT "journalId","journalNumber","postingDate"::text,"lineNumber","accountCode","accountName",description,
-      debit::text,credit::text
+      debit::text,credit::text,"reversesJournalId",
+      CASE WHEN "reversedByPostingSequence"<=${sequence}::bigint THEN "reversedByJournalId" END AS "reversedByJournalId",
+      CASE WHEN "reversedByPostingSequence"<=${sequence}::bigint THEN "reversedByStatus" END AS "reversedByStatus"
     FROM "NativeOperationalPostedLedgerLine" WHERE ${entryScope}
     ORDER BY "postingDate","journalNumber" COLLATE "C","journalId","lineNumber"
     LIMIT ${q.pageSize} OFFSET ${q.page*q.pageSize}`;

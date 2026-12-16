@@ -786,12 +786,16 @@ test('client acceptance answers, specialist reviews and continuance follow the s
           const journalReviewPower = await roleGrant(roleReviewer, 'NATIVE_OPERATIONAL_JOURNAL_REVIEW');
           const browserNativeJournalPostPower = process.env['RUN_NATIVE_BOOKKEEPING_JOURNAL_POST_BROWSER'] === '1'
             ? await roleGrant(roleReviewer, 'NATIVE_OPERATIONAL_JOURNAL_POST') : null;
+          const browserReversal = process.env['RUN_NATIVE_BOOKKEEPING_JOURNAL_REVERSAL_BROWSER'] === '1'
+            ? await roleGrant(fixtureUser, 'NATIVE_OPERATIONAL_JOURNAL_REVERSE') : null;
           let browserDraftAlreadySaved = false;
           let nativePeriodId: string;
           if (process.env['RUN_NATIVE_BOOKKEEPING_JOURNAL_BROWSER'] === '1') {
+            // Keep the full browser exercise independent from the direct HTTP suite. Both use the normal secured server.
+            const journalBrowserOrigin = await nativeListener();
             await new Promise<void>((done, reject) => {
               const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
-                env: { ...process.env, NATIVE_BOOKKEEPING_JOURNAL_ORIGIN: ledgerOrigin,
+                env: { ...process.env, NATIVE_BOOKKEEPING_JOURNAL_ORIGIN: journalBrowserOrigin,
                   NATIVE_BOOKKEEPING_JOURNAL_REVIEWER_COOKIE: roleReviewerCookie,
                   NATIVE_BOOKKEEPING_JOURNAL_STAFF_COOKIE: cookie.split(';')[0], NATIVE_BOOKKEEPING_JOURNAL_CLIENT_ID: nativeClient,
                   NATIVE_BOOKKEEPING_JOURNAL_CLIENT_NAME: nativeClientName, NATIVE_BOOKKEEPING_JOURNAL_PROFILE_ID: profileId,
@@ -810,6 +814,11 @@ test('client acceptance answers, specialist reviews and continuance follow the s
             where: { id: browserNativeJournalPostPower.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser },
           });
           const browserPosted = browserDraftAlreadySaved && !!browserNativeJournalPostPower;
+          if (browserReversal) await db.roleGrant.update({
+            where: { id: browserReversal.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser },
+          });
+          const reversalSaved = browserPosted && !!browserReversal;
+          const reversalPosted = reversalSaved && process.env['RUN_NATIVE_BOOKKEEPING_JOURNAL_POST_REVERSAL_BROWSER'] === '1';
           const retainedPeriod = (await ledgerWorkspace()).nativeBookkeepingSetup.periodSetup.periods;
           assert.deepEqual(retainedPeriod, [{ id: nativePeriodId, code: firstNativePeriod.code, start: firstNativePeriod.start,
             end: firstNativePeriod.end, basis: firstNativePeriod.basis, currency: firstNativePeriod.currency, status: 'DRAFT', revision: '1' }]);
@@ -843,7 +852,7 @@ test('client acceptance answers, specialist reviews and continuance follow the s
           assert.deepEqual([nativeDetail.nativeDraftOnly, nativeDetail.nativeJournalReview, nativeDetail.canDraft], [false, true, true]);
           const journalRow = await db.nativeOperationalJournalDraft.findUniqueOrThrow({ where: { id: created.id } });
           assert.deepEqual([journalRow.id, journalRow.firmId, journalRow.clientId], [created.id, firmId, nativeClient]);
-          assert.equal(await db.nativeOperationalJournalDraftLine.count({ where: { firmId, clientId: nativeClient } }), browserDraftAlreadySaved ? 4 : 2);
+          assert.equal(await db.nativeOperationalJournalDraftLine.count({ where: { firmId, clientId: nativeClient } }), reversalSaved ? 6 : browserDraftAlreadySaved ? 4 : 2);
           assert.deepEqual([nativeDetail.id, nativeDetail.clientId, nativeDetail.periodId, nativeDetail.journalNumber, nativeDetail.postingDate, nativeDetail.currency,
             nativeDetail.status, nativeDetail.revision, nativeDetail.createdByUserId, nativeDetail.postedAt, nativeDetail.postedByUserId, nativeDetail.decisions],
           [created.id, nativeClient, nativePeriodId, journal.journalNumber, journal.postingDate, 'QAR', 'DRAFT', '1', fixtureUser, null, null, []]);
@@ -853,11 +862,11 @@ test('client acceptance answers, specialist reviews and continuance follow the s
           ]);
           const list = await nativeOkay(await nativeLedger(journalPath + '?periodId=' + nativePeriodId + '&status=DRAFT&page=0&pageSize=25'));
           assert.deepEqual([list.clientId, list.periodId, list.status, list.page, list.pageSize, list.bookkeepingActive, list.totalJournals],
-            [nativeClient, nativePeriodId, 'DRAFT', 0, 25, true, browserDraftAlreadySaved && !browserPosted && (process.env['RUN_NATIVE_BOOKKEEPING_JOURNAL_REVIEW_BROWSER'] !== '1' || process.env['RUN_NATIVE_BOOKKEEPING_JOURNAL_REWORK_BROWSER'] === '1') ? 2 : 1]);
+            [nativeClient, nativePeriodId, 'DRAFT', 0, 25, true, (reversalSaved && !reversalPosted) || browserDraftAlreadySaved && !browserPosted && (process.env['RUN_NATIVE_BOOKKEEPING_JOURNAL_REVIEW_BROWSER'] !== '1' || process.env['RUN_NATIVE_BOOKKEEPING_JOURNAL_REWORK_BROWSER'] === '1') ? 2 : 1]);
           assert.deepEqual([list.nativeDraftOnly, list.nativeJournalReview, list.canDraft], [false, true, true]);
           assert.ok(list.journals.some((x: { id: string; revision: string }) => x.id === created.id && x.revision === '1'));
           const posted = await nativeOkay(await nativeLedger(journalPath + '?periodId=' + nativePeriodId + '&status=POSTED&page=0&pageSize=25'));
-          assert.deepEqual([posted.totalJournals, posted.journals.length], browserPosted ? [1, 1] : [0, 0]);
+          assert.deepEqual([posted.totalJournals, posted.journals.length], reversalPosted ? [2, 2] : browserPosted ? [1, 1] : [0, 0]);
 
           // 130: original submit/return routes retain exact rev2 evidence, without posting to any ledger.
           const journalPreview = (auth = roleWriter, base = ledgerBase) =>
@@ -1088,6 +1097,69 @@ test('client acceptance answers, specialist reviews and continuance follow the s
             db.clientLedgerBatch.count({ where: { firmId, clientId: nativeClient } }),
             db.practiceJournal.count({ where: { firmId } }),
           ]), nonNativeBefore);
+          // 133: exact opposite source moves only on independent reversal posting.
+          const currentOriginal = await nativeOkay(await nativeLedger(journalDetailPath));
+          assert.equal(currentOriginal.status, 'POSTED');
+          const originalLineAmounts = currentOriginal.lines.map((x: { accountId:string; debit:string; credit:string }) =>
+            [x.accountId, x.debit, x.credit]);
+          const reversalInput = { revision: currentOriginal.revision, periodId: nativePeriodId, journalNumber: 'NATIVE-HTTP-REV-001',
+            postingDate: '2026-07-01', reason: 'Independent synthetic correction', evidenceReference: 'SYNTHETIC-REV-1', reviewed: true };
+          const requestReversal = (opts: object = {}, auth = roleWriter, originalPath = journalDetailPath) =>
+            nativeLedger(originalPath + '/reversal', { ...reversalInput, ...opts }, auth);
+          const signedLedgerPath = '/operational-ledger?periodId=' + nativePeriodId + '&page=0&pageSize=100';
+          const historicalLedger = await nativeOkay(await nativeLedger(signedLedgerPath));
+          const historicalQuery = signedLedgerPath + '&postingSnapshotThrough=' + historicalLedger.postingSnapshotThrough;
+          await failure(await requestReversal(), 403, 'scope.denied');
+          const reversalPower = await roleGrant(fixtureUser, 'NATIVE_OPERATIONAL_JOURNAL_REVERSE');
+          await failure(await requestReversal({ revision: '1' }), 400, 'revision.stale');
+          await failure(await requestReversal({ periodId: randomUUID() }), 403, 'scope.denied');
+          await failure(await requestReversal({ postingDate: '2027-01-01' }), 400, 'gate.blocked');
+          const reversal = await nativeOkay(await requestReversal());
+          assert.notEqual(reversal.id, created.id);
+          assert.deepEqual(await nativeOkay(await requestReversal()), reversal);
+          await failure(await requestReversal({ evidenceReference: 'SYNTHETIC-REV-DIFFERENT' }), 400, 'idempotency.conflict');
+          const reversalPath = journalPath + '/' + reversal.id;
+          const reversalDraft = await nativeOkay(await nativeLedger(reversalPath));
+          assert.deepEqual([reversalDraft.status, reversalDraft.revision, reversalDraft.reversalOf.originalJournalId], ['DRAFT','1',created.id]);
+          assert.deepEqual(reversalDraft.lines.map((x: { accountId:string; debit:string; credit:string }) => [x.accountId,x.debit,x.credit]),
+            originalLineAmounts.map(([accountId,debit,credit]: string[]) => [accountId,credit,debit]));
+          assert.equal((await nativeOkay(await nativeLedger(journalDetailPath))).reversedBy.reversalJournalId, reversal.id);
+          assert.deepEqual(await nativeOkay(await nativeLedger(historicalQuery)), historicalLedger);
+          assert.deepEqual((await nativeOkay(await nativeLedger(signedLedgerPath + '&sourceType=REVERSAL'))).entries,
+            historicalLedger.entries.filter((row: { reversesJournalId: string | null }) => !!row.reversesJournalId));
+          assert.deepEqual([reversalDraft.canEdit, reversalDraft.canRework, reversalDraft.canSubmit], [false, false, true]);
+          await failure(await nativeLedger(reversalPath + '/edit', { ...edits, revision: '1' }), 400, 'gate.blocked');
+          const reversalPreview = await nativeOkay(await nativeLedger(reversalPath + '/preview'));
+          assert.deepEqual(await nativeOkay(await nativeLedger(reversalPath + '/submit',
+            { revision: '1', previewDigest: reversalPreview.digest, reviewed: true })), { accepted: true });
+          const reversalApprovalPreview = await nativeOkay(await nativeLedger(reversalPath + '/preview', undefined, roleReader));
+          const reversePostBody = { commandId: randomUUID(), revision: '2', reviewed: true, previewDigest: reversalApprovalPreview.digest,
+            reason: 'Independently verified exact opposite posting' };
+          await failure(await nativeLedger(reversalPath + '/post', reversePostBody), 403, 'scope.denied');
+          await nativeOkay(await nativeLedger(reversalPath + '/post', reversePostBody, roleReader));
+          const postedReversal = await nativeOkay(await nativeLedger(reversalPath));
+          assert.deepEqual([postedReversal.status, postedReversal.revision], ['POSTED','3']);
+          await failure(await requestReversal({ revision: '3', journalNumber: 'NESTED-REVERSAL' }, roleWriter, reversalPath), 400, 'gate.blocked');
+          const sameSnapshot = await nativeOkay(await nativeLedger(historicalQuery));
+          assert.deepEqual(sameSnapshot, historicalLedger);
+          const currentLedger = await nativeOkay(await nativeLedger(signedLedgerPath));
+          const originalPostedLines = currentLedger.entries.filter((x: { journalId:string }) => x.journalId === created.id);
+          const reversalPostedLines = currentLedger.entries.filter((x: { journalId:string }) => x.journalId === reversal.id);
+          assert.equal(originalPostedLines.length, originalLineAmounts.length);
+          assert.equal(reversalPostedLines.length, originalLineAmounts.length);
+          assert.ok(originalPostedLines.every((x: { reversedByJournalId:string; reversedByStatus:string }) =>
+            x.reversedByJournalId === reversal.id && x.reversedByStatus === 'POSTED'));
+          assert.ok(reversalPostedLines.every((x: { reversesJournalId:string }) => x.reversesJournalId === created.id));
+          const onlyReversals = await nativeOkay(await nativeLedger(signedLedgerPath + '&sourceType=REVERSAL'));
+          assert.deepEqual(onlyReversals.entries, currentLedger.entries.filter((row: { reversesJournalId: string | null }) => !!row.reversesJournalId));
+          assert.ok(onlyReversals.entries.some((row: { journalId: string }) => row.journalId === reversal.id));
+          assert.equal(onlyReversals.periodTotalEntries, currentLedger.periodTotalEntries);
+          assert.deepEqual(onlyReversals.trialBalance, currentLedger.trialBalance);
+          const onlyOriginals = await nativeOkay(await nativeLedger(signedLedgerPath + '&sourceType=NATIVE_JOURNAL'));
+          assert.ok(onlyOriginals.entries.some((x: { journalId:string }) => x.journalId === created.id));
+          assert.ok(!onlyOriginals.entries.some((x: { journalId:string }) => x.journalId === reversal.id));
+          await db.roleGrant.update({ where: { id: reversalPower.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+          await failure(await requestReversal(), 403, 'scope.denied');
           await db.roleGrant.update({ where: { id: nativePostingPower.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
           await db.roleGrant.update({ where: { id: journalReviewPower.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
           await failure(await returnDraft('3', reason), 403, 'scope.denied');

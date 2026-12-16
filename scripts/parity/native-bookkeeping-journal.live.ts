@@ -14,6 +14,13 @@ test('Set up the first native draft period and record one standard draft without
   if (rework && !review) throw new Error('The rework fixture requires the real review workflow first.');
   const posting = process.env['RUN_NATIVE_BOOKKEEPING_JOURNAL_POST_BROWSER'] === '1';
   if (posting && !rework) throw new Error('The posting fixture requires the real rework workflow first.');
+  const reversal = process.env['RUN_NATIVE_BOOKKEEPING_JOURNAL_REVERSAL_BROWSER'] === '1';
+  if (reversal && !posting) throw new Error('The reversal fixture requires the actual posting workflow.');
+  const postReversal = process.env['RUN_NATIVE_BOOKKEEPING_JOURNAL_POST_REVERSAL_BROWSER'] === '1';
+  if (postReversal && !reversal) throw new Error('The posted reversal fixture requires creating a genuine reversal draft first.');
+  let reversalId: string | undefined;
+  const reversalNumber = 'BROWSER-NATIVE-REV-001', reversalReason = 'Browser verified full reversal';
+  const reversalDate = '2026-07-01', reversalEvidence = 'Synthetic source correction evidence';
   const postReason = 'Native browser fixture independently approved this exact reviewed draft';
   let submitRevision = '1';
   const reworkedDescription = 'Browser reworked standard native draft';
@@ -47,7 +54,7 @@ test('Set up the first native draft period and record one standard draft without
         if (!periodId && request.url() === endpoint + '/periods') expect(request.postDataJSON()).toEqual(periodBody);
         else if (periodId && !journalId && request.url() === endpoint + '/operational-journals')
           expect(request.postDataJSON()).toEqual({ periodId, journalNumber, description, postingDate, reviewed: true, acceptanceDecisionId, lines });
-        else if (review && journalId && request.url() === endpoint + '/operational-journals/' + journalId + '/submit')
+        else if (review && (journalId || reversalId) && [journalId, reversalId].filter(Boolean).some(id => request.url() === endpoint + '/operational-journals/' + id + '/submit'))
           expect(request.postDataJSON()).toEqual({ revision: submitRevision, previewDigest: digest, reviewed: true });
         else if (rework && journalId && request.url() === endpoint + '/operational-journals/' + journalId + '/rework')
           expect(request.postDataJSON()).toEqual({ revision: '3', description: reworkedDescription, postingDate, reviewed: true,
@@ -56,10 +63,19 @@ test('Set up the first native draft period and record one standard draft without
                 ...line, debit: line.debit === '0' ? expect.stringMatching(/^0(?:\.0{1,6})?$/) : line.debit,
                 credit: line.credit === '0' ? expect.stringMatching(/^0(?:\.0{1,6})?$/) : line.credit,
               })) });
+        else if (reversal && journalId && request.url() === endpoint + '/operational-journals/' + journalId + '/reversal')
+          expect(request.postDataJSON()).toEqual({ revision: '6', periodId, postingDate: reversalDate, journalNumber: reversalNumber,
+            reason: reversalReason, evidenceReference: reversalEvidence, reviewed: true });
         else return route.abort();
         const response = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
         expect(response.ok()).toBe(true);
         const result = await response.json();
+        if (reversal && request.url().endsWith('/reversal')) {
+          expect(result.id).toMatch(guid);
+          expect(result.id).not.toBe(journalId);
+          reversalId = result.id;
+          return route.fulfill({ response });
+        }
         if (rework && request.url().endsWith('/rework')) {
           expect(result).toEqual({ id: journalId });
           return route.fulfill({ response });
@@ -73,11 +89,12 @@ test('Set up the first native draft period and record one standard draft without
         else journalId = result.id;
         return route.fulfill({ response });
       }
-      if (review && journalId && request.url() === endpoint + '/operational-journals/' + journalId + '/preview') {
+      const previewId = [journalId, reversalId].find(id => !!id && request.url() === endpoint + '/operational-journals/' + id + '/preview');
+      if (review && previewId) {
         const response = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
         expect(response.ok()).toBe(true);
         const body = await response.json();
-        expect(body).toMatchObject({ journalId, clientId: client, periodId, revision: submitRevision, status: 'DRAFT' });
+        expect(body).toMatchObject({ journalId: previewId, clientId: client, periodId, revision: submitRevision, status: 'DRAFT' });
         expect(body.digest).toMatch(/^[0-9a-f]{64}$/);
         digest = body.digest;
         return route.fulfill({ response });
@@ -300,6 +317,111 @@ test('Set up the first native draft period and record one standard draft without
             expect(confirmed && ledgerRead).toBe(true);
             expected.push('poster:POST:' + journal + '/post');
           } finally { await poster.close(); }
+          if (reversal) {
+            await drafts.getByRole('button', { name: 'Refresh native journal drafts' }).click();
+            await drafts.getByRole('button', { name: journalNumber, exact: true }).click();
+            const reversalForm = drafts.getByRole('region', { name: 'Prepare full native reversal' });
+            await expect(reversalForm).toContainText('revision 6');
+            await reversalForm.getByRole('button', { name: 'Check original posted movements' }).click();
+            await reversalForm.getByLabel('Reversal journal number').fill(reversalNumber);
+            await reversalForm.getByLabel('Reversal posting date').fill(reversalDate);
+            await reversalForm.getByLabel('Reversal reason').fill(reversalReason);
+            await reversalForm.getByLabel('Reversal evidence reference').fill(reversalEvidence);
+            await reversalForm.getByRole('checkbox').check();
+            await reversalForm.getByRole('button', { name: 'Create full reversal draft' }).click();
+            await expect(drafts.getByRole('heading', { name: 'Saved draft ' + reversalNumber })).toBeVisible();
+            const opposite = drafts.getByRole('table', { name: 'Saved balanced draft lines' });
+            await expect(opposite.getByRole('row').filter({ hasText: debitCode }).getByRole('cell').nth(3)).toHaveText(replacementAmount);
+            await expect(opposite.getByRole('row').filter({ hasText: creditCode }).getByRole('cell').nth(2)).toHaveText(replacementAmount);
+            await expect(drafts.getByRole('button', { name: 'Edit native journal draft' })).toHaveCount(0);
+            await drafts.getByRole('button', { name: 'Refresh native journal drafts' }).click();
+            await drafts.getByRole('button', { name: journalNumber, exact: true }).click();
+            await expect(drafts.getByText(/POSTED · revision 6/)).toBeVisible();
+            await expect(drafts.getByText(/Linked reversal .* DRAFT.*original remains posted/)).toBeVisible();
+            expected.push('POST:' + journal + '/reversal');
+            if (postReversal && reversalId) {
+              const oppositeEndpoint = endpoint + '/operational-journals/' + reversalId;
+              submitRevision = '1';
+              await drafts.getByRole('button', { name: 'Refresh native journal drafts' }).click();
+              await drafts.getByRole('button', { name: reversalNumber, exact: true }).click();
+              await drafts.getByRole('button', { name: 'Preview standard journal' }).click();
+              const consent = drafts.getByRole('region', { name: 'Standard journal submission review' });
+              await consent.getByRole('checkbox').check();
+              await consent.getByRole('button', { name: 'Submit standard journal for review' }).click();
+              await expect(drafts.getByText(/SUBMITTED · revision 2/)).toBeVisible();
+              expected.push('POST:' + oppositeEndpoint + '/submit');
+              const independent = await browser.newContext({ locale: 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
+              let previewDigest: string | undefined;
+              let sawOffset = false;
+              try {
+                await independent.addCookies([{ name: 'auditsphere_session', value: reviewerCookie, url: origin, httpOnly: true, sameSite: 'Lax' }]);
+                await independent.route('**/*', async route => {
+                  const req = route.request(), url = new URL(req.url());
+                  if (url.origin !== origin) return route.abort();
+                  if (req.method() !== 'GET') {
+                    writes.push('reversal-poster:' + req.method() + ':' + req.url());
+                    if (req.method() !== 'POST' || req.url() !== oppositeEndpoint + '/post') return route.abort();
+                    const body = req.postDataJSON();
+                    expect(body).toEqual({ revision: '2', previewDigest, reason: 'Independent full reversal review', reviewed: true, commandId: expect.stringMatching(guid) });
+                    const response = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
+                    expect(response.ok()).toBe(true);
+                    expect(await response.json()).toMatchObject({ journalId: reversalId, submittedRevision: '2', postedRevision: '3', status: 'POSTED' });
+                    return route.fulfill({ response });
+                  }
+                  if (req.url() === oppositeEndpoint + '/preview') {
+                    const response = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
+                    expect(response.ok()).toBe(true);
+                    const body = await response.json();
+                    expect(body).toMatchObject({ journalId: reversalId, clientId: client, periodId, status: 'SUBMITTED', revision: '2' });
+                    expect(body.digest).toMatch(/^[0-9a-f]{64}$/);
+                    previewDigest = body.digest;
+                    return route.fulfill({ response });
+                  }
+                  if (url.pathname.endsWith('/operational-ledger')) {
+                    const response = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
+                    expect(response.ok()).toBe(true);
+                    const ledger = await response.json();
+                    const originalRows = ledger.entries.filter((row: { journalId: string }) => row.journalId === journalId);
+                    const oppositeRows = ledger.entries.filter((row: { journalId: string }) => row.journalId === reversalId);
+                    expect(originalRows).toHaveLength(2);
+                    expect(oppositeRows).toHaveLength(2);
+                    for (const original of originalRows) {
+                      expect(original).toMatchObject({ reversedByJournalId: reversalId, reversedByStatus: 'POSTED' });
+                      expect(oppositeRows.find((row: { accountCode: string }) => row.accountCode === original.accountCode))
+                        .toMatchObject({ reversesJournalId: journalId, debit: original.credit, credit: original.debit });
+                    }
+                    sawOffset = true;
+                    return route.fulfill({ response });
+                  }
+                  if (!url.pathname.startsWith('/ui/')) return route.continue();
+                  const file = resolve(build, req.isNavigationRequest() ? 'index.html' : url.pathname.slice(4));
+                  return file.startsWith(build + sep) ? route.fulfill({ path: file }) : route.abort();
+                });
+                const independentPage = await independent.newPage();
+                await independentPage.goto(origin + '/ui/app/accounting');
+                const searchAgain = independentPage.getByRole('textbox', { name: 'Search client name' });
+                await searchAgain.fill(clientName);
+                await searchAgain.press('Enter');
+                await independentPage.getByRole('button', { name: clientName, exact: true }).click();
+                const exact = independentPage.getByRole('region', { name: 'Native standard journal drafts' });
+                await exact.getByRole('combobox', { name: 'Native journal period' }).selectOption({ label: 'NATIVE-2026 · QAR' });
+                await exact.getByRole('button', { name: 'Refresh native journal drafts' }).click();
+                await exact.getByRole('button', { name: reversalNumber, exact: true }).click();
+                await exact.getByRole('button', { name: 'Preview native journal for posting' }).click();
+                const independentConsent = exact.getByRole('region', { name: 'Independent native posting review' });
+                await independentConsent.getByLabel('Native posting reason').fill('Independent full reversal review');
+                await independentConsent.getByRole('checkbox').check();
+                await independentConsent.getByRole('button', { name: 'Approve and post native journal' }).click();
+                await expect(exact.getByText(/Confirmed native journal posting.*posted revision 3/)).toBeVisible();
+                await exact.getByRole('button', { name: 'Show native manual posted ledger' }).click();
+                const ledgerRows = exact.getByRole('region', { name: 'Native manual ledger journal movements' });
+                await expect(ledgerRows.getByRole('row').filter({ hasText: debitCode })).toContainText('-' + replacementAmount);
+                await expect(ledgerRows.getByRole('row').filter({ hasText: creditCode })).toContainText('+' + replacementAmount);
+                expect(sawOffset).toBe(true);
+                expected.push('reversal-poster:POST:' + oppositeEndpoint + '/post');
+              } finally { await independent.close(); }
+            }
+          }
         }
       }
     }

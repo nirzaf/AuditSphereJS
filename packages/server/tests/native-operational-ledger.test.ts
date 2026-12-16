@@ -7,6 +7,7 @@ const initial = { periodId, page: '0', pageSize: '100' };
 
 test('native ledger normalizes supported filters and bigint snapshot without changing period dates', () => {
   expect(decodeNativeLedgerQuery(initial, scope)).toMatchObject({ fromDate: '2026-01-01', toDate: '2026-12-31', page: 0, pageSize: 100 });
+  expect(decodeNativeLedgerQuery({ ...initial, sourceType: ' reversal ' }, scope).sourceType).toBe('REVERSAL');
   expect(decodeNativeLedgerQuery({ ...initial, page: '1', postingSnapshotThrough: '9223372036854775807',
     sourceType: ' native_journal ', reference: ' 100%_reference ', includeZeroAccounts: 'false' }, scope)).toMatchObject({
     page: 1, postingSnapshotThrough: 9223372036854775807n, sourceType: 'NATIVE_JOURNAL', reference: '100%_reference',

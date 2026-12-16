@@ -6,7 +6,7 @@ import { readableUiScope } from '../../platform/ui-scope.js';
 
 type Tx = Prisma.TransactionClient;
 type Power = 'NATIVE_BOOKKEEPING_PROFILE' | 'COUNTERPARTY_MANAGE' | 'COUNTERPARTY_REVIEW' | 'NATIVE_ACCOUNT_ROLE_MANAGE' | 'NATIVE_ACCOUNT_ROLE_REVIEW'
-  | 'NATIVE_PERIOD_MANAGE' | 'NATIVE_OPERATIONAL_JOURNAL_DRAFT' | 'NATIVE_OPERATIONAL_JOURNAL_REVIEW' | 'NATIVE_OPERATIONAL_JOURNAL_POST';
+  | 'NATIVE_PERIOD_MANAGE' | 'NATIVE_OPERATIONAL_JOURNAL_DRAFT' | 'NATIVE_OPERATIONAL_JOURNAL_REVIEW' | 'NATIVE_OPERATIONAL_JOURNAL_POST' | 'NATIVE_OPERATIONAL_JOURNAL_REVERSE';
 
 export const nativeBookkeepingEnabled = () => process.env['AUDITSPHERE_NATIVE_BOOKKEEPING_ENABLED'] === 'true';
 
@@ -18,7 +18,7 @@ export async function bookkeepingSeat(tx: Tx, actor: StaffSessionActor, clientId
   const { userId, firmId } = actor;
   const identity = await tx.user.findFirst({ where: { id: userId, active: true }, select: { role: true } });
   const roles = capability === 'COUNTERPARTY_MANAGE' || capability === 'NATIVE_ACCOUNT_ROLE_MANAGE' ||
-    capability === 'NATIVE_OPERATIONAL_JOURNAL_DRAFT' ? ['PREPARER', 'REVIEWER', 'APPROVER'] : ['REVIEWER', 'APPROVER'];
+    capability === 'NATIVE_OPERATIONAL_JOURNAL_DRAFT' || capability === 'NATIVE_OPERATIONAL_JOURNAL_REVERSE' ? ['PREPARER', 'REVIEWER', 'APPROVER'] : ['REVIEWER', 'APPROVER'];
   if (!identity || !roles.includes(identity.role)) return null;
   const required = ['FIELDWORK_WRITE', capability];
   const grants = await tx.roleGrant.findMany({ where: {
@@ -111,11 +111,12 @@ export async function lockNativeClient(tx: Tx, actor: StaffSessionActor, clientI
 }
 
 export async function nativePeriodAccess(tx: Tx, actor: StaffSessionActor, clientId: string) {
-  const [manager, writer, reviewer, postingSeat] = await Promise.all([
+  const [manager, writer, reviewer, postingSeat, reversalSeat] = await Promise.all([
     bookkeepingSeat(tx, actor, clientId, 'NATIVE_PERIOD_MANAGE'),
     bookkeepingSeat(tx, actor, clientId, 'NATIVE_OPERATIONAL_JOURNAL_DRAFT'),
     bookkeepingSeat(tx, actor, clientId, 'NATIVE_OPERATIONAL_JOURNAL_REVIEW'),
     bookkeepingSeat(tx, actor, clientId, 'NATIVE_OPERATIONAL_JOURNAL_POST'),
+    bookkeepingSeat(tx, actor, clientId, 'NATIVE_OPERATIONAL_JOURNAL_REVERSE'),
   ]);
   if (!manager && !writer && !reviewer) return null;
   const where = { firmId: actor.firmId, clientId };
@@ -126,5 +127,6 @@ export async function nativePeriodAccess(tx: Tx, actor: StaffSessionActor, clien
   const period = await tx.nativeBookkeepingPeriod.findFirst({ where: { ...where, nativeProfileId: profile.profileId,
     profileRevision: 1n, currency: profile.currency, status: 'DRAFT', revision: 1n } });
   const poster = reviewer && postingSeat === reviewer ? reviewer : null;
-  return { manager, writer, reviewer, poster, mandateId, profile, period };
+  const reverser = writer && reversalSeat === writer ? writer : null;
+  return { manager, writer, reviewer, poster, reverser, mandateId, profile, period };
 }

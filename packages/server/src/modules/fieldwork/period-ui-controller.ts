@@ -12,7 +12,7 @@ import { remeasurementChoices, remeasurementWorkspace, remeasurementDetail, prep
 import { changeCounterparty, readCounterparties } from './counterparties.js';
 import { accountRoleList, changeAccountRole } from './account-roles.js';
 import { readNativeJournals, createNativeJournal, readNativeJournalProof, changeNativeJournal,
-  postNativeJournal, nativeJournalPostReceipt, nativeLedgerPeriod } from './native-operational-journals.js';
+  postNativeJournal, nativeJournalPostReceipt, nativeLedgerPeriod, reverseNativeJournal } from './native-operational-journals.js';
 import { accountingClients, accountingClient, saveAccountingProfile } from './accounting-profile.js';
 import { currencyCatalogue, currencyDetail, createCurrencyConfiguration, addCurrencyRate, approveCurrencyConfiguration } from './currency-configuration.js';
 import { procedureWorkpaper, planningProcedures } from './procedure-workpaper.js';
@@ -546,6 +546,13 @@ export class PeriodIntakeController {
   approveOperationalJournal(@Req() request: Request, @Param('clientId') client: string, @Param('journalId') journal: string,
     @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => postNativeJournal(request.staffActor, guid(client), guid(journal), body));
+  }
+
+  @Post('accounting/clients/:clientId/operational-journals/:journalId/reversal')
+  @HttpCode(200)
+  reverseOperationalJournal(@Req() request: Request, @Param('clientId') client: string, @Param('journalId') journal: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => reverseNativeJournal(request.staffActor, guid(client), guid(journal), body));
   }
 
   @Get('accounting/clients/:clientId/operational-posting-receipts/:commandId')
