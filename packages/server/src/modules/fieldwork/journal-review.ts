@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { PeriodJournalAction, PeriodJournalCreation, Prisma } from '../../generated/prisma/client.js';
+import type { NativeJournalManagementDecision, PeriodJournalAction, PeriodJournalCreation, Prisma } from '../../generated/prisma/client.js';
 import type { StaffSessionActor as Actor } from '../../platform/staff-session.js';
 import { planningCapability } from '../../platform/authorization.js';
 import { db } from '../../platform/db.js';
@@ -13,6 +13,18 @@ export function actionReceipt(event: PeriodJournalAction) {
     oldRevision, newRevision, oldStatus, newStatus } = event;
   return { id, requestId, requestHash, journalId, resultJournalId: journalId, actorId, action, reason, evidenceReference,
     oldRevision, newRevision, oldStatus, newStatus, createdAt: createdAt.toISOString() };
+}
+
+export function managementReceipt(row: NativeJournalManagementDecision) {
+  const { id, journalRevision, decision, evidenceMode, evidenceReference, journalId, actionId, actorId,
+    requestId, requestHash, reason } = row;
+  const createdAt = row.createdAt.toISOString();
+  const management = { id, journalRevision, decision, evidenceMode, evidenceReference,
+    decidedByUserId: null, decidedAt: createdAt };
+  const action = { id: actionId, requestId, requestHash, journalId, resultJournalId: journalId, actorId,
+    action: 'MANAGEMENT', oldRevision: journalRevision, newRevision: journalRevision,
+    oldStatus: 'Draft', newStatus: 'Draft', reason, evidenceReference, createdAt };
+  return { action, management };
 }
 
 export function reversalReceipt(row: PeriodJournalCreation, original: { id: string; version: number }) {
@@ -45,7 +57,17 @@ export async function review(tx: Tx, actor: Actor, journalId: string, historyPag
   if ((head?.newRevision ?? 1) !== revision || (status === 'Posted' ? 'POSTED' : 'DRAFT') !== row.journal.status) throw stale();
   const reversal = row.journal.reversedBy?.periodSource;
   const original = row.journal.reverses;
+  const evidence = await tx.nativeJournalManagementDecision.findFirst({ where: {
+    ...scope, journalId, journalRevision: revision, sourceDecisionId: row.decisionId,
+  } });
+  const recorded = evidence ? managementReceipt(evidence) : null;
   const timeline = row.actions.map(actionReceipt);
+  if (recorded) {
+    // A decision can only follow the last edit and precedes all technical transitions.
+    // It never occupies a technical action sequence or substitutes for review.
+    const editIndex = timeline.findIndex(event => event.action === 'UPDATE');
+    timeline.splice(editIndex < 0 ? timeline.length : editIndex, 0, recorded.action);
+  }
   timeline.push(original ? reversalReceipt(row, original) : receipt(row));
   if (reversal) timeline.unshift(reversalReceipt(reversal, row.journal));
   const historyCount = timeline.length;
@@ -57,21 +79,23 @@ export async function review(tx: Tx, actor: Actor, journalId: string, historyPag
   const independent = post && actor.userId !== row.actorId && !row.actions.some(e =>
     (e.action === 'UPDATE' || e.action === 'SUBMIT') && e.actorId === actor.userId && e.newRevision === revision);
   const canReturn = !blocker && independent && status === 'Submitted';
-  const postBlocker = row.purpose === 'CLIENT_BOOK_CORRECTION' ? 'An exact management decision is required.' : null;
-  const reviewBasis = digest({ source: value.reviewBasis, current, creation: row.requestHash, head: head?.id, reversal: reversal?.id, reflection: reflection?.id });
+  const postBlocker = row.purpose === 'CLIENT_BOOK_CORRECTION' ? 'Posting client-book corrections is not supported by offline evidence.' : null;
+  const reviewBasis = digest({ source: value.reviewBasis, current, creation: row.requestHash, head: head?.id, reversal: reversal?.id, reflection: reflection?.id,
+    management: evidence?.id });
   const view = { ...current, clientId, engagementId, journalNumber: row.journal.reference, reviewBasis,
     datasetId, datasetRevision, datasetDigest, periodId, periodStart, periodEnd, bookId, currency, purpose: row.purpose, origin: row.origin,
     returnReason: status === 'Returned' ? row.actions.find(e => e.action === 'RETURN')?.reason ?? null : null,
     preparerId: row.actorId, supersedesId: row.supersedesId, reversalOfId: original?.id ?? null,
     totalDebit: Decimal6.sum(current.lines.map(l => Decimal6.fromInput(l.debit))).toFixed(),
     totalCredit: Decimal6.sum(current.lines.map(l => Decimal6.fromInput(l.credit))).toFixed(),
-    blocker, canEdit: canSubmit && !original, canSubmit, canPost: canReturn && !postBlocker, canReturn,
+    blocker, canEdit: canSubmit && !original && !recorded, canSubmit, canPost: canReturn && !postBlocker, canReturn,
     canReverse: !blocker && manage && status === 'Posted' && !row.journal.reversedBy,
     canReconcileReflection: !blocker && independent && status === 'Posted',
-    historyCount, historyPage, history, managementDecision: null, postBlocker,
+    historyCount, historyPage, history, managementDecision: recorded?.management ?? null, postBlocker,
     sourceReflection: reflection ? { state: reflection.state, evidence: reflection.evidence, reviewedByUserId: reflection.actorId,
       reviewedAt: reflection.createdAt.toISOString(), isExactRevision: reflection.revision === revision } : null };
-  return { scope, view, manage, post, createdAt: row.journal.createdAt, createdBy: row.journal.createdBy, decisionId: row.decisionId, reflectionSequence: reflection?.sequence ?? 0, sourceBasis: value.reviewBasis };
+  return { scope, view, manage, post, createdAt: row.journal.createdAt, createdBy: row.journal.createdBy, decisionId: row.decisionId,
+    technicalSequence: (head?.sequence ?? 0) + 1, reflectionSequence: reflection?.sequence ?? 0, sourceBasis: value.reviewBasis };
 }
 
 export async function journalWorkspace(actor: Actor, journalId: string, page: string) {
@@ -105,7 +129,9 @@ export async function journalDetail(actor: Actor, journalId: string) {
   return { id: view.journalId, journalNumber: view.journalNumber, status: view.status, revision: view.revision,
     baseDatasetId: view.datasetId, createdAt: last.createdAt, createdByUserId: last.createdBy,
     lines, totalDebit: view.totalDebit, totalCredit: view.totalCredit,
-    managementDecision: null, managementEvidenceMode: null, managementJournalRevision: null,
+    managementDecision: view.managementDecision?.decision ?? null,
+    managementEvidenceMode: view.managementDecision?.evidenceMode ?? null,
+    managementJournalRevision: view.managementDecision?.journalRevision ?? null,
     canPost: last.post && view.canPost, canExport: false };
 }
 
@@ -124,6 +150,16 @@ export async function journalHistory(actor: Actor, journalId: string, eventId: s
     const after = await snapshot(db, reversal, 1, 'Draft');
     await source(db, actor, row.decision.datasetId);
     return { receipt: reversalReceipt(reversal, original), management: null, before, after };
+  }
+  const recorded = await db.nativeJournalManagementDecision.findFirst({ where: {
+    firmId: actor.firmId, clientId: row.clientId, engagementId: row.engagementId, journalId,
+    actionId: eventId, sourceDecisionId: row.decisionId,
+  } });
+  if (recorded) {
+    const { action, management } = managementReceipt(recorded);
+    const unchanged = await snapshot(db, row, recorded.journalRevision, 'Draft');
+    await source(db, actor, row.decision.datasetId);
+    return { receipt: action, management, before: unchanged, after: unchanged };
   }
   const event = row.actions[0] ? actionReceipt(row.actions[0]) : receipt(row);
   if (event.id !== eventId) throw denied();

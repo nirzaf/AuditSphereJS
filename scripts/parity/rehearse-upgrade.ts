@@ -100,7 +100,7 @@ try {
     for (const table of ['RetainedWorkpaper', 'RetainedWorkpaperContent', 'WorkpaperCommand', 'ProcedureRiskLink', 'CurrencyConfiguration', 'CurrencyObservation', 'CurrencyApproval', 'AccountingProfileRevision', 'FxSchedule', 'FxDecision', 'ExternalPack', 'ExternalPackDecision', 'ComponentPin', 'PinApproval', 'IntercompanyMatch', 'MatchApproval', 'GroupProfile', 'GroupAcceptance', 'PerimeterApproval', 'GroupJournal', 'GroupReview', 'MatchReservation', 'ConsolidationRun', 'RunApproval', 'GroupDeliverable', 'GroupDeliveryAction', 'AdvancedSchedule', 'AdvancedExecution', 'ScheduleReview', 'ExecutionReview', 'ConsolidationOwnership', 'ConsolidationScope', 'ConsolidationGroup', 'ConsolidationGrant', 'ConsolidationRevocation', 'ConsolidationMember', 'PlanningReceipt', 'AccountingEvidenceAction', 'RetainedAccountingLink', 'AcceptanceQuestionEvidence', 'EngagementActivation', 'EngagementDirectory', 'EngagementDirectoryCategory', 'ClientOffboardingRecord',
       'StatementPin', 'StatementContentReview', 'StatementArtifact', 'StatementComposition', 'PackageDecision', 'StatementRender', 'ClientLedgerProof', 'ClientLedgerProofReview', 'ClientLedgerBatch', 'ClientLedgerJournal', 'ClientLedgerLine', 'ClientLedgerDecision',
       'ClientDimensionRevision', 'ClientDimensionEdit',
-      'NativeOpeningBalanceVerification', 'NativeOpeningBalanceRevision', 'NativeOpeningBalanceReceipt',
+      'NativeJournalManagementDecision', 'NativeOpeningBalanceVerification', 'NativeOpeningBalanceRevision', 'NativeOpeningBalanceReceipt',
       'NativeSubsequentEvent', 'NativeSubsequentEventRevision', 'NativeSubsequentEventReceipt',
       'NativePracticeTimeTask', 'NativePracticeTimeEntry', 'NativePracticeTimeEvent',
       'WorkTask', 'WorkflowTaskBinding', 'WorkflowTaskActivity', 'WorkflowTaskPlanReceipt', 'WorkflowTaskPlanReceiptItem',
@@ -115,7 +115,12 @@ try {
         has_table_privilege('auditsphere_worker',$1,'INSERT,UPDATE,DELETE,TRUNCATE') AS worker_write`, ['"' + table + '"']);
       assert.deepEqual(result.rows[0], { readable: true, insertable: true, mutable: false, report_write: false, worker_write: false }, table);
     }
-    for (const table of ['NativeOpeningBalanceVerification', 'NativeOpeningBalanceRevision', 'NativeOpeningBalanceReceipt',
+    for (const roleName of ['auditsphere_api', 'auditsphere_report', 'auditsphere_worker']) {
+      const privateKeys = await client.query(`SELECT has_any_column_privilege($1::name,'"NativeJournalRequestKey"','SELECT,INSERT,UPDATE')
+        OR has_table_privilege($1::name,'"NativeJournalRequestKey"','DELETE,TRUNCATE') AS exposed`, [roleName]);
+      assert.equal(privateKeys.rows[0].exposed, false, roleName);
+    }
+    for (const table of ['NativeJournalManagementDecision', 'NativeOpeningBalanceVerification', 'NativeOpeningBalanceRevision', 'NativeOpeningBalanceReceipt',
       'NativeSubsequentEvent', 'NativeSubsequentEventRevision', 'NativeSubsequentEventReceipt']) {
       const restricted = await client.query(`SELECT has_table_privilege('auditsphere_worker',$1,'SELECT')
         OR has_table_privilege('auditsphere_report',$1,'SELECT')

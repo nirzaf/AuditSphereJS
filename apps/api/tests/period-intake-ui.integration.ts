@@ -3153,6 +3153,154 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
             await db.roleGrant.update({ where: { id: prepare.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
           }
         }
+        // Native OFFLINE management evidence is a separate record, never a technical journal transition.
+        const managementServer = await listen();
+        const managementManage = await db.roleGrant.create({ data: { ...grant, engagementId, userId: reviewerId,
+          capability: 'ADJUSTMENT_MANAGE' } });
+        let evidenceGrantId: string | undefined;
+        try {
+          const draftRoot = journalRoot.replace(journalServer.origin, managementServer.origin);
+          const allocateManagementDraft = async (journalNumber: string) => {
+            const scopeView = await ok(await read(draftRoot));
+            assert.equal(scopeView.canCreate, true);
+            assert.equal(scopeView.datasetId, sourceId);
+            const draft = { ...entry, journalNumber, requestId: randomUUID(), reviewBasis: scopeView.reviewBasis, reviewed: true };
+            const created = (await ok(await write(draftRoot, draft))).value;
+            assert.equal(created.newStatus, 'Draft');
+            return created.journalId as string;
+          };
+          const rejectedJournal = await allocateManagementDraft('AJ-MGMT-REJECT');
+          const acceptedJournal = await allocateManagementDraft('AJ-MGMT-ACCEPT');
+          const path = (id: string) => managementServer.origin + '/api/ui/accounting/journals/' + id + '/management';
+          const view = (id: string, headers = reviewer) => read(path(id), headers).then(ok);
+          const refuse = async (response: Response, status: number, code: string) => {
+            assert.equal(response.status, status, await response.clone().text());
+            assert.equal((await response.json()).code, code);
+          };
+          const beforeGrant = await view(rejectedJournal);
+          assert.equal(beforeGrant.canDecide, false);
+          assert.equal(beforeGrant.datasetId, sourceId);
+          assert.equal(beforeGrant.management, null);
+          assert.equal(beforeGrant.status, 'Draft');
+          assert.equal((await view(rejectedJournal, xsrf)).canDecide, false);
+          const managementBody = (context: { reviewBasis: string }, decision: 'ACCEPTED' | 'REJECTED') => ({
+            requestId: randomUUID(), reviewBasis: context.reviewBasis, decision,
+            reason: 'Independently recorded fictional external management evidence.',
+            evidenceReference: 'Synthetic reviewed record: ' + decision,
+            reviewed: false,
+          });
+          await refuse(await write(path(rejectedJournal) + '/preview', managementBody(beforeGrant, 'REJECTED'), reviewer), 403, 'scope.denied');
+          await refuse(await read(path(randomUUID()), reviewer), 403, 'scope.denied');
+          const evidenceGrant = await db.roleGrant.create({ data: { ...grant, engagementId, userId: reviewerId,
+            capability: 'ADJUSTMENT_MANAGEMENT_EVIDENCE' } });
+          evidenceGrantId = evidenceGrant.id;
+          for (const [id, decision] of [[rejectedJournal, 'REJECTED'], [acceptedJournal, 'ACCEPTED']] as const) {
+            const before = await view(id);
+            assert.equal(before.evidenceMode, 'OFFLINE');
+            assert.equal(before.canDecide, true);
+            assert.equal(before.status, 'Draft');
+            assert.equal(before.revision, 1);
+            assert.equal(before.engagementId, engagementId);
+            assert.equal(before.datasetId, sourceId);
+            const exact = managementBody(before, decision);
+            await refuse(await write(path(id) + '/preview', { ...exact, decision: 'NOT_A_DECISION' }, reviewer), 400, 'request.invalid');
+            await refuse(await write(path(id) + '/preview', { ...exact, reviewBasis: '0'.repeat(64) }, reviewer), 409, 'revision.stale');
+            await refuse(await write(path(id), exact, reviewer), 400, 'request.invalid');
+            await refuse(await write(path(id) + '/preview', { ...exact, evidenceMode: 'SIGNED_IN' }, reviewer), 400, 'request.invalid');
+            assert.equal((await fetch(path(id), { method: 'POST', headers: {
+              cookie: reviewer.cookie, 'content-type': 'application/json' }, body: JSON.stringify({ ...exact, reviewed: true }) })).status, 403);
+            if (decision === 'REJECTED') {
+              const freeze = await db.engagementHold.create({ data: { id: randomUUID(), engagementId, firmId, clientId,
+                kind: 'PROFESSIONAL', reason: 'Pause the evidence decision', createdAt: new Date() } });
+              try {
+                assert.equal((await view(id)).canDecide, false);
+                await refuse(await write(path(id), { ...exact, reviewed: true }, reviewer), 409, 'revision.stale');
+                assert.equal(await db.nativeJournalManagementDecision.count({ where: { journalId: id } }), 0);
+              } finally {
+                await db.engagementHold.update({ where: { id: freeze.id }, data: { releasedAt: new Date() } });
+              }
+            }
+            const prepared = (await ok(await write(path(id) + '/preview', exact, reviewer))).value;
+            assert.deepEqual([prepared.canProceed, prepared.decision, prepared.evidenceMode, prepared.reviewBasis],
+              [true, decision, 'OFFLINE', exact.reviewBasis]);
+            assert.match(prepared.requestHash, /^[a-f0-9]{64}$/);
+            const lookup = path(id) + '/receipts/' + exact.requestId + '?requestHash=' + prepared.requestHash;
+            assert.deepEqual(await ok(await read(lookup, reviewer)), { found: false, receipt: null });
+            const dispatch = { ...exact, reviewed: true };
+            const [first, replay] = await Promise.all([write(path(id), dispatch, reviewer).then(ok), write(path(id), dispatch, reviewer).then(ok)]);
+            assert.deepEqual(first, replay);
+            const { action, management } = first.value;
+            assert.deepEqual([action.action, action.actorId, action.journalId, action.resultJournalId, action.oldRevision,
+              action.newRevision, action.oldStatus, action.newStatus, action.requestHash],
+              ['MANAGEMENT', reviewerId, id, id, 1, 1, 'Draft', 'Draft', prepared.requestHash]);
+            assert.deepEqual([management.decision, management.evidenceMode, management.journalRevision,
+              management.decidedByUserId, management.evidenceReference], [decision, 'OFFLINE', 1, null, exact.evidenceReference]);
+            assert.deepEqual(await ok(await read(lookup, reviewer)), { found: true, receipt: first.value });
+            assert.deepEqual(await ok(await read(lookup, xsrf)), { found: false, receipt: null });
+            await refuse(await write(path(id), { ...dispatch, reason: 'Altered external record.' }, reviewer), 409, 'idempotency.conflict');
+            assert.deepEqual(await view(id), { ...before, management, reviewBasis: (await view(id)).reviewBasis, canDecide: false,
+              blocker: (await view(id)).blocker });
+            const persisted = await db.nativeJournalManagementDecision.findUniqueOrThrow({ where: { id: management.id } });
+            assert.deepEqual([persisted.journalId, persisted.actorId, persisted.journalRevision, persisted.sourceDecisionId, persisted.decision, persisted.actionId],
+              [id, reviewerId, 1, accepted, decision, action.id]);
+            assert.equal(await db.periodJournalAction.count({ where: { journalId: id } }), 0);
+            const retainedDraft = await db.adjustmentJournal.findUniqueOrThrow({ where: { id } });
+            assert.deepEqual([retainedDraft.status, retainedDraft.version], ['DRAFT', 1]);
+            await assert.rejects(db.adjustmentJournal.update({ where: { id }, data: { version: 2 } }));
+            await assert.rejects(db.nativeJournalManagementDecision.delete({ where: { id: management.id } }));
+            await assert.rejects(db.adjustmentJournalLine.create({ data: {
+              journalId: id, draftRevision: 2, position: 0, accountCode: '001', debit: '1', credit: '0',
+            } }), /retained management decision protects/);
+            await assert.rejects(db.$executeRaw`TRUNCATE TABLE "AdjustmentJournalLine"`, /retained management evidence protects/);
+            const technical = path(id).slice(0, -'/management'.length);
+            const workspace = await ok(await read(technical + '/workspace', reviewer));
+            assert.deepEqual([workspace.canEdit, workspace.canSubmit, workspace.canPost, workspace.managementDecision],
+              [false, true, false, management]);
+            assert.deepEqual(workspace.history.map((event: { action: string }) => event.action), ['MANAGEMENT', 'CREATE']);
+            const history = await ok(await read(technical + '/history/' + action.id, reviewer));
+            assert.deepEqual(history.receipt, action);
+            assert.deepEqual(history.management, management);
+            assert.deepEqual(history.before, history.after);
+            const summary = await ok(await read(technical, reviewer));
+            assert.deepEqual([summary.managementDecision, summary.managementEvidenceMode, summary.managementJournalRevision,
+              summary.canPost, summary.canExport], [decision, 'OFFLINE', 1, false, false]);
+            const submit = { ...intent(workspace, 'SUBMIT'), reviewed: true };
+            await refuse(await write(technical + '/actions', { ...submit, requestId: exact.requestId }, reviewer), 409, 'idempotency.conflict');
+            await refuse(await write(technical + '/actions', { ...submit, action: 'UPDATE', lines: entry.lines }, reviewer), 400, 'gate.blocked');
+            if (decision === 'ACCEPTED') {
+              // The explicit technical submit starts its own sequence; management alone never submits.
+              const manual = (await ok(await write(technical + '/actions', submit, reviewer))).value;
+              assert.equal(manual.newStatus, 'Submitted');
+              const after = await ok(await read(technical + '/workspace', reviewer));
+              assert.deepEqual(after.history.map((event: { action: string }) => event.action), ['SUBMIT', 'MANAGEMENT', 'CREATE']);
+              assert.equal(after.canPost, false);
+              assert.deepEqual(await ok(await write(path(id), dispatch, reviewer)), first);
+              await refuse(await write(path(id), { ...dispatch, requestId: submit.requestId }, reviewer), 409, 'idempotency.conflict');
+            }
+          }
+          if (process.env['RUN_JOURNAL_MANAGEMENT_BROWSER'] === '1') {
+            const partialJournalId = await allocateManagementDraft('AJ-MGMT-PARTIAL');
+            const partialStaffCookie = reviewer.cookie.split(';')[0]!;
+            assert.equal((await view(partialJournalId)).canDecide, true);
+            assert.match(partialStaffCookie, /^auditsphere_session=.+$/);
+            await new Promise<void>((done, reject) => {
+              const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
+                env: { ...process.env, JOURNAL_MANAGEMENT_ORIGIN: managementServer.origin,
+                  JOURNAL_MANAGEMENT_STAFF_COOKIE: partialStaffCookie, JOURNAL_MANAGEMENT_ID: partialJournalId }, stdio: 'inherit',
+              });
+              child.once('error', reject);
+              child.once('exit', code => code === 0 ? done() : reject(new Error('Journal management browser verification failed')));
+            });
+            assert.equal((await view(partialJournalId)).management.decision, 'PARTIAL');
+          }
+          await db.roleGrant.update({ where: { id: evidenceGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+          evidenceGrantId = undefined;
+          assert.equal((await view(acceptedJournal)).canDecide, false);
+        } finally {
+          if (evidenceGrantId) await db.roleGrant.update({ where: { id: evidenceGrantId }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+          await db.roleGrant.update({ where: { id: managementManage.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+          await managementServer.application.close();
+        }
         revokedRequest = { ...packageRequest, templateVersion: 'revoked' };
       } finally { await Promise.all([journalServer.application.close(), packageServer?.application.close()]); }
       if (process.env['RUN_INTAKE_BROWSER'] === '1') {

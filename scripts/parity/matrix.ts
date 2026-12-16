@@ -91,6 +91,7 @@ function suite(path: string, method?: string) {
   if (path === '/api/ui/accounting/task-owners') return 'period-intake';
   if (accountingProfile(path) || path.startsWith('/api/ui/accounting/remeasurement')) return 'period-intake';
   if (path.startsWith('/api/ui/accounting/currency-configuration')) return 'currency-configuration';
+  if (path.startsWith('/api/ui/accounting/journals/{id}/management')) return 'period-intake';
   if (periodJournal(path) || periodMapping(path) || ledgerProof(path)) return 'period-intake';
   if (periodEvidence(path) || workpaperEvidence(path) || refusedProcedureWrite(path)) return 'period-intake';
   if (externalLedger(path) || path === '/api/ui/gl-sources/{id}/acceptance') return 'period-intake';
@@ -181,6 +182,7 @@ function evidence(path: string, method: string) {
   if (path === '/api/ui/engagements/{id}/lifecycle') return 'Partial: commercial stages 1-4 and early planning - docs/evidence/C07/commercial-lifecycle-2026-12-16.md and apps/api/tests/engagement-creation-ui.integration.ts';
   if (path === '/api/ui/engagements/{id}/onboarding-readiness') return 'Partial - docs/evidence/C07/handoff.md and apps/api/tests/engagement-letter-terms-ui.integration.ts';
   if (path === '/api/ui/engagements/{id}/activate') return 'Blocked activation only - docs/evidence/C07/handoff.md';
+  if (path.startsWith('/api/ui/accounting/journals/{id}/management')) return 'Partial: offline evidence only - docs/evidence/C14/offline-journal-management-2026-12-16.md';
   if (periodJournal(path)) return 'Partial - docs/evidence/C11/handoff.md';
   if (periodMapping(path)) return 'Partial - docs/evidence/C10/handoff.md';
   if (path === '/api/ui/materiality/{assessmentId}/approve') return 'Partial: current mapped period draft, independent approval only - docs/evidence/C09/materiality-approval-2026-12-16.md';
@@ -205,6 +207,7 @@ const routes = new Set([...read('apps/ui/src/app/app.routes.ts').matchAll(/\bpat
 for (const [path, title] of sourceRoutes) {
   matrix.push(['Angular', title, 'GET', path, routes.has(path) ? 'apps/ui/src/app/app.routes.ts' : '',
     path === 'app' ? 'Review scripts/parity/native-portfolio.live.ts'
+      : path === 'app/accounting/journals/:id/management' ? 'Review scripts/parity/journal-management.live.ts'
       : path === 'app/clients/:id/assessment' ? 'Review scripts/parity/evidence.live.ts and scripts/parity/acceptance.visual.ts'
       : path === 'app/practice/leads/:id' ? 'Review scripts/parity/acceptance.visual.ts'
       : ['app/engagements/:id', 'app/engagements/:id/activation'].includes(path) ? 'Review scripts/parity/activation.live.ts and docs/evidence/C07/handoff.md'
@@ -216,6 +219,7 @@ for (const [path, title] of sourceRoutes) {
         'app/accounting/gl-sources/:id/completeness', 'app/engagements/:id/general-ledger', 'app/engagements/:id/general-ledger/upload', 'app/accounting/gl-sources/:id/acceptance'].includes(path) ? 'Review scripts/parity/intake.live.ts'
       : routes.has(path) ? 'Review rendered workflow' : 'No literal path found',
     path === 'app' ? 'Partial: scoped dashboard - docs/evidence/C07/native-portfolio-page-2026-12-16.md'
+      : path === 'app/accounting/journals/:id/management' ? 'Partial: offline evidence only - docs/evidence/C14/offline-journal-management-2026-12-16.md'
       : path === 'app/engagements/:id/activation' ? 'Live review and recovery - docs/evidence/C07/handoff.md'
       : path === 'app/audit/workpapers/:id' ? 'Partial - autosave and reviewed submission - docs/evidence/C17/handoff.md'
       : path === 'app/engagements/:id' ? 'Partial: readiness and supported communications - docs/evidence/C07/native-engagement-communications-2026-12-16.md'

@@ -52,7 +52,7 @@ async function lookup(tx: Tx, actor: Actor, journalId: string, requestId: string
       if (draft.actorEpoch !== actor.generation) throw stale();
       return reversalReceipt(draft, draft.journal.reverses);
     }
-    if (await tx.journalReflection.findFirst({ where })) throw conflict();
+    if (await tx.journalReflection.findFirst({ where }) || await tx.nativeJournalManagementDecision.findFirst({ where })) throw conflict();
     return null;
   }
   if (event.journalId !== journalId || event.requestHash !== requestHash) throw conflict();
@@ -68,7 +68,7 @@ export async function actionLookup(actor: Actor, journalId: string, requestId: s
   return { found: !!receipt, receipt };
 }
 
-async function locked<T>(actor: Actor, journalId: string, requestId: string, apply: (tx: Tx, current: Review) => Promise<T>) {
+export async function lockedJournal<T>(actor: Actor, journalId: string, requestId: string, apply: (tx: Tx, current: Review) => Promise<T>) {
   const { scope } = await review(db, actor, journalId);
   return db.$transaction(async tx => {
     await lockPeriodWork(tx, actor, scope);
@@ -86,7 +86,7 @@ export async function executeAction(actor: Actor, journalId: string, body: unkno
   const intent = readIntent(body);
   if (!intent.reviewed) throw blocked('Preview and explicitly review this exact journal action.');
   const { action, requestId, reviewBasis } = intent;
-  return locked(actor, journalId, requestId, async (tx, current) => {
+  return lockedJournal(actor, journalId, requestId, async (tx, current) => {
     if (['POST', 'RETURN'].includes(action) ? !current.post : !current.manage) throw denied();
     const prior = await lookup(tx, actor, journalId, requestId, hash(journalId, intent));
     if (prior) return { value: prior };
@@ -118,7 +118,7 @@ export async function executeAction(actor: Actor, journalId: string, body: unkno
       await tx.adjustmentJournal.update({ where: { id: journalId, version: oldRevision }, data: { status: 'POSTED', postedBy: actorId, postedAt: createdAt } });
     }
     const event = await tx.periodJournalAction.create({ data: {
-      ...scope, journalId, id: randomUUID(), sequence: view.historyCount, actorId, actorEpoch: actor.generation, action, requestId,
+      ...scope, journalId, id: randomUUID(), sequence: current.technicalSequence, actorId, actorEpoch: actor.generation, action, requestId,
       requestHash: proof.requestHash, reviewBasis, oldRevision, newRevision, oldStatus, newStatus, reason,
       evidenceReference: intent.evidenceReference.trim(), createdAt,
     } });
@@ -131,13 +131,14 @@ export async function executeAction(actor: Actor, journalId: string, body: unkno
 export async function reconcileJournal(actor: Actor, journalId: string, body: unknown) {
   const intent = readReflection(body);
   const { requestId, state, evidence, reviewBasis } = intent;
-  return locked(actor, journalId, requestId, async (tx, { scope, post, view, reflectionSequence }) => {
+  return lockedJournal(actor, journalId, requestId, async (tx, { scope, post, view, reflectionSequence }) => {
     if (!post) throw denied();
     const where = { firmId: actor.firmId, actorId: actor.userId, requestId };
     const requestHash = hash(journalId, intent);
     const prior = await tx.journalReflection.findFirst({ where });
     if (prior?.requestHash === requestHash && prior.journalId === journalId) return { value: true };
-    if (prior || await tx.periodJournalCreation.findFirst({ where }) || await tx.periodJournalAction.findFirst({ where })) throw conflict();
+    if (prior || await tx.periodJournalCreation.findFirst({ where }) || await tx.periodJournalAction.findFirst({ where }) ||
+        await tx.nativeJournalManagementDecision.findFirst({ where })) throw conflict();
     if (reviewBasis !== view.reviewBasis) throw stale();
     if (!view.canReconcileReflection) throw blocked(view.blocker ?? 'Only an independent reviewer can reconcile a posted journal.');
     const id = randomUUID();

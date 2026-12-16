@@ -100,7 +100,8 @@ async function lookup(tx: Tx, actor: Actor, datasetId: string, requestId: string
     include: { decision: { select: { datasetId: true } }, journal: { select: { reversesJournalId: true } } } });
   if (!row) {
     const where = { firmId: actor.firmId, actorId: actor.userId, requestId };
-    if (await tx.periodJournalAction.findFirst({ where }) || await tx.journalReflection.findFirst({ where })) throw conflict();
+    if (await tx.periodJournalAction.findFirst({ where }) || await tx.journalReflection.findFirst({ where }) ||
+        await tx.nativeJournalManagementDecision.findFirst({ where })) throw conflict();
     return null;
   }
   if (row.journal.reversesJournalId || row.requestHash !== requestHash || row.decision.datasetId !== datasetId) throw conflict();

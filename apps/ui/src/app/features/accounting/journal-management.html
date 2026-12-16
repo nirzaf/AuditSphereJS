@@ -148,8 +148,8 @@
       <h2>{{ client() ? 'Your management disposition' : 'Record offline management evidence' }}</h2>
       @if (!client()) {
         <p>
-          Record the client's evidenced decision. Staff recording offline evidence does not
-          impersonate a signed-in client.
+          Record the client’s decision from evidence you’ve reviewed offline. The reference is text,
+          not a verified attachment or an authenticated client signature.
         </p>
       }
       <form (submit)="$event.preventDefault(); prepare()">

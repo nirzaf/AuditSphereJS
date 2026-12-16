@@ -145,10 +145,10 @@ HTTP	api/ui/accounting	GET	/api/ui/accounting/journals/{id}	modules/fieldwork/pe
 HTTP	api/ui/accounting	POST	/api/ui/accounting/journals/{id}/actions	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C11/handoff.md
 HTTP	api/ui/accounting	GET	/api/ui/accounting/journals/{id}/history/{eventId}	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C11/handoff.md
 HTTP	api/ui/accounting	POST	/api/ui/accounting/journals/{id}/instructions		No literal handler found	Unverified
-HTTP	api/ui/accounting	GET	/api/ui/accounting/journals/{id}/management		No literal handler found	Unverified
-HTTP	api/ui/accounting	POST	/api/ui/accounting/journals/{id}/management		No literal handler found	Unverified
-HTTP	api/ui/accounting	POST	/api/ui/accounting/journals/{id}/management/preview		No literal handler found	Unverified
-HTTP	api/ui/accounting	GET	/api/ui/accounting/journals/{id}/management/receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/journals/{id}/management	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial: offline evidence only - docs/evidence/C14/offline-journal-management-2026-12-16.md
+HTTP	api/ui/accounting	POST	/api/ui/accounting/journals/{id}/management	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial: offline evidence only - docs/evidence/C14/offline-journal-management-2026-12-16.md
+HTTP	api/ui/accounting	POST	/api/ui/accounting/journals/{id}/management/preview	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial: offline evidence only - docs/evidence/C14/offline-journal-management-2026-12-16.md
+HTTP	api/ui/accounting	GET	/api/ui/accounting/journals/{id}/management/receipts/{requestId}	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial: offline evidence only - docs/evidence/C14/offline-journal-management-2026-12-16.md
 HTTP	api/ui/accounting	POST	/api/ui/accounting/journals/{id}/post		No literal handler found	Unverified
 HTTP	api/ui/accounting	POST	/api/ui/accounting/journals/{id}/preview	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C11/handoff.md
 HTTP	api/ui/accounting	GET	/api/ui/accounting/journals/{id}/receipts/{requestId}	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C11/handoff.md
@@ -920,7 +920,7 @@ Angular	Independent mapping review	GET	app/accounting/mappings/:id/approval	apps
 Angular	Accounting mapping	GET	app/accounting/mappings/:id	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Prior comparison and report impact - docs/evidence/C10/handoff.md
 Angular	Accounting period	GET	app/accounting/periods/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Mappings	GET	app/accounting/mappings	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Scoped queue to version 2 - docs/evidence/C10/handoff.md
-Angular	Journal management evidence	GET	app/accounting/journals/:id/management	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Journal management evidence	GET	app/accounting/journals/:id/management	apps/ui/src/app/app.routes.ts	Review scripts/parity/journal-management.live.ts	Partial: offline evidence only - docs/evidence/C14/offline-journal-management-2026-12-16.md
 Angular	Adjustment journal	GET	app/accounting/journals/:id	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Queue, retained creation and submission - docs/evidence/C11/handoff.md
 Angular	Adjustment journals	GET	app/accounting/journals	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Queue, retained creation and submission - docs/evidence/C11/handoff.md
 Angular	Prepare adjustment plan	GET	app/accounting/sources/:id/adjustment-plan	apps/ui/src/app/app.routes.ts	Review scripts/parity/intake.live.ts	Selection, recovery and retained calculation - docs/evidence/C11/handoff.md

@@ -40,6 +40,7 @@ import { specialistContext, specialistState, specialistLookup, prepareSpecialist
 import { packageInputs, scheduleSources } from './package-inputs.js';
 import { planOptions, planQueue, planReview, planHistory } from './adjustment-plan.js';
 import { executePlan, lookupPlan, previewPlan } from './plan-commands.js';
+import { journalManagement, previewManagement, executeManagement, managementLookup } from './journal-management.js';
 import { journalDetail, journalWorkspace, journalHistory } from './journal-review.js';
 import { previewAction, executeAction, actionLookup, reconcileJournal } from './journal-actions.js';
 import { createPeriodJournal, journalQueue, journalReceipt, journalSource, previewJournal } from './period-journal.js';
@@ -885,6 +886,29 @@ export class PeriodIntakeController {
   @Get('accounting/journals')
   journalRecords(@Req() req: Request, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(req, reply, () => journalQueue(req.staffActor));
+  }
+
+  @Get('accounting/journals/:id/management')
+  journalManagement(@Req() req: Request, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => journalManagement(req.staffActor, guid(id)));
+  }
+
+  @Post('accounting/journals/:id/management/preview')
+  @HttpCode(200)
+  previewManagement(@Req() req: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => previewManagement(req.staffActor, guid(id), body));
+  }
+
+  @Post('accounting/journals/:id/management')
+  @HttpCode(200)
+  executeManagement(@Req() req: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => executeManagement(req.staffActor, guid(id), body));
+  }
+
+  @Get('accounting/journals/:id/management/receipts/:requestId')
+  managementLookup(@Req() req: Request, @Param('id') id: string, @Param('requestId') requestId: string,
+    @Query('requestHash') requestHash: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => managementLookup(req.staffActor, guid(id), guid(requestId), requestHash));
   }
 
   @Get('accounting/journals/:id')

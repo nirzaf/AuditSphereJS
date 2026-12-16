@@ -6697,3 +6697,38 @@ model NativeOpeningBalanceReceipt {
   @@unique([firmId, actorId, requestId], map: "NativeOpeningBalanceReceipt_actor_request_key")
   @@unique([firmId, clientId, engagementId, verificationId, resultRevision], map: "NativeOpeningBalanceReceipt_result_key")
 }
+
+/// Exact native draft-revision management evidence recorded offline by scoped staff; never a client signature or technical posting action.
+model NativeJournalManagementDecision {
+  id                String   @id @db.Uuid
+  actionId          String   @unique(map: "NativeJournalManagementDecision_action_key") @db.Uuid
+  firmId            String   @db.Uuid
+  clientId          String   @db.Uuid
+  engagementId      String   @db.Uuid
+  journalId         String   @db.Uuid
+  journalRevision   Int
+  status            String   @default("DRAFT") @db.VarChar(12)
+  sourceDecisionId  String   @db.Uuid
+  actorId           String   @db.Uuid
+  actorEpoch        String   @db.VarChar(19)
+  requestId         String   @db.Uuid
+  requestHash       String   @db.Char(64)
+  reviewBasis       String   @db.Char(64)
+  decision          String   @db.VarChar(12)
+  evidenceMode      String   @default("OFFLINE") @db.VarChar(12)
+  reason            String   @db.VarChar(4000)
+  evidenceReference String   @db.VarChar(2000)
+  createdAt         DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+
+  @@unique([firmId, actorId, requestId], map: "NativeJournalManagementDecision_request_key")
+  @@unique([firmId, clientId, engagementId, journalId, journalRevision], map: "NativeJournalManagementDecision_revision_key")
+}
+
+// Private trigger-owned shared request registry, not directly accessible to the API.
+model NativeJournalRequestKey {
+  firmId    String @db.Uuid
+  actorId   String @db.Uuid
+  requestId String @db.Uuid
+
+  @@id([firmId, actorId, requestId])
+}
