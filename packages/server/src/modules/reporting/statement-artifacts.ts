@@ -1,3 +1,4 @@
+import { DOCX_CONTENT_TYPE } from '../../platform/docx.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
@@ -10,12 +11,12 @@ import { invalidPackage } from './package-request.js';
 import { presentationContext } from './package-presentation.js';
 import { currentStatementPin, rendererVersion } from './statement-pins.js';
 
-const request = z.strictObject({ format: z.string().trim().toLowerCase().pipe(z.enum(['pdf', 'xlsx'])) });
+const request = z.strictObject({ format: z.string().trim().toLowerCase().pipe(z.enum(['pdf', 'xlsx', 'docx'])) });
 const stale = () => new UiError(409, 'revision.stale', 'This statement draft cannot be rendered from the current sources.');
 
 export async function statementArtifact(actor: StaffSessionActor, packageId: string, pinId: string, body: unknown) {
   const parsed = request.safeParse(body);
-  if (!parsed.success) throw invalidPackage('Choose PDF or Excel for this draft.');
+  if (!parsed.success) throw invalidPackage('Choose PDF, Word or Excel for this draft.');
   const { format } = parsed.data;
   const resolve = (completedId?: string) => db.$transaction(async tx => {
     const { scope } = await packageReviewContext(actor, packageId, tx);
@@ -27,6 +28,7 @@ export async function statementArtifact(actor: StaffSessionActor, packageId: str
     if (saved) return { saved: saved.renderId };
     const c = await presentationContext(tx, actor, packageId, { layoutVersionId: pin.layoutId });
     const compatible = pin.rendererVersion === rendererVersion ||
+      (format !== 'docx' && pin.rendererVersion === 'auditspherejs.statement-pdf-xlsx.v1') ||
       (format === 'pdf' && pin.rendererVersion === 'auditspherejs.statement-pdf.v1');
     if (!compatible || !currentStatementPin(c, pin)) throw stale();
     const existing = await tx.statementRender.findFirst({ where: { pinId, format, state: { not: 'FAILED' } },
@@ -60,6 +62,6 @@ export async function statementArtifact(actor: StaffSessionActor, packageId: str
   if (!file.bytes || !file.digest || createHash('sha256').update(file.bytes).digest('hex') !== file.digest) throw stale();
   await packageReviewContext(actor, packageId);
   return { bytes: Buffer.from(file.bytes), digest: file.digest,
-    contentType: format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    contentType: format === 'docx' ? DOCX_CONTENT_TYPE : format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     name: 'auditsphere-statement-presentation-' + packageId + '-' + pinId.replaceAll('-', '') + '.' + format };
 }

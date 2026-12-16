@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Decimal6 } from '../../platform/decimal6.js';
 import { xmlText, zip } from '../../platform/docx.js';
-import { type Identity, longDate, verifiedDraft } from './statement-pdf.js';
+import { type Identity, longDate, officeBasis, verifiedDraft } from './statement-pdf.js';
 
 const ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -83,10 +83,7 @@ export function renderStatementXlsx(snapshot: Uint8Array, identity: Identity) {
   }
   schedule.finish();
   const manifest = sheet('Basis');
-  for (const line of basis) {
-    manifest.row([line]);
-    if (line.startsWith('Notes and disclosures:')) manifest.row(['Note schedules include statement section and current/comparative period amounts; Excel retains exact source amounts as text beside display-rounded numbers']);
-  }
+  for (const line of officeBasis(basis)) manifest.row([line]);
   manifest.finish();
   add('xl/styles.xml', styles);
   add('xl/workbook.xml', '<workbook xmlns="' + ns + '" xmlns:r="' + rel + '"><sheets>' +

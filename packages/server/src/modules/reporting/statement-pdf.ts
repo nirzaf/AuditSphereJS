@@ -40,7 +40,7 @@ export type Identity = { snapshotHash: string; layoutHash: string; packageCalcul
   periodId: string; bookId: string | null; basis: string; periodStart: string; taxonomyVersion: string;
   templateVersion: string; calculationEngineVersion: string };
 
-const banner = 'UNAPPROVED PRESENTATION DRAFT — not reviewed, not sealed, not for issue';
+export const banner = 'UNAPPROVED PRESENTATION DRAFT — not reviewed, not sealed, not for issue';
 
 export function verifiedDraft(snapshot: Uint8Array, identity: Identity) {
   if (!snapshot.length || snapshot.length > 8 * 1024 * 1024 || digest(snapshot) !== identity.snapshotHash) throw new PdfRenderError();
@@ -67,6 +67,11 @@ export function verifiedDraft(snapshot: Uint8Array, identity: Identity) {
     ...checks.map(c => 'Check ' + c.code + ': ' + (c.passed ? 'PASS' : 'FAIL') + ' — ' + c.detail),
   ];
   return { ...parsed.data, basis };
+}
+
+export function officeBasis(lines: string[]) {
+  return lines.flatMap(line => line.startsWith('Notes and disclosures:') ? [line,
+    'Note schedules include statement section and current/comparative period amounts; Excel retains exact source amounts as text beside display-rounded numbers'] : [line]);
 }
 
 // Only the worker renders. All user-controlled strings become escaped scalar template slots.

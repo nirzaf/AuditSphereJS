@@ -1724,11 +1724,13 @@ if (process.env['PRESENTATION_PACKAGE_ID']) test('Compare draft presentation and
       const file = await download;
       expect(file.suggestedFilename()).toBe('auditsphere-statement-presentation-' + id + '-' + revision.replaceAll('-', '') + '.pdf');
       expect((await readFile(await file.path())).subarray(0, 5).toString()).toBe('%PDF-');
-      const spreadsheet = page.waitForEvent('download');
-      await page.getByRole('button', { name: 'Download saved xlsx', exact: true }).click();
-      const workbook = await spreadsheet;
-      expect(workbook.suggestedFilename()).toBe('auditsphere-statement-presentation-' + id + '-' + revision.replaceAll('-', '') + '.xlsx');
-      expect((await readFile(await workbook.path())).readUInt32BE()).toBe(0x504b0304);
+      for (const format of ['xlsx', 'docx']) {
+        const pending = page.waitForEvent('download');
+        await page.getByRole('button', { name: 'Download saved ' + format, exact: true }).click();
+        const office = await pending;
+        expect(office.suggestedFilename()).toBe('auditsphere-statement-presentation-' + id + '-' + revision.replaceAll('-', '') + '.' + format);
+        expect((await readFile(await office.path())).readUInt32BE()).toBe(0x504b0304);
+      }
       await expect(saved).toContainText('10,000,000,000,000');
       expect(errors).toEqual([]);
       return;

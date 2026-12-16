@@ -18,7 +18,7 @@ const selection = z.strictObject({ layoutVersionId: z.uuid().toLowerCase() });
 const denied = () => new UiError(403, 'scope.denied');
 const stale = () => new UiError(409, 'revision.stale', 'The saved draft or its source review is no longer current.');
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
-export const rendererVersion = 'auditspherejs.statement-pdf-xlsx.v1';
+export const rendererVersion = 'auditspherejs.statement-office.v1';
 
 function revisionHash(c: Context, pin: Pick<Header, 'layoutId' | 'layoutHash' | 'sourceHash' | 'snapshotHash' | 'builderVersion' | 'rendererVersion' | 'displayPolicy'>) {
   const m = c.metadata;

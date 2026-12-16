@@ -1,3 +1,4 @@
+import { renderStatementDocx } from '../src/modules/reporting/statement-docx.js';
 import { test, expect } from 'bun:test';
 import { createHash } from 'node:crypto';
 import ExcelJS from 'exceljs';
@@ -53,4 +54,29 @@ test('statement XLSX retains exact decimals as text, neutralizes formulas and pr
   expect(notes?.getCell('K5').value).toBe('9007199254740993.000001');
   expect(basis?.getCell('A1').value).toContain('UNAPPROVED_DRAFT');
   expect(basis?.getCell('A14').value).toBe('Check BALANCE: FAIL — Open');
+});
+
+test('Word statements bind the snapshot, preserve unapproved evidence and use the same half-even units as Excel', () => {
+  expect(() => renderStatementDocx(snapshot, { ...input, packageId: id(7) })).toThrow();
+  const file = renderStatementDocx(snapshot, input);
+  expect(renderStatementDocx(snapshot, input).sha256).toBe(file.sha256);
+  expect(createHash('sha256').update(file.bytes).digest('hex')).toBe(file.sha256);
+  const parts = unzip(file.bytes);
+  expect(parts?.size).toBe(3);
+  const xml = parts?.get('word/document.xml')?.toString();
+  expect(xml).toContain('UNAPPROVED PRESENTATION DRAFT');
+  expect(xml).toContain('=1+1 &amp; &lt;x&gt;');
+  expect(xml).toContain('Preparer rationale: First period');
+  expect(xml).toContain('Preparer reference (NET · current period; not independently verified): Ref');
+  expect(xml).toContain('Check BALANCE: FAIL — Open');
+  expect(xml).toContain('>2</w:t>');
+  expect(xml).not.toContain('>3</w:t>');
+  expect(xml).toContain('>(4)</w:t>');
+  expect(xml).toContain('>9,007,199,254,740,993</w:t>');
+  expect(xml?.match(/<w:tblHeader\/>/g)).toHaveLength(2);
+  // This non-tie fixture matched every element, attribute and text node in the .NET Word tree.
+  const above = Buffer.from(snapshot.toString().replace('2.500000', '2.500001'));
+  const next = renderStatementDocx(above, { ...input, snapshotHash: createHash('sha256').update(above).digest('hex') });
+  const document = unzip(next.bytes)?.get('word/document.xml');
+  expect(createHash('sha256').update(document!).digest('hex')).toBe('28b70aadb5088391dc78263050157bd9ebf3e2343a57af7592e3f58b5c8bfcaa');
 });

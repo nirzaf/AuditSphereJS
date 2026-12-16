@@ -189,12 +189,7 @@ export function renderDocx(blocks: DocxBlock[], custom: DocxCustomProperty[] = [
       ...pictures.map(image => ({ name: `word/media/image${image.imageId}.png`, data: new Uint8Array(image.png) })),
     ]);
   }
-  if (custom.length === 0)
-    return zip([
-      { name: '[Content_Types].xml', data: utf8(CONTENT_TYPES) },
-      { name: '_rels/.rels', data: utf8(PACKAGE_RELS) },
-      { name: 'word/document.xml', data: utf8(documentXml(blocks)) },
-    ]);
+  if (custom.length === 0) return packageWordDocument(documentXml(blocks));
   for (const property of custom)
     if (!/^\{[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}\}$/.test(property.formatId) || !Number.isInteger(property.propertyId)
         || property.propertyId < 2 || property.name.length === 0) throw new Error('A custom document property is malformed.');
@@ -276,4 +271,13 @@ export function readDocxCustomProperties(bytes: Uint8Array): DocxCustomProperty[
     at = property.lastIndex;
   }
   return result;
+}
+
+// For trusted, fully serialized WordprocessingML without images or additional relationships.
+export function packageWordDocument(xml: string): Uint8Array {
+  return zip([
+    { name: '[Content_Types].xml', data: Buffer.from(CONTENT_TYPES) },
+    { name: '_rels/.rels', data: Buffer.from(PACKAGE_RELS) },
+    { name: 'word/document.xml', data: Buffer.from(xml) },
+  ]);
 }

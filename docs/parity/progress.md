@@ -530,3 +530,7 @@ Base 75bef48 against a4bbafa. The isolated 172-migration rehearsal, affected che
 ## 2026-12-16 · C10 Excel downloads
 
 From e6dd792 against 785f442, the worker produced a workbook matching all 89 cells in one compiled reference fixture. Open XML validation, Chromium downloads, historical retrieval, affected checks and the 173-migration rehearsal passed. See docs/evidence/C10/handoff.md for scope and rollback. Desktop Office verification remains open.
+
+## 2026-12-16 · C10 Word downloads
+
+Base 412bb86 against 785f442. The 174-migration rehearsal and Chromium download checks passed. One Word fixture matched the complete .NET XML tree. A second corrected one amount to the declared half-even policy. See docs/evidence/C10/handoff.md for reference versions and remaining limits.
