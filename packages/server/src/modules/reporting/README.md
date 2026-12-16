@@ -84,3 +84,5 @@ A published candidate can be sealed once. StatementComposition references the im
 Formal package decisions are append-only. A staff member may record offline management evidence, followed by signed-in accounting and assigned partner decisions. A later upstream change invalidates older downstream approvals. Check the live assignment and exact composition again before relying on a decision for release. History alone never authorizes signing.
 
 The staff review queue scans at most 100 authorized validated candidates per window plus one continuation probe. Preserve timestamp microseconds and UUID ordering. An empty page can have older candidates. Selection and preview confer no approval authority.
+
+Client report review requires the current operational portal membership, accepted sources and a sealed candidate. Portal users see statement totals and sealed fingerprints. PDF downloads never decide. A signed-in management decision carries the portal user and membership together, with no staff actor. A receipt is private to that principal. Never substitute an older seal when the newest candidate is stale.

@@ -554,3 +554,7 @@ Base 75bd91b against 785f442. Added staged candidate rendering and a unique PDF 
 ### 2026-12-16 — C10 staff review queue
 
 [Staff queue](../evidence/C10/handoff.md) passed the synthetic 101-package window and browser preview checks. Next inspect signed-in client management approvals, retained composition downloads and portal access boundaries.
+
+### 2026-12-16 — C10 and C24 client management
+
+[CP-19](../evidence/C10/handoff.md) covers a sealed single-period client report including response loss and receipt recovery. Next compare the source package-only deterministic artifact, signing prerequisites and portal discovery. Keep signed-in decisions distinct from offline staff evidence.

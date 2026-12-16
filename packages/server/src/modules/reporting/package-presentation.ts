@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
-import { packageReviewContext } from './cash-review.js';
+import { cashFacts, packageReviewContext } from './cash-review.js';
 import { supplementaryDigest } from './package-calculation.js';
 import { BUILD_PACKAGE, invalidPackage, packageRequestHash, readPackageRequest } from './package-request.js';
 import { primaryStatements } from './primary-statements.js';
@@ -27,9 +27,18 @@ export async function packagePresentation(actor: StaffSessionActor, id: string, 
 }
 
 export async function presentationContext(tx: Prisma.TransactionClient, actor: StaffSessionActor, id: string, query: unknown) {
+  return calculatePresentation(tx, id, query, await packageReviewContext(actor, id, tx), actor);
+}
+
+export async function clientPresentation(tx: Prisma.TransactionClient, id: string, layoutVersionId: string,
+  facts: Awaited<ReturnType<typeof cashFacts>>) {
+  return calculatePresentation(tx, id, { layoutVersionId }, facts, null);
+}
+
+async function calculatePresentation(tx: Prisma.TransactionClient, id: string, query: unknown,
+  { scope, view }: Awaited<ReturnType<typeof packageReviewContext>>, actor: StaffSessionActor | null) {
   const parsed = selection.safeParse(query);
   if (!parsed.success) throw new UiError(400, 'request.invalid');
-  const { scope, view } = await packageReviewContext(actor, id, tx);
   const pack = await tx.financialPackage.findFirst({ where: { id, build: { ...scope,
     operation: { state: 'COMPLETED', type: BUILD_PACKAGE } } }, select: {
     createdAt: true, cashFlow: true, cashEvidence: true, lineage: { select: { batchId: true, movements: true } },
@@ -98,8 +107,8 @@ export async function presentationContext(tx: Prisma.TransactionClient, actor: S
   const latest = await tx.periodSourceDecision.findFirst({ where: { ...scope, periodId, currency, entity,
     dataset: { bookId: dataset.bookId } }, orderBy: { generation: 'desc' }, select: { id: true } });
   const current = view.approved && noteSourceManifestHash !== null && latest?.id === build.mapping.decision.id;
-  const canPin = current && await hasCapability(tx, actor.userId, 'ADJUSTMENT_MANAGE', scope);
-  const last = await packageReviewContext(actor, id, tx);
+  const canPin = current && !!actor && await hasCapability(tx, actor.userId, 'ADJUSTMENT_MANAGE', scope);
+  const last = actor ? await packageReviewContext(actor, id, tx) : await cashFacts(tx, scope, id, null);
   if (JSON.stringify(last.view) !== JSON.stringify(view)) throw stale();
   // Source identity alone does not authorize or persist a presentation revision.
   const draft = { status: 'UNAPPROVED_DRAFT', canPin, displayDecimals: 0,

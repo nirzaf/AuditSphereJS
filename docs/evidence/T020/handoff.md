@@ -67,3 +67,7 @@ The scope is narrower than .NET's optional client-wide grants. Each agreement mu
 No migration, package or versioned Swagger change. The test creates explicit memberships and presents the portal session cookie over HTTP. It does not prove automatic provisioning, portal shell navigation, end-to-end cookie delivery, production identity, credit-note permutations, concurrent revocation during the read, multi-firm selection or provider delivery. Portal shell, requests and validated packages need their own data and verification.
 
 `bun --bun run verify:task -- T020` passed the Fastify authentication suite in 94.42 seconds, including cookie paths and logout expiry. `verify:affected` initially failed TS18048 in the new cookie assertion. After explicitly asserting the cookie exists, `bun --bun run verify:affected` passed with 230 tests, 81,662 assertions and both Angular builds. `bun --bun run lint`, `bun --bun run contracts:check` and `bun scripts/verify-ci-workflow.mjs` passed.
+
+### 2026-12-16 — Client report decisions
+
+bun --bun run verify:task -- T020 passed. [C10](../C10/handoff.md) records migration 202612160088, portal authentication, decision recovery and rollback limits. The sealed PDF endpoint uses the expensive-read budget.

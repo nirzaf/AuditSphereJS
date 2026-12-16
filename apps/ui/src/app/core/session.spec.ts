@@ -14,6 +14,21 @@ describe('session invalidation', () => {
     TestBed.resetTestingModule();
   });
   const first = { userId: '00000000-0000-0000-0000-000000000001', firmId: '00000000-0000-0000-0000-000000000010', generation: '1', staff: true };
+  it('keeps portal refresh and logout on the portal cookie paths', async () => {
+    const original = location.href;
+    try {
+      history.replaceState(null, '', '/ui/portal/accounting/packages/' + first.userId);
+      const session = TestBed.inject(SessionService), http = TestBed.inject(HttpTestingController);
+      const read = session.refresh();
+      http.expectOne('/api/ui/portal/session').flush({ ...first, staff: false });
+      expect(await read).toBe(true);
+      expect(session.current()?.staff).toBe(false);
+      const logout = session.signOut();
+      http.expectOne('/api/v1/portal/auth/logout').flush({ signedOut: true });
+      await logout;
+      expect(session.current()).toBeNull();
+    } finally { history.replaceState(null, '', original); }
+  });
   it('coalesces checks and keeps unchanged presentation state stable', async () => {
     const session = TestBed.inject(SessionService),
       http = TestBed.inject(HttpTestingController);

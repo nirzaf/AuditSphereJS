@@ -229,3 +229,4 @@ export { FinancialPackageController } from './modules/reporting/package-controll
 export { renderPendingStatement } from './modules/reporting/statement-render-worker.js';
 export { calculatePendingPackages } from './modules/reporting/package-worker.js';
 export { createGroupProfile, acceptGroupProfile } from './modules/fieldwork/group-capability.js';
+export { PortalPackageController } from './modules/reporting/portal-package-controller.js';

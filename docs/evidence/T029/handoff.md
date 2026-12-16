@@ -63,3 +63,7 @@ Reviewer: Codex self-review, 2026-10-03
 Review result: AC1–AC3 and the four implementation checklist items map to focused unit and real HTTP/PostgreSQL assertions; no blocker remains inside T029.
 Open blockers: Shared rate-limit storage and proxy trust are deployment-specific follow-ups if the one-process topology changes. The stale-token forced-refresh branch was not exercised in this browser pass; its behavior remains covered by Angular regression tests.
 Next eligible task by dependency order: T030.
+
+### 2026-12-16 — Client report decisions
+
+bun --bun run verify:task -- T029 passed. [C10](../C10/handoff.md) records migration 202612160088, portal authentication, decision recovery and rollback limits. The sealed PDF endpoint uses the expensive-read budget.

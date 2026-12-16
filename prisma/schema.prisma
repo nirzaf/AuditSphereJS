@@ -495,6 +495,7 @@ model PortalUser {
 /// A CLIENT principal can only act within the explicitly bound engagement tuple.
 /// Payment/release/archive timestamps are written by their owning workflow gates.
 model PortalMembership {
+  packageDecisions PackageDecision[]
   id               String                  @id @default(uuid()) @db.Uuid
   portalUserId     String                  @db.Uuid
   firmId           String                  @db.Uuid
@@ -5600,7 +5601,10 @@ model PackageDecision {
   id String @id @db.Uuid
   packageId String @db.Uuid
   compositionId String @db.Uuid
-  actorId String @db.Uuid
+  actorId String? @db.Uuid
+  portalMembershipId String? @db.Uuid
+  portalUserId String? @db.Uuid
+  portalMembership PortalMembership? @relation(fields: [portalUserId, portalMembershipId], references: [portalUserId, id], onDelete: Restrict, onUpdate: NoAction)
   requestId String @db.Uuid
   requestHash String @db.Char(64)
   previousId String? @db.Uuid
@@ -5613,7 +5617,7 @@ model PackageDecision {
   decidedAt DateTime @default(now()) @db.Timestamptz(6)
   package FinancialPackage @relation(fields: [packageId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   composition StatementComposition @relation(fields: [compositionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  actor User? @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   previous PackageDecision? @relation("DecisionChain", fields: [previousId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   successors PackageDecision[] @relation("DecisionChain")
   @@unique([packageId,sequence])

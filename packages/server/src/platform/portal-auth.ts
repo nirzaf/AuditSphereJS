@@ -247,12 +247,12 @@ export async function assertPortalUploadAllowed(portalUserId: string, engagement
 }
 
 /** The portal has no firm switcher. Never pool a participant's memberships across tenants. */
-async function financeIdentity(tx: TransactionClient, token: string) {
+export async function financeIdentity(tx: TransactionClient, token: string) {
   if (!token) throw credentialError();
   const session = await tx.portalSession.findFirst({
     where: { tokenHash: digest(token), revokedAt: null, expiresAt: { gt: new Date() }, mustChangePassword: false,
       portalUser: { active: true, mustChangePassword: false } },
-    select: { id: true, portalUserId: true, expiresAt: true },
+    select: { id: true, portalUserId: true, expiresAt: true, createdAt: true },
   });
   if (!session) throw credentialError();
   const memberships = await tx.portalMembership.findMany({
@@ -272,14 +272,19 @@ async function financeIdentity(tx: TransactionClient, token: string) {
 export type PortalFinanceGrant = Awaited<ReturnType<typeof financeIdentity>>['grants'][number];
 
 /** Bind the snapshot to the exact session and current activation evidence, then fence a concurrent recall. */
-export async function portalFinanceSnapshot<T>(token: string, read: (tx: TransactionClient, grants: PortalFinanceGrant[]) => Promise<T>) {
+export async function portalFinanceSnapshot<T>(token: string, read: (tx: TransactionClient, grants: PortalFinanceGrant[], session: Awaited<ReturnType<typeof financeIdentity>>['session']) => Promise<T>) {
   const options = { isolationLevel: 'RepeatableRead' as const, timeout: 30_000 };
   const { identity, result } = await db.$transaction(async tx => {
     const identity = await financeIdentity(tx, token);
-    const result = await read(tx, identity.grants);
+    const result = await read(tx, identity.grants, identity.session);
     return { identity, result };
   }, options);
   const current = await db.$transaction(tx => financeIdentity(tx, token), options);
   if (JSON.stringify(identity) !== JSON.stringify(current)) throw new ForbiddenException('Finance documents unavailable.');
   return result;
+}
+
+export async function requirePortalCsrf(token: string, csrf: string) {
+  const { csrfHash } = await resolvePortalSession(token);
+  if (!equalHex(csrfHash, digest(csrf))) throw new ForbiddenException('Invalid portal security token');
 }

@@ -39,7 +39,7 @@ function cookieValue(request: PortalRequest, name: string): string | null {
   return null;
 }
 
-function requireSameOrigin(request: PortalRequest): void {
+export function requireSameOrigin(request: PortalRequest): void {
   const configured = process.env.WEB_ORIGIN;
   let configuredOrigin = '';
   try { configuredOrigin = new URL(configured ?? '').origin; } catch { /* fail closed below */ }
@@ -71,7 +71,7 @@ function clearPortalCookies(reply: PortalReply): void {
   ]);
 }
 
-function csrfCookie(request: PortalRequest): string {
+export function csrfCookie(request: PortalRequest): string {
   const cookie = cookieValue(request, 'auditsphere_portal_csrf');
   const header = request.headers['x-csrf-token'];
   if (!cookie || !header || cookie.length !== 64 || header.length !== 64 || cookie !== header) throw new UnauthorizedException('Portal security token is invalid');

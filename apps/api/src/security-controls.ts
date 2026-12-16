@@ -83,6 +83,8 @@ export function requestEnvelopeViolation(method: string, url: string, headers: R
 export function rateLimitPolicyFor(method: string, routeUrl: string): RequestRateLimitPolicy {
   const verb = method.toUpperCase();
   const path = routeUrl.split('?', 1)[0].replace(/\/$/, '') || '/';
+  if (verb === 'POST' && /^\/api\/ui\/portal\/accounting\/packages\/[^/]+\/compositions\/[^/]+\/pdf$/i.test(path))
+    return requestRateLimitPolicies.expensiveReads;
   if (verb === 'POST' && /\/portal\/auth\/(?:login|logout|first-password|invitations\/redeem|password-reset(?:\/complete)?)$/.test(path)) {
     return requestRateLimitPolicies.credentials;
   }

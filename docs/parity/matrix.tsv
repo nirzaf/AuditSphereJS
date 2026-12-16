@@ -704,10 +704,10 @@ HTTP	api/ui/portal	GET	/api/ui/portal/accounting/journals/{id}		No literal handl
 HTTP	api/ui/portal	POST	/api/ui/portal/accounting/journals/{id}		No literal handler found	Unverified
 HTTP	api/ui/portal	POST	/api/ui/portal/accounting/journals/{id}/preview		No literal handler found	Unverified
 HTTP	api/ui/portal	GET	/api/ui/portal/accounting/journals/{id}/receipts/{requestId}		No literal handler found	Unverified
-HTTP	api/ui/portal	GET	/api/ui/portal/accounting/packages/{id}		No literal handler found	Unverified
-HTTP	api/ui/portal	POST	/api/ui/portal/accounting/packages/{id}/compositions/{compositionId}/pdf		No literal handler found	Unverified
-HTTP	api/ui/portal	POST	/api/ui/portal/accounting/packages/{id}/decision		No literal handler found	Unverified
-HTTP	api/ui/portal	GET	/api/ui/portal/accounting/packages/{id}/decision-receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/portal	GET	/api/ui/portal/accounting/packages/{id}	modules/reporting/portal-package-controller.ts	Review behavior	Unverified
+HTTP	api/ui/portal	POST	/api/ui/portal/accounting/packages/{id}/compositions/{compositionId}/pdf	modules/reporting/portal-package-controller.ts	Review behavior	Unverified
+HTTP	api/ui/portal	POST	/api/ui/portal/accounting/packages/{id}/decision	modules/reporting/portal-package-controller.ts	Review behavior	Unverified
+HTTP	api/ui/portal	GET	/api/ui/portal/accounting/packages/{id}/decision-receipts/{requestId}	modules/reporting/portal-package-controller.ts	Review behavior	Unverified
 HTTP	api/ui/portal	GET	/api/ui/portal/activity		No literal handler found	Unverified
 HTTP	api/ui/portal	GET	/api/ui/portal/branding		No literal handler found	Unverified
 HTTP	api/ui/portal	GET	/api/ui/portal/branding/{profileId}/logo		No literal handler found	Unverified

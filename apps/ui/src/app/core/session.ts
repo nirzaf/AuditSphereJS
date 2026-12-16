@@ -21,6 +21,8 @@ export class SessionService {
     const actor = this.current();
     return actor?.staff ? JSON.stringify([actor.userId, actor.firmId, actor.generation, this.invalidation()]) : null;
   });
+  // Keep this tab bound to the principal family it opened with, including during logout retries.
+  private readonly portal = /^(?:\/ui)?\/portal(?:\/|$)/.test(location.pathname);
   private logoutRequested = false;
   private pending?: Promise<boolean>;
   refresh(): Promise<boolean> {
@@ -35,7 +37,7 @@ export class SessionService {
     const started = this.invalidation();
     try {
       const value = await firstValueFrom(
-        this.http.get<unknown>('/api/ui/session').pipe(timeout(10000)),
+        this.http.get<unknown>(this.portal ? '/api/ui/portal/session' : '/api/ui/session').pipe(timeout(10000)),
       );
       if (!value || typeof value !== 'object') throw new Error('Invalid session');
       const s = value as Record<string, unknown>;
@@ -85,7 +87,7 @@ export class SessionService {
     this.logoutRequested = true;
     this.clear();
     try {
-      await firstValueFrom(this.http.post('/api/ui/sign-out', null).pipe(timeout(10000)));
+      await firstValueFrom(this.http.post(this.portal ? '/api/v1/portal/auth/logout' : '/api/ui/sign-out', null).pipe(timeout(10000)));
     } finally {
       this.clear();
     }

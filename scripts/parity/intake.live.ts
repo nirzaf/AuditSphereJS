@@ -1875,3 +1875,51 @@ if (process.env['QUEUE_PACKAGE']) test('Review queue previews only authorized pe
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 });
+
+if (process.env['CLIENT_PACKAGE']) test('Client reviews sealed package and recovers a lost decision response', async ({ browser }) => {
+  const origin = process.env['INTAKE_FIXTURE_ORIGIN']!, id = process.env['CLIENT_PACKAGE']!;
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) throw new Error('Local portal fixture required');
+  const context = await browser.newContext({ reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
+  try {
+    const login = await context.request.post(origin + '/api/v1/portal/auth/login', { headers: { origin },
+      data: { email: 'management@example.test', password: process.env['CLIENT_FIXTURE_PASSWORD'] }, maxRedirects: 0 });
+    expect(login.status()).toBe(201);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', e => errors.push(e.name));
+    page.on('response', r => {
+      if (r.url().startsWith(origin + '/api/') && r.status() >= 400) errors.push(String(r.status()));
+    });
+    await serveBuild(page, resolve('dist/ui/browser'), origin);
+    await page.goto(origin + '/ui/portal/accounting/packages/' + id);
+    const report = page.getByRole('region', { name: 'Report awaiting your approval' });
+    await expect(report).toBeVisible();
+    const download = page.waitForEvent('download');
+    await report.getByRole('button', { name: 'Download the report PDF' }).click();
+    const pdf = await download;
+    const { createHash } = await import('node:crypto');
+    await expect(report).toContainText(createHash('sha256').update(await readFile(await pdf.path())).digest('hex'));
+    const save = page.getByRole('button', { name: 'Record decision' });
+    await expect(save).toBeDisabled();
+    await page.getByLabel('Evidence reference').fill('Reviewed QAR report');
+    await page.getByRole('checkbox', { name: /I reviewed this exact report/ }).check();
+    let committed = false;
+    await page.route(origin + '/api/ui/portal/accounting/packages/' + id + '/decision', async route => {
+      const response = await route.fetch();
+      committed = response.status() === 200;
+      await route.abort('connectionreset');
+    }, { times: 1 });
+    await save.click();
+    await expect(page.getByRole('button', { name: 'Check saved decision' })).toBeVisible();
+    expect(committed).toBe(true);
+    await page.reload();
+    await page.getByRole('button', { name: 'Check saved decision' }).click();
+    await expect(page.getByText(/Saved APPROVED decision confirmed/)).toBeVisible();
+    await expect(save).toHaveCount(0);
+    const logout = page.waitForResponse(r => r.url() === origin + '/api/v1/portal/auth/logout');
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    expect((await logout).status()).toBe(201);
+    await expect(page.getByRole('heading', { name: 'Access unavailable' })).toBeVisible();
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});

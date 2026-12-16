@@ -356,4 +356,90 @@ export async function exerciseStatementCandidate(f: Fixture) {
   assert.equal(entries.at(-1).id, last.value);
   assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PACKAGE_DECISION_RECORDED' } }), 7);
   await assert.rejects(db.packageDecision.delete({ where: { id: last.value } }));
+  const originalOrigin = process.env['WEB_ORIGIN'];
+  const origin = new URL(base).origin;
+  process.env['WEB_ORIGIN'] = origin;
+  try {
+    const { issuePortalInvitation, redeemPortalInvitation, completePortalFirstLogin } = await import('@auditsphere/server');
+    const participant = async (email: string) => {
+      const user = await db.portalUser.create({ data: { email } });
+      const access = await db.portalMembership.create({ data: { portalUserId: user.id, firmId, clientId, engagementId, advanceClearedAt: new Date() } });
+      const invitation = await issuePortalInvitation(access.id);
+      const first = await redeemPortalInvitation(invitation.token);
+      const password = randomUUID() + 'Aa2';
+      const ready = await completePortalFirstLogin(first.sessionToken, first.csrfToken, password);
+      return { access, password, headers: { cookie: 'auditsphere_portal_session=' + ready.sessionToken +
+        '; auditsphere_portal_csrf=' + ready.csrfToken, 'x-csrf-token': ready.csrfToken, origin, 'content-type': 'application/json' } };
+    };
+    const clientEmail = 'management@example.test';
+    const manager = await participant(clientEmail);
+    const colleague = await participant('another@example.test');
+    const path = base + '/portal/accounting/packages/' + result.packageId;
+    const readClient = (url = path, headers = manager.headers) => fetch(url, { headers }).then(ok);
+    const command = (url: string, body: object, headers = manager.headers) => fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
+    assert.equal((await fetch(path, { headers: reviewer })).status, 401);
+    assert.equal((await fetch(root, { headers: manager.headers })).status, 401);
+    assert.equal((await fetch(path.replace(result.packageId, randomUUID()), { headers: manager.headers })).status, 403);
+    const view = await readClient();
+    assert.equal(view.managementDecision, 'APPROVED');
+    assert.equal(view.latestDecisionId, last.value);
+    assert.equal(view.composition.compositionManifestDigest, expected);
+    assert.deepEqual(view.statementTotals, detail.statementTotals.map((line: { section: string; amount: string }) =>
+      ({ statementSection: line.section, amount: line.amount })));
+    assert.equal('reviews' in view || 'cashEvidence' in view || 'actorId' in view, false);
+    const pdf = path + '/compositions/' + sealed.value.id + '/pdf';
+    assert.equal((await command(pdf, {}, { ...manager.headers, origin: 'https://invalid.example' })).status, 401);
+    assert.equal((await command(pdf, {}, { ...manager.headers, 'x-csrf-token': '' })).status, 401);
+    assert.equal((await command(pdf.replace(sealed.value.id, randomUUID()), {})).status, 409);
+    const downloaded = await command(pdf, {});
+    assert.equal(downloaded.status, 200);
+    assert.equal(downloaded.headers.get('x-statement-composition-pdf-sha256'), view.composition.pdfSha256Hex);
+    assert.equal(downloaded.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()), candidatePdf);
+    const change = { reviewed: true, decision: 'CHANGES_REQUIRED', evidenceReference: 'Management correction', comment: '',
+      requestId: randomUUID(), expectedHash: view.packageHash, expectedLatestDecisionId: last.value,
+      presentationRevisionId: pinId, presentationCompositionId: sealed.value.id, compositionManifestDigest: expected };
+    const receipt = path + '/decision-receipts/' + change.requestId;
+    const action = path + '/decision';
+    assert.equal((await readClient(receipt)).found, false);
+    for (const invalid of [{ reviewed: false }, { expectedHash: '0'.repeat(64) }, { expectedLatestDecisionId: null },
+      { presentationRevisionId: draft.revisionId }, { compositionManifestDigest: '0'.repeat(64) }, { presentationCompositionId: randomUUID() }])
+      assert.equal((await command(action, { ...change, ...invalid })).status, 409);
+    assert.equal((await command(action, { ...change, stage: 'PARTNER_APPROVAL' })).status, 400);
+    const [written, replay] = await Promise.all([command(action, change).then(ok), command(action, change).then(ok)]);
+    assert.deepEqual(written, replay);
+    assert.equal((await command(action, { ...change, comment: 'wrong retry' })).status, 409);
+    assert.equal((await readClient(receipt)).decisionId, written.value);
+    const principal = await db.packageDecision.findUniqueOrThrow({ where: { id: written.value } });
+    assert.equal(principal.actorId, null);
+    assert.equal(principal.portalUserId, manager.access.portalUserId);
+    assert.equal(principal.portalMembershipId, manager.access.id);
+    assert.equal((await command(action, change, colleague.headers)).status, 409);
+    assert.equal((await readClient(receipt, colleague.headers)).found, false);
+    assert.equal((await readClient()).managementDecision, 'CHANGES_REQUIRED');
+    assert.equal((await item()).nextAction, 'MANAGEMENT_APPROVAL');
+    assert.equal(await db.auditEvent.count({ where: { engagementId, actorKind: 'PORTAL', actorId: manager.access.portalUserId,
+      action: 'PACKAGE_DECISION_RECORDED' } }), 1);
+    if (process.env['RUN_PORTAL_PACKAGE_BROWSER'] === '1') {
+      await new Promise<void>((resolve, reject) => {
+        const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
+          'scripts/parity/visual.config.ts', '--grep', 'Client reviews sealed package', '--output', 'dist/parity-client-package'],
+        { env: { ...process.env, INTAKE_FIXTURE_ID: engagementId, INTAKE_FIXTURE_ORIGIN: origin,
+          CLIENT_PACKAGE: result.packageId, CLIENT_FIXTURE_PASSWORD: manager.password }, stdio: 'inherit' });
+        child.once('error', reject);
+        child.once('exit', code => code === 0 ? resolve() : reject(new Error('Portal package browser failed')));
+      });
+    } else {
+      await command(action, { ...change, requestId: randomUUID(), decision: 'APPROVED', expectedLatestDecisionId: written.value }).then(ok);
+    }
+    assert.equal((await item()).nextAction, 'ACCOUNTING_REVIEW');
+    assert.equal(await db.packageDecision.count({ where: { packageId: result.packageId, portalMembershipId: manager.access.id } }), 2);
+    await db.portalMembership.update({ where: { id: manager.access.id }, data: { revokedAt: new Date() } });
+    for (const url of [path, receipt]) assert.equal((await fetch(url, { headers: manager.headers })).status, 403);
+    assert.equal((await command(pdf, {})).status, 403);
+    assert.equal((await command(action, change)).status, 403);
+  } finally {
+    if (originalOrigin === undefined) delete process.env['WEB_ORIGIN'];
+    else process.env['WEB_ORIGIN'] = originalOrigin;
+  }
 }

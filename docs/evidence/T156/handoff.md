@@ -361,3 +361,7 @@ Base 75bd91b against 785f442. Added staged candidate rendering and a unique PDF 
 ### 2026-12-16 — Staff queue
 
 [C10](../C10/handoff.md) records scoped 101-package pagination and Chromium selection recovery on synthetic data. No provider action or production acceptance.
+
+### 2026-12-16 — Client package recovery
+
+[C10](../C10/handoff.md) verified a synthetic signed-in portal approval after a dropped reply. No live client records, signing or provider actions.

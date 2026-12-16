@@ -1,0 +1,62 @@
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Req, Res, UseFilters } from '@nestjs/common';
+import { ApiExcludeController } from '@nestjs/swagger';
+import { portalFinanceSnapshot, portalSessionTokenFromCookieHeader, requirePortalCsrf } from '../../platform/portal-auth.js';
+import { csrfCookie, requireSameOrigin } from '../../platform/portal-auth-controller.js';
+import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
+import { clientDecision, clientPackage, clientPdf, clientReceipt } from './portal-package.js';
+
+type Request = { headers: { cookie?: string; origin?: string; 'x-csrf-token'?: string } };
+const token = (req: Request) => portalSessionTokenFromCookieHeader(req.headers.cookie) ?? '';
+async function commandToken(req: Request) {
+  requireSameOrigin(req);
+  const session = token(req);
+  await requirePortalCsrf(session, csrfCookie(req));
+  return session;
+}
+
+@ApiExcludeController()
+@UseFilters(UiErrorFilter)
+@Controller('api/ui/portal')
+export class PortalPackageController {
+  @Get('session')
+  @Header('cache-control', 'no-store')
+  session(@Req() req: Request) {
+    return portalFinanceSnapshot(token(req), async (_tx, grants, session) => {
+      if (!grants[0]) throw new UiError(403, 'scope.denied');
+      return { userId: session.portalUserId, firmId: grants[0].firmId, staff: false,
+        generation: String(session.createdAt.getTime()), microsoftAccount: false };
+    });
+  }
+
+  @Get('accounting/packages/:id')
+  @Header('cache-control', 'no-store')
+  read(@Req() req: Request, @Param('id') id: string) {
+    return clientPackage(token(req), id.toLowerCase());
+  }
+
+  @Get('accounting/packages/:id/decision-receipts/:requestId')
+  @Header('cache-control', 'no-store')
+  receipt(@Req() req: Request, @Param('id') id: string, @Param('requestId') requestId: string) {
+    return clientReceipt(token(req), id.toLowerCase(), requestId.toLowerCase());
+  }
+
+  @Post('accounting/packages/:id/decision')
+  @HttpCode(200)
+  @Header('cache-control', 'no-store')
+  async decide(@Req() req: Request, @Param('id') id: string, @Body() body: unknown) {
+    return clientDecision(await commandToken(req), id.toLowerCase(), body);
+  }
+
+  @Post('accounting/packages/:id/compositions/:compositionId/pdf')
+  @HttpCode(200)
+  @Header('cache-control', 'no-store')
+  @Header('x-content-type-options', 'nosniff')
+  async pdf(@Req() req: Request, @Param('id') id: string, @Param('compositionId') compositionId: string,
+    @Res({ passthrough: true }) reply: { header(name: string, value: string): unknown }) {
+    const file = await clientPdf(await commandToken(req), id.toLowerCase(), compositionId.toLowerCase());
+    reply.header('content-type', 'application/pdf');
+    reply.header('content-disposition', 'attachment; filename="' + file.name + '"');
+    reply.header('x-statement-composition-pdf-sha256', file.digest);
+    return file.bytes;
+  }
+}

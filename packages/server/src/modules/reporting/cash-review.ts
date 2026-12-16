@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { dotnetJsonHash } from '../../platform/dotnet-json.js';
-import { hasCapability } from '../../platform/authorization.js';
+import { hasCapability, type Scope } from '../../platform/authorization.js';
 import type { StaffSessionActor as Actor } from '../../platform/staff-session.js';
 import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import { UiError } from '../../platform/ui-errors.js';
@@ -29,6 +29,11 @@ async function inspect(tx: Tx, actor: Actor, id: string, writing: boolean) {
   if (writing) await lockPeriodWork(tx, actor, scope);
   const reviewer = await hasCapability(tx, actor.userId, 'ADJUSTMENT_POST', scope);
   if (!reviewer && (writing || !await hasCapability(tx, actor.userId, 'ADJUSTMENT_MANAGE', scope))) throw denied();
+  return cashFacts(tx, scope, id, reviewer ? actor.userId : null);
+}
+
+// Called only after the staff scope or operational portal membership has been verified.
+export async function cashFacts(tx: Tx, scope: Scope, id: string, reviewerId: string | null) {
   const data = await tx.financialPackage.findFirst({ where: { id, build: { ...scope, operation: { state: 'COMPLETED' } } },
     select: { createdAt: true, currency: true, calculationHash: true, cashFlow: true, cashEvidence: true,
       build: { select: { actorId: true, generation: true, request: true, requestHash: true, mapping: { select: { decision: { select: {
@@ -59,7 +64,7 @@ async function inspect(tx: Tx, actor: Actor, id: string, writing: boolean) {
   const engagement = await tx.engagement.findFirst({ where: { id: scope.engagementId, firmId: scope.firmId,
     clientId: scope.clientId, state: { in: ['FIELDWORK_EXECUTION', 'MANAGERIAL_REVIEW'] },
     client: { status: { not: 'ARCHIVED' } }, holds: { none: { releasedAt: null } } }, select: { id: true } });
-  const canReview = reviewer && current && !!engagement && build.actorId !== actor.userId;
+  const canReview = !!reviewerId && current && !!engagement && build.actorId !== reviewerId;
   const view = { financialPackageId: id, movements, resolvedMovements: current ? lineage.resolved : 0,
     sourceLinks: lineage?.sourceLinks ?? 0, currentSourceImportBatchId: ledger?.batchId ?? null,
     approved: complete && latest?.decision === 'APPROVED' && latest.linkDigest === linkDigest, canReview: canReview && !!fx,
