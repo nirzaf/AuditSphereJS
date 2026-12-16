@@ -13,7 +13,7 @@ import { statementHash } from './statement-json.js';
 import { layoutHash, layoutLines } from './statement-layout.js';
 
 type Context = Awaited<ReturnType<typeof presentationContext>>;
-type Header = Omit<StatementPin, 'snapshot'>;
+type Header = Omit<StatementPin, 'snapshot'> & { composition?: { id: string; manifestDigest: string } | null };
 const selection = z.strictObject({ layoutVersionId: z.uuid().toLowerCase() });
 const denied = () => new UiError(403, 'scope.denied');
 const stale = () => new UiError(409, 'revision.stale', 'The saved draft or its source review is no longer current.');
@@ -40,7 +40,7 @@ export function pinSummary(c: Context, pin: Header, validLayout: boolean, artifa
     noteSourceManifestHash: pin.sourceHash, builderVersion, rendererVersion, displayPolicy, status: pin.predecessorId ? 'CANDIDATE' : 'UNAPPROVED_DRAFT',
     revisionHash: pin.revisionHash, snapshotSha256Hex: pin.snapshotHash, createdAt: pin.createdAt.toISOString(),
     sourceIsCurrent: validLayout && c.current && pin.sourceHash === c.draft.manifest.noteSourceManifestHash && revisionHash(c, pin) === pin.revisionHash,
-    artifactFormats, predecessorRevisionId: pin.predecessorId, compositionId: null, compositionManifestDigest: null };
+    artifactFormats, predecessorRevisionId: pin.predecessorId, compositionId: pin.composition?.id ?? null, compositionManifestDigest: pin.composition?.manifestDigest ?? null };
 }
 
 export async function saveStatementPin(actor: Actor, packageId: string, body: unknown) {
@@ -95,7 +95,7 @@ export async function statementPins(actor: Actor, packageId: string, revisionId?
     return saved;
   }
   const rows = await db.statementPin.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    take: 50, omit: { snapshot: true }, include: { artifacts: { select: { format: true } }, layout: { select: { status: true, layoutHash: true, lines: true } } } });
+    take: 50, omit: { snapshot: true }, include: { composition: true, artifacts: { select: { format: true } }, layout: { select: { status: true, layoutHash: true, lines: true } } } });
   if (!rows.length) return [];
   const c = await presentationContext(db, actor, packageId, { layoutVersionId: rows[0]!.layoutId });
   return rows.map(row => pinSummary(c, row, row.layout.status === 'PUBLISHED' && row.layout.layoutHash === row.layoutHash &&

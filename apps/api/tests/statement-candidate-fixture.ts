@@ -180,7 +180,6 @@ export async function exerciseStatementCandidate(f: Fixture) {
   const requests = concurrent ?? Promise.all([promote(), promote()]);
   f.render();
   const [one, two] = await requests;
-  await browser;
   const candidate = await ok(one);
   assert.deepEqual(await ok(two), candidate);
   assert.deepEqual(await promote().then(ok), candidate);
@@ -209,4 +208,44 @@ export async function exerciseStatementCandidate(f: Fixture) {
   assert.equal(file.headers.get('x-statement-presentation-sha256'), createHash('sha256').update(candidatePdf).digest('hex'));
   assert.equal(await db.statementArtifact.count({ where: { promotedFrom: draft.revisionId } }), 1);
   assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'STATEMENT_CANDIDATE_CREATED' } }), 1);
+  assert.equal((await post(saved + '/composition', {})).status, 400);
+  assert.equal((await post(pins + '/' + abandoned.pinId + '/composition', {})).status, 403);
+  assert.equal((await post(published + '/composition', { manifestDigest: '0'.repeat(64) })).status, 400);
+  const compose = () => post(published + '/composition', {}).then(ok);
+  const seals = browser ? null : Promise.all([compose(), compose()]);
+  assert.equal((await queued()).format, 'docx');
+  const concurrentSeals = seals ?? Promise.all([compose(), compose()]);
+  f.render();
+  assert.equal((await queued()).format, 'xlsx');
+  assert.equal((await get(pins))[0].compositionId, null);
+  const pinId = candidate.revisionId;
+  await assert.rejects(db.statementComposition.create({ data: { id: randomUUID(), pinId,
+    actorId: fixtureUser, manifestDigest: '0'.repeat(64) } }));
+  f.render();
+  const [sealed, repeat] = await concurrentSeals;
+  await browser;
+  assert.deepEqual(repeat, sealed);
+  assert.deepEqual(await compose(), sealed);
+  const formats = [];
+  for (const [format, key] of [['pdf', 'pdf'], ['docx', 'word'], ['xlsx', 'excel']] as const) {
+    const download = await post(published + '/artifacts', { format }, reviewer);
+    assert.equal(download.status, 200);
+    const bytes = Buffer.from(await download.arrayBuffer());
+    if (format === 'pdf') assert.deepEqual(bytes, candidatePdf);
+    else assert.equal(bytes.subarray(0, 2).toString(), 'PK');
+    const receipt = await db.statementArtifact.findUniqueOrThrow({ where: { pinId_format: { pinId, format } } });
+    const digest = createHash('sha256').update(bytes).digest('hex');
+    assert.equal(sealed.value[key + 'ArtifactId'], receipt.renderId);
+    assert.equal(sealed.value[key + 'Sha256Hex'], digest);
+    formats.push({ Format: format, ArtifactId: receipt.renderId, ArtifactSha256Hex: digest });
+  }
+  const expected = createHash('sha256').update(JSON.stringify({ Version: 'statement-composition.v1',
+    PresentationRevisionId: pinId, PackageCalculationHash: candidate.packageCalculationHash, Formats: formats })).digest('hex');
+  assert.equal(sealed.value.manifestDigest, expected);
+  const listed = (await get(pins, reviewer))[0];
+  assert.equal(listed.compositionId, sealed.value.id);
+  assert.equal(listed.compositionManifestDigest, expected);
+  assert.deepEqual(await promote().then(ok), listed);
+  assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'STATEMENT_COMPOSITION_SEALED' } }), 1);
+  await assert.rejects(db.statementComposition.delete({ where: { pinId } }));
 }

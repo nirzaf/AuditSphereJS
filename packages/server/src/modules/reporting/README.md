@@ -78,3 +78,5 @@ Migration 202612160084 binds each staged successor to a draft and an independent
 Upgrade the API and worker together. Do not run an older API over candidate rows. It assumes every pin is a draft. If rollback is needed after staging, keep statement routes offline until a candidate-aware reader is available. Never remove evidence to enable rollback.
 
 A signing candidate requires current content approval through PDF generation. A returned review cannot publish a candidate receipt. Promotion preserves the draft and does not establish composition sealing or signing.
+
+A published candidate can be sealed once. StatementComposition references the immutable candidate and its unique retained artifacts. PostgreSQL verifies the ordered statement-composition.v1 digest. Individual downloads do not constitute a composition or approval.

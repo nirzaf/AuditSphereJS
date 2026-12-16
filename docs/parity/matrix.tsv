@@ -175,7 +175,7 @@ HTTP	api/ui/accounting	POST	/api/ui/accounting/packages/{id}/presentation/pins	m
 HTTP	api/ui/accounting	GET	/api/ui/accounting/packages/{id}/presentation/pins/{revisionId}	modules/reporting/package-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
 HTTP	api/ui/accounting	POST	/api/ui/accounting/packages/{id}/presentation/pins/{revisionId}/artifacts	modules/reporting/package-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
 HTTP	api/ui/accounting	POST	/api/ui/accounting/packages/{id}/presentation/pins/{revisionId}/candidate	modules/reporting/package-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
-HTTP	api/ui/accounting	POST	/api/ui/accounting/packages/{id}/presentation/pins/{revisionId}/composition		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/packages/{id}/presentation/pins/{revisionId}/composition	modules/reporting/package-controller.ts	Review behavior	Unverified
 HTTP	api/ui/accounting	GET	/api/ui/accounting/packages/{id}/presentation/pins/{revisionId}/content-review	modules/reporting/package-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
 HTTP	api/ui/accounting	POST	/api/ui/accounting/packages/{id}/presentation/pins/{revisionId}/content-review	modules/reporting/package-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
 HTTP	api/ui/accounting	POST	/api/ui/accounting/packages/{id}/render		No literal handler found	Unverified

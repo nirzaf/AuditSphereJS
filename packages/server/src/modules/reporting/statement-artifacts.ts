@@ -1,3 +1,4 @@
+import { statementHash } from './statement-json.js';
 import type { Prisma, StatementPin } from '../../generated/prisma/client.js';
 import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import { candidateContent } from './statement-readiness.js';
@@ -129,8 +130,54 @@ export async function promoteStatement(actor: StaffSessionActor, packageId: stri
   const { scope } = await packageReviewContext(actor, packageId);
   const pin = await db.statementPin.findFirst({ where: { packageId, predecessorId: draftId, package: { build: scope },
     artifacts: { some: { renderId: result.saved, promotedFrom: draftId } } },
-    include: { artifacts: { select: { format: true } } } });
+    include: { composition: true, artifacts: { select: { format: true } } } });
   if (!pin) throw stale();
   const c = await presentationContext(db, actor, packageId, { layoutVersionId: pin.layoutId });
   return pinSummary(c, pin, true, pin.artifacts.map(a => a.format).sort());
+}
+
+const requiredFormats = ['pdf', 'docx', 'xlsx'] as const;
+
+export async function composeStatement(actor: StaffSessionActor, packageId: string, pinId: string, body: unknown) {
+  if (!z.strictObject({}).safeParse(body).success) throw invalidPackage('Select the exact signing candidate.');
+  // Commit each missing render separately. Never wait for a worker while holding the period lock.
+  const select = (seal: boolean) => db.$transaction(async tx => {
+    const { scope } = await packageReviewContext(actor, packageId, tx);
+    await lockPeriodWork(tx, actor, scope);
+    const pin = await tx.statementPin.findFirst({ where: { id: pinId, packageId, package: { build: scope } },
+      include: { composition: true, artifacts: { include: { render: { select: { digest: true } } } } } });
+    if (!pin || (pin.predecessorId && !pin.artifacts.some(a => a.promotedFrom === pin.predecessorId)))
+      throw new UiError(403, 'scope.denied');
+    if (!pin.predecessorId) throw blocked('Only a candidate presentation revision can be selected as a composition.');
+    const c = await presentationContext(tx, actor, packageId, { layoutVersionId: pin.layoutId });
+    await packageContext(tx, scope, actor.userId, c.request);
+    await requireStaffSession(tx, actor);
+    if (!pin.composition) {
+      if (!c.validated || !currentStatementPin(c, pin)) throw stale();
+      if (!seal) return null;
+    }
+    const Formats = requiredFormats.map(Format => {
+      const receipt = pin.artifacts.find(a => a.format === Format);
+      if (!receipt?.render.digest) throw stale();
+      return { Format, ArtifactId: receipt.renderId, ArtifactSha256Hex: receipt.render.digest };
+    });
+    const packageCalculationHash = c.metadata.packageCalculationHash;
+    const manifestDigest = statementHash({ Version: 'statement-composition.v1', PresentationRevisionId: pinId,
+      PackageCalculationHash: packageCalculationHash, Formats });
+    const record = pin.composition ?? await tx.statementComposition.create({ data: {
+      id: randomUUID(), pinId, manifestDigest, actorId: actor.userId } });
+    if (record.manifestDigest !== manifestDigest) throw stale();
+    if (!pin.composition) await tx.auditEvent.create({ data: { engagementId: scope.engagementId, actorId: actor.userId,
+      action: 'STATEMENT_COMPOSITION_SEALED', payload: { packageId, pinId, compositionId: record.id, manifestDigest } } });
+    return { value: { id: record.id, firmId: scope.firmId, clientId: scope.clientId, engagementId: scope.engagementId,
+      financialPackageId: packageId, presentationRevisionId: pinId, packageCalculationHash, manifestDigest,
+      pdfArtifactId: Formats[0]!.ArtifactId, pdfSha256Hex: Formats[0]!.ArtifactSha256Hex,
+      wordArtifactId: Formats[1]!.ArtifactId, wordSha256Hex: Formats[1]!.ArtifactSha256Hex,
+      excelArtifactId: Formats[2]!.ArtifactId, excelSha256Hex: Formats[2]!.ArtifactSha256Hex,
+      selectedByUserId: record.actorId, selectedAt: record.selectedAt.toISOString() } };
+  }, { timeout: 20000 });
+  const existing = await select(false);
+  if (existing) return existing;
+  for (const format of requiredFormats) await statementArtifact(actor, packageId, pinId, { format });
+  return select(true);
 }

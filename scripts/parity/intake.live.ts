@@ -1820,6 +1820,12 @@ if (process.env['CANDIDATE_PACKAGE']) test('Promote a complete statement and reo
     const file = await download;
     expect(file.suggestedFilename()).toBe('auditsphere-statement-presentation-' + id + '-' + candidate.revisionId.replaceAll('-', '') + '.pdf');
     expect((await readFile(await file.path())).subarray(0, 5).toString()).toBe('%PDF-');
+    await published.getByRole('button', { name: 'Seal candidate PDF, Word and Excel' }).click();
+    await expect(published).toContainText('Three-format composition', { timeout: 20000 });
+    await page.reload();
+    await expect(published).toContainText(/manifest [a-f0-9]{64}/);
+    await expect(published.getByRole('button', { name: 'Use this composition for formal review' })).toBeEnabled();
+    await expect(published.getByRole('button', { name: 'Seal candidate PDF, Word and Excel' })).toHaveCount(0);
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 });

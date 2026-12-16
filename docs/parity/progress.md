@@ -542,3 +542,7 @@ Base 75bd91b against 785f442. Added staged candidate rendering and a unique PDF 
 ### 2026-12-16 — C10
 
 [Approved OCI classification and candidate promotion](../evidence/C10/handoff.md) passed with a reconciled QAR fixture. Next verify composition sealing and artifact binding.
+
+### 2026-12-16 — C10 composition
+
+[CP-18](../evidence/C10/handoff.md) now binds three worker-rendered files to one immutable candidate. Next implement scoped formal review stages, decision history and exact composition binding in package detail and reviews.

@@ -349,3 +349,7 @@ Base 75bd91b against 785f442. Added staged candidate rendering and a unique PDF 
 ### 2026-12-16 — Candidate PDF
 
 [C10](../C10/handoff.md) records the synthetic candidate receipt and Chromium download. Live storage, signing and release remain unverified.
+
+### 2026-12-16 — Statement composition
+
+[C10](../C10/handoff.md) verified the retained PDF, Word and Excel digests and one immutable receipt on synthetic data. Signing and live provider acceptance remain open.
