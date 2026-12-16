@@ -227,8 +227,8 @@ assert.match(
 );
 assert.match(
   publish,
-  /uses: actions\/download-artifact@v6[\s\S]*?name: verified-build-\$\{\{ github\.sha \}\}/,
-  "Publisher must consume the artifact from this verified commit",
+  /uses: actions\/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131(?:[ \t]+#[^\r\n]*)?\r?\n[ \t]+with:\r?\n[ \t]+name: verified-build-\$\{\{ github\.sha \}\}/,
+  "Publisher must use the pinned Node.js 24 downloader and consume this verified commit’s artifact",
 );
 assert.match(
   publish,
