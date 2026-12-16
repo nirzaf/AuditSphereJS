@@ -1,6 +1,6 @@
 // Inventory only. A route match never certifies the handler, guards, UI or persistence.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { checkMatrix, inventoryRows, validateAreas } from './matrix-validation.ts';
+import { checkMatrix, inventoryRows, literalControllerRoutes, validateAreas } from './matrix-validation.ts';
 import { join } from 'node:path';
 const read = (path: string) => readFileSync(path, 'utf8').replaceAll('\r', '');
 const normalize = (path: string) => path.replace(/\{[^/}]+\}|:[^/]+/g, '{}');
@@ -9,13 +9,7 @@ const root = 'packages/server/src';
 for (const file of readdirSync(root, { recursive: true, encoding: 'utf8' }).sort()) {
   if (!file.endsWith('.ts') || file.includes('generated')) continue;
   const source = read(join(root, file));
-  for (const block of source.split('@Controller(').slice(1)) {
-    const prefix = /^['"]([^'"]+)['"]\)/.exec(block)?.[1];
-    if (!prefix) continue;
-    for (const [, verb, path] of block.matchAll(/@(Get|Post|Patch|Put|Delete)\(['"]([^'"]+)['"]\)/g)) {
-      handlers.set(verb.toUpperCase() + ' ' + normalize('/' + prefix + '/' + path), file.replaceAll('\\', '/'));
-    }
-  }
+  for (const route of literalControllerRoutes(source)) handlers.set(route, file.replaceAll('\\', '/'));
 }
 const summary = JSON.parse(read('docs/parity/source/summary.json'));
 const operations = inventoryRows(read('docs/parity/source/operations.tsv'),
@@ -86,6 +80,7 @@ function suite(path: string, method?: string) {
   if (externalLedger(path) || path === '/api/ui/gl-sources/{id}/acceptance') return 'period-intake';
   if (clientChart(path)) return 'period-intake';
   if (portalFinance(path)) return 'fee-payments';
+  if (path === '/api/ui/engagements/{engagementId}/workflow-evidence-sources') return 'workflow-tasks';
   if (path === '/api/ui/datasets/{id}/currency-review') return 'currency-configuration';
   if (['/api/ui/datasets/{id}/source', '/api/ui/datasets/{id}/source/export', '/api/ui/datasets/{id}/source/acceptance'].includes(path)) return 'period-intake';
   if (path.startsWith('/api/ui/engagements/{id}/tb-intake') || path === '/api/ui/accounting/clients/{id}/periods') return 'period-intake';
@@ -104,6 +99,7 @@ function suite(path: string, method?: string) {
 }
 // A dated scenario is narrower than a full endpoint contract. Avoid turning presence into a pass.
 function evidence(path: string, method: string) {
+  if (path === '/api/ui/engagements/{engagementId}/workflow-evidence-sources') return 'Scoped picker reads - docs/evidence/C08/workflow-evidence-sources-2026-12-16.md';
   if (path === '/api/ui/datasets/{id}/currency-review') return 'Scoped read-only closing comparison - docs/evidence/C09/currency-review-2026-12-16.md';
   if (portalBranding(path)) return 'Scoped branding and PNG reads - docs/evidence/C24/portal-branding-2026-12-16.md';
   if (['/api/ui/administration/access/preview', '/api/ui/administration/access/assign',

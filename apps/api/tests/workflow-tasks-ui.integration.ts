@@ -24,7 +24,7 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
     delete process.env.WORKFLOW_EXPERIENCE_ENABLED;
     const server = await import('@auditsphere/server');
     const {
-      db, fixtureUser, WorkflowTasksUiController, StaffSessionController, StaffSignInController, StaffSessionGuard,
+      db, fixtureUser, WorkflowTasksUiController, WorkflowEvidenceSourcesController, StaffSessionController, StaffSignInController, StaffSessionGuard,
       createWorkflowTask, completeWorkflowTask, setWorkflowTaskAssignee, workflowTaskWorkspace, cancelWorkflowTask,
     } = server;
     disconnect = () => db.$disconnect();
@@ -63,7 +63,7 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
 
     app = await NestFactory.create<NestFastifyApplication>((() => {
       class TasksModule {}
-      Module({ controllers: [StaffSessionController, StaffSignInController, WorkflowTasksUiController], providers: [StaffSessionGuard] })(TasksModule);
+      Module({ controllers: [StaffSessionController, StaffSignInController, WorkflowTasksUiController, WorkflowEvidenceSourcesController], providers: [StaffSessionGuard] })(TasksModule);
       return TasksModule;
     })(), createFastifyAdapter(), { logger: false });
     await configureHttpSecurity(app as NestFastifyApplication, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
@@ -100,10 +100,61 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
       assignedRole: ' SENIOR_AUDITOR ', idempotencyKey: randomUUID(), ...overrides,
     });
 
+    const sourceKind = 'PBC_ACCEPTED_OR_CLOSED';
+    const reviewedKind = 'CURRENT_PROCEDURE_REVIEWED';
+    const evidence = (query: string, file = engagementId) =>
+      get('?' + query, `engagements/${file}/workflow-evidence-sources`);
     // The experience is off by default, as in the source: every route answers 404.
     await failure(await get(''), 404, 'not.found');
     await failure(await post('', request()), 404, 'not.found');
+    await failure(await evidence('kind=' + sourceKind), 404, 'not.found');
     process.env.WORKFLOW_EXPERIENCE_ENABLED = 'true';
+
+    {
+      await failure(await evidence('kind=' + sourceKind), 403, 'scope.denied');
+      const readGrant = await grant(fixtureUser, 'ENGAGEMENT_READ', { clientId, engagementId });
+      const pbc = { firmId, clientId, engagementId, objective: '  Quarterly bank confirmation  ', area: ' BANK ',
+        periodStart: new Date('2026-01-01'), periodEnd: new Date('2026-12-31'), clientOwnerUserId: randomUUID(),
+        firmOwnerUserId: fixtureUser, reviewerUserId: fixtureUser, dueDate: '2027-01-10', state: 'SENT',
+        revision: 3n, updatedAt: new Date() };
+      const ids = Array.from({ length: 12 }, () => randomUUID()).sort();
+      const foreignSource = randomUUID(), literal = randomUUID();
+      await db.retainedPbcRequest.createMany({ data: [
+        ...ids.map(id => ({ ...pbc, id })),
+        { ...pbc, id: literal, objective: '100% reconciliation', revision: 1n, state: 'CLOSED' },
+        { ...pbc, id: foreignSource, clientId: otherClient, engagementId: otherEngagement },
+      ] });
+      const q = 'kind=' + sourceKind + '&query=quarterly&pageSize=10';
+      const first = await ok(await evidence(q + '&selectedId=' + foreignSource));
+      assert.deepEqual(first.items.map((item: { id: string }) => item.id), ids.slice(0, 10));
+      assert.equal(first.hasMore, true);
+      assert.equal(first.selected, null);
+      assert.deepEqual(first.items[0], { id: ids[0], label: 'BANK — Quarterly bank confirmation', state: 'SENT', revision: '3' });
+      const rest = await ok(await evidence(q + '&page=1&selectedId=' + ids[0]));
+      assert.deepEqual(rest.items.map((item: { id: string }) => item.id), ids.slice(10));
+      assert.equal(rest.hasMore, false);
+      assert.equal(rest.selected.id, ids[0]);
+      const literalMatch = await ok(await evidence('kind=' + sourceKind + '&query=%25'));
+      assert.deepEqual(literalMatch.items.map((item: { id: string }) => item.id), [literal]);
+      await failure(await evidence('kind=' + sourceKind, otherEngagement), 403, 'scope.denied');
+      await failure(await evidence('kind=' + sourceKind + '&pageSize=51'), 400, 'request.invalid');
+      await failure(await evidence('kind=' + sourceKind + '&page=10001'), 400, 'request.invalid');
+      await failure(await evidence('kind=' + sourceKind + '&selectedId=invalid'), 400, 'request.invalid');
+
+      const procedure = await db.retainedAuditProcedure.create({ data: {
+        id: randomUUID(), firmId, clientId, engagementId, procedureCode: 'BANK-1', status: 'PLANNED', currentResultRevision: 0,
+      } });
+      await db.retainedProcedureDefinition.create({ data: {
+        procedureId: procedure.id, title: 'Cash testing', effectiveTitle: 'Cash testing', effectiveWording: 'Review balances',
+        applicabilityStatus: 'APPLICABLE', definitionRevision: 1, policyGeneration: 1n,
+      } });
+      const procedurePage = await ok(await evidence('kind=' + reviewedKind + '&query=cash&selectedId=' + procedure.id));
+      assert.deepEqual(procedurePage.items, [{ id: procedure.id, label: 'BANK-1 — Cash testing', state: 'PLANNED', revision: null }]);
+      assert.deepEqual(procedurePage.selected, procedurePage.items[0]);
+      assert.equal(await db.retainedPbcRequest.count({ where: { firmId } }), 14, 'the picker does not create or modify evidence');
+      await db.roleGrant.update({ where: { id: readGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+      await failure(await evidence('kind=' + sourceKind), 403, 'scope.denied');
+    }
 
     assert.deepEqual(await ok(await get('')), { engagementId, tasks: [], truncated: false });
     await failure(await get('', 'engagements/not-a-guid/workflow/tasks'), 404, 'not.found');

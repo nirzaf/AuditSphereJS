@@ -231,7 +231,7 @@ HTTP	api/ui/administration	POST	/api/ui/administration/groups/{id}/preview		No l
 HTTP	api/ui/administration	POST	/api/ui/administration/groups/{id}/retire		No literal handler found	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/groups/approve		No literal handler found	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/groups/change		No literal handler found	Unverified
-HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365		No literal handler found	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365	modules/microsoft365/tenant-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/client-sites	modules/microsoft365/selected-resources-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/client-sites/{id}/request		No literal handler found	Unverified
 HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/client-sites/{id}/review		No literal handler found	Unverified
@@ -418,9 +418,9 @@ HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/task-plan/pbc-pa
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/task-plan/preview		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/task-plan/receipts/{idempotencyKey}		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/task-plan/templates		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow-evidence-sources		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow/tasks		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow-evidence-sources	modules/practice/workflow-evidence-sources-controller.ts	Review apps/api/tests/workflow-tasks-ui.integration.ts	Scoped picker reads - docs/evidence/C08/workflow-evidence-sources-2026-12-16.md
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow/tasks	modules/practice/workflow-tasks-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks	modules/practice/workflow-tasks-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/activity	modules/practice/workflow-tasks-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/applicability		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/applicability/decisions		No literal handler found	Unverified
@@ -470,8 +470,8 @@ HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/budget-preparation/preview
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/budget-preparation/receipts/{requestId}	modules/practice/budget-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/budgets	modules/practice/budget-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/budgets/{budgetId}/approve	modules/practice/budget-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/communication-register		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/communication-register		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/communication-register	modules/practice/communication-register-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/communication-register	modules/practice/communication-register-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/communication-register/receipts/{requestId}	modules/practice/communication-register-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/communications		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion		No literal handler found	Unverified
@@ -671,8 +671,8 @@ HTTP	api/ui/leads	GET	/api/ui/leads/{id}	modules/commercial/workspace-ui-control
 HTTP	api/ui/leads	POST	/api/ui/leads/{id}/opportunities	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/opportunities-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
 HTTP	api/ui/leads	POST	/api/ui/leads/{id}/qualify	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/leads	POST	/api/ui/leads/{id}/unlisted-service-requests	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/unlisted-service-requests-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
-HTTP	api/ui/library	GET	/api/ui/library		No literal handler found	Unverified
-HTTP	api/ui/library	POST	/api/ui/library		No literal handler found	Unverified
+HTTP	api/ui/library	GET	/api/ui/library	modules/practice/technical-library-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/library	POST	/api/ui/library	modules/practice/technical-library-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/library	GET	/api/ui/library/{id}	modules/practice/technical-library-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/library	POST	/api/ui/library/{id}/versions	modules/practice/technical-library-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/library	GET	/api/ui/library/search	modules/practice/technical-library-ui-controller.ts	Review behavior	Unverified
@@ -743,7 +743,7 @@ HTTP	api/ui/practice	GET	/api/ui/practice/rate-cards	modules/practice/portfolio-
 HTTP	api/ui/practice	POST	/api/ui/practice/rate-cards	modules/practice/portfolio-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/practice	POST	/api/ui/practice/rate-cards/{id}/approve	modules/practice/portfolio-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/practice	POST	/api/ui/practice/rate-cards/ste-baseline	modules/practice/portfolio-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/practice	GET	/api/ui/practice/reminder-rules		No literal handler found	Unverified
+HTTP	api/ui/practice	GET	/api/ui/practice/reminder-rules	modules/practice/workflow-reminder-rules-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/practice	GET	/api/ui/practice/reminder-rules/{ruleId}/executions		No literal handler found	Unverified
 HTTP	api/ui/practice	GET	/api/ui/practice/reminder-rules/{ruleId}/history	modules/practice/workflow-reminder-rules-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/practice	POST	/api/ui/practice/reminder-rules/{ruleId}/resume	modules/practice/workflow-reminder-rules-ui-controller.ts	Review behavior	Unverified
@@ -753,7 +753,7 @@ HTTP	api/ui/practice	POST	/api/ui/practice/reminder-rules/{ruleId}/revisions/{re
 HTTP	api/ui/practice	POST	/api/ui/practice/reminder-rules/{ruleId}/suspend	modules/practice/workflow-reminder-rules-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/practice	POST	/api/ui/practice/reminder-rules/drafts	modules/practice/workflow-reminder-rules-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/practice	GET	/api/ui/practice/reminder-rules/drafts/{requestKey}/receipt	modules/practice/workflow-reminder-rules-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/practice	GET	/api/ui/practice/resources		No literal handler found	Unverified
+HTTP	api/ui/practice	GET	/api/ui/practice/resources	modules/practice/resource-planning-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/practice	POST	/api/ui/practice/resources/allocations	modules/practice/resource-planning-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/practice	POST	/api/ui/practice/resources/availability	modules/practice/resource-planning-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/practice	POST	/api/ui/practice/resources/certifications	modules/practice/resource-planning-ui-controller.ts	Review behavior	Unverified
@@ -772,7 +772,7 @@ HTTP	api/ui/practice	GET	/api/ui/practice/time/entries/{id}/changes/requests/{re
 HTTP	api/ui/practice	POST	/api/ui/practice/time/entries/{id}/return		No literal handler found	Unverified
 HTTP	api/ui/practice	POST	/api/ui/practice/time/entries/{id}/submit		No literal handler found	Unverified
 HTTP	api/ui/practice	POST	/api/ui/practice/time/tasks		No literal handler found	Unverified
-HTTP	api/ui/practice	GET	/api/ui/practice/workflow-templates		No literal handler found	Unverified
+HTTP	api/ui/practice	GET	/api/ui/practice/workflow-templates	modules/practice/workflow-templates-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/practice	POST	/api/ui/practice/workflow-templates/{templateId}/archive	modules/practice/workflow-templates-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/practice	GET	/api/ui/practice/workflow-templates/{templateId}/revisions/{revisionId}	modules/practice/workflow-templates-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/practice	POST	/api/ui/practice/workflow-templates/{templateId}/revisions/{revisionId}/edit	modules/practice/workflow-templates-ui-controller.ts	Review behavior	Unverified

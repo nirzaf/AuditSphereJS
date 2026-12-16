@@ -1,5 +1,19 @@
 import { deepStrictEqual } from 'node:assert';
 
+/** Recognize literal route decorators, including an inherited controller path (@Get() / @Post()). */
+export function literalControllerRoutes(source: string) {
+  const normalize = (path: string) => path.replace(/\{[^/}]+\}|:[^/]+/g, '{}');
+  const routes: string[] = [];
+  for (const block of source.split('@Controller(').slice(1)) {
+    const prefix = /^['"]([^'"]+)['"]\)/.exec(block)?.[1];
+    if (!prefix) continue;
+    for (const [, verb, suffix = ''] of block.matchAll(/@(Get|Post|Patch|Put|Delete)\(\s*(?:['"]([^'"]*)['"])?\s*\)/g)) {
+      routes.push(verb.toUpperCase() + ' ' + normalize('/' + prefix + (suffix ? '/' + suffix : '')));
+    }
+  }
+  return routes;
+}
+
 export function inventoryRows(tsv: string, columns: string[], count: number) {
   const [header, ...lines] = tsv.replaceAll('\r\n', '\n').replace(/\n$/, '').split('\n');
   if (header !== columns.join('\t')) throw new Error('Unexpected inventory header: ' + header);

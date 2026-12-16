@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { checkMatrix, inventoryRows, validateAreas } from '../scripts/parity/matrix-validation.ts';
+import { checkMatrix, inventoryRows, literalControllerRoutes, validateAreas } from '../scripts/parity/matrix-validation.ts';
 
 const columns = ['method', 'path', 'area', 'summary'];
 const header = columns.join('\t') + '\n';
@@ -28,4 +28,21 @@ test('matrix checking accepts Windows line endings but detects modified, missing
   expect(() => checkMatrix(header + get, expected)).toThrow(/line 3/);
   expect(() => checkMatrix(expected + get, expected)).toThrow(/line 4/);
   expect(() => checkMatrix(expected.replace('GET', 'PUT'), expected)).toThrow(/line 2/);
+});
+
+test('controller-root decorators map without a phantom trailing slash', () => {
+  const routes = literalControllerRoutes(`
+    @Controller('api/ui/engagements/:engagementId/workflow/tasks')
+    class Tasks {
+      @Get() workspace() {}
+      @Post('') create() {}
+      @Get(':taskId/activity') activity() {}
+      @Put(runtimeRoute) unsupported() {}
+    }
+  `);
+  expect(routes).toEqual([
+    'GET /api/ui/engagements/{}/workflow/tasks',
+    'POST /api/ui/engagements/{}/workflow/tasks',
+    'GET /api/ui/engagements/{}/workflow/tasks/{}/activity',
+  ]);
 });

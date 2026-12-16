@@ -144,6 +144,7 @@ export { workflowTemplateArchiveInput, workflowTemplateDecisionInput, workflowTe
 export { WorkflowReminderRulesUiController } from './modules/practice/workflow-reminder-rules-ui-controller.js';
 export { ResourcePlanningUiController } from './modules/practice/resource-planning-ui-controller.js';
 export { WorkflowTasksUiController } from './modules/practice/workflow-tasks-ui-controller.js';
+export { WorkflowEvidenceSourcesController } from './modules/practice/workflow-evidence-sources-controller.js';
 export { StatutoryMilestonesUiController } from './modules/practice/statutory-milestones-ui-controller.js';
 export { BudgetUiController } from './modules/practice/budget-ui-controller.js';
 export { approveEngagementBudget, saveEngagementBudget } from './modules/practice/engagement-budgets.js';
