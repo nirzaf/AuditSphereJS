@@ -1522,6 +1522,34 @@ if (process.env['RUN_MATCH_BROWSER'] === '1') test('Compare intercompany history
       await page.mouse.move(0, 0);
     }
     await compareRegions([{ page: reference }, { page: target }], info)('Intercompany matches & exceptions', 'matches');
+    const journals = target.locator('#journals');
+    const submitted = journals.getByRole('row').filter({ hasText: 'EJ-006' });
+    await submitted.getByRole('button', { name: 'Approve', exact: true }).click();
+    await expect(submitted).toContainText('Approved ');
+    await journals.getByText('Create elimination journal', { exact: true }).click();
+    await journals.getByPlaceholder('EJ-001').fill('EJ-007');
+    await journals.getByPlaceholder('Working paper or agreement ref').fill('Synthetic adjustment');
+    await journals.getByLabel('Currency *').fill('QAR');
+    for (const row of [1, 2]) {
+      await journals.getByLabel('Journal line ' + row + ' taxonomy code').fill(row === 1 ? 'AR' : 'AP');
+      await journals.getByLabel('Journal line ' + row + ' description').fill('Settlement ' + row);
+    }
+    const submitJournal = journals.getByRole('button', { name: 'Submit journal' });
+    await journals.getByLabel('Journal line 1 debit amount').fill('1200.123456');
+    await expect(submitJournal).toBeDisabled();
+    await journals.getByLabel('Journal line 2 credit amount').fill('1200.123456');
+    await submitJournal.click();
+    await expect(journals.getByRole('row').filter({ hasText: 'EJ-007' })).toContainText('independent review required');
+    for (const page of [reference, target]) {
+      await page.reload();
+      const row = page.locator('#journals').getByRole('row').filter({ hasText: 'EJ-007' });
+      await row.locator('summary').click();
+      await expect(row).toContainText('Settlement 2');
+      await expect(row).toContainText('123456');
+      await page.evaluate(() => document.fonts.ready.then(() => true));
+      await page.mouse.move(0, 0);
+    }
+    await compareRegions([{ page: reference }, { page: target }], info)('Elimination journals', 'journals');
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 });

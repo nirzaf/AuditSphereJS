@@ -1,6 +1,7 @@
+import { createGroupJournal, decideJournal } from './group-journals.js';
 import { addMatch, approveMatch } from './intercompany.js';
 import { pinPack, approvePin, packPage, packDetail, submitPack, decidePack } from './external-packs.js';
-import { scopeWorkspace, ownershipWorkspace, addOwnership, matchOptions, scopeHistory } from './consolidation-workspace.js';
+import { approvePerimeter, scopeWorkspace, ownershipWorkspace, addOwnership, matchOptions, scopeHistory } from './consolidation-workspace.js';
 import { scopeOptions, createScope } from './consolidation-scopes.js';
 import { consolidationOverview, createConsolidationGroup, groupMembers, addGroupMember } from './consolidation-groups.js';
 import { accountingTaskOwners } from './accounting-task-owners.js';
@@ -98,6 +99,41 @@ export class PeriodIntakeController {
     const result = await operation();
     await staffStillSignedIn(request, request.staffActor);
     return result;
+  }
+
+  @Post('consolidation/scopes/:id/approve')
+  @HttpCode(200)
+  approvePerimeter(@Req() request: Request, @Param('id') id: string,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => approvePerimeter(request.staffActor, guid(id)));
+  }
+
+  @Post('consolidation/scopes/:scopeId/journals')
+  @HttpCode(200)
+  createGroupJournal(@Req() request: Request, @Param('scopeId') id: string, @Body() input: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => createGroupJournal(request.staffActor, guid(id), input));
+  }
+
+  @Post('consolidation/journals/:id/approve')
+  @HttpCode(200)
+  approveGroupJournal(@Req() request: Request, @Param('id') id: string,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => decideJournal(request.staffActor, guid(id), 'APPROVE'));
+  }
+
+  @Post('consolidation/journals/:id/return')
+  @HttpCode(200)
+  returnGroupJournal(@Req() request: Request, @Param('id') id: string, @Body() input: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => decideJournal(request.staffActor, guid(id), 'RETURN', input));
+  }
+
+  @Post('consolidation/journals/:id/resubmit')
+  @HttpCode(200)
+  resubmitGroupJournal(@Req() request: Request, @Param('id') id: string,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => decideJournal(request.staffActor, guid(id), 'RESUBMIT'));
   }
 
   @Post('consolidation/scopes/:scopeId/external-components')

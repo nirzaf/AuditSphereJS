@@ -64,7 +64,7 @@ export async function groupAccess(tx: Tx, a: Actor, role: string, groupId: strin
 export const consolidationOverview = (a: Actor) => guarded(a, false, async (tx, role) => {
   const groups = await tx.consolidationGroup.findMany({
     where: { firmId: a.firmId, grants: { some: active(a) } }, take: 501,
-    orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, code: true, name: true, consolidationScopes: { include: { _count: { select: { ownershipInterests: true, externalPacks: true } } }, take: 1001, orderBy: [{ version: 'desc' }, { id: 'asc' }] } },
+    orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, code: true, name: true, consolidationScopes: { include: { approval: { select: { scopeId: true } }, _count: { select: { journals: true, ownershipInterests: true, externalPacks: true } } }, take: 1001, orderBy: [{ version: 'desc' }, { id: 'asc' }] } },
   });
   if (groups.length > 500 || groups.some(g => g.consolidationScopes.length > 1000)) throw new UiError(400, 'scope.limit');
   const canCreateGroup = await canCreate(tx, a, role);
@@ -84,11 +84,13 @@ export const consolidationOverview = (a: Actor) => guarded(a, false, async (tx, 
   const grouped = await matchCounts({ matchMode: 'GROUPED' });
   const outside = await matchCounts({ outsidePerimeterReview: true });
   const open = await matchCounts({ approval: null });
+  const journalCounts = await tx.groupJournal.groupBy({ by: ['scopeId'], where: { scope: matchWhere, reviews: { some: { action: 'APPROVE' } } }, _count: { id: true } });
+  const approvedJournals = new Map(journalCounts.map(r => [r.scopeId, r._count.id]));
   const stillVisible = await tx.consolidationGroup.count({ where: { firmId: a.firmId,
     id: { in: groups.map(g => g.id) }, grants: { some: active(a) } } });
   if (stillVisible !== groups.length) throw denied();
   return { canCreateGroup, groups: groups.map(({ consolidationScopes, ...g }) => ({ ...g,
-    scopes: consolidationScopes.map(s => scopeRow(s, g.name, s._count.ownershipInterests, s._count.externalPacks, approved.get(s.id) ?? 0, counts.get(s.id) ?? 0, reviewed.get(s.id) ?? 0, { groupedMatches: grouped.get(s.id) ?? 0, outsideReviews: outside.get(s.id) ?? 0, openMatchCount: open.get(s.id) ?? 0 })), accessMode: 'OPERATIONAL' })) };
+    scopes: consolidationScopes.map(s => scopeRow(s, g.name, approvedJournals.get(s.id) ?? 0, s._count.ownershipInterests, s._count.externalPacks, approved.get(s.id) ?? 0, counts.get(s.id) ?? 0, reviewed.get(s.id) ?? 0, { groupedMatches: grouped.get(s.id) ?? 0, outsideReviews: outside.get(s.id) ?? 0, openMatchCount: open.get(s.id) ?? 0 })), accessMode: 'OPERATIONAL' })) };
 });
 
 export const createConsolidationGroup = (a: Actor, body: unknown) => guarded(a, true, async (tx, role) => {
@@ -153,8 +155,7 @@ export const addGroupMember = (a: Actor, groupId: string, body: unknown) => guar
   return { value: true };
 });
 
-// Only initial draft versions exist until components, decisions and runs are retained.
-function scopeRow(s: ConsolidationScope, groupName: string, ownershipEdges: number, externalPackCount: number, approvedExternalPackCount: number, componentCount: number, approvedComponentCount: number, matches: { groupedMatches: number; outsideReviews: number; openMatchCount: number }) {
+function scopeRow(s: ConsolidationScope & { approval: { scopeId: string } | null; _count: { journals: number } }, groupName: string, approvedEliminationJournalCount: number, ownershipEdges: number, externalPackCount: number, approvedExternalPackCount: number, componentCount: number, approvedComponentCount: number, matches: { groupedMatches: number; outsideReviews: number; openMatchCount: number }) {
   return { id: s.id, groupName, version: s.version, method: s.method, currency: s.reportingCurrency,
     ownershipEdges, ...matches, componentCount,
     approvedComponentCount, externalPackCount, approvedExternalPackCount, advancedScheduleCount: 0,
@@ -163,5 +164,5 @@ function scopeRow(s: ConsolidationScope, groupName: string, ownershipEdges: numb
     advancedScheduleGuidance: 'The selected bounded profile does not require an advanced-method schedule.',
     rateSetStatus: s.exchangeRateSetVersionId ? 'APPROVED' : 'SAME_CURRENCY_PROFILE',
     translationPolicyStatus: s.translationPolicyVersionId ? 'APPROVED' : 'NOT_CONFIGURED',
-    eliminationJournalCount: 0, approvedEliminationJournalCount: 0, status: 'DRAFT', runStatus: 'NO_RUN', report: null };
+    eliminationJournalCount: s._count.journals, approvedEliminationJournalCount, status: s.approval ? 'APPROVED' : 'DRAFT', runStatus: 'NO_RUN', report: null };
 }

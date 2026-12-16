@@ -58,7 +58,7 @@ function verify(p: ExternalPack) {
     normalized(lines) !== p.normalizedSourceDigest || digest(p, declared, lines) !== p.packDigest) throw stale();
   return lines;
 }
-const current = (ctx: Context) => ctx.scope.groupRevision === ctx.basis.currentGroupRevision;
+const current = (ctx: Context) => !ctx.scope.approval && ctx.scope.groupRevision === ctx.basis.currentGroupRevision;
 function checkRevision(ctx: Context, expected: number) {
   if (!current(ctx) || ctx.scope.groupRevision !== expected) throw stale();
 }
@@ -130,7 +130,7 @@ function summary(a: Actor, ctx: Context, p: Summary) {
   const active = !approval && !returned;
   const canReturn = active && current(ctx) && ctx.access.manage && p.submittedByUserId !== a.userId;
   const currentBlockers = [];
-  if (!current(ctx)) currentBlockers.push('The group perimeter changed; create a new scope version before continuing.');
+  if (ctx.scope.approval) currentBlockers.push('Approved perimeter is frozen.'); else if (!current(ctx)) currentBlockers.push('The group perimeter changed; create a new scope version before continuing.');
   if (active && p.submittedByUserId === a.userId) currentBlockers.push('A user other than the submitter must reconcile, return or approve this pack.');
   if (returned) currentBlockers.push('This retained version was returned; resubmit it as a new linked version before review.');
   if (p.pin) currentBlockers.push('This entity already has a pinned component.'); else if (approval) currentBlockers.push('This pack is approved; pin it only if no component is already submitted for the entity.');
@@ -167,7 +167,7 @@ export const packDetail = (a: Actor, scopeId: string, packId: string, query: unk
   if (!pack) throw denied();
   const lines = verify(pack).sort(compare);
   const skip = (linePage - 1) * linePageSize;
-  return { ...ctx.basis, scopeStatus: 'DRAFT', currentUserId: a.userId, pack: summary(a, ctx, pack),
+  return { ...ctx.basis, scopeStatus: ctx.scope.approval ? 'APPROVED' : 'DRAFT', currentUserId: a.userId, pack: summary(a, ctx, pack),
     lines: lines.slice(skip, skip + linePageSize), totalLineCount: lines.length, linePage, linePageSize,
     hasPreviousLines: linePage > 1, hasNextLines: skip + linePageSize < lines.length };
 });
@@ -202,7 +202,7 @@ export const packPage = (a: Actor, scopeId: string, query: unknown) => scoped(a,
   const resolved = prepare && q.selectedEngagementId && await tx.engagement.findFirst({ where: { ...engagement, id: q.selectedEngagementId }, select });
   const engagementView = (e: typeof engagements[number]) => ({ engagementId: e.id, clientId: e.clientId,
     serviceRoute: uiServiceRoute(e), periodStart: uiDate(e.periodStart), periodEnd: uiDate(e.periodEnd), status: uiEngagementStatus(e.state) });
-  return { ...ctx.basis, scopeStatus: 'DRAFT', currentUserId: a.userId, reportingCurrency: ctx.scope.reportingCurrency,
+  return { ...ctx.basis, scopeStatus: ctx.scope.approval ? 'APPROVED' : 'DRAFT', currentUserId: a.userId, reportingCurrency: ctx.scope.reportingCurrency,
     method: ctx.scope.method, canSubmitPack: current(ctx) && prepare, canReviewPacks: current(ctx) && ctx.access.manage,
     canPinApprovedPacks: current(ctx) && prepare, items: packs.map(p => summary(a, ctx, p)), page: q.page, pageSize: q.pageSize, totalCount,
     eligibleClients: clients.map(clientView), eligibleClientTotalCount: prepare ? await tx.client.count({ where: clientWhere }) : 0,

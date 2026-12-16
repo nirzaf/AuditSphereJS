@@ -85,7 +85,83 @@ test('intercompany matches preserve signed differences, gross exposure and indep
     const overview = (await maker.ok('')).groups[0].scopes[0];
     assert.deepEqual([overview.groupedMatches, overview.outsideReviews, overview.openMatchCount], [2, 1, 1]);
     assert.equal((await maker.ok(scope)).intercompanyExceptions.value.totalCount, 3);
+    const { createGroupProfile, acceptGroupProfile } = await import('@auditsphere/server');
+    const journals = scope + '/journals';
+    const journal = { journalNumber: 'EJ-001', journalType: 'INTERCOMPANY_ELIMINATION', currency: 'QAR',
+      evidenceReference: 'Reconciled balances', lines: [
+        { taxonomyCode: 'AR', debit: 100, credit: 0, description: 'Dr cash' },
+        { taxonomyCode: 'AP', debit: 0, credit: 100, description: 'Cr payables' },
+      ] };
+    assert.equal((await maker.request(journals, journal)).status, 400);
+    assert.equal((await peer.request(scope + '/approve', {})).status, 400);
+    const profileId = await createGroupProfile(maker.actor, { groupId, method: 'FULLY_OWNED_SAME_CURRENCY',
+      currency: 'QAR', framework: 'IFRS', edition: '2026', periodRule: 'HALF_YEAR', accountingMethod: 'STATUTORY',
+      reviewHierarchy: 'PARTNER', templateFamily: 'GROUP' });
+    const acceptance = { profileId, stage: 'METHOD_OWNER_APPROVAL', evidence: 'Synthetic method evidence' };
+    await acceptGroupProfile(maker.actor, { ...acceptance, stage: 'LOCAL_CONSTRUCTION' });
+    assert.equal((await peer.ok(scope)).canApproveScope, false);
+    await assert.rejects(acceptGroupProfile(maker.actor, acceptance));
+    await assert.rejects(acceptGroupProfile(foreign.actor, acceptance));
+    await acceptGroupProfile(peer.actor, acceptance);
+    await assert.rejects(acceptGroupProfile(peer.actor, acceptance));
+    assert.equal((await peer.ok(scope)).canApproveScope, true);
+    assert.equal((await maker.request(scope + '/approve', {})).status, 400);
+    const perimeter = await Promise.all([peer.request(scope + '/approve', {}), peer.request(scope + '/approve', {})]);
+    assert.deepEqual(perimeter.map(r => r.status).sort(), [200, 400]);
+    assert.equal((await peer.ok(scope)).scope.status, 'APPROVED');
+    assert.equal((await maker.ok(scope + '/external-packs')).canSubmitPack, false);
+    assert.equal((await maker.ok(scope + '/ownership-interests')).canAddOwnership, false);
+    assert.equal((await foreign.request(journals, journal)).status, 403);
+    assert.equal((await maker.request(journals, journal, false)).status, 403);
+    for (const patch of [{ currency: 'EUR' }, { lines: [] }, { evidenceReference: '' },
+      ...[{ credit: 1 }, { debit: '99.999999' }, { debit: '100.0000001' }, { debit: '0' },
+        { intercompanyMatchId: first }].map(delta => ({ lines: [{ ...journal.lines[0], ...delta }, journal.lines[1]] }))])
+      assert.equal((await maker.request(journals, { ...journal, ...patch })).status, 400);
+    const entry = (await maker.ok(journals, journal)).value;
+    assert.equal((await maker.request(journals, journal)).status, 409);
+    const item = '/journals/' + entry;
+    assert.equal((await maker.request(item + '/approve', {})).status, 400);
+    assert.equal((await maker.request(item + '/return', { reason: 'Own' })).status, 403);
+    assert.equal((await peer.request(item + '/return', { reason: ' ' })).status, 400);
+    await peer.ok(item + '/return', { reason: 'Attach statement' });
+    const returned = (await maker.ok(scope)).journals.items[0];
+    assert.equal(returned.status, 'Returned');
+    assert.equal(returned.returnReason, 'Attach statement');
+    assert.equal((await peer.request(item + '/approve', {})).status, 400);
+    await maker.ok(item + '/resubmit', {});
+    await peer.ok(item + '/approve', {});
+    const approved = (await maker.ok(scope)).journals.items[0];
+    assert.equal(approved.status, 'APPROVED');
+    assert.equal(approved.returnReason, null);
+    assert.equal(approved.approvedByUserId, peer.id);
+    assert.deepEqual(approved.lines, returned.lines);
+    assert.equal(approved.totalDebits, '100.000000');
+    await assert.rejects(db.groupJournal.delete({ where: { id: entry } }));
+    const extra = (await maker.ok(matches, { ...internal, transactionReference: 'IC-5' })).value;
+    await peer.ok(approve(extra), review);
+    const linked = async (number: string, left: string, right: string) => (await maker.ok(journals, { ...journal,
+      journalNumber: number, lines: [{ ...journal.lines[0], debit: '0.000001', intercompanyMatchId: left },
+        { ...journal.lines[1], credit: '0.000001', intercompanyMatchId: right }] })).value;
+    await assert.rejects(db.matchReservation.create({ data: { matchId: second, journalId: entry } }), /linked approved journal/);
+    const one = await linked('EJ-002', second, second);
+    const two = await linked('EJ-003', second, second);
+    const both = await linked('EJ-004', extra, second);
+    const approveEntry = (id: string) => peer.request('/journals/' + id + '/approve', {});
+    const competing = await Promise.all([approveEntry(one), approveEntry(two)]);
+    assert.deepEqual(competing.map(r => r.status).sort(), [200, 409]);
+    assert.equal((await approveEntry(both)).status, 409);
+    assert.equal(await db.matchReservation.count(), 1);
+    assert.equal(await db.groupReview.count({ where: { journalId: both } }), 0);
+    await assert.rejects(db.groupReview.create({ data: { journalId: both, actorId: peer.id, sequence: 1, action: 'APPROVE' } }));
+    assert.equal(await db.matchReservation.count(), 1);
+    assert.equal(await db.groupReview.count({ where: { journalId: both } }), 0);
+    assert.equal((await approveEntry(await linked('EJ-005', extra, extra))).status, 200);
+    assert.equal(await db.matchReservation.count(), 2);
+    const summary = (await maker.ok('')).groups[0].scopes[0];
+    assert.deepEqual([summary.status, summary.eliminationJournalCount, summary.approvedEliminationJournalCount], ['APPROVED', 5, 3]);
+    assert.deepEqual((await maker.ok(scope + '?journalsPage=2')).journals.items, []);
     if (process.env['RUN_MATCH_BROWSER'] === '1') {
+      await maker.ok(journals, { ...journal, journalNumber: 'EJ-006' });
       await member('APPROVER', firmId, false, fixtureUser);
       await db.consolidationGrant.create({ data: { firmId, groupId, userId: fixtureUser, role: 'MANAGE', grantedByUserId: maker.id } });
       await new Promise<void>((done, reject) => {
@@ -101,10 +177,12 @@ test('intercompany matches preserve signed differences, gross exposure and indep
     const remaining = (await peer.ok(matches + '?unresolvedOnly=true')).items[0];
     const later = await db.client.create({ data: { firmId, name: 'Later' } });
     await maker.ok(members, { ...membership, clientId: later.id });
+    assert.equal((await approveEntry(both)).status, 409);
+    assert.equal((await maker.request(journals, { ...journal, journalNumber: 'STALE' })).status, 409);
     assert.equal((await peer.request(approve(remaining.matchId), review)).status, 409);
     assert.equal((await maker.request(matches, body)).status, 409);
-    assert.equal(await db.securityEvent.count({ where: { action: 'consolidation.match.approved' } }), process.env['RUN_MATCH_BROWSER'] === '1' ? 3 : 2);
-    assert.equal(await db.intercompanyMatch.count(), process.env['RUN_MATCH_BROWSER'] === '1' ? 4 : 3);
+    assert.equal(await db.securityEvent.count({ where: { action: 'consolidation.match.approved' } }), process.env['RUN_MATCH_BROWSER'] === '1' ? 4 : 3);
+    assert.equal(await db.intercompanyMatch.count(), process.env['RUN_MATCH_BROWSER'] === '1' ? 5 : 4);
   } finally {
     await close();
   }

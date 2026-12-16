@@ -326,6 +326,11 @@ model Engagement {
 }
 
 model User {
+  groupProfiles GroupProfile[]
+  groupAcceptances GroupAcceptance[]
+  perimeterApprovals PerimeterApproval[]
+  groupJournals GroupJournal[]
+  groupReviews GroupReview[]
   preparedMatches IntercompanyMatch[]
   reviewedMatches MatchApproval[]
   componentPins ComponentPin[]
@@ -5048,6 +5053,7 @@ model FxDecision {
 }
 
 model ConsolidationGroup {
+  profiles GroupProfile[]
   consolidationScopes ConsolidationScope[]
   id String @id @default(uuid()) @db.Uuid
   firmId String @db.Uuid
@@ -5107,6 +5113,8 @@ model ConsolidationMember {
 }
 
 model ConsolidationScope {
+  approval PerimeterApproval?
+  journals GroupJournal[]
   matches IntercompanyMatch[]
   externalPacks ExternalPack[]
   ownershipInterests ConsolidationOwnership[]
@@ -5231,6 +5239,7 @@ model PinApproval {
 }
 
 model IntercompanyMatch {
+  reservation MatchReservation?
   id String @id @default(uuid()) @db.Uuid
   firmId String @db.Uuid
   groupId String @db.Uuid
@@ -5270,4 +5279,82 @@ model MatchApproval {
   approvedAt DateTime @default(now()) @db.Timestamptz(3)
   match IntercompanyMatch @relation(fields: [matchId], references: [id], onUpdate: NoAction)
   actor User @relation(fields: [actorId], references: [id])
+}
+
+model GroupProfile {
+  id String @id @default(uuid()) @db.Uuid
+  firmId String @db.Uuid
+  groupId String @db.Uuid
+  method String
+  currency String
+  framework String
+  details Json
+  creatorId String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  creator User @relation(fields: [creatorId], references: [id])
+  group ConsolidationGroup @relation(fields: [firmId, groupId], references: [firmId, id], onUpdate: NoAction)
+  acceptances GroupAcceptance[]
+  @@index([groupId, method, currency])
+}
+
+model GroupAcceptance {
+  id String @id @default(uuid()) @db.Uuid
+  profileId String @db.Uuid
+  stage String
+  evidence String
+  actorId String @db.Uuid
+  acceptedAt DateTime @default(now()) @db.Timestamptz(3)
+  profile GroupProfile @relation(fields: [profileId], references: [id], onUpdate: NoAction)
+  actor User @relation(fields: [actorId], references: [id])
+  approvals PerimeterApproval[]
+  @@unique([profileId, stage])
+}
+
+model PerimeterApproval {
+  scopeId String @id @db.Uuid
+  acceptanceId String @db.Uuid
+  actorId String @db.Uuid
+  approvedAt DateTime @default(now()) @db.Timestamptz(3)
+  scope ConsolidationScope @relation(fields: [scopeId], references: [id], onUpdate: NoAction)
+  acceptance GroupAcceptance @relation(fields: [acceptanceId], references: [id], onUpdate: NoAction)
+  actor User @relation(fields: [actorId], references: [id])
+}
+
+model GroupJournal {
+  id String @id @default(uuid()) @db.Uuid
+  scopeId String @db.Uuid
+  journalNumber String
+  journalType String
+  currency String
+  evidenceReference String
+  total Decimal @db.Decimal(22,6)
+  lines Json
+  createdByUserId String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  creator User @relation(fields: [createdByUserId], references: [id])
+  scope ConsolidationScope @relation(fields: [scopeId], references: [id], onUpdate: NoAction)
+  reviews GroupReview[]
+  reservations MatchReservation[]
+  @@unique([scopeId, journalNumber])
+  @@index([scopeId, createdAt(sort: Desc), id(sort: Desc)])
+}
+
+model GroupReview {
+  journalId String @db.Uuid
+  sequence Int
+  action String
+  reason String?
+  actorId String @db.Uuid
+  decidedAt DateTime @default(now()) @db.Timestamptz(3)
+  journal GroupJournal @relation(fields: [journalId], references: [id], onUpdate: NoAction)
+  actor User @relation(fields: [actorId], references: [id])
+  @@id([journalId, sequence])
+}
+
+model MatchReservation {
+  matchId String @id @db.Uuid
+  journalId String @db.Uuid
+  match IntercompanyMatch @relation(fields: [matchId], references: [id], onUpdate: NoAction)
+  journal GroupJournal @relation(fields: [journalId], references: [id], onUpdate: NoAction)
+  @@index([journalId])
 }

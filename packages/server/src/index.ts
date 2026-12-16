@@ -227,3 +227,4 @@ export { PortalFinanceController } from './modules/commercial/portal-finance-con
 export { StatementLayoutController } from './modules/reporting/layout-controller.js';
 export { FinancialPackageController } from './modules/reporting/package-controller.js';
 export { calculatePendingPackages } from './modules/reporting/package-worker.js';
+export { createGroupProfile, acceptGroupProfile } from './modules/fieldwork/group-capability.js';

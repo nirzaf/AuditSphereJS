@@ -1,3 +1,4 @@
+import { perimeterReadiness } from './group-capability.js';
 import { z } from 'zod';
 import { Prisma } from '../../generated/prisma/client.js';
 import type { StaffSessionActor as Actor } from '../../platform/staff-session.js';
@@ -44,7 +45,7 @@ function offset(page: number, pageSize: number) {
 
 async function load(tx: Tx, a: Actor, role: string, scopeId: string) {
   const scope = await tx.consolidationScope.findFirst({ where: { id: scopeId, firmId: a.firmId },
-    include: { group: { select: { code: true, name: true, _count: { select: { members: true } } } },
+    include: { approval: true, group: { select: { code: true, name: true, _count: { select: { members: true } } } },
       period: { select: { startDate: true, endDate: true } }, _count: { select: { ownershipInterests: true } } } });
   if (!scope) throw denied();
   const access = await groupAccess(tx, a, role, scope.groupId);
@@ -64,10 +65,20 @@ export function scoped<T>(a: Actor, id: string | ((tx: Tx) => Promise<string>), 
     return result;
   });
 }
-
 // Draft scopes have no journal, deliverable or run records yet.
 // FinancialPackage is an immutable draft and does not prove PACKAGE_VALIDATED.
 const empty = (page: number, pageSize = 100) => ({ items: [], totalCount: 0, page, pageSize });
+async function journalPage(tx: Tx, scopeId: string, page: number) {
+  const totalCount = await tx.groupJournal.count({ where: { scopeId } });
+  const rows = await tx.groupJournal.findMany({ where: { scopeId }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    skip: offset(page, 100), take: 100, include: { reviews: { orderBy: { sequence: 'desc' }, take: 1 } } });
+  return { totalCount, page, pageSize: 100, items: rows.map(({ reviews, total, scopeId: _scopeId, ...row }) => {
+    const last = reviews[0], approved = last?.action === 'APPROVE';
+    return { ...row, totalDebits: total.toFixed(6), totalCreditsAbs: total.toFixed(6),
+      status: approved ? 'APPROVED' : last?.action === 'RETURN' ? 'Returned' : 'SUBMITTED', returnReason: last?.reason ?? null,
+      approvedByUserId: approved ? last.actorId : null, approvedAt: approved ? last.decidedAt : null };
+  }) };
+}
 const available = <T>(value: T) => ({ available: true, value, errorCode: null, message: null });
 async function exceptions(tx: Tx, ctx: Context, page: number, pageSize: number, unresolvedOnly = false) {
   // Database constraints require an explanation for every nonzero difference or residual.
@@ -118,19 +129,15 @@ export const scopeWorkspace = (a: Actor, id: string, query: unknown) => scoped(a
       currentnessState: stale ? 'STALE' : approval ? 'CURRENT' : 'UNAVAILABLE',
       currentnessBlockerCode: stale ? 'PERIMETER_STALE' : approval ? null : 'COMPONENT_APPROVAL_REQUIRED' };
   };
-  const scopeApprovalBlocker = !access.manage ? 'Current consolidation reviewer authorization is required.'
-    : s.createdByUserId === a.userId ? 'Only a separate reviewer can approve a consolidation perimeter.'
-    : s.groupRevision !== basis.currentGroupRevision ? 'The group perimeter changed; create a new scope version.'
-    : s._count.ownershipInterests ? 'Ownership hierarchy data is recorded but intermediate and nested consolidation is not enabled for this calculation profile.'
-    : 'An independently accepted group capability profile is required before perimeter approval.';
+  const { blocker: scopeApprovalBlocker } = await perimeterReadiness(tx, a, ctx);
   return { accessMode: 'OPERATIONAL', accessReason: null, currentUserId: a.userId,
     scope: { id, groupId: s.groupId, groupName: s.group.name, groupCode: s.group.code, version: s.version,
       groupRevision: s.groupRevision, periodId: s.periodId, reportingCurrency: s.reportingCurrency, method: s.method,
-      status: 'DRAFT', openingBasis: s.openingBasis, isAdvanced: false, supersedesScopeVersionId: null, supersedesComponentId: null },
-    canPrepare: access.prepare, canReview: access.manage, canApproveScope: false, scopeApprovalBlocker,
+      status: s.approval ? 'APPROVED' : 'DRAFT', openingBasis: s.openingBasis, isAdvanced: false, supersedesScopeVersionId: null, supersedesComponentId: null },
+    canPrepare: access.prepare, canReview: access.manage, canApproveScope: !scopeApprovalBlocker, scopeApprovalBlocker,
     canIssueDeliverable: false, canArchiveDeliverable: false, components: pins.map(component), resolvedComponent: selected ? component(selected) : null,
     componentPaging: { page: q.componentsPage, pageSize: 100, totalCount: await tx.componentPin.count({ where: { scopeId: id } }) }, eligiblePackages: empty(q.eligiblePackagesPage),
-    journals: empty(q.journalsPage), runs: empty(q.runsPage),
+    journals: await journalPage(tx, id, q.journalsPage), runs: empty(q.runsPage),
     latestReport: available({ scopeVersionId: id, runId: null, runHash: null, state: 'NO_RUN', approvedAt: null, lines: [] }),
     readinessPaging: { page: q.readinessPage, pageSize: 100, totalCount },
     componentReadiness: available(clients.map(c => {
@@ -200,8 +207,8 @@ export const ownershipWorkspace = (a: Actor, id: string, query: unknown) => scop
   }
   return { accessMode: 'OPERATIONAL', accessReason: null, scopeId: id, groupId: scope.groupId,
     groupName: scope.group.name, scopeVersion: scope.version, groupRevision: scope.groupRevision,
-    currentGroupRevision: basis.currentGroupRevision, scopeStatus: 'DRAFT', scopeMethod: scope.method,
-    canAddOwnership: access.manage && scope.groupRevision === basis.currentGroupRevision && choices.size > 1,
+    currentGroupRevision: basis.currentGroupRevision, scopeStatus: scope.approval ? 'APPROVED' : 'DRAFT', scopeMethod: scope.method,
+    canAddOwnership: !scope.approval && access.manage && scope.groupRevision === basis.currentGroupRevision && choices.size > 1,
     page, pageSize, total, eligibleMembers: Array.from(choices.values()),
     interests: rows.map(r => ({ id: r.id, parentClientId: r.parentClientId, childClientId: r.childClientId,
       parentLegalName: r.parent.name, childLegalName: r.child.name, effectiveFrom: day(r.effectiveFrom),
@@ -213,6 +220,7 @@ export const ownershipWorkspace = (a: Actor, id: string, query: unknown) => scop
 export const addOwnership = (a: Actor, id: string, body: unknown) => scoped(a, id, true, async (tx, ctx) => {
   if (!ctx.access.manage) throw denied();
   const v = parse(edge, body);
+  if (ctx.scope.approval) throw new UiError(400, 'gate.blocked', 'Approved perimeter is frozen.');
   const { currentGroupRevision, pinnedGroupRevision, groupId } = ctx.basis;
   if (pinnedGroupRevision !== currentGroupRevision || currentGroupRevision !== v.expectedGroupRevision)
     throw new UiError(409, 'generation.stale', 'The group perimeter changed; create a new scope version.');
@@ -236,4 +244,15 @@ export const addOwnership = (a: Actor, id: string, body: unknown) => scoped(a, i
   await tx.securityEvent.create({ data: { actorId: a.userId, action: 'consolidation.ownership.added',
     detail: { firmId: a.firmId, groupId, scopeId: id, ownershipId: result.id, pinnedGroupRevision } } });
   return { value: result.id };
+});
+
+export const approvePerimeter = (a: Actor, id: string) => scoped(a, id, true, async (tx, ctx) => {
+  if (!ctx.access.manage) throw denied();
+  if (ctx.scope.groupRevision !== ctx.basis.currentGroupRevision) throw new UiError(409, 'generation.stale');
+  const { blocker, acceptanceId } = await perimeterReadiness(tx, a, ctx);
+  if (blocker || !acceptanceId) throw new UiError(400, 'gate.blocked', blocker ?? 'Missing method acceptance.');
+  await tx.perimeterApproval.create({ data: { scopeId: id, acceptanceId, actorId: a.userId } });
+  await tx.securityEvent.create({ data: { actorId: a.userId, action: 'consolidation.perimeter.approved',
+    detail: { firmId: a.firmId, scopeId: id, acceptanceId } } });
+  return { value: true };
 });

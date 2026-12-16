@@ -26,7 +26,7 @@ export async function consolidationFixture() {
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
     const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, PortfolioUiController, PeriodIntakeController,
-      createStaffSession, staffXsrfToken } = await import('@auditsphere/server');
+      resolveStaffSession, createStaffSession, staffXsrfToken } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
     const firmId = randomUUID(), other = randomUUID(), clientId = randomUUID();
     await db.firm.createMany({ data: [firmId, other].map(id => ({ id, name: 'Group fixture' })) });
@@ -56,7 +56,9 @@ export async function consolidationFixture() {
         assert.equal(response.headers.get('cache-control'), 'no-store');
         return response.json();
       };
-      return { id, request, ok, permission };
+      const actor = await resolveStaffSession(sessionToken);
+      assert.ok(actor);
+      return { id, request, ok, permission, actor };
     }
     const maker = await member('REVIEWER'), peer = await member('APPROVER'), foreign = await member('REVIEWER', other);
     return { db, fixtureUser, firmId, other, clientId, member, maker, peer, foreign, origin, close };
