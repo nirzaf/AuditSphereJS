@@ -687,3 +687,7 @@ The [administration evidence](../evidence/C02/platform-2026-12-16.md) records si
 ### 2026-12-16 — C02 reviewed local grant revocation
 
 [Administration](../evidence/C02/platform-2026-12-16.md) now covers reviewed local firm and client grant revocation, retained reasons and session invalidation on scope loss. The matrix identifies 456 HTTP candidates. Group management and new assignments are still open.
+
+## 2026-12-16 C02 local access review
+
+[Reviewed assignment](../evidence/C02/platform-2026-12-16.md) adds preview and assignment to the existing role dialog. The matrix records 458 HTTP candidates and 970 total rows. Full administration parity remains open.

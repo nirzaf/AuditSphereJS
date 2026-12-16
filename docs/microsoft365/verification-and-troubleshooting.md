@@ -89,3 +89,9 @@ The overview uses local connection, capability, resource, template and workspace
 ### 2026-12-16 · Revoking a local grant
 
 Review the specific client or firm grant in Users & Access, enter the reason and confirm the review. A second administrator must handle a change to the acting administrator. Use the engagement team workflow for an engagement assignment. Revocation affects local authority only. It leaves Microsoft directory membership and consent unchanged. If the selected firm changes, the affected staff member must sign in again.
+
+## 2026-12-16 Reviewing a local assignment
+
+In Users & Access, select an existing staff identity and review the displayed capability, scope and expiry. A local assignment does not change Entra roles, Microsoft groups or engagement membership. Directory status remains unverified. The affected staff member must sign in again after assignment or replacement.
+
+A stale review requires a fresh preview. If the client has an independence hold, resolve it in acceptance before granting access. Review any missing or conditional clearance. Use a different administrator for self-changes. Group and engagement scope are unavailable through this command. No live Microsoft directory verification was performed.

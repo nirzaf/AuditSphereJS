@@ -3,6 +3,17 @@ import { randomUUID } from 'node:crypto';
 import { discoveryInput, summary } from '../src/modules/microsoft365/operation-discovery.js';
 import { runtime } from '../src/modules/microsoft365/administration.js';
 import { revocation } from '../src/modules/microsoft365/access-revocation.js';
+import { proposal } from '../src/modules/microsoft365/access-assignment.js';
+
+test('assignment preview only accepts unconfirmed review input without caller-supplied authority', () => {
+  const valid = { userId: randomUUID(), role: 'Staff', scopeKind: 'CLIENT', clientId: randomUUID(),
+    engagementId: null, groupId: null, replacesGrantId: null, effectiveFrom: null, expiresAt: null,
+    reason: '  Team change  ', confirmScopeExpansion: false };
+  expect(proposal.parse(valid).reason).toBe('Team change');
+  for (const patch of [{ confirmScopeExpansion: true }, { reason: '    ' }, { role: 'ADMIN' }, { firmId: randomUUID() },
+    { expiresAt: 'tomorrow' }, { capability: 'PRACTICE_POST' }, { userId: 'invalid' }])
+    expect(proposal.safeParse({ ...valid, ...patch }).success).toBe(false);
+});
 
 test('revocation requires an explicit review of one grant and a meaningful reason', () => {
   const valid = { grantId: randomUUID(), reviewed: true, groupGrant: false, reason: '  Transfer complete  ' };

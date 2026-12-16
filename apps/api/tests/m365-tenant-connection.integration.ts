@@ -392,6 +392,55 @@ test('Microsoft 365 administration prepares only the configured tenant and saves
       state: 'VERIFIED', diagnosticCode: 'verified', observedByUserId: preparer.id, observedAt: new Date(),
     } });
     await assert.rejects(db.m365TenantCapabilityVerification.update({ where: { id: verification.id }, data: { state: 'FAILED' } }), /retained unchanged/);
+    const finance = await db.user.create({ data: { email: 'finance@example.test', displayName: 'Finance', role: 'BILLING',
+      tenantId, entraObjectId: randomUUID() } });
+    await db.roleGrant.create({ data: { userId: finance.id, firmId, capability: 'PRACTICE_READ', grantedBy: preparer.id } });
+    const proposed = { userId: finance.id, role: 'FinanceManager', scopeKind: 'CLIENT', clientId: failed.clientId,
+      groupId: null, engagementId: null, effectiveFrom: null, expiresAt: null, replacesGrantId: null,
+      reason: 'Synthetic finance assignment', confirmScopeExpansion: false };
+    const changeAccess = (action: string, body: unknown, who = admin) =>
+      fetch(api + '/api/ui/administration/access/' + action, { method: 'POST',
+        headers: { cookie: who.cookie, 'content-type': 'application/json', 'x-xsrf-token': who.xsrf }, body: JSON.stringify(body) });
+    const reviewedChange = async (patch: Record<string, unknown>, blocked = false) => {
+      const request = { ...proposed, ...patch };
+      const response = await changeAccess('preview', request);
+      assert.equal(response.status, 200, await response.clone().text());
+      const { value } = await response.json() as { value: { digest: string; review: { blockingReasons: string[] } } };
+      assert.equal(value.review.blockingReasons.length > 0, blocked, JSON.stringify(value.review));
+      return { request: { ...request, confirmScopeExpansion: true }, reviewDigest: value.digest, reviewed: true };
+    };
+    await refusal(await changeAccess('preview', proposed, other), 403, 'scope.denied');
+    await refusal(await changeAccess('preview', { ...proposed, userId: randomUUID() }), 403, 'scope.denied');
+    for (const patch of [{ role: 'Administrator' }, { clientId: outside.clientId }, { expiresAt: new Date().toISOString() },
+      { scopeKind: 'GROUP', groupId: randomUUID() }])
+      await refusal(await changeAccess('assign', await reviewedChange(patch, true)), 400, 'roles.blocked');
+    const heldClient = await db.client.create({ data: { firmId, name: 'Synthetic conflict' } });
+    const beforeHold = await reviewedChange({ clientId: heldClient.id });
+    await db.clientAcceptanceClearance.create({ data: { id: randomUUID(), firmId, clientId: heldClient.id,
+      area: 'Independence', status: 'HOLD', specialistName: 'Synthetic specialist', createdAt: new Date() } });
+    await refusal(await changeAccess('assign', beforeHold), 409, 'revision.stale');
+    await refusal(await changeAccess('assign', await reviewedChange({ clientId: heldClient.id }, true)), 400, 'roles.blocked');
+    const reviewed = await reviewedChange({});
+    await refusal(await changeAccess('assign', { ...reviewed, request: { ...reviewed.request, reason: 'Different purpose' } }),
+      409, 'revision.stale');
+    const stale = await reviewedChange({ clientId: uncertain.clientId });
+    const assign = async (body: unknown) => {
+      const response = await changeAccess('assign', body);
+      assert.equal(response.status, 200, await response.clone().text());
+      return (await response.json() as { value: { grantId: string; replaced: boolean } }).value;
+    };
+    const [createdGrant, repeatedGrant] = await Promise.all([assign(reviewed), assign(reviewed)]);
+    assert.deepEqual(repeatedGrant, createdGrant);
+    assert.equal(await db.securityEvent.count({ where: { action: 'ACCESS_GRANT_ASSIGNED',
+      detail: { path: ['grantId'], equals: createdGrant.grantId } } }), 1);
+    await refusal(await changeAccess('assign', stale), 409, 'revision.stale');
+    await reviewedChange({ role: 'FinanceReviewer' }, true);
+    const replacement = await assign(await reviewedChange({ replacesGrantId: createdGrant.grantId, clientId: uncertain.clientId }));
+    assert.equal(replacement.replaced, true);
+    await refusal(await changeAccess('assign', reviewed), 409, 'revision.stale');
+    assert.ok((await db.roleGrant.findUniqueOrThrow({ where: { id: createdGrant.grantId } })).revokedAt);
+    const grantsAfter = await db.roleGrant.findMany({ where: { userId: finance.id, capability: 'PRACTICE_MANAGE', revokedAt: null } });
+    assert.deepEqual(grantsAfter.map(g => g.clientId), [uncertain.clientId]);
     // Revocation preserves grant history and must not switch a session to another firm.
     const reason = 'End of synthetic assignment';
     const revoke = (grantId: string, who = admin, reviewed = true, xsrf = true) =>

@@ -1,3 +1,4 @@
+import type { Prisma } from '../../generated/prisma/client.js';
 import { z } from 'zod';
 import { recordSecurityEvent } from '../../platform/audit.js';
 import { db } from '../../platform/db.js';
@@ -13,22 +14,12 @@ export const revocation = z.object({
 export async function revokeAccess(actor: StaffSessionActor, body: unknown) {
   const parsed = revocation.safeParse(body);
   if (!parsed.success) throw new UiError(400, 'review.required', 'Review one local grant and record a reason.');
-  const { firmId, userId, sessionId } = actor;
+  const { firmId, userId } = actor;
   const { grantId, reason } = parsed.data;
   const deny = () => new UiError(403, 'scope.denied');
-  if (!await currentAdministrator(actor)) throw deny();
-  return db.$transaction(async tx => {
-    // Serialize administrator changes, including mutually concurrent revocations.
-    await tx.$queryRaw`SELECT id FROM "Firm" WHERE id = ${firmId}::uuid FOR UPDATE`;
-    await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId}::uuid FOR UPDATE`;
-    await tx.$queryRaw`SELECT id FROM "RoleGrant" WHERE "firmId" = ${firmId}::uuid
-      AND ("userId" = ${userId}::uuid OR id = ${grantId}::uuid) ORDER BY id FOR UPDATE`;
-    const session = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "StaffSession" WHERE id = ${sessionId}::uuid
-      AND "userId" = ${userId}::uuid AND "revokedAt" IS NULL AND "expiresAt" > clock_timestamp() FOR UPDATE`;
-    const latest = await tx.identitySessionRevocation.findFirst({ where: { userId }, orderBy: { revokedBefore: 'desc' } });
-    if (!session.length || String(latest?.revokedBefore.getTime() ?? 0) !== actor.generation)
-      throw new UiError(401, 'session.unavailable');
-    if (!await currentAdministrator(actor, tx)) throw deny();
+  const target = await db.roleGrant.findFirst({ where: { firmId, id: grantId }, select: { userId: true } });
+  if (!target) throw deny();
+  return withGrantLock(actor, target.userId, async tx => {
     const grant = await tx.roleGrant.findFirst({ where: { firmId, id: grantId } });
     if (!grant) throw deny();
     // The current independent administrator must remain in place after the write.
@@ -49,5 +40,27 @@ export async function revokeAccess(actor: StaffSessionActor, body: unknown) {
     await recordSecurityEvent(tx, { actorId: userId, action: 'ACCESS_GRANT_REVOKED',
       detail: { firmId, grantId, targetUserId: grant.userId, clientId: grant.clientId, capability: grant.capability, reason } });
     return true;
+  });
+}
+
+export async function withGrantLock<T>(actor: StaffSessionActor, targetId: string, work: (tx: Prisma.TransactionClient) => Promise<T>) {
+  const { firmId, userId, sessionId } = actor;
+  const deny = () => new UiError(403, 'scope.denied');
+  if (!await currentAdministrator(actor)) throw deny();
+  return db.$transaction(async tx => {
+    // Serialize administrator changes, including mutually concurrent revocations.
+    await tx.$queryRaw`SELECT id FROM "Firm" WHERE id = ${firmId}::uuid FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM "User" u WHERE id IN (${userId}::uuid, ${targetId}::uuid)
+      AND EXISTS (SELECT 1 FROM "RoleGrant" g WHERE g."userId" = u.id AND g."firmId" = ${firmId}::uuid)
+      ORDER BY id FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM "RoleGrant" WHERE "firmId" = ${firmId}::uuid
+      AND ("userId" = ${userId}::uuid OR "userId" = ${targetId}::uuid) ORDER BY id FOR UPDATE`;
+    const session = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "StaffSession" WHERE id = ${sessionId}::uuid
+      AND "userId" = ${userId}::uuid AND "revokedAt" IS NULL AND "expiresAt" > clock_timestamp() FOR UPDATE`;
+    const latest = await tx.identitySessionRevocation.findFirst({ where: { userId }, orderBy: { revokedBefore: 'desc' } });
+    if (!session.length || String(latest?.revokedBefore.getTime() ?? 0) !== actor.generation)
+      throw new UiError(401, 'session.unavailable');
+    if (!await currentAdministrator(actor, tx)) throw deny();
+    return work(tx);
   });
 }

@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Header, HttpCode, Post, Query, Req, UseFilters, UseGuards } from '@nestjs/common';
 import { revokeAccess } from './access-revocation.js';
+import { assignAccess, previewAccess } from './access-assignment.js';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { StaffSessionGuard, staffStillSignedIn } from '../../platform/staff-session-controller.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
@@ -28,6 +29,22 @@ async function read<T>(request: Request, work: (actor: StaffSessionActor) => Pro
 @UseGuards(StaffSessionGuard)
 @Controller('api/ui')
 export class AdministrationController {
+  @Post('administration/access/preview')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  async preview(@Req() request: Request, @Body() body: unknown) {
+    if (!request.staffActor) throw new UiError(401, 'session.unavailable');
+    return { value: await previewAccess(request.staffActor, body) };
+  }
+
+  @Post('administration/access/assign')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  async assign(@Req() request: Request, @Body() body: unknown) {
+    if (!request.staffActor) throw new UiError(401, 'session.unavailable');
+    return { value: await assignAccess(request.staffActor, body) };
+  }
+
   @Post('administration/access/revoke')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
