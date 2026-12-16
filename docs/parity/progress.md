@@ -599,3 +599,7 @@ Statutory milestones (read, preview and save), the portfolio deadline calendar a
 ### 2026-12-16 — C10 comparative packages
 
 [CP-24](../evidence/C10/handoff.md) verifies a 2029 package against validated 2025 figures within one engagement. Cross-engagement book compatibility has unit coverage. Full sibling-engagement journeys, combined source manifests, client approval and release remain open.
+
+### 2026-12-16 — C10 combined source manifest and pins
+
+[CP-25](../evidence/C10/handoff.md) binds both periods and their review histories into the staff draft. Reapproval creates a distinct revision. Sibling-engagement journeys, portal approval of comparative reports and release remain open.

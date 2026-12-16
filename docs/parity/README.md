@@ -179,3 +179,5 @@ Progress is appended to `docs/parity/progress.md`.
 ### Comparative packages
 
 [CP-24](../evidence/C10/handoff.md) covers staff selection, calculation, retained text and two-period drafts. A comparative draft cannot be pinned or released without source verification for both periods.
+
+[CP-25](../evidence/C10/handoff.md) adds combined source verification and immutable staff pins for approved comparative periods. Prior review changes invalidate the pin for new rendering.

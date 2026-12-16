@@ -58,3 +58,18 @@ test('missing or inconsistent source records fail closed', () => {
   other.cash.movements[0]!.links = [];
   assert.throws(() => statementManifest(other));
 });
+
+test('combined package manifest matches compiled .NET 11 with reversed input order', () => {
+  const current = sample(4);
+  const prior: typeof current = { ...sample(0), id: id(200), engagementId: id(201), periodId: id(202), bookId: id(203),
+    periodStart: '2024-01-01', periodEnd: '2024-12-31', supplementaryHash: null, batchId: null, schedules: null,
+    sources: { notes: [], disclosures: [], allocations: [], equity: [], transfers: [], noteHash: 'd'.repeat(64) },
+    cash: { cashFlow: [], movements: [], evidence: { effectIds: [], assessmentId: null, effectDigest: null } } };
+  assert.throws(() => statementManifest(current, prior));
+  current.schedules!.comparative = { packageId: prior.id, basis: 'Audited', evidenceReference: 'Signed' };
+  assert.throws(() => statementManifest(current));
+  const hash = statementManifest(current, prior);
+  assert.equal(hash, '4d766196ca187777fabf9c6000443e2cd9ab7fea1722290280c4ea0cb9f7242f');
+  assert.notEqual(statementManifest(current, { ...prior, bookId: null }), hash);
+  assert.throws(() => statementManifest(current, { ...prior, clientId: id(777) }));
+});

@@ -40,14 +40,7 @@ async function calculatePresentation(tx: Prisma.TransactionClient, id: string, q
   { scope, view }: Awaited<ReturnType<typeof packageReviewContext>>, actor: StaffSessionActor | null) {
   const parsed = selection.safeParse(query);
   if (!parsed.success) throw new UiError(400, 'request.invalid');
-  const pack = await tx.financialPackage.findFirst({ where: { id, build: { ...scope,
-    operation: { state: 'COMPLETED', type: BUILD_PACKAGE } } }, select: {
-    createdAt: true, cashFlow: true, cashEvidence: true, lineage: { select: { batchId: true, movements: true } },
-    statementSources: true, calculationHash: true, supplementaryHash: true, currency: true, lines: true, validations: true,
-    build: { select: { actorId: true, generation: true, mapping: { select: { taxonomy: { select: { name: true } },
-      decision: { select: { id: true, periodId: true, entity: true,
-      dataset: { select: { bookId: true, period: { select: { basis: true } } } } } } } }, request: true, requestHash: true, operation: { select: { result: true } } } } } });
-  if (!pack) throw new UiError(403, 'scope.denied');
+  const pack = await loadPackage(tx, scope, id);
   const { calculationHash, currency, build } = pack;
   const request = readPackageRequest(build.request);
   const { framework, periodEnd, supplementaryInformation: s } = request;
@@ -56,26 +49,14 @@ async function calculatePresentation(tx: Prisma.TransactionClient, id: string, q
   if (!z.object({ id: z.literal(id), calculationHash: z.literal(calculationHash) }).safeParse(build.operation.result).success ||
       packageRequestHash(request) !== build.requestHash ||
       (s ? supplementaryDigest(s, currency, prior?.binding) : null) !== pack.supplementaryHash) throw stale();
-  let noteSourceManifestHash: string | null = null;
-  if (!prior && pack.statementSources !== null) {
-    const sources = readStatementSources(pack.statementSources, id, currency, s);
-    const cash = storedCash.safeParse({ cashFlow: pack.cashFlow, evidence: pack.cashEvidence, movements: pack.lineage?.movements ?? [] });
-    if (!cash.success) throw stale();
-    // The review UI is capped at 50. Read all decisions and preserve UTC microseconds before hashing.
-    const reviews = await tx.$queryRaw<SourceReview[]>`
-      SELECT r.id, r.decision, r.reason, r."actorId",
-        to_char(r."reviewedAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') AS utc
-      FROM "PackageCashReview" r JOIN "FinancialPackage" p ON p.id = r."packageId"
-      JOIN "FinancialPackageBuild" b ON b."operationId" = p."operationId"
-      WHERE p.id = ${id}::uuid AND b."firmId" = ${scope.firmId}::uuid AND b."clientId" = ${scope.clientId}::uuid
-        AND b."engagementId" = ${scope.engagementId}::uuid ORDER BY r.sequence DESC`;
-    if ((reviews[0]?.id ?? null) !== view.latestReviewId) throw stale();
-    const { periodId, dataset } = build.mapping.decision;
-    noteSourceManifestHash = statementManifest({ ...scope, id, periodId, bookId: dataset.bookId, currency,
-      periodStart: request.periodStart, periodEnd, supplementaryHash: pack.supplementaryHash,
-      actorId: build.actorId, createdAt: pack.createdAt, batchId: pack.lineage?.batchId ?? null,
-      sources, cash: cash.data, schedules: s, reviews });
-  }
+  const previous = prior ? await cashFacts(tx, prior.scope, prior.id, null) : undefined;
+  const earlier = prior ? await loadPackage(tx, prior.scope, prior.id) : undefined;
+  if (prior && earlier && (earlier.calculationHash !== prior.calculationHash ||
+      !z.object({ id: z.literal(prior.id), calculationHash: z.literal(prior.calculationHash) })
+        .safeParse(earlier.build.operation.result).success)) throw stale();
+  const first = await manifestInput(tx, scope, id, pack, view);
+  const second = prior && earlier && previous ? await manifestInput(tx, prior.scope, prior.id, earlier, previous.view) : undefined;
+  const noteSourceManifestHash = first && (!prior || second) ? statementManifest(first, second) : null;
   const layout = await tx.statementLayout.findFirst({ where: { firmId: scope.firmId, clientId: scope.clientId,
     frameworkPolicy: framework, status: 'PUBLISHED', ...(parsed.data.layoutVersionId && { id: parsed.data.layoutVersionId }) },
     orderBy: [{ versionNumber: 'desc' }, { publishedAt: 'desc' }, { id: 'desc' }],
@@ -101,11 +82,7 @@ async function calculatePresentation(tx: Prisma.TransactionClient, id: string, q
   };
   const now = period(pack, s, view);
   const checks = now.packageValidations;
-  const previous = prior ? await cashFacts(tx, prior.scope, prior.id, null) : undefined;
-  const then = prior && previous ? period(await tx.financialPackage.findFirstOrThrow({
-    where: { id: prior.id, build: prior.scope, calculationHash: prior.calculationHash },
-    select: { lines: true, validations: true },
-  }), prior.input.supplementaryInformation, previous.view) : undefined;
+  const then = prior && previous && earlier ? period(earlier, prior.input.supplementaryInformation, previous.view) : undefined;
   const calculate = () => ({
     primary: primaryStatements(lines, now, then), equity: equityStatement(now, then), cash: cashStatement(now, then),
   });
@@ -115,10 +92,9 @@ async function calculatePresentation(tx: Prisma.TransactionClient, id: string, q
     throw invalidPackage('The published layout and package failed the statement check ' + error.message + '.');
   }
   const { primary, equity, cash } = result;
-  const { dataset, periodId, entity } = build.mapping.decision;
-  const latest = await tx.periodSourceDecision.findFirst({ where: { ...scope, periodId, currency, entity,
-    dataset: { bookId: dataset.bookId } }, orderBy: { generation: 'desc' }, select: { id: true } });
-  const current = view.approved && noteSourceManifestHash !== null && latest?.id === build.mapping.decision.id;
+  const { dataset, periodId } = build.mapping.decision;
+  const current = view.approved && noteSourceManifestHash !== null && await isLatest(tx, scope, pack) &&
+    (!prior || !!previous?.view.approved && !!earlier && await isLatest(tx, prior.scope, earlier));
   const canPin = current && !!actor && await hasCapability(tx, actor.userId, 'ADJUSTMENT_MANAGE', scope);
   if (actor && prior) {
     const latestPrior = await cashFacts(tx, prior.scope, prior.id, null);
@@ -137,12 +113,58 @@ async function calculatePresentation(tx: Prisma.TransactionClient, id: string, q
       noteSourceManifestHash },
     statements: [...primary.statements, equity.statement, cash.statement], notes: primary.notes,
     checks: [...primary.checks, ...equity.checks, ...cash.checks],
-    warnings: [...primary.warnings, ...(prior ? [{ code: 'COMPARATIVE_DRAFT',
-      detail: 'Pinning requires a verified source manifest for both periods.' }] : []), { code: 'NOTE_CONTENT_PENDING',
+    warnings: [...primary.warnings, ...(prior && !current ? [{ code: 'COMPARATIVE_DRAFT',
+      detail: 'Pinning requires both periods to have current accepted sources and approved cash reviews.' }] : []), { code: 'NOTE_CONTENT_PENDING',
       detail: 'Displayed note text and references are preparer-supplied and unreviewed. Disclosure applicability, ordered policy approval and complete source-backed schedules remain open.' },
     ...equity.warnings, ...cash.warnings] };
-  return { draft, scope, current, request, validated: packageValidationStatus(pack.supplementaryHash, checks) === 'VALIDATED', generation: build.generation, metadata: {
+  return { draft, scope, current, request, priorGeneration: earlier?.build.generation ?? null, validated: packageValidationStatus(pack.supplementaryHash, checks) === 'VALIDATED', generation: build.generation, metadata: {
     packageId: id, packageCalculationHash: calculationHash, periodId, bookId: dataset.bookId, basis: dataset.period.basis,
     framework, taxonomyVersion: build.mapping.taxonomy.name, templateVersion: request.templateVersion,
     calculationEngineVersion: 'auditsphere.fs-engine.v1', currency, periodStart: request.periodStart, periodEnd } };
+}
+
+type Facts = Awaited<ReturnType<typeof packageReviewContext>>;
+type Package = Awaited<ReturnType<typeof loadPackage>>;
+
+async function loadPackage(tx: Prisma.TransactionClient, scope: Facts['scope'], id: string) {
+  const pack = await tx.financialPackage.findFirst({ where: { id, build: { ...scope,
+    operation: { state: 'COMPLETED', type: BUILD_PACKAGE } } }, select: {
+    createdAt: true, cashFlow: true, cashEvidence: true, lineage: { select: { batchId: true, movements: true } },
+    statementSources: true, calculationHash: true, supplementaryHash: true, currency: true, lines: true, validations: true,
+    build: { select: { actorId: true, generation: true, mapping: { select: { taxonomy: { select: { name: true } },
+      decision: { select: { id: true, periodId: true, entity: true,
+      dataset: { select: { bookId: true, period: { select: { basis: true } } } } } } } }, request: true, requestHash: true, operation: { select: { result: true } } } } } });
+  if (!pack) throw new UiError(403, 'scope.denied');
+  return pack;
+}
+
+async function isLatest(tx: Prisma.TransactionClient, scope: Facts['scope'], pack: Package) {
+  const { dataset, periodId, entity, id } = pack.build.mapping.decision;
+  const latest = await tx.periodSourceDecision.findFirst({ where: { ...scope, periodId, currency: pack.currency, entity,
+    dataset: { bookId: dataset.bookId } }, orderBy: { generation: 'desc' }, select: { id: true } });
+  return latest?.id === id;
+}
+
+async function manifestInput(tx: Prisma.TransactionClient, scope: Facts['scope'], id: string, pack: Package, view: Facts['view']) {
+  if (pack.statementSources === null) return undefined;
+  const { currency, build } = pack;
+  const request = readPackageRequest(build.request);
+  const { supplementaryInformation: s, periodEnd } = request;
+  const sources = readStatementSources(pack.statementSources, id, currency, s);
+  const cash = storedCash.safeParse({ cashFlow: pack.cashFlow, evidence: pack.cashEvidence, movements: pack.lineage?.movements ?? [] });
+  if (!cash.success) throw stale();
+  // The review UI is capped at 50. Read all decisions and preserve UTC microseconds before hashing.
+  const reviews = await tx.$queryRaw<SourceReview[]>`
+    SELECT r.id, r.decision, r.reason, r."actorId",
+      to_char(r."reviewedAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') AS utc
+    FROM "PackageCashReview" r JOIN "FinancialPackage" p ON p.id = r."packageId"
+    JOIN "FinancialPackageBuild" b ON b."operationId" = p."operationId"
+    WHERE p.id = ${id}::uuid AND b."firmId" = ${scope.firmId}::uuid AND b."clientId" = ${scope.clientId}::uuid
+      AND b."engagementId" = ${scope.engagementId}::uuid ORDER BY r.sequence DESC`;
+  if ((reviews[0]?.id ?? null) !== view.latestReviewId) throw stale();
+  const { periodId, dataset } = build.mapping.decision;
+  return { ...scope, id, periodId, bookId: dataset.bookId, currency,
+    periodStart: request.periodStart, periodEnd, supplementaryHash: pack.supplementaryHash,
+    actorId: build.actorId, createdAt: pack.createdAt, batchId: pack.lineage?.batchId ?? null,
+    sources, cash: cash.data, schedules: s, reviews };
 }

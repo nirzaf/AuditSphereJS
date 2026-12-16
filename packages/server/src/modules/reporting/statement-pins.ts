@@ -22,21 +22,26 @@ export const rendererVersion = 'auditspherejs.statement-office.v1';
 
 export function revisionHash(c: Context, pin: Pick<Header, 'layoutId' | 'layoutHash' | 'sourceHash' | 'snapshotHash' | 'builderVersion' | 'rendererVersion' | 'displayPolicy'>) {
   const m = c.metadata;
+  const prior = c.request.supplementaryInformation?.comparative;
   return statementHash({ Version: 'auditsphere.statement-presentation-revision.v1', FirmId: c.scope.firmId,
     ClientId: c.scope.clientId, EngagementId: c.scope.engagementId, PackageId: m.packageId, Revision: 1,
     Generation: c.generation, PeriodId: m.periodId, BookId: m.bookId, Basis: m.basis, Framework: m.framework,
     TaxonomyVersion: m.taxonomyVersion, TemplateVersion: m.templateVersion, CalculationEngineVersion: m.calculationEngineVersion,
     Currency: m.currency, PeriodStart: m.periodStart, PeriodEnd: m.periodEnd, PackageCalculationHash: m.packageCalculationHash,
-    LayoutVersionId: pin.layoutId, LayoutHash: pin.layoutHash, ComparativePackageId: null, ComparativePackageRevision: null,
-    ComparativePackageGeneration: null, ComparativeCalculationHash: null, ComparativeBasis: null, ComparativeEvidenceReference: null,
+    LayoutVersionId: pin.layoutId, LayoutHash: pin.layoutHash, ComparativePackageId: prior?.packageId ?? null,
+    ComparativePackageRevision: prior ? 1 : null,
+    ComparativePackageGeneration: c.priorGeneration, ComparativeCalculationHash: c.draft.manifest.comparativeCalculationHash,
+    ComparativeBasis: prior?.basis ?? null, ComparativeEvidenceReference: prior?.evidenceReference ?? null,
     NoteSourceManifestHash: pin.sourceHash, BuilderVersion: pin.builderVersion, RendererVersion: pin.rendererVersion,
     DisplayPolicy: pin.displayPolicy, SnapshotSha256Hex: pin.snapshotHash });
 }
 
 export function pinSummary(c: Context, pin: Header, validLayout: boolean, artifactFormats: string[] = []) {
   const { builderVersion, rendererVersion, displayPolicy } = pin;
+  const prior = c.request.supplementaryInformation?.comparative;
   return { revisionId: pin.id, ...c.metadata, layoutVersionId: pin.layoutId, layoutHash: pin.layoutHash,
-    comparativePackageId: null, comparativeCalculationHash: null, comparativeBasis: null, comparativeEvidenceReference: null,
+    comparativePackageId: prior?.packageId ?? null, comparativeCalculationHash: c.draft.manifest.comparativeCalculationHash,
+    comparativeBasis: prior?.basis ?? null, comparativeEvidenceReference: prior?.evidenceReference ?? null,
     noteSourceManifestHash: pin.sourceHash, builderVersion, rendererVersion, displayPolicy, status: pin.predecessorId ? 'CANDIDATE' : 'UNAPPROVED_DRAFT',
     revisionHash: pin.revisionHash, snapshotSha256Hex: pin.snapshotHash, createdAt: pin.createdAt.toISOString(),
     sourceIsCurrent: validLayout && c.current && pin.sourceHash === c.draft.manifest.noteSourceManifestHash && revisionHash(c, pin) === pin.revisionHash,

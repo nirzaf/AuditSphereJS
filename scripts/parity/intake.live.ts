@@ -2006,7 +2006,15 @@ if (process.env['PRIOR_PACKAGE']) test('Review comparative package from the staf
     await expect(link).toBeVisible();
     for (const year of ['2029', '2025'])
       await expect(page.getByRole('columnheader', { name: 'As at 31 December ' + year }).first()).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Save pinned draft' })).toHaveCount(0);
+    const pin = page.getByRole('button', { name: 'Save pinned draft' });
+    if (process.env['COMPARATIVE_APPROVED'] === 'true') {
+      await pin.click();
+      const saved = page.getByRole('article', { name: 'Saved statement presentation draft' });
+      await expect(saved).toContainText('sources current');
+      await expect(saved).toContainText('comparative basis AS_REPORTED');
+      await saved.getByRole('button', { name: 'View saved snapshot' }).click();
+      await expect(page.getByText('Saved snapshot hash', { exact: false })).toBeVisible();
+    } else await expect(pin).toHaveCount(0);
     await link.click();
     await expect(page).toHaveURL(origin + '/ui/app/accounting/packages/' + process.env['PRIOR_PACKAGE']);
     await expect(link).toHaveCount(0);

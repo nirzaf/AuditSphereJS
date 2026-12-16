@@ -7,7 +7,7 @@ import type { db as database } from '@auditsphere/server';
 type Headers = { cookie: string; 'x-xsrf-token': string };
 type Fixture = {
   db: typeof database; firmId: string; clientId: string; engagementId: string; fixtureUser: string; reviewerId: string; secondReviewer: string;
-  base: string; xsrf: Headers; reviewer: Headers; partner: Headers; validatePendingPeriods: () => Promise<number>;
+  base: string; comparisonBase: string; xsrf: Headers; reviewer: Headers; partner: Headers; validatePendingPeriods: () => Promise<number>;
   processPackages: (count: number) => void; render: () => void;
 };
 
@@ -245,9 +245,9 @@ export async function exerciseStatementCandidate(f: Fixture) {
   const decide = (decision: 'APPROVED' | 'RETURNED', expectedPreviousReviewId: string | null) =>
     post(saved + '/content-review', { requestId: randomUUID(), decision, expectedPreviousReviewId,
       expectedSnapshotSha256Hex: draft.snapshotSha256Hex, reason: 'Check contributions and independent evidence' }, reviewer).then(ok);
-  const queued = async () => {
+  const queued = async (packageId = result.packageId) => {
     for (let attempt = 0; attempt < 300; attempt++) {
-      const job = await db.statementRender.findFirst({ where: { state: 'QUEUED', pin: { packageId: result.packageId } } });
+      const job = await db.statementRender.findFirst({ where: { state: 'QUEUED', pin: { packageId } } });
       if (job) return job;
       await new Promise(resolve => setTimeout(resolve, 50));
     }
@@ -511,11 +511,13 @@ export async function exerciseStatementCandidate(f: Fixture) {
     if (originalOrigin === undefined) delete process.env['WEB_ORIGIN'];
     else process.env['WEB_ORIGIN'] = originalOrigin;
   }
-  const options = (await get(engagement + '/financial-package-inputs')).comparatives;
+  const comparisonPackages = f.comparisonBase + '/accounting/packages';
+  const comparisonEngagement = f.comparisonBase + '/engagements/' + engagementId;
+  const options = (await get(comparisonEngagement + '/financial-package-inputs')).comparatives;
   const prior = options.find((p: { framework: string; periodEnd: string }) =>
     p.framework === 'IFRS' && p.periodEnd === '2025-12-31');
   assert.ok(prior);
-  const compare = (packageId: string, policy = 'IFRS') => post(packages + '/builds', {
+  const compare = (packageId: string, policy = 'IFRS') => post(comparisonPackages + '/builds', {
     ...buildRequest, framework: policy, supplementaryInformation: { ...buildRequest.supplementaryInformation,
       comparative: { packageId, basis: 'AS_REPORTED', evidenceReference: 'Prior approved figures' } },
   });
@@ -524,9 +526,9 @@ export async function exerciseStatementCandidate(f: Fixture) {
   assert.equal((await compare(result.packageId, framework)).status, 400);
   const comparisonJob = await compare(prior.id).then(ok);
   f.processPackages(1);
-  const completed = await get(engagement + '/financial-package-builds/' + comparisonJob.value);
+  const completed = await get(comparisonEngagement + '/financial-package-builds/' + comparisonJob.value);
   assert.equal(completed.status, 'COMPLETED');
-  const compared = packages + '/' + completed.packageId;
+  const compared = comparisonPackages + '/' + completed.packageId;
   const comparisonDetail = await get(compared);
   assert.equal(comparisonDetail.status, 'VALIDATED');
   assert.equal(comparisonDetail.comparativePackageId, prior.id);
@@ -537,16 +539,59 @@ export async function exerciseStatementCandidate(f: Fixture) {
   const draftComparison = await get(compared + '/presentation?layoutVersionId=' + combined.layoutVersionId);
   assert.equal(draftComparison.header.priorPeriodEnd, prior.periodEnd);
   assert.equal(draftComparison.manifest.comparativePackageId, prior.id);
-  assert.equal(draftComparison.manifest.comparativeCalculationHash, (await get(packages + '/' + prior.id)).calculationHash);
+  assert.equal(draftComparison.manifest.comparativeCalculationHash, (await get(comparisonPackages + '/' + prior.id)).calculationHash);
   assert.equal(draftComparison.canPin, false);
   assert.equal((await post(compared + '/presentation/pins', { layoutVersionId: combined.layoutVersionId })).status, 409);
   assert.ok(draftComparison.checks.some((c: { code: string }) => c.code === 'PRIOR_TB_BALANCED'));
-  if (process.env['RUN_COMPARATIVE_BROWSER'] === '1') await new Promise<void>((resolve, reject) => {
+  const browserComparison = (approved: boolean) => new Promise<void>((resolve, reject) => {
     const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
       'scripts/parity/visual.config.ts', '--grep', 'Review comparative package', '--output', 'dist/parity-comparative'],
-    { env: { ...process.env, INTAKE_FIXTURE_ORIGIN: new URL(base).origin,
-      INTAKE_FIXTURE_ID: completed.packageId, PRIOR_PACKAGE: prior.id }, stdio: 'inherit' });
+    { env: { ...process.env, INTAKE_FIXTURE_ORIGIN: new URL(f.comparisonBase).origin,
+      INTAKE_FIXTURE_ID: completed.packageId, PRIOR_PACKAGE: prior.id, COMPARATIVE_APPROVED: String(approved) }, stdio: 'inherit' });
     child.once('error', reject);
     child.once('exit', code => code === 0 ? resolve() : reject(new Error('Comparative browser check failed')));
   });
+  if (process.env['RUN_COMPARATIVE_BROWSER'] === '1') await browserComparison(false);
+  const priorUrl = comparisonPackages + '/' + prior.id;
+  const decideCash = async (url: string, decision: 'APPROVED' | 'RETURNED') => {
+    const path = url + '/cash-flow-source-review';
+    const state = await get(path, reviewer);
+    await post(path, { requestId: randomUUID(), decision, reason: 'Independent comparative check',
+      expectedPreviousReviewId: state.latestReviewId, expectedLinkDigest: state.linkDigest }, reviewer).then(ok);
+  };
+  const comparePins = compared + '/presentation/pins';
+  const pinBoth = () => post(comparePins, { layoutVersionId: combined.layoutVersionId });
+  assert.match(draftComparison.manifest.noteSourceManifestHash, /^[a-f0-9]{64}$/);
+  await decideCash(priorUrl, 'RETURNED');
+  await decideCash(compared, 'APPROVED');
+  assert.equal((await pinBoth()).status, 409);
+  await decideCash(priorUrl, 'APPROVED');
+  const eligible = await get(compared + '/presentation');
+  assert.equal(eligible.canPin, true);
+  assert.notEqual(eligible.manifest.noteSourceManifestHash, draftComparison.manifest.noteSourceManifestHash);
+  if (process.env['RUN_COMPARATIVE_BROWSER'] === '1') await browserComparison(true);
+  const pinnedBoth = await pinBoth().then(ok);
+  assert.equal((await pinBoth().then(ok)).revisionId, pinnedBoth.revisionId);
+  const [summary] = await get(comparePins);
+  assert.equal(summary.comparativePackageId, prior.id);
+  assert.equal(summary.comparativeBasis, 'AS_REPORTED');
+  assert.equal(summary.comparativeEvidenceReference, 'Prior approved figures');
+  assert.equal(summary.sourceIsCurrent, true);
+  const savedBoth = comparePins + '/' + pinnedBoth.revisionId;
+  assert.deepEqual((await get(savedBoth)).manifest, eligible.manifest);
+  const workbook = () => post(savedBoth + '/artifacts', { format: 'xlsx' });
+  const pendingWorkbook = workbook();
+  assert.equal((await queued(completed.packageId)).pinId, pinnedBoth.revisionId);
+  f.render();
+  const exported = await pendingWorkbook;
+  assert.equal(exported.status, 200);
+  const originalBytes = Buffer.from(await exported.arrayBuffer());
+  await decideCash(priorUrl, 'RETURNED');
+  assert.equal((await get(comparePins))[0].sourceIsCurrent, false);
+  assert.deepEqual(Buffer.from(await (await workbook()).arrayBuffer()), originalBytes);
+  assert.equal((await post(savedBoth + '/artifacts', { format: 'docx' })).status, 409);
+  assert.equal((await fetch(savedBoth, { headers: xsrf })).status, 409);
+  await decideCash(priorUrl, 'APPROVED');
+  assert.equal((await fetch(savedBoth, { headers: xsrf })).status, 409);
+  assert.notEqual((await pinBoth().then(ok)).revisionId, pinnedBoth.revisionId);
 }

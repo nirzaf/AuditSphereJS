@@ -1,3 +1,4 @@
+import { comparativeSource } from './package-comparative.js';
 import { statementHash } from './statement-json.js';
 import type { Prisma, StatementPin } from '../../generated/prisma/client.js';
 import { requireStaffSession } from '../../platform/staff-session-lock.js';
@@ -11,7 +12,7 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { lockPeriodWork, packageContext } from '../fieldwork/public.js';
 import { packageReviewContext } from './cash-review.js';
-import { invalidPackage } from './package-request.js';
+import { invalidPackage, readPackageRequest } from './package-request.js';
 import { presentationContext } from './package-presentation.js';
 import { currentStatementPin, pinSummary, revisionHash, rendererVersion } from './statement-pins.js';
 
@@ -43,7 +44,11 @@ export async function statementArtifact(actor: StaffSessionActor, packageId: str
   const file = await db.statementRender.findFirstOrThrow({ where: { id: result.saved, state: 'COMPLETED', pinId, format },
     select: { bytes: true, digest: true } });
   if (!file.bytes || !file.digest || createHash('sha256').update(file.bytes).digest('hex') !== file.digest) throw stale();
-  await packageReviewContext(actor, packageId);
+  const { scope } = await packageReviewContext(actor, packageId);
+  // Historical files can outlive approval, but access to both engagements is still required.
+  const pkg = await db.financialPackage.findFirstOrThrow({ where: { id: packageId, build: scope },
+    select: { currency: true, build: { select: { request: true } } } });
+  await comparativeSource(db, scope, actor.userId, readPackageRequest(pkg.build.request), pkg.currency);
   return { bytes: Buffer.from(file.bytes), digest: file.digest,
     contentType: format === 'docx' ? DOCX_CONTENT_TYPE : format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     name: 'auditsphere-statement-presentation-' + packageId + '-' + pinId.replaceAll('-', '') + '.' + format };

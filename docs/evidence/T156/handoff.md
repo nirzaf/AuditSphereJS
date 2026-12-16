@@ -387,3 +387,7 @@ Base c7886da plus the staged package acknowledgement changes. bun --bun run veri
 ### 2026-12-16 — C10 comparative drafts
 
 [CP-24](../C10/handoff.md) records the real two-period staff draft, retained text, Chromium navigation and refused pin. No cross-engagement operational acceptance, client release or deployment.
+
+### 2026-12-16 — Combined staff source verification
+
+[CP-25](../C10/handoff.md) records the .NET hash comparison, saved staff snapshot and stale historical workbook checks. No client acceptance, operational replacement or deployment.
