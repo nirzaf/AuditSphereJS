@@ -1,0 +1,110 @@
+import { isDeepStrictEqual } from 'node:util';
+import { z } from 'zod';
+import type { ConsolidationRun, ConsolidationScope, Prisma } from '../../generated/prisma/client.js';
+import { UiError } from '../../platform/ui-errors.js';
+import { Decimal6 } from '../../platform/decimal6.js';
+import { verify } from './pack-integrity.js';
+import { calculateGroup, reportLines, type Balance, type Elimination } from './consolidation-calculation.js';
+
+type Tx = Prisma.TransactionClient;
+type Scope = ConsolidationScope & { approval: { scopeId: string } | null };
+const blocked = (message: string) => new UiError(400, 'gate.blocked', message);
+const stale = () => new UiError(409, 'generation.stale', 'The consolidation inputs changed. Rebuild the run.');
+const value = z.string().regex(/^\d{1,13}\.\d{6}$/);
+const journalLines = z.array(z.object({ id: z.uuid(), taxonomyCode: z.string().min(1), debit: value, credit: value,
+  intercompanyMatchId: z.uuid().nullable() })).min(2).max(500);
+
+export async function buildRun(tx: Tx, scope: Scope) {
+  if (!scope.approval) throw blocked('An approved perimeter is required before calculation.');
+  const { id: scopeId, firmId, groupId } = scope;
+  if (1 + await tx.consolidationMember.count({ where: { firmId, groupId } }) !== scope.groupRevision) throw stale();
+  if (await tx.intercompanyMatch.findFirst({ where: { scopeId, matchMode: 'GROUPED', approval: null }, select: { id: true } }))
+    throw blocked('Every row in a grouped intercompany match must be reviewed before the group run.');
+  const pins = await tx.componentPin.findMany({ where: { scopeId }, orderBy: { id: 'asc' },
+    include: { approval: true, pack: { include: { decisions: true, engagement: { select: { client: { select: { name: true } } } } } } } });
+  const balances: Balance[] = [], eliminations: Elimination[] = [];
+  const names = new Map<string, string>();
+  for (const pin of pins) {
+    const p = pin.pack;
+    if (!pin.approval || pin.approval.actorId === pin.submittedByUserId || p.firmId !== firmId || p.groupId !== groupId ||
+        p.scopeId !== scopeId || pin.clientId !== p.clientId || p.packDigest !== pin.packageHash ||
+        !p.decisions.some(d => d.action === 'APPROVE') || !p.decisions.some(d => d.action === 'RECONCILE')) throw stale();
+    names.set(pin.id, p.engagement.client.name);
+    for (const l of verify(p)) balances.push({ componentId: pin.id, sourceLineId: l.id, taxonomyCode: l.taxonomyCode,
+      amount: l.amount, currency: l.currency, packageHash: pin.packageHash, periodBasis: p.periodBasis,
+      taxonomyVersion: p.taxonomyVersion, mappingVersion: p.mappingVersion });
+  }
+  const matches = await tx.intercompanyMatch.findMany({ where: { scopeId, firmId, groupId, outsidePerimeterReview: false,
+    approval: { isNot: null } }, orderBy: { id: 'asc' }, include: { reservation: true } });
+  const owners = new Map<string, string>();
+  for (const m of matches) {
+    if (m.reservation) {
+      owners.set(m.id, m.reservation.journalId);
+      continue;
+    }
+    const amount = Decimal6.from(m.matchedAmount.toFixed(6));
+    for (const side of ['SELLER', 'BUYER'] as const) {
+      const seller = side === 'SELLER';
+      const balance = seller ? m.sellerAmount : m.buyerAmount;
+      eliminations.push({ id: m.id, taxonomyCode: seller ? m.sellerTaxonomyCode : m.buyerTaxonomyCode, currency: m.currency,
+        amount: (balance.isPositive() ? amount.negate() : amount).toString(), side, kind: m.accountNature,
+        journalId: null, intercompanyMatchId: m.id });
+    }
+  }
+  const journals = await tx.groupJournal.findMany({ where: { scopeId, reviews: { some: { action: 'APPROVE' } } },
+    orderBy: { id: 'asc' }, include: { reservations: true } });
+  const consumed = new Set<string>();
+  for (const j of journals) {
+    const parsed = journalLines.safeParse(j.lines);
+    if (!parsed.success) throw stale();
+    let debit = Decimal6.zero(), credit = Decimal6.zero();
+    for (const l of parsed.data) {
+      if (l.intercompanyMatchId) {
+        if (owners.get(l.intercompanyMatchId) !== j.id) throw stale();
+        consumed.add(l.intercompanyMatchId);
+      }
+      const dr = Decimal6.from(l.debit), cr = Decimal6.from(l.credit);
+      debit = debit.add(dr);
+      credit = credit.add(cr);
+      eliminations.push({ id: l.id, taxonomyCode: l.taxonomyCode, currency: j.currency, amount: dr.subtract(cr).toString(),
+        side: '', kind: 'GROUP_JOURNAL', journalId: j.id, intercompanyMatchId: l.intercompanyMatchId });
+    }
+    if (debit.compare(credit) !== 0 || debit.toString() !== j.total.toFixed(6) ||
+        j.reservations.some(r => !consumed.has(r.matchId) || owners.get(r.matchId) !== j.id)) throw stale();
+  }
+  if (owners.size !== consumed.size) throw stale();
+  const calculation = calculateGroup(scope, balances, eliminations);
+  return { calculation, report: reportLines(calculation.lines, names) };
+}
+
+export async function verifyRun(tx: Tx, scope: Scope, run: ConsolidationRun) {
+  const { calculation, report } = await buildRun(tx, scope);
+  if (run.scopeId !== scope.id || run.runHash !== calculation.runHash || run.inputManifest !== calculation.inputManifest ||
+      run.engineVersion !== calculation.engineVersion || !run.signedTotal.isZero() || !isDeepStrictEqual(run.lines, calculation.lines))
+    throw stale();
+  return report;
+}
+
+const newest = [{ createdAt: 'desc' }, { id: 'desc' }] as const;
+export async function latestReport(tx: Tx, scope: Scope) {
+  const run = await tx.consolidationRun.findFirst({ where: { scopeId: scope.id }, orderBy: [...newest], include: { approval: true } });
+  const info = { scopeVersionId: scope.id, runId: run?.id ?? null, runHash: null, approvedAt: run?.approval?.approvedAt ?? null, lines: [] };
+  if (!run) return { ...info, state: 'NO_RUN' };
+  if (!run.approval || !scope.approval) return { ...info, state: 'REVIEW_REQUIRED' };
+  try {
+    const lines = await verifyRun(tx, scope, run);
+    return { ...info, state: 'CURRENT_APPROVED', runHash: run.runHash, lines };
+  } catch (error) {
+    if (error instanceof UiError && [400, 409].includes(error.getStatus())) return { ...info, state: 'STALE' };
+    throw error;
+  }
+}
+
+export async function runPage(tx: Tx, scopeId: string, page: number) {
+  const totalCount = await tx.consolidationRun.count({ where: { scopeId } });
+  const rows = await tx.consolidationRun.findMany({ where: { scopeId }, orderBy: [...newest], skip: (page - 1) * 100, take: 100,
+    omit: { lines: true, inputManifest: true, scopeId: true }, include: { approval: true } });
+  return { totalCount, page, pageSize: 100, items: rows.map(({ approval, signedTotal, ...r }) => ({ ...r,
+    signedTotal: signedTotal.toFixed(6), status: approval ? 'APPROVED' : 'SUBMITTED',
+    approvedByUserId: approval?.actorId ?? null, approvedAt: approval?.approvedAt ?? null })) };
+}

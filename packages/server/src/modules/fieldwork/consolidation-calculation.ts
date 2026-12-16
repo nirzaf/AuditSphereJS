@@ -1,0 +1,82 @@
+import { createHash } from 'node:crypto';
+import { Decimal6 } from '../../platform/decimal6.js';
+import { UiError } from '../../platform/ui-errors.js';
+
+const engineVersion = 'auditsphere.consolidation-engine.v1';
+const emptyId = '00000000-0000-0000-0000-000000000000';
+const zero = '0.000000';
+const ordinal = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
+const blocked = (reason: string) => new UiError(400, 'gate.blocked', reason);
+
+type Basis = { method: string; reportingCurrency: string; openingBasis: string; groupRevision: number };
+export type Balance = { componentId: string; sourceLineId: string; taxonomyCode: string; amount: string; currency: string;
+  packageHash: string; periodBasis: string; taxonomyVersion: string; mappingVersion: string };
+export type Elimination = { id: string; taxonomyCode: string; amount: string; currency: string; side: 'SELLER' | 'BUYER' | '';
+  kind: string; journalId: string | null; intercompanyMatchId: string | null };
+
+export function calculateGroup(scope: Basis, balances: Balance[], eliminations: Elimination[]) {
+  const { method, reportingCurrency, openingBasis, groupRevision } = scope;
+  if (method !== 'FULLY_OWNED_SAME_CURRENCY' || !/^[A-Z]{3}$/.test(reportingCurrency) || !openingBasis.trim() || !balances.length)
+    throw blocked('An approved same-currency basis and component balances are required.');
+  if (!Number.isSafeInteger(groupRevision) || groupRevision < 1 || /[|\r\n]/.test(openingBasis))
+    throw blocked('Invalid consolidation basis.');
+  const amount = (value: string) => {
+    if (!/^-?\d{1,13}\.\d{6}$/.test(value) || Decimal6.from(value).toString() !== value)
+      throw blocked('Expected canonical six-place amounts.');
+    return Decimal6.from(value);
+  };
+  const sources = new Set<string>();
+  const rows: { code: string; component: string; adjustment: string; source: string; fields: string[] }[] = [];
+  let total = Decimal6.zero();
+  for (const b of balances) {
+    const key = b.componentId + '/' + b.sourceLineId;
+    if (!b.sourceLineId || b.sourceLineId === emptyId || sources.has(key) || b.currency !== reportingCurrency ||
+        !/^[a-f0-9]{64}$/.test(b.packageHash) || !b.periodBasis || !b.taxonomyVersion || !b.mappingVersion)
+      throw blocked('Each approved component needs unique source lines and current package metadata.');
+    sources.add(key);
+    total = total.add(amount(b.amount));
+    rows.push({ code: b.taxonomyCode, component: b.componentId, adjustment: '', source: b.sourceLineId,
+      fields: [b.componentId, '', b.taxonomyCode, b.sourceLineId, b.amount, zero, b.currency, '', '', '',
+        b.packageHash, b.periodBasis, b.taxonomyVersion, b.mappingVersion, b.currency, emptyId, emptyId, emptyId, '', '', '', zero] });
+  }
+  const sides = new Set<string>();
+  for (const e of eliminations) {
+    const key = e.id + '/' + e.side;
+    if (e.currency !== reportingCurrency || sides.has(key) || (e.journalId
+      ? e.kind !== 'GROUP_JOURNAL' || e.side !== ''
+      : !e.side || !['RECEIVABLE_PAYABLE', 'REVENUE_EXPENSE', 'DIVIDEND', 'INVESTMENT_EQUITY'].includes(e.kind)))
+      throw blocked('Invalid or duplicate elimination.');
+    sides.add(key);
+    total = total.add(amount(e.amount));
+    rows.push({ code: e.taxonomyCode, component: '', adjustment: e.id, source: '',
+      fields: ['', e.id, e.taxonomyCode, '', zero, e.amount, e.currency, e.id, e.side, e.kind, ...Array<string>(12).fill('')] });
+  }
+  if (total.minor !== 0n) throw blocked('The consolidated working trial balance is not balanced.');
+  const header = [engineVersion, method, openingBasis, reportingCurrency, String(groupRevision)];
+  const ordered = rows.sort((a, b) => ordinal(a.code, b.code) || ordinal(a.component, b.component) ||
+    ordinal(a.adjustment, b.adjustment) || ordinal(a.source, b.source));
+  const manifest = [...header, ...ordered.map(r => {
+    if (!r.code.trim() || r.fields.some(f => /[|\r\n]/.test(f))) throw blocked('Ambiguous consolidation manifest field.');
+    return r.fields.join('|');
+  })].join('\n');
+  return { engineVersion, inputManifest: manifest, runHash: createHash('sha256').update(manifest).digest('hex'),
+    signedTotal: total.toString(), lines: [...balances, ...eliminations] };
+}
+
+export function reportLines(lines: (Balance | Elimination)[], names: Map<string, string>) {
+  const grouped = new Map<string, { component: string; taxonomyCode: string; currency: string; balance: Decimal6; adjustment: Decimal6 }>();
+  for (const l of lines) {
+    const component = 'componentId' in l ? names.get(l.componentId) : 'Group-only adjustment';
+    if (!component) throw blocked('Missing component name.');
+    const key = JSON.stringify([component, l.taxonomyCode, l.currency]);
+    const row = grouped.get(key) ?? { component, taxonomyCode: l.taxonomyCode, currency: l.currency,
+      balance: Decimal6.zero(), adjustment: Decimal6.zero() };
+    if ('componentId' in l) row.balance = row.balance.add(Decimal6.from(l.amount));
+    else row.adjustment = row.adjustment.add(Decimal6.from(l.amount));
+    grouped.set(key, row);
+  }
+  if (grouped.size > 20000) throw blocked('The report exceeds the workspace line limit.');
+  return [...grouped.values()].sort((a, b) => ordinal(a.component, b.component) || ordinal(a.taxonomyCode, b.taxonomyCode))
+    .map(({ balance, adjustment, ...fields }) => ({ ...fields, componentAmount: balance.toString(), alignmentAmount: zero,
+      eliminationAmount: adjustment.toString(), consolidatedAmount: balance.add(adjustment).toString() }));
+}

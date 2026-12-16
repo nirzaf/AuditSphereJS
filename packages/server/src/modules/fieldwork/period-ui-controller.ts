@@ -1,7 +1,7 @@
 import { createGroupJournal, decideJournal } from './group-journals.js';
 import { addMatch, approveMatch } from './intercompany.js';
 import { pinPack, approvePin, packPage, packDetail, submitPack, decidePack } from './external-packs.js';
-import { approvePerimeter, scopeWorkspace, ownershipWorkspace, addOwnership, matchOptions, scopeHistory } from './consolidation-workspace.js';
+import { calculateRun, approveRun, approvePerimeter, scopeWorkspace, ownershipWorkspace, addOwnership, matchOptions, scopeHistory } from './consolidation-workspace.js';
 import { scopeOptions, createScope } from './consolidation-scopes.js';
 import { consolidationOverview, createConsolidationGroup, groupMembers, addGroupMember } from './consolidation-groups.js';
 import { accountingTaskOwners } from './accounting-task-owners.js';
@@ -94,6 +94,18 @@ async function readUpload(request: Upload, writing: boolean, ledger = false): Pr
 @UseGuards(StaffSessionGuard)
 @Controller('api/ui')
 export class PeriodIntakeController {
+  @Post('consolidation/scopes/:scopeId/run')
+  @HttpCode(200)
+  calculateRun(@Req() request: Request, @Param('scopeId') id: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => calculateRun(request.staffActor, guid(id)));
+  }
+
+  @Post('consolidation/runs/:id/approve')
+  @HttpCode(200)
+  approveRun(@Req() request: Request, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => approveRun(request.staffActor, guid(id)));
+  }
+
   private async respond<T>(request: Request, reply: Reply, operation: () => Promise<T>) {
     reply.header('cache-control', 'no-store');
     const result = await operation();

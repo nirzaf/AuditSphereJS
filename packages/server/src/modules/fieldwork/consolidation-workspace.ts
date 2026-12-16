@@ -1,3 +1,4 @@
+import { buildRun, latestReport, runPage, verifyRun } from './consolidation-runs.js';
 import { perimeterReadiness } from './group-capability.js';
 import { z } from 'zod';
 import { Prisma } from '../../generated/prisma/client.js';
@@ -137,8 +138,8 @@ export const scopeWorkspace = (a: Actor, id: string, query: unknown) => scoped(a
     canPrepare: access.prepare, canReview: access.manage, canApproveScope: !scopeApprovalBlocker, scopeApprovalBlocker,
     canIssueDeliverable: false, canArchiveDeliverable: false, components: pins.map(component), resolvedComponent: selected ? component(selected) : null,
     componentPaging: { page: q.componentsPage, pageSize: 100, totalCount: await tx.componentPin.count({ where: { scopeId: id } }) }, eligiblePackages: empty(q.eligiblePackagesPage),
-    journals: await journalPage(tx, id, q.journalsPage), runs: empty(q.runsPage),
-    latestReport: available({ scopeVersionId: id, runId: null, runHash: null, state: 'NO_RUN', approvedAt: null, lines: [] }),
+    journals: await journalPage(tx, id, q.journalsPage), runs: await runPage(tx, id, q.runsPage),
+    latestReport: available(await latestReport(tx, s)),
     readinessPaging: { page: q.readinessPage, pageSize: 100, totalCount },
     componentReadiness: available(clients.map(c => {
       const pin = byClient.get(c.id);
@@ -254,5 +255,36 @@ export const approvePerimeter = (a: Actor, id: string) => scoped(a, id, true, as
   await tx.perimeterApproval.create({ data: { scopeId: id, acceptanceId, actorId: a.userId } });
   await tx.securityEvent.create({ data: { actorId: a.userId, action: 'consolidation.perimeter.approved',
     detail: { firmId: a.firmId, scopeId: id, acceptanceId } } });
+  return { value: true };
+});
+
+export const calculateRun = (a: Actor, scopeId: string) => scoped(a, scopeId, true, async (tx, ctx) => {
+  if (!ctx.access.prepare) throw denied();
+  const { calculation } = await buildRun(tx, ctx.scope);
+  const prior = await tx.consolidationRun.findUnique({ where: { scopeId_runHash: { scopeId, runHash: calculation.runHash } } });
+  if (prior) {
+    await verifyRun(tx, ctx.scope, prior);
+    return { value: prior.id };
+  }
+  const run = await tx.consolidationRun.create({ data: { ...calculation, scopeId, createdByUserId: a.userId }, select: { id: true } });
+  await tx.securityEvent.create({ data: { actorId: a.userId, action: 'consolidation.run.calculated',
+    detail: { firmId: a.firmId, scopeId, runId: run.id, runHash: calculation.runHash } } });
+  return { value: run.id };
+});
+
+export const approveRun = (a: Actor, runId: string) => scoped(a, async tx => {
+  const run = await tx.consolidationRun.findFirst({ where: { id: runId, scope: { firmId: a.firmId } }, select: { scopeId: true } });
+  if (!run) throw denied();
+  return run.scopeId;
+}, true, async (tx, ctx) => {
+  if (!ctx.access.manage) throw denied();
+  const run = await tx.consolidationRun.findFirst({ where: { id: runId, scopeId: ctx.scope.id }, include: { approval: true } });
+  if (!run) throw denied();
+  if (run.approval || run.createdByUserId === a.userId)
+    throw new UiError(400, 'mapping.invalid', 'Only a separate reviewer can approve a submitted balanced run.');
+  await verifyRun(tx, ctx.scope, run);
+  await tx.runApproval.create({ data: { runId, actorId: a.userId } });
+  await tx.securityEvent.create({ data: { actorId: a.userId, action: 'consolidation.run.approved',
+    detail: { firmId: a.firmId, scopeId: run.scopeId, runId, runHash: run.runHash } } });
   return { value: true };
 });

@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { spawn } from 'node:child_process';
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
@@ -22,6 +23,8 @@ test('intercompany matches preserve signed differences, gross exposure and indep
     const scopeId = (await maker.ok('/scopes', { groupId, periodId: period.id, method: 'FULLY_OWNED_SAME_CURRENCY',
       reportingCurrency: 'QAR', openingBasis: 'INITIAL_CONSOLIDATION', expectedGroupRevision: 4 })).value;
     const scope = '/scopes/' + scopeId;
+    const run = scope + '/run';
+    assert.equal((await maker.request(run, {})).status, 400);
     const matches = scope + '/intercompany-matches';
     const approve = (id: string) => '/intercompany-matches/' + id + '/approve';
     const body = { ...review, sellerClientId: clientId, buyerClientId: related.id, accountNature: 'RECEIVABLE_PAYABLE',
@@ -59,12 +62,13 @@ test('intercompany matches preserve signed differences, gross exposure and indep
       const engagement = await db.engagement.create({ data: { clientId: id, firmId, name: 'H1', serviceRoute: 'AUDIT',
         periodStart: period.startDate, periodEnd: period.endDate } });
       const sha = (s: string) => createHash('sha256').update(s).digest('hex');
-      const lines = [{ taxonomyCode: code, amount: '1200.000000', currency: 'QAR', sourceLineReference: 'ROW' }];
+      const signed = code === 'AR' ? '1200.000000' : '-1200.000000';
+      const lines = [{ taxonomyCode: code, amount: signed, currency: 'QAR', sourceLineReference: 'ROW' }];
       const packs = scope + '/external-packs';
       const packId = (await maker.ok(packs, { ...review, clientId: id, engagementId: engagement.id, lines,
         periodStart: '2026-01-01', periodEnd: '2026-06-30', framework: 'IFRS', reportingCurrency: 'QAR', periodBasis: 'H1',
         taxonomyVersion: 'T1', mappingVersion: 'M1', sourceReference: 'Fixture', rawSourceHash: sha(JSON.stringify({ lines })),
-        declaredSignedTotal: '1200', normalizedSourceDigest: sha(code + '|1200.000000|QAR|ROW') })).value;
+        declaredSignedTotal: signed, normalizedSourceDigest: sha(code + '|' + signed + '|QAR|ROW') })).value;
       await peer.ok(packs + '/' + packId + '/reconcile', { ...review, evidenceReference: 'Tie out' });
       await peer.ok(packs + '/' + packId + '/approve', review);
       const pin = await maker.ok(scope + '/external-components', { ...review, externalComponentPackId: packId,
@@ -160,20 +164,65 @@ test('intercompany matches preserve signed differences, gross exposure and indep
     const summary = (await maker.ok('')).groups[0].scopes[0];
     assert.deepEqual([summary.status, summary.eliminationJournalCount, summary.approvedEliminationJournalCount], ['APPROVED', 5, 3]);
     assert.deepEqual((await maker.ok(scope + '?journalsPage=2')).journals.items, []);
-    if (process.env['RUN_MATCH_BROWSER'] === '1') {
+    assert.equal((await maker.request(run, {})).status, 400);
+    const browser = process.env['RUN_MATCH_BROWSER'] === '1';
+    const checkBrowser = (runs: boolean) => new Promise<void>((done, reject) => {
+      const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts',
+        '--grep', 'Compare intercompany history', '--output', runs ? 'dist/parity-runs' : 'dist/parity-matches'], {
+        env: { ...process.env, REVIEW_RUN: runs ? '1' : '0', INTAKE_FIXTURE_ORIGIN: origin, INTAKE_FIXTURE_ID: scopeId }, stdio: 'inherit',
+      });
+      child.once('error', reject);
+      child.once('exit', code => code === 0 ? done() : reject(new Error('Match browser verification failed')));
+    });
+    if (browser) {
       await maker.ok(journals, { ...journal, journalNumber: 'EJ-006' });
       await member('APPROVER', firmId, false, fixtureUser);
       await db.consolidationGrant.create({ data: { firmId, groupId, userId: fixtureUser, role: 'MANAGE', grantedByUserId: maker.id } });
-      await new Promise<void>((done, reject) => {
-        const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts',
-          '--grep', 'Compare intercompany history', '--output', 'dist/parity-matches'], {
-          env: { ...process.env, INTAKE_FIXTURE_ORIGIN: origin, INTAKE_FIXTURE_ID: scopeId }, stdio: 'inherit',
-        });
-        child.once('error', reject);
-        child.once('exit', code => code === 0 ? done() : reject(new Error('Match browser verification failed')));
-      });
+      await checkBrowser(false);
       assert.equal((await maker.ok(matches + '?unresolvedOnly=true')).totalCount, 1);
+    } else {
+      const pending = (await peer.ok(matches + '?unresolvedOnly=true')).items[0];
+      await peer.ok(approve(pending.matchId), review);
+      await maker.ok(matches, { ...internal, transactionReference: 'IC-4', sellerTaxonomyCode: 'AR', buyerTaxonomyCode: 'AP' });
     }
+    const reviewRun = (id: string) => '/runs/' + id + '/approve';
+    const report = async () => (await maker.ok(scope)).latestReport.value;
+    const [a, b] = await Promise.all([maker.ok(run, {}), maker.ok(run, {})]);
+    assert.equal(a.value, b.value);
+    assert.equal(await db.consolidationRun.count(), 1);
+    assert.equal((await report()).state, 'REVIEW_REQUIRED');
+    assert.deepEqual((await report()).lines, []);
+    const path = reviewRun(a.value);
+    assert.equal((await maker.request(path, {})).status, 400);
+    assert.equal((await peer.request(path, {}, false)).status, 403);
+    assert.equal((await foreign.request(path, {})).status, 403);
+    await assert.rejects(db.runApproval.create({ data: { runId: a.value, actorId: maker.id } }), /Independent run approval/);
+    if (browser) {
+      // The two full browser sessions and API setup share one loopback rate limit.
+      await delay(61_000);
+      await checkBrowser(true);
+    } else await peer.ok(path, {});
+    const current = await report();
+    assert.equal(current.state, 'CURRENT_APPROVED');
+    const amount = browser ? '999.999998' : '1099.999998';
+    assert.deepEqual(current.lines.filter((l: { component: string }) => l.component === 'Group-only adjustment')
+      .map((l: { eliminationAmount: string }) => l.eliminationAmount), [amount, '-' + amount]);
+    assert.equal((await maker.ok('')).groups[0].scopes[0].report.runHash, current.runHash);
+    assert.deepEqual((await maker.ok(scope + '?runsPage=2')).runs.items, []);
+    await assert.rejects(db.consolidationRun.delete({ where: { id: a.value } }));
+    const change = async (journalNumber: string) => {
+      const entry = await maker.ok(journals, { ...journal, journalNumber });
+      assert.equal((await approveEntry(entry.value)).status, 200);
+    };
+    await change('EJ-008');
+    assert.equal((await report()).state, 'STALE');
+    assert.deepEqual((await report()).lines, []);
+    assert.deepEqual((await maker.ok('')).groups[0].scopes[0].report.lines, []);
+    const staleRun = (await maker.ok(run, {})).value;
+    await change('EJ-009');
+    assert.equal((await peer.request(reviewRun(staleRun), {})).status, 409);
+    await peer.ok(reviewRun((await maker.ok(run, {})).value), {});
+    assert.equal((await report()).state, 'CURRENT_APPROVED');
     const remaining = (await peer.ok(matches + '?unresolvedOnly=true')).items[0];
     const later = await db.client.create({ data: { firmId, name: 'Later' } });
     await maker.ok(members, { ...membership, clientId: later.id });
@@ -181,9 +230,12 @@ test('intercompany matches preserve signed differences, gross exposure and indep
     assert.equal((await maker.request(journals, { ...journal, journalNumber: 'STALE' })).status, 409);
     assert.equal((await peer.request(approve(remaining.matchId), review)).status, 409);
     assert.equal((await maker.request(matches, body)).status, 409);
-    assert.equal(await db.securityEvent.count({ where: { action: 'consolidation.match.approved' } }), process.env['RUN_MATCH_BROWSER'] === '1' ? 4 : 3);
-    assert.equal(await db.intercompanyMatch.count(), process.env['RUN_MATCH_BROWSER'] === '1' ? 5 : 4);
+    assert.equal((await maker.request(run, {})).status, 409);
+    assert.equal((await report()).state, 'STALE');
+    assert.deepEqual((await report()).lines, []);
+    assert.equal(await db.securityEvent.count({ where: { action: 'consolidation.match.approved' } }), 4);
+    assert.equal(await db.intercompanyMatch.count(), 5);
   } finally {
     await close();
   }
-}, 120_000);
+}, process.env['RUN_MATCH_BROWSER'] === '1' ? 180_000 : 120_000);

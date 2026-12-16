@@ -1486,6 +1486,25 @@ if (process.env['RUN_MATCH_BROWSER'] === '1') test('Compare intercompany history
       await serveBuild(page, page === target ? resolve('dist/ui/browser') : resolve(source), origin);
     }
     await target.goto(url);
+    if (process.env['REVIEW_RUN'] === '1') {
+      const runs = target.locator('#runs');
+      await runs.getByRole('button', { name: 'Approve run' }).click();
+      await expect(runs.getByRole('table', { name: 'Authoritative consolidated report' })).toContainText('Group-only adjustment');
+      const response = target.waitForResponse(r => r.url().endsWith('/run') && r.request().method() === 'POST');
+      await runs.getByRole('button', { name: 'Calculate consolidation run' }).click();
+      expect((await response).status()).toBe(200);
+      await expect(runs.getByRole('button', { name: 'Calculate consolidation run' })).toBeEnabled();
+      for (const page of [target, reference]) {
+        await page.goto(url);
+        await expect(page.locator('#runs tbody').first().locator('tr'), JSON.stringify({ target: page === target, errors })).toHaveCount(1);
+        await expect(page.getByRole('table', { name: 'Authoritative consolidated report' }).locator('tbody tr')).toHaveCount(4);
+        await page.evaluate(() => document.fonts.ready.then(() => true));
+        await page.mouse.move(0, 0);
+      }
+      await compareRegions([{ page: reference }, { page: target }], info)('Consolidation runs & reports', 'runs');
+      expect(errors).toEqual([]);
+      return;
+    }
     const panel = target.locator('#intercompany');
     await panel.getByRole('button', { name: 'Unresolved exceptions' }).click();
     const pending = panel.getByRole('row').filter({ hasText: 'IC-3' });

@@ -1,11 +1,11 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { ExternalPack, ExternalPackDecision, Prisma } from '../../generated/prisma/client.js';
-import { Decimal6 } from '../../platform/decimal6.js';
 import type { StaffSessionActor as Actor } from '../../platform/staff-session.js';
 import { uiDate, uiEngagementStatus, uiServiceRoute } from '../../platform/ui-scope.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { parse, scoped, type Context } from './consolidation-workspace.js';
+import { amount, line, compare, total, normalized, digest, verify } from './pack-integrity.js';
 
 const denied = () => new UiError(403, 'scope.denied');
 const blocked = (message: string) => new UiError(400, 'gate.blocked', message);
@@ -13,51 +13,18 @@ const stale = () => new UiError(409, 'generation.stale', 'Reload the current gro
 const conflict = () => new UiError(409, 'idempotency.conflict', 'Review the latest retained pack before resubmitting.');
 const id = z.uuid().toLowerCase().refine(s => !s.startsWith('00000000-0000-0000-0000-000000000000'));
 const text = (limit: number) => z.string().max(limit).trim().min(1);
-const amount = z.string().regex(/^-?\d{1,13}(\.\d{1,6})?$/).transform(s => Decimal6.from(s).toString());
 const date = z.iso.date().refine(s => !s.startsWith('0000-'));
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const currency = z.string().regex(/^[A-Z]{3}$/);
-const line = z.strictObject({ taxonomyCode: text(100), amount, currency, sourceLineReference: text(200) });
-const retained = z.array(line.extend({ id })).min(1).max(500);
 const review = z.strictObject({ expectedGroupRevision: z.int().positive(), reviewed: z.literal(true) });
 const submission = review.extend({ clientId: id, engagementId: id, priorPackId: id.nullish(), periodStart: date, periodEnd: date,
   framework: text(100), reportingCurrency: currency, periodBasis: text(100), taxonomyVersion: text(100),
   mappingVersion: text(100), sourceReference: text(2000), rawSourceHash: hash, normalizedSourceDigest: hash,
   declaredSignedTotal: amount, compatibilityBridgeReference: z.string().max(2000).trim().nullish(),
   lines: z.array(line).min(1).max(500) }).refine(v => v.periodEnd >= v.periodStart && v.lines.every(l => l.currency === v.reportingCurrency));
-type Line = z.infer<typeof line>;
 type Tx = Prisma.TransactionClient;
 type Summary = Omit<ExternalPack, 'lines'> & { decisions: ExternalPackDecision[]; pin: { id: string } | null; engagement: { client: { name: string } } };
 const include = { decisions: true, pin: { select: { id: true } }, engagement: { select: { client: { select: { name: true } } } } } as const;
-const ordinal = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
-const compare = (a: Line, b: Line) => ordinal(a.sourceLineReference, b.sourceLineReference) ||
-  ordinal(a.taxonomyCode, b.taxonomyCode) || ordinal(a.currency, b.currency) || ordinal(a.amount, b.amount);
-const sha = (value: string) => createHash('sha256').update(value).digest('hex');
-function normalized(lines: Line[]) {
-  return sha([...lines].sort(compare).map(l => [l.taxonomyCode, l.amount, l.currency, l.sourceLineReference].join('|')).join('\n'));
-}
-const total = (lines: Line[]) => Decimal6.sum(lines.map(l => Decimal6.from(l.amount))).toString();
-
-// Preserve the source normalized digest. Bind the envelope to actual fields and rows
-// instead of the .NET iterator type name produced by the source string.Join overload.
-function digest(p: Omit<ExternalPack, 'lines' | 'packDigest' | 'submittedAt' | 'id' | 'declaredSignedTotal'>,
-  declared: string, lines: Line[]) {
-  return sha(JSON.stringify(['external-pack-v1', p.firmId, p.groupId, p.scopeId, p.clientId, p.engagementId,
-    p.priorPackId, p.version, uiDate(p.periodStart), uiDate(p.periodEnd), p.framework, p.reportingCurrency,
-    p.periodBasis, p.taxonomyVersion, p.mappingVersion, p.sourceReference, p.rawSourceHash, p.normalizedSourceDigest,
-    declared, p.compatibilityBridgeReference, p.bridgeRequired, p.submittedByUserId,
-    [...lines].sort(compare).map(l => [l.taxonomyCode, l.amount, l.currency, l.sourceLineReference])]));
-}
-
-function verify(p: ExternalPack) {
-  const parsed = retained.safeParse(p.lines);
-  if (!parsed.success) throw stale();
-  const lines = parsed.data;
-  const declared = p.declaredSignedTotal.toFixed(6);
-  if (lines.some(l => l.currency !== p.reportingCurrency) || total(lines) !== declared ||
-    normalized(lines) !== p.normalizedSourceDigest || digest(p, declared, lines) !== p.packDigest) throw stale();
-  return lines;
-}
 const current = (ctx: Context) => !ctx.scope.approval && ctx.scope.groupRevision === ctx.basis.currentGroupRevision;
 function checkRevision(ctx: Context, expected: number) {
   if (!current(ctx) || ctx.scope.groupRevision !== expected) throw stale();

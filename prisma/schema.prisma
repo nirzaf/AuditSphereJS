@@ -326,6 +326,8 @@ model Engagement {
 }
 
 model User {
+  consolidationRuns ConsolidationRun[]
+  runApprovals RunApproval[]
   groupProfiles GroupProfile[]
   groupAcceptances GroupAcceptance[]
   perimeterApprovals PerimeterApproval[]
@@ -5113,6 +5115,7 @@ model ConsolidationMember {
 }
 
 model ConsolidationScope {
+  runs ConsolidationRun[]
   approval PerimeterApproval?
   journals GroupJournal[]
   matches IntercompanyMatch[]
@@ -5357,4 +5360,29 @@ model MatchReservation {
   match IntercompanyMatch @relation(fields: [matchId], references: [id], onUpdate: NoAction)
   journal GroupJournal @relation(fields: [journalId], references: [id], onUpdate: NoAction)
   @@index([journalId])
+}
+
+model ConsolidationRun {
+  id String @id @default(uuid()) @db.Uuid
+  scopeId String @db.Uuid
+  engineVersion String
+  runHash String @db.Char(64)
+  inputManifest String
+  lines Json
+  signedTotal Decimal @db.Decimal(22,6)
+  createdByUserId String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  creator User @relation(fields: [createdByUserId], references: [id])
+  scope ConsolidationScope @relation(fields: [scopeId], references: [id], onUpdate: NoAction)
+  approval RunApproval?
+  @@unique([scopeId, runHash])
+  @@index([scopeId, createdAt(sort: Desc), id(sort: Desc)])
+}
+
+model RunApproval {
+  runId String @id @db.Uuid
+  actorId String @db.Uuid
+  approvedAt DateTime @default(now()) @db.Timestamptz(3)
+  run ConsolidationRun @relation(fields: [runId], references: [id], onUpdate: NoAction)
+  actor User @relation(fields: [actorId], references: [id])
 }

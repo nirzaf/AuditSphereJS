@@ -54,6 +54,7 @@ const accountingProfile = (path: string) => ['/api/ui/accounting/clients', '/api
   '/api/ui/accounting/clients/{id}/profile'].includes(path);
 function suite(path: string, method?: string) {
   const scope = '/api/ui/consolidation/scopes/{scopeId}';
+  if (path === scope + '/run' || path === '/api/ui/consolidation/runs/{id}/approve') return 'intercompany';
   if (path === scope + '/journals' || path === '/api/ui/consolidation/scopes/{id}/approve' ||
       /^\/api\/ui\/consolidation\/journals\/\{id\}\/(approve|return|resubmit)$/.test(path)) return 'intercompany';
   if (path === scope + '/intercompany-matches' || path === '/api/ui/consolidation/intercompany-matches/{matchId}/approve') return 'intercompany';

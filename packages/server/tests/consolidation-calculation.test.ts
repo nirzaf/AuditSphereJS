@@ -1,0 +1,33 @@
+import { test, expect } from 'bun:test';
+import { calculateGroup, reportLines, type Balance, type Elimination } from '../src/modules/fieldwork/consolidation-calculation.js';
+
+const id = (n: number) => '00000000-0000-0000-0000-' + String(n).padStart(12, '0');
+const scope = { reportingCurrency: 'QAR', method: 'FULLY_OWNED_SAME_CURRENCY', openingBasis: 'INITIAL_CONSOLIDATION', groupRevision: 4 };
+const ar: Balance = { componentId: id(1), sourceLineId: id(11), taxonomyCode: 'AR', amount: '1200.123456', currency: 'QAR',
+  packageHash: 'a'.repeat(64), periodBasis: 'H1', taxonomyVersion: 'T1', mappingVersion: 'M1' };
+const ap = { ...ar, componentId: id(2), sourceLineId: id(12), taxonomyCode: 'AP', amount: '-1200.123456', packageHash: 'b'.repeat(64) };
+const seller: Elimination = { id: id(3), kind: 'RECEIVABLE_PAYABLE', currency: 'QAR', journalId: null,
+  intercompanyMatchId: id(3), side: 'SELLER', taxonomyCode: 'AR', amount: '-1200.000000' };
+const journal: Elimination = { ...seller, id: id(4), kind: 'GROUP_JOURNAL', journalId: id(6), intercompanyMatchId: null,
+  side: '', amount: '-0.123456' };
+const adjustments: Elimination[] = [seller, { ...seller, side: 'BUYER', taxonomyCode: 'AP', amount: '1200.000000' },
+  journal, { ...journal, id: id(5), taxonomyCode: 'AP', amount: '0.123456' }];
+
+test('matches the .NET consolidation manifest and signed totals at a4bbafa0', () => {
+  const run = calculateGroup(scope, [ar, ap], adjustments);
+  expect(run.runHash).toBe('136139f9733a2721919113338db773a8a568fe11327f3cb1f5e28bdfcf5e6156');
+  expect(calculateGroup(scope, [ap, ar], [...adjustments].reverse()).runHash).toBe(run.runHash);
+  expect(calculateGroup({ ...scope, groupRevision: 5 }, [ar, ap], adjustments).runHash).not.toBe(run.runHash);
+  expect(calculateGroup(scope, [{ ...ar, packageHash: 'c'.repeat(64) }, ap], adjustments).runHash).not.toBe(run.runHash);
+  const rows = reportLines(run.lines, new Map([[id(1), 'A'], [id(2), 'B']]));
+  expect(rows.map(r => r.consolidatedAmount)).toEqual(['1200.123456', '-1200.123456', '1200.123456', '-1200.123456']);
+});
+
+test('blocks ambiguous, duplicate, unbalanced and unsupported inputs', () => {
+  for (const patch of [{ amount: '1200.1234561' }, { amount: '1200.123455' }, { currency: 'USD' }, { taxonomyCode: 'a|b' }])
+    expect(() => calculateGroup(scope, [{ ...ar, ...patch }, ap], adjustments)).toThrow();
+  expect(() => calculateGroup(scope, [ar, ap, ar, ap], [])).toThrow();
+  expect(() => calculateGroup(scope, [ar, ap], [...adjustments, ...adjustments])).toThrow();
+  expect(() => calculateGroup(scope, [], [])).toThrow();
+  expect(() => calculateGroup({ ...scope, method: 'FX' }, [ar, ap], [])).toThrow();
+});

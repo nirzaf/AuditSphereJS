@@ -478,3 +478,7 @@ Baseline 3900741 against a4bbafa. Submission, independent approval, paged histor
 ## 2026-12-16 · C15 restricted perimeter and elimination journals
 
 Baseline 6293911 against a4bbafa. Approval, journal creation, return, resubmission and independent approval bring C15 to 27/42 partial operation candidates and the matrix to 362 HTTP candidates across 970 entries. See docs/evidence/C15/handoff.md for migration 164, exact balancing, transactional reservations, browser evidence and D-P40 differences. Translated scope approval, internal packages, calculation runs, operational acceptance and full parity remain open.
+
+## 2026-12-16 · C15 restricted calculations and reports
+
+Baseline e8f1738 against a4bbafa. Calculation and independent review bring C15 to 29/42 partial operation candidates and the matrix to 364 HTTP candidates across 970 entries. See docs/evidence/C15/handoff.md for migration 165, the reference hash, currentness checks and D-P41. Internal packages, translation, deliverables, migration equivalence and operational acceptance remain open.
