@@ -1,0 +1,240 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { Module } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
+
+const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
+
+test('engagement budgets are priced from approved rates, prepared and independently approved with retained receipts', { timeout: process.platform === 'win32' ? 420_000 : 240_000 }, async () => {
+  const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_budgets').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
+  let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
+  let disconnect: (() => Promise<void>) | undefined;
+  try {
+    const uri = container.getConnectionUri();
+    const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-budget-token', AUTH_PROVIDER: 'development' };
+    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
+    Object.assign(process.env, env);
+    const server = await import('@auditsphere/server');
+    const {
+      db, fixtureUser, BudgetUiController, StaffSessionController, StaffSignInController, StaffSessionGuard,
+      saveEngagementBudget, approveEngagementBudget, canPrepareBudget, previewBudgetPreparation, executeBudgetPreparation,
+      previewBudgetApproval, executeBudgetApproval,
+    } = server;
+    disconnect = () => db.$disconnect();
+
+    // The signed-in Mia and Rita are firm-wide REVIEWERs with review authority: the source Manager (D-P50). Sam is a
+    // PREPARER with work grants only; Ada is the operational ADMIN, who holds no business authority (D-P10).
+    const firmId = randomUUID(), clientId = randomUUID(), otherClient = randomUUID();
+    const rita = randomUUID(), staff = randomUUID(), admin = randomUUID(), colleague = randomUUID();
+    await db.firm.create({ data: { id: firmId, name: 'Budget firm' } });
+    await db.client.create({ data: { id: clientId, firmId, name: 'Client one' } as never });
+    const otherFirm = randomUUID();
+    await db.firm.create({ data: { id: otherFirm, name: 'Other firm' } });
+    await db.client.create({ data: { id: otherClient, firmId: otherFirm, name: 'Client two' } as never });
+    await db.user.create({ data: { id: fixtureUser, email: 'mia@example.test', displayName: 'Mia Manager', role: 'REVIEWER' } });
+    await db.user.create({ data: { id: rita, email: 'rita@example.test', displayName: 'Rita Reviewer', role: 'REVIEWER' } });
+    await db.user.create({ data: { id: staff, email: 'sam@example.test', displayName: 'Sam Staff', role: 'PREPARER' } });
+    await db.user.create({ data: { id: admin, email: 'ada@example.test', displayName: 'Ada Admin', role: 'ADMIN' } });
+    await db.user.create({ data: { id: colleague, email: 'cal@example.test', displayName: 'Cal Colleague', role: 'APPROVER' } });
+    const grant = (userId: string, capability: string, scope: Record<string, string> = {}) =>
+      db.roleGrant.create({ data: { userId, capability, firmId, grantedBy: fixtureUser, reason: 'staffing', ...scope } as never });
+    for (const user of [fixtureUser, rita]) {
+      await grant(user, 'FIELDWORK_WRITE');
+      await grant(user, 'REVIEW_RESOLVE');
+    }
+    await grant(staff, 'FIELDWORK_WRITE', { clientId });
+    await grant(admin, 'FIELDWORK_WRITE');
+    await grant(admin, 'REVIEW_RESOLVE');
+    const engagement = (client: string, name: string, firm = firmId) => db.engagement.create({ data: { firmId: firm, clientId: client, name, serviceRoute: 'FinancialStatementAudit', serviceProfileId: 'standard', periodStart: new Date('2026-01-01T00:00:00Z'), periodEnd: new Date('2026-12-31T00:00:00Z') } });
+    const engagementId = (await engagement(clientId, 'FY26 audit')).id;
+    const otherEngagement = (await engagement(otherClient, 'Other audit', otherFirm)).id;
+    const card = (role: string, ratePerHour: string, version = 1n, status = 'APPROVED') => db.rateCardVersion.create({ data: {
+      id: randomUUID(), firmId, version, role, activity: 'General', currency: 'QAR', ratePerHour, status, createdByUserId: colleague,
+      createdAt: new Date(), approvedByUserId: status === 'DRAFT' ? null : fixtureUser, approvedAt: status === 'DRAFT' ? null : new Date(),
+    } });
+    const manager = await card('Audit Manager', '750');
+    await card('Audit Supervisor', '500');
+    await card('Audit Partner', '1500', 1n, 'DRAFT');
+    const actor = (userId: string) => ({ sessionId: randomUUID(), userId, firmId, generation: '1', staff: true, displayName: null, email: 'x@example.test' });
+    const refused = (code: string, message?: string) => (error: unknown) => {
+      assert.equal((error as { code?: string }).code, code, (error as Error).message);
+      if (message) assert.equal((error as Error).message, message);
+      return true;
+    };
+
+    app = await NestFactory.create<NestFastifyApplication>((() => {
+      class BudgetsModule {}
+      Module({ controllers: [StaffSessionController, StaffSignInController, BudgetUiController], providers: [StaffSessionGuard] })(BudgetsModule);
+      return BudgetsModule;
+    })(), createFastifyAdapter(), { logger: false });
+    await configureHttpSecurity(app as NestFastifyApplication, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
+    app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'api/commercial/{*splat}', 'auth/{*splat}'] });
+    await app.listen(0, '127.0.0.1');
+    const address = app.getHttpServer().address();
+    assert.ok(address && typeof address === 'object');
+    const origin = `http://127.0.0.1:${address.port}`;
+    const signIn = await fetch(`${origin}/auth/sign-in`, { redirect: 'manual' });
+    const jar = new Map(signIn.headers.getSetCookie().map(line => line.split(';')[0].split('=') as [string, string]));
+    const cookie = `auditsphere_session=${jar.get('auditsphere_session')}; XSRF-TOKEN=${jar.get('XSRF-TOKEN')}`;
+    const xsrf = { 'x-xsrf-token': jar.get('XSRF-TOKEN')! };
+    const base = `engagements/${engagementId}`;
+    const get = (path: string, root = base) => fetch(`${origin}/api/ui/${root}${path}`, { headers: { cookie } });
+    const post = (path: string, body: unknown, withXsrf = true, root = base) => fetch(`${origin}/api/ui/${root}${path}`, {
+      method: 'POST', body: JSON.stringify(body), headers: { cookie, 'content-type': 'application/json', ...(withXsrf ? xsrf : {}) },
+    });
+    const failure = async (response: Response, status: number, code: string, message?: string) => {
+      assert.equal(response.status, status, await response.clone().text());
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      const body = await response.json();
+      assert.equal(body.code, code);
+      if (message) assert.equal(body.message, message);
+      return body;
+    };
+    const ok = async (response: Response) => {
+      assert.equal(response.status, 200, await response.clone().text());
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      return response.json();
+    };
+    const value = async (response: Response) => (await ok(response)).value;
+
+    const lines = [
+      { role: 'Senior', activity: 'General', forecastMinutes: 90, phase: 'Fieldwork', riskArea: ' Revenue ' },
+      { role: 'Audit Manager', activity: 'General', forecastMinutes: 30, phase: null, riskArea: null },
+    ];
+    const fields = (expectedVersion: string, budgetLines: unknown[] = lines) => ({ currency: 'qar', expectedVersion, lines: budgetLines });
+
+    // Authority: the reviewers prepare; staff, the ADMIN and another firm's view cannot.
+    assert.equal(await canPrepareBudget(actor(fixtureUser), engagementId), true);
+    assert.equal(await canPrepareBudget(actor(staff), engagementId), false);
+    assert.equal(await canPrepareBudget(actor(admin), engagementId), false);
+    await assert.rejects(previewBudgetPreparation(actor(staff), engagementId, { requestId: randomUUID(), fields: fields('0') }), refused('scope.denied', 'Budget preparation is unavailable.'));
+    await assert.rejects(previewBudgetPreparation(actor(admin), engagementId, { requestId: randomUUID(), fields: fields('0') }), refused('scope.denied'));
+    await assert.rejects(saveEngagementBudget(actor(admin), engagementId, fields('0')), (e: unknown) => (e as { status?: number }).status === 403);
+
+    // Preview validation, revisions and rates.
+    await failure(await post('/budget-preparation/preview', { requestId: randomUUID(), fields: fields('0', []) }), 400, 'request.invalid', 'Enter bounded budget lines and a current revision.');
+    await failure(await post('/budget-preparation/preview', { requestId: 'nope', fields: fields('0') }), 400, 'request.invalid');
+    await failure(await post('/budget-preparation/preview', { requestId: randomUUID(), fields: fields('1') }), 409, 'revision.stale', 'Budget changed. Refresh before review.');
+    await failure(await post('/budget-preparation/preview', { requestId: randomUUID(), fields: fields('0', [{ role: 'Audit Partner', activity: 'General', forecastMinutes: 60 }]) }), 400, 'time.rate-missing', 'An approved rate card is required for every line.');
+    await failure(await post('/budget-preparation/preview', { requestId: randomUUID(), fields: fields('0', [{ role: 'Senior', activity: 'general', forecastMinutes: 60 }]) }), 400, 'time.rate-missing');
+    await failure(await post('/budget-preparation/preview', { requestId: randomUUID(), fields: fields('0') }, false), 403, 'csrf.invalid');
+    await failure(await post('/budget-preparation/preview', { requestId: randomUUID(), fields: fields('0') }, true, `engagements/${otherEngagement}`), 403, 'scope.denied');
+    await failure(await post('/budget-preparation/preview', { requestId: randomUUID(), fields: fields('0') }, true, 'engagements/nope'), 404, 'not.found');
+
+    // Preview prices the Senior alias at the Audit Supervisor rate and the total at six decimal places.
+    const requestId = randomUUID();
+    const preview = await value(await post('/budget-preparation/preview', { requestId, fields: fields('0') }));
+    assert.equal(preview.forecastCost, '1125.000000');
+    assert.deepEqual(preview.fields, { currency: 'QAR', expectedVersion: '0', lines: [
+      { role: 'Senior', activity: 'General', forecastMinutes: 90, phase: 'FIELDWORK', riskArea: 'Revenue' },
+      { role: 'Audit Manager', activity: 'General', forecastMinutes: 30, phase: null, riskArea: null },
+    ] });
+    assert.deepEqual(preview.lines.map((l: { phase: string; ratePerHour: string; forecastCost: string }) => [l.phase, l.ratePerHour, l.forecastCost]),
+      [['FIELDWORK', '500.000000', '750.000000'], ['UNASSIGNED', '750.000000', '375.000000']]);
+    assert.equal(preview.lines[1].rateCardId, manager.id);
+    assert.match(preview.requestHash, /^[0-9a-f]{64}$/);
+
+    // Execute only the exact reviewed request; replay answers the same receipt and a changed intent conflicts.
+    const confirm = { requestId, fields: preview.fields, requestHash: preview.requestHash, reviewBasis: preview.reviewBasis, reviewed: true };
+    await failure(await post('/budget-preparation', { ...confirm, reviewed: false }), 400, 'request.invalid', 'Preview and confirm the exact budget preparation.');
+    await failure(await post('/budget-preparation', { ...confirm, requestHash: 'a'.repeat(64) }), 400, 'request.invalid');
+    const prepared = await value(await post('/budget-preparation', confirm));
+    assert.equal(JSON.stringify(prepared.preview), JSON.stringify(preview));
+    assert.equal(prepared.actorId, fixtureUser);
+    assert.deepEqual(await value(await post('/budget-preparation', confirm)), prepared);
+    const lookup = await ok(await get(`/budget-preparation/receipts/${requestId}?requestHash=${preview.requestHash}`));
+    assert.deepEqual(lookup, { found: true, receipt: prepared });
+    assert.deepEqual(await ok(await get(`/budget-preparation/receipts/${randomUUID()}?requestHash=${preview.requestHash}`)), { found: false, receipt: null });
+    await failure(await get(`/budget-preparation/receipts/${requestId}`), 400, 'request.invalid');
+    await failure(await get(`/budget-preparation/receipts/${requestId}?requestHash=${'b'.repeat(64)}`), 409, 'idempotency.conflict', 'This reference belongs to another budget intent.');
+    await failure(await get('/budget-preparation/receipts/nope?requestHash=x'), 404, 'not.found');
+    const changed = await value(await post('/budget-preparation/preview', { requestId, fields: fields('1', [lines[0]]) }));
+    await failure(await post('/budget-preparation', { requestId, fields: changed.fields, requestHash: changed.requestHash, reviewBasis: changed.reviewBasis, reviewed: true }), 409, 'idempotency.conflict', 'A changed budget intent cannot reuse the request.');
+    const budget = await db.engagementBudget.findUniqueOrThrow({ where: { id: prepared.budgetId } });
+    assert.equal(budget.version, 1n);
+    assert.equal(budget.status, 'DRAFT');
+    assert.equal(budget.currency, 'QAR');
+    const stored = await db.budgetLine.findMany({ where: { budgetId: budget.id }, orderBy: { forecastMinutes: 'asc' } });
+    assert.deepEqual(stored.map(l => [l.role, l.phase, l.riskArea, l.forecastCost.toFixed(6)]), [['Audit Manager', 'UNASSIGNED', null, '375.000000'], ['Senior', 'FIELDWORK', 'Revenue', '750.000000']]);
+
+    // A changed approved rate between preview and execute invalidates the review.
+    const second = randomUUID();
+    const before = await value(await post('/budget-preparation/preview', { requestId: second, fields: fields('1') }));
+    await db.rateCardVersion.update({ where: { id: manager.id }, data: { status: 'SUPERSEDED' } });
+    await card('Audit Manager', '800', 2n);
+    await failure(await post('/budget-preparation', { requestId: second, fields: before.fields, requestHash: before.requestHash, reviewBasis: before.reviewBasis, reviewed: true }),
+      409, 'revision.stale', 'Budget context or approved rates changed. Review again.');
+
+    // Approval needs a different authorized practitioner on the exact current draft.
+    const approval = { budgetId: prepared.budgetId, expectedVersion: '1' };
+    await failure(await post('/budget-approval/preview', { requestId: randomUUID(), fields: approval }), 400, 'protected-state.denied', 'A different authorized practitioner must approve this draft.');
+    await failure(await post('/budget-approval/preview', { requestId: randomUUID(), fields: { ...approval, expectedVersion: '2' } }), 409, 'revision.stale', 'The draft changed. Refresh and review again.');
+    await failure(await post('/budget-approval/preview', { requestId: randomUUID(), fields: { ...approval, expectedVersion: '0' } }), 400, 'request.invalid', 'Select the exact current draft budget.');
+    await assert.rejects(previewBudgetApproval(actor(staff), engagementId, { requestId: randomUUID(), fields: approval }), refused('scope.denied', 'Budget approval is unavailable.'));
+    const approvalId = randomUUID();
+    const approvalPreview = await previewBudgetApproval(actor(rita), engagementId, { requestId: approvalId, fields: approval });
+    assert.equal(approvalPreview.forecastCost, '1125.000000');
+    assert.equal(approvalPreview.currency, 'QAR');
+    assert.deepEqual(approvalPreview.lines.map(l => [l.phase, l.role, l.minutes, l.cost]), [['FIELDWORK', 'Senior', 90, '750.000000'], ['UNASSIGNED', 'Audit Manager', 30, '375.000000']]);
+    const approvalConfirm = { requestId: approvalId, fields: approvalPreview.fields, requestHash: approvalPreview.requestHash, reviewBasis: approvalPreview.reviewBasis, reviewed: true };
+    const approved = await executeBudgetApproval(actor(rita), engagementId, approvalConfirm);
+    assert.equal(JSON.stringify(approved.preview), JSON.stringify(approvalPreview));
+    assert.deepEqual(await executeBudgetApproval(actor(rita), engagementId, approvalConfirm), approved);
+    const approvedRow = await db.engagementBudget.findUniqueOrThrow({ where: { id: prepared.budgetId } });
+    assert.equal(approvedRow.status, 'APPROVED');
+    assert.equal(approvedRow.approvedByUserId, rita);
+    assert.equal(approvedRow.approvedAt?.toISOString(), approved.createdAt);
+
+    // The plain routes answer { id } and { code } and 204; a new draft supersedes nothing until approved.
+    const plainLines = [{ role: 'Audit Manager', activity: 'General', forecastMinutes: 60 }];
+    assert.deepEqual(await failure(await post('/budgets', { currency: 'QAR', expectedVersion: '0', lines: plainLines }), 400, 'revision.stale'), { code: 'revision.stale' });
+    assert.deepEqual(await failure(await post('/budgets', { currency: 'QAR', expectedVersion: '1', lines: [] }), 400, 'request.invalid'), { code: 'request.invalid' });
+    assert.deepEqual(await failure(await post('/budgets', { currency: 'QAR', expectedVersion: '1', lines: [{ ...plainLines[0], forecastMinutes: 0 }] }), 400, 'time.invalid'), { code: 'time.invalid' });
+    assert.deepEqual(await failure(await post('/budgets', { currency: 'QAR', expectedVersion: '1', lines: [{ ...plainLines[0], role: 'Audit Partner' }] }), 400, 'time.rate-missing'), { code: 'time.rate-missing' });
+    await failure(await post('/budgets', { currency: 'QAR', expectedVersion: '0', lines: plainLines }, true, `engagements/${otherEngagement}`), 403, 'scope.denied');
+    const draft = await ok(await post('/budgets', { currency: 'QAR', expectedVersion: '1', lines: plainLines }));
+    assert.deepEqual(Object.keys(draft), ['id']);
+    const draftLine = await db.budgetLine.findFirstOrThrow({ where: { budgetId: draft.id } });
+    assert.equal(draftLine.ratePerHour.toFixed(6), '800.000000');
+    assert.equal(draftLine.forecastCost.toFixed(6), '800.000000');
+    assert.deepEqual(await failure(await post(`/budgets/${draft.id}/approve`, {}), 400, 'protected-state.denied'), { code: 'protected-state.denied' });
+    await failure(await post(`/budgets/${randomUUID()}/approve`, {}), 403, 'scope.denied');
+    // Rita revises the draft; the earlier draft is superseded and Mia approves Rita's version.
+    const ritaDraft = await saveEngagementBudget(actor(rita), engagementId, { currency: 'QAR', expectedVersion: '2', lines: plainLines });
+    assert.equal((await db.engagementBudget.findUniqueOrThrow({ where: { id: draft.id } })).status, 'SUPERSEDED');
+    const approvedPlain = await post(`/budgets/${ritaDraft.id}/approve`, {});
+    assert.equal(approvedPlain.status, 204, await approvedPlain.clone().text());
+    assert.equal((await post(`/budgets/${ritaDraft.id}/approve`, {})).status, 204);
+    assert.equal((await db.engagementBudget.findUniqueOrThrow({ where: { id: prepared.budgetId } })).status, 'SUPERSEDED');
+    assert.deepEqual(await failure(await post(`/budgets/${draft.id}/approve`, {}), 400, 'protected-state.denied'), { code: 'protected-state.denied' });
+    await assert.rejects(approveEngagementBudget(actor(staff), engagementId, ritaDraft.id), (e: unknown) => (e as { status?: number }).status === 403);
+    const statuses = await db.engagementBudget.findMany({ where: { engagementId }, orderBy: { version: 'asc' }, select: { version: true, status: true } });
+    assert.deepEqual(statuses.map(s => `${s.version}:${s.status}`), ['1:SUPERSEDED', '2:SUPERSEDED', '3:APPROVED']);
+
+    // The database keeps versions, lines and receipts append-only and the priced cost exact.
+    await assert.rejects(db.$executeRawUnsafe('UPDATE "BudgetLine" SET "forecastMinutes" = 1'));
+    await assert.rejects(db.$executeRawUnsafe('DELETE FROM "BudgetLine"'));
+    await assert.rejects(db.$executeRawUnsafe('DELETE FROM "EngagementBudget"'));
+    await assert.rejects(db.$executeRawUnsafe(`UPDATE "EngagementBudget" SET status = 'DRAFT' WHERE id = $1::uuid`, ritaDraft.id));
+    await assert.rejects(db.$executeRawUnsafe('UPDATE "BudgetPreparation" SET "reviewBasis" = $1', 'c'.repeat(64)));
+    await assert.rejects(db.$executeRawUnsafe('DELETE FROM "BudgetApproval"'));
+    const insertLine = (budgetId: string, cost: string) => db.$executeRawUnsafe(`INSERT INTO "BudgetLine" ("id", "firmId", "budgetId", "rateCardVersionId", "role", "activity", "phase", "riskArea", "forecastMinutes", "ratePerHour", "forecastCost")
+      SELECT $1::uuid, $2::uuid, $3::uuid, id, 'Audit Supervisor', 'General', 'PLANNING', NULL, 1, "ratePerHour", $4::numeric FROM "RateCardVersion" WHERE "firmId" = $2::uuid AND role = 'Audit Supervisor'`,
+      randomUUID(), firmId, budgetId, cost);
+    await assert.rejects(insertLine(ritaDraft.id, '8.333333'));
+    const open = await saveEngagementBudget(actor(rita), engagementId, { currency: 'QAR', expectedVersion: '3', lines: plainLines });
+    await assert.rejects(insertLine(open.id, '8.333334'));
+    assert.equal(await insertLine(open.id, '8.333333'), 1);
+  } finally {
+    await app?.close();
+    await disconnect?.();
+    await container.stop();
+  }
+});

@@ -5771,3 +5771,72 @@ model PackageTextRender {
   actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   @@index([state, createdAt])
 }
+
+/// Engagement budgets (source EngagementBudget, docs/parity D-P50). Status moves only forward; see the migration guard.
+model EngagementBudget {
+  id               String    @id @db.Uuid
+  firmId           String    @db.Uuid
+  clientId         String    @db.Uuid
+  engagementId     String    @db.Uuid
+  version          BigInt
+  currency         String    @db.Char(3)
+  status           String    @db.VarChar(16)
+  createdByUserId  String    @db.Uuid
+  createdAt        DateTime  @db.Timestamptz(6)
+  approvedByUserId String?   @db.Uuid
+  approvedAt       DateTime? @db.Timestamptz(6)
+
+  @@unique([firmId, id], map: "EngagementBudget_firmId_id_key")
+  @@unique([firmId, engagementId, version], map: "EngagementBudget_version_key")
+}
+
+/// One retained forecast line of a budget, priced from an approved rate card version.
+model BudgetLine {
+  id                String  @id @db.Uuid
+  firmId            String  @db.Uuid
+  budgetId          String  @db.Uuid
+  rateCardVersionId String  @db.Uuid
+  role              String  @db.VarChar(50)
+  activity          String  @db.VarChar(50)
+  phase             String  @db.VarChar(16)
+  riskArea          String? @db.VarChar(120)
+  forecastMinutes   Int
+  ratePerHour       Decimal @db.Decimal(19, 6)
+  forecastCost      Decimal @db.Decimal(28, 6)
+}
+
+/// Append-only reviewed budget preparation receipt.
+model BudgetPreparation {
+  id              String   @id @db.Uuid
+  firmId          String   @db.Uuid
+  engagementId    String   @db.Uuid
+  budgetId        String   @db.Uuid
+  actorId         String   @db.Uuid
+  actorGeneration String   @db.VarChar(32)
+  requestId       String   @db.Uuid
+  requestHash     String   @db.VarChar(64)
+  reviewBasis     String   @db.VarChar(64)
+  previewJson     String
+  createdAt       DateTime @db.Timestamptz(6)
+
+  @@unique([firmId, actorId, requestId], map: "BudgetPreparation_request_key")
+  @@unique([firmId, budgetId], map: "BudgetPreparation_budget_key")
+}
+
+/// Append-only reviewed independent budget approval receipt.
+model BudgetApproval {
+  id              String   @id @db.Uuid
+  firmId          String   @db.Uuid
+  engagementId    String   @db.Uuid
+  budgetId        String   @db.Uuid
+  actorId         String   @db.Uuid
+  actorGeneration String   @db.VarChar(32)
+  requestId       String   @db.Uuid
+  requestHash     String   @db.VarChar(64)
+  reviewBasis     String   @db.VarChar(64)
+  previewJson     String
+  createdAt       DateTime @db.Timestamptz(6)
+
+  @@unique([firmId, actorId, requestId], map: "BudgetApproval_request_key")
+  @@unique([firmId, budgetId], map: "BudgetApproval_budget_key")
+}

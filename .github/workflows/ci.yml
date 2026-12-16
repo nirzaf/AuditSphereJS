@@ -197,6 +197,7 @@ jobs:
             apps/api/tests/workflow-tasks-ui.integration.ts
             apps/api/tests/statutory-milestones-ui.integration.ts
             apps/api/tests/workflow-dependencies-ui.integration.ts
+            apps/api/tests/engagement-budgets-ui.integration.ts
             apps/api/tests/annual-engagement-ui.integration.ts
             apps/api/tests/workflow-templates-ui.integration.ts
           id: 6

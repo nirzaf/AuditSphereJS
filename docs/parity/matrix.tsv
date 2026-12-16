@@ -462,14 +462,14 @@ HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/audit-plan/findings		No li
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/audit-plan/materiality/calculate		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/audit-plan/populations		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/audit-plan/risks		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/budget-approval		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/budget-approval/preview		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/budget-approval/receipts/{requestId}		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/budget-preparation		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/budget-preparation/preview		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/budget-preparation/receipts/{requestId}		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/budgets		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/budgets/{budgetId}/approve		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/budget-approval	modules/practice/budget-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/budget-approval/preview	modules/practice/budget-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/budget-approval/receipts/{requestId}	modules/practice/budget-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/budget-preparation	modules/practice/budget-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/budget-preparation/preview	modules/practice/budget-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/budget-preparation/receipts/{requestId}	modules/practice/budget-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/budgets	modules/practice/budget-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/budgets/{budgetId}/approve	modules/practice/budget-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/communication-register		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/communication-register		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/communication-register/receipts/{requestId}		No literal handler found	Unverified

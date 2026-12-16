@@ -603,3 +603,9 @@ Statutory milestones (read, preview and save), the portfolio deadline calendar a
 ### 2026-12-16 — C10 combined source manifest and pins
 
 [CP-25](../evidence/C10/handoff.md) binds both periods and their review histories into the staff draft. Reapproval creates a distinct revision. Sibling-engagement journeys, portal approval of comparative reports and release remain open.
+
+### 2026-12-16 — C08 engagement budgets
+
+- Served budget preparation and approval: the plain `budgets` and `approve` routes and the reviewed `budget-preparation` and `budget-approval` previews, commands and receipt lookups (`practice/engagement-budgets.ts`, `practice/budget-workspaces.ts`, migration `202612160095_engagement_budgets`).
+- Lines are priced from approved rate cards (with STE role aliases); approval needs a different authorized practitioner. Versions, lines and receipts are append-only in the database. Recorded as D-P50.
+- Checked by `engagement-budgets-ui.integration` (CI shard 6) and the `engagement-budgets` unit tests. The planning workspace read and staffing come next.
