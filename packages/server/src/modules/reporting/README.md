@@ -26,3 +26,5 @@ Run `bun test packages/server/tests/package-calculation.test.ts` and the period-
 The period record uses a repeatable-read snapshot, the fieldwork period scope and the most recent completed package for an authorized engagement and exact reporting period. Its mapping comes from the same build. The API rechecks the scope before returning. The earliest non-closed retained PBC request matches the client and both reporting dates. Open and in-progress tasks match the exact period ID. Owner names require visible membership. A retained handoff confers no approval authority.
 
 Package detail and period labels share the eleven required build checks from FinancialPackageValidationReadiness. Missing supplementary evidence or a missing, duplicate or failed required check keeps the package in REVIEW_REQUIRED. VALIDATED describes only the retained build. It confers no permission to review, approve or release.
+
+The componentPackages facade exposes paged package headers from completed builds to an authorized group workspace. Keep the required checks in package-validation.ts and validated_component_packages aligned. Build validation cannot authorize a composition or release.

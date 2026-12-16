@@ -27,7 +27,7 @@ export async function buildRun(tx: Tx, scope: Scope) {
   const names = new Map<string, string>();
   for (const pin of pins) {
     const p = pin.pack;
-    if (!pin.approval || pin.approval.actorId === pin.submittedByUserId || p.firmId !== firmId || p.groupId !== groupId ||
+    if (!p || !pin.approval || pin.approval.actorId === pin.submittedByUserId || p.firmId !== firmId || p.groupId !== groupId ||
         p.scopeId !== scopeId || pin.clientId !== p.clientId || p.packDigest !== pin.packageHash ||
         !p.decisions.some(d => d.action === 'APPROVE') || !p.decisions.some(d => d.action === 'RECONCILE')) throw stale();
     names.set(pin.id, p.engagement.client.name);

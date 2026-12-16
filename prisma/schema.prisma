@@ -41,6 +41,7 @@ model Firm {
 /// records can carry a composite (firmId, clientId) reference and the database itself
 /// rejects cross-firm relationships.
 model Client {
+  componentPins ComponentPin[]
   matchSales IntercompanyMatch[] @relation("MatchSeller")
   matchPurchases IntercompanyMatch[] @relation("MatchBuyer")
   ownedInterests ConsolidationOwnership[] @relation("OwnershipParent")
@@ -4203,6 +4204,7 @@ model FinancialPackageBuild {
 
 /// Immutable draft. Later decisions and presentation versions are separate records.
 model FinancialPackage {
+  componentPins ComponentPin[]
   cashEvidence Json?
   lineage PackageCashLineage?
   id String @id @db.Uuid
@@ -5121,6 +5123,7 @@ model ConsolidationMember {
 }
 
 model ConsolidationScope {
+  componentPins ComponentPin[]
   schedules AdvancedSchedule[]
   executions AdvancedExecution[]
   runs ConsolidationRun[]
@@ -5229,13 +5232,22 @@ model ExternalPackDecision {
 
 model ComponentPin {
   id String @id @default(uuid()) @db.Uuid
-  packId String @unique @db.Uuid
+  packageId String? @db.Uuid
+  periodBasis String?
+  taxonomyVersion String?
+  mappingVersion String? @db.Uuid
+  currency String? @db.Char(3)
+  ownershipPercent Decimal @default(100) @db.Decimal(9,6)
+  packId String? @unique @db.Uuid
   scopeId String @db.Uuid
   clientId String @db.Uuid
   packageHash String @db.Char(64)
   submittedByUserId String @db.Uuid
   submittedAt DateTime @default(now()) @db.Timestamptz(3)
-  pack ExternalPack @relation(fields: [packId], references: [id], onUpdate: NoAction)
+  scope ConsolidationScope @relation(fields: [scopeId], references: [id], onUpdate: NoAction)
+  client Client @relation(fields: [clientId], references: [id], onUpdate: NoAction)
+  package FinancialPackage? @relation(fields: [packageId], references: [id], onUpdate: NoAction, onDelete: Restrict)
+  pack ExternalPack? @relation(fields: [packId], references: [id], onUpdate: NoAction, onDelete: Restrict)
   submitter User @relation(fields: [submittedByUserId], references: [id])
   approval PinApproval?
   @@unique([scopeId, clientId])

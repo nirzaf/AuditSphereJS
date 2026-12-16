@@ -57,7 +57,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     ].join(' ')], { timeout: 60000, stdio: 'pipe', env: { ...env, SERVICE_NAME: 'auditsphere-worker',
       DATABASE_URL: workerUrl.href, WORKER_DATABASE_URL: workerUrl.href, MIGRATION_DATABASE_URL: '' } });
     Object.assign(process.env, env);
-    const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, PeriodIntakeController, PlanningUiController, StatementLayoutController, FinancialPackageController,
+    const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, PortfolioUiController, PeriodIntakeController, PlanningUiController, StatementLayoutController, FinancialPackageController,
       createStaffSession, staffXsrfToken, validatePendingPeriods, calculatePendingProofs } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
     const evidenceId = randomUUID(), stockId = randomUUID(), riskId = randomUUID(), analyticalId = randomUUID();
@@ -74,7 +74,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ENGAGEMENT_READ' } });
     await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'FIELDWORK_WRITE' } });
     class ModuleUnderTest {}
-    Module({ controllers: [StaffSessionController, StaffSignInController, PeriodIntakeController, PlanningUiController, StatementLayoutController, FinancialPackageController], providers: [StaffSessionGuard] })(ModuleUnderTest);
+    Module({ controllers: [StaffSessionController, StaffSignInController, PortfolioUiController, PeriodIntakeController, PlanningUiController, StatementLayoutController, FinancialPackageController], providers: [StaffSessionGuard] })(ModuleUnderTest);
     const listen = async () => {
       const application = await NestFactory.create<NestFastifyApplication>(ModuleUnderTest, createFastifyAdapter(), { logger: false });
       await configureHttpSecurity(application, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
@@ -2425,6 +2425,74 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         const linkedStatus = await ok(await read(poll.replace(op, linkedOp)));
         assert.equal(linkedStatus.status, 'COMPLETED');
         reviewedPackageId = linkedStatus.packageId;
+        const componentServer = await listen();
+        try {
+          const base = componentServer.origin + '/api/ui';
+          const linked = link(counterpart.lineId);
+          const validatedOp = (await ok(await fetch(enqueue.replace(packageServer.origin, componentServer.origin), {
+            method: 'POST', headers: { ...xsrf, 'content-type': 'application/json' },
+            body: JSON.stringify({ ...linked, templateVersion: 'consolidation',
+            supplementaryInformation: { ...linked.supplementaryInformation, equityLines: [{ lineCode: 'CAP',
+              description: 'Capital', openingAmount: raw.debits, profitOrLossAmount: '0', ociAmount: '0',
+              capitalMovementAmount: '0', dividendsAmount: '0', closingAmount: raw.debits, evidenceReference: 'Capital' }] } }) }))).value;
+          processPackages(1);
+          const pkg = await ok(await read(poll.replace(op, validatedOp).replace(packageServer.origin, componentServer.origin)));
+          assert.equal(pkg.status, 'COMPLETED');
+          const root = base + '/consolidation';
+          const post = (path: string, body: object, headers = reviewer) => fetch(root + path, { method: 'POST',
+            headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+          await db.roleGrant.create({ data: { userId: reviewerId, firmId, grantedBy: reviewerId,
+            reason: 'Group tests', capability: 'CONSOLIDATION_CREATE' } });
+          const groupId = (await ok(await post('/groups', { name: 'Group', code: 'GRP' }))).value;
+          await ok(await post('/groups/' + groupId + '/members', { clientId, effectiveFrom: '2025-01-01',
+            controlMethod: 'CONTROLLED', ownershipPercent: '100', economicInterestPercent: '100', evidenceReference: 'Control' }));
+          const scopeId = (await ok(await post('/scopes', { groupId, periodId: first.id, method: 'FULLY_OWNED_SAME_CURRENCY',
+            reportingCurrency: 'QAR', openingBasis: 'INITIAL_CONSOLIDATION', expectedGroupRevision: 2 }))).value;
+          const scope = '/scopes/' + scopeId;
+          assert.equal((await read(root + scope)).status, 403);
+          await db.consolidationGrant.create({ data: { firmId, groupId, role: 'PREPARE', grantedByUserId: reviewerId, userId: fixtureUser } });
+          const eligible = (await ok(await read(root + scope))).eligiblePackages;
+          assert.equal(eligible.totalCount, 1);
+          const [{ packageId, periodBasis, taxonomyVersion, mappingVersion, calculationHash }] = eligible.items;
+          assert.equal(packageId, pkg.packageId);
+          assert.equal(mappingVersion, mappingId);
+          const body = { packageId, clientId, engagementId, ownershipPercent: '100', controlMethod: 'CONTROLLED',
+            periodBasis, taxonomyVersion, mappingVersion };
+          assert.equal((await fetch(root + scope + '/components', { method: 'POST',
+            headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(body) })).status, 403);
+          const submit = (changes: object) => post(scope + '/components', { ...body, ...changes }, xsrf);
+          assert.equal((await submit({ engagementId: other })).status, 403);
+          assert.equal((await submit({ ownershipPercent: '99.999999' })).status, 400);
+          assert.equal((await submit({ packageId: reviewedPackageId })).status, 400);
+          assert.equal((await submit({ taxonomyVersion: 'wrong' })).status, 400);
+          let componentId: string;
+          if (process.env['RUN_INTERNAL_BROWSER'] === '1') {
+            await new Promise<void>((resolve, reject) => {
+              const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
+                'scripts/parity/visual.config.ts', '--grep', 'Compare internal component', '--output', 'dist/parity-component'],
+              { env: { ...process.env, INTAKE_FIXTURE_ORIGIN: componentServer.origin, INTAKE_FIXTURE_ID: scopeId }, stdio: 'inherit' });
+              child.once('error', reject);
+              child.once('exit', code => code === 0 ? resolve() : reject(new Error('Component browser check failed')));
+            });
+            componentId = (await db.componentPin.findFirstOrThrow({ where: { scopeId, clientId } })).id;
+            assert.equal((await submit({})).status, 409);
+          } else {
+            const results = await Promise.all([submit({}), submit({})]);
+            assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+            componentId = (await ok(results.find(r => r.ok)!)).value;
+          }
+          const selected = (await ok(await read(root + scope + '?selectedComponentId=' + componentId, reviewer))).resolvedComponent;
+          assert.equal(selected.sourceType, 'INTERNAL_PACKAGE');
+          assert.equal(selected.packageHash, calculationHash);
+          assert.equal(selected.status, 'SUBMITTED');
+          assert.equal(selected.canApprove, false);
+          assert.match(selected.approvalBlocker, /composition/);
+          const attempt = await post('/components/' + componentId + '/approve', {});
+          assert.equal(attempt.status, 400);
+          assert.match(await attempt.text(), /composition/);
+          await assert.rejects(db.pinApproval.create({ data: { componentId, actorId: reviewerId } }), /composition/);
+          assert.equal(await db.pinApproval.count({ where: { componentId } }), 0);
+        } finally { await componentServer.application.close(); }
         const reviewUrl = reviewPath(reviewedPackageId);
         assert.equal((await ok(await read(reviewUrl))).canReview, false);
         const current = await ok(await read(reviewUrl, reviewer));

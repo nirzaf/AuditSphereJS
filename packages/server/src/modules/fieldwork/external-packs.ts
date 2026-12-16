@@ -1,3 +1,4 @@
+import { hasCapability } from '../../platform/authorization.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { ExternalPack, ExternalPackDecision, Prisma } from '../../generated/prisma/client.js';
@@ -202,7 +203,7 @@ export const pinPack = (a: Actor, scopeId: string, body: unknown) => scoped(a, s
   const p = await tx.externalPack.findFirst({ where: { id: input.externalComponentPackId, scopeId, firmId: a.firmId },
     include: { decisions: true, pin: { select: { id: true } } } });
   if (!p) throw denied();
-  if (p.pin) throw new UiError(409, 'idempotency.conflict');
+  if (p.pin || await tx.componentPin.findFirst({ where: { scopeId, clientId: p.clientId } })) throw new UiError(409, 'idempotency.conflict');
   await validatePin(tx, ctx, p);
   const pin = await tx.componentPin.create({ data: { scopeId, clientId: p.clientId, packId: p.id,
     packageHash: p.packDigest, submittedByUserId: a.userId } });
@@ -212,17 +213,22 @@ export const pinPack = (a: Actor, scopeId: string, body: unknown) => scoped(a, s
 });
 
 export const approvePin = (a: Actor, componentId: string) => scoped(a, async tx => {
-  const pin = await tx.componentPin.findFirst({ where: { id: componentId, pack: { firmId: a.firmId } }, select: { scopeId: true } });
+  const pin = await tx.componentPin.findFirst({ where: { id: componentId, scope: { firmId: a.firmId } }, select: { scopeId: true } });
   if (!pin) throw denied();
   return pin.scopeId;
 }, true, async (tx, ctx) => {
   if (!ctx.access.manage) throw denied();
   if (!current(ctx)) throw stale();
   const pin = await tx.componentPin.findFirst({ where: { id: componentId, scopeId: ctx.scope.id },
-    include: { approval: true, pack: { include: { decisions: true } } } });
+    include: { approval: true, package: { select: { build: { select: { engagementId: true } } } }, pack: { include: { decisions: true } } } });
   if (!pin) throw denied();
   if (pin.approval) throw blocked('Only a submitted component can be approved.');
   if (pin.submittedByUserId === a.userId) throw blocked('The component preparer cannot approve the same submission.');
+  if (!pin.pack) {
+    if (!pin.package || !await hasCapability(tx, a.userId, 'ENGAGEMENT_READ',
+      { firmId: a.firmId, clientId: pin.clientId, engagementId: pin.package.build.engagementId })) throw denied();
+    throw blocked('Current management, accounting and partner approval of the exact package composition is required.');
+  }
   if (pin.packageHash !== pin.pack.packDigest) throw stale();
   await validatePin(tx, ctx, pin.pack);
   await tx.pinApproval.create({ data: { componentId, actorId: a.userId } });

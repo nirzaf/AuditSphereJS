@@ -1,0 +1,20 @@
+import { Prisma } from '../../generated/prisma/client.js';
+
+type Header = { packageId: string; clientId: string; engagementId: string; clientLegalName: string;
+  periodBasis: string; taxonomyVersion: string; mappingVersion: string; currency: string; calculationHash: string };
+
+export async function componentPackages(tx: Prisma.TransactionClient, scope: { firmId: string; groupId: string;
+  period: { startDate: Date; endDate: Date } }, page: number, packageId?: string) {
+  const filter = Prisma.sql`FROM validated_component_packages p WHERE p."firmId" = ${scope.firmId}::uuid
+    ${packageId ? Prisma.sql`AND p."packageId" = ${packageId}::uuid` : Prisma.empty}
+    AND EXISTS (SELECT FROM "ConsolidationMember" m WHERE m."firmId" = p."firmId"
+      AND m."groupId" = ${scope.groupId}::uuid AND m."clientId" = p."clientId"
+      AND m."effectiveFrom" <= ${scope.period.endDate}
+      AND (m."effectiveTo" IS NULL OR m."effectiveTo" >= ${scope.period.startDate}))`;
+  const [row] = await tx.$queryRaw<{ totalCount: number; items: Header[] }[]>`
+    WITH eligible AS (SELECT p.* ${filter})
+    SELECT count(*)::int AS "totalCount", ARRAY(SELECT to_jsonb(e) - 'firmId' - 'createdAt' FROM eligible e
+      ORDER BY "createdAt" DESC, "packageId" DESC LIMIT 100 OFFSET ${(page - 1) * 100})::jsonb[] AS items FROM eligible`;
+  if (!row) throw new Error('Package page unavailable');
+  return { ...row, page, pageSize: 100 };
+}

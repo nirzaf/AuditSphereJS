@@ -104,7 +104,7 @@ async function bind(tx: Tx, ctx: Context, a: Actor, schedule: AdvancedSchedule) 
   if (!pins.length || pins.length !== refs.sources.length || pins.length !== byId.size) throw mismatch();
   for (const pin of pins) {
     const p = pin.pack, ref = byId.get(pin.id);
-    if (!pin.approval || p.scopeId !== scopeId || p.groupId !== groupId || p.clientId !== pin.clientId || p.firmId !== a.firmId ||
+    if (!p || !pin.approval || p.scopeId !== scopeId || p.groupId !== groupId || p.clientId !== pin.clientId || p.firmId !== a.firmId ||
         !p.decisions.some(d => d.action === 'APPROVE') || p.packDigest !== pin.packageHash ||
         ref?.kind !== 'EXTERNAL_PACK' || ref.id !== p.id || ref.hash !== p.packDigest) throw mismatch();
     verify(p);
@@ -150,7 +150,7 @@ async function bind(tx: Tx, ctx: Context, a: Actor, schedule: AdvancedSchedule) 
   return JSON.stringify({ Id: scopeId, GroupId: groupId, GroupRevision: groupRevision, Method: method,
     ReportingCurrency: reportingCurrency, ScheduleId: schedule.id, ScheduleDigest: schedule.inputDigest,
     SourceManifestDigest: schedule.sourceDigest, Components: pins.map(p => ({ Id: p.id, ClientId: p.clientId,
-      PackageId: null, ExternalComponentPackId: p.packId, PackageHash: p.packageHash, Currency: p.pack.reportingCurrency })) });
+      PackageId: null, ExternalComponentPackId: p.packId, PackageHash: p.packageHash, Currency: p.pack?.reportingCurrency ?? p.currency })) });
 }
 
 export const reviewSchedule = (a: Actor, id: string) => scoped(a, async tx => {

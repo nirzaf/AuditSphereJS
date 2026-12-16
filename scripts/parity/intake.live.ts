@@ -1620,3 +1620,37 @@ if (process.env['RUN_ADVANCED_BROWSER'] === '1') test('Compare advanced consolid
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 });
+
+if (process.env['RUN_INTERNAL_BROWSER'] === '1') test('Compare internal component submission', async ({ browser }, info) => {
+  const origin = process.env['INTAKE_FIXTURE_ORIGIN']!, source = process.env['AUDITSPHERE_REFERENCE_BUILD'];
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) || !source) throw new Error('Local component fixture required');
+  const context = await browser.newContext({ reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
+  try {
+    expect((await context.request.get(origin + '/auth/sign-in', { maxRedirects: 0 })).status()).toBe(302);
+    const errors: string[] = [];
+    const target = await context.newPage(), reference = await context.newPage();
+    const url = origin + '/ui/app/consolidation/scopes/' + process.env['INTAKE_FIXTURE_ID'];
+    for (const page of [target, reference]) {
+      page.on('pageerror', e => errors.push(e.name));
+      page.on('response', r => {
+        if (r.url().startsWith(origin + '/api/ui/') && r.status() >= 400) errors.push(String(r.status()));
+      });
+      await serveBuild(page, page === target ? resolve('dist/ui/browser') : resolve(source), origin);
+    }
+    await target.goto(url);
+    const selector = target.locator('select[name=selectedPackage]');
+    await expect(selector.locator('option')).toHaveCount(2);
+    await selector.selectOption({ index: 1 });
+    await target.getByRole('button', { name: 'Submit component', exact: true }).click();
+    await expect(target.locator('#components tbody')).toContainText('Digest:');
+    for (const page of [target, reference]) {
+      await page.goto(url);
+      await expect(page.locator('#components tbody')).toContainText('Digest:');
+      await page.evaluate(() => document.fonts.ready.then(() => true));
+      await page.mouse.move(0, 0);
+    }
+    const compare = compareRegions([{ page: reference }, { page: target }], info);
+    await compare('Components & Intake', 'component');
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});

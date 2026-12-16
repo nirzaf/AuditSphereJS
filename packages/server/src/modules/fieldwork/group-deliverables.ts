@@ -60,7 +60,7 @@ export const buildDeliverable = (a: Actor, scopeId: string, body: unknown) => sc
     runId, runHash, inputManifest: run.inputManifest, reportingCurrency, method, openingBasis,
     runApprovedAt: report.approvedAt, builtAt: createdAt, builtByUserId: a.userId,
     components: pins.map(({ id, clientId, packageHash, pack }) => {
-      if (pack.engagement.client.firmId !== firmId) throw denied();
+      if (!pack || pack.engagement.client.firmId !== firmId) throw denied();
       return { componentId: id, clientId, clientName: pack.engagement.client.name, sourceType: 'EXTERNAL_PACK',
         packageHash, currency: reportingCurrency, ownershipPercent: decimal('100.000000'), controlMethod: 'CONTROLLED',
         periodBasis: pack.periodBasis, taxonomyVersion: pack.taxonomyVersion, mappingVersion: pack.mappingVersion };

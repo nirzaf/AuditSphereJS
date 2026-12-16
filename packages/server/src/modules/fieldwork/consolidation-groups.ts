@@ -73,11 +73,11 @@ export const consolidationOverview = (a: Actor) => guarded(a, false, async (tx, 
   const approvals = await tx.externalPack.groupBy({ by: ['scopeId'], where: { firmId: a.firmId,
     groupId: { in: groups.map(g => g.id) }, decisions: { some: { action: 'APPROVE' } } }, _count: { id: true } });
   const approved = new Map(approvals.map(row => [row.scopeId, row._count.id]));
-  const pins = await tx.componentPin.groupBy({ by: ['scopeId'], where: { pack: { firmId: a.firmId,
+  const pins = await tx.componentPin.groupBy({ by: ['scopeId'], where: { scope: { firmId: a.firmId,
     groupId: { in: groups.map(g => g.id) } } }, _count: { id: true } });
   const counts = new Map(pins.map(row => [row.scopeId, row._count.id]));
   const reviews = await tx.componentPin.groupBy({ by: ['scopeId'], where: { approval: { isNot: null },
-    pack: { firmId: a.firmId, groupId: { in: groups.map(g => g.id) } } }, _count: { id: true } });
+    scope: { firmId: a.firmId, groupId: { in: groups.map(g => g.id) } } }, _count: { id: true } });
   const reviewed = new Map(reviews.map(row => [row.scopeId, row._count.id]));
   const matchWhere = { firmId: a.firmId, groupId: { in: groups.map(g => g.id) } };
   const matchCounts = async (filter: Prisma.IntercompanyMatchWhereInput) => new Map((await tx.intercompanyMatch.groupBy({

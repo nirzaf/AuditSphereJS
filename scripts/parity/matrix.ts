@@ -60,6 +60,7 @@ function suite(path: string, method?: string) {
   if (path === scope + '/journals' || path === '/api/ui/consolidation/scopes/{id}/approve' ||
       /^\/api\/ui\/consolidation\/journals\/\{id\}\/(approve|return|resubmit)$/.test(path)) return 'intercompany';
   if (path === scope + '/intercompany-matches' || path === '/api/ui/consolidation/intercompany-matches/{matchId}/approve') return 'intercompany';
+  if (path === scope + '/components') return 'period-intake';
   if (path === scope + '/external-components' || path === '/api/ui/consolidation/components/{id}/approve') return 'consolidation';
   const packs = scope + '/external-packs';
   if (['', '/{packId}', '/{packId}/reconcile', '/{packId}/return', '/{packId}/approve'].some(s => path === packs + s)) return 'consolidation';
@@ -92,6 +93,7 @@ function suite(path: string, method?: string) {
 }
 // A dated scenario is narrower than a full endpoint contract. Avoid turning presence into a pass.
 function evidence(path: string, method: string) {
+  if (path === '/api/ui/consolidation/scopes/{scopeId}/components') return 'Partial - docs/evidence/C15/handoff.md';
   if (['consolidation', 'intercompany', 'advanced-consolidation'].includes(suite(path, method) ?? '')) return 'Partial - docs/evidence/C15/handoff.md';
   if (path.startsWith('/api/ui/accounting/remeasurement')) return 'Partial - docs/evidence/C14/handoff.md';
   if (path === '/api/ui/accounting/task-owners') return 'Retained engagement tasks - docs/evidence/C14/handoff.md';

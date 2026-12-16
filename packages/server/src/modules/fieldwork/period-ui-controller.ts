@@ -3,7 +3,7 @@ import { buildDeliverable, decideDelivery, readDelivery } from './group-delivera
 import { createGroupJournal, decideJournal } from './group-journals.js';
 import { addMatch, approveMatch } from './intercompany.js';
 import { pinPack, approvePin, packPage, packDetail, submitPack, decidePack } from './external-packs.js';
-import { calculateRun, approveRun, approvePerimeter, scopeWorkspace, ownershipWorkspace, addOwnership, matchOptions, scopeHistory } from './consolidation-workspace.js';
+import { pinInternal, calculateRun, approveRun, approvePerimeter, scopeWorkspace, ownershipWorkspace, addOwnership, matchOptions, scopeHistory } from './consolidation-workspace.js';
 import { scopeOptions, createScope } from './consolidation-scopes.js';
 import { consolidationOverview, createConsolidationGroup, groupMembers, addGroupMember } from './consolidation-groups.js';
 import { accountingTaskOwners } from './accounting-task-owners.js';
@@ -182,6 +182,13 @@ export class PeriodIntakeController {
   resubmitGroupJournal(@Req() request: Request, @Param('id') id: string,
     @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => decideJournal(request.staffActor, guid(id), 'RESUBMIT'));
+  }
+
+  @Post('consolidation/scopes/:scopeId/components')
+  @HttpCode(200)
+  pinInternal(@Req() request: Request, @Param('scopeId') id: string,
+    @Body() input: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => pinInternal(request.staffActor, guid(id), input));
   }
 
   @Post('consolidation/scopes/:scopeId/external-components')

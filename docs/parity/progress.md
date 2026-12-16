@@ -490,3 +490,7 @@ Baseline 1ea6339 against a4bbafa. Build, issue, archive, by-ID and latest-issued
 ## 2026-12-16 · C15 advanced schedule and execution evidence
 
 Baseline b5c0d96 against a4bbafa. The advanced workspace, schedule submission and approval, execution and separate execution approval bring C15 to 41/42 partial operation candidates and the matrix to 376 HTTP candidates across 970 entries. See docs/evidence/C15/handoff.md and D-P43. Internal component registration, approved FX evidence, ownership hierarchies, oversight and operational acceptance remain open.
+
+## 2026-12-16 · C15 validated package intake
+
+6118ed8 against a4bbafa. All 42 consolidation operations now have candidate handlers (377 HTTP candidates across 970 matrix rows). The worker-backed QAR submission and missing-composition denial passed, including concurrent submission, database rejection and a two-width Chromium panel comparison. Four integration suites, 83 Angular tests, 329 Bun tests and the 108 to 168 migration rehearsal passed. See docs/evidence/C15/handoff.md. Next verify exact composition and independent review authority before allowing internal approval or downstream calculations. C15 remains partial.
