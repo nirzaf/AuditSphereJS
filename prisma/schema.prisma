@@ -4206,6 +4206,7 @@ model FinancialPackageBuild {
 model FinancialPackage {
   componentPins ComponentPin[]
   cashEvidence Json?
+  statementSources Json?
   lineage PackageCashLineage?
   id String @id @db.Uuid
   operationId String @unique @db.Uuid

@@ -2403,6 +2403,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         const legacyOp = (await ok(await queuePackage({ ...link(counterpart.lineId), templateVersion: 'legacy' }))).value;
         const fxSource = link(counterpart.lineId);
         const fxOp = (await ok(await queuePackage({ ...fxSource, supplementaryInformation: {
+          noteLines: [{ noteCode: 'cash', faceDestinationCode: 'CASH', amount: raw.debits, evidenceReference: 'Bank confirmation' }],
           ...fxSource.supplementaryInformation, cashBeginning: '9999999999998.999998',
           fxCashEffects: [{ currencyPair: 'usd/qar', amount: '1.2', evidenceReference: 'FX+1' },
             { currencyPair: 'EUR/QAR', amount: '-0.2', evidenceReference: 'FX+2' }],
@@ -2416,7 +2417,10 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         assert.equal(fxReview.fxAssessmentMatchesEffects, true);
         assert.equal(fxReview.canReview, true);
         const fxRecord = await db.financialPackage.findUniqueOrThrow({ where: { id: fxStatus.packageId },
-          select: { cashEvidence: true, lineage: { select: { linkDigest: true } } } });
+          select: { statementSources: true, cashEvidence: true, lineage: { select: { linkDigest: true } } } });
+        const fxNotes = fxRecord.statementSources as { notes: string[]; disclosures: string[] };
+        assert.equal(fxNotes.notes.length, 1);
+        assert.notEqual(fxNotes.notes[0], fxNotes.disclosures[0]);
         assert.equal(fxReview.linkDigest, fxRecord.lineage?.linkDigest);
         const fxEvidence = fxRecord.cashEvidence as { effectIds: string[]; assessmentId: string; effectDigest: string };
         assert.equal(new Set([...fxEvidence.effectIds, fxEvidence.assessmentId]).size, 3);
@@ -2444,6 +2448,16 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
           processPackages(1);
           const pkg = await ok(await read(poll.replace(op, validatedOp).replace(packageServer.origin, componentServer.origin)));
           assert.equal(pkg.status, 'COMPLETED');
+          const retained = await db.financialPackage.findUniqueOrThrow({ where: { id: pkg.packageId },
+            select: { statementSources: true } });
+          const sources = retained.statementSources as { disclosures: string[]; equity: string[]; allocations: string[][]; noteHash: string };
+          assert.equal(sources.disclosures.length, 1);
+          assert.equal(sources.equity.length, 1);
+          assert.deepEqual(sources.allocations.map(a => a.length), [1]);
+          assert.equal(new Set([...sources.disclosures, ...sources.equity, ...sources.allocations.flat()]).size, 3);
+          assert.match(sources.noteHash, /^[a-f0-9]{64}$/);
+          await assert.rejects(db.financialPackage.update({ where: { id: pkg.packageId },
+            data: { statementSources: { ...sources, equity: [randomUUID()] } } }));
           const presentation = base + '/accounting/packages/' + pkg.packageId + '/presentation';
           const response = await read(presentation);
           assert.equal(response.headers.get('cache-control'), 'no-store');
@@ -2453,6 +2467,8 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
           assert.equal(shown.manifest.layoutVersionId, financial.layoutVersionId);
           assert.equal(shown.manifest.layoutHash, financial.resultLayoutHash);
           assert.equal(shown.canPin, false);
+          assert.equal(shown.manifest.noteSourceManifestHash, null);
+          assert.equal('statementSources' in shown, false);
           assert.deepEqual(shown.statements.map((x: { code: string }) => x.code), ['FINANCIAL_POSITION', 'CHANGES_IN_EQUITY', 'CASH_FLOWS']);
           assert.equal(shown.statements[0].rows[2].current, '10000000000000');
           assert.equal(shown.statements[1].rows.at(-1).current, raw.debits);

@@ -1,3 +1,4 @@
+import { createStatementSources } from './statement-sources.js';
 import { randomUUID } from 'node:crypto';
 import { db } from '../../platform/db.js';
 import { UiError } from '../../platform/ui-errors.js';
@@ -52,6 +53,7 @@ async function calculateOne() {
         currency: source.currency, createdAt, cashFlow, assessmentId, effectIds, batchId: ledger?.batchId ?? null,
         movements: lineage?.movements ?? [] }, s);
       await tx.financialPackage.create({ data: { id, operationId, ...calculated, currency: source.currency, lines: source.lines,
+        statementSources: createStatementSources(id, source.currency, s),
         cashFlow, createdAt, cashEvidence: { assessmentId, effectIds, effectDigest } } });
       if (ledger && lineage) {
         const { batchId, sourceHash } = ledger;

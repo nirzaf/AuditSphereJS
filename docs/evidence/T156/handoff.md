@@ -309,3 +309,7 @@ Base dfe46b3 versus a4bbafa. The two primary statements and six notes match comp
 ## 2026-12-16 · C10 statement draft presentation
 
 Base c7db3c7 against a4bbafa. The worker-backed single-period draft now presents four statements and notes using an authorized published layout. The two supplementary statements matched compiled reference fixtures. The financial position table matched at 390 and 1440 pixels. See docs/evidence/C10/handoff.md for the half-even rounding correction and test coverage. There are 378 HTTP candidates across 970 rows. Next verify source identities and review chronology for the v8 builder before persisting revisions. Pin history, comparative package binding, export and approval remain open.
+
+## 2026-12-16 · C10 source identities
+
+Base 9546b7f versus a4bbafa. New packages persist immutable statement row identities. The v1 note digest matched both compiled .NET vectors. The worker, draft browser check and 108 to 169 migration rehearsal passed. See docs/evidence/C10/handoff.md. Next bind the full package and uncapped review history at PostgreSQL timestamp precision. The draft remains unpinnable.

@@ -1,3 +1,4 @@
+import { readStatementSources } from './statement-sources.js';
 import { z } from 'zod';
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
@@ -23,7 +24,7 @@ export async function packagePresentation(actor: StaffSessionActor, id: string, 
   const { scope, view } = await packageReviewContext(actor, id);
   const pack = await db.financialPackage.findFirst({ where: { id, build: { ...scope,
     operation: { state: 'COMPLETED', type: BUILD_PACKAGE } } }, select: {
-    calculationHash: true, supplementaryHash: true, currency: true, lines: true, validations: true,
+    statementSources: true, calculationHash: true, supplementaryHash: true, currency: true, lines: true, validations: true,
     build: { select: { request: true, requestHash: true, operation: { select: { result: true } } } } } });
   if (!pack) throw new UiError(403, 'scope.denied');
   const { calculationHash, currency, build } = pack;
@@ -33,6 +34,7 @@ export async function packagePresentation(actor: StaffSessionActor, id: string, 
   if (!z.object({ id: z.literal(id), calculationHash: z.literal(calculationHash) }).safeParse(build.operation.result).success ||
       packageRequestHash(request) !== build.requestHash ||
       (s ? supplementaryDigest(s, currency) : null) !== pack.supplementaryHash) throw stale();
+  if (pack.statementSources !== null) readStatementSources(pack.statementSources, id, currency, s);
   const layout = await db.statementLayout.findFirst({ where: { firmId: scope.firmId, clientId: scope.clientId,
     frameworkPolicy: framework, status: 'PUBLISHED', ...(parsed.data.layoutVersionId && { id: parsed.data.layoutVersionId }) },
     orderBy: [{ versionNumber: 'desc' }, { publishedAt: 'desc' }, { id: 'desc' }],
