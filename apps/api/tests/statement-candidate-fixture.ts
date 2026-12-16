@@ -184,6 +184,14 @@ export async function exerciseStatementCandidate(f: Fixture) {
       '; auditsphere_portal_csrf=' + ready.csrfToken, 'x-csrf-token': ready.csrfToken, origin, 'content-type': 'application/json' } };
   };
   const figures = await participant('figures@example.test');
+  const acknowledgeInBrowser = (packageId: string) => new Promise<void>((resolve, reject) => {
+    const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
+      'scripts/parity/visual.config.ts', '--grep', 'Client acknowledges figures', '--output', 'dist/parity-client-figures'],
+    { env: { ...process.env, INTAKE_FIXTURE_ID: engagementId, INTAKE_FIXTURE_ORIGIN: origin,
+      FIGURES_PACKAGE: packageId, CLIENT_FIXTURE_PASSWORD: figures.password }, stdio: 'inherit' });
+    child.once('error', reject);
+    child.once('exit', code => code === 0 ? resolve() : reject(new Error('Package acknowledgement browser failed')));
+  });
   const figuresPath = base + '/portal/accounting/packages/' + result.packageId;
   const figuresView = () => fetch(figuresPath, { headers: figures.headers }).then(ok);
   const acknowledgement = { decision: 'APPROVED', reviewed: true, expectedHash: detail.calculationHash,
@@ -203,14 +211,7 @@ export async function exerciseStatementCandidate(f: Fixture) {
     f.processPackages(1);
     assert.equal((await acknowledge({ ...acknowledgement, presentationRevisionId: randomUUID() })).status, 409);
     if (process.env['RUN_PORTAL_PACKAGE_BROWSER'] === '1') {
-      await new Promise<void>((resolve, reject) => {
-        const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
-          'scripts/parity/visual.config.ts', '--grep', 'Client acknowledges figures', '--output', 'dist/parity-client-figures'],
-        { env: { ...process.env, INTAKE_FIXTURE_ID: engagementId, INTAKE_FIXTURE_ORIGIN: origin,
-          FIGURES_PACKAGE: result.packageId, CLIENT_FIXTURE_PASSWORD: figures.password }, stdio: 'inherit' });
-        child.once('error', reject);
-        child.once('exit', code => code === 0 ? resolve() : reject(new Error('Package acknowledgement browser failed')));
-      });
+      await acknowledgeInBrowser(result.packageId);
       const recorded = await db.packageDecision.findFirstOrThrow({ where: { packageId: result.packageId,
         portalMembershipId: figures.access.id, textRenderId: job.value } });
       acknowledgement.requestId = recorded.requestId;
@@ -564,8 +565,42 @@ export async function exerciseStatementCandidate(f: Fixture) {
   assert.match(draftComparison.manifest.noteSourceManifestHash, /^[a-f0-9]{64}$/);
   await decideCash(priorUrl, 'RETURNED');
   await decideCash(compared, 'APPROVED');
+  const clientComparison = base + '/portal/accounting/packages/' + completed.packageId;
+  const readComparison = () => fetch(clientComparison, { headers: figures.headers });
+  const act = (body: object) => fetch(clientComparison + '/decision', {
+    method: 'POST', headers: figures.headers, body: JSON.stringify(body),
+  });
+  const consent = { ...acknowledgement, requestId: randomUUID(), expectedHash: comparisonDetail.calculationHash };
+  assert.equal((await readComparison()).status, 400);
+  process.env['WEB_ORIGIN'] = origin;
+  try {
+    assert.equal((await act(consent)).status, 400);
+  } finally {
+    if (originalOrigin === undefined) delete process.env['WEB_ORIGIN'];
+    else process.env['WEB_ORIGIN'] = originalOrigin;
+  }
   assert.equal((await pinBoth()).status, 409);
   await decideCash(priorUrl, 'APPROVED');
+  const safe = await readComparison().then(ok);
+  assert.equal(safe.packageHash, comparisonDetail.calculationHash);
+  assert.equal(safe.composition, null);
+  assert.equal(safe.managementDecision, 'PENDING');
+  for (const hidden of [prior.id, 'Prior approved figures', 'AS_REPORTED', 'Independent comparative check',
+    draftComparison.manifest.comparativeCalculationHash]) assert.equal(JSON.stringify(safe).includes(hidden), false);
+  process.env['WEB_ORIGIN'] = origin;
+  try {
+    assert.equal((await act({ ...consent, expectedHash: detail.calculationHash })).status, 409);
+    if (process.env['RUN_PORTAL_PACKAGE_BROWSER'] === '1') await acknowledgeInBrowser(completed.packageId);
+    else await act(consent).then(ok);
+    const decision = await db.packageDecision.findFirstOrThrow({ where: { packageId: completed.packageId } });
+    assert.equal(decision.portalMembershipId, figures.access.id);
+    assert.equal(decision.compositionId, null);
+    assert.ok(decision.textRenderId);
+    assert.equal((await readComparison().then(ok)).managementDecision, 'APPROVED');
+  } finally {
+    if (originalOrigin === undefined) delete process.env['WEB_ORIGIN'];
+    else process.env['WEB_ORIGIN'] = originalOrigin;
+  }
   const eligible = await get(compared + '/presentation');
   assert.equal(eligible.canPin, true);
   assert.notEqual(eligible.manifest.noteSourceManifestHash, draftComparison.manifest.noteSourceManifestHash);
@@ -587,6 +622,7 @@ export async function exerciseStatementCandidate(f: Fixture) {
   assert.equal(exported.status, 200);
   const originalBytes = Buffer.from(await exported.arrayBuffer());
   await decideCash(priorUrl, 'RETURNED');
+  assert.equal((await readComparison()).status, 400);
   assert.equal((await get(comparePins))[0].sourceIsCurrent, false);
   assert.deepEqual(Buffer.from(await (await workbook()).arrayBuffer()), originalBytes);
   assert.equal((await post(savedBoth + '/artifacts', { format: 'docx' })).status, 409);
@@ -594,4 +630,14 @@ export async function exerciseStatementCandidate(f: Fixture) {
   await decideCash(priorUrl, 'APPROVED');
   assert.equal((await fetch(savedBoth, { headers: xsrf })).status, 409);
   assert.notEqual((await pinBoth().then(ok)).revisionId, pinnedBoth.revisionId);
+  const signed = await db.packageDecision.findFirstOrThrow({ where: { packageId: completed.packageId,
+    portalMembershipId: figures.access.id } });
+  const comparisonReceipt = () => fetch(clientComparison + '/decision-receipts/' + signed.requestId, { headers: figures.headers });
+  const confirmed = await comparisonReceipt().then(ok);
+  assert.equal(confirmed.decisionId, signed.id);
+  assert.equal(confirmed.packageHash, comparisonDetail.calculationHash);
+  assert.equal(confirmed.presentationCompositionId, null);
+  await db.portalMembership.update({ where: { id: figures.access.id }, data: { revokedAt: new Date() } });
+  assert.equal((await readComparison()).status, 403);
+  assert.equal((await comparisonReceipt()).status, 403);
 }

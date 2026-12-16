@@ -391,3 +391,7 @@ Base c7886da plus the staged package acknowledgement changes. bun --bun run veri
 ### 2026-12-16 — Combined staff source verification
 
 [CP-25](../C10/handoff.md) records the .NET hash comparison, saved staff snapshot and stale historical workbook checks. No client acceptance, operational replacement or deployment.
+
+### 2026-12-16 — Client acknowledgement of comparative figures
+
+[CP-26](../C10/handoff.md) covers client-safe current totals, retained evidence and revoked access. Sealed comparative report approval, production acceptance and deployment remain open.

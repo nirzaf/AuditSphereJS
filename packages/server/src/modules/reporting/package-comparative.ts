@@ -1,3 +1,4 @@
+import type { PortalFinanceGrant } from '../../platform/portal-auth.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { grantCoversScope, planningCapability, roleCapabilityAllowed, type Scope } from '../../platform/authorization.js';
 import { UiError } from '../../platform/ui-errors.js';
@@ -53,7 +54,7 @@ export function compatibleBooks(current: Context, prior: Context, start: string,
 }
 
 // Package and build records are append-only. A cross-engagement reference additionally binds revision and calculation hash.
-export async function comparativeSource(tx: Tx, scope: Scope, userId: string, request: PackageRequest, currency: string) {
+export async function comparativeSource(tx: Tx, scope: Scope, reader: string | readonly PortalFinanceGrant[], request: PackageRequest, currency: string) {
   const selection = request.supplementaryInformation?.comparative;
   if (!selection) return undefined;
   const { firmId, clientId } = scope;
@@ -64,10 +65,14 @@ export async function comparativeSource(tx: Tx, scope: Scope, userId: string, re
   if (!prior) throw denied();
   const { engagementId } = prior.build;
   const target = { firmId, clientId, engagementId };
-  const at = new Date();
-  if (!await planningCapability(tx, userId, 'ENGAGEMENT_READ', target, at) ||
-    !await planningCapability(tx, userId, 'ADJUSTMENT_MANAGE', target, at) &&
-    !await planningCapability(tx, userId, 'ADJUSTMENT_POST', target, at)) throw denied();
+  if (typeof reader === 'string') {
+    const at = new Date();
+    if (!await planningCapability(tx, reader, 'ENGAGEMENT_READ', target, at) ||
+      !await planningCapability(tx, reader, 'ADJUSTMENT_MANAGE', target, at) &&
+      !await planningCapability(tx, reader, 'ADJUSTMENT_POST', target, at)) throw denied();
+  } else if (!reader.some(g => g.firmId === firmId && g.clientId === clientId && g.engagementId === engagementId)) {
+    throw denied();
+  }
   const input = readPackageRequest(prior.build.request);
   if (packageRequestHash(input) !== prior.build.requestHash || prior.currency !== currency ||
       packageValidationStatus(prior.supplementaryHash, prior.validations) !== 'VALIDATED' ||

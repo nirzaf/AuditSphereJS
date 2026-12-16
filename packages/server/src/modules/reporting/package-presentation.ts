@@ -32,20 +32,20 @@ export async function presentationContext(tx: Prisma.TransactionClient, actor: S
 }
 
 export async function clientPresentation(tx: Prisma.TransactionClient, id: string, layoutVersionId: string,
-  facts: Awaited<ReturnType<typeof cashFacts>>) {
-  return calculatePresentation(tx, id, { layoutVersionId }, facts, null);
+  facts: Awaited<ReturnType<typeof cashFacts>>, prior: Awaited<ReturnType<typeof comparativeSource>>) {
+  return calculatePresentation(tx, id, { layoutVersionId }, facts, null, prior);
 }
 
 async function calculatePresentation(tx: Prisma.TransactionClient, id: string, query: unknown,
-  { scope, view }: Awaited<ReturnType<typeof packageReviewContext>>, actor: StaffSessionActor | null) {
+  { scope, view }: Awaited<ReturnType<typeof packageReviewContext>>, actor: StaffSessionActor | null, clientPrior?: Awaited<ReturnType<typeof comparativeSource>>) {
   const parsed = selection.safeParse(query);
   if (!parsed.success) throw new UiError(400, 'request.invalid');
   const pack = await loadPackage(tx, scope, id);
   const { calculationHash, currency, build } = pack;
   const request = readPackageRequest(build.request);
   const { framework, periodEnd, supplementaryInformation: s } = request;
-  if (s?.comparative && !actor) throw stale();
-  const prior = actor && await comparativeSource(tx, scope, actor.userId, request, currency);
+  const prior = actor ? await comparativeSource(tx, scope, actor.userId, request, currency) : clientPrior;
+  if (prior?.id !== s?.comparative?.packageId) throw stale();
   if (!z.object({ id: z.literal(id), calculationHash: z.literal(calculationHash) }).safeParse(build.operation.result).success ||
       packageRequestHash(request) !== build.requestHash ||
       (s ? supplementaryDigest(s, currency, prior?.binding) : null) !== pack.supplementaryHash) throw stale();

@@ -1,3 +1,5 @@
+import { comparativeSource } from './package-comparative.js';
+import { supplementaryDigest } from './package-calculation.js';
 import { accountingGeneration } from '../fieldwork/public.js';
 import { packageValidationStatus } from './package-validation.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -8,7 +10,7 @@ import { financeIdentity, portalFinanceSnapshot, type PortalFinanceGrant } from 
 import { UiError } from '../../platform/ui-errors.js';
 import { cashFacts } from './cash-review.js';
 import { clientPresentation } from './package-presentation.js';
-import { BUILD_PACKAGE, readPackageRequest } from './package-request.js';
+import { BUILD_PACKAGE, packageRequestHash, readPackageRequest } from './package-request.js';
 import { currentStatementPin } from './statement-pins.js';
 import { statementHash } from './statement-json.js';
 
@@ -36,7 +38,8 @@ async function membership(tx: Tx, grants: PortalFinanceGrant[], packageId: strin
   return grant;
 }
 
-async function currentSeal(tx: Tx, packageId: string, facts: Awaited<ReturnType<typeof cashFacts>>) {
+async function currentSeal(tx: Tx, packageId: string, facts: Awaited<ReturnType<typeof cashFacts>>,
+  prior: Awaited<ReturnType<typeof comparativeSource>>) {
   const { scope } = facts;
   // Never substitute a prior composition when the latest candidate has gone stale.
   const seal = await tx.statementComposition.findFirst({ where: { pin: { packageId, predecessorId: { not: null }, package: { build: scope } } },
@@ -46,7 +49,7 @@ async function currentSeal(tx: Tx, packageId: string, facts: Awaited<ReturnType<
     } } } });
   if (!seal) return null;
   const { pin } = seal;
-  const c = await clientPresentation(tx, packageId, pin.layoutId, facts);
+  const c = await clientPresentation(tx, packageId, pin.layoutId, facts, prior);
   if (!c.validated || !currentStatementPin(c, pin)) throw unavailable();
   const { calculationHash: packageHash } = pin.package;
   const formats = ['pdf', 'docx', 'xlsx'].map(Format => {
@@ -62,22 +65,28 @@ async function currentSeal(tx: Tx, packageId: string, facts: Awaited<ReturnType<
   return { pdfId: formats[0]!.ArtifactId, composition };
 }
 
-async function current(tx: Tx, grant: PortalFinanceGrant, packageId: string) {
+async function current(tx: Tx, grants: PortalFinanceGrant[], packageId: string, authorized?: PortalFinanceGrant) {
+  const grant = authorized ?? await membership(tx, grants, packageId);
   const { firmId, clientId, engagementId } = grant;
   const scope = { firmId, clientId, engagementId };
   const facts = await cashFacts(tx, scope, packageId, null);
   if (!facts.view.approved) throw unavailable();
   const pkg = await tx.financialPackage.findFirst({ where: { id: packageId, build: scope },
     select: { calculationHash: true, currency: true, statementTotals: true, supplementaryHash: true, validations: true,
-      build: { select: { request: true, generation: true } } } });
+      build: { select: { request: true, requestHash: true, generation: true } } } });
   if (!pkg || packageValidationStatus(pkg.supplementaryHash, pkg.validations) !== 'VALIDATED' ||
       BigInt((await accountingGeneration(tx, scope)).inputGeneration) !== pkg.build.generation) throw unavailable();
   const { calculationHash: packageHash, currency, build } = pkg;
-  const seal = await currentSeal(tx, packageId, facts);
+  const request = readPackageRequest(build.request);
+  const { framework, periodStart, periodEnd, templateVersion, supplementaryInformation: s } = request;
+  const prior = await comparativeSource(tx, scope, grants, request, currency);
+  if (prior) {
+    const previous = await cashFacts(tx, prior.scope, prior.id, null);
+    if (!previous.view.approved || !s || packageRequestHash(request) !== build.requestHash ||
+        supplementaryDigest(s, currency, prior.binding) !== pkg.supplementaryHash) throw unavailable();
+  }
+  const seal = await currentSeal(tx, packageId, facts, prior);
   const composition = seal?.composition ?? null;
-  const { framework, periodStart, periodEnd, templateVersion, supplementaryInformation: s } = readPackageRequest(build.request);
-  // Do not present comparative figures until both periods have independent client-facing source evidence.
-  if (s?.comparative) throw unavailable();
   const where = { packageId, compositionId: composition?.compositionId ?? null };
   const management = await tx.packageDecision.findFirst({ where: { ...where, stage: 'MANAGEMENT_APPROVAL' },
     orderBy: { sequence: 'desc' }, select: { decision: true, decidedAt: true } });
@@ -91,12 +100,12 @@ async function current(tx: Tx, grant: PortalFinanceGrant, packageId: string) {
 }
 
 export function clientPackage(token: string, packageId: string) {
-  return portalFinanceSnapshot(token, async (tx, grants) => (await current(tx, await membership(tx, grants, packageId), packageId)).view);
+  return portalFinanceSnapshot(token, async (tx, grants) => (await current(tx, grants, packageId)).view);
 }
 
 export function clientPdf(token: string, packageId: string, compositionId: string) {
   return portalFinanceSnapshot(token, async (tx, grants) => {
-    const { pdfId, view } = await current(tx, await membership(tx, grants, packageId), packageId);
+    const { pdfId, view } = await current(tx, grants, packageId);
     if (!pdfId || !view.composition || compositionId !== view.composition.compositionId) throw stale();
     const render = await tx.statementRender.findUnique({ where: { id: pdfId }, select: { bytes: true } });
     const digest = view.composition.pdfSha256Hex;
@@ -148,7 +157,7 @@ export async function clientDecision(token: string, packageId: string, body: unk
     if (!await tx.engagement.findFirst({ where: { id: engagementId, firmId, clientId,
       state: { in: ['FIELDWORK_EXECUTION', 'MANAGERIAL_REVIEW'] }, client: { status: { not: 'ARCHIVED' } },
       holds: { none: { releasedAt: null } } } })) throw unavailable();
-    const { view } = await current(tx, grant, packageId);
+    const { view } = await current(tx, first.grants, packageId, grant);
     if (data.expectedHash !== view.packageHash || data.expectedLatestDecisionId !== view.latestDecisionId ||
         data.presentationRevisionId !== (view.composition?.presentationRevisionId ?? null) || compositionId !== (view.composition?.compositionId ?? null) ||
         data.compositionManifestDigest !== (view.composition?.compositionManifestDigest ?? null)) throw stale();

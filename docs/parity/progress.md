@@ -614,3 +614,7 @@ Statutory milestones (read, preview and save), the portfolio deadline calendar a
 
 - Served `GET /api/ui/engagements/{id}/planning` (`practice/engagement-planning.ts`), so the planning tab and budget screen load: team by staffing grade, approved budget against retained time, draft and candidates for managers. Recorded as D-P51.
 - Checked by the extended `engagement-budgets-ui.integration` and the `engagement-budgets` unit tests. Staffing commands stay open for a staffing-model decision.
+
+### 2026-12-16 — C10 comparative figures in the client portal
+
+[CP-26](../evidence/C10/handoff.md) permits current totals after both cash approvals. Internal source identities stay private. The prior review can block access again. The tested fixture uses one engagement, with sibling engagement access and sealed comparative report approval still open.
