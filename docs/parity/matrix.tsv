@@ -154,7 +154,7 @@ HTTP	api/ui/accounting	POST	/api/ui/accounting/journals/{id}/preview	modules/fie
 HTTP	api/ui/accounting	GET	/api/ui/accounting/journals/{id}/receipts/{requestId}	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C11/handoff.md
 HTTP	api/ui/accounting	POST	/api/ui/accounting/journals/{id}/source-reflection	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C11/handoff.md
 HTTP	api/ui/accounting	GET	/api/ui/accounting/journals/{id}/workspace	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C11/handoff.md
-HTTP	api/ui/accounting	POST	/api/ui/accounting/journals/{id}/workspace/instructions		No literal handler found	Unverified
+HTTP	api/ui/accounting	POST	/api/ui/accounting/journals/{id}/workspace/instructions	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial: reviewed offline instructions only - docs/evidence/C14/journal-instructions-2026-12-16.md
 HTTP	api/ui/accounting	GET	/api/ui/accounting/mappings	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
 HTTP	api/ui/accounting	GET	/api/ui/accounting/mappings/{id}	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
 HTTP	api/ui/accounting	GET	/api/ui/accounting/mappings/{id}/approval	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md

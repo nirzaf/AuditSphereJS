@@ -65,9 +65,13 @@
       >
         Inspect exact journal source
       </button>
+      @if (j.canExport !== false) {
       <button matButton="outlined" (click)="export()" [disabled]="busy() || uncertain()">
         Download controlled instructions
       </button>
+      } @else {
+        <p>Controlled instructions are unavailable for this journal in your current scope.</p>
+      }
     </div>
     <p>
       Instruction export requires retained accepted/partial management evidence for this exact

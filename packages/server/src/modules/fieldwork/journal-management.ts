@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
-import { planningCapability, type Scope } from '../../platform/authorization.js';
+import { authority, retainedSource } from './journal-verified-source.js';
 import { db } from '../../platform/db.js';
 import { dotnetJsonHash } from '../../platform/dotnet-json.js';
 import type { StaffSessionActor as Actor } from '../../platform/staff-session.js';
@@ -10,7 +10,6 @@ import { UiError } from '../../platform/ui-errors.js';
 import { lockedJournal } from './journal-actions.js';
 import { managementReceipt, review } from './journal-review.js';
 import { blocked, conflict, denied, digest, stale } from './period-journal.js';
-import { VALIDATE_PERIOD } from './period-ui.js';
 
 type Tx = Prisma.TransactionClient;
 type Current = Awaited<ReturnType<typeof review>>;
@@ -32,37 +31,12 @@ function command(actor: Actor, journalId: string, body: unknown, executing: bool
   return { requestId, reviewBasis, requestHash, decision, reason: reason.trim(), evidenceReference: evidenceReference.trim() };
 }
 
-async function authority(tx: Tx, actor: Actor, scope: Scope) {
-  const userId = actor.userId;
-  const identity = await tx.user.findFirst({ where: { id: userId, active: true,
-    role: { in: ['PREPARER', 'REVIEWER', 'APPROVER'] } }, select: { role: true } });
-  if (!identity || !await tx.membership.findFirst({ where: { ...scope, userId, role: identity.role }, select: { userId: true } }))
-    throw denied();
-  const now = new Date();
-  const [read, manage, post, record] = await Promise.all([
-    planningCapability(tx, userId, 'ENGAGEMENT_READ', scope, now),
-    planningCapability(tx, userId, 'ADJUSTMENT_MANAGE', scope, now),
-    planningCapability(tx, userId, 'ADJUSTMENT_POST', scope, now),
-    planningCapability(tx, userId, 'ADJUSTMENT_MANAGEMENT_EVIDENCE', scope, now),
-  ]);
-  if (!read || (!manage && !post)) throw denied();
-  return manage && record;
-}
-
 async function inspect(tx: Tx, actor: Actor, { view, scope, decisionId }: Current) {
   const writer = await authority(tx, actor, scope);
   const { clientId, engagementId, journalId, journalNumber, revision, status, purpose, datasetId, datasetRevision,
     datasetDigest, periodStart, periodEnd, currency, reason, evidenceReference, lines, totalDebit, totalCredit,
     managementDecision: management } = view;
-  const dataset = await tx.periodDataset.findFirst({ where: { ...scope, id: datasetId, importState: 'SEALED' },
-    select: { importedByUserId: true, revision: true, operation: { select: { type: true, state: true, result: true } },
-      decision: { select: { id: true, acceptedByUserId: true, sourceIdentityHash: true } } } });
-  if (!dataset || dataset.decision?.id !== decisionId || !Number.isSafeInteger(datasetRevision)) throw stale();
-  const validation = { datasetId, revision: String(dataset.revision), controlTotal: '0.000000',
-    balanced: true, validationStatus: 'Accepted', issues: [] };
-  const validated = dataset.operation.type === VALIDATE_PERIOD && dataset.operation.state === 'COMPLETED' &&
-    isDeepStrictEqual(dataset.operation.result, { ...validation, digest: digest(validation) }) &&
-    dataset.decision.acceptedByUserId !== dataset.importedByUserId && dataset.decision.sourceIdentityHash === datasetDigest;
+  const { validated } = await retainedSource(tx, { view, scope, decisionId });
   const blocker = view.blocker ?? (!writer ? 'Current authority to record offline evidence is required.'
     : !validated ? 'The exact source must have a retained balanced validation and independent acceptance.'
     : status !== 'Draft' ? 'Management evidence requires the exact draft revision.'

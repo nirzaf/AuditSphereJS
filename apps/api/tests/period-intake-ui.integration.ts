@@ -3177,7 +3177,44 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
             assert.equal(response.status, status, await response.clone().text());
             assert.equal((await response.json()).code, code);
           };
+          const technicalJournal = (id: string) => path(id).slice(0, -'/management'.length);
+          const technicalWorkspace = (id: string) => read(technicalJournal(id) + '/workspace', reviewer).then(ok);
+          const instructions = (id: string, body: object, headers = reviewer) =>
+            fetch(technicalJournal(id) + '/workspace/instructions', {
+              method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body),
+            });
+          const acceptedInstructionBytes = async (id: string, decision: 'ACCEPTED' | 'PARTIAL') => {
+            const before = await technicalWorkspace(id);
+            const retainedCount = await db.nativeJournalManagementDecision.count({ where: { journalId: id } });
+            const technicalCount = await db.periodJournalAction.count({ where: { journalId: id } });
+            const response = await instructions(id, { reviewBasis: before.reviewBasis });
+            assert.equal(response.status, 200, await response.clone().text());
+            assert.equal(response.headers.get('cache-control'), 'no-store');
+            assert.match(response.headers.get('content-type') ?? '', /^text\/csv;\s*charset=utf-8$/i);
+            assert.match(response.headers.get('content-disposition') ?? '', /^attachment;.+\.csv(?:["';]|$)/i);
+            assert.equal(response.headers.get('x-journal-id'), id);
+            assert.equal(response.headers.get('x-journal-revision'), String(before.revision));
+            assert.equal(response.headers.get('x-journal-basis'), before.reviewBasis);
+            const bytes = await response.text();
+            assert.ok(bytes.length > 0 && Buffer.byteLength(bytes) <= 8 * 1024 * 1024);
+            const [head, ...lines] = bytes.trim().split(/\r?\n/);
+            assert.ok(head);
+            assert.equal(lines.length, before.lines.length);
+            for (const line of lines) {
+              assert.ok(line.includes('ADJUSTMENT_INSTRUCTION'));
+              assert.ok(line.includes('NOT_PROOF_OF_EXTERNAL_POSTING'));
+              assert.ok(line.includes(id));
+              assert.ok(line.includes(sourceId));
+              assert.ok(line.includes(decision) && line.includes('OFFLINE'));
+              assert.ok(line.includes('10.000001'));
+            }
+            assert.deepEqual(await technicalWorkspace(id), before, 'a download creates no technical state or review changes');
+            assert.equal(await db.nativeJournalManagementDecision.count({ where: { journalId: id } }), retainedCount);
+            assert.equal(await db.periodJournalAction.count({ where: { journalId: id } }), technicalCount);
+          };
           const beforeGrant = await view(rejectedJournal);
+          const forbiddenWorkspace = await technicalWorkspace(acceptedJournal);
+          await refuse(await instructions(acceptedJournal, { reviewBasis: forbiddenWorkspace.reviewBasis }), 403, 'scope.denied');
           assert.equal(beforeGrant.canDecide, false);
           assert.equal(beforeGrant.datasetId, sourceId);
           assert.equal(beforeGrant.management, null);
@@ -3194,6 +3231,14 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
           const evidenceGrant = await db.roleGrant.create({ data: { ...grant, engagementId, userId: reviewerId,
             capability: 'ADJUSTMENT_MANAGEMENT_EVIDENCE' } });
           evidenceGrantId = evidenceGrant.id;
+          const undecidedWorkspace = await technicalWorkspace(acceptedJournal);
+          const exactExport = { reviewBasis: undecidedWorkspace.reviewBasis };
+          await refuse(await instructions(acceptedJournal, exactExport, { ...reviewer, 'x-xsrf-token': '' }), 403, 'csrf.invalid');
+          await refuse(await instructions(acceptedJournal, {}), 400, 'request.invalid');
+          await refuse(await instructions(acceptedJournal, { ...exactExport, reviewed: true }), 400, 'request.invalid');
+          await refuse(await instructions(acceptedJournal, { reviewBasis: 'not-a-hash' }), 400, 'request.invalid');
+          await refuse(await instructions(acceptedJournal, { reviewBasis: '0'.repeat(64) }), 409, 'revision.stale');
+          await refuse(await instructions(acceptedJournal, exactExport), 409, 'gate.blocked');
           for (const [id, decision] of [[rejectedJournal, 'REJECTED'], [acceptedJournal, 'ACCEPTED']] as const) {
             const before = await view(id);
             assert.equal(before.evidenceMode, 'OFFLINE');
@@ -3263,7 +3308,14 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
             assert.deepEqual(history.before, history.after);
             const summary = await ok(await read(technical, reviewer));
             assert.deepEqual([summary.managementDecision, summary.managementEvidenceMode, summary.managementJournalRevision,
-              summary.canPost, summary.canExport], [decision, 'OFFLINE', 1, false, false]);
+              summary.canPost, summary.canExport], [decision, 'OFFLINE', 1, false, decision === 'ACCEPTED']);
+            assert.equal(workspace.canExport, decision === 'ACCEPTED');
+            if (decision === 'REJECTED') {
+              await refuse(await instructions(id, { reviewBasis: workspace.reviewBasis }), 409, 'gate.blocked');
+            } else {
+              await refuse(await instructions(id, exactExport), 409, 'revision.stale');
+              await acceptedInstructionBytes(id, 'ACCEPTED');
+            }
             const submit = { ...intent(workspace, 'SUBMIT'), reviewed: true };
             await refuse(await write(technical + '/actions', { ...submit, requestId: exact.requestId }, reviewer), 409, 'idempotency.conflict');
             await refuse(await write(technical + '/actions', { ...submit, action: 'UPDATE', lines: entry.lines }, reviewer), 400, 'gate.blocked');
@@ -3292,10 +3344,13 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
               child.once('exit', code => code === 0 ? done() : reject(new Error('Journal management browser verification failed')));
             });
             assert.equal((await view(partialJournalId)).management.decision, 'PARTIAL');
+            await acceptedInstructionBytes(partialJournalId, 'PARTIAL');
           }
           await db.roleGrant.update({ where: { id: evidenceGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
           evidenceGrantId = undefined;
           assert.equal((await view(acceptedJournal)).canDecide, false);
+          const afterRevocation = await technicalWorkspace(acceptedJournal);
+          await refuse(await instructions(acceptedJournal, { reviewBasis: afterRevocation.reviewBasis }), 403, 'scope.denied');
         } finally {
           if (evidenceGrantId) await db.roleGrant.update({ where: { id: evidenceGrantId }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
           await db.roleGrant.update({ where: { id: managementManage.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });

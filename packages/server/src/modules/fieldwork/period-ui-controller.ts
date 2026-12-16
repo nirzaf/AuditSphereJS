@@ -41,7 +41,7 @@ import { packageInputs, scheduleSources } from './package-inputs.js';
 import { planOptions, planQueue, planReview, planHistory } from './adjustment-plan.js';
 import { executePlan, lookupPlan, previewPlan } from './plan-commands.js';
 import { journalManagement, previewManagement, executeManagement, managementLookup } from './journal-management.js';
-import { journalDetail, journalWorkspace, journalHistory } from './journal-review.js';
+import { downloadJournalInstructions, journalDetail, journalWorkspace, journalHistory } from './journal-review.js';
 import { previewAction, executeAction, actionLookup, reconcileJournal } from './journal-actions.js';
 import { createPeriodJournal, journalQueue, journalReceipt, journalSource, previewJournal } from './period-journal.js';
 import { readTrialBalanceCurrencyReview } from './trial-balance-currency-review.js';
@@ -920,6 +920,19 @@ export class PeriodIntakeController {
   journalReview(@Req() req: Request, @Param('id') id: string, @Query('historyPage') page = '1',
     @Res({ passthrough: true }) reply: Reply) {
     return this.respond(req, reply, () => journalWorkspace(req.staffActor, guid(id), page));
+  }
+
+  @Post('accounting/journals/:id/workspace/instructions')
+  @HttpCode(200)
+  async instructions(@Req() req: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    const journalId = guid(id);
+    const result = await this.respond(req, reply, () => downloadJournalInstructions(req.staffActor, journalId, body));
+    reply.header('content-type', 'text/csv; charset=utf-8')
+      .header('content-disposition', `attachment; filename="${result.fileName}"`)
+      .header('x-journal-id', journalId)
+      .header('x-journal-revision', String(result.revision))
+      .header('x-journal-basis', result.reviewBasis);
+    return Buffer.from(result.bytes);
   }
 
   @Get('accounting/journals/:id/history/:eventId')

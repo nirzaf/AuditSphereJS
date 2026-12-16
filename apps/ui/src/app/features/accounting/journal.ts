@@ -549,14 +549,14 @@ export class AdjustmentJournal implements NavigationProtected {
   async export() {
     const v = this.journal.data(),
       current = this.captureOwner();
-    if (!v || this.busy() || this.uncertain()) return;
+    if (!v || v.canExport === false || this.busy() || this.uncertain()) return;
     this.busy.set(true);
     const result = await this.api.download(
       this.base() + '/workspace/instructions',
       { reviewBasis: v.reviewBasis },
       (m) =>
         current() &&
-        this.journal.data()?.reviewBasis === v.reviewBasis &&
+        this.journal.data()?.reviewBasis === v.reviewBasis && this.journal.data()?.canExport !== false &&
         m.headers['x-journal-id'] === v.journalId &&
         m.headers['x-journal-basis'] === v.reviewBasis &&
         m.headers['x-journal-revision'] === String(v.revision) &&

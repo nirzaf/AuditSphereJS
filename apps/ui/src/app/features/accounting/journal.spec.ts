@@ -443,6 +443,23 @@ describe('Exact native journal editor and receipt recovery', () => {
     TestBed.tick();
     expect(c.journal.data()?.sourceReflection?.state).toBe('REFLECTED');
   });
+  it('gates native export on exact offline evidence and preserves legacy absence', async () => {
+    const evidence = { id, journalRevision: 1, decision: 'PARTIAL', evidenceMode: 'OFFLINE', evidenceReference: 'Fixture',
+      decidedByUserId: null, decidedAt: '2026-02-01T10:00:00Z' };
+    const eligible = { ...v, canEdit: false, canSubmit: false, canExport: true, managementDecision: evidence };
+    expect(decodeJournalReview(eligible).canExport).toBe(true);
+    expect(decodeJournalReview(v).canExport).toBeUndefined();
+    for (const bad of [{ ...eligible, canExport: 'true' }, { ...eligible, blocker: 'Unavailable' },
+      { ...eligible, managementDecision: null }, { ...eligible, managementDecision: { ...evidence, journalRevision: 2 } },
+      { ...eligible, managementDecision: { ...evidence, decision: 'REJECTED' } },
+      { ...eligible, managementDecision: { ...evidence, evidenceMode: 'SIGNED_IN', decidedByUserId: actor } }]) {
+      expect(() => decodeJournalReview(bad)).toThrow();
+    }
+    const { c, http } = open({ ...eligible, canExport: false });
+    expect(c.journal.data()?.canExport).toBe(false);
+    await c.export();
+    http.expectNone(root + '/workspace/instructions');
+  });
   it('decodes management disposition and source reflection in review contracts', () => {
     const decoded = decodeJournalReview({
       ...v,

@@ -1,4 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
+import { z } from 'zod';
+import { instructionsFor } from './journal-verified-source.js';
 import type { NativeJournalManagementDecision, PeriodJournalAction, PeriodJournalCreation, Prisma } from '../../generated/prisma/client.js';
 import type { StaffSessionActor as Actor } from '../../platform/staff-session.js';
 import { planningCapability } from '../../platform/authorization.js';
@@ -100,28 +102,50 @@ export async function review(tx: Tx, actor: Actor, journalId: string, historyPag
 
 export async function journalWorkspace(actor: Actor, journalId: string, page: string) {
   if (!/^[1-9][0-9]?$/.test(page)) throw new UiError(400, 'journal.invalid');
-  const first = await review(db, actor, journalId, Number(page));
-  const last = await review(db, actor, journalId, Number(page));
-  if (first.view.reviewBasis !== last.view.reviewBasis) throw stale();
-  return last.view;
+  const inspect = () => db.$transaction(async tx => {
+    const current = await review(tx, actor, journalId, Number(page));
+    return { ...current.view, canExport: !!await instructionsFor(tx, actor, current) };
+  }, { isolationLevel: 'RepeatableRead' });
+  const first = await inspect();
+  const last = await inspect();
+  if (first.reviewBasis !== last.reviewBasis || first.canExport !== last.canExport) throw stale();
+  return last;
+}
+
+export async function downloadJournalInstructions(actor: Actor, journalId: string, body: unknown) {
+  const parsed = z.strictObject({ reviewBasis: z.string().regex(/^[a-f0-9]{64}$/) }).safeParse(body);
+  if (!parsed.success) throw new UiError(400, 'request.invalid', 'Use the reviewed journal workspace basis.');
+  const { reviewBasis } = parsed.data;
+  const inspect = () => db.$transaction(async tx => {
+    const current = await review(tx, actor, journalId);
+    if (current.view.reviewBasis !== reviewBasis) throw stale();
+    const csv = await instructionsFor(tx, actor, current, true);
+    if (!csv) throw new UiError(409, 'gate.blocked', 'This revision is not eligible for instruction export.');
+    return { ...csv, reviewBasis, revision: current.view.revision };
+  }, { isolationLevel: 'RepeatableRead' });
+  const first = await inspect();
+  const last = await inspect();
+  if (!isDeepStrictEqual(first, last)) throw stale();
+  return last;
 }
 
 // The legacy read exposes only current, retained native audit adjustments. The richer
 // workspace remains the owner of the write rules and native review capability.
 export async function journalDetail(actor: Actor, journalId: string) {
   const inspect = () => db.$transaction(async tx => {
-    const { scope, view, createdAt, createdBy } = await review(tx, actor, journalId);
+    const current = await review(tx, actor, journalId);
+    const { scope, view, createdAt, createdBy } = current;
     const [manage, post] = await Promise.all([
       planningCapability(tx, actor.userId, 'ADJUSTMENT_MANAGE', scope),
       planningCapability(tx, actor.userId, 'ADJUSTMENT_POST', scope),
     ]);
     if (!manage && !post) throw denied();
     if (createdBy !== view.preparerId) throw stale();
-    return { view, createdAt: createdAt.toISOString(), createdBy, post };
+    return { view, createdAt: createdAt.toISOString(), createdBy, post, canExport: !!await instructionsFor(tx, actor, current) };
   }, { isolationLevel: 'RepeatableRead' });
   const first = await inspect();
   const last = await inspect();
-  if (first.view.reviewBasis !== last.view.reviewBasis || first.post !== last.post ||
+  if (first.view.reviewBasis !== last.view.reviewBasis || first.post !== last.post || first.canExport !== last.canExport ||
       first.createdAt !== last.createdAt || first.createdBy !== last.createdBy) throw stale();
   const { view } = last;
   // Keep the canonical decimal strings, not IEEE-754 JSON numbers.
@@ -132,7 +156,7 @@ export async function journalDetail(actor: Actor, journalId: string) {
     managementDecision: view.managementDecision?.decision ?? null,
     managementEvidenceMode: view.managementDecision?.evidenceMode ?? null,
     managementJournalRevision: view.managementDecision?.journalRevision ?? null,
-    canPost: last.post && view.canPost, canExport: false };
+    canPost: last.post && view.canPost, canExport: last.canExport };
 }
 
 export async function journalHistory(actor: Actor, journalId: string, eventId: string) {

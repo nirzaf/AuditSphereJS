@@ -92,6 +92,7 @@ function suite(path: string, method?: string) {
   if (path === '/api/ui/accounting/task-owners') return 'period-intake';
   if (accountingProfile(path) || path.startsWith('/api/ui/accounting/remeasurement')) return 'period-intake';
   if (path.startsWith('/api/ui/accounting/currency-configuration')) return 'currency-configuration';
+  if (path === '/api/ui/accounting/journals/{id}/workspace/instructions') return 'period-intake';
   if (path.startsWith('/api/ui/accounting/journals/{id}/management')) return 'period-intake';
   if (periodJournal(path) || periodMapping(path) || ledgerProof(path)) return 'period-intake';
   if (periodEvidence(path) || workpaperEvidence(path) || refusedProcedureWrite(path)) return 'period-intake';
@@ -185,6 +186,7 @@ function evidence(path: string, method: string) {
   if (path === '/api/ui/engagements/{id}/lifecycle') return 'Partial: commercial stages 1-4 and early planning - docs/evidence/C07/commercial-lifecycle-2026-12-16.md and apps/api/tests/engagement-creation-ui.integration.ts';
   if (path === '/api/ui/engagements/{id}/onboarding-readiness') return 'Partial - docs/evidence/C07/handoff.md and apps/api/tests/engagement-letter-terms-ui.integration.ts';
   if (path === '/api/ui/engagements/{id}/activate') return 'Blocked activation only - docs/evidence/C07/handoff.md';
+  if (path === '/api/ui/accounting/journals/{id}/workspace/instructions') return 'Partial: reviewed offline instructions only - docs/evidence/C14/journal-instructions-2026-12-16.md';
   if (path.startsWith('/api/ui/accounting/journals/{id}/management')) return 'Partial: offline evidence only - docs/evidence/C14/offline-journal-management-2026-12-16.md';
   if (periodJournal(path)) return 'Partial - docs/evidence/C11/handoff.md';
   if (periodMapping(path)) return 'Partial - docs/evidence/C10/handoff.md';
