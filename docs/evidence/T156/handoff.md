@@ -345,3 +345,7 @@ Base 412bb86 against 785f442. The 174-migration rehearsal and Chromium download 
 ## 2026-12-16 · C10 candidate command
 
 Base 75bd91b against 785f442. Added staged candidate rendering and a unique PDF receipt. The 175-migration rehearsal, browser refusal, database refusal of incorrect checks and separate candidate rendering passed. Successful promotion through the full API and worker remains open. See docs/evidence/C10/handoff.md for rollback limits.
+
+### 2026-12-16 — Candidate PDF
+
+[C10](../C10/handoff.md) records the synthetic candidate receipt and Chromium download. Live storage, signing and release remain unverified.

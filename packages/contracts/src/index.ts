@@ -231,16 +231,17 @@ export const publicationResultSchema = z.object({
 export const approveMappingSchema = z.object({ taxonomyVersionId: z.uuid().optional(), expectedVersion: z.number().int().positive(), idempotencyKey: z.uuid() });
 /** Taxonomy content is immutable after creation; its sequence is the reviewed content version. */
 export const approveTaxonomySchema = z.object({ expectedVersion: z.number().int().positive() });
+export const taxonomyStatementSections = ['INCOME', 'EXPENSE', 'ASSETS', 'LIABILITIES', 'EQUITY', 'OCI'] as const;
 export const taxonomyLineSchema = z.object({
   code: z.string().trim().min(1).max(120),
   label: z.string().trim().min(1).max(200),
-  statementSection: z.enum(['INCOME', 'EXPENSE', 'ASSETS', 'LIABILITIES', 'EQUITY']),
+  statementSection: z.enum(taxonomyStatementSections),
   sortOrder: z.number().int().min(0).max(10_000),
 });
 export const createTaxonomySchema = z.object({ name: z.string().trim().min(1).max(120), lines: z.array(taxonomyLineSchema).min(1).max(2_000) });
 export const taxonomyLineViewSchema = z.object({
   id: z.uuid(), code: z.string().trim().min(1).max(120), label: z.string().trim().min(1).max(200),
-  statementSection: z.enum(['INCOME', 'EXPENSE', 'ASSETS', 'LIABILITIES', 'EQUITY']), sortOrder: z.number().int().nonnegative().max(10_000),
+  statementSection: z.enum(taxonomyStatementSections), sortOrder: z.number().int().nonnegative().max(10_000),
 });
 export const taxonomyViewSchema = z.object({
   id: z.uuid(), name: z.string().trim().min(1).max(120), version: z.number().int().positive(), status: z.enum(['DRAFT', 'APPROVED']),

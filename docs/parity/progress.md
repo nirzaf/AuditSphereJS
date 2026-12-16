@@ -538,3 +538,7 @@ Base 412bb86 against 785f442. The 174-migration rehearsal and Chromium download 
 ## 2026-12-16 · C10 candidate command
 
 Base 75bd91b against 785f442. Added staged candidate rendering and a unique PDF receipt. The 175-migration rehearsal, browser refusal, database refusal of incorrect checks and separate candidate rendering passed. Successful promotion through the full API and worker remains open. See docs/evidence/C10/handoff.md for rollback limits.
+
+### 2026-12-16 — C10
+
+[Approved OCI classification and candidate promotion](../evidence/C10/handoff.md) passed with a reconciled QAR fixture. Next verify composition sealing and artifact binding.

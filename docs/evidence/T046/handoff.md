@@ -41,3 +41,7 @@ Review result: pending
 Open blockers: independent review of the card acceptance criteria.
 Next eligible task by dependency order: not assigned.
 Stop after this task; do not implement the next one without assignment.
+
+### 2026-12-16 — OCI classification
+
+The approved taxonomy now permits separate OCI. See [C10](../C10/handoff.md) for fixture, migration, contract and rollback details. After an initial local storage connection failure, bun --bun run verify:task -- T046 passed using isolated RustFS. Legacy two-bucket totals still group non-profit sections together.

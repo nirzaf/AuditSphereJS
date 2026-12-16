@@ -166,6 +166,7 @@ it('refuses to submit incomplete structured lines and reports why', async () => 
 it('validates taxonomy lines against the versioned taxonomy contract', async () => {
   const request = vi.fn().mockResolvedValue(new Response(JSON.stringify([]))); vi.stubGlobal('fetch',request);
   const fixture = await create('taxonomies'); const view = fixture.componentInstance;
+  expect(fixture.nativeElement.querySelector('select[aria-label="Statement section line 1"] option[value="OCI"]')).toBeTruthy();
   view.form.patchValue({name:'STE statutory taxonomy'});
   view.onLineChanges({valid:true,rows:[
     {code:'REV',label:'Revenue',statementSection:'INVALID',sortOrder:'0'},
@@ -177,6 +178,7 @@ it('validates taxonomy lines against the versioned taxonomy contract', async () 
   view.onLineChanges({valid:true,rows:[
     {code:'REV',label:'Revenue',statementSection:'INCOME',sortOrder:'0'},
     {code:'EXP',label:'Operating expenses',statementSection:'EXPENSE',sortOrder:'1'},
+    {code:'RES',label:'Other comprehensive income',statementSection:'OCI',sortOrder:'2'},
   ]});
   view.prepare(); view.save(); await vi.waitFor(() => expect(view.busy()).toBe(false));
   expect(request.mock.calls[0][0]).toBe('/api/v1/engagements/engagement-a/taxonomies');
@@ -185,6 +187,7 @@ it('validates taxonomy lines against the versioned taxonomy contract', async () 
   expect(body.lines).toEqual([
     {code:'REV',label:'Revenue',statementSection:'INCOME',sortOrder:0},
     {code:'EXP',label:'Operating expenses',statementSection:'EXPENSE',sortOrder:1},
+    {code:'RES',label:'Other comprehensive income',statementSection:'OCI',sortOrder:2},
   ]);
   fixture.destroy();
 });

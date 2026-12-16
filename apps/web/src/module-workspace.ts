@@ -1,6 +1,6 @@
 import { Component, computed, effect, input, signal, inject, ElementRef, Injector, afterNextRender } from '@angular/core';
 import { FormControl, FormRecord, ReactiveFormsModule, Validators } from '@angular/forms';
-import { calculateMaterialitySchema, createRiskSchema, raiseReviewNoteSchema, publishSchema, createAdjustmentJournalSchema, createTaxonomySchema, approveMappingSchema, createProposalSchema, issueProposalAcceptanceSchema, issueInvoiceSchema, recordPaymentSchema, voidInvoiceSchema, recordRiskClearanceSchema } from '@auditsphere/contracts';
+import { calculateMaterialitySchema, createRiskSchema, raiseReviewNoteSchema, publishSchema, createAdjustmentJournalSchema, taxonomyStatementSections, createTaxonomySchema, approveMappingSchema, createProposalSchema, issueProposalAcceptanceSchema, issueInvoiceSchema, recordPaymentSchema, voidInvoiceSchema, recordRiskClearanceSchema } from '@auditsphere/contracts';
 import { Practice } from './practice';
 import { PracticeRates } from './practice-rates';
 import { PracticeExpenses } from './practice-expenses';
@@ -26,7 +26,7 @@ const adjustmentLineFields: readonly ScreenField[] = [
 const taxonomyLineFields: readonly ScreenField[] = [
   { key: 'code', label: 'Taxonomy line code', required: true },
   { key: 'label', label: 'Statement label', required: true },
-  { key: 'statementSection', label: 'Statement section', type: 'select', options: ['INCOME', 'EXPENSE', 'ASSETS', 'LIABILITIES', 'EQUITY'], required: true },
+  { key: 'statementSection', label: 'Statement section', type: 'select', options: taxonomyStatementSections, required: true },
   { key: 'sortOrder', label: 'Sort order', type: 'integer', required: true },
 ];
 const preparationLineFields: Record<string,readonly ScreenField[]> = {

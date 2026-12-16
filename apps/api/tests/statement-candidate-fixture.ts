@@ -1,0 +1,212 @@
+import { spawn } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
+import assert from 'node:assert/strict';
+
+import type { db as database } from '@auditsphere/server';
+
+type Headers = { cookie: string; 'x-xsrf-token': string };
+type Fixture = {
+  db: typeof database; firmId: string; clientId: string; engagementId: string; fixtureUser: string; reviewerId: string; secondReviewer: string;
+  base: string; xsrf: Headers; reviewer: Headers; validatePendingPeriods: () => Promise<number>;
+  processPackages: (count: number) => void; render: () => void;
+};
+
+// A separate reporting period supplies all three cash sections and explicit profit and OCI balances.
+export async function exerciseStatementCandidate(f: Fixture) {
+  const { db, base, engagementId, clientId, firmId, fixtureUser, reviewerId, xsrf, reviewer } = f;
+  const client = base + '/accounting/clients/' + clientId;
+  const engagement = base + '/engagements/' + engagementId;
+  const ok = async (response: Response) => {
+    assert.equal(response.status, 200, response.url + ' ' + await response.clone().text());
+    return response.json();
+  };
+  const get = (url: string, headers = xsrf) => fetch(url, { headers }).then(ok);
+  const post = (url: string, data: object, headers = xsrf) => fetch(url, { method: 'POST',
+    headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(data) });
+  const write = (url: string, data: object, headers = xsrf) => post(url, { reviewed: true, ...data }, headers).then(ok);
+  const period = await write(client + '/periods', { code: '2029', start: '2029-01-01', end: '2029-12-31', basis: 'Accrual', currency: 'QAR' });
+  const ingest = async (path: string, lines: string[]) => {
+    const form = new FormData();
+    form.set('file', new Blob([lines.join('\n')], { type: 'text/csv' }), 'Candidate.csv');
+    const send = (action: string) => fetch(engagement + '/' + path + '/' + action, { method: 'POST', headers: xsrf, body: form }).then(ok);
+    const preview = (await send('preview')).value;
+    assert.equal(preview.canImport, true, preview.blocker);
+    form.set('revision', preview.revision);
+    form.set('fileSha256', preview.fileSha256);
+    form.set('reviewed', 'true');
+    return (await send('import')).value;
+  };
+  const accounts = [
+    ['001', 'CASH', 'ASSETS', '140'], ['002', 'CAP', 'EQUITY', '-100'],
+    ['003', 'SALES', 'INCOME', '-40'], ['004', 'RESERVE', 'OCI', '-10'], ['005', 'INVESTMENT', 'ASSETS', '10'],
+  ] as const;
+  const charts = client + '/charts';
+  const chart = await write(charts, { latestVersion: '1', sourceScope: 'ERP', effectiveFrom: '2029-01-01' });
+  const chartUrl = charts + '/' + chart.id;
+  const added = await post(chartUrl + '/accounts', { reviewed: true, version: '2',
+    accounts: accounts.map(([accountCode, accountName, section]) => ({ stableIdentity: accountName, accountCode,
+      accountName, accountType: section, normalBalance: section === 'ASSETS' ? 'DEBIT' : 'CREDIT', isPosting: true })) });
+  assert.equal(added.status, 204, await added.text());
+  const publication = await get(chartUrl + '/publication', reviewer);
+  assert.equal((await post(chartUrl + '/publish', { reviewed: true, version: '2', digest: publication.digest }, reviewer)).status, 204);
+  const tb = await ingest('tb-intake', ['PeriodCode,Entity,AccountCode,AccountName,NetClosingBalance,Currency,MappingCode',
+    ...accounts.map(([code, label, , amount]) => ['2029', 'HQ', code, label, amount, 'QAR', ''].join(','))]);
+  assert.equal(await f.validatePendingPeriods(), 1);
+  const dataset = base + '/datasets/' + tb.periods[0].datasetId;
+  const accept = async (url: string) => write(url, { revision: (await get(url, reviewer)).revision,
+    evidenceReference: 'Independent 2029 source review' }, reviewer);
+  await accept(dataset + '/source/acceptance');
+  const cash = [['OPERATING', '30', '003'], ['INVESTING', '10', '003'], ['FINANCING', '100', '002']] as const;
+  const ledger = await ingest('general-ledger', [
+    'PeriodCode,Entity,Currency,JournalId,LineId,DocumentNumber,PostingDate,SourceSystem,SourceUser,AccountCode,Debit,Credit,OriginalCurrency,OriginalAmount,FunctionalAmount',
+    ...cash.flatMap(([section, amount, offset]) => [
+      '2029,HQ,QAR,' + section + ',' + section + '-A,Doc,2029-01-01,ERP,Staff,001,' + amount + ',0,QAR,' + amount + ',' + amount,
+      '2029,HQ,QAR,' + section + ',' + section + '-B,Doc,2029-01-01,ERP,Staff,' + offset + ',0,' + amount + ',QAR,-' + amount + ',-' + amount,
+    ]),
+    '2029,HQ,QAR,REVALUE,FV-A,Doc,2029-01-01,ERP,Staff,005,10,0,QAR,10,10',
+    '2029,HQ,QAR,REVALUE,FV-B,Doc,2029-01-01,ERP,Staff,004,0,10,QAR,-10,-10',
+  ]);
+  await accept(base + '/gl-sources/' + ledger.importBatchId + '/acceptance');
+  const { createTaxonomyVersion, approveTaxonomyVersion } = await import('@auditsphere/server');
+  const grants = await Promise.all([reviewerId, f.secondReviewer].map(userId => db.roleGrant.create({ data: {
+    userId, firmId, clientId, engagementId, grantedBy: fixtureUser, capability: 'TAXONOMY_MANAGE', reason: 'Candidate fixture',
+  } })));
+  const taxonomyVersion = 'candidate-tax';
+  try {
+    const taxonomy = await createTaxonomyVersion(f.secondReviewer, engagementId, { name: taxonomyVersion,
+      lines: accounts.map(([, code, statementSection], i) => ({ code, label: code, statementSection, sortOrder: i + 1 })) });
+    await approveTaxonomyVersion(reviewerId, engagementId, taxonomy.id, { expectedVersion: taxonomy.version });
+  } finally {
+    await db.roleGrant.updateMany({ where: { id: { in: grants.map(g => g.id) } }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+  }
+  const mappingVersionId = (await write(dataset + '/draft-mapping', { taxonomyVersion, chartId: chart.id,
+    allocations: accounts.map(([accountCode, destination, section]) => ({ accountCode, destination, section })) })).value;
+  const approval = base + '/accounting/mappings/' + mappingVersionId + '/approval';
+  await write(approval, { revision: (await get(approval, reviewer)).revision }, reviewer);
+  const plans = dataset + '/adjustment-plans';
+  const plan = { reason: 'No adjustments required', evidenceReference: 'Plan 2029', journals: [] };
+  const adjustmentPlanId = (await write(plans, { ...plan, requestId: randomUUID(), action: 'CREATE',
+    reviewBasis: (await get(plans)).reviewBasis })).value.planId;
+  const selected = base + '/accounting/adjustment-plans/' + adjustmentPlanId;
+  await write(selected + '/finalization', { ...plan, requestId: randomUUID(), action: 'FINALIZE', reviewBasis: (await get(selected)).reviewBasis });
+  const layouts = client + '/statement-layouts';
+  const framework = 'IFRS-2029';
+  const layout = (await write(layouts + '/drafts', { requestId: randomUUID(), layoutVersionId: null, expectedLayoutHash: null,
+    draft: { clientId, frameworkPolicy: framework, name: 'Complete statements', supersedesLayoutId: null,
+      lines: accounts.map(([, code, section], i) => ({ lineCode: code, label: code, taxonomyNodeCode: code,
+        section: section === 'INCOME' ? 'PROFIT_OR_LOSS' : section === 'OCI' ? 'OCI' : 'FINANCIAL_POSITION',
+        kind: 'MAPPED_TAXONOMY_BALANCE', order: i + 1, displaySign: section === 'ASSETS' ? 'SIGNED' : 'INVERTED' })) } })).value;
+  await write(layouts + '/' + layout.layoutVersionId + '/publish', { requestId: randomUUID(),
+    expectedLayoutHash: layout.resultLayoutHash, reason: 'Independent review' }, reviewer);
+  const sources = await get(engagement + '/specialist-preparation/source-lines?periodId=' + period.id + '&mappingVersionId=' + mappingVersionId);
+  assert.equal(sources.batchId, ledger.importBatchId);
+  const packages = base + '/accounting/packages';
+  const operation = await post(packages + '/builds', { mappingVersionId, adjustmentPlanId, framework,
+    periodStart: '2029-01-01', periodEnd: '2029-12-31', templateVersion: 'candidate-v1',
+    supplementaryInformation: { cashBeginning: '0', cashEnding: '140', cashAccountCodes: ['001'],
+      openingCashEvidenceReferences: ['opening'], closingCashEvidenceReferences: ['closing'],
+      cashFlowLines: cash.map(([section, amount, offset]) => {
+        const counterpart = sources.lines.find((line: { accountCode: string; journal: string }) =>
+          line.accountCode === offset && line.journal === section);
+        assert.ok(counterpart, Object.keys(sources.lines[0]).join(','));
+        return { section, description: section, amount, movementDate: '2029-01-01', activityCode: section,
+          sourceReferences: [section], classificationRationale: 'Reviewed ' + section,
+          sourceAllocations: [{ generalLedgerLineId: counterpart.lineId, signedAmount: '-' + amount }] };
+      }), fxCashAssessment: { state: 'ASSESSED_ZERO', evidenceReference: 'FX report', rationale: 'No foreign currency' },
+      disclosures: [{ code: 'N1', response: 'Contributions', notApplicable: false }],
+      equityLines: [{ lineCode: 'CAP', description: 'Equity', openingAmount: '0', profitOrLossAmount: '40',
+        ociAmount: '10', capitalMovementAmount: '100', dividendsAmount: '0', closingAmount: '150', evidenceReference: 'Capital schedule' }] },
+  }).then(ok);
+  f.processPackages(1);
+  const result = await get(engagement + '/financial-package-builds/' + operation.value);
+  assert.equal(result.status, 'COMPLETED');
+  const root = packages + '/' + result.packageId;
+  const detail = await get(root);
+  assert.equal(detail.status, 'VALIDATED');
+  assert.deepEqual(detail.statementTotals, [{ section: 'ASSETS', amount: '150.000000' }, { section: 'EQUITY', amount: '-100.000000' },
+    { section: 'INCOME', amount: '-40.000000' }, { section: 'OCI', amount: '-10.000000' }]);
+  const review = root + '/cash-flow-source-review';
+  await post(review, { requestId: randomUUID(), decision: 'APPROVED', reason: 'Verified movements',
+    expectedPreviousReviewId: null, expectedLinkDigest: (await get(review, reviewer)).linkDigest }, reviewer).then(ok);
+  const pins = root + '/presentation/pins';
+  const draft = await post(pins, { layoutVersionId: layout.layoutVersionId }).then(ok);
+  const saved = pins + '/' + draft.revisionId;
+  const snapshot = await get(saved);
+  assert.deepEqual(snapshot.checks.filter((c: { passed: boolean }) => !c.passed).map((c: { code: string }) => c.code),
+    ['NOTE_CONTENT', 'EQUITY_SOURCE_LINEAGE']);
+  const decide = (decision: 'APPROVED' | 'RETURNED', expectedPreviousReviewId: string | null) =>
+    post(saved + '/content-review', { requestId: randomUUID(), decision, expectedPreviousReviewId,
+      expectedSnapshotSha256Hex: draft.snapshotSha256Hex, reason: 'Check contributions and independent evidence' }, reviewer).then(ok);
+  const queued = async () => {
+    for (let attempt = 0; attempt < 300; attempt++) {
+      const job = await db.statementRender.findFirst({ where: { state: 'QUEUED', pin: { packageId: result.packageId } } });
+      if (job) return job;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    throw new Error('The worker did not receive the expected statement job');
+  };
+  const draftFile = post(saved + '/artifacts', { format: 'pdf' });
+  assert.equal((await queued()).pinId, draft.revisionId);
+  f.render();
+  const retained = await draftFile;
+  assert.equal(retained.status, 200);
+  const draftPdf = Buffer.from(await retained.arrayBuffer());
+  const promote = () => post(saved + '/candidate', {});
+  assert.equal((await promote()).status, 400);
+  const first = await decide('APPROVED', null);
+  const interrupted = promote();
+  const abandoned = await queued();
+  assert.notEqual(abandoned.pinId, draft.revisionId);
+  assert.equal((await get(pins)).length, 1);
+  assert.equal((await fetch(pins + '/' + abandoned.pinId, { headers: xsrf })).status, 403);
+  assert.equal((await post(pins + '/' + abandoned.pinId + '/artifacts', { format: 'pdf' })).status, 403);
+  const returned = await decide('RETURNED', first.value);
+  f.render();
+  assert.equal((await interrupted).status, 400);
+  assert.equal(await db.statementArtifact.count({ where: { pinId: abandoned.pinId } }), 0);
+  assert.equal((await get(pins)).length, 1);
+  const approved = await decide('APPROVED', returned.value);
+  const browser = process.env['RUN_PRESENTATION_BROWSER'] === '1' ? new Promise<void>((resolve, reject) => {
+    const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
+      'scripts/parity/visual.config.ts', '--grep', 'Promote a complete statement', '--output', 'dist/parity-candidate'],
+    { env: { ...process.env, INTAKE_FIXTURE_ID: engagementId, INTAKE_FIXTURE_ORIGIN: new URL(base).origin, CANDIDATE_PACKAGE: result.packageId,
+      CANDIDATE_DRAFT: draft.revisionId }, stdio: 'inherit' });
+    child.once('error', reject);
+    child.once('exit', code => code === 0 ? resolve() : reject(new Error('Candidate browser failed')));
+  }) : null;
+  const concurrent = browser ? null : Promise.all([promote(), promote()]);
+  const active = browser ? await Promise.race([queued(), browser.then(() => { throw new Error('Browser ended before dispatch'); })]) : await queued();
+  assert.notEqual(active.pinId, abandoned.pinId);
+  const requests = concurrent ?? Promise.all([promote(), promote()]);
+  f.render();
+  const [one, two] = await requests;
+  await browser;
+  const candidate = await ok(one);
+  assert.deepEqual(await ok(two), candidate);
+  assert.deepEqual(await promote().then(ok), candidate);
+  assert.equal(candidate.revisionId, active.pinId);
+  assert.equal(candidate.status, 'CANDIDATE');
+  assert.equal(candidate.predecessorRevisionId, draft.revisionId);
+  assert.deepEqual(candidate.artifactFormats, ['pdf']);
+  assert.notEqual(candidate.snapshotSha256Hex, draft.snapshotSha256Hex);
+  assert.equal(candidate.compositionId, null);
+  const published = pins + '/' + candidate.revisionId;
+  assert.deepEqual((await get(pins)).map((p: { revisionId: string }) => p.revisionId), [active.pinId, draft.revisionId]);
+  assert.deepEqual(await get(saved), snapshot);
+  const current = await get(published, reviewer);
+  assert.equal(current.status, 'CANDIDATE');
+  assert.equal(current.canPin, false);
+  assert.ok(current.checks.every((c: { passed: boolean }) => c.passed));
+  assert.ok(current.checks.find((c: { code: string }) => c.code === 'EQUITY_EVIDENCE_REVIEW').detail.includes(approved.value));
+  assert.deepEqual(current.statements, snapshot.statements);
+  assert.equal((await post(published + '/candidate', {})).status, 403);
+  assert.equal((await fetch(published + '/content-review', { headers: reviewer })).status, 403);
+  const file = await post(published + '/artifacts', { format: 'pdf' }, reviewer);
+  assert.equal(file.status, 200);
+  const candidatePdf = Buffer.from(await file.arrayBuffer());
+  assert.equal(candidatePdf.subarray(0, 5).toString(), '%PDF-');
+  assert.ok(!candidatePdf.equals(draftPdf));
+  assert.equal(file.headers.get('x-statement-presentation-sha256'), createHash('sha256').update(candidatePdf).digest('hex'));
+  assert.equal(await db.statementArtifact.count({ where: { promotedFrom: draft.revisionId } }), 1);
+  assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'STATEMENT_CANDIDATE_CREATED' } }), 1);
+}

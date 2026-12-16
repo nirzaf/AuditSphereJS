@@ -70,3 +70,7 @@ Review result: pending
 Open blockers: the WP03/MIG-003 differential comparison; reading from the immutable publication.
 Next eligible task by dependency order: T051 (measurement gate), then T078–T081.
 Stop after this task; do not implement the next one without assignment.
+
+### 2026-12-16 — OCI classification
+
+The approved taxonomy now permits separate OCI. See [C10](../C10/handoff.md) for fixture, migration, contract and rollback details. After an initial local storage connection failure, bun --bun run verify:task -- T050 passed using isolated RustFS. Legacy two-bucket totals still group non-profit sections together.

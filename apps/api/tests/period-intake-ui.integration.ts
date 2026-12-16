@@ -1,3 +1,4 @@
+import { exerciseStatementCandidate } from './statement-candidate-fixture.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -49,6 +50,12 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       'try { if (await calculatePendingProofs() !== 1) throw new Error("Expected one queued proof"); }',
       'finally { await db.$disconnect(); }',
     ].join(' ')], { timeout: 60000, stdio: 'pipe', env: { ...env, SERVICE_NAME: 'auditsphere-worker',
+      DATABASE_URL: workerUrl.href, WORKER_DATABASE_URL: workerUrl.href, MIGRATION_DATABASE_URL: '' } });
+    const render = () => execFileSync(process.execPath, ['-e', [
+      "import { db, renderPendingStatement } from '@auditsphere/server';",
+      'try { if (!await renderPendingStatement()) throw new Error("Missing render request"); }',
+      'finally { await db.$disconnect(); }',
+    ].join(' ')], { timeout: 55000, stdio: 'pipe', env: { ...env, SERVICE_NAME: 'auditsphere-worker',
       DATABASE_URL: workerUrl.href, WORKER_DATABASE_URL: workerUrl.href, MIGRATION_DATABASE_URL: '' } });
     const processPackages = (count: number) => execFileSync(process.execPath, ['-e', [
       "import { db, calculatePendingPackages } from '@auditsphere/server';",
@@ -2605,12 +2612,6 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
             for (let count = 0; count < 100 && !await db.statementRender.count(); count++)
               await new Promise(resolve => setTimeout(resolve, 50));
             assert.equal(await db.statementRender.count({ where: { state: 'QUEUED' } }), 1);
-            const render = () => execFileSync(process.execPath, ['-e', [
-              "import { db, renderPendingStatement } from '@auditsphere/server';",
-              'try { if (!await renderPendingStatement()) throw new Error("Missing render request"); }',
-              'finally { await db.$disconnect(); }',
-            ].join(' ')], { timeout: 55000, stdio: 'pipe', env: { ...env, SERVICE_NAME: 'auditsphere-worker',
-              DATABASE_URL: workerUrl.href, WORKER_DATABASE_URL: workerUrl.href, MIGRATION_DATABASE_URL: '' } });
             render();
             const files = await downloads;
             const readFile = async (file: Response) => {
@@ -3052,6 +3053,20 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       assert.equal(remapped.materialitySource?.mappingVersion, revised.version);
       assert.equal(remapped.routing.find(r => r.area === 'Cash recovery')?.band, null);
       assert.equal(remapped.routing.find(r => r.area === 'النقد')?.band, null);
+      // Introduce the second approved period only after verifying single-period planning.
+      const candidateServer = await listen();
+      const candidateGrants = await Promise.all([
+        chartGrant(reviewerId, 'FIELDWORK_FINALIZE'),
+        db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ADJUSTMENT_MANAGE' } }),
+        db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ADJUSTMENT_POST', userId: reviewerId } }),
+      ]);
+      try {
+        await exerciseStatementCandidate({ db, firmId, clientId, engagementId, fixtureUser, reviewerId, secondReviewer, xsrf, reviewer,
+          base: candidateServer.origin + '/api/ui', validatePendingPeriods, processPackages, render });
+      } finally {
+        await candidateServer.application.close();
+        await db.roleGrant.updateMany({ where: { id: { in: candidateGrants.map(g => g.id) } }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+      }
       const booked = await db.clientLedgerBatch.findFirstOrThrow({ where: { engagementId, bookId: localBook } });
       const lastPlan = await ok(await read(planUrl(booked.id, opening)));
       const pendingId = (await ok(await prepare(booked.id, opening, lastPlan.revision))).value;

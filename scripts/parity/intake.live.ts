@@ -1780,3 +1780,46 @@ if (process.env['PRESENTATION_PACKAGE_ID']) test('Compare draft presentation and
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 });
+
+if (process.env['CANDIDATE_PACKAGE']) test('Promote a complete statement and reopen its retained PDF', async ({ browser }) => {
+  const origin = process.env['INTAKE_FIXTURE_ORIGIN']!, id = process.env['CANDIDATE_PACKAGE']!;
+  const draftId = process.env['CANDIDATE_DRAFT']!;
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) throw new Error('Local candidate fixture required');
+  const context = await browser.newContext({ reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
+  try {
+    expect((await context.request.get(origin + '/auth/sign-in', { maxRedirects: 0 })).status()).toBe(302);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', e => errors.push(e.name));
+    page.on('response', r => {
+      if (r.url().startsWith(origin + '/api/ui/') && r.status() >= 400) errors.push(String(r.status()));
+    });
+    await serveBuild(page, resolve('dist/ui/browser'), origin);
+    await page.goto(origin + '/ui/app/accounting/packages/' + id);
+    const articles = page.getByRole('article', { name: 'Saved statement presentation draft' });
+    await expect(articles).toHaveCount(1);
+    const promotion = page.waitForResponse(r => r.url() === origin + '/api/ui/accounting/packages/' + id +
+      '/presentation/pins/' + draftId + '/candidate' && r.request().method() === 'POST');
+    await articles.getByRole('button', { name: 'Promote exact draft to signing candidate' }).click();
+    const response = await promotion;
+    expect(response.status()).toBe(200);
+    const candidate = await response.json();
+    expect(candidate.predecessorRevisionId).toBe(draftId);
+    await expect(articles).toHaveCount(2);
+    await page.reload();
+    const published = articles.filter({ hasText: candidate.revisionId });
+    await expect(published).toContainText('CANDIDATE · sources current');
+    await expect(published.getByRole('button', { name: 'Seal candidate PDF, Word and Excel' })).toBeEnabled();
+    await expect(articles.filter({ hasText: draftId })).toContainText('UNAPPROVED_DRAFT');
+    await published.getByRole('button', { name: 'View saved snapshot' }).click();
+    const saved = page.getByRole('region', { name: 'Saved snapshot body · immutable revision' });
+    await expect(saved).toContainText(candidate.snapshotSha256Hex);
+    await expect(saved).toContainText('CANDIDATE');
+    const download = page.waitForEvent('download');
+    await published.getByRole('button', { name: 'Download saved pdf' }).click();
+    const file = await download;
+    expect(file.suggestedFilename()).toBe('auditsphere-statement-presentation-' + id + '-' + candidate.revisionId.replaceAll('-', '') + '.pdf');
+    expect((await readFile(await file.path())).subarray(0, 5).toString()).toBe('%PDF-');
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});

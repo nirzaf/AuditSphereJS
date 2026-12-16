@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { db } from '../../platform/db.js';
 import { requireCapability, type Scope } from '../../platform/authorization.js';
 import { withUnitOfWork, lockForUpdate, type UnitOfWork } from '../../platform/unit-of-work.js';
-import { approveMappingSchema, approveTaxonomySchema, createTaxonomySchema } from '@auditsphere/contracts';
+import { approveMappingSchema, approveTaxonomySchema, taxonomyStatementSections, createTaxonomySchema } from '@auditsphere/contracts';
 import type { PaginationQuery } from '@auditsphere/contracts';
 
 /**
@@ -14,7 +14,7 @@ import type { PaginationQuery } from '@auditsphere/contracts';
  * taxonomy version by digest; any later row change makes that approval stale, and publication
  * requires a current approval.
  */
-export const taxonomySections = ['INCOME', 'EXPENSE', 'ASSETS', 'LIABILITIES', 'EQUITY'] as const;
+export const taxonomySections = taxonomyStatementSections;
 export type TaxonomyLineInput = { code: string; label: string; statementSection: string; sortOrder: number };
 
 const digestOf = (value: string) => createHash('sha256').update(value).digest('hex');
