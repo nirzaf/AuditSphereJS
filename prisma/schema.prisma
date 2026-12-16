@@ -4760,6 +4760,7 @@ model WorkflowTaskPlanReceiptItem {
   @@unique([receiptId, templateStepId], map: "task_plan_one_step")
   @@unique([firmId, clientId, engagementId, receiptId, templateRevisionId, templateStepId, workflowTaskBindingId], map: "WorkflowTaskPlanReceiptItem_exact_pin_key")
   @@index([firmId, clientId, engagementId], map: "task_plan_item_scope")
+  @@unique([receiptId, ordinal, firmId, clientId, engagementId, templateRevisionId, templateStepId, workflowTaskBindingId, workTaskId], map: "task_plan_item_exact_pbc_link_key")
 }
 
 /// The original reviewed ordering is a receipt-bound, immutable pin, not an authored amendment.
@@ -4999,6 +5000,7 @@ model NativePbcDraft {
   firmId             String   @db.Uuid
   clientId           String   @db.Uuid
   engagementId       String   @db.Uuid
+  planLinkId         String?  @unique(map: "NativePbcDraft_planLinkId_key") @db.Uuid
   clientMembershipId String   @db.Uuid
   clientOwnerUserId  String   @db.Uuid
   createdByUserId    String   @db.Uuid
@@ -5025,6 +5027,30 @@ model NativePbcDraft {
   @@unique([firmId, clientId, engagementId, id], map: "NativePbcDraft_exact_scope_key")
   @@unique([firmId, createdByUserId, requestId], map: "NativePbcDraft_actor_request_key")
   @@index([firmId, clientId, engagementId, createdAt(sort: Desc), id(sort: Desc)], map: "NativePbcDraft_scope_history_idx")
+}
+
+/// Exact once-only provenance from an instantiated deferred plan task to its genuine unsent draft.
+model WorkflowTaskPlanPbcDraftLink {
+  id                   String   @id @db.Uuid
+  firmId               String   @db.Uuid
+  clientId             String   @db.Uuid
+  engagementId         String   @db.Uuid
+  receiptId            String   @db.Uuid
+  itemOrdinal          Int
+  templateRevisionId   String   @db.Uuid
+  templateStepId       String   @db.Uuid
+  workflowTaskBindingId String  @db.Uuid
+  workTaskId           String   @db.Uuid
+  nativePbcDraftId     String   @unique(map: "WorkflowTaskPlanPbcDraftLink_draft_key") @db.Uuid
+  previousTaskRevision BigInt
+  taskRevision         BigInt   @default(0)
+  actorUserId          String   @db.Uuid
+  actorEpoch           BigInt
+  activityId           String   @unique(map: "WorkflowTaskPlanPbcDraftLink_activity_key") @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt            DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+
+  @@unique([receiptId, itemOrdinal], map: "WorkflowTaskPlanPbcDraftLink_item_key")
+  @@unique([firmId, clientId, engagementId, id, nativePbcDraftId], map: "WorkflowTaskPlanPbcDraftLink_exact_draft_key")
 }
 
 model NativePbcDraftCommunication {

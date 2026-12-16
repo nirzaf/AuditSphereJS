@@ -67,8 +67,12 @@ export async function inspectWorkflowPlan(tx: Tx, actor: EngagementActor, engage
     if (wanted.has(stepKey) || assigneeUserId === emptyId) throw invalid('Owner selections must have unique stable step keys and valid staff IDs.');
     wanted.set(stepKey, assigneeUserId);
   }
-  const revision = await tx.workflowTemplateRevision.findFirst({ where: { firmId: actor.firmId, id: input.templateRevisionId, status: 'PUBLISHED' } });
-  if (!revision) throw refusal('protected-state.denied', 'Choose the current published revision of an active workflow template.');
+  const revision = await tx.workflowTemplateRevision.findFirst({ where: { firmId: actor.firmId, id: input.templateRevisionId,
+    status: { in: ['PUBLISHED', 'SUPERSEDED'] } } });
+  if (!revision || (revision.status === 'SUPERSEDED' && !await tx.workflowTaskPlanReceipt.findFirst({
+    where: { ...scope, templateRevisionId: revision.id, pbcDraftsDeferred: true, createdByUserId: actor.userId },
+    select: { id: true },
+  }))) throw refusal('protected-state.denied', 'Choose the current published revision of an active workflow template.');
   const template = await tx.workflowTemplate.findFirst({ where: { firmId: actor.firmId, id: revision.templateId, archivedAt: null }, select: { id: true } });
   if (!template) throw refusal('protected-state.denied', 'The workflow template is archived or unavailable.');
   if (revision.serviceRoute !== engagement.serviceRoute) throw refusal('gate.blocked', 'The published template service route does not match this engagement.');
@@ -91,7 +95,8 @@ export async function inspectWorkflowPlan(tx: Tx, actor: EngagementActor, engage
     tx.workflowTaskPlanReceiptItem.findMany({ where: scope, take: 501,
       select: { workflowTaskBindingId: true, templateRevisionId: true, workTaskId: true, templateStepId: true, receiptId: true } }),
     tx.workflowTaskPlanReceipt.findFirst({ where: { ...scope, templateId: template.id },
-      select: { id: true, templateVersion: true, templateRevisionId: true, taskCount: true } }),
+      select: { id: true, templateVersion: true, templateRevisionId: true, taskCount: true, pbcDraftsDeferred: true, createdByUserId: true,
+        milestonePlanId: true, milestonePlanRevision: true, scheduleBasisDate: true } }),
   ]);
   if (!steps.length || steps.length > 100) throw refusal('gate.blocked', 'Choose a published template with one to 100 task steps.');
 
@@ -155,10 +160,11 @@ export async function inspectWorkflowPlan(tx: Tx, actor: EngagementActor, engage
   for (const key of stepKeys.values()) acyclic(key);
 
   const document = await deferredPlanDocument(tx, actor, engagementId, steps, schedule.dueDates,
-    !schedule.basis || !!edges.length || !!evidence.length || !!input.evidenceSelections?.length, input.pbcOwners ?? []);
+    !schedule.basis || !!edges.length || !!evidence.length || !!input.evidenceSelections?.length, input.pbcOwners ?? [],
+    sameRevision ? previous : null, schedule.basis);
   const stepsView = steps.map(step => {
     const eligibleOwners = roster.filter(r => step.suggestedStaffingLevel === null || r.staffingLevel === step.suggestedStaffingLevel);
-    const selectedAssigneeUserId = wanted.get(step.stableKey) ??
+    const selectedAssigneeUserId = document?.retained?.assignee ?? wanted.get(step.stableKey) ??
       (step.suggestedStaffingLevel && eligibleOwners.length === 1 ? eligibleOwners[0].userId : null);
     if (selectedAssigneeUserId !== null && !eligibleOwners.some(x => x.userId === selectedAssigneeUserId))
       throw refusal('workflow.plan-assignee-ineligible', `The selected owner for '${step.stableKey}' is not an active eligible engagement assignee.`);
@@ -196,13 +202,15 @@ export async function inspectWorkflowPlan(tx: Tx, actor: EngagementActor, engage
     evidence.map(row => [row.id, row.templateStepId, row.requirementKey, row.kind]),
     edges.map(edge => [edge.id, edge.predecessorStepId, edge.successorStepId, edge.dependencyType]),
     engagement.serviceRoute, engagement.periodStart, engagement.periodEnd, eligibleState, withinCapacity, evidenceFingerprint, facts,
-    ...(document ? ['native-deferred-pbc.v1', document.reviewBasis] : []),
-    roster.map(person => [person.userId, person.staffingLevel]), previous?.id ?? null, !!input.deferPbcDrafts])).digest('hex');
-  return { clientId: engagement.clientId, edges, evidence, view: { ...facts, previewDigest, previewOnly: !supported,
+    ...(document ? ['native-deferred-pbc.v1', document.reviewBasis, ...(document.retained ? [document.retained.stamp] : [])] : []),
+    roster.map(person => [person.userId, person.staffingLevel]), previous?.id ?? null, document?.retained ? true : !!input.deferPbcDrafts])).digest('hex');
+  return { clientId: engagement.clientId, edges, evidence, document, view: { ...facts, previewDigest, previewOnly: !supported,
     ...(document ? { nativeDeferredPbc: true } : {}),
+    ...(document?.retained ? { nativeDraftOnly: true } : {}),
     alreadyInstantiated: !!previous, existingTaskCount: previous?.taskCount ?? 0,
     templateUpdateNotice: previous && !sameRevision ? `Template updated; this engagement retains v${previous.templateVersion}. Explicit plan migration is not available yet.` : null,
-    pbcClientOwners: [], pbcFirmOwners: [], pbcReviewers: [], canExecute, canCreatePbcDrafts: false } };
+    pbcClientOwners: document?.clientOwners ?? [], pbcFirmOwners: document?.firmOwners ?? [],
+    pbcReviewers: document?.reviewers ?? [], canExecute, canCreatePbcDrafts: document?.canCreate ?? false } };
 }
 
 export async function previewEngagementWorkflowPlan(actor: EngagementActor, engagementId: string, body: unknown) {

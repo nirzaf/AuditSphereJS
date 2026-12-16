@@ -952,6 +952,7 @@ test('finance records partial and full fee milestone payments with a voucher for
               'scripts/parity/visual.config.ts'], {
                 env: { ...process.env, DEFERRED_PBC_ORIGIN: pbcOrigin, DEFERRED_PBC_MANAGER_COOKIE: principal,
                   DEFERRED_PBC_ENGAGEMENT_ID: engagementId, DEFERRED_PBC_TEMPLATE_REVISION_ID: freshRevision,
+                  DEFERRED_PBC_CLIENT_OWNER_ID: liaison.id, DEFERRED_PBC_REVIEWER_ID: pbcReviewerId,
                   DEFERRED_PBC_ASSIGNEE_ID: pbcPreparerId, DEFERRED_PBC_ASSIGNEE_COOKIE: pbcAuth.cookie.split(';')[0],
                   },
                 stdio: 'inherit',
@@ -964,12 +965,81 @@ test('finance records partial and full fee milestone payments with a voucher for
           assert.equal(afterBrowser.alreadyInstantiated, true);
           assert.ok(afterBrowser.steps[0].existingTaskId);
           assert.notEqual(afterBrowser.steps[0].existingTaskId, retainedTaskId);
-          assert.equal(afterBrowser.steps[0].pbc.pbcRequestId, null);
+          const linked = process.env.RUN_LINKED_PBC_BROWSER === '1';
+          if (linked) {
+            assert.equal(afterBrowser.steps[0].pbc.state, 'LINKED');
+            assert.equal(afterBrowser.steps[0].pbc.pbcRequestState, 'DRAFT');
+            assert.ok(afterBrowser.steps[0].pbc.pbcRequestId);
+          } else assert.equal(afterBrowser.steps[0].pbc.pbcRequestId, null);
           assert.equal(await db.workflowTaskPlanReceipt.count({ where: { ...pbcScope, templateRevisionId: freshRevision } }), 1);
-          assert.equal(await db.nativePbcDraft.count({ where: pbcScope }), beforeDrafts);
-          assert.equal(await db.nativePbcDraftCommunication.count({ where: pbcScope }), beforeCommunications);
+          assert.equal(await db.nativePbcDraft.count({ where: pbcScope }), beforeDrafts + Number(linked));
+          assert.equal(await db.nativePbcDraftCommunication.count({ where: pbcScope }), beforeCommunications + Number(linked));
           assert.equal(await db.retainedPbcRequest.count({ where: pbcScope }), beforeRetained);
         }
+        // 113: use a fresh reviewed digest to link precisely one existing deferred task to an unsent draft.
+        const pendingLinkPlan = { templateRevisionId, pbcOwners: [selection] };
+        const reviewedLink = await valueOf(await call(planBase + '/preview', planAuth, pendingLinkPlan));
+        assert.equal(reviewedLink.steps[0].existingTaskId, retainedTaskId);
+        assert.equal(reviewedLink.steps[0].pbc.state, 'READY_DRAFT');
+        assert.equal(reviewedLink.canCreatePbcDrafts, true);
+        const linkPath = planBase + '/pbc-drafts';
+        const linkCommand = { ...pendingLinkPlan, expectedPreviewDigest: reviewedLink.previewDigest };
+        const planLinkWhere = { ...pbcScope, receiptId: completedPlan.receiptId };
+        const taskBeforeLink = await db.workflowTaskBinding.findFirstOrThrow({ where: { ...pbcScope, workTaskId: retainedTaskId } });
+        const commercialBeforeLink = await db.commercialNotification.count({ where: { firmId } });
+        const draftsBeforeLink = await db.nativePbcDraft.count({ where: pbcScope });
+        const communicationBeforeLink = await db.nativePbcDraftCommunication.count({ where: pbcScope });
+        await failure(await call(linkPath, { cookie: planAuth.cookie }, linkCommand), 403, 'csrf.invalid');
+        await failure(await call(linkPath, pbcAuth, linkCommand), 403, 'scope.denied');
+        await failure(await call(linkPath, planAuth, { ...linkCommand, expectedPreviewDigest: 'f'.repeat(64) }), 409, 'revision.stale');
+        assert.equal(await db.workflowTaskPlanPbcDraftLink.count({ where: planLinkWhere }), 0);
+        const contenders = await Promise.all([call(linkPath, planAuth, linkCommand), call(linkPath, planAuth, linkCommand)]);
+        assert.deepEqual(contenders.map(response => response.status).sort(), [200, 409]);
+        await failure(contenders.find(response => response.status === 409)!, 409, 'revision.stale');
+        const linkedReceipt = await valueOf(contenders.find(response => response.status === 200)!);
+        assert.equal(linkedReceipt.receiptId, completedPlan.receiptId);
+        assert.deepEqual(linkedReceipt.taskIds, [retainedTaskId]);
+        assert.equal(linkedReceipt.pbcDrafts.length, 1);
+        const publicLink = linkedReceipt.pbcDrafts[0];
+        assert.deepEqual([publicLink.stepKey, publicLink.templateStepId, publicLink.taskId],
+          ['tb-request', reviewedLink.steps[0].templateStepId, retainedTaskId]);
+        const retainedLink = await db.workflowTaskPlanPbcDraftLink.findFirstOrThrow({ where: planLinkWhere });
+        assert.deepEqual([retainedLink.nativePbcDraftId, retainedLink.workTaskId, retainedLink.workflowTaskBindingId,
+          retainedLink.actorUserId, retainedLink.previousTaskRevision, retainedLink.taskRevision],
+        [publicLink.pbcRequestId, retainedTaskId, taskBeforeLink.id, planManagerId, taskBeforeLink.revision, taskBeforeLink.revision + 1n]);
+        const retainedDraft = await db.nativePbcDraft.findUniqueOrThrow({ where: { id: retainedLink.nativePbcDraftId } });
+        assert.deepEqual([retainedDraft.planLinkId, retainedDraft.state, retainedDraft.revision, retainedDraft.clientMembershipId,
+          retainedDraft.clientOwnerUserId, retainedDraft.firmOwnerUserId, retainedDraft.reviewerUserId],
+        [retainedLink.id, 'DRAFT', 1n, current.id, liaison.id, planManagerId, pbcReviewerId]);
+        // A plan-only draft without a matching link must roll back its origin communication, too.
+        await assert.rejects(db.nativePbcDraft.create({
+          data: { ...retainedDraft, id: randomUUID(), requestId: randomUUID(), planLinkId: randomUUID() },
+        }), /foreign key|NativePbcDraft_exact_plan_link_fkey/i);
+        const requested = await db.nativePbcDraftCommunication.findUniqueOrThrow({ where: { draftId: retainedDraft.id } });
+        assert.deepEqual([requested.kind, requested.revision, requested.authorUserId], ['REQUEST', 1n, planManagerId]);
+        const activity = await db.workflowTaskActivity.findUniqueOrThrow({ where: { id: retainedLink.activityId } });
+        assert.deepEqual([activity.kind, activity.workTaskId, activity.taskRevision],
+          ['TASK_PBC_DRAFT_LINKED', retainedTaskId, taskBeforeLink.revision + 1n]);
+        const linkedPreview = await valueOf(await call(planBase + '/preview', planAuth, pendingLinkPlan));
+        assert.equal(linkedPreview.canCreatePbcDrafts, false);
+        assert.equal(linkedPreview.steps[0].pbc.state, 'LINKED');
+        assert.equal(linkedPreview.steps[0].pbc.pbcRequestId, retainedDraft.id);
+        assert.equal(linkedPreview.steps[0].pbc.pbcRequestState, 'DRAFT');
+        await failure(await call(linkPath, planAuth, linkCommand), 409, 'revision.stale');
+        assert.deepEqual(await valueOf(await call(linkPath, planAuth, {
+          ...linkCommand, expectedPreviewDigest: linkedPreview.previewDigest,
+        })), { ...linkedReceipt, replayed: true });
+        assert.deepEqual(await ok(await call(planBase + '/receipts/' + execute.idempotencyKey, planAuth)),
+          { ...linkedReceipt, replayed: true });
+        await failure(await call(tasksPath + '/complete', pbcAuth, { expectedRevision: Number(retainedLink.taskRevision) }),
+          400, 'gate.blocked');
+        assert.equal(await db.workflowTaskPlanPbcDraftLink.count({ where: planLinkWhere }), 1);
+        await assert.rejects(db.workflowTaskPlanPbcDraftLink.update({ where: { id: retainedLink.id }, data: { taskRevision: 99n } }),
+          /immutable|append.only/i);
+        assert.equal(await db.nativePbcDraft.count({ where: pbcScope }), draftsBeforeLink + 1);
+        assert.equal(await db.nativePbcDraftCommunication.count({ where: pbcScope }), communicationBeforeLink + 1);
+        assert.equal(await db.retainedPbcRequest.count({ where: pbcScope }), beforeRetained);
+        assert.equal(await db.commercialNotification.count({ where: { firmId } }), commercialBeforeLink);
       }
       return command;
     });
@@ -1003,7 +1073,7 @@ test('finance records partial and full fee milestone payments with a voucher for
 
     await withPbcDraftListener(async pbcOrigin => {
       await failure(await pbcDraftPost(pbcOrigin, { ...pbcCommand, requestId: randomUUID() }), 409, 'gate.blocked');
-      assert.equal(await db.nativePbcDraft.count({ where: pbcScope }), process.env.RUN_PBC_DRAFT_BROWSER === '1' ? 2 : 1);
+      assert.equal(await db.nativePbcDraft.count({ where: { ...pbcScope, planLinkId: null } }), process.env.RUN_PBC_DRAFT_BROWSER === '1' ? 2 : 1);
       await db.roleGrant.update({ where: { id: pbcWorkGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
       await failure(await pbcDraftGet(pbcOrigin), 403, 'scope.denied');
       await failure(await pbcDraftGet(pbcOrigin, '/requests/' + pbcCommand.requestId), 403, 'scope.denied');

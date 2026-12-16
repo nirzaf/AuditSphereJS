@@ -116,6 +116,69 @@ test('Explicitly defer one typed PBC task without an unsent draft or dispatch', 
     expect(complete.status()).toBe(400);
     expect(await complete.json()).toMatchObject({ code: 'gate.blocked' });
     expect(writes).toEqual([api + '/preview', api + '/preview', api + '/execute']);
+    if (process.env['RUN_LINKED_PBC_BROWSER'] === '1') {
+      const clientOwnerId = process.env['DEFERRED_PBC_CLIENT_OWNER_ID'];
+      const reviewerId = process.env['DEFERRED_PBC_REVIEWER_ID'];
+      if (!clientOwnerId || !uuid.test(clientOwnerId) || !reviewerId || !uuid.test(reviewerId) ||
+          new Set([clientOwnerId, reviewerId, managerActor.userId]).size !== 3) {
+        throw new Error('Local linked draft fixture needs distinct client owner, firm owner and reviewer.');
+      }
+      await page.goto(origin + '/ui/app/engagements/' + engagementId + '#engagement-task-plan');
+      await panel.locator(`input[name="taskPlanTemplate"][value="${revision}"]`).check();
+      const retained = await preview();
+      expect(retained.view).toMatchObject({ nativeDeferredPbc: true, nativeDraftOnly: true, alreadyInstantiated: true,
+        canCreatePbcDrafts: false, steps: [{ stepKey, existingTaskId: taskId, pbc: { state: 'OWNERS_REQUIRED', pbcRequestId: null } }] });
+      const owner = step.getByRole('combobox', { name: 'Client owner', exact: true });
+      if (!await owner.isVisible()) await step.locator('summary').first().click();
+      await owner.selectOption(clientOwnerId);
+      await step.getByRole('combobox', { name: 'Independent reviewer', exact: true }).selectOption(reviewerId);
+      const draftReview = await preview();
+      const pbcOwners = [{ stepKey, clientOwnerUserId: clientOwnerId, firmOwnerUserId: managerActor.userId, reviewerUserId: reviewerId }];
+      expect(draftReview.body).toEqual({ templateRevisionId: revision, owners: [], pbcOwners, evidenceSelections: [] });
+      expect(draftReview.view).toMatchObject({ nativeDraftOnly: true, canCreatePbcDrafts: true, previewDigest: expect.stringMatching(digest),
+        steps: [{ stepKey, existingTaskId: taskId, pbc: { state: 'READY_DRAFT', clientOwnerUserId: clientOwnerId,
+          firmOwnerUserId: managerActor.userId, reviewerUserId: reviewerId, pbcRequestId: null } }] });
+      const consent = step.getByRole('checkbox', { name: 'I reviewed this exact unsent PBC draft.', exact: true });
+      if (!await consent.isVisible()) await step.locator('summary').first().click();
+      const save = step.getByRole('button', { name: 'Save linked unsent draft', exact: true });
+      await expect(save).toBeDisabled();
+      await consent.check();
+      let draftId = '';
+      await page.route(api + '/pbc-drafts', async route => {
+        try {
+          expect(route.request().postDataJSON()).toEqual({ templateRevisionId: revision,
+            expectedPreviewDigest: draftReview.view.previewDigest, pbcOwners });
+          const response = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
+          expect(response.ok()).toBe(true);
+          const saved = (await response.json()).value;
+          expect(saved).toMatchObject({ receiptId: receipt.receiptId, taskCount: 1, taskIds: [taskId],
+            pbcDrafts: [{ stepKey, taskId, templateStepId: draftReview.view.steps[0].templateStepId, pbcRequestId: expect.stringMatching(uuid) }] });
+          draftId = saved.pbcDrafts[0].pbcRequestId;
+        } finally {
+          await route.abort();
+        }
+      }, { times: 1 });
+      await save.click();
+      await expect(panel.getByText(/Draft save not confirmed/)).toBeVisible();
+      expect(draftId).toMatch(uuid);
+      const recoveredDraft = await preview();
+      expect(recoveredDraft.body).toEqual({ templateRevisionId: revision, owners: [], pbcOwners, evidenceSelections: [] });
+      expect(recoveredDraft.view).toMatchObject({ alreadyInstantiated: true, canCreatePbcDrafts: false,
+        steps: [{ stepKey, existingTaskId: taskId, pbc: { state: 'LINKED', pbcRequestState: 'DRAFT', pbcRequestId: draftId } }] });
+      if (!await step.getByText(/Linked unsent draft/).isVisible()) await step.locator('summary').first().click();
+      await expect(step.getByText(/Linked unsent draft/)).toContainText(draftId);
+      await expect(panel.getByText(/Queue the selected requests for client delivery/)).toHaveCount(0);
+      expect(writes.filter(url => url === api + '/pbc-drafts')).toHaveLength(1);
+      expect(writes.filter(url => url.includes('/pbc') && !url.endsWith('/pbc-drafts'))).toEqual([]);
+      const after = await checker.request.get(taskApi + '/dependencies');
+      expect(after.status()).toBe(200);
+      const afterCompletion = await checker.request.post(taskApi + '/complete', {
+        data: { expectedRevision: (await after.json()).taskRevision }, headers: { 'X-XSRF-TOKEN': csrf }, maxRedirects: 0,
+      });
+      expect(afterCompletion.status()).toBe(400);
+      expect(await afterCompletion.json()).toMatchObject({ code: 'gate.blocked' });
+    }
+
   } finally {
     if (checker !== context) await checker.close();
     await context.close();

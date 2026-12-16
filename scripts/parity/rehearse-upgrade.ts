@@ -139,7 +139,7 @@ try {
       has_function_privilege('auditsphere_api','workflow_task_evidence_cross_store_key()', 'EXECUTE') OR
       has_any_column_privilege('auditsphere_api','"WorkflowTaskDependencyRevision"','UPDATE') AS rewrite`);
     assert.deepEqual(tasks.rows[0], { advance: true, relink: false, complete: true, move: false, rewrite: false });
-    const commandTables = ['NativePracticeTimeCurrent', 'NativePracticeTimeChangeReceipt', 'NativePbcDraft', 'NativePbcDraftCommunication'];
+    const commandTables = ['NativePracticeTimeCurrent', 'NativePracticeTimeChangeReceipt', 'NativePbcDraft', 'NativePbcDraftCommunication', 'WorkflowTaskPlanPbcDraftLink'];
     for (const t of commandTables) {
       const controls = await client.query(`SELECT has_table_privilege('auditsphere_api',$1,'SELECT') AS readable,
         has_table_privilege('auditsphere_api',$1,'INSERT,UPDATE,DELETE,TRUNCATE') AS broad_write,
@@ -148,7 +148,7 @@ try {
         has_table_privilege('auditsphere_worker',$1,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE') AS worker,
         has_table_privilege('auditsphere_report',$1,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE') AS report`, ['"' + t + '"']);
       assert.deepEqual(controls.rows[0], { readable: true, broad_write: false, rewrite: false,
-        command: t === 'NativePracticeTimeChangeReceipt' || t === 'NativePbcDraft', worker: false, report: false });
+        command: t === 'NativePracticeTimeChangeReceipt' || t === 'NativePbcDraft' || t === 'WorkflowTaskPlanPbcDraftLink', worker: false, report: false });
     }
     const timeColumns = await client.query(`SELECT column_name FROM information_schema.column_privileges
       WHERE table_schema='public' AND table_name='NativePracticeTimeChangeReceipt' AND grantee='auditsphere_api'
@@ -161,9 +161,16 @@ try {
         AND privilege_type='INSERT'`);
     assert.deepEqual(draftColumns.rows.map(row => row.column_name).sort(), ['id','firmId','clientId','engagementId',
       'clientMembershipId','clientOwnerUserId','createdByUserId','reviewerUserId','requestId','actorEpoch','reviewBasis',
-      'dueDate','objective','entityScope','area','requestedFormat','controlTotals','confidentiality','acceptanceCriteria'].sort());
+      'dueDate','objective','entityScope','area','requestedFormat','controlTotals','confidentiality','acceptanceCriteria','planLinkId'].sort());
+    const linkColumns = await client.query(`SELECT column_name FROM information_schema.column_privileges
+      WHERE table_schema='public' AND table_name='WorkflowTaskPlanPbcDraftLink' AND grantee='auditsphere_api'
+        AND privilege_type='INSERT'`);
+    assert.deepEqual(linkColumns.rows.map(row => row.column_name).sort(), ['id','firmId','clientId','engagementId',
+      'receiptId','itemOrdinal','templateRevisionId','templateStepId','workflowTaskBindingId','workTaskId',
+      'nativePbcDraftId','previousTaskRevision','actorUserId','actorEpoch'].sort());
     const privileged = await client.query(`SELECT proname FROM pg_proc
-      WHERE pronamespace='public'::regnamespace AND (proname LIKE 'native_practice_time_%' OR proname LIKE 'native_pbc_draft_%') AND prosecdef
+      WHERE pronamespace='public'::regnamespace AND (proname LIKE 'native_practice_time_%' OR proname LIKE 'native_pbc_draft_%'
+        OR proname LIKE '%task_plan_pbc_draft_link%') AND prosecdef
         AND (has_function_privilege('auditsphere_api',oid,'EXECUTE') OR
         has_function_privilege('auditsphere_worker',oid,'EXECUTE') OR has_function_privilege('auditsphere_report',oid,'EXECUTE'))`);
     assert.equal(privileged.rowCount, 0);

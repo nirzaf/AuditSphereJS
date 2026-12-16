@@ -155,7 +155,7 @@ const reviewItem = obj({ resultId: guid, procedureId: guid, engagementId: guid, 
 const decodeReviewInbox = obj({ reviews: arr(reviewItem, 100), hasMore: bool,
   nextCursor: nullable(obj({ submittedAt: instant, resultId: guid })) });
 const activityEventShape = obj({
-  id: guid, kind: oneOf('TASK_CREATED', 'TASK_ASSIGNED', 'TASK_REASSIGNED', 'TASK_COMPLETED', 'TASK_CANCELLED', 'TASK_REOPENED', 'TASK_SUSPENDED', 'TASK_RESUMED', 'TASK_DUE_DATE_CHANGED', 'TASK_EVIDENCE_RULE_CHANGED', 'TASK_DEPENDENCIES_CHANGED'),
+  id: guid, kind: oneOf('TASK_CREATED', 'TASK_ASSIGNED', 'TASK_REASSIGNED', 'TASK_COMPLETED', 'TASK_CANCELLED', 'TASK_REOPENED', 'TASK_SUSPENDED', 'TASK_RESUMED', 'TASK_DUE_DATE_CHANGED', 'TASK_EVIDENCE_RULE_CHANGED', 'TASK_DEPENDENCIES_CHANGED', 'TASK_PBC_DRAFT_LINKED'),
   sourceLabel: oneOf('Operational Task'), actorDisplayName: nonBlank(200),
   assigneeDisplayName: nullable(str(200)), taskRevision: int, reason: nullable(str(2000)),
   previousDueDate: nullable(date), newDueDate: nullable(date), occurredAt: instant,
@@ -1343,7 +1343,8 @@ export class WorkflowWorkQueue {
       TASK_CANCELLED: 'Task cancelled',
       TASK_REOPENED: 'Task reopened',
       TASK_SUSPENDED: 'Task put on hold', TASK_RESUMED: 'Task resumed',
-      TASK_DUE_DATE_CHANGED: 'Due date changed', TASK_EVIDENCE_RULE_CHANGED: 'Evidence prerequisite changed', TASK_DEPENDENCIES_CHANGED: 'Task ordering changed' } as Record<string, string>)[kind] ?? 'Workflow event';
+      TASK_DUE_DATE_CHANGED: 'Due date changed', TASK_EVIDENCE_RULE_CHANGED: 'Evidence prerequisite changed', TASK_DEPENDENCIES_CHANGED: 'Task ordering changed',
+      TASK_PBC_DRAFT_LINKED: 'Unsent client document draft linked' } as Record<string, string>)[kind] ?? 'Workflow event';
   }
 
   openCancellation(task: QueueTask, event: MouseEvent): void {

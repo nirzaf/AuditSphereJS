@@ -626,8 +626,8 @@ test('workflow templates move from a Partner draft through independent review to
     await assert.rejects(db.$executeRaw`UPDATE "WorkflowTaskPlanReceiptItem" SET ordinal = ordinal + 10
       WHERE "receiptId" = ${executed.receiptId}::uuid`, immutable);
     await assert.rejects(db.$executeRaw`DELETE FROM "WorkflowTaskPlanReceiptItem" WHERE "receiptId" = ${executed.receiptId}::uuid`, immutable);
-    await assert.rejects(db.$executeRawUnsafe('TRUNCATE TABLE "WorkflowTaskPlanReceiptItem", "WorkflowTaskPlanDependencyPin", "WorkflowTaskPlanEvidenceRule", "WorkflowTaskEvidenceAmendment", "WorkflowTaskEvidenceRequestKey"'), immutable);
-    await assert.rejects(db.$executeRawUnsafe('TRUNCATE TABLE "WorkflowTaskPlanReceipt", "WorkflowTaskPlanReceiptItem", "WorkflowTaskPlanDependencyPin", "WorkflowTaskPlanEvidenceRule", "WorkflowTaskEvidenceAmendment", "WorkflowTaskEvidenceRequestKey"'), immutable);
+    await assert.rejects(db.$executeRawUnsafe('TRUNCATE TABLE "WorkflowTaskPlanReceiptItem", "WorkflowTaskPlanPbcDraftLink", "NativePbcDraft", "NativePbcDraftCommunication", "WorkflowTaskPlanDependencyPin", "WorkflowTaskPlanEvidenceRule", "WorkflowTaskEvidenceAmendment", "WorkflowTaskEvidenceRequestKey"'), immutable);
+    await assert.rejects(db.$executeRawUnsafe('TRUNCATE TABLE "WorkflowTaskPlanReceipt", "WorkflowTaskPlanReceiptItem", "WorkflowTaskPlanPbcDraftLink", "NativePbcDraft", "NativePbcDraftCommunication", "WorkflowTaskPlanDependencyPin", "WorkflowTaskPlanEvidenceRule", "WorkflowTaskEvidenceAmendment", "WorkflowTaskEvidenceRequestKey"'), immutable);
     assert.deepEqual((await planCounts()).slice(3), [1, 2]);
     assert.deepEqual(await ok(await receipt(winner.idempotencyKey)), { ...executed, replayed: true });
 

@@ -96,6 +96,57 @@ describe('Engagement task plan preview and receipt recovery', () => {
     http.expectNone(endpoint + '/execute');
   });
 
+  it('saves at most once, then confirms an ambiguous native draft only through the exact retained plan preview', async () => {
+    const fixture = open(), component = fixture.componentInstance, http = TestBed.inject(HttpTestingController);
+    const portal = templateId, reviewer = alternateEvidenceId;
+    const taskId = '66666666-6666-4666-8666-666666666666';
+    const draftId = '77777777-7777-4777-8777-777777777777';
+    const endpoint = `/api/ui/engagements/${engagementId}/task-plan`;
+    const pbc = { state: 'OWNERS_REQUIRED', reference: null, definition: { objective: 'Evidence', entityScope: 'Entity', area: 'Planning',
+      requestedFormat: 'PDF', controlTotals: null, confidentiality: 'Normal', acceptanceCriteria: 'Review' },
+      periodStart: '2026-01-01', periodEnd: '2026-12-31', dueDate: '2026-10-15',
+      clientOwnerUserId: null, firmOwnerUserId: firmId, reviewerUserId: null, pbcRequestId: null, pbcRequestState: null };
+    const retained = { ...preview, nativeDeferredPbc: true, nativeDraftOnly: true, alreadyInstantiated: true, existingTaskCount: 1,
+      engagementStatus: 'Active', canExecute: false, pbcClientOwners: [{ userId: portal, displayName: 'Client owner' }],
+      pbcFirmOwners: [{ userId: firmId, displayName: 'Firm owner' }], pbcReviewers: [{ userId: reviewer, displayName: 'Review lead' }],
+      steps: [{ ...preview.steps[0], dueDate: pbc.dueDate, requiredTask: true, existingTaskId: taskId, pbc }] };
+    component.selectTemplate(revisionId);
+    let reading = component.previewPlan();
+    http.expectOne(endpoint + '/preview').flush({ value: retained });
+    await reading;
+    component.setNativeOwner('clientOwnerUserId', portal);
+    component.setNativeOwner('reviewerUserId', reviewer);
+    const pbcOwners = [{ stepKey: 'planning', clientOwnerUserId: portal, firmOwnerUserId: firmId, reviewerUserId: reviewer }];
+    reading = component.previewPlan();
+    const previewRequest = http.expectOne(endpoint + '/preview');
+    expect(previewRequest.request.body).toEqual({ templateRevisionId: revisionId, owners: [], pbcOwners, evidenceSelections: [] });
+    const reviewedPbc = { ...pbc, state: 'READY_DRAFT', clientOwnerUserId: portal, reviewerUserId: reviewer };
+    previewRequest.flush({ value: { ...retained, canCreatePbcDrafts: true, steps: [{ ...retained.steps[0], pbc: reviewedPbc }] } });
+    await reading;
+    expect(component.nativeReviewedDigest()).toBe(digest);
+    await component.saveNativeDraft();
+    http.expectNone(endpoint + '/pbc-drafts');
+    component.nativeDraftAssent.set(true);
+    const saving = component.saveNativeDraft();
+    const command = http.expectOne({ method: 'POST', url: endpoint + '/pbc-drafts' });
+    expect(command.request.body).toEqual({ templateRevisionId: revisionId, expectedPreviewDigest: digest, pbcOwners });
+    command.error(new ProgressEvent('error'));
+    await saving;
+    expect(component.message()).toContain('do not resend');
+    await component.saveNativeDraft();
+    http.expectNone(endpoint + '/pbc-drafts');
+    reading = component.previewPlan();
+    const recovery = http.expectOne({ method: 'POST', url: endpoint + '/preview' });
+    expect(recovery.request.body).toEqual({ templateRevisionId: revisionId, owners: [], pbcOwners, evidenceSelections: [] });
+    recovery.flush({ value: { ...retained, steps: [{ ...retained.steps[0],
+      pbc: { ...reviewedPbc, state: 'LINKED', pbcRequestId: draftId, pbcRequestState: 'DRAFT' } }] } });
+    await reading;
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Linked unsent draft ' + draftId);
+    expect((fixture.nativeElement as HTMLElement).textContent).not.toContain('Queue the selected requests');
+    http.expectNone(endpoint + '/pbc-drafts');
+  });
+
   it('renders a read-only plan and does not offer execution', async () => {
     const fixture = open(), component = fixture.componentInstance;
     component.selectTemplate(revisionId);

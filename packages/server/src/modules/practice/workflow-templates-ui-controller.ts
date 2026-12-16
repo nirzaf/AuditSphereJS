@@ -4,7 +4,7 @@ import { StaffSessionGuard, staffStillSignedIn as stillSignedIn } from '../../pl
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
 import { BillingRefusal } from './billing.js';
-import { engagementPlanReceipt, executeEngagementPlan } from './workflow-plan-execution.js';
+import { createDeferredPlanDraft, engagementPlanReceipt, executeEngagementPlan } from './workflow-plan-execution.js';
 import { previewEngagementWorkflowPlan } from './workflow-plan-preview.js';
 import {
   archiveWorkflowTemplate, createWorkflowTemplateDraft, engagementWorkflowTemplates, listWorkflowTemplates, publishWorkflowTemplate, reviewWorkflowTemplate,
@@ -148,7 +148,7 @@ export class WorkflowTemplatesUiController {
   }
 }
 
-/** Read-only engagement picker. Firm template administration remains separately scoped. */
+/** Engagement plans and reviewed, non-delivery drafts. Firm template administration remains separately scoped. */
 @ApiExcludeController()
 @UseFilters(UiErrorFilter)
 @UseGuards(StaffSessionGuard)
@@ -173,6 +173,16 @@ export class EngagementWorkflowPlanUiController {
     reply.header('cache-control', 'no-store');
     const engagementId = guid(id), actor = actorOf(request);
     return command(() => executeEngagementPlan(actor, engagementId, body));
+  }
+
+  @Post('pbc-drafts')
+  @HttpCode(200)
+  async draftRequests(@Req() request: UiRequest, @Param('engagementId') id: string, @Body() body: unknown,
+    @Res({ passthrough: true }) reply: UiReply) {
+    enabled();
+    reply.header('cache-control', 'no-store');
+    const engagementId = guid(id), actor = actorOf(request);
+    return command(() => createDeferredPlanDraft(actor, engagementId, body));
   }
 
   @Get('receipts/:idempotencyKey')

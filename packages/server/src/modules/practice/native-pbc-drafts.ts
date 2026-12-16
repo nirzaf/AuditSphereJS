@@ -174,6 +174,7 @@ function assertParticipants(c: Context, request: Request) {
 }
 
 function replay(actor: Actor, c: Context, r: Request, row: NativePbcDraft) {
+  if (row.planLinkId !== null) throw conflict();
   if (row.actorEpoch !== BigInt(actor.generation)) throw epoch();
   if (row.engagementId !== c.scope.engagementId || row.clientId !== c.scope.clientId ||
       row.reviewBasis !== r.expectedReviewBasis || row.clientMembershipId !== r.clientMembershipId ||
