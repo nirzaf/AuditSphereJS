@@ -6,6 +6,10 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { Module } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 const accessToken = (claims: Record<string, unknown>) =>
@@ -23,12 +27,13 @@ test('Microsoft 365 folders are provisioned once for each activated engagement a
     const siteId = `contoso.sharepoint.com,${randomUUID()},${randomUUID()}`, driveId = `b!${randomBytes(12).toString('base64url')}`, rootFolderId = 'ROOT';
     // An in-memory SharePoint library behind the stand-in Microsoft Graph.
     const items = new Map<string, Item>([[rootFolderId, { id: rootFolderId, name: 'AuditSphere', parentId: '', folder: true }]]);
-    const graph = { throttle: 0, failUploadUnder: null as string | null, requests: 0, roles: ['Sites.Selected'] };
+    const graph = { throttle: 0, failUploadUnder: null as string | null, requests: 0, wireRequests: 0, roles: ['Sites.Selected'] };
     const parentName = (id: string) => items.get(items.get(id)?.parentId ?? '')?.name;
     const childOf = (parentId: string, name: string) => [...items.values()].find(item => item.parentId === parentId && item.name === name);
     const view = (item: Item) => ({ id: item.id, name: item.name, size: item.content?.length ?? 0, parentReference: { driveId, id: item.parentId },
       ...(item.folder ? { folder: { childCount: 0 } } : { file: {} }) });
     issuer = createServer(async (request, response) => {
+      graph.wireRequests++;
       const url = new URL(request.url ?? '/', 'http://graph');
       const json = (status: number, value: unknown) => response.writeHead(status, { 'content-type': 'application/json', 'request-id': randomUUID() }).end(JSON.stringify(value));
       let body = Buffer.alloc(0);
@@ -94,7 +99,7 @@ test('Microsoft 365 folders are provisioned once for each activated engagement a
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
     const { db, provisionPendingWorkspaces, folderName, steClientName, steEngagementName, PROVISION_WORKSPACE, workspaceAdministration, reviewWorkspaceTarget,
-      provisionWorkspaceTarget } = await import('@auditsphere/server');
+      provisionWorkspaceTarget, SelectedResourcesUiController, StaffSessionGuard, createStaffSession, staffXsrfToken } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
 
     // Folder names follow the source rules exactly.
@@ -325,6 +330,75 @@ test('Microsoft 365 folders are provisioned once for each activated engagement a
       ['CLIENT_WORKSPACE_PROVISION_FAILED', 'BLOCKED_CONFIGURATION', 'Set up'], ['CLIENT_WORKSPACE_PROVISIONED', 'READY', 'Set up'],
       ['PBC_REPOSITORY_VERIFIED', 'VERIFIED', 'PBC intake'],
     ]);
+
+    // Exercise the four literal HTTP route identities through a real staff session and loopback Graph.
+    const provisionHttpClient = await seedClient('Fictional HTTP Route Fixture');
+    const provisionHttpEngagement = await seedEngagement(provisionHttpClient, 'Statutory audit', t1, false);
+    const { sessionToken } = await createStaffSession(adminId);
+    const xsrf = staffXsrfToken(sessionToken);
+    const headers = { cookie: 'auditsphere_session=' + sessionToken + '; XSRF-TOKEN=' + xsrf, 'x-xsrf-token': xsrf };
+    class ProvisioningHttpModule {}
+    Module({ controllers: [SelectedResourcesUiController], providers: [StaffSessionGuard] })(ProvisioningHttpModule);
+    const api = await NestFactory.create<NestFastifyApplication>(ProvisioningHttpModule, createFastifyAdapter(), { logger: false });
+    try {
+      await configureHttpSecurity(api, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
+      await api.listen(0, '127.0.0.1');
+      const bound = api.getHttpServer().address();
+      assert.ok(bound && typeof bound === 'object');
+      const endpoint = 'http://127.0.0.1:' + bound.port + '/api/ui/administration/microsoft365/workspaces';
+      const get = (path: string, auth: Record<string, string> = headers) => fetch(endpoint + path, { headers: auth });
+      const post = (path: string, body: object, auth: Record<string, string> = headers) =>
+        fetch(endpoint + path, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const okay = async (response: Response) => {
+        assert.equal(response.status, 200, await response.clone().text());
+        assert.equal(response.headers.get('cache-control'), 'no-store');
+        return response.json();
+      };
+      const rejected = async (response: Response, status: number, code?: string) => {
+        assert.equal(response.status, status, await response.clone().text());
+        if (code) assert.equal((await response.json()).code, code);
+      };
+      const clientReviewPath = '/clients/' + provisionHttpClient.clientId + '/review';
+      const engagementReviewPath = '/engagements/' + provisionHttpEngagement + '/review';
+      const body = (targetId: string, reviewToken: string) => ({ targetId, reviewToken, reviewed: true, reason: 'Synthetic exact reviewed HTTP workspace' });
+      const noProviderCalls = graph.wireRequests;
+      await rejected(await get(clientReviewPath, {}), 401, 'session.unavailable');
+      await rejected(await get('/unknown/' + provisionHttpClient.clientId + '/review'), 404);
+      await rejected(await post('/unknown/provision', {}), 404);
+      const httpClientReview = await okay(await get(clientReviewPath));
+      assert.deepEqual([httpClientReview.targetId, httpClientReview.kind, httpClientReview.eligible, httpClientReview.driveId,
+        httpClientReview.clientTemplateId], [provisionHttpClient.clientId, 'CLIENT', true, driveId, clientTemplateId]);
+      const httpEngagementBeforeClient = await okay(await get(engagementReviewPath));
+      assert.deepEqual([httpEngagementBeforeClient.targetId, httpEngagementBeforeClient.kind, httpEngagementBeforeClient.eligible],
+        [provisionHttpEngagement, 'ENGAGEMENT', false]);
+      await rejected(await post('/clients/provision', body(provisionHttpClient.clientId, httpClientReview.reviewToken),
+        { cookie: headers.cookie }), 403, 'csrf.invalid');
+      await rejected(await post('/clients/provision', body(provisionHttpClient.clientId, httpEngagementBeforeClient.reviewToken)), 409, 'revision.stale');
+      await rejected(await post('/engagements/provision', body(provisionHttpEngagement, httpClientReview.reviewToken)), 409, 'revision.stale');
+      assert.equal(graph.wireRequests, noProviderCalls, 'review and route/token refusals never contact even the loopback provider');
+      const httpClientCreated = (await okay(await post('/clients/provision', body(provisionHttpClient.clientId, httpClientReview.reviewToken)))).value;
+      assert.equal(httpClientCreated.state, 'READY');
+      assert.ok(graph.wireRequests > noProviderCalls);
+      const clientItem = childOf(rootFolderId, 'Fictional HTTP Route Fixture')!;
+      assert.ok(clientItem.folder);
+      assert.equal((await db.clientWorkspace.findFirstOrThrow({ where: { firmId, clientId: provisionHttpClient.clientId } })).remoteItemId, clientItem.id);
+      const httpEngagementReview = await okay(await get(engagementReviewPath));
+      assert.deepEqual([httpEngagementReview.targetId, httpEngagementReview.kind, httpEngagementReview.eligible, httpEngagementReview.engagementTemplateId],
+        [provisionHttpEngagement, 'ENGAGEMENT', true, engagementTemplateId]);
+      const beforeEngagementProvision = graph.wireRequests;
+      await rejected(await post('/engagements/provision', body(provisionHttpEngagement, httpClientReview.reviewToken)), 409, 'revision.stale');
+      assert.equal(graph.wireRequests, beforeEngagementProvision);
+      const httpEngagementCreated = (await okay(await post('/engagements/provision', body(provisionHttpEngagement, httpEngagementReview.reviewToken)))).value;
+      assert.deepEqual([httpEngagementCreated.state, httpEngagementCreated.diagnosticCode], ['VERIFIED', null]);
+      assert.ok(graph.wireRequests > beforeEngagementProvision);
+      const persisted = await db.m365RepositoryBinding.findFirstOrThrow({ where: { firmId, engagementId: provisionHttpEngagement } });
+      assert.equal(persisted.id, httpEngagementCreated.workspaceOrBindingId);
+      assert.equal(persisted.rootFolderId, childOf(childOf(clientItem.id, '2026')!.id, '02_Trial Balance & Schedules')!.id);
+      assert.equal((await okay(await get(engagementReviewPath))).currentState, 'VERIFIED');
+      assert.equal([...items.values()].filter(item => !item.folder).length, 0, 'the synthetic read-back probe is deleted');
+    } finally {
+      await api.close();
+    }
   } finally {
     await disconnect?.();
     await new Promise<void>(done => issuer ? issuer.close(() => done()) : done());

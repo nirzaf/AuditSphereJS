@@ -253,10 +253,10 @@ HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/templates/ap
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/templates/save	modules/microsoft365/selected-resources-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/verify	modules/microsoft365/tenant-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/workspaces	modules/microsoft365/selected-resources-controller.ts	Review behavior	Unverified
-HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/workspaces/clients/{id}/review		No literal handler found	Unverified
-HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/workspaces/clients/provision		No literal handler found	Unverified
-HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/workspaces/engagements/{id}/review		No literal handler found	Unverified
-HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/workspaces/engagements/provision		No literal handler found	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/workspaces/clients/{id}/review	modules/microsoft365/selected-resources-controller.ts	Review apps/api/tests/m365-workspace-provisioning-ui.integration.ts	Partial: synthetic provider only - docs/evidence/C03/workspace-targets-2026-12-16.md
+HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/workspaces/clients/provision	modules/microsoft365/selected-resources-controller.ts	Review apps/api/tests/m365-workspace-provisioning-ui.integration.ts	Partial: synthetic provider only - docs/evidence/C03/workspace-targets-2026-12-16.md
+HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/workspaces/engagements/{id}/review	modules/microsoft365/selected-resources-controller.ts	Review apps/api/tests/m365-workspace-provisioning-ui.integration.ts	Partial: synthetic provider only - docs/evidence/C03/workspace-targets-2026-12-16.md
+HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/workspaces/engagements/provision	modules/microsoft365/selected-resources-controller.ts	Review apps/api/tests/m365-workspace-provisioning-ui.integration.ts	Partial: synthetic provider only - docs/evidence/C03/workspace-targets-2026-12-16.md
 HTTP	api/ui/administration	GET	/api/ui/administration/oversight-access		No literal handler found	Unverified
 HTTP	api/ui/administration	GET	/api/ui/administration/overview	modules/microsoft365/administration-controller.ts	Review behavior	Partial - docs/evidence/C02/platform-2026-12-16.md and apps/api/tests/m365-tenant-connection.integration.ts
 HTTP	api/ui/administration	GET	/api/ui/administration/pbc-storage/backfill/plan		No literal handler found	Unverified

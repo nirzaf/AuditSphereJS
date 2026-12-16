@@ -214,6 +214,15 @@ test('Microsoft 365 selected site checks the exact resources and an unrelated-si
     assert.equal((await get(`/workspaces/archives/${randomUUID()}/review`)).status, 404);
     await refusal(await get(`/workspaces/clients/${randomUUID()}/review`), 403, 'scope.denied');
     await refusal(await post('/workspaces/clients/provision', { targetId: randomUUID(), reason: 'x', reviewed: false }), 400, 'review.required');
+    assert.equal((await post('/workspaces/archives/provision', { targetId: randomUUID() })).status, 404);
+    for (const target of ['clients', 'engagements']) {
+      const base = '/workspaces/' + target;
+      const request = { targetId: randomUUID(), reason: 'Reviewed in this session', reviewed: true, reviewToken: '0'.repeat(64) };
+      await refusal(await get(base + '/' + request.targetId + '/review', other), 403, 'scope.denied');
+      await refusal(await post(base + '/provision', request, other), 403, 'scope.denied');
+      await refusal(await post(base + '/provision', { ...request, engagement: target === 'clients' }), 400, 'request.invalid');
+      await refusal(await post(base + '/provision', { ...request, reviewed: false }), 400, 'review.required');
+    }
     await refusal(await get('/client-sites', other), 403, 'scope.denied');
     const sites = await get('/client-sites');
     assert.equal(sites.status, 200);

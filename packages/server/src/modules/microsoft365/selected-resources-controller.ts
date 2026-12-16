@@ -42,12 +42,6 @@ async function administrator(actor: StaffSessionActor) {
   if (!(await currentAdministrator(actor))) throw denied();
 }
 
-const KINDS = { clients: false, engagements: true } as const;
-function kind(value: string): boolean {
-  if (value !== 'clients' && value !== 'engagements') throw new UiError(404, 'not.found', 'Not found.');
-  return KINDS[value];
-}
-
 /**
  * Selected SharePoint resources, folder templates and workspace provisioning (source UiEndpoints.SelectedResources and
  * UiEndpoints.WorkspaceProvisioning, docs/parity C03, D-P57 and D-P58).
@@ -153,28 +147,51 @@ export class SelectedResourcesUiController {
     } catch (error) { throw refused(error); }
   }
 
-  @Get('workspaces/:kind/:id/review')
-  async reviewWorkspace(@Req() request: UiRequest, @Param('kind') rawKind: string, @Param('id') id: string,
-    @Res({ passthrough: true }) reply: UiReply) {
+  // These are separate source operations. The endpoint selects the resource kind;
+  // neither a query flag, a body field nor a differently scoped review token can change it.
+  @Get('workspaces/clients/:id/review')
+  reviewClient(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
+    return this.reviewWorkspace(request, id, reply, false);
+  }
+
+  @Get('workspaces/engagements/:id/review')
+  reviewEngagement(@Req() request: UiRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: UiReply) {
+    return this.reviewWorkspace(request, id, reply, true);
+  }
+
+  private async reviewWorkspace(request: UiRequest, id: string, reply: UiReply, engagement: boolean) {
     reply.header('cache-control', 'no-store');
-    const actor = actorOf(request), engagement = kind(rawKind), targetId = guid(id);
+    const actor = actorOf(request), targetId = guid(id);
     try {
       const view = await reviewWorkspaceTarget(actor, targetId, engagement);
+      await administrator(actor);
       await stillSignedIn(request, actor);
       return view;
     } catch (error) { throw refused(error); }
   }
 
-  @Post('workspaces/:kind/provision')
+  @Post('workspaces/clients/provision')
   @HttpCode(200)
-  async provisionWorkspace(@Req() request: UiRequest, @Param('kind') rawKind: string, @Body() body: unknown,
-    @Res({ passthrough: true }) reply: UiReply) {
+  provisionClient(@Req() request: UiRequest, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    return this.provisionWorkspace(request, body, reply, false);
+  }
+
+  @Post('workspaces/engagements/provision')
+  @HttpCode(200)
+  provisionEngagement(@Req() request: UiRequest, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    return this.provisionWorkspace(request, body, reply, true);
+  }
+
+  private async provisionWorkspace(request: UiRequest, body: unknown, reply: UiReply, engagement: boolean) {
     reply.header('cache-control', 'no-store');
-    const actor = actorOf(request), engagement = kind(rawKind), b = fields(body), targetId = guid(b.targetId);
+    const actor = actorOf(request), b = fields(body), targetId = guid(b.targetId);
     return command(async () => {
       await administrator(actor);
+      if (Object.keys(b).some(key => !['targetId', 'reviewToken', 'reason', 'reviewed'].includes(key)))
+        throw new TenantRefusal('request.invalid', 'Use only the exact reviewed workspace fields.');
       if (b.reviewed !== true || typeof b.reviewToken !== 'string' || typeof b.reason !== 'string')
         throw new TenantRefusal('review.required', 'Review the exact target, resource binding and templates and provide a reason before provisioning.');
+      await stillSignedIn(request, actor);
       return provisionWorkspaceTarget(actor, { targetId, engagement, reviewToken: b.reviewToken, reason: b.reason });
     });
   }

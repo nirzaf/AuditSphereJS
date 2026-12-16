@@ -68,6 +68,7 @@ const nativeTaskTime = (path: string) => [
 ].includes(path);
 
 function suite(path: string, method?: string) {
+  if (path.startsWith('/api/ui/administration/microsoft365/workspaces/')) return 'm365-workspace-provisioning';
   if (path.startsWith('/api/ui/engagements/{id}/completion/opening-balances')) return 'fee-payments';
   if (path.startsWith('/api/ui/engagements/{id}/completion/subsequent-events')) return 'fee-payments';
   if (['/api/ui/portfolio', '/api/ui/portfolio/workspace'].includes(path)) return 'portfolio';
@@ -124,6 +125,8 @@ function suite(path: string, method?: string) {
 }
 // A dated scenario is narrower than a full endpoint contract. Avoid turning presence into a pass.
 function evidence(path: string, method: string) {
+  if (path.startsWith('/api/ui/administration/microsoft365/workspaces/'))
+    return 'Partial: synthetic provider only - docs/evidence/C03/workspace-targets-2026-12-16.md';
   if (path.startsWith('/api/ui/engagements/{id}/completion/opening-balances'))
     return 'Partial: manual opening balances - docs/evidence/C17/native-opening-balances-2026-12-16.md';
   if (path.startsWith('/api/ui/engagements/{id}/completion/subsequent-events'))
