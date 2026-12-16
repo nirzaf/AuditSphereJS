@@ -134,6 +134,7 @@ export { exportFirmBooksTrialBalance, firmBooksTrialBalance, isTrialBalancePerio
 export type { FirmTrialBalanceCsvExport, FirmTrialBalanceView } from './modules/practice/firm-trial-balance.js';
 export { confirmEndOfServiceTreatment, createEndOfServiceAccrualDraft, endOfServiceWorkspace, recordEndOfServiceTreatment } from './modules/practice/firm-end-of-service.js';
 export type { EndOfServiceAccrualRequest, EndOfServiceTreatmentRequest } from './modules/practice/firm-end-of-service.js';
+export { previewEngagementWorkflowPlan } from './modules/practice/workflow-plan-preview.js';
 export { EngagementWorkflowPlanUiController, WorkflowTemplatesUiController } from './modules/practice/workflow-templates-ui-controller.js';
 export {
   archiveWorkflowTemplate, createWorkflowTemplateDraft, engagementWorkflowTemplates, listWorkflowTemplates, normalizeWorkflowTemplate, publishWorkflowTemplate,

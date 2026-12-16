@@ -214,7 +214,7 @@ test('workflow templates move from a Partner draft through independent review to
     await failure(await preview(matching.id, { templateRevisionId: draft }), 400, 'workflow.plan-preview-unsupported');
     const basic = definition('Task-only audit checklist');
     const basicId = await value(await post('/drafts', { ...basic, steps: [
-      { ...basic.steps[0], evidenceRequirements: [] }, { ...basic.steps[2], dependsOnStepKeys: ['plan'] },
+      { ...basic.steps[0], evidenceRequirements: [{ requirementKey: 'materiality', kind: 'CURRENT_MATERIALITY_APPROVED' }] }, { ...basic.steps[2], dependsOnStepKeys: ['plan'] },
     ] }));
     const basicRevision = await db.workflowTemplateRevision.findFirstOrThrow({ where: { id: basicId, firmId } });
     await reviewWorkflowTemplate(actor(partner2), basicRevision.templateId, basicId, 1, 'Reviewed task-only template.');
@@ -245,6 +245,13 @@ test('workflow templates move from a Partner draft through independent review to
     assert.equal(previewed.scheduleBasisDate, '2028-03-01');
     assert.equal(previewed.steps[0].dueDate, '2028-02-20');
     assert.equal(previewed.steps[0].selectedAssigneeUserId, preparer);
+    assert.deepEqual(previewed.steps[0].evidenceRequirements, [{ requirementKey: 'materiality',
+      kind: 'CURRENT_MATERIALITY_APPROVED', bindingRequired: false, satisfied: false, sourceId: null, sourceState: 'MISSING',
+      message: 'Recalculate or independently approve the current materiality in audit planning.', sourceRevision: null, inputGeneration: 1,
+    }]);
+    await failure(await preview(matching.id, { ...request, evidenceSelections: [
+      { stepKey: 'plan', requirementKey: 'materiality', sourceId: randomUUID() },
+    ] }), 400, 'workflow.plan-invalid');
     assert.deepEqual(previewed.steps[1].dependsOnStepKeys, ['plan']);
     assert.equal((await value(await preview(matching.id, request))).previewDigest, previewed.previewDigest);
     await failure(await preview(matching.id, { ...request, owners: [{ stepKey: 'plan', assigneeUserId: admin }] }),

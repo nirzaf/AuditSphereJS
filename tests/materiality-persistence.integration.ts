@@ -20,11 +20,12 @@ test('materiality assessments bind a published version, enforce segregation of d
     const uri = container.getConnectionUri();
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env: { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri }, timeout: 45_000, stdio: 'pipe' });
     Object.assign(process.env, { NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri });
-    const { db, createTaxonomyVersion, approveTaxonomyVersion, approveImportMapping, publishBalances, supersede, roundMaterialityAssessment, calculateMaterialityAssessment, approveMaterialityAssessment, latestMaterialityAssessment, listMaterialityAssessments } = await import('@auditsphere/server');
+    const { db, createTaxonomyVersion, approveTaxonomyVersion, approveImportMapping, publishBalances, supersede, roundMaterialityAssessment, calculateMaterialityAssessment, approveMaterialityAssessment, latestMaterialityAssessment, listMaterialityAssessments,
+      createWorkflowTemplateDraft, reviewWorkflowTemplate, publishWorkflowTemplate, workflowTemplateDraftInput, previewEngagementWorkflowPlan } = await import('@auditsphere/server');
     try {
       await db.firm.create({ data: { id: firmId, name: 'Materiality firm' } });
       await db.client.create({ data: { id: clientId, firmId, name: 'Materiality client' } });
-      await db.engagement.create({ data: { id: engagementId, firmId, clientId, name: 'Materiality engagement', state: 'FIELDWORK_EXECUTION' } });
+      await db.engagement.create({ data: { id: engagementId, firmId, clientId, name: 'Materiality engagement', state: 'FIELDWORK_EXECUTION', serviceRoute: 'statutory-audit' } });
       await db.user.createMany({ data: [{ id: preparerId, email: 'approver-calculator@example.test', role: 'APPROVER' }, { id: partnerId, email: 'independent-partner@example.test', role: 'APPROVER' }] });
       await db.membership.createMany({ data: [
         { userId: preparerId, firmId, clientId, engagementId, role: 'APPROVER' },
@@ -36,6 +37,24 @@ test('materiality assessments bind a published version, enforce segregation of d
       for (const capability of ['ENGAGEMENT_READ', 'MATERIALITY_APPROVE'] as const) {
         await db.roleGrant.create({ data: { userId: partnerId, capability, firmId, clientId, engagementId, grantedBy: partnerId } });
       }
+      const preparer = { userId: preparerId, firmId }, partner = { userId: partnerId, firmId };
+      await db.roleGrant.createMany({ data: [preparerId, partnerId].map(userId => ({
+        userId, capability: 'ENGAGEMENT_READ', firmId, grantedBy: partnerId,
+      })) });
+      const previewRevisionId = await createWorkflowTemplateDraft(preparer, workflowTemplateDraftInput({
+        name: 'Audit planning', serviceRoute: 'statutory-audit', steps: [{
+          stableKey: 'verify-materiality', phase: 'AUDIT_PLANNING', title: 'Verify current materiality', sortOrder: 1,
+          evidenceRequirements: [{ requirementKey: 'approved-thresholds', kind: 'CURRENT_MATERIALITY_APPROVED' }],
+        }],
+      }));
+      const revision = await db.workflowTemplateRevision.findFirstOrThrow({ where: { firmId, id: previewRevisionId } });
+      await reviewWorkflowTemplate(partner, revision.templateId, previewRevisionId, 1, 'Review the approved thresholds requirement.');
+      await publishWorkflowTemplate(partner, revision.templateId, previewRevisionId, 2, 'Publish the current materiality requirement.');
+      const previewMateriality = async () => {
+        const preview = await previewEngagementWorkflowPlan(partner, engagementId, { templateRevisionId: previewRevisionId });
+        assert.equal(preview.canExecute, false);
+        return { evidence: preview.steps[0].evidenceRequirements![0], digest: preview.previewDigest };
+      };
       await db.document.create({ data: { id: documentId, engagementId, key: 'materiality/dataset.csv', sha256: 'e'.repeat(64), filename: 'dataset.csv' } });
 
       const taxonomy = await createTaxonomyVersion(preparerId, engagementId, { name: 'STE-STATUTORY', lines: [
@@ -94,6 +113,10 @@ test('materiality assessments bind a published version, enforce segregation of d
       assert.equal(calculated.tolerableError, '15000.000000');
       assert.equal(calculated.sadThreshold, '1000.000000');
       assert.match(calculated.inputHash, /^[0-9a-f]{64}$/);
+      const draftPreview = await previewMateriality();
+      assert.equal(draftPreview.evidence.sourceId, calculated.assessmentId);
+      assert.equal(draftPreview.evidence.sourceState, 'DRAFT');
+      assert.equal(draftPreview.evidence.satisfied, false);
 
       // A user without the capability cannot calculate.
       await assert.rejects(calculateMaterialityAssessment(partnerId, engagementId, { benchmarkKind: 'REVENUE', ratePercent: '1', performancePercent: '75', trivialPercent: '5', idempotencyKey: randomUUID() }), /not granted/i);
@@ -106,6 +129,10 @@ test('materiality assessments bind a published version, enforce segregation of d
       const second = await makePublished(2, '-3000000.000000', '2000000.000000', '1200000.000000', '-250000.000000');
       assert.equal(second.sequence, 2);
       assert.equal((await latestMaterialityAssessment(engagementId)).stale, true);
+      const stalePreview = await previewMateriality();
+      assert.equal(stalePreview.evidence.sourceState, 'STALE');
+      assert.equal(stalePreview.evidence.satisfied, false);
+      assert.notEqual(stalePreview.digest, draftPreview.digest);
       await assert.rejects(approveMaterialityAssessment(partnerId, engagementId, calculated.assessmentId, { idempotencyKey: randomUUID() }), /newer accepted balance version/);
 
       const recalculated = await calculateMaterialityAssessment(preparerId, engagementId, { benchmarkKind: 'REVENUE', ratePercent: '1', performancePercent: '75', trivialPercent: '5', idempotencyKey: randomUUID() }) as { assessmentId: string; planningMateriality: string };
@@ -129,6 +156,10 @@ test('materiality assessments bind a published version, enforce segregation of d
       assert.equal(latest.stale, false);
       assert.equal(latest.status, 'APPROVED');
       assert.equal(latest.currentPublicationId, second.publicationId);
+      const approvedPreview = await previewMateriality();
+      assert.equal(approvedPreview.evidence.sourceId, recalculated.assessmentId);
+      assert.equal(approvedPreview.evidence.sourceState, 'APPROVED');
+      assert.equal(approvedPreview.evidence.satisfied, true);
 
       // D19: profit before tax is normalized only through a recorded adjustment approved by someone else,
       // and manager rounding stays within plus or minus 5 %. Profit before tax on the second version is 1,000,000.
@@ -136,6 +167,10 @@ test('materiality assessments bind a published version, enforce segregation of d
       await db.user.create({ data: { id: noAuthorityId, email: 'no-authority@example.test', role: 'APPROVER' } });
       const adjustment = { description: 'One-off legal settlement', amount: '100000', reason: 'Settled dispute, not expected to recur', approvedBy: partnerId };
       const normalized = await calculateMaterialityAssessment(preparerId, engagementId, { benchmarkKind: 'PROFIT_BEFORE_TAX', ratePercent: '5', performancePercent: '75', trivialPercent: '3', roundedPlanningMateriality: '57500', normalizationAdjustments: [adjustment], idempotencyKey: randomUUID() }) as { assessmentId: string; benchmarkAmount: string; rawPlanningMateriality: string; planningMateriality: string; tolerableError: string; sadThreshold: string };
+      const replacementPreview = await previewMateriality();
+      assert.equal(replacementPreview.evidence.sourceId, normalized.assessmentId);
+      assert.equal(replacementPreview.evidence.satisfied, false);
+      assert.notEqual(replacementPreview.digest, approvedPreview.digest);
       assert.equal(normalized.benchmarkAmount, '1100000.000000');
       assert.equal(normalized.rawPlanningMateriality, '55000.000000');
       assert.equal(normalized.planningMateriality, '57500.000000');

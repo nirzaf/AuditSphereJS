@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
+import { planningBasis } from '../governance/public.js';
 import type { EngagementActor } from './engagement-authority.js';
 import { canReadEngagement, canWorkOnEngagement, WORK_ROLES } from './engagement-authority.js';
 import { denied, refusal } from './billing.js';
@@ -10,6 +11,7 @@ import { dayOf } from './resource-planning.js';
 import { projectWorkflowPlanSchedule } from './workflow-plan-schedule.js';
 
 const guid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+const currentMateriality = 'CURRENT_MATERIALITY_APPROVED';
 const emptyId = '00000000-0000-0000-0000-000000000000';
 const owner = z.object({ stepKey: z.string().trim().min(1).max(80), assigneeUserId: guid.transform(x => x.toLowerCase()) });
 const previewInput = z.object({
@@ -20,7 +22,7 @@ const previewInput = z.object({
 const unavailable = (reason: string) => refusal('workflow.plan-preview-unsupported', reason);
 const invalid = (reason: string) => refusal('workflow.plan-invalid', reason);
 
-/** A real non-mutating preview for published task-only templates. No execution or PBC clearance is authorized by this receipt-free view. */
+/** A non-mutating preview for published templates with task steps and contextual materiality evidence. No execution or PBC clearance is authorized by this receipt-free view. */
 export async function previewEngagementWorkflowPlan(actor: EngagementActor, engagementId: string, body: unknown) {
   const scope = async (client: Prisma.TransactionClient | typeof db) => {
     const engagement = await client.engagement.findFirst({ where: { id: engagementId, firmId: actor.firmId } });
@@ -32,8 +34,10 @@ export async function previewEngagementWorkflowPlan(actor: EngagementActor, enga
     const parsed = previewInput.safeParse(body);
     if (!parsed.success) throw invalid('Provide a valid published revision and unique owner selections.');
     const input = parsed.data;
-    if (input.pbcOwners?.length || input.evidenceSelections?.length)
-      throw unavailable('Review PBC and evidence bindings in the original AuditSphere. This preview only supports task-only templates.');
+    if (input.pbcOwners?.length)
+      throw unavailable('Review PBC owners in the original AuditSphere.');
+    if (input.evidenceSelections?.length)
+      throw invalid('This preview only reads current materiality from the engagement context and does not accept a selected source.');
     const wanted = new Map<string, string>();
     for (const { stepKey, assigneeUserId } of input.owners ?? []) {
       if (wanted.has(stepKey) || assigneeUserId === emptyId) throw invalid('Owner selections must have unique stable step keys and valid staff IDs.');
@@ -45,9 +49,12 @@ export async function previewEngagementWorkflowPlan(actor: EngagementActor, enga
     if (!template) throw refusal('protected-state.denied', 'The workflow template is archived or unavailable.');
     if (revision.serviceRoute !== engagement.serviceRoute) throw refusal('gate.blocked', 'The published template service route does not match this engagement.');
     const templateScope = { firmId: actor.firmId, templateRevisionId: revision.id };
-    const [steps, bindings, milestone, existingPlanFacts] = await Promise.all([
+    const [steps, evidence, milestone, existingPlanFacts] = await Promise.all([
       tx.workflowTemplateStep.findMany({ where: templateScope, orderBy: [{ sortOrder: 'asc' }, { stableKey: 'asc' }], take: 101 }),
-      tx.workflowTemplateEvidenceRequirement.findFirst({ where: templateScope, select: { id: true } }),
+      tx.workflowTemplateEvidenceRequirement.findMany({
+        where: templateScope, orderBy: { requirementKey: 'asc' }, take: 101,
+        select: { templateStepId: true, requirementKey: true, kind: true },
+      }),
       tx.engagementMilestonePlan.findFirst({
         where: { firmId: actor.firmId, clientId: engagement.clientId, engagementId },
         orderBy: { revision: 'desc' }, select: { id: true, revision: true, statutoryFilingCutoff: true },
@@ -58,8 +65,31 @@ export async function previewEngagementWorkflowPlan(actor: EngagementActor, enga
       }),
     ]);
     if (!steps.length || steps.length > 100) throw refusal('gate.blocked', 'Choose a published template with one to 100 task steps.');
-    if (bindings || steps.some(step => step.pbcObjective !== null || step.pbcRequestReference !== null))
-      throw unavailable('This template includes PBC or evidence prerequisites. Preview it in the original AuditSphere.');
+    if (steps.some(step => step.pbcObjective !== null || step.pbcRequestReference !== null) ||
+        evidence.some(requirement => requirement.kind !== currentMateriality))
+      throw unavailable('This template includes PBC or evidence that needs a selected source. Preview it in the original AuditSphere.');
+    const stepIds = new Set(steps.map(step => step.id));
+    const materialityByStep = new Map(evidence.map(req => [req.templateStepId, req.requirementKey]));
+    if (materialityByStep.size !== evidence.length || evidence.some(req => !stepIds.has(req.templateStepId)))
+      throw refusal('gate.blocked', 'The published template has invalid or duplicate materiality evidence declarations.');
+    const [basis, safety] = evidence.length ? await Promise.all([
+      planningBasis(tx, engagementId),
+      tx.client.findFirst({ where: { id: engagement.clientId, firmId: actor.firmId }, select: { inputGeneration: true } }),
+    ]) : [null, null];
+    if (basis?.assessment && (basis.assessment.firmId !== actor.firmId || basis.assessment.clientId !== engagement.clientId)) throw denied();
+    const generation = safety ? Number(safety.inputGeneration) : null;
+    if (generation !== null && !Number.isSafeInteger(generation))
+      throw refusal('gate.blocked', 'The client input generation is outside the supported range.');
+    const assessment = basis?.assessment;
+    const satisfied = basis?.ready === true;
+    const materialityEvidence = {
+      kind: currentMateriality, bindingRequired: false, satisfied, sourceId: assessment?.id ?? null,
+      sourceState: satisfied ? 'APPROVED' : !assessment ? 'MISSING' : !basis?.current ? 'STALE' :
+        assessment.status === 'APPROVED' ? 'APPROVAL_UNVERIFIED' : assessment.status,
+      message: satisfied ? 'Current source-bound materiality has independent Partner approval.' :
+        'Recalculate or independently approve the current materiality in audit planning.',
+      sourceRevision: assessment?.mappingVersion ?? null, inputGeneration: generation,
+    };
     if (existingPlanFacts) throw unavailable('This engagement has retained workflow bindings that need the full plan preview.');
     if ([...wanted.keys()].some(key => !steps.some(step => step.stableKey === key)))
       throw invalid('An owner selection references a step outside this template revision.');
@@ -116,7 +146,9 @@ export async function previewEngagementWorkflowPlan(actor: EngagementActor, enga
         plannedEffortMinutes: step.estimatedEffortMinutes, suggestedStaffingLevel: step.suggestedStaffingLevel,
         selectedAssigneeUserId, eligibleOwners, dependsOnStepKeys: (predecessors.get(step.stableKey) ?? []).sort(ordinal),
         missingEligibleAssignee: step.suggestedStaffingLevel !== null && eligibleOwners.length === 0,
-        existingTaskId: null, pbc: null, evidenceRequirements: null, taskGroupName: step.taskGroupName, requiredTask: step.requiredTask,
+        existingTaskId: null, pbc: null, evidenceRequirements: materialityByStep.has(step.id) ? [
+          { requirementKey: materialityByStep.get(step.id), ...materialityEvidence },
+        ] : null, taskGroupName: step.taskGroupName, requiredTask: step.requiredTask,
         applicabilityCondition: step.applicabilityCondition };
     });
     const milestonePlanRevision = schedule.basis ? Number(schedule.basis.revision) : null;
@@ -126,13 +158,16 @@ export async function previewEngagementWorkflowPlan(actor: EngagementActor, enga
       templateRevisionId: revision.id, templateVersion: revision.version, templateName: revision.name, templateContentDigest: revision.contentDigest,
       milestonePlanId: schedule.basis?.id ?? null, milestonePlanRevision, scheduleBasisDate: schedule.basis?.statutoryFilingCutoff ?? null,
       steps: stepsView, engagementStatus: engagement.state };
-    return { clientId: engagement.clientId, ...facts };
+    return { clientId: engagement.clientId, evidenceFingerprint: assessment ? [
+      assessment.id, assessment.inputHash, assessment.periodMappingId, assessment.publicationId, assessment.datasetDigest,
+      assessment.invalidation?.id ?? null, basis?.current, basis?.independent,
+    ] : null, ...facts };
   }, { isolationLevel: 'RepeatableRead' });
   const current = await scope(db);
   if (current.clientId !== view.clientId || current.version !== view.engagementGeneration)
     throw refusal('generation.stale', 'The engagement changed. Refresh the plan preview.');
-  const { clientId, ...facts } = view;
-  const previewDigest = createHash('sha256').update(JSON.stringify(['AuditSphereJS task-only preview v1', actor.firmId, clientId, facts])).digest('hex');
+  const { clientId, evidenceFingerprint, ...facts } = view;
+  const previewDigest = createHash('sha256').update(JSON.stringify(['AuditSphereJS read-only preview v2', actor.firmId, clientId, evidenceFingerprint, facts])).digest('hex');
   return { ...facts, previewDigest, previewOnly: true, alreadyInstantiated: false, existingTaskCount: 0, templateUpdateNotice: null,
     pbcClientOwners: [], pbcFirmOwners: [], pbcReviewers: [], canExecute: false, canCreatePbcDrafts: false };
 }
