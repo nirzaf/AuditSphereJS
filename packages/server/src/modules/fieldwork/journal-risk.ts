@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { digest } from './period-journal.js';
 import { isDeepStrictEqual } from 'node:util';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { planningCapability } from '../../platform/authorization.js';
@@ -8,9 +10,9 @@ import { UiError } from '../../platform/ui-errors.js';
 import { uiDate } from '../../platform/ui-scope.js';
 import { GL_EXPLICIT_FLAGS, GL_PROFILE } from './ledger-csv.js';
 import { accountingGeneration, selectedLedger } from './period-acceptance.js';
-import { requireIntakeScope, type IntakeScope } from './period-ui.js';
+import { lockPeriodWork, requireIntakeScope, type IntakeScope } from './period-ui.js';
 import { canEditTrialBalance } from './trial-balance-state.js';
-import { analyzeJournalRisk, decodeJournalRiskAnalysis, JournalRiskInputError,
+import { analyzeJournalRisk, decodeJournalRiskAnalysis, decodeJournalRiskFlag, JournalRiskInputError,
   type JournalRiskTransaction } from './journal-risk-analysis.js';
 
 type Tx = Prisma.TransactionClient;
@@ -57,8 +59,63 @@ async function eligible(tx: Tx, scope: IntakeScope, batchId: string) {
   return proof ? { batch, selected, engagement } : null;
 }
 
-export async function canAnalyzeJournalRisk(tx: Tx, actor: Actor, scope: IntakeScope, batchId: string) {
-  return await authority(tx, actor, scope) && !!await eligible(tx, scope, batchId);
+async function mayRecord(tx: Tx, actor: Actor, scope: IntakeScope) {
+  return planningCapability(tx, actor.userId, 'JOURNAL_RISK_RECORD', scope, new Date());
+}
+
+export async function journalRiskPermissions(tx: Tx, actor: Actor, scope: IntakeScope, batchId: string) {
+  const canAnalyzeJournalRisk = await authority(tx, actor, scope) && !!await eligible(tx, scope, batchId);
+  return { canAnalyzeJournalRisk, nativeJournalRiskReadOnly: !canAnalyzeJournalRisk || !await mayRecord(tx, actor, scope) };
+}
+
+// The source wire carries neither a replay key nor calculation parameters. Never
+// infer that the submitted rule, reason or score came from, or was validated by,
+// a particular calculation. One immutable staff observation per journal/rule.
+export async function recordJournalRisk(actor: Actor, engagementId: string, body: unknown) {
+  const { clientId, importBatchId: batchId, ...facts } = checked(() => decodeJournalRiskFlag(body));
+  const initial = await requireIntakeScope(db, actor, engagementId, false);
+  if (initial.clientId !== clientId) throw denied();
+  return db.$transaction(async tx => {
+    await lockPeriodWork(tx, actor, initial);
+    const authorize = async () => {
+      await requireStaffSession(tx, actor);
+      const scope = await requireIntakeScope(tx, actor, engagementId, false);
+      if (!isDeepStrictEqual(scope, initial) || !await authority(tx, actor, scope) || !await mayRecord(tx, actor, scope)) throw denied();
+    };
+    await authorize();
+    const basis = await eligible(tx, initial, batchId);
+    const { transactionId, ruleCode } = facts;
+    if (!basis || !await tx.clientLedgerJournal.findFirst({ where: { id: transactionId, batchId }, select: { id: true } })) throw denied();
+
+    const actorId = actor.userId, actorEpoch = BigInt(actor.generation);
+    const requestHash = digest({ schema: 'native-journal-indicator.v1', ...initial, actorId, batchId, ...facts });
+    const previous = await tx.nativeJournalRiskFlagPreparation.findFirst({
+      where: { ...initial, actorId, batchId, transactionId, ruleCode },
+      select: { actorEpoch: true, requestHash: true, evidenceId: true },
+    });
+    if (previous) {
+      if (previous.actorEpoch !== actorEpoch) throw new UiError(409, 'generation.stale');
+      if (previous.requestHash !== requestHash) throw new UiError(409, 'idempotency.conflict',
+        'This journal already has a different indicator for that author and rule. Inspect the retained evidence.');
+      await authorize();
+      return { value: previous.evidenceId };
+    }
+
+    const { batch, selected, engagement } = basis;
+    const evidenceId = randomUUID();
+    await tx.nativeJournalRiskFlagPreparation.create({ data: {
+      id: randomUUID(), evidenceId, ...initial, actorId, actorEpoch, requestHash, ...facts,
+      periodId: batch.periodId, batchId, sourceDecisionId: selected.decisionId, sourceIdentityHash: selected.sourceIdentityHash,
+      engagementVersion: engagement.version, periodRevision: batch.period.revision, inputGeneration: BigInt(selected.inputGeneration),
+    } });
+    // The database projects OPEN evidence only AFTER the actual origin insert.
+    // Neither this command nor the source identity establishes a professional review.
+    if (!await tx.retainedJournalRisk.findFirst({ where: { id: evidenceId, batchId, transactionId, status: 'OPEN',
+      ruleCode, createdByUserId: actorId, reviewedByUserId: null, reviewedAt: null }, select: { id: true } }) ||
+        !isDeepStrictEqual(basis, await eligible(tx, initial, batchId))) throw stale();
+    await authorize();
+    return { value: evidenceId };
+  }, { isolationLevel: 'ReadCommitted', timeout: 15000 });
 }
 
 function checked<T>(read: () => T) {

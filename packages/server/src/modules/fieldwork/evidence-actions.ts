@@ -46,7 +46,9 @@ async function permissions(tx: Tx, actor: Actor, v: View) {
   const blockers: string[] = [];
   if (!mutable) blockers.push('The exact reporting period/book is closed or the engagement file is frozen. An approved amendment is required before new actions.');
   if (v.reviewedAt) blockers.push('A human review is already retained. Prepare new evidence instead of overwriting that decision.');
-  if (v.kind === 'JOURNAL_RISK') blockers.push('The legacy flag lacks original source digest/generation. Only a human escalation can be recorded; clearance requires new source-bound evidence.');
+  if (v.kind === 'JOURNAL_RISK') blockers.push(v.source.retainedDigest ?
+    'An independently recorded escalation is available. A source-bound indicator does not establish clearance.' :
+    'The legacy flag lacks original source digest/generation. Only a human escalation can be recorded; clearance requires new source-bound evidence.');
   else if (!v.inputsCurrent) blockers.push(...v.blockers);
   if (!v.hasCurrentReviewedProcedure) blockers.push('Approval requires a linked independently reviewed current procedure result.');
   if (!independent && !v.reviewedAt) blockers.push('Review requires an authorized reviewer other than the evidence preparer.');

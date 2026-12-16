@@ -47,6 +47,20 @@ describe('native analysis evidence inspection',()=>{
     expect(decodeAnalysisReview(risk).inputsCurrent).toBe(false);expect(()=>decodeAnalysisReview({...risk,inputsCurrent:true})).toThrow();
     expect(()=>decodeAnalysisReview({...risk,source:{...risk.source,currentChecksPass:true}})).toThrow();
   });
+  it('admits journal inputs only with native journal ancestry and never fabricates clearance',()=>{
+    const native={...view,kind:'JOURNAL_RISK',status:'OPEN',version:null,assumptionsDigest:null,reviewedByUserId:null,reviewedAt:null,
+      nativeJournalOrigin:{transactionId:other,stableJournalId:'DEMO-001',sourceDecisionId:id},
+      amounts:[{key:'SCORE',label:'Indicator score',value:'70.000000',unit:'SCORE'}],
+      source:{...view.source,kind:'GENERAL_LEDGER',reconciliationId:null}};
+    expect(decodeAnalysisReview(native).nativeJournalOrigin?.transactionId).toBe(other);
+    expect(()=>decodeAnalysisReview({...native,nativeJournalOrigin:undefined})).toThrow();
+    expect(()=>decodeAnalysisReview({...native,status:'CLEARED'})).toThrow();
+    expect(()=>decodeAnalysisReview({...native,status:'ESCALATED',reviewedByUserId:id,reviewedAt:native.createdAt})).toThrow();
+    expect(()=>decodeAnalysisReview({...native,source:{...native.source,currentDigest:'c'.repeat(64)}})).toThrow();
+    const stale={...native,currentGeneration:2,inputsCurrent:false,source:{...native.source,currentChecksPass:false}};
+    expect(decodeAnalysisReview(stale).inputsCurrent).toBe(false);
+    expect(()=>decodeAnalysisReview({...stale,inputGeneration:null})).toThrow();
+  });
   it('shows a missing analytical ratio as unavailable without a fabricated zero',()=>{
     setup();const r={...view,kind:'ANALYTICAL',source:{...view.source,kind:'GENERATION_BOUND',id:null,reconciliationId:null,retainedDigest:null,currentDigest:null},inputsCurrent:false,
       replayDigest:'e'.repeat(64),replayMatchesInputs:true,amounts:[{key:'RATIO',label:'Retained movement ratio',value:null,unit:'RATIO'}],blockers:['No denominator is retained.']};

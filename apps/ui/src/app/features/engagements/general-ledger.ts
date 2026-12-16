@@ -266,7 +266,7 @@ type JournalRiskCandidate = ReturnType<typeof decodeJournalRiskCandidates>[numbe
                   <label><input type="checkbox" [checked]="riskSelectedForTesting()" (change)="setRiskSelectedForTesting($event)" /> Select this indicator for testing</label>
                   <label><input type="checkbox" [checked]="riskFlagReviewed()" (change)="setRiskFlagReviewed($event)" /> I reviewed this exact indicator and source.</label>
                   <div class="actions">
-                    <button matButton="filled" type="submit" [disabled]="riskFlagBusy() || riskFlagUnknown() || !riskFlagReviewed() || !riskEvidenceReference().trim() || stale()">Record reviewed indicator</button>
+                    <button matButton="filled" type="submit" [disabled]="riskFlagBusy() || riskFlagUnknown() || !riskFlagReviewed() || !riskEvidenceReference().trim() || stale()">Record indicator</button>
                     <button matButton type="button" (click)="cancelJournalRiskFlag()" [disabled]="riskFlagBusy()">Cancel</button>
                   </div>
                 </form>
@@ -716,7 +716,7 @@ export class GeneralLedger {
       if (typeof result.value !== 'string' || !guidPattern.test(result.value)) throw new Error('Invalid journal-risk flag identity.');
       this.unknownRiskFlagKeys.add(key);
       this.riskFlagCandidate.set(null);
-      this.riskMessage.set(`Reviewed indicator retained as ${result.value}. Open the accounting evidence queue for its independent review.`);
+      this.riskMessage.set(`Indicator recorded as ${result.value}. Pending independent review. No fraud finding or approval was made.`);
     } catch {
       if (generation === this.session.invalidation() && engagementId === this.id() && batchId === this.batchId()) {
         this.riskFlagUnknown.set(true); this.unknownRiskFlagKeys.add(key);

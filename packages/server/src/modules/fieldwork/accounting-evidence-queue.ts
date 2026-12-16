@@ -38,9 +38,12 @@ export async function accountingEvidenceQueue(actor: StaffSessionActor) {
       FROM "SpecialistSchedule" s JOIN permitted USING ("firmId", "clientId", "engagementId")
       UNION ALL
       SELECT b."firmId", b."clientId", b."engagementId", b."periodId", f.id, 'JOURNAL_RISK', f."ruleCode",
-        f.status, NULL::bigint, f."evidenceReference"
+        f.status, origin."inputGeneration", f."evidenceReference"
       FROM "ClientLedgerBatch" b JOIN permitted USING ("firmId", "clientId", "engagementId")
       JOIN "RetainedJournalRisk" f ON f."batchId" = b.id
+      LEFT JOIN "NativeJournalRiskFlagPreparation" origin ON origin."evidenceId" = f.id
+        AND origin."transactionId" = f."transactionId" AND origin."batchId" = b.id AND origin."periodId" = b."periodId"
+        AND origin."firmId" = b."firmId" AND origin."clientId" = b."clientId" AND origin."engagementId" = b."engagementId"
       UNION ALL
       SELECT a."firmId", a."clientId", a."engagementId", a."periodId", a.id, 'ANALYTICAL', a.area, a.status,
         a."inputGeneration", a.explanation

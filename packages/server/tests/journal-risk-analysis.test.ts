@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { analyzeJournalRisk, decodeJournalRiskAnalysis } from '../src/modules/fieldwork/journal-risk-analysis.js';
+import { analyzeJournalRisk, decodeJournalRiskAnalysis, decodeJournalRiskFlag } from '../src/modules/fieldwork/journal-risk-analysis.js';
 
 const guid = (n: number) => '10000000-0000-0000-0000-' + String(n).padStart(12, '0');
 const body = { clientId: guid(1), importBatchId: guid(2), yearEnd: '2024-02-29', highValueThreshold: '10.000001' };
@@ -42,4 +42,18 @@ test('rejects unknown flags, bad scope/date/decimal inputs, out-of-period year-e
   expect(decodeJournalRiskAnalysis({ ...body, highValueThreshold: '+10.00000100' }).highValueThreshold).toBe('10.000001');
   expect(decodeJournalRiskAnalysis({ ...body, highValueThreshold: '79228162514264337593543950335' }).highValueThreshold)
     .toBe('79228162514264337593543950335.000000');
+});
+
+test('human journal indicators retain exact scores and normalized text, not a server opinion', () => {
+  const command = { clientId: guid(1), importBatchId: guid(2), transactionId: guid(3), ruleCode: ' manual note ',
+    reason: ' Test support ', evidenceReference: ' TEST-1 ', score: '000.00000100', managementExplanation: null };
+  expect(decodeJournalRiskFlag(command)).toEqual({ ...command, ruleCode: 'MANUAL NOTE', reason: 'Test support',
+    evidenceReference: 'TEST-1', score: '0.000001', selectedForTesting: false, managementExplanation: '', corroborationReference: '' });
+  expect(['0', '+100.0000000', '.4'].map(score => decodeJournalRiskFlag({ ...command, score }).score))
+    .toEqual(['0.000000', '100.000000', '0.400000']);
+  for (const change of [{ score: '100.000001' }, { score: 10 }, { score: '0.0000001' }, { score: '-1' },
+    { score: '1e2' }, { ruleCode: 'ß'.repeat(51) }, { reason: '\u0000' }, { reason: '\ud800' }, { selectedForTesting: null },
+    { ruleCode: ' ' }, { evidenceReference: 'x'.repeat(2001) }, { managementExplanation: false }, { requestedStatus: 'CLEARED' },
+    { transactionId: '00000000-0000-0000-0000-000000000000' }, { actorId: guid(9) }])
+    expect(() => decodeJournalRiskFlag({ ...command, ...change })).toThrow();
 });

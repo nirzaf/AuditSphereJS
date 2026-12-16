@@ -101,3 +101,35 @@ export function analyzeJournalRisk(input: JournalRiskAnalysis, transactions: rea
   }
   return results;
 }
+
+const flagKeys = ['clientId', 'importBatchId', 'transactionId', 'ruleCode', 'reason', 'score',
+  'evidenceReference', 'selectedForTesting', 'managementExplanation', 'corroborationReference'];
+// The source command records a person's judgment. It does not accept a clearance,
+// a provider receipt or a claim that an analysis was reproduced on the server.
+export function decodeJournalRiskFlag(body: unknown) {
+  const reject = (): never => { throw new JournalRiskInputError('request.invalid',
+    'A journal indicator requires an exact import and journal, bounded rule, reason, score and evidence.'); };
+  if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(k => !flagKeys.includes(k))) return reject();
+  const r: Record<string, unknown> = Object.fromEntries(Object.entries(body));
+  const clientId = guid(r.clientId), importBatchId = guid(r.importBatchId), transactionId = guid(r.transactionId);
+  const text = (value: unknown, max: number, optional = false) => {
+    if (optional && (value === undefined || value === null)) return '';
+    if (typeof value !== 'string' || value.includes('\0') || /[\uD800-\uDFFF]/u.test(value)) return reject();
+    const normalized = value.trim();
+    if ((!optional && !normalized) || normalized.length > max) return reject();
+    return normalized;
+  };
+  const ruleCode = text(r.ruleCode, 100).toUpperCase();
+  const selectedForTesting = r.selectedForTesting === undefined ? false : r.selectedForTesting;
+  if (!clientId || !importBatchId || !transactionId || ruleCode.length > 100 || typeof selectedForTesting !== 'boolean' ||
+      typeof r.score !== 'string' || r.score.length > 32 || !/^\+?(?:\d+\.?\d*|\.\d+)$/.test(r.score)) return reject();
+  const [whole, decimals = ''] = r.score.replace(/^\+/, '').split('.');
+  const fraction = decimals.replace(/0+$/, '');
+  const integral = (whole || '0').replace(/^0+(?=\d)/, '');
+  if (fraction.length > 6 || BigInt(integral) > 100n || (integral === '100' && fraction)) return reject();
+  return { clientId, importBatchId, transactionId, ruleCode, selectedForTesting,
+    score: Decimal6.from(integral + (fraction ? '.' + fraction : '')).toFixed(),
+    reason: text(r.reason, 2000), evidenceReference: text(r.evidenceReference, 2000),
+    managementExplanation: text(r.managementExplanation, 4000, true),
+    corroborationReference: text(r.corroborationReference, 2000, true) };
+}

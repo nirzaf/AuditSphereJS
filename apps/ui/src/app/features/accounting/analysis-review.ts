@@ -13,7 +13,9 @@ const link = obj({ id: guid, resultId: guid, workpaperId: guid, status: str(100)
   isCurrentReviewedResult: bool, linkedByUserId: guid, linkedAt: instant });
 const source = obj({ kind: oneOf('GENERATION_BOUND', 'UNAVAILABLE', 'TRIAL_BALANCE', 'GENERAL_LEDGER'), id: nullable(guid),
   reconciliationId: nullable(guid), retainedDigest: nullable(sha256), currentDigest: nullable(sha256), currentChecksPass: bool, description: str(2000) });
-const view = obj({ id: guid, kind: oneOf(...kinds), clientId: guid, clientName: str(400), engagementId: guid, engagementName: str(200),
+const journalOrigin = obj({ transactionId: guid, stableJournalId: str(200), sourceDecisionId: guid });
+const view = obj({ nativeJournalOrigin: (raw, path) => raw === undefined ? null : journalOrigin(raw, path),
+  id: guid, kind: oneOf(...kinds), clientId: guid, clientName: str(400), engagementId: guid, engagementName: str(200),
   periodId: guid, periodCode: str(100), basis: str(100), currency: str(10), area: str(100), status: str(100), version: nullable(nat),
   inputGeneration: nullable(nat), currentGeneration: nullable(nat), inputsCurrent: bool, source, assumptionsDigest: nullable(sha256),
   replayDigest: nullable(sha256), replayMatchesInputs: nullable(bool), proposedJournalId: nullable(guid), createdByUserId: nullable(guid), createdAt: instant,
@@ -31,7 +33,15 @@ export function decodeAnalysisReview(raw: unknown, path = 'response') {
     (r.inputsCurrent && (!r.source.currentChecksPass || !r.inputGeneration || r.inputGeneration !== r.currentGeneration || r.status === 'STALE')) ||
     (r.source.currentChecksPass && (r.source.kind === 'UNAVAILABLE' || !r.inputGeneration || r.inputGeneration !== r.currentGeneration ||
       (r.source.kind !== 'GENERATION_BOUND' && (!r.source.id || !r.source.retainedDigest || r.source.retainedDigest !== r.source.currentDigest)))) ||
-    (r.kind === 'JOURNAL_RISK' && (r.inputGeneration !== null || r.inputsCurrent || r.source.currentChecksPass || r.source.retainedDigest !== null)) ||
+    (r.nativeJournalOrigin && (r.kind !== 'JOURNAL_RISK' || !r.nativeJournalOrigin.stableJournalId.trim() ||
+      r.source.kind !== 'GENERAL_LEDGER' || !r.source.id || r.source.reconciliationId !== null ||
+      !r.source.retainedDigest || !r.inputGeneration || r.inputsCurrent !== r.source.currentChecksPass ||
+      !r.createdByUserId || r.proposedJournalId !== null || r.amounts.length !== 1 ||
+      r.amounts[0]?.key !== 'SCORE' || r.amounts[0].unit !== 'SCORE' || r.amounts[0].value === null ||
+      (r.status !== 'OPEN' && r.status !== 'ESCALATED') ||
+      (r.status === 'OPEN' ? !!r.reviewedByUserId || !!r.reviewedAt :
+        !r.reviewedAt || !r.reviewedByUserId || r.reviewedByUserId === r.createdByUserId))) ||
+    (r.kind === 'JOURNAL_RISK' && !r.nativeJournalOrigin && (r.inputGeneration !== null || r.inputsCurrent || r.source.currentChecksPass || r.source.retainedDigest !== null)) ||
     (r.kind === 'ANALYTICAL' && r.replayMatchesInputs === null) ||
     (r.kind !== 'ANALYTICAL' && (r.replayMatchesInputs !== null || r.replayDigest !== null)) ||
     (r.replayMatchesInputs && !r.replayDigest) ||
@@ -49,6 +59,9 @@ export function decodeAnalysisReview(raw: unknown, path = 'response') {
     @if (data.data(); as r) {
       <section class="panel"><h2>Exact reporting context</h2><p>{{ r.kind }} · {{ r.area }} · {{ r.clientName }} · {{ r.engagementName }} · {{ r.periodCode }} · {{ r.basis }} · {{ r.currency }}</p>
         <p>Retained status <audit-status [value]="r.status" /> @if (r.version) { · revision {{ r.version }} }</p>
+        @if (r.nativeJournalOrigin; as origin) {
+          <p>Staff-recorded indicator for journal {{ origin.stableJournalId }}. Current inputs do not imply independent clearance.</p>
+        }
         <p>Current input checks <audit-status [value]="r.inputsCurrent ? 'CURRENT_INPUTS' : 'BLOCKED'" /> ·
           Reviewed procedure <audit-status [value]="r.hasCurrentReviewedProcedure ? 'CURRENT_REVIEWED_RESULT' : 'REVIEW_REQUIRED'" /></p>
         <p>A retained approval alone does not establish current source or procedure verification.</p>

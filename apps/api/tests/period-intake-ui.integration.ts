@@ -1354,6 +1354,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     assert.equal(glAccepted.selected.importBatchId, ledgerBatch.id);
     assert.equal(glAccepted.selected.trialBalanceDatasetId, null);
     // Journal risk is analysis-only and requires the selected exact current GL with explicit metadata.
+    const recordedRiskIds = new Set<string>();
     const riskServer = await listen();
     try {
       const riskEngagement = riskServer.origin + '/api/ui/engagements/' + engagementId;
@@ -1434,6 +1435,75 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
           });
           assert.equal(await db.retainedJournalRisk.count({ where: { batchId: ledgerBatch.id } }), flagsBefore);
         }
+        const flagEndpoint = riskEngagement + '/journal-risk/flags';
+        const flagCall = (input: object, headers = xsrf) => fetch(flagEndpoint, {
+          method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(input),
+        });
+        const manual = candidates.find((c: { ruleCode: string }) => c.ruleCode === 'MANUAL_ENTRY');
+        assert.ok(manual && manual.transactionId === owned[1]!.id);
+        const flagBody = { clientId, importBatchId: ledgerBatch.id, transactionId: manual.transactionId,
+          ruleCode: manual.ruleCode, reason: manual.reason, score: manual.score,
+          evidenceReference: 'Synthetic selected-source journal workpaper',
+          selectedForTesting: true, managementExplanation: 'Synthetic explanation only.',
+          corroborationReference: 'Synthetic record reference.' };
+        await refuseRisk(await flagCall(flagBody), 403, 'scope.denied');
+        assert.equal((await ok(await read(riskSource(ledgerBatch.id)))).context.nativeJournalRiskReadOnly, true);
+        const recordGrant = await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'JOURNAL_RISK_RECORD' } });
+        try {
+          const enabled = (await ok(await read(riskSource(ledgerBatch.id)))).context;
+          assert.deepEqual([enabled.canAnalyzeJournalRisk, enabled.nativeJournalRiskReadOnly], [true, false]);
+          assert.equal((await ok(await read(riskSource(old.id)))).context.nativeJournalRiskReadOnly, true);
+          await refuseRisk(await flagCall(flagBody, { ...xsrf, 'x-xsrf-token': '' }), 403, 'csrf.invalid');
+          await refuseRisk(await flagCall({ ...flagBody, importBatchId: randomUUID() }), 403, 'scope.denied');
+          await refuseRisk(await flagCall({ ...flagBody, importBatchId: old.id }), 403, 'scope.denied');
+          await refuseRisk(await flagCall({ ...flagBody, transactionId: randomUUID() }), 403, 'scope.denied');
+          await refuseRisk(await flagCall({ ...flagBody, clientId: randomUUID() }), 403, 'scope.denied');
+          for (const invalid of [{ score: '101' }, { evidenceReference: ' ' }, { selectedForTesting: 'yes' }]) {
+            const refused = await flagCall({ ...flagBody, ...invalid });
+            assert.equal(refused.status, 400, await refused.clone().text());
+            assert.ok(['request.invalid', 'accounting.reconciliation-rejected'].includes((await refused.json()).code));
+          }
+          assert.equal(await db.retainedJournalRisk.count({ where: { batchId: ledgerBatch.id } }), flagsBefore);
+          const [flag, same] = await Promise.all([flagCall(flagBody).then(ok), flagCall(flagBody).then(ok)]);
+          assert.match(flag.value, /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
+          assert.deepEqual(same, flag);
+          assert.deepEqual(await ok(await flagCall({ ...flagBody, reason: ' ' + flagBody.reason + ' ',
+            evidenceReference: ' ' + flagBody.evidenceReference + ' ' })), flag);
+          await refuseRisk(await flagCall({ ...flagBody, evidenceReference: 'Changed exact evidence reference' }), 409, 'idempotency.conflict');
+          const stored = await db.retainedJournalRisk.findUniqueOrThrow({ where: { id: flag.value } });
+          assert.deepEqual([stored.status, stored.createdByUserId, stored.reviewedByUserId, stored.reviewedAt, stored.batchId,
+            stored.transactionId, stored.ruleCode, stored.score.toFixed(6), stored.evidenceReference],
+            ['OPEN', fixtureUser, null, null, ledgerBatch.id, owned[1]!.id, 'MANUAL_ENTRY', '70.000000', flagBody.evidenceReference]);
+          assert.equal(stored.selectedForTesting, true);
+          const prepared = await db.nativeJournalRiskFlagPreparation.findFirstOrThrow({ where: { evidenceId: flag.value } });
+          assert.deepEqual([prepared.evidenceId, prepared.actorId, prepared.batchId, prepared.transactionId, prepared.sourceDecisionId,
+            prepared.sourceIdentityHash], [flag.value, fixtureUser, ledgerBatch.id, owned[1]!.id, decisionId, ledgerBatch.normalizedDatasetDigest]);
+          assert.match(prepared.requestHash, /^[0-9a-f]{64}$/);
+          await assert.rejects(db.nativeJournalRiskFlagPreparation.delete({ where: { id: prepared.id } }));
+          recordedRiskIds.add(flag.value);
+          assert.equal(await db.retainedJournalRisk.count({ where: { batchId: ledgerBatch.id } }), flagsBefore + 1);
+          if (process.env['RUN_JOURNAL_RISK_FLAG_BROWSER'] === '1') {
+            await new Promise<void>((done, reject) => {
+              const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
+                env: { ...process.env, JOURNAL_RISK_ORIGIN: riskServer.origin, JOURNAL_RISK_STAFF_COOKIE: xsrf.cookie.split(';')[0],
+                  JOURNAL_RISK_ENGAGEMENT_ID: engagementId, JOURNAL_RISK_BATCH_ID: ledgerBatch.id, JOURNAL_RISK_CLIENT_ID: clientId,
+                  RUN_JOURNAL_RISK_BROWSER: '0' },
+                stdio: 'inherit',
+              });
+              child.once('error', reject);
+              child.once('exit', code => code === 0 ? done() : reject(new Error('Journal risk flag browser verification failed.')));
+            });
+            const browserFlag = await db.retainedJournalRisk.findFirstOrThrow({ where: { batchId: ledgerBatch.id,
+              transactionId: owned[1]!.id, ruleCode: 'YEAR_END_ENTRY', status: 'OPEN' } });
+            recordedRiskIds.add(browserFlag.id);
+            assert.equal(await db.retainedJournalRisk.count({ where: { batchId: ledgerBatch.id } }), flagsBefore + 2);
+          }
+          assert.deepEqual(await db.clientLedgerDecision.findUniqueOrThrow({ where: { id: decisionId } }), beforeBasis);
+        } finally {
+          await db.roleGrant.update({ where: { id: recordGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+        }
+        await refuseRisk(await flagCall(flagBody), 403, 'scope.denied');
+        assert.equal((await ok(await read(riskSource(ledgerBatch.id)))).context.nativeJournalRiskReadOnly, true);
       } finally {
         await db.roleGrant.update({ where: { id: analysisGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
       }
@@ -1609,7 +1679,16 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       const manage = await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ADJUSTMENT_MANAGE' } });
       const post = await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ADJUSTMENT_POST', userId: reviewerId } });
       try {
-        assert.deepEqual(await ok(await read(journalServer.origin + queuePath)), []);
+        const initialEvidenceQueue = await ok(await read(journalServer.origin + queuePath));
+        assert.deepEqual(new Set(initialEvidenceQueue.map((r: { evidenceId: string }) => r.evidenceId)), recordedRiskIds);
+        for (const id of recordedRiskIds) {
+          const native = await ok(await read(journalServer.origin + queuePath + '/JOURNAL_RISK/' + id));
+          assert.deepEqual([native.id, native.kind, native.status, native.source.id, native.source.retainedDigest,
+            native.source.currentDigest], [id, 'JOURNAL_RISK', 'OPEN', ledgerBatch.id,
+            ledgerBatch.normalizedDatasetDigest, ledgerBatch.normalizedDatasetDigest]);
+          assert.equal(native.inputsCurrent, true);
+          assert.doesNotMatch(native.blockers.join(' '), /flagged transaction are unavailable|no retained source digest/i);
+        }
         const inPlanning = await ok(await read(journalRoot));
         assert.equal(inPlanning.canCreate, false);
         await db.engagement.update({ where: { id: engagementId }, data: { state: 'FIELDWORK_EXECUTION', version: { increment: 1 } } });

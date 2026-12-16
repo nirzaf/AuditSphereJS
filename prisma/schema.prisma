@@ -5271,6 +5271,8 @@ model RetainedJournalRisk {
   createdAt DateTime @db.Timestamptz(6)
   reviewedAt DateTime? @db.Timestamptz(6)
   batch ClientLedgerBatch @relation(fields: [batchId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  nativePreparation NativeJournalRiskFlagPreparation?
+  @@unique([batchId, transactionId, id], map: "RetainedJournalRisk_native_identity_key")
   @@index([batchId, transactionId])
 }
 
@@ -6790,4 +6792,37 @@ model NativeAnalyticalPreparation {
 
   @@unique([firmId, actorId, requestId], map: "NativeAnalyticalPreparation_request_key")
   @@unique([firmId, clientId, engagementId, evidenceId], map: "NativeAnalyticalPreparation_evidence_scope_key")
+}
+
+/// Immutable staff-recorded native OPEN indicator, independently bound to one accepted GL journal.
+model NativeJournalRiskFlagPreparation {
+  id                     String   @id @db.Uuid
+  evidenceId             String   @unique(map: "NativeJournalRiskFlagPreparation_evidence_key") @db.Uuid
+  firmId                 String   @db.Uuid
+  clientId               String   @db.Uuid
+  engagementId           String   @db.Uuid
+  periodId               String   @db.Uuid
+  batchId                String   @db.Uuid
+  transactionId          String   @db.Uuid
+  sourceDecisionId       String   @db.Uuid
+  sourceIdentityHash     String   @db.Char(64)
+  periodRevision         BigInt
+  engagementVersion      Int
+  inputGeneration        BigInt
+  actorId                String   @db.Uuid
+  actorEpoch             BigInt
+  requestHash            String   @db.Char(64)
+  ruleCode               String   @db.VarChar(100)
+  reason                 String   @db.VarChar(2000)
+  score                  Decimal  @db.Decimal(19, 6)
+  selectedForTesting     Boolean
+  managementExplanation  String   @db.VarChar(4000)
+  corroborationReference String   @db.VarChar(2000)
+  evidenceReference      String   @db.VarChar(2000)
+  createdAt              DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  evidence               RetainedJournalRisk @relation(fields: [batchId, transactionId, evidenceId], references: [batchId, transactionId, id], onDelete: Restrict, onUpdate: Restrict, map: "NativeJournalRiskFlagPreparation_evidence_fkey")
+
+  @@unique([batchId, transactionId, evidenceId], map: "NativeJournalRiskFlagPreparation_evidence_scope_key")
+  @@unique([firmId, actorId, requestHash], map: "NativeJournalRiskFlagPreparation_request_key")
+  @@unique([batchId, transactionId, actorId, ruleCode], map: "NativeJournalRiskFlagPreparation_actor_rule_key")
 }

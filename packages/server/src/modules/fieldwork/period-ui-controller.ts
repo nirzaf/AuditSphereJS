@@ -28,7 +28,7 @@ import {
 import { createReportingBook, periodEvidence, periodEvidenceIndex } from './period-evidence.js';
 import { proofWorkspace, proofPlan, proofReview, prepareProof, decideProof } from './ledger-proof.js';
 import { ledgerUpload } from './ledger-upload.js';
-import { journalRiskAnalysis } from './journal-risk.js';
+import { journalRiskAnalysis, recordJournalRisk } from './journal-risk.js';
 import { maxLedgerBytes } from './ledger-csv.js';
 import { ledgerCatalogue, ledgerSource, ledgerJournal } from './ledger-source.js';
 import { readAcceptance, acceptPeriodSource } from './period-acceptance.js';
@@ -1171,6 +1171,12 @@ export class PeriodIntakeController {
   @HttpCode(200)
   reconcileLedger(@Req() request: Upload, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => ledgerUpload(request.staffActor, guid(id), false, () => readUpload(request, false, true)));
+  }
+
+  @Post('engagements/:id/journal-risk/flags')
+  @HttpCode(200)
+  journalRiskFlag(@Req() req: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => recordJournalRisk(req.staffActor, guid(id), body));
   }
 
   @Post('engagements/:id/journal-risk/analyze')

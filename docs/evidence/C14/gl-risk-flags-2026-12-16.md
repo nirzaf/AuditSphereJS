@@ -1,0 +1,17 @@
+# C14 · Staff-recorded ledger indicators
+
+Scope: `POST /api/ui/engagements/{id}/journal-risk/flags` against AuditSphere 68b7367. A staff member records one human observation on a specific journal. The original request does not contain year-end, threshold, analysis inputs, a reviewer or a source-generated analysis receipt. Consequently this operation does **not** assert that an analysis produced or verified that judgment. No clearance, fraud conclusion, provider action or ledger change follows.
+
+## Preconditions and result
+
+* The server requires the same verified seated staff member, live session, current exact independently accepted ledger and [explicit parser provenance](gl-journal-risk-2026-12-16.md) as analysis, plus a separate JOURNAL_RISK_RECORD grant. An analyst without that grant retains the read-only workflow. The control requires explicit review and an evidence reference before submitting.
+* The server normalizes bounded rule, reason, reference, optional explanation/corroboration and selection fields. It accepts a decimal **string** from 0 through 100 with at most six meaningful fractional places. The source identity is the retained ledger journal, never a guessed ledger-line identifier.
+* The API returns `{value: evidenceId}`. The original wire has no command key. This native implementation instead allows one observation per batch, journal, actor and normalized rule. An identical normalized retry by the authorized actor in the same session epoch yields the original identity; altered content conflicts and a revoked grant prevents replay. An unknown result is not automatically resubmitted.
+* Migration 202612160119 binds the claimed journal, approval identity, exact normalized digest, dated staff authority, source generation, actor and period revision. Only a successful origin insertion creates the corresponding OPEN entry, in the same transaction. The immutable source row is separate from any subsequent independent escalation. A change to the current source or generation removes current-input status, never history.
+* Native inspection uses the typed origin and scoped journal. Legacy indicators keep their original line-based lookup and unsupported-currentness behavior. No currentness is inferred from a matching amount. An independent escalation remains the only available journal-risk review decision, with original authored explanation and corroboration preserved. A current source is not a reviewed judgment.
+
+## Verification and reversal
+
+The disposable PostgreSQL 18.6 test uses a real reviewed import, a separate analysis grant, and explicit grant and revocation for recording. It covers CSRF, identity and scope denials, duplicate submissions, normalization, conflicting replays, immutable provenance, inspection, and no change to source acceptance. The opt-in Chromium path RUN_JOURNAL_RISK_FLAG_BROWSER=1 calculates, reviews, confirms and records a synthetic year-end indicator. No production data is used. The upgrade and dump-restore rehearsal covers role boundaries. To stop recording, revoke the dedicated grant. Preserve migration 119 and previously recorded origins. Do not run an older inspector against the new journal identifiers.
+
+Local checks passed: 463 Bun cases, 19 Angular cases, strict type and contract checks, production UI and web builds, the authenticated PostgreSQL fixture with the recording journey, and the migration/restore rehearsal. This is not a backend deployment.

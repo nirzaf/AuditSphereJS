@@ -42,11 +42,13 @@ export async function inspectAnalysis(actor: StaffSessionActor, kind: string, id
     kind, evidenceId: id, action: 'REVIEW' }, select: { actorId: true, createdAt: true, decision: true, reason: true, evidenceReference: true } });
   const details = v.details.map(d => {
     if (!review) return d;
-    if (d.key === 'CONCLUSION' || d.key === 'DISPOSITION' || (kind === 'JOURNAL_RISK' && d.key === 'EXPLANATION'))
+    if (d.key === 'CONCLUSION' || d.key === 'DISPOSITION' || (kind === 'JOURNAL_RISK' && !v.source.retainedDigest && d.key === 'EXPLANATION'))
       return { ...d, value: review.reason };
-    if (kind === 'JOURNAL_RISK' && d.key === 'CORROBORATION') return { ...d, value: review.evidenceReference };
+    if (kind === 'JOURNAL_RISK' && !v.source.retainedDigest && d.key === 'CORROBORATION') return { ...d, value: review.evidenceReference };
     return d;
   });
+  if (review && kind === 'JOURNAL_RISK' && v.source.retainedDigest)
+    details.push({ key: 'ESCALATION_REFERENCE', label: 'Escalation evidence reference', value: review.evidenceReference });
   return { ...v, details, status: review?.decision ?? v.status, reviewedByUserId: review?.actorId ?? v.reviewedByUserId,
     reviewedAt: review?.createdAt ?? v.reviewedAt, links: all.slice(page * 25, (page + 1) * 25), linkCount: all.length,
     hasMore: all.length > (page + 1) * 25, hasCurrentReviewedProcedure, reviewBasis: digest({ basis: v.reviewBasis, complete, stages: advanced.length ? advanced : undefined, review }) };

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { isDeepStrictEqual } from 'node:util';
 import { GL_EXPLICIT_FLAGS } from './ledger-csv.js';
-import { canAnalyzeJournalRisk } from './journal-risk.js';
+import { journalRiskPermissions } from './journal-risk.js';
 import { Prisma, type ClientLedgerLine } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
@@ -57,8 +57,9 @@ async function sourceContext(actor: StaffSessionActor, scope: IntakeScope, batch
   const load = () => db.$transaction(async tx => {
     const context = await ledgerContext(tx, scope, batchId);
     const explicit = context.parserVersion === GL_EXPLICIT_FLAGS;
-    return { ...context, nativeJournalRiskReadOnly: true, canAnalyzeJournalRisk: explicit &&
-      await canAnalyzeJournalRisk(tx, actor, scope, batchId), unavailableMetadata: explicit ? [] :
+    const permissions = explicit ? await journalRiskPermissions(tx, actor, scope, batchId)
+      : { canAnalyzeJournalRisk: false, nativeJournalRiskReadOnly: true };
+    return { ...context, ...permissions, unavailableMetadata: explicit ? [] :
       ['The original import does not prove explicit manual and year-end flags on every line.'] };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   const first = await load();

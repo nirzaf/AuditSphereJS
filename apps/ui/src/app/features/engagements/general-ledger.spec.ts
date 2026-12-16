@@ -367,7 +367,7 @@ describe('Native bounded general ledger inspection', () => {
     f.detectChanges();
     expect(f.nativeElement.textContent).toContain('Calculated indicators only');
     expect(Array.from((f.nativeElement as HTMLElement).querySelectorAll('button')).some(b => b.textContent?.trim() === 'Review indicator')).toBe(false);
-    expect(f.nativeElement.textContent).not.toContain('Record reviewed indicator');
+    expect(f.nativeElement.textContent).not.toContain('Record indicator');
     f.destroy();
   });
 
