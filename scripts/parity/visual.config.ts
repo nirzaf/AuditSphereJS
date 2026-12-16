@@ -2,14 +2,16 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   testDir: '.',
-  testMatch: process.env['RUN_BOOKKEEPING_PARTIES_BROWSER'] === '1' && process.env['BOOKKEEPING_PARTIES_ORIGIN'] ? 'bookkeeping-parties.live.ts' :
+  testMatch: process.env['RUN_BOOKKEEPING_ROLES_BROWSER'] === '1' && process.env['BOOKKEEPING_ROLES_ORIGIN'] ? 'bookkeeping-roles.live.ts' :
+    process.env['RUN_BOOKKEEPING_PARTIES_BROWSER'] === '1' && process.env['BOOKKEEPING_PARTIES_ORIGIN'] ? 'bookkeeping-parties.live.ts' :
     process.env['RUN_BOOKKEEPING_PROFILE_BROWSER'] === '1' && process.env['BOOKKEEPING_PROFILE_ORIGIN'] ? 'native-bookkeeping-profile.live.ts' :
     process.env['RUN_STATEMENT_BASIS_BROWSER'] === '1' && process.env['STATEMENT_BASIS_ORIGIN'] ? 'statement-basis.live.ts' :
     (process.env['RUN_JOURNAL_RISK_BROWSER'] === '1' || process.env['RUN_JOURNAL_RISK_FLAG_BROWSER'] === '1') && process.env['JOURNAL_RISK_ORIGIN'] ? 'journal-risk.live.ts' :
     process.env['RUN_ANALYTICAL_PREPARATION_BROWSER'] === '1' && process.env['ANALYTICAL_PREPARATION_ORIGIN'] ? 'analytical-preparation.live.ts' :
     process.env['RUN_JOURNAL_MANAGEMENT_BROWSER'] === '1' && process.env['JOURNAL_MANAGEMENT_ORIGIN'] ? 'journal-management.live.ts' :
     process.env['RUN_OPENING_BALANCES_BROWSER'] === '1' && process.env['OPENING_BALANCES_ORIGIN'] ? 'opening-balances.live.ts' : process.env['RUN_SUBSEQUENT_EVENTS_BROWSER'] === '1' && process.env['SUBSEQUENT_EVENTS_ORIGIN'] ? 'subsequent-events.live.ts' : process.env['RUN_NATIVE_PORTFOLIO_BROWSER'] === '1' && process.env['NATIVE_PORTFOLIO_ORIGIN'] ? 'native-portfolio.live.ts' : process.env['RUN_COMMUNICATIONS_BROWSER'] === '1' && process.env['COMMUNICATIONS_ORIGIN'] ? 'communications.live.ts' : process.env['RUN_DEFERRED_PBC_BROWSER'] === '1' && process.env['DEFERRED_PBC_ORIGIN'] ? 'deferred-pbc.live.ts' : process.env['RUN_PBC_DRAFT_BROWSER'] === '1' && process.env['PBC_DRAFT_ORIGIN'] ? 'pbc-draft.live.ts' : process.env['RUN_NATIVE_TIME_BROWSER'] === '1' && process.env['NATIVE_TIME_ORIGIN'] ? 'native-time.live.ts' : process.env['RUN_NATIVE_QUEUE_BROWSER'] === '1' && process.env['NATIVE_QUEUE_ORIGIN'] ? 'native-queue.live.ts' : process.env['RUN_TASK_PLAN_BROWSER'] === '1' && process.env['TASK_PLAN_ORIGIN'] ? 'task-plan.live.ts' : process.env['DIMENSION_CLIENT_ID'] ? 'dimension-review.live.ts' : process.env['PROGRESS_FIXTURE_ID'] ? 'progress.live.ts' : process.env['EVIDENCE_FIXTURE_ID'] ? 'evidence.live.ts' : (process.env['INTAKE_FIXTURE_ID'] || process.env['CURRENCY_FIXTURE_ORIGIN']) ? 'intake.live.ts' : process.env['ACTIVATION_FIXTURE_ID'] ? 'activation.live.ts' : 'acceptance.visual.ts',
-  outputDir: process.env['RUN_BOOKKEEPING_PARTIES_BROWSER'] === '1' && process.env['BOOKKEEPING_PARTIES_ORIGIN'] ? '../../dist/parity-bookkeeping-parties' :
+  outputDir: process.env['RUN_BOOKKEEPING_ROLES_BROWSER'] === '1' && process.env['BOOKKEEPING_ROLES_ORIGIN'] ? '../../dist/parity-bookkeeping-roles' :
+    process.env['RUN_BOOKKEEPING_PARTIES_BROWSER'] === '1' && process.env['BOOKKEEPING_PARTIES_ORIGIN'] ? '../../dist/parity-bookkeeping-parties' :
     process.env['RUN_BOOKKEEPING_PROFILE_BROWSER'] === '1' && process.env['BOOKKEEPING_PROFILE_ORIGIN'] ? '../../dist/parity-bookkeeping-profile' :
     process.env['RUN_STATEMENT_BASIS_BROWSER'] === '1' && process.env['STATEMENT_BASIS_ORIGIN'] ? '../../dist/parity-statement-basis' :
     (process.env['RUN_JOURNAL_RISK_BROWSER'] === '1' || process.env['RUN_JOURNAL_RISK_FLAG_BROWSER'] === '1') && process.env['JOURNAL_RISK_ORIGIN'] ? '../../dist/parity-journal-risk' :

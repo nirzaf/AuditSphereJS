@@ -260,6 +260,8 @@ model EngagementHold {
 /// Engagement is scoped to a firm and one of that firm's clients. The composite foreign
 /// key means an engagement cannot point at another firm's client.
 model Engagement {
+  nativeClientAccountRoles NativeClientAccountRoleConfiguration[] @relation("NativeClientAccountRoleConfigurationAuthority")
+  nativeClientAccountRoleDecisions NativeClientAccountRoleDecision[] @relation("NativeClientAccountRoleDecisionAuthority")
   nativeCounterparties NativeBookkeepingCounterparty[] @relation("NativeBookkeepingCounterpartyAuthority")
   nativeCounterpartyAmendments NativeCounterpartyAmendment[] @relation("NativeCounterpartyAmendmentAuthority")
   nativeCounterpartyDecisions NativeCounterpartyAmendmentDecision[] @relation("NativeCounterpartyAmendmentDecisionAuthority")
@@ -333,6 +335,8 @@ model Engagement {
 }
 
 model User {
+  nativeClientAccountRoles NativeClientAccountRoleConfiguration[] @relation("NativeClientAccountRoleConfigurationActor")
+  nativeClientAccountRoleDecisions NativeClientAccountRoleDecision[] @relation("NativeClientAccountRoleDecisionActor")
   nativeCounterparties NativeBookkeepingCounterparty[] @relation("NativeBookkeepingCounterpartyActor")
   nativeCounterpartyAmendments NativeCounterpartyAmendment[] @relation("NativeCounterpartyAmendmentActor")
   nativeCounterpartyDecisions NativeCounterpartyAmendmentDecision[] @relation("NativeCounterpartyAmendmentDecisionActor")
@@ -2465,6 +2469,8 @@ model ClientAcceptanceClearance {
 /// Source AcceptanceDecision: a professional acceptance or continuance decision, or the Pending
 /// row that opens a continuance review. Append-only.
 model ClientAcceptanceDecision {
+  nativeClientAccountRoles NativeClientAccountRoleConfiguration[] @relation("NativeClientAccountRoleConfigurationMandate")
+  nativeClientAccountRoleDecisions NativeClientAccountRoleDecision[] @relation("NativeClientAccountRoleDecisionMandate")
   nativeCounterparties NativeBookkeepingCounterparty[] @relation("NativeBookkeepingCounterpartyMandate")
   nativeCounterpartyAmendments NativeCounterpartyAmendment[] @relation("NativeCounterpartyAmendmentMandate")
   nativeCounterpartyDecisions NativeCounterpartyAmendmentDecision[] @relation("NativeCounterpartyAmendmentDecisionMandate")
@@ -3753,6 +3759,7 @@ model PeriodSourceDecision {
 
 /// Client chart and dimensions for external accounting sources. Firm accounts remain in practice.
 model ClientLedgerChart {
+  nativeClientAccountRoles NativeClientAccountRoleConfiguration[]
   periodMappings PeriodMapping[]
   ledgerImports ClientLedgerBatch[]
   id                String   @id @default(uuid()) @db.Uuid
@@ -3778,6 +3785,7 @@ model ClientLedgerChart {
 }
 
 model ClientLedgerAccount {
+  nativeClientAccountRoles NativeClientAccountRoleConfiguration[]
   id              String  @id @db.Uuid
   firmId          String  @db.Uuid
   clientId        String  @db.Uuid
@@ -5532,6 +5540,8 @@ model AccountingProfileModeClaim {
 }
 
 model AccountingProfileRevision {
+  nativeClientAccountRoles NativeClientAccountRoleConfiguration[] @relation("NativeClientAccountRoleConfigurationProfile")
+  nativeClientAccountRoleDecisions NativeClientAccountRoleDecision[] @relation("NativeClientAccountRoleDecisionProfile")
   nativeCounterparties NativeBookkeepingCounterparty[] @relation("NativeBookkeepingCounterpartyProfile")
   nativeCounterpartyAmendments NativeCounterpartyAmendment[] @relation("NativeCounterpartyAmendmentProfile")
   nativeCounterpartyDecisions NativeCounterpartyAmendmentDecision[] @relation("NativeCounterpartyAmendmentDecisionProfile")
@@ -6946,4 +6956,58 @@ model NativeCounterpartyAmendmentDecision {
   amendment NativeCounterpartyAmendment @relation(fields: [firmId,clientId,counterpartyId,amendmentId,revision], references: [firmId,clientId,counterpartyId,id,revision], onDelete: Restrict, onUpdate: NoAction, map: "native_party_decision_proposal_fk")
 
   @@unique([firmId,clientId,counterpartyId,amendmentId,revision], map: "native_party_decision_one_proposal_key")
+}
+
+model NativeClientAccountRoleConfiguration {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  profileRevision BigInt
+  mandateId String @db.Uuid
+  authorityEngagementId String @db.Uuid
+  actorId String @db.Uuid
+  actorEpoch BigInt
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  reason String @db.VarChar(2000)
+  profile AccountingProfileRevision @relation("NativeClientAccountRoleConfigurationProfile", fields: [firmId,clientId,profileRevision], references: [firmId,clientId,revision], onDelete: Restrict, onUpdate: NoAction, map: "native_account_role_proposal_profile_fk")
+  mandate ClientAcceptanceDecision @relation("NativeClientAccountRoleConfigurationMandate", fields: [firmId,clientId,mandateId], references: [firmId,clientId,id], onDelete: Restrict, onUpdate: NoAction, map: "native_account_role_proposal_mandate_fk")
+  authorityEngagement Engagement @relation("NativeClientAccountRoleConfigurationAuthority", fields: [firmId,clientId,authorityEngagementId], references: [firmId,clientId,id], onDelete: Restrict, onUpdate: NoAction, map: "native_account_role_proposal_seat_fk")
+  actor User @relation("NativeClientAccountRoleConfigurationActor", fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "native_account_role_proposal_actor_fk")
+
+  chartVersionId String @db.Uuid
+  chartPublicationDigest String @db.Char(64)
+  accountId String @db.Uuid
+  role String @db.VarChar(25)
+  effectiveFrom DateTime @db.Date
+  effectiveTo DateTime? @db.Date
+  chart ClientLedgerChart @relation(fields: [firmId,clientId,chartVersionId], references: [firmId,clientId,id], onDelete: Restrict, onUpdate: NoAction, map: "native_account_role_chart_fk")
+  account ClientLedgerAccount @relation(fields: [firmId,clientId,chartVersionId,accountId], references: [firmId,clientId,chartId,id], onDelete: Restrict, onUpdate: NoAction, map: "native_account_role_account_fk")
+  decision NativeClientAccountRoleDecision?
+
+  @@unique([firmId,clientId,id], map: "native_account_role_scope_key")
+  @@index([firmId,clientId,createdAt(sort: Desc),id(sort: Desc)], map: "native_account_role_history_idx")
+  @@index([firmId,clientId,chartVersionId,role,effectiveFrom,effectiveTo], map: "native_account_role_interval_idx")
+}
+
+model NativeClientAccountRoleDecision {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  profileRevision BigInt
+  mandateId String @db.Uuid
+  authorityEngagementId String @db.Uuid
+  actorId String @db.Uuid
+  actorEpoch BigInt
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  reason String @db.VarChar(2000)
+  profile AccountingProfileRevision @relation("NativeClientAccountRoleDecisionProfile", fields: [firmId,clientId,profileRevision], references: [firmId,clientId,revision], onDelete: Restrict, onUpdate: NoAction, map: "native_account_role_decision_profile_fk")
+  mandate ClientAcceptanceDecision @relation("NativeClientAccountRoleDecisionMandate", fields: [firmId,clientId,mandateId], references: [firmId,clientId,id], onDelete: Restrict, onUpdate: NoAction, map: "native_account_role_decision_mandate_fk")
+  authorityEngagement Engagement @relation("NativeClientAccountRoleDecisionAuthority", fields: [firmId,clientId,authorityEngagementId], references: [firmId,clientId,id], onDelete: Restrict, onUpdate: NoAction, map: "native_account_role_decision_seat_fk")
+  actor User @relation("NativeClientAccountRoleDecisionActor", fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "native_account_role_decision_actor_fk")
+
+  configurationId String @db.Uuid
+  decision String @db.VarChar(20)
+  configuration NativeClientAccountRoleConfiguration @relation(fields: [firmId,clientId,configurationId], references: [firmId,clientId,id], onDelete: Restrict, onUpdate: NoAction, map: "native_account_role_decision_configuration_fk")
+
+  @@unique([firmId,clientId,configurationId], map: "native_account_role_one_decision_key")
 }

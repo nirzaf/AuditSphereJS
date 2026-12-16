@@ -632,6 +632,139 @@ test('client acceptance answers, specialist reviews and continuance follow the s
       await db.roleGrant.update({ where: { id: managing.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
       await failure(await addParty({ legalName: 'Revoked writer cannot register' }), 403, 'scope.denied');
       assert.equal(await db.clientReportingPeriod.count({ where: { firmId, clientId: nativeClient } }), 0);
+      // A role proposal must never mutate the earlier independent party history.
+      await assert.rejects(db.nativeBookkeepingCounterparty.update({ where: { id: supplierId }, data: { displayName: 'Overwritten' } }));
+      await assert.rejects(db.nativeCounterpartyAmendment.delete({ where: { id: firstId } }));
+      await assert.rejects(db.nativeCounterpartyAmendmentDecision.deleteMany({ where: { amendmentId: firstId } }));
+      assert.equal(await db.nativeCounterpartyAmendmentDecision.count({ where: { amendmentId: firstId } }), 1);
+      {
+
+        // 128: create and independently publish the real scoped chart without any reporting period.
+        const rolesOrigin = await nativeListener();
+        const rolesBase = rolesOrigin + '/api/ui/' + accountingPath;
+        const roleReviewer = randomUUID();
+        await db.user.create({ data: { id: roleReviewer, email: roleReviewer + '@example.test', role: 'REVIEWER' } });
+        await db.roleGrant.create({ data: { userId: roleReviewer, capability: 'PRACTICE_READ', firmId, grantedBy: fixtureUser } });
+        await db.membership.create({ data: { firmId, clientId: nativeClient, engagementId: nativeSeat, userId: roleReviewer, role: 'REVIEWER' } });
+        const roleGrant = (userId: string, capability: string) =>
+          db.roleGrant.create({ data: { userId, capability, firmId, clientId: nativeClient, grantedBy: fixtureUser, reason: 'Synthetic posting-account roles' } });
+        for (const capability of ['ENGAGEMENT_READ', 'FIELDWORK_WRITE', 'FIELDWORK_FINALIZE']) await roleGrant(roleReviewer, capability);
+        const reviewerSession = (await createStaffSession(roleReviewer)).sessionToken;
+        const roleReviewerToken = staffXsrfToken(reviewerSession);
+        const roleReviewerCookie = 'auditsphere_session=' + reviewerSession;
+        const roleReader = { cookie: roleReviewerCookie + '; XSRF-TOKEN=' + roleReviewerToken, 'x-xsrf-token': roleReviewerToken };
+        const roleWriter = { cookie, 'x-xsrf-token': token };
+        const roleCall = (suffix: string, body?: object, auth: Record<string, string> = roleWriter, base = rolesBase) =>
+          fetch(base + suffix, { method: body === undefined ? 'GET' : 'POST',
+            headers: { ...auth, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+            ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+        const noContent = async (response: Response) => assert.equal(response.status, 204, await response.clone().text());
+        const chartId = (await nativeOkay(await roleCall('/charts', {
+          latestVersion: '0', sourceScope: 'Synthetic native posting chart', effectiveFrom: '2026-01-01', reviewed: true,
+        }))).id;
+        const chartPath = '/charts/' + chartId;
+        await noContent(await roleCall(chartPath + '/accounts', { version: '1', reviewed: true, accounts: [
+          { stableIdentity: 'role-fixture-parent', accountCode: '400', accountName: 'Income subtotal', accountType: 'INCOME', isPosting: false, normalBalance: 'CREDIT' },
+          { stableIdentity: 'role-fixture-revenue', parentStableIdentity: 'role-fixture-parent', accountCode: '410', accountName: 'Synthetic consulting income', accountType: 'INCOME', isPosting: true, normalBalance: 'CREDIT' },
+          { stableIdentity: 'role-fixture-expense', accountCode: '510', accountName: 'Synthetic supplies expense', accountType: 'EXPENSE', isPosting: true, normalBalance: 'DEBIT' },
+          { stableIdentity: 'role-fixture-second-expense', accountCode: '520', accountName: 'Synthetic advisory expense', accountType: 'EXPENSE', isPosting: true, normalBalance: 'DEBIT' },
+        ] }));
+        assert.equal((await nativeOkay(await roleCall(chartPath + '/publication'))).canPublish, false);
+        const chartReview = await nativeOkay(await roleCall(chartPath + '/publication', undefined, roleReader));
+        assert.equal(chartReview.canPublish, true);
+        await noContent(await roleCall(chartPath + '/publish', { version: '1', digest: chartReview.digest, reviewed: true }, roleReader));
+        const published = await db.clientLedgerChart.findUniqueOrThrow({ where: { id: chartId } });
+        assert.deepEqual([published.status, published.createdByUserId, published.publishedByUserId, published.publicationDigest],
+          ['APPROVED', fixtureUser, roleReviewer, chartReview.digest]);
+        const chartAccounts = (await nativeOkay(await roleCall(chartPath + '/accounts'))).items as { id: string; accountCode: string }[];
+        const accountId = (code: string) => {
+          const result = chartAccounts.find(x => x.accountCode === code);
+          assert.ok(result, 'Expected retained chart account ' + code);
+          return result.id;
+        };
+        const rolesPath = '/account-roles';
+        const listRoles = (auth = roleWriter, query = '?page=0') => roleCall(rolesPath + query, undefined, auth).then(nativeOkay);
+        const proposal = {
+          chartVersionId: chartId, accountId: accountId('510'), role: 'PURCHASE_EXPENSE',
+          effectiveFrom: '2026-01-01', effectiveTo: '2026-06-30', reason: 'Reviewed synthetic purchasing account',
+        };
+        const proposeRole = (extra: object = {}, auth = roleWriter, reviewed = true) =>
+          roleCall(rolesPath, { reviewed, proposal: { ...proposal, ...extra } }, auth);
+        const reviewRole = (id: string, decision: 'APPROVE' | 'REJECT', reason: string, auth = roleReader) =>
+          roleCall(rolesPath + '/' + id + '/review', { reviewed: true, decision, reason }, auth);
+        await failure(await roleCall(rolesPath), 403, 'scope.denied');
+        const proposeCapability = await roleGrant(fixtureUser, 'NATIVE_ACCOUNT_ROLE_MANAGE');
+        const reviewCapability = await roleGrant(roleReviewer, 'NATIVE_ACCOUNT_ROLE_REVIEW');
+        const initial = await listRoles();
+        assert.equal(initial.clientId, nativeClient);
+        assert.deepEqual([initial.bookkeepingActive, initial.canPropose, initial.canReview], [true, true, false]);
+        assert.deepEqual(new Set(initial.supportedRoles), new Set([
+          'TAX_RECOVERABLE', 'TAX_PAYABLE', 'REVENUE', 'PURCHASE_EXPENSE', 'PURCHASE_ASSET', 'RETAINED_EARNINGS', 'ROUNDING', 'FX',
+        ]));
+        assert.deepEqual(initial.configurations, []);
+        assert.deepEqual((await nativeProfile()).nativeBookkeepingSetup.accountRoles, { canPropose: true, canReview: false });
+        const independent = await listRoles(roleReader, '?page=0&accountSearch=consulting');
+        assert.deepEqual([independent.canPropose, independent.canReview], [false, true]);
+        assert.deepEqual(independent.accounts.map((x: { id: string }) => x.id), [accountId('410')]);
+        await failure(await roleCall(rolesPath, undefined, roleWriter, rolesBase.replace(nativeClient, randomUUID())), 403, 'scope.denied');
+        await failure(await proposeRole({}, roleReader), 403, 'scope.denied');
+        await failure(await proposeRole({}, roleWriter, false), 400, 'request.invalid');
+        await failure(await proposeRole({ effectiveTo: '2025-12-31' }), 400, 'mapping.invalid');
+        await failure(await proposeRole({ accountId: accountId('410') }), 400, 'mapping.invalid');
+        await failure(await proposeRole({ role: 'AR' }), 400, 'gate.blocked');
+        await failure(await proposeRole({ role: 'AP' }), 400, 'gate.blocked');
+        const id = (await nativeOkay(await proposeRole())).id;
+        // Source proposals have no replay key. A separate identical proposal is still
+        // pending until independent review, and may not double-approve the interval.
+        const sameProposalId = (await nativeOkay(await proposeRole())).id;
+        assert.notEqual(sameProposalId, id);
+        const decisionReason = 'Independent synthetic purchasing classification';
+        const selfReview = await roleGrant(fixtureUser, 'NATIVE_ACCOUNT_ROLE_REVIEW');
+        await failure(await reviewRole(id, 'APPROVE', decisionReason, roleWriter), 403, 'scope.denied');
+        await db.roleGrant.update({ where: { id: selfReview.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+        const approval = await nativeOkay(await reviewRole(id, 'APPROVE', decisionReason));
+        assert.deepEqual(approval, { saved: true });
+        await failure(await reviewRole(sameProposalId, 'APPROVE', decisionReason), 400, 'gate.blocked');
+        assert.deepEqual(await nativeOkay(await reviewRole(sameProposalId, 'REJECT', 'Duplicate proposal')), { saved: true });
+        const persisted = (await listRoles()).configurations.find((x: { id: string }) => x.id === id);
+        assert.deepEqual(persisted, { id, ...proposal, proposedByUserId: fixtureUser, decision: 'APPROVE',
+          decisionReason, reviewedByUserId: roleReviewer });
+        assert.deepEqual(await nativeOkay(await reviewRole(id, 'APPROVE', decisionReason)), approval);
+        await failure(await reviewRole(id, 'REJECT', 'Changed replay of immutable review'), 400, 'idempotency.conflict');
+        // Effective interval touches the approved assignment; the date after it is independent.
+        const overlap = await proposeRole({ accountId: accountId('520'), effectiveFrom: '2026-06-30', effectiveTo: null, reason: 'Overlapping proposal' });
+        if (overlap.ok) {
+          const overlappingId = (await overlap.json()).id;
+          await failure(await reviewRole(overlappingId, 'APPROVE', 'Overlapping review'), 400, 'gate.blocked');
+          const rejection = await reviewRole(overlappingId, 'REJECT', 'Conflicts with already approved interval');
+          assert.deepEqual(await nativeOkay(rejection), { saved: true });
+        } else {
+          await failure(overlap, 400, 'gate.blocked');
+        }
+        const next = await nativeOkay(await proposeRole({
+          accountId: accountId('520'), effectiveFrom: '2026-07-01', effectiveTo: null, reason: 'Adjacent effective date',
+        }));
+        const nextDecision = await reviewRole(next.id, 'APPROVE', 'Independent adjacent interval review');
+        assert.deepEqual(await nativeOkay(nextDecision), approval);
+        if (process.env['RUN_BOOKKEEPING_ROLES_BROWSER'] === '1') {
+          await new Promise<void>((done, reject) => {
+            const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
+              env: { ...process.env, BOOKKEEPING_ROLES_ORIGIN: rolesOrigin, BOOKKEEPING_ROLES_CLIENT_ID: nativeClient,
+                BOOKKEEPING_ROLES_CLIENT_NAME: nativeClientName, BOOKKEEPING_ROLES_ACCOUNT_ID: accountId('410'),
+                BOOKKEEPING_ROLES_CHART_VERSION_ID: chartId, BOOKKEEPING_ROLES_PROPOSER_COOKIE: cookie.split(';')[0],
+                BOOKKEEPING_ROLES_REVIEWER_COOKIE: roleReviewerCookie }, stdio: 'inherit',
+            });
+            child.once('error', reject);
+            child.once('exit', code => code === 0 ? done() : reject(new Error('Native account roles browser verification failed.')));
+          });
+          assert.ok((await listRoles()).configurations.some((x: { role: string; decision: string }) => x.role === 'REVENUE' && x.decision === 'APPROVE'));
+        }
+        await db.roleGrant.update({ where: { id: reviewCapability.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+        await failure(await roleCall(rolesPath, undefined, roleReader), 403, 'scope.denied');
+        await db.roleGrant.update({ where: { id: proposeCapability.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+        await failure(await proposeRole(), 403, 'scope.denied');
+        assert.equal(await db.clientReportingPeriod.count({ where: { firmId, clientId: nativeClient } }), 0);
+      }
     } finally {
       await Promise.all(nativeServers.map(f => f.server.close()));
       if (nativeBefore === undefined) delete process.env.AUDITSPHERE_NATIVE_BOOKKEEPING_ENABLED;

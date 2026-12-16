@@ -10,6 +10,7 @@ import { consolidationOverview, createConsolidationGroup, groupMembers, addGroup
 import { accountingTaskOwners } from './accounting-task-owners.js';
 import { remeasurementChoices, remeasurementWorkspace, remeasurementDetail, prepareRemeasurement, approveRemeasurement } from './remeasurement.js';
 import { changeCounterparty, readCounterparties } from './counterparties.js';
+import { accountRoleList, changeAccountRole } from './account-roles.js';
 import { accountingClients, accountingClient, saveAccountingProfile } from './accounting-profile.js';
 import { currencyCatalogue, currencyDetail, createCurrencyConfiguration, addCurrencyRate, approveCurrencyConfiguration } from './currency-configuration.js';
 import { procedureWorkpaper, planningProcedures } from './procedure-workpaper.js';
@@ -451,6 +452,26 @@ export class PeriodIntakeController {
     @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => changeCounterparty(request.staffActor, guid(clientId),
       { partyId: guid(partyId), amendmentId: guid(amendmentId) }, body));
+  }
+
+  @Get('accounting/clients/:clientId/account-roles')
+  accountRoles(@Req() request: Request, @Param('clientId') clientId: string, @Query() query: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => accountRoleList(request.staffActor, guid(clientId), query));
+  }
+
+  @Post('accounting/clients/:clientId/account-roles')
+  @HttpCode(200)
+  proposeAccountRole(@Req() request: Request, @Param('clientId') clientId: string, @Body() body: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => changeAccountRole(request.staffActor, guid(clientId), null, body));
+  }
+
+  @Post('accounting/clients/:clientId/account-roles/:configurationId/review')
+  @HttpCode(200)
+  reviewAccountRole(@Req() request: Request, @Param('clientId') clientId: string,
+    @Param('configurationId') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => changeAccountRole(request.staffActor, guid(clientId), guid(id), body));
   }
 
   @Get('accounting/clients')

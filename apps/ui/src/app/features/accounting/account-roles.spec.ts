@@ -11,10 +11,41 @@ describe('Reviewed client account roles', () => {
   it('rejects mismatched clients/pages, malformed grants, self review and duplicate identities', () => {
     for (const change of [{clientId:id},{page:1},{canReview:'yes'},{configurations:[{...proposal,reviewedByUserId:maker}]},{configurations:[proposal,proposal]},{accounts:[{...response.accounts[0],id:'foreign'}]}]) expect(() => decodeAccountRoles({...response,...change},client,0)).toThrow();
   });
+  const supportedRoles = ['TAX_RECOVERABLE', 'TAX_PAYABLE', 'REVENUE', 'PURCHASE_EXPENSE', 'PURCHASE_ASSET', 'RETAINED_EARNINGS', 'ROUNDING', 'FX'];
+  const nativeResponse = { ...response, canPropose: true, supportedRoles, configurations: [] };
+  it('decodes only the exact native role subset with a live authority response', () => {
+    expect(decodeAccountRoles(nativeResponse, client, 0, true).supportedRoles).toEqual(supportedRoles);
+    expect(() => decodeAccountRoles(response, client, 0, true)).toThrow();
+    expect(() => decodeAccountRoles({ ...nativeResponse, supportedRoles: [...supportedRoles.slice(0, -1), 'AP'] }, client, 0, true)).toThrow();
+    expect(() => decodeAccountRoles({ ...nativeResponse, bookkeepingActive: false }, client, 0, true)).toThrow();
+  });
   let http: HttpTestingController;
   beforeEach(() => { TestBed.configureTestingModule({imports:[ClientAccountRoles],providers:[provideHttpClient(),provideHttpClientTesting()]});http=TestBed.inject(HttpTestingController);TestBed.inject(SessionService).current.set({userId:maker,firmId:id,generation:'1',staff:true}); });
   afterEach(() => {http.verify({ignoreCancelled:true});TestBed.resetTestingModule();});
   function setup() {const f=TestBed.createComponent(ClientAccountRoles);f.componentRef.setInput('clientId',client);f.detectChanges();const c=f.componentInstance;c.load(0);http.expectOne(r=>r.url.endsWith('/account-roles')).flush(response);c.accountId=id;c.role='AR';c.from='2026-01-01';c.reason='Receivable control';c.assent.set(true);return {f,c};}
+  it('uses an explicitly selected approved chart account, blocks AR, and refuses a malformed native acknowledgement', () => {
+    const f = TestBed.createComponent(ClientAccountRoles);
+    f.componentRef.setInput('clientId', client);
+    f.componentRef.setInput('nativeAuthority', { canPropose: true, canReview: false });
+    f.detectChanges();
+    const c = f.componentInstance;
+    c.load(0);
+    http.expectOne(r => r.url.endsWith('/account-roles')).flush(nativeResponse);
+    expect(c.accountId).toBe('');
+    expect(c.role).toBe('');
+    expect(c.canReview()).toBe(false);
+    c.accountId = id; c.role = 'AR'; c.from = '2026-01-01'; c.reason = 'Synthetic setup'; c.assent.set(true);
+    c.propose();
+    http.expectNone(r => r.method === 'POST');
+    c.role = 'REVENUE';
+    c.propose();
+    const post = http.expectOne(r => r.method === 'POST');
+    expect(post.request.body).toEqual({ reviewed: true, proposal: { chartVersionId: id, accountId: id, role: 'REVENUE',
+      effectiveFrom: '2026-01-01', effectiveTo: null, reason: 'Synthetic setup' } });
+    post.flush({ saved: true });
+    expect(c.unknown()).toBe(true);
+    expect(c.workspace()).toBeNull();
+  });
   it('locks an unknown proposal outcome until fresh validated history and explicit preparation', () => {
     const {c}=setup();c.propose();http.expectOne(r=>r.method==='POST').error(new ProgressEvent('lost'));expect(c.unknown()).toBe(true);c.assent.set(true);c.propose();http.expectNone(r=>r.method==='POST');c.load(0);http.expectOne(r=>r.method==='GET').flush(response);expect(c.unknown()).toBe(false);expect(c.accountId).toBe('');expect(c.assent()).toBe(false);
   });

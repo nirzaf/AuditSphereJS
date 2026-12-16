@@ -90,6 +90,7 @@ function suite(path: string, method?: string) {
   if (['/api/ui/consolidation', '/api/ui/consolidation/groups', '/api/ui/consolidation/groups/{groupId}/members',
     '/api/ui/consolidation/groups/{groupId}/scope-options', '/api/ui/consolidation/scopes'].includes(path)) return 'consolidation';
   if (path.startsWith('/api/ui/accounting/clients/{clientId}/counterparties')) return 'client-acceptance';
+  if (path.startsWith('/api/ui/accounting/clients/{clientId}/account-roles')) return 'client-acceptance';
   if (path === '/api/ui/accounting/task-owners') return 'period-intake';
   if (accountingProfile(path) || path.startsWith('/api/ui/accounting/remeasurement')) return 'period-intake';
   if (path.startsWith('/api/ui/accounting/currency-configuration')) return 'currency-configuration';
@@ -188,6 +189,8 @@ function evidence(path: string, method: string) {
   if (method === 'GET' && path === '/api/ui/engagements/{id}/progress') return 'Partial: native audit tasks and early lifecycle gates - docs/evidence/C07/native-engagement-progress-2026-12-16.md';
   if (path.startsWith('/api/ui/accounting/clients/{clientId}/counterparties'))
     return 'Partial: new native clients with accepted bookkeeping only - docs/evidence/C14/native-bookkeeping-2026-12-16.md';
+  if (path.startsWith('/api/ui/accounting/clients/{clientId}/account-roles'))
+    return 'Partial: approved native chart roles except AR and AP - docs/evidence/C14/native-account-roles-2026-12-16.md';
   if (path === '/api/ui/engagements/{id}/communications') return 'Partial: recorded dispatch and commercial notifications only; excludes PBC and deliverables - docs/evidence/C07/native-engagement-communications-2026-12-16.md';
   if (path === '/api/ui/engagements/{id}/lifecycle') return 'Partial: commercial stages 1-4 and early planning - docs/evidence/C07/commercial-lifecycle-2026-12-16.md and apps/api/tests/engagement-creation-ui.integration.ts';
   if (path === '/api/ui/engagements/{id}/onboarding-readiness') return 'Partial - docs/evidence/C07/handoff.md and apps/api/tests/engagement-letter-terms-ui.integration.ts';

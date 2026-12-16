@@ -5,7 +5,7 @@ import { lockStaffSession } from '../../platform/staff-session-lock.js';
 import { readableUiScope } from '../../platform/ui-scope.js';
 
 type Tx = Prisma.TransactionClient;
-type Power = 'NATIVE_BOOKKEEPING_PROFILE' | 'COUNTERPARTY_MANAGE' | 'COUNTERPARTY_REVIEW';
+type Power = 'NATIVE_BOOKKEEPING_PROFILE' | 'COUNTERPARTY_MANAGE' | 'COUNTERPARTY_REVIEW' | 'NATIVE_ACCOUNT_ROLE_MANAGE' | 'NATIVE_ACCOUNT_ROLE_REVIEW';
 
 export const nativeBookkeepingEnabled = () => process.env['AUDITSPHERE_NATIVE_BOOKKEEPING_ENABLED'] === 'true';
 
@@ -16,7 +16,7 @@ export async function bookkeepingSeat(tx: Tx, actor: StaffSessionActor, clientId
   const at = new Date();
   const { userId, firmId } = actor;
   const identity = await tx.user.findFirst({ where: { id: userId, active: true }, select: { role: true } });
-  const roles = capability === 'COUNTERPARTY_MANAGE' ? ['PREPARER', 'REVIEWER', 'APPROVER'] : ['REVIEWER', 'APPROVER'];
+  const roles = capability === 'COUNTERPARTY_MANAGE' || capability === 'NATIVE_ACCOUNT_ROLE_MANAGE' ? ['PREPARER', 'REVIEWER', 'APPROVER'] : ['REVIEWER', 'APPROVER'];
   if (!identity || !roles.includes(identity.role)) return null;
   const required = ['FIELDWORK_WRITE', capability];
   const grants = await tx.roleGrant.findMany({ where: {
@@ -59,7 +59,9 @@ export async function profileSetup(tx: Tx, actor: StaffSessionActor, clientId: s
   if (native) {
     const parties = await nativeClientAccess(tx, actor, clientId, 'counterparties');
     const active = !!profile.nativeAcceptanceDecisionId && !!await currentBookkeepingDecision(tx, actor.firmId, clientId);
-    return { ...inactive, active, ...(parties ? { counterparties: parties.permission } : {}) };
+    const roles = await nativeClientAccess(tx, actor, clientId, 'accountRoles');
+    return { ...inactive, active, ...(parties ? { counterparties: parties.permission } : {}),
+      ...(roles ? { accountRoles: { canPropose: roles.permission.canManage, canReview: roles.permission.canReview } } : {}) };
   }
   if (profile || await tx.clientReportingPeriod.count({ where }) ||
       !await bookkeepingSeat(tx, actor, clientId, 'NATIVE_BOOKKEEPING_PROFILE')) return inactive;
@@ -67,12 +69,12 @@ export async function profileSetup(tx: Tx, actor: StaffSessionActor, clientId: s
   return { active: !!acceptanceDecisionId, canCreate: !!acceptanceDecisionId, acceptanceDecisionId };
 }
 
-type Domain = 'counterparties';
+type Domain = 'counterparties' | 'accountRoles';
 export async function nativeClientAccess(tx: Tx, actor: StaffSessionActor, clientId: string, domain: Domain) {
   const where = { firmId: actor.firmId, clientId };
   const [writer, reviewer] = await Promise.all([
-    bookkeepingSeat(tx, actor, clientId, 'COUNTERPARTY_MANAGE'),
-    bookkeepingSeat(tx, actor, clientId, 'COUNTERPARTY_REVIEW'),
+    bookkeepingSeat(tx, actor, clientId, domain === 'counterparties' ? 'COUNTERPARTY_MANAGE' : 'NATIVE_ACCOUNT_ROLE_MANAGE'),
+    bookkeepingSeat(tx, actor, clientId, domain === 'counterparties' ? 'COUNTERPARTY_REVIEW' : 'NATIVE_ACCOUNT_ROLE_REVIEW'),
   ]);
   if (!writer && !reviewer) return null;
   const profile = await tx.accountingProfileRevision.findFirst({ where: { ...where, revision: 1n, sourceMode: 'NATIVE_BOOKKEEPING',
