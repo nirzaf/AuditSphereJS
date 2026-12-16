@@ -86,6 +86,7 @@ function suite(path: string, method?: string) {
   if (externalLedger(path) || path === '/api/ui/gl-sources/{id}/acceptance') return 'period-intake';
   if (clientChart(path)) return 'period-intake';
   if (portalFinance(path)) return 'fee-payments';
+  if (path === '/api/ui/datasets/{id}/currency-review') return 'currency-configuration';
   if (['/api/ui/datasets/{id}/source', '/api/ui/datasets/{id}/source/export', '/api/ui/datasets/{id}/source/acceptance'].includes(path)) return 'period-intake';
   if (path.startsWith('/api/ui/engagements/{id}/tb-intake') || path === '/api/ui/accounting/clients/{id}/periods') return 'period-intake';
   if (path.startsWith('/api/ui/clients/{id}/offboarding-')) return 'client-archive';
@@ -103,6 +104,7 @@ function suite(path: string, method?: string) {
 }
 // A dated scenario is narrower than a full endpoint contract. Avoid turning presence into a pass.
 function evidence(path: string, method: string) {
+  if (path === '/api/ui/datasets/{id}/currency-review') return 'Scoped read-only closing comparison - docs/evidence/C09/currency-review-2026-12-16.md';
   if (portalBranding(path)) return 'Scoped branding and PNG reads - docs/evidence/C24/portal-branding-2026-12-16.md';
   if (['/api/ui/administration/access/preview', '/api/ui/administration/access/assign',
     '/api/ui/administration/access', '/api/ui/administration/access/revoke', '/api/ui/administration/overview',

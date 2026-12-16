@@ -393,7 +393,7 @@ HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/adjustment-plans	modules/fieldwor
 HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/adjustment-plans	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C11/handoff.md
 HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/adjustment-plans/preview	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C11/handoff.md
 HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/adjustment-plans/receipts/{requestId}	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C11/handoff.md
-HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/currency-review		No literal handler found	Unverified
+HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/currency-review	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/currency-configuration-ui.integration.ts	Scoped read-only closing comparison - docs/evidence/C09/currency-review-2026-12-16.md
 HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/draft-mapping	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
 HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/journal-drafts	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C11/handoff.md
 HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/journal-drafts	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C11/handoff.md

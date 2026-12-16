@@ -1,6 +1,6 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
@@ -53,7 +53,10 @@ test('currency configuration binds exact observations to firm authority and inde
         assert.equal(response.headers.get('cache-control'), 'no-store');
         return response.json();
       };
-      return { id, request, ok, permission, catalogue: async () => catalogueDecoder(await ok(''), 'catalogue'),
+      const reviewCurrency = (datasetId: string, query = 'presentation=QAR') => fetch(
+        origin + '/api/ui/datasets/' + datasetId + '/currency-review?' + query,
+        { headers: { cookie: 'auditsphere_session=' + sessionToken } });
+      return { id, request, ok, permission, reviewCurrency, catalogue: async () => catalogueDecoder(await ok(''), 'catalogue'),
         set: async (path: string) => decodeSet(await ok(path)), policy: async (path: string) => policyDecoder(await ok(path), 'policy') };
     }
     const maker = await member('REVIEWER'), checker = await member('APPROVER', firmId, false, fixtureUser);
@@ -113,6 +116,64 @@ test('currency configuration binds exact observations to firm authority and inde
     await checker.ok(policyPath + '/approve', approve(await checker.policy(policyPath)));
     assert.equal((await maker.policy(policyPath)).policy.status, 'APPROVED');
     assert.equal(await db.securityEvent.count({ where: { action: { startsWith: 'CURRENCY_' } } }), 5);
+    // The client comparison reads sealed sources and independently approved rates, not draft rows.
+    const priorFile = await db.engagement.create({ data: { firmId, clientId, name: 'Prior assignment' } });
+    const currentFile = await db.engagement.create({ data: { firmId, clientId, name: 'Current assignment' } });
+    const dataset = (file: string, year: string, sourceCurrency: string, amount: string, priorPeriodId?: string) =>
+      db.$transaction(async tx => {
+        const scope = { firmId, clientId, engagementId: file };
+        const period = await tx.clientReportingPeriod.create({ data: {
+          firmId, clientId, periodCode: year, startDate: new Date(year + '-01-01'), endDate: new Date(year + '-12-31'),
+          currency: sourceCurrency, basis: 'Accrual', createdByUserId: maker.id, createdAt: new Date(), priorPeriodId,
+        } });
+        const op = await tx.backgroundOperation.create({ data: { ...scope, id: randomUUID(), type: 'ValidateTrialBalance.v1' } });
+        const id = randomUUID(), digest = randomBytes(32).toString('hex');
+        const canonicalCsv = `AccountCode,Amount,Currency
+001,${amount},${sourceCurrency}
+002,-${amount},${sourceCurrency}`;
+        const raw = createHash('sha256').update(canonicalCsv).digest('hex');
+        await tx.periodDataset.create({ data: {
+          ...scope, id, periodId: period.id, operationId: op.id, sourceFileSha256: raw, rawFileSha256Hex: raw,
+          normalizedDatasetDigest: digest, digestVersion: 'tb-csv-normalized.v3', sourceLayout: 'SIGNED_NET', importProfileVersion: 'tb-signed-net.v1',
+          reviewRevision: digest, periodRevision: digest, canonicalCsv, formulaEvidence: [], currency: sourceCurrency,
+          rowCount: 2, importedAt: new Date(), importedByUserId: maker.id,
+        } });
+        await tx.periodDatasetRow.createMany({ data: [
+          { datasetId: id, sourceLine: 2, entity: 'HQ', accountCode: '001', accountName: 'Cash', amount, currency: sourceCurrency },
+          { datasetId: id, sourceLine: 3, entity: 'HQ', accountCode: '002', accountName: 'Equity', amount: '-' + amount, currency: sourceCurrency },
+        ] });
+        await tx.periodDataset.update({ where: { id }, data: { importState: 'SEALED' } });
+        return { id, periodId: period.id };
+      });
+    const prior = await dataset(priorFile.id, '2026', 'USD', '2');
+    const newer = await dataset(currentFile.id, '2027', 'QAR', '10.005', prior.periodId);
+    const assignment = (engagementId: string) => db.membership.create({ data: {
+      firmId, clientId, engagementId, userId: maker.id, role: 'REVIEWER',
+    } });
+    const reviewedCurrency = async (id: string, query?: string) => {
+      const response = await maker.reviewCurrency(id, query);
+      assert.equal(response.status, 200, await response.clone().text());
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      return response.json();
+    };
+    assert.equal((await maker.reviewCurrency(newer.id)).status, 403, 'firm grant alone cannot read a dataset without an assignment');
+    await assignment(currentFile.id);
+    assert.equal((await foreign.reviewCurrency(newer.id)).status, 403);
+    assert.equal((await maker.reviewCurrency(prior.id)).status, 403);
+    assert.equal((await maker.reviewCurrency(newer.id, 'presentation=QAR&percent=-1')).status, 400);
+    const currentOnly = await reviewedCurrency(newer.id);
+    assert.equal(currentOnly.priorDatasetId, null);
+    assert.deepEqual(currentOnly.lines.map((line: { translatedAmount: string }) => line.translatedAmount), ['10.00', '-10.00']);
+    assert.equal(currentOnly.currentRate.rateType, 'IDENTITY');
+    await assignment(priorFile.id);
+    const comparison = await reviewedCurrency(newer.id);
+    assert.equal(comparison.priorDatasetId, prior.id);
+    assert.deepEqual([comparison.priorRate.rateSetId, comparison.priorRate.rate, comparison.lines[0].priorTranslatedAmount,
+      comparison.lines[0].variance, comparison.lines[0].variancePercent, comparison.lines[0].highlighted],
+      [id, '3.700001', '7.40', '2.60', '35.1', true]);
+    assert.match(comparison.revision, /^[a-f0-9]{64}$/);
+    assert.notEqual(comparison.revision, currentOnly.revision);
+    assert.equal((await maker.reviewCurrency(newer.id, 'presentation=USD')).status, 400, 'no reverse or prior-date rate substitution');
     if (process.env['RUN_CURRENCY_BROWSER'] === '1') {
       const created = await maker.ok('/sets', { ...set, code: 'CHECK-FX', ...approve(await maker.catalogue()) });
       const checkPath = '/sets/' + created.value;

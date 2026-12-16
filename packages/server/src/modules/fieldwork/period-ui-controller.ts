@@ -42,6 +42,7 @@ import { executePlan, lookupPlan, previewPlan } from './plan-commands.js';
 import { journalWorkspace, journalHistory } from './journal-review.js';
 import { previewAction, executeAction, actionLookup, reconcileJournal } from './journal-actions.js';
 import { createPeriodJournal, journalQueue, journalReceipt, journalSource, previewJournal } from './period-journal.js';
+import { readTrialBalanceCurrencyReview } from './trial-balance-currency-review.js';
 import { readPeriodSource, exportPeriodSource } from './period-source.js';
 import { createReportingPeriod, periodUpload, periodWorkspace, type IntakeForm } from './period-ui.js';
 
@@ -987,6 +988,11 @@ export class PeriodIntakeController {
   @HttpCode(200)
   acceptSource(@Req() request: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => acceptPeriodSource(request.staffActor, guid(id), body));
+  }
+
+  @Get('datasets/:id/currency-review')
+  currencyReview(@Req() request: Request, @Param('id') id: string, @Query() query: Record<string, unknown>, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => readTrialBalanceCurrencyReview(request.staffActor, guid(id), query));
   }
 
   @Get('datasets/:id/source')
