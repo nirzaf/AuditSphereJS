@@ -1,4 +1,5 @@
 import { db } from '../../platform/db.js';
+import { nativeTaskAvailability } from './workflow-queue.js';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { readableUiScope, uiDate, uiEngagementStatus, uiServiceRoute } from '../../platform/ui-scope.js';
 import type { UiScope } from '../../platform/ui-scope.js';
@@ -112,11 +113,14 @@ export async function workspaceAvailability(actor: StaffSessionActor, at = new D
   const scope = await portfolioScope(actor, at);
   const destinations: string[] = scope ? [...PORTED_DESTINATIONS] : [];
   const untilExpiry = scope?.validUntil ? scope.validUntil.getTime() - at.getTime() : AVAILABILITY_WINDOW_MS;
-  const validForMs = Math.max(1, Math.min(AVAILABILITY_WINDOW_MS, Math.floor(untilExpiry)));
-  // Workflow tasks, reviews and templates are not yet ported, as the source reports them when
-  // its workflow experience is switched off.
+  const native = await nativeTaskAvailability(actor, at);
+  if (native?.nativeTasks === 'available') destinations.push('my-work');
+  const nativeExpiry = native ? native.expiresAt - at.getTime() : Infinity;
+  const validForMs = Math.max(1, Math.floor(Math.min(AVAILABILITY_WINDOW_MS, untilExpiry, nativeExpiry)));
+  // Do not grant the broader legacy queue, mutation or summary capabilities by implication.
   return {
     userId: actor.userId, firmId: actor.firmId, generation: actor.generation, staff: actor.staff,
+    ...(native ? { nativeTasks: native.nativeTasks } : {}),
     destinations, tasks: 'not_enabled' as const, reviews: 'not_enabled' as const, templates: 'not_enabled' as const, validForMs,
   };
 }

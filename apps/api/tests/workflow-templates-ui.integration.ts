@@ -24,7 +24,7 @@ test('workflow templates move from a Partner draft through independent review to
     delete process.env.WORKFLOW_EXPERIENCE_ENABLED;
     const server = await import('@auditsphere/server');
     const {
-      db, fixtureUser, EngagementWorkflowPlanUiController, WorkflowTemplatesUiController, WorkflowTasksUiController, WorkspaceUiController,
+      db, fixtureUser, WorkflowTaskQueueUiController, EngagementWorkflowPlanUiController, WorkflowTemplatesUiController, WorkflowTasksUiController, WorkspaceUiController,
       StaffSessionController, StaffSignInController, StaffSessionGuard, createStaffSession,
       archiveWorkflowTemplate, createWorkflowTemplateDraft, engagementWorkflowTemplates, listWorkflowTemplates, publishWorkflowTemplate, reviewWorkflowTemplate,
       updateWorkflowTemplateDraft, workflowTemplateRevision, workflowTemplateDraftInput,
@@ -68,7 +68,7 @@ test('workflow templates move from a Partner draft through independent review to
       app = await NestFactory.create<NestFastifyApplication>((() => {
         class TemplatesModule {}
         Module({ controllers: [StaffSessionController, StaffSignInController, EngagementWorkflowPlanUiController,
-          WorkflowTemplatesUiController, WorkflowTasksUiController, WorkspaceUiController], providers: [StaffSessionGuard] })(TemplatesModule);
+          WorkflowTemplatesUiController, WorkflowTasksUiController, WorkflowTaskQueueUiController, WorkspaceUiController], providers: [StaffSessionGuard] })(TemplatesModule);
         return TemplatesModule;
       })(), createFastifyAdapter(), { logger: false });
       await configureHttpSecurity(app as NestFastifyApplication, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
@@ -843,6 +843,16 @@ test('workflow templates move from a Partner draft through independent review to
       assert.equal(rule.sourceId, '00000000-0000-0000-0000-000000000000');
       assert.equal(rule.taskRevision, 2n);
       const tasksUrl = `${origin}/api/ui/engagements/${engagementId}/workflow/tasks`;
+      const fromQueue = async (id: string, view = 'TEAM') => {
+        const payload = await ok(await fetch(
+          `${origin}/api/ui/work/tasks?view=${view}&engagementFilterId=${engagementId}`, { headers: { cookie } }));
+        assert.equal(payload.summary, null);
+        const row = payload.tasks.find((entry: { taskId: string }) => entry.taskId === id);
+        assert.ok(row);
+        assert.equal(row.engagementId, engagementId);
+        assert.equal(row.templateRevisionId, rule.templateRevisionId);
+        return row;
+      };
       const readItem = async (id = taskId) => {
         const payload = await ok(await fetch(tasksUrl + '?taskId=' + id, { headers: { cookie } }));
         assert.equal(payload.tasks.length, 1);
@@ -886,6 +896,10 @@ test('workflow templates move from a Partner draft through independent review to
         return fetch(tasksUrl + '/' + taskId + '/' + action, { method: 'POST',
           headers: { cookie, ...xsrf, 'content-type': 'application/json' }, body: JSON.stringify({ expectedRevision: current.taskRevision, ...body }) });
       };
+      const missing = await fromQueue(taskId);
+      assert.equal(missing.unmetEvidencePrerequisites, 1);
+      assert.equal(missing.templateStepId, rule.templateStepId);
+      assert.equal(missing.canComplete, false);
       const blocked = async () => {
         const task = await readItem();
         assert.equal(task.unmetEvidencePrerequisites, 1);
@@ -935,11 +949,16 @@ test('workflow templates move from a Partner draft through independent review to
       const ready = await readItem();
       assert.equal(ready.unmetEvidencePrerequisites, 0);
       assert.equal(ready.canComplete, true);
+      assert.equal((await fromQueue(taskId)).canComplete, true);
       await ok(await mutateTask('complete'));
       assert.equal((await readItem(dependentId)).canComplete, true);
+      assert.equal((await fromQueue(dependentId)).canComplete, true);
+      assert.equal((await fromQueue(taskId, 'COMPLETED')).unmetEvidencePrerequisites, 0);
       await makePublished(2, '-2100000', '1550000', '1000000', '-500000');
       await checkEvidence('STALE', calculated.assessmentId);
       const dependent = await readItem(dependentId);
+      assert.equal((await fromQueue(taskId, 'COMPLETED')).unmetEvidencePrerequisites, 1);
+      assert.equal((await fromQueue(dependentId)).unmetTaskDependencies, 1);
       assert.equal(dependent.unmetTaskDependencies, 1);
       assert.equal(dependent.canComplete, false);
       await failure(await fetch(tasksUrl + '/' + dependentId + '/complete', { method: 'POST',

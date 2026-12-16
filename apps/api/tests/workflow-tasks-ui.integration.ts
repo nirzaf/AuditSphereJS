@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
@@ -24,7 +24,7 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
     delete process.env.WORKFLOW_EXPERIENCE_ENABLED;
     const server = await import('@auditsphere/server');
     const {
-      db, fixtureUser, WorkflowTasksUiController, WorkflowEvidenceSourcesController, StaffSessionController, StaffSignInController, StaffSessionGuard,
+      db, fixtureUser, PortfolioUiController, WorkflowTaskQueueUiController, WorkflowTasksUiController, WorkflowEvidenceSourcesController, StaffSessionController, StaffSignInController, StaffSessionGuard,
       createWorkflowTask, completeWorkflowTask, setWorkflowTaskAssignee, workflowTaskWorkspace, cancelWorkflowTask,
     } = server;
     disconnect = () => db.$disconnect();
@@ -209,6 +209,105 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
     assert.equal(row.assigneeDisplayName, 'Sam Staff');
     const workspace = await ok(await get(''));
     assert.deepEqual(workspace.tasks.map((item: { id: string }) => item.id), [assigned, first], 'ordered by phase, then ordinal');
+    // A separate secured listener keeps queue checks independent of the task command rate budget.
+    {
+      class QueueModule {}
+      Module({ controllers: [WorkflowTaskQueueUiController, PortfolioUiController, WorkflowTasksUiController, StaffSessionController], providers: [StaffSessionGuard] })(QueueModule);
+      const queueApp = await NestFactory.create<NestFastifyApplication>(QueueModule, createFastifyAdapter(), { logger: false });
+      try {
+        await configureHttpSecurity(queueApp, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
+        queueApp.setGlobalPrefix('api/v1', { exclude: ['api/ui/{*splat}'] });
+        await queueApp.listen(0, '127.0.0.1');
+        const address = queueApp.getHttpServer().address();
+        assert.ok(address && typeof address === 'object');
+        const q = (params: string, auth: string | null = cookie) => fetch(
+          `http://127.0.0.1:${address.port}/api/ui/work/tasks?${params}`, { headers: auth === null ? {} : { cookie: auth } });
+        const token = async (userId: string) => 'auditsphere_session=' + (await server.createStaffSession(userId)).sessionToken;
+        const staffCookie = await token(staff);
+        const otherCookie = await token(outsider);
+        const readerCookie = await token(readOnly);
+        const hidden = await value(await post('', request({ title: 'Other client queue task' }), true,
+          `engagements/${otherEngagement}/workflow/tasks`));
+        const filter = '&engagementFilterId=' + engagementId;
+        const availability = async (auth: string) => ok(await fetch(
+          `http://127.0.0.1:${address.port}/api/ui/workspace-availability`, { headers: { cookie: auth } }));
+        const hinted = await availability(staffCookie);
+        assert.equal(hinted.nativeTasks, 'available');
+        assert.ok(hinted.destinations.includes('my-work'));
+        assert.equal((await availability(readerCookie)).destinations.includes('my-work'), false);
+        assert.equal((await availability(staffCookie)).tasks, 'not_enabled');
+        assert.equal((await availability(readerCookie)).nativeTasks, 'not_authorized');
+        const team = 'view=TEAM&pageSize=1&includeSummary=true' + filter;
+        const page = await ok(await q(team));
+        assert.equal(page.view, 'TEAM');
+        assert.deepEqual(page.tasks.map((r: { taskId: string }) => r.taskId), [first]);
+        assert.equal(page.hasMore, true);
+        assert.equal(page.summary, null);
+        assert.equal(page.nextCursor.dueDate, '2027-01-15');
+        assert.equal(page.nextCursor.taskId, first);
+        assert.match(page.nextCursor.contextKey, /^[0-9a-f]{64}$/i);
+        const next = '&' + new URLSearchParams({ afterDueDate: page.nextCursor.dueDate,
+          afterTaskId: page.nextCursor.taskId, afterContextKey: page.nextCursor.contextKey });
+        const second = await ok(await q(team + next));
+        assert.deepEqual(second.tasks.map((r: { taskId: string }) => r.taskId), [assigned]);
+        assert.equal(second.hasMore, false);
+        assert.equal(second.nextCursor, null);
+        await failure(await q(team + next + '&unassignedOnly=true'), 400, 'workflow.queue-invalid');
+        await failure(await q('view=TEAM&pageSize=101'), 400, 'workflow.queue-invalid');
+        await failure(await q('view=TEAM&afterTaskId=' + first), 400, 'workflow.queue-invalid');
+        assert.equal((await q('view=TEAM', null)).status, 401);
+        await failure(await q('view=TEAM' + filter, otherCookie), 403, 'scope.denied');
+        const mine = await ok(await q('view=MY_TASKS' + filter, staffCookie));
+        assert.deepEqual(mine.tasks.map((r: { taskId: string }) => r.taskId), [assigned]);
+        await failure(await q('view=TEAM', readerCookie), 403, 'scope.denied'); // read-only plus a future work grant
+        const reader = await ok(await q('view=TEAM', staffCookie));
+        assert.deepEqual(new Set(reader.tasks.map((r: { taskId: string }) => r.taskId)), new Set([first, assigned]));
+        assert.equal(reader.tasks.some((r: { taskId: string }) => r.taskId === hidden), false);
+        assert.ok(reader.tasks.every((r: { canAssign: boolean }) => !r.canAssign));
+        assert.equal(reader.tasks.find((r: { taskId: string }) => r.taskId === first).canComplete, false);
+        assert.equal(reader.tasks.find((r: { taskId: string }) => r.taskId === assigned).canComplete, true);
+        assert.equal(page.tasks[0].canAssign, true);
+        assert.equal(page.tasks[0].canComplete, true);
+        await failure(await q('view=TEAM&engagementFilterId=' + otherEngagement, staffCookie), 403, 'scope.denied');
+        const extra = await grant(fixtureUser, 'FIELDWORK_WRITE', { clientId, engagementId });
+        const changed = await ok(await q(team));
+        assert.notEqual(changed.nextCursor.contextKey, page.nextCursor.contextKey);
+        await failure(await q(team + next), 400, 'workflow.queue-invalid');
+        await db.roleGrant.update({ where: { id: extra.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+        await failure(await q(team + next.replace(page.nextCursor.contextKey, changed.nextCursor.contextKey)), 400, 'workflow.queue-invalid');
+        const single = await grant(readOnly, 'FIELDWORK_WRITE', { clientId, engagementId });
+        assert.equal((await ok(await q('view=TEAM', readerCookie))).tasks.length, 2);
+        await db.roleGrant.update({ where: { id: single.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+        await failure(await q('view=TEAM', readerCookie), 403, 'scope.denied');
+        assert.equal((await availability(readerCookie)).nativeTasks, 'not_authorized');
+        const held = await post('/' + hidden + '/suspend', { reason: 'Await supporting records', expectedRevision: 1 }, true,
+          `engagements/${otherEngagement}/workflow/tasks`);
+        assert.equal(await value(held), true);
+        const heldPage = await ok(await q('view=ON_HOLD', otherCookie));
+        assert.equal(heldPage.tasks.length, 1);
+        assert.equal(heldPage.tasks[0].taskId, hidden);
+        assert.equal(heldPage.tasks[0].onHold, true);
+        assert.equal(heldPage.tasks[0].holdReason, 'Await supporting records');
+        assert.equal(heldPage.tasks[0].canComplete, false);
+        assert.equal(heldPage.tasks[0].canResume, false);
+        assert.equal((await ok(await q('view=ON_HOLD', staffCookie))).tasks.length, 0);
+        assert.equal((await ok(await q('view=TEAM', otherCookie))).tasks[0].taskId, hidden);
+        for (const view of ['WAITING_FOR_CLIENT', 'CHANGES_REQUIRED', 'UNDER_REVIEW'])
+          await failure(await q('view=' + view + filter), 409, 'workflow.queue-evidence-unsupported');
+        if (process.env.RUN_NATIVE_QUEUE_BROWSER === '1') {
+          await new Promise<void>((done, reject) => {
+            const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
+              'scripts/parity/visual.config.ts'], { env: { ...process.env, NATIVE_QUEUE_ORIGIN: `http://127.0.0.1:${address.port}`,
+              NATIVE_QUEUE_STAFF: staffCookie, NATIVE_QUEUE_OTHER_STAFF: otherCookie, NATIVE_QUEUE_ENGAGEMENT: engagementId,
+              NATIVE_QUEUE_ASSIGNED: assigned, NATIVE_QUEUE_HELD: hidden }, stdio: 'inherit' });
+            child.once('error', reject);
+            child.once('exit', code => code === 0 ? done() : reject(new Error('Operational task browser verification failed')));
+          });
+        }
+      } finally {
+        await queueApp.close();
+      }
+    }
     // Staff see only the actions their authority allows.
     const staffView = (await workflowTaskWorkspace(actor(staff), engagementId, null)).tasks;
     assert.deepEqual(staffView.map(item => [item.canComplete, item.canAssign, item.canCancel]), [[true, false, false], [false, false, false]]);

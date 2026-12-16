@@ -85,15 +85,24 @@
                 <p>{{ task.clientName }} · {{ task.engagementServiceRoute | codeLabel }} · {{ task.engagementPeriod }}</p>
                 <p>Task assignee · {{ task.assigneeDisplayName ?? 'Unassigned' }}</p>
               </div>
-              <a matButton routerLink="/app/work" [queryParams]="{ queueView: view, engagementId: task.engagementId, taskId: task.taskId }"
-                (click)="remember()">Open task</a>
+              @if (nativeHolds()) {
+                <a matButton [routerLink]="['/app/engagements', task.engagementId, 'workflow', 'tasks', task.taskId]"
+                  (click)="remember()">Open task</a>
+              } @else {
+                <a matButton routerLink="/app/work" [queryParams]="{ queueView: view, engagementId: task.engagementId, taskId: task.taskId }"
+                  (click)="remember()">Open task</a>
+              }
             </li>
           } @empty {
             <li>No tasks match this exception view in your current assignments.</li>
           }
         </ul>
         @if (result.hasMore) { <p>Showing the first {{ result.tasks.length }} tasks. Continue in My Work.</p> }
-        <a matButton routerLink="/app/work" [queryParams]="{ queueView: view }" (click)="remember()">Open this queue in My Work</a>
+        @if (nativeHolds()) {
+          <a matButton routerLink="/app/work/operational" [queryParams]="{ view }" (click)="remember()">Open this queue in My Work</a>
+        } @else {
+          <a matButton routerLink="/app/work" [queryParams]="{ queueView: view }" (click)="remember()">Open this queue in My Work</a>
+        }
       }
     </section>
   } @else {

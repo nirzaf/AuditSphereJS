@@ -87,6 +87,7 @@ function suite(path: string, method?: string) {
   if (portalFinance(path)) return 'fee-payments';
   if (['/api/ui/engagements/{engagementId}/task-plan/templates', '/api/ui/engagements/{engagementId}/task-plan/preview',
     '/api/ui/engagements/{engagementId}/task-plan/execute', '/api/ui/engagements/{engagementId}/task-plan/receipts/{idempotencyKey}'].includes(path)) return 'workflow-templates';
+  if (path === '/api/ui/work/tasks') return 'workflow-tasks';
   if (workflowMateriality(path)) return 'workflow-templates';
   if (path === '/api/ui/engagements/{engagementId}/workflow-evidence-sources') return 'workflow-tasks';
   if (path === '/api/ui/datasets/{id}/currency-review') return 'currency-configuration';
@@ -110,6 +111,7 @@ function suite(path: string, method?: string) {
 }
 // A dated scenario is narrower than a full endpoint contract. Avoid turning presence into a pass.
 function evidence(path: string, method: string) {
+  if (path === '/api/ui/work/tasks') return 'Partial: eight bounded native views; no PBC, review filters or aggregate summary - docs/evidence/C08/engagement-workflow-queue-2026-12-16.md';
   if (workflowMateriality(path)) return 'Partial: contextual materiality, reviewed amendments and receipts only - docs/evidence/C08/engagement-workflow-materiality-2026-12-16.md';
   if (path === '/api/ui/engagements/{engagementId}/task-plan/preview') return 'Partial: ordered task plans and contextual materiality; scoped PBC preview only; procedure clearance unverified - docs/evidence/C08/engagement-workflow-materiality-2026-12-16.md';
   if (path === '/api/ui/engagements/{engagementId}/task-plan/execute' || path === '/api/ui/engagements/{engagementId}/task-plan/receipts/{idempotencyKey}') return 'Partial: ordered plan, live contextual materiality prerequisites and replay; no PBC execution - docs/evidence/C08/engagement-workflow-materiality-2026-12-16.md';

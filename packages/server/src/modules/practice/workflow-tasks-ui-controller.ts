@@ -4,6 +4,7 @@ import { StaffSessionGuard, staffStillSignedIn as stillSignedIn } from '../../pl
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
 import { BillingRefusal } from './billing.js';
+import { workflowQueue } from './workflow-queue.js';
 import {
   cancelWorkflowTask, changeWorkflowTaskDueDate, completeWorkflowTask, createWorkflowTask, ensureWorkflowTaskScope,
   holdWorkflowTask, reopenWorkflowTask, setWorkflowTaskAssignee, workflowTaskActivity, workflowTaskAssignees,
@@ -294,5 +295,20 @@ export class WorkflowTasksUiController {
       await ensureWorkflowTaskScope(actor, engagementId, taskId);
       return holdWorkflowTask(actor, taskId, hold, input.reason, input.expectedRevision);
     });
+  }
+}
+
+/** Bounded native rows only. Never unlock the legacy workspace or its summary by implication. */
+@ApiExcludeController()
+@UseFilters(UiErrorFilter)
+@UseGuards(StaffSessionGuard)
+@Controller('api/ui/work')
+export class WorkflowTaskQueueUiController {
+  @Get('tasks')
+  async tasks(@Req() request: UiRequest, @Query() query: Record<string, unknown>, @Res({ passthrough: true }) reply: UiReply) {
+    enabled();
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    return read(request, actor, () => workflowQueue(actor, query));
   }
 }

@@ -203,7 +203,7 @@ const queueViews: { key: QueueView; label: string }[] = [
     @if (availability.state() === 'loading') { <p role="status">Checking available work.</p> }
     @if (availability.state() === 'unavailable') { <p role="alert">Work availability is temporarily unavailable. <button matButton (click)="availability.refresh()">Retry</button></p> }
     @if (availability.current(); as access) {
-      @if (access.tasks === 'not_enabled' && access.reviews === 'not_enabled') { <p role="status">Workflow work is not enabled on this server.</p> }
+      @if (access.nativeTasks !== 'available' && access.tasks === 'not_enabled' && access.reviews === 'not_enabled') { <p role="status">Workflow work is not enabled on this server.</p> }
       @else if (access.tasks === 'not_authorized' && access.reviews === 'not_authorized') {
         <p role="status">Your current access does not include workflow tasks or procedure reviews. If you expected work here, check your assignment with a firm administrator.</p>
       }
@@ -215,6 +215,9 @@ const queueViews: { key: QueueView; label: string }[] = [
         <button matButton (click)="releasePriorSessionFence()">Check earlier session storage</button></p>
     }
     @if (priorFenceMessage()) { <p role="status">{{ priorFenceMessage() }}</p> }
+    @if (availability.current()?.nativeTasks === 'available') {
+      <p><a matButton="filled" routerLink="/app/work/operational">Browse operational tasks</a></p>
+    }
     @if (taskAccessCurrent() && queueLocationValid()) {
     <section class="work-summary" aria-labelledby="work-summary-heading">
       <h2 id="work-summary-heading">Work overview</h2>

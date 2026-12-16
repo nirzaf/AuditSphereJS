@@ -29,6 +29,17 @@ describe('work availability and session fencing', () => {
     return { userId: user, firmId: firm, generation: '1', staff: true, destinations, tasks, reviews, templates: 'not_authorized', validForMs: 30000 };
   }
 
+  it('offers the bounded operational list without enabling the broader task workspace', () => {
+    const { http, fixture } = start();
+    http.expectOne('/api/ui/workspace-availability').flush({ ...availability('not_enabled', 'not_enabled'), nativeTasks: 'available' });
+    TestBed.tick();
+    expect(fixture.nativeElement.querySelector('a[href="/app/work/operational"]')?.textContent).toContain('Browse operational tasks');
+    expect(fixture.nativeElement.textContent).not.toContain('Workflow work is not enabled');
+    http.expectNone(tasksUrl);
+    http.expectNone(reviewsUrl);
+    http.verify();
+  });
+
   it('requests only the task queue for a staff-only availability response', () => {
     const { http, fixture } = start();
     http.expectOne('/api/ui/workspace-availability').flush(availability('available', 'not_authorized'));

@@ -70,6 +70,7 @@ export class DeadlineCentre {
     const mode = this.location()?.mode;
     return mode && mode !== 'calendar' && mode !== 'approvals' ? workFilters[mode] : null;
   });
+  readonly nativeHolds = computed(() => this.workFilter() === 'ON_HOLD' && this.availability.current()?.nativeTasks === 'available');
   readonly canOpenPackageQueue = computed(() => this.availability.current()?.destinations?.includes('reviews') === true);
   readonly calendar = progressResource(() => {
     const q = this.location();

@@ -8,17 +8,17 @@ type Tx = Prisma.TransactionClient;
 const day = (value: Date) => value.toISOString().slice(0, 10);
 
 /**
- * The caller supplies an authorized, scoped lifecycle result from the same repeatable-read transaction.
+ * The caller supplies authorized work or progress scope within one repeatable-read transaction.
  * A native manual task or exact receipt-bound native template task is supported. Neither permits
  * unproven template evidence, professional N/A, linked PBC or rework. Unknown binding origins, mixed
  * retained tasks, and incomplete plans or dependency graphs do not produce progress figures.
  */
-export async function nativeEngagementProgress(tx: Tx, scope: Scope, gateOpen: boolean) {
+export async function nativeWorkflowFacts(tx: Tx, scope: Scope) {
   const { firmId, engagementId } = scope;
   const tasks = await tx.workTask.findMany({
     where: scope, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: MAX_TASKS + 1,
     select: { id: true, status: true, phase: true, title: true, dueDate: true, assigneeUserId: true, createdAt: true,
-      mappingVersionId: true, fsliCode: true },
+      mappingVersionId: true, fsliCode: true, completedAt: true },
   });
   if (tasks.length > MAX_TASKS) return null;
   const taskById = new Map(tasks.map(task => [task.id, task]));
@@ -29,7 +29,7 @@ export async function nativeEngagementProgress(tx: Tx, scope: Scope, gateOpen: b
       where: { firmId, OR: [{ engagementId }, { workTaskId: { in: [...taskById.keys()] } }] }, take: MAX_TASKS + 1,
       select: { id: true, clientId: true, engagementId: true, workTaskId: true, phase: true, ordinal: true,
         sourceKey: true, generation: true, assignmentSource: true, assigneeUserIdSnapshot: true, dueDatePolicy: true,
-        requiredTask: true, createdAt: true, createdByUserId: true, heldAt: true, assignedRole: true, plannedEffortMinutes: true },
+        requiredTask: true, createdAt: true, createdByUserId: true, heldAt: true, holdReason: true, revision: true, assignedRole: true, plannedEffortMinutes: true },
     }),
     tx.workflowTaskActivity.findMany({ where: { ...scope, kind: 'TASK_CREATED' }, take: MAX_TASKS + 1,
       select: { workflowTaskBindingId: true, workTaskId: true, actorUserId: true, taskRevision: true, occurredAt: true } }),
@@ -55,7 +55,7 @@ export async function nativeEngagementProgress(tx: Tx, scope: Scope, gateOpen: b
   const origins = new Map(creation.map(c => [c.workflowTaskBindingId, c]));
   const nativeTemplateSteps = new Map<string, {
     id: string; templateRevisionId: string; stableKey: string; sortOrder: number; phase: string; title: string;
-    requiredTask: boolean; dueDateOffsetDays: number | null; estimatedEffortMinutes: number | null; suggestedStaffingLevel: string | null;
+    requiredTask: boolean; taskGroupName: string | null; dueDateOffsetDays: number | null; estimatedEffortMinutes: number | null; suggestedStaffingLevel: string | null;
   }>();
   if (revisionIds.length) {
     const revisionScope = { firmId, templateRevisionId: { in: revisionIds } };
@@ -65,7 +65,7 @@ export async function nativeEngagementProgress(tx: Tx, scope: Scope, gateOpen: b
       tx.workflowTemplateStep.findMany({ where: revisionScope, take: MAX_TASKS + 1,
         orderBy: [{ templateRevisionId: 'asc' }, { sortOrder: 'asc' }, { stableKey: 'asc' }],
         select: { id: true, templateRevisionId: true, stableKey: true, sortOrder: true, phase: true, title: true,
-          requiredTask: true, dueDateOffsetDays: true, estimatedEffortMinutes: true, suggestedStaffingLevel: true,
+          requiredTask: true, taskGroupName: true, dueDateOffsetDays: true, estimatedEffortMinutes: true, suggestedStaffingLevel: true,
           applicabilityCondition: true, pbcObjective: true, pbcRequestReference: true, pbcEntityScope: true, pbcArea: true,
           pbcRequestedFormat: true, pbcControlTotals: true, pbcConfidentiality: true, pbcAcceptanceCriteria: true } }),
       tx.workflowTemplateDependency.findMany({ where: revisionScope, take: MAX_EDGES + 1 }),
@@ -137,11 +137,19 @@ export async function nativeEngagementProgress(tx: Tx, scope: Scope, gateOpen: b
   for (const { predecessorBindingId, successorBindingId } of edges)
     if (!completed.has(predecessorBindingId)) unmet.set(successorBindingId, (unmet.get(successorBindingId) ?? 0) + 1);
   const bound = new Map(bindings.map(binding => [binding.workTaskId, binding]));
+  if (tasks.some(task => !bound.has(task.id) && task.phase !== 'UNASSIGNED')) return null;
+  return { tasks, taskById, bindings, bound, byBinding, nativeTemplateSteps, edges, unmet, incompleteEvidence };
+}
+
+export async function nativeEngagementProgress(tx: Tx, scope: Scope, gateOpen: boolean) {
+  const graph = await nativeWorkflowFacts(tx, scope);
+  if (!graph) return null;
+  const { tasks, bound, unmet, incompleteEvidence } = graph;
+  const { firmId, engagementId } = scope;
   let unboundOrdinal = 100000;
   const facts: ProgressFact[] = [];
   for (const task of tasks) {
     const b = bound.get(task.id);
-    if (!b && task.phase !== 'UNASSIGNED') return null;
     facts.push({
       taskId: task.id, title: task.title, phase: b?.phase ?? task.phase, ordinal: b?.ordinal ?? ++unboundOrdinal,
       requirement: b?.requiredTask === false ? 'OPTIONAL' : 'MANDATORY', taskStatus: task.status,

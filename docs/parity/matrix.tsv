@@ -853,7 +853,7 @@ HTTP	api/ui/sign-out	POST	/api/ui/sign-out	platform/staff-session-controller.ts	
 HTTP	api/ui/signatures	POST	/api/ui/signatures	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/unlisted-service-requests	POST	/api/ui/unlisted-service-requests/{id}/decision	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/unlisted-service-requests-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
 HTTP	api/ui/work	GET	/api/ui/work/reviews		No literal handler found	Unverified
-HTTP	api/ui/work	GET	/api/ui/work/tasks		No literal handler found	Unverified
+HTTP	api/ui/work	GET	/api/ui/work/tasks	modules/practice/workflow-tasks-ui-controller.ts	Review apps/api/tests/workflow-tasks-ui.integration.ts	Partial: eight bounded native views; no PBC, review filters or aggregate summary - docs/evidence/C08/engagement-workflow-queue-2026-12-16.md
 HTTP	api/ui/workspace-availability	GET	/api/ui/workspace-availability	modules/practice/portfolio-ui-controller.ts	Review behavior	Unverified
 HTTP	auth/access-not-assigned	GET	/auth/access-not-assigned	platform/staff-session-controller.ts	Review behavior	Unverified
 HTTP	auth/landing	GET	/auth/landing		No literal handler found	Unverified
