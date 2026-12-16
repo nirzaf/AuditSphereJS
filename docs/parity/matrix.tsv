@@ -210,8 +210,8 @@ HTTP	api/ui/accounting	GET	/api/ui/accounting/remeasurement/{id}	modules/fieldwo
 HTTP	api/ui/accounting	POST	/api/ui/accounting/remeasurement/{id}/approve	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C14/handoff.md
 HTTP	api/ui/accounting	GET	/api/ui/accounting/remeasurement/choices	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C14/handoff.md
 HTTP	api/ui/accounting	POST	/api/ui/accounting/restatements/{id}/approve		No literal handler found	Unverified
-HTTP	api/ui/accounting	GET	/api/ui/accounting/reviews		No literal handler found	Unverified
-HTTP	api/ui/accounting	GET	/api/ui/accounting/reviews/page		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/reviews	modules/reporting/package-controller.ts	Review behavior	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/reviews/page	modules/reporting/package-controller.ts	Review behavior	Unverified
 HTTP	api/ui/accounting	GET	/api/ui/accounting/task-owners	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Retained engagement tasks - docs/evidence/C14/handoff.md
 HTTP	api/ui/administration	GET	/api/ui/administration/access		No literal handler found	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/access/assign		No literal handler found	Unverified

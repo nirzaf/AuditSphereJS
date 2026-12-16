@@ -1,3 +1,4 @@
+import { reviewPage, reviewQueue } from './package-review-queue.js';
 import { recordPackageDecision } from './package-decisions.js';
 import { composeStatement, promoteStatement, statementArtifact } from './statement-artifacts.js';
 import { contentReview, decideContentReview } from './statement-content-review.js';
@@ -27,6 +28,18 @@ export class FinancialPackageController {
     const result = await operation;
     await staffStillSignedIn(request, request.staffActor);
     return result;
+  }
+
+  @Get('accounting/reviews')
+  @Header('cache-control', 'no-store')
+  queue(@Req() req: Request) {
+    return this.respond(req, reviewQueue(req.staffActor));
+  }
+
+  @Get('accounting/reviews/page')
+  @Header('cache-control', 'no-store')
+  queuePage(@Req() req: Request, @Query() query: unknown) {
+    return this.respond(req, reviewPage(req.staffActor, query));
   }
 
   @Post('accounting/packages/:packageId/reviews')

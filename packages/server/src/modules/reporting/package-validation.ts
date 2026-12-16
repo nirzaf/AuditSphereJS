@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-const required = [
+export const requiredPackageChecks = [
   'TB_BALANCED', 'MAPPING_COMPLETE', 'ADJUSTMENTS_REPRODUCIBLE', 'PACKAGE_BALANCED',
   'STATEMENT_CROSS_CAST', 'ACCOUNTING_EQUATION', 'EQUITY_ROLLFORWARD', 'EQUITY_PROFIT',
   'COMPARATIVE_CONSISTENCY', 'NOTE_TO_FACE_TOTALS', 'CASH_FLOW_SOURCE_LINEAGE',
@@ -11,7 +11,7 @@ const checks = z.array(z.object({ code: z.string(), passed: z.boolean() }));
 export function packageValidationStatus(supplementaryHash: string | null, validations: unknown) {
   const rows = checks.safeParse(validations);
   if (!supplementaryHash || !rows.success) return 'REVIEW_REQUIRED';
-  for (const code of required) {
+  for (const code of requiredPackageChecks) {
     const matches = rows.data.filter(v => v.code === code);
     if (matches.length !== 1 || !matches[0]?.passed) return 'REVIEW_REQUIRED';
   }

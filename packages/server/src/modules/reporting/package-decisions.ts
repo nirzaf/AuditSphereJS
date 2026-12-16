@@ -13,7 +13,7 @@ import { invalidPackage } from './package-request.js';
 import { statementHash } from './statement-json.js';
 import { currentStatementPin } from './statement-pins.js';
 
-const stages = ['MANAGEMENT_APPROVAL', 'ACCOUNTING_REVIEW', 'PARTNER_APPROVAL'] as const;
+export const stages = ['MANAGEMENT_APPROVAL', 'ACCOUNTING_REVIEW', 'PARTNER_APPROVAL'] as const;
 const decisions = ['APPROVED', 'CHANGES_REQUIRED', 'REJECTED'] as const;
 const code = z.string().trim().toUpperCase();
 const id = z.uuid().toLowerCase().refine(v => v !== '00000000-0000-0000-0000-000000000000');

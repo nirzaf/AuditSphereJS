@@ -1839,3 +1839,39 @@ if (process.env['CANDIDATE_PACKAGE']) test('Promote a complete statement and reo
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 });
+
+if (process.env['QUEUE_PACKAGE']) test('Review queue previews only authorized pending packages', async ({ browser }) => {
+  const origin = process.env['INTAKE_FIXTURE_ORIGIN']!, id = process.env['QUEUE_PACKAGE']!;
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) throw new Error('Local review fixture required');
+  const context = await browser.newContext({ reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
+  try {
+    expect((await context.request.get(origin + '/auth/sign-in', { maxRedirects: 0 })).status()).toBe(302);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', e => errors.push(e.name));
+    page.on('response', r => {
+      if (r.url().startsWith(origin + '/api/ui/') && r.status() >= 400) errors.push(String(r.status()));
+    });
+    await serveBuild(page, resolve('dist/ui/browser'), origin);
+    await page.goto(origin + '/ui/app/accounting/reviews');
+    const check = page.getByRole('checkbox', { name: 'Select package ' + id });
+    const row = page.getByRole('row').filter({ has: check });
+    await expect(row).toContainText('Export fixture');
+    await expect(row).toContainText('PARTNER_APPROVAL_REQUIRED');
+    await check.check();
+    await page.getByRole('button', { name: 'Preview selected' }).click();
+    await expect(page.getByText(/Preview: 1 selected package\./)).toContainText('No decision was recorded.');
+    await page.getByRole('button', { name: 'Save selection in this tab' }).click();
+    await expect(page.getByText(/Selection saved in this tab/)).toBeVisible();
+    await page.reload();
+    await expect(check).not.toBeChecked();
+    await page.getByRole('button', { name: 'Restore saved selection' }).click();
+    await expect(check).toBeChecked();
+    await page.getByRole('button', { name: 'Refresh queue' }).click();
+    await expect(check).not.toBeChecked();
+    await row.getByRole('link', { name: 'Open package' }).click();
+    await expect(page).toHaveURL(origin + '/ui/app/accounting/packages/' + id);
+    await expect(page.getByRole('region', { name: 'Package review decisions' })).toContainText('Accounting review 2029');
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});

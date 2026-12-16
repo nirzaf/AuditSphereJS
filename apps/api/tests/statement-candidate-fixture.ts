@@ -101,7 +101,7 @@ export async function exerciseStatementCandidate(f: Fixture) {
   const sources = await get(engagement + '/specialist-preparation/source-lines?periodId=' + period.id + '&mappingVersionId=' + mappingVersionId);
   assert.equal(sources.batchId, ledger.importBatchId);
   const packages = base + '/accounting/packages';
-  const operation = await post(packages + '/builds', { mappingVersionId, adjustmentPlanId, framework,
+  const buildRequest = { mappingVersionId, adjustmentPlanId, framework,
     periodStart: '2029-01-01', periodEnd: '2029-12-31', templateVersion: 'candidate-v1',
     supplementaryInformation: { cashBeginning: '0', cashEnding: '140', cashAccountCodes: ['001'],
       openingCashEvidenceReferences: ['opening'], closingCashEvidenceReferences: ['closing'],
@@ -116,7 +116,8 @@ export async function exerciseStatementCandidate(f: Fixture) {
       disclosures: [{ code: 'N1', response: 'Contributions', notApplicable: false }],
       equityLines: [{ lineCode: 'CAP', description: 'Equity', openingAmount: '0', profitOrLossAmount: '40',
         ociAmount: '10', capitalMovementAmount: '100', dividendsAmount: '0', closingAmount: '150', evidenceReference: 'Capital schedule' }] },
-  }).then(ok);
+  };
+  const operation = await post(packages + '/builds', buildRequest).then(ok);
   f.processPackages(1);
   const result = await get(engagement + '/financial-package-builds/' + operation.value);
   assert.equal(result.status, 'COMPLETED');
@@ -125,9 +126,47 @@ export async function exerciseStatementCandidate(f: Fixture) {
   assert.equal(detail.status, 'VALIDATED');
   assert.deepEqual(detail.statementTotals, [{ section: 'ASSETS', amount: '150.000000' }, { section: 'EQUITY', amount: '-100.000000' },
     { section: 'INCOME', amount: '-40.000000' }, { section: 'OCI', amount: '-10.000000' }]);
+  const queue = base + '/accounting/reviews';
+  const page = queue + '/page';
+  let windowUrl = page;
+  const item = async (headers = reviewer, url = windowUrl) => (await get(url, headers)).items.find(
+    (row: { packageId: string }) => row.packageId === result.packageId);
+  assert.equal((await fetch(page, { headers: xsrf })).status, 403);
+  for (const suffix of ['?afterId=' + result.packageId, '?afterCreatedAt=2029-01-01T00:00:00Z',
+    '?afterCreatedAt=invalid&afterId=' + result.packageId, '?afterCreatedAt=2029-01-01T00:00:00Z&afterId=00000000-0000-0000-0000-000000000000'])
+    assert.equal((await fetch(page + suffix, { headers: reviewer })).status, 400);
+  assert.equal(await item(), undefined);
   const review = root + '/cash-flow-source-review';
   await post(review, { requestId: randomUUID(), decision: 'APPROVED', reason: 'Verified movements',
     expectedPreviousReviewId: null, expectedLinkDigest: (await get(review, reviewer)).linkDigest }, reviewer).then(ok);
+  const initial = await item();
+  assert.deepEqual(initial, { packageId: result.packageId, clientId, engagementId, clientName: 'Export fixture',
+    engagementService: 'Service unavailable', framework, periodStart: '2029-01-01', periodEnd: '2029-12-31',
+    currency: 'QAR', packageHash: detail.calculationHash, managementDecision: 'PENDING', accountingDecision: 'PENDING',
+    partnerDecision: 'PENDING', nextAction: 'MANAGEMENT_APPROVAL' });
+  const legacy = (await get(queue, reviewer)).find((row: { packageId: string }) => row.packageId === result.packageId);
+  assert.equal(legacy.nextAction, initial.nextAction);
+  assert.equal('clientId' in legacy || 'engagementId' in legacy || 'clientName' in legacy || 'engagementService' in legacy, false);
+  const createdAt = (await db.financialPackage.findUniqueOrThrow({ where: { id: result.packageId } })).createdAt.toISOString();
+  const afterTime = (time: string) => page + '?' + new URLSearchParams({ afterCreatedAt: time, afterId: result.packageId });
+  assert.equal(await item(reviewer, afterTime(createdAt)), undefined);
+  assert.deepEqual(await item(reviewer, afterTime(createdAt.replace('Z', '001Z'))), initial);
+  if (process.env['RUN_QUEUE_WINDOW'] === '1') {
+    const started = Date.now();
+    for (let i = 0; i < 100; i += 5) {
+      for (let j = 0; j < 5; j++) await post(packages + '/builds', { ...buildRequest, templateVersion: 'window-' + (i + j) }).then(ok);
+      f.processPackages(5);
+    }
+    const empty = await get(page, reviewer);
+    assert.deepEqual(empty.items, []);
+    assert.ok(empty.nextCursor);
+    const older = page + '?' + new URLSearchParams({ afterCreatedAt: empty.nextCursor.createdAt, afterId: empty.nextCursor.id });
+    assert.deepEqual(await item(reviewer, older), initial);
+    assert.equal((await fetch(older, { headers: xsrf })).status, 403);
+    windowUrl = older;
+    // The 100 build commands share the normal API mutation quota with the remaining decision journey.
+    await new Promise(resolve => setTimeout(resolve, Math.max(0, 60_100 - (Date.now() - started))));
+  }
   const pins = root + '/presentation/pins';
   const draft = await post(pins, { layoutVersionId: layout.layoutVersionId }).then(ok);
   const saved = pins + '/' + draft.revisionId;
@@ -269,6 +308,7 @@ export async function exerciseStatementCandidate(f: Fixture) {
     assert.deepEqual(a, b);
     assert.equal((await send({ ...management, comment: 'different' })).status, 409);
   }
+  assert.equal((await item()).nextAction, 'ACCOUNTING_REVIEW');
   const history = (await get(root, reviewer)).reviews;
   assert.equal(history.length, 1);
   assert.equal(history[0].compositionManifestDigest, expected);
@@ -278,13 +318,39 @@ export async function exerciseStatementCandidate(f: Fixture) {
   assert.equal((await send(after(final, history[0].id), f.partner)).status, 400);
   assert.equal((await send(after(management, history[0].id))).status, 409);
   const approvedAccounting = await send(after(accounting, history[0].id), reviewer).then(ok);
+  assert.equal((await item()).nextAction, 'PARTNER_APPROVAL_REQUIRED');
+  assert.equal((await item(f.partner)).nextAction, 'PARTNER_APPROVAL');
+  if (browser && windowUrl === page) {
+    const member = { userId_engagementId: { userId: fixtureUser, engagementId } };
+    const grant = await db.roleGrant.create({ data: { firmId, clientId, engagementId, userId: fixtureUser,
+      capability: 'ADJUSTMENT_POST', grantedBy: reviewerId, reason: 'Synthetic review queue' } });
+    try {
+      await db.membership.update({ where: member, data: { role: 'REVIEWER' } });
+      await new Promise<void>((resolve, reject) => {
+        const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
+          'scripts/parity/visual.config.ts', '--grep', 'Review queue previews', '--output', 'dist/parity-review-queue'],
+        { env: { ...process.env, INTAKE_FIXTURE_ID: engagementId, INTAKE_FIXTURE_ORIGIN: new URL(base).origin,
+          QUEUE_PACKAGE: result.packageId }, stdio: 'inherit' });
+        child.once('error', reject);
+        child.once('exit', code => code === 0 ? resolve() : reject(new Error('Review queue browser failed')));
+      });
+    } finally {
+      await db.roleGrant.update({ where: { id: grant.id }, data: { revokedAt: new Date(), revokedBy: reviewerId } });
+      await db.membership.update({ where: member, data: { role: 'PREPARER' } });
+    }
+    assert.equal((await fetch(page, { headers: xsrf })).status, 403);
+  }
   const approvedPartner = await send(after(final, approvedAccounting.value), f.partner).then(ok);
   assert.equal((await send(after({ ...accounting, decision: 'REJECTED' }, approvedPartner.value), f.partner)).status, 400);
+  assert.equal(await item(), undefined);
   const changes = await send(after({ ...management, decision: 'CHANGES_REQUIRED' }, approvedPartner.value)).then(ok);
+  assert.deepEqual(await item(), { ...initial, managementDecision: 'CHANGES_REQUIRED' });
   const renewed = await send(after(management, changes.value)).then(ok);
   assert.equal((await send(after(final, renewed.value), f.partner)).status, 400);
+  assert.deepEqual(await item(), { ...initial, managementDecision: 'APPROVED', nextAction: 'ACCOUNTING_REVIEW' });
   const checked = await send(after(accounting, renewed.value), reviewer).then(ok);
   const last = await send(after(final, checked.value), f.partner).then(ok);
+  assert.equal(await item(), undefined);
   const entries = (await get(root, f.partner)).reviews;
   assert.equal(entries.length, 7);
   assert.equal(entries.at(-1).id, last.value);
