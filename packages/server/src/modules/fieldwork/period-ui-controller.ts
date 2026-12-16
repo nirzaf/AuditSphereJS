@@ -1,3 +1,4 @@
+import { packPage, packDetail, submitPack, decidePack } from './external-packs.js';
 import { scopeWorkspace, ownershipWorkspace, addOwnership, matchOptions, scopeHistory } from './consolidation-workspace.js';
 import { scopeOptions, createScope } from './consolidation-scopes.js';
 import { consolidationOverview, createConsolidationGroup, groupMembers, addGroupMember } from './consolidation-groups.js';
@@ -96,6 +97,46 @@ export class PeriodIntakeController {
     const result = await operation();
     await staffStillSignedIn(request, request.staffActor);
     return result;
+  }
+
+  @Get('consolidation/scopes/:scopeId/external-packs')
+  packPage(@Req() request: Request, @Param('scopeId') id: string,
+    @Query() input: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => packPage(request.staffActor, guid(id), input));
+  }
+
+  @Get('consolidation/scopes/:scopeId/external-packs/:packId')
+  packDetail(@Req() request: Request, @Param('scopeId') id: string, @Param('packId') packId: string,
+    @Query() input: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => packDetail(request.staffActor, guid(id), guid(packId), input));
+  }
+
+  @Post('consolidation/scopes/:scopeId/external-packs')
+  @HttpCode(200)
+  submitPack(@Req() request: Request, @Param('scopeId') id: string,
+    @Body() input: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => submitPack(request.staffActor, guid(id), input));
+  }
+
+  @Post('consolidation/scopes/:scopeId/external-packs/:packId/reconcile')
+  @HttpCode(200)
+  reconcilePack(@Req() request: Request, @Param('scopeId') id: string, @Param('packId') packId: string,
+    @Body() input: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => decidePack(request.staffActor, guid(id), guid(packId), 'RECONCILE', input));
+  }
+
+  @Post('consolidation/scopes/:scopeId/external-packs/:packId/return')
+  @HttpCode(200)
+  returnPack(@Req() request: Request, @Param('scopeId') id: string, @Param('packId') packId: string,
+    @Body() input: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => decidePack(request.staffActor, guid(id), guid(packId), 'RETURN', input));
+  }
+
+  @Post('consolidation/scopes/:scopeId/external-packs/:packId/approve')
+  @HttpCode(200)
+  approvePack(@Req() request: Request, @Param('scopeId') id: string, @Param('packId') packId: string,
+    @Body() input: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => decidePack(request.staffActor, guid(id), guid(packId), 'APPROVE', input));
   }
 
   @Get('consolidation/scopes/:scopeId')

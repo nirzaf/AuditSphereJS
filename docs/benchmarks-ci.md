@@ -80,3 +80,7 @@ Summed Bun file durations in seconds from each integration step, excluding setup
 | 49675898217 | 124.48 | 74.95 | 11.53 | 112.95 |
 
 Bun 1.4.5 on macOS arm64 passed both moved suites in isolated processes with disposable PostgreSQL (7.56 and 6.14 seconds). The workflow inventory check passed. No dependency, database, application, permission or runner changes. Roll back by moving only these two entries back to shard 4.
+
+### Hosted follow-up on 2026-12-16
+
+Measured GitHub job durations including setup. The longer of integration jobs 4 and 5 fell from 174 s (174/126) to 153 s (130/153) on [180ef13](https://github.com/nirzaf/AuditSphereJS/actions/runs/49677200192). Overall elapsed time increased from 210 to 265 s. [e455885](https://github.com/nirzaf/AuditSphereJS/actions/runs/49682885807) subsequently passed in 245 s with 187/139 s for those jobs and a 215 s image job. These main pushes met the eight-minute target. They provide no evidence of a sustained 50% gain or three-minute pull request latency. The later sample includes additional consolidation work.

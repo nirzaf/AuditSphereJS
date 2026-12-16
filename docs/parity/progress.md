@@ -462,3 +462,7 @@ From main 32d94fd, two more operations bring the matrix to 341 HTTP candidates. 
 ## 2026-12-16 · C15 scope workspace and ownership
 
 From main 63f7cb6 the matrix covers 347 HTTP candidates. The staged checkout passed bun --bun run verify:affected (320 Bun tests and both Angular builds), lint, contracts:check, bun scripts/verify-ci-workflow.ts and bun audit (992 packages). See docs/evidence/C15/handoff.md for the PostgreSQL race, migration and restore, three reference cases, browser journey and limits of draft-only histories. External pack intake is next.
+
+## 2026-12-16 · C15 retained pack review
+
+From e455885 against a4bbafa, six external pack operations bring C15 to 18/42 partial candidates. See docs/evidence/C15/handoff.md for D-P37, migration 161, reference test, 205-line race and browser evidence. Local verify:affected, lint, contracts and audit passed. Pinning, migration of legacy digests, hosted verification and parity remain open.

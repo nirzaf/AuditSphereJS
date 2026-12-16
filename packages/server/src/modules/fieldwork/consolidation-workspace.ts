@@ -32,7 +32,7 @@ const edge = z.strictObject({ parentClientId: identifier, childClientId: identif
   expectedGroupRevision: z.int().positive() }).refine(v => v.parentClientId !== v.childClientId &&
     (!v.effectiveTo || v.effectiveTo >= v.effectiveFrom));
 
-function parse<T>(schema: z.ZodType<T>, value: unknown) {
+export function parse<T>(schema: z.ZodType<T>, value: unknown) {
   const result = schema.safeParse(value);
   if (!result.success) throw invalid();
   return result.data;
@@ -54,8 +54,8 @@ async function load(tx: Tx, a: Actor, role: string, scopeId: string) {
     currentGroupRevision: 1 + scope.group._count.members };
   return { scope, access, window, basis };
 }
-type Context = Awaited<ReturnType<typeof load>>;
-function scoped<T>(a: Actor, id: string, write: boolean, action: (tx: Tx, ctx: Context) => Promise<T>) {
+export type Context = Awaited<ReturnType<typeof load>>;
+export function scoped<T>(a: Actor, id: string, write: boolean, action: (tx: Tx, ctx: Context) => Promise<T>) {
   return guarded(a, write, async (tx, role) => {
     const ctx = await load(tx, a, role, id);
     const result = await action(tx, ctx);

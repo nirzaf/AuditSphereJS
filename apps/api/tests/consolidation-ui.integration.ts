@@ -1,12 +1,14 @@
 import { test } from 'bun:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { RATE_LIMIT_WINDOW_MS } from '../src/security-controls.js';
 import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 
@@ -251,7 +253,71 @@ test('consolidation grants isolate effective membership history and serialize co
     await assert.rejects(db.consolidationOwnership.delete({ where: { id: retained.id } }));
     assert.equal(await db.securityEvent.count({ where: { action: 'consolidation.ownership.added' } }), 2);
     assert.equal((await maker.ok('')).groups[0].scopes[0].ownershipEdges, 2);
+    const engagement = await db.engagement.create({ data: { firmId, clientId, name: 'Component audit', serviceRoute: 'AUDIT',
+      periodStart: new Date('2026-01-01'), periodEnd: new Date('2026-06-30') } });
+    const packs = base + '/external-packs';
+    const lines = Array.from({ length: 205 }, (_, i) => ({ taxonomyCode: 'CASH', amount: '0.000001', currency: 'QAR',
+      sourceLineReference: 'SOURCE-' + String(i + 1).padStart(3, '0') }));
+    const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+    const review = { expectedGroupRevision: 5, reviewed: true };
+    const pack = { ...review, clientId, engagementId: engagement.id, lines, periodStart: '2026-01-01', periodEnd: '2026-06-30',
+      framework: 'IFRS', reportingCurrency: 'QAR', periodBasis: 'H1', taxonomyVersion: 'T1', mappingVersion: 'M1',
+      sourceReference: 'Fixture', rawSourceHash: sha(JSON.stringify({ lines })), declaredSignedTotal: '0.000205',
+      normalizedSourceDigest: sha(lines.map(l => 'CASH|0.000001|QAR|' + l.sourceLineReference).join('\n')) };
+    for (const actor of [peer, foreign]) assert.equal((await actor.request(packs)).status, 403);
+    await db.consolidationGrant.create({ data: { firmId, groupId, userId: peer.id, role: 'MANAGE', grantedByUserId: maker.id } });
+    assert.equal((await maker.request(packs, pack, false)).status, 403);
+    assert.equal((await maker.request(packs, { ...pack, engagementId: randomUUID() })).status, 403);
+    assert.equal((await maker.request(packs, { ...pack, expectedGroupRevision: 4 })).status, 409);
+    for (const patch of [{ normalizedSourceDigest: '0'.repeat(64) }, { declaredSignedTotal: '0.000204' },
+      { declaredSignedTotal: '0.0002050' }, { lines: null }, { reportingCurrency: 'USD' }, { reviewed: false }])
+      assert.equal((await maker.request(packs, { ...pack, ...patch })).status, 400);
+    const pair = await Promise.all([maker.request(packs, pack), maker.request(packs, pack)]);
+    assert.deepEqual(pair.map(r => r.status).sort(), [200, 409]);
+    const first = (await pair.find(r => r.ok)!.json()).value;
+    const selected = await maker.ok(packs + '?clientSearch=absent&engagementSearch=absent&selectedClientId=' + clientId +
+      '&selectedEngagementId=' + engagement.id);
+    assert.equal(selected.resolvedClient.clientId, clientId);
+    assert.equal(selected.resolvedEngagement.engagementId, engagement.id);
+    const item = packs + '/' + first;
+    assert.equal((await foreign.request(item)).status, 403);
+    const pages = await Promise.all([1, 2, 3].map(n => maker.ok(item + '?linePage=' + n)));
+    assert.deepEqual(pages.map(p => p.lines.length), [100, 100, 5]);
+    assert.equal(pages[0].pack.packDigest, sha(JSON.stringify(['external-pack-v1', firmId, groupId, version,
+      clientId, engagement.id, null, 1, '2026-01-01', '2026-06-30', 'IFRS', 'QAR', 'H1', 'T1', 'M1', 'Fixture',
+      pack.rawSourceHash, pack.normalizedSourceDigest, '0.000205', '', false, maker.id,
+      lines.map(l => ['CASH', '0.000001', 'QAR', l.sourceLineReference])])));
+    assert.deepEqual(pages.flatMap(p => p.lines.map((l: { sourceLineReference: string }) => l.sourceLineReference)),
+      lines.map(l => l.sourceLineReference));
+    await assert.rejects(db.externalPack.delete({ where: { id: first } }));
+    const reconcile = { ...review, evidenceReference: 'Tie out' };
+    const sendBack = { ...review, reason: 'Revise basis' };
+    assert.equal((await maker.request(item + '/reconcile', reconcile)).status, 400);
+    assert.equal((await peer.request(item + '/approve', review)).status, 400);
+    await peer.ok(item + '/return', sendBack);
+    assert.equal((await maker.request(packs, pack)).status, 409);
+    const next = { ...pack, priorPackId: first, periodBasis: 'Restated' };
+    assert.equal((await maker.request(packs, next)).status, 400);
+    const bridged = { ...next, compatibilityBridgeReference: 'Basis reconciliation' };
+    let latest = packs + '/' + (await maker.ok(packs, bridged)).value;
+    await peer.ok(latest + '/reconcile', reconcile);
+    const decisionRace = await Promise.all([peer.request(latest + '/approve', review), peer.request(latest + '/return', sendBack)]);
+    assert.deepEqual(decisionRace.map(r => r.status).sort(), [200, 409]);
+    if (decisionRace[1]!.ok) {
+      latest = packs + '/' + (await maker.ok(packs, { ...bridged, priorPackId: latest.split('/').at(-1), periodBasis: 'Final' })).value;
+      await peer.ok(latest + '/reconcile', reconcile);
+      await peer.ok(latest + '/approve', review);
+    }
+    const approvedPack = (await maker.ok(latest)).pack;
+    assert.equal(approvedPack.status, 'APPROVED');
+    assert.equal(approvedPack.compatibilityBridgeStatus, 'APPROVED');
+    assert.equal(approvedPack.reconciledSignedTotal, pack.declaredSignedTotal);
+    assert.equal((await maker.ok(item)).pack.status, 'RETURNED');
+    assert.equal((await maker.ok('')).groups[0].scopes[0].approvedExternalPackCount, 1);
+    assert.equal(await db.securityEvent.count({ where: { action: 'consolidation.pack.approve' } }), 1);
     if (process.env['RUN_GROUP_BROWSER'] === '1') {
+      // The browser shares the loopback rate budget with the API scenarios.
+      await delay(RATE_LIMIT_WINDOW_MS);
       await member('APPROVER', firmId, false, fixtureUser);
       await db.client.create({ data: { firmId, name: 'New member' } });
       await new Promise<void>((done, reject) => {

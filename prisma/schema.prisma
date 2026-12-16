@@ -255,6 +255,7 @@ model EngagementHold {
 /// Engagement is scoped to a firm and one of that firm's clients. The composite foreign
 /// key means an engagement cannot point at another firm's client.
 model Engagement {
+  externalPacks ExternalPack[]
   fxSchedules FxSchedule[]
   planningReceipts PlanningReceipt[]
   accountingActions AccountingEvidenceAction[]
@@ -323,6 +324,8 @@ model Engagement {
 }
 
 model User {
+  externalPacks ExternalPack[]
+  externalPackDecisions ExternalPackDecision[]
   ownershipInterests ConsolidationOwnership[]
   consolidationScopes ConsolidationScope[]
   consolidationGroups ConsolidationGroup[]
@@ -5098,6 +5101,7 @@ model ConsolidationMember {
 }
 
 model ConsolidationScope {
+  externalPacks ExternalPack[]
   ownershipInterests ConsolidationOwnership[]
   id String @id @default(uuid()) @db.Uuid
   firmId String @db.Uuid
@@ -5146,4 +5150,52 @@ model ConsolidationOwnership {
   child Client @relation("OwnershipChild", fields: [firmId, childClientId], references: [firmId, id], onUpdate: NoAction)
   @@unique([scopeId, parentClientId, childClientId])
   @@index([scopeId, effectiveFrom(sort: Desc), id])
+}
+
+model ExternalPack {
+  id String @id @default(uuid()) @db.Uuid
+  firmId String @db.Uuid
+  groupId String @db.Uuid
+  scopeId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  priorPackId String? @unique @db.Uuid
+  version Int
+  periodStart DateTime @db.Date
+  periodEnd DateTime @db.Date
+  framework String @db.VarChar(100)
+  reportingCurrency String @db.Char(3)
+  periodBasis String @db.VarChar(100)
+  taxonomyVersion String @db.VarChar(100)
+  mappingVersion String @db.VarChar(100)
+  sourceReference String @db.VarChar(2000)
+  rawSourceHash String @db.Char(64)
+  normalizedSourceDigest String @db.Char(64)
+  packDigest String @db.Char(64)
+  declaredSignedTotal Decimal @db.Decimal(19,6)
+  compatibilityBridgeReference String @db.VarChar(2000)
+  bridgeRequired Boolean
+  submittedByUserId String @db.Uuid
+  submittedAt DateTime @default(now()) @db.Timestamptz(3)
+  lines Json
+  scope ConsolidationScope @relation(fields: [firmId, groupId, scopeId], references: [firmId, groupId, id], onUpdate: NoAction)
+  engagement Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onUpdate: NoAction)
+  prior ExternalPack? @relation("PackChain", fields: [priorPackId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  successor ExternalPack? @relation("PackChain")
+  submitter User @relation(fields: [submittedByUserId], references: [id])
+  decisions ExternalPackDecision[]
+  @@unique([scopeId, clientId, version])
+  @@index([scopeId, submittedAt(sort: Desc), id(sort: Desc)])
+}
+
+model ExternalPackDecision {
+  id String @id @default(uuid()) @db.Uuid
+  packId String @db.Uuid
+  action String
+  evidence String @db.VarChar(2000)
+  actorId String @db.Uuid
+  decidedAt DateTime @default(now()) @db.Timestamptz(3)
+  pack ExternalPack @relation(fields: [packId], references: [id], onUpdate: NoAction)
+  actor User @relation(fields: [actorId], references: [id])
+  @@unique([packId, action])
 }

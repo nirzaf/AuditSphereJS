@@ -1420,6 +1420,30 @@ if (process.env['RUN_GROUP_BROWSER'] === '1') test('Compare consolidation member
     const compare = compareRegions([{ page: reference }, { page: target }], info);
     await compare('Component readiness', 'readiness');
     await compare('Ownership relationships', 'ownership');
+    const openPacks = 'Open external component packs';
+    await target.getByRole('button', { name: openPacks }).click();
+    const workbench = target.locator('#external-pack-workbench');
+    const entity = workbench.locator('select[name=clientId]');
+    const chosen = await entity.locator('option').filter({ hasText: 'Restricted client' }).getAttribute('value');
+    await entity.selectOption(chosen!);
+    await workbench.locator('select[name=engagementId]').selectOption({ index: 1 });
+    for (const [name, value] of Object.entries({ periodStart: '2026-07-01', periodEnd: '2026-12-31', framework: 'IFRS',
+      currency: 'QAR', periodBasis: 'H2', taxonomy: 'T1', mapping: 'M1', sourceReference: 'Synthetic evidence' }))
+      await workbench.locator('[name=' + name + ']').fill(value);
+    await workbench.locator('[name=sourceFile]').setInputFiles({ name: 'component.json', mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ lines: [{ taxonomyCode: 'CASH', amount: '12.123456', currency: 'QAR', sourceLineReference: 'ROW-1' }] })) });
+    await expect(workbench).toContainText('component.json');
+    await workbench.locator('[name=prepareReviewed]').check();
+    await workbench.getByRole('button', { name: 'Submit immutable source pack' }).click();
+    await expect(workbench.getByRole('button', { name: 'View retained lines and review' })).toBeVisible();
+    for (const page of [reference, target]) {
+      await page.reload();
+      await page.getByRole('button', { name: openPacks }).click();
+      await page.getByRole('button', { name: 'View retained lines and review' }).click();
+      await expect(page.getByRole('region', { name: 'Selected retained pack' })).toContainText('ROW-1');
+      await page.mouse.move(0, 0);
+    }
+    await compare('Selected retained pack', 'packs');
     expect(errors).toEqual(['409']);
   } finally { await context.close(); }
 });

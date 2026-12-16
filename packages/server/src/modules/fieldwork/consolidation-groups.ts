@@ -64,15 +64,18 @@ export async function groupAccess(tx: Tx, a: Actor, role: string, groupId: strin
 export const consolidationOverview = (a: Actor) => guarded(a, false, async (tx, role) => {
   const groups = await tx.consolidationGroup.findMany({
     where: { firmId: a.firmId, grants: { some: active(a) } }, take: 501,
-    orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, code: true, name: true, consolidationScopes: { include: { _count: { select: { ownershipInterests: true } } }, take: 1001, orderBy: [{ version: 'desc' }, { id: 'asc' }] } },
+    orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, code: true, name: true, consolidationScopes: { include: { _count: { select: { ownershipInterests: true, externalPacks: true } } }, take: 1001, orderBy: [{ version: 'desc' }, { id: 'asc' }] } },
   });
   if (groups.length > 500 || groups.some(g => g.consolidationScopes.length > 1000)) throw new UiError(400, 'scope.limit');
   const canCreateGroup = await canCreate(tx, a, role);
+  const approvals = await tx.externalPack.groupBy({ by: ['scopeId'], where: { firmId: a.firmId,
+    groupId: { in: groups.map(g => g.id) }, decisions: { some: { action: 'APPROVE' } } }, _count: { id: true } });
+  const approved = new Map(approvals.map(row => [row.scopeId, row._count.id]));
   const stillVisible = await tx.consolidationGroup.count({ where: { firmId: a.firmId,
     id: { in: groups.map(g => g.id) }, grants: { some: active(a) } } });
   if (stillVisible !== groups.length) throw denied();
   return { canCreateGroup, groups: groups.map(({ consolidationScopes, ...g }) => ({ ...g,
-    scopes: consolidationScopes.map(s => scopeRow(s, g.name, s._count.ownershipInterests)), accessMode: 'OPERATIONAL' })) };
+    scopes: consolidationScopes.map(s => scopeRow(s, g.name, s._count.ownershipInterests, s._count.externalPacks, approved.get(s.id) ?? 0)), accessMode: 'OPERATIONAL' })) };
 });
 
 export const createConsolidationGroup = (a: Actor, body: unknown) => guarded(a, true, async (tx, role) => {
@@ -138,10 +141,10 @@ export const addGroupMember = (a: Actor, groupId: string, body: unknown) => guar
 });
 
 // Only initial draft versions exist until components, decisions and runs are retained.
-function scopeRow(s: ConsolidationScope, groupName: string, ownershipEdges: number) {
+function scopeRow(s: ConsolidationScope, groupName: string, ownershipEdges: number, externalPackCount: number, approvedExternalPackCount: number) {
   return { id: s.id, groupName, version: s.version, method: s.method, currency: s.reportingCurrency,
     ownershipEdges, groupedMatches: 0, outsideReviews: 0, openMatchCount: 0, componentCount: 0,
-    approvedComponentCount: 0, externalPackCount: 0, approvedExternalPackCount: 0, advancedScheduleCount: 0,
+    approvedComponentCount: 0, externalPackCount, approvedExternalPackCount, advancedScheduleCount: 0,
     approvedAdvancedScheduleCount: 0, advancedExecutionCount: 0, approvedAdvancedExecutionCount: 0,
     isAdvanced: false, advancedScheduleStatus: 'NOT_APPLICABLE',
     advancedScheduleGuidance: 'The selected bounded profile does not require an advanced-method schedule.',
