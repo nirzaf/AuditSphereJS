@@ -96,6 +96,7 @@ test('statement PDF preserves saved values, references, warnings and an unapprov
     header: { entity: 'Example & Co <synthetic>', framework: 'IFRS', currency: 'QAR',
       currentPeriodEnd: '2025-12-31', priorPeriodEnd: '2024-12-31', reference: 'FSP-00000000-2025-12-31' },
     manifest: { packageId: id(1), calculationHash: 'a'.repeat(64), layoutVersionId: id(2), layoutHash: 'b'.repeat(64),
+      comparativeBasis: 'AS_REPORTED', comparativeEvidenceReference: 'Prior signed report',
       comparativePackageId: id(3), comparativeCalculationHash: 'c'.repeat(64), noteSourceManifestHash: 'd'.repeat(64),
       builderVersion: 'auditspherejs.statement-draft.v1', displayPolicy: 'Whole units' },
     statements: [...primary.statements, ...supplementary.paired.statements], notes: primary.presentedNotes,
@@ -118,7 +119,7 @@ test('statement PDF preserves saved values, references, warnings and an unapprov
   assert.equal(text.match(/UNAPPROVED PRESENTATION DRAFT/g)?.length, pdf.pageCount + 1);
   assert.equal(text.match(/FSP-00000000-2025-12-31 · Page/g)?.length, pdf.pageCount);
   for (const expected of ['Example & Co <synthetic>', '70,406', '34,101', '31 December 2025', '31 December 2024',
-    'synthetic-note-source', 'Notes and disclosures', 'Basis of this presentation', 'EQUITY_SOURCE_LINEAGE: FAIL',
+    'Comparative basis: AS_REPORTED · evidence Prior signed report', 'synthetic-note-source', 'Notes and disclosures', 'Basis of this presentation', 'EQUITY_SOURCE_LINEAGE: FAIL',
     ...primary.statements.map(s => s.title), ...supplementary.paired.statements.map(s => s.title)])
     assert.ok(text.includes(expected), expected);
 

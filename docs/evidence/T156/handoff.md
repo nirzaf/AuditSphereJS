@@ -395,3 +395,7 @@ Base c7886da plus the staged package acknowledgement changes. bun --bun run veri
 ### 2026-12-16 — Client acknowledgement of comparative figures
 
 [CP-26](../C10/handoff.md) covers client-safe current totals, retained evidence and revoked access. Sealed comparative report approval, production acceptance and deployment remain open.
+
+### 2026-12-16 — Sealed comparative approval
+
+[CP-27](../C10/handoff.md) records the linked-period financial fixture, three-format composition, client PDF and recovered management decision, including stale refusal. No external signing, issuance or deployment.

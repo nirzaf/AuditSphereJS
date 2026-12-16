@@ -186,3 +186,5 @@ Progress is appended to `docs/parity/progress.md`.
 [CP-25](../evidence/C10/handoff.md) adds combined source verification and immutable staff pins for approved comparative periods. Prior review changes invalidate the pin for new rendering.
 
 [CP-26](../evidence/C10/handoff.md) covers management acknowledgement of current figures on comparative packages after both periods pass independent cash review. Sealed comparative report approval still needs end-to-end evidence.
+
+[CP-27](../evidence/C10/handoff.md) covers management approval of a sealed 2030/2029 report, recovery after a lost response and stale access after the prior review changes. Sibling-engagement authorization is a separate gate.

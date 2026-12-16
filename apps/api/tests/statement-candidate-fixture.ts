@@ -24,18 +24,6 @@ export async function exerciseStatementCandidate(f: Fixture) {
   const post = (url: string, data: object, headers = xsrf) => fetch(url, { method: 'POST',
     headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(data) });
   const write = (url: string, data: object, headers = xsrf) => post(url, { reviewed: true, ...data }, headers).then(ok);
-  const period = await write(client + '/periods', { code: '2029', start: '2029-01-01', end: '2029-12-31', basis: 'Accrual', currency: 'QAR' });
-  const ingest = async (path: string, lines: string[]) => {
-    const form = new FormData();
-    form.set('file', new Blob([lines.join('\n')], { type: 'text/csv' }), 'Candidate.csv');
-    const send = (action: string) => fetch(engagement + '/' + path + '/' + action, { method: 'POST', headers: xsrf, body: form }).then(ok);
-    const preview = (await send('preview')).value;
-    assert.equal(preview.canImport, true, preview.blocker);
-    form.set('revision', preview.revision);
-    form.set('fileSha256', preview.fileSha256);
-    form.set('reviewed', 'true');
-    return (await send('import')).value;
-  };
   const accounts = [
     ['001', 'CASH', 'ASSETS', '140'], ['002', 'CAP', 'EQUITY', '-100'],
     ['003', 'SALES', 'INCOME', '-40'], ['004', 'RESERVE', 'OCI', '-10'], ['005', 'INVESTMENT', 'ASSETS', '10'],
@@ -49,24 +37,6 @@ export async function exerciseStatementCandidate(f: Fixture) {
   assert.equal(added.status, 204, await added.text());
   const publication = await get(chartUrl + '/publication', reviewer);
   assert.equal((await post(chartUrl + '/publish', { reviewed: true, version: '2', digest: publication.digest }, reviewer)).status, 204);
-  const tb = await ingest('tb-intake', ['PeriodCode,Entity,AccountCode,AccountName,NetClosingBalance,Currency,MappingCode',
-    ...accounts.map(([code, label, , amount]) => ['2029', 'HQ', code, label, amount, 'QAR', ''].join(','))]);
-  assert.equal(await f.validatePendingPeriods(), 1);
-  const dataset = base + '/datasets/' + tb.periods[0].datasetId;
-  const accept = async (url: string) => write(url, { revision: (await get(url, reviewer)).revision,
-    evidenceReference: 'Independent 2029 source review' }, reviewer);
-  await accept(dataset + '/source/acceptance');
-  const cash = [['OPERATING', '30', '003'], ['INVESTING', '10', '003'], ['FINANCING', '100', '002']] as const;
-  const ledger = await ingest('general-ledger', [
-    'PeriodCode,Entity,Currency,JournalId,LineId,DocumentNumber,PostingDate,SourceSystem,SourceUser,AccountCode,Debit,Credit,OriginalCurrency,OriginalAmount,FunctionalAmount',
-    ...cash.flatMap(([section, amount, offset]) => [
-      '2029,HQ,QAR,' + section + ',' + section + '-A,Doc,2029-01-01,ERP,Staff,001,' + amount + ',0,QAR,' + amount + ',' + amount,
-      '2029,HQ,QAR,' + section + ',' + section + '-B,Doc,2029-01-01,ERP,Staff,' + offset + ',0,' + amount + ',QAR,-' + amount + ',-' + amount,
-    ]),
-    '2029,HQ,QAR,REVALUE,FV-A,Doc,2029-01-01,ERP,Staff,005,10,0,QAR,10,10',
-    '2029,HQ,QAR,REVALUE,FV-B,Doc,2029-01-01,ERP,Staff,004,0,10,QAR,-10,-10',
-  ]);
-  await accept(base + '/gl-sources/' + ledger.importBatchId + '/acceptance');
   const { createTaxonomyVersion, approveTaxonomyVersion } = await import('@auditsphere/server');
   const grants = await Promise.all([reviewerId, f.secondReviewer].map(userId => db.roleGrant.create({ data: {
     userId, firmId, clientId, engagementId, grantedBy: fixtureUser, capability: 'TAXONOMY_MANAGE', reason: 'Candidate fixture',
@@ -79,16 +49,6 @@ export async function exerciseStatementCandidate(f: Fixture) {
   } finally {
     await db.roleGrant.updateMany({ where: { id: { in: grants.map(g => g.id) } }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
   }
-  const mappingVersionId = (await write(dataset + '/draft-mapping', { taxonomyVersion, chartId: chart.id,
-    allocations: accounts.map(([accountCode, destination, section]) => ({ accountCode, destination, section })) })).value;
-  const approval = base + '/accounting/mappings/' + mappingVersionId + '/approval';
-  await write(approval, { revision: (await get(approval, reviewer)).revision }, reviewer);
-  const plans = dataset + '/adjustment-plans';
-  const plan = { reason: 'No adjustments required', evidenceReference: 'Plan 2029', journals: [] };
-  const adjustmentPlanId = (await write(plans, { ...plan, requestId: randomUUID(), action: 'CREATE',
-    reviewBasis: (await get(plans)).reviewBasis })).value.planId;
-  const selected = base + '/accounting/adjustment-plans/' + adjustmentPlanId;
-  await write(selected + '/finalization', { ...plan, requestId: randomUUID(), action: 'FINALIZE', reviewBasis: (await get(selected)).reviewBasis });
   const layouts = client + '/statement-layouts';
   const framework = 'IFRS-2029';
   const publishLayout = async (frameworkPolicy: string) => {
@@ -102,25 +62,74 @@ export async function exerciseStatementCandidate(f: Fixture) {
     return layout;
   };
   const layout = await publishLayout(framework);
-  const sources = await get(engagement + '/specialist-preparation/source-lines?periodId=' + period.id + '&mappingVersionId=' + mappingVersionId);
-  assert.equal(sources.batchId, ledger.importBatchId);
   const packages = base + '/accounting/packages';
-  const buildRequest = { mappingVersionId, adjustmentPlanId, framework,
-    periodStart: '2029-01-01', periodEnd: '2029-12-31', templateVersion: 'candidate-v1',
-    supplementaryInformation: { cashBeginning: '0', cashEnding: '140', cashAccountCodes: ['001'],
-      openingCashEvidenceReferences: ['opening'], closingCashEvidenceReferences: ['closing'],
-      cashFlowLines: cash.map(([section, amount, offset]) => {
-        const counterpart = sources.lines.find((line: { accountCode: string; journal: string }) =>
-          line.accountCode === offset && line.journal === section);
-        assert.ok(counterpart, Object.keys(sources.lines[0]).join(','));
-        return { section, description: section, amount, movementDate: '2029-01-01', activityCode: section,
-          sourceReferences: [section], classificationRationale: 'Reviewed ' + section,
-          sourceAllocations: [{ generalLedgerLineId: counterpart.lineId, signedAmount: '-' + amount }] };
-      }), fxCashAssessment: { state: 'ASSESSED_ZERO', evidenceReference: 'FX report', rationale: 'No foreign currency' },
-      disclosures: [{ code: 'N1', response: 'Contributions', notApplicable: false }],
-      equityLines: [{ lineCode: 'CAP', description: 'Equity', openingAmount: '0', profitOrLossAmount: '40',
-        ociAmount: '10', capitalMovementAmount: '100', dividendsAmount: '0', closingAmount: '150', evidenceReference: 'Capital schedule' }] },
+  const prepareYear = async (api: string, year: '2029' | '2030', priorPeriodId?: string) => {
+    const periodClient = api + '/accounting/clients/' + clientId;
+    const periodEngagement = api + '/engagements/' + engagementId;
+    const start = year + '-01-01', end = year + '-12-31';
+    // Carry the previous cash, investment and retained equity into the second trial balance.
+    const closing = new Map<string, string>(priorPeriodId ? [['001', '280'], ['002', '-250'], ['005', '20']] : []);
+    const period = await write(periodClient + '/periods', { code: year, start, end, priorPeriodId, basis: 'Accrual', currency: 'QAR' });
+    const ingest = async (path: string, lines: string[]) => {
+      const form = new FormData();
+      form.set('file', new Blob([lines.join('\n')], { type: 'text/csv' }), 'Candidate.csv');
+      const send = (action: string) => fetch(periodEngagement + '/' + path + '/' + action, { method: 'POST', headers: xsrf, body: form }).then(ok);
+      const preview = (await send('preview')).value;
+      assert.equal(preview.canImport, true, preview.blocker);
+      form.set('revision', preview.revision);
+      form.set('fileSha256', preview.fileSha256);
+      form.set('reviewed', 'true');
+      return (await send('import')).value;
+    };
+    const tb = await ingest('tb-intake', ['PeriodCode,Entity,AccountCode,AccountName,NetClosingBalance,Currency,MappingCode',
+      ...accounts.map(([code, label, , amount]) => [year, 'HQ', code, label, closing.get(code) ?? amount, 'QAR', ''].join(','))]);
+    assert.equal(await f.validatePendingPeriods(), 1);
+    const dataset = api + '/datasets/' + tb.periods[0].datasetId;
+    const accept = async (url: string) => write(url, { revision: (await get(url, reviewer)).revision,
+      evidenceReference: 'Independent source review ' + year }, reviewer);
+    await accept(dataset + '/source/acceptance');
+    const cash = [['OPERATING', '30', '003'], ['INVESTING', '10', '003'], ['FINANCING', '100', '002']] as const;
+    const ledger = await ingest('general-ledger', [
+      'PeriodCode,Entity,Currency,JournalId,LineId,DocumentNumber,PostingDate,SourceSystem,SourceUser,AccountCode,Debit,Credit,OriginalCurrency,OriginalAmount,FunctionalAmount',
+      ...cash.flatMap(([section, amount, offset]) => [
+        year + ',HQ,QAR,' + section + ',' + section + '-A,Doc,' + start + ',ERP,Staff,001,' + amount + ',0,QAR,' + amount + ',' + amount,
+        year + ',HQ,QAR,' + section + ',' + section + '-B,Doc,' + start + ',ERP,Staff,' + offset + ',0,' + amount + ',QAR,-' + amount + ',-' + amount,
+      ]),
+      year + ',HQ,QAR,REVALUE,FV-A,Doc,' + start + ',ERP,Staff,005,10,0,QAR,10,10',
+      year + ',HQ,QAR,REVALUE,FV-B,Doc,' + start + ',ERP,Staff,004,0,10,QAR,-10,-10',
+    ]);
+    await accept(api + '/gl-sources/' + ledger.importBatchId + '/acceptance');
+    const mappingVersionId = (await write(dataset + '/draft-mapping', { taxonomyVersion, chartId: chart.id,
+      allocations: accounts.map(([accountCode, destination, section]) => ({ accountCode, destination, section })) })).value;
+    const approval = api + '/accounting/mappings/' + mappingVersionId + '/approval';
+    await write(approval, { revision: (await get(approval, reviewer)).revision }, reviewer);
+    const plans = dataset + '/adjustment-plans';
+    const plan = { reason: 'No adjustments required', evidenceReference: 'Plan ' + year, journals: [] };
+    const adjustmentPlanId = (await write(plans, { ...plan, requestId: randomUUID(), action: 'CREATE',
+      reviewBasis: (await get(plans)).reviewBasis })).value.planId;
+    const selected = api + '/accounting/adjustment-plans/' + adjustmentPlanId;
+    await write(selected + '/finalization', { ...plan, requestId: randomUUID(), action: 'FINALIZE', reviewBasis: (await get(selected)).reviewBasis });
+    const sources = await get(periodEngagement + '/specialist-preparation/source-lines?periodId=' + period.id + '&mappingVersionId=' + mappingVersionId);
+    assert.equal(sources.batchId, ledger.importBatchId);
+    const buildRequest = { mappingVersionId, adjustmentPlanId, framework,
+      periodStart: start, periodEnd: end, templateVersion: 'candidate-v1',
+      supplementaryInformation: { cashBeginning: priorPeriodId ? '140' : '0', cashEnding: priorPeriodId ? '280' : '140', cashAccountCodes: ['001'],
+        openingCashEvidenceReferences: ['opening'], closingCashEvidenceReferences: ['closing'],
+        cashFlowLines: cash.map(([section, amount, offset]) => {
+          const counterpart = sources.lines.find((line: { accountCode: string; journal: string }) =>
+            line.accountCode === offset && line.journal === section);
+          assert.ok(counterpart, Object.keys(sources.lines[0]).join(','));
+          return { section, description: section, amount, movementDate: start, activityCode: section,
+            sourceReferences: [section], classificationRationale: 'Reviewed ' + section,
+            sourceAllocations: [{ generalLedgerLineId: counterpart.lineId, signedAmount: '-' + amount }] };
+        }), fxCashAssessment: { state: 'ASSESSED_ZERO', evidenceReference: 'FX report', rationale: 'No foreign currency' },
+        disclosures: [{ code: 'N1', response: 'Contributions', notApplicable: false }],
+        equityLines: [{ lineCode: 'CAP', description: 'Equity', openingAmount: priorPeriodId ? '150' : '0', profitOrLossAmount: '40',
+          ociAmount: '10', capitalMovementAmount: '100', dividendsAmount: '0', closingAmount: priorPeriodId ? '300' : '150', evidenceReference: 'Capital schedule' }] },
+    };
+    return { buildRequest, periodId: period.id };
   };
+  const { buildRequest, periodId } = await prepareYear(base, '2029');
   const operation = await post(packages + '/builds', buildRequest).then(ok);
   f.processPackages(1);
   const result = await get(engagement + '/financial-package-builds/' + operation.value);
@@ -640,4 +649,102 @@ export async function exerciseStatementCandidate(f: Fixture) {
   await db.portalMembership.update({ where: { id: figures.access.id }, data: { revokedAt: new Date() } });
   assert.equal((await readComparison()).status, 403);
   assert.equal((await comparisonReceipt()).status, 403);
+
+  const nextYear = await prepareYear(f.comparisonBase, '2030', periodId);
+  const twoYears = await post(comparisonPackages + '/builds', { ...nextYear.buildRequest,
+    supplementaryInformation: { ...nextYear.buildRequest.supplementaryInformation,
+      comparative: { packageId: result.packageId, basis: 'AS_REPORTED', evidenceReference: 'Prior complete statements' } },
+  }).then(ok);
+  f.processPackages(1);
+  const built = await get(comparisonEngagement + '/financial-package-builds/' + twoYears.value);
+  assert.equal(built.status, 'COMPLETED');
+  const both = comparisonPackages + '/' + built.packageId;
+  assert.equal((await get(both)).status, 'VALIDATED');
+  await decideCash(both, 'APPROVED');
+  const bothPins = both + '/presentation/pins';
+  const bothDraft = await post(bothPins, { layoutVersionId: layout.layoutVersionId }).then(ok);
+  const bothSaved = bothPins + '/' + bothDraft.revisionId;
+  const bothSnapshot = await get(bothSaved);
+  assert.deepEqual(bothSnapshot.checks.filter((c: { passed: boolean }) => !c.passed).map((c: { code: string }) => c.code),
+    ['NOTE_CONTENT', 'EQUITY_SOURCE_LINEAGE']);
+  const renderBoth = async (url: string, data: object, formats: string[]) => {
+    const response = post(url, data);
+    for (const format of formats) {
+      const job = await Promise.race([queued(built.packageId), response]);
+      if (job instanceof Response) throw new Error('Expected queued ' + format + ', got ' + job.status + ' ' +
+        (await job.text()).slice(0, 180));
+      assert.equal(job.format, format);
+      f.render();
+    }
+    return response;
+  };
+  assert.equal((await renderBoth(bothSaved + '/artifacts', { format: 'pdf' }, ['pdf'])).status, 200);
+  await post(bothSaved + '/content-review', { requestId: randomUUID(), decision: 'APPROVED', expectedPreviousReviewId: null,
+    expectedSnapshotSha256Hex: bothDraft.snapshotSha256Hex, reason: 'Reviewed both reporting periods' }, reviewer).then(ok);
+  const successor = await renderBoth(bothSaved + '/candidate', {}, ['pdf']).then(ok);
+  const bothCandidate = bothPins + '/' + successor.revisionId;
+  const pairedSnapshot = await get(bothCandidate);
+  assert.equal(pairedSnapshot.header.priorPeriodEnd, '2029-12-31');
+  assert.equal(pairedSnapshot.header.currentPeriodEnd, '2030-12-31');
+  type Row = { code: string; current: string | null; prior: string | null };
+  const rows: Row[] = pairedSnapshot.statements.flatMap((statement: { rows: Row[] }) => statement.rows);
+  for (const [code, now, then] of [['CASH', '280', '140'], ['INVESTMENT', '20', '10'],
+    ['CF_BEGINNING_CASH', '140', '0'], ['CF_ENDING_CASH', '280', '140']]) {
+    const row = rows.find(r => r.code === code);
+    assert.deepEqual([row?.current, row?.prior], [now, then], code);
+  }
+  assert.ok(pairedSnapshot.checks.every((c: { passed: boolean }) => c.passed));
+  const composition = await renderBoth(bothCandidate + '/composition', {}, ['docx', 'xlsx']).then(ok);
+  assert.ok(composition.value.id);
+  assert.equal(pairedSnapshot.manifest.comparativeBasis, 'AS_REPORTED');
+  assert.equal(pairedSnapshot.manifest.comparativeEvidenceReference, 'Prior complete statements');
+  const portalOrigin = new URL(f.comparisonBase).origin;
+  process.env['WEB_ORIGIN'] = portalOrigin;
+  try {
+    const director = await participant('director@example.test');
+    const headers = { ...director.headers, origin: portalOrigin };
+    const path = f.comparisonBase + '/portal/accounting/packages/' + built.packageId;
+    const read = () => fetch(path, { headers });
+    const command = (url: string, body: object) => fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
+    const view = await read().then(ok);
+    assert.equal(view.managementDecision, 'PENDING');
+    assert.equal(view.composition.presentationRevisionId, successor.revisionId);
+    assert.equal(view.composition.compositionManifestDigest, composition.value.manifestDigest);
+    const pdf = path + '/compositions/' + composition.value.id + '/pdf';
+    const download = await command(pdf, {});
+    assert.equal(download.status, 200);
+    assert.equal(createHash('sha256').update(await download.bytes()).digest('hex'), composition.value.pdfSha256Hex);
+    const approve = { ...acknowledgement, requestId: randomUUID(), expectedHash: view.packageHash,
+      presentationRevisionId: successor.revisionId, presentationCompositionId: composition.value.id,
+      compositionManifestDigest: composition.value.manifestDigest };
+    assert.equal((await command(path + '/decision', { ...approve, presentationRevisionId: bothDraft.revisionId })).status, 409);
+    if (process.env['RUN_SEALED_COMPARATIVE'] === '1') {
+      await new Promise<void>((resolve, reject) => {
+        const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
+          'scripts/parity/visual.config.ts', '--grep', 'Client reviews sealed package', '--output', 'dist/parity-sealed-comparative'],
+        { env: { ...process.env, INTAKE_FIXTURE_ID: engagementId, INTAKE_FIXTURE_ORIGIN: portalOrigin,
+          CLIENT_PACKAGE: built.packageId, CLIENT_FIXTURE_PASSWORD: director.password, SEALED_COMPARATIVE: '1' }, stdio: 'inherit' });
+        child.once('error', reject);
+        child.once('exit', code => code === 0 ? resolve() : reject(new Error('Comparative client browser failed')));
+      });
+    } else await command(path + '/decision', approve).then(ok);
+    assert.equal((await read().then(ok)).managementDecision, 'APPROVED');
+    const recorded = await db.packageDecision.findFirstOrThrow({ where: { packageId: built.packageId } });
+    assert.equal(recorded.compositionId, composition.value.id);
+    assert.equal(recorded.portalMembershipId, director.access.id);
+    const receipt = await fetch(path + '/decision-receipts/' + recorded.requestId, { headers }).then(ok);
+    assert.equal(receipt.compositionManifestDigest, composition.value.manifestDigest);
+    await decideCash(comparisonPackages + '/' + result.packageId, 'RETURNED');
+    assert.equal((await read()).status, 400);
+    assert.equal((await command(pdf, {})).status, 400);
+    await decideCash(comparisonPackages + '/' + result.packageId, 'APPROVED');
+    assert.equal((await read()).status, 400);
+    assert.equal((await command(pdf, {})).status, 400);
+    assert.equal((await command(path + '/decision', { ...approve, requestId: randomUUID(),
+      decision: 'CHANGES_REQUIRED', expectedLatestDecisionId: recorded.id })).status, 400);
+    assert.equal(await db.packageDecision.count({ where: { packageId: built.packageId } }), 1);
+  } finally {
+    if (originalOrigin === undefined) delete process.env['WEB_ORIGIN'];
+    else process.env['WEB_ORIGIN'] = originalOrigin;
+  }
 }

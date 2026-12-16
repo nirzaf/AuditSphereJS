@@ -624,3 +624,7 @@ Statutory milestones (read, preview and save), the portfolio deadline calendar a
 - Served the technical library under `/api/ui/library`: catalogue, search with snippets, entry and version history, create, draft and second-approver publish (`practice/technical-library.ts`, migration `202612160096_technical_library`). Recorded as D-P52.
 - Partner-and-manager entries stay hidden from other staff; entries and versions are retained and guarded in the database.
 - Checked by `technical-library-ui.integration` (CI shard 6) and the `technical-library` unit tests.
+
+### 2026-12-16 — C10 sealed comparative reports
+
+[CP-27](../evidence/C10/handoff.md) adds the comparative basis and evidence reference to newly generated presentation snapshots and verifies the same-engagement report from linked periods through the client receipt. Exact visual comparison, sibling engagement grants and final release remain open.

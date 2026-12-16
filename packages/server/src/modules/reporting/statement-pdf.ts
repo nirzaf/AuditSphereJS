@@ -14,6 +14,8 @@ const draft = z.object({
     reference: z.string().regex(/^FSP-[A-F0-9]{8}-\d{4}-\d\d-\d\d$/) }),
   manifest: z.object({ packageId: z.uuid(), calculationHash: hash, layoutVersionId: z.uuid(), layoutHash: hash,
     comparativePackageId: z.uuid().nullable(), comparativeCalculationHash: hash.nullable(), noteSourceManifestHash: hash,
+    comparativeBasis: z.string().min(1).max(100).optional(),
+    comparativeEvidenceReference: z.string().min(1).max(2000).optional(),
     builderVersion: text, displayPolicy: text }),
   statements: z.array(z.object({ code: text, title: text, rows: z.array(z.object({
     kind: z.enum(['HEADING', 'LINE', 'SUBTOTAL', 'TOTAL']), label: text, depth: z.number().int().nonnegative(),
@@ -50,6 +52,8 @@ export function verifiedDraft(snapshot: Uint8Array, identity: Identity) {
   if (m.calculationHash !== identity.packageCalculationHash || m.layoutHash !== identity.layoutHash ||
       m.packageId !== identity.packageId || m.layoutVersionId !== identity.layoutId || m.noteSourceManifestHash !== identity.sourceHash ||
     !!h.priorPeriodEnd !== !!m.comparativePackageId || !!m.comparativePackageId !== !!m.comparativeCalculationHash) throw new PdfRenderError();
+  if (!!m.comparativeBasis !== !!m.comparativeEvidenceReference || (m.comparativeBasis && !m.comparativePackageId))
+    throw new PdfRenderError();
   const candidate = parsed.data.status === 'CANDIDATE';
   if (candidate && parsed.data.checks.some(check => !check.passed)) throw new PdfRenderError();
   const banner = candidate ? 'SIGNING CANDIDATE — awaiting formal decisions; not approved' : draftBanner;
@@ -62,7 +66,9 @@ export function verifiedDraft(snapshot: Uint8Array, identity: Identity) {
     'Policy inputs: framework ' + h.framework + ' · taxonomy ' + identity.taxonomyVersion + ' · template ' + identity.templateVersion +
       ' · engine ' + identity.calculationEngineVersion,
     'Reporting period: ' + identity.periodStart + ' to ' + h.currentPeriodEnd + ' · currency ' + h.currency,
-    ...(m.comparativePackageId ? [] : ['Comparative basis: none supplied']),
+    // Preserve the original bytes for earlier comparative snapshots without these fields.
+    ...(m.comparativeBasis ? ['Comparative basis: ' + m.comparativeBasis + ' · evidence ' + m.comparativeEvidenceReference]
+      : m.comparativePackageId ? [] : ['Comparative basis: none supplied']),
     'Presentation: ' + m.builderVersion + ' · ' + m.displayPolicy,
     'Notes and disclosures: ' + notes.length + ' logical note(s); supplied content remains unreviewed preparer input',
     'Framework: ' + h.framework + ' · currency ' + h.currency + ' · reference ' + h.reference,

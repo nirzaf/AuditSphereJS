@@ -1882,7 +1882,7 @@ if (process.env['CLIENT_PACKAGE']) test('Client reviews sealed package and recov
   const context = await browser.newContext({ reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
   try {
     const login = await context.request.post(origin + '/api/v1/portal/auth/login', { headers: { origin },
-      data: { email: 'management@example.test', password: process.env['CLIENT_FIXTURE_PASSWORD'] }, maxRedirects: 0 });
+      data: { email: process.env['SEALED_COMPARATIVE'] === '1' ? 'director@example.test' : 'management@example.test', password: process.env['CLIENT_FIXTURE_PASSWORD'] }, maxRedirects: 0 });
     expect(login.status()).toBe(201);
     const page = await context.newPage();
     const errors: string[] = [];

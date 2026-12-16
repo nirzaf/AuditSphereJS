@@ -80,3 +80,24 @@ test('Word statements bind the snapshot, preserve unapproved evidence and use th
   const document = unzip(next.bytes)?.get('word/document.xml');
   expect(createHash('sha256').update(document!).digest('hex')).toBe('28b70aadb5088391dc78263050157bd9ebf3e2343a57af7592e3f58b5c8bfcaa');
 });
+
+test('comparative basis and evidence travel together as literal Word and Excel text', () => {
+  const data = JSON.parse(snapshot.toString());
+  data.header.priorPeriodEnd = '2024-12-31';
+  Object.assign(data.manifest, { comparativePackageId: id(9), comparativeCalculationHash: 'c'.repeat(64) });
+  const saved = () => {
+    const bytes = Buffer.from(JSON.stringify(data));
+    return [bytes, { ...identity, snapshotHash: createHash('sha256').update(bytes).digest('hex') }] as const;
+  };
+  const word = () => unzip(renderStatementDocx(...saved()).bytes)?.get('word/document.xml')?.toString();
+  expect(word()).not.toContain('Comparative basis:');
+  data.manifest.comparativeBasis = 'AS_REPORTED';
+  expect(word).toThrow();
+  data.manifest.comparativeEvidenceReference = 'A & <B>';
+  const literal = 'Comparative basis: AS_REPORTED · evidence A &amp; &lt;B&gt;';
+  expect(word()).toContain(literal);
+  const sheet = unzip(renderStatementXlsx(...saved()).bytes)?.get('xl/worksheets/sheet3.xml')?.toString();
+  expect(sheet).toContain(literal);
+  data.header.priorPeriodEnd = data.manifest.comparativePackageId = data.manifest.comparativeCalculationHash = null;
+  expect(word).toThrow();
+});
