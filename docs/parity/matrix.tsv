@@ -561,7 +561,7 @@ HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/general-ledger/reconcile	m
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/holding-letter/dispatch		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/journal-risk/analyze		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/journal-risk/flags		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/lifecycle		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/lifecycle	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: commercial stages 1-4 only - docs/evidence/C07/commercial-lifecycle-2026-12-16.md and apps/api/tests/engagement-creation-ui.integration.ts
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/locks		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/manager-review		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/milestones	modules/practice/statutory-milestones-ui-controller.ts	Review behavior	Unverified

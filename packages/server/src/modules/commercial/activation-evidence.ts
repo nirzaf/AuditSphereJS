@@ -36,7 +36,7 @@ async function commercialKey(tx: Tx, e: Engagement, agreement: Agreement) {
   };
 }
 
-async function paidAdvance(tx: Tx, agreement: Agreement) {
+export async function paidAdvance(tx: Tx, agreement: Agreement) {
   const advance = agreement.milestones.find(row => row.kind === 'ADVANCE');
   return !!advance && agreement.advancePercent.equals(50) && advance.amount.equals(advanceAmount(agreement.agreedFee)) &&
     await isCurrentlyPaid(tx, agreement, advance);

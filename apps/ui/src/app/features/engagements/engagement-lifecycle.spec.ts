@@ -1,4 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { provideRouter } from '@angular/router';
+import { SessionService } from '../../core/session';
+import { EngagementLifecycle } from './engagement-lifecycle';
 import {
   CANONICAL_STAGES,
   decodeEngagementLifecycleReport,
@@ -158,5 +164,85 @@ describe('Engagement lifecycle projection contracts (AS-COMP-02)', () => {
     };
 
     expect(() => decodeEngagementLifecycleReport(raw)).toThrow();
+  });
+});
+
+describe('Engagement lifecycle rendered projection', () => {
+  const opportunityId = '99999999-9999-4999-8999-999999999999';
+  const path = `/api/ui/engagements/${id}/lifecycle`;
+  const deepLink = `/app/clients/${clientId}/assessment?opportunityId=${opportunityId}`;
+  const stageOne = {
+    engagementId: id, clientId, clientName: 'Synthetic entity', serviceRoute: 'Audit',
+    summary: {
+      canonicalStage: 'LEAD_INGESTION', stageLabel: 'Lead Ingestion', stageIndex: 1,
+      blockedReasons: ['Synthetic scoped blocker'], responsibleRole: 'CommercialManager', deepLink,
+      complianceCountdownDays: null, isArchived: false, isLegacyUnverified: false,
+      complianceWarning: null, localArchiveState: null, providerProtectionState: null,
+    },
+    evaluatedAtUtc: '2026-10-06T12:00:00Z',
+  };
+
+  function open() {
+    TestBed.configureTestingModule({
+      imports: [EngagementLifecycle],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    });
+    const session = TestBed.inject(SessionService);
+    session.current.set({ userId: id, firmId: clientId, generation: '1', staff: true });
+    const fixture = TestBed.createComponent(EngagementLifecycle);
+    fixture.componentRef.setInput('engagementId', id);
+    fixture.detectChanges();
+    TestBed.tick();
+    return { fixture, session, http: TestBed.inject(HttpTestingController), host: fixture.nativeElement as HTMLElement };
+  }
+
+  afterEach(() => {
+    TestBed.inject(HttpTestingController).verify();
+    TestBed.resetTestingModule();
+  });
+
+  it('preserves the exact opportunity query parameter in the rendered stage-one action', () => {
+    const { fixture, http, host } = open();
+    http.expectOne({ method: 'GET', url: path }).flush(stageOne);
+    fixture.detectChanges();
+    expect(host.querySelector('[aria-current="step"]')?.textContent).toContain(CANONICAL_STAGES[0].label);
+    const action = host.querySelector<HTMLAnchorElement>('article a');
+    expect(action?.textContent).toContain('Proceed to action');
+    expect(action?.getAttribute('href')).toBe(deepLink);
+    expect(action?.pathname).toBe(`/app/clients/${clientId}/assessment`);
+    expect(new URLSearchParams(action?.search).get('opportunityId')).toBe(opportunityId);
+  });
+
+  it('states unsupported evidence after a server 409 without leaving a prior progress view', () => {
+    const { fixture, http, host } = open();
+    http.expectOne(path).flush(stageOne);
+    fixture.detectChanges();
+    expect(host.querySelector('.stages-stepper')).not.toBeNull();
+    host.querySelector<HTMLButtonElement>('button')!.click();
+    http.expectOne(path).flush({ code: 'lifecycle.evidence-unsupported' }, { status: 409, statusText: 'Conflict' });
+    fixture.detectChanges();
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain(
+      'This lifecycle view is available only for commercial onboarding records with an identified service and period.',
+    );
+    expect(host.querySelector('.stages-stepper, article, a')).toBeNull();
+    expect(host.textContent).not.toContain('Synthetic scoped blocker');
+  });
+
+  it('keeps the server-redacted stage free of action or blocker details and clears it on sign-out', () => {
+    const { fixture, http, host, session } = open();
+    http.expectOne(path).flush({ ...stageOne, summary: { ...stageOne.summary, blockedReasons: [], deepLink: '' } });
+    fixture.detectChanges();
+    expect(host.querySelector('[aria-current="step"]')).not.toBeNull();
+    expect(host.querySelector('article a, .blockers-section')).toBeNull();
+
+    host.querySelector<HTMLButtonElement>('button')!.click();
+    const pending = http.expectOne(path);
+    session.current.set(null);
+    TestBed.tick();
+    fixture.detectChanges();
+    expect(pending.cancelled).toBe(true);
+    expect(host.querySelector('.stages-stepper, article, a, [role="alert"]')).toBeNull();
+    expect(host.textContent).not.toContain('Evaluating engagement progression');
+    http.expectNone(path);
   });
 });

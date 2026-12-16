@@ -1,6 +1,6 @@
 import { Component, DestroyRef, effect, inject, input, signal, untracked } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { Subscription, timeout } from 'rxjs';
 import { SessionService } from '../../core/session';
@@ -24,6 +24,7 @@ export class EngagementLifecycle {
   readonly loading = signal(false);
   readonly error = signal('');
 
+  protected readonly router = inject(Router);
   private readonly http = inject(HttpClient);
   private readonly session = inject(SessionService);
   private request?: Subscription;
@@ -86,7 +87,9 @@ export class EngagementLifecycle {
           this.error.set(
             err.status === 403
               ? 'Access denied to engagement lifecycle.'
-              : 'Engagement lifecycle projection unavailable.',
+              : err.status === 409 && err.error?.code === 'lifecycle.evidence-unsupported'
+                ? 'This lifecycle view is available only for commercial onboarding records with an identified service and period.'
+                : 'Engagement lifecycle projection unavailable.',
           );
         },
       });

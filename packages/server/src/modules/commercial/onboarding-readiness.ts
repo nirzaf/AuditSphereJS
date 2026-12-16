@@ -35,7 +35,7 @@ function revision(value: bigint | undefined) {
 }
 
 // A malformed or ambiguous link cannot fall back to an unrelated accepted proposal.
-async function resolveProposal(tx: Tx, e: Engagement) {
+export async function resolveProposal(tx: Tx, e: Engagement) {
   const { firmId, clientId, serviceRoute, periodStart, periodEnd } = e;
   if (!serviceRoute || !periodStart || !periodEnd) return null;
   const links = await tx.engagementFeeAgreement.findMany({

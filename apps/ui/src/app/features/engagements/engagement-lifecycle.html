@@ -66,7 +66,7 @@
 
       <div class="stage-actions">
         @if (report.summary.deepLink) {
-          <a matButton [routerLink]="report.summary.deepLink">Proceed to action</a>
+          <a matButton [routerLink]="router.parseUrl(report.summary.deepLink)">Proceed to action</a>
         }
       </div>
     </article>

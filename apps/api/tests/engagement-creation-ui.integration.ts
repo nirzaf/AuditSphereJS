@@ -20,7 +20,7 @@ test('engagement creation previews, creates one blocked draft and recovers its r
     const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-creation-token', AUTH_PROVIDER: 'development' };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
-    const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController, updateClientProfile } = await import('@auditsphere/server');
+    const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController, opportunityBasisSha256, updateClientProfile } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
 
     const firmId = randomUUID(), otherFirm = randomUUID();
@@ -65,6 +65,104 @@ test('engagement creation previews, creates one blocked draft and recovers its r
     const page = await (await get(`${origin}/api/ui/clients/${alpha}`)).json();
     assert.equal(page.canCreateEngagement, true);
     assert.equal(page.safetyGeneration, '1');
+    const lifecycle = (id: string) => `${origin}/api/ui/engagements/${id}/lifecycle`;
+    const early = await get(lifecycle(alpha2025));
+    assert.equal(early.status, 200, await early.clone().text());
+    assert.equal(early.headers.get('cache-control'), 'no-store');
+    const earlyReport = await early.json();
+    assert.deepEqual([earlyReport.engagementId, earlyReport.clientId, earlyReport.clientName, earlyReport.serviceRoute],
+      [alpha2025, alpha, 'Alpha Trading', 'StatutoryAudit']);
+    assert.deepEqual([earlyReport.summary.canonicalStage, earlyReport.summary.stageIndex, earlyReport.summary.isArchived,
+      earlyReport.summary.blockedReasons, earlyReport.summary.deepLink],
+      ['LEAD_INGESTION', 1, false, ['Some engagement readiness details are restricted to firm-wide management.'], '']);
+    assert.equal((await get(lifecycle(betaAudit))).status, 403);
+    assert.equal((await get(lifecycle(randomUUID()))).status, 403);
+    assert.equal((await get(lifecycle('not-an-id'))).status, 404);
+    // Separate fixture: the persisted commercial status is not evidence of current acceptance.
+    const lifecycleClient = await db.client.create({ data: { firmId, name: 'Exact lifecycle client' } });
+    const serviceRoute = 'StatutoryAudit';
+    const periodStart = new Date('2025-01-01T00:00:00Z');
+    const periodEnd = new Date('2025-12-31T00:00:00Z');
+    const target = await existing(lifecycleClient.id, serviceRoute, '2025-01-01', '2025-12-31');
+    const detailed = await db.roleGrant.create({
+      data: { userId: fixtureUser, capability: 'ENGAGEMENT_READ', firmId, grantedBy: fixtureUser, reason: 'lifecycle detail fixture' },
+    });
+    const lifecycleSummary = async () => {
+      const response = await get(lifecycle(target));
+      assert.equal(response.status, 200, await response.clone().text());
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      return (await response.json()).summary;
+    };
+    const leadId = randomUUID();
+    await db.lead.create({ data: { id: leadId, firmId, source: 'EMAIL', legalName: lifecycleClient.name, status: 'QUALIFIED', createdBy: fixtureUser } });
+    const opportunityInput = {
+      firmId, leadId, acceptanceClientId: lifecycleClient.id, discoveryIdentitySha256: 'a'.repeat(64),
+      entityScope: 'Exact audited entity', entityScopeConfirmedByUserId: fixtureUser,
+      entityScopeConfirmedAt: new Date('2025-01-01T00:00:00Z'), serviceRoute, periodStart, periodEnd,
+    };
+    const exact = await db.opportunity.create({ data: { id: randomUUID(), ...opportunityInput } });
+    const otherPeriodStart = new Date('2024-01-01T00:00:00Z');
+    const otherPeriodEnd = new Date('2024-12-31T00:00:00Z');
+    const otherPeriod = await db.opportunity.create({ data: {
+      id: randomUUID(), ...opportunityInput, periodStart: otherPeriodStart, periodEnd: otherPeriodEnd,
+    } });
+    const foreignRoute = await db.opportunity.create({ data: { id: randomUUID(), ...opportunityInput, serviceRoute: 'TaxAdvisory' } });
+    const risk = (opportunity: typeof exact, decidedAt: string, basis: string, conditions: string | null = null) =>
+      db.clientAcceptanceDecision.create({ data: {
+        id: randomUUID(), firmId, clientId: lifecycleClient.id, opportunityId: opportunity.id,
+        serviceRoute: opportunity.serviceRoute, decision: conditions ? 'AcceptedWithConditions' : 'Accepted', conditions,
+        path: 'NEW_CLIENT', generation: lifecycleClient.inputGeneration, decidedAt: new Date(decidedAt), decidedByUserId: fixtureUser,
+        opportunityBasisSha256: basis,
+      } });
+    const exactBasis = opportunityBasisSha256(exact, lifecycleClient);
+    await risk(otherPeriod, '2025-01-02T00:00:00Z', opportunityBasisSha256(otherPeriod, lifecycleClient));
+    await risk(foreignRoute, '2025-01-02T00:00:00Z', opportunityBasisSha256(foreignRoute, lifecycleClient));
+    await risk(exact, '2025-01-02T00:00:00Z', 'c'.repeat(64));
+    const staleBasis = await lifecycleSummary();
+    assert.equal(staleBasis.stageIndex, 1, 'same-generation acceptance with the wrong opportunity basis does not advance');
+    assert.equal(staleBasis.deepLink, `/app/clients/${lifecycleClient.id}/assessment?opportunityId=${exact.id}`);
+    await risk(exact, '2025-01-03T00:00:00Z', exactBasis);
+    const proposalReady = await lifecycleSummary();
+    assert.deepEqual([proposalReady.stageIndex, proposalReady.canonicalStage, proposalReady.blockedReasons],
+      [2, 'PROPOSAL_GENERATION', ['Commercial proposal preparation and dispatch required']]);
+    const duplicateOpportunity = await db.opportunity.create({ data: { id: randomUUID(), ...opportunityInput } });
+    const ambiguous = await lifecycleSummary();
+    assert.equal(ambiguous.stageIndex, 1);
+    assert.equal(ambiguous.deepLink, '/app/practice/leads');
+    assert.match(ambiguous.blockedReasons[0], /More than one discovery opportunity/);
+    await db.opportunity.update({ where: { id: duplicateOpportunity.id }, data: { stage: 'LOST' } });
+
+    // Seed plausible historical proposal projections without a retained dispatch or response.
+    // A real signed-off fee flow is covered separately; this fixture deliberately lacks its evidence.
+    const offer = {
+      firmId, practiceClientId: lifecycleClient.id, revision: 1n, serviceProfileId: 'standard', scope: 'Exact audited entity',
+      exclusions: '', deliverables: 'Report', dependencies: '', fee: '500', currency: 'QAR',
+      status: 'SENT', createdAt: new Date('2025-01-04T00:00:00Z'), sentAt: new Date('2025-01-04T00:00:00Z'),
+      sentOfferSha256: 'b'.repeat(64), periodStart, periodEnd,
+    };
+    await db.opportunityProposal.create({ data: {
+      ...offer, id: randomUUID(), opportunityId: otherPeriod.id, periodStart: otherPeriodStart, periodEnd: otherPeriodEnd,
+    } });
+    await db.opportunityProposal.create({ data: { ...offer, id: randomUUID(), opportunityId: foreignRoute.id } });
+    assert.equal((await lifecycleSummary()).stageIndex, 2, 'newer sent proposals on the wrong service or period do not qualify');
+    await db.opportunityProposal.create({ data: { ...offer, id: randomUUID(), opportunityId: exact.id } });
+    const awaiting = await lifecycleSummary();
+    assert.deepEqual([awaiting.stageIndex, awaiting.canonicalStage, awaiting.blockedReasons],
+      [3, 'DUAL_KEY_PENDING', ['Client commercial acceptance of proposal required']]);
+    await db.opportunityProposal.create({ data: {
+      ...offer, id: randomUUID(), opportunityId: exact.id, revision: 2n, status: 'ACCEPTED',
+      createdAt: new Date('2025-01-05T00:00:00Z'), responseAt: new Date('2025-01-06T00:00:00Z'),
+      responseOfferSha256: offer.sentOfferSha256, respondentName: 'Synthetic contact', respondentEmail: 'synthetic@example.test',
+    } });
+    await risk(exact, '2025-01-07T00:00:00Z', exactBasis, 'Independent review outstanding');
+    const staleOffer = await lifecycleSummary();
+    assert.deepEqual([staleOffer.stageIndex, staleOffer.canonicalStage, staleOffer.blockedReasons],
+      [3, 'DUAL_KEY_PENDING', [
+        'Unconditional Partner risk acceptance decision required',
+        'Client acceptance does not cite the current dispatched offer or quotation revision; re-record acceptance against the exact current offer.',
+      ]]);
+    await db.roleGrant.update({ where: { id: detailed.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+
     const denied = { code: 'scope.denied', message: 'This engagement creation workspace is unavailable.' };
 
     // State: a review basis for a client with client-wide preparation authority only.

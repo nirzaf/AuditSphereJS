@@ -340,6 +340,8 @@ test('finance records partial and full fee milestone payments with a voucher for
     assert.equal(internalTree.categories.length, 5);
     assert.equal(internalTree.decisionId, (await db.clientAcceptanceDecision.findFirstOrThrow({ where: { clientId, opportunityId } })).id);
     assert.equal(await db.portalMembership.count({ where: { engagementId } }), 0);
+    const lifecycle = `engagements/${engagementId}/lifecycle`;
+    await failure(await get(lifecycle), 403, 'scope.denied');
     const readiness = `engagements/${engagementId}/onboarding-readiness`;
     await failure(await get(`engagements/${randomUUID()}/onboarding-readiness`), 403, 'scope.denied');
     const beforeAssignment = await ok(await get(readiness));
@@ -363,6 +365,16 @@ test('finance records partial and full fee milestone payments with a voucher for
     await failure(await post(`engagements/${engagementId}/activate`), 400, 'gate.blocked');
     await ok(await post(`fee-agreements/${agreement.id}/engagement`, { engagementId, reviewed: true }), 204);
     // AC-04. Neither a posted invoice nor a short allocation clears the independent advance gate.
+    const lifecycleShort = await ok(await get(lifecycle));
+    assert.deepEqual([lifecycleShort.summary.canonicalStage, lifecycleShort.summary.stageIndex,
+      lifecycleShort.summary.blockedReasons, lifecycleShort.summary.deepLink],
+      ['ADVANCE_BILLING', 4, ['Some engagement readiness details are restricted to firm-wide management.'], '']);
+    const detailGrant = await db.roleGrant.create({
+      data: { userId: fixtureUser, capability: 'ENGAGEMENT_READ', firmId, grantedBy: fixtureUser, reason: 'lifecycle management read' },
+    });
+    const lifecycleDetailed = await ok(await get(lifecycle));
+    assert.deepEqual(lifecycleDetailed.summary.blockedReasons, ['50% advance invoice payment allocation required to activate portal onboarding']);
+    assert.equal(lifecycleDetailed.summary.deepLink, '/app/finance');
     const shortReport = await ok(await get(readiness));
     assert.deepEqual([shortReport.clientApproval.displayStatus, shortReport.partnerRisk.displayStatus,
       shortReport.engagementLetter.status, shortReport.engagementLetter.documentId], ['APPROVED', 'APPROVED', 'ISSUED', letterId]);
@@ -473,6 +485,8 @@ test('finance records partial and full fee milestone payments with a voucher for
     await assert.rejects(db.commercialDocument.create({ data: { ...voucher, id: randomUUID() } }));
 
     await db.user.update({ where: { id: fixtureUser }, data: { role: 'APPROVER' } });
+    const lifecyclePaid = await ok(await get(lifecycle));
+    assert.deepEqual([lifecyclePaid.summary.stageIndex, lifecyclePaid.summary.blockedReasons], [4, []]);
     const ready = await ok(await get(readiness));
     assert.deepEqual([ready.activation.status, ready.canActivate, ready.advancePayment.status, ready.advancePayment.outstanding],
       ['READY_FOR_REVIEW', true, 'PAID', '0.000000']);
@@ -495,6 +509,12 @@ test('finance records partial and full fee milestone payments with a voucher for
     const hold = await db.engagementHold.create({ data: {
       id: randomUUID(), firmId, clientId, engagementId, kind: 'RISK', reason: 'Review pending', createdAt: new Date(),
     } });
+    const lifecycleHeld = await ok(await get(lifecycle));
+    assert.deepEqual(lifecycleHeld.summary.blockedReasons, ['Open hold: Review pending']);
+    await db.roleGrant.update({ where: { id: detailGrant.id }, data: { revokedAt: new Date(), revokedBy: colleague } });
+    const hiddenHold = await ok(await get(lifecycle));
+    assert.deepEqual(hiddenHold.summary.blockedReasons, ['Some engagement readiness details are restricted to firm-wide management.']);
+    assert.ok(!JSON.stringify(hiddenHold).includes('Review pending'));
     const heldReport = await ok(await get(readiness));
     assert.equal(heldReport.activation.status, 'BLOCKED');
     assert.deepEqual(heldReport.blockers, [{ code: 'ENGAGEMENT_HOLD_OPEN', label: 'Open hold: Review pending' }]);
@@ -534,6 +554,7 @@ test('finance records partial and full fee milestone payments with a voucher for
     await failure(await get(lookup + 'd'.repeat(64)), 409, 'idempotency.conflict');
     assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'ENGAGEMENT_DIRECTORY_CREATED' } }), 1);
     assert.equal(await db.engagementDirectoryCategory.count({ where: { engagementId } }), 5);
+    await failure(await get(lifecycle), 409, 'lifecycle.evidence-unsupported');
     const activeReport = await ok(await get(readiness));
     assert.deepEqual([activeReport.activation.status, activeReport.canActivate, activeReport.nextActions], ['ACTIVE', false, []]);
     const activated = await ok(await get(review));
