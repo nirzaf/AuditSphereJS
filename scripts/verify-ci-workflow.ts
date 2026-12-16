@@ -76,7 +76,7 @@ assert.match(
 );
 assert.match(
   integration,
-  /contains\(matrix\.shard\.files, 'pdf-renderer\.integration\.ts'\)[\s\S]*?bun --bun run playwright install --with-deps --only-shell chromium/,
+  /contains\(matrix\.shard\.files, 'pdf-renderer\.integration\.ts'\)[\s\S]*?bun --bun scripts\/install-ci-chromium\.ts/,
   "The PDF integration shard must install its pinned Chromium runtime",
 );
 const firstShardStart = integration.indexOf("        - files: |");
@@ -123,7 +123,7 @@ for (const file of suiteFiles) {
 const e2e = section("e2e");
 assert.match(
   e2e,
-  /bun --bun run playwright install --with-deps --only-shell chromium/,
+  /bun --bun scripts\/install-ci-chromium\.ts/,
   "The e2e job must install the pinned Chromium runtime",
 );
 assert.match(
@@ -151,7 +151,7 @@ assert.match(recipe, /step === 'pdf-renderer'\) waitForBuild\('browser', 600\);/
 assert.match(recipe, /step === 'build:linux'\) \{\s+waitForBuild\('image', 900\);/);
 assert.match(
   image,
-  /bun --bun run playwright install --with-deps --only-shell chromium[\s\S]*?bun --bun run verify:task -- T035/,
+  /bun --bun scripts\/install-ci-chromium\.ts[\s\S]*?bun --bun run verify:task -- T035/,
   "The image job must install the PDF renderer browser before the T035 gate",
 );
 assert.match(

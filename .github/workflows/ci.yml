@@ -239,7 +239,7 @@ jobs:
         run: scripts/ci-background.sh start infra bun --bun run infra:up
       - name: Start the pinned Chromium install in the background
         if: contains(matrix.shard.files, 'pdf-renderer.integration.ts')
-        run: scripts/ci-background.sh start browser bun --bun run playwright install --with-deps --only-shell chromium
+        run: scripts/ci-background.sh start browser bun --bun scripts/install-ci-chromium.ts
       - run: bun --bun run build:server
       - name: Wait for local infrastructure
         run: scripts/ci-background.sh wait infra 300
@@ -281,7 +281,7 @@ jobs:
       - name: Start local infrastructure in the background
         run: scripts/ci-background.sh start infra bun --bun run infra:up
       - name: Start the pinned Chromium install in the background
-        run: scripts/ci-background.sh start browser bun --bun run playwright install --with-deps --only-shell chromium
+        run: scripts/ci-background.sh start browser bun --bun scripts/install-ci-chromium.ts
       - run: bun --bun run build:server
       - name: Wait for local infrastructure
         run: scripts/ci-background.sh wait infra 300
@@ -334,7 +334,7 @@ jobs:
       - name: Start local infrastructure in the background
         run: scripts/ci-background.sh start infra bun --bun run infra:up
       - name: Start the pinned Chromium install in the background
-        run: scripts/ci-background.sh start browser bun --bun run playwright install --with-deps --only-shell chromium
+        run: scripts/ci-background.sh start browser bun --bun scripts/install-ci-chromium.ts
       # T035 compiles the host once and joins each download or build at first use.
       - name: Start the compatibility image build in the background
         run: scripts/ci-background.sh start image bun --bun run build:linux
