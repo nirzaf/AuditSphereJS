@@ -4582,6 +4582,7 @@ model WorkTask {
   completedAt      DateTime? @db.Timestamptz(6)
 
   @@unique([firmId, id], map: "WorkTask_firmId_id_key")
+  @@unique([firmId, clientId, engagementId, id], map: "WorkTask_exact_scope_key")
   @@index([firmId, status, createdAt])
   @@index([firmId, assigneeUserId, status])
 }
@@ -6384,13 +6385,26 @@ model M365RepositoryBinding {
   @@unique([firmId, engagementId, classification, capabilityProfile], map: "M365RepositoryBinding_working_key")
 }
 
+/// Exact self-assigned engagement task, separate from workflow-binding history.
+model NativePracticeTimeTask {
+  workTaskId      String   @id @db.Uuid
+  firmId          String   @db.Uuid
+  clientId        String   @db.Uuid
+  engagementId    String   @db.Uuid
+  createdByUserId String   @db.Uuid
+  createdAt       DateTime @db.Timestamptz(6)
+
+  @@unique([firmId, clientId, engagementId, workTaskId], map: "NativePracticeTimeTask_exact_scope_key")
+}
+
 /// Immutable nonbillable native task time: review state is the latest retained event.
 model NativePracticeTimeEntry {
   id                     String   @id @db.Uuid
   firmId                 String   @db.Uuid
   clientId               String   @db.Uuid
   engagementId           String   @db.Uuid
-  workflowTaskBindingId  String   @db.Uuid
+  workflowTaskBindingId  String?  @db.Uuid
+  nativeTimeTaskId       String?  @db.Uuid
   workTaskId             String   @db.Uuid
   ownerUserId            String   @db.Uuid
   assigneeUserIdSnapshot String?  @db.Uuid

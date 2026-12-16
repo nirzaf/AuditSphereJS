@@ -4,8 +4,8 @@ import { StaffSessionGuard, staffStillSignedIn } from '../../platform/staff-sess
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
 import { BillingRefusal } from './billing.js';
-import { decodeTimeDraft, decodeTimeEmpty, decodeTimeQuery, decodeTimeReturn, NativeTimeInputError } from './native-time-input.js';
-import { reviewNativeTime, saveNativeTime } from './native-time.js';
+import { decodeTimeDraft, decodeTimeEmpty, decodeTimeQuery, decodeTimeReturn, decodeTimeTask, NativeTimeInputError } from './native-time-input.js';
+import { createNativeTimeTask, reviewNativeTime, saveNativeTime } from './native-time.js';
 import { nativeTimeWorkspace } from './native-time-workspace.js';
 
 type Request = { headers: Record<string, string | string[] | undefined>; staffActor: StaffSessionActor };
@@ -31,7 +31,7 @@ async function respond<T>(request: Request, reply: Reply, work: (actor: StaffSes
   }
 }
 
-/** This workspace is only for unpriced time on native workflow tasks. Daily
+/** This workspace is only for unpriced time on native engagement tasks. Daily
  * priced time, corrections and client-wide task creation have separate rules. */
 @ApiExcludeController()
 @UseFilters(UiErrorFilter)
@@ -41,6 +41,12 @@ export class NativeTimeUiController {
   @Get()
   workspace(@Req() request: Request, @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
     return respond(request, reply, actor => nativeTimeWorkspace(actor, decodeTimeQuery(query)));
+  }
+
+  @Post('tasks')
+  @HttpCode(200)
+  createTask(@Req() request: Request, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return respond(request, reply, async actor => ({ value: await createNativeTimeTask(actor, decodeTimeTask(body)) }));
   }
 
   @Post('entries')

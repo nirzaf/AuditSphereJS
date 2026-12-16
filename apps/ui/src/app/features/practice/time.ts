@@ -63,15 +63,20 @@ const approvalCursor = obj({ workDate: date, entryId: guid });
 type ApprovalCursor = ReturnType<typeof approvalCursor>;
 const approvalPageShape = obj({ pageSize: nat, hasMore: bool, nextCursor: nullable(approvalCursor) });
 const optionalApprovalPage = (value: unknown, path: string) => value == null ? null : approvalPageShape(value, path);
-const timeWorkspaceShape = obj({ nativeNonbillableOnly: (value: unknown, path: string) => value === undefined ? false : bool(value, path), firmWide: bool, isApprover: bool, periods: arr(obj({ id: guid, clientId: guid, label: text }), 5000),
+const timeWorkspaceShape = obj({ nativeNonbillableOnly: (value: unknown, path: string) => value === undefined ? false : bool(value, path), nativeEngagementTasks: (value: unknown, path: string) => value === undefined ? false : bool(value, path), firmWide: bool, isApprover: bool, periods: arr(obj({ id: guid, clientId: guid, label: text }), 5000),
   engagements: arr(obj({ id: guid, clientId: guid, label: text, mappingVersionId: nullable(guid), fsliCodes: arr(str(100), 2000) }), 5000),
   openTasks: arr(taskOption, 5000), myEntries: arr(entry, 500), awaitingApproval: arr(entry, 500), approvalPage: optionalApprovalPage, entriesPage: optionalHistoryPage });
 const approvalPosition = (row: { workDate: string; id: string }) => row.workDate + '/' + row.id.toLowerCase();
 export const decodeTime = (value: unknown, path: string) => {
   const workspace = timeWorkspaceShape(value, path), page = workspace.approvalPage;
-  if (workspace.nativeNonbillableOnly && (workspace.periods.length || workspace.engagements.length ||
+  if (workspace.nativeNonbillableOnly && (workspace.periods.length ||
+      (!workspace.nativeEngagementTasks && workspace.engagements.length) ||
+      workspace.engagements.some(item => item.mappingVersionId !== null || item.fsliCodes.length > 0) ||
+      new Set(workspace.engagements.map(item => item.id)).size !== workspace.engagements.length ||
       [...workspace.myEntries, ...workspace.awaitingApproval].some(row => row.billableClassification !== 'NON_BILLABLE')))
     throw new DecodeError(`${path}: invalid nonbillable native workspace`);
+  if (workspace.nativeEngagementTasks && !workspace.nativeNonbillableOnly)
+    throw new DecodeError(`${path}: native task entry requires native time scope`);
   if (page) {
     const rows = workspace.awaitingApproval, last = rows.at(-1), cursor = page.nextCursor;
     if (page.pageSize < 1 || page.pageSize > 100 || rows.length > page.pageSize || page.hasMore !== !!cursor ||
@@ -106,8 +111,26 @@ export const decodeTime = (value: unknown, path: string) => {
       <p role="status" class="hint">{{ v.openTasks.length }} open tasks in scope · {{ v.myEntries.length }} of my time entries shown{{ v.isApprover ? ' · ' + v.awaitingApproval.length + ' awaiting my review shown' : '' }}</p>
       @if (timeChangeNotice()) { <p role="status" aria-live="polite">{{ timeChangeNotice() }}</p> }
       @if (v.nativeNonbillableOnly) {
-        <p role="status">This workspace records nonbillable time against authorized open engagement tasks. Task setup, rate cards and edits or corrections are unavailable here.</p>
+        <p role="status">This workspace records nonbillable time against authorized open engagement tasks. Rate cards and edits or corrections are unavailable here.</p>
         @if (cmd.uncertain()) { <p role="alert">A previous draft save is unconfirmed. Check your recorded time or contact your administrator before trying again.</p> }
+      }
+      @if (v.nativeNonbillableOnly && v.nativeEngagementTasks) {
+        <section class="panel" aria-labelledby="native-task-heading">
+          <h2 id="native-task-heading">Create engagement task</h2>
+          <p>Choose an authorized engagement. This creates an operational task, not a professional approval.</p>
+          @if (!v.engagements.length) { <p>No engagements are available for task creation.</p> }
+          @else {
+            <form class="inline-form" (submit)="$event.preventDefault(); createNativeEngagementTask()">
+              <label>Engagement <select name="nativeEngagement" [(ngModel)]="task.engagement" required>
+                <option value="">Choose an exact engagement</option>
+                @for (e of v.engagements; track e.id) { <option [value]="e.id">{{ e.label }}</option> }
+              </select></label>
+              <label>Task title <input name="nativeTaskTitle" [(ngModel)]="task.title" maxlength="300" required /></label>
+              <label>Due date (optional) <input type="date" name="nativeTaskDue" [(ngModel)]="task.due" /></label>
+              <button matButton type="submit" [disabled]="cmd.busy() || cmd.uncertain() || !selectedEngagement() || !task.title.trim()">Create engagement task</button>
+            </form>
+          }
+        </section>
       }
       @if (!v.nativeNonbillableOnly) {
       <section class="panel" aria-labelledby="task-heading">
@@ -567,6 +590,18 @@ export class PracticeTime implements NavigationProtected {
       mappingVersionId: this.task.fsli ? engagement?.mappingVersionId ?? null : null, fsliCode: this.task.fsli || null,
       ...(this.task.phase ? { phase: this.task.phase } : {}) },
       'Work task created.', () => { this.task = { title: '', period: '', engagement: '', phase: '', fsli: '', due: '' }; this.drafts.clear('practice-task'); }).finally(this.reload);
+  }
+  async createNativeEngagementTask(): Promise<boolean> {
+    const workspace = this.view.data(), engagement = this.selectedEngagement(), title = this.task.title.trim();
+    if (!workspace?.nativeNonbillableOnly || !workspace.nativeEngagementTasks || !engagement ||
+        !title || title.length > 300 || this.cmd.busy() || this.cmd.uncertain() || this.activeTimeChange()) return false;
+    return this.cmd.run('/api/ui/practice/time/tasks', {
+      title, reportingPeriodId: null, engagementId: engagement.id, dueDate: this.task.due || null,
+      mappingVersionId: null, fsliCode: null,
+    }, 'Engagement task created.', () => {
+      this.task = { title: '', period: '', engagement: '', phase: '', fsli: '', due: '' };
+      this.drafts.clear('practice-task');
+    }).finally(this.reload);
   }
   async saveDraft(): Promise<void> {
     if (this.cmd.busy() || this.cmd.uncertain() || this.activeTimeChange()) return;

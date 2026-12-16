@@ -62,13 +62,17 @@ export async function nativeTimeWorkspace(actor: StaffSessionActor, q: NativeTim
     if (!access) throw denied();
     const firmId = actor.firmId;
     const visible = await tx.engagement.findMany({ where: { firmId, ...engagementScope(access.work) },
-      select: { id: true, clientId: true }, take: MAX_OPTIONS + 1 });
+      select: { id: true, clientId: true, name: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }], take: MAX_OPTIONS + 1 });
     if (!visible.length) throw denied();
     if (visible.length > MAX_OPTIONS) throw unavailable();
     const mapping = new Map(visible.map(e => [e.id, e.clientId]));
     const bindings = await tx.workflowTaskBinding.findMany({ where: { firmId, engagementId: { in: [...mapping.keys()] } },
       select: { engagementId: true, clientId: true, workTaskId: true, heldAt: true, assigneeUserIdSnapshot: true },
       take: MAX_OPTIONS + 1 });
+    const timeOnly = await tx.nativePracticeTimeTask.findMany({ where: { firmId, engagementId: { in: [...mapping.keys()] } },
+      select: { engagementId: true, clientId: true, workTaskId: true, createdByUserId: true }, take: MAX_OPTIONS + 1 });
+    for (const { createdByUserId, ...scope } of timeOnly)
+      bindings.push({ ...scope, assigneeUserIdSnapshot: createdByUserId, heldAt: null });
     if (bindings.length > MAX_OPTIONS || bindings.some(b => mapping.get(b.engagementId) !== b.clientId)) throw unavailable();
     const byId = new Map(bindings.map(b => [b.workTaskId, b]));
     const tasks = await tx.workTask.findMany({ where: { firmId, id: { in: [...byId.keys()] } },
@@ -94,10 +98,12 @@ export async function nativeTimeWorkspace(actor: StaffSessionActor, q: NativeTim
     const last = myEntries.at(-1), review = awaitingApproval.at(-1);
     const moreEntries = own.length > myEntries.length, moreApprovals = approvals.length > awaitingApproval.length;
     const workspace = {
-      nativeNonbillableOnly: true, firmWide: access.work.some(g => !g.clientId && !g.engagementId),
+      nativeNonbillableOnly: true, nativeEngagementTasks: true, firmWide: access.work.some(g => !g.clientId && !g.engagementId),
       isApprover: visible.some(e => access.management.some(g => covers(g, { engagementId: e.id, clientId: e.clientId }))),
-      // This mode accepts existing native tasks only; the creation chooser is disabled.
-      periods: [], engagements: [], openTasks, myEntries, awaitingApproval,
+      // No unsupported period or FSLI is selectable in this mode.
+      periods: [], engagements: visible.map(e => ({ id: e.id, clientId: e.clientId, label: e.name,
+        mappingVersionId: null, fsliCodes: [] })),
+      openTasks, myEntries, awaitingApproval,
       approvalPage: { pageSize: q.approvalPageSize, hasMore: moreApprovals,
         nextCursor: moreApprovals && review ? { workDate: review.workDate, entryId: review.id } : null },
       entriesPage: { pageSize: q.entriesPageSize, hasMore: moreEntries,

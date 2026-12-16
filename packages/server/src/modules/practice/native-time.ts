@@ -5,7 +5,7 @@ import { lockStaffSession, requireStaffSession } from '../../platform/staff-sess
 import { denied, lockClient, lockFirm, refusal } from './billing.js';
 import { canManageEngagement, canWorkOnEngagement } from './engagement-authority.js';
 import { uuidv7 } from './firm-ledger.js';
-import type { NativeTimeDraftInput } from './native-time-input.js';
+import type { NativeTimeDraftInput, NativeTimeTaskInput } from './native-time-input.js';
 
 type Tx = Prisma.TransactionClient;
 type Scope = { clientId: string; engagementId: string };
@@ -33,8 +33,39 @@ async function taskForUpdate(tx: Tx, actor: Actor, workTaskId: string) {
   const task = await tx.workTask.findFirst({ where: { ...scope, id: workTaskId } });
   const binding = await tx.workflowTaskBinding.findFirst({ where: { ...scope, workTaskId },
     select: { id: true, heldAt: true, assigneeUserIdSnapshot: true } });
-  if (!task || !binding || binding.assigneeUserIdSnapshot !== task.assigneeUserId) throw denied();
+  const standalone = await tx.nativePracticeTimeTask.findFirst({ where: { ...scope, workTaskId },
+    select: { createdByUserId: true } });
+  // Exactly one genuine recorded origin; absence of a workflow binding is not
+  // by itself proof of a time task.
+  if (!task || (!!binding === !!standalone) ||
+      (binding ? binding.assigneeUserIdSnapshot : standalone?.createdByUserId) !== task.assigneeUserId) throw denied();
   return { task, binding, scope };
+}
+
+/** Time-only tasks are created by the acting staff member, not by the
+ * manager-only workflow plan command. The immutable origin distinguishes a
+ * genuine time-only task from an incomplete or imported workflow row. */
+export function createNativeTimeTask(actor: Actor, request: NativeTimeTaskInput) {
+  return db.$transaction(async tx => {
+    await lockStaffSession(tx, actor);
+    const { firmId, userId } = actor;
+    const { engagementId, title, dueDate } = request;
+    await lockFirm(tx, firmId);
+    const before = await tx.engagement.findFirst({ where: { firmId, id: engagementId }, select: { clientId: true } });
+    if (!before) throw denied();
+    await lockClient(tx, firmId, before.clientId);
+    const scope = { firmId, clientId: before.clientId, engagementId };
+    await authorize(tx, actor, scope, false);
+    if (!await tx.engagement.findFirst({ where: { firmId, id: engagementId, clientId: before.clientId }, select: { id: true } }))
+      throw denied();
+    const id = uuidv7(), createdAt = new Date();
+    await tx.workTask.create({ data: { id, ...scope, title, createdAt, assigneeUserId: userId, status: 'IN_PROGRESS',
+      phase: 'UNASSIGNED', dueDate: dueDate === null ? null : new Date(dueDate + 'T00:00:00.000Z') } });
+    await tx.nativePracticeTimeTask.create({ data: { ...scope, workTaskId: id, createdByUserId: userId, createdAt } });
+    await requireStaffSession(tx, actor);
+    await authorize(tx, actor, scope, false);
+    return id;
+  });
 }
 
 /** A nonbillable draft and its immutable origin are one transaction. Never put
@@ -46,7 +77,7 @@ export function saveNativeTime(actor: Actor, draft: NativeTimeDraftInput) {
     const elevated = actor.userId !== task.assigneeUserId;
     await authorize(tx, actor, scope, elevated);
     if (!['OPEN', 'IN_PROGRESS'].includes(task.status)) throw blocked('Time cannot be added to a closed task.');
-    if (binding.heldAt) throw blocked('Time cannot be added while the task is on hold.');
+    if (binding?.heldAt) throw blocked('Time cannot be added while the task is on hold.');
     const { workDate, startMinute, durationMinutes, role, activity, narrative } = draft;
     const workDay = new Date(workDate + 'T00:00:00.000Z');
     // Locking the firm serializes all native writes, including across tasks and
@@ -59,7 +90,8 @@ export function saveNativeTime(actor: Actor, draft: NativeTimeDraftInput) {
     if (overlap.length) throw refusal('time.overlap', 'The time entry overlaps another active entry.');
     const id = uuidv7();
     await tx.nativePracticeTimeEntry.create({ data: {
-      id, ...scope, ownerUserId: actor.userId, workflowTaskBindingId: binding.id, workTaskId: task.id,
+      id, ...scope, ownerUserId: actor.userId, workflowTaskBindingId: binding?.id ?? null,
+      nativeTimeTaskId: binding ? null : task.id, workTaskId: task.id,
       assigneeUserIdSnapshot: task.assigneeUserId, workDate: workDay, startMinute, durationMinutes,
       role, activity, narrative, narrativeVisibility: 'INTERNAL', billable: false, phase: task.phase,
       riskArea: task.riskArea, mappingVersionId: task.mappingVersionId, fsliCode: task.fsliCode,
@@ -77,10 +109,11 @@ export function reviewNativeTime(actor: Actor, entryId: string, action: Action, 
     await lockStaffSession(tx, actor);
     const firmId = actor.firmId;
     const entry = await tx.nativePracticeTimeEntry.findFirst({ where: { firmId, id: entryId },
-      select: { clientId: true, engagementId: true, workTaskId: true, workflowTaskBindingId: true, ownerUserId: true } });
+      select: { clientId: true, engagementId: true, workTaskId: true, workflowTaskBindingId: true, nativeTimeTaskId: true, ownerUserId: true } });
     if (!entry) throw denied();
     const { binding, scope } = await taskForUpdate(tx, actor, entry.workTaskId);
-    if (binding.id !== entry.workflowTaskBindingId || scope.clientId !== entry.clientId || scope.engagementId !== entry.engagementId)
+    if ((binding?.id ?? null) !== entry.workflowTaskBindingId || entry.nativeTimeTaskId !== (binding ? null : entry.workTaskId) ||
+        scope.clientId !== entry.clientId || scope.engagementId !== entry.engagementId)
       throw denied();
     const owner = entry.ownerUserId === actor.userId;
     const elevated = action !== 'SUBMITTED' || !owner;

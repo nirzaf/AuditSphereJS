@@ -473,7 +473,9 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
         const staffTime = await ok(await timeGet(staffAuth, { entriesPageSize: '1' }));
         assert.equal(staffTime.nativeNonbillableOnly, true);
         assert.equal(staffTime.isApprover, false);
-        assert.deepEqual([staffTime.periods, staffTime.engagements, staffTime.awaitingApproval], [[], [], []]);
+        assert.equal(staffTime.nativeEngagementTasks, true);
+        assert.deepEqual([staffTime.periods, staffTime.awaitingApproval], [[], []]);
+        assert.deepEqual(staffTime.engagements, [{ id: engagementId, clientId, label: 'FY26 audit', mappingVersionId: null, fsliCodes: [] }]);
         const taskFacts = await db.workTask.findFirstOrThrow({ where: { id: assigned, firmId } });
         assert.deepEqual(staffTime.openTasks.find((opt: { id: string }) => opt.id === assigned), {
           id: assigned, title: 'Count petty cash', phase: taskFacts.phase, status: 'IN_PROGRESS', mappingVersionId: null, fsliCode: null,
@@ -518,18 +520,68 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
         await failure(await timeGet(readOnlyAuth), 403, 'scope.denied');
         await failure(await timeGet(lateAuth), 403, 'scope.denied');
 
+        const setup = { title: '  Reconcile supplier statement  ', dueDate: '2027-02-05', engagementId,
+          reportingPeriodId: null, fsliCode: null, mappingVersionId: null };
+        const taskCommand = (body: object, auth: Record<string, string> = staffAuth) =>
+          fetch(`http://127.0.0.1:${address.port}/api/ui/practice/time/tasks`, {
+            method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify(body),
+          });
+        await failure(await taskCommand(setup, { cookie: staffAuth.cookie }), 403, 'csrf.invalid');
+        for (const auth of [outsiderAuth, lateAuth, readOnlyAuth]) await failure(await taskCommand(setup, auth), 403, 'scope.denied');
+        for (const scope of [otherEngagement, randomUUID()]) await failure(await taskCommand({ ...setup, engagementId: scope }), 403, 'scope.denied');
+        for (const change of [{ title: ' ' }, { title: 'x'.repeat(301) }, { dueDate: '2027-02-29' }, { phase: 'PLANNING' },
+          { assigneeUserId: fixtureUser }, { engagementId: null }])
+          await failure(await taskCommand({ ...setup, ...change }), 400, 'request.invalid');
+        for (const change of [{ mappingVersionId: randomUUID(), fsliCode: 'CASH' }, { reportingPeriodId: randomUUID() }])
+          await failure(await taskCommand({ ...setup, ...change }), 400, 'time.task-scope-unsupported');
+        assert.equal(await db.nativePracticeTimeTask.count({ where: { firmId } }), 0);
+        const timeTaskId = await value(await taskCommand(setup));
+        const source = await db.nativePracticeTimeTask.findUniqueOrThrow({ where: { workTaskId: timeTaskId } });
+        const native = await db.workTask.findUniqueOrThrow({ where: { id: timeTaskId } });
+        assert.deepEqual([native.firmId, native.clientId, native.engagementId, native.assigneeUserId, native.phase, native.status,
+          native.title, native.dueDate?.toISOString(), native.mappingVersionId, native.fsliCode],
+          [firmId, clientId, engagementId, staff, 'UNASSIGNED', 'IN_PROGRESS', setup.title.trim(), '2027-02-05T00:00:00.000Z', null, null]);
+        assert.deepEqual([source.createdByUserId, source.createdAt], [staff, native.createdAt]);
+        assert.equal(await db.workflowTaskBinding.count({ where: { workTaskId: timeTaskId } }), 0);
+        assert.ok((await ok(await timeGet(staffAuth))).openTasks.some((opt: { id: string }) => opt.id === timeTaskId));
+        assert.equal((await ok(await timeGet(outsiderAuth))).openTasks.some((opt: { id: string }) => opt.id === timeTaskId), false);
+        const ownTime = { ...draft, taskId: timeTaskId, workDate: '2026-07-17' };
+        await failure(await api('', ownTime, outsiderAuth), 403, 'scope.denied');
+        const standaloneId = await value(await api('', ownTime));
+        const booked = await db.nativePracticeTimeEntry.findUniqueOrThrow({ where: { id: standaloneId } });
+        assert.deepEqual([booked.workTaskId, booked.workflowTaskBindingId, booked.nativeTimeTaskId, booked.ownerUserId],
+          [timeTaskId, null, timeTaskId, staff]);
+        await failure(await api('', { ...ownTime, taskId: assigned }), 400, 'time.overlap');
+        assert.equal(await value(await api('/' + standaloneId + '/submit', {})), true);
+        assert.equal(await value(await api('/' + standaloneId + '/approve', {}, managerAuth)), true);
+        const bound = await db.workflowTaskBinding.findFirstOrThrow({ where: { firmId, workTaskId: assigned } });
+        await assert.rejects(db.workflowTaskBinding.create({ data: { ...bound, workTaskId: timeTaskId, id: randomUUID(),
+          sourceKey: 'MANUAL:' + randomUUID(), ordinal: 74, revision: 1n } }), /cannot gain a workflow binding/i);
+        await assert.rejects(db.workTask.update({ where: { id: timeTaskId }, data: { status: 'OPEN', assigneeUserId: null } }),
+          /standalone native practice time task is immutable/i);
+        await assert.rejects(db.nativePracticeTimeTask.delete({ where: { workTaskId: timeTaskId } }), /append-only/i);
+        await assert.rejects(db.nativePracticeTimeTask.create({ data: { ...source, workTaskId: assigned } }), /exact standalone/i);
+        for (const invalid of [{ nativeTimeTaskId: null }, { nativeTimeTaskId: assigned }, { workflowTaskBindingId: bound.id }])
+          await assert.rejects(db.nativePracticeTimeEntry.create({ data: { ...booked, ...invalid, id: randomUUID(), startMinute: 720 } }),
+            /exact standalone|foreign key|constraint/i);
+        assert.equal(await db.nativePracticeTimeEntry.count({ where: { nativeTimeTaskId: timeTaskId } }), 1);
+
         if (process.env.RUN_NATIVE_TIME_BROWSER === '1') {
           await new Promise<void>((done, reject) => {
             const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
               'scripts/parity/visual.config.ts'], { env: { ...process.env, NATIVE_TIME_ORIGIN: `http://127.0.0.1:${address.port}`,
               NATIVE_TIME_STAFF_COOKIE: staffAuth.cookie.split(';')[0], NATIVE_TIME_MANAGER_COOKIE: cookie.split(';')[0],
-              NATIVE_TIME_TASK_ID: assigned }, stdio: 'inherit' });
+              NATIVE_TIME_ENGAGEMENT_ID: engagementId }, stdio: 'inherit' });
             child.once('error', reject);
             child.once('exit', code => code === 0 ? done() : reject(new Error('Native time browser verification failed')));
           });
           const live = await db.nativePracticeTimeEntry.findFirstOrThrow({ where: {
-            firmId, workTaskId: assigned, ownerUserId: staff, workDate: new Date('2026-07-16T00:00:00Z'),
+            firmId, engagementId, ownerUserId: staff, workDate: new Date('2026-07-16T00:00:00Z'),
+            nativeTimeTaskId: { not: null },
           } });
+          const browserTask = await db.workTask.findUniqueOrThrow({ where: { id: live.workTaskId } });
+          assert.equal(browserTask.title, 'Standalone reconciliation');
+          assert.equal(live.workflowTaskBindingId, null);
           const retained = await db.nativePracticeTimeEvent.findMany({ where: { firmId, entryId: live.id }, orderBy: { sequence: 'asc' } });
           assert.deepEqual(retained.map(item => [item.action, item.actorUserId]), [
             ['DRAFT_CREATED', staff], ['SUBMITTED', staff], ['RETURNED', fixtureUser], ['SUBMITTED', staff], ['APPROVED', fixtureUser],

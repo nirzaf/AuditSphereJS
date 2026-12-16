@@ -29,9 +29,19 @@ rollback; do not delete approved history or convert it into priced entries.
 ## Staff workspace and review
 
 With the workflow experience enabled, the native mode of `/app/practice/time`
-uses these five operations:
+uses these six operations:
 
-- `GET /api/ui/practice/time` returns only scoped open native workflow tasks,
+- `POST /api/ui/practice/time/tasks` creates an unpriced, self-assigned task
+  on an explicitly selected authorized engagement. Its phase is unassigned,
+  with no reporting period, mapping or FSLI. This is not a workflow command:
+  a retained standalone marker, not a fabricated workflow binding, proves
+  provenance. Migration 109 preserves all existing bound records, ensures
+  exactly one task source per new draft and prevents attaching a workflow
+  binding to a standalone time task. Retain both additive migrations on
+  rollback and disable this mode before switching to a reader unaware of
+  standalone records.
+
+- `GET /api/ui/practice/time` returns only scoped open native engagement tasks,
   the actor's own records, and independently reviewable submissions. Approval
   and personal history use separate exclusive cursors. The history cursor
   keeps the database timestamp at six decimal places instead of rounding to a
@@ -47,7 +57,8 @@ uses these five operations:
   by the record owner. Session validity and scoped authority are rechecked.
 
 This intentionally limited mode returns `nativeNonbillableOnly: true` and
-does not expose task setup, period choices, pricing, edits or corrections.
+also advertises `nativeEngagementTasks: true`. It does not expose period or
+FSLI choices, named budget phases, pricing, edits or corrections.
 The workspace rejects oversized scopes rather than truncating them silently.
 Legacy daily priced records and draft records are not interchangeable.
 The UTC work date and whole minutes are kept separately. Input text is bounded

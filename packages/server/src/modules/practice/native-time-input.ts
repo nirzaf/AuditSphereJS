@@ -2,7 +2,7 @@
 // Transport normalization only: task scope, authority, overlaps and transitions belong to the command.
 export class NativeTimeInputError extends Error {
   readonly status = 400;
-  constructor(readonly code: 'request.invalid' | 'time.invalid' | 'time.billable-unsupported', message: string) {
+  constructor(readonly code: 'request.invalid' | 'time.invalid' | 'time.billable-unsupported' | 'time.task-scope-unsupported', message: string) {
     super(message);
   }
 }
@@ -45,6 +45,21 @@ function stringField(value: unknown) {
   const text = value.trim();
   if (text.length > 20000) throw timeInvalid('Time fields are limited to 20,000 characters.');
   return text;
+}
+
+export type NativeTimeTaskInput = { engagementId: string; title: string; dueDate: string | null };
+
+/** The first native task shape is engagement-only and unpriced. No fallback
+ * from a missing selector to unrestricted firm scope. */
+export function decodeTimeTask(body: unknown): NativeTimeTaskInput {
+  const f = fields(body, ['title','reportingperiodid','duedate','engagementid','mappingversionid','fslicode']);
+  const title = stringField(f.get('title'));
+  const engagementId = f.get('engagementid'), dueDate = f.get('duedate') ?? null;
+  if (!title || title.length > 300 || typeof engagementId !== 'string' ||
+      !guid.test(engagementId) || engagementId === zero || (dueDate !== null && !isWorkDate(dueDate))) throw requestInvalid();
+  if (['reportingperiodid','mappingversionid','fslicode'].some(name => f.get(name) != null))
+    throw new NativeTimeInputError('time.task-scope-unsupported', 'Period and FSLI attribution are unavailable for this task.');
+  return { title, engagementId: engagementId.toLowerCase(), dueDate };
 }
 
 export function decodeTimeDraft(body: unknown): NativeTimeDraftInput {

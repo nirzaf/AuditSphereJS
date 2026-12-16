@@ -46,6 +46,29 @@ async function settleFlushedRead(fixture: { whenStable(): Promise<unknown>; dete
 }
 
 describe('foreground practice time tracker integration', () => {
+  it('creates only a reviewed native engagement task when its exact capability and scope are present', async () => {
+    const engagement = { id: nextFirmId, clientId: nextUserId, label: 'Exact fixture engagement', mappingVersionId: null, fsliCodes: [] };
+    const mode = { ...workspace, nativeNonbillableOnly: true, nativeEngagementTasks: true, engagements: [engagement] };
+    const { fixture, component, http } = open(mode);
+    try {
+      fixture.detectChanges();
+      const host = fixture.nativeElement as HTMLElement;
+      expect(host.textContent).toContain('Create engagement task');
+      expect(host.querySelector('[name="phase"], [name="fsli"], [name="period"]')).toBeNull();
+      component.task = { ...component.task, title: '  Synthetic task  ', engagement: taskId, phase: 'AUDIT_PLANNING' };
+      expect(await component.createNativeEngagementTask()).toBe(false);
+      http.expectNone(r => r.method === 'POST');
+      component.task.engagement = engagement.id;
+      const saving = component.createNativeEngagementTask();
+      const post = http.expectOne({ method: 'POST', url: '/api/ui/practice/time/tasks' });
+      expect(post.request.body).toEqual({ title: 'Synthetic task', reportingPeriodId: null, engagementId: engagement.id,
+        dueDate: null, mappingVersionId: null, fsliCode: null });
+      post.flush({ value: entryId });
+      await saving;
+      http.expectOne('/api/ui/practice/time').flush(mode);
+      http.verify();
+    } finally { fixture.destroy(); TestBed.resetTestingModule(); }
+  });
   it('limits native time UI and refuses to send billable or retry an uncertain draft', async () => {
     const { fixture, component, http } = open({ ...workspace, nativeNonbillableOnly: true });
     try {
