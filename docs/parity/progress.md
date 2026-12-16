@@ -558,3 +558,7 @@ Base 75bd91b against 785f442. Added staged candidate rendering and a unique PDF 
 ### 2026-12-16 — C10 and C24 client management
 
 [CP-19](../evidence/C10/handoff.md) covers a sealed single-period client report including response loss and receipt recovery. Next compare the source package-only deterministic artifact, signing prerequisites and portal discovery. Keep signed-in decisions distinct from offline staff evidence.
+
+### 2026-12-16 — C10 package text
+
+[CP-20](../evidence/C10/handoff.md) matches two .NET 11 reference digests for single-period text. The next step is the durable render operation and immutable artifact read path. No HTTP inventory row changed.

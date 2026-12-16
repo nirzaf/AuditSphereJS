@@ -365,3 +365,7 @@ Base 75bd91b against 785f442. Added staged candidate rendering and a unique PDF 
 ### 2026-12-16 — Client package recovery
 
 [C10](../C10/handoff.md) verified a synthetic signed-in portal approval after a dropped reply. No live client records, signing or provider actions.
+
+### 2026-12-16 — C10 CP-20
+
+On 03ad490 plus the staged renderer and tests, bun --bun run verify:affected passed with both Angular builds and 356 backend tests. Lint, contracts:check, bun scripts/verify-ci-workflow.ts and bun audit passed in a tracked-file snapshot excluding the existing untracked .agents directory. The audit checked 992 packages. See C10 CP-20 for the .NET digest comparison and T049 storage recovery. No UI, worker or release acceptance claimed.

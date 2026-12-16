@@ -86,3 +86,7 @@ Formal package decisions are append-only. A staff member may record offline mana
 The staff review queue scans at most 100 authorized validated candidates per window plus one continuation probe. Preserve timestamp microseconds and UUID ordering. An empty page can have older candidates. Selection and preview confer no approval authority.
 
 Client report review requires the current operational portal membership, accepted sources and a sealed candidate. Portal users see statement totals and sealed fingerprints. PDF downloads never decide. A signed-in management decision carries the portal user and membership together, with no staff actor. A receipt is private to that principal. Never substitute an older seal when the newest candidate is stale.
+
+### Canonical package text
+
+`package-text.ts` renders the single-period financial-package-text.v1 representation with the adjusted snapshot ID and cash movement IDs from the immutable build. Supply movement IDs in request order. The renderer pairs them with movements before sorting. The text includes internal evidence references and scope identifiers. Keep it separate from the client-facing composition PDF. Rendering alone grants no download, review or release authority.

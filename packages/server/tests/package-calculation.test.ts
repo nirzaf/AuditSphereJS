@@ -1,3 +1,4 @@
+import { renderPackageText } from '../src/modules/reporting/package-text.js';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { test } from 'bun:test';
@@ -88,4 +89,22 @@ test('C10 rejects invalid precision, stale dates, overdraw, ambiguous evidence a
   ]) assert.throws(() => calculate({ ...full, ...invalid }), UiError);
   assert.throws(() => calculateStatement(parse(), { ...source, resultHash: '0'.repeat(64) }), UiError);
   assert.throws(() => calculateStatement(parse(), { ...source, lines: source.lines.map(l => ({ ...l, amount: '0' })) }), UiError);
+});
+
+test('C10 matches the .NET 11 Linux text artifact including equity transfers, residuals and UTF-8 evidence', () => {
+  const id = (i: number) => '00000000-0000-4000-8000-00000000000' + i;
+  const input = { ...calculate(full), request: parse(full), id: id(1), firmId: id(2), clientId: id(3), engagementId: id(4),
+    snapshotId: id(5), movementIds: [id(6)], taxonomy: source.taxonomy, currency: source.currency, lines: [...source.lines].reverse(),
+    validations: [{ code: 'Z', passed: false, detail: 'Check' }, { code: 'A', passed: true, detail: 'Balanced' }] };
+  const artifact = renderPackageText(input);
+  assert.equal(artifact.byteCount, 2115);
+  assert.equal(artifact.artifactSha256Hex, '5f7c4ffdb8f1bd5887cc59a632af6a7b35a733eb180e5ef3b800aaa789d4a346');
+  assert.deepEqual(renderPackageText({ ...input, lines: source.lines, validations: [...input.validations].reverse() }), artifact);
+  assert.throws(() => renderPackageText({ ...input, movementIds: [] }), UiError);
+  assert.throws(() => renderPackageText({ ...input, supplementaryHash: null }), UiError);
+  assert.throws(() => renderPackageText({ ...input, currency: 'USD', request: parse(), supplementaryHash: null, movementIds: [] }), UiError);
+  const bare = renderPackageText({ ...input, calculationHash: calculate().calculationHash, supplementaryHash: null, request: parse(), movementIds: [] });
+  assert.equal(bare.artifactSha256Hex, 'c913e3ec09b5c252ae95c37eea552898dc09f17ae591c73a8a3a522cc0e66f11');
+  assert.doesNotMatch(bare.renderedText, /Equity Hash:|CASH FLOW RECONCILIATION|--- DISCLOSURES ---/);
+  assert.match(bare.renderedText, /Status: REVIEW_REQUIRED/);
 });
