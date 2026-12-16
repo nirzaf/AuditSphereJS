@@ -44,12 +44,21 @@ test('the ported UI portfolio and workspace availability show only the current r
     const hidden = await client('Delta Hidden');
     const foreign = await client('Foreign Client', 'ACTIVE', otherFirmId);
     const beta1 = await engagement(beta, true);
-    await engagement(beta, true); // member, but no covering grant
+    const beta2 = await engagement(beta, true); // member, but no covering grant
     const alpha1 = await engagement(alpha, true);
     await engagement(alpha, true);
     const gamma1 = await engagement(gamma, true);
-    await engagement(hidden, false); // covered by a client grant, but no membership
+    const hidden1 = await engagement(hidden, false); // covered by a client grant, but no membership
     const foreign1 = await engagement(foreign, true, otherFirmId);
+    const now = new Date();
+    const hold = (firmId: string, clientId: string, engagementId: string, releasedAt: Date | null = null) => ({
+      id: randomUUID(), firmId, clientId, engagementId, kind: 'FIXTURE', reason: 'Restricted fixture reason',
+      createdAt: now, releasedAt,
+    });
+    await db.engagementHold.createMany({ data: [
+      hold(firmId, beta, beta1), hold(firmId, alpha, alpha1), hold(firmId, gamma, gamma1, now),
+      hold(firmId, beta, beta2), hold(firmId, hidden, hidden1), hold(otherFirmId, foreign, foreign1),
+    ] });
 
     app = await NestFactory.create((() => {
       class PortfolioModule {}
@@ -100,16 +109,18 @@ test('the ported UI portfolio and workspace availability show only the current r
         { id: beta, name: 'Beta Trading', engagements: 1, isArchived: false },
         { id: gamma, name: 'Gamma Archive', engagements: 1, isArchived: true },
       ], total: 3, page: 0, pageSize: 25 },
-      metrics: { clients: 3, engagements: 4, openHolds: 0, pendingOperations: 0, readyCandidates: 0, issuedReleases: 0 },
+      metrics: { clients: 3, engagements: 4, openHolds: 2, pendingOperations: 0, readyCandidates: 0, issuedReleases: 0 },
       hasActiveMicrosoftConfiguration: false, recentLimit: 25, candidateTotal: 0, packageTotal: 0, candidates: [], packages: [],
     });
     const searched = await (await get('/api/ui/portfolio/workspace?search=BETA')).json();
     assert.deepEqual(searched.clients.items.map((row: { id: string }) => row.id), [beta]);
     assert.equal(searched.search, 'BETA');
+    assert.equal(searched.metrics.openHolds, 2);
     assert.equal(searched.metrics.clients, 3, 'metrics describe the whole scope, not the search');
     const byId = await (await get(`/api/ui/portfolio/workspace?search=${gamma.slice(0, 8)}`)).json();
     assert.deepEqual(byId.clients.items.map((row: { id: string }) => row.id), [gamma]);
     const paged = await (await get('/api/ui/portfolio/workspace?page=1&pageSize=2')).json();
+    assert.equal(paged.metrics.openHolds, 2);
     assert.deepEqual({ ids: paged.clients.items.map((row: { id: string }) => row.id), total: paged.clients.total, page: paged.clients.page }, { ids: [gamma], total: 3, page: 1 });
     for (const bad of ['pageSize=0', 'pageSize=101', 'page=-1', 'page=abc', `search=${'x'.repeat(101)}`]) {
       const refused = await get(`/api/ui/portfolio/workspace?${bad}`);
@@ -133,6 +144,7 @@ test('the ported UI portfolio and workspace availability show only the current r
     // Revoking the remaining grants removes the scope immediately.
     await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: 'ENGAGEMENT_READ', id: { not: gammaGrant.id } }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
     const narrowed = await (await get('/api/ui/portfolio/workspace')).json();
+    assert.equal(narrowed.metrics.openHolds, 0);
     assert.deepEqual(narrowed.clients.items.map((row: { id: string }) => row.id), [gamma]);
     await db.roleGrant.update({ where: { id: gammaGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
     assert.equal((await get('/api/ui/portfolio/workspace')).status, 403);

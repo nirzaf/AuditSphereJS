@@ -30,3 +30,20 @@ The client workspace has no complete work task, PBC, approved unbilled time, rec
 | 1440 | [Source](2026-12-15-review/offboarding-source-1440.png) | [Target](2026-12-15-review/offboarding-target-1440.png) | `3D75C6488588A8AF2C9FD897B9175D5D038B55EBE7C29C31D75F9723DE96DE4F` |
 
 `bun --bun run verify:affected` passed both Angular builds, the TypeScript checks and 215 tests across 42 files with 81,518 assertions. `bun --bun run lint` passed including module boundaries, 10 pinned skills and matrix drift. `bun --bun run contracts:check` matched runtime schemas and OpenAPI. `bun scripts/verify-ci-workflow.mjs` passed.
+
+## 2026-12-16 · Portfolio open hold count
+
+Compared the dashboard scope to [PortfolioQuery.Workspace.cs](https://github.com/nirzaf/AuditSphere/blob/bf9f44137377c850af4f750dc42fd75f71a67755/src/AuditSphereOps.Application/Practice/PortfolioQuery.Workspace.cs)
+from the read-only reference against target `4b00034`. The workspace now
+counts native unreleased engagement holds for the staff member's readable
+firm and engagement set, in the same PostgreSQL snapshot as that set. It
+does not return hold reasons, identifiers or kinds. Revoked or expired access
+at the fresh read prevents disclosing an older total. Search and client
+paging do not narrow the scope metrics.
+
+The real Fastify `portfolio-ui.integration.ts` suite passed against PostgreSQL
+18.6 using disposable local startup. It checked two open holds, one released,
+one foreign, two not visible, searched and paginated views and losing grants.
+No concurrent revocation was injected. Other workspace counters for operations
+and releases, and the package lists, remain legacy placeholders; this is not
+verification of those tiles. No schema change, external release or deployment.

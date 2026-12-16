@@ -1,3 +1,4 @@
+import { db } from '../../platform/db.js';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { readableUiScope, uiDate, uiEngagementStatus, uiServiceRoute } from '../../platform/ui-scope.js';
 import type { UiScope } from '../../platform/ui-scope.js';
@@ -47,16 +48,34 @@ export async function portfolioWorkspace(actor: StaffSessionActor, query: Portfo
   const search = query.search === undefined ? '' : query.search;
   if (page === null || pageSize === null || typeof search !== 'string' || page < 0 || page > 10000 || pageSize < 1 || pageSize > 100 || search.length > 100)
     throw new UiError(400, 'request.invalid', 'Invalid pagination or search.');
-  const scope = await portfolioScope(actor);
-  if (!scope) throw scopeDenied();
+  const { scope, openHolds } = await db.$transaction(async tx => {
+    const scope = await readableUiScope(actor, 'ENGAGEMENT_READ', new Date(), undefined, tx);
+    if (!scope) throw scopeDenied();
+    let openHolds = 0;
+    // Engagement IDs are globally unique and the hold has an exact composite firm/client/engagement FK.
+    // Chunk the authorized IDs to stay below database parameter limits.
+    const ids = scope.engagements.map(e => e.id);
+    for (let offset = 0; offset < ids.length; offset += 1000) {
+      openHolds += await tx.engagementHold.count({ where: {
+        firmId: actor.firmId, engagementId: { in: ids.slice(offset, offset + 1000) }, releasedAt: null,
+      } });
+    }
+    return { scope, openHolds };
+  }, { isolationLevel: 'RepeatableRead' });
+  const current = await db.$transaction(
+    tx => readableUiScope(actor, 'ENGAGEMENT_READ', new Date(), undefined, tx),
+    { isolationLevel: 'RepeatableRead' },
+  );
+  const authorized = new Set(current?.engagements.map(e => e.clientId + ':' + e.id));
+  if (!current || current.validUntil && current.validUntil.getTime() <= Date.now() ||
+      scope.engagements.some(e => !authorized.has(e.clientId + ':' + e.id))) throw scopeDenied();
   const all = visibleClients(scope);
   const matched = matchClients(all, search);
   return {
     search: search.trim(),
     clients: { items: matched.slice(page * pageSize, page * pageSize + pageSize), total: matched.length, page, pageSize },
-    // Holds, durable operations, release candidates, releases and financial packages are not yet
-    // ported (docs/parity phases 4-5), so their counts are truthfully zero and their lists empty.
-    metrics: { clients: all.length, engagements: scope.engagements.length, openHolds: 0, pendingOperations: 0, readyCandidates: 0, issuedReleases: 0 },
+    // Operations, release and package fields retain legacy placeholders; they are not verified counts.
+    metrics: { clients: all.length, engagements: scope.engagements.length, openHolds, pendingOperations: 0, readyCandidates: 0, issuedReleases: 0 },
     hasActiveMicrosoftConfiguration: false,
     recentLimit: PORTFOLIO_RECENT_LIMIT,
     candidateTotal: 0,
