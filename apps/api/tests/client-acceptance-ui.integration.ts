@@ -1301,6 +1301,65 @@ test('client acceptance answers, specialist reviews and continuance follow the s
           assert.deepEqual(new Set(purchaseList.rows.map((x:{ commandId:string })=>x.commandId)),
             new Set([purchaseInput.commandId,duplicate.commandId]));
           await failure(await invoiceCall(purchaseDetail, undefined, roleWriter, invoiceBase.replace(nativeClient, randomUUID())),403,'scope.denied');
+          // 136: append-only original-maker manual invoice revisions.
+          const revisionsBefore = await db.nativeOperationalInvoiceDraft.findMany({
+            where:{ firmId,clientId:nativeClient }, orderBy:{ id:'asc' },
+          });
+          const rivalPartyPower = await roleGrant(roleReviewer,'COUNTERPARTY_MANAGE');
+          const rivalInvoicePower = await roleGrant(roleReviewer,'NATIVE_INVOICE_DRAFT');
+          await failure(await invoiceCall(saleAck,undefined,roleReader),404,'command.receipt-not-found');
+          await failure(await invoiceCall(saleDetail + '?revision=2'),403,'scope.denied');
+          const salesEdit = { ...salesInput, commandId:randomUUID(), invoiceId:savedSale.invoiceId, expectedRevision:'1',
+            lines:[{...invoiceLine,description:'Revised sales fixture line',unitPrice:'22.50'}] };
+          const purchaseEdit = { ...purchaseInput, commandId:randomUUID(), invoiceId:savedPurchase.invoiceId, expectedRevision:1,
+            statedNet:'22.50',statedGross:'22.50',
+            lines:[{...purchaseInput.lines[0],description:'Revised purchasing fixture line',unitPrice:'22.50'}] };
+          await failure(await invoiceCall(salePath,salesEdit,roleReader),403,'scope.denied');
+          await failure(await invoiceCall(purchasePath,purchaseEdit,roleReader),403,'scope.denied');
+          await failure(await invoiceCall(salePath,{...salesEdit,draftReference:'CHANGED-SALES-IDENTITY'}),400,'mapping.invalid');
+          await failure(await invoiceCall(purchasePath,{...purchaseEdit,voucherReference:'CHANGED-PURCHASE-IDENTITY'}),400,'mapping.invalid');
+          const editedSale = await nativeOkay(await invoiceCall(salePath,salesEdit));
+          assert.deepEqual([editedSale.invoiceId,editedSale.revision,editedSale.commandId,editedSale.canRevise,
+            editedSale.snapshot.draftReference,editedSale.snapshot.lines[0].description,editedSale.snapshot.net],
+          [savedSale.invoiceId,'2',salesEdit.commandId,true,salesInput.draftReference,salesEdit.lines[0].description,'22.50']);
+          assert.deepEqual(await nativeOkay(await invoiceCall(saleDetail)),editedSale);
+          const historicalSale = await nativeOkay(await invoiceCall(saleDetail+'?revision=1'));
+          assert.deepEqual(historicalSale,{...savedSale,canRevise:false});
+          assert.deepEqual(await nativeOkay(await invoiceCall(saleAck)),historicalSale);
+          assert.deepEqual(await nativeOkay(await invoiceCall(salePath,salesInput)),historicalSale);
+          await failure(await invoiceCall(salePath,{...salesEdit,commandId:randomUUID()}),400,'revision.stale');
+          await failure(await invoiceCall(salePath,{...salesEdit,evidenceReference:'Changed replay'}),400,'idempotency.conflict');
+          const editedPurchase = await nativeOkay(await invoiceCall(purchasePath,purchaseEdit));
+          assert.deepEqual([editedPurchase.invoiceId,editedPurchase.revision,editedPurchase.commandId,editedPurchase.canRevise,
+            editedPurchase.voucherReference,editedPurchase.snapshot.lines[0].description],
+          [savedPurchase.invoiceId,'2',purchaseEdit.commandId,true,purchaseInput.voucherReference,purchaseEdit.lines[0].description]);
+          assert.deepEqual(await nativeOkay(await invoiceCall(purchaseDetail)),editedPurchase);
+          const historicalPurchase = await nativeOkay(await invoiceCall(purchasePath,purchaseInput));
+          assert.deepEqual(historicalPurchase,{...savedPurchase,canRevise:false});
+          assert.equal(editedPurchase.snapshot.possibleDuplicateCount,1);
+          await failure(await invoiceCall(purchasePath,{...purchaseEdit,commandId:randomUUID()}),400,'revision.stale');
+          await failure(await invoiceCall(purchasePath,{...purchaseEdit,evidenceReference:'Changed replay'}),400,'idempotency.conflict');
+          const revisedList = await nativeOkay(await invoiceCall(purchasePath+'?page=0&pageSize=25'));
+          assert.deepEqual(new Set(revisedList.rows.map((x:{ commandId:string })=>x.commandId)),
+            new Set([purchaseEdit.commandId,duplicate.commandId]));
+          const revisionsAfter = await db.nativeOperationalInvoiceDraft.findMany({
+            where:{ firmId,clientId:nativeClient },orderBy:{ id:'asc' },
+          });
+          assert.equal(revisionsAfter.length,revisionsBefore.length+2);
+          for (const prior of revisionsBefore) assert.deepEqual(revisionsAfter.find(row=>row.id===prior.id),prior);
+          assert.deepEqual(revisionsAfter.filter(row=>!revisionsBefore.some(prior=>prior.id===row.id)).map(row=>row.revision),[2n,2n]);
+          // Owner role may inspect physical proof but cannot rewrite an older acknowledged row or inject a repeated revision.
+          await assert.rejects(db.nativeOperationalInvoiceDraft.update({where:{id:savedSale.id},data:{evidenceReference:'forbidden rewrite'}}));
+          const initialSaleRow = revisionsBefore.find(row=>row.id===savedSale.id)!;
+          await assert.rejects(db.$executeRaw`
+            INSERT INTO "NativeOperationalInvoiceDraft"
+            SELECT (jsonb_populate_record(null::"NativeOperationalInvoiceDraft",to_jsonb(x) ||
+              jsonb_build_object('id',${randomUUID()}::uuid,'commandId',${randomUUID()}::uuid))).*
+            FROM "NativeOperationalInvoiceDraft" x WHERE id=${initialSaleRow.id}::uuid
+          `);
+          assert.deepEqual(await nativeOkay(await nativeLedger(signedLedgerPath)),ledgerBeforeInvoices);
+          await db.roleGrant.update({where:{id:rivalInvoicePower.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+          await db.roleGrant.update({where:{id:rivalPartyPower.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
           if (process.env['RUN_NATIVE_INVOICE_BROWSER'] === '1') {
             await new Promise<void>((done, reject) => {
               const child = spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'], {

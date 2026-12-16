@@ -38,14 +38,16 @@ async function authorized(tx: Tx, actor: Actor, clientId: string) {
   return auth;
 }
 
-function detail(row: Draft) {
+function detail(row: Draft, canRevise: boolean) {
   const saved = snapshot.safeParse(row.snapshot);
   if (!saved.success || saved.data.version !== (row.kind === 'SALES' ? 'client-sales-draft-v1' : 'client-purchase-invoice-v1') ||
       saved.data.profileId !== row.nativeProfileId || saved.data.chartVersionId !== row.chartVersionId ||
-      saved.data.currency !== row.currency || row.status !== 'DRAFT' || row.revision !== 1n || row.id === row.invoiceId ||
+      saved.data.currency !== row.currency || row.status !== 'DRAFT' || row.revision < 1n || row.id === row.invoiceId ||
+      (row.revision === 1n ? row.previousRevision !== null || row.previousRevisionId !== null :
+        !row.previousRevisionId || row.previousRevision !== row.revision - 1n) ||
       !row.net.eq(row.gross)) throw blocked();
   const common = { nativeDraftOnly: true, id: row.id, invoiceId: row.invoiceId, clientId: row.clientId,
-    periodId: row.periodId, commandId: row.commandId, revision: row.revision.toString(), previousRevisionId: null,
+    periodId: row.periodId, commandId: row.commandId, revision: row.revision.toString(), previousRevisionId: row.previousRevisionId, canRevise,
     createdByUserId: row.actorId, createdAt: row.createdAt.toISOString(), snapshotHash: row.snapshotHash,
     snapshot: row.snapshot, posted: false, issued: false };
   if (row.kind === 'SALES') return { ...common, status: row.status };
@@ -55,10 +57,10 @@ function detail(row: Draft) {
 }
 
 async function read<T>(actor: Actor, clientId: string,
-  project: (tx: Tx, scope: Scope & { actorId: string; periodId: string }) => Promise<T>) {
+  project: (tx: Tx, scope: Scope & { actorId: string; periodId: string }, active: boolean) => Promise<T>) {
   const view = await db.$transaction(async tx => {
     const access = await authorized(tx, actor, clientId);
-    const data = await project(tx, { firmId: actor.firmId, clientId, actorId: actor.userId, periodId: access.period.id });
+    const data = await project(tx, { firmId: actor.firmId, clientId, actorId: actor.userId, periodId: access.period.id }, !!access.mandateId);
     return { access, data };
   }, { isolationLevel: 'RepeatableRead' });
   if (!isDeepStrictEqual(view.access, await authorized(db, actor, clientId))) throw deny();
@@ -68,14 +70,15 @@ async function read<T>(actor: Actor, clientId: string,
 // The current native scope is maker-only, including command recovery and list totals.
 export function getNativeInvoice(actor: Actor, clientId: string, kind: InvoiceKind,
   key: { invoiceId: string } | { commandId: string }, query: unknown) {
-  return read(actor, clientId, async (tx, scope) => {
+  return read(actor, clientId, async (tx, scope, active) => {
     const filter = z.strictObject({ revision: revision.optional() }).safeParse(query);
     if (!filter.success || (filter.data.revision && (kind !== 'SALES' || 'commandId' in key))) throw invalid();
     const row = await tx.nativeOperationalInvoiceDraft.findFirst({ where: { ...scope, ...key, kind,
-      ...(filter.data.revision ? { revision: BigInt(filter.data.revision) } : {}) } });
+      ...(filter.data.revision ? { revision: BigInt(filter.data.revision) } : {}) }, orderBy: { revision: 'desc' },
+      include: { successors: { select: { id: true }, take: 1 } } });
     if (!row && 'commandId' in key) throw new UiError(404, 'command.receipt-not-found');
     if (!row) throw deny();
-    return detail(row);
+    return detail(row, active && !row.successors.length);
   });
 }
 
@@ -84,7 +87,7 @@ export function listNativePurchaseDrafts(actor: Actor, clientId: string, query: 
     const parsed = pageQuery.safeParse(query);
     if (!parsed.success) throw invalid();
     const { page, pageSize } = parsed.data;
-    const drafts = await tx.nativeOperationalInvoiceDraft.findMany({ where: { ...scope, kind: 'PURCHASE', status: 'DRAFT' },
+    const drafts = await tx.nativeOperationalInvoiceDraft.findMany({ where: { ...scope, kind: 'PURCHASE', status: 'DRAFT', successors: { none: {} } },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: page * pageSize, take: pageSize + 1,
       select: { invoiceId: true, periodId: true, partyId: true, actorId: true, commandId: true,
         reference: true, sourceReference: true, revision: true, status: true, snapshot: true } });
@@ -138,24 +141,38 @@ export async function saveNativeInvoice(actor: Actor, clientId: string, kind: In
     const access = await authorized(tx, actor, clientId);
     const { period, mandateId, seat, profile } = access;
     if (!isDeepStrictEqual(initial, access)) throw deny();
-    const [proof] = await tx.$queryRaw<{ hash: string }[]>`SELECT public.native_operational_invoice_intent(
-      ${actor.firmId}::uuid,${clientId}::uuid,${actor.userId}::uuid,${kind}::text,${JSON.stringify(payload)}::jsonb) AS hash`;
+    const expectedRevision = BigInt(input.expectedRevision);
+    const [proof] = input.invoiceId
+      ? await tx.$queryRaw<{ hash: string }[]>`SELECT public.native_operational_invoice_edit_intent(
+        ${actor.firmId}::uuid,${clientId}::uuid,${actor.userId}::uuid,${kind}::text,${input.invoiceId}::uuid,
+        ${expectedRevision}::bigint,${JSON.stringify(payload)}::jsonb) AS hash`
+      : await tx.$queryRaw<{ hash: string }[]>`SELECT public.native_operational_invoice_intent(
+        ${actor.firmId}::uuid,${clientId}::uuid,${actor.userId}::uuid,${kind}::text,${JSON.stringify(payload)}::jsonb) AS hash`;
     if (!proof?.hash) throw blocked();
-    const prior = await tx.nativeOperationalInvoiceDraft.findFirst({ where: command });
+    const prior = await tx.nativeOperationalInvoiceDraft.findFirst({ where: command, include: { successors: { select: { id: true }, take: 1 } } });
     if (prior) {
       if (prior.intentHash !== proof.hash) throw conflict();
       if (!isDeepStrictEqual(access, await authorized(tx, actor, clientId))) throw deny();
-      return detail(prior);
+      return detail(prior, !!mandateId && !prior.successors.length);
     }
     if (period.id !== input.periodId) throw deny();
     if (!mandateId || input.currency !== period.currency ||
         input.accountingDate < uiDate(period.startDate) || input.accountingDate > uiDate(period.endDate)) throw blocked();
-    if (await tx.nativeOperationalInvoiceDraft.findFirst({ where: { ...scope, kind, reference: payload.reference }, select: { id: true } }))
-      throw conflict();
+    const previous = input.invoiceId ? await tx.nativeOperationalInvoiceDraft.findFirst({ where: {
+      ...scope, kind, invoiceId: input.invoiceId, actorId: actor.userId, periodId: period.id,
+    }, orderBy: { revision: 'desc' }, select: { id: true, revision: true, reference: true, status: true } }) : null;
+    if (input.invoiceId) {
+      if (!previous) throw deny();
+      if (previous.revision !== expectedRevision || previous.status !== 'DRAFT') throw new UiError(400, 'revision.stale');
+      if (previous.reference !== payload.reference) throw new UiError(400, 'mapping.invalid');
+    } else if (await tx.nativeOperationalInvoiceDraft.findFirst({
+      where: { ...scope, kind, reference: payload.reference, revision: 1n }, select: { id: true },
+    })) throw conflict();
     const { pins, accounts } = await identity(tx, scope, input);
     const expected = projectNativeInvoiceLines(input, calculation, accounts);
     const saved = await tx.nativeOperationalInvoiceDraft.create({ data: {
-      ...command, ...payload, ...pins, id: randomUUID(), invoiceId: randomUUID(),
+      ...command, ...payload, ...pins, id: randomUUID(), invoiceId: input.invoiceId ?? randomUUID(),
+      previousRevisionId: previous?.id ?? null, previousRevision: previous?.revision ?? null, revision: expectedRevision + 1n,
       actorEpoch: BigInt(actor.generation), authorityEngagementId: seat, mandateId,
       nativeProfileId: profile.profileId, profileRevision: 1n, intentHash: proof.hash,
       documentDate: new Date(input.documentDate), accountingDate: new Date(input.accountingDate),
@@ -173,7 +190,7 @@ export async function saveNativeInvoice(actor: Actor, clientId: string, kind: In
             line.net !== (kind === 'SALES' ? fixedAt(wanted.net, input.policy.decimalPlaces) : wanted.net);
         })) throw blocked();
     if (!isDeepStrictEqual(access, await authorized(tx, actor, clientId))) throw deny();
-    return detail(saved);
+    return detail(saved, true);
   }, { isolationLevel: 'ReadCommitted', timeout: 30000 });
 }
 

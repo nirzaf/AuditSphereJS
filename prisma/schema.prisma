@@ -7275,6 +7275,10 @@ model NativeOperationalInvoiceDraft {
  commandId String @db.Uuid
  intentHash String @db.Char(64)
  revision BigInt @default(1)
+ previousRevisionId String? @db.Uuid
+ previousRevision BigInt?
+ previous NativeOperationalInvoiceDraft? @relation("NativeInvoiceDraftRevision",fields: [firmId,clientId,kind,invoiceId,previousRevisionId,previousRevision], references: [firmId,clientId,kind,invoiceId,id,revision], onDelete: Restrict, onUpdate: NoAction, map: "native_invoice_previous_fk")
+ successors NativeOperationalInvoiceDraft[] @relation("NativeInvoiceDraftRevision")
  status String @default("DRAFT") @db.VarChar(8)
  partyId String @db.Uuid
  partyRevision BigInt
@@ -7302,8 +7306,8 @@ model NativeOperationalInvoiceDraft {
  snapshotHash String @default(dbgenerated("repeat('0'::text, 64)")) @db.Char(64)
  createdAt DateTime @default(now()) @db.Timestamptz(6)
  @@unique([firmId,clientId,kind,actorId,commandId],map:"native_invoice_command_key")
- @@unique([firmId,clientId,kind,reference],map:"native_invoice_reference_key")
- @@unique([firmId,clientId,kind,invoiceId],map:"native_invoice_id_key")
+ @@unique([firmId,clientId,kind,invoiceId,revision],map:"native_invoice_revision_key")
+ @@unique([firmId,clientId,kind,invoiceId,id,revision],map:"native_invoice_previous_target_key")
  period NativeBookkeepingPeriod @relation(fields:[firmId,clientId,periodId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_invoice_period_fk")
  profile AccountingProfileRevision @relation(fields:[firmId,clientId,nativeProfileId,profileRevision],references:[firmId,clientId,profileId,revision],onDelete:Restrict,onUpdate:NoAction,map:"native_invoice_profile_fk")
  mandate ClientAcceptanceDecision @relation(fields:[firmId,clientId,mandateId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_invoice_mandate_fk")

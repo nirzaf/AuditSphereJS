@@ -19,11 +19,11 @@ const currency = z.string().regex(/^[A-Z]{3}$/);
 const policy = z.strictObject({ currency, decimalPlaces: z.number().int().min(0).max(6), midpointRule: z.literal('TO_EVEN'),
   residualTreatment: z.literal('REJECT'), maximumResidualMinorUnits: z.literal(0), roundingAccountCode: z.literal('') });
 const line = z.strictObject({ accountCode: exact(100), description: exact(2000), quantity: amount, unitPrice: amount, discount: amount });
-const common = { commandId: guid, invoiceId: z.null(), periodId: guid, documentDate: date, accountingDate: date, supplyDate: date, dueDate: date,
+const common = { commandId: guid, invoiceId: guid.nullable(), periodId: guid, documentDate: date, accountingDate: date, supplyDate: date, dueDate: date,
   currency, policy, reviewed: z.literal(true) };
-const sales = z.strictObject({ ...common, expectedRevision: z.literal('0'), draftReference: required(100), sourceReference: optionalText(200),
+const sales = z.strictObject({ ...common, expectedRevision: z.string().regex(/^(?:0|[1-9]\d{0,18})$/).refine(r => BigInt(r) < 9223372036854775807n), draftReference: required(100), sourceReference: optionalText(200),
   customerId: guid, evidenceReference: optionalText(2000), lines: z.array(line).min(1).max(100) });
-const purchase = z.strictObject({ ...common, expectedRevision: z.literal(0), voucherReference: required(100),
+const purchase = z.strictObject({ ...common, expectedRevision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER - 1), voucherReference: required(100),
   supplierInvoiceReference: required(200), supplierId: guid, receiptDate: date, evidenceReference: required(2000), sourceReceiptId: z.null(),
   lines: z.array(line.extend({ taxTreatment: z.literal('NONE'), taxes: z.tuple([]) })).min(1).max(99),
   statedNet: amount, statedTax: amount, statedGross: amount });
@@ -40,6 +40,7 @@ export function decodeNativeInvoiceDraft(kind: InvoiceKind, body: unknown): Nati
   const canonical = kind === 'SALES' ? sales.safeParse(body) : purchase.safeParse(body);
   if (!canonical.success) throw invalid();
   const data = canonical.data;
+  if ((data.invoiceId === null) !== (BigInt(data.expectedRevision) === 0n)) throw invalid();
   if (data.currency !== data.policy.currency || data.dueDate < data.documentDate ||
       ('receiptDate' in data && data.receiptDate < data.documentDate)) throw mapping();
   if ('supplierInvoiceReference' in data && !/[\p{L}\p{N}]/u.test(data.supplierInvoiceReference)) throw mapping();
@@ -86,7 +87,9 @@ export function nativeInvoiceIntentPayload(input: NativeInvoiceDraftInput) {
 // not a claim of byte equivalence to System.Text.Json's private intent serialization.
 export function nativeInvoiceIntentHash(input: NativeInvoiceDraftInput, scope: { firmId: string; clientId: string; actorId: string }) {
   return createHash('sha256').update(JSON.stringify({
-    version: 'native-operational-invoice-draft-v1', firmId: scope.firmId, clientId: scope.clientId, actorId: scope.actorId, kind: input.kind, input: nativeInvoiceIntentPayload(input),
+    ...(input.invoiceId === null ? { version: 'native-operational-invoice-draft-v1' } : {
+      version: 'native-operational-invoice-edit-v2', invoiceId: input.invoiceId, expectedRevision: String(input.expectedRevision),
+    }), firmId: scope.firmId, clientId: scope.clientId, actorId: scope.actorId, kind: input.kind, input: nativeInvoiceIntentPayload(input),
   })).digest('hex');
 }
 

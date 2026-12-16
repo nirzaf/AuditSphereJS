@@ -199,7 +199,7 @@ function evidence(path: string, method: string) {
     return 'Partial: approved native chart roles except AR and AP - docs/evidence/C14/native-account-roles-2026-12-16.md';
   if (path.startsWith('/api/ui/accounting/clients/{clientId}/sales-invoice-draft') ||
       path.startsWith('/api/ui/accounting/clients/{clientId}/purchase-invoice-drafts'))
-    return 'Partial: maker-only initial native sales and purchase drafts; untaxed, no issue or post - docs/evidence/C14/native-operational-journals-2026-12-16.md';
+    return 'Partial: maker-only native sales and purchase draft revisions; untaxed, no issue or post - docs/evidence/C14/native-operational-journals-2026-12-16.md';
   if (path.startsWith('/api/ui/accounting/clients/{clientId}/operational-opening-balances'))
     return 'Partial: manual native balance-sheet opening before first posting; excludes open items and successors - docs/evidence/C14/native-operational-journals-2026-12-16.md';
   if (path.startsWith('/api/ui/accounting/clients/{clientId}/operational-journals') ||

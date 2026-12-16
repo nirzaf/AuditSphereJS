@@ -36,3 +36,15 @@ test('native replay hash normalizes accepted decimals, preserving command and ac
     decodeNativeInvoiceDraft('PURCHASE',{...buy,statedNet:'1.020000'}),scope));
   expect(nativeInvoiceIntentHash(baseline,scope)).not.toEqual(nativeInvoiceIntentHash(baseline,{...scope,actorId:'other'}));
 });
+
+test('editing requires both invoice identity and exact positive predecessor revision', () => {
+  const actor = { firmId: id, clientId: id, actorId: id };
+  const edit = (expectedRevision: string) => decodeNativeInvoiceDraft('SALES', { ...sale, invoiceId: id, expectedRevision });
+  expect(nativeInvoiceIntentHash(edit('1'), actor)).not.toBe(nativeInvoiceIntentHash(edit('2'), actor));
+  expect(edit('9007199254740993').expectedRevision).toBe('9007199254740993');
+  for (const rev of ['0','01','-1','1.0','9223372036854775807']) expect(() => edit(rev)).toThrow();
+  expect(() => decodeNativeInvoiceDraft('PURCHASE', { ...buy, expectedRevision: 1 })).toThrow();
+  for (const expectedRevision of [0, -1, 1.2, '1', Number.MAX_SAFE_INTEGER])
+    expect(() => decodeNativeInvoiceDraft('PURCHASE', { ...buy, invoiceId: id, expectedRevision })).toThrow();
+  expect(decodeNativeInvoiceDraft('PURCHASE', { ...buy, invoiceId: id, expectedRevision: 1 }).invoiceId).toBe(id);
+});
