@@ -50,7 +50,7 @@ function syntheticPdf(label: string) {
   return Buffer.from(parts.join(''), 'ascii');
 }
 
-test('finance records partial and full fee milestone payments with a voucher for each payment and one settlement receipt', { timeout: process.env['RUN_ACTIVATION_BROWSER'] === '1' || process.env['RUN_PBC_DRAFT_BROWSER'] === '1' || process.env['RUN_DEFERRED_PBC_BROWSER'] === '1' ? 540_000 : process.platform === 'win32' ? 360_000 : 240_000 }, async () => {
+test('finance records partial and full fee milestone payments with a voucher for each payment and one settlement receipt', { timeout: process.env['RUN_ACTIVATION_BROWSER'] === '1' || process.env['RUN_PBC_DRAFT_BROWSER'] === '1' || process.env['RUN_DEFERRED_PBC_BROWSER'] === '1' || process.env['RUN_COMMUNICATIONS_BROWSER'] === '1' ? 540_000 : process.platform === 'win32' ? 360_000 : 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_fee_payments').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
@@ -843,6 +843,83 @@ test('finance records partial and full fee milestone payments with a voucher for
         } });
         const planAuth = await issuePbcStaff(planManagerId), templateAuthor = await issuePbcStaff(planAuthorId),
           templatePublisher = await issuePbcStaff(planPublisherId);
+        // Supported communications is scoped and explicitly incomplete; it never promotes routing into proof of delivery.
+        {
+          const communications = (auth: { cookie: string } | null = planAuth, target = engagementId) =>
+            fetch(pbcOrigin + '/api/ui/engagements/' + target + '/communications',
+              { headers: auth === null ? {} : { cookie: auth.cookie } });
+          assert.equal((await communications(null)).status, 401);
+          await failure(await communications(pbcAuth), 403, 'scope.denied');
+          await failure(await communications(planAuth), 403, 'scope.denied');
+          const timelineGrant = await db.roleGrant.create({ data: { ...pbcScope, userId: planManagerId,
+            capability: 'EXTERNAL_COMMUNICATION_READ', grantedBy: fixtureUser } });
+          await failure(await communications(planAuth, engagement), 403, 'scope.denied');
+          const unassignedReviewerId = randomUUID();
+          await db.user.create({ data: { id: unassignedReviewerId, email: 'unassigned-comms-reviewer@gulf.example', role: 'REVIEWER' } });
+          await db.roleGrant.createMany({ data: (['ENGAGEMENT_READ','REVIEW_RESOLVE','EXTERNAL_COMMUNICATION_READ'] as const).map(capability => ({
+            ...pbcScope, userId: unassignedReviewerId, capability, grantedBy: fixtureUser,
+          })) });
+          await failure(await communications(await issuePbcStaff(unassignedReviewerId)), 403, 'scope.denied');
+          const initialDispatch = await db.correspondenceDispatchRecord.findUniqueOrThrow({ where: { id: dispatchId } });
+          // Reuse the genuine routing snapshot, not the agreement letter: a newer dispatch of
+          // that exact letter would (correctly) invalidate the commercial acceptance proof.
+          const dispatch = { ...initialDispatch, documentType: 'DOCUMENT_REGISTER', documentReference: 'Register 42',
+            documentSha256: createHash('sha256').update('Synthetic register 42').digest('hex') };
+          const exactDispatchId = randomUUID(), otherDispatchId = randomUUID();
+          await db.correspondenceDispatchRecord.createMany({ data: [
+            { ...dispatch, id: exactDispatchId, engagementId, dispatchedAt: new Date('2026-12-14T09:00:00.000Z') },
+            { ...dispatch, id: otherDispatchId, engagementId: engagement, dispatchedAt: new Date('2026-12-14T09:00:00.000Z') },
+          ] });
+          const queuedBefore = await db.commercialNotification.count({ where: { firmId } });
+          const initial = await ok(await communications());
+          assert.equal(initial.engagementId, engagementId);
+          assert.deepEqual(initial.unsupportedSources, ['PBC_PROVIDER_EMAIL', 'AUDIT_DELIVERABLE_NOTIFICATION']);
+          assert.equal(Object.hasOwn(initial, 'totalCount'), false);
+          assert.equal(initial.supportedCount, initial.entries.length);
+          assert.equal(initial.entries.some((entry: { id: string }) => entry.id === otherDispatchId), false);
+          assert.equal(initial.entries.filter((entry: { id: string }) => entry.id === voucherEmail.id).length, 1);
+          const realVoucher = initial.entries.find((entry: { id: string }) => entry.id === voucherEmail.id);
+          const exactDispatch = initial.entries.find((entry: { id: string }) => entry.id === exactDispatchId);
+          const wireTime = (dt: Date) => dt.toISOString().replace(/\.(\d{3})Z$/, (_match, milliseconds: string) => '.' + milliseconds + '000Z');
+          assert.deepEqual(realVoucher, { id: voucherEmail.id, source: 'COMMERCIAL', kind: 'PAYMENT_VOUCHER',
+            subject: voucherEmail.subject, recipient: voucherEmail.recipient, status: 'QUEUED',
+            recordedAtUtc: wireTime(voucherEmail.createdAt), deliveredAtUtc: null, sourceLink: '/app/clients/' + clientId });
+          assert.deepEqual(exactDispatch, { id: exactDispatchId, source: 'CORRESPONDENCE', kind: dispatch.documentType,
+            subject: dispatch.documentReference, recipient: `${dispatch.recipientName} <${dispatch.recipientEmail}>`, status: 'RECORDED',
+            recordedAtUtc: '2026-12-14T09:00:00.000000Z', deliveredAtUtc: null, sourceLink: '/app/clients/' + clientId });
+          assert.equal(initial.entries.some((entry: object) => Object.hasOwn(entry, 'body') || Object.hasOwn(entry, 'documentId') ||
+            Object.hasOwn(entry, 'receiptId')), false);
+          assert.ok(!JSON.stringify(initial).includes(voucherEmail.body));
+          const bulkIds = Array.from({ length: 201 }, () => randomUUID()).sort();
+          await db.correspondenceDispatchRecord.createMany({ data: bulkIds.map(id => ({
+            ...dispatch, id, engagementId, dispatchedAt: new Date('2025-12-14T09:00:00.000Z'),
+          })) });
+          const capped = await ok(await communications());
+          assert.equal(capped.supportedCount, initial.supportedCount + bulkIds.length);
+          assert.equal(capped.entries.length, 200);
+          assert.deepEqual(capped.entries.slice(0, initial.entries.length), initial.entries);
+          assert.deepEqual(capped.entries.slice(initial.entries.length).map((entry: { id: string }) => entry.id),
+            bulkIds.slice(0, 200 - initial.entries.length));
+          assert.equal(await db.commercialNotification.count({ where: { firmId } }), queuedBefore);
+          if (process.env.RUN_COMMUNICATIONS_BROWSER === '1') {
+            const managerCookie = planAuth.cookie.split(';')[0], staffCookie = pbcAuth.cookie.split(';')[0];
+            assert.match(managerCookie, /^auditsphere_session=.+$/);
+            assert.match(staffCookie, /^auditsphere_session=.+$/);
+            await new Promise<void>((done, reject) => {
+              const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
+                'scripts/parity/visual.config.ts'], {
+                  env: { ...process.env, COMMUNICATIONS_ORIGIN: pbcOrigin, COMMUNICATIONS_MANAGER_COOKIE: managerCookie,
+                    COMMUNICATIONS_ENGAGEMENT_ID: engagementId, COMMUNICATIONS_STAFF_COOKIE: staffCookie },
+                  stdio: 'inherit',
+                });
+              child.once('error', reject);
+              child.once('exit', code => code === 0 ? done() : reject(new Error('Communications timeline browser failed.')));
+            });
+            assert.equal(await db.commercialNotification.count({ where: { firmId } }), queuedBefore);
+          }
+          await db.roleGrant.update({ where: { id: timelineGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+          await failure(await communications(), 403, 'scope.denied');
+        }
         const templateBase = '/api/ui/practice/workflow-templates';
         const planBase = '/api/ui/engagements/' + engagementId + '/task-plan';
         const call = (path: string, credentials: Record<string, string>, body?: object) => fetch(pbcOrigin + path, {

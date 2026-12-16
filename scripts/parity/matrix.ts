@@ -104,7 +104,7 @@ function suite(path: string, method?: string) {
   if (['/api/ui/datasets/{id}/source', '/api/ui/datasets/{id}/source/export', '/api/ui/datasets/{id}/source/acceptance'].includes(path)) return 'period-intake';
   if (path.startsWith('/api/ui/engagements/{id}/tb-intake') || path === '/api/ui/accounting/clients/{id}/periods') return 'period-intake';
   if (path.startsWith('/api/ui/clients/{id}/offboarding-')) return 'client-archive';
-  if (path === '/api/ui/engagements/{id}/lifecycle') return 'fee-payments';
+  if (path === '/api/ui/engagements/{id}/lifecycle' || path === '/api/ui/engagements/{id}/communications') return 'fee-payments';
   if (['/api/ui/portfolio/client-progress', '/api/ui/portfolio/client-progress/{id}/engagements'].includes(path)) return 'engagement-creation';
   if (['/api/ui/engagements/{id}/progress', '/api/ui/clients/{id}/progress', '/api/ui/portfolio/progress'].includes(path)) return 'engagement-creation';
   if (path === '/api/ui/engagements/{id}/onboarding-readiness' || path.startsWith('/api/ui/engagements/{id}/activat') ||
@@ -165,6 +165,7 @@ function evidence(path: string, method: string) {
   if (method === 'GET' && ['/api/ui/clients/{id}/progress', '/api/ui/portfolio/progress'].includes(path))
     return 'Partial: scoped early audit summaries - docs/evidence/C07/native-engagement-progress-2026-12-16.md';
   if (method === 'GET' && path === '/api/ui/engagements/{id}/progress') return 'Partial: native audit tasks and early lifecycle gates - docs/evidence/C07/native-engagement-progress-2026-12-16.md';
+  if (path === '/api/ui/engagements/{id}/communications') return 'Partial: recorded dispatch and commercial notifications only; excludes PBC and deliverables - docs/evidence/C07/native-engagement-communications-2026-12-16.md';
   if (path === '/api/ui/engagements/{id}/lifecycle') return 'Partial: commercial stages 1-4 and early planning - docs/evidence/C07/commercial-lifecycle-2026-12-16.md and apps/api/tests/engagement-creation-ui.integration.ts';
   if (path === '/api/ui/engagements/{id}/onboarding-readiness') return 'Partial - docs/evidence/C07/handoff.md and apps/api/tests/engagement-letter-terms-ui.integration.ts';
   if (path === '/api/ui/engagements/{id}/activate') return 'Blocked activation only - docs/evidence/C07/handoff.md';
@@ -203,7 +204,7 @@ for (const [path, title] of sourceRoutes) {
       : routes.has(path) ? 'Review rendered workflow' : 'No literal path found',
     path === 'app/engagements/:id/activation' ? 'Live review and recovery - docs/evidence/C07/handoff.md'
       : path === 'app/audit/workpapers/:id' ? 'Partial - autosave and reviewed submission - docs/evidence/C17/handoff.md'
-      : path === 'app/engagements/:id' ? 'Readiness panel only - docs/evidence/C07/handoff.md'
+      : path === 'app/engagements/:id' ? 'Partial: readiness and supported communications - docs/evidence/C07/native-engagement-communications-2026-12-16.md'
       : path === 'app/clients/:id/assessment' ? 'Live deferral and later attachment - docs/evidence/C06/handoff.md'
       : path === 'app/practice/leads/:id' ? 'Fixture screenshots - docs/evidence/C06/handoff.md'
       : path === 'app/clients/:id' ? 'Offboarding review only - docs/evidence/C04/handoff.md'

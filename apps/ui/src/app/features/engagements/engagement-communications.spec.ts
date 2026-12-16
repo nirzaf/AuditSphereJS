@@ -21,7 +21,30 @@ const entry = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+const partial = (entries: ReturnType<typeof entry>[], supportedCount = entries.length) => ({ engagementId, supportedCount, entries,
+  unsupportedSources: ['PBC_PROVIDER_EMAIL', 'AUDIT_DELIVERABLE_NOTIFICATION'] });
+const commercial = (overrides: Record<string, unknown> = {}) => entry({ source: 'COMMERCIAL', sourceLink: `/app/clients/${engagementId}`,
+  recordedAtUtc: '2026-10-12T07:00:00.123456Z', ...overrides });
+
 describe('engagement communications contract', () => {
+  it('decodes supported channels independently of the original total', () => {
+    expect(decodeEngagementCommunications(partial([commercial(), commercial({ source: 'CORRESPONDENCE', status: 'RECORDED' })], 3)))
+      .toMatchObject({ supportedCount: 3, unsupportedSources: ['PBC_PROVIDER_EMAIL', 'AUDIT_DELIVERABLE_NOTIFICATION'] });
+    expect(decodeEngagementCommunications({ engagementId, totalCount: 0, entries: [] })).toEqual({ engagementId, totalCount: 0, entries: [] });
+  });
+
+  it('rejects mixed contracts and unsupported native counts, times, links, sources and statuses', () => {
+    const some = partial([commercial()]);
+    for (const bad of [{ ...some, totalCount: 1 }, { ...some, supportedCount: 0 },
+      { ...some, unsupportedSources: ['PBC_PROVIDER_EMAIL', 'PBC_PROVIDER_EMAIL'] }, { ...some, unsupportedSources: ['PBC_PROVIDER_EMAIL'] },
+      { ...some, unsupportedSources: ['PBC_PROVIDER_EMAIL', 'OTHER'] }, partial([entry()]),
+      partial([commercial({ recordedAtUtc: '2026-02-30T07:00:00Z' })]), partial([commercial({ recordedAtUtc: '2026-02-12T24:00:00Z' })]),
+      partial([commercial({ deliveredAtUtc: '2026-10-12T09:00:00Z' })]), partial([commercial({ sourceLink: '/app/clients/../admin' })]),
+      partial([commercial({ status: 'RECORDED' })]), partial([commercial({ source: 'CORRESPONDENCE' })])]) {
+      expect(() => decodeEngagementCommunications(bad)).toThrow();
+    }
+  });
+
   it('decodes a recorded timeline', () => {
     const timeline = decodeEngagementCommunications({ engagementId, totalCount: 1, entries: [entry()] });
     expect(timeline.entries[0].status).toBe('PROVIDER_ACCEPTED');
@@ -68,6 +91,18 @@ describe('engagement communications panel', () => {
   afterEach(() => {
     try { TestBed.inject(HttpTestingController).verify({ ignoreCancelled: true }); }
     finally { TestBed.resetTestingModule(); }
+  });
+
+  it('discloses both omitted channels even when the supported list is empty', () => {
+    const fixture = TestBed.createComponent(EngagementCommunicationsPanel);
+    fixture.componentRef.setInput('engagementId', engagementId);
+    fixture.detectChanges(); TestBed.tick();
+    TestBed.inject(HttpTestingController).expectOne(`/api/ui/engagements/${engagementId}/communications`).flush(partial([]));
+    fixture.detectChanges();
+    const text = (fixture.nativeElement as HTMLElement).textContent;
+    expect(text).toContain('PBC provider email and audit deliverable notifications are not included');
+    expect(text).toContain('No records from these supported sources were found');
+    expect(text).not.toContain('No outbound communication is recorded');
   });
 
   it('renders accessible table relationships and distinguishes same-ID sources', () => {

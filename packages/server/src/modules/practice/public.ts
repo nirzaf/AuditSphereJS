@@ -88,3 +88,5 @@ export { engagementMilestones, type MilestonePlanView } from './statutory-milest
 export { READ_ROLES, WORK_ROLES, canReadEngagement, canWorkOnEngagement, holdsEngagementAuthority, type EngagementScope } from './engagement-authority.js';
 export { MAX_DAY, dayOf, isoDay } from './resource-planning.js';
 export { nativeEngagementProgress } from './engagement-progress-query.js';
+
+export { engagementCommunicationTimeline } from './engagement-communication-kernel.js';

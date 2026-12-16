@@ -21,12 +21,37 @@ const entryDecoder = obj({
   sourceLink: str(500),
 });
 const timelineDecoder = obj({ engagementId: guid, totalCount: nat, entries: arr(entryDecoder, 200) });
+const unsupportedSources = ['PBC_PROVIDER_EMAIL', 'AUDIT_DELIVERABLE_NOTIFICATION'] as const;
+const partialTimelineDecoder = obj({ engagementId: guid, supportedCount: nat, entries: arr(entryDecoder, 200),
+  unsupportedSources: arr(oneOf(...unsupportedSources), unsupportedSources.length) });
+const validUtc = (value: string): boolean => {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/.test(value) || value.startsWith('0000-')) return false;
+  const time = new Date(value);
+  return Number.isFinite(time.getTime()) && time.toISOString().slice(0, 19) === value.slice(0, 19);
+};
 
 const entryKey = (entry: { source: string; id: string }): string => `${entry.source}:${entry.id.toLowerCase()}`;
 
 export function decodeEngagementCommunications(value: unknown) {
-  const timeline = decode(timelineDecoder, value);
-  if (timeline.totalCount < timeline.entries.length) throw new Error('Invalid communications count');
+  const candidate = value !== null && typeof value === 'object' ? value : {};
+  const partial = Object.hasOwn(candidate, 'supportedCount') || Object.hasOwn(candidate, 'unsupportedSources');
+  if (partial && Object.hasOwn(candidate, 'totalCount')) throw new Error('Mixed communications coverage');
+  const timeline = partial ? decode(partialTimelineDecoder, value) : decode(timelineDecoder, value);
+  if ('supportedCount' in timeline) {
+    if (timeline.supportedCount > 2_147_483_647 || timeline.supportedCount < timeline.entries.length ||
+        timeline.unsupportedSources.length !== unsupportedSources.length ||
+        !unsupportedSources.every(source => timeline.unsupportedSources.includes(source))) throw new Error('Invalid supported communications coverage');
+    for (const entry of timeline.entries) {
+      const prefix = '/app/clients/';
+      if (!entry.sourceLink.startsWith(prefix) || !guidPattern.test(entry.sourceLink.slice(prefix.length)) ||
+          !validUtc(entry.recordedAtUtc) || (entry.deliveredAtUtc !== null && (!validUtc(entry.deliveredAtUtc) || entry.status !== 'DELIVERED')) ||
+          (entry.source === 'COMMERCIAL' ? entry.status === 'RECORDED' : entry.source !== 'CORRESPONDENCE' || entry.status !== 'RECORDED')) {
+        throw new Error('Unsupported native communication');
+      }
+    }
+  } else if (timeline.totalCount < timeline.entries.length) {
+    throw new Error('Invalid communications count');
+  }
   // Only internal application routes may be rendered as links.
   const keys = new Set<string>();
   for (const entry of timeline.entries) {
@@ -68,14 +93,18 @@ export const COMMUNICATION_STATUS_LABELS: Record<string, string> = {
       @if (loading()) { <p role="status">Loading communications…</p> }
       @if (error()) { <p role="alert">{{ error() }} <button matButton type="button" (click)="load()">Retry</button></p> }
       @if (data(); as timeline) {
+        @if (isPartial(timeline)) {
+          <p role="status">Limited view: commercial notifications and correspondence dispatch records only.
+            PBC provider email and audit deliverable notifications are not included.</p>
+        }
         @if (timeline.entries.length) {
-          @if (timeline.totalCount > timeline.entries.length) {
-            <p>Showing the newest {{ timeline.entries.length }} of {{ timeline.totalCount }} recorded communications.</p>
+          @if (timelineCount(timeline) > timeline.entries.length) {
+            <p>Showing the newest {{ timeline.entries.length }} of {{ timelineCount(timeline) }} {{ isPartial(timeline) ? 'supported records' : 'recorded communications' }}.</p>
           }
           <p id="communications-table-scroll-help" class="sr-only">When this table region is focused, use the left and right arrow keys to scroll horizontally.</p>
           <div class="table-scroll" role="region" aria-label="Recorded communications table; scroll horizontally if needed"
             aria-describedby="communications-table-scroll-help" tabindex="0"><table>
-            <caption>Recorded outbound communications, newest first</caption>
+            <caption>{{ isPartial(timeline) ? 'Supported communication records, newest first' : 'Recorded outbound communications, newest first' }}</caption>
             <thead><tr><th scope="col">Recorded (UTC)</th><th scope="col">Type</th><th scope="col">Subject</th><th scope="col">Recipient</th><th scope="col">Status</th><th scope="col">Source</th></tr></thead>
             <tbody>@for (entry of timeline.entries; track trackKey(entry)) {
               <tr>
@@ -89,7 +118,7 @@ export const COMMUNICATION_STATUS_LABELS: Record<string, string> = {
             }</tbody>
           </table></div>
         } @else {
-          <p>No outbound communication is recorded for this engagement.</p>
+          <p>{{ isPartial(timeline) ? 'No records from these supported sources were found for this engagement.' : 'No outbound communication is recorded for this engagement.' }}</p>
         }
       }
     </section>
@@ -143,6 +172,11 @@ export class EngagementCommunicationsPanel {
     });
   }
 
+  isPartial(timeline: EngagementCommunications): boolean { return 'supportedCount' in timeline; }
+  timelineCount(timeline: EngagementCommunications): number {
+    return 'supportedCount' in timeline ? timeline.supportedCount : timeline.totalCount;
+  }
+
   statusLabel(status: string): string {
     return COMMUNICATION_STATUS_LABELS[status] ?? 'Outcome unknown';
   }
@@ -157,6 +191,8 @@ export class EngagementCommunicationsPanel {
 
   load(): void {
     const id = this.engagementId()?.toLowerCase();
+    const actor = this.session.current();
+    if (!actor?.staff) return;
     if (!id || !guidPattern.test(id)) {
       this.error.set('Invalid engagement identifier.');
       return;
@@ -164,13 +200,16 @@ export class EngagementCommunicationsPanel {
     this.request?.unsubscribe();
     this.loading.set(true);
     this.error.set('');
+    this.data.set(null);
     const generation = this.session.invalidation();
+    const isCurrent = () => !this.destroyed && generation === this.session.invalidation() &&
+      actor === this.session.current() && id === this.engagementId()?.toLowerCase();
     this.request = this.http
       .get<unknown>(`/api/ui/engagements/${id}/communications`)
       .pipe(timeout(15000))
       .subscribe({
         next: (value) => {
-          if (this.destroyed || generation !== this.session.invalidation()) return;
+          if (!isCurrent()) return;
           try {
             const timeline = decodeEngagementCommunications(value);
             if (timeline.engagementId.toLowerCase() !== id) throw new Error('Engagement context mismatch');
@@ -182,7 +221,7 @@ export class EngagementCommunicationsPanel {
           this.loading.set(false);
         },
         error: (err) => {
-          if (this.destroyed || generation !== this.session.invalidation()) return;
+          if (!isCurrent()) return;
           this.data.set(null);
           this.loading.set(false);
           if (err.status === 401) {

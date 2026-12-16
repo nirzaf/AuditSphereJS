@@ -473,7 +473,7 @@ HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/budgets/{budgetId}/approve
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/communication-register	modules/practice/communication-register-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/communication-register	modules/practice/communication-register-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/communication-register/receipts/{requestId}	modules/practice/communication-register-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/communications		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/communications	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: recorded dispatch and commercial notifications only; excludes PBC and deliverables - docs/evidence/C07/native-engagement-communications-2026-12-16.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/bundle		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/clearance		No literal handler found	Unverified
@@ -963,7 +963,7 @@ Angular	Review activation	GET	app/engagements/:id/activation	apps/ui/src/app/app
 Angular	Prepare analytical review	GET	app/engagements/:id/analysis/new	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Prepare reconciliation	GET	app/engagements/:id/reconciliation/new	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Prepare specialist schedule	GET	app/engagements/:id/specialists/new	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Engagement	GET	app/engagements/:id	apps/ui/src/app/app.routes.ts	Review scripts/parity/activation.live.ts and docs/evidence/C07/handoff.md	Readiness panel only - docs/evidence/C07/handoff.md
+Angular	Engagement	GET	app/engagements/:id	apps/ui/src/app/app.routes.ts	Review scripts/parity/activation.live.ts and docs/evidence/C07/handoff.md	Partial: readiness and supported communications - docs/evidence/C07/native-engagement-communications-2026-12-16.md
 Angular	Create blocked engagement	GET	app/clients/:id/engagements/new	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Add client contact	GET	app/clients/:id/contacts/new	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Client profile	GET	app/clients/:id	apps/ui/src/app/app.routes.ts	Review scripts/parity/activation.live.ts and docs/evidence/C04/handoff.md	Offboarding review only - docs/evidence/C04/handoff.md
