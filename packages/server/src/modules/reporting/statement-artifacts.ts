@@ -1,3 +1,6 @@
+import type { Prisma, StatementPin } from '../../generated/prisma/client.js';
+import { requireStaffSession } from '../../platform/staff-session-lock.js';
+import { candidateContent } from './statement-readiness.js';
 import { DOCX_CONTENT_TYPE } from '../../platform/docx.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -5,11 +8,11 @@ import { z } from 'zod';
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
-import { lockPeriodWork } from '../fieldwork/public.js';
+import { lockPeriodWork, packageContext } from '../fieldwork/public.js';
 import { packageReviewContext } from './cash-review.js';
 import { invalidPackage } from './package-request.js';
 import { presentationContext } from './package-presentation.js';
-import { currentStatementPin, rendererVersion } from './statement-pins.js';
+import { currentStatementPin, pinSummary, revisionHash, rendererVersion } from './statement-pins.js';
 
 const request = z.strictObject({ format: z.string().trim().toLowerCase().pipe(z.enum(['pdf', 'xlsx', 'docx'])) });
 const stale = () => new UiError(409, 'revision.stale', 'This statement draft cannot be rendered from the current sources.');
@@ -21,7 +24,8 @@ export async function statementArtifact(actor: StaffSessionActor, packageId: str
   const resolve = (completedId?: string) => db.$transaction(async tx => {
     const { scope } = await packageReviewContext(actor, packageId, tx);
     await lockPeriodWork(tx, actor, scope);
-    const pin = await tx.statementPin.findFirst({ where: { id: pinId, packageId, package: { build: scope } } });
+    const pin = await tx.statementPin.findFirst({ where: { id: pinId, packageId, package: { build: scope },
+      OR: [{ predecessorId: null }, { artifacts: { some: { promotedFrom: { not: null } } } }] } });
     if (!pin) throw new UiError(403, 'scope.denied');
     const saved = await tx.statementArtifact.findUnique({ where: { pinId_format: { pinId, format } } });
     // A previously saved file remains historical evidence. Never regenerate it on a stale source.
@@ -31,23 +35,45 @@ export async function statementArtifact(actor: StaffSessionActor, packageId: str
       (format !== 'docx' && pin.rendererVersion === 'auditspherejs.statement-pdf-xlsx.v1') ||
       (format === 'pdf' && pin.rendererVersion === 'auditspherejs.statement-pdf.v1');
     if (!compatible || !currentStatementPin(c, pin)) throw stale();
-    const existing = await tx.statementRender.findFirst({ where: { pinId, format, state: { not: 'FAILED' } },
-      select: { id: true, state: true, digest: true } });
-    if (completedId && existing?.id !== completedId) throw stale();
-    if (existing?.state === 'COMPLETED') {
-      await tx.statementArtifact.create({ data: { renderId: existing.id, pinId, format } });
-      await tx.auditEvent.create({ data: { engagementId: scope.engagementId, actorId: actor.userId,
-        action: 'STATEMENT_ARTIFACT_SAVED', payload: { pinId, packageId, format, renderId: existing.id, digest: existing.digest } } });
-      return { saved: existing.id };
-    }
-    if (existing) return { pending: existing.id };
-    const id = randomUUID();
-    await tx.statementRender.create({ data: { id, actorId: actor.userId, pinId, format, identity: {
-      ...c.metadata, rendererVersion: pin.rendererVersion, snapshotHash: pin.snapshotHash, layoutId: pin.layoutId,
-      layoutHash: pin.layoutHash, sourceHash: pin.sourceHash } }, select: { id: true } });
-    return { pending: id };
+    return queueRender(tx, actor, c, pin, format, null, completedId);
   }, { timeout: 15000 });
 
+  const result = await waitForRender(resolve);
+  const file = await db.statementRender.findFirstOrThrow({ where: { id: result.saved, state: 'COMPLETED', pinId, format },
+    select: { bytes: true, digest: true } });
+  if (!file.bytes || !file.digest || createHash('sha256').update(file.bytes).digest('hex') !== file.digest) throw stale();
+  await packageReviewContext(actor, packageId);
+  return { bytes: Buffer.from(file.bytes), digest: file.digest,
+    contentType: format === 'docx' ? DOCX_CONTENT_TYPE : format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    name: 'auditsphere-statement-presentation-' + packageId + '-' + pinId.replaceAll('-', '') + '.' + format };
+}
+
+type Context = Awaited<ReturnType<typeof presentationContext>>;
+type RenderState = { saved: string; pending?: never } | { pending: string; saved?: never };
+
+async function queueRender(tx: Prisma.TransactionClient, actor: StaffSessionActor, c: Context, pin: StatementPin,
+  format: string, promotedFrom: string | null, completedId?: string): Promise<RenderState> {
+  const { id: pinId, packageId } = pin;
+  const { scope } = c;
+  const existing = await tx.statementRender.findFirst({ where: { pinId, format, state: { not: 'FAILED' } },
+    select: { id: true, state: true, digest: true } });
+  if (completedId && existing?.id !== completedId) throw stale();
+  if (existing?.state === 'COMPLETED') {
+    await tx.statementArtifact.create({ data: { renderId: existing.id, pinId, format, promotedFrom } });
+    await tx.auditEvent.create({ data: { engagementId: scope.engagementId, actorId: actor.userId,
+      action: promotedFrom ? 'STATEMENT_CANDIDATE_CREATED' : 'STATEMENT_ARTIFACT_SAVED',
+      payload: { pinId, promotedFrom, approvalId: pin.approvalId, packageId, format, renderId: existing.id, digest: existing.digest } } });
+    return { saved: existing.id };
+  }
+  if (existing) return { pending: existing.id };
+  const id = randomUUID();
+  await tx.statementRender.create({ data: { id, actorId: actor.userId, pinId, format, identity: {
+    ...c.metadata, rendererVersion: pin.rendererVersion, snapshotHash: pin.snapshotHash, layoutId: pin.layoutId,
+    layoutHash: pin.layoutHash, sourceHash: pin.sourceHash } }, select: { id: true } });
+  return { pending: id };
+}
+
+async function waitForRender(resolve: (completedId?: string) => Promise<RenderState>) {
   let result = await resolve();
   const deadline = Date.now() + 45000;
   while (result.pending && Date.now() < deadline) {
@@ -57,11 +83,54 @@ export async function statementArtifact(actor: StaffSessionActor, packageId: str
     if (job.state === 'COMPLETED') result = await resolve(result.pending);
   }
   if (!result.saved) throw new UiError(503, 'render.pending');
-  const file = await db.statementRender.findFirstOrThrow({ where: { id: result.saved, state: 'COMPLETED', pinId, format },
-    select: { bytes: true, digest: true } });
-  if (!file.bytes || !file.digest || createHash('sha256').update(file.bytes).digest('hex') !== file.digest) throw stale();
-  await packageReviewContext(actor, packageId);
-  return { bytes: Buffer.from(file.bytes), digest: file.digest,
-    contentType: format === 'docx' ? DOCX_CONTENT_TYPE : format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    name: 'auditsphere-statement-presentation-' + packageId + '-' + pinId.replaceAll('-', '') + '.' + format };
+  return result;
+}
+
+const blocked = (message: string) => new UiError(400, 'gate.blocked', message);
+
+export async function promoteStatement(actor: StaffSessionActor, packageId: string, draftId: string, body: unknown) {
+  if (!z.strictObject({}).safeParse(body).success) throw invalidPackage('Select the exact saved draft.');
+  // Re-evaluate under the period lock both before dispatch and before making the successor visible.
+  const resolve = (completedId?: string): Promise<RenderState> => db.$transaction(async tx => {
+    const { scope } = await packageReviewContext(actor, packageId, tx);
+    await lockPeriodWork(tx, actor, scope);
+    const draft = await tx.statementPin.findFirst({ where: { id: draftId, packageId, predecessorId: null, package: { build: scope } },
+      include: { artifacts: { where: { format: 'pdf' } }, contentReviews: { orderBy: { sequence: 'desc' }, take: 1 } } });
+    if (!draft) throw new UiError(403, 'scope.denied');
+    const c = await presentationContext(tx, actor, packageId, { layoutVersionId: draft.layoutId });
+    await packageContext(tx, scope, actor.userId, c.request);
+    if (!c.validated) throw blocked('The financial package must be validated before promoting to candidate.');
+    if (!currentStatementPin(c, draft)) throw stale();
+    if (!draft.artifacts.length) throw blocked('Render the draft statement presentation PDF before promoting to a candidate.');
+    const saved = await tx.statementArtifact.findUnique({ where: { promotedFrom: draftId } });
+    if (saved) return { saved: saved.renderId };
+    const latest = draft.contentReviews[0] ?? null;
+    const original = JSON.parse(Buffer.from(draft.snapshot).toString('utf8'));
+    const { checks, warnings, unresolved } = candidateContent(draft, original, latest);
+    if (unresolved.length) throw blocked('Unresolved checks: ' + unresolved.join(', ') + '.');
+    if (!latest || latest.decision !== 'APPROVED' || latest.actorId === draft.actorId || latest.snapshotHash !== draft.snapshotHash)
+      throw blocked('An independent content approval of this exact draft is required.');
+    const snapshot = Buffer.from(JSON.stringify({ ...original, status: 'CANDIDATE', checks, warnings }));
+    if (snapshot.length > 8 * 1024 * 1024) throw invalidPackage('The candidate exceeds 8 MiB.');
+    const { layoutId, layoutHash, sourceHash, builderVersion, rendererVersion, displayPolicy } = draft;
+    const data = { packageId, layoutId, layoutHash, sourceHash, builderVersion, rendererVersion, displayPolicy,
+      snapshotHash: createHash('sha256').update(snapshot).digest('hex') };
+    const hash = revisionHash(c, data);
+    const staged = await tx.statementPin.findUnique({ where: { packageId_revisionHash: { packageId, revisionHash: hash } } });
+    if (completedId && !staged) throw stale();
+    const pin = staged ?? await tx.statementPin.create({ data: { ...data, id: randomUUID(), actorId: actor.userId,
+      predecessorId: draftId, approvalId: latest.id, revisionHash: hash, snapshot } });
+    if (pin.predecessorId !== draftId || pin.approvalId !== latest.id || !snapshot.equals(pin.snapshot)) throw stale();
+    const result = await queueRender(tx, actor, c, pin, 'pdf', draftId, completedId);
+    await requireStaffSession(tx, actor);
+    return result;
+  }, { timeout: 20000 });
+  const result = await waitForRender(resolve);
+  const { scope } = await packageReviewContext(actor, packageId);
+  const pin = await db.statementPin.findFirst({ where: { packageId, predecessorId: draftId, package: { build: scope },
+    artifacts: { some: { renderId: result.saved, promotedFrom: draftId } } },
+    include: { artifacts: { select: { format: true } } } });
+  if (!pin) throw stale();
+  const c = await presentationContext(db, actor, packageId, { layoutVersionId: pin.layoutId });
+  return pinSummary(c, pin, true, pin.artifacts.map(a => a.format).sort());
 }

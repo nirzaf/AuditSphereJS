@@ -1,3 +1,7 @@
+import { primaryStatements } from '../src/modules/reporting/primary-statements.js';
+import { layoutLines } from '../src/modules/reporting/statement-layout.js';
+import { cashStatement } from '../src/modules/reporting/statement-cash.js';
+import { candidateContent } from '../src/modules/reporting/statement-readiness.js';
 import primary from './fixtures/primary-statements.json' with { type: 'json' };
 import supplementary from './fixtures/supplementary-statements.json' with { type: 'json' };
 import { renderStatementDraftPdf } from '../src/modules/reporting/statement-pdf.js';
@@ -117,4 +121,26 @@ test('statement PDF preserves saved values, references, warnings and an unapprov
     'synthetic-note-source', 'Notes and disclosures', 'Basis of this presentation', 'EQUITY_SOURCE_LINEAGE: FAIL',
     ...primary.statements.map(s => s.title), ...supplementary.paired.statements.map(s => s.title)])
     assert.ok(text.includes(expected), expected);
+
+  const face = primaryStatements(layoutLines.parse(primary.layout), { balances: primary.current, currency: 'QAR', notes: primary.notes },
+    { balances: primary.prior, currency: 'QAR', notes: [] });
+  const resolved = (period: typeof supplementary.paired.current) => ({ ...period, cashFlowSourceApproved: true,
+    cashFlowLines: period.cashFlowLines.map(line => ({ ...line, sourceResolved: true })) });
+  const cash = cashStatement(resolved(supplementary.paired.current), resolved(supplementary.paired.prior));
+  const original = { ...JSON.parse(snapshot.toString()), checks: [...face.checks,
+    ...supplementary.paired.checks.filter(c => c.code.startsWith('EQUITY')), ...cash.checks],
+    warnings: [...supplementary.paired.warnings.filter(w => w.code.startsWith('EQUITY')), ...cash.warnings] };
+  const hash = (data: Buffer) => createHash('sha256').update(data).digest('hex');
+  const draft = { id: id(6), snapshotHash: hash(Buffer.from(JSON.stringify(original))), actorId: id(7) };
+  const { checks, warnings, unresolved } = candidateContent(draft, original, {
+    decision: 'APPROVED', actorId: id(8), pinId: id(6), id: id(9), snapshotHash: draft.snapshotHash });
+  assert.deepEqual(unresolved, []);
+  const candidate = Buffer.from(JSON.stringify({ ...original, status: 'CANDIDATE', checks, warnings }));
+  const invalid = Buffer.from(JSON.stringify({ ...original, status: 'CANDIDATE' }));
+  await assert.rejects(renderStatementDraftPdf(invalid, { ...identity, snapshotHash: hash(invalid) }));
+  const output = await renderStatementDraftPdf(candidate, { ...identity, snapshotHash: hash(candidate) });
+  const body = (await textFromPdf(output.bytes)).replace(/\s+/g, ' ');
+  assert.equal(body.match(/SIGNING CANDIDATE/g)?.length, output.pageCount + 1);
+  assert.ok(body.includes('awaiting formal decisions') && body.includes('EQUITY_EVIDENCE_REVIEW: PASS'));
+  assert.ok(!body.includes('UNAPPROVED PRESENTATION DRAFT') && !body.includes('APPROVED FINANCIAL STATEMENTS'));
 });

@@ -9,7 +9,7 @@ const decimal = z.string().regex(/^-?\d{1,22}(?:\.\d{1,6})?$/).nullable();
 const disclosure = z.object({ state: z.enum(['NOT_SUPPLIED', 'PREPARER_SUPPLIED_UNREVIEWED', 'PREPARER_MARKED_NOT_APPLICABLE_UNREVIEWED']),
   text: text.nullable(), rationale: text.nullable() });
 const draft = z.object({
-  status: z.literal('UNAPPROVED_DRAFT'), canPin: z.literal(false), displayDecimals: z.literal(0),
+  status: z.enum(['UNAPPROVED_DRAFT', 'CANDIDATE']), canPin: z.literal(false), displayDecimals: z.literal(0),
   header: z.object({ entity: text, framework: text, currency: text, currentPeriodEnd: z.iso.date(), priorPeriodEnd: z.iso.date().nullable(),
     reference: z.string().regex(/^FSP-[A-F0-9]{8}-\d{4}-\d\d-\d\d$/) }),
   manifest: z.object({ packageId: z.uuid(), calculationHash: hash, layoutVersionId: z.uuid(), layoutHash: hash,
@@ -40,7 +40,7 @@ export type Identity = { snapshotHash: string; layoutHash: string; packageCalcul
   periodId: string; bookId: string | null; basis: string; periodStart: string; taxonomyVersion: string;
   templateVersion: string; calculationEngineVersion: string };
 
-export const banner = 'UNAPPROVED PRESENTATION DRAFT — not reviewed, not sealed, not for issue';
+const draftBanner = 'UNAPPROVED PRESENTATION DRAFT — not reviewed, not sealed, not for issue';
 
 export function verifiedDraft(snapshot: Uint8Array, identity: Identity) {
   if (!snapshot.length || snapshot.length > 8 * 1024 * 1024 || digest(snapshot) !== identity.snapshotHash) throw new PdfRenderError();
@@ -50,8 +50,11 @@ export function verifiedDraft(snapshot: Uint8Array, identity: Identity) {
   if (m.calculationHash !== identity.packageCalculationHash || m.layoutHash !== identity.layoutHash ||
       m.packageId !== identity.packageId || m.layoutVersionId !== identity.layoutId || m.noteSourceManifestHash !== identity.sourceHash ||
     !!h.priorPeriodEnd !== !!m.comparativePackageId || !!m.comparativePackageId !== !!m.comparativeCalculationHash) throw new PdfRenderError();
+  const candidate = parsed.data.status === 'CANDIDATE';
+  if (candidate && parsed.data.checks.some(check => !check.passed)) throw new PdfRenderError();
+  const banner = candidate ? 'SIGNING CANDIDATE — awaiting formal decisions; not approved' : draftBanner;
   const basis = [
-    'Status: UNAPPROVED_DRAFT — ' + banner, 'Package: ' + m.packageId + ' · calculation hash ' + m.calculationHash,
+    'Status: ' + parsed.data.status + ' — ' + banner, 'Package: ' + m.packageId + ' · calculation hash ' + m.calculationHash,
     'Statement layout: ' + m.layoutVersionId + ' · layout hash ' + m.layoutHash,
     m.comparativePackageId ? 'Comparative package: ' + m.comparativePackageId + ' · calculation hash ' + m.comparativeCalculationHash :
       'Comparative package: none supplied', 'Note source manifest: ' + m.noteSourceManifestHash,
@@ -66,7 +69,7 @@ export function verifiedDraft(snapshot: Uint8Array, identity: Identity) {
     ...warnings.map(w => (w.code === 'DISPLAY_ROUNDING' ? 'Rounding note: ' : 'Readiness note: ') + w.detail),
     ...checks.map(c => 'Check ' + c.code + ': ' + (c.passed ? 'PASS' : 'FAIL') + ' — ' + c.detail),
   ];
-  return { ...parsed.data, basis };
+  return { ...parsed.data, basis, banner };
 }
 
 export function officeBasis(lines: string[]) {
@@ -76,7 +79,7 @@ export function officeBasis(lines: string[]) {
 
 // Only the worker renders. All user-controlled strings become escaped scalar template slots.
 export async function renderStatementDraftPdf(snapshot: Uint8Array, identity: Identity) {
-  const { header: h, statements, notes, basis } = verifiedDraft(snapshot, identity);
+  const { header: h, statements, notes, basis, banner } = verifiedDraft(snapshot, identity);
   const data: Record<string, string> = {};
   let count = 0;
   const slot = (value: string) => {

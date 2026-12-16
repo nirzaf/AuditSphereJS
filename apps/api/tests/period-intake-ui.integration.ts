@@ -2584,6 +2584,16 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
             await assert.rejects(db.statementContentReview.create({ data: { ...row, id: randomUUID(), requestId: randomUUID(),
               sequence: 3, previousId: approval.value, actorId: fixtureUser } }), /Invalid independent statement content review/);
             assert.deepEqual(await ok(await read(savedPath)), snapshot);
+            const candidatePath = path.replace('/content-review', '/candidate');
+            const promote = (headers = xsrf, body = {}, url = candidatePath) => fetch(url, { method: 'POST',
+              headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+            assert.equal((await promote(otherReviewer)).status, 403);
+            assert.equal((await promote(reviewer)).status, 403);
+            assert.equal((await promote(xsrf, { status: 'CANDIDATE' })).status, 400);
+            assert.equal((await promote(xsrf, {}, candidatePath.replace(pkg.packageId, reviewedPackageId))).status, 403);
+            const missingPdf = await promote();
+            assert.equal(missingPdf.status, 400);
+            assert.match((await missingPdf.json()).message, /Render the draft/);
             const filePath = path.replace('/content-review', '/artifacts');
             const download = (headers = xsrf, format = 'pdf', url = filePath) => fetch(url, { method: 'POST',
               headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ format }) });
@@ -2638,8 +2648,22 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
             const docx = await office('docx', 'wordprocessingml.document');
             assert.equal(await db.statementArtifact.count(), 3);
             assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'STATEMENT_ARTIFACT_SAVED' } }), 3);
+            const refused = await promote();
+            assert.equal(refused.status, 400);
+            const failure = await refused.json();
+            assert.equal(failure.code, 'gate.blocked');
+            assert.match(failure.message, /CASH_FLOW_REQUIRED_SECTIONS/);
+            assert.doesNotMatch(failure.message, /NOTE_CONTENT|EQUITY_SOURCE_LINEAGE/);
+            const originalPin = await db.statementPin.findUniqueOrThrow({ where: { id: pin.revisionId } });
+            const forged = Buffer.from(JSON.stringify({ ...snapshot, status: 'CANDIDATE',
+              checks: snapshot.checks.map((check: { code: string }) => ({ ...check, passed: true })) }));
+            await assert.rejects(db.statementPin.create({ data: { ...originalPin, id: randomUUID(),
+              predecessorId: pin.revisionId, approvalId: approval.value, revisionHash: 'c'.repeat(64),
+              snapshot: forged, snapshotHash: createHash('sha256').update(forged).digest('hex') } }), /Invalid candidate evidence/);
+            assert.equal(await db.statementPin.count({ where: { predecessorId: pin.revisionId } }), 0);
             await exercisePresentation(pin.revisionId);
             const changed = await nextReview('RETURNED', approved.value);
+            assert.equal((await promote()).status, 409);
             assert.deepEqual(await ok(await read(path, reviewer)), { ...history, canReview: false, sourceIsCurrent: false });
             assert.deepEqual(await ok(await submitContent(secondIntent)), approval);
             assert.equal((await submitContent({ ...firstIntent, requestId: randomUUID(), expectedPreviousReviewId: approval.value })).status, 409);

@@ -1672,6 +1672,7 @@ if (process.env['PRESENTATION_PACKAGE_ID']) test('Compare draft presentation and
       const errors: string[] = [];
       page.on('pageerror', e => errors.push(e.name));
       page.on('response', r => {
+        if (r.url() === endpoint + '/pins/' + revision + '/candidate' && r.status() === 400) return;
         if (r.url().startsWith(origin + '/api/ui/') && r.status() >= 400) errors.push(String(r.status()));
       });
       await serveBuild(page, resolve('dist/ui/browser'), origin);
@@ -1732,6 +1733,10 @@ if (process.env['PRESENTATION_PACKAGE_ID']) test('Compare draft presentation and
         expect((await readFile(await office.path())).readUInt32BE()).toBe(0x504b0304);
       }
       await expect(saved).toContainText('10,000,000,000,000');
+      const denied = page.waitForResponse(r => r.url() === endpoint + '/pins/' + revision + '/candidate');
+      await page.getByRole('button', { name: 'Promote exact draft to signing candidate' }).click();
+      expect((await denied).status()).toBe(400);
+      await expect(page.getByText(/Unresolved checks:.*CASH_FLOW_REQUIRED_SECTIONS/)).toBeVisible();
       expect(errors).toEqual([]);
       return;
     }

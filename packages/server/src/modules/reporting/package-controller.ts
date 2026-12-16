@@ -1,4 +1,4 @@
-import { statementArtifact } from './statement-artifacts.js';
+import { promoteStatement, statementArtifact } from './statement-artifacts.js';
 import { contentReview, decideContentReview } from './statement-content-review.js';
 import { saveStatementPin, statementPins } from './statement-pins.js';
 import { Body, Controller, Get, Header, HttpCode, Param, Post, Query, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
@@ -76,6 +76,13 @@ export class FinancialPackageController {
   @Header('cache-control', 'no-store')
   saved(@Req() req: Request, @Param('packageId') id: string, @Param('revisionId') revision: string) {
     return this.respond(req, statementPins(req.staffActor, guid(id), guid(revision)));
+  }
+
+  @Post('accounting/packages/:packageId/presentation/pins/:revisionId/candidate')
+  @HttpCode(200)
+  @Header('cache-control', 'no-store')
+  promote(@Req() req: Request, @Param('packageId') id: string, @Param('revisionId') revision: string, @Body() body: unknown) {
+    return this.respond(req, promoteStatement(req.staffActor, guid(id), guid(revision), body));
   }
 
   @Post('accounting/packages/:packageId/presentation/pins/:revisionId/artifacts')

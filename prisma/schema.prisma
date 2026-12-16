@@ -5502,6 +5502,12 @@ model ExecutionReview {
 
 /// Unapproved, byte-stable statement presentation. Approval and artifacts are separate records.
 model StatementPin {
+  predecessorId String? @db.Uuid
+  approvalId String? @db.Uuid
+  predecessor StatementPin? @relation("StatementPredecessor", fields: [predecessorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  successors StatementPin[] @relation("StatementPredecessor")
+  approval StatementContentReview? @relation("StatementApproval", fields: [approvalId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  promotion StatementArtifact? @relation("PublishedCandidate")
   renders StatementRender[]
   artifacts StatementArtifact[]
   contentReviews StatementContentReview[]
@@ -5527,6 +5533,7 @@ model StatementPin {
 
 /// Independent decision on one immutable presentation, never a formal signing approval.
 model StatementContentReview {
+  candidates StatementPin[] @relation("StatementApproval")
   id String @id @db.Uuid
   pinId String @db.Uuid
   sequence Int
@@ -5563,6 +5570,8 @@ model StatementRender {
 }
 
 model StatementArtifact {
+  promotedFrom String? @unique @db.Uuid
+  draft StatementPin? @relation("PublishedCandidate", fields: [promotedFrom], references: [id], onDelete: Restrict, onUpdate: NoAction)
   renderId String @id @db.Uuid
   pinId String @db.Uuid
   format String @db.VarChar(4)

@@ -59,9 +59,9 @@ Approval describes the latest decision on these exact bytes. Check sourceIsCurre
 
 ### Statement PDF and candidate checks
 
-The worker renderer accepts a hash-checked unapproved snapshot and its package, layout and source identities. Use only the sandboxed Chromium path. Keep the 100-page, template, data, timeout and PDF byte limits in platform/pdf-renderer.ts. The renderer normalizes the two fixed-width Chromium document timestamps before hashing. Byte equality is tested within a pinned environment. Always retain original bytes for replay across renderer changes.
+The worker renderer accepts a hash-checked draft or candidate snapshot and its package, layout and source identities. Use only the sandboxed Chromium path. Keep the 100-page, template, data, timeout and PDF byte limits in platform/pdf-renderer.ts. The renderer normalizes the two fixed-width Chromium document timestamps before hashing. Byte equality is tested within a pinned environment. Always retain original bytes for replay across renderer changes.
 
-candidateContent evaluates only the content checks. It cannot authorize promotion, verify source freshness or establish the existence of an immutable PDF. A matching independent approval can satisfy note content and record reviewed manual equity evidence. It cannot clear mechanical failures. Promotion remains open.
+candidateContent evaluates only the content checks. It cannot authorize promotion, verify source freshness or establish the existence of an immutable PDF. A matching independent approval can satisfy note content and record reviewed manual equity evidence. It cannot clear mechanical failures. The promotion command owns the remaining gates.
 
 For PDF, XLSX and DOCX generation the API checks current inputs and queues one render per revision and format. The worker locks one queued row, reads its snapshot through pending_statement_snapshots and records the result. The API waits outside the transaction, then rechecks authority and freshness before retaining a receipt. A stale result cannot become a new artifact. Package readers can retrieve previously retained bytes after the source changes. Earlier unrendered pins require a new revision for generation.
 
@@ -70,3 +70,9 @@ Local role provisioning grants the API SELECT and INSERT on StatementPin and Sta
 New statement-office.v1 revisions support PDF, XLSX and DOCX. Older statement-pdf-xlsx.v1 revisions support PDF and XLSX. Existing statement-pdf.v1 revisions remain PDF-only. The worker needs column-level SELECT on StatementRender.format. Apply migration 202612160082_statement_workbooks and provision roles before starting the new worker. XLSX uses inline strings for text, Decimal6 for numeric XML and a separate exact amount text column for note schedules. Do not infer exact amounts from Excel's floating-point display. The worker caps worksheet row XML at 32 MB and the compressed workbook at 20 MB.
 
 Apply 202612160083_statement_word before starting the Office worker. Word uses fixed-width A4 tables, repeated headings and the same Decimal6 half-even display as the other formats. It limits the main XML to 32 MB and the ZIP to 20 MB. Keep amounts and preparer references as escaped text. Never add remote relationships or executable fields.
+
+### Signing candidates
+
+Migration 202612160084 binds each staged successor to a draft and an independent approval. Only drafts and successors with a committed promotion receipt may appear in history, snapshot reads or artifact downloads. The worker renders outside the period lock. The API rechecks the scope, editable engagement, validated package, current source, layout, retained draft PDF and exact content decision before committing the candidate PDF receipt and audit event. The unique promotedFrom key allows one published candidate per draft. Preserve abandoned render attempts as internal records. Content review commands accept drafts only. A candidate still requires composition and formal decisions.
+
+Upgrade the API and worker together. Do not run an older API over candidate rows. It assumes every pin is a draft. If rollback is needed after staging, keep statement routes offline until a candidate-aware reader is available. Never remove evidence to enable rollback.

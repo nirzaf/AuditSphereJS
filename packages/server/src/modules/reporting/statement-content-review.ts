@@ -32,7 +32,7 @@ async function authorized(tx: Prisma.TransactionClient, userId: string, scope: S
 
 export async function contentReview(actor: Actor, packageId: string, pinId: string) {
   const { scope } = await packageReviewContext(actor, packageId);
-  const pin = await db.statementPin.findFirst({ where: { id: pinId, packageId, package: { build: scope } },
+  const pin = await db.statementPin.findFirst({ where: { id: pinId, packageId, predecessorId: null, package: { build: scope } },
     include: { contentReviews: { take: 50, orderBy: { sequence: 'desc' }, select: {
       id: true, decision: true, reason: true, actorId: true, reviewedAt: true, snapshotHash: true } } } });
   if (!pin) throw denied();
@@ -61,7 +61,7 @@ export async function decideContentReview(actor: Actor, packageId: string, pinId
     const { scope } = await packageReviewContext(actor, packageId, tx);
     await lockPeriodWork(tx, actor, scope);
     if (!await authorized(tx, actorId, scope)) throw denied();
-    const pin = await tx.statementPin.findFirst({ where: { id: pinId, packageId, package: { build: scope } } });
+    const pin = await tx.statementPin.findFirst({ where: { id: pinId, packageId, predecessorId: null, package: { build: scope } } });
     if (!pin) throw denied();
     if (pin.actorId === actorId) throw new UiError(400, 'gate.blocked', 'The preparer who pinned this draft cannot review its content.');
     const prior = await tx.statementContentReview.findUnique({ where: { pinId_requestId: { pinId, requestId } } });

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { packageWordDocument, xmlText } from '../../platform/docx.js';
-import { banner, type Identity, longDate, officeBasis, statementAmount, verifiedDraft } from './statement-pdf.js';
+import { type Identity, longDate, officeBasis, statementAmount, verifiedDraft } from './statement-pdf.js';
 
 function paragraph(text: string, size: number, bold = false, before = 0, after = 80, cell?: { indent: number; right: boolean }) {
   const alignment = cell ? '<w:ind w:left="' + cell.indent + '"/><w:jc w:val="' + (cell.right ? 'right' : 'left') + '"/>' : '';
@@ -10,7 +10,7 @@ function paragraph(text: string, size: number, bold = false, before = 0, after =
 }
 
 export function renderStatementDocx(snapshot: Uint8Array, identity: Identity) {
-  const { header, statements, notes, basis } = verifiedDraft(snapshot, identity);
+  const { header, statements, notes, basis, banner } = verifiedDraft(snapshot, identity);
   const parts: string[] = [];
   let size = 0;
   function add(xml: string) {

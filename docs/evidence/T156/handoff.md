@@ -341,3 +341,7 @@ From e6dd792 against 785f442, the worker produced a workbook matching all 89 cel
 ## 2026-12-16 · C10 Word downloads
 
 Base 412bb86 against 785f442. The 174-migration rehearsal and Chromium download checks passed. One Word fixture matched the complete .NET XML tree. A second corrected one amount to the declared half-even policy. See docs/evidence/C10/handoff.md for reference versions and remaining limits.
+
+## 2026-12-16 · C10 candidate command
+
+Base 75bd91b against 785f442. Added staged candidate rendering and a unique PDF receipt. The 175-migration rehearsal, browser refusal, database refusal of incorrect checks and separate candidate rendering passed. Successful promotion through the full API and worker remains open. See docs/evidence/C10/handoff.md for rollback limits.

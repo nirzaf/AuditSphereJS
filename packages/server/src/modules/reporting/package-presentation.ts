@@ -1,3 +1,4 @@
+import { packageValidationStatus } from './package-validation.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { hasCapability } from '../../platform/authorization.js';
 import { storedCash } from './cash-digest.js';
@@ -114,7 +115,7 @@ export async function presentationContext(tx: Prisma.TransactionClient, actor: S
     warnings: [...primary.warnings, { code: 'NOTE_CONTENT_PENDING',
       detail: 'Displayed note text and references are preparer-supplied and unreviewed. Disclosure applicability, ordered policy approval and complete source-backed schedules remain open.' },
     ...equity.warnings, ...cash.warnings] };
-  return { draft, scope, current, request, generation: build.generation, metadata: {
+  return { draft, scope, current, request, validated: packageValidationStatus(pack.supplementaryHash, checks) === 'VALIDATED', generation: build.generation, metadata: {
     packageId: id, packageCalculationHash: calculationHash, periodId, bookId: dataset.bookId, basis: dataset.period.basis,
     framework, taxonomyVersion: build.mapping.taxonomy.name, templateVersion: request.templateVersion,
     calculationEngineVersion: 'auditsphere.fs-engine.v1', currency, periodStart: request.periodStart, periodEnd } };
