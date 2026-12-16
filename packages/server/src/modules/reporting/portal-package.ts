@@ -76,6 +76,8 @@ async function current(tx: Tx, grant: PortalFinanceGrant, packageId: string) {
   const seal = await currentSeal(tx, packageId, facts);
   const composition = seal?.composition ?? null;
   const { framework, periodStart, periodEnd, templateVersion, supplementaryInformation: s } = readPackageRequest(build.request);
+  // Do not present comparative figures until both periods have independent client-facing source evidence.
+  if (s?.comparative) throw unavailable();
   const where = { packageId, compositionId: composition?.compositionId ?? null };
   const management = await tx.packageDecision.findFirst({ where: { ...where, stage: 'MANAGEMENT_APPROVAL' },
     orderBy: { sequence: 'desc' }, select: { decision: true, decidedAt: true } });

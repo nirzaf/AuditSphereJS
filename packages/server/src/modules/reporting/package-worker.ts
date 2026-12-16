@@ -1,3 +1,4 @@
+import { comparativeSource } from './package-comparative.js';
 import { processPackageText } from './package-text-job.js';
 import { createStatementSources } from './statement-sources.js';
 import { randomUUID } from 'node:crypto';
@@ -33,7 +34,8 @@ async function calculateOne() {
       const s = request.supplementaryInformation;
       if (s && source.lines.some(l => l.destinationCode === 'CASH' && !s.cashAccountCodes.includes(l.sourceAccountCode)))
         return fail('package.missing-cash-account');
-      const calculated = calculateStatement(request, source);
+      const prior = await comparativeSource(tx, scope, actorId, request, source.currency);
+      const calculated = calculateStatement(request, source, prior);
       const { calculationHash, validations } = calculated;
       const ids = s?.cashFlowLines.flatMap(m => m.sourceAllocations?.map(a => a.generalLedgerLineId) ?? []) ?? [];
       const ledger = s && ids.length ? await packageLedger(tx, scope, source, s.cashAccountCodes, ids) : null;
@@ -47,6 +49,7 @@ async function calculateOne() {
         movementDate: m.movementDate, activityCode: m.activityCode.toUpperCase(), sourceReferences: m.sourceReferences,
         classificationRationale: m.classificationRationale }));
       if ((await packageContext(tx, scope, actorId, request)).generation !== generation) return fail('package.stale');
+      if (prior) await comparativeSource(tx, scope, actorId, request, source.currency);
       const id = randomUUID(), createdAt = new Date();
       const effectIds = (s?.fxCashEffects ?? []).map(() => randomUUID());
       const assessmentId = s?.fxCashAssessment ? randomUUID() : null;

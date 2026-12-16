@@ -595,3 +595,7 @@ Statutory milestones (read, preview and save), the portfolio deadline calendar a
 - Served `GET /api/ui/clients/{id}/annual-engagement/{sourceEngagementId}` (`commercial/annual-engagement-preparation.ts`) and the annual fields on engagement creation preview and execute, which now validate the annual reference (execute locks it).
 - Milestone suggestions project the source's current statutory plan; the cutoff is never reused. Task template suggestions stay empty until the task plan lands (D-P49).
 - Checked by `annual-engagement-ui.integration` (CI shard 6), the updated `engagement-creation-ui.integration` and the `annual-engagement-preparation` unit tests.
+
+### 2026-12-16 — C10 comparative packages
+
+[CP-24](../evidence/C10/handoff.md) verifies a 2029 package against validated 2025 figures within one engagement. Cross-engagement book compatibility has unit coverage. Full sibling-engagement journeys, combined source manifests, client approval and release remain open.

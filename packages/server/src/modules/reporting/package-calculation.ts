@@ -60,7 +60,8 @@ const sum = (values: string[]) => Decimal6.sum(values.map(Decimal6.fromInput));
 export const profitSections: ReadonlySet<string> = new Set(['INCOME', 'REVENUE', 'EXPENSE', 'EXPENSES', 'P&L', 'PROFIT_LOSS', 'P_AND_L']);
 const sections = new Set(['ASSETS', 'LIABILITIES', 'EQUITY', 'OCI', 'SFP', 'BALANCE_SHEET', 'INCOME', 'EXPENSE', 'P&L', 'PROFIT_LOSS', 'P_AND_L']);
 
-export function calculateStatement(request: PackageRequest, input: StatementInputs) {
+export type ComparativeSource = { id: string; populated: boolean; binding?: { revision: number; calculationHash: string } };
+export function calculateStatement(request: PackageRequest, input: StatementInputs, prior?: ComparativeSource) {
   const schedules = request.supplementaryInformation;
   const totals = new Map<string, Decimal6>();
   const faced = new Map<string, Decimal6>();
@@ -113,9 +114,15 @@ export function calculateStatement(request: PackageRequest, input: StatementInpu
   const oci = sum(statementTotals.filter(t => t.section.toUpperCase() === 'OCI').map(t => t.amount));
   check('EQUITY_PROFIT', !!equity && netProfit.add(sum(equity.map(l => l.profitOrLossAmount))).isZero() &&
     oci.add(sum(equity.map(l => l.ociAmount))).isZero(), 'Equity movements must agree with mapped profit or loss and OCI.');
-  check('COMPARATIVE_CONSISTENCY', !schedules?.comparative, schedules?.comparative ? 'Comparative source verification is required.' : 'No comparative was required for this package input.');
+  if (schedules?.comparative?.packageId !== prior?.id) throw invalidPackage('The selected comparative source was not verified.');
+  if (prior) {
+    check('COMPARATIVE_BOUND', true, 'Comparative package ' + prior.id + ' is bound by exact package identity and evidence.');
+    check('COMPARATIVE_CONSISTENCY', prior.populated, prior.populated
+      ? 'The validated comparative contains mapped statement lines for the same scope, framework and currency.'
+      : 'The bound comparative contains no mapped statement lines.');
+  } else check('COMPARATIVE_CONSISTENCY', true, 'No comparative was required for this package input.');
   check('NOTE_TO_FACE_TOTALS', true, schedules?.noteLines ? 'Structured note lines agree with the mapped face.' : 'No structured notes were supplied.');
-  const supplementaryHash = schedules ? supplementaryDigest(schedules, input.currency) : null;
+  const supplementaryHash = schedules ? supplementaryDigest(schedules, input.currency, prior?.binding) : null;
   const calculationHash = packageDigest(request, input, supplementaryHash);
   return { calculationHash, supplementaryHash, statementTotals, validations };
 }

@@ -91,13 +91,17 @@ export async function exerciseStatementCandidate(f: Fixture) {
   await write(selected + '/finalization', { ...plan, requestId: randomUUID(), action: 'FINALIZE', reviewBasis: (await get(selected)).reviewBasis });
   const layouts = client + '/statement-layouts';
   const framework = 'IFRS-2029';
-  const layout = (await write(layouts + '/drafts', { requestId: randomUUID(), layoutVersionId: null, expectedLayoutHash: null,
-    draft: { clientId, frameworkPolicy: framework, name: 'Complete statements', supersedesLayoutId: null,
-      lines: accounts.map(([, code, section], i) => ({ lineCode: code, label: code, taxonomyNodeCode: code,
-        section: section === 'INCOME' ? 'PROFIT_OR_LOSS' : section === 'OCI' ? 'OCI' : 'FINANCIAL_POSITION',
-        kind: 'MAPPED_TAXONOMY_BALANCE', order: i + 1, displaySign: section === 'ASSETS' ? 'SIGNED' : 'INVERTED' })) } })).value;
-  await write(layouts + '/' + layout.layoutVersionId + '/publish', { requestId: randomUUID(),
-    expectedLayoutHash: layout.resultLayoutHash, reason: 'Independent review' }, reviewer);
+  const publishLayout = async (frameworkPolicy: string) => {
+    const layout = (await write(layouts + '/drafts', { requestId: randomUUID(), layoutVersionId: null, expectedLayoutHash: null,
+      draft: { clientId, frameworkPolicy, name: 'Complete statements', supersedesLayoutId: null,
+        lines: accounts.map(([, code, section], i) => ({ lineCode: code, label: code, taxonomyNodeCode: code,
+          section: section === 'INCOME' ? 'PROFIT_OR_LOSS' : section === 'OCI' ? 'OCI' : 'FINANCIAL_POSITION',
+          kind: 'MAPPED_TAXONOMY_BALANCE', order: i + 1, displaySign: section === 'ASSETS' ? 'SIGNED' : 'INVERTED' })) } })).value;
+    await write(layouts + '/' + layout.layoutVersionId + '/publish', { requestId: randomUUID(),
+      expectedLayoutHash: layout.resultLayoutHash, reason: 'Independent review' }, reviewer);
+    return layout;
+  };
+  const layout = await publishLayout(framework);
   const sources = await get(engagement + '/specialist-preparation/source-lines?periodId=' + period.id + '&mappingVersionId=' + mappingVersionId);
   assert.equal(sources.batchId, ledger.importBatchId);
   const packages = base + '/accounting/packages';
@@ -507,4 +511,42 @@ export async function exerciseStatementCandidate(f: Fixture) {
     if (originalOrigin === undefined) delete process.env['WEB_ORIGIN'];
     else process.env['WEB_ORIGIN'] = originalOrigin;
   }
+  const options = (await get(engagement + '/financial-package-inputs')).comparatives;
+  const prior = options.find((p: { framework: string; periodEnd: string }) =>
+    p.framework === 'IFRS' && p.periodEnd === '2025-12-31');
+  assert.ok(prior);
+  const compare = (packageId: string, policy = 'IFRS') => post(packages + '/builds', {
+    ...buildRequest, framework: policy, supplementaryInformation: { ...buildRequest.supplementaryInformation,
+      comparative: { packageId, basis: 'AS_REPORTED', evidenceReference: 'Prior approved figures' } },
+  });
+  assert.equal((await compare(randomUUID())).status, 403);
+  assert.equal((await compare(prior.id, framework)).status, 400);
+  assert.equal((await compare(result.packageId, framework)).status, 400);
+  const comparisonJob = await compare(prior.id).then(ok);
+  f.processPackages(1);
+  const completed = await get(engagement + '/financial-package-builds/' + comparisonJob.value);
+  assert.equal(completed.status, 'COMPLETED');
+  const compared = packages + '/' + completed.packageId;
+  const comparisonDetail = await get(compared);
+  assert.equal(comparisonDetail.status, 'VALIDATED');
+  assert.equal(comparisonDetail.comparativePackageId, prior.id);
+  await post(compared + '/render', {}).then(ok);
+  f.processPackages(1);
+  assert.ok(JSON.stringify((await get(compared)).artifact).includes('Comparative Package: ' + prior.id));
+  const combined = await publishLayout('IFRS');
+  const draftComparison = await get(compared + '/presentation?layoutVersionId=' + combined.layoutVersionId);
+  assert.equal(draftComparison.header.priorPeriodEnd, prior.periodEnd);
+  assert.equal(draftComparison.manifest.comparativePackageId, prior.id);
+  assert.equal(draftComparison.manifest.comparativeCalculationHash, (await get(packages + '/' + prior.id)).calculationHash);
+  assert.equal(draftComparison.canPin, false);
+  assert.equal((await post(compared + '/presentation/pins', { layoutVersionId: combined.layoutVersionId })).status, 409);
+  assert.ok(draftComparison.checks.some((c: { code: string }) => c.code === 'PRIOR_TB_BALANCED'));
+  if (process.env['RUN_COMPARATIVE_BROWSER'] === '1') await new Promise<void>((resolve, reject) => {
+    const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
+      'scripts/parity/visual.config.ts', '--grep', 'Review comparative package', '--output', 'dist/parity-comparative'],
+    { env: { ...process.env, INTAKE_FIXTURE_ORIGIN: new URL(base).origin,
+      INTAKE_FIXTURE_ID: completed.packageId, PRIOR_PACKAGE: prior.id }, stdio: 'inherit' });
+    child.once('error', reject);
+    child.once('exit', code => code === 0 ? resolve() : reject(new Error('Comparative browser check failed')));
+  });
 }

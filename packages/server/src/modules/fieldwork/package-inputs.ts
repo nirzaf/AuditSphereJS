@@ -1,3 +1,4 @@
+import { comparativeOptions } from '../reporting/public.js';
 import { db } from '../../platform/db.js';
 import { hasCapability } from '../../platform/authorization.js';
 import type { StaffSessionActor as Actor } from '../../platform/staff-session.js';
@@ -43,7 +44,7 @@ async function options(actor: Actor, engagementId: string) {
     orderBy: [{ endDate: 'desc' }, { id: 'asc' }], take: 100,
     select: { id: true, periodCode: true, startDate: true, endDate: true, currency: true, basis: true } });
   return { engagementId, mappings: mappings.map(m => ({ id: m.id, version: m.version, datasetId: m.decision.datasetId })),
-    plans, periods: periods.map(p => ({ ...p, startDate: date(p.startDate), endDate: date(p.endDate) })), comparatives: [] };
+    plans, periods: periods.map(p => ({ ...p, startDate: date(p.startDate), endDate: date(p.endDate) })), comparatives: await comparativeOptions(db, actor.userId, scope) };
 }
 
 export async function packageInputs(actor: Actor, engagementId: string) {

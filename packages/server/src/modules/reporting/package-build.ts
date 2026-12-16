@@ -1,3 +1,4 @@
+import { comparativeSource } from './package-comparative.js';
 import { isPackageVersion, packageFormats } from './package-office.js';
 import { officeDownload, retainedText } from './package-text-job.js';
 import { z } from 'zod';
@@ -19,9 +20,9 @@ export async function enqueuePackage(actor: Actor, body: unknown) {
   if (!actor.staff) throw denied();
   const request = readPackageRequest(body);
   const { mappingVersionId: mappingId, adjustmentPlanId: planId, supplementaryInformation: s } = request;
-  if (s?.comparative || s?.cashFlowLines.some(m => m.scheduleSourceAllocations?.length) ||
+  if (s?.cashFlowLines.some(m => m.scheduleSourceAllocations?.length) ||
     s?.noteLines?.some(n => n.sourceAllocations?.length))
-    throw invalidPackage('Specialist components, note allocations and comparatives require separate verification before building.');
+    throw invalidPackage('Specialist components and note allocations require separate verification before building.');
   const requestHash = packageRequestHash(request);
   return db.$transaction(async tx => {
     const scope = await tx.periodMapping.findFirst({ where: { id: mappingId, firmId: actor.firmId },
@@ -30,7 +31,8 @@ export async function enqueuePackage(actor: Actor, body: unknown) {
     await requireIntakeScope(tx, actor, scope.engagementId, false);
     await lockPeriodWork(tx, actor, scope);
     const actorId = actor.userId;
-    const { generation } = await packageContext(tx, scope, actorId, request);
+    const { generation, mapping } = await packageContext(tx, scope, actorId, request);
+    await comparativeSource(tx, scope, actorId, request, mapping.decision.currency);
     const prior = await tx.financialPackageBuild.findFirst({ where: { ...scope, actorId, requestHash, generation },
       select: { operationId: true } });
     if (prior) return { value: prior.operationId };
@@ -81,13 +83,15 @@ export async function packageDetail(actor: Actor, id: string) {
   const result = await db.financialPackage.findFirst({ where: { id, build: { ...scope, operation: { state: 'COMPLETED' } } },
     omit: { lines: true, cashEvidence: true }, include: { build: { select: { request: true } } } });
   if (!result) throw denied();
-  const { framework, periodStart, periodEnd, templateVersion, supplementaryInformation: s } = readPackageRequest(result.build.request);
+  const request = readPackageRequest(result.build.request);
+  const { framework, periodStart, periodEnd, templateVersion, supplementaryInformation: s } = request;
   const { currency, calculationHash, supplementaryHash, validations, statementTotals, cashFlow } = result;
   const status = packageValidationStatus(supplementaryHash, validations);
   const artifact = await retainedText(id);
   const history = await packageDecisions(actor, scope, id, calculationHash, status === 'VALIDATED');
+  const prior = await comparativeSource(db, scope, actor.userId, request, currency);
   await readable(actor, engagementId);
-  return { id, engagementId, comparativePackageId: null, status, framework, periodStart, periodEnd, currency,
+  return { id, engagementId, comparativePackageId: prior?.id ?? null, status, framework, periodStart, periodEnd, currency,
     templateVersion, calculationHash, supplementaryHash, revision: 1, cashBeginning: s?.cashBeginning ?? null,
     cashEnding: s?.cashEnding ?? null, cashAccountCodes: s?.cashAccountCodes ?? [], openingCashEvidenceReferences: s?.openingCashEvidenceReferences ?? [],
     closingCashEvidenceReferences: s?.closingCashEvidenceReferences ?? [], validations, statementTotals, cashFlow,
@@ -102,7 +106,10 @@ export async function downloadPackageArtifact(actor: Actor, id: string, body: un
   const format = packageFormats[version];
   if (version !== 'financial-package-text.v1') return { ...format, bytes: await officeDownload(actor, id, version) };
   const engagementId = await packageEngagement(actor, id);
-  await readable(actor, engagementId);
+  const scope = await readable(actor, engagementId);
+  const pkg = await db.financialPackage.findFirstOrThrow({ where: { id, build: scope },
+    select: { currency: true, build: { select: { request: true } } } });
+  await comparativeSource(db, scope, actor.userId, readPackageRequest(pkg.build.request), pkg.currency);
   const artifact = await retainedText(id);
   if (!artifact) throw invalidPackage('The current persisted package artifact is unavailable.');
   await readable(actor, engagementId);

@@ -1990,3 +1990,26 @@ if (process.env['FIGURES_PACKAGE']) test('Client acknowledges figures before a r
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 });
+
+if (process.env['PRIOR_PACKAGE']) test('Review comparative package from the staff workspace', async ({ browser }) => {
+  const origin = process.env['INTAKE_FIXTURE_ORIGIN']!, id = process.env['INTAKE_FIXTURE_ID']!;
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) throw new Error('Local package fixture required');
+  const context = await browser.newContext({ reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
+  try {
+    expect((await context.request.get(origin + '/auth/sign-in', { maxRedirects: 0 })).status()).toBe(302);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', e => errors.push(e.name));
+    await serveBuild(page, resolve('dist/ui/browser'), origin);
+    await page.goto(origin + '/ui/app/accounting/packages/' + id);
+    const link = page.getByRole('link', { name: 'Review comparative package and its cash-flow sources' });
+    await expect(link).toBeVisible();
+    for (const year of ['2029', '2025'])
+      await expect(page.getByRole('columnheader', { name: 'As at 31 December ' + year }).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Save pinned draft' })).toHaveCount(0);
+    await link.click();
+    await expect(page).toHaveURL(origin + '/ui/app/accounting/packages/' + process.env['PRIOR_PACKAGE']);
+    await expect(link).toHaveCount(0);
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});

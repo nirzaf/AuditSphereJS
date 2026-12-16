@@ -1,3 +1,4 @@
+import { comparativeSource } from './package-comparative.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { PdfRenderError } from '../../platform/pdf-renderer.js';
 import { isPackageVersion, packageExport, type PackageVersion } from './package-office.js';
@@ -25,7 +26,9 @@ export async function enqueueText(actor: StaffSessionActor, packageId: string, v
     const scope = await requireIntakeScope(tx, actor, pkg.build.engagementId, false);
     if (scope.clientId !== pkg.build.clientId) throw denied();
     await lockPeriodWork(tx, actor, scope);
-    const current = await packageContext(tx, scope, actor.userId, readPackageRequest(pkg.build.request));
+    const request = readPackageRequest(pkg.build.request);
+    const current = await packageContext(tx, scope, actor.userId, request);
+    await comparativeSource(tx, scope, actor.userId, request, current.mapping.decision.currency);
     if (current.generation !== pkg.build.generation) throw invalid();
     const prior = await tx.packageTextRender.findFirst({ where: { packageId, version, state: { not: 'FAILED' } }, select: { id: true } });
     const value = prior?.id ?? randomUUID();
@@ -87,7 +90,8 @@ export async function processPackageText() {
       const source = await packageStatement(tx, scope, actorId, request);
       if (source.generation !== generation || source.currency !== pkg.currency ||
           packageDigest(request, source, pkg.supplementaryHash) !== pkg.calculationHash) throw invalid();
-      const artifact = renderPackageText({ ...scope, id: packageId, snapshotId: snapshot.id, request,
+      const prior = await comparativeSource(tx, scope, actorId, request, source.currency);
+      const artifact = renderPackageText({ ...scope, prior, id: packageId, snapshotId: snapshot.id, request,
         currency: pkg.currency, calculationHash: pkg.calculationHash, supplementaryHash: pkg.supplementaryHash,
         lines: source.lines, taxonomy: source.taxonomy, validations: checks.data, movementIds: cash.data.map(m => m.id) });
       if (!isPackageVersion(version)) throw invalid();
@@ -99,6 +103,7 @@ export async function processPackageText() {
       const bytes = await packageExport(version, artifact.renderedText);
       if (version !== textVersion && bytes.length > 20_000_000) throw invalid();
       if ((await packageContext(tx, scope, actorId, request)).generation !== generation) throw invalid();
+      if (prior) await comparativeSource(tx, scope, actorId, request, source.currency);
       await tx.packageTextRender.update({ where: { id }, select: { id: true }, data: { state: 'COMPLETED',
         digest: createHash('sha256').update(bytes).digest('hex'), bytes: Buffer.from(bytes), finishedAt: new Date() } });
     } catch (error) {

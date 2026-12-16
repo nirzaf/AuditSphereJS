@@ -1,3 +1,4 @@
+import { compatibleBooks } from '../src/modules/reporting/package-comparative.js';
 import { renderPackageText } from '../src/modules/reporting/package-text.js';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
@@ -107,4 +108,40 @@ test('C10 matches the .NET 11 Linux text artifact including equity transfers, re
   assert.equal(bare.artifactSha256Hex, 'c913e3ec09b5c252ae95c37eea552898dc09f17ae591c73a8a3a522cc0e66f11');
   assert.doesNotMatch(bare.renderedText, /Equity Hash:|CASH FLOW RECONCILIATION|--- DISCLOSURES ---/);
   assert.match(bare.renderedText, /Status: REVIEW_REQUIRED/);
+});
+
+test('Comparative validation requires the exact populated source and binds cross-engagement hashes', () => {
+  const id = '44444444-4444-4444-8444-444444444444';
+  const input = parse({ ...full, comparative: { packageId: id, basis: 'AS_REPORTED', evidenceReference: 'Approved' } });
+  assert.throws(() => calculateStatement(input, source), UiError);
+  assert.throws(() => calculateStatement(input, source, { id: source.periodId, populated: true }), UiError);
+  const empty = calculateStatement(input, source, { id, populated: false });
+  assert.equal(empty.validations.find(v => v.code === 'COMPARATIVE_CONSISTENCY')?.passed, false);
+  const local = calculateStatement(input, source, { id, populated: true });
+  const cross = (digit: string) => calculateStatement(input, source, { id, populated: true,
+    binding: { revision: 1, calculationHash: digit.repeat(64) } });
+  assert.notEqual(cross('a').supplementaryHash, local.supplementaryHash);
+  assert.notEqual(cross('b').calculationHash, cross('a').calculationHash);
+});
+
+test('Sibling engagement comparatives need linked periods, matching books and the same taxonomy', () => {
+  const mapping = (year: number) => ({ taxonomy: { name: 'IFRS' }, decision: { dataset: {
+    period: { id: String(year), priorPeriodId: String(year - 1), startDate: new Date(year + '-01-01'),
+      endDate: new Date(year + '-12-31'), currency: 'QAR', basis: 'Accrual' },
+    book: { periodId: String(year), code: 'Primary', currency: 'QAR', basis: 'ACCRUAL' },
+  } } });
+  const current = mapping(2026);
+  const matches = (prior: ReturnType<typeof mapping>) => compatibleBooks(current, prior, '2025-01-01', '2025-12-31', 'QAR');
+  const prior = mapping(2025);
+  prior.decision.dataset.book.code = 'PRIMARY';
+  assert.ok(matches(prior));
+  for (const field of ['code', 'basis', 'currency', 'periodId'] as const) {
+    const other = mapping(2025);
+    other.decision.dataset.book[field] = 'different';
+    assert.equal(matches(other), false);
+  }
+  prior.taxonomy.name = 'Other';
+  assert.equal(matches(prior), false);
+  current.decision.dataset.period.priorPeriodId = '2024';
+  assert.equal(matches(mapping(2025)), false);
 });

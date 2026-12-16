@@ -1,13 +1,13 @@
 import { createHash } from 'node:crypto';
 import { Decimal6 } from '../../platform/decimal6.js';
-import { supplementaryDigest, type PresentationLine } from './package-calculation.js';
+import { supplementaryDigest, type ComparativeSource, type PresentationLine } from './package-calculation.js';
 import { invalidPackage, type PackageRequest } from './package-request.js';
 import { packageValidationStatus } from './package-validation.js';
 import { ordinal } from './statement-json.js';
 
 type PackageTextInput = {
   id: string; firmId: string; clientId: string; engagementId: string; snapshotId: string;
-  request: PackageRequest; taxonomy: string; currency: string; calculationHash: string; supplementaryHash: string | null;
+  prior?: ComparativeSource; request: PackageRequest; taxonomy: string; currency: string; calculationHash: string; supplementaryHash: string | null;
   lines: readonly PresentationLine[]; movementIds: readonly string[];
   validations: readonly { code: string; passed: boolean; detail: string }[];
 };
@@ -20,9 +20,9 @@ const list = (values: string[]) => [...values].sort().join(',');
 export function renderPackageText(p: PackageTextInput) {
   const { request: r, currency, movementIds, supplementaryHash } = p;
   const s = r.supplementaryInformation;
-  if (s?.comparative || movementIds.length !== (s?.cashFlowLines.length ?? 0) ||
-      new Set(movementIds).size !== movementIds.length || (s ? supplementaryDigest(s, currency) : null) !== supplementaryHash)
-    throw invalidPackage('The retained schedules do not match this single-period package.');
+  if (s?.comparative?.packageId !== p.prior?.id || movementIds.length !== (s?.cashFlowLines.length ?? 0) ||
+      new Set(movementIds).size !== movementIds.length || (s ? supplementaryDigest(s, currency, p.prior?.binding) : null) !== supplementaryHash)
+    throw invalidPackage('The retained schedules do not match this package.');
   const equity = [...s?.equityLines ?? []].sort((a, b) => byCode(a.lineCode, b.lineCode));
   const transfers = [...s?.equityTransfers ?? []].sort((a, b) => byCode(a.transferReference, b.transferReference));
   const rows = ['=== AUDITSPHEREOPS FINANCIAL STATEMENT PACKAGE ===', 'Package ID: ' + p.id,
@@ -41,6 +41,8 @@ export function renderPackageText(p: PackageTextInput) {
       upper(t.destinationLineCode), fixed(t.amount), t.evidenceReference].join('|'));
     rows.push('Equity Hash: ' + createHash('sha256').update(parts.join('\n')).digest('hex'));
   }
+  if (s?.comparative) rows.push('Comparative Package: ' + [s.comparative.packageId, s.comparative.basis,
+    s.comparative.evidenceReference].join(' | '));
   rows.push('Status: ' + packageValidationStatus(supplementaryHash, p.validations), '', '--- STATEMENT LINES ---');
   const totals = new Map<string, Decimal6>();
   for (const l of [...p.lines].sort((a, b) => ordinal(a.statementSection, b.statementSection) ||

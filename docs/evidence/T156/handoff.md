@@ -383,3 +383,7 @@ Base c7886da plus the staged package acknowledgement changes. bun --bun run veri
 ### 2026-12-16 — C10 CP-23
 
 08ac918 plus staged exports. bun --bun run verify:affected passed both Angular builds and 365 backend tests. Lint, contracts:check, bun scripts/verify-ci-workflow.ts and bun audit passed in a tracked snapshot excluding existing untracked .agents. No findings across 992 packages. T049 passed with isolated RustFS. See CP-23 for worker role tests, browser downloads, Open XML validation, PDF limitations and rollback. No deployment.
+
+### 2026-12-16 — C10 comparative drafts
+
+[CP-24](../C10/handoff.md) records the real two-period staff draft, retained text, Chromium navigation and refused pin. No cross-engagement operational acceptance, client release or deployment.

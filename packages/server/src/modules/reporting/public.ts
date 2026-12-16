@@ -18,3 +18,4 @@ export async function componentPackages(tx: Prisma.TransactionClient, scope: { f
   if (!row) throw new Error('Package page unavailable');
   return { ...row, page, pageSize: 100 };
 }
+export { comparativeOptions } from './package-comparative.js';

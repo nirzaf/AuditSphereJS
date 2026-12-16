@@ -175,3 +175,7 @@ Progress is appended to `docs/parity/progress.md`.
 ### 2026-12-16 — C10 staff exports
 
 [CP-23](../evidence/C10/handoff.md) covers the four binary versions alongside CP-21 text. Both spreadsheets preserve literal cells. The controlled workbook uses schema-valid calculation settings and one trusted formula. The staff exports remain separate from the client report.
+
+### Comparative packages
+
+[CP-24](../evidence/C10/handoff.md) covers staff selection, calculation, retained text and two-period drafts. A comparative draft cannot be pinned or released without source verification for both periods.
