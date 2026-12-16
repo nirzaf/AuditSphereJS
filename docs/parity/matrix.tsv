@@ -347,15 +347,15 @@ HTTP	api/ui/commercial-settings	POST	/api/ui/commercial-settings/profile	modules
 HTTP	api/ui/commercial-settings	POST	/api/ui/commercial-settings/rules	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/commercial-settings	POST	/api/ui/commercial-settings/rules/{id}/deactivate	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/confirmations	POST	/api/ui/confirmations/{caseId}/criticality		No literal handler found	Unverified
-HTTP	api/ui/consolidation	GET	/api/ui/consolidation		No literal handler found	Unverified
+HTTP	api/ui/consolidation	GET	/api/ui/consolidation	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/consolidation-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
 HTTP	api/ui/consolidation	GET	/api/ui/consolidation/advanced/{scopeId}		No literal handler found	Unverified
 HTTP	api/ui/consolidation	POST	/api/ui/consolidation/advanced/{scopeId}/executions		No literal handler found	Unverified
 HTTP	api/ui/consolidation	POST	/api/ui/consolidation/advanced/{scopeId}/schedules		No literal handler found	Unverified
 HTTP	api/ui/consolidation	POST	/api/ui/consolidation/components/{id}/approve		No literal handler found	Unverified
 HTTP	api/ui/consolidation	POST	/api/ui/consolidation/executions/{id}/approve		No literal handler found	Unverified
-HTTP	api/ui/consolidation	POST	/api/ui/consolidation/groups		No literal handler found	Unverified
-HTTP	api/ui/consolidation	GET	/api/ui/consolidation/groups/{groupId}/members		No literal handler found	Unverified
-HTTP	api/ui/consolidation	POST	/api/ui/consolidation/groups/{groupId}/members		No literal handler found	Unverified
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/groups	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/consolidation-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
+HTTP	api/ui/consolidation	GET	/api/ui/consolidation/groups/{groupId}/members	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/consolidation-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
+HTTP	api/ui/consolidation	POST	/api/ui/consolidation/groups/{groupId}/members	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/consolidation-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
 HTTP	api/ui/consolidation	GET	/api/ui/consolidation/groups/{groupId}/scope-options		No literal handler found	Unverified
 HTTP	api/ui/consolidation	POST	/api/ui/consolidation/intercompany-matches/{matchId}/approve		No literal handler found	Unverified
 HTTP	api/ui/consolidation	POST	/api/ui/consolidation/journals/{id}/approve		No literal handler found	Unverified
@@ -871,7 +871,7 @@ Angular	Journal management response	GET	portal/accounting/journals/:id	apps/ui/s
 Angular	Management review	GET	portal/accounting/packages/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Document request	GET	portal/requests/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Client portal	GET	portal	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Group consolidation	GET	app/consolidation	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Group consolidation	GET	app/consolidation	apps/ui/src/app/app.routes.ts	Review rendered workflow	Group membership panel - docs/evidence/C15/handoff.md
 Angular	Consolidation scope workspace	GET	app/consolidation/scopes/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Advanced consolidation	GET	app/consolidation/advanced/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Operations	GET	app/operations	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified

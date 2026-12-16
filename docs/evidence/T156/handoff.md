@@ -257,3 +257,7 @@ The accounting workspace now reads scoped task counts. See docs/evidence/C14/han
 ## 2026-12-16 · Integration shard balance
 
 See docs/benchmarks-ci.md for the five-run sample and rollback. On the staged checkout with Bun 1.4.5, bun --bun run verify:affected passed including 320 Bun tests and both Angular builds. Lint, contracts:check, bun scripts/verify-ci-workflow.ts and bun audit passed (992 packages). Both reassigned financial suites passed via bun scripts/run-bun-tests.ts --integration tests/practice-expense-receipts.integration.ts tests/practice-trial-balance.integration.ts. Hosted duration and PR performance require separate measurement.
+
+## 2026-12-16 · C15 group creation and membership
+
+From main 180ef13, four consolidation operations bring the matrix to 339 HTTP candidates. See docs/evidence/C15/handoff.md for two reference cases, migration and restore, the isolated NestJS suite, 17 Angular tests and exact Chromium perimeter comparisons. D-P34 is provisional. Scope options and version creation are next.

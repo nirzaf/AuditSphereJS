@@ -121,6 +121,7 @@ jobs:
           id: 2
         - files: |
             apps/api/tests/client-routing-ui.integration.ts
+            apps/api/tests/consolidation-ui.integration.ts
             apps/api/tests/fee-payments-ui.integration.ts
             apps/api/tests/proposals-quotations-ui.integration.ts
             apps/api/tests/ui-account.integration.ts

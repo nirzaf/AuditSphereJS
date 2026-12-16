@@ -450,3 +450,7 @@ Workspace, submission, inspection and independent decision bring the matrix to 3
 ## 2026-12-16 · Assigned accounting task owners
 
 The accounting workspace now reads scoped task counts. See docs/evidence/C14/handoff.md for the exact profile revision journey, owner summary comparisons and authorization limits. The matrix records 335 HTTP candidates.
+
+## 2026-12-16 · C15 group creation and membership
+
+From main 180ef13, four consolidation operations bring the matrix to 339 HTTP candidates. See docs/evidence/C15/handoff.md for two reference cases, migration and restore, the isolated NestJS suite, 17 Angular tests and exact Chromium perimeter comparisons. D-P34 is provisional. Scope options and version creation are next.

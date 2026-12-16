@@ -11,6 +11,7 @@ datasource db {
 
 /// Firm is the top ownership boundary. Firm data must never be visible across firms.
 model Firm {
+  consolidationGroups ConsolidationGroup[]
   currencyConfigurations CurrencyConfiguration[]
   id                            String                                @id @default(uuid()) @db.Uuid
   name                          String
@@ -40,6 +41,7 @@ model Firm {
 /// records can carry a composite (firmId, clientId) reference and the database itself
 /// rejects cross-firm relationships.
 model Client {
+  consolidationMembers ConsolidationMember[]
   accountingProfiles AccountingProfileRevision[]
   statementLayouts StatementLayout[]
   ledgerCharts ClientLedgerChart[]
@@ -319,6 +321,11 @@ model Engagement {
 }
 
 model User {
+  consolidationGroups ConsolidationGroup[]
+  consolidationMembers ConsolidationMember[]
+  consolidationGrants ConsolidationGrant[] @relation("GroupRecipient")
+  issuedGroupGrants ConsolidationGrant[] @relation("GroupIssuer")
+  groupRevocations ConsolidationRevocation[]
   fxSchedules FxSchedule[]
   fxDecisions FxDecision[]
   accountingProfiles AccountingProfileRevision[]
@@ -5022,4 +5029,62 @@ model FxDecision {
   createdAt DateTime @default(now()) @db.Timestamptz(6)
   schedule FxSchedule @relation(fields: [scheduleId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+}
+
+model ConsolidationGroup {
+  id String @id @default(uuid()) @db.Uuid
+  firmId String @db.Uuid
+  code String @db.VarChar(100)
+  name String @db.VarChar(300)
+  createdByUserId String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  firm Firm @relation(fields: [firmId], references: [id])
+  creator User @relation(fields: [createdByUserId], references: [id])
+  grants ConsolidationGrant[]
+  members ConsolidationMember[]
+  @@unique([firmId, id])
+  @@unique([firmId, code])
+}
+
+model ConsolidationGrant {
+  id String @id @default(uuid()) @db.Uuid
+  firmId String @db.Uuid
+  groupId String @db.Uuid
+  userId String @db.Uuid
+  grantedByUserId String @db.Uuid
+  grantedAt DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt DateTime? @db.Timestamptz(3)
+  role String
+  group ConsolidationGroup @relation(fields: [firmId, groupId], references: [firmId, id])
+  recipient User @relation("GroupRecipient", fields: [userId], references: [id])
+  issuer User @relation("GroupIssuer", fields: [grantedByUserId], references: [id])
+  revocation ConsolidationRevocation?
+  @@index([firmId, userId, groupId])
+}
+
+model ConsolidationRevocation {
+  grantId String @id @db.Uuid
+  revokedByUserId String @db.Uuid
+  revokedAt DateTime @default(now()) @db.Timestamptz(3)
+  grant ConsolidationGrant @relation(fields: [grantId], references: [id])
+  actor User @relation(fields: [revokedByUserId], references: [id])
+}
+
+model ConsolidationMember {
+  id String @id @default(uuid()) @db.Uuid
+  firmId String @db.Uuid
+  groupId String @db.Uuid
+  clientId String @db.Uuid
+  effectiveFrom DateTime @db.Date
+  effectiveTo DateTime? @db.Date
+  controlMethod String @db.VarChar(100)
+  ownershipPercent Decimal @db.Decimal(9,6)
+  economicInterestPercent Decimal @db.Decimal(9,6)
+  evidenceReference String @db.VarChar(2000)
+  createdByUserId String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  group ConsolidationGroup @relation(fields: [firmId, groupId], references: [firmId, id])
+  client Client @relation(fields: [firmId, clientId], references: [firmId, id])
+  creator User @relation(fields: [createdByUserId], references: [id])
+  @@index([groupId, effectiveFrom(sort: Desc), clientId, id])
 }

@@ -1325,3 +1325,47 @@ if (process.env['RUN_OWNERS_BROWSER'] === '1') test('Compare assigned accounting
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 });
+
+if (process.env['RUN_GROUP_BROWSER'] === '1') test('Compare consolidation membership and save a legal entity', async ({ browser }, info) => {
+  const origin = process.env['INTAKE_FIXTURE_ORIGIN']!, source = process.env['AUDITSPHERE_REFERENCE_BUILD'];
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) || !source) throw new Error('Local group fixture and reference build required');
+  const context = await browser.newContext({ reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
+  try {
+    expect((await context.request.get(origin + '/auth/sign-in', { maxRedirects: 0 })).status()).toBe(302);
+    const errors: string[] = [];
+    const target = await context.newPage(), reference = await context.newPage();
+    for (const page of [target, reference]) {
+      page.on('pageerror', e => errors.push(e.name));
+      page.on('response', r => {
+        if (r.url().startsWith(origin + '/api/ui/consolidation') && r.status() >= 400) errors.push(String(r.status()));
+      });
+      await serveBuild(page, page === target ? resolve('dist/ui/browser') : resolve(source), origin);
+    }
+    const url = origin + '/ui/app/consolidation';
+    await target.goto(url);
+    await target.locator('[name=groupCode]').fill('TEST-GROUP');
+    await target.locator('[name=groupName]').fill('Controlled entities');
+    await target.getByRole('button', { name: 'Create accounting group' }).click();
+    const heading = 'Legal-entity perimeter';
+    const form = target.getByRole('region', { name: heading });
+    await form.locator('select[name=clientId]').selectOption({ label: 'Restricted client' });
+    await form.locator('[name=effectiveFrom]').fill('2026-01-01');
+    await form.locator('[name=ownershipPercent]').fill('75.123456');
+    await form.locator('[name=evidenceReference]').fill('Synthetic ownership file');
+    await form.getByRole('button', { name: 'Add membership' }).click();
+    await expect(form.getByRole('table')).toContainText('75.123456%');
+    for (const page of [target, reference]) {
+      await page.goto(url);
+      await page.reload();
+      await page.getByRole('button', { name: 'Manage legal-entity perimeter' }).click();
+      const panel = page.getByRole('region', { name: heading });
+      await expect(panel).toContainText('Group revision 2');
+      await expect(panel.getByRole('table')).toContainText('Synthetic ownership file');
+      await expect(panel).not.toContainText('Other client');
+      await page.evaluate(() => document.fonts.ready.then(() => true));
+      await page.mouse.move(0, 0);
+    }
+    await compareRegions([{ page: reference }, { page: target }], info)(heading, 'groups');
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});

@@ -1,0 +1,136 @@
+import { z } from 'zod';
+import { Prisma } from '../../generated/prisma/client.js';
+import { db } from '../../platform/db.js';
+import { roleCapabilityAllowed } from '../../platform/authorization.js';
+import type { StaffSessionActor as Actor } from '../../platform/staff-session.js';
+import { lockStaffSession, requireStaffSession } from '../../platform/staff-session-lock.js';
+import { UiError } from '../../platform/ui-errors.js';
+
+type Tx = Prisma.TransactionClient;
+const denied = () => new UiError(403, 'scope.denied');
+const invalid = (message: string) => new UiError(400, 'mapping.invalid', message);
+const text = (max: number) => z.string().trim().min(1).max(max);
+const groupInput = z.strictObject({ code: text(100), name: text(300) });
+const day = z.iso.date().refine(s => !s.startsWith('0000-')).transform(s => new Date(s));
+const percentage = z.union([z.string(), z.number().transform(String)])
+  .pipe(z.string().regex(/^\d{1,3}(\.\d{1,6})?$/)).transform(v => new Prisma.Decimal(v)).refine(v => v.lte(100));
+const memberInput = z.strictObject({
+  clientId: z.uuid(), effectiveFrom: day, effectiveTo: day.nullish(),
+  controlMethod: text(100).toUpperCase().max(100), evidenceReference: text(2000),
+  ownershipPercent: percentage, economicInterestPercent: percentage,
+}).refine(v => !v.effectiveTo || v.effectiveTo >= v.effectiveFrom);
+const integer = z.string().regex(/^\d+$/).transform(Number).pipe(z.int().nonnegative().max(2147483647));
+const pageInput = z.strictObject({
+  page: integer.default(0), pageSize: integer.pipe(z.int().min(1).max(100)).default(25),
+  clientId: z.uuid().optional(), effectiveFrom: day.optional(),
+}).refine(v => v.page * v.pageSize <= 2147483647 && !!v.clientId === !!v.effectiveFrom);
+
+function guarded<T>(a: Actor, write: boolean, work: (tx: Tx, role: string) => Promise<T>) {
+  return db.$transaction(async tx => {
+    if (!a.staff) throw denied();
+    await tx.$queryRaw`SELECT id FROM "Firm" WHERE id = ${a.firmId}::uuid ${write ? Prisma.sql`FOR UPDATE` : Prisma.sql`FOR SHARE`}`;
+    await lockStaffSession(tx, a);
+    const user = await tx.user.findFirst({ where: { id: a.userId, active: true }, select: { role: true } });
+    if (!user || !['PREPARER', 'REVIEWER', 'APPROVER'].includes(user.role)) throw denied();
+    const result = await work(tx, user.role);
+    await requireStaffSession(tx, a);
+    return result;
+  }, { isolationLevel: 'ReadCommitted', timeout: 20000 });
+}
+
+async function canCreate(tx: Tx, a: Actor, role: string) {
+  const now = new Date();
+  return roleCapabilityAllowed(role, 'CONSOLIDATION_CREATE', role) && !!await tx.roleGrant.findFirst({
+    where: { firmId: a.firmId, userId: a.userId, clientId: null, engagementId: null,
+      capability: 'CONSOLIDATION_CREATE', revokedAt: null, grantedAt: { lte: now },
+      OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] }, select: { id: true },
+  });
+}
+
+function active(a: Actor) {
+  const now = new Date();
+  return { firmId: a.firmId, userId: a.userId, revocation: null, grantedAt: { lte: now },
+    OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] };
+}
+
+async function authority(tx: Tx, a: Actor, role: string, groupId: string) {
+  const grant = await tx.consolidationGrant.findFirst({ where: { ...active(a), groupId },
+    orderBy: { role: 'asc' }, select: { role: true } });
+  if (!grant) throw denied();
+  return grant.role === 'MANAGE' && role !== 'PREPARER';
+}
+
+export const consolidationOverview = (a: Actor) => guarded(a, false, async (tx, role) => {
+  const groups = await tx.consolidationGroup.findMany({
+    where: { firmId: a.firmId, grants: { some: active(a) } }, take: 501,
+    orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, code: true, name: true },
+  });
+  if (groups.length > 500) throw new UiError(400, 'scope.limit');
+  const canCreateGroup = await canCreate(tx, a, role);
+  const stillVisible = await tx.consolidationGroup.count({ where: { firmId: a.firmId,
+    id: { in: groups.map(g => g.id) }, grants: { some: active(a) } } });
+  if (stillVisible !== groups.length) throw denied();
+  return { canCreateGroup, groups: groups.map(g => ({ ...g, scopes: [], accessMode: 'OPERATIONAL' })) };
+});
+
+export const createConsolidationGroup = (a: Actor, body: unknown) => guarded(a, true, async (tx, role) => {
+  const input = groupInput.safeParse(body);
+  if (!input.success) throw invalid('Group code and name are required.');
+  await tx.$queryRaw`SELECT id FROM "RoleGrant" WHERE "firmId" = ${a.firmId}::uuid AND "userId" = ${a.userId}::uuid
+    AND capability = 'CONSOLIDATION_CREATE' AND "revokedAt" IS NULL FOR SHARE`;
+  if (!await canCreate(tx, a, role)) throw denied();
+  const { firmId, userId } = a;
+  if (await tx.consolidationGroup.findFirst({ where: { firmId, code: input.data.code } }))
+    throw new UiError(409, 'idempotency.conflict', 'The group code already exists.');
+  const group = await tx.consolidationGroup.create({ data: { ...input.data, firmId, createdByUserId: userId } });
+  await tx.consolidationGrant.create({ data: { firmId, groupId: group.id, userId,
+    grantedByUserId: userId, grantedAt: group.createdAt, role: 'MANAGE' } });
+  await tx.securityEvent.create({ data: { actorId: userId, action: 'consolidation.group.created', detail: { firmId, groupId: group.id } } });
+  if (!await canCreate(tx, a, role)) throw denied();
+  return { value: group.id };
+});
+
+export const groupMembers = (a: Actor, groupId: string, query: unknown) => guarded(a, false, async (tx, role) => {
+  const input = pageInput.safeParse(query);
+  if (!input.success) throw invalid('Membership page or reconciliation filter is invalid.');
+  const { page, pageSize, clientId, effectiveFrom } = input.data;
+  const canAddMember = await authority(tx, a, role, groupId);
+  const firmId = a.firmId;
+  const group = await tx.consolidationGroup.findUniqueOrThrow({ where: { firmId_id: { firmId, id: groupId } },
+    include: { _count: { select: { members: true } } } });
+  const where = { firmId, groupId, ...(clientId && effectiveFrom && { clientId, effectiveFrom }) };
+  const total = clientId ? await tx.consolidationMember.count({ where }) : group._count.members;
+  const rows = await tx.consolidationMember.findMany({ where, skip: page * pageSize, take: pageSize,
+    orderBy: [{ effectiveFrom: 'desc' }, { clientId: 'asc' }, { id: 'asc' }], include: { client: { select: { name: true } } } });
+  const clients = canAddMember ? await tx.client.findMany({ where: { firmId }, take: 10001,
+    orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, name: true } }) : [];
+  if (clients.length > 10000) throw new UiError(400, 'scope.limit');
+  if (canAddMember !== await authority(tx, a, role, groupId)) throw denied();
+  return { groupId, groupCode: group.code, groupName: group.name, groupRevision: 1 + group._count.members,
+    page, pageSize, total, canAddMember, accessMode: 'OPERATIONAL', accessReason: null,
+    eligibleClients: clients.map(c => ({ id: c.id, legalName: c.name })),
+    members: rows.map(m => ({ id: m.id, clientId: m.clientId, clientName: m.client.name,
+      effectiveFrom: m.effectiveFrom.toISOString().slice(0, 10), effectiveTo: m.effectiveTo?.toISOString().slice(0, 10) ?? null,
+      controlMethod: m.controlMethod, ownershipPercent: m.ownershipPercent.toFixed(),
+      economicInterestPercent: m.economicInterestPercent.toFixed(), evidenceReference: m.evidenceReference,
+      status: 'APPROVED', revision: 1 })) };
+});
+
+export const addGroupMember = (a: Actor, groupId: string, body: unknown) => guarded(a, true, async (tx, role) => {
+  const input = memberInput.safeParse(body);
+  if (!input.success) throw invalid('A group membership needs valid dates, method, ownership and evidence.');
+  if (!await authority(tx, a, role, groupId)) throw denied();
+  const { firmId, userId } = a;
+  const { clientId, effectiveFrom, effectiveTo } = input.data;
+  if (!await tx.client.findFirst({ where: { firmId, id: clientId }, select: { id: true } })) throw denied();
+  const overlap = await tx.consolidationMember.findFirst({ where: { firmId, groupId, clientId,
+    ...(effectiveTo && { effectiveFrom: { lte: effectiveTo } }),
+    OR: [{ effectiveTo: null }, { effectiveTo: { gte: effectiveFrom } }] }, select: { id: true } });
+  if (overlap) throw invalid('Overlapping historical group memberships are not allowed.');
+  const member = await tx.consolidationMember.create({ data: { ...input.data, effectiveTo: effectiveTo ?? null,
+    firmId, groupId, createdByUserId: userId } });
+  await tx.securityEvent.create({ data: { actorId: userId, action: 'consolidation.member.added',
+    detail: { firmId, groupId, memberId: member.id, clientId } } });
+  if (!await authority(tx, a, role, groupId)) throw denied();
+  return { value: true };
+});

@@ -1,3 +1,4 @@
+import { consolidationOverview, createConsolidationGroup, groupMembers, addGroupMember } from './consolidation-groups.js';
 import { accountingTaskOwners } from './accounting-task-owners.js';
 import { remeasurementChoices, remeasurementWorkspace, remeasurementDetail, prepareRemeasurement, approveRemeasurement } from './remeasurement.js';
 import { accountingClients, accountingClient, saveAccountingProfile } from './accounting-profile.js';
@@ -93,6 +94,30 @@ export class PeriodIntakeController {
     const result = await operation();
     await staffStillSignedIn(request, request.staffActor);
     return result;
+  }
+
+  @Get('consolidation')
+  consolidation(@Req() request: Request, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => consolidationOverview(request.staffActor));
+  }
+
+  @Post('consolidation/groups')
+  @HttpCode(200)
+  createGroup(@Req() request: Request, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => createConsolidationGroup(request.staffActor, body));
+  }
+
+  @Get('consolidation/groups/:groupId/members')
+  groupMembers(@Req() request: Request, @Param('groupId') groupId: string, @Query() query: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => groupMembers(request.staffActor, guid(groupId), query));
+  }
+
+  @Post('consolidation/groups/:groupId/members')
+  @HttpCode(200)
+  addGroupMember(@Req() request: Request, @Param('groupId') groupId: string, @Body() body: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => addGroupMember(request.staffActor, guid(groupId), body));
   }
 
   @Get('accounting/remeasurement/choices')
