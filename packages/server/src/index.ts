@@ -226,5 +226,6 @@ export { validatePendingPeriods } from './modules/fieldwork/period-validation.js
 export { PortalFinanceController } from './modules/commercial/portal-finance-controller.js';
 export { StatementLayoutController } from './modules/reporting/layout-controller.js';
 export { FinancialPackageController } from './modules/reporting/package-controller.js';
+export { renderPendingStatement } from './modules/reporting/statement-render-worker.js';
 export { calculatePendingPackages } from './modules/reporting/package-worker.js';
 export { createGroupProfile, acceptGroupProfile } from './modules/fieldwork/group-capability.js';

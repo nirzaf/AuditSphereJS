@@ -327,6 +327,7 @@ model Engagement {
 }
 
 model User {
+  statementRenders StatementRender[]
   contentReviews StatementContentReview[]
   statementPins StatementPin[]
   advancedSchedules AdvancedSchedule[]
@@ -5501,6 +5502,8 @@ model ExecutionReview {
 
 /// Unapproved, byte-stable statement presentation. Approval and artifacts are separate records.
 model StatementPin {
+  renders StatementRender[]
+  artifacts StatementArtifact[]
   contentReviews StatementContentReview[]
   id String @id @db.Uuid
   packageId String @db.Uuid
@@ -5539,4 +5542,32 @@ model StatementContentReview {
   actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   @@unique([pinId, sequence])
   @@unique([pinId, requestId])
+}
+
+/// Worker output becomes downloadable only through a separately authorized immutable receipt.
+model StatementRender {
+  id String @id @db.Uuid
+  pinId String @db.Uuid
+  actorId String @db.Uuid
+  format String @db.VarChar(4)
+  identity Json
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  state String @default("QUEUED") @db.VarChar(10)
+  bytes Bytes?
+  digest String? @db.Char(64)
+  provenance Json?
+  pin StatementPin @relation(fields: [pinId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  artifact StatementArtifact?
+  @@index([state, createdAt])
+}
+
+model StatementArtifact {
+  renderId String @id @db.Uuid
+  pinId String @db.Uuid
+  format String @db.VarChar(4)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  render StatementRender @relation(fields: [renderId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  pin StatementPin @relation(fields: [pinId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  @@unique([pinId, format])
 }

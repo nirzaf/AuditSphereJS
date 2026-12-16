@@ -98,7 +98,7 @@ try {
     assert.deepEqual(migrated.map(m => m.migration_name), ids);
     assert.deepEqual(await snapshot(client), before.rows);
     for (const table of ['RetainedWorkpaper', 'RetainedWorkpaperContent', 'WorkpaperCommand', 'ProcedureRiskLink', 'CurrencyConfiguration', 'CurrencyObservation', 'CurrencyApproval', 'AccountingProfileRevision', 'FxSchedule', 'FxDecision', 'ExternalPack', 'ExternalPackDecision', 'ComponentPin', 'PinApproval', 'IntercompanyMatch', 'MatchApproval', 'GroupProfile', 'GroupAcceptance', 'PerimeterApproval', 'GroupJournal', 'GroupReview', 'MatchReservation', 'ConsolidationRun', 'RunApproval', 'GroupDeliverable', 'GroupDeliveryAction', 'AdvancedSchedule', 'AdvancedExecution', 'ScheduleReview', 'ExecutionReview', 'ConsolidationOwnership', 'ConsolidationScope', 'ConsolidationGroup', 'ConsolidationGrant', 'ConsolidationRevocation', 'ConsolidationMember', 'PlanningReceipt', 'AccountingEvidenceAction', 'RetainedAccountingLink', 'AcceptanceQuestionEvidence', 'EngagementActivation', 'EngagementDirectory', 'EngagementDirectoryCategory', 'ClientOffboardingRecord',
-      'StatementPin', 'StatementContentReview', 'ClientLedgerProof', 'ClientLedgerProofReview', 'ClientLedgerBatch', 'ClientLedgerJournal', 'ClientLedgerLine', 'ClientLedgerDecision',
+      'StatementPin', 'StatementContentReview', 'StatementArtifact', 'StatementRender', 'ClientLedgerProof', 'ClientLedgerProofReview', 'ClientLedgerBatch', 'ClientLedgerJournal', 'ClientLedgerLine', 'ClientLedgerDecision',
       'ClientLedgerChart', 'ClientLedgerAccount', 'ClientLedgerAlias', 'ClientLedgerDimension',
       'ClientReportingBook', 'ClientReportingPeriod', 'PeriodDataset', 'PeriodDatasetRow', 'PeriodSourceDecision', 'FirmExpense', 'FirmAccount', 'FirmPeriod', 'FirmJournal', 'FirmJournalLine',
       'FirmPosting', 'FirmPostingLine', 'LedgerSourceLink', 'LedgerPostingReceipt', 'PeriodCloseDecision']) {
@@ -109,6 +109,13 @@ try {
         has_table_privilege('auditsphere_worker',$1,'INSERT,UPDATE,DELETE,TRUNCATE') AS worker_write`, ['"' + table + '"']);
       assert.deepEqual(result.rows[0], { readable: true, insertable: true, mutable: false, report_write: false, worker_write: false }, table);
     }
+    const render = await client.query(`SELECT
+      has_table_privilege('auditsphere_worker','pending_statement_snapshots','SELECT') AS pending,
+      has_table_privilege('auditsphere_worker','"StatementPin"','SELECT') AS all_pins,
+      has_column_privilege('auditsphere_worker','"StatementRender"','bytes','UPDATE') AS render,
+      has_column_privilege('auditsphere_worker','"StatementRender"','identity','UPDATE') AS retarget,
+      has_column_privilege('auditsphere_api','"StatementRender"','bytes','UPDATE') AS overwrite`);
+    assert.deepEqual(render.rows[0], { pending: true, all_pins: false, render: true, retarget: false, overwrite: false });
     const batches = await client.query(`SELECT
       has_column_privilege('auditsphere_api','"ClientLedgerBatch"','importState','UPDATE') AS seal,
       has_column_privilege('auditsphere_api','"ClientLedgerBatch"','rawFileSha256','UPDATE') AS edit`);

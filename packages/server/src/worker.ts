@@ -9,6 +9,7 @@ import { resolveClientRepository } from './platform/repository.js';
 import { sweepUnreferencedUploads } from './modules/fieldwork/uploads.js';
 import { sweepPracticeExpenseReceiptUploads } from './modules/practice/expense-receipts.js';
 import { sweepUnfinishedDocumentTemplateAssetUploads } from './platform/document-templates.js';
+import { renderPendingStatement } from './modules/reporting/statement-render-worker.js';
 import { calculatePendingPackages } from './modules/reporting/package-worker.js';
 import { calculatePendingProofs } from './modules/fieldwork/ledger-proof-worker.js';
 import { validatePendingPeriods } from './modules/fieldwork/period-validation.js';
@@ -221,6 +222,13 @@ export async function runWorker() {
   const validationTimer = setInterval(() => { void validateOnce(); }, 5000);
   void validateOnce();
 
+  let renderInFlight: Promise<void> | undefined;
+  const renderOnce = () => renderInFlight ??= renderPendingStatement().then(() => undefined)
+    .catch(() => { console.error('Statement rendering pass failed. Queued requests remain available.'); })
+    .finally(() => { renderInFlight = undefined; });
+  const renderTimer = setInterval(() => { void renderOnce(); }, 2000);
+  void renderOnce();
+
   // Automatic fee invoice drafts (docs/parity D-P16), off by default: queue eligible milestones, then draft queued ones.
   const feePolicy = feeInvoiceAutomationPolicy();
   const feeDiscovery = feeInvoiceDiscovery();
@@ -266,9 +274,10 @@ export async function runWorker() {
     clearInterval(deadlineTimer);
     clearInterval(sweepTimer);
     clearInterval(validationTimer);
+    clearInterval(renderTimer);
     clearInterval(notificationTimer);
     if (feeDraftTimer) clearInterval(feeDraftTimer);
-    await Promise.allSettled([relayInFlight, validationInFlight, sweepInFlight, notificationInFlight, deadlineScanInFlight, feeDraftInFlight].filter((job): job is Promise<void> => !!job));
+    await Promise.allSettled([relayInFlight, renderInFlight, validationInFlight, sweepInFlight, notificationInFlight, deadlineScanInFlight, feeDraftInFlight].filter((job): job is Promise<void> => !!job));
     // close() stops new claims and waits for the current import to reach its transaction boundary.
     await Promise.all([worker.close(), deadlineWorker.close()]);
     await Promise.all([queue.close(), deadlineQueue.close()]);

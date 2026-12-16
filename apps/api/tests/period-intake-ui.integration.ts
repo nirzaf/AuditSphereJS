@@ -2584,15 +2584,54 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
             await assert.rejects(db.statementContentReview.create({ data: { ...row, id: randomUUID(), requestId: randomUUID(),
               sequence: 3, previousId: approval.value, actorId: fixtureUser } }), /Invalid independent statement content review/);
             assert.deepEqual(await ok(await read(savedPath)), snapshot);
+            const filePath = path.replace('/content-review', '/artifacts');
+            const download = (headers = xsrf, format = 'pdf', url = filePath) => fetch(url, { method: 'POST',
+              headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ format }) });
+            assert.equal((await download(otherReviewer)).status, 403);
+            assert.equal((await download(xsrf, 'html')).status, 400);
+            assert.equal((await download(xsrf, 'pdf', filePath.replace(pkg.packageId, reviewedPackageId))).status, 403);
+            assert.equal(await db.statementRender.count(), 0);
+            const downloads = Promise.all([download(), download(reviewer, ' PDF ')]);
+            for (let count = 0; count < 100 && !await db.statementRender.count(); count++)
+              await new Promise(resolve => setTimeout(resolve, 50));
+            assert.equal(await db.statementRender.count({ where: { state: 'QUEUED' } }), 1);
+            const render = () => execFileSync(process.execPath, ['-e', [
+              "import { db, renderPendingStatement } from '@auditsphere/server';",
+              'try { if (!await renderPendingStatement()) throw new Error("Missing render request"); }',
+              'finally { await db.$disconnect(); }',
+            ].join(' ')], { timeout: 55000, stdio: 'pipe', env: { ...env, SERVICE_NAME: 'auditsphere-worker',
+              DATABASE_URL: workerUrl.href, WORKER_DATABASE_URL: workerUrl.href, MIGRATION_DATABASE_URL: '' } });
+            render();
+            const files = await downloads;
+            const readFile = async (file: Response) => {
+              assert.equal(file.status, 200, file.status === 200 ? '' : await file.text());
+              assert.equal(file.headers.get('content-type'), 'application/pdf');
+              assert.equal(file.headers.get('cache-control'), 'no-store');
+              assert.equal(file.headers.get('x-statement-presentation-revision'), pin.revisionId);
+              const bytes = Buffer.from(await file.arrayBuffer());
+              assert.equal(bytes.subarray(0, 5).toString(), '%PDF-');
+              assert.equal(file.headers.get('x-statement-presentation-sha256'), createHash('sha256').update(bytes).digest('hex'));
+              return bytes;
+            };
+            const pdf = await readFile(files[0]);
+            assert.ok(pdf.equals(await readFile(files[1])));
+            assert.equal(await db.statementRender.count(), 1);
+            assert.equal(await db.statementArtifact.count(), 1);
+            assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'STATEMENT_ARTIFACT_SAVED' } }), 1);
+            await assert.rejects(db.statementArtifact.deleteMany({ where: { pinId: pin.revisionId } }));
+            await assert.rejects(db.statementRender.updateMany({ where: { pinId: pin.revisionId }, data: { state: 'FAILED' } }));
+            assert.deepEqual(await ok(await read(pins)), [{ ...pin, artifactFormats: ['pdf'] }]);
             await exercisePresentation(pin.revisionId);
             const changed = await nextReview('RETURNED', approved.value);
             assert.deepEqual(await ok(await read(path, reviewer)), { ...history, canReview: false, sourceIsCurrent: false });
             assert.deepEqual(await ok(await submitContent(secondIntent)), approval);
             assert.equal((await submitContent({ ...firstIntent, requestId: randomUUID(), expectedPreviousReviewId: approval.value })).status, 409);
             assert.equal((await read(savedPath)).status, 409);
-            assert.deepEqual(await ok(await read(pins)), [{ ...pin, sourceIsCurrent: false }]);
+            assert.deepEqual(await ok(await read(pins)), [{ ...pin, sourceIsCurrent: false, artifactFormats: ['pdf'] }]);
+            assert.ok(pdf.equals(await readFile(await download())));
+            assert.equal((await download(otherReviewer)).status, 403);
             if (process.env['RUN_PRESENTATION_BROWSER'] === '1') {
-              await nextReview('APPROVED', changed.value);
+              const refreshed = await nextReview('APPROVED', changed.value);
               const manage = await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ADJUSTMENT_MANAGE', userId: reviewerId } });
               const fresh = await pinDraft(reviewer).then(ok);
               assert.notEqual(fresh.revisionId, pin.revisionId);
@@ -2606,6 +2645,15 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
                   [fixtureUser, 'RETURNED', null], [fixtureUser, 'APPROVED', entries[0]?.id],
                 ]);
                 assert.equal((await ok(await read(path, reviewer))).sourceIsCurrent, false);
+                const pendingFile = download(xsrf, 'pdf', filePath.replace(pin.revisionId, fresh.revisionId));
+                const queued = { pinId: fresh.revisionId, state: 'QUEUED' };
+                for (let count = 0; count < 100 && !await db.statementRender.count({ where: queued }); count++)
+                  await new Promise(resolve => setTimeout(resolve, 50));
+                assert.equal(await db.statementRender.count({ where: queued }), 1);
+                await nextReview('RETURNED', refreshed.value);
+                render();
+                assert.equal((await pendingFile).status, 409);
+                assert.equal(await db.statementArtifact.count({ where: { pinId: fresh.revisionId } }), 0);
               } finally {
                 await db.roleGrant.update({ where: { id: reviewGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
                 await db.membership.update({ where: preparer, data: { role: 'PREPARER' } });

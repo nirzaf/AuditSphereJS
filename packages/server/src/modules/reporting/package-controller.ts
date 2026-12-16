@@ -1,6 +1,7 @@
+import { statementArtifact } from './statement-artifacts.js';
 import { contentReview, decideContentReview } from './statement-content-review.js';
 import { saveStatementPin, statementPins } from './statement-pins.js';
-import { Body, Controller, Get, Header, HttpCode, Param, Post, Query, Req, UseFilters, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Query, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { StaffSessionGuard, staffStillSignedIn } from '../../platform/staff-session-controller.js';
@@ -75,6 +76,21 @@ export class FinancialPackageController {
   @Header('cache-control', 'no-store')
   saved(@Req() req: Request, @Param('packageId') id: string, @Param('revisionId') revision: string) {
     return this.respond(req, statementPins(req.staffActor, guid(id), guid(revision)));
+  }
+
+  @Post('accounting/packages/:packageId/presentation/pins/:revisionId/artifacts')
+  @HttpCode(200)
+  async artifact(@Req() req: Request, @Param('packageId') id: string, @Param('revisionId') revision: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: { header(name: string, value: string): unknown }) {
+    const pinId = guid(revision);
+    const file = await this.respond(req, statementArtifact(req.staffActor, guid(id), pinId, body));
+    reply.header('cache-control', 'no-store');
+    reply.header('x-content-type-options', 'nosniff');
+    reply.header('content-type', 'application/pdf');
+    reply.header('content-disposition', 'attachment; filename="' + file.name + '"');
+    reply.header('x-statement-presentation-revision', pinId);
+    reply.header('x-statement-presentation-sha256', file.digest);
+    return file.bytes;
   }
 
   @Get('accounting/packages/:packageId/presentation/pins/:revisionId/content-review')

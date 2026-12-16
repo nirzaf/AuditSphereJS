@@ -522,3 +522,7 @@ Base dfb86dd versus a4bbafa. Independent content review adds two handlers, now 3
 ## 2026-12-16 · C10 draft PDF and local role correction
 
 Base 7af07d3 against a4bbafa. A synthetic six-page statement rendered twice with identical bytes. Independent content checks leave mechanical failures unresolved. Fixed missing API grants on both retained statement tables and verified them through the 171-migration rehearsal. See docs/evidence/C10/handoff.md. Worker dispatch, immutable artifact retention and download remain open.
+
+## 2026-12-16 · C10 worker PDF receipts
+
+Base 75bef48 against a4bbafa. The isolated 172-migration rehearsal, affected checks, contracts, lint and synthetic browser integration passed. Concurrent downloads retained one audited PDF. Returning the source before completion blocked retention. See docs/evidence/C10/handoff.md for role provisioning, limits and open format and promotion checks.

@@ -18,7 +18,7 @@ const selection = z.strictObject({ layoutVersionId: z.uuid().toLowerCase() });
 const denied = () => new UiError(403, 'scope.denied');
 const stale = () => new UiError(409, 'revision.stale', 'The saved draft or its source review is no longer current.');
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
-const rendererVersion = 'auditspherejs.unrendered.v1';
+export const rendererVersion = 'auditspherejs.statement-pdf.v1';
 
 function revisionHash(c: Context, pin: Pick<Header, 'layoutId' | 'layoutHash' | 'sourceHash' | 'snapshotHash' | 'builderVersion' | 'rendererVersion' | 'displayPolicy'>) {
   const m = c.metadata;
@@ -33,14 +33,14 @@ function revisionHash(c: Context, pin: Pick<Header, 'layoutId' | 'layoutHash' | 
     DisplayPolicy: pin.displayPolicy, SnapshotSha256Hex: pin.snapshotHash });
 }
 
-function summary(c: Context, pin: Header, validLayout: boolean) {
+function summary(c: Context, pin: Header, validLayout: boolean, artifactFormats: string[] = []) {
   const { builderVersion, rendererVersion, displayPolicy } = pin;
   return { revisionId: pin.id, ...c.metadata, layoutVersionId: pin.layoutId, layoutHash: pin.layoutHash,
     comparativePackageId: null, comparativeCalculationHash: null, comparativeBasis: null, comparativeEvidenceReference: null,
     noteSourceManifestHash: pin.sourceHash, builderVersion, rendererVersion, displayPolicy, status: 'UNAPPROVED_DRAFT',
     revisionHash: pin.revisionHash, snapshotSha256Hex: pin.snapshotHash, createdAt: pin.createdAt.toISOString(),
     sourceIsCurrent: validLayout && c.current && pin.sourceHash === c.draft.manifest.noteSourceManifestHash && revisionHash(c, pin) === pin.revisionHash,
-    artifactFormats: [], predecessorRevisionId: null, compositionId: null, compositionManifestDigest: null };
+    artifactFormats, predecessorRevisionId: null, compositionId: null, compositionManifestDigest: null };
 }
 
 export async function saveStatementPin(actor: Actor, packageId: string, body: unknown) {
@@ -66,7 +66,8 @@ export async function saveStatementPin(actor: Actor, packageId: string, body: un
     if (!existing) await tx.auditEvent.create({ data: { engagementId: scope.engagementId, actorId: actor.userId,
       action: 'STATEMENT_DRAFT_PINNED', payload: { packageId, revisionId: pin.id, revisionHash: hash } } });
     await requireStaffSession(tx, actor);
-    return summary(c, pin, true);
+    const formats = await tx.statementArtifact.findMany({ where: { pinId: pin.id }, select: { format: true } });
+    return summary(c, pin, true, formats.map(a => a.format));
   }, { timeout: 20000 });
 }
 
@@ -92,9 +93,9 @@ export async function statementPins(actor: Actor, packageId: string, revisionId?
     return saved;
   }
   const rows = await db.statementPin.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    take: 50, omit: { snapshot: true }, include: { layout: { select: { status: true, layoutHash: true, lines: true } } } });
+    take: 50, omit: { snapshot: true }, include: { artifacts: { select: { format: true } }, layout: { select: { status: true, layoutHash: true, lines: true } } } });
   if (!rows.length) return [];
   const c = await presentationContext(db, actor, packageId, { layoutVersionId: rows[0]!.layoutId });
   return rows.map(row => summary(c, row, row.layout.status === 'PUBLISHED' && row.layout.layoutHash === row.layoutHash &&
-    layoutHash(layoutLines.parse(row.layout.lines)) === row.layoutHash));
+    layoutHash(layoutLines.parse(row.layout.lines)) === row.layoutHash, row.artifacts.map(a => a.format)));
 }

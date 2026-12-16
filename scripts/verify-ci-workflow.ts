@@ -82,7 +82,7 @@ assert.match(
 const firstShardStart = integration.indexOf("        - files: |");
 const secondShardStart = integration.indexOf("        - files: |", firstShardStart + 1);
 const browserShard = integration.slice(firstShardStart, secondShardStart);
-for (const file of ["packages/server/tests/pdf-renderer.integration.ts", "tests/document-version.integration.ts", "tests/document-templates.integration.ts"]) {
+for (const file of ["apps/api/tests/period-intake-ui.integration.ts", "packages/server/tests/pdf-renderer.integration.ts", "tests/document-version.integration.ts", "tests/document-templates.integration.ts"]) {
   assert.ok(browserShard.includes(file), `${file} must stay in the browser-enabled integration shard`);
 }
 assert.match(

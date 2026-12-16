@@ -61,6 +61,8 @@ Approval describes the latest decision on these exact bytes. Check sourceIsCurre
 
 The worker renderer accepts a hash-checked unapproved snapshot and its package, layout and source identities. Use only the sandboxed Chromium path. Keep the 100-page, template, data, timeout and PDF byte limits in platform/pdf-renderer.ts. The renderer normalizes the two fixed-width Chromium document timestamps before hashing. Byte equality is tested within a pinned environment. Always retain original bytes for replay across renderer changes.
 
-candidateContent evaluates only the content checks. It cannot authorize promotion, verify source freshness or establish the existence of an immutable PDF. A matching independent approval can satisfy note content and record reviewed manual equity evidence. It cannot clear mechanical failures. Artifact dispatch, retention and promotion still need integration.
+candidateContent evaluates only the content checks. It cannot authorize promotion, verify source freshness or establish the existence of an immutable PDF. A matching independent approval can satisfy note content and record reviewed manual equity evidence. It cannot clear mechanical failures. Promotion remains open.
+
+For PDF generation the API checks current inputs and queues one render per revision and format. The worker locks one queued row, reads its snapshot through pending_statement_snapshots and records the result. The API waits outside the transaction, then rechecks authority and freshness before retaining a receipt. A stale result cannot become a new artifact. Package readers can retrieve previously retained bytes after the source changes. Earlier unrendered pins require a new revision for generation.
 
 Local role provisioning grants the API SELECT and INSERT on StatementPin and StatementContentReview. Run the role provisioning step after the migrations in local setup. No worker or report write access to either table is needed.

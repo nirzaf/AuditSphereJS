@@ -1719,6 +1719,11 @@ if (process.env['PRESENTATION_PACKAGE_ID']) test('Compare draft presentation and
       await expect(content.getByRole('button', { name: 'Record content decision' })).toHaveCount(0);
       await expect(saved).toContainText(pin.snapshotSha256Hex);
       await expect(saved).toContainText('UNAPPROVED_DRAFT');
+      const download = page.waitForEvent('download');
+      await page.getByRole('button', { name: 'Download saved pdf', exact: true }).click();
+      const file = await download;
+      expect(file.suggestedFilename()).toBe('auditsphere-statement-presentation-' + id + '-' + revision.replaceAll('-', '') + '.pdf');
+      expect((await readFile(await file.path())).subarray(0, 5).toString()).toBe('%PDF-');
       await expect(saved).toContainText('10,000,000,000,000');
       expect(errors).toEqual([]);
       return;
