@@ -110,6 +110,34 @@ describe('Accounting workspace mode and period navigation', () => {
     await settle(fixture);
   }
 
+  it('binds first-only native profile creation to its exact mandate and hides unsupported controls afterward', async () => {
+    const fixture = await open();
+    const w = clientWorkspace(clientA, 'Client A', guid(20), []);
+    const decision = guid(23);
+    const setup = { canCreate: true, acceptanceDecisionId: decision, active: true };
+    const initial = { ...w, profile: null, nativeBookkeepingSetup: setup };
+    expect(() => decodeWorkspace({ ...w, nativeBookkeepingSetup: setup })).toThrow();
+    expect(() => decodeWorkspace({ ...initial, nativeBookkeepingSetup: { ...setup, acceptanceDecisionId: null } })).toThrow();
+    await select(fixture, clientA, initial);
+    const component = fixture.componentInstance;
+    expect(fixture.nativeElement.querySelector('option[value="NATIVE_BOOKKEEPING"]')).not.toBeNull();
+    Object.assign(component.form, { jurisdiction: 'QA', currency: 'QAR', sourceMode: 'NATIVE_BOOKKEEPING', source: 'Synthetic', identifier: 'A' });
+    component.saveProfile();
+    http.expectNone(r => r.method === 'POST');
+    component.reviewed = true;
+    component.saveProfile();
+    const post = http.expectOne('/api/ui/accounting/clients/' + clientA + '/profile');
+    expect(post.request.body).toEqual({ profileId: null, revision: '0', jurisdiction: 'QA', currency: 'QAR', fiscalMonth: 1, fiscalDay: 1,
+      sourceSystem: 'Synthetic', sourceIdentifier: 'A', sourceMode: 'NATIVE_BOOKKEEPING', reviewed: true, reason: null, acceptanceDecisionId: decision });
+    post.flush({ id: w.profile.id });
+    http.expectOne('/api/ui/accounting/clients/' + clientA).flush({ ...w, profile: { ...w.profile, sourceMode: 'NATIVE_BOOKKEEPING' },
+      nativeBookkeepingSetup: { ...setup, canCreate: false } });
+    await settle(fixture);
+    http.expectNone('/api/ui/accounting/clients/' + clientA + '/dimensions');
+    expect(fixture.nativeElement.textContent).toContain('bookkeeping mandate is current');
+    expect(fixture.nativeElement.querySelector('audit-client-counterparties, audit-account-roles, form:has(input[name="periodCode"])')).toBeNull();
+  });
+
   it('reviews a stale opening against the exact prior revision without overwriting its original approval', async () => {
     const fixture = await open();
     const nextId = guid(12);

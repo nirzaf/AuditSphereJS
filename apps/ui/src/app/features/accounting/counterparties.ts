@@ -7,7 +7,7 @@ import { SessionService } from '../../core/session';
 import { guidPattern } from '../../core/contracts';
 
 import { CounterpartyHistoryWorkspace } from './counterparty-history';
-import { decodeCounterparties } from './counterparties-contract';
+import { decodeCounterparties, type PartyAuthority } from './counterparties-contract';
 export { decodeCounterparties } from './counterparties-contract';
 type PartyList = ReturnType<typeof decodeCounterparties>;
 const emptyParty = () => ({ legalName: '', displayName: '', role: 'CUSTOMER', address: '', country: '', taxIdentifier: '', contactDetails: '', paymentTerms: '', defaultCurrency: '', externalSystem: '', externalReference: '' });
@@ -27,7 +27,8 @@ const emptyParty = () => ({ legalName: '', displayName: '', role: 'CUSTOMER', ad
       <button matButton type="button" [disabled]="busy() || l.page === 0" (click)="refresh(l.page - 1)">Previous counterparties</button>
       <button matButton type="button" [disabled]="busy() || (l.page + 1) * l.pageSize >= l.total" (click)="refresh(l.page + 1)">Next counterparties</button>
     }
-    @if (selectedParty(); as party) { <audit-counterparty-history [clientId]="clientId()" [partyId]="party" (changed)="refresh(0)" /> }
+    @if (selectedParty(); as party) { <audit-counterparty-history [clientId]="clientId()" [partyId]="party" [nativeAuthority]="nativeAuthority()" (changed)="refresh(0)" /> }
+    @if (!nativeAuthority() || canCreate()) {
     <details><summary>Add a customer or supplier</summary>
       <p>Saved profiles are retained as entered. Contact detail amendments require independent review. Legal identity changes, reclassification and reviewed duplicate resolution are not yet available.</p>
       @if (unknown()) { <p role="status">Creation outcome is unknown. Inspect saved counterparties before starting a separate draft.</p> }
@@ -44,33 +45,39 @@ const emptyParty = () => ({ legalName: '', displayName: '', role: 'CUSTOMER', ad
         <label>External party system (optional) <input name="externalSystem" [(ngModel)]="draft.externalSystem" (ngModelChange)="reviewed.set(false)" maxlength="100" /></label>
         <label>External party reference (optional) <input name="externalReference" [(ngModel)]="draft.externalReference" (ngModelChange)="reviewed.set(false)" maxlength="200" /></label>
         <label><input type="checkbox" name="reviewed" [ngModel]="reviewed()" (ngModelChange)="reviewed.set($event)" /> I reviewed this client's party identity, role and optional details.</label>
-        <button matButton type="submit" [disabled]="partyForm.invalid || !reviewed() || busy() || unknown() || list()?.bookkeepingActive === false">Save client counterparty</button>
+        <button matButton type="submit" [disabled]="partyForm.invalid || !reviewed() || busy() || unknown() || !canCreate()">Save client counterparty</button>
       </fieldset></form>
       <button matButton type="button" [disabled]="busy()" (click)="resetDraft()">Start a separate party draft</button>
     </details>
+    }
   </section>`,
 })
 export class ClientCounterparties {
   readonly clientId = input.required<string>(); private readonly http = inject(HttpClient); private readonly session = inject(SessionService);
+  readonly nativeAuthority = input<PartyAuthority | null>(null);
   readonly selectedParty = signal<string | null>(null);
   readonly list = signal<PartyList | null>(null); readonly error = signal(''); readonly busy = signal(false); readonly unknown = signal(false); readonly reviewed = signal(false);
   draft = emptyParty(); filter = ''; private request = 0; private operation?: Subscription;
-  private readonly invalidate = effect(() => { this.clientId(); this.session.invalidation(); untracked(() => { this.operation?.unsubscribe(); ++this.request; this.list.set(null); this.error.set(''); this.busy.set(false); this.filter = ''; this.selectedParty.set(null); this.resetDraft(); }); });
+  private readonly invalidate = effect(() => { this.clientId(); this.nativeAuthority(); this.session.invalidation(); untracked(() => { this.operation?.unsubscribe(); ++this.request; this.list.set(null); this.error.set(''); this.busy.set(false); this.filter = ''; this.selectedParty.set(null); this.resetDraft(); }); });
   constructor() { inject(DestroyRef).onDestroy(() => this.operation?.unsubscribe()); }
   resetDraft(): void { this.draft = emptyParty(); this.reviewed.set(false); this.unknown.set(false); }
+  canCreate(): boolean {
+    const list = this.list(), authority = this.nativeAuthority();
+    return list?.bookkeepingActive === true && (authority ? authority.canManage && list.canManage === true : list.canManage !== false);
+  }
   refresh(page = 0): void {
-    if (this.busy()) return;
+    if (this.busy() || !this.session.current()) return;
     const client = this.clientId(); const role = this.filter || null; const generation = this.session.invalidation(); const request = ++this.request;
     const params: Record<string, string> = { page: String(page), pageSize: '25' }; if (role) params['role'] = role;
     this.busy.set(true); this.error.set(''); this.list.set(null);
     this.operation = this.http.get<unknown>(`/api/ui/accounting/clients/${client}/counterparties`, { params }).pipe(timeout(15000)).subscribe({
       next: value => { if (request !== this.request || generation !== this.session.invalidation() || client !== this.clientId()) return; this.busy.set(false); if ((this.filter || null) !== role) return;
-        try { this.list.set(decodeCounterparties(value, client, role, page)); } catch { this.error.set('Counterparty response could not be validated for this client and filter.'); } },
-      error: failure => { if (request !== this.request || generation !== this.session.invalidation()) return; this.busy.set(false); this.error.set('Saved counterparties are unavailable. Refresh or retry.'); if (failure.status === 401) this.session.clear(); }
+        try { this.list.set(decodeCounterparties(value, client, role, page, this.nativeAuthority() !== null)); } catch { this.selectedParty.set(null); this.error.set('Counterparty response could not be validated for this client and filter.'); } },
+      error: failure => { if (request !== this.request || generation !== this.session.invalidation()) return; this.busy.set(false); this.selectedParty.set(null); this.error.set('Saved counterparties are unavailable. Refresh or retry.'); if (failure.status === 401) this.session.clear(); }
     });
   }
   create(): void {
-    if (this.busy() || this.unknown() || !this.reviewed() || this.list()?.bookkeepingActive === false) return;
+    if (!this.session.current() || this.busy() || this.unknown() || !this.reviewed() || !this.canCreate()) return;
     const client = this.clientId(); const generation = this.session.invalidation(); const request = ++this.request;
     const party = { ...this.draft }; this.busy.set(true); this.error.set(''); this.reviewed.set(false);
     this.operation = this.http.post<{ id: string }>(`/api/ui/accounting/clients/${client}/counterparties`, { party, reviewed: true }).pipe(timeout(15000)).subscribe({

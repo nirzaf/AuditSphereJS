@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import { bookkeepingSeat, currentBookkeepingDecision, nativeBookkeepingEnabled, profileSetup } from './native-bookkeeping.js';
 import { z } from 'zod';
 import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
@@ -13,6 +15,7 @@ const invalid = () => new UiError(400, 'request.invalid');
 const field = (max: number) => z.string().max(max).refine(v => !v.includes('\0')).transform(v => v.trim());
 const profileInput = z.strictObject({
   profileId: z.uuid().toLowerCase().nullable(), revision: z.string().regex(/^(0|[1-9]\d{0,18})$/),
+  acceptanceDecisionId: z.uuid().toLowerCase().optional(),
   reviewed: z.literal(true), jurisdiction: field(100).pipe(z.string().min(1)),
   currency: z.string().regex(/^[a-zA-Z]{3}$/).toUpperCase(),
   fiscalMonth: z.int().min(1).max(12), fiscalDay: z.int().min(1).max(31),
@@ -66,7 +69,7 @@ export async function accountingClient(actor: Actor, clientId: string) {
     const periods = await tx.clientReportingPeriod.findMany({ where, orderBy: [{ endDate: 'desc' }, { id: 'asc' }], take: 101 });
     const books = await tx.clientReportingBook.findMany({ where: { ...where, periodId: { in: periods.slice(0, 100).map(r => r.id) } },
       orderBy: [{ periodId: 'asc' }, { code: 'asc' }, { id: 'asc' }], take: 501 });
-    return { clientId, name: client.legalName ?? client.name,
+    return { clientId, name: client.legalName ?? client.name, nativeBookkeepingSetup: await profileSetup(tx, actor, clientId),
       profile: p && { id: p.profileId, revision: String(p.revision), jurisdiction: p.jurisdiction, currency: p.currency,
         fiscalMonth: p.fiscalMonth, fiscalDay: p.fiscalDay, sourceMode: p.sourceMode, sourceSystem: p.sourceSystem,
         sourceIdentifier: p.sourceIdentifier, status: 'DRAFT' },
@@ -79,6 +82,9 @@ export async function accountingClient(actor: Actor, clientId: string) {
       amendments: [], hasMoreAmendments: false, openingBridges: [], canReviewOpening: false };
   }, { isolationLevel: 'RepeatableRead' });
   await scope(db, actor, clientId);
+  if (!isDeepStrictEqual(result.nativeBookkeepingSetup, await profileSetup(db, actor, clientId)))
+    throw new UiError(409, 'revision.stale');
+  await requireStaffSession(db, actor);
   return result;
 }
 
@@ -86,6 +92,9 @@ export async function saveAccountingProfile(actor: Actor, clientId: string, body
   const parsed = profileInput.safeParse(body);
   if (!parsed.success) throw invalid();
   const v = parsed.data;
+  const native = v.sourceMode === 'NATIVE_BOOKKEEPING';
+  if (native !== !!v.acceptanceDecisionId) throw invalid();
+  if (native && !nativeBookkeepingEnabled()) throw new UiError(400, 'gate.blocked', 'Native profile setup is not enabled.');
   const where = { firmId: actor.firmId, clientId };
   await scope(db, actor, clientId);
   return db.$transaction(async tx => {
@@ -96,13 +105,23 @@ export async function saveAccountingProfile(actor: Actor, clientId: string, body
     await tx.$queryRaw`SELECT "userId" FROM "Membership" WHERE "userId" = ${actor.userId}::uuid
       AND "firmId" = ${actor.firmId}::uuid AND "clientId" = ${clientId}::uuid FOR SHARE`;
     await tx.$queryRaw`SELECT id FROM "RoleGrant" WHERE "userId" = ${actor.userId}::uuid
-      AND "firmId" = ${actor.firmId}::uuid AND capability = 'FIELDWORK_WRITE' AND "engagementId" IS NULL FOR SHARE`;
+      AND "firmId" = ${actor.firmId}::uuid AND capability IN ('FIELDWORK_WRITE','NATIVE_BOOKKEEPING_PROFILE') AND "engagementId" IS NULL FOR SHARE`;
     await scope(tx, actor, clientId);
     const previous = await tx.accountingProfileRevision.findFirst({ where, orderBy: { revision: 'desc' } });
     if (!v.profileId && previous) throw new UiError(400, 'idempotency.conflict');
     if (v.profileId && previous?.profileId !== v.profileId) throw denied();
     if (previous && String(previous.revision) !== v.revision) throw new UiError(400, 'revision.stale');
-    if (v.sourceMode !== 'EXTERNAL_SOURCE') throw new UiError(400, 'gate.blocked', 'Native bookkeeping requires reviewed service acceptance.');
+    if (previous?.sourceMode === 'NATIVE_BOOKKEEPING' || (previous && native))
+      throw new UiError(400, 'gate.blocked', 'Source conversion needs a reviewed cutover.');
+    let nativeAuthorityEngagementId: string | null = null;
+    if (native) {
+      nativeAuthorityEngagementId = await bookkeepingSeat(tx, actor, clientId, 'NATIVE_BOOKKEEPING_PROFILE');
+      if (!nativeAuthorityEngagementId) throw denied();
+      const accepted = await currentBookkeepingDecision(tx, actor.firmId, clientId);
+      if (!accepted || await tx.clientReportingPeriod.count({ where }))
+        throw new UiError(400, 'gate.blocked', 'A new native profile needs current client-wide bookkeeping acceptance and no existing reporting periods.');
+      if (accepted !== v.acceptanceDecisionId) throw new UiError(400, 'revision.stale');
+    }
     if (previous) {
       const basis = previous.currency !== v.currency || previous.jurisdiction !== v.jurisdiction ||
         previous.fiscalMonth !== v.fiscalMonth || previous.fiscalDay !== v.fiscalDay;
@@ -113,12 +132,16 @@ export async function saveAccountingProfile(actor: Actor, clientId: string, body
     }
     const profileId = previous?.profileId ?? randomUUID(), revision = (previous?.revision ?? 0n) + 1n;
     await tx.accountingProfileRevision.create({ data: { ...where, profileId, revision, actorId: actor.userId,
+      ...(native ? { nativeAcceptanceDecisionId: v.acceptanceDecisionId!, nativeAuthorityEngagementId,
+        nativeActorEpoch: BigInt(actor.generation) } : {}),
       jurisdiction: v.jurisdiction, currency: v.currency, fiscalMonth: v.fiscalMonth, fiscalDay: v.fiscalDay,
       sourceSystem: v.sourceSystem, sourceIdentifier: v.sourceIdentifier, sourceMode: v.sourceMode, reason: v.reason || null } });
     await tx.securityEvent.create({ data: { actorId: actor.userId, action: previous ? 'accounting.profile.revised' : 'accounting.profile.created',
       detail: { ...where, profileId, revision: String(revision) } } });
     await requireStaffSession(tx, actor);
     await scope(tx, actor, clientId);
+    if (native && (nativeAuthorityEngagementId !== await bookkeepingSeat(tx, actor, clientId, 'NATIVE_BOOKKEEPING_PROFILE') ||
+        v.acceptanceDecisionId !== await currentBookkeepingDecision(tx, actor.firmId, clientId))) throw denied();
     return previous ? { revision: String(revision) } : { id: profileId };
   });
 }

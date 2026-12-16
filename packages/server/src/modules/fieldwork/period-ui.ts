@@ -52,6 +52,8 @@ export async function createReportingPeriod(actor: StaffSessionActor, clientId: 
     if (!locked.length) throw denied();
     await lockStaffSession(tx, actor);
     await requireClientWrite(tx, actor, clientId);
+    if (await tx.accountingProfileRevision.count({ where: { firmId, clientId, sourceMode: 'NATIVE_BOOKKEEPING' } }))
+      throw new UiError(400, 'gate.blocked', 'External reporting-period setup is unavailable on a native profile.');
     if (prior && !(await tx.clientReportingPeriod.count({ where: { id: prior, firmId, clientId } }))) throw denied();
     const existing = await tx.clientReportingPeriod.findFirst({ where: { firmId, clientId, periodCode: code, basis } });
     if (existing) throw new UiError(400, 'idempotency.conflict');

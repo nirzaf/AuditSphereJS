@@ -9,6 +9,7 @@ import { scopeOptions, createScope } from './consolidation-scopes.js';
 import { consolidationOverview, createConsolidationGroup, groupMembers, addGroupMember } from './consolidation-groups.js';
 import { accountingTaskOwners } from './accounting-task-owners.js';
 import { remeasurementChoices, remeasurementWorkspace, remeasurementDetail, prepareRemeasurement, approveRemeasurement } from './remeasurement.js';
+import { changeCounterparty, readCounterparties } from './counterparties.js';
 import { accountingClients, accountingClient, saveAccountingProfile } from './accounting-profile.js';
 import { currencyCatalogue, currencyDetail, createCurrencyConfiguration, addCurrencyRate, approveCurrencyConfiguration } from './currency-configuration.js';
 import { procedureWorkpaper, planningProcedures } from './procedure-workpaper.js';
@@ -414,6 +415,42 @@ export class PeriodIntakeController {
   @Get('accounting/task-owners')
   accountingTaskOwners(@Req() request: Request, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => accountingTaskOwners(request.staffActor));
+  }
+
+  @Get('accounting/clients/:clientId/counterparties')
+  counterparties(@Req() request: Request, @Param('clientId') clientId: string, @Query() query: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => readCounterparties(request.staffActor, guid(clientId), null, query));
+  }
+
+  @Get('accounting/clients/:clientId/counterparties/:partyId')
+  counterparty(@Req() request: Request, @Param('clientId') clientId: string, @Param('partyId') partyId: string,
+    @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => readCounterparties(request.staffActor, guid(clientId), guid(partyId), query));
+  }
+
+  @Post('accounting/clients/:clientId/counterparties')
+  @HttpCode(200)
+  createCounterparty(@Req() request: Request, @Param('clientId') clientId: string, @Body() body: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => changeCounterparty(request.staffActor, guid(clientId), {}, body));
+  }
+
+  @Post('accounting/clients/:clientId/counterparties/:partyId/amendments')
+  @HttpCode(200)
+  proposeCounterpartyAmendment(@Req() request: Request, @Param('clientId') clientId: string,
+    @Param('partyId') partyId: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => changeCounterparty(request.staffActor, guid(clientId),
+      { partyId: guid(partyId) }, body));
+  }
+
+  @Post('accounting/clients/:clientId/counterparties/:partyId/amendments/:amendmentId/review')
+  @HttpCode(200)
+  reviewCounterpartyAmendment(@Req() request: Request, @Param('clientId') clientId: string,
+    @Param('partyId') partyId: string, @Param('amendmentId') amendmentId: string, @Body() body: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => changeCounterparty(request.staffActor, guid(clientId),
+      { partyId: guid(partyId), amendmentId: guid(amendmentId) }, body));
   }
 
   @Get('accounting/clients')

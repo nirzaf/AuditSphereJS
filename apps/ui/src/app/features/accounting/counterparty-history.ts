@@ -5,15 +5,16 @@ import { MatButtonModule } from '@angular/material/button';
 import { Subscription, timeout } from 'rxjs';
 import { SessionService } from '../../core/session';
 import { guidPattern } from '../../core/contracts';
-import { decodeCounterparties } from './counterparties-contract';
+import { decodeCounterparties, decodePartyAuthority, type PartyAuthority } from './counterparties-contract';
 
 interface Amendment { id: string; counterpartyId: string; revision: string; displayName: string; address: string; taxIdentifier: string; contactDetails: string; paymentTerms: string; reason: string; proposedByUserId: string; createdAt: string; decision: 'APPROVE' | 'REJECT' | null; reviewReason: string | null; reviewedByUserId: string | null }
-interface History { current: ReturnType<typeof decodeCounterparties>['counterparties'][number]; bookkeepingActive: boolean; page: number; pageSize: number; total: number; effectiveAmendment: Amendment | null; amendments: Amendment[] }
-export function decodeCounterpartyHistory(value: unknown, client: string, party: string, page = 0): History {
+interface History { canManage?: boolean; canReview?: boolean; current: ReturnType<typeof decodeCounterparties>['counterparties'][number]; bookkeepingActive: boolean; page: number; pageSize: number; total: number; effectiveAmendment: Amendment | null; amendments: Amendment[] }
+export function decodeCounterpartyHistory(value: unknown, client: string, party: string, page = 0, requireAuthority = false): History {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid party history');
   const v = value as Record<string, unknown>;
   const current = decodeCounterparties({ clientId: client, role: null, page: 0, pageSize: 25, total: 1, bookkeepingActive: true, counterparties: [v['current']] }, client, null, 0).counterparties[0];
   if (current.id !== party || typeof v['bookkeepingActive'] !== 'boolean' || v['page'] !== page || v['pageSize'] !== 25 || !Number.isSafeInteger(v['total']) || Number(v['total']) < 0 || !Array.isArray(v['amendments']) || v['amendments'].length > 25 || v['amendments'].length > Number(v['total'])) throw new Error('Wrong party history');
+  decodePartyAuthority(v, v['bookkeepingActive'], requireAuthority);
   const seen = new Set<string>();
   const records = [...v['amendments']];
   if (v['effectiveAmendment'] !== null) { if (!v['effectiveAmendment'] || typeof v['effectiveAmendment'] !== 'object') throw new Error('Invalid effective amendment'); const e = v['effectiveAmendment'] as Amendment; const listed = records.find(x => x.id === e.id); if (listed && !['id', 'counterpartyId', 'revision', 'displayName', 'address', 'taxIdentifier', 'contactDetails', 'paymentTerms', 'reason', 'proposedByUserId', 'createdAt', 'decision', 'reviewReason', 'reviewedByUserId'].every(k => listed[k] === (e as unknown as Record<string, unknown>)[k])) throw new Error('Conflicting effective history'); if (!listed) records.push(e); }
@@ -44,7 +45,7 @@ export function decodeCounterpartyHistory(value: unknown, client: string, party:
     @if (history(); as h) {
       @if (!h.bookkeepingActive) { <p>Bookkeeping is inactive. Party revision history remains readable; amendment commands are blocked.</p> }
       <p>Effective party revision {{ h.current.revision }} · {{ h.current.displayName }}</p><p>Effective address: {{ h.current.address || 'Not supplied' }}</p>
-      <details><summary>Propose a contact detail amendment</summary><p>The legal identity, financial role, country, currency default and external identity remain fixed. Reclassification and duplicate merges require a separate reviewed workflow.</p>
+      @if (canManage()) { <details><summary>Propose a contact detail amendment</summary><p>The legal identity, financial role, country, currency default and external identity remain fixed. Reclassification and duplicate merges require a separate reviewed workflow.</p>
       <form #amendForm="ngForm" (ngSubmit)="amendForm.valid && propose()"><fieldset [disabled]="busy() || unknown() || !h.bookkeepingActive"><legend>Proposed party details</legend>
         <label>Amended display name <input name="displayName" [(ngModel)]="draft.displayName" (ngModelChange)="reviewed.set(false)" required maxlength="300" /></label>
         <label>Amended address <textarea name="address" [(ngModel)]="draft.address" (ngModelChange)="reviewed.set(false)" maxlength="2000"></textarea></label>
@@ -54,45 +55,56 @@ export function decodeCounterpartyHistory(value: unknown, client: string, party:
         <label>Amendment reason <textarea name="reason" [(ngModel)]="draft.reason" (ngModelChange)="reviewed.set(false)" required maxlength="2000"></textarea></label>
         <label><input type="checkbox" name="reviewed" [ngModel]="reviewed()" (ngModelChange)="reviewed.set($event)" /> I checked the current party revision and proposed details.</label>
         <button matButton type="submit" [disabled]="amendForm.invalid || !reviewed() || busy() || unknown()">Submit party amendment</button>
-      </fieldset></form></details>
+      </fieldset></form></details> }
       <h5>Preserved proposals and decisions</h5><p>{{ h.total }} proposals · Page {{ h.page + 1 }}</p><button matButton type="button" [disabled]="busy() || h.page === 0" (click)="refresh(h.page - 1)">Previous party proposals</button><button matButton type="button" [disabled]="busy() || (h.page + 1) * h.pageSize >= h.total" (click)="refresh(h.page + 1)">Next party proposals</button>
       @for (a of h.amendments; track a.id) { <details><summary>Proposed revision {{ a.revision }} · {{ a.decision || 'PENDING' }}</summary>
         <p>Proposed by {{ a.proposedByUserId }} · {{ a.createdAt }}</p><p>{{ a.displayName }} · {{ a.address }}</p><p>Tax identifier: {{ a.taxIdentifier || 'Not supplied' }} · Contact: {{ a.contactDetails }} · Terms: {{ a.paymentTerms }}</p><p>Proposal reason: {{ a.reason }}</p>
         @if (a.decision) { <p>Review: {{ a.decision }} · {{ a.reviewReason }} · {{ a.reviewedByUserId }}</p> }
-        @else { <button matButton type="button" [disabled]="busy() || unknown() || a.proposedByUserId === userId()" (click)="choose(a)">Review this party amendment</button> }
+        @else if (canReview()) { <button matButton type="button" [disabled]="busy() || unknown() || a.proposedByUserId === userId()" (click)="choose(a)">Review this party amendment</button> }
       </details> }
-      @if (target(); as a) { <form #reviewForm="ngForm"><fieldset [disabled]="busy() || unknown() || !h.bookkeepingActive"><legend>Review proposed revision {{ a.revision }}</legend>
+      @if (canReview()) { @if (target(); as a) { <form #reviewForm="ngForm"><fieldset [disabled]="busy() || unknown() || !h.bookkeepingActive"><legend>Review proposed revision {{ a.revision }}</legend>
         <p>Exact proposal: {{ a.displayName }} · {{ a.address }} · {{ a.reason }}</p>
         <label>Party amendment review reason <textarea name="reviewReason" [(ngModel)]="reviewReason" (ngModelChange)="reviewed.set(false)" required maxlength="2000"></textarea></label>
         <label><input type="checkbox" name="reviewed" [ngModel]="reviewed()" (ngModelChange)="reviewed.set($event)" /> I independently reviewed this exact party proposal.</label>
         <button matButton type="button" [disabled]="reviewForm.invalid || !reviewed() || busy() || unknown() || a.revision !== nextRevision()" (click)="decide('APPROVE')">Approve party amendment</button>
         <button matButton type="button" [disabled]="reviewForm.invalid || !reviewed() || busy() || unknown()" (click)="decide('REJECT')">Reject party amendment</button>
-      </fieldset></form> }
+      </fieldset></form> } }
     }
   </section>`
 })
 export class CounterpartyHistoryWorkspace {
   readonly clientId = input.required<string>(); readonly partyId = input.required<string>(); readonly changed = output<void>();
+  readonly nativeAuthority = input<PartyAuthority | null>(null);
   private readonly http = inject(HttpClient); private readonly session = inject(SessionService);
   readonly history = signal<History | null>(null); readonly target = signal<Amendment | null>(null); readonly busy = signal(false); readonly error = signal(''); readonly unknown = signal(false); readonly reviewed = signal(false);
   readonly userId = () => this.session.current()?.userId ?? ''; readonly nextRevision = () => (BigInt(this.history()?.current.revision ?? '0') + 1n).toString();
   draft = { displayName: '', address: '', taxIdentifier: '', contactDetails: '', paymentTerms: '', reason: '' }; reviewReason = '';
   private request = 0; private operation?: Subscription;
-  private readonly invalidate = effect(() => { this.clientId(); this.partyId(); this.session.invalidation(); untracked(() => { this.operation?.unsubscribe(); ++this.request; this.history.set(null); this.busy.set(false); this.unknown.set(false); this.error.set(''); this.reset(); if (this.session.current()) this.refresh(); }); });
+  private readonly invalidate = effect(() => { this.clientId(); this.partyId(); this.nativeAuthority(); this.session.invalidation(); untracked(() => { this.operation?.unsubscribe(); ++this.request; this.history.set(null); this.busy.set(false); this.unknown.set(false); this.error.set(''); this.reset(); if (this.session.current()) this.refresh(); }); });
   constructor() { inject(DestroyRef).onDestroy(() => this.operation?.unsubscribe()); }
   reset(): void { const p = this.history()?.current; this.draft = { displayName: p?.displayName ?? '', address: p?.address ?? '', taxIdentifier: p?.taxIdentifier ?? '', contactDetails: p?.contactDetails ?? '', paymentTerms: p?.paymentTerms ?? '', reason: '' }; this.reviewReason = ''; this.reviewed.set(false); this.target.set(null); this.unknown.set(false); }
-  choose(a: Amendment): void { this.target.set(a); this.reviewed.set(false); this.reviewReason = ''; }
+  canManage(): boolean {
+    const h = this.history(), a = this.nativeAuthority();
+    return h?.bookkeepingActive === true && (a ? a.canManage && h.canManage === true : h.canManage !== false);
+  }
+  canReview(): boolean {
+    const h = this.history(), a = this.nativeAuthority();
+    return h?.bookkeepingActive === true && (a ? a.canReview && h.canReview === true : h.canReview !== false);
+  }
+  choose(a: Amendment): void {
+    if (!this.canReview() || a.decision !== null || a.proposedByUserId === this.userId() || !this.history()?.amendments.includes(a)) return;
+    this.target.set(a); this.reviewed.set(false); this.reviewReason = ''; }
   refresh(page = 0): void {
     if (this.busy() || !this.session.current()) return;
     const client = this.clientId(), party = this.partyId(), generation = this.session.invalidation(), request = ++this.request;
     this.busy.set(true); this.history.set(null); this.target.set(null); this.reviewed.set(false); this.error.set('');
     this.operation = this.http.get<unknown>(`/api/ui/accounting/clients/${client}/counterparties/${party}`, { params: { page: String(page), pageSize: '25' } }).pipe(timeout(15000)).subscribe({
-      next: value => { if (request !== this.request || generation !== this.session.invalidation() || client !== this.clientId() || party !== this.partyId()) return; this.busy.set(false); try { this.history.set(decodeCounterpartyHistory(value, client, party, page)); const pending = this.unknown(); this.reset(); this.unknown.set(pending); } catch { this.error.set('Party history could not be validated.'); } },
+      next: value => { if (request !== this.request || generation !== this.session.invalidation() || client !== this.clientId() || party !== this.partyId()) return; this.busy.set(false); try { this.history.set(decodeCounterpartyHistory(value, client, party, page, this.nativeAuthority() !== null)); const pending = this.unknown(); this.reset(); this.unknown.set(pending); } catch { this.error.set('Party history could not be validated.'); } },
       error: failure => { if (request !== this.request || generation !== this.session.invalidation()) return; this.busy.set(false); this.error.set('Party history unavailable. Refresh to retry.'); if (failure.status === 401) this.session.clear(); }
     });
   }
-  propose(): void { const h = this.history(); if (!h || !h.bookkeepingActive || this.busy() || this.unknown() || !this.reviewed() || this.target()) return; this.command(`/amendments`, { ...this.draft, expectedRevision: h.current.revision, reviewed: true }, true); }
-  decide(decision: 'APPROVE' | 'REJECT'): void { const a = this.target(); if (!a || !this.history()?.bookkeepingActive || this.busy() || this.unknown() || !this.reviewed() || a.proposedByUserId === this.userId() || !this.reviewReason.trim() || (decision === 'APPROVE' && a.revision !== this.nextRevision())) return; this.command(`/amendments/${a.id}/review`, { expectedRevision: a.revision, decision, reason: this.reviewReason, reviewed: true }, false); }
+  propose(): void { const h = this.history(); if (!h || !this.canManage() || !this.session.current() || this.busy() || this.unknown() || !this.reviewed() || this.target()) return; this.command(`/amendments`, { ...this.draft, expectedRevision: h.current.revision, reviewed: true }, true); }
+  decide(decision: 'APPROVE' | 'REJECT'): void { const a = this.target(); if (!a || !this.canReview() || !this.session.current() || this.busy() || this.unknown() || !this.reviewed() || a.proposedByUserId === this.userId() || !this.reviewReason.trim() || (decision === 'APPROVE' && a.revision !== this.nextRevision())) return; this.command(`/amendments/${a.id}/review`, { expectedRevision: a.revision, decision, reason: this.reviewReason, reviewed: true }, false); }
   private command(path: string, body: unknown, proposal: boolean): void {
     const client = this.clientId(), party = this.partyId(), generation = this.session.invalidation(), request = ++this.request;
     this.busy.set(true); this.reviewed.set(false); this.error.set('');

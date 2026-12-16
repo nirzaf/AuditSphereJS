@@ -24,7 +24,7 @@ test('client acceptance answers, specialist reviews and continuance follow the s
     const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-client-acceptance-token', AUTH_PROVIDER: 'development' };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
-    const { db, fixtureUser, acceptanceQuestionBanks, isCurrentUnconditionalAcceptance, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController } = await import('@auditsphere/server');
+    const { db, fixtureUser, acceptanceQuestionBanks, isCurrentUnconditionalAcceptance, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController, PeriodIntakeController, createStaffSession, staffXsrfToken } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
 
     const firmId = randomUUID(), otherFirm = randomUUID();
@@ -43,7 +43,7 @@ test('client acceptance answers, specialist reviews and continuance follow the s
     const startFixture = async () => {
       const server = await NestFactory.create((() => {
         class AcceptanceModule {}
-        Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController], providers: [StaffSessionGuard] })(AcceptanceModule);
+        Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, PeriodIntakeController], providers: [StaffSessionGuard] })(AcceptanceModule);
         return AcceptanceModule;
       })(), createFastifyAdapter(), { logger: false });
       await configureHttpSecurity(server as NestFastifyApplication, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
@@ -415,6 +415,228 @@ test('client acceptance answers, specialist reviews and continuance follow the s
       finalDecision.evaluationSnapshotDigest);
     await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: 'ENGAGEMENT_READ' }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
     await failure(await get(`clients/${client}/acceptance`), 403, 'scope.denied');
+
+    // Separate real client-wide BOOKKEEPING acceptance and first native profile; no preloaded mandate or periods.
+    const nativeBefore = process.env.AUDITSPHERE_NATIVE_BOOKKEEPING_ENABLED;
+    process.env.AUDITSPHERE_NATIVE_BOOKKEEPING_ENABLED = 'true';
+    const nativeServers: Awaited<ReturnType<typeof startFixture>>[] = [];
+    const nativeListener = async () => {
+      const next = await startFixture();
+      nativeServers.push(next);
+      return next.origin;
+    };
+    try {
+      const nativeClientName = 'Synthetic Native Bookkeeping Profile Client';
+      const nativeClient = (await db.client.create({ data: { firmId, name: nativeClientName, commercialStatus: 'PROSPECT' } })).id;
+      const nativeSeat = (await db.engagement.create({ data: { firmId, clientId: nativeClient,
+        name: 'Synthetic scoped membership only', state: 'PORTAL_ACTIVE_PLANNING' } })).id;
+      await db.membership.create({ data: { firmId, clientId: nativeClient, engagementId: nativeSeat, userId: fixtureUser, role: 'APPROVER' } });
+      for (const capability of ['ENGAGEMENT_READ', 'FIELDWORK_WRITE', 'RISK_PARTNER_CLEAR']) await grant(capability, nativeClient);
+      const acceptanceOrigin = await nativeListener();
+      const profileOrigin = await nativeListener();
+      const nativePath = 'clients/' + nativeClient + '/acceptance';
+      const accountingPath = 'accounting/clients/' + nativeClient;
+      const token = jar.get('XSRF-TOKEN')!;
+      const nativeCall = (endpoint: string, path: string, body?: object) => fetch(endpoint + '/api/ui/' + path, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: { cookie, ...(body === undefined ? {} : { 'content-type': 'application/json', 'x-xsrf-token': token }) },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      const nativeOkay = async (response: Response) => {
+        assert.equal(response.status, 200, await response.clone().text());
+        assert.equal(response.headers.get('cache-control'), 'no-store');
+        return response.json();
+      };
+      const nativeProfile = () => nativeCall(profileOrigin, accountingPath).then(nativeOkay);
+      const createProfile = (extra: object = {}) => nativeCall(profileOrigin, accountingPath + '/profile', {
+        profileId: null, revision: '0', reviewed: true, jurisdiction: 'Qatar', currency: 'QAR',
+        fiscalMonth: 12, fiscalDay: 31, sourceSystem: 'Synthetic native ledger', sourceIdentifier: 'BOOKKEEPING-FIXTURE',
+        sourceMode: 'NATIVE_BOOKKEEPING', ...extra,
+      });
+      const profileGrant = await grant('NATIVE_BOOKKEEPING_PROFILE', nativeClient);
+      const inactivePartyGrant = await grant('COUNTERPARTY_MANAGE', nativeClient);
+      const inactiveParty = await nativeOkay(await nativeCall(profileOrigin, accountingPath + '/counterparties'));
+      assert.deepEqual([inactiveParty.bookkeepingActive, inactiveParty.canManage, inactiveParty.canReview], [false, false, false]);
+      await failure(await nativeCall(profileOrigin, accountingPath + '/counterparties', { reviewed: true, party: {
+        legalName: 'Inactive fixture', displayName: 'Inactive fixture', role: 'CUSTOMER', country: 'QA', address: '',
+        taxIdentifier: '', contactDetails: '', paymentTerms: '', defaultCurrency: '', externalSystem: '', externalReference: '',
+      } }), 400, 'gate.blocked');
+      await db.roleGrant.update({ where: { id: inactivePartyGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+
+      assert.deepEqual((await nativeProfile()).nativeBookkeepingSetup, { canCreate: false, acceptanceDecisionId: null, active: false });
+      await failure(await createProfile({ acceptanceDecisionId: randomUUID() }), 400, 'gate.blocked');
+      const nativeDecision = { serviceRoute: 'BOOKKEEPING', decision: 'Accepted', generation: '1',
+        rationale: 'Independently reviewed the synthetic bookkeeping acceptance and its evidence.' };
+      await failure(await nativeCall(acceptanceOrigin, nativePath + '/decision', nativeDecision), 400, 'gate.blocked');
+      assert.equal(await db.clientAcceptanceDecision.count({ where: { clientId: nativeClient } }), 0);
+      let upload: ReturnType<typeof questionUpload> | undefined;
+      let uploads = 0;
+      for (const q of acceptanceQuestionBanks.CE) {
+        const answer = q.answerType === 'TEXT' ? 'Synthetic evidence reviewed.' : q.adverseAnswer === 'YES' ? 'No' : 'Yes';
+        const saved = await nativeCall(acceptanceOrigin, nativePath + '/answers/' + q.code, {
+          answer, evidence: 'Synthetic reference ' + q.code, generation: '1', revision: '0',
+        });
+        assert.equal(saved.status, 204, q.code + ': ' + await saved.clone().text());
+        if (q.requiresEvidence) {
+          if (!upload || uploads % 15 === 0) upload = questionUpload(await nativeListener(), nativeClient, cookie, token);
+          const evidence = await upload(q.code);
+          assert.equal(evidence.status, 200, q.code + ': ' + await evidence.clone().text());
+          uploads++;
+        }
+      }
+      const readyNative = await nativeCall(acceptanceOrigin, nativePath).then(nativeOkay);
+      assert.equal(readyNative.ready, true, JSON.stringify(readyNative.blockers));
+      assert.equal(readyNative.canDecide, true);
+      assert.notEqual(readyNative.evaluation.status, 'RED');
+      const decisionResponse = await nativeCall(acceptanceOrigin, nativePath + '/decision', nativeDecision);
+      assert.equal(decisionResponse.status, 204, await decisionResponse.clone().text());
+      const mandate = await db.clientAcceptanceDecision.findFirstOrThrow({ where: { firmId, clientId: nativeClient } });
+      assert.deepEqual([mandate.serviceRoute, mandate.decision, mandate.conditions, mandate.engagementId, mandate.opportunityId,
+        mandate.decidedByUserId, mandate.generation], ['BOOKKEEPING', 'Accepted', null, null, null, fixtureUser, 1n]);
+      assert.match(mandate.evaluationSnapshotDigest, /^[a-f0-9]{64}$/);
+      assert.deepEqual((await nativeProfile()).nativeBookkeepingSetup,
+        { canCreate: true, acceptanceDecisionId: mandate.id, active: true });
+      await failure(await createProfile(), 400, 'request.invalid');
+      await failure(await createProfile({ acceptanceDecisionId: randomUUID() }), 400, 'revision.stale');
+      await db.roleGrant.update({ where: { id: profileGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+      await failure(await createProfile({ acceptanceDecisionId: mandate.id }), 403, 'scope.denied');
+      assert.equal((await nativeProfile()).nativeBookkeepingSetup.canCreate, false);
+      await grant('NATIVE_BOOKKEEPING_PROFILE', nativeClient);
+      let profileId: string;
+      if (process.env['RUN_BOOKKEEPING_PROFILE_BROWSER'] === '1' || process.env['RUN_NATIVE_BOOKKEEPING_PROFILE_BROWSER'] === '1') {
+        await new Promise<void>((done, reject) => {
+          const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
+            env: { ...process.env, RUN_NATIVE_BOOKKEEPING_PROFILE_BROWSER: '1', RUN_BOOKKEEPING_PROFILE_BROWSER: '1',
+              BOOKKEEPING_PROFILE_ORIGIN: profileOrigin, BOOKKEEPING_PROFILE_STAFF_COOKIE: cookie.split(';')[0],
+              BOOKKEEPING_PROFILE_CLIENT_ID: nativeClient, BOOKKEEPING_PROFILE_CLIENT_NAME: nativeClientName,
+              BOOKKEEPING_PROFILE_DECISION_ID: mandate.id }, stdio: 'inherit',
+          });
+          child.once('error', reject);
+          child.once('exit', code => code === 0 ? done() : reject(new Error('Native bookkeeping profile browser verification failed.')));
+        });
+        profileId = (await db.accountingProfileRevision.findFirstOrThrow({ where: { firmId, clientId: nativeClient } })).profileId;
+      } else {
+        profileId = (await nativeOkay(await createProfile({ acceptanceDecisionId: mandate.id }))).id;
+      }
+      assert.match(profileId, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+      const activatedProfile = await nativeProfile();
+      assert.deepEqual(activatedProfile.nativeBookkeepingSetup, { canCreate: false, acceptanceDecisionId: null, active: true });
+      assert.deepEqual([activatedProfile.profile.id, activatedProfile.profile.revision, activatedProfile.profile.sourceMode],
+        [profileId, '1', 'NATIVE_BOOKKEEPING']);
+      const row = await db.accountingProfileRevision.findFirstOrThrow({ where: { firmId, clientId: nativeClient } });
+      assert.deepEqual([row.profileId, row.actorId, row.sourceMode, row.revision], [profileId, fixtureUser, 'NATIVE_BOOKKEEPING', 1n]);
+      await failure(await createProfile({ acceptanceDecisionId: mandate.id }), 400, 'idempotency.conflict');
+      await failure(await createProfile({ profileId, revision: '1',
+        sourceMode: 'EXTERNAL_SOURCE', reason: 'Unsafe synthetic cutover exercise' }), 400, 'gate.blocked');
+      await failure(await nativeCall(profileOrigin, accountingPath + '/periods', {
+        code: '2027', start: '2027-01-01', end: '2027-12-31', basis: 'IFRS', currency: 'QAR', reviewed: true,
+      }), 400, 'gate.blocked');
+      assert.equal(await db.accountingProfileRevision.count({ where: { firmId, clientId: nativeClient } }), 1);
+      assert.equal(await db.clientReportingPeriod.count({ where: { firmId, clientId: nativeClient } }), 0);
+      assert.equal(await db.clientAcceptanceDecision.count({ where: { firmId, clientId: nativeClient } }), 1);
+      // 127: independent counterparty actors on the genuine accepted native BOOKKEEPING client.
+      const partyOrigin = await nativeListener();
+      const partyUrl = partyOrigin + '/api/ui/' + accountingPath + '/counterparties';
+      const partyReviewer = randomUUID();
+      await db.user.create({ data: { id: partyReviewer, email: partyReviewer + '@example.test', role: 'REVIEWER' } });
+      await db.roleGrant.create({ data: { userId: partyReviewer, capability: 'PRACTICE_READ', firmId, grantedBy: fixtureUser } });
+      const reviewerToken = (await createStaffSession(partyReviewer)).sessionToken;
+      const reviewerCookie = 'auditsphere_session=' + reviewerToken;
+      const reviewerXsrf = staffXsrfToken(reviewerToken);
+      await db.membership.create({ data: { firmId, clientId: nativeClient, engagementId: nativeSeat, userId: partyReviewer, role: 'REVIEWER' } });
+      const partyGrant = (userId: string, capability: string, grantedClient = nativeClient) =>
+        db.roleGrant.create({ data: { userId, capability, firmId, clientId: grantedClient, grantedBy: fixtureUser, reason: 'Synthetic native counterparties' } });
+      await partyGrant(partyReviewer, 'ENGAGEMENT_READ');
+      await partyGrant(partyReviewer, 'FIELDWORK_WRITE');
+      const writerHeaders = { cookie, 'x-xsrf-token': token };
+      const reviewerHeaders = { cookie: reviewerCookie + '; XSRF-TOKEN=' + reviewerXsrf, 'x-xsrf-token': reviewerXsrf };
+      const partyRequest = (suffix = '', body?: object, auth = writerHeaders, base = partyUrl) =>
+        fetch(base + suffix, { method: body === undefined ? 'GET' : 'POST',
+          headers: { ...auth, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+      const partyFields = { legalName: 'Fixture Bookkeeping Supplies LLC', displayName: 'Fixture supplier', role: 'SUPPLIER',
+        address: 'Synthetic accounting address', country: 'QA', taxIdentifier: '', contactDetails: 'synthetic@example.test',
+        paymentTerms: '30 days', defaultCurrency: 'QAR', externalSystem: 'Fixture ERP', externalReference: 'SUP-01' };
+      const addParty = (overrides: object = {}, auth = writerHeaders) =>
+        partyRequest('', { reviewed: true, party: { ...partyFields, ...overrides } }, auth);
+      await failure(await partyRequest(), 403, 'scope.denied');
+      const managing = await partyGrant(fixtureUser, 'COUNTERPARTY_MANAGE');
+      const reviewing = await partyGrant(partyReviewer, 'COUNTERPARTY_REVIEW');
+      const initial = await nativeOkay(await partyRequest());
+      assert.deepEqual([initial.bookkeepingActive, initial.canManage, initial.canReview, initial.total], [true, true, false, 0]);
+      const independent = await nativeOkay(await partyRequest('', undefined, reviewerHeaders));
+      assert.deepEqual([independent.bookkeepingActive, independent.canManage, independent.canReview], [true, false, true]);
+      assert.deepEqual((await nativeProfile()).nativeBookkeepingSetup.counterparties, { canManage: true, canReview: false });
+      await failure(await addParty({}, reviewerHeaders), 403, 'scope.denied');
+      await failure(await addParty({}, { ...writerHeaders, 'x-xsrf-token': '' }), 403, 'csrf.invalid');
+      await failure(await addParty({ externalReference: '' }), 400, 'mapping.invalid');
+      await failure(await addParty({ defaultCurrency: 'USD' }), 400, 'gate.blocked');
+      const supplierId = (await nativeOkay(await addParty())).id;
+      await failure(await addParty({ legalName: '  Ｆixture Bookkeeping Supplies LLC  ', externalSystem: '', externalReference: '' }),
+        400, 'counterparty.possible-duplicate');
+      await failure(await addParty({ legalName: 'Another legal party', externalSystem: ' fixture erp ', externalReference: ' sup-01 ' }),
+        400, 'idempotency.conflict');
+      const customerId = (await nativeOkay(await addParty({ legalName: 'Fixture Customer LLC', displayName: 'Fixture customer',
+        role: 'CUSTOMER', externalSystem: '', externalReference: '' }))).id;
+      const bothId = (await nativeOkay(await addParty({ legalName: 'Fixture Both Roles LLC', displayName: 'Fixture both',
+        role: 'BOTH', externalSystem: '', externalReference: '' }))).id;
+      for (const [role, ids] of [['SUPPLIER', [supplierId, bothId]], ['CUSTOMER', [customerId, bothId]], ['BOTH', [bothId]]] as const) {
+        const list = await nativeOkay(await partyRequest('?role=' + role));
+        assert.deepEqual(new Set(list.counterparties.map((r: { id: string }) => r.id)), new Set(ids));
+        assert.equal(list.total, ids.length);
+      }
+      await failure(await partyRequest('/' + randomUUID()), 403, 'scope.denied');
+      await failure(await partyRequest('/' + supplierId, undefined, writerHeaders, partyUrl.replace(nativeClient, foreign)), 403, 'scope.denied');
+      const detail = () => partyRequest('/' + supplierId).then(nativeOkay);
+      const originalParty = (await detail()).current;
+      assert.equal(originalParty.revision, '1');
+      assert.equal(originalParty.effectiveAmendmentId, null);
+      const amendments = '/' + supplierId + '/amendments';
+      const propose = { expectedRevision: '1', displayName: 'Approved fixture display', address: 'Revised synthetic street',
+        taxIdentifier: 'FIC-1', contactDetails: 'amended@example.test', paymentTerms: '45 days',
+        reason: 'Update contact details from fixture evidence', reviewed: true };
+      const firstId = (await nativeOkay(await partyRequest(amendments, propose))).id;
+      const alternateId = (await nativeOkay(await partyRequest(amendments, { ...propose, displayName: 'Competing fixture display' }))).id;
+      assert.notEqual(firstId, alternateId);
+      assert.deepEqual((await detail()).current, originalParty);
+      const review = { expectedRevision: '2', decision: 'APPROVE', reason: 'Independent contact confirmation', reviewed: true };
+      const action = (id: string) => amendments + '/' + id + '/review';
+      await failure(await partyRequest(action(firstId), review), 403, 'scope.denied');
+      const separation = await partyGrant(fixtureUser, 'COUNTERPARTY_REVIEW');
+      try { await failure(await partyRequest(action(firstId), review), 403, 'scope.denied'); }
+      finally { await db.roleGrant.update({ where: { id: separation.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } }); }
+      assert.deepEqual(await nativeOkay(await partyRequest(action(firstId), review, reviewerHeaders)), { decided: true });
+      await failure(await partyRequest(action(alternateId), review, reviewerHeaders), 400, 'revision.stale');
+      assert.deepEqual(await nativeOkay(await partyRequest(action(alternateId), { ...review, decision: 'REJECT', reason: 'Superseded by effective revision' },
+        reviewerHeaders)), { decided: true });
+      await failure(await partyRequest(amendments, propose), 400, 'revision.stale');
+      const amended = await detail();
+      assert.deepEqual(amended.current, { ...originalParty, revision: '2', effectiveAmendmentId: firstId, displayName: propose.displayName,
+        address: propose.address, taxIdentifier: propose.taxIdentifier, contactDetails: propose.contactDetails, paymentTerms: propose.paymentTerms });
+      assert.deepEqual([amended.effectiveAmendment.id, amended.effectiveAmendment.reviewedByUserId], [firstId, partyReviewer]);
+      assert.deepEqual(new Set(amended.amendments.map((x: { decision: string }) => x.decision)), new Set(['APPROVE', 'REJECT']));
+      await failure(await partyRequest(action(firstId), { ...review, reason: 'Changed previously decided evidence' }, reviewerHeaders), 400, 'revision.stale');
+      if (process.env['RUN_BOOKKEEPING_PARTIES_BROWSER'] === '1') {
+        await new Promise<void>((done, reject) => {
+          const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
+            env: { ...process.env, BOOKKEEPING_PARTIES_ORIGIN: partyOrigin, BOOKKEEPING_PARTIES_CLIENT_ID: nativeClient,
+              BOOKKEEPING_PARTIES_CLIENT_NAME: nativeClientName, BOOKKEEPING_PARTIES_MANAGER_COOKIE: cookie.split(';')[0],
+              BOOKKEEPING_PARTIES_REVIEWER_COOKIE: reviewerCookie }, stdio: 'inherit',
+          });
+          child.once('error', reject);
+          child.once('exit', code => code === 0 ? done() : reject(new Error('Bookkeeping counterparty browser verification failed.')));
+        });
+      }
+      await db.roleGrant.update({ where: { id: reviewing.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+      await failure(await partyRequest('/' + supplierId, undefined, reviewerHeaders), 403, 'scope.denied');
+      await db.roleGrant.update({ where: { id: managing.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+      await failure(await addParty({ legalName: 'Revoked writer cannot register' }), 403, 'scope.denied');
+      assert.equal(await db.clientReportingPeriod.count({ where: { firmId, clientId: nativeClient } }), 0);
+    } finally {
+      await Promise.all(nativeServers.map(f => f.server.close()));
+      if (nativeBefore === undefined) delete process.env.AUDITSPHERE_NATIVE_BOOKKEEPING_ENABLED;
+      else process.env.AUDITSPHERE_NATIVE_BOOKKEEPING_ENABLED = nativeBefore;
+    }
   } finally {
     await app?.close();
     await disconnect?.();

@@ -7,6 +7,7 @@ import { AccountingCharts } from './charts';
 import { ClientOperationalJournals } from './operational-journals';
 import { ClientOperationalOpeningBalances } from './operational-opening-balances';
 import { ClientCounterparties } from './counterparties';
+import { decodePartyAuthority, type PartyAuthority } from './counterparties-contract';
 import { ClientAccountRoles } from './account-roles';
 import { SalesInvoiceDrafts } from './sales-invoice-drafts';
 import { PurchaseInvoiceWorkflow } from './purchase-invoice-workflow';
@@ -26,7 +27,8 @@ interface Book { id: string; periodId: string; revision: string; code: string; b
 interface Amendment { id: string; periodId: string; previousRevision: string; revision: string; reason: string; actorId: string; recordedAt: string }
 interface SourcePackage { id: string; hash: string; currency: string }
 interface Opening { id: string; periodId: string; priorPeriodId: string | null; sourcePackageId: string | null; sourceHash: string; priorClosing: string; currentOpening: string; residual: string; status: string; evidence: string; approvedBy: string | null; approvedAt: string | null; priorRevision: string | null; current: boolean; canReview: boolean; reviewBlocker: string | null; currentReviewId: string | null; currentReviewerId: string | null; currentReviewedAt: string | null }
-interface Workspace { clientId: string; name: string; profile: Profile | null; periods: Period[]; hasMorePeriods: boolean; books: Book[]; hasMoreBooks: boolean; amendments: Amendment[]; hasMoreAmendments: boolean; openingBridges: Opening[]; canReviewOpening: boolean }
+interface NativeBookkeepingSetup { counterparties?: PartyAuthority; canCreate: boolean; acceptanceDecisionId: string | null; active: boolean }
+interface Workspace { nativeBookkeepingSetup?: NativeBookkeepingSetup; clientId: string; name: string; profile: Profile | null; periods: Period[]; hasMorePeriods: boolean; books: Book[]; hasMoreBooks: boolean; amendments: Amendment[]; hasMoreAmendments: boolean; openingBridges: Opening[]; canReviewOpening: boolean }
 export interface Dimension { id: string; dimensionType: string; code: string; name: string; status: string; revision: number; createdAt: string }
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid response');
@@ -86,6 +88,20 @@ export function decodeWorkspace(value: unknown): Workspace {
       !['EXTERNAL_SOURCE', 'NATIVE_BOOKKEEPING'].includes(String(p['sourceMode'])) ||
       !Number.isInteger(p['fiscalMonth']) || Number(p['fiscalMonth']) < 1 || Number(p['fiscalMonth']) > 12 ||
       !Number.isInteger(p['fiscalDay']) || Number(p['fiscalDay']) < 1 || Number(p['fiscalDay']) > 31) throw new Error('Invalid profile');
+  }
+  if ('nativeBookkeepingSetup' in v) {
+    const setup = record(v['nativeBookkeepingSetup']);
+    const decision = setup['acceptanceDecisionId'];
+    if (typeof setup['canCreate'] !== 'boolean' || typeof setup['active'] !== 'boolean' ||
+        !(decision === null || typeof decision === 'string' && guidPattern.test(decision) &&
+          decision !== '00000000-0000-0000-0000-000000000000') ||
+        setup['canCreate'] && (!setup['active'] || decision === null || v['profile'] !== null ||
+          v['hasMorePeriods'] || v['periods'].length !== 0)) throw new Error('Invalid native bookkeeping setup');
+    if ('counterparties' in setup) {
+      if (v['profile'] === null || record(v['profile'])['sourceMode'] !== 'NATIVE_BOOKKEEPING')
+        throw new Error('Counterparty capabilities require a native profile');
+      decodePartyAuthority(record(setup['counterparties']), setup['active'], true);
+    }
   }
   for (const item of v['periods']) {
     const p = record(item);
@@ -172,15 +188,24 @@ function isProfileSaveAcknowledgement(value: unknown, profile: Profile | null): 
     }
     @if (workspace(); as w) {
       <section aria-label="Selected client accounting"><h2>{{ w.name }}</h2>
+        @if (!nativeSetupProfileOnly(w)) {
         <p><a [routerLink]="['/app/accounting/clients', w.clientId, 'statement-layouts']">Statement layout setup</a></p>
         @defer (on interaction(chartTrigger)) { <audit-accounting-charts [clientId]="w.clientId" /> }
         @placeholder { <button matButton #chartTrigger type="button">Open chart of accounts</button> }
+        }
         @if (w.profile; as p) { <h3>Accounting profile</h3><dl><dt>Jurisdiction</dt><dd>{{ p.jurisdiction }}</dd>
           <dt>Functional currency</dt><dd>{{ p.currency }}</dd><dt>Fiscal year start</dt><dd>{{ p.fiscalMonth }}/{{ p.fiscalDay }}</dd>
           <dt>Book source mode</dt><dd>{{ p.sourceMode === 'NATIVE_BOOKKEEPING' ? 'Native client bookkeeping' : 'External source' }}</dd>
           <dt>Source system</dt><dd>{{ p.sourceSystem }}</dd><dt>Source identifier</dt><dd>{{ p.sourceIdentifier }}</dd>
           <dt>Status / revision</dt><dd>{{ p.status }} / {{ p.revision }}</dd></dl>
         } @else { <p>Accounting profile is not configured.</p> }
+        @if (nativeSetupProfileOnly(w)) {
+          <p>Native bookkeeping profile setup only. The client-level bookkeeping mandate is {{ w.nativeBookkeepingSetup?.active ? 'current' : 'not current' }}.</p>
+          <p>Native books, reporting periods, external imports and ledger actions are not enabled here.</p>
+          @if (w.nativeBookkeepingSetup?.counterparties; as authority) {
+            <audit-client-counterparties [clientId]="w.clientId" [nativeAuthority]="authority" />
+          }
+        } @else {
         <form #profileForm="ngForm" (ngSubmit)="profileForm.valid && saveProfile()"><h3>{{ w.profile ? 'Revise' : 'Create' }} accounting profile</h3>
           <label>Jurisdiction <input name="jurisdiction" [(ngModel)]="form.jurisdiction" required maxlength="100" /></label>
           <label>Functional currency <input name="currency" [(ngModel)]="form.currency" required pattern="[A-Z]{3}" maxlength="3" /></label>
@@ -191,8 +216,13 @@ function isProfileSaveAcknowledgement(value: unknown, profile: Profile | null): 
           } @else if (!fiscalCalendarValid()) { <p role="alert">Enter a possible Gregorian month and day.</p> }
           <label>Source system <input name="source" [(ngModel)]="form.source" required maxlength="100" /></label>
           <label>Source identifier <input name="identifier" [(ngModel)]="form.identifier" maxlength="200" /></label>
-          <label>Book source mode <select name="sourceMode" [(ngModel)]="form.sourceMode" [disabled]="sourceModeSelectionDisabled(w)">
-            <option value="EXTERNAL_SOURCE">External source</option><option value="NATIVE_BOOKKEEPING">Native client bookkeeping</option></select></label>
+          <label>Book source mode <select name="sourceMode" [(ngModel)]="form.sourceMode" (ngModelChange)="reviewed = false" [disabled]="sourceModeSelectionDisabled(w)">
+            <option value="EXTERNAL_SOURCE">External source</option>
+            @if (!w.nativeBookkeepingSetup || w.nativeBookkeepingSetup.canCreate) { <option value="NATIVE_BOOKKEEPING">Native client bookkeeping</option> }
+          </select></label>
+          @if (form.sourceMode === 'NATIVE_BOOKKEEPING' && w.nativeBookkeepingSetup?.canCreate) {
+            <p>First profile only. Creating it records setup against the current accepted client-level bookkeeping mandate. It does not create a period, post to a ledger or send anything.</p>
+          }
           <label>Reason for accounting basis change<textarea name="reason" [(ngModel)]="form.reason" [required]="profileReasonRequired(w)" maxlength="2000"></textarea></label>
           @if (profileReasonRequired(w) && !form.reason.trim()) {
             <p>A meaningful reason is required when changing jurisdiction, functional currency or fiscal calendar.</p>
@@ -331,6 +361,7 @@ function isProfileSaveAcknowledgement(value: unknown, profile: Profile | null): 
           <label><input name="dimReviewed" type="checkbox" [(ngModel)]="dimReviewed" /> I reviewed this dimension definition for this client.</label>
           <button matButton type="submit" [disabled]="dimForm.invalid || dimensions() === null || dimensionsLoading() || !dimReviewed || saving() || writeBlocked()">Add dimension</button>
         </form>
+        }
       </section>
     }
   `,
@@ -421,7 +452,7 @@ export class AccountingWorkspace {
     this.detail?.unsubscribe(); this.dimRead?.unsubscribe(); this.workspace.set(null); this.dimensions.set(null); this.clearSources(); this.decisionPeriod.set(''); this.error.set(''); this.loading.set(true);
     const generation = this.session.invalidation();
     this.detail = this.http.get<unknown>('/api/ui/accounting/clients/' + id).pipe(timeout(15000)).subscribe({
-      next: value => { if (generation !== this.session.invalidation()) return; try { const w = decodeWorkspace(value); if (w.clientId !== id) throw new Error('Identity mismatch'); this.workspace.set(w); const p = w.profile; this.form = { jurisdiction: p?.jurisdiction ?? '', currency: p?.currency ?? '', month: p?.fiscalMonth ?? 1, day: p?.fiscalDay ?? 1, source: p?.sourceSystem ?? '', identifier: p?.sourceIdentifier ?? '', sourceMode: p?.sourceMode ?? 'EXTERNAL_SOURCE', reason: '' }; this.reviewed = false; this.uncertain.set(false); this.loadDimensions(id, generation); } catch { this.error.set('Unsupported accounting response.'); } this.loading.set(false); },
+      next: value => { if (generation !== this.session.invalidation()) return; try { const w = decodeWorkspace(value); if (w.clientId !== id) throw new Error('Identity mismatch'); this.workspace.set(w); const p = w.profile; this.form = { jurisdiction: p?.jurisdiction ?? '', currency: p?.currency ?? '', month: p?.fiscalMonth ?? 1, day: p?.fiscalDay ?? 1, source: p?.sourceSystem ?? '', identifier: p?.sourceIdentifier ?? '', sourceMode: p?.sourceMode ?? 'EXTERNAL_SOURCE', reason: '' }; this.reviewed = false; this.uncertain.set(false); if (!this.nativeSetupProfileOnly(w)) this.loadDimensions(id, generation); } catch { this.error.set('Unsupported accounting response.'); } this.loading.set(false); },
       error: failure => { if (generation !== this.session.invalidation()) return; this.loading.set(false); this.error.set('Client accounting unavailable. Refresh your assignments.'); if (failure.status === 401) this.session.clear(); },
     });
   }
@@ -449,6 +480,10 @@ export class AccountingWorkspace {
       next: () => { if (generation !== this.session.invalidation()) return; this.saving.set(false); this.dimReviewed = false; this.dim = { type: 'BRANCH', code: '', name: '' }; this.loadDimensions(w.clientId, generation); },
       error: failure => { if (generation !== this.session.invalidation()) return; this.saving.set(false); this.dimReviewed = false; this.uncertain.set(true); this.error.set('Dimension not confirmed. Refresh the client before another change.'); if (failure.status === 401) this.session.clear(); },
     });
+  }
+
+  nativeSetupProfileOnly(w: Workspace): boolean {
+    return !!w.nativeBookkeepingSetup && w.profile?.sourceMode === 'NATIVE_BOOKKEEPING';
   }
 
   sourceModeSelectionDisabled(w: Workspace): boolean {
@@ -505,8 +540,11 @@ export class AccountingWorkspace {
 
   saveProfile(): void {
     const w = this.workspace();
-    if (!w || !this.reviewed || this.saving() || this.writeBlocked() || !this.fiscalCalendarValid() ||
+    if (!w || this.nativeSetupProfileOnly(w) || !this.reviewed || this.saving() || this.writeBlocked() || !this.fiscalCalendarValid() ||
         this.sourceModeChangeBlocked(w) || this.profileReasonInvalid(w)) return;
+    const setup = w.nativeBookkeepingSetup;
+    const nativeDecision = this.form.sourceMode === 'NATIVE_BOOKKEEPING' && setup?.canCreate ? setup.acceptanceDecisionId : null;
+    if (setup && this.form.sourceMode === 'NATIVE_BOOKKEEPING' && !nativeDecision) return;
     const generation = this.session.invalidation();
     this.saving.set(true); this.error.set('');
     this.write = this.http.post('/api/ui/accounting/clients/' + w.clientId + '/profile', {
@@ -514,6 +552,7 @@ export class AccountingWorkspace {
       currency: this.form.currency, fiscalMonth: this.form.month, fiscalDay: this.form.day,
       sourceSystem: this.form.source, sourceIdentifier: this.form.identifier, sourceMode: this.form.sourceMode, reviewed: true,
       reason: this.form.reason || null,
+      ...(nativeDecision ? { acceptanceDecisionId: nativeDecision } : {}),
     }).pipe(timeout(15000)).subscribe({
       next: value => {
         if (generation !== this.session.invalidation()) return;

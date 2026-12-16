@@ -1078,7 +1078,7 @@
                   },
                   "capabilities": {
                     "minItems": 1,
-                    "maxItems": 31,
+                    "maxItems": 34,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -1102,6 +1102,9 @@
                         "ANALYTICAL_PREPARATION",
                         "JOURNAL_RISK_ANALYZE",
                         "JOURNAL_RISK_RECORD",
+                        "NATIVE_BOOKKEEPING_PROFILE",
+                        "COUNTERPARTY_MANAGE",
+                        "COUNTERPARTY_REVIEW",
                         "ADJUSTMENT_POST",
                         "LIFECYCLE_COMMAND",
                         "COMMERCIAL_MANAGE",
@@ -1193,6 +1196,9 @@
                           "ANALYTICAL_PREPARATION",
                           "JOURNAL_RISK_ANALYZE",
                           "JOURNAL_RISK_RECORD",
+                          "NATIVE_BOOKKEEPING_PROFILE",
+                          "COUNTERPARTY_MANAGE",
+                          "COUNTERPARTY_REVIEW",
                           "ADJUSTMENT_POST",
                           "LIFECYCLE_COMMAND",
                           "COMMERCIAL_MANAGE",

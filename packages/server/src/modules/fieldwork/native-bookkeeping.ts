@@ -1,0 +1,96 @@
+import type { Prisma } from '../../generated/prisma/client.js';
+import type { StaffSessionActor } from '../../platform/staff-session.js';
+import { UiError } from '../../platform/ui-errors.js';
+import { lockStaffSession } from '../../platform/staff-session-lock.js';
+import { readableUiScope } from '../../platform/ui-scope.js';
+
+type Tx = Prisma.TransactionClient;
+type Power = 'NATIVE_BOOKKEEPING_PROFILE' | 'COUNTERPARTY_MANAGE' | 'COUNTERPARTY_REVIEW';
+
+export const nativeBookkeepingEnabled = () => process.env['AUDITSPHERE_NATIVE_BOOKKEEPING_ENABLED'] === 'true';
+
+// A generic accounting screen or a single engagement permission cannot authorize
+// a client-wide change. The new power is separate from the existing work grant.
+export async function bookkeepingSeat(tx: Tx, actor: StaffSessionActor, clientId: string, capability: Power) {
+  if (!nativeBookkeepingEnabled() || !actor.staff) return null;
+  const at = new Date();
+  const { userId, firmId } = actor;
+  const identity = await tx.user.findFirst({ where: { id: userId, active: true }, select: { role: true } });
+  const roles = capability === 'COUNTERPARTY_MANAGE' ? ['PREPARER', 'REVIEWER', 'APPROVER'] : ['REVIEWER', 'APPROVER'];
+  if (!identity || !roles.includes(identity.role)) return null;
+  const required = ['FIELDWORK_WRITE', capability];
+  const grants = await tx.roleGrant.findMany({ where: {
+    userId, firmId, engagementId: null, capability: { in: required }, grantedAt: { lte: at }, revokedAt: null,
+    AND: [{ OR: [{ expiresAt: null }, { expiresAt: { gt: at } }] }, { OR: [{ clientId }, { clientId: null }] }],
+  }, select: { capability: true } });
+  if (!required.every(want => grants.some(grant => grant.capability === want))) return null;
+  const scope = await readableUiScope(actor, capability, at, clientId, tx);
+  return scope?.engagements.filter(e => e.clientId === clientId && e.membershipRole === identity.role)
+    .map(e => e.id).sort()[0] ?? null;
+}
+
+// Never pre-filter to an old favourable decision if a newer row blocks the client.
+// Acceptance and accounting generations are different concepts.
+export async function currentBookkeepingDecision(tx: Tx, firmId: string, clientId: string) {
+  const client = await tx.client.findFirst({ where: { id: clientId, firmId, status: 'ACTIVE' },
+    select: { inputGeneration: true } });
+  if (!client) return null;
+  const decision = await tx.clientAcceptanceDecision.findFirst({
+    where: { firmId, clientId, engagementId: null, serviceRoute: 'BOOKKEEPING' },
+    orderBy: [{ generation: 'desc' }, { decidedAt: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }],
+    select: { id: true, opportunityId: true, generation: true, decision: true, conditions: true, decidedAt: true,
+      decidedByUserId: true, evaluationSnapshotDigest: true, evaluationTemplateVersion: true },
+  });
+  if (!decision || decision.opportunityId || decision.generation !== client.inputGeneration ||
+      decision.decision !== 'Accepted' || decision.conditions || !decision.decidedAt ||
+      decision.decidedAt > new Date() || !decision.decidedByUserId || !/^[a-f0-9]{64}$/.test(decision.evaluationSnapshotDigest) ||
+      ['', 'NONE'].includes(decision.evaluationTemplateVersion.trim())) return null;
+  return decision.id;
+}
+
+export async function profileSetup(tx: Tx, actor: StaffSessionActor, clientId: string) {
+  const where = { firmId: actor.firmId, clientId };
+  const profile = await tx.accountingProfileRevision.findFirst({ where, orderBy: { revision: 'desc' },
+    select: { sourceMode: true, nativeAcceptanceDecisionId: true } });
+  const native = profile?.sourceMode === 'NATIVE_BOOKKEEPING';
+  if (!nativeBookkeepingEnabled() && !native) return undefined;
+  const inactive = { canCreate: false, acceptanceDecisionId: null, active: false };
+  if (!nativeBookkeepingEnabled()) return inactive;
+  if (native) {
+    const parties = await nativeClientAccess(tx, actor, clientId, 'counterparties');
+    const active = !!profile.nativeAcceptanceDecisionId && !!await currentBookkeepingDecision(tx, actor.firmId, clientId);
+    return { ...inactive, active, ...(parties ? { counterparties: parties.permission } : {}) };
+  }
+  if (profile || await tx.clientReportingPeriod.count({ where }) ||
+      !await bookkeepingSeat(tx, actor, clientId, 'NATIVE_BOOKKEEPING_PROFILE')) return inactive;
+  const acceptanceDecisionId = await currentBookkeepingDecision(tx, actor.firmId, clientId);
+  return { active: !!acceptanceDecisionId, canCreate: !!acceptanceDecisionId, acceptanceDecisionId };
+}
+
+type Domain = 'counterparties';
+export async function nativeClientAccess(tx: Tx, actor: StaffSessionActor, clientId: string, domain: Domain) {
+  const where = { firmId: actor.firmId, clientId };
+  const [writer, reviewer] = await Promise.all([
+    bookkeepingSeat(tx, actor, clientId, 'COUNTERPARTY_MANAGE'),
+    bookkeepingSeat(tx, actor, clientId, 'COUNTERPARTY_REVIEW'),
+  ]);
+  if (!writer && !reviewer) return null;
+  const profile = await tx.accountingProfileRevision.findFirst({ where: { ...where, revision: 1n, sourceMode: 'NATIVE_BOOKKEEPING',
+    nativeAcceptanceDecisionId: { not: null } }, select: { profileId: true, currency: true } });
+  const mandateId = profile && await currentBookkeepingDecision(tx, actor.firmId, clientId);
+  return { domain, writer, reviewer, profile, mandateId, permission: {
+    canManage: !!writer && !!mandateId, canReview: !!reviewer && !!mandateId,
+  } };
+}
+
+export async function lockNativeClient(tx: Tx, actor: StaffSessionActor, clientId: string) {
+  const { firmId, userId } = actor;
+  const target = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Client"
+    WHERE id=${clientId}::uuid AND "firmId"=${firmId}::uuid FOR UPDATE`;
+  if (!target.length) throw new UiError(403, 'scope.denied');
+  await lockStaffSession(tx, actor);
+  await tx.$queryRaw`SELECT "userId" FROM "Membership" WHERE "userId"=${userId}::uuid
+    AND "firmId"=${firmId}::uuid AND "clientId"=${clientId}::uuid FOR SHARE`;
+  await tx.$queryRaw`SELECT id FROM "RoleGrant" WHERE "userId"=${userId}::uuid
+    AND "firmId"=${firmId}::uuid AND "engagementId" IS NULL AND "revokedAt" IS NULL FOR SHARE`;
+}

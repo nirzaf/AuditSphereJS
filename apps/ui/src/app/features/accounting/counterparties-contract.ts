@@ -1,11 +1,18 @@
 import { guidPattern } from '../../core/contracts';
 interface Party { id: string; clientId: string; legalName: string; displayName: string; role: string; address: string; country: string; taxIdentifier: string; contactDetails: string; paymentTerms: string; defaultCurrency: string; externalSystem: string; externalReference: string; createdByUserId: string; createdAt: string; revision: string; effectiveAmendmentId: string | null }
-interface PartyList { clientId: string; role: string | null; page: number; pageSize: number; total: number; bookkeepingActive: boolean; counterparties: Party[] }
-export function decodeCounterparties(value: unknown, client: string, role: string | null, page: number): PartyList {
+export interface PartyAuthority { canManage: boolean; canReview: boolean }
+interface PartyList { canManage?: boolean; canReview?: boolean; clientId: string; role: string | null; page: number; pageSize: number; total: number; bookkeepingActive: boolean; counterparties: Party[] }
+export function decodePartyAuthority(value: Record<string, unknown>, active: boolean, required = false): void {
+  if (!required && !('canManage' in value) && !('canReview' in value)) return;
+  if (typeof value['canManage'] !== 'boolean' || typeof value['canReview'] !== 'boolean' ||
+      !active && (value['canManage'] || value['canReview'])) throw new Error('Invalid counterparty authority');
+}
+export function decodeCounterparties(value: unknown, client: string, role: string | null, page: number, requireAuthority = false): PartyList {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid party list');
   const v = value as Record<string, unknown>;
   if (v['clientId'] !== client || v['role'] !== role || v['page'] !== page || v['pageSize'] !== 25 || typeof v['bookkeepingActive'] !== 'boolean' ||
       !Number.isSafeInteger(v['total']) || Number(v['total']) < 0 || !Array.isArray(v['counterparties']) || v['counterparties'].length > 25 || v['counterparties'].length > Number(v['total'])) throw new Error('Invalid scoped party list');
+  decodePartyAuthority(v, v['bookkeepingActive'], requireAuthority);
   const seen = new Set<string>();
   for (const item of v['counterparties']) {
     if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('Invalid party');

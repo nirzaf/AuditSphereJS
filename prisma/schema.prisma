@@ -41,6 +41,7 @@ model Firm {
 /// records can carry a composite (firmId, clientId) reference and the database itself
 /// rejects cross-firm relationships.
 model Client {
+  accountingProfileModeClaim AccountingProfileModeClaim?
   componentPins ComponentPin[]
   matchSales IntercompanyMatch[] @relation("MatchSeller")
   matchPurchases IntercompanyMatch[] @relation("MatchBuyer")
@@ -259,6 +260,10 @@ model EngagementHold {
 /// Engagement is scoped to a firm and one of that firm's clients. The composite foreign
 /// key means an engagement cannot point at another firm's client.
 model Engagement {
+  nativeCounterparties NativeBookkeepingCounterparty[] @relation("NativeBookkeepingCounterpartyAuthority")
+  nativeCounterpartyAmendments NativeCounterpartyAmendment[] @relation("NativeCounterpartyAmendmentAuthority")
+  nativeCounterpartyDecisions NativeCounterpartyAmendmentDecision[] @relation("NativeCounterpartyAmendmentDecisionAuthority")
+  nativeBookkeepingProfileSeats AccountingProfileRevision[] @relation("NativeBookkeepingProfileAuthoritySeat")
   externalPacks ExternalPack[]
   fxSchedules FxSchedule[]
   planningReceipts PlanningReceipt[]
@@ -328,6 +333,9 @@ model Engagement {
 }
 
 model User {
+  nativeCounterparties NativeBookkeepingCounterparty[] @relation("NativeBookkeepingCounterpartyActor")
+  nativeCounterpartyAmendments NativeCounterpartyAmendment[] @relation("NativeCounterpartyAmendmentActor")
+  nativeCounterpartyDecisions NativeCounterpartyAmendmentDecision[] @relation("NativeCounterpartyAmendmentDecisionActor")
   packageTextRenders PackageTextRender[]
   packageDecisions PackageDecision[]
   statementRenders StatementRender[]
@@ -2457,6 +2465,10 @@ model ClientAcceptanceClearance {
 /// Source AcceptanceDecision: a professional acceptance or continuance decision, or the Pending
 /// row that opens a continuance review. Append-only.
 model ClientAcceptanceDecision {
+  nativeCounterparties NativeBookkeepingCounterparty[] @relation("NativeBookkeepingCounterpartyMandate")
+  nativeCounterpartyAmendments NativeCounterpartyAmendment[] @relation("NativeCounterpartyAmendmentMandate")
+  nativeCounterpartyDecisions NativeCounterpartyAmendmentDecision[] @relation("NativeCounterpartyAmendmentDecisionMandate")
+  nativeBookkeepingProfiles AccountingProfileRevision[] @relation("NativeBookkeepingProfileMandate")
   directories EngagementDirectory[]
   engagementActivations EngagementActivation[]
   @@unique([firmId, clientId, id], map: "activation_decision_identity")
@@ -5510,7 +5522,19 @@ model CurrencyApproval {
   revision String
 }
 
+// Private migration-owned scope barrier. No application-role table permissions.
+model AccountingProfileModeClaim {
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  mode String
+  client Client @relation(fields: [firmId, clientId], references: [firmId, id], onDelete: Restrict, onUpdate: NoAction)
+  @@id([firmId, clientId])
+}
+
 model AccountingProfileRevision {
+  nativeCounterparties NativeBookkeepingCounterparty[] @relation("NativeBookkeepingCounterpartyProfile")
+  nativeCounterpartyAmendments NativeCounterpartyAmendment[] @relation("NativeCounterpartyAmendmentProfile")
+  nativeCounterpartyDecisions NativeCounterpartyAmendmentDecision[] @relation("NativeCounterpartyAmendmentDecisionProfile")
   firmId String @db.Uuid
   clientId String @db.Uuid
   profileId String @db.Uuid
@@ -5522,6 +5546,11 @@ model AccountingProfileRevision {
   sourceSystem String @db.VarChar(100)
   sourceIdentifier String @db.VarChar(200)
   sourceMode String
+  nativeAcceptanceDecisionId String? @db.Uuid
+  nativeAuthorityEngagementId String? @db.Uuid
+  nativeActorEpoch BigInt?
+  nativeAcceptanceDecision ClientAcceptanceDecision? @relation("NativeBookkeepingProfileMandate", fields: [firmId, clientId, nativeAcceptanceDecisionId], references: [firmId, clientId, id], onDelete: Restrict, onUpdate: NoAction, map: "AccountingProfileRevision_native_mandate_fkey")
+  nativeAuthorityEngagement Engagement? @relation("NativeBookkeepingProfileAuthoritySeat", fields: [firmId, clientId, nativeAuthorityEngagementId], references: [firmId, clientId, id], onDelete: Restrict, onUpdate: NoAction, map: "AccountingProfileRevision_native_seat_fkey")
   reason String? @db.VarChar(2000)
   actorId String @db.Uuid
   createdAt DateTime @default(now()) @db.Timestamptz(6)
@@ -6825,4 +6854,96 @@ model NativeJournalRiskFlagPreparation {
   @@unique([batchId, transactionId, evidenceId], map: "NativeJournalRiskFlagPreparation_evidence_scope_key")
   @@unique([firmId, actorId, requestHash], map: "NativeJournalRiskFlagPreparation_request_key")
   @@unique([batchId, transactionId, actorId, ruleCode], map: "NativeJournalRiskFlagPreparation_actor_rule_key")
+}
+
+model NativeBookkeepingCounterparty {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  profileRevision BigInt
+  mandateId String @db.Uuid
+  authorityEngagementId String @db.Uuid
+  actorId String @db.Uuid
+  actorEpoch BigInt
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  profile AccountingProfileRevision @relation("NativeBookkeepingCounterpartyProfile", fields: [firmId,clientId,profileRevision], references: [firmId,clientId,revision], onDelete: Restrict, onUpdate: NoAction, map: "native_party_profile_fk")
+  mandate ClientAcceptanceDecision @relation("NativeBookkeepingCounterpartyMandate", fields: [firmId,clientId,mandateId], references: [firmId,clientId,id], onDelete: Restrict, onUpdate: NoAction, map: "native_party_mandate_fk")
+  authorityEngagement Engagement @relation("NativeBookkeepingCounterpartyAuthority", fields: [firmId,clientId,authorityEngagementId], references: [firmId,clientId,id], onDelete: Restrict, onUpdate: NoAction, map: "native_party_seat_fk")
+  actor User @relation("NativeBookkeepingCounterpartyActor", fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "native_party_actor_fk")
+
+  legalName String @db.VarChar(300)
+  normalizedLegalName String @db.VarChar(300)
+  displayName String @db.VarChar(300)
+  role String @db.VarChar(20)
+  address String @db.VarChar(2000)
+  country String @db.VarChar(2)
+  taxIdentifier String @db.VarChar(200)
+  contactDetails String @db.VarChar(1000)
+  paymentTerms String @db.VarChar(500)
+  defaultCurrency String @db.VarChar(3)
+  externalSystem String @db.VarChar(100)
+  externalReference String @db.VarChar(200)
+  normalizedExternalSystem String?
+  normalizedExternalReference String?
+  normalizedExternalIdentity String? @db.Char(64)
+  amendments NativeCounterpartyAmendment[]
+
+  @@unique([firmId,clientId,id], map: "native_party_scope_key")
+  @@unique([firmId,clientId,normalizedLegalName,country], map: "native_party_legal_country_key")
+  @@unique([firmId,clientId,normalizedExternalIdentity], map: "native_party_external_key")
+}
+
+model NativeCounterpartyAmendment {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  profileRevision BigInt
+  mandateId String @db.Uuid
+  authorityEngagementId String @db.Uuid
+  actorId String @db.Uuid
+  actorEpoch BigInt
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  profile AccountingProfileRevision @relation("NativeCounterpartyAmendmentProfile", fields: [firmId,clientId,profileRevision], references: [firmId,clientId,revision], onDelete: Restrict, onUpdate: NoAction, map: "native_party_proposal_profile_fk")
+  mandate ClientAcceptanceDecision @relation("NativeCounterpartyAmendmentMandate", fields: [firmId,clientId,mandateId], references: [firmId,clientId,id], onDelete: Restrict, onUpdate: NoAction, map: "native_party_proposal_mandate_fk")
+  authorityEngagement Engagement @relation("NativeCounterpartyAmendmentAuthority", fields: [firmId,clientId,authorityEngagementId], references: [firmId,clientId,id], onDelete: Restrict, onUpdate: NoAction, map: "native_party_proposal_seat_fk")
+  actor User @relation("NativeCounterpartyAmendmentActor", fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "native_party_proposal_actor_fk")
+
+  counterpartyId String @db.Uuid
+  revision BigInt
+  displayName String @db.VarChar(300)
+  address String @db.VarChar(2000)
+  taxIdentifier String @db.VarChar(200)
+  contactDetails String @db.VarChar(1000)
+  paymentTerms String @db.VarChar(500)
+  reason String @db.VarChar(2000)
+  counterparty NativeBookkeepingCounterparty @relation(fields: [firmId,clientId,counterpartyId], references: [firmId,clientId,id], onDelete: Restrict, onUpdate: NoAction, map: "native_party_proposal_party_fk")
+  decision NativeCounterpartyAmendmentDecision?
+
+  @@unique([firmId,clientId,counterpartyId,id,revision], map: "native_party_proposal_scope_key")
+  @@index([firmId,clientId,counterpartyId,revision(sort: Desc),id(sort: Desc)], map: "native_party_proposal_history_idx")
+}
+
+model NativeCounterpartyAmendmentDecision {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  profileRevision BigInt
+  mandateId String @db.Uuid
+  authorityEngagementId String @db.Uuid
+  actorId String @db.Uuid
+  actorEpoch BigInt
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  profile AccountingProfileRevision @relation("NativeCounterpartyAmendmentDecisionProfile", fields: [firmId,clientId,profileRevision], references: [firmId,clientId,revision], onDelete: Restrict, onUpdate: NoAction, map: "native_party_decision_profile_fk")
+  mandate ClientAcceptanceDecision @relation("NativeCounterpartyAmendmentDecisionMandate", fields: [firmId,clientId,mandateId], references: [firmId,clientId,id], onDelete: Restrict, onUpdate: NoAction, map: "native_party_decision_mandate_fk")
+  authorityEngagement Engagement @relation("NativeCounterpartyAmendmentDecisionAuthority", fields: [firmId,clientId,authorityEngagementId], references: [firmId,clientId,id], onDelete: Restrict, onUpdate: NoAction, map: "native_party_decision_seat_fk")
+  actor User @relation("NativeCounterpartyAmendmentDecisionActor", fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "native_party_decision_actor_fk")
+
+  counterpartyId String @db.Uuid
+  amendmentId String @db.Uuid
+  revision BigInt
+  decision String @db.VarChar(20)
+  reason String @db.VarChar(2000)
+  amendment NativeCounterpartyAmendment @relation(fields: [firmId,clientId,counterpartyId,amendmentId,revision], references: [firmId,clientId,counterpartyId,id,revision], onDelete: Restrict, onUpdate: NoAction, map: "native_party_decision_proposal_fk")
+
+  @@unique([firmId,clientId,counterpartyId,amendmentId,revision], map: "native_party_decision_one_proposal_key")
 }
