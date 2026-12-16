@@ -308,6 +308,80 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
         await queueApp.close();
       }
     }
+    // Migration 108: exercise storage independently of the native time HTTP controller.
+    {
+      const timeOwner = randomUUID();
+      await db.user.create({ data: { id: timeOwner, email: 'time-owner@example.test', role: 'PREPARER' } });
+      const binding = await db.workflowTaskBinding.findFirstOrThrow({ where: { firmId, workTaskId: first } });
+      const original = await db.workTask.findFirstOrThrow({ where: { firmId, id: first } });
+      const baseDraft = {
+        firmId, clientId, engagementId, workflowTaskBindingId: binding.id, workTaskId: first, ownerUserId: timeOwner,
+        workDate: new Date('2027-02-04T00:00:00Z'), startMinute: 540, durationMinutes: 60, role: 'Staff',
+        activity: 'Fieldwork', phase: original.phase, riskArea: original.riskArea, assigneeUserIdSnapshot: original.assigneeUserId,
+        mappingVersionId: original.mappingVersionId, fsliCode: original.fsliCode, narrative: 'Synthetic storage check', narrativeVisibility: 'INTERNAL',
+      };
+      const draft = (overrides: Partial<typeof baseDraft> & { billable?: boolean } = {}) => db.$transaction(async tx => {
+        const entry = await tx.nativePracticeTimeEntry.create({ data: { id: randomUUID(), ...baseDraft, ...overrides } });
+        await tx.nativePracticeTimeEvent.create({ data: { id: randomUUID(), firmId, entryId: entry.id,
+          sequence: 1, submissionRound: 0, action: 'DRAFT_CREATED', actorUserId: timeOwner } });
+        return entry;
+      });
+      const entry = await draft();
+      const adjacent = await draft({ startMinute: 600 });
+      assert.notEqual(adjacent.id, entry.id);
+      await assert.rejects(draft({ startMinute: 599 }), /owner_interval_excl|exclusion constraint/i);
+      const concurrentDay = new Date('2027-02-05T00:00:00Z');
+      const overlapping = await Promise.allSettled([draft({ workDate: concurrentDay }),
+        draft({ workDate: concurrentDay, startMinute: 541 })]);
+      assert.equal(overlapping.filter(r => r.status === 'fulfilled').length, 1);
+      assert.equal(overlapping.filter(r => r.status === 'rejected').length, 1);
+      assert.match(String(overlapping.find(r => r.status === 'rejected')?.reason), /owner_interval_excl|exclusion constraint/i);
+      await assert.rejects(draft({ workTaskId: assigned, startMinute: 660 }), /foreign key|constraint/i);
+      await assert.rejects(draft({ clientId: otherClient, startMinute: 660 }), /foreign key|constraint/i);
+      await assert.rejects(draft({ billable: true, startMinute: 660 }), /check constraint/i);
+      await assert.rejects(draft({ phase: 'NOT_RECORDED', startMinute: 660 }), /exact open task snapshot/i);
+      await assert.rejects(draft({ assigneeUserIdSnapshot: timeOwner, startMinute: 660 }), /exact open task snapshot/i);
+      const missingOriginId = randomUUID();
+      await assert.rejects(db.$transaction(tx => tx.nativePracticeTimeEntry.create({
+        data: { id: missingOriginId, ...baseDraft, startMinute: 660 },
+      })), /immutable draft origin/i);
+      assert.equal(await db.nativePracticeTimeEntry.count({ where: { id: missingOriginId } }), 0);
+      const event = (sequence: number, submissionRound: number, action: string, actorUserId: string, reason?: string) =>
+        db.nativePracticeTimeEvent.create({ data: { id: randomUUID(), firmId, entryId: entry.id, sequence, submissionRound,
+          action, actorUserId, ...(reason === undefined ? {} : { reason }) } });
+      const current = () => db.nativePracticeTimeEvent.findFirstOrThrow({
+        where: { firmId, entryId: entry.id }, orderBy: { sequence: 'desc' },
+      });
+      await assert.rejects(event(2, 1, 'APPROVED', fixtureUser), /invalid native time lifecycle transition/i);
+      await assert.rejects(event(3, 1, 'SUBMITTED', timeOwner), /invalid native time lifecycle transition/i);
+      await event(2, 1, 'SUBMITTED', timeOwner);
+      await assert.rejects(event(3, 1, 'RETURNED', timeOwner, 'Self return prohibited.'), /invalid native time lifecycle transition/i);
+      await assert.rejects(event(3, 1, 'APPROVED', timeOwner), /invalid native time lifecycle transition/i);
+      await assert.rejects(event(3, 1, 'RETURNED', fixtureUser, ' '), /check constraint/i);
+      await event(3, 1, 'RETURNED', fixtureUser, 'Please review timing.');
+      assert.equal((await current()).action, 'RETURNED');
+      await assert.rejects(event(4, 1, 'SUBMITTED', timeOwner), /invalid native time lifecycle transition/i);
+      await event(4, 2, 'SUBMITTED', timeOwner);
+      const decisions = await Promise.allSettled([event(5, 2, 'RETURNED', fixtureUser, 'Needs another review.'),
+        event(5, 2, 'APPROVED', fixtureUser)]);
+      assert.equal(decisions.filter(r => r.status === 'fulfilled').length, 1);
+      assert.equal(decisions.filter(r => r.status === 'rejected').length, 1);
+      assert.equal((await current()).submissionRound, 2);
+      if ((await current()).action === 'RETURNED') {
+        await event(6, 3, 'SUBMITTED', timeOwner);
+        await event(7, 3, 'APPROVED', fixtureUser);
+      }
+      const approved = await current();
+      assert.equal(approved.action, 'APPROVED');
+      await assert.rejects(event(approved.sequence + 1, approved.submissionRound + 1, 'SUBMITTED', timeOwner),
+        /invalid native time lifecycle transition/i);
+      await assert.rejects(db.nativePracticeTimeEntry.update({ where: { id: entry.id }, data: { narrative: 'Rewritten' } }), /append-only/i);
+      await assert.rejects(db.nativePracticeTimeEntry.delete({ where: { id: entry.id } }), /append-only/i);
+      await assert.rejects(db.nativePracticeTimeEvent.update({ where: { id: approved.id }, data: { action: 'RETURNED' } }), /append-only/i);
+      await assert.rejects(db.nativePracticeTimeEvent.delete({ where: { id: approved.id } }), /append-only/i);
+      await assert.rejects(db.$executeRaw`TRUNCATE TABLE "NativePracticeTimeEvent"`, /append-only/i);
+      assert.equal((await current()).id, approved.id);
+    }
     // Staff see only the actions their authority allows.
     const staffView = (await workflowTaskWorkspace(actor(staff), engagementId, null)).tasks;
     assert.deepEqual(staffView.map(item => [item.canComplete, item.canAssign, item.canCancel]), [[true, false, false], [false, false, false]]);

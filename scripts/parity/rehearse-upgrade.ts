@@ -100,6 +100,7 @@ try {
     for (const table of ['RetainedWorkpaper', 'RetainedWorkpaperContent', 'WorkpaperCommand', 'ProcedureRiskLink', 'CurrencyConfiguration', 'CurrencyObservation', 'CurrencyApproval', 'AccountingProfileRevision', 'FxSchedule', 'FxDecision', 'ExternalPack', 'ExternalPackDecision', 'ComponentPin', 'PinApproval', 'IntercompanyMatch', 'MatchApproval', 'GroupProfile', 'GroupAcceptance', 'PerimeterApproval', 'GroupJournal', 'GroupReview', 'MatchReservation', 'ConsolidationRun', 'RunApproval', 'GroupDeliverable', 'GroupDeliveryAction', 'AdvancedSchedule', 'AdvancedExecution', 'ScheduleReview', 'ExecutionReview', 'ConsolidationOwnership', 'ConsolidationScope', 'ConsolidationGroup', 'ConsolidationGrant', 'ConsolidationRevocation', 'ConsolidationMember', 'PlanningReceipt', 'AccountingEvidenceAction', 'RetainedAccountingLink', 'AcceptanceQuestionEvidence', 'EngagementActivation', 'EngagementDirectory', 'EngagementDirectoryCategory', 'ClientOffboardingRecord',
       'StatementPin', 'StatementContentReview', 'StatementArtifact', 'StatementComposition', 'PackageDecision', 'StatementRender', 'ClientLedgerProof', 'ClientLedgerProofReview', 'ClientLedgerBatch', 'ClientLedgerJournal', 'ClientLedgerLine', 'ClientLedgerDecision',
       'ClientDimensionRevision', 'ClientDimensionEdit',
+      'NativePracticeTimeEntry', 'NativePracticeTimeEvent',
       'WorkTask', 'WorkflowTaskBinding', 'WorkflowTaskActivity', 'WorkflowTaskPlanReceipt', 'WorkflowTaskPlanReceiptItem',
       'WorkflowTaskDependencyRevision', 'WorkflowTaskPlanDependencyPin', 'WorkflowTaskPlanEvidenceRule', 'WorkflowTaskEvidenceAmendment',
       'ClientLedgerChart', 'ClientLedgerAccount', 'ClientLedgerAlias', 'ClientLedgerDimension',
@@ -117,6 +118,12 @@ try {
       has_column_privilege('auditsphere_api','"WorkflowTaskBinding"','sourceKey','UPDATE') AS relink,
       has_column_privilege('auditsphere_api','"WorkTask"','status','UPDATE') AS complete,
       has_column_privilege('auditsphere_api','"WorkTask"','engagementId','UPDATE') AS move,
+      has_any_column_privilege('auditsphere_api','"NativePracticeTimeEntry"','UPDATE') OR
+      has_any_column_privilege('auditsphere_api','"NativePracticeTimeEvent"','UPDATE') OR
+      has_table_privilege('auditsphere_report','"NativePracticeTimeEntry"','SELECT') OR
+      has_table_privilege('auditsphere_report','"NativePracticeTimeEvent"','SELECT') OR
+      has_table_privilege('auditsphere_worker','"NativePracticeTimeEntry"','SELECT') OR
+      has_table_privilege('auditsphere_worker','"NativePracticeTimeEvent"','SELECT') OR
       has_any_column_privilege('auditsphere_api','"WorkflowTaskPlanReceipt"','UPDATE') OR
       has_any_column_privilege('auditsphere_api','"WorkflowTaskPlanReceiptItem"','UPDATE') OR
       has_any_column_privilege('auditsphere_api','"WorkflowTaskPlanDependencyPin"','UPDATE') OR

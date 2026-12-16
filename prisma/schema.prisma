@@ -4611,6 +4611,7 @@ model WorkflowTaskBinding {
 
   @@unique([firmId, id], map: "WorkflowTaskBinding_firmId_id_key")
   @@unique([firmId, clientId, engagementId, id], map: "WorkflowTaskBinding_scope_id_key")
+  @@unique([firmId, clientId, engagementId, id, workTaskId], map: "WorkflowTaskBinding_exact_work_task_key")
   @@unique([firmId, workTaskId], map: "WorkflowTaskBinding_firmId_workTaskId_key")
   @@unique([firmId, engagementId, sourceKey, generation], map: "WorkflowTaskBinding_source_generation_key")
   @@index([firmId, engagementId, phase, ordinal])
@@ -6381,4 +6382,47 @@ model M365RepositoryBinding {
   createdAt            DateTime @db.Timestamptz(6)
 
   @@unique([firmId, engagementId, classification, capabilityProfile], map: "M365RepositoryBinding_working_key")
+}
+
+/// Immutable nonbillable native task time: review state is the latest retained event.
+model NativePracticeTimeEntry {
+  id                     String   @id @db.Uuid
+  firmId                 String   @db.Uuid
+  clientId               String   @db.Uuid
+  engagementId           String   @db.Uuid
+  workflowTaskBindingId  String   @db.Uuid
+  workTaskId             String   @db.Uuid
+  ownerUserId            String   @db.Uuid
+  assigneeUserIdSnapshot String?  @db.Uuid
+  workDate               DateTime @db.Date
+  startMinute            Int
+  durationMinutes        Int
+  role                   String
+  activity               String
+  phase                  String   @db.VarChar(40)
+  riskArea               String?  @db.VarChar(120)
+  mappingVersionId       String?  @db.Uuid
+  fsliCode               String?  @db.VarChar(100)
+  billable               Boolean  @default(false)
+  narrative              String
+  narrativeVisibility    String
+  createdAt              DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+
+  @@unique([firmId, id], map: "NativePracticeTimeEntry_firmId_id_key")
+  @@index([firmId, ownerUserId, workDate(sort: Desc), createdAt(sort: Desc), id(sort: Desc)], map: "NativePracticeTimeEntry_owner_history_idx")
+  @@index([firmId, clientId, engagementId, workDate, id], map: "NativePracticeTimeEntry_scope_workdate_idx")
+}
+
+model NativePracticeTimeEvent {
+  id              String   @id @db.Uuid
+  firmId          String   @db.Uuid
+  entryId         String   @db.Uuid
+  sequence        Int
+  submissionRound Int
+  action          String
+  actorUserId     String   @db.Uuid
+  reason          String?
+  occurredAt      DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+
+  @@unique([firmId, entryId, sequence], map: "NativePracticeTimeEvent_sequence_key")
 }
