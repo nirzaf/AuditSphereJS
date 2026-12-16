@@ -9,8 +9,9 @@ import {
   holdWorkflowTask, reopenWorkflowTask, setWorkflowTaskAssignee, workflowTaskActivity, workflowTaskAssignees,
   workflowTaskMappingOptions, workflowTaskWorkspace,
 } from './workflow-tasks.js';
+import { changeWorkflowDependency, workflowDependencyReceipt, workflowDependencyWorkspace } from './workflow-dependencies.js';
 import {
-  queryGuid, workflowTaskActivityQuery, workflowTaskAssignmentInput, workflowTaskCompletionInput, workflowTaskCreateInput,
+  queryGuid, workflowDependencyChangeInput, workflowTaskActivityQuery, workflowTaskAssignmentInput, workflowTaskCompletionInput, workflowTaskCreateInput,
   workflowTaskDueDateInput, workflowTaskReasonInput,
 } from './workflow-tasks-input.js';
 
@@ -62,8 +63,8 @@ async function read<T>(request: UiRequest, actor: StaffSessionActor, work: () =>
 /**
  * Engagement workflow tasks (source UiEndpoints.WorkflowTasks): the task workspace, mapping and assignee options,
  * creation, assignment, completion, due dates, cancellation, hold and reopening, and the activity timeline. Every task
- * command first checks that the task is bound to the engagement in the route. Dependencies, evidence prerequisites,
- * applicability and the template task plan are not served yet (D-P46). Every command is a CSRF-checked POST answered
+ * command first checks that the task is bound to the engagement in the route. Task dependencies are served (D-P48);
+ * evidence prerequisites, applicability and the template task plan are not served yet (D-P46). Every command is a CSRF-checked POST answered
  * without caching.
  */
 @ApiExcludeController()
@@ -97,6 +98,37 @@ export class WorkflowTasksUiController {
     const engagementId = guid(engagement);
     const actor = actorOf(request);
     return read(request, actor, () => workflowTaskAssignees(actor, engagementId));
+  }
+
+  @Get(':taskId/dependencies')
+  async dependencies(@Req() request: UiRequest, @Param('engagementId') engagement: string, @Param('taskId') task: string,
+    @Res({ passthrough: true }) reply: UiReply) {
+    enabled();
+    reply.header('cache-control', 'no-store');
+    const engagementId = guid(engagement), taskId = guid(task);
+    const actor = actorOf(request);
+    return read(request, actor, () => workflowDependencyWorkspace(actor, engagementId, taskId));
+  }
+
+  @Get(':taskId/dependencies/receipts/:key')
+  async dependencyReceipt(@Req() request: UiRequest, @Param('engagementId') engagement: string, @Param('taskId') task: string,
+    @Param('key') key: string, @Res({ passthrough: true }) reply: UiReply) {
+    enabled();
+    reply.header('cache-control', 'no-store');
+    const engagementId = guid(engagement), taskId = guid(task), idempotencyKey = guid(key);
+    const actor = actorOf(request);
+    return read(request, actor, () => workflowDependencyReceipt(actor, engagementId, taskId, idempotencyKey));
+  }
+
+  @Post(':taskId/dependencies')
+  @HttpCode(200)
+  async changeDependency(@Req() request: UiRequest, @Param('engagementId') engagement: string, @Param('taskId') task: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    enabled();
+    reply.header('cache-control', 'no-store');
+    const engagementId = guid(engagement), taskId = guid(task);
+    const actor = actorOf(request);
+    return command(() => changeWorkflowDependency(actor, engagementId, taskId, workflowDependencyChangeInput(body)));
   }
 
   @Get(':taskId/activity')

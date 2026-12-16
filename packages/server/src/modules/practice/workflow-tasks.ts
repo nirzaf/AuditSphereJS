@@ -7,6 +7,7 @@ import { denied, lockClient, lockFirm, refusal } from './billing.js';
 import { grantCoversScope, isActive } from '../../platform/authorization.js';
 import { WORK_ROLES, canManageEngagement, canWorkOnEngagement } from './engagement-authority.js';
 import { uuidv7 } from './firm-ledger.js';
+import { hasCompletedDependent, unmetTaskDependencies } from './workflow-dependencies.js';
 import { dateOfDay, dayOf, isoDay, trimText } from './resource-planning.js';
 
 /**
@@ -147,8 +148,9 @@ export type WorkflowTaskRow = {
 
 /**
  * Source EngagementWorkflowTaskService.GetAsync: the authorized engagement's bound tasks by phase, ordinal and id, at most
- * 500, or one exact task in the same scope. Dependency, evidence, PBC and reminder links are not ported yet, so no task
- * carries one and none blocks completion (D-P46).
+ * 500, or one exact task in the same scope. For one exact task the required predecessors that are not currently complete
+ * are counted and block completion (D-P48); evidence, PBC and reminder links are not ported yet, so no task carries one
+ * (D-P46).
  */
 export async function workflowTaskWorkspace(actor: WorkflowTaskActor, engagementId: string, taskId: string | null) {
   const engagement = await workOnEngagement(db, actor, engagementId);
@@ -164,6 +166,7 @@ export async function workflowTaskWorkspace(actor: WorkflowTaskActor, engagement
     .map(u => [u.id, u.displayName ?? u.email]));
   const scope = { clientId: engagement.clientId, engagementId };
   const manage = await canManage(db, actor, scope);
+  const unmet = taskId !== null && bindings.length > 0 ? await unmetTaskDependencies(db, actor.firmId, engagementId, bindings[0].id) : 0;
   const rows: WorkflowTaskRow[] = bindings.map(binding => {
     const task = tasks.get(binding.workTaskId)!;
     const active = task.status === OPEN || task.status === IN_PROGRESS;
@@ -177,10 +180,10 @@ export async function workflowTaskWorkspace(actor: WorkflowTaskActor, engagement
       mappingVersionId: task.mappingVersionId, fsliCode: task.fsliCode, templateRevisionId: null, generation: binding.generation,
       revision: Number(binding.revision), createdAt: binding.createdAt.toISOString(), reminderRuleId: null, reminderRuleRevisionId: null,
       reminderOperationId: null, reminderSource: null, canOpenReminderRule: false, onHold,
-      canComplete: active && !onHold && (binding.assigneeUserIdSnapshot === actor.userId || manage),
+      canComplete: active && !onHold && unmet === 0 && (binding.assigneeUserIdSnapshot === actor.userId || manage),
       canChangeDueDate: active && manage, canAssign: active && manage, canCancel: active && manage,
       canReopen: manage && (task.status === CANCELLED || task.status === COMPLETED),
-      canSuspend: canHold && !onHold, canResume: canHold && onHold, unmetTaskDependencies: 0, unmetEvidencePrerequisites: 0,
+      canSuspend: canHold && !onHold, canResume: canHold && onHold, unmetTaskDependencies: unmet, unmetEvidencePrerequisites: 0,
     };
   });
   await requireWork(db, actor, scope);
@@ -398,6 +401,8 @@ export function completeWorkflowTask(actor: WorkflowTaskActor, taskId: string, e
     if (task.status === COMPLETED) return true;
     if (task.status === CANCELLED) throw PROTECTED('A cancelled task cannot be completed.');
     if (binding.heldAt !== null) throw GATE('Resume the task before completing it.');
+    if (await unmetTaskDependencies(tx, actor.firmId, scope.engagementId, binding.id) > 0)
+      throw GATE('A required prerequisite is not currently complete. Resolve its current evidence before completing this task.');
     await requireWork(tx, actor, scope);
     if (task.assigneeUserId !== actor.userId && !await canManage(tx, actor, scope))
       throw refusal('scope.denied', 'Only the assignee or an authorized manager can complete this task.');
@@ -496,8 +501,8 @@ export function holdWorkflowTask(actor: WorkflowTaskActor, taskId: string, hold:
 
 /**
  * Source ReopenWorkflowTaskCoreAsync: a manager reopens a cancelled task, or returns a completed task to active work for
- * correction unless its engagement is completed or closed. Task dependencies are not ported yet, so no completed dependent
- * can block the correction (D-P46). The original completion stays in the activity.
+ * correction unless its engagement is completed or closed or a completed task requires it (D-P48). The client lock
+ * serializes this with dependent completion. The original completion stays in the activity.
  */
 export function reopenWorkflowTask(actor: WorkflowTaskActor, taskId: string, reason: string | null, expectedRevision: number) {
   const normalized = reasonOf(reason, expectedRevision, 'Enter a reason for reopening of 1 to 2000 characters.');
@@ -518,6 +523,8 @@ export function reopenWorkflowTask(actor: WorkflowTaskActor, taskId: string, rea
       const status = engagement ? uiEngagementStatus(engagement.state) : null;
       if (status === null || status === 'Completed' || status === 'Closed')
         throw PROTECTED('Completed work in a completed or closed engagement cannot be reopened.');
+      if (await hasCompletedDependent(tx, actor.firmId, scope.engagementId, binding.id))
+        throw GATE('A task that depends on this one is already completed. Reopen the dependent task first.');
     }
     await requireManagement(tx, actor, scope);
     await tx.workTask.update({ where: { id: task.id }, data: { status: OPEN, completedAt: null } });

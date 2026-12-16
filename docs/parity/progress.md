@@ -578,3 +578,10 @@ Engagement workflow tasks are served behind `WORKFLOW_EXPERIENCE_ENABLED`: the w
 ### 2026-12-16 — C08 statutory milestones and deadlines
 
 Statutory milestones (read, preview and save), the portfolio deadline calendar and engagement deadline reminders are served, checked by `statutory-milestones-ui.integration` and `statutory-milestones.test` (D-P47). The calendar and reminders answer `scope.denied` while `WORKFLOW_EXPERIENCE_ENABLED` is off, as in the source. Next port task dependencies, evidence prerequisites and the template task plan.
+
+### 2026-12-16 — C08 workflow task dependencies
+
+- Served the dependency workspace, the receipt and the change command under `/api/ui/engagements/{id}/workflow/tasks/{taskId}/dependencies` (`practice/workflow-dependencies.ts`), with migration `202612160093_workflow_task_dependencies`.
+- Completion is refused while a required predecessor is not currently complete, and reopening while a completed task requires the task. The task workspace counts unmet prerequisites for one exact task.
+- Database guards keep amendments append-only and toggling, bind both saved task revisions and keep the graph acyclic and bounded. Recorded as D-P48.
+- Checked by `workflow-dependencies-ui.integration` (CI shard 6) and the `workflow-dependencies` unit tests.

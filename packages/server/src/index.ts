@@ -153,6 +153,7 @@ export {
   WORKFLOW_TASK_PHASES, cancelWorkflowTask, changeWorkflowTaskDueDate, completeWorkflowTask, createWorkflowTask, holdWorkflowTask,
   reopenWorkflowTask, setWorkflowTaskAssignee, workflowTaskActivity, workflowTaskWorkspace,
 } from './modules/practice/workflow-tasks.js';
+export { changeWorkflowDependency, currentCompletedBindings, hasCycle, workflowDependencyReceipt, workflowDependencyWorkspace } from './modules/practice/workflow-dependencies.js';
 export {
   addStaffAvailability, addStaffCertification, buildWeekCells, normalizeSkills, resourceGrid, resourcePlanningWorkspace, saveStaffProfile,
   setStaffAllocation, utilizationPercent,

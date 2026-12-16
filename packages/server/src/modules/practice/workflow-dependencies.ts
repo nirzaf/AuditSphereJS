@@ -1,0 +1,284 @@
+import { Prisma } from '../../generated/prisma/client.js';
+import { db } from '../../platform/db.js';
+import { dotnetJsonHash } from '../../platform/dotnet-json.js';
+import type { StaffSessionActor } from '../../platform/staff-session.js';
+import { denied, lockClient, lockFirm, refusal } from './billing.js';
+import { canManageEngagement, canWorkOnEngagement } from './engagement-authority.js';
+import { uuidv7 } from './firm-ledger.js';
+import { trimText } from './resource-planning.js';
+
+/**
+ * Engagement workflow task dependencies (source WorkflowTaskDependencyQuery, PracticeTimeService.WorkflowDependencies and
+ * the dependency part of WorkflowTaskCurrentnessQuery, docs/parity D-P48). A dependency only controls whether an
+ * operational task may be completed or reopened; it never satisfies an audit, commercial or lifecycle gate. Amendments are
+ * append-only: each toggles one predecessor edge of one successor task, binds both reviewed task revisions and advances
+ * the successor's revision by exactly one. Template-pinned ordering arrives with the task plan, so today every required
+ * edge is an amendment.
+ *
+ * Authority (D-P46): the source read roles become the workflow-task work authority and the source management roles the
+ * workflow-task management authority, both over the engagement.
+ */
+type Tx = Prisma.TransactionClient;
+type Client = Tx | typeof db;
+export type WorkflowDependencyActor = Pick<StaffSessionActor, 'userId' | 'firmId'>;
+
+const MAX_TASKS = 500;
+const MAX_EDGES = 4000;
+const MAX_REVISION = 9_007_199_254_740_991n;
+const MAX_VERSION = 2_147_483_647;
+const EMPTY_GUID = '00000000-0000-0000-0000-000000000000';
+const COMPLETED = 'COMPLETED', CANCELLED = 'CANCELLED';
+const GATE = (message: string) => refusal('gate.blocked', message);
+const PROTECTED = (message: string) => refusal('protected-state.denied', message);
+const GRAPH_BOUND = 'The required task graph exceeds the supported read bound. Refresh after the graph is reviewed.';
+
+export type DependencyEdge = { predecessorBindingId: string; successorBindingId: string };
+
+/** Source WorkflowTaskDependencyQuery.Effective: the required edges of one engagement, bounded. */
+async function effectiveEdges(client: Client, firmId: string, engagementId: string): Promise<DependencyEdge[]> {
+  return client.$queryRaw<DependencyEdge[]>`
+    SELECT "predecessorBindingId"::text AS "predecessorBindingId", "successorBindingId"::text AS "successorBindingId"
+      FROM "WorkflowTaskEffectiveDependency"
+     WHERE "firmId" = ${firmId}::uuid AND "engagementId" = ${engagementId}::uuid
+     ORDER BY "successorBindingId", "predecessorBindingId"
+     LIMIT ${MAX_EDGES + 1}`;
+}
+
+/** Source WorkflowTaskDependencyQuery.HasCycle: Kahn's algorithm over the complete vertex set. */
+export function hasCycle(vertices: Iterable<string>, edges: Iterable<DependencyEdge>): boolean {
+  const degree = new Map<string, number>();
+  const outgoing = new Map<string, string[]>();
+  for (const vertex of vertices) { degree.set(vertex, 0); outgoing.set(vertex, []); }
+  for (const edge of edges) {
+    if (!degree.has(edge.predecessorBindingId) || !degree.has(edge.successorBindingId)) return true;
+    degree.set(edge.successorBindingId, degree.get(edge.successorBindingId)! + 1);
+    outgoing.get(edge.predecessorBindingId)!.push(edge.successorBindingId);
+  }
+  const ready = [...degree].filter(([, count]) => count === 0).map(([vertex]) => vertex);
+  let visited = 0;
+  while (ready.length > 0) {
+    const vertex = ready.shift()!;
+    visited++;
+    for (const next of outgoing.get(vertex)!) {
+      const count = degree.get(next)! - 1;
+      degree.set(next, count);
+      if (count === 0) ready.push(next);
+    }
+  }
+  return visited !== degree.size;
+}
+
+/**
+ * Source WorkflowTaskCurrentnessQuery.ResolveCurrentCompletedBindings: a completed task is current only while every
+ * required predecessor is current, so an incomplete predecessor invalidates its whole downstream chain. No evidence rule
+ * or PBC link is ported yet, so a completed task is otherwise current (D-P48).
+ */
+export function currentCompletedBindings(completed: Iterable<string>, edges: DependencyEdge[]): Set<string> {
+  const current = new Set(completed);
+  const dependents = new Map<string, string[]>();
+  for (const edge of edges) dependents.set(edge.predecessorBindingId, [...dependents.get(edge.predecessorBindingId) ?? [], edge.successorBindingId]);
+  const invalid = [...new Set(edges.map(edge => edge.predecessorBindingId))].filter(id => !current.has(id));
+  while (invalid.length > 0) {
+    const predecessor = invalid.shift()!;
+    for (const successor of dependents.get(predecessor) ?? []) if (current.delete(successor)) invalid.push(successor);
+  }
+  return current;
+}
+
+/** Bound tasks of one engagement by ordinal and binding id, at most 500 plus one to detect the bound. */
+async function engagementTasks(client: Client, firmId: string, engagementId: string) {
+  const bindings = await client.workflowTaskBinding.findMany({
+    where: { firmId, engagementId }, orderBy: [{ ordinal: 'asc' }, { id: 'asc' }], take: MAX_TASKS + 1,
+    select: { id: true, workTaskId: true, revision: true, clientId: true },
+  });
+  const tasks = new Map((await client.workTask.findMany({
+    where: { firmId, id: { in: bindings.map(binding => binding.workTaskId) } }, select: { id: true, title: true, status: true },
+  })).map(task => [task.id, task]));
+  return bindings.flatMap(binding => {
+    const task = tasks.get(binding.workTaskId);
+    return task ? [{ taskId: task.id, bindingId: binding.id, title: task.title, status: task.status, revision: binding.revision, clientId: binding.clientId }] : [];
+  });
+}
+
+/**
+ * Source currentness for one bound task: how many of its required predecessors are not currently complete. The graph is
+ * read for the whole engagement, which holds the source's predecessor closure.
+ */
+export async function unmetTaskDependencies(client: Client, firmId: string, engagementId: string, bindingId: string): Promise<number> {
+  const edges = await effectiveEdges(client, firmId, engagementId);
+  if (edges.length > MAX_EDGES) throw GATE(GRAPH_BOUND);
+  const incoming = edges.filter(edge => edge.successorBindingId === bindingId);
+  if (incoming.length === 0) return 0;
+  const tasks = await engagementTasks(client, firmId, engagementId);
+  if (tasks.length > MAX_TASKS) throw GATE(GRAPH_BOUND);
+  const bindings = new Set(tasks.map(task => task.bindingId));
+  if (edges.some(edge => !bindings.has(edge.predecessorBindingId) || !bindings.has(edge.successorBindingId)))
+    throw refusal('revision.stale', 'A required task changed while its prerequisites were read. Refresh before continuing.');
+  const current = currentCompletedBindings(tasks.filter(task => task.status === COMPLETED).map(task => task.bindingId), edges);
+  return incoming.filter(edge => !current.has(edge.predecessorBindingId)).length;
+}
+
+/** Source reopening check: whether a completed task requires this one. */
+export async function hasCompletedDependent(client: Client, firmId: string, engagementId: string, bindingId: string): Promise<boolean> {
+  const successors = (await effectiveEdges(client, firmId, engagementId))
+    .filter(edge => edge.predecessorBindingId === bindingId).map(edge => edge.successorBindingId);
+  if (successors.length === 0) return false;
+  const bindings = await client.workflowTaskBinding.findMany({ where: { firmId, engagementId, id: { in: successors } }, select: { workTaskId: true } });
+  return await client.workTask.count({ where: { firmId, id: { in: bindings.map(binding => binding.workTaskId) }, status: COMPLETED } }) > 0;
+}
+
+// ---------------------------------------------------------------- reads
+
+/** The latest amendment of each predecessor edge of one successor. */
+async function heads(client: Client, firmId: string, successorBindingId: string) {
+  return client.$queryRaw<{ predecessorBindingId: string; required: boolean; version: number; reason: string }[]>`
+    SELECT DISTINCT ON ("predecessorBindingId") "predecessorBindingId"::text AS "predecessorBindingId", "required", "version", "reason"
+      FROM "WorkflowTaskDependencyRevision"
+     WHERE "firmId" = ${firmId}::uuid AND "successorBindingId" = ${successorBindingId}::uuid
+     ORDER BY "predecessorBindingId", "version" DESC
+     LIMIT ${MAX_EDGES + 1}`;
+}
+
+async function engagementOf(client: Client, actor: WorkflowDependencyActor, engagementId: string) {
+  const engagement = await client.engagement.findFirst({ where: { id: engagementId, firmId: actor.firmId }, select: { clientId: true } });
+  if (!engagement) throw denied();
+  return { clientId: engagement.clientId, engagementId };
+}
+
+/**
+ * Source WorkflowTaskDependencyQuery.GetAsync: the engagement's complete task list and the target task's predecessor
+ * references, refused rather than partial past 500 tasks. A withdrawn amendment stays listed with required false.
+ */
+export async function workflowDependencyWorkspace(actor: WorkflowDependencyActor, engagementId: string, taskId: string) {
+  const scope = await engagementOf(db, actor, engagementId);
+  if (!await canWorkOnEngagement(db, actor, scope)) throw denied();
+  const tasks = await engagementTasks(db, actor.firmId, engagementId);
+  if (tasks.length > MAX_TASKS)
+    throw GATE('Task ordering supports engagements with at most 500 workflow tasks; no partial graph is editable.');
+  const target = tasks.find(task => task.taskId === taskId);
+  if (!target) throw denied();
+  const amended = await heads(db, actor.firmId, target.bindingId);
+  if (amended.length > MAX_EDGES) throw GATE('The dependency history exceeds the read bound.');
+  const byBinding = new Map(tasks.map(task => [task.bindingId, task]));
+  const saved = await db.workflowTaskBinding.count({ where: { firmId: actor.firmId, id: target.bindingId, revision: target.revision } });
+  if (amended.some(head => !byBinding.has(head.predecessorBindingId)) || saved !== 1)
+    throw refusal('revision.stale', 'Task ordering changed while it was read. Refresh the complete graph before reviewing.');
+  const manage = await canManageEngagement(db, actor, scope);
+  if (!await canWorkOnEngagement(db, actor, scope)) throw denied();
+  return {
+    engagementId, taskId, taskRevision: Number(target.revision),
+    canManage: manage && target.status !== COMPLETED && target.status !== CANCELLED,
+    tasks: tasks.map(task => ({ taskId: task.taskId, bindingId: task.bindingId, title: task.title, status: task.status, revision: Number(task.revision) })),
+    references: amended.map(head => ({
+      predecessorTaskId: byBinding.get(head.predecessorBindingId)!.taskId, required: head.required, version: head.version, reason: head.reason,
+    })),
+  };
+}
+
+/** Source WorkflowTaskDependencyQuery.ReceiptAsync: the caller's own saved change for this exact task and key. */
+export async function workflowDependencyReceipt(actor: WorkflowDependencyActor, engagementId: string, taskId: string, key: string) {
+  const scope = await engagementOf(db, actor, engagementId);
+  if (!await canManageEngagement(db, actor, scope)) throw denied();
+  const binding = await db.workflowTaskBinding.findFirst({ where: { firmId: actor.firmId, engagementId, workTaskId: taskId }, select: { id: true } });
+  const row = binding && await db.workflowTaskDependencyRevision.findFirst({
+    where: { firmId: actor.firmId, engagementId, successorBindingId: binding.id, actorUserId: actor.userId, idempotencyKey: key },
+    select: { id: true, taskRevision: true },
+  });
+  if (!await canManageEngagement(db, actor, scope)) throw denied();
+  if (!row) throw GATE('No saved dependency change was found. Keep its recovery key; no change was resent.');
+  return { engagementId, taskId, idempotencyKey: key, changeId: row.id, taskRevision: Number(row.taskRevision) };
+}
+
+// ---------------------------------------------------------------- command
+
+export type WorkflowDependencyChangeRequest = {
+  predecessorTaskId: string; required: boolean; expectedRevision: number; expectedPredecessorRevision: number;
+  reason: string | null; idempotencyKey: string;
+};
+
+async function lockedTask(tx: Tx, firmId: string, taskId: string) {
+  await tx.$queryRaw`SELECT id FROM "WorkTask" WHERE id = ${taskId}::uuid AND "firmId" = ${firmId}::uuid FOR UPDATE`;
+  return tx.workTask.findFirst({ where: { id: taskId, firmId }, select: { id: true, status: true, clientId: true, engagementId: true } });
+}
+
+async function lockedBinding(tx: Tx, firmId: string, taskId: string) {
+  await tx.$queryRaw`SELECT id FROM "WorkflowTaskBinding" WHERE "workTaskId" = ${taskId}::uuid AND "firmId" = ${firmId}::uuid FOR UPDATE`;
+  return tx.workflowTaskBinding.findFirst({ where: { workTaskId: taskId, firmId } });
+}
+
+/**
+ * Source PracticeTimeService.ChangeWorkflowDependencyAsync: a manager requires or withdraws one predecessor of an open
+ * task with a reason, against both reviewed task revisions. The firm and engagement locks serialize every edit to the
+ * engagement's graph, so opposite-edge races cannot form a cycle. A retry with the same key and content answers the
+ * first change; the same key with different content conflicts.
+ */
+export function changeWorkflowDependency(actor: WorkflowDependencyActor, engagementId: string, taskId: string, request: WorkflowDependencyChangeRequest) {
+  const reason = request.reason === null ? null : trimText(request.reason);
+  if (request.predecessorTaskId === EMPTY_GUID || request.predecessorTaskId === taskId || request.idempotencyKey === EMPTY_GUID ||
+      request.expectedRevision < 1 || request.expectedPredecessorRevision < 1 || reason === null || reason === '' || reason.length > 1000)
+    throw refusal('request.invalid', 'Choose a different predecessor and review both task revisions and a reason.');
+  return db.$transaction(async tx => {
+    await lockFirm(tx, actor.firmId);
+    const engagement = (await tx.$queryRaw<{ clientId: string }[]>`
+      SELECT "clientId"::text AS "clientId" FROM "Engagement" WHERE "firmId" = ${actor.firmId}::uuid AND id = ${engagementId}::uuid FOR UPDATE`)[0];
+    if (!engagement) throw denied();
+    await lockClient(tx, actor.firmId, engagement.clientId);
+    const scope = { clientId: engagement.clientId, engagementId };
+    if (!await canManageEngagement(tx, actor, scope)) throw denied();
+    const task = await lockedTask(tx, actor.firmId, taskId);
+    const predecessorTask = await lockedTask(tx, actor.firmId, request.predecessorTaskId);
+    const successor = await lockedBinding(tx, actor.firmId, taskId);
+    const predecessor = await lockedBinding(tx, actor.firmId, request.predecessorTaskId);
+    if (!task || !predecessorTask || !successor || !predecessor) throw denied();
+    if (successor.engagementId !== engagementId || predecessor.engagementId !== engagementId ||
+        successor.clientId !== engagement.clientId || predecessor.clientId !== engagement.clientId ||
+        task.engagementId !== engagementId || predecessorTask.engagementId !== engagementId) throw denied();
+    const digest = dotnetJsonHash({
+      engagementId, taskId, PredecessorTaskId: request.predecessorTaskId, Required: request.required,
+      ExpectedRevision: request.expectedRevision, ExpectedPredecessorRevision: request.expectedPredecessorRevision, reason,
+    });
+    const replay = await tx.workflowTaskDependencyRevision.findFirst({
+      where: { firmId: actor.firmId, actorUserId: actor.userId, idempotencyKey: request.idempotencyKey },
+      select: { id: true, taskRevision: true, requestDigest: true },
+    });
+    if (replay) {
+      if (replay.requestDigest !== digest) throw refusal('idempotency.conflict', 'This dependency key was used for different reviewed content.');
+      return { engagementId, taskId, idempotencyKey: request.idempotencyKey, changeId: replay.id, taskRevision: Number(replay.taskRevision) };
+    }
+    if (successor.revision !== BigInt(request.expectedRevision) || predecessor.revision !== BigInt(request.expectedPredecessorRevision))
+      throw refusal('revision.stale', 'A task changed. Refresh and review both references again.');
+    if (task.status === COMPLETED || task.status === CANCELLED || successor.revision >= MAX_REVISION ||
+        (request.required && predecessorTask.status === CANCELLED))
+      throw PROTECTED('Closed successors and cancelled required predecessors cannot be changed.');
+    const nodes = await tx.workflowTaskBinding.findMany({ where: { firmId: actor.firmId, engagementId }, select: { id: true }, take: MAX_TASKS + 1 });
+    const edges = await effectiveEdges(tx, actor.firmId, engagementId);
+    if (nodes.length > MAX_TASKS || edges.length > MAX_EDGES)
+      throw GATE('Task ordering exceeds the supported complete-graph bound; no partial graph was changed.');
+    const isEdge = (edge: DependencyEdge) => edge.predecessorBindingId === predecessor.id && edge.successorBindingId === successor.id;
+    if (edges.some(isEdge) === request.required) throw PROTECTED('This dependency already has the requested state.');
+    const proposed = edges.filter(edge => !isEdge(edge));
+    if (request.required) proposed.push({ predecessorBindingId: predecessor.id, successorBindingId: successor.id });
+    if (proposed.length > MAX_EDGES || hasCycle(nodes.map(node => node.id), proposed))
+      throw GATE('The reviewed dependency would create a cycle or exceed the complete-graph bound.');
+    const previous = await tx.workflowTaskDependencyRevision.findFirst({
+      where: { firmId: actor.firmId, successorBindingId: successor.id, predecessorBindingId: predecessor.id },
+      orderBy: { version: 'desc' }, select: { version: true },
+    });
+    if (previous?.version === MAX_VERSION) throw PROTECTED('The dependency version cannot advance further.');
+    if (!await canManageEngagement(tx, actor, scope)) throw denied();
+    const now = new Date();
+    const revision = successor.revision + 1n;
+    await tx.workflowTaskBinding.update({ where: { id: successor.id }, data: { revision } });
+    const row = await tx.workflowTaskDependencyRevision.create({ data: {
+      id: uuidv7(), firmId: actor.firmId, clientId: successor.clientId, engagementId, predecessorBindingId: predecessor.id,
+      successorBindingId: successor.id, version: (previous?.version ?? 0) + 1, required: request.required, taskRevision: revision,
+      predecessorRevision: predecessor.revision, reason, actorUserId: actor.userId, idempotencyKey: request.idempotencyKey,
+      requestDigest: digest, occurredAt: now,
+    }, select: { id: true } });
+    await tx.workflowTaskActivity.create({ data: {
+      id: uuidv7(), firmId: actor.firmId, clientId: successor.clientId, engagementId, workTaskId: task.id,
+      workflowTaskBindingId: successor.id, kind: 'TASK_DEPENDENCIES_CHANGED', actorUserId: actor.userId, taskRevision: revision, occurredAt: now,
+    } });
+    return { engagementId, taskId, idempotencyKey: request.idempotencyKey, changeId: row.id, taskRevision: Number(revision) };
+  });
+}

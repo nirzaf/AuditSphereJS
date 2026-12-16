@@ -1,6 +1,7 @@
 import { refusal } from './billing.js';
 import { parseDay, trimText } from './resource-planning.js';
 import { parseReminderInstant } from './workflow-reminder-rules-input.js';
+import type { WorkflowDependencyChangeRequest } from './workflow-dependencies.js';
 import type { WorkflowTaskActivityRequest, WorkflowTaskCreateRequest } from './workflow-tasks.js';
 
 /**
@@ -106,6 +107,23 @@ export function workflowTaskReasonInput(body: unknown, message: string) {
   const reason = text(fields, 'reason'), expectedRevision = revisionOf(fields);
   if (expectedRevision < 1 || blank(reason) || trimText(reason!).length > 2000) throw invalidInput(message);
   return { reason: reason!, expectedRevision };
+}
+
+function bool(fields: Fields, name: string): boolean | null {
+  const value = fields.get(name);
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'boolean') throw invalid();
+  return value;
+}
+
+/** Source WorkflowDependencyChangeInput(PredecessorTaskId, Required, ExpectedRevision, ExpectedPredecessorRevision, Reason, IdempotencyKey). */
+export function workflowDependencyChangeInput(body: unknown): WorkflowDependencyChangeRequest {
+  const fields = fieldsOf(body);
+  return {
+    predecessorTaskId: notNull(fields, 'predecessortaskid', guid) ?? EMPTY_GUID, required: notNull(fields, 'required', bool) ?? false,
+    expectedRevision: revisionOf(fields), expectedPredecessorRevision: notNull(fields, 'expectedpredecessorrevision', int64) ?? 0,
+    reason: text(fields, 'reason'), idempotencyKey: notNull(fields, 'idempotencykey', guid) ?? EMPTY_GUID,
+  };
 }
 
 /** Optional query values bound like the source's nullable route parameters: malformed refuses the request. */
