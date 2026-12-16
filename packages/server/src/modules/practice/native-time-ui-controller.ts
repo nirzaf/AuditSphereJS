@@ -7,6 +7,9 @@ import { BillingRefusal } from './billing.js';
 import { decodeTimeDraft, decodeTimeEmpty, decodeTimeQuery, decodeTimeReturn, decodeTimeTask, NativeTimeInputError } from './native-time-input.js';
 import { createNativeTimeTask, reviewNativeTime, saveNativeTime } from './native-time.js';
 import { nativeTimeWorkspace } from './native-time-workspace.js';
+import { decodeNativeTimeChange } from './native-time-change-input.js';
+import { nativeTimeChangeHistory, nativeTimeChangeLookup } from './native-time-change-query.js';
+import { changeNativeTime } from './native-time-change.js';
 
 type Request = { headers: Record<string, string | string[] | undefined>; staffActor: StaffSessionActor };
 type Reply = { header(name: string, value: string): Reply };
@@ -14,6 +17,12 @@ type Reply = { header(name: string, value: string): Reply };
 function entryId(value: string) {
   if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)) throw new UiError(404, 'not.found');
   return value.toLowerCase();
+}
+
+function changeId(value: unknown) {
+  if (typeof value !== 'string' || value === '00000000-0000-0000-0000-000000000000')
+    throw new UiError(400, 'time.invalid');
+  return entryId(value);
 }
 
 async function respond<T>(request: Request, reply: Reply, work: (actor: StaffSessionActor) => Promise<T>) {
@@ -32,7 +41,7 @@ async function respond<T>(request: Request, reply: Reply, work: (actor: StaffSes
 }
 
 /** This workspace is only for unpriced time on native engagement tasks. Daily
- * priced time, corrections and client-wide task creation have separate rules. */
+ * priced time and client-wide task creation have separate rules. */
 @ApiExcludeController()
 @UseFilters(UiErrorFilter)
 @UseGuards(StaffSessionGuard)
@@ -53,6 +62,28 @@ export class NativeTimeUiController {
   @HttpCode(200)
   save(@Req() request: Request, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
     return respond(request, reply, async actor => ({ value: await saveNativeTime(actor, decodeTimeDraft(body)) }));
+  }
+
+  @Get('entries/:id/changes')
+  history(@Req() request: Request, @Param('id') id: string, @Query() query: Record<string, unknown>,
+    @Res({ passthrough: true }) reply: Reply) {
+    return respond(request, reply, actor => {
+      if (Object.keys(query).some(k => k !== 'beforeReceiptId')) throw new UiError(400, 'request.invalid');
+      const cursor = query.beforeReceiptId === undefined ? null : changeId(query.beforeReceiptId);
+      return nativeTimeChangeHistory(actor, changeId(id), cursor);
+    });
+  }
+
+  @Get('entries/:id/changes/requests/:requestId')
+  changeRequest(@Req() request: Request, @Param('id') id: string, @Param('requestId') requestId: string,
+    @Res({ passthrough: true }) reply: Reply) {
+    return respond(request, reply, actor => nativeTimeChangeLookup(actor, changeId(id), changeId(requestId)));
+  }
+
+  @Post('entries/:id/changes')
+  @HttpCode(200)
+  change(@Req() request: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return respond(request, reply, async actor => ({ value: await changeNativeTime(actor, changeId(id), decodeNativeTimeChange(body)) }));
   }
 
   @Post('entries/:id/submit')

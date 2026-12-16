@@ -10,7 +10,8 @@ type Tx = Prisma.TransactionClient;
 type TimeRow = {
   id: string; workDate: string; taskId: string; taskTitle: string; userId: string; durationMinutes: number; startMinute: number;
   activity: string; narrative: string; phase: string; mappingVersionId: string | null; fsliCode: string | null;
-  status: string; lastReturnReason: string | null; createdAt: string;
+  status: string; lastReturnReason: string | null; createdAt: string; revision: string;
+  hasChanges: boolean; supersedesId: string | null; correctionReason: string | null;
 };
 const MAX_OPTIONS = 5000;
 const unavailable = () => new UiError(409, 'time.scope-unsupported',
@@ -21,22 +22,25 @@ const unavailable = () => new UiError(409, 'time.scope-unsupported',
 async function rows(tx: Tx, actor: StaffSessionActor, q: NativeTimeQuery, taskIds: string[], approvals: boolean) {
   if (!taskIds.length) return [];
   const filter = approvals
-    ? Prisma.sql`e."ownerUserId" <> ${actor.userId}::uuid AND head.action='SUBMITTED'`
+    ? Prisma.sql`e."ownerUserId" <> ${actor.userId}::uuid AND c.status='SUBMITTED'`
     : Prisma.sql`e."ownerUserId" = ${actor.userId}::uuid`;
   const after = approvals && q.approvalAfterEntryId
-    ? Prisma.sql`AND (e."workDate",e.id) > (${q.approvalAfterWorkDate}::date,${q.approvalAfterEntryId}::uuid)`
+    ? Prisma.sql`AND (c."workDate",e.id) > (${q.approvalAfterWorkDate}::date,${q.approvalAfterEntryId}::uuid)`
     : !approvals && q.entriesBeforeEntryId
-      ? Prisma.sql`AND (e."workDate",e."createdAt",e.id) <
+      ? Prisma.sql`AND (c."workDate",e."createdAt",e.id) <
           (${q.entriesBeforeWorkDate}::date,${q.entriesBeforeCreatedAt}::timestamptz,${q.entriesBeforeEntryId}::uuid)`
       : Prisma.empty;
   const order = approvals
-    ? Prisma.sql`e."workDate" ASC, e.id ASC`
-    : Prisma.sql`e."workDate" DESC, e."createdAt" DESC, e.id DESC`;
+    ? Prisma.sql`c."workDate" ASC, e.id ASC`
+    : Prisma.sql`c."workDate" DESC, e."createdAt" DESC, e.id DESC`;
   const records = await tx.$queryRaw<TimeRow[]>`
-    SELECT e.id, to_char(e."workDate", 'YYYY-MM-DD') AS "workDate", t.id AS "taskId",
-      t.title AS "taskTitle", e."ownerUserId" AS "userId", e."durationMinutes", e."startMinute", e.activity,
-      e.narrative, e.phase, e."mappingVersionId", e."fsliCode",
-      CASE WHEN head.action='DRAFT_CREATED' THEN 'DRAFT' ELSE head.action END AS status,
+    SELECT e.id, to_char(c."workDate", 'YYYY-MM-DD') AS "workDate", t.id AS "taskId",
+      t.title AS "taskTitle", e."ownerUserId" AS "userId", c."durationMinutes", c."startMinute", c.activity,
+      c.narrative, e.phase, e."mappingVersionId", e."fsliCode", c.status, c.revision::text AS revision,
+      c."supersedesEntryId" AS "supersedesId", c."correctionReason",
+      EXISTS (SELECT 1 FROM "NativePracticeTimeChangeReceipt" r
+        WHERE (r."firmId",r."clientId",r."engagementId")=(e."firmId",e."clientId",e."engagementId")
+          AND (r."sourceEntryId"=e.id OR r."resultEntryId"=e.id)) AS "hasChanges",
       (SELECT r.reason FROM "NativePracticeTimeEvent" r
         WHERE r."firmId"=e."firmId" AND r."entryId"=e.id AND r.action='RETURNED'
         ORDER BY r.sequence DESC LIMIT 1) AS "lastReturnReason",
@@ -44,16 +48,17 @@ async function rows(tx: Tx, actor: StaffSessionActor, q: NativeTimeQuery, taskId
     FROM "NativePracticeTimeEntry" e
     JOIN "WorkTask" t ON (t."firmId",t."clientId",t."engagementId",t.id)
       = (e."firmId",e."clientId",e."engagementId",e."workTaskId")
-    CROSS JOIN LATERAL (SELECT h.action FROM "NativePracticeTimeEvent" h
-      WHERE h."firmId"=e."firmId" AND h."entryId"=e.id ORDER BY h.sequence DESC LIMIT 1) head
+    JOIN "NativePracticeTimeCurrent" c ON (c."firmId",c."clientId",c."engagementId",c."entryId",c."ownerUserId")
+      = (e."firmId",e."clientId",e."engagementId",e.id,e."ownerUserId")
     WHERE e."firmId"=${actor.firmId}::uuid AND e."workTaskId" IN (${Prisma.join(taskIds.map(id => Prisma.sql`${id}::uuid`))})
       AND ${filter} ${after}
     ORDER BY ${order}
     LIMIT ${(approvals ? q.approvalPageSize : q.entriesPageSize) + 1}`;
-  // Immutable entry content has one revision. Submission and review events are
-  // not content changes. No unsupported correction or pricing command is offered.
-  return records.map(row => ({ ...row, billableClassification: 'NON_BILLABLE', revision: '1',
-    canEdit: false, canCorrect: false, hasChanges: false, supersedesId: null, correctionReason: null }));
+  // Only the actor's own records offer a change on this surface. An approval
+  // queue item can only be decided; a superseded entry only exposes history.
+  return records.map(row => ({ ...row, billableClassification: 'NON_BILLABLE',
+    canEdit: !approvals && ['DRAFT', 'RETURNED'].includes(row.status),
+    canCorrect: !approvals && row.status === 'APPROVED' }));
 }
 
 export async function nativeTimeWorkspace(actor: StaffSessionActor, q: NativeTimeQuery) {
@@ -98,7 +103,8 @@ export async function nativeTimeWorkspace(actor: StaffSessionActor, q: NativeTim
     const last = myEntries.at(-1), review = awaitingApproval.at(-1);
     const moreEntries = own.length > myEntries.length, moreApprovals = approvals.length > awaitingApproval.length;
     const workspace = {
-      nativeNonbillableOnly: true, nativeEngagementTasks: true, firmWide: access.work.some(g => !g.clientId && !g.engagementId),
+      nativeNonbillableOnly: true, nativeEngagementTasks: true, nativeTimeChanges: true,
+      firmWide: access.work.some(g => !g.clientId && !g.engagementId),
       isApprover: visible.some(e => access.management.some(g => covers(g, { engagementId: e.id, clientId: e.clientId }))),
       // No unsupported period or FSLI is selectable in this mode.
       periods: [], engagements: visible.map(e => ({ id: e.id, clientId: e.clientId, label: e.name,

@@ -6423,6 +6423,7 @@ model NativePracticeTimeEntry {
   createdAt              DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
 
   @@unique([firmId, id], map: "NativePracticeTimeEntry_firmId_id_key")
+  @@unique([firmId, clientId, engagementId, id], map: "NativePracticeTimeEntry_exact_scope_key")
   @@index([firmId, ownerUserId, workDate(sort: Desc), createdAt(sort: Desc), id(sort: Desc)], map: "NativePracticeTimeEntry_owner_history_idx")
   @@index([firmId, clientId, engagementId, workDate, id], map: "NativePracticeTimeEntry_scope_workdate_idx")
 }
@@ -6439,4 +6440,56 @@ model NativePracticeTimeEvent {
   occurredAt      DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
 
   @@unique([firmId, entryId, sequence], map: "NativePracticeTimeEvent_sequence_key")
+}
+
+/// Mutable projection private to native time triggers. Retained entry and events remain append-only.
+model NativePracticeTimeCurrent {
+  entryId           String   @id @db.Uuid
+  firmId            String   @db.Uuid
+  clientId          String   @db.Uuid
+  engagementId      String   @db.Uuid
+  ownerUserId       String   @db.Uuid
+  workDate          DateTime @db.Date
+  startMinute       Int
+  durationMinutes   Int
+  activity          String
+  narrative         String
+  status            String
+  revision          BigInt
+  supersedesEntryId String?  @db.Uuid
+  correctionReason  String?
+}
+
+/// Complete immutable before/source-after/result evidence for a native time change.
+model NativePracticeTimeChangeReceipt {
+  id             String   @id @db.Uuid
+  firmId         String   @db.Uuid
+  clientId       String   @db.Uuid
+  engagementId   String   @db.Uuid
+  sourceEntryId  String   @db.Uuid
+  resultEntryId  String   @db.Uuid
+  requestId      String   @db.Uuid
+  actorUserId    String   @db.Uuid
+  actorEpoch     BigInt
+  actorName      String?
+  requestHash    String   @db.VarChar(64)
+  kind           String
+  sourceRevision BigInt
+  resultRevision BigInt   @default(0)
+  reason         String
+  sourceStatus   String   @default("")
+  resultStatus   String   @default("")
+  beforeJson     String   @default("")
+  sourceAfterJson String  @default("")
+  resultJson     String   @default("")
+  workDate       DateTime @db.Date
+  startMinute    Int
+  durationMinutes Int
+  activity       String
+  narrative      String
+  createdAt      DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+
+  @@unique([firmId, actorUserId, requestId], map: "NativePracticeTimeChangeReceipt_request_key")
+  @@index([firmId, clientId, engagementId, sourceEntryId, createdAt(sort: Desc), id(sort: Desc)], map: "NativePracticeTimeChangeReceipt_source_history_idx")
+  @@index([firmId, clientId, engagementId, resultEntryId, createdAt(sort: Desc), id(sort: Desc)], map: "NativePracticeTimeChangeReceipt_result_history_idx")
 }

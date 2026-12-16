@@ -566,6 +566,232 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
             /exact standalone|foreign key|constraint/i);
         assert.equal(await db.nativePracticeTimeEntry.count({ where: { nativeTimeTaskId: timeTaskId } }), 1);
 
+        // Direct SQL storage regressions use an independent synthetic owner so the
+        // existing staff and browser journeys retain their exact pre-change fixtures.
+        {
+          const owner = randomUUID();
+          await db.user.create({ data: { id: owner, email: 'native-time-change-owner@example.test', role: 'PREPARER' } });
+          const date = (day: number) => new Date('2026-08-' + String(day).padStart(2, '0') + 'T00:00:00.000Z');
+          const at = (date: Date) => date.toISOString().replace(/\.(\d{3})Z$/, (_match, milliseconds: string) => '.' + milliseconds + '000Z');
+          const addDraft = (day: number, startMinute: number) => db.$transaction(async tx => {
+            const entryId = randomUUID(), createdAt = new Date(1_779_000_000_000);
+            await tx.nativePracticeTimeEntry.create({ data: { ...booked, id: entryId, ownerUserId: owner, workDate: date(day),
+              startMinute, durationMinutes: 60, activity: 'Original activity', narrative: 'Original narrative', createdAt } });
+            await tx.nativePracticeTimeEvent.create({ data: { id: randomUUID(), firmId, entryId, sequence: 1, submissionRound: 0,
+              action: 'DRAFT_CREATED', actorUserId: owner, occurredAt: createdAt } });
+            return entryId;
+          });
+          const approveDirect = (entryId: string) => db.$transaction(async tx => {
+            for (const [sequence, action, actorUserId] of [[2, 'SUBMITTED', owner], [3, 'APPROVED', fixtureUser]] as const)
+              await tx.nativePracticeTimeEvent.create({ data: { id: randomUUID(), firmId, entryId, sequence,
+                submissionRound: 1, action, actorUserId, occurredAt: new Date(1_779_000_000_000 + sequence) } });
+          });
+          const sourceEntryId = await addDraft(4, 540);
+          const otherEntry = await addDraft(4, 600); // half-open intervals touch without overlap
+          const current = (entryId: string) => db.nativePracticeTimeCurrent.findUniqueOrThrow({ where: { entryId } });
+          const actionData = () => ({
+            id: randomUUID(), firmId, clientId, engagementId, sourceEntryId, resultEntryId: sourceEntryId,
+            requestId: randomUUID(), actorUserId: fixtureUser, actorEpoch: 1n, requestHash: 'a'.repeat(64),
+            kind: 'EDIT_UNAPPROVED', sourceRevision: 1n, reason: 'Documented time change',
+            workDate: date(5), startMinute: 541, durationMinutes: 59, activity: 'Edited activity', narrative: 'Edited narrative',
+          });
+          const edit = await db.nativePracticeTimeChangeReceipt.create({ data: { ...actionData(),
+            beforeJson: 'injected before', sourceAfterJson: 'injected after', resultJson: 'injected result' } });
+          const beforeEdit = JSON.parse(edit.beforeJson), afterEdit = JSON.parse(edit.resultJson);
+          assert.equal(edit.sourceAfterJson, edit.resultJson);
+          assert.deepEqual([beforeEdit.id, beforeEdit.workDate, beforeEdit.startMinute, beforeEdit.revision, beforeEdit.status,
+            beforeEdit.nativeTimeTaskId, beforeEdit.workflowTaskBindingId, beforeEdit.ownerUserId, beforeEdit.assigneeUserIdSnapshot,
+            beforeEdit.createdAt, beforeEdit.billable],
+          [sourceEntryId, '2026-08-04', 540, '1', 'DRAFT', timeTaskId, null, owner, staff,
+            at(new Date(1_779_000_000_000)), false]);
+          assert.deepEqual([afterEdit.id, afterEdit.workDate, afterEdit.startMinute, afterEdit.durationMinutes,
+            afterEdit.activity, afterEdit.narrative, afterEdit.revision, afterEdit.supersedesId],
+          [sourceEntryId, '2026-08-05', 541, 59, 'Edited activity', 'Edited narrative', '2', null]);
+          assert.equal((await db.nativePracticeTimeEntry.findUniqueOrThrow({ where: { id: sourceEntryId } })).activity, 'Original activity');
+          assert.equal((await db.nativePracticeTimeEvent.count({ where: { entryId: sourceEntryId } })), 1);
+          // BEFORE triggers also run on skipped INSERTs. Neither an unrelated
+          // receipt ID nor an unrelated event ID may mutate the target projection.
+          const beforeSkip = await current(otherEntry);
+          const skippedReceipt = actionData();
+          assert.equal(await db.$executeRaw`
+            INSERT INTO "NativePracticeTimeChangeReceipt"
+              (id,"firmId","clientId","engagementId","sourceEntryId","resultEntryId","requestId","actorUserId","actorEpoch",
+               "requestHash",kind,"sourceRevision",reason,"workDate","startMinute","durationMinutes",activity,narrative)
+            VALUES (${edit.id}::uuid,${firmId}::uuid,${clientId}::uuid,${engagementId}::uuid,
+              ${otherEntry}::uuid,${otherEntry}::uuid,${skippedReceipt.requestId}::uuid,${fixtureUser}::uuid,1,
+              ${skippedReceipt.requestHash},'EDIT_UNAPPROVED',1,${skippedReceipt.reason},DATE '2026-08-06',600,60,
+              ${skippedReceipt.activity},${skippedReceipt.narrative})
+            ON CONFLICT (id) DO NOTHING`, 0);
+          assert.deepEqual(await current(otherEntry), beforeSkip);
+          assert.equal(await db.nativePracticeTimeChangeReceipt.count({ where: { requestId: skippedReceipt.requestId } }), 0);
+          const unrelatedOrigin = await db.nativePracticeTimeEvent.findFirstOrThrow({
+            where: { firmId, entryId: sourceEntryId, sequence: 1 },
+          });
+          assert.equal(await db.$executeRaw`
+            INSERT INTO "NativePracticeTimeEvent" (id,"firmId","entryId",sequence,"submissionRound",action,"actorUserId")
+            VALUES (${unrelatedOrigin.id}::uuid,${firmId}::uuid,${otherEntry}::uuid,2,1,'SUBMITTED',${owner}::uuid)
+            ON CONFLICT (id) DO NOTHING`, 0);
+          assert.deepEqual(await current(otherEntry), beforeSkip);
+          assert.equal(await db.nativePracticeTimeEvent.count({ where: { firmId, entryId: otherEntry } }), 1);
+          await assert.rejects(db.nativePracticeTimeChangeReceipt.create({ data: actionData() }), /source revision is stale/i);
+          await assert.rejects(db.nativePracticeTimeChangeReceipt.create({ data: { ...actionData(), requestId: edit.requestId } }),
+            /duplicate native time-change request|unique constraint/i);
+          await assert.rejects(db.nativePracticeTimeChangeReceipt.create({ data: { ...actionData(), clientId: otherClient,
+            engagementId: otherEngagement, sourceRevision: 2n } }), /source scope mismatch/i);
+          await assert.rejects(db.nativePracticeTimeChangeReceipt.create({ data: { ...actionData(), sourceRevision: 2n,
+            resultEntryId: randomUUID() } }), /invalid native time-change source state/i);
+          await assert.rejects(db.nativePracticeTimeEvent.create({ data: { id: randomUUID(), firmId, entryId: sourceEntryId,
+            sequence: 2, submissionRound: 0, action: 'CORRECTION_DRAFT_CREATED', actorUserId: fixtureUser } }), /invalid native time lifecycle transition/i);
+          await approveDirect(sourceEntryId);
+          const originalEvents = await db.nativePracticeTimeEvent.findMany({ where: { firmId, entryId: sourceEntryId }, orderBy: { sequence: 'asc' } });
+          const correction = { ...actionData(), kind: 'CORRECT_APPROVED', sourceRevision: 2n, resultEntryId: randomUUID(),
+            workDate: date(4), startMinute: 650, durationMinutes: 60 };
+          await assert.rejects(db.nativePracticeTimeChangeReceipt.create({ data: correction }),
+            /active_interval_excl|exclusion constraint|23P01/i);
+          assert.deepEqual([(await current(sourceEntryId)).status, (await current(sourceEntryId)).revision, (await current(otherEntry)).status],
+            ['APPROVED', 2n, 'DRAFT']);
+          assert.equal(await db.nativePracticeTimeChangeReceipt.count({ where: { id: correction.id } }), 0);
+          assert.equal(await db.nativePracticeTimeEntry.count({ where: { id: correction.resultEntryId } }), 0);
+          // Identical interval to source succeeds only after freeing the superseded source's active reservation.
+          const corrected = await db.nativePracticeTimeChangeReceipt.create({ data: {
+            ...correction, workDate: date(5), startMinute: 541, durationMinutes: 59,
+          } });
+          const [afterSource, afterResult] = await Promise.all([current(sourceEntryId), current(corrected.resultEntryId)]);
+          assert.deepEqual([afterSource.status, afterSource.revision, afterResult.status, afterResult.revision,
+            afterResult.supersedesEntryId, afterResult.ownerUserId, afterResult.correctionReason],
+          ['SUPERSEDED', 2n, 'DRAFT', 3n, sourceEntryId, owner, correction.reason]);
+          const original = JSON.parse(corrected.beforeJson), superseded = JSON.parse(corrected.sourceAfterJson);
+          const successor = JSON.parse(corrected.resultJson);
+          assert.deepEqual(superseded, { ...original, status: 'SUPERSEDED' });
+          assert.deepEqual([original.status, original.approvedByUserId, original.submissionRound,
+            successor.id, successor.status, successor.revision, successor.supersedesId, successor.submissionRound,
+            successor.approvedAt, successor.approvedByUserId, successor.submittedAt, successor.nativeTimeTaskId,
+            successor.assigneeUserIdSnapshot, successor.ownerUserId, successor.narrativeVisibility, successor.billable],
+          ['APPROVED', fixtureUser, 1, corrected.resultEntryId, 'DRAFT', '3', sourceEntryId, 0, null, null, null,
+            timeTaskId, staff, owner, 'INTERNAL', false]);
+          assert.deepEqual(await db.nativePracticeTimeEvent.findMany({ where: { firmId, entryId: sourceEntryId }, orderBy: { sequence: 'asc' } }),
+            originalEvents);
+          const replacementEvents = await db.nativePracticeTimeEvent.findMany({ where: { firmId, entryId: corrected.resultEntryId } });
+          assert.deepEqual(replacementEvents.map(event => [event.action, event.actorUserId, event.sequence, event.submissionRound]),
+            [['CORRECTION_DRAFT_CREATED', fixtureUser, 1, 0]]);
+          await assert.rejects(db.nativePracticeTimeChangeReceipt.update({ where: { id: corrected.id }, data: { reason: 'Override' } }), /append-only/i);
+          await assert.rejects(db.nativePracticeTimeChangeReceipt.delete({ where: { id: corrected.id } }), /append-only/i);
+          await assert.rejects(db.$executeRaw`TRUNCATE TABLE "NativePracticeTimeChangeReceipt"`, /append-only/i);
+        }
+
+        // 110: exact owner / manager lifecycle, immutable receipts, and active interval replacement.
+        {
+          const getChange = (entryId: string, suffix = '', auth: Record<string, string> = staffAuth) =>
+            fetch(`http://127.0.0.1:${address.port}/api/ui/practice/time/entries/${entryId}/changes${suffix}`,
+              { headers: { cookie: auth.cookie! } });
+          const doChange = (entryId: string, body: object, auth: Record<string, string> = staffAuth) =>
+            api('/' + entryId + '/changes', body, auth);
+          const original = await value(await api('', { ...draft, workDate: '2026-08-10' }));
+          const currentChange = (entryId: string) => db.nativePracticeTimeCurrent.findUniqueOrThrow({ where: { entryId } });
+          const baseRevision = (await currentChange(original)).revision;
+          const edit = { requestId: randomUUID(), expectedRevision: baseRevision.toString(), kind: 'EDIT_UNAPPROVED',
+            workDate: '2026-08-10', startMinute: 660, durationMinutes: 60, activity: 'Revised synthetic fieldwork',
+            narrative: 'Private synthetic narrative', reason: 'Correct the initial time slot.' };
+          await failure(await doChange(original, edit, outsiderAuth), 403, 'scope.denied');
+          await failure(await getChange(original, '', outsiderAuth), 403, 'scope.denied');
+          await failure(await getChange(original, '/requests/' + edit.requestId, readOnlyAuth), 403, 'scope.denied');
+          assert.deepEqual(await ok(await getChange(original, '/requests/' + edit.requestId)), { found: false, receipt: null });
+          assert.equal(await value(await doChange(original, edit)), original);
+          assert.equal(await value(await doChange(original, edit)), original);
+          await failure(await doChange(original, { ...edit, reason: 'Changed command bytes' }), 409, 'idempotency.conflict');
+          await failure(await doChange(original, { ...edit, requestId: randomUUID() }), 409, 'revision.stale');
+          const recovered = await ok(await getChange(original, '/requests/' + edit.requestId));
+          assert.equal(recovered.found, true);
+          const edited = recovered.receipt;
+          assert.deepEqual([edited.actorId, edited.kind, edited.timeEntryId, edited.resultTimeEntryId,
+            edited.sourceRevision, edited.resultRevision, edited.sourceStatusBefore, edited.sourceStatusAfter, edited.resultStatus],
+          [staff, 'EDIT_UNAPPROVED', original, original, baseRevision.toString(), (baseRevision + 1n).toString(),
+            'DRAFT', 'DRAFT', 'DRAFT']);
+          assert.equal(edited.before.startMinute, draft.startMinute);
+          assert.equal(edited.after.startMinute, edit.startMinute);
+          assert.deepEqual(Object.keys(edited.after).sort(), ['activity','durationMinutes','narrative','startMinute','workDate']);
+          assert.equal(Object.hasOwn(edited, 'beforeJson'), false);
+          assert.deepEqual(await ok(await getChange(original, '/requests/' + edit.requestId, managerAuth)),
+            { found: false, receipt: null });
+          const historyAfterEdit = await ok(await getChange(original, '', managerAuth));
+          assert.deepEqual(historyAfterEdit, { items: [edited], pageSize: 20, hasMore: false, nextCursor: null });
+          assert.deepEqual(await ok(await getChange(original, '?beforeReceiptId=' + edited.id)),
+            { items: [], pageSize: 20, hasMore: false, nextCursor: null });
+          // After moving a draft in place, the old interval is free but the projected interval remains reserved.
+          await value(await api('', { ...draft, workDate: edit.workDate }));
+          await failure(await api('', { ...draft, workDate: edit.workDate, startMinute: 690 }), 400, 'time.overlap');
+          assert.equal(await value(await api('/' + original + '/submit', {})), true);
+          assert.equal(await value(await api('/' + original + '/approve', {}, managerAuth)), true);
+          const approvedRevision = (await currentChange(original)).revision;
+          const correct = { ...edit, requestId: randomUUID(), expectedRevision: approvedRevision.toString(),
+            kind: 'CORRECT_APPROVED', startMinute: 780, reason: 'Correct approved time without billing.' };
+          const successor = await value(await doChange(original, correct, managerAuth));
+          assert.notEqual(successor, original);
+          assert.equal(await value(await doChange(original, correct, managerAuth)), successor);
+          const immutableSource = await currentChange(original);
+          const activeSuccessor = await currentChange(successor);
+          assert.deepEqual([immutableSource.status, immutableSource.revision, activeSuccessor.status,
+            activeSuccessor.revision, activeSuccessor.ownerUserId, activeSuccessor.startMinute],
+          ['SUPERSEDED', approvedRevision, 'DRAFT', approvedRevision + 1n, staff, correct.startMinute]);
+          const sponsorRecovery = await ok(await getChange(successor, '/requests/' + correct.requestId, managerAuth));
+          assert.deepEqual([sponsorRecovery.found, sponsorRecovery.receipt.timeEntryId, sponsorRecovery.receipt.resultTimeEntryId,
+            sponsorRecovery.receipt.sourceStatusBefore, sponsorRecovery.receipt.sourceStatusAfter, sponsorRecovery.receipt.resultStatus],
+          [true, original, successor, 'APPROVED', 'SUPERSEDED', 'DRAFT']);
+          assert.deepEqual((await ok(await getChange(successor))).items, [sponsorRecovery.receipt]);
+          assert.deepEqual((await ok(await getChange(original))).items.map((item: { id: string }) => item.id),
+            [sponsorRecovery.receipt.id, edited.id]);
+          assert.deepEqual(await ok(await getChange(successor, '/requests/' + correct.requestId)), { found: false, receipt: null });
+          await failure(await getChange(successor, '', outsiderAuth), 403, 'scope.denied');
+          await failure(await getChange(otherDraft, '?beforeReceiptId=' + edited.id, outsiderAuth), 400, 'time.invalid');
+          await value(await api('', { ...draft, workDate: edit.workDate, startMinute: edit.startMinute }));
+          await failure(await api('', { ...draft, workDate: edit.workDate, startMinute: 810 }), 400, 'time.overlap');
+          await failure(await doChange(successor, { ...edit, requestId: randomUUID(), expectedRevision: activeSuccessor.revision.toString(),
+            startMinute: edit.startMinute }), 409, 'time.overlap');
+          assert.equal(await db.nativePracticeTimeChangeReceipt.count({ where: { firmId, sourceEntryId: original } }), 2);
+          // A corrected draft can re-enter review without reviving an old approval.
+          await failure(await api('/' + original + '/approve', {}, managerAuth), 400, 'protected-state.denied');
+          assert.equal(await value(await api('/' + successor + '/submit', {})), true);
+          assert.equal(await value(await api('/' + successor + '/return', { reason: 'Supply more detail.' }, managerAuth)), true);
+          const amend = { ...edit, requestId: randomUUID(), expectedRevision: activeSuccessor.revision.toString(),
+            startMinute: correct.startMinute, activity: 'Corrected detail' };
+          await failure(await doChange(successor, amend, { cookie: staffAuth.cookie }), 403, 'csrf.invalid');
+          assert.equal(await value(await doChange(successor, amend)), successor);
+          assert.equal((await currentChange(successor)).status, 'RETURNED');
+          assert.equal(await value(await api('/' + successor + '/submit', {})), true);
+          assert.equal(await value(await api('/' + successor + '/approve', {}, managerAuth)), true);
+          assert.equal((await currentChange(successor)).status, 'APPROVED');
+          // Resolve a replay through a later status without repeating the mutation.
+          assert.equal(await value(await doChange(original, correct, managerAuth)), successor);
+          assert.equal(await value(await doChange(successor, amend)), successor);
+
+          const paged = await value(await api('', { ...draft, workDate: '2026-08-12', narrative: 'x'.repeat(2_100) }));
+          const currentDraft = { ...edit, requestId: randomUUID(), workDate: '2026-08-12' };
+          const simultaneous = await Promise.all([doChange(paged, currentDraft), doChange(paged, currentDraft)]);
+          for (const response of simultaneous) assert.equal(await value(response), paged);
+          assert.equal((await currentChange(paged)).revision, 2n);
+          const firstEdit = await ok(await getChange(paged, '/requests/' + currentDraft.requestId));
+          assert.equal(firstEdit.receipt.before.narrative, 'x'.repeat(2_100));
+          for (let revision = 2; revision <= 21; revision++) {
+            const change = { ...currentDraft, requestId: randomUUID(), expectedRevision: String(revision),
+              activity: 'Recorded revision ' + revision };
+            assert.equal(await value(await doChange(paged, change)), paged);
+          }
+          const headPage = await ok(await getChange(paged));
+          assert.equal(headPage.items.length, 20);
+          assert.equal(headPage.hasMore, true);
+          assert.equal(headPage.nextCursor, headPage.items[19].id);
+          const tailPage = await ok(await getChange(paged, '?beforeReceiptId=' + headPage.nextCursor));
+          assert.deepEqual(tailPage, { items: [firstEdit.receipt], pageSize: 20, hasMore: false, nextCursor: null });
+          assert.equal(new Set([...headPage.items, ...tailPage.items].map(row => row.id)).size, 21);
+          // Reject a large original whose complete UTF-8 history cannot fit.
+          const oversize = await value(await api('', { ...draft, workDate: '2026-08-13',
+            activity: '井'.repeat(12_000), narrative: '井'.repeat(12_000) }));
+          await failure(await doChange(oversize, { ...edit, requestId: randomUUID(), workDate: '2026-08-13' }), 400, 'time.invalid');
+          assert.equal((await currentChange(oversize)).revision, 1n);
+          assert.equal(await db.nativePracticeTimeChangeReceipt.count({ where: { sourceEntryId: oversize } }), 0);
+        }
+
+
         if (process.env.RUN_NATIVE_TIME_BROWSER === '1') {
           await new Promise<void>((done, reject) => {
             const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',

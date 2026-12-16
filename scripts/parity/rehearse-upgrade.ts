@@ -139,6 +139,28 @@ try {
       has_function_privilege('auditsphere_api','workflow_task_evidence_cross_store_key()', 'EXECUTE') OR
       has_any_column_privilege('auditsphere_api','"WorkflowTaskDependencyRevision"','UPDATE') AS rewrite`);
     assert.deepEqual(tasks.rows[0], { advance: true, relink: false, complete: true, move: false, rewrite: false });
+    const timeTables = ['NativePracticeTimeCurrent', 'NativePracticeTimeChangeReceipt'];
+    for (const t of timeTables) {
+      const controls = await client.query(`SELECT has_table_privilege('auditsphere_api',$1,'SELECT') AS readable,
+        has_table_privilege('auditsphere_api',$1,'INSERT,UPDATE,DELETE,TRUNCATE') AS broad_write,
+        has_any_column_privilege('auditsphere_api',$1,'UPDATE') AS rewrite,
+        has_any_column_privilege('auditsphere_api',$1,'INSERT') AS command,
+        has_table_privilege('auditsphere_worker',$1,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE') AS worker,
+        has_table_privilege('auditsphere_report',$1,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE') AS report`, ['"' + t + '"']);
+      assert.deepEqual(controls.rows[0], { readable: true, broad_write: false, rewrite: false,
+        command: t === 'NativePracticeTimeChangeReceipt', worker: false, report: false });
+    }
+    const timeColumns = await client.query(`SELECT column_name FROM information_schema.column_privileges
+      WHERE table_schema='public' AND table_name='NativePracticeTimeChangeReceipt' AND grantee='auditsphere_api'
+        AND privilege_type='INSERT'`);
+    assert.deepEqual(timeColumns.rows.map(row => row.column_name).sort(), ['id','firmId','clientId','engagementId',
+      'sourceEntryId','resultEntryId','requestId','actorUserId','actorEpoch','requestHash','kind','sourceRevision',
+      'reason','workDate','startMinute','durationMinutes','activity','narrative'].sort());
+    const privileged = await client.query(`SELECT proname FROM pg_proc
+      WHERE pronamespace='public'::regnamespace AND proname LIKE 'native_practice_time_%' AND prosecdef
+        AND (has_function_privilege('auditsphere_api',oid,'EXECUTE') OR
+        has_function_privilege('auditsphere_worker',oid,'EXECUTE') OR has_function_privilege('auditsphere_report',oid,'EXECUTE'))`);
+    assert.equal(privileged.rowCount, 0);
     // Exercise the service's actual lock targets under the non-owner role, not only metadata.
     await client.query('BEGIN');
     try {
@@ -148,6 +170,14 @@ try {
       await client.query('SELECT "predecessorBindingId", "successorBindingId" FROM "WorkflowTaskEffectiveDependency" LIMIT 1');
       await client.query('SELECT "templateOriginId", "ruleKey", state FROM "WorkflowTaskEffectiveEvidenceRule" LIMIT 1');
       await client.query('SELECT id FROM "EngagementMilestonePlan" LIMIT 1');
+      for (const table of timeTables) {
+        await client.query('SELECT 1 FROM "' + table + '" LIMIT 1');
+        await client.query('SAVEPOINT no_time_rewrite');
+        await assert.rejects(client.query('DELETE FROM "' + table + '" WHERE false'), /permission denied/i);
+        await client.query('ROLLBACK TO SAVEPOINT no_time_rewrite');
+      }
+      await assert.rejects(client.query('UPDATE "NativePracticeTimeCurrent" SET revision=2 WHERE false'), /permission denied/i);
+      await client.query('ROLLBACK TO SAVEPOINT no_time_rewrite');
       for (const table of ['Firm', 'Client', 'Engagement', 'WorkflowTemplate', 'WorkflowTemplateRevision', 'StaffSession', 'User', 'RoleGrant', 'WorkTask', 'WorkflowTaskBinding'])
         await client.query('SELECT id FROM "' + table + '" WHERE false FOR SHARE');
       await client.query('SELECT "userId" FROM "Membership" WHERE false FOR SHARE');

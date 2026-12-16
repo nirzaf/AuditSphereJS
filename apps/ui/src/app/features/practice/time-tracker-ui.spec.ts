@@ -46,6 +46,35 @@ async function settleFlushedRead(fixture: { whenStable(): Promise<unknown>; dete
 }
 
 describe('foreground practice time tracker integration', () => {
+  it.each([false, true])('gates native nonbillable changes on the exact workspace capability (%s)', nativeTimeChanges => {
+    const row = { id: entryId, workDate: '2026-10-15', taskId, taskTitle: 'Prepare lead schedule', userId,
+      durationMinutes: 60, startMinute: 540, activity: 'Fieldwork', billableClassification: 'NON_BILLABLE', narrative: 'Source note',
+      status: 'RETURNED', mappingVersionId: null, fsliCode: null, lastReturnReason: 'Review the time period.',
+      phase: 'FIELDWORK', revision: '1', canEdit: true, canCorrect: false, hasChanges: true, supersedesId: null };
+    const { fixture, component, http } = open({ ...workspace, nativeNonbillableOnly: true,
+      ...(nativeTimeChanges ? { nativeTimeChanges } : {}), myEntries: [row] });
+    const history = `/api/ui/practice/time/entries/${entryId}/changes`;
+    try {
+      fixture.detectChanges();
+      const host = fixture.nativeElement as HTMLElement;
+      expect(host.textContent).toContain('records nonbillable time');
+      expect(host.querySelector('[name="billable"], #rates-heading')).toBeNull();
+      expect(host.textContent!.includes('Edit time')).toBe(nativeTimeChanges);
+      expect(host.textContent!.includes('Change history')).toBe(nativeTimeChanges);
+      expect(host.textContent).not.toContain('Correct approved time');
+      component.openTimeChange(component.view.data()!.myEntries[0], 'HISTORY');
+      fixture.detectChanges(); TestBed.tick();
+      if (nativeTimeChanges) {
+        http.expectOne({ method: 'GET', url: history }).flush({ items: [], pageSize: 20, hasMore: false, nextCursor: null });
+        expect(fixture.debugElement.query(By.directive(TimeEntryChangePanel))).not.toBeNull();
+      } else {
+        http.expectNone(history);
+        expect(fixture.debugElement.query(By.directive(TimeEntryChangePanel))).toBeNull();
+      }
+      http.expectNone(r => r.method === 'POST');
+      http.verify();
+    } finally { fixture.destroy(); TestBed.resetTestingModule(); }
+  });
   it('creates only a reviewed native engagement task when its exact capability and scope are present', async () => {
     const engagement = { id: nextFirmId, clientId: nextUserId, label: 'Exact fixture engagement', mappingVersionId: null, fsliCodes: [] };
     const mode = { ...workspace, nativeNonbillableOnly: true, nativeEngagementTasks: true, engagements: [engagement] };

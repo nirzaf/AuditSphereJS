@@ -63,7 +63,7 @@ const approvalCursor = obj({ workDate: date, entryId: guid });
 type ApprovalCursor = ReturnType<typeof approvalCursor>;
 const approvalPageShape = obj({ pageSize: nat, hasMore: bool, nextCursor: nullable(approvalCursor) });
 const optionalApprovalPage = (value: unknown, path: string) => value == null ? null : approvalPageShape(value, path);
-const timeWorkspaceShape = obj({ nativeNonbillableOnly: (value: unknown, path: string) => value === undefined ? false : bool(value, path), nativeEngagementTasks: (value: unknown, path: string) => value === undefined ? false : bool(value, path), firmWide: bool, isApprover: bool, periods: arr(obj({ id: guid, clientId: guid, label: text }), 5000),
+const timeWorkspaceShape = obj({ nativeNonbillableOnly: (value: unknown, path: string) => value === undefined ? false : bool(value, path), nativeTimeChanges: (value: unknown, path: string) => value === undefined ? false : bool(value, path), nativeEngagementTasks: (value: unknown, path: string) => value === undefined ? false : bool(value, path), firmWide: bool, isApprover: bool, periods: arr(obj({ id: guid, clientId: guid, label: text }), 5000),
   engagements: arr(obj({ id: guid, clientId: guid, label: text, mappingVersionId: nullable(guid), fsliCodes: arr(str(100), 2000) }), 5000),
   openTasks: arr(taskOption, 5000), myEntries: arr(entry, 500), awaitingApproval: arr(entry, 500), approvalPage: optionalApprovalPage, entriesPage: optionalHistoryPage });
 const approvalPosition = (row: { workDate: string; id: string }) => row.workDate + '/' + row.id.toLowerCase();
@@ -75,7 +75,7 @@ export const decodeTime = (value: unknown, path: string) => {
       new Set(workspace.engagements.map(item => item.id)).size !== workspace.engagements.length ||
       [...workspace.myEntries, ...workspace.awaitingApproval].some(row => row.billableClassification !== 'NON_BILLABLE')))
     throw new DecodeError(`${path}: invalid nonbillable native workspace`);
-  if (workspace.nativeEngagementTasks && !workspace.nativeNonbillableOnly)
+  if ((workspace.nativeEngagementTasks || workspace.nativeTimeChanges) && !workspace.nativeNonbillableOnly)
     throw new DecodeError(`${path}: native task entry requires native time scope`);
   if (page) {
     const rows = workspace.awaitingApproval, last = rows.at(-1), cursor = page.nextCursor;
@@ -240,12 +240,12 @@ export const decodeTime = (value: unknown, path: string) => {
               <td><audit-status [value]="e.status" />@if (e.lastReturnReason) { <small class="return-feedback">Latest return feedback: {{ e.lastReturnReason }}</small> }</td>
               <td class="time-entry-actions">
                 @if (e.status === 'DRAFT' || e.status === 'RETURNED') { <button matButton (click)="act(e.id, 'submit', e.status === 'RETURNED' ? 'Returned time was resubmitted for approval.' : 'Time entry was submitted for approval.')" [disabled]="cmd.busy() || !!activeTimeChange()">{{ e.status === 'RETURNED' ? 'Resubmit' : 'Submit' }}</button> }
-                @if (!v.nativeNonbillableOnly && e.canEdit) { <button matButton type="button" (click)="openTimeChange(e, 'EDIT_UNAPPROVED')" [disabled]="!!activeTimeChange()">Edit time</button> }
-                @if (!v.nativeNonbillableOnly && e.canCorrect) { <button matButton type="button" (click)="openTimeChange(e, 'CORRECT_APPROVED')" [disabled]="!!activeTimeChange()">Correct approved time</button> }
-                @if (!v.nativeNonbillableOnly) {
+                @if ((!v.nativeNonbillableOnly || v.nativeTimeChanges) && e.canEdit) { <button matButton type="button" (click)="openTimeChange(e, 'EDIT_UNAPPROVED')" [disabled]="!!activeTimeChange()">Edit time</button> }
+                @if ((!v.nativeNonbillableOnly || v.nativeTimeChanges) && e.canCorrect) { <button matButton type="button" (click)="openTimeChange(e, 'CORRECT_APPROVED')" [disabled]="!!activeTimeChange()">Correct approved time</button> }
+                @if (!v.nativeNonbillableOnly || v.nativeTimeChanges) {
                   <button matButton type="button" (click)="openTimeChange(e, 'HISTORY')" [disabled]="!!activeTimeChange()">Change history</button>
                 }
-                @if (!v.nativeNonbillableOnly && e.supersedesId) {
+                @if ((!v.nativeNonbillableOnly || v.nativeTimeChanges) && e.supersedesId) {
                   <small>Supersedes <code>{{ e.supersedesId }}</code></small>
                   @if (!e.hasChanges) {
                     <small>Correction reason: {{ e.correctionReason ?? 'No correction reason was retained.' }}</small>
@@ -255,7 +255,7 @@ export const decodeTime = (value: unknown, path: string) => {
               </td></tr>
           } @empty { <tr><td colspan="8">No recorded time entries on this page in your current firm scope.</td></tr> }</tbody>
         </table></div>
-        @if (!v.nativeNonbillableOnly ? activeTimeChange() : null; as active) {
+        @if ((!v.nativeNonbillableOnly || v.nativeTimeChanges) ? activeTimeChange() : null; as active) {
           <audit-time-entry-change [entry]="activeChangeEntry()" [requestedEntryId]="active.entryId" [action]="active.action"
             [focusOnOpen]="active.focusOnOpen" [focusOrigin]="active.focusOrigin"
             (closeRequested)="closeTimeChangePanel()" (completed)="timeEntryChangeCompleted($event)" />
@@ -433,7 +433,7 @@ export class PracticeTime implements NavigationProtected {
       this.session.invalidation();
       const session = this.session.current();
       const data = this.view.data();
-      if (data?.nativeNonbillableOnly) { this.activeTimeChange.set(null); return; }
+      if (data?.nativeNonbillableOnly && !data.nativeTimeChanges) { this.activeTimeChange.set(null); return; }
       if (!session || !data || this.activeTimeChange()) return;
       const pending = pendingTimeChangeForSession(session);
       if (!pending) return;
@@ -684,7 +684,8 @@ export class PracticeTime implements NavigationProtected {
     this.setEntriesPosition([null]);
   }
   openTimeChange(entry: TimeEntryChangeSource, action: TimeEntryChangeAction): void {
-    if (this.view.data()?.nativeNonbillableOnly) return;
+    const data = this.view.data();
+    if (!data || (data.nativeNonbillableOnly && !data.nativeTimeChanges)) return;
     if (this.activeTimeChange() || this.view.loading() || this.cmd.busy() || this.returningTimeId() || !this.session.current()?.staff ||
         entry.userId.toLowerCase() !== this.session.current()?.userId.toLowerCase()) return;
     if (action !== 'HISTORY' && hasOtherPendingTimeChange(this.session.current(), entry.id)) {
