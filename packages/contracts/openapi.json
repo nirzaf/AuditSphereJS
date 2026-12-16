@@ -1078,7 +1078,7 @@
                   },
                   "capabilities": {
                     "minItems": 1,
-                    "maxItems": 43,
+                    "maxItems": 44,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -1107,6 +1107,7 @@
                         "COUNTERPARTY_REVIEW",
                         "NATIVE_OPERATIONAL_JOURNAL_DRAFT",
                         "NATIVE_OPERATIONAL_JOURNAL_REVERSE",
+                        "NATIVE_INVOICE_DRAFT",
                         "NATIVE_OPERATIONAL_OPENING_PREPARE",
                         "NATIVE_OPERATIONAL_OPENING_APPROVE",
                         "NATIVE_PERIOD_MANAGE",
@@ -1210,6 +1211,7 @@
                           "COUNTERPARTY_REVIEW",
                           "NATIVE_OPERATIONAL_JOURNAL_DRAFT",
                           "NATIVE_OPERATIONAL_JOURNAL_REVERSE",
+                          "NATIVE_INVOICE_DRAFT",
                           "NATIVE_OPERATIONAL_OPENING_PREPARE",
                           "NATIVE_OPERATIONAL_OPENING_APPROVE",
                           "NATIVE_PERIOD_MANAGE",

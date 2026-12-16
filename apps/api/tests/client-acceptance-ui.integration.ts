@@ -429,7 +429,7 @@ test('client acceptance answers, specialist reviews and continuance follow the s
     };
     try {
       const nativeClientName = 'Synthetic Native Bookkeeping Profile Client';
-      const nativeClient = (await db.client.create({ data: { firmId, name: nativeClientName, commercialStatus: 'PROSPECT' } })).id;
+      const nativeClient = (await db.client.create({ data: { firmId, name: nativeClientName, legalName: nativeClientName, commercialStatus: 'PROSPECT' } })).id;
       const nativeSeat = (await db.engagement.create({ data: { firmId, clientId: nativeClient,
         name: 'Synthetic scoped membership only', state: 'PORTAL_ACTIVE_PLANNING' } })).id;
       await db.membership.create({ data: { firmId, clientId: nativeClient, engagementId: nativeSeat, userId: fixtureUser, role: 'APPROVER' } });
@@ -1238,6 +1238,87 @@ test('client acceptance answers, specialist reviews and continuance follow the s
           assert.ok(!onlyOriginals.entries.some((x: { journalId:string }) => x.journalId === reversal.id));
           await db.roleGrant.update({ where: { id: reversalPower.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
           await failure(await requestReversal(), 403, 'scope.denied');
+
+          // 135: exact manual invoice drafts are not postings or financial artifacts.
+          const invoiceOrigin = await nativeListener();
+          const invoiceBase = invoiceOrigin + '/api/ui/' + accountingPath;
+          const invoiceCall = (suffix: string, body?: object, auth = roleWriter, base = invoiceBase) =>
+            roleCall(suffix, body, auth, base);
+          const partyPower = await roleGrant(fixtureUser, 'COUNTERPARTY_MANAGE');
+          const invoiceCustomerName = 'Browser Native Customer', invoiceSupplierName = 'Browser Native Supplier';
+          const invoiceParty = async (name: string, role: 'CUSTOMER' | 'SUPPLIER') => (await nativeOkay(await invoiceCall('/counterparties', {
+            reviewed: true, party: { ...partyFields, legalName: name, displayName: name, role, externalSystem: '', externalReference: '' },
+          }))).id;
+          const invoiceCustomer = await invoiceParty(invoiceCustomerName,'CUSTOMER'), invoiceSupplier = await invoiceParty(invoiceSupplierName,'SUPPLIER');
+          const salePath = '/sales-invoice-drafts', purchasePath = '/purchase-invoice-drafts';
+          const invoiceBaseInput = { invoiceId: null, periodId: nativePeriodId, documentDate: '2026-01-01', accountingDate: '2026-01-01',
+            supplyDate: '2026-01-01', dueDate: '2026-01-05', currency: 'QAR', reviewed: true,
+            policy: { currency: 'QAR', decimalPlaces: 2, midpointRule: 'TO_EVEN', residualTreatment: 'REJECT',
+              maximumResidualMinorUnits: 0, roundingAccountCode: '' } };
+          const invoiceLine = { accountCode: '410', description: 'Synthetic deferred invoice', quantity: '1', unitPrice: '12.50', discount: '0' };
+          const salesInput = { ...invoiceBaseInput, commandId: randomUUID(), expectedRevision: '0', draftReference: 'SYN-NATIVE-SALE-001',
+            sourceReference: 'Fixture sales reference', customerId: invoiceCustomer, evidenceReference: '', lines: [invoiceLine] };
+          const purchaseInput = { ...invoiceBaseInput, commandId: randomUUID(), expectedRevision: 0, voucherReference: 'SYN-NATIVE-PURCHASE-001',
+            supplierInvoiceReference: 'Fixture supplier ref 001', supplierId: invoiceSupplier, receiptDate: '2026-01-02',
+            evidenceReference: 'Synthetic reviewed voucher reference', sourceReceiptId: null, statedNet: '12.50', statedTax: '0', statedGross: '12.50',
+            lines: [{ ...invoiceLine, accountCode: '510', taxTreatment: 'NONE', taxes: [] }] };
+          const ledgerBeforeInvoices = await nativeOkay(await nativeLedger(signedLedgerPath));
+          await failure(await invoiceCall(salePath, salesInput), 403, 'scope.denied');
+          const invoicePower = await roleGrant(fixtureUser, 'NATIVE_INVOICE_DRAFT');
+          await failure(await invoiceCall(salePath, salesInput, roleReader), 403, 'scope.denied');
+          await failure(await invoiceCall(salePath, { ...salesInput, reviewed: false }), 400, 'request.invalid');
+          await failure(await invoiceCall(purchasePath, { ...purchaseInput, statedGross: 12.5 }), 400, 'request.invalid');
+          await failure(await invoiceCall(salePath, { ...salesInput, customerId: invoiceSupplier }), 403, 'scope.denied');
+          await failure(await invoiceCall(purchasePath, { ...purchaseInput, supplierId: invoiceCustomer }), 403, 'scope.denied');
+          await failure(await invoiceCall(salePath, { ...salesInput, lines: [{ ...invoiceLine, accountCode: '510' }] }), 400, 'mapping.invalid');
+          await failure(await invoiceCall(purchasePath, { ...purchaseInput, statedNet: '12.49' }), 400, 'mapping.invalid');
+          const savedSale = await nativeOkay(await invoiceCall(salePath, salesInput));
+          assert.deepEqual([savedSale.nativeDraftOnly,savedSale.status,savedSale.revision,savedSale.posted,savedSale.issued,
+            savedSale.snapshot.seller.legalName,savedSale.snapshot.customer.id,savedSale.snapshot.net,savedSale.snapshot.possibleDuplicateSourceReference],
+          [true,'DRAFT','1',false,false,nativeClientName,invoiceCustomer,'12.50',false]);
+          assert.equal(savedSale.snapshot.lines[0].accountId,accountId('410'));
+          const saleDetail = salePath + '/' + savedSale.invoiceId;
+          assert.deepEqual(await nativeOkay(await invoiceCall(saleDetail + '?revision=1')), savedSale);
+          const saleAck = '/sales-invoice-draft-requests/' + salesInput.commandId;
+          assert.deepEqual(await nativeOkay(await invoiceCall(saleAck)), savedSale);
+          await failure(await invoiceCall(saleAck, undefined, roleReader), 403, 'scope.denied');
+          assert.deepEqual(await nativeOkay(await invoiceCall(salePath, salesInput)), savedSale);
+          await failure(await invoiceCall(salePath, { ...salesInput, evidenceReference:'Altered replay' }), 400, 'idempotency.conflict');
+          const savedPurchase = await nativeOkay(await invoiceCall(purchasePath, purchaseInput));
+          assert.deepEqual([savedPurchase.nativeDraftOnly,savedPurchase.state,savedPurchase.revision,savedPurchase.commandId,savedPurchase.supplierId],
+            [true,'DRAFT','1',purchaseInput.commandId,invoiceSupplier]);
+          assert.equal(savedPurchase.snapshot.lines[0].accountId,accountId('510'));
+          const purchaseDetail = purchasePath + '/' + savedPurchase.invoiceId;
+          assert.deepEqual(await nativeOkay(await invoiceCall(purchaseDetail)), savedPurchase);
+          assert.deepEqual(await nativeOkay(await invoiceCall(purchasePath,purchaseInput)), savedPurchase);
+          await failure(await invoiceCall(purchasePath,{...purchaseInput,evidenceReference:'Another canceled intent'}),400,'idempotency.conflict');
+          const duplicate = await nativeOkay(await invoiceCall(purchasePath, { ...purchaseInput, commandId:randomUUID(),
+            voucherReference:'SYN-NATIVE-PURCHASE-002' }));
+          assert.equal(duplicate.snapshot.possibleDuplicateCount,1);
+          const purchaseList = await nativeOkay(await invoiceCall(purchasePath + '?page=0&pageSize=25'));
+          assert.deepEqual([purchaseList.nativeDraftOnly,purchaseList.clientId,purchaseList.page,purchaseList.pageSize,purchaseList.hasMore],
+            [true,nativeClient,0,25,false]);
+          assert.deepEqual(new Set(purchaseList.rows.map((x:{ commandId:string })=>x.commandId)),
+            new Set([purchaseInput.commandId,duplicate.commandId]));
+          await failure(await invoiceCall(purchaseDetail, undefined, roleWriter, invoiceBase.replace(nativeClient, randomUUID())),403,'scope.denied');
+          if (process.env['RUN_NATIVE_INVOICE_BROWSER'] === '1') {
+            await new Promise<void>((done, reject) => {
+              const child = spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'], {
+                env: { ...process.env, NATIVE_INVOICE_ORIGIN: invoiceOrigin, NATIVE_INVOICE_CLIENT_ID:nativeClient,
+                  NATIVE_INVOICE_CLIENT_NAME:nativeClientName,NATIVE_INVOICE_STAFF_COOKIE:cookie.split(';')[0],
+                  NATIVE_INVOICE_INCOME_CODE:'410',NATIVE_INVOICE_EXPENSE_CODE:'510',
+                  NATIVE_INVOICE_CUSTOMER_NAME:invoiceCustomerName,NATIVE_INVOICE_SUPPLIER_NAME:invoiceSupplierName },stdio:'inherit',
+              });
+              child.once('error',reject);
+              child.once('exit',code=>code===0?done():reject(new Error('Native manual invoice browser verification failed.')));
+            });
+          }
+          assert.deepEqual(await nativeOkay(await nativeLedger(signedLedgerPath)),ledgerBeforeInvoices);
+          await db.roleGrant.update({where:{id:invoicePower.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+          await failure(await invoiceCall(saleAck),403,'scope.denied');
+          await failure(await invoiceCall(purchasePath,{...purchaseInput,commandId:randomUUID()}),403,'scope.denied');
+          await db.roleGrant.update({where:{id:partyPower.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+
           await db.roleGrant.update({ where: { id: nativePostingPower.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
           await db.roleGrant.update({ where: { id: journalReviewPower.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
           await failure(await returnDraft('3', reason), 403, 'scope.denied');

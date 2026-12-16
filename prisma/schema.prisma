@@ -260,6 +260,7 @@ model EngagementHold {
 /// Engagement is scoped to a firm and one of that firm's clients. The composite foreign
 /// key means an engagement cannot point at another firm's client.
 model Engagement {
+ nativeOperationalInvoiceDrafts NativeOperationalInvoiceDraft[]
  native_opening_approval NativeOperationalOpeningApproval[]
  native_opening_balance NativeOperationalOpeningBalance[]
   nativeOperationalJournalReversals NativeOperationalJournalReversal[]
@@ -341,6 +342,7 @@ model Engagement {
 }
 
 model User {
+ nativeOperationalInvoiceDrafts NativeOperationalInvoiceDraft[]
  native_opening_approval NativeOperationalOpeningApproval[]
  native_opening_balance NativeOperationalOpeningBalance[]
   nativeOperationalJournalReversals NativeOperationalJournalReversal[]
@@ -2481,6 +2483,7 @@ model ClientAcceptanceClearance {
 /// Source AcceptanceDecision: a professional acceptance or continuance decision, or the Pending
 /// row that opens a continuance review. Append-only.
 model ClientAcceptanceDecision {
+ nativeOperationalInvoiceDrafts NativeOperationalInvoiceDraft[]
  native_opening_approval NativeOperationalOpeningApproval[]
  native_opening_balance NativeOperationalOpeningBalance[]
   nativeOperationalJournalReversals NativeOperationalJournalReversal[]
@@ -3777,6 +3780,7 @@ model PeriodSourceDecision {
 
 /// Client chart and dimensions for external accounting sources. Firm accounts remain in practice.
 model ClientLedgerChart {
+ nativeOperationalInvoiceDrafts NativeOperationalInvoiceDraft[]
  nativeOperationalOpeningBalances NativeOperationalOpeningBalance[]
   nativeOperationalJournalDrafts NativeOperationalJournalDraft[]
   nativeClientAccountRoles NativeClientAccountRoleConfiguration[]
@@ -5561,6 +5565,7 @@ model AccountingProfileModeClaim {
 }
 
 model AccountingProfileRevision {
+ nativeOperationalInvoiceDrafts NativeOperationalInvoiceDraft[]
  native_opening_approval NativeOperationalOpeningApproval[]
  native_opening_balance NativeOperationalOpeningBalance[]
   nativeOperationalJournalDrafts NativeOperationalJournalDraft[]
@@ -6893,6 +6898,7 @@ model NativeJournalRiskFlagPreparation {
 }
 
 model NativeBookkeepingCounterparty {
+ nativeOperationalInvoiceDrafts NativeOperationalInvoiceDraft[]
   id String @id @db.Uuid
   firmId String @db.Uuid
   clientId String @db.Uuid
@@ -6930,6 +6936,7 @@ model NativeBookkeepingCounterparty {
 }
 
 model NativeCounterpartyAmendment {
+ nativeOperationalInvoiceDrafts NativeOperationalInvoiceDraft[]
   id String @id @db.Uuid
   firmId String @db.Uuid
   clientId String @db.Uuid
@@ -7039,6 +7046,7 @@ model NativeClientAccountRoleDecision {
 }
 
 model NativeBookkeepingPeriod {
+ nativeOperationalInvoiceDrafts NativeOperationalInvoiceDraft[]
  native_opening_approval NativeOperationalOpeningApproval[]
  native_opening_balance NativeOperationalOpeningBalance[]
   nativeOperationalJournalDrafts NativeOperationalJournalDraft[]
@@ -7249,4 +7257,59 @@ model NativeOperationalOpeningApproval {
  mandate ClientAcceptanceDecision @relation(fields: [firmId,clientId,mandateId], references: [firmId,clientId,id], onDelete: Restrict, onUpdate: NoAction, map: "native_opening_approval_mandate_fk")
  seat Engagement @relation(fields: [firmId,clientId,authorityEngagementId], references: [firmId,clientId,id], onDelete: Restrict, onUpdate: NoAction, map: "native_opening_approval_seat_fk")
  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "native_opening_approval_actor_fk")
+}
+
+model NativeOperationalInvoiceDraft {
+ id String @id @db.Uuid
+ invoiceId String @db.Uuid
+ firmId String @db.Uuid
+ clientId String @db.Uuid
+ periodId String @db.Uuid
+ nativeProfileId String @db.Uuid
+ profileRevision BigInt
+ mandateId String @db.Uuid
+ authorityEngagementId String @db.Uuid
+ actorId String @db.Uuid
+ actorEpoch BigInt
+ kind String @db.VarChar(8)
+ commandId String @db.Uuid
+ intentHash String @db.Char(64)
+ revision BigInt @default(1)
+ status String @default("DRAFT") @db.VarChar(8)
+ partyId String @db.Uuid
+ partyRevision BigInt
+ partyAmendmentId String? @db.Uuid
+ chartVersionId String @db.Uuid
+ chartPublicationDigest String @db.Char(64)
+ currency String @db.VarChar(3)
+ documentDate DateTime @db.Date
+ accountingDate DateTime @db.Date
+ supplyDate DateTime @db.Date
+ dueDate DateTime @db.Date
+ receiptDate DateTime? @db.Date
+ reference String @db.VarChar(100)
+ sourceReference String @db.VarChar(200)
+ evidenceReference String @db.VarChar(2000)
+ normalizedSupplierReference String? @db.VarChar(200)
+ policy Json
+ lines Json
+ statedNet Decimal? @db.Decimal
+ statedTax Decimal? @db.Decimal
+ statedGross Decimal? @db.Decimal
+ net Decimal @default(0) @db.Decimal(19,6)
+ gross Decimal @default(0) @db.Decimal(19,6)
+ snapshot Json @default("{}")
+ snapshotHash String @default(dbgenerated("repeat('0'::text, 64)")) @db.Char(64)
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ @@unique([firmId,clientId,kind,actorId,commandId],map:"native_invoice_command_key")
+ @@unique([firmId,clientId,kind,reference],map:"native_invoice_reference_key")
+ @@unique([firmId,clientId,kind,invoiceId],map:"native_invoice_id_key")
+ period NativeBookkeepingPeriod @relation(fields:[firmId,clientId,periodId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_invoice_period_fk")
+ profile AccountingProfileRevision @relation(fields:[firmId,clientId,nativeProfileId,profileRevision],references:[firmId,clientId,profileId,revision],onDelete:Restrict,onUpdate:NoAction,map:"native_invoice_profile_fk")
+ mandate ClientAcceptanceDecision @relation(fields:[firmId,clientId,mandateId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_invoice_mandate_fk")
+ seat Engagement @relation(fields:[firmId,clientId,authorityEngagementId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_invoice_seat_fk")
+ actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:NoAction,map:"native_invoice_actor_fk")
+ chart ClientLedgerChart @relation(fields:[firmId,clientId,chartVersionId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_invoice_chart_fk")
+ party NativeBookkeepingCounterparty @relation(fields:[firmId,clientId,partyId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_invoice_party_fk")
+ amendment NativeCounterpartyAmendment? @relation(fields:[firmId,clientId,partyId,partyAmendmentId,partyRevision],references:[firmId,clientId,counterpartyId,id,revision],onDelete:Restrict,onUpdate:NoAction,map:"native_invoice_amendment_fk")
 }

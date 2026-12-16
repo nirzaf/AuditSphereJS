@@ -14,6 +14,7 @@ import { accountRoleList, changeAccountRole } from './account-roles.js';
 import { readNativeJournals, createNativeJournal, readNativeJournalProof, changeNativeJournal,
   postNativeJournal, nativeJournalPostReceipt, nativeLedgerPeriod, reverseNativeJournal } from './native-operational-journals.js';
 import { getNativeOpening, prepareNativeOpening, approveNativeOpening } from './native-operational-opening.js';
+import { getNativeInvoice, listNativePurchaseDrafts, saveNativeInvoice } from './native-invoices.js';
 import { accountingClients, accountingClient, saveAccountingProfile } from './accounting-profile.js';
 import { currencyCatalogue, currencyDetail, createCurrencyConfiguration, addCurrencyRate, approveCurrencyConfiguration } from './currency-configuration.js';
 import { procedureWorkpaper, planningProcedures } from './procedure-workpaper.js';
@@ -547,6 +548,44 @@ export class PeriodIntakeController {
   approveOperationalJournal(@Req() request: Request, @Param('clientId') client: string, @Param('journalId') journal: string,
     @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => postNativeJournal(request.staffActor, guid(client), guid(journal), body));
+  }
+
+  @Post('accounting/clients/:clientId/sales-invoice-drafts')
+  @HttpCode(200)
+  saveSalesInvoice(@Req() request: Request, @Param('clientId') client: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => saveNativeInvoice(request.staffActor, guid(client), 'SALES', body));
+  }
+
+  @Get('accounting/clients/:clientId/sales-invoice-drafts/:invoiceId')
+  salesInvoice(@Req() request: Request, @Param('clientId') client: string, @Param('invoiceId') invoice: string,
+    @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => getNativeInvoice(request.staffActor, guid(client), 'SALES', { invoiceId: guid(invoice) }, query));
+  }
+
+  @Get('accounting/clients/:clientId/sales-invoice-draft-requests/:commandId')
+  salesInvoiceRequest(@Req() request: Request, @Param('clientId') client: string, @Param('commandId') command: string,
+    @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => getNativeInvoice(request.staffActor, guid(client), 'SALES', { commandId: guid(command) }, query));
+  }
+
+  @Post('accounting/clients/:clientId/purchase-invoice-drafts')
+  @HttpCode(200)
+  savePurchaseInvoice(@Req() request: Request, @Param('clientId') client: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => saveNativeInvoice(request.staffActor, guid(client), 'PURCHASE', body));
+  }
+
+  @Get('accounting/clients/:clientId/purchase-invoice-drafts')
+  purchaseInvoices(@Req() request: Request, @Param('clientId') client: string, @Query() query: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => listNativePurchaseDrafts(request.staffActor, guid(client), query));
+  }
+
+  @Get('accounting/clients/:clientId/purchase-invoice-drafts/:invoiceId')
+  purchaseInvoice(@Req() request: Request, @Param('clientId') client: string, @Param('invoiceId') invoice: string,
+    @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => getNativeInvoice(request.staffActor, guid(client), 'PURCHASE', { invoiceId: guid(invoice) }, query));
   }
 
   @Get('accounting/clients/:clientId/operational-opening-balances/:periodId')

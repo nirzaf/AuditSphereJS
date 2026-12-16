@@ -1,3 +1,4 @@
+import { NativeInvoiceDrafts, decodeInvoiceSetup, type NativeInvoiceSetup } from './native-invoice-drafts';
 import { NativeManualOpening, decodeOpeningSetup, type NativeOpeningSetup } from './native-manual-opening';
 import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -29,7 +30,7 @@ interface Book { id: string; periodId: string; revision: string; code: string; b
 interface Amendment { id: string; periodId: string; previousRevision: string; revision: string; reason: string; actorId: string; recordedAt: string }
 interface SourcePackage { id: string; hash: string; currency: string }
 interface Opening { id: string; periodId: string; priorPeriodId: string | null; sourcePackageId: string | null; sourceHash: string; priorClosing: string; currentOpening: string; residual: string; status: string; evidence: string; approvedBy: string | null; approvedAt: string | null; priorRevision: string | null; current: boolean; canReview: boolean; reviewBlocker: string | null; currentReviewId: string | null; currentReviewerId: string | null; currentReviewedAt: string | null }
-interface NativeBookkeepingSetup { openingSetup?: NativeOpeningSetup; periodSetup?: NativePeriodSetup; accountRoles?: AccountRoleAuthority; counterparties?: PartyAuthority; canCreate: boolean; acceptanceDecisionId: string | null; active: boolean }
+interface NativeBookkeepingSetup { invoiceSetup?: NativeInvoiceSetup; openingSetup?: NativeOpeningSetup; periodSetup?: NativePeriodSetup; accountRoles?: AccountRoleAuthority; counterparties?: PartyAuthority; canCreate: boolean; acceptanceDecisionId: string | null; active: boolean }
 interface Workspace { nativeBookkeepingSetup?: NativeBookkeepingSetup; clientId: string; name: string; profile: Profile | null; periods: Period[]; hasMorePeriods: boolean; books: Book[]; hasMoreBooks: boolean; amendments: Amendment[]; hasMoreAmendments: boolean; openingBridges: Opening[]; canReviewOpening: boolean }
 export interface Dimension { id: string; dimensionType: string; code: string; name: string; status: string; revision: number; createdAt: string }
 function record(value: unknown): Record<string, unknown> {
@@ -104,6 +105,19 @@ export function decodeWorkspace(value: unknown): Workspace {
         throw new Error('Counterparty capabilities require a native profile');
       decodePartyAuthority(record(setup['counterparties']), setup['active'], true);
     }
+    if ('invoiceSetup' in setup) {
+      const profile = record(v['profile']);
+      if (profile['sourceMode'] !== 'NATIVE_BOOKKEEPING') throw new Error('Invalid invoice profile');
+      const invoice = decodeInvoiceSetup(setup['invoiceSetup'], profile['currency']);
+      if (!setup['active'] && invoice.canCreate) throw new Error('Inactive invoice mandate');
+      if ('periodSetup' in setup) {
+        const scope = decodeNativePeriodSetup(setup['periodSetup'], profile['id'], profile['currency'], setup['active']);
+        const period = scope.periods.find(p => p.id === invoice.period.id);
+        if (!period || ['code', 'start', 'end', 'basis', 'currency', 'status', 'revision'].some(k =>
+          (period as unknown as Record<string, unknown>)[k] !== (invoice.period as unknown as Record<string, unknown>)[k]))
+          throw new Error('Invalid invoice period scope');
+      }
+    }
     if ('openingSetup' in setup) {
       const profile = record(v['profile']);
       if (profile['sourceMode'] !== 'NATIVE_BOOKKEEPING') throw new Error('Invalid opening profile');
@@ -173,7 +187,7 @@ function isProfileSaveAcknowledgement(value: unknown, profile: Profile | null): 
   }
 }
 @Component({
-  selector: 'audit-accounting', imports: [NativeManualOpening, RouterLink, AccountingCharts, SalesInvoiceDrafts, PurchaseInvoiceWorkflow, PurchaseCreditNoteWorkflow, OpenItemAllocations, ClientAccountRoles, ClientCounterparties, ClientOperationalJournals, NativeJournalDrafts, ClientOperationalOpeningBalances, PeriodLifecycle, FormsModule, MatButtonModule, MatProgressBarModule],
+  selector: 'audit-accounting', imports: [NativeInvoiceDrafts, NativeManualOpening, RouterLink, AccountingCharts, SalesInvoiceDrafts, PurchaseInvoiceWorkflow, PurchaseCreditNoteWorkflow, OpenItemAllocations, ClientAccountRoles, ClientCounterparties, ClientOperationalJournals, NativeJournalDrafts, ClientOperationalOpeningBalances, PeriodLifecycle, FormsModule, MatButtonModule, MatProgressBarModule],
   template: `
     <p class="eyebrow">Client-owned books · Explicit client scope</p><h1>Accounting workspace</h1>
     <p>Import-first preparation and reporting. Firm books and group consolidation remain separate.</p>
@@ -224,6 +238,9 @@ function isProfileSaveAcknowledgement(value: unknown, profile: Profile | null): 
         @if (nativeSetupProfileOnly(w)) {
           <p>Native bookkeeping profile setup only. The client-level bookkeeping mandate is {{ w.nativeBookkeepingSetup?.active ? 'current' : 'not current' }}.</p>
           <p>Native books, external imports and ledger posting are not enabled here.</p>
+          @if (w.nativeBookkeepingSetup?.invoiceSetup; as invoiceSetup) {
+            <audit-native-invoice-drafts [clientId]="w.clientId" [setup]="invoiceSetup" />
+          }
           @if (w.nativeBookkeepingSetup?.openingSetup; as openingSetup) {
             <audit-native-manual-opening [clientId]="w.clientId" [setup]="openingSetup" />
           }
