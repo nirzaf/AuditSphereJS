@@ -12,6 +12,7 @@ export { issueInvoice, recordInvoicePayment, issueInvoiceReceipt, voidInvoice, l
 export { PracticeLedgerController } from './modules/practice/ledger-controller.js';
 export { PracticeFirmController } from './modules/practice/firm-controller.js';
 export { NativeTimeUiController } from './modules/practice/native-time-ui-controller.js';
+export { NativePbcDraftUiController } from './modules/practice/native-pbc-draft-ui-controller.js';
 export { PracticeTimeEntryController } from './modules/practice/time-entry-controller.js';
 export { recordPracticeTimeEntry, correctPracticeTimeEntry, listPracticeTimeEntries, minutesFrom } from './modules/practice/time-entries.js';
 export { approveFirmPostingPolicy, createPracticeAccount, createPracticePeriod, createPracticeJournal, createPracticeExpenseDraft, settlePracticeExpense, postPracticeJournal, reversePracticeJournal, closePracticePeriod, reopenPracticePeriod, practiceLedger } from './modules/practice/ledger.js';

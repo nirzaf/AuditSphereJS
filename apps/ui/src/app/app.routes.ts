@@ -140,6 +140,8 @@ export const routes: Routes = [
     loadComponent: () => import('./features/accounting/records').then(m => m.AccountingRecords) },
   { path: 'app/engagements/:engagementId/workflow/tasks/:taskId', canActivate: [staffGuard], title: 'Workflow task · AuditSphere',
     loadComponent: () => import('./features/engagements/exact-workflow-task').then(m => m.ExactWorkflowTask) },
+  { path: 'app/engagements/:id/pbc/drafts', canActivate: [staffGuard], title: 'Unsent PBC drafts · AuditSphere',
+    loadComponent: () => import('./features/engagements/pbc-drafts').then(m => m.PbcDrafts) },
   { path: 'app/engagements/:id/pbc', canActivate: [staffGuard], title: 'PBC requests · AuditSphere',
     loadComponent: () => import('./features/engagements/pbc').then(m => m.PbcInbox) },
   { path: 'app/engagements/:id/completion', canActivate: [staffGuard], title: 'Engagement completion · AuditSphere',

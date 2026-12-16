@@ -4991,6 +4991,53 @@ model RetainedPeriodTask {
   @@index([periodId, id])
 }
 
+
+/// Native staff-only unsent PBC request. Does not mutate retained historical invitations or files.
+model NativePbcDraft {
+  id                 String   @id @db.Uuid
+  firmId             String   @db.Uuid
+  clientId           String   @db.Uuid
+  engagementId       String   @db.Uuid
+  clientMembershipId String   @db.Uuid
+  clientOwnerUserId  String   @db.Uuid
+  createdByUserId    String   @db.Uuid
+  firmOwnerUserId    String   @default("00000000-0000-0000-0000-000000000000") @db.Uuid
+  reviewerUserId     String   @db.Uuid
+  requestId          String   @db.Uuid
+  actorEpoch         BigInt
+  reviewBasis        String   @db.VarChar(64)
+  periodStart        DateTime @default(dbgenerated("'0001-01-01'::date")) @db.Date
+  periodEnd          DateTime @default(dbgenerated("'0001-01-01'::date")) @db.Date
+  dueDate            DateTime @db.Date
+  objective          String
+  entityScope        String
+  area               String
+  requestedFormat    String
+  controlTotals      String   @default("")
+  confidentiality    String
+  acceptanceCriteria String
+  state              String   @default("DRAFT")
+  revision           BigInt   @default(1)
+  contentHash        String   @default("") @db.VarChar(64)
+  createdAt          DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+
+  @@unique([firmId, clientId, engagementId, id], map: "NativePbcDraft_exact_scope_key")
+  @@unique([firmId, createdByUserId, requestId], map: "NativePbcDraft_actor_request_key")
+  @@index([firmId, clientId, engagementId, createdAt(sort: Desc), id(sort: Desc)], map: "NativePbcDraft_scope_history_idx")
+}
+
+model NativePbcDraftCommunication {
+  draftId      String   @id @db.Uuid
+  firmId       String   @db.Uuid
+  clientId     String   @db.Uuid
+  engagementId String   @db.Uuid
+  authorUserId String   @db.Uuid
+  kind         String
+  revision     BigInt
+  body         String
+  createdAt    DateTime @db.Timestamptz(6)
+}
+
 model RetainedPbcRequest {
   id String @id @db.Uuid
   firmId String @db.Uuid

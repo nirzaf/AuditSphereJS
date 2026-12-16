@@ -82,6 +82,7 @@ export class EngagementDetail {
     { path: 'reconciliation/new', label: 'Prepare reconciliation', requiresAccountingPreparation: true },
     { path: 'specialists/new', label: 'Prepare specialist schedule', requiresAccountingPreparation: true },
     { path: 'pbc', label: 'PBC requests' },
+    { path: 'pbc/drafts', label: 'Unsent PBC drafts' },
   ];
   readonly portfolioNavigation = inject(PortfolioNavigation);
   readonly utcTime = clientUtcTime;

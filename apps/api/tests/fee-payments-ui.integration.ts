@@ -50,7 +50,7 @@ function syntheticPdf(label: string) {
   return Buffer.from(parts.join(''), 'ascii');
 }
 
-test('finance records partial and full fee milestone payments with a voucher for each payment and one settlement receipt', { timeout: process.env['RUN_ACTIVATION_BROWSER'] === '1' ? 540_000 : process.platform === 'win32' ? 360_000 : 240_000 }, async () => {
+test('finance records partial and full fee milestone payments with a voucher for each payment and one settlement receipt', { timeout: process.env['RUN_ACTIVATION_BROWSER'] === '1' || process.env['RUN_PBC_DRAFT_BROWSER'] === '1' ? 540_000 : process.platform === 'win32' ? 360_000 : 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_fee_payments').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
@@ -60,7 +60,7 @@ test('finance records partial and full fee milestone payments with a voucher for
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
     const server = await import('@auditsphere/server');
-    const { db, fixtureUser, opportunityBasisSha256, FinanceUiController, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController } = server;
+    const { db, fixtureUser, opportunityBasisSha256, FinanceUiController, NativePbcDraftUiController, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController } = server;
     disconnect = () => db.$disconnect();
 
     const firmId = randomUUID(), colleague = randomUUID(), checker = randomUUID();
@@ -690,6 +690,130 @@ test('finance records partial and full fee milestone payments with a voucher for
     const beforeRecall = await server.issuePortalInvitation(current.id);
     await server.assertPortalUploadAllowed(liaison.id, engagementId);
     assert.equal((await join(liaison.id, engagementId)).snapshot.engagementId, engagementId);
+    // Native PBC creates an internal draft, not a sent client request.
+    const pbcPreparerId = randomUUID(), pbcReviewerId = randomUUID();
+    const pbcScope = { firmId, clientId, engagementId };
+    await db.user.createMany({ data: [
+      { id: pbcPreparerId, email: 'pbc-maker@gulf.example', role: 'PREPARER' },
+      { id: pbcReviewerId, email: 'pbc-reviewer@gulf.example', displayName: 'PBC Reviewer', role: 'REVIEWER' },
+    ] });
+    await db.membership.createMany({ data: [
+      { ...pbcScope, userId: pbcPreparerId, role: 'PREPARER' },
+      { ...pbcScope, userId: pbcReviewerId, role: 'REVIEWER' },
+    ] });
+    const pbcWorkGrant = await db.roleGrant.create({ data: {
+      ...pbcScope, userId: pbcPreparerId, capability: 'FIELDWORK_WRITE', grantedBy: fixtureUser,
+    } });
+    await db.roleGrant.createMany({ data: [
+      { ...pbcScope, userId: pbcPreparerId, capability: 'ENGAGEMENT_READ', grantedBy: fixtureUser },
+      { ...pbcScope, userId: pbcReviewerId, capability: 'ENGAGEMENT_READ', grantedBy: fixtureUser },
+      { ...pbcScope, userId: pbcReviewerId, capability: 'FIELDWORK_WRITE', grantedBy: fixtureUser },
+      { ...pbcScope, userId: pbcReviewerId, capability: 'REVIEW_RESOLVE', grantedBy: fixtureUser },
+    ] });
+    const issuePbcStaff = async (userId: string) => {
+      const { sessionToken } = await server.createStaffSession(userId);
+      const token = server.staffXsrfToken(sessionToken);
+      return { cookie: `auditsphere_session=${sessionToken}; XSRF-TOKEN=${token}`, 'x-xsrf-token': token };
+    };
+    const pbcAuth = await issuePbcStaff(pbcPreparerId);
+    const pbcReviewerAuth = await issuePbcStaff(pbcReviewerId);
+    async function withPbcDraftListener<T>(inspect: (pbcOrigin: string) => Promise<T>): Promise<T> {
+      class PbcDraftTestModule {}
+      Module({ controllers: [NativePbcDraftUiController, StaffSessionController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
+      const previousFlag = process.env.WORKFLOW_EXPERIENCE_ENABLED;
+      process.env.WORKFLOW_EXPERIENCE_ENABLED = 'true';
+      let application: NestFastifyApplication | undefined;
+      try {
+        application = await NestFactory.create<NestFastifyApplication>(PbcDraftTestModule, createFastifyAdapter(), { logger: false });
+        await configureHttpSecurity(application, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
+        application.setGlobalPrefix('api/v1', { exclude: ['api/ui/{*splat}'] });
+        await application.listen(0, '127.0.0.1');
+        const address = application.getHttpServer().address();
+        assert.ok(address && typeof address === 'object');
+        return await inspect(`http://127.0.0.1:${address.port}`);
+      } finally {
+        try { await application?.close(); } finally {
+          if (previousFlag === undefined) delete process.env.WORKFLOW_EXPERIENCE_ENABLED;
+          else process.env.WORKFLOW_EXPERIENCE_ENABLED = previousFlag;
+        }
+      }
+    }
+    const pbcDraftUrl = (pbcOrigin: string, scopedEngagement = engagementId) =>
+      `${pbcOrigin}/api/ui/engagements/${scopedEngagement}/pbc/drafts`;
+    const pbcDraftGet = (pbcOrigin: string, suffix = '', auth: Record<string, string> = pbcAuth, scopedEngagement = engagementId) =>
+      fetch(pbcDraftUrl(pbcOrigin, scopedEngagement) + suffix, { headers: { cookie: auth.cookie! } });
+    const pbcDraftPost = (pbcOrigin: string, body: object, auth: Record<string, string> = pbcAuth) =>
+      fetch(pbcDraftUrl(pbcOrigin), { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+    const pbcCommand = await withPbcDraftListener(async pbcOrigin => {
+      const portalSnapshot = await db.portalMembership.findUniqueOrThrow({ where: { id: current.id } });
+      const beforeRetained = await db.retainedPbcRequest.count({ where: pbcScope });
+      const basis = await ok(await pbcDraftGet(pbcOrigin));
+      assert.deepEqual([basis.engagementId, basis.periodStart, basis.periodEnd, basis.drafts],
+        [engagementId, '2026-01-01', '2026-12-31', []]);
+      assert.match(basis.reviewBasis, /^[0-9a-f]{64}$/);
+      assert.deepEqual(basis.clientOwners.find((owner: { membershipId: string }) => owner.membershipId === current.id),
+        { membershipId: current.id, id: liaison.id, email: liaison.email });
+      assert.deepEqual(basis.reviewers.find((reviewer: { id: string }) => reviewer.id === pbcReviewerId),
+        { id: pbcReviewerId, name: 'PBC Reviewer' });
+      const command = { requestId: randomUUID(), expectedReviewBasis: basis.reviewBasis, objective: 'Prepare a synthetic audit evidence request.',
+        requestedFormat: 'PDF', clientMembershipId: current.id, clientOwnerUserId: liaison.id,
+        reviewerUserId: pbcReviewerId, dueDate: '2026-11-30', reviewed: true };
+      await failure(await pbcDraftPost(pbcOrigin, command, { cookie: pbcAuth.cookie }), 403, 'csrf.invalid');
+      await failure(await pbcDraftGet(pbcOrigin, '', pbcAuth, engagement), 403, 'scope.denied');
+      await failure(await pbcDraftPost(pbcOrigin, { ...command, reviewerUserId: pbcPreparerId }), 403, 'scope.denied');
+      await failure(await pbcDraftPost(pbcOrigin, { ...command, clientMembershipId: participantGrant.id }), 403, 'scope.denied');
+      await failure(await pbcDraftPost(pbcOrigin, { ...command, expectedReviewBasis: 'f'.repeat(64) }), 409, 'revision.stale');
+      await failure(await pbcDraftPost(pbcOrigin, { ...command, firmOwnerUserId: pbcReviewerId }), 400, 'request.invalid');
+      assert.deepEqual(await ok(await pbcDraftGet(pbcOrigin, '/requests/' + command.requestId)), { found: false, receipt: null });
+      await failure(await pbcDraftPost(pbcOrigin, { ...command, dueDate: '2026-02-29' }), 400, 'request.invalid');
+      await failure(await pbcDraftPost(pbcOrigin, { ...command, reviewed: false }), 400, 'request.invalid');
+      await failure(await pbcDraftPost(pbcOrigin, { ...command, objective: 'a'.repeat(2001) }), 400, 'request.invalid');
+      const [created, concurrent] = await Promise.all([pbcDraftPost(pbcOrigin, command), pbcDraftPost(pbcOrigin, command)]);
+      const saved = (await ok(created)).value;
+      assert.deepEqual((await ok(concurrent)).value, saved);
+      await failure(await pbcDraftPost(pbcOrigin, { ...command, expectedReviewBasis: 'e'.repeat(64) }), 409, 'idempotency.conflict');
+      await assert.rejects(db.nativePbcDraft.update({ where: { id: saved.id }, data: { objective: 'Attempted rewrite' } }),
+        /immutable|append.only/i);
+      await assert.rejects(db.nativePbcDraftCommunication.delete({ where: { draftId: saved.id } }),
+        /immutable|append.only/i);
+      assert.deepEqual([saved.requestId, saved.objective, saved.requestedFormat, saved.dueDate, saved.clientOwnerUserId,
+        saved.reviewerUserId, saved.state, saved.revision],
+      [command.requestId, command.objective, 'PDF', command.dueDate, liaison.id, pbcReviewerId, 'DRAFT', '1']);
+      assert.match(saved.contentHash, /^[0-9a-f]{64}$/);
+      assert.match(saved.createdAt, /Z$/);
+      assert.deepEqual((await ok(await pbcDraftPost(pbcOrigin, command))).value, saved);
+      await failure(await pbcDraftPost(pbcOrigin, { ...command, objective: 'Alter the retained request.' }), 409, 'idempotency.conflict');
+      assert.deepEqual(await ok(await pbcDraftGet(pbcOrigin, '/requests/' + command.requestId)), { found: true, receipt: saved });
+      assert.deepEqual((await ok(await pbcDraftGet(pbcOrigin))).drafts, [saved]);
+      const reviewerView = await ok(await pbcDraftGet(pbcOrigin, '', pbcReviewerAuth));
+      assert.deepEqual(reviewerView.drafts, []);
+      assert.deepEqual(await ok(await pbcDraftGet(pbcOrigin, '/requests/' + command.requestId, pbcReviewerAuth)),
+        { found: false, receipt: null });
+      assert.equal(await db.nativePbcDraft.count({ where: pbcScope }), 1);
+      assert.equal(await db.nativePbcDraftCommunication.count({ where: { ...pbcScope, draftId: saved.id } }), 1);
+      assert.equal(await db.retainedPbcRequest.count({ where: pbcScope }), beforeRetained);
+      assert.deepEqual(await db.portalMembership.findUniqueOrThrow({ where: { id: current.id } }), portalSnapshot);
+      if (process.env.RUN_PBC_DRAFT_BROWSER === '1') {
+        const principal = pbcAuth.cookie.split(';')[0];
+        assert.match(principal, /^auditsphere_session=.+$/);
+        await new Promise<void>((done, reject) => {
+          const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
+            'scripts/parity/visual.config.ts'], {
+              env: { ...process.env, PBC_DRAFT_ORIGIN: pbcOrigin, PBC_DRAFT_STAFF_COOKIE: principal,
+                PBC_DRAFT_ENGAGEMENT_ID: engagementId },
+              stdio: 'inherit',
+            });
+          child.once('error', reject);
+          child.once('exit', (code, signal) => code === 0 ? done() :
+            reject(new Error(`PBC draft browser verification failed (${code ?? signal})`)));
+        });
+        assert.equal(await db.nativePbcDraft.count({ where: pbcScope }), 2);
+        assert.equal(await db.nativePbcDraftCommunication.count({ where: pbcScope }), 2);
+        assert.equal(await db.retainedPbcRequest.count({ where: pbcScope }), beforeRetained);
+      }
+      return command;
+    });
     // AC-05. An approved recall withdraws current clearance without changing the historical activation.
     await db.user.update({ where: { id: fixtureUser }, data: { role: 'BILLING' } });
     const reversal = (await ok(await post(`finance/allocations/${allocation.id}/reversals`, {
@@ -717,6 +841,15 @@ test('finance records partial and full fee milestone payments with a voucher for
     }), 409, 'generation.stale');
     await db.user.update({ where: { id: fixtureUser }, data: { role: 'APPROVER' } });
     assert.deepEqual(await db.portalMembership.findUnique({ where: { id: current.id } }), current);
+
+    await withPbcDraftListener(async pbcOrigin => {
+      await failure(await pbcDraftPost(pbcOrigin, { ...pbcCommand, requestId: randomUUID() }), 409, 'gate.blocked');
+      assert.equal(await db.nativePbcDraft.count({ where: pbcScope }), process.env.RUN_PBC_DRAFT_BROWSER === '1' ? 2 : 1);
+      await db.roleGrant.update({ where: { id: pbcWorkGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+      await failure(await pbcDraftGet(pbcOrigin), 403, 'scope.denied');
+      await failure(await pbcDraftGet(pbcOrigin, '/requests/' + pbcCommand.requestId), 403, 'scope.denied');
+    });
+
     await assert.rejects(server.assertPortalUploadAllowed(liaison.id, engagementId), deniedUpload);
     await assert.rejects(join(liaison.id, engagementId), deniedJoin);
     await assert.rejects(server.issuePortalInvitation(current.id), deniedInvite);
