@@ -1,5 +1,6 @@
 import { provisionAcceptedDirectory } from './accepted-directory.js';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import type { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { clientPreparationScope } from '../../platform/ui-scope.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
@@ -166,6 +167,38 @@ const receiptOf = (row: ReceiptRow): EngagementCreationReceipt => ({
   engagementGeneration: row.engagementGeneration.toString(), fields: row.fields as EngagementCreationFields, createdAt: row.createdAt.toISOString(),
 });
 
+type Writer = Prisma.TransactionClient;
+
+/** Creates the blocked draft engagement, its directory, its creation receipt and the audit event. */
+async function writeEngagement(tx: Writer, actor: StaffSessionActor, clientId: string, clientGeneration: bigint,
+  request: { requestId: string; reviewBasis: string; fields: EngagementCreationFields; expectedRequestHash: string | null }, reviewed: boolean) {
+  const { serviceRoute, serviceProfile, periodStart, periodEnd } = request.fields;
+  const engagement = await tx.engagement.create({
+    data: {
+      firmId: actor.firmId, clientId, serviceRoute, serviceProfileId: serviceProfile,
+      periodStart: day(periodStart), periodEnd: day(periodEnd),
+      name: `${serviceRoute} ${periodStart} to ${periodEnd}`, period: `${periodStart} to ${periodEnd}`, currency: 'QAR',
+    },
+  });
+  await provisionAcceptedDirectory(tx, actor.userId, engagement, clientGeneration);
+  const row = await tx.engagementCreation.create({
+    data: {
+      firmId: actor.firmId, clientId, engagementId: engagement.id, actorId: actor.userId, actorGeneration: actor.generation,
+      requestId: request.requestId, requestHash: request.expectedRequestHash!, reviewBasis: request.reviewBasis,
+      clientGeneration: clientGeneration, engagementGeneration: BigInt(engagement.version),
+      fields: request.fields, createdAt: engagement.createdAt,
+    },
+  });
+  await tx.auditEvent.create({
+    data: {
+      engagementId: engagement.id, actorId: actor.userId, action: 'ENGAGEMENT_CREATED',
+      resourceType: 'Engagement', resourceId: engagement.id, resourceVersion: engagement.version, correlationId: request.requestId,
+      payload: { clientId, serviceRoute, serviceProfile, periodStart, periodEnd, receiptId: row.id, professionalWorkBlocked: true, ...(reviewed ? {} : { reviewed: false }) },
+    },
+  });
+  return row;
+}
+
 export async function executeEngagementCreation(actor: StaffSessionActor, clientId: string, body: unknown): Promise<EngagementCreationReceipt> {
   const request = parseRequest(body, 'Preview and explicitly confirm the exact blocked engagement intent.');
   if (!request.reviewed || !request.expectedRequestHash || !HASH.test(request.expectedRequestHash) ||
@@ -191,30 +224,7 @@ export async function executeEngagementCreation(actor: StaffSessionActor, client
     if (preview.existingEngagementId) {
       throw new UiError(409, 'engagement.conflict', 'A matching service-period engagement already exists. Inspect it before continuing.');
     }
-    const { serviceRoute, serviceProfile, periodStart, periodEnd } = request.fields;
-    const engagement = await tx.engagement.create({
-      data: {
-        firmId: actor.firmId, clientId, serviceRoute, serviceProfileId: serviceProfile,
-        periodStart: day(periodStart), periodEnd: day(periodEnd),
-        name: `${serviceRoute} ${periodStart} to ${periodEnd}`, period: `${periodStart} to ${periodEnd}`, currency: 'QAR',
-      },
-    });
-    await provisionAcceptedDirectory(tx, actor.userId, engagement, guard[0]!.inputGeneration);
-    const row = await tx.engagementCreation.create({
-      data: {
-        firmId: actor.firmId, clientId, engagementId: engagement.id, actorId: actor.userId, actorGeneration: actor.generation,
-        requestId: request.requestId, requestHash: request.expectedRequestHash!, reviewBasis: request.reviewBasis,
-        clientGeneration: guard[0]!.inputGeneration, engagementGeneration: BigInt(engagement.version),
-        fields: request.fields, createdAt: engagement.createdAt,
-      },
-    });
-    await tx.auditEvent.create({
-      data: {
-        engagementId: engagement.id, actorId: actor.userId, action: 'ENGAGEMENT_CREATED',
-        resourceType: 'Engagement', resourceId: engagement.id, resourceVersion: engagement.version, correlationId: request.requestId,
-        payload: { clientId, serviceRoute, serviceProfile, periodStart, periodEnd, receiptId: row.id, professionalWorkBlocked: true },
-      },
-    });
+    const row = await writeEngagement(tx, actor, clientId, guard[0]!.inputGeneration, request, true);
     if (!(await authorized(actor, clientId))) throw unavailable();
     return receiptOf(row);
   });
@@ -231,4 +241,67 @@ export async function lookupEngagementCreation(actor: StaffSessionActor, clientI
   }
   if (!(await authorized(actor, clientId))) throw unavailable();
   return { found: !!row, receipt: row ? receiptOf(row) : null };
+}
+
+/**
+ * The source's plain creation route (POST /api/ui/clients/{id}/engagements, EngagementLifecycleService
+ * CreateDraftAsync): no preview, and a repeat of the same service and period answers the engagement
+ * that already holds it, while a different service profile for it is refused. It keeps the reviewed
+ * path's authority, client lock, overlap refusal and blocked draft, and records its own receipt
+ * under a fresh request. Refusals carry only a code; scope.denied answers 403 and every other refusal
+ * 400, as the source's route does. Control characters are refused here as on the reviewed path (D-P54).
+ */
+export function directEngagementFields(body: unknown): EngagementCreationFields {
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) throw new UiError(400, 'request.invalid');
+  const input = new Map(Object.entries(body as Record<string, unknown>).map(([key, value]) => [key.toLowerCase(), value]));
+  const text = (name: string) => {
+    const value = input.get(name);
+    if (value === undefined || value === null) return '';
+    if (typeof value !== 'string') throw new UiError(400, 'request.invalid');
+    return value;
+  };
+  const fields = canonicalFields({
+    serviceRoute: text('serviceroute'), serviceProfile: text('serviceprofile'), periodStart: text('periodstart'), periodEnd: text('periodend'),
+  });
+  if (!fields) throw new UiError(400, 'engagement.invalid');
+  return fields;
+}
+
+export async function createEngagementDirect(actor: StaffSessionActor, clientId: string, body: unknown): Promise<{ id: string }> {
+  const fields = directEngagementFields(body);
+  const refused = (code: string) => new UiError(code === 'scope.denied' ? 403 : 400, code);
+  if (!(await authorized(actor, clientId))) throw refused('scope.denied');
+  try {
+    return await db.$transaction(async tx => {
+      const guard = await tx.$queryRaw<{ inputGeneration: bigint }[]>`SELECT "inputGeneration" FROM "Client" WHERE id = ${clientId}::uuid AND "firmId" = ${actor.firmId}::uuid FOR UPDATE`;
+      if (!guard.length) throw refused('gate.blocked');
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${actor.userId}::uuid FOR SHARE`;
+      if (!(await authorized(actor, clientId))) throw refused('scope.denied');
+      const { serviceRoute, serviceProfile, periodStart, periodEnd } = fields;
+      const existing = await tx.engagement.findFirst({
+        where: { firmId: actor.firmId, clientId, serviceRoute, periodStart: day(periodStart), periodEnd: day(periodEnd) },
+        select: { id: true, serviceProfileId: true }, orderBy: { createdAt: 'asc' },
+      });
+      if (existing) {
+        if (!(await authorized(actor, clientId))) throw refused('scope.denied');
+        if (existing.serviceProfileId !== serviceProfile) throw refused('engagement.conflict');
+        return { id: existing.id };
+      }
+      const overlap = await tx.engagement.findFirst({
+        where: { firmId: actor.firmId, clientId, serviceRoute, periodStart: { lte: day(periodEnd) }, periodEnd: { gte: day(periodStart) } },
+        select: { id: true },
+      });
+      if (overlap) throw refused('engagement.period-overlap');
+      const state = await readState(tx, actor, clientId);
+      if (!state) throw refused('scope.denied');
+      const request = { requestId: randomUUID(), reviewBasis: state.reviewBasis, fields, reviewed: true, expectedRequestHash: null as string | null };
+      request.expectedRequestHash = requestHash(actor, clientId, request);
+      const row = await writeEngagement(tx, actor, clientId, guard[0]!.inputGeneration, request, false);
+      if (!(await authorized(actor, clientId))) throw refused('scope.denied');
+      return { id: row.engagementId };
+    });
+  } catch (error) {
+    if (error instanceof UiError && error.getStatus() !== 403) throw refused((error.getResponse() as { code: string }).code);
+    throw error;
+  }
 }

@@ -1,5 +1,6 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { db } from '../../platform/db.js';
+import type { Prisma } from '../../generated/prisma/client.js';
 import { clientPreparationScope } from '../../platform/ui-scope.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
@@ -137,6 +138,28 @@ const receiptOf = (row: ReceiptRow): ContactCreationReceipt => ({
   requestHash: row.requestHash, reviewBasis: row.reviewBasis, resultGeneration: row.resultGeneration.toString(), createdAt: row.createdAt.toISOString(),
 });
 
+type Writer = Prisma.TransactionClient;
+
+/** Advances the client generation, replaces the primary when asked, creates the contact and its receipt. */
+async function writeContact(tx: Writer, actor: StaffSessionActor, clientId: string, before: bigint, state: ContactCreationState,
+  request: { requestId: string; reviewBasis: string; fields: ContactCreationFields; expectedRequestHash: string | null }) {
+  await tx.client.update({ where: { id: clientId }, data: { inputGeneration: before + 1n } });
+  if (request.fields.primary)
+    await tx.clientContact.updateMany({ where: { firmId: actor.firmId, clientId, clientPrimary: true }, data: { clientPrimary: false } });
+  const { name, email, role, primary } = request.fields;
+  const contact = await tx.clientContact.create({
+    data: { firmId: actor.firmId, clientId, name, email, role: null, contactRole: role, isPrimary: false, clientPrimary: primary, createdBy: actor.userId },
+  });
+  return tx.clientContactCreation.create({
+    data: {
+      firmId: actor.firmId, clientId, contactId: contact.id, actorId: actor.userId, actorGeneration: actor.generation,
+      requestId: request.requestId, requestHash: request.expectedRequestHash!, reviewBasis: request.reviewBasis,
+      previousGeneration: before, resultGeneration: before + 1n, fields: request.fields,
+      previousPrimary: primary ? state.currentPrimary : [], createdAt: contact.createdAt,
+    },
+  });
+}
+
 export async function executeContactCreation(actor: StaffSessionActor, clientId: string, body: unknown): Promise<ContactCreationReceipt> {
   const message = 'Preview and explicitly confirm the exact contact intent.';
   const request = parseRequest(body, message);
@@ -157,22 +180,7 @@ export async function executeContactCreation(actor: StaffSessionActor, clientId:
       return receiptOf(prior);
     }
     const state = await currentState(tx, actor, clientId, request);
-    const before = guard[0]!.inputGeneration;
-    await tx.client.update({ where: { id: clientId }, data: { inputGeneration: before + 1n } });
-    if (request.fields.primary)
-      await tx.clientContact.updateMany({ where: { firmId: actor.firmId, clientId, clientPrimary: true }, data: { clientPrimary: false } });
-    const { name, email, role, primary } = request.fields;
-    const contact = await tx.clientContact.create({
-      data: { firmId: actor.firmId, clientId, name, email, role: null, contactRole: role, isPrimary: false, clientPrimary: primary, createdBy: actor.userId },
-    });
-    const row = await tx.clientContactCreation.create({
-      data: {
-        firmId: actor.firmId, clientId, contactId: contact.id, actorId: actor.userId, actorGeneration: actor.generation,
-        requestId: request.requestId, requestHash: request.expectedRequestHash!, reviewBasis: request.reviewBasis,
-        previousGeneration: before, resultGeneration: before + 1n, fields: request.fields,
-        previousPrimary: primary ? state.currentPrimary : [], createdAt: contact.createdAt,
-      },
-    });
+    const row = await writeContact(tx, actor, clientId, guard[0]!.inputGeneration, state, request);
     if (!(await authorized(actor, clientId))) throw unavailable();
     return receiptOf(row);
   });
@@ -189,4 +197,62 @@ export async function lookupContactCreation(actor: StaffSessionActor, clientId: 
     throw new UiError(409, 'idempotency.conflict', 'This reference belongs to a different exact contact intent.');
   if (!(await authorized(actor, clientId))) throw receiptUnavailable();
   return { found: !!row, receipt: row ? receiptOf(row) : null };
+}
+
+/**
+ * The source's plain contact route (POST /api/ui/clients/{id}/contacts): one body with the expected
+ * client generation and no preview. It keeps the reviewed path's authority, generation lock and
+ * primary replacement, and records its own receipt under a fresh request. Refusals carry only a code;
+ * generation.stale answers 409, a refusal before the write starts 403, and every other refusal 400,
+ * as the source's route does. Control characters are refused here as on the reviewed path (D-P54).
+ */
+export type DirectContactInput = { fields: ContactCreationFields; generation: bigint };
+const MAX_LONG = 9223372036854775807n;
+
+export function directContactInput(body: unknown): DirectContactInput {
+  const bad = () => new UiError(400, 'request.invalid');
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) throw bad();
+  const fields = new Map(Object.entries(body as Record<string, unknown>).map(([key, value]) => [key.toLowerCase(), value]));
+  const { name, email, role } = { name: fields.get('name'), email: fields.get('email'), role: fields.get('role') };
+  const primary = fields.has('primary') ? fields.get('primary') : false;
+  const safety = fields.get('safetygeneration');
+  if (!textValid(name, 200) || !textValid(email, 254) || !textValid(role, 200) || typeof primary !== 'boolean') throw bad();
+  if (typeof safety !== 'string' || !/^[0-9]+$/.test(safety)) throw bad();
+  const generation = BigInt(safety);
+  if (generation < 1n || generation > MAX_LONG) throw bad();
+  return { fields: { name: trim(name), email: trim(email), role: trim(role), primary }, generation };
+}
+
+/** Source EmailError: one @, with text either side and no white space. */
+const emailValid = (address: string) => {
+  const at = address.indexOf('@');
+  return at > 0 && at === address.lastIndexOf('@') && at < address.length - 1 && !WHITE.test(address);
+};
+
+export async function createContactDirect(actor: StaffSessionActor, clientId: string, body: unknown): Promise<{ id: string }> {
+  const input = directContactInput(body);
+  if (!(await authorized(actor, clientId))) throw new UiError(403, 'scope.denied');
+  if (!emailValid(input.fields.email)) throw new UiError(400, 'crm.invalid');
+  const refused = (code: string) => new UiError(code === 'generation.stale' ? 409 : 400, code);
+  try {
+    return await db.$transaction(async tx => {
+      const guard = await tx.$queryRaw<{ inputGeneration: bigint }[]>`SELECT "inputGeneration" FROM "Client" WHERE id = ${clientId}::uuid AND "firmId" = ${actor.firmId}::uuid FOR UPDATE`;
+      if (!guard.length) throw refused('gate.blocked');
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${actor.userId}::uuid FOR SHARE`;
+      if (!(await authorized(actor, clientId))) throw refused('scope.denied');
+      const before = guard[0]!.inputGeneration;
+      if (before !== input.generation) throw refused('generation.stale');
+      const state = await readState(tx, actor, clientId);
+      if (!state) throw refused('scope.denied');
+      const request = { requestId: randomUUID(), reviewBasis: state.reviewBasis, fields: input.fields, reviewed: true, expectedRequestHash: null as string | null };
+      request.expectedRequestHash = requestHash(actor, clientId, request);
+      const row = await writeContact(tx, actor, clientId, before, state, request);
+      if (!(await authorized(actor, clientId))) throw refused('scope.denied');
+      return { id: row.contactId };
+    });
+  } catch (error) {
+    // The reviewed path's own refusals (revision capacity, primary set) keep their code only.
+    if (error instanceof UiError && error.getStatus() !== 409 && error.getStatus() !== 403) throw refused((error.getResponse() as { code: string }).code);
+    throw error;
+  }
 }

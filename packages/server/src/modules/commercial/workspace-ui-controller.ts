@@ -43,9 +43,9 @@ import { disposition } from './commercial-document-download-controller.js';
 import { MAX_SIGNATURE_BYTES, registerFirmSeal, registerSignature } from './signature-specimens-ui.js';
 import type { UploadFilePart } from '../../platform/document-uploads.js';
 import { assignClientRouting, clientRoutings, resolveClientRouting, revokeClientRouting } from './client-routing-ui.js';
-import { contactCreationState, executeContactCreation, lookupContactCreation, previewContactCreation } from './client-contact-creation-ui.js';
+import { contactCreationState, createContactDirect, executeContactCreation, lookupContactCreation, previewContactCreation } from './client-contact-creation-ui.js';
 import { annualPreparationState } from './annual-engagement-preparation.js';
-import { engagementCreationState, executeEngagementCreation, lookupEngagementCreation, previewEngagementCreation } from './engagement-creation-ui.js';
+import { createEngagementDirect, engagementCreationState, executeEngagementCreation, lookupEngagementCreation, previewEngagementCreation } from './engagement-creation-ui.js';
 
 type UiRequest = { headers: Record<string, string | string[] | undefined>; staffActor?: StaffSessionActor };
 type UiReply = { header(name: string, value: string): UiReply };
@@ -224,6 +224,22 @@ export class WorkspaceUiController {
     const view = await lookupEngagementCreation(request.staffActor!, guid(id), guid(requestId), requestHash);
     await staffStillSignedIn(request, request.staffActor!);
     return view;
+  }
+
+  /** Source plain creation route: answers { id } of the new or matching draft. */
+  @Post('clients/:id/engagements')
+  @HttpCode(200)
+  async createEngagement(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return createEngagementDirect(request.staffActor!, guid(id), body);
+  }
+
+  /** Source plain contact route: answers { id } of the new contact. */
+  @Post('clients/:id/contacts')
+  @HttpCode(200)
+  async createContact(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    return createContactDirect(request.staffActor!, guid(id), body);
   }
 
   @Get('clients/:id/contact-creation')

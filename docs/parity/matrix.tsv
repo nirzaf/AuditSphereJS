@@ -311,7 +311,7 @@ HTTP	api/ui/clients	GET	/api/ui/clients/{id}/contact-creation	modules/commercial
 HTTP	api/ui/clients	POST	/api/ui/clients/{id}/contact-creation	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/clients	POST	/api/ui/clients/{id}/contact-creation/preview	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/clients	GET	/api/ui/clients/{id}/contact-creation/receipts/{requestId}	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/clients	POST	/api/ui/clients/{id}/contacts		No literal handler found	Unverified
+HTTP	api/ui/clients	POST	/api/ui/clients/{id}/contacts	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/clients	GET	/api/ui/clients/{id}/contacts/{contactId}/maintenance	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/clients	POST	/api/ui/clients/{id}/contacts/{contactId}/maintenance	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/clients	POST	/api/ui/clients/{id}/contacts/{contactId}/maintenance/preview	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
@@ -320,7 +320,7 @@ HTTP	api/ui/clients	GET	/api/ui/clients/{id}/engagement-creation	modules/commerc
 HTTP	api/ui/clients	POST	/api/ui/clients/{id}/engagement-creation	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/engagement-creation-ui.integration.ts	Partial - docs/evidence/C07/handoff.md and docs/evidence/T064/handoff.md
 HTTP	api/ui/clients	POST	/api/ui/clients/{id}/engagement-creation/preview	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/engagement-creation-ui.integration.ts	Partial - docs/evidence/C07/handoff.md
 HTTP	api/ui/clients	GET	/api/ui/clients/{id}/engagement-creation/receipts/{requestId}	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/engagement-creation-ui.integration.ts	Unverified
-HTTP	api/ui/clients	POST	/api/ui/clients/{id}/engagements		No literal handler found	Unverified
+HTTP	api/ui/clients	POST	/api/ui/clients/{id}/engagements	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/clients	GET	/api/ui/clients/{id}/hierarchy	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/clients	GET	/api/ui/clients/{id}/hierarchy-pages	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/clients	POST	/api/ui/clients/{id}/offboarding-closeout	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/client-archive-ui.integration.ts	Partial - docs/evidence/C04/handoff.md

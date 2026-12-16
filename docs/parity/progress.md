@@ -635,3 +635,7 @@ Statutory milestones (read, preview and save), the portfolio deadline calendar a
 - Checked by `communication-register-ui.integration` (CI shard 6) and the `communication-register` unit tests. Closing the register while a file is frozen waits on file freeze.
 
 - C10 [CP-28](../evidence/C10/handoff.md) on abf81bd checks both cash approvals in the review queue. Verified sibling access and revocation using PostgreSQL, the worker and Chromium. Single-period work remains accessible.
+
+### 2026-12-16 — C07 plain client contact and engagement routes
+
+- `POST /api/ui/clients/{id}/contacts` and `POST /api/ui/clients/{id}/engagements` served beside the reviewed workspaces, sharing their authority, locks and receipt writes (`commercial/client-contact-creation-ui.ts`, `commercial/engagement-creation-ui.ts`, D-P54). Checked by `client-plain-creation-ui.integration`, with `client-contact-creation-ui.integration` and `engagement-creation-ui.integration` still passing.
