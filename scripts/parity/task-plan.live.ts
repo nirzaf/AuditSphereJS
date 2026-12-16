@@ -47,7 +47,11 @@ test('Create a reviewed task-only plan and recover its exact saved receipt', asy
     const owners: { stepKey: string; assigneeUserId: string }[] = [];
     for (let index = 0; index < 2; index++) {
       const step = current.steps[index];
-      expect(step.evidenceRequirements ?? []).toEqual([]);
+      if (index === 0) expect(step.evidenceRequirements ?? []).toEqual([]);
+      else expect(step.evidenceRequirements).toEqual([expect.objectContaining({
+        requirementKey: 'materiality', kind: 'CURRENT_MATERIALITY_APPROVED',
+        bindingRequired: false, sourceId: null, sourceState: 'MISSING', satisfied: false,
+      })]);
       expect(step.pbc ?? null).toBeNull();
       expect(step.dueDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       const details = panel.locator('.plan-steps > li > details').nth(index);
@@ -122,6 +126,20 @@ test('Create a reviewed task-only plan and recover its exact saved receipt', asy
     const ordering = taskPanel.getByRole('region', { name: 'Task ordering', exact: true });
     await expect(ordering).toContainText('Confirm the browser audit scope');
     await expect(ordering).toContainText('Pinned template edge · Pinned template ordering.');
+    const evidenceUrl = origin + `/api/ui/engagements/${engagementId}/workflow/tasks/${successor}/evidence`;
+    const checked = page.waitForResponse(res => res.url() === evidenceUrl && res.request().method() === 'GET');
+    await taskPanel.getByRole('button', { name: 'Review prerequisites', exact: true }).click();
+    const evidenceRead = await checked;
+    expect(evidenceRead.status()).toBe(200);
+    expect(await evidenceRead.json()).toMatchObject({ engagementId, taskId: successor, rules: [{
+      kind: 'CURRENT_MATERIALITY_APPROVED', sourceId: null, sourceState: 'MISSING', satisfied: false,
+    }] });
+    const prerequisites = taskPanel.getByRole('region', { name: 'Evidence prerequisites', exact: true });
+    await expect(prerequisites).toContainText('Current materiality approval');
+    await expect(prerequisites).toContainText('Not satisfied');
+    await expect(prerequisites).toContainText(/\bmissing\b/i);
+    await expect(prerequisites).toContainText('do not grant professional clearance');
+    await expect(prerequisites.getByRole('button')).toHaveCount(0);
     expect(workQueueReads).toEqual([]);
 
     // Verify the same displayed pin directly through the retained scoped API.

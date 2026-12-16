@@ -62,7 +62,7 @@ try {
   // Task-plan execution and recovery: append-only receipts and exact task provenance.
   // Only the mutable assignment, hold, due date and completion projection can change.
   await client.query('GRANT SELECT, INSERT ON "WorkTask", "WorkflowTaskBinding", "WorkflowTaskActivity", "WorkflowTaskPlanReceipt", "WorkflowTaskPlanReceiptItem" TO auditsphere_api');
-  await client.query('GRANT SELECT, INSERT ON "WorkflowTaskDependencyRevision", "WorkflowTaskPlanDependencyPin" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "WorkflowTaskDependencyRevision", "WorkflowTaskPlanDependencyPin", "WorkflowTaskPlanEvidenceRule" TO auditsphere_api');
   await client.query('GRANT SELECT ON "WorkflowTaskEffectiveDependency", "EngagementMilestonePlan" TO auditsphere_api');
   await client.query('GRANT UPDATE (status, "assigneeUserId", "dueDate", "completedAt") ON "WorkTask" TO auditsphere_api');
   await client.query('GRANT UPDATE (revision, "assigneeUserIdSnapshot", "assignmentSource", "heldAt", "holdReason") ON "WorkflowTaskBinding" TO auditsphere_api');

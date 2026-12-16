@@ -86,4 +86,43 @@ describe('exact read-only workflow task route', () => {
     http.expectNone(root);
     http.verify();
   });
+  it.each([false, true])('reads exact prerequisites on demand and keeps them read-only (rule: %s)', withRule => {
+    const { fixture, http, host, session } = open();
+    http.expectOne(root + '?taskId=' + taskId).flush({ engagementId, tasks: [row], truncated: false });
+    fixture.detectChanges();
+    const url = root + '/' + taskId + '/evidence';
+    http.expectNone(url);
+    [...host.querySelectorAll('button')].find(button => button.textContent?.includes('Review prerequisites'))!.click();
+    fixture.detectChanges(); TestBed.tick();
+    const rules = withRule ? [{
+      id: otherTask, kind: 'CURRENT_MATERIALITY_APPROVED', sourceId: null, state: 'REQUIRED', version: 1,
+      satisfied: false, sourceState: 'MISSING', message: 'Current approved materiality is unavailable.',
+      sourceRevision: null, inputGeneration: null, reason: 'Pinned contextual prerequisite', occurredAt: '2026-12-16T00:00:00Z',
+    }] : [];
+    http.expectOne({ method: 'GET', url }).flush({ engagementId, taskId, taskRevision: row.revision, canManage: true, rules });
+    fixture.detectChanges();
+    const panel = host.querySelector('[aria-label="Evidence prerequisites"]')!;
+    expect(panel.textContent).toContain(withRule ? 'Not satisfied' : 'No domain-evidence prerequisites are recorded');
+    expect(panel.textContent).toContain('do not grant professional clearance');
+    expect(panel.querySelector('button, form')).toBeNull();
+    expect(panel.textContent).not.toContain('Currently satisfied');
+    session.current.set(null); TestBed.tick(); fixture.detectChanges();
+    expect(host.querySelector('[aria-label="Evidence prerequisites"]')).toBeNull();
+    http.expectNone(r => r.method !== 'GET');
+    http.verify();
+  });
+
+  it('does not display evidence from an obsolete task revision', () => {
+    const { fixture, http, host } = open();
+    http.expectOne(root + '?taskId=' + taskId).flush({ engagementId, tasks: [row], truncated: false });
+    fixture.detectChanges();
+    [...host.querySelectorAll('button')].find(button => button.textContent?.includes('Review prerequisites'))!.click();
+    fixture.detectChanges(); TestBed.tick();
+    http.expectOne(root + '/' + taskId + '/evidence')
+      .flush({ engagementId, taskId, taskRevision: row.revision + 1, canManage: false, rules: [] });
+    fixture.detectChanges();
+    expect(host.textContent).not.toContain('No domain-evidence prerequisites are recorded');
+    expect(host.querySelector('[role="alert"]')).not.toBeNull();
+    http.verify();
+  });
 });

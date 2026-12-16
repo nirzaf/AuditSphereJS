@@ -149,30 +149,30 @@ export type WorkflowTaskRow = {
 /**
  * Source EngagementWorkflowTaskService.GetAsync: the authorized engagement's bound tasks by phase, ordinal and id, at most
  * 500, or one exact task in the same scope. For one exact task the required predecessors that are not currently complete
- * are counted and block completion (D-P48); evidence, PBC and reminder links are not ported yet, so no task carries one
- * (D-P46).
+ * and live unmet evidence are counted on the same snapshot. List rows are summaries, never command authority.
  */
-export async function workflowTaskWorkspace(actor: WorkflowTaskActor, engagementId: string, taskId: string | null) {
-  const engagement = await workOnEngagement(db, actor, engagementId);
-  const bindings = await db.workflowTaskBinding.findMany({
+async function taskSnapshot(tx: Tx, actor: WorkflowTaskActor, engagementId: string, taskId: string | null) {
+  const engagement = await workOnEngagement(tx, actor, engagementId);
+  const bindings = await tx.workflowTaskBinding.findMany({
     where: { firmId: actor.firmId, engagementId, ...(taskId === null ? {} : { workTaskId: taskId }) },
     orderBy: [{ phase: 'asc' }, { ordinal: 'asc' }, { id: 'asc' }], take: MAX_TASKS + 1,
   });
   const truncated = bindings.length > MAX_TASKS;
   if (truncated) bindings.pop();
-  const tasks = new Map((await db.workTask.findMany({
+  const tasks = new Map((await tx.workTask.findMany({
     where: { firmId: actor.firmId, clientId: engagement.clientId, engagementId, id: { in: bindings.map(b => b.workTaskId) } },
   })).map(t => [t.id, t]));
-  const planItems = new Map((await db.workflowTaskPlanReceiptItem.findMany({
+  const planItems = new Map((await tx.workflowTaskPlanReceiptItem.findMany({
     where: { firmId: actor.firmId, clientId: engagement.clientId, engagementId, workflowTaskBindingId: { in: bindings.map(b => b.id) } },
     select: { workflowTaskBindingId: true, workTaskId: true, templateRevisionId: true },
   })).map(item => [item.workflowTaskBindingId, item]));
   const assigneeIds = [...new Set(bindings.flatMap(b => b.assigneeUserIdSnapshot ? [b.assigneeUserIdSnapshot] : []))];
-  const names = new Map((await db.user.findMany({ where: { id: { in: assigneeIds } }, select: { id: true, displayName: true, email: true } }))
+  const names = new Map((await tx.user.findMany({ where: { id: { in: assigneeIds } }, select: { id: true, displayName: true, email: true } }))
     .map(u => [u.id, u.displayName ?? u.email]));
   const scope = { clientId: engagement.clientId, engagementId };
-  const manage = await canManage(db, actor, scope);
-  const unmet = taskId !== null && bindings.length > 0 ? await unmetTaskDependencies(db, actor.firmId, engagementId, bindings[0].id) : 0;
+  const manage = await canManage(tx, actor, scope);
+  const unmet = taskId !== null && bindings.length ? await unmetTaskDependencies(tx, { firmId: actor.firmId, ...scope }, bindings[0].id) :
+    { dependencies: 0, evidence: 0 };
   const rows: WorkflowTaskRow[] = bindings.map(binding => {
     const task = tasks.get(binding.workTaskId);
     const item = planItems.get(binding.id);
@@ -189,14 +189,26 @@ export async function workflowTaskWorkspace(actor: WorkflowTaskActor, engagement
       mappingVersionId: task.mappingVersionId, fsliCode: task.fsliCode, templateRevisionId: item?.templateRevisionId ?? null, generation: binding.generation,
       revision: Number(binding.revision), createdAt: binding.createdAt.toISOString(), reminderRuleId: null, reminderRuleRevisionId: null,
       reminderOperationId: null, reminderSource: null, canOpenReminderRule: false, onHold,
-      canComplete: active && !onHold && unmet === 0 && (binding.assigneeUserIdSnapshot === actor.userId || manage),
+      canComplete: active && !onHold && !unmet.dependencies && !unmet.evidence && (binding.assigneeUserIdSnapshot === actor.userId || manage),
       canChangeDueDate: active && manage, canAssign: active && manage, canCancel: active && manage,
       canReopen: manage && (task.status === CANCELLED || task.status === COMPLETED),
-      canSuspend: canHold && !onHold, canResume: canHold && onHold, unmetTaskDependencies: unmet, unmetEvidencePrerequisites: 0,
+      canSuspend: canHold && !onHold, canResume: canHold && onHold, unmetTaskDependencies: unmet.dependencies, unmetEvidencePrerequisites: unmet.evidence,
     };
   });
-  await requireWork(db, actor, scope);
-  return { engagementId, tasks: rows, truncated };
+  return { scope, manage, view: { engagementId, tasks: rows, truncated } };
+}
+
+export async function workflowTaskWorkspace(actor: WorkflowTaskActor, engagementId: string, taskId: string | null) {
+  const { scope, manage, view } = await db.$transaction(tx => taskSnapshot(tx, actor, engagementId, taskId),
+    { isolationLevel: 'RepeatableRead' });
+  await db.$transaction(async tx => {
+    await requireWork(tx, actor, scope);
+    if (manage) await requireManagement(tx, actor, scope);
+    if (taskId && view.tasks.length && !await tx.workflowTaskBinding.findFirst({
+      where: { ...scope, firmId: actor.firmId, workTaskId: taskId, revision: BigInt(view.tasks[0].revision) }, select: { id: true },
+    })) throw STALE();
+  }, { isolationLevel: 'RepeatableRead' });
+  return view;
 }
 
 /** The engagement's current approved mapping: the reviewed period mapping reviewed last, then the highest version. */
@@ -426,7 +438,8 @@ export function completeWorkflowTask(actor: WorkflowTaskActor, taskId: string, e
     if (task.status === COMPLETED) return true;
     if (task.status === CANCELLED) throw PROTECTED('A cancelled task cannot be completed.');
     if (binding.heldAt !== null) throw GATE('Resume the task before completing it.');
-    if (await unmetTaskDependencies(tx, actor.firmId, scope.engagementId, binding.id) > 0)
+    const unmet = await unmetTaskDependencies(tx, { firmId: actor.firmId, ...scope }, binding.id);
+    if (unmet.dependencies || unmet.evidence)
       throw GATE('A required prerequisite is not currently complete. Resolve its current evidence before completing this task.');
     await requireWork(tx, actor, scope);
     if (task.assigneeUserId !== actor.userId && !await canManage(tx, actor, scope))

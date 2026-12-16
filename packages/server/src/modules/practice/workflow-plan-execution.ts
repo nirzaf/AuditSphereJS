@@ -140,6 +140,31 @@ export async function executeEngagementPlan(actor: StaffSessionActor, engagement
       });
       await tx.workflowTaskPlanDependencyPin.createMany({ data: pins });
     }
+    // Current materiality is a rule, not an assessment pin or an approval.
+    // Persist its immutable template identity and its own task activity atomically.
+    for (const declaration of end.evidence) {
+      const { id: templateRequirementId, templateStepId, kind, requirementKey } = declaration;
+      const step = view.steps.find(candidate => candidate.templateStepId === templateStepId);
+      const item = items.find(candidate => candidate.templateStepId === templateStepId);
+      const exact = step?.evidenceRequirements?.find(requirement => requirement.requirementKey === requirementKey);
+      if (!step || !item || exact?.kind !== kind || kind !== 'CURRENT_MATERIALITY_APPROVED') throw stale();
+      const { workflowTaskBindingId, workTaskId } = item;
+      const changed = await tx.workflowTaskBinding.updateMany({
+        where: { ...scope, id: workflowTaskBindingId, workTaskId, revision: 1n }, data: { revision: 2n },
+      });
+      if (changed.count !== 1) throw stale();
+      const activityId = uuidv7(), occurredAt = new Date();
+      const who = { ...scope, workflowTaskBindingId, workTaskId, taskRevision: 2n, actorUserId: actor.userId, occurredAt };
+      await tx.workflowTaskActivity.create({ data: { ...who, id: activityId, kind: 'TASK_EVIDENCE_RULE_CHANGED' } });
+      const sourceId = '00000000-0000-0000-0000-000000000000';
+      const stepKey = step.stepKey;
+      await tx.workflowTaskPlanEvidenceRule.create({ data: {
+        ...who, id: uuidv7(), receiptId, templateRevisionId, templateStepId, templateRequirementId, activityId,
+        ruleKey: uuidv7(), kind, sourceId, version: 1, state: 'REQUIRED', idempotencyKey: uuidv7(),
+        requestDigest: dotnetJsonHash({ planPreviewDigest: view.previewDigest, stepKey, templateRequirementId, requirementKey, kind, sourceId }),
+        reason: `Template prerequisite '${requirementKey}' (${kind}) declared on step '${stepKey}'.`,
+      } });
+    }
     await currentManager(tx, actor, scope);
     return present(await lookup(tx, scope, idempotencyKey), false);
   }, { timeout: 30_000 });

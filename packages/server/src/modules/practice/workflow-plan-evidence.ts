@@ -24,6 +24,28 @@ const positiveInteger = (value: bigint) => {
   return n;
 };
 
+/** A materiality requirement is contextual. A retained rule never freezes or grants approval. */
+export async function currentTaskMateriality(tx: Prisma.TransactionClient, scope: Scope) {
+  const safety = await tx.client.findFirst({ where: { id: scope.clientId, firmId: scope.firmId }, select: { inputGeneration: true } });
+  if (!safety) throw denied();
+  return materialityStatus(await planningBasis(tx, scope.engagementId), scope, positiveInteger(safety.inputGeneration));
+}
+
+function materialityStatus(basis: Awaited<ReturnType<typeof planningBasis>> | null, scope: Scope, generation: number) {
+  const assessment = basis?.assessment;
+  if (assessment && (assessment.firmId !== scope.firmId || assessment.clientId !== scope.clientId || assessment.engagementId !== scope.engagementId))
+    throw denied();
+  const satisfied = basis?.ready === true;
+  return {
+    bindingRequired: false, satisfied, sourceId: assessment?.id ?? null,
+    sourceState: satisfied ? 'APPROVED' : !assessment ? 'MISSING' : !basis?.current ? 'STALE' :
+      assessment.status === 'APPROVED' ? 'APPROVAL_UNVERIFIED' : assessment.status,
+    message: satisfied ? 'Current source-bound materiality has independent Partner approval.' :
+      'Recalculate or independently approve the current materiality in audit planning.',
+    sourceRevision: assessment?.mappingVersion ?? null, inputGeneration: generation,
+  };
+}
+
 /** Caller owns the authenticated, repeatable-read engagement snapshot. No result authorizes binding or clearance. */
 export async function previewPlanEvidence(tx: Prisma.TransactionClient, scope: Scope, steps: ReadonlyMap<string, string>,
   requirements: Declaration[], selections: Selection[]) {
@@ -77,16 +99,7 @@ export async function previewPlanEvidence(tx: Prisma.TransactionClient, scope: S
   ]);
   if (requests.size !== pbcIds.size || procedures.size !== procedureIds.size) throw denied();
   const assessment = basis?.assessment;
-  if (assessment && (assessment.firmId !== scope.firmId || assessment.clientId !== scope.clientId)) throw denied();
-  const satisfied = basis?.ready === true;
-  const contextual = {
-    bindingRequired: false, satisfied, sourceId: assessment?.id ?? null,
-    sourceState: satisfied ? 'APPROVED' : !assessment ? 'MISSING' : !basis?.current ? 'STALE' :
-      assessment.status === 'APPROVED' ? 'APPROVAL_UNVERIFIED' : assessment.status,
-    message: satisfied ? 'Current source-bound materiality has independent Partner approval.' :
-      'Recalculate or independently approve the current materiality in audit planning.',
-    sourceRevision: assessment?.mappingVersion ?? null, inputGeneration: generation,
-  };
+  const contextual = materialityStatus(basis, scope, generation);
   const fingerprint: unknown[] = [generation, assessment ? [
     assessment.id, assessment.inputHash, assessment.periodMappingId, assessment.publicationId, assessment.datasetDigest,
     assessment.invalidation?.id ?? null, basis?.current, basis?.independent,

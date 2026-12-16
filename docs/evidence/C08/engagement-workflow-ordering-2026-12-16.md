@@ -59,3 +59,6 @@ read the aggregate Work queue. The selected task and plan tests cover invalid
 identifiers, a mismatched response, changed selection, loss of authorization
 and sign-out (50 Angular tests in the two focused files). This is an
 additional native route, not a claim that the full Work queue is available.
+
+The later [materiality slice](engagement-workflow-materiality-2026-12-16.md)
+extends this supported subset with one contextual evidence kind.

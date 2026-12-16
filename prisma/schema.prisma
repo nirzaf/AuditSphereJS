@@ -4463,6 +4463,7 @@ model WorkflowTemplateEvidenceRequirement {
   kind               String @db.VarChar(40)
 
   @@unique([firmId, templateRevisionId, templateStepId, requirementKey], map: "WorkflowTemplateEvidenceRequirement_step_key")
+  @@unique([firmId, templateRevisionId, templateStepId, id, kind], map: "WorkflowTemplateEvidenceRequirement_exact_plan_rule_key")
 }
 
 model WorkflowTemplateDependency {
@@ -4665,6 +4666,39 @@ model WorkflowTaskPlanReceipt {
 }
 
 /// Immutable link between an instantiated step, its task binding and its operational task.
+/// Immutable first rule for a template-derived contextual materiality prerequisite.
+model WorkflowTaskPlanEvidenceRule {
+  id                    String    @id @db.Uuid
+  firmId                String    @db.Uuid
+  clientId              String    @db.Uuid
+  engagementId          String    @db.Uuid
+  receiptId             String    @db.Uuid
+  templateRevisionId    String    @db.Uuid
+  templateStepId        String    @db.Uuid
+  templateRequirementId String    @db.Uuid
+  workflowTaskBindingId String    @db.Uuid
+  workTaskId            String    @db.Uuid
+  activityId            String    @db.Uuid
+  ruleKey               String    @db.Uuid
+  kind                  String    @db.VarChar(40)
+  sourceId              String    @db.Uuid
+  version               Int
+  state                 String    @db.VarChar(24)
+  taskRevision          BigInt
+  actorUserId           String    @db.Uuid
+  idempotencyKey        String    @db.Uuid
+  requestDigest         String    @db.VarChar(64)
+  reason                String    @db.VarChar(1000)
+  occurredAt            DateTime  @db.Timestamptz(6)
+
+  @@unique([firmId, receiptId, templateRequirementId], map: "WorkflowTaskPlanEvidenceRule_requirement_key")
+  @@unique([firmId, workflowTaskBindingId, taskRevision], map: "WorkflowTaskPlanEvidenceRule_binding_revision_key")
+  @@unique([firmId, activityId], map: "WorkflowTaskPlanEvidenceRule_activity_key")
+  @@unique([firmId, ruleKey], map: "WorkflowTaskPlanEvidenceRule_rule_key")
+  @@unique([firmId, actorUserId, idempotencyKey], map: "WorkflowTaskPlanEvidenceRule_idempotency_key")
+  @@index([firmId, clientId, engagementId, workflowTaskBindingId], map: "WorkflowTaskPlanEvidenceRule_scope_idx")
+}
+
 model WorkflowTaskPlanReceiptItem {
   receiptId              String                  @db.Uuid
   firmId                 String                  @db.Uuid

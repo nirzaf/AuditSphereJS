@@ -64,18 +64,21 @@ test('workflow templates move from a Partner draft through independent review to
       return true;
     };
 
-    app = await NestFactory.create<NestFastifyApplication>((() => {
-      class TemplatesModule {}
-      Module({ controllers: [StaffSessionController, StaffSignInController, EngagementWorkflowPlanUiController,
-        WorkflowTemplatesUiController, WorkflowTasksUiController, WorkspaceUiController], providers: [StaffSessionGuard] })(TemplatesModule);
-      return TemplatesModule;
-    })(), createFastifyAdapter(), { logger: false });
-    await configureHttpSecurity(app as NestFastifyApplication, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
-    app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'api/commercial/{*splat}', 'auth/{*splat}'] });
-    await app.listen(0, '127.0.0.1');
-    const address = app.getHttpServer().address();
-    assert.ok(address && typeof address === 'object');
-    const origin = `http://127.0.0.1:${address.port}`;
+    const listen = async () => {
+      app = await NestFactory.create<NestFastifyApplication>((() => {
+        class TemplatesModule {}
+        Module({ controllers: [StaffSessionController, StaffSignInController, EngagementWorkflowPlanUiController,
+          WorkflowTemplatesUiController, WorkflowTasksUiController, WorkspaceUiController], providers: [StaffSessionGuard] })(TemplatesModule);
+        return TemplatesModule;
+      })(), createFastifyAdapter(), { logger: false });
+      await configureHttpSecurity(app as NestFastifyApplication, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
+      app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'api/commercial/{*splat}', 'auth/{*splat}'] });
+      await app.listen(0, '127.0.0.1');
+      const address = app.getHttpServer().address();
+      assert.ok(address && typeof address === 'object');
+      return `http://127.0.0.1:${address.port}`;
+    };
+    let origin = await listen();
     const signIn = await fetch(`${origin}/auth/sign-in`, { redirect: 'manual' });
     const jar = new Map(signIn.headers.getSetCookie().map(line => line.split(';')[0].split('=') as [string, string]));
     const cookie = `auditsphere_session=${jar.get('auditsphere_session')}; XSRF-TOKEN=${jar.get('XSRF-TOKEN')}`;
@@ -240,7 +243,7 @@ test('workflow templates move from a Partner draft through independent review to
     } });
     const before = await db.workflowTaskBinding.count({ where: { firmId, engagementId: matching.id } });
     const previewed = await value(await preview(matching.id, request));
-    assert.equal(previewed.previewOnly, true);
+    assert.equal(previewed.previewOnly, true); // The conditional sign-off step is not yet executable.
     assert.equal(previewed.canExecute, false);
     assert.equal(previewed.canCreatePbcDrafts, false);
     assert.equal(previewed.milestonePlanId, milestone.id);
@@ -459,7 +462,7 @@ test('workflow templates move from a Partner draft through independent review to
       const browserTemplate = await value(await post('/drafts', { ...definition('Browser task-only plan'), steps: [
         { ...basic.steps[0], evidenceRequirements: [], title: 'Confirm the browser audit scope' },
         { ...basic.steps[0], stableKey: 'confirm', sortOrder: 2, title: 'Review the browser scope',
-          dependsOnStepKeys: ['plan'], evidenceRequirements: [] },
+          dependsOnStepKeys: ['plan'], evidenceRequirements: [{ requirementKey: 'materiality', kind: 'CURRENT_MATERIALITY_APPROVED' }] },
       ] }));
       const browserRevision = await db.workflowTemplateRevision.findFirstOrThrow({ where: { id: browserTemplate, firmId } });
       await reviewWorkflowTemplate(actor(partner2), browserRevision.templateId, browserTemplate, 1, 'Reviewed both browser tasks and their pinned dependency.');
@@ -473,6 +476,7 @@ test('workflow templates move from a Partner draft through independent review to
         child.once('exit', code => code === 0 ? done() : reject(new Error('Task-plan browser verification failed')));
       });
       assert.equal(await db.workflowTaskBinding.count({ where: browserScope }), 2);
+      assert.equal(await db.workflowTaskPlanEvidenceRule.count({ where: browserScope }), 1);
       assert.equal(await db.retainedPbcRequest.count({ where: browserScope }), 0);
     }
     const executable = await value(await post('/drafts', { ...definition('Native task plan'), serviceRoute: 'FinancialStatementAudit', steps: [
@@ -622,8 +626,8 @@ test('workflow templates move from a Partner draft through independent review to
     await assert.rejects(db.$executeRaw`UPDATE "WorkflowTaskPlanReceiptItem" SET ordinal = ordinal + 10
       WHERE "receiptId" = ${executed.receiptId}::uuid`, immutable);
     await assert.rejects(db.$executeRaw`DELETE FROM "WorkflowTaskPlanReceiptItem" WHERE "receiptId" = ${executed.receiptId}::uuid`, immutable);
-    await assert.rejects(db.$executeRawUnsafe('TRUNCATE TABLE "WorkflowTaskPlanReceiptItem", "WorkflowTaskPlanDependencyPin"'), immutable);
-    await assert.rejects(db.$executeRawUnsafe('TRUNCATE TABLE "WorkflowTaskPlanReceipt", "WorkflowTaskPlanReceiptItem", "WorkflowTaskPlanDependencyPin"'), immutable);
+    await assert.rejects(db.$executeRawUnsafe('TRUNCATE TABLE "WorkflowTaskPlanReceiptItem", "WorkflowTaskPlanDependencyPin", "WorkflowTaskPlanEvidenceRule"'), immutable);
+    await assert.rejects(db.$executeRawUnsafe('TRUNCATE TABLE "WorkflowTaskPlanReceipt", "WorkflowTaskPlanReceiptItem", "WorkflowTaskPlanDependencyPin", "WorkflowTaskPlanEvidenceRule"'), immutable);
     assert.deepEqual((await planCounts()).slice(3), [1, 2]);
     assert.deepEqual(await ok(await receipt(winner.idempotencyKey)), { ...executed, replayed: true });
 
@@ -762,6 +766,190 @@ test('workflow templates move from a Partner draft through independent review to
     assert.deepEqual(await chainProgress(), [3, 3, 0, 99]);
     assert.equal((await db.engagement.findUniqueOrThrow({ where: { id: pinEngagement.id } })).state, pinEngagement.state);
     assert.equal(await db.retainedPbcRequest.count({ where: pinScope }), 0);
+
+    // A separate secured listener isolates this scenario from earlier tests' per-IP
+    // request quota. Session, database, rate limits and authorization are unchanged.
+    await app?.close();
+    origin = await listen();
+    const materialityEngagement = await db.engagement.create({ data: {
+      firmId, clientId, name: 'Native materiality prerequisite', state: 'FIELDWORK_EXECUTION', serviceRoute: 'FinancialStatementAudit',
+      serviceProfileId: 'standard', periodStart: date('2027-01-01'), periodEnd: date('2027-12-31'),
+    } });
+    const materialityScope = { firmId, clientId, engagementId: materialityEngagement.id };
+    await db.membership.createMany({ data: [
+      { ...materialityScope, userId: fixtureUser, role: 'APPROVER' },
+      { ...materialityScope, userId: preparer, role: 'PREPARER' },
+    ] });
+    await db.roleGrant.createMany({ data: [
+      { ...materialityScope, userId: fixtureUser, capability: 'REVIEW_RESOLVE', grantedBy: fixtureUser },
+      { ...materialityScope, userId: fixtureUser, capability: 'FIELDWORK_WRITE', grantedBy: fixtureUser },
+      { ...materialityScope, userId: preparer, capability: 'FIELDWORK_WRITE', grantedBy: fixtureUser },
+    ] });
+    await db.engagementMilestonePlan.create({ data: {
+      id: randomUUID(), ...materialityScope, scheduledByUserId: fixtureUser, scheduledAt: new Date(), revision: 1n,
+      periodEnd: milestone.periodEnd, statutoryFilingCutoff: milestone.statutoryFilingCutoff,
+      fieldworkStartDate: milestone.fieldworkStartDate, draftReportDate: milestone.draftReportDate,
+      finalReportDate: milestone.finalReportDate, archiveDeadlineDate: milestone.archiveDeadlineDate, warnings: [],
+    } });
+
+    {
+      const { createTaxonomyVersion, approveTaxonomyVersion, approveImportMapping, publishBalances,
+        supersede, calculateMaterialityAssessment, approveMaterialityAssessment } = await import('@auditsphere/server');
+      const engagementId = materialityEngagement.id;
+      await db.membership.create({ data: { ...materialityScope, userId: partner2, role: 'APPROVER' } });
+      for (const capability of ['ENGAGEMENT_READ', 'FIELDWORK_FINALIZE', 'TB_PUBLISH', 'MAPPING_APPROVE',
+        'TAXONOMY_MANAGE', 'MATERIALITY_MANAGE', 'MATERIALITY_APPROVE'] as const)
+        await db.roleGrant.create({ data: { ...materialityScope, capability, userId: fixtureUser, grantedBy: fixtureUser } });
+      for (const capability of ['ENGAGEMENT_READ', 'MATERIALITY_APPROVE'] as const)
+        await db.roleGrant.create({ data: { ...materialityScope, capability, userId: partner2, grantedBy: fixtureUser } });
+      const templateRevisionId = await value(await post('/drafts', { ...definition('Native contextual materiality'),
+        serviceRoute: 'FinancialStatementAudit', steps: [{ ...basic.steps[0], stableKey: 'threshold',
+          evidenceRequirements: [{ requirementKey: 'materiality', kind: 'CURRENT_MATERIALITY_APPROVED' }],
+          dependsOnStepKeys: [] }, { ...basic.steps[0], stableKey: 'subsequent', sortOrder: 2,
+          title: 'Wait for current materiality', evidenceRequirements: [], dependsOnStepKeys: ['threshold'] }] }));
+      const revision = await db.workflowTemplateRevision.findFirstOrThrow({ where: { id: templateRevisionId, firmId } });
+      await reviewWorkflowTemplate(actor(partner2), revision.templateId, templateRevisionId, 1, 'Review contextual materiality.');
+      await publishWorkflowTemplate(actor(partner2), revision.templateId, templateRevisionId, 2, 'Publish contextual materiality.');
+      const input = { templateRevisionId, owners: ['threshold', 'subsequent'].map(stepKey => ({ stepKey, assigneeUserId: preparer })),
+        pbcOwners: [], evidenceSelections: [] };
+      const snap = await value(await preview(engagementId, input));
+      assert.equal(snap.canExecute, true);
+      assert.equal(snap.steps[0].evidenceRequirements[0].sourceState, 'MISSING');
+      const executeInput = { ...input, expectedPreviewDigest: snap.previewDigest, idempotencyKey: randomUUID() };
+      const explicit = [{ stepKey: 'threshold', requirementKey: 'materiality', sourceId: randomUUID() }];
+      await failure(await preview(engagementId, { ...input, evidenceSelections: explicit }), 400, 'workflow.plan-invalid');
+      await failure(await execute({ ...executeInput, evidenceSelections: explicit }, engagementId), 400, 'workflow.plan-invalid');
+      // A lost rule cannot turn a declared prerequisite into an unguarded task.
+      await db.$executeRawUnsafe(`CREATE FUNCTION test_drop_materiality_origin() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RETURN NULL; END $$`);
+      await db.$executeRawUnsafe(`CREATE TRIGGER test_drop_materiality_origin BEFORE INSERT ON "WorkflowTaskPlanEvidenceRule"
+        FOR EACH ROW EXECUTE FUNCTION test_drop_materiality_origin()`);
+      try {
+        await failure(await execute(executeInput, engagementId), 500, 'outcome.unknown');
+        assert.equal(await db.workflowTaskActivity.count({ where: materialityScope }), 0);
+        assert.equal(await db.workflowTaskPlanReceipt.count({ where: materialityScope }), 0);
+        assert.equal(await db.workTask.count({ where: materialityScope }), 0);
+      } finally {
+        await db.$executeRawUnsafe('DROP TRIGGER test_drop_materiality_origin ON "WorkflowTaskPlanEvidenceRule"');
+        await db.$executeRawUnsafe('DROP FUNCTION test_drop_materiality_origin()');
+      }
+      const result = await value(await execute(executeInput, engagementId));
+      assert.deepEqual(await value(await execute(executeInput, engagementId)), { ...result, replayed: true });
+      assert.equal(result.taskCount, 2);
+      const [taskId, dependentId] = result.taskIds as [string, string];
+      const rule = await db.workflowTaskPlanEvidenceRule.findFirstOrThrow({ where: materialityScope });
+      assert.equal(await db.workflowTaskPlanEvidenceRule.count({ where: materialityScope }), 1);
+      assert.equal(rule.workTaskId, taskId);
+      assert.equal(rule.sourceId, '00000000-0000-0000-0000-000000000000');
+      assert.equal(rule.taskRevision, 2n);
+      const tasksUrl = `${origin}/api/ui/engagements/${engagementId}/workflow/tasks`;
+      const readItem = async (id = taskId) => {
+        const payload = await ok(await fetch(tasksUrl + '?taskId=' + id, { headers: { cookie } }));
+        assert.equal(payload.tasks.length, 1);
+        assert.equal(payload.tasks[0].id, id);
+        return payload.tasks[0];
+      };
+      const evidenceUrl = tasksUrl + '/' + taskId + '/evidence';
+      const checkEvidence = async (state: string, evaluatedSourceId: string | null, satisfied = false) => {
+        const data = await ok(await fetch(evidenceUrl, { headers: { cookie } }));
+        assert.equal(data.engagementId, engagementId);
+        assert.equal(data.taskId, taskId);
+        assert.equal(data.taskRevision, (await readItem()).revision);
+        assert.equal(data.canManage, false);
+        assert.equal(data.rules.length, 1);
+        const [item] = data.rules;
+        assert.deepEqual([item.id, item.kind, item.sourceId, item.version, item.state, item.templateRequirementId,
+          item.templateRequirementKey, item.evaluatedSourceId, item.sourceState, item.satisfied],
+        [rule.id, rule.kind, null, 1, 'REQUIRED', rule.templateRequirementId, 'materiality', evaluatedSourceId, state, satisfied]);
+        assert.equal(item.reason, rule.reason);
+        assert.equal(item.occurredAt, rule.occurredAt.toISOString());
+        assert.ok(item.inputGeneration > 0);
+      };
+      await checkEvidence('MISSING', null);
+      await failure(await fetch(tasksUrl + '/' + firstTask + '/evidence', { headers: { cookie } }), 403, 'scope.denied');
+      await failure(await fetch(tasksUrl + '/' + randomUUID() + '/evidence', { headers: { cookie } }), 403, 'scope.denied');
+      await failure(await fetch(evidenceUrl.replace(engagementId, otherEngagement.id), { headers: { cookie } }), 403, 'scope.denied');
+      const empty = await ok(await fetch(tasksUrl + '/' + dependentId + '/evidence', { headers: { cookie } }));
+      assert.deepEqual(empty.rules, []);
+      const initialHistory = await db.workflowTaskActivity.findMany({
+        where: { ...materialityScope, workTaskId: taskId }, orderBy: [{ taskRevision: 'asc' }, { kind: 'asc' }],
+      });
+      assert.deepEqual(initialHistory.map(row => [row.kind, row.taskRevision]), [
+        ['TASK_ASSIGNED', 1n], ['TASK_CREATED', 1n], ['TASK_EVIDENCE_RULE_CHANGED', 2n],
+      ]);
+      assert.equal(initialHistory[2].id, rule.activityId);
+      await assert.rejects(db.$executeRaw`UPDATE "WorkflowTaskPlanEvidenceRule" SET reason = 'tampered' WHERE id = ${rule.id}::uuid`, immutable);
+      await assert.rejects(db.$executeRaw`DELETE FROM "WorkflowTaskPlanEvidenceRule" WHERE id = ${rule.id}::uuid`, immutable);
+      await assert.rejects(db.$executeRawUnsafe('TRUNCATE TABLE "WorkflowTaskPlanEvidenceRule"'), immutable);
+      const mutateTask = async (action: string, body = {}) => {
+        const current = await ok(await fetch(tasksUrl + '/' + taskId + '/dependencies', { headers: { cookie } }));
+        return fetch(tasksUrl + '/' + taskId + '/' + action, { method: 'POST',
+          headers: { cookie, ...xsrf, 'content-type': 'application/json' }, body: JSON.stringify({ expectedRevision: current.taskRevision, ...body }) });
+      };
+      const blocked = async () => {
+        const task = await readItem();
+        assert.equal(task.unmetEvidencePrerequisites, 1);
+        assert.equal(task.canComplete, false);
+        await failure(await mutateTask('complete'), 400, 'gate.blocked');
+      };
+      await blocked();
+      const documentId = randomUUID();
+      const imports = new Map<number, string>();
+      await db.document.create({ data: { id: documentId, engagementId, key: 'materiality/context.csv', sha256: 'e'.repeat(64), filename: 'context.csv' } });
+      const taxonomy = await createTaxonomyVersion(fixtureUser, engagementId, { name: 'CONTEXTUAL-WORKFLOW', lines: [
+        { code: 'Revenue', label: 'Revenue', statementSection: 'INCOME', sortOrder: 1 },
+        { code: 'Operating expenses', label: 'Operating expenses', statementSection: 'EXPENSE', sortOrder: 2 },
+        { code: 'Corporate tax', label: 'Corporate tax', statementSection: 'EXPENSE', sortOrder: 3 },
+        { code: 'Cash and equivalents', label: 'Cash and equivalents', statementSection: 'ASSETS', sortOrder: 4 },
+        { code: 'Trade payables', label: 'Trade payables', statementSection: 'LIABILITIES', sortOrder: 5 },
+      ] }) as { id: string; version: number };
+      await approveTaxonomyVersion(fixtureUser, engagementId, taxonomy.id, { expectedVersion: taxonomy.version });
+
+      const makePublished = async (sequence: number, revenue: string, expenses: string, cash: string, payables: string) => {
+        const importId = (imports.get(sequence) ?? randomUUID());
+        imports.set(sequence, importId);
+        await db.tbImport.create({ data: { id: importId, firmId, clientId, engagementId, documentId, sha256: String(sequence + 4).repeat(64).slice(0, 64), status: 'MAPPING_REQUIRED' } });
+        await db.tbRow.createMany({ data: [
+          { importId, position: 0, code: '4000', name: 'Revenue', fsli: 'Revenue', current: revenue, prior: '0.000000' },
+          { importId, position: 1, code: '5000', name: 'Operating expenses', fsli: 'Operating expenses', current: expenses, prior: '0.000000' },
+          { importId, position: 2, code: '5100', name: 'Corporate tax', fsli: 'Corporate tax', current: '50000.000000', prior: '0.000000' },
+          { importId, position: 3, code: '1000', name: 'Cash', fsli: 'Cash and equivalents', current: cash, prior: '0.000000' },
+          { importId, position: 4, code: '2000', name: 'Payables', fsli: 'Trade payables', current: payables, prior: '0.000000' },
+        ] });
+        const batch = await db.tbImport.findUniqueOrThrow({ where: { id: importId } });
+        await approveImportMapping(fixtureUser, engagementId, importId, { expectedVersion: batch.version, idempotencyKey: randomUUID() });
+        // D18: one active finalized version; the earlier version is superseded explicitly before the next one is finalized.
+        if (sequence > 1) await supersede(engagementId, imports.get(sequence - 1)!, fixtureUser, { expectedVersion: 2, reason: 'Superseded by the next accepted trial balance (DN-06)' });
+        await db.tbImport.update({ where: { id: importId }, data: { status: 'FINALIZED', version: 2 } });
+        const publication = await publishBalances(engagementId, fixtureUser, { importId, expectedVersion: 2, idempotencyKey: randomUUID() }) as { publicationId: string; sequence: number };
+        return publication;
+      };
+      await makePublished(1, '-2000000', '1450000', '1000000', '-500000');
+      const calculated = await calculateMaterialityAssessment(fixtureUser, engagementId, {
+        benchmarkKind: 'REVENUE', ratePercent: '1', performancePercent: '75', trivialPercent: '5', idempotencyKey: randomUUID(),
+      }) as { assessmentId: string };
+      await checkEvidence('DRAFT', calculated.assessmentId);
+      await blocked();
+      await approveMaterialityAssessment(partner2, engagementId, calculated.assessmentId, { idempotencyKey: randomUUID() });
+      await checkEvidence('APPROVED', calculated.assessmentId, true);
+      const ready = await readItem();
+      assert.equal(ready.unmetEvidencePrerequisites, 0);
+      assert.equal(ready.canComplete, true);
+      await ok(await mutateTask('complete'));
+      assert.equal((await readItem(dependentId)).canComplete, true);
+      await makePublished(2, '-2100000', '1550000', '1000000', '-500000');
+      await checkEvidence('STALE', calculated.assessmentId);
+      const dependent = await readItem(dependentId);
+      assert.equal(dependent.unmetTaskDependencies, 1);
+      assert.equal(dependent.canComplete, false);
+      await failure(await fetch(tasksUrl + '/' + dependentId + '/complete', { method: 'POST',
+        headers: { cookie, ...xsrf, 'content-type': 'application/json' }, body: JSON.stringify({ expectedRevision: dependent.revision }) }),
+      400, 'gate.blocked');
+      assert.equal((await readItem()).status, 'COMPLETED');
+      await ok(await mutateTask('reopen', { reason: 'Recheck current materiality before operational closure.' }));
+      await blocked();
+      assert.deepEqual(await db.workflowTaskPlanEvidenceRule.findUniqueOrThrow({ where: { id: rule.id } }), rule);
+    }
 
     await db.roleGrant.update({ where: { id: configurationGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
     await failure(await execute(winner), 403, 'scope.denied');

@@ -8,6 +8,7 @@ import { arr, bool, date, guid, int, nullable, obj, str } from '../../core/decod
 import { SessionService } from '../../core/session';
 import { SHARED } from '../../core/ui';
 import { decodeTaskDependencies } from '../practice/workflow-task-dependencies';
+import { decodeTaskEvidence } from '../practice/workflow-task-evidence';
 
 const exactTask = obj({ engagementId: guid, truncated: bool,
   tasks: arr(obj({ id: guid, revision: int, title: str(300), phase: str(40), status: str(40), dueDate: nullable(date) }), 1) });
@@ -26,6 +27,22 @@ const exactTask = obj({ engagementId: guid, truncated: bool,
           <h3>{{ row.title }}</h3>
           <p>{{ row.phase }} · <audit-status [value]="row.status" /> · Due {{ row.dueDate ?? 'not set' }}</p>
           <button matButton type="button" (click)="showOrdering.set(true)" [disabled]="showOrdering()">Review task ordering</button>
+          <button matButton type="button" (click)="showEvidence.set(true)" [disabled]="showEvidence()">Review prerequisites</button>
+          @if (showEvidence()) {
+            <section aria-label="Evidence prerequisites">
+              <h4>Evidence prerequisites</h4>
+              <p>These checks apply to this operational task. They do not grant professional clearance or advance the engagement.</p>
+              <audit-state [loading]="evidence.loading()" [error]="evidence.error()" label="evidence prerequisites" />
+              @if (currentEvidence(); as rules) {
+                <ul>@for (rule of rules; track rule.id) {
+                  <li><strong>{{ evidenceLabel(rule.kind) }}</strong> ·
+                    {{ rule.state === 'WITHDRAWN' ? 'Withdrawn' : rule.satisfied ? 'Currently satisfied' : 'Not satisfied' }}
+                    <p>Source state: <audit-status [value]="rule.sourceState" /> · {{ rule.message }}</p>
+                  </li>
+                } @empty { <li>No domain-evidence prerequisites are recorded for this task.</li> }</ul>
+              }
+            </section>
+          }
           @if (showOrdering()) {
             <section aria-label="Task ordering">
               <h4>Task ordering</h4>
@@ -61,6 +78,7 @@ export class ExactWorkflowTask {
   });
   protected readonly revoked = linkedSignal({ source: this.requestContext, computation: () => false });
   protected readonly showOrdering = linkedSignal({ source: this.requestContext, computation: () => false });
+  protected readonly showEvidence = linkedSignal({ source: this.requestContext, computation: () => false });
   protected readonly task = this.api.resource(() => {
     const ctx = this.requestContext();
     return ctx ? `/api/ui/engagements/${ctx.engagementId}/workflow/tasks?taskId=${ctx.taskId}` : null;
@@ -91,4 +109,26 @@ export class ExactWorkflowTask {
     const response = this.dependencies.data();
     return this.currentTask() && response?.key === this.requestContext()?.key ? response?.items ?? null : null;
   });
+  protected readonly evidence = this.api.resource(() => {
+    const ctx = this.requestContext();
+    return ctx && this.currentTask() && this.showEvidence()
+      ? `/api/ui/engagements/${ctx.engagementId}/workflow/tasks/${ctx.taskId}/evidence` : null;
+  }, (value, path) => {
+    const view = decodeTaskEvidence(value, path), ctx = this.requestContext();
+    if (!ctx || view.engagementId !== ctx.engagementId || view.taskId !== ctx.taskId || view.taskRevision !== this.currentTask()?.revision)
+      throw new Error('The selected task prerequisites could not be verified.');
+    return { key: ctx.key, revision: view.taskRevision, rules: view.rules };
+  }, 'The selected task prerequisites are unavailable in your current authorized scope.', undefined, () => this.revoked.set(true));
+  protected readonly currentEvidence = computed(() => {
+    const task = this.currentTask(), response = this.evidence.data();
+    return task && response?.key === this.requestContext()?.key && response?.revision === task.revision ? response.rules : null;
+  });
+  protected evidenceLabel(kind: string): string {
+    switch (kind) {
+      case 'CURRENT_MATERIALITY_APPROVED': return 'Current materiality approval';
+      case 'PBC_ACCEPTED_OR_CLOSED': return 'Accepted or closed PBC request';
+      default: return 'Current procedure review';
+    }
+  }
+
 }

@@ -74,7 +74,7 @@ export async function inspectWorkflowPlan(tx: Tx, actor: EngagementActor, engage
     tx.workflowTemplateStep.findMany({ where: templateScope, orderBy: [{ sortOrder: 'asc' }, { stableKey: 'asc' }], take: 101 }),
     tx.workflowTemplateEvidenceRequirement.findMany({
       where: templateScope, orderBy: [{ templateStepId: 'asc' }, { requirementKey: 'asc' }], take: 801,
-      select: { templateStepId: true, requirementKey: true, kind: true },
+      select: { id: true, templateStepId: true, requirementKey: true, kind: true },
     }),
     tx.engagementMilestonePlan.findFirst({
       where: { firmId: actor.firmId, clientId: engagement.clientId, engagementId },
@@ -173,7 +173,8 @@ export async function inspectWorkflowPlan(tx: Tx, actor: EngagementActor, engage
     steps: stepsView, engagementStatus: engagement.state };
   const eligibleState = engagement.client.status !== 'ARCHIVED' && !engagement.holds.length &&
     (engagement.state === 'LEAD_INGESTION' || uiEngagementStatus(engagement.state) === 'Active');
-  const supported = !evidence.length && edges.length <= MAX_EDGES && edges.every(edge => edge.dependencyType === 'TASK_COMPLETED') &&
+  const supported = evidence.every(row => row.kind === 'CURRENT_MATERIALITY_APPROVED') &&
+    edges.length <= MAX_EDGES && edges.every(edge => edge.dependencyType === 'TASK_COMPLETED') &&
     !input.deferPbcDrafts && !input.evidenceSelections?.length &&
     steps.every(step => step.applicabilityCondition === null && step.pbcEntityScope === null && step.pbcArea === null &&
       step.pbcRequestedFormat === null && step.pbcControlTotals === null && step.pbcConfidentiality === null && step.pbcAcceptanceCriteria === null);
@@ -185,11 +186,12 @@ export async function inspectWorkflowPlan(tx: Tx, actor: EngagementActor, engage
   );
   const canExecute = supported && eligibleState && withinCapacity && !previous && stepsView.every(step => step.selectedAssigneeUserId !== null) &&
     await planManagement(tx, actor, scopeOfEngagement);
-  const previewDigest = createHash('sha256').update(JSON.stringify(['AuditSphereJS native task plan v5', scope,
+  const previewDigest = createHash('sha256').update(JSON.stringify(['AuditSphereJS native task plan v6', scope,
+    evidence.map(row => [row.id, row.templateStepId, row.requirementKey, row.kind]),
     edges.map(edge => [edge.id, edge.predecessorStepId, edge.successorStepId, edge.dependencyType]),
     engagement.serviceRoute, engagement.periodStart, engagement.periodEnd, eligibleState, withinCapacity, evidenceFingerprint, facts,
     roster.map(person => [person.userId, person.staffingLevel]), previous?.id ?? null, !!input.deferPbcDrafts])).digest('hex');
-  return { clientId: engagement.clientId, edges, view: { ...facts, previewDigest, previewOnly: !supported,
+  return { clientId: engagement.clientId, edges, evidence, view: { ...facts, previewDigest, previewOnly: !supported,
     alreadyInstantiated: !!previous, existingTaskCount: previous?.taskCount ?? 0,
     templateUpdateNotice: previous && !sameRevision ? `Template updated; this engagement retains v${previous.templateVersion}. Explicit plan migration is not available yet.` : null,
     pbcClientOwners: [], pbcFirmOwners: [], pbcReviewers: [], canExecute, canCreatePbcDrafts: false } };

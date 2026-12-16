@@ -4,6 +4,7 @@ import { dotnetJsonHash } from '../../platform/dotnet-json.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { denied, lockClient, lockFirm, refusal } from './billing.js';
 import { canManageEngagement, canWorkOnEngagement, type EngagementScope } from './engagement-authority.js';
+import { workflowTaskEvidence } from './workflow-task-evidence.js';
 import { uuidv7 } from './firm-ledger.js';
 import { trimText } from './resource-planning.js';
 
@@ -104,18 +105,22 @@ async function engagementTasks(client: Client, firmId: string, engagementId: str
  * Source currentness for one bound task: how many of its required predecessors are not currently complete. The graph is
  * read for the whole engagement, which holds the source's predecessor closure.
  */
-export async function unmetTaskDependencies(client: Client, firmId: string, engagementId: string, bindingId: string): Promise<number> {
+export async function unmetTaskDependencies(client: Tx, scope: EngagementScope & { firmId: string }, bindingId: string) {
+  const { firmId, engagementId } = scope;
+  const { unmet } = await workflowTaskEvidence(client, scope);
+  const evidence = unmet.has(bindingId) ? 1 : 0;
   const edges = await effectiveEdges(client, firmId, engagementId);
   if (edges.length > MAX_EDGES) throw GATE(GRAPH_BOUND);
   const incoming = edges.filter(edge => edge.successorBindingId === bindingId);
-  if (incoming.length === 0) return 0;
+  if (incoming.length === 0) return { dependencies: 0, evidence };
   const tasks = await engagementTasks(client, firmId, engagementId);
   if (tasks.length > MAX_TASKS) throw GATE(GRAPH_BOUND);
   const bindings = new Set(tasks.map(task => task.bindingId));
   if (edges.some(edge => !bindings.has(edge.predecessorBindingId) || !bindings.has(edge.successorBindingId)))
     throw refusal('revision.stale', 'A required task changed while its prerequisites were read. Refresh before continuing.');
-  const current = currentCompletedBindings(tasks.filter(task => task.status === COMPLETED).map(task => task.bindingId), edges);
-  return incoming.filter(edge => !current.has(edge.predecessorBindingId)).length;
+  const current = currentCompletedBindings(tasks.filter(task => task.status === COMPLETED && !unmet.has(task.bindingId))
+    .map(task => task.bindingId), edges);
+  return { dependencies: incoming.filter(edge => !current.has(edge.predecessorBindingId)).length, evidence };
 }
 
 /** Source reopening check: whether a completed task requires this one. */

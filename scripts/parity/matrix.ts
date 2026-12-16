@@ -83,6 +83,7 @@ function suite(path: string, method?: string) {
   if (portalFinance(path)) return 'fee-payments';
   if (['/api/ui/engagements/{engagementId}/task-plan/templates', '/api/ui/engagements/{engagementId}/task-plan/preview',
     '/api/ui/engagements/{engagementId}/task-plan/execute', '/api/ui/engagements/{engagementId}/task-plan/receipts/{idempotencyKey}'].includes(path)) return 'workflow-templates';
+  if (method === 'GET' && path === '/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/evidence') return 'workflow-templates';
   if (path === '/api/ui/engagements/{engagementId}/workflow-evidence-sources') return 'workflow-tasks';
   if (path === '/api/ui/datasets/{id}/currency-review') return 'currency-configuration';
   if (['/api/ui/datasets/{id}/source', '/api/ui/datasets/{id}/source/export', '/api/ui/datasets/{id}/source/acceptance'].includes(path)) return 'period-intake';
@@ -105,8 +106,9 @@ function suite(path: string, method?: string) {
 }
 // A dated scenario is narrower than a full endpoint contract. Avoid turning presence into a pass.
 function evidence(path: string, method: string) {
-  if (path === '/api/ui/engagements/{engagementId}/task-plan/preview') return 'Partial: ordered task execution; scoped PBC and materiality preview only; procedure clearance unverified - docs/evidence/C08/engagement-workflow-ordering-2026-12-16.md';
-  if (path === '/api/ui/engagements/{engagementId}/task-plan/execute' || path === '/api/ui/engagements/{engagementId}/task-plan/receipts/{idempotencyKey}') return 'Partial: task-only plan with pinned dependencies, scoped receipt and replay - docs/evidence/C08/engagement-workflow-ordering-2026-12-16.md';
+  if (method === 'GET' && path === '/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/evidence') return 'Partial: contextual materiality from native template origin, no amendments - docs/evidence/C08/engagement-workflow-materiality-2026-12-16.md';
+  if (path === '/api/ui/engagements/{engagementId}/task-plan/preview') return 'Partial: ordered task plans and contextual materiality; scoped PBC preview only; procedure clearance unverified - docs/evidence/C08/engagement-workflow-materiality-2026-12-16.md';
+  if (path === '/api/ui/engagements/{engagementId}/task-plan/execute' || path === '/api/ui/engagements/{engagementId}/task-plan/receipts/{idempotencyKey}') return 'Partial: ordered plan, live contextual materiality prerequisites and replay; no PBC execution - docs/evidence/C08/engagement-workflow-materiality-2026-12-16.md';
   if (path === '/api/ui/engagements/{engagementId}/task-plan/templates') return 'Scoped published catalog - docs/evidence/C08/engagement-workflow-templates-2026-12-16.md';
   if (path === '/api/ui/engagements/{engagementId}/workflow-evidence-sources') return 'Scoped picker reads - docs/evidence/C08/workflow-evidence-sources-2026-12-16.md';
   if (path === '/api/ui/datasets/{id}/currency-review') return 'Scoped read-only closing comparison - docs/evidence/C09/currency-review-2026-12-16.md';

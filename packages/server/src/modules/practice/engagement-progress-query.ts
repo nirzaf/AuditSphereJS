@@ -1,4 +1,5 @@
 import type { Prisma } from '../../generated/prisma/client.js';
+import { workflowTaskEvidence } from './workflow-task-evidence.js';
 import { calculateEngagementProgress, type ProgressFact } from './engagement-progress-calculator.js';
 import { currentCompletedBindings, effectiveEdges, hasCycle, MAX_EDGES, MAX_TASKS } from './workflow-dependencies.js';
 
@@ -58,7 +59,7 @@ export async function nativeEngagementProgress(tx: Tx, scope: Scope, gateOpen: b
   }>();
   if (revisionIds.length) {
     const revisionScope = { firmId, templateRevisionId: { in: revisionIds } };
-    const [revisions, steps, templateEvidence, dependencies, pins] = await Promise.all([
+    const [revisions, steps, dependencies, pins] = await Promise.all([
       tx.workflowTemplateRevision.findMany({ where: { firmId, id: { in: revisionIds }, status: { in: ['PUBLISHED', 'SUPERSEDED'] } },
         select: { id: true, templateId: true, version: true } }),
       tx.workflowTemplateStep.findMany({ where: revisionScope, take: MAX_TASKS + 1,
@@ -67,11 +68,10 @@ export async function nativeEngagementProgress(tx: Tx, scope: Scope, gateOpen: b
           requiredTask: true, dueDateOffsetDays: true, estimatedEffortMinutes: true, suggestedStaffingLevel: true,
           applicabilityCondition: true, pbcObjective: true, pbcRequestReference: true, pbcEntityScope: true, pbcArea: true,
           pbcRequestedFormat: true, pbcControlTotals: true, pbcConfidentiality: true, pbcAcceptanceCriteria: true } }),
-      tx.workflowTemplateEvidenceRequirement.findFirst({ where: revisionScope, select: { id: true } }),
       tx.workflowTemplateDependency.findMany({ where: revisionScope, take: MAX_EDGES + 1 }),
       tx.workflowTaskPlanDependencyPin.findMany({ where: scope, take: MAX_EDGES + 1 }),
     ]);
-    if (templateEvidence || revisions.length !== receipts.length || steps.length !== items.length ||
+    if (revisions.length !== receipts.length || steps.length !== items.length ||
         dependencies.length > MAX_EDGES || pins.length !== dependencies.length) return null;
     // Validate immutable template provenance independently of the current graph.
     // A later reviewed withdrawal masks, but never erases, its underlying pin.
@@ -130,7 +130,8 @@ export async function nativeEngagementProgress(tx: Tx, scope: Scope, gateOpen: b
         b.assignedRole !== step.suggestedStaffingLevel || b.plannedEffortMinutes !== step.estimatedEffortMinutes ||
         task.mappingVersionId !== null || task.fsliCode !== null) return null;
   }
-  const completed = currentCompletedBindings(bindings.filter(b => taskById.get(b.workTaskId)?.status === 'COMPLETED')
+  const { unmet: incompleteEvidence } = await workflowTaskEvidence(tx, scope);
+  const completed = currentCompletedBindings(bindings.filter(b => !incompleteEvidence.has(b.id) && taskById.get(b.workTaskId)?.status === 'COMPLETED')
     .map(b => b.id), edges);
   const unmet = new Map<string, number>();
   for (const { predecessorBindingId, successorBindingId } of edges)
@@ -144,7 +145,7 @@ export async function nativeEngagementProgress(tx: Tx, scope: Scope, gateOpen: b
     facts.push({
       taskId: task.id, title: task.title, phase: b?.phase ?? task.phase, ordinal: b?.ordinal ?? ++unboundOrdinal,
       requirement: b?.requiredTask === false ? 'OPTIONAL' : 'MANDATORY', taskStatus: task.status,
-      notApplicableRecorded: false, unmetDependencies: b ? unmet.get(b.id) ?? 0 : 0, unmetEvidence: 0,
+      notApplicableRecorded: false, unmetDependencies: b ? unmet.get(b.id) ?? 0 : 0, unmetEvidence: b && incompleteEvidence.has(b.id) ? 1 : 0,
       waitingForClient: false, rework: false, assigneeUserId: task.assigneeUserId, dueDate: task.dueDate ? day(task.dueDate) : null,
       applicabilityCondition: null, unmetNotApplicableApprovals: 0, onHold: b?.heldAt != null,
     });
