@@ -15,6 +15,8 @@
     "scripts/run-bun-tests.ts",
     "scripts/dependency-evidence.ts",
     "scripts/verify-tooling.ts",
+    "scripts/m365/setup-lib.ts",
+    "scripts/m365/setup.ts",
     "packages/server/scripts/benchmark-runtime.ts"
   ]
 }

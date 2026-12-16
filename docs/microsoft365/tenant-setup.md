@@ -2,6 +2,31 @@
 
 Last reviewed: 2026-10-02. Use a nonproduction tenant or isolated test repositories for acceptance. Reuse the [existing registrations](current-tenant.md) when working in easyguide; do not recreate them blindly.
 
+## Quickest setup: one command
+
+For a new tenant, one script does the registration, consent and site grant. It needs a tenant administrator who can also manage the chosen SharePoint site, and an existing `.env` (`bun run setup:local` makes one).
+
+```sh
+bun run setup:m365 --tenant <tenant UUID> --web-origin https://audit.example.com \
+  --site https://<tenant>.sharepoint.com/sites/<working-site> \
+  --control-site https://<tenant>.sharepoint.com/sites/<an-unrelated-site> \
+  --sender audit-notifications@<your-domain>
+```
+
+1. It shows a Microsoft sign-in address and code. Sign in there as the tenant administrator. The script asks only for `Application.ReadWrite.All`, `DelegatedPermissionGrant.ReadWrite.All` and `Sites.FullControl.All`, through Microsoft's own Graph command-line client.
+2. It lists every change and makes none until you type `apply` (or pass `--apply` when no one is at the keyboard).
+3. It registers three single-tenant apps, each tagged as made by this setup:
+   - **AuditSphereJS Sign-in**: web sign-in at `/auth/signin-oidc`, the browser app at the web origin and the `access_as_user` API scope (token version 2), with tenant-wide consent to `openid`, `profile`, `email` and that scope only.
+   - **AuditSphereJS SharePoint**: asks only for Graph `Sites.Selected`, gets `write` on the one `--site`, and has the consent pages at `/auth/m365-consent/*`. The `--control-site` is checked to hold no grant for it.
+   - **AuditSphereJS Mail** (only with `--sender`): no Entra permission at all.
+4. It writes the settings and new client secrets (valid 180 days) to `.env` only, kept private to its owner, and never prints a secret. Leaving out `--control-site` leaves the selected-site check off; leaving out `--sender` leaves mail as it is.
+5. It prints the Exchange Online commands that let the mail app send as the one sender only (`New-ManagementScope`, `New-ManagementRoleAssignment -Role 'Application Mail.Send'`, `Test-ServicePrincipalAuthorization`). Run them, and set `NOTIFICATION_PROVIDER=graph` only once the test shows `InScope True`.
+6. Restart the API and worker, sign in as the installation administrator and open **Administration > Microsoft 365 > Connect**, so Microsoft records the consent to `Sites.Selected`.
+
+The script refuses, without changing anything, an existing app of the same name that it did not make, and any of its apps, identities, consents or site grants that already hold more than they need. Running it again changes nothing; `--rotate-secrets` adds fresh secrets and keeps the old ones until you remove them in Entra. Outbound mail refuses any token that carries an application role, so a tenant-wide `Mail.Send` grant, even one limited by an Application Access Policy, stops mail (docs/parity D-P60).
+
+The sections below describe the manual setup used for the existing acceptance tenant.
+
 ## Administrator access
 
 Use an authorized tenant administrator for app registration/consent and a site administrator for repository setup. Staff sign-in later uses ordinary assigned staff identities. Complete password, MFA and device authentication interactively.

@@ -68,6 +68,12 @@ server-side Entra session (D-P2). None of the admin screens in `apps/ui/src/app/
   provisioning, guest invitation and group membership stay off until switched on (they belong with C02), and the
   per-client site worker stays off.
 - **No change until connected.** The env-configured storage and mail keep working until a tenant is verified.
+- **As built (D-P56, D-P59, D-P60):** `bun run setup:m365` (`scripts/m365/setup.ts`) registers three tagged
+  single-tenant apps (sign-in, SharePoint with Sites.Selected on the one chosen site, and mail with no Entra
+  permission), writes client secrets only to the private environment file, and prints the Exchange commands that
+  scope Mail.Send to the one sender. The runtime uses client secrets rather than certificates (D-P56, D-P57).
+  Dedicated client sites were not built (D-P59), and signed mail evidence was replaced by a send-time token check
+  (D-P60).
 - **Not done:** merging the capabilities into one app with one client secret. It would save registrations, but
   one leaked secret would then reach every capability, which the owner's instruction not to weaken security rules out.
 

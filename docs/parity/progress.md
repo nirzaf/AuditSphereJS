@@ -673,3 +673,9 @@ Statutory milestones (read, preview and save), the portfolio deadline calendar a
 ### 2026-12-16 — C03 dedicated client sites
 
 - Served `GET /api/ui/administration/microsoft365/client-sites`. Dedicated per-client SharePoint sites are not provided (D-P59): the panel reports the policy as switched off, and every client stays in the selected working site. Checked by `m365-selected-resources.integration` (CI shard 6).
+
+### 2026-12-16 — C03 one-command setup and outbound mail gate
+
+- Added `bun run setup:m365` (`scripts/m365/setup.ts`, `scripts/m365/setup-lib.ts`). It signs a tenant administrator in, shows every change, and after confirmation registers the sign-in, SharePoint and mail apps with only the permissions they need, grants write on the one chosen site, writes the environment lines and secrets to the private environment file, and prints the Exchange commands that scope mail to the one sender (D-P60). Re-running it changes nothing.
+- Outbound mail now refuses, before `sendMail`, a token for another tenant or app or one that carries any application role (`platform/notifications.ts`, D-P60).
+- Checked by `tests/m365-setup.test.ts` against an in-memory Graph stand-in and by `notifications.integration`. Live acceptance against a real tenant is not performed.

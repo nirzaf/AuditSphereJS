@@ -56,6 +56,7 @@
     "contracts:check": "bun scripts/contracts.ts check",
     "openapi:generate": "bun scripts/openapi.ts generate",
     "setup:local": "bun scripts/setup-local.ts",
+    "setup:m365": "bun scripts/m365/setup.ts",
     "db:roles": "bun packages/server/scripts/provision-local-roles.ts",
     "identity:map:entra": "bun packages/server/scripts/map-entra-identity.ts",
     "smoke:linux": "bun scripts/run-linux-smoke.ts",

@@ -6,6 +6,9 @@ import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 
+const MAIL = { tenantId: randomUUID(), clientId: randomUUID(), clientSecret: 'private-test-secret', sender: 'notifications@example.test' };
+const jwt = (claims: Record<string, unknown>) => `e30.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.sig`;
+const MAIL_TOKEN = jwt({ tid: MAIL.tenantId, appid: MAIL.clientId, aud: 'https://graph.microsoft.com' });
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
 test('role-routed notifications use durable snapshots, explicit retries and UNKNOWN reconciliation', { timeout: 120_000 }, async () => {
@@ -90,8 +93,8 @@ test('role-routed notifications use durable snapshots, explicit retries and UNKN
       assert.equal(await db.outboundMessage.count({ where: { eventKey: 'prep:event:001' } }), 0, 'preparers cannot start external dispatch');
 
       let sentCount = 0;
-      const acceptedProvider = new notificationModule.GraphMailProvider({ tenantId: randomUUID(), clientId: randomUUID(), clientSecret: 'private-test-secret', sender: 'notifications@example.test' }, async input => {
-        if (String(input).includes('/oauth2/')) return new Response(JSON.stringify({ access_token: 'test-token', expires_in: 3600 }), { status: 200 });
+      const acceptedProvider = new notificationModule.GraphMailProvider(MAIL, async input => {
+        if (String(input).includes('/oauth2/')) return new Response(JSON.stringify({ access_token: MAIL_TOKEN, expires_in: 3600 }), { status: 200 });
         sentCount++;
         return new Response(null, { status: 202, headers: { 'request-id': 'synthetic-graph-request' } });
       });
@@ -102,8 +105,8 @@ test('role-routed notifications use durable snapshots, explicit retries and UNKN
       assert.equal((await db.outboundMessage.findUniqueOrThrow({ where: { id: pbc.id } })).status, 'SENT');
 
       await create(billingId, 'receipt:event:001', 'PAYMENT_RECEIPT');
-      const failedProvider = new notificationModule.GraphMailProvider({ tenantId: randomUUID(), clientId: randomUUID(), clientSecret: 'private-test-secret', sender: 'notifications@example.test' }, async input =>
-        String(input).includes('/oauth2/') ? new Response(JSON.stringify({ access_token: 'test-token', expires_in: 3600 }), { status: 200 }) : new Response(null, { status: 403 }),
+      const failedProvider = new notificationModule.GraphMailProvider(MAIL, async input =>
+        String(input).includes('/oauth2/') ? new Response(JSON.stringify({ access_token: MAIL_TOKEN, expires_in: 3600 }), { status: 200 }) : new Response(null, { status: 403 }),
       );
       const failure = await notificationModule.dispatchPendingNotifications(failedProvider);
       assert.deepEqual(failure, { claimed: 1, accepted: 0, failed: 1, unknown: 0, disabled: false });
@@ -121,8 +124,8 @@ test('role-routed notifications use durable snapshots, explicit retries and UNKN
       const deliverable = await db.outboundMessage.findFirstOrThrow({ where: { eventKey: 'deliverable:event:001' } });
       assert.equal(deliverable.recipientRole, 'MD_GM');
       assert.deepEqual(deliverable.recipientSnapshot, [{ contactId: contacts[0]!.id, role: 'MD_GM', email: 'managing-director@example.test' }]);
-      const ambiguousProvider = new notificationModule.GraphMailProvider({ tenantId: randomUUID(), clientId: randomUUID(), clientSecret: 'private-test-secret', sender: 'notifications@example.test' }, async input =>
-        String(input).includes('/oauth2/') ? new Response(JSON.stringify({ access_token: 'test-token', expires_in: 3600 }), { status: 200 }) : new Response(null, { status: 503 }),
+      const ambiguousProvider = new notificationModule.GraphMailProvider(MAIL, async input =>
+        String(input).includes('/oauth2/') ? new Response(JSON.stringify({ access_token: MAIL_TOKEN, expires_in: 3600 }), { status: 200 }) : new Response(null, { status: 503 }),
       );
       assert.deepEqual(await notificationModule.dispatchPendingNotifications(ambiguousProvider), { claimed: 1, accepted: 0, failed: 0, unknown: 1, disabled: false });
       const unknown = await db.outboundMessage.findFirstOrThrow({ where: { eventKey: 'deliverable:event:001' } });
@@ -138,8 +141,8 @@ test('role-routed notifications use durable snapshots, explicit retries and UNKN
       let releaseSend!: (response: Response) => void;
       let notifyStarted!: () => void;
       const sendStarted = new Promise<void>(resolve => { notifyStarted = resolve; });
-      const slowProvider = new notificationModule.GraphMailProvider({ tenantId: randomUUID(), clientId: randomUUID(), clientSecret: 'private-test-secret', sender: 'notifications@example.test' }, async input => {
-        if (String(input).includes('/oauth2/')) return new Response(JSON.stringify({ access_token: 'test-token', expires_in: 3600 }), { status: 200 });
+      const slowProvider = new notificationModule.GraphMailProvider(MAIL, async input => {
+        if (String(input).includes('/oauth2/')) return new Response(JSON.stringify({ access_token: MAIL_TOKEN, expires_in: 3600 }), { status: 200 });
         notifyStarted();
         return new Promise<Response>(resolve => { releaseSend = resolve; });
       });
@@ -167,10 +170,29 @@ test('recipient snapshot routing validates role, consent and email before it is 
   assert.equal(configuredGraphMailProvider({ NOTIFICATION_PROVIDER: 'disabled' }), null);
   assert.throws(() => configuredGraphMailProvider({ NOTIFICATION_PROVIDER: 'graph' }), /not configured/);
   assert.throws(() => snapshotAuthorizedRecipients('PBC_REQUEST', []), /No verified, authorized AUDIT_LIAISON/);
-  const provider = new (await import('../packages/server/src/platform/notifications.js')).GraphMailProvider({ tenantId: randomUUID(), clientId: randomUUID(), clientSecret: 'private-test-secret', sender: 'notifications@example.test' }, async input =>
-    String(input).includes('/oauth2/') ? new Response(JSON.stringify({ access_token: 'test-token', expires_in: 3600 }), { status: 200 }) : new Response(null, { status: 202 }),
+  const provider = new (await import('../packages/server/src/platform/notifications.js')).GraphMailProvider(MAIL, async input =>
+    String(input).includes('/oauth2/') ? new Response(JSON.stringify({ access_token: MAIL_TOKEN, expires_in: 3600 }), { status: 200 }) : new Response(null, { status: 202 }),
   );
   const accepted = await provider.send({ recipients, subject: 'Synthetic receipt', textBody: 'A plain-text acceptance message' });
   assert.equal(accepted.status, 202);
   assert.match(accepted.receipt!, /^[0-9a-f-]{36}$/i, 'the client correlation ID remains available if Graph omits request-id');
+  // Send-time gate: a token with any application role means a tenant-wide grant, and nothing reaches sendMail.
+  const { GraphMailProvider } = await import('../packages/server/src/platform/notifications.js');
+  for (const [claims, code] of [
+    [{ tid: MAIL.tenantId, appid: MAIL.clientId, roles: ['Mail.Send'] }, 'GRAPH_MAIL_TENANT_WIDE'],
+    [{ tid: randomUUID(), appid: MAIL.clientId }, 'GRAPH_MAIL_TOKEN_MISMATCH'],
+    [{ tid: MAIL.tenantId, appid: randomUUID() }, 'GRAPH_MAIL_TOKEN_MISMATCH'],
+  ] as const) {
+    const sends: string[] = [];
+    const gated = new GraphMailProvider(MAIL, async input => {
+      if (String(input).includes('/oauth2/')) return new Response(JSON.stringify({ access_token: jwt(claims), expires_in: 3600 }), { status: 200 });
+      sends.push(String(input));
+      return new Response(null, { status: 202 });
+    });
+    await assert.rejects(gated.send({ recipients, subject: 'Gated', textBody: 'Never sent' }), (error: { code?: string; definite?: boolean }) => error.code === code && error.definite === true);
+    assert.deepEqual(sends, []);
+  }
+  const scoped = new GraphMailProvider(MAIL, async input =>
+    String(input).includes('/oauth2/') ? new Response(JSON.stringify({ access_token: jwt({ tid: MAIL.tenantId.toUpperCase(), azp: MAIL.clientId, roles: [] }), expires_in: 3600 }), { status: 200 }) : new Response(null, { status: 202 }));
+  assert.equal((await scoped.send({ recipients, subject: 'Scoped', textBody: 'Exchange-scoped sender' })).status, 202);
 });

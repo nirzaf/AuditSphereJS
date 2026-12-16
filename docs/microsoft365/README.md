@@ -2,7 +2,7 @@
 
 Last reviewed: 2026-10-04. These guides describe the current AuditSphereJS implementation and its nonproduction tenant setup.
 
-- [Tenant and app setup](tenant-setup.md): administrator sign-in, Entra registrations, consent and selected-folder grants.
+- [Tenant and app setup](tenant-setup.md): the one-command setup (`bun run setup:m365`), administrator sign-in, Entra registrations, consent and selected-folder grants.
 - [Application configuration](application-configuration.md): environment variables, credentials and local user/repository assignments.
 - [Verification and troubleshooting](verification-and-troubleshooting.md): live tests, credential rotation and known failure cases.
 - [Current tenant inventory](current-tenant.md): existing acceptance resources and verified/pending results.

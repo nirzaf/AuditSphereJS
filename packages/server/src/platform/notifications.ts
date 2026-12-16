@@ -64,6 +64,25 @@ export async function createRoutedNotification(tx: Prisma.TransactionClient, inp
   return { id, status: 'QUEUED', version: 1, created: true };
 }
 
+/**
+ * Send-time gate (source MailAuthorizationRuntimeGate, docs/parity D-P60). The mail application may send only through
+ * Exchange role-based access for applications, which scopes Mail.Send to the configured sender and puts no role in the
+ * token. A token for another tenant or application, or one that carries any application role, means the application
+ * holds a tenant-wide grant, so nothing is sent: a definite refusal that never reaches sendMail.
+ */
+export function mailTokenGate(token: string, config: { tenantId: string; clientId: string }): void {
+  let claims: Record<string, unknown> = {};
+  try { claims = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')) as Record<string, unknown>; } catch { /* refused below */ }
+  const tenant = typeof claims.tid === 'string' ? claims.tid.toLowerCase() : '';
+  const app = typeof claims.appid === 'string' ? claims.appid.toLowerCase() : typeof claims.azp === 'string' ? claims.azp.toLowerCase() : '';
+  if (tenant !== config.tenantId.toLowerCase() || app !== config.clientId.toLowerCase()) {
+    throw Object.assign(new Error('Graph mail token is not for the configured tenant and application'), { code: 'GRAPH_MAIL_TOKEN_MISMATCH', definite: true });
+  }
+  if (claims.roles !== undefined && !(Array.isArray(claims.roles) && claims.roles.length === 0)) {
+    throw Object.assign(new Error('The mail application holds a tenant-wide permission; scope Mail.Send to the sender in Exchange instead'), { code: 'GRAPH_MAIL_TENANT_WIDE', definite: true });
+  }
+}
+
 export type GraphSendResult = { accepted: true; status: number; receipt: string | null };
 export class GraphMailProvider {
   private token?: { value: string; expires: number };
@@ -79,6 +98,7 @@ export class GraphMailProvider {
     if (!response.ok) throw Object.assign(new Error('Graph authentication rejected'), { code: `GRAPH_AUTH_${response.status}`, definite: true });
     const payload = await response.json() as { access_token?: string; expires_in?: number };
     if (!payload.access_token || !Number.isFinite(payload.expires_in)) throw Object.assign(new Error('Graph authentication response invalid'), { code: 'GRAPH_AUTH_RESPONSE_INVALID', definite: false });
+    mailTokenGate(payload.access_token, this.config);
     this.token = { value: payload.access_token, expires: Date.now() + Number(payload.expires_in) * 1000 };
     return this.token.value;
   }
