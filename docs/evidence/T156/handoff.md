@@ -305,3 +305,7 @@ Baseline b5c0d96 against a4bbafa. The advanced workspace, schedule submission an
 ## 2026-12-16 · C10 primary statement calculations
 
 Base dfe46b3 versus a4bbafa. The two primary statements and six notes match compiled .NET synthetic output. Five focused Bun tests, 334 total Bun tests and 29 source presentation tests passed. See docs/evidence/C10/handoff.md. No change to the 377 HTTP candidates. The draft presentation still needs supplementary statements, authorized source binding, immutable revisions, artifact composition and review.
+
+## 2026-12-16 · C10 statement draft presentation
+
+Base c7db3c7 against a4bbafa. The worker-backed single-period draft now presents four statements and notes using an authorized published layout. The two supplementary statements matched compiled reference fixtures. The financial position table matched at 390 and 1440 pixels. See docs/evidence/C10/handoff.md for the half-even rounding correction and test coverage. There are 378 HTTP candidates across 970 rows. Next verify source identities and review chronology for the v8 builder before persisting revisions. Pin history, comparative package binding, export and approval remain open.

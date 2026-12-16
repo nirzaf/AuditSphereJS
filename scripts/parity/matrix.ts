@@ -45,7 +45,7 @@ const periodJournal = (path: string) => path.startsWith('/api/ui/datasets/{id}/a
   ['/api/ui/accounting/journals', '/api/ui/accounting/journals/{id}/workspace', '/api/ui/accounting/journals/{id}/history/{eventId}',
     '/api/ui/accounting/journals/{id}/preview', '/api/ui/accounting/journals/{id}/actions',
     '/api/ui/accounting/journals/{id}/receipts/{requestId}', '/api/ui/accounting/journals/{id}/source-reflection'].includes(path);
-const periodMapping = (path: string) => ['/api/ui/accounting/packages/builds', '/api/ui/accounting/packages/{id}',
+const periodMapping = (path: string) => ['/api/ui/accounting/packages/{id}/presentation', '/api/ui/accounting/packages/builds', '/api/ui/accounting/packages/{id}',
   '/api/ui/engagements/{id}/financial-package-builds/{operationId}', '/api/ui/engagements/{id}/financial-package-inputs',
   '/api/ui/engagements/{id}/specialist-preparation/source-lines'].includes(path) || path.startsWith('/api/ui/accounting/clients/{clientId}/statement-layouts') ||
   /^\/api\/ui\/accounting\/mappings\/\{id\}\/(?:approve|approval|editor|draft|draft-preview|draft-receipts\/\{requestId\})$/.test(path) ||
@@ -93,7 +93,6 @@ function suite(path: string, method?: string) {
 }
 // A dated scenario is narrower than a full endpoint contract. Avoid turning presence into a pass.
 function evidence(path: string, method: string) {
-  if (path === '/api/ui/accounting/packages/{id}/presentation') return 'Primary statement and note calculations only, HTTP unverified - docs/evidence/C10/handoff.md';
   if (path === '/api/ui/consolidation/scopes/{scopeId}/components') return 'Partial - docs/evidence/C15/handoff.md';
   if (['consolidation', 'intercompany', 'advanced-consolidation'].includes(suite(path, method) ?? '')) return 'Partial - docs/evidence/C15/handoff.md';
   if (path.startsWith('/api/ui/accounting/remeasurement')) return 'Partial - docs/evidence/C14/handoff.md';

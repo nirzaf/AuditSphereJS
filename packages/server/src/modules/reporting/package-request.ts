@@ -57,23 +57,41 @@ function unique(values: string[], name: string) {
   if (new Set(values).size !== values.length) throw invalidPackage('Use distinct ' + name + '.');
 }
 
-function checkEquity(input: Schedules) {
+export type EquitySchedule = {
+  equityLines?: readonly Omit<z.infer<typeof equity>, 'evidenceReference'>[] | null;
+  equityTransfers?: readonly z.infer<typeof transfer>[] | null;
+};
+
+export function equityMovements(input: EquitySchedule) {
   const lines = input.equityLines ?? [], transfers = input.equityTransfers ?? [];
-  const codes = lines.map(l => l.lineCode.toUpperCase());
+  const codes = lines.map(l => l.lineCode.trim().toUpperCase());
   unique(codes, 'equity line codes');
-  unique(transfers.map(t => t.transferReference.toUpperCase()), 'transfer references');
-  const net = new Map(codes.map(c => [c, Decimal6.zero()]));
+  unique(transfers.map(t => t.transferReference.trim().toUpperCase()), 'transfer references');
+  const net = new Map(codes.map(c => [c, { incoming: Decimal6.zero(), outgoing: Decimal6.zero() }]));
   for (const t of transfers) {
-    const from = t.sourceLineCode.toUpperCase(), to = t.destinationLineCode.toUpperCase();
+    const from = t.sourceLineCode.trim().toUpperCase(), to = t.destinationLineCode.trim().toUpperCase();
     if (from === to || !net.has(from) || !net.has(to)) throw invalidPackage('Choose two distinct equity components in this package.');
-    net.set(from, net.get(from)!.subtract(money(t.amount)));
-    net.set(to, net.get(to)!.add(money(t.amount)));
+    const source = net.get(from)!, destination = net.get(to)!;
+    const value = money(t.amount);
+    if (!value.isPositive()) throw invalidPackage('Transfer amounts must be positive.');
+    source.outgoing = source.outgoing.add(value);
+    destination.incoming = destination.incoming.add(value);
   }
-  for (const l of lines) {
+  return lines.map(l => {
+    const { incoming, outgoing } = net.get(l.lineCode.trim().toUpperCase())!;
     const closing = Decimal6.sum([l.openingAmount, l.profitOrLossAmount, l.ociAmount, l.capitalMovementAmount].map(money))
-      .subtract(money(l.dividendsAmount)).add(net.get(l.lineCode.toUpperCase())!);
-    if (!closing.equals(money(l.closingAmount))) throw invalidPackage('Each equity component must reconcile through its transfers to closing.');
-  }
+      .subtract(money(l.dividendsAmount)).add(incoming).subtract(outgoing);
+    return { ...l, incoming, outgoing, reconciled: closing.equals(money(l.closingAmount)) };
+  });
+}
+
+function checkEquity(input: Schedules) {
+  if (equityMovements(input).some(line => !line.reconciled))
+    throw invalidPackage('Each equity component must reconcile through its transfers to closing.');
+}
+
+export function includedInBridge(role: string | null | undefined, isNonCash: boolean) {
+  return role ? role !== 'NONCASH_INVESTING_FINANCING_DISCLOSURE' : !isNonCash;
 }
 
 function checkCash(input: Schedules, start: string, end: string) {
@@ -103,7 +121,7 @@ function checkCash(input: Schedules, start: string, end: string) {
     const value = money(line.amount);
     if (!contribution.isZero() && (contribution.isPositive() !== value.isPositive() || contribution.abs().compare(value.abs()) > 0))
       throw invalidPackage('Source contributions exceed or oppose the movement.');
-    if (role ? role !== 'NONCASH_INVESTING_FINANCING_DISCLOSURE' : !isNonCash) closing = closing.add(value);
+    if (includedInBridge(role, isNonCash)) closing = closing.add(value);
   }
   if (!closing.equals(money(input.cashEnding))) throw invalidPackage('Cash movements and FX effects must reconcile opening and closing cash.');
 }

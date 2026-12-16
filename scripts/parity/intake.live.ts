@@ -633,6 +633,8 @@ if (process.env['INTAKE_CASH_PACKAGE']) test('Independent cash review and replay
     // The reference tab still has the original decision fence. Its stale approval must not append another row.
     await decide(reference, 409);
     await expect(review(reference)).toContainText(approved);
+    // The stale decision and replay leave the pointers over different controls after reflow.
+    for (const { page } of pages) await page.mouse.move(0, 0);
     await compare('Cash-flow source review', 'independent-approved');
     await review(target).getByRole('combobox', { name: 'Decision' }).selectOption('RETURNED');
     await decide(target, 400);
@@ -644,6 +646,7 @@ if (process.env['INTAKE_CASH_PACKAGE']) test('Independent cash review and replay
       await expect(review(page)).toContainText('Not approved for the current accepted general ledger.');
       await expect(review(page).locator('tbody tr')).toHaveCount(2);
       await expect(review(page).locator('tbody tr').first()).toContainText('Reconcile the receipt');
+      await page.mouse.move(0, 0);
       await page.evaluate(() => document.fonts.ready.then(() => true));
     }
     await compare('Cash-flow source review', 'independent-returned');
@@ -1651,6 +1654,59 @@ if (process.env['RUN_INTERNAL_BROWSER'] === '1') test('Compare internal componen
     }
     const compare = compareRegions([{ page: reference }, { page: target }], info);
     await compare('Components & Intake', 'component');
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});
+
+if (process.env['PRESENTATION_PACKAGE_ID']) test('Compare draft presentation and whole-unit rounding', async ({ browser }, info) => {
+  const origin = process.env['INTAKE_FIXTURE_ORIGIN']!, source = process.env['AUDITSPHERE_REFERENCE_BUILD'];
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) || !source) throw new Error('Local statement fixture required');
+  const context = await browser.newContext({ reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
+  try {
+    expect((await context.request.get(origin + '/auth/sign-in', { maxRedirects: 0 })).status()).toBe(302);
+    const id = process.env['PRESENTATION_PACKAGE_ID'];
+    const endpoint = origin + '/api/ui/accounting/packages/' + id + '/presentation';
+    const errors: string[] = [];
+    const reference = await context.newPage(), target = await context.newPage();
+    for (const page of [reference, target]) {
+      page.on('pageerror', e => errors.push(e.name));
+      page.on('response', r => {
+        if (r.url() === endpoint + '/pins' && r.status() === 404) {
+          info.annotations.push({ type: 'unverified', description: 'Saved draft history returned 404' });
+          return;
+        }
+        if (r.url().startsWith(origin + '/api/ui/') && r.status() >= 400) errors.push(r.status() + ' ' + new URL(r.url()).pathname.replace(/[a-f0-9-]{36}/gi, '{id}'));
+      });
+      await serveBuild(page, page === target ? resolve('dist/ui/browser') : resolve(source), origin);
+      await page.goto(origin + '/ui/app/accounting/packages/' + id);
+      const panel = page.getByRole('region', { name: 'Statement presentation (unapproved draft)' });
+      await expect(panel.getByRole('table', { name: 'Statement of financial position' })).toContainText('10,000,000,000,000');
+      const refresh = page.waitForResponse(r => r.url() === endpoint);
+      await panel.getByRole('button', { name: 'Refresh presentation' }).click();
+      expect((await refresh).status()).toBe(200);
+      await expect(panel.getByRole('table', { name: 'Statement of changes in equity' })).toContainText(
+        page === target ? '10,000,000,000,000' : '9,999,999,999,999');
+      await panel.getByText('Presentation checks', { exact: true }).click();
+      await expect(panel.getByText(/Failed · CASH_FLOW_BRIDGE/)).toBeVisible();
+      await expect(panel.getByRole('button', { name: 'Save pinned draft' })).toHaveCount(0);
+      await page.evaluate(() => document.fonts.ready.then(() => true));
+      await page.mouse.move(0, 0);
+    }
+    for (const width of [390, 1440]) {
+      const images = [];
+      for (const page of [reference, target]) {
+        await page.setViewportSize({ width, height: 1600 });
+        const table = page.getByRole('table', { name: 'Statement of financial position' });
+        await table.evaluate(async element => {
+          await new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+          element.scrollIntoView({ block: 'center', behavior: 'instant' });
+          await new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+        });
+        images.push(await table.screenshot({ animations: 'disabled', path: info.outputPath('position-' +
+          (page === target ? 'target-' : 'reference-') + width + '.png') }));
+      }
+      expect(images[0].equals(images[1])).toBe(true);
+    }
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 });

@@ -113,6 +113,14 @@ describe('Statement presentation contract', () => {
     expect(presentationAmount('0')).toBe('–');
     expect(presentationAmount(null)).toBe('Not available');
     expect(presentationAmount('1234.5', 2)).toBe('1,234.50');
+    expect(presentationAmount('9999999999999.999999')).toBe('10,000,000,000,000');
+    expect(presentationAmount('9007199254740993.5')).toBe('9,007,199,254,740,994');
+    expect(presentationAmount('-0.500000')).toBe('–');
+    expect(presentationAmount('-0.500001')).toBe('(1)');
+    expect(presentationAmount('12.345', 2)).toBe('12.34');
+    expect(presentationAmount('-12.355', 2)).toBe('(12.36)');
+    expect(presentationAmount('9.995', 2)).toBe('10.00');
+    expect(presentationAmount('1.2', 999999)).toBe('—');
     expect(longDate('2025-12-31')).toBe('31 December 2025');
   });
 });

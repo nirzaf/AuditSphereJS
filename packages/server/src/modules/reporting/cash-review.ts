@@ -71,9 +71,14 @@ async function inspect(tx: Tx, actor: Actor, id: string, writing: boolean) {
   return { scope, view, complete, canReview, sequence: (latest?.sequence ?? 0) + 1 };
 }
 
+export async function packageReviewContext(actor: Actor, id: string) {
+  const { scope, view } = await inspect(db, actor, id, false);
+  return { scope, view };
+}
+
 export async function cashReview(actor: Actor, id: string) {
-  const first = await inspect(db, actor, id, false);
-  const last = await inspect(db, actor, id, false);
+  const first = await packageReviewContext(actor, id);
+  const last = await packageReviewContext(actor, id);
   if (JSON.stringify(first.view) !== JSON.stringify(last.view)) throw stale();
   return last.view;
 }

@@ -64,6 +64,9 @@ export function primaryStatements(layout: readonly StatementLine[], current: Per
   const byCode = new Map(lines.map(line => [line.lineCode, line]));
   function column(amounts: Map<string, Decimal6>, period: string) {
     const values = evaluateLayout(lines, amounts);
+    // Verify the evaluated leaves independently of subtotal and display signs.
+    const mapped = values.filter(v => byCode.get(v.lineCode)?.kind === 'MAPPED_TAXONOMY_BALANCE');
+    if (!Decimal6.sum(mapped.map(v => Decimal6.from(v.canonical))).isZero()) throw new Error('ACCOUNTING_EQUATION');
     const display = new Map(values.map(v => [v.lineCode, Decimal6.from(v.display).roundTo(0)]));
     for (const line of lines) {
       if (line.kind !== 'SUM_CHILD_LINES') continue;
@@ -96,5 +99,22 @@ export function primaryStatements(layout: readonly StatementLine[], current: Per
     return { code, title, rows };
   }).filter(statement => statement.rows.some(row => row.kind !== 'HEADING'));
   if (!statements.length) throw new Error('STATEMENTS');
-  return { statements, notes, warnings };
+  const outcomes: [string, string][] = [
+    ['LAYOUT_VALID', 'The statement layout passes the grammar checks.'],
+    ['LAYOUT_SCOPE', 'Every layout line belongs to a supported statement and kind.'],
+    ['TB_BALANCED', 'The current balances net to zero at six-decimal precision.'],
+    ...(prior ? [['PRIOR_TB_BALANCED', 'The comparative balances net to zero at six-decimal precision.'] as [string, string]] : []),
+    ['MAPPING_SINGLE_USE', 'Each taxonomy balance appears on at most one layout line.'],
+    ['BALANCES_MAPPED', 'Every non-zero balance is presented by a layout line.'],
+    ['DISPLAY_SIGNS', 'Every mapped line displays with the sign implied by its statement section.'],
+    ['ACCOUNTING_EQUATION', 'Total assets equal liabilities, equity and profit for the year at six-decimal precision.'],
+    ['NOTE_REFERENCE', 'Every current and comparative note points to a presented face line.'],
+    ['NOTE_CROSS_CAST', "Every supplied current and comparative note cross-casts to its own period's face line."],
+    ['NOTE_NUMBERING', notes.length + ' stable logical note ID(s) receive deterministic draft numbers by first face-line order, then code for unlinked disclosures.'],
+    ['NOTE_CONTENT', 'Preparer-supplied disclosure text and note schedules are reproduced as unreviewed inputs; no approved applicability policy or independent note review is bound.'],
+    ['DISPLAY_FOOTING', 'Every displayed subtotal foots to its components within display rounding.'],
+    ['STATEMENTS', statements.length + ' primary statement(s) presented from the published layout.'],
+  ];
+  const checks = outcomes.map(([code, detail]) => ({ code, passed: code !== 'NOTE_CONTENT', detail }));
+  return { statements, notes, warnings, checks };
 }

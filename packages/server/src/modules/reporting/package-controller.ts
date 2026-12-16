@@ -1,8 +1,9 @@
-import { Body, Controller, Get, Header, HttpCode, Param, Post, Req, UseFilters, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Query, Req, UseFilters, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { StaffSessionGuard, staffStillSignedIn } from '../../platform/staff-session-controller.js';
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
+import { packagePresentation } from './package-presentation.js';
 import { periodRecord } from './period-record.js';
 import { cashReview, decideCashReview } from './cash-review.js';
 import { enqueuePackage, packageDetail, packageStatus } from './package-build.js';
@@ -47,6 +48,12 @@ export class FinancialPackageController {
   @Header('cache-control', 'no-store')
   detail(@Req() req: Request, @Param('packageId') id: string) {
     return this.respond(req, packageDetail(req.staffActor, guid(id)));
+  }
+
+  @Get('accounting/packages/:packageId/presentation')
+  @Header('cache-control', 'no-store')
+  presentation(@Req() req: Request, @Param('packageId') id: string, @Query() query: unknown) {
+    return this.respond(req, packagePresentation(req.staffActor, guid(id), query));
   }
 
   @Get('accounting/packages/:packageId/cash-flow-source-review')

@@ -1,0 +1,929 @@
+{
+  "paired": {
+    "current": {
+      "cashBeginning": "58372",
+      "cashEnding": "1090993",
+      "cashFlowLines": [
+        {
+          "section": "OPERATING",
+          "description": "Net operating cash",
+          "amount": "1200000",
+          "isNonCash": false,
+          "activityCode": "OPERATING",
+          "sourceResolved": false,
+          "calculationRole": null
+        },
+        {
+          "section": "INVESTING",
+          "description": "Investment payments",
+          "amount": "-200000",
+          "isNonCash": false,
+          "activityCode": "INVESTING",
+          "sourceResolved": false,
+          "calculationRole": null
+        },
+        {
+          "section": "FINANCING",
+          "description": "New borrowing",
+          "amount": "32621",
+          "isNonCash": false,
+          "activityCode": "FINANCING",
+          "sourceResolved": false,
+          "calculationRole": null
+        }
+      ],
+      "fxCashEffects": [],
+      "equityLines": [
+        {
+          "lineCode": "EQUITY",
+          "description": "Total equity",
+          "openingAmount": "979299",
+          "profitOrLossAmount": "3818172",
+          "ociAmount": "0",
+          "capitalMovementAmount": "0",
+          "dividendsAmount": "0",
+          "closingAmount": "4797471"
+        }
+      ],
+      "packageValidations": [
+        {
+          "code": "CASH_FLOW_RECONCILED",
+          "passed": true,
+          "detail": "Current bridge and cash population reconcile."
+        }
+      ],
+      "cashFlowSourceApproved": true,
+      "equityTransfers": null,
+      "fxCashAssessment": {
+        "state": "ASSESSED_ZERO",
+        "evidenceReference": "current-cash-population",
+        "rationale": "Synthetic current comparative fixture assessed no foreign-currency cash effect."
+      }
+    },
+    "prior": {
+      "cashBeginning": "0",
+      "cashEnding": "58372",
+      "cashFlowLines": [
+        {
+          "section": "OPERATING",
+          "description": "Net operating cash",
+          "amount": "58372",
+          "isNonCash": false,
+          "activityCode": "OPERATING",
+          "sourceResolved": false,
+          "calculationRole": null
+        },
+        {
+          "section": "INVESTING",
+          "description": "Investment payments",
+          "amount": "0",
+          "isNonCash": false,
+          "activityCode": "INVESTING",
+          "sourceResolved": false,
+          "calculationRole": null
+        },
+        {
+          "section": "FINANCING",
+          "description": "Financing cash",
+          "amount": "0",
+          "isNonCash": false,
+          "activityCode": "FINANCING",
+          "sourceResolved": false,
+          "calculationRole": null
+        }
+      ],
+      "fxCashEffects": [],
+      "equityLines": [
+        {
+          "lineCode": "EQUITY",
+          "description": "Total equity",
+          "openingAmount": "-8247",
+          "profitOrLossAmount": "2695325",
+          "ociAmount": "0",
+          "capitalMovementAmount": "0",
+          "dividendsAmount": "0",
+          "closingAmount": "2687078"
+        }
+      ],
+      "packageValidations": [
+        {
+          "code": "CASH_FLOW_RECONCILED",
+          "passed": true,
+          "detail": "Comparative bridge and cash population reconcile."
+        }
+      ],
+      "cashFlowSourceApproved": true,
+      "equityTransfers": null,
+      "fxCashAssessment": {
+        "state": "ASSESSED_ZERO",
+        "evidenceReference": "prior-cash-population",
+        "rationale": "Synthetic prior comparative fixture assessed no foreign-currency cash effect."
+      }
+    },
+    "statements": [
+      {
+        "code": "CHANGES_IN_EQUITY",
+        "title": "Statement of changes in equity",
+        "rows": [
+          {
+            "kind": "HEADING",
+            "code": "EQ_0_HEADING",
+            "label": "Total equity",
+            "depth": 0,
+            "noteReference": null,
+            "current": null,
+            "prior": null
+          },
+          {
+            "kind": "LINE",
+            "code": "EQ_0_OPENING_BALANCE",
+            "label": "Opening balance",
+            "depth": 1,
+            "noteReference": null,
+            "current": "979299",
+            "prior": "-8247"
+          },
+          {
+            "kind": "LINE",
+            "code": "EQ_0_PROFIT_OR_LOSS",
+            "label": "Profit or loss",
+            "depth": 1,
+            "noteReference": null,
+            "current": "3818172",
+            "prior": "2695325"
+          },
+          {
+            "kind": "LINE",
+            "code": "EQ_0_OTHER_COMPREHENSIVE_INCOME",
+            "label": "Other comprehensive income",
+            "depth": 1,
+            "noteReference": null,
+            "current": "0",
+            "prior": "0"
+          },
+          {
+            "kind": "LINE",
+            "code": "EQ_0_CAPITAL_MOVEMENTS",
+            "label": "Capital movements",
+            "depth": 1,
+            "noteReference": null,
+            "current": "0",
+            "prior": "0"
+          },
+          {
+            "kind": "LINE",
+            "code": "EQ_0_DIVIDENDS_AND_DISTRIBUTIONS",
+            "label": "Dividends and distributions",
+            "depth": 1,
+            "noteReference": null,
+            "current": "0",
+            "prior": "0"
+          },
+          {
+            "kind": "LINE",
+            "code": "EQ_0_RESERVE/COMPONENT_TRANSFERS_IN",
+            "label": "Reserve/component transfers in",
+            "depth": 1,
+            "noteReference": null,
+            "current": "0",
+            "prior": "0"
+          },
+          {
+            "kind": "LINE",
+            "code": "EQ_0_RESERVE/COMPONENT_TRANSFERS_OUT",
+            "label": "Reserve/component transfers out",
+            "depth": 1,
+            "noteReference": null,
+            "current": "0",
+            "prior": "0"
+          },
+          {
+            "kind": "TOTAL",
+            "code": "EQ_0_CLOSING_BALANCE",
+            "label": "Closing balance",
+            "depth": 1,
+            "noteReference": null,
+            "current": "4797471",
+            "prior": "2687078"
+          }
+        ]
+      },
+      {
+        "code": "CASH_FLOWS",
+        "title": "Statement of cash flows",
+        "rows": [
+          {
+            "kind": "HEADING",
+            "code": "CF_OPERATING_HEADING",
+            "label": "Operating activities",
+            "depth": 0,
+            "noteReference": null,
+            "current": null,
+            "prior": null
+          },
+          {
+            "kind": "LINE",
+            "code": "CF_0",
+            "label": "Net operating cash",
+            "depth": 1,
+            "noteReference": null,
+            "current": "1200000",
+            "prior": "58372"
+          },
+          {
+            "kind": "SUBTOTAL",
+            "code": "CF_OPERATING_TOTAL",
+            "label": "Net operating cash flows",
+            "depth": 0,
+            "noteReference": null,
+            "current": "1200000",
+            "prior": "58372"
+          },
+          {
+            "kind": "HEADING",
+            "code": "CF_INVESTING_HEADING",
+            "label": "Investing activities",
+            "depth": 0,
+            "noteReference": null,
+            "current": null,
+            "prior": null
+          },
+          {
+            "kind": "LINE",
+            "code": "CF_1",
+            "label": "Investment payments",
+            "depth": 1,
+            "noteReference": null,
+            "current": "-200000",
+            "prior": "0"
+          },
+          {
+            "kind": "SUBTOTAL",
+            "code": "CF_INVESTING_TOTAL",
+            "label": "Net investing cash flows",
+            "depth": 0,
+            "noteReference": null,
+            "current": "-200000",
+            "prior": "0"
+          },
+          {
+            "kind": "HEADING",
+            "code": "CF_FINANCING_HEADING",
+            "label": "Financing activities",
+            "depth": 0,
+            "noteReference": null,
+            "current": null,
+            "prior": null
+          },
+          {
+            "kind": "LINE",
+            "code": "CF_2",
+            "label": "Financing cash",
+            "depth": 1,
+            "noteReference": null,
+            "current": null,
+            "prior": "0"
+          },
+          {
+            "kind": "LINE",
+            "code": "CF_3",
+            "label": "New borrowing",
+            "depth": 1,
+            "noteReference": null,
+            "current": "32621",
+            "prior": null
+          },
+          {
+            "kind": "SUBTOTAL",
+            "code": "CF_FINANCING_TOTAL",
+            "label": "Net financing cash flows",
+            "depth": 0,
+            "noteReference": null,
+            "current": "32621",
+            "prior": "0"
+          },
+          {
+            "kind": "HEADING",
+            "code": "CF_FX_HEADING",
+            "label": "Foreign exchange effect on cash",
+            "depth": 0,
+            "noteReference": null,
+            "current": null,
+            "prior": null
+          },
+          {
+            "kind": "LINE",
+            "code": "CF_FX_ASSESSED_ZERO",
+            "label": "Foreign exchange effect assessed at zero",
+            "depth": 1,
+            "noteReference": null,
+            "current": "0",
+            "prior": "0"
+          },
+          {
+            "kind": "LINE",
+            "code": "CF_BEGINNING_CASH",
+            "label": "Cash and cash equivalents at beginning of period",
+            "depth": 0,
+            "noteReference": null,
+            "current": "58372",
+            "prior": "0"
+          },
+          {
+            "kind": "SUBTOTAL",
+            "code": "CF_NET_CHANGE",
+            "label": "Net increase / (decrease) in cash",
+            "depth": 0,
+            "noteReference": null,
+            "current": "1032621",
+            "prior": "58372"
+          },
+          {
+            "kind": "TOTAL",
+            "code": "CF_ENDING_CASH",
+            "label": "Cash and cash equivalents at end of period",
+            "depth": 0,
+            "noteReference": null,
+            "current": "1090993",
+            "prior": "58372"
+          }
+        ]
+      }
+    ],
+    "checks": [
+      {
+        "code": "EQUITY_ROLLFORWARD",
+        "passed": true,
+        "detail": "Each current-period equity line reconciles its opening balance and recorded movements to closing balance."
+      },
+      {
+        "code": "EQUITY_PROFIT_CROSS_CAST",
+        "passed": true,
+        "detail": "Equity profit movements agree to the signed profit-or-loss balances."
+      },
+      {
+        "code": "EQUITY_OCI_CROSS_CAST",
+        "passed": true,
+        "detail": "Equity OCI movements agree to the signed mapped OCI balances."
+      },
+      {
+        "code": "EQUITY_SFP_CROSS_CAST",
+        "passed": true,
+        "detail": "Equity schedule closing components cross-cast to mapped SFP equity plus current-period profit and OCI."
+      },
+      {
+        "code": "EQUITY_COMPARATIVE_ROLLFORWARD",
+        "passed": true,
+        "detail": "Each comparative equity line reconciles to closing balance."
+      },
+      {
+        "code": "EQUITY_COMPARATIVE_PROFIT_CROSS_CAST",
+        "passed": true,
+        "detail": "Comparative equity profit movements cross-cast to mapped comparative profit or loss."
+      },
+      {
+        "code": "EQUITY_COMPARATIVE_OCI_CROSS_CAST",
+        "passed": true,
+        "detail": "Comparative equity OCI movements cross-cast to mapped comparative OCI."
+      },
+      {
+        "code": "EQUITY_COMPARATIVE_SFP_CROSS_CAST",
+        "passed": true,
+        "detail": "Comparative equity schedule closing components cross-cast to mapped comparative SFP equity, profit and OCI."
+      },
+      {
+        "code": "EQUITY_SOURCE_LINEAGE",
+        "passed": false,
+        "detail": "Equity evidence references are preparer-entered text and are not resolved to accepted source records."
+      },
+      {
+        "code": "CASH_FLOW_FX_ASSESSMENT",
+        "passed": true,
+        "detail": "The preparer assessed no FX cash effect with evidence, and an independent reviewer approved that exact assessment."
+      },
+      {
+        "code": "PRIOR_CASH_FLOW_FX_ASSESSMENT",
+        "passed": true,
+        "detail": "The comparative FX cash-effect population and effect rows were independently reviewed against the current accepted ledger for that period."
+      },
+      {
+        "code": "CASH_FLOW_REQUIRED_SECTIONS",
+        "passed": true,
+        "detail": "Operating, investing and financing cash movements are all present."
+      },
+      {
+        "code": "CASH_FLOW_BRIDGE",
+        "passed": true,
+        "detail": "Supplied operating, investing, financing and FX amounts reconcile opening to closing cash."
+      },
+      {
+        "code": "CASH_FLOW_PACKAGE_RECONCILIATION",
+        "passed": true,
+        "detail": "Current bridge and cash population reconcile."
+      },
+      {
+        "code": "CASH_FLOW_COMPARATIVE_REQUIRED_SECTIONS",
+        "passed": true,
+        "detail": "Comparative operating, investing and financing cash movements are all present."
+      },
+      {
+        "code": "CASH_FLOW_COMPARATIVE_BRIDGE",
+        "passed": true,
+        "detail": "Comparative cash movements and FX reconcile opening to closing cash."
+      },
+      {
+        "code": "CASH_FLOW_COMPARATIVE_PACKAGE_RECONCILIATION",
+        "passed": true,
+        "detail": "Comparative bridge and cash population reconcile."
+      },
+      {
+        "code": "CASH_FLOW_SOURCE_LINEAGE",
+        "passed": false,
+        "detail": "6 cash-flow movement(s) are not fully allocated to accepted general-ledger lines."
+      }
+    ],
+    "warnings": [
+      {
+        "code": "EQUITY_READINESS_PENDING",
+        "detail": "Equity movements remain an unapproved draft; source-record lineage and professional policy are incomplete."
+      },
+      {
+        "code": "CASH_FLOW_LINEAGE_PENDING",
+        "detail": "Cash-flow movements are a draft schedule; evidence references and classifications are not source-verified."
+      }
+    ]
+  },
+  "transfer": {
+    "current": {
+      "cashBeginning": "58372",
+      "cashEnding": "1090993",
+      "cashFlowLines": [
+        {
+          "section": "OPERATING",
+          "description": "Net operating cash",
+          "amount": "1200000",
+          "isNonCash": false,
+          "activityCode": "OPERATING",
+          "sourceResolved": false,
+          "calculationRole": null
+        },
+        {
+          "section": "INVESTING",
+          "description": "Investment payments",
+          "amount": "-200000",
+          "isNonCash": false,
+          "activityCode": "INVESTING",
+          "sourceResolved": false,
+          "calculationRole": null
+        },
+        {
+          "section": "FINANCING",
+          "description": "New borrowing",
+          "amount": "32621",
+          "isNonCash": false,
+          "activityCode": "FINANCING",
+          "sourceResolved": false,
+          "calculationRole": null
+        }
+      ],
+      "fxCashEffects": [
+        {
+          "currencyPair": "USD/QAR",
+          "amount": "0"
+        }
+      ],
+      "equityLines": [
+        {
+          "lineCode": "RETAINED_EARNINGS",
+          "description": "Retained earnings",
+          "openingAmount": "979299",
+          "profitOrLossAmount": "3818172",
+          "ociAmount": "0",
+          "capitalMovementAmount": "0",
+          "dividendsAmount": "0",
+          "closingAmount": "4797446"
+        },
+        {
+          "lineCode": "GENERAL_RESERVE",
+          "description": "General reserve",
+          "openingAmount": "0",
+          "profitOrLossAmount": "0",
+          "ociAmount": "0",
+          "capitalMovementAmount": "0",
+          "dividendsAmount": "0",
+          "closingAmount": "25"
+        }
+      ],
+      "packageValidations": [
+        {
+          "code": "CASH_FLOW_RECONCILED",
+          "passed": true,
+          "detail": "Cash reconciles."
+        }
+      ],
+      "cashFlowSourceApproved": false,
+      "equityTransfers": [
+        {
+          "transferReference": "TR-01",
+          "sourceLineCode": "RETAINED_EARNINGS",
+          "destinationLineCode": "GENERAL_RESERVE",
+          "amount": "25",
+          "evidenceReference": "approved-resolution-17"
+        }
+      ],
+      "fxCashAssessment": null
+    },
+    "prior": null,
+    "statements": [
+      {
+        "code": "CHANGES_IN_EQUITY",
+        "title": "Statement of changes in equity",
+        "rows": [
+          {
+            "kind": "HEADING",
+            "code": "EQ_0_HEADING",
+            "label": "General reserve",
+            "depth": 0,
+            "noteReference": null,
+            "current": null,
+            "prior": null
+          },
+          {
+            "kind": "LINE",
+            "code": "EQ_0_OPENING_BALANCE",
+            "label": "Opening balance",
+            "depth": 1,
+            "noteReference": null,
+            "current": "0",
+            "prior": null
+          },
+          {
+            "kind": "LINE",
+            "code": "EQ_0_PROFIT_OR_LOSS",
+            "label": "Profit or loss",
+            "depth": 1,
+            "noteReference": null,
+            "current": "0",
+            "prior": null
+          },
+          {
+            "kind": "LINE",
+            "code": "EQ_0_OTHER_COMPREHENSIVE_INCOME",
+            "label": "Other comprehensive income",
+            "depth": 1,
+            "noteReference": null,
+            "current": "0",
+            "prior": null
+          },
+          {
+            "kind": "LINE",
+            "code": "EQ_0_CAPITAL_MOVEMENTS",
+            "label": "Capital movements",
+            "depth": 1,
+            "noteReference": null,
+            "current": "0",
+            "prior": null
+          },
+          {
+            "kind": "LINE",
+            "code": "EQ_0_DIVIDENDS_AND_DISTRIBUTIONS",
+            "label": "Dividends and distributions",
+            "depth": 1,
+            "noteReference": null,
+            "current": "0",
+            "prior": null
+          },
+          {
+            "kind": "LINE",
+            "code": "EQ_0_RESERVE/COMPONENT_TRANSFERS_IN",
+            "label": "Reserve/component transfers in",
+            "depth": 1,
+            "noteReference": null,
+            "current": "25",
+            "prior": null
+          },
+          {
+            "kind": "LINE",
+            "code": "EQ_0_RESERVE/COMPONENT_TRANSFERS_OUT",
+            "label": "Reserve/component transfers out",
+            "depth": 1,
+            "noteReference": null,
+            "current": "0",
+            "prior": null
+          },
+          {
+            "kind": "TOTAL",
+            "code": "EQ_0_CLOSING_BALANCE",
+            "label": "Closing balance",
+            "depth": 1,
+            "noteReference": null,
+            "current": "25",
+            "prior": null
+          },
+          {
+            "kind": "HEADING",
+            "code": "EQ_1_HEADING",
+            "label": "Retained earnings",
+            "depth": 0,
+            "noteReference": null,
+            "current": null,
+            "prior": null
+          },
+          {
+            "kind": "LINE",
+            "code": "EQ_1_OPENING_BALANCE",
+            "label": "Opening balance",
+            "depth": 1,
+            "noteReference": null,
+            "current": "979299",
+            "prior": null
+          },
+          {
+            "kind": "LINE",
+            "code": "EQ_1_PROFIT_OR_LOSS",
+            "label": "Profit or loss",
+            "depth": 1,
+            "noteReference": null,
+            "current": "3818172",
+            "prior": null
+          },
+          {
+            "kind": "LINE",
+            "code": "EQ_1_OTHER_COMPREHENSIVE_INCOME",
+            "label": "Other comprehensive income",
+            "depth": 1,
+            "noteReference": null,
+            "current": "0",
+            "prior": null
+          },
+          {
+            "kind": "LINE",
+            "code": "EQ_1_CAPITAL_MOVEMENTS",
+            "label": "Capital movements",
+            "depth": 1,
+            "noteReference": null,
+            "current": "0",
+            "prior": null
+          },
+          {
+            "kind": "LINE",
+            "code": "EQ_1_DIVIDENDS_AND_DISTRIBUTIONS",
+            "label": "Dividends and distributions",
+            "depth": 1,
+            "noteReference": null,
+            "current": "0",
+            "prior": null
+          },
+          {
+            "kind": "LINE",
+            "code": "EQ_1_RESERVE/COMPONENT_TRANSFERS_IN",
+            "label": "Reserve/component transfers in",
+            "depth": 1,
+            "noteReference": null,
+            "current": "0",
+            "prior": null
+          },
+          {
+            "kind": "LINE",
+            "code": "EQ_1_RESERVE/COMPONENT_TRANSFERS_OUT",
+            "label": "Reserve/component transfers out",
+            "depth": 1,
+            "noteReference": null,
+            "current": "-25",
+            "prior": null
+          },
+          {
+            "kind": "TOTAL",
+            "code": "EQ_1_CLOSING_BALANCE",
+            "label": "Closing balance",
+            "depth": 1,
+            "noteReference": null,
+            "current": "4797446",
+            "prior": null
+          },
+          {
+            "kind": "LINE",
+            "code": "EQ_TRANSFER_0_OUT",
+            "label": "Component transfer out: RETAINED_EARNINGS to GENERAL_RESERVE (TR-01; evidence approved-resolution-17)",
+            "depth": 0,
+            "noteReference": null,
+            "current": "-25",
+            "prior": null
+          },
+          {
+            "kind": "LINE",
+            "code": "EQ_TRANSFER_0_IN",
+            "label": "Component transfer in: RETAINED_EARNINGS to GENERAL_RESERVE (TR-01; evidence approved-resolution-17)",
+            "depth": 0,
+            "noteReference": null,
+            "current": "25",
+            "prior": null
+          }
+        ]
+      },
+      {
+        "code": "CASH_FLOWS",
+        "title": "Statement of cash flows",
+        "rows": [
+          {
+            "kind": "HEADING",
+            "code": "CF_OPERATING_HEADING",
+            "label": "Operating activities",
+            "depth": 0,
+            "noteReference": null,
+            "current": null,
+            "prior": null
+          },
+          {
+            "kind": "LINE",
+            "code": "CF_0",
+            "label": "Net operating cash",
+            "depth": 1,
+            "noteReference": null,
+            "current": "1200000",
+            "prior": null
+          },
+          {
+            "kind": "SUBTOTAL",
+            "code": "CF_OPERATING_TOTAL",
+            "label": "Net operating cash flows",
+            "depth": 0,
+            "noteReference": null,
+            "current": "1200000",
+            "prior": null
+          },
+          {
+            "kind": "HEADING",
+            "code": "CF_INVESTING_HEADING",
+            "label": "Investing activities",
+            "depth": 0,
+            "noteReference": null,
+            "current": null,
+            "prior": null
+          },
+          {
+            "kind": "LINE",
+            "code": "CF_1",
+            "label": "Investment payments",
+            "depth": 1,
+            "noteReference": null,
+            "current": "-200000",
+            "prior": null
+          },
+          {
+            "kind": "SUBTOTAL",
+            "code": "CF_INVESTING_TOTAL",
+            "label": "Net investing cash flows",
+            "depth": 0,
+            "noteReference": null,
+            "current": "-200000",
+            "prior": null
+          },
+          {
+            "kind": "HEADING",
+            "code": "CF_FINANCING_HEADING",
+            "label": "Financing activities",
+            "depth": 0,
+            "noteReference": null,
+            "current": null,
+            "prior": null
+          },
+          {
+            "kind": "LINE",
+            "code": "CF_2",
+            "label": "New borrowing",
+            "depth": 1,
+            "noteReference": null,
+            "current": "32621",
+            "prior": null
+          },
+          {
+            "kind": "SUBTOTAL",
+            "code": "CF_FINANCING_TOTAL",
+            "label": "Net financing cash flows",
+            "depth": 0,
+            "noteReference": null,
+            "current": "32621",
+            "prior": null
+          },
+          {
+            "kind": "HEADING",
+            "code": "CF_FX_HEADING",
+            "label": "Foreign exchange effect on cash",
+            "depth": 0,
+            "noteReference": null,
+            "current": null,
+            "prior": null
+          },
+          {
+            "kind": "LINE",
+            "code": "CF_FX_3",
+            "label": "USD/QAR",
+            "depth": 1,
+            "noteReference": null,
+            "current": "0",
+            "prior": null
+          },
+          {
+            "kind": "SUBTOTAL",
+            "code": "CF_FX_TOTAL",
+            "label": "Total foreign exchange effect on cash",
+            "depth": 0,
+            "noteReference": null,
+            "current": "0",
+            "prior": null
+          },
+          {
+            "kind": "LINE",
+            "code": "CF_BEGINNING_CASH",
+            "label": "Cash and cash equivalents at beginning of period",
+            "depth": 0,
+            "noteReference": null,
+            "current": "58372",
+            "prior": null
+          },
+          {
+            "kind": "SUBTOTAL",
+            "code": "CF_NET_CHANGE",
+            "label": "Net increase / (decrease) in cash",
+            "depth": 0,
+            "noteReference": null,
+            "current": null,
+            "prior": null
+          },
+          {
+            "kind": "TOTAL",
+            "code": "CF_ENDING_CASH",
+            "label": "Cash and cash equivalents at end of period",
+            "depth": 0,
+            "noteReference": null,
+            "current": "1090993",
+            "prior": null
+          }
+        ]
+      }
+    ],
+    "checks": [
+      {
+        "code": "EQUITY_ROLLFORWARD",
+        "passed": true,
+        "detail": "Each current-period equity line reconciles its opening balance and recorded movements to closing balance."
+      },
+      {
+        "code": "EQUITY_PROFIT_CROSS_CAST",
+        "passed": true,
+        "detail": "Equity profit movements agree to the signed profit-or-loss balances."
+      },
+      {
+        "code": "EQUITY_OCI_CROSS_CAST",
+        "passed": true,
+        "detail": "Equity OCI movements agree to the signed mapped OCI balances."
+      },
+      {
+        "code": "EQUITY_SFP_CROSS_CAST",
+        "passed": true,
+        "detail": "Equity schedule closing components cross-cast to mapped SFP equity plus current-period profit and OCI."
+      },
+      {
+        "code": "EQUITY_SOURCE_LINEAGE",
+        "passed": false,
+        "detail": "Equity evidence references are preparer-entered text and are not resolved to accepted source records."
+      },
+      {
+        "code": "CASH_FLOW_FX_ASSESSMENT",
+        "passed": false,
+        "detail": "The FX cash-effect population has not been assessed; missing data is not treated as zero."
+      },
+      {
+        "code": "CASH_FLOW_REQUIRED_SECTIONS",
+        "passed": true,
+        "detail": "Operating, investing and financing cash movements are all present."
+      },
+      {
+        "code": "CASH_FLOW_BRIDGE",
+        "passed": false,
+        "detail": "The cash-flow bridge is incomplete or does not reconcile; missing sections and FX effects are not assumed to be zero."
+      },
+      {
+        "code": "CASH_FLOW_PACKAGE_RECONCILIATION",
+        "passed": true,
+        "detail": "Cash reconciles."
+      },
+      {
+        "code": "CASH_FLOW_SOURCE_LINEAGE",
+        "passed": false,
+        "detail": "3 cash-flow movement(s) are not fully allocated to accepted general-ledger lines."
+      }
+    ],
+    "warnings": [
+      {
+        "code": "EQUITY_READINESS_PENDING",
+        "detail": "Equity movements remain an unapproved draft; source-record lineage and professional policy are incomplete."
+      },
+      {
+        "code": "CASH_FLOW_LINEAGE_PENDING",
+        "detail": "Cash-flow movements are a draft schedule; evidence references and classifications are not source-verified."
+      }
+    ]
+  }
+}

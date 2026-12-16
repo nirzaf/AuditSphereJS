@@ -34,3 +34,11 @@ The componentPackages facade exposes paged package headers from completed builds
 The pure primaryStatements function evaluates a validated layout with separately scoped current and optional comparative balances. Its caller must resolve the published client and framework layout, authorize each package, and provide only the notes and disclosures for that period. Keep canonical and note amounts at six-decimal precision. Apply whole-unit half-even rounding only to displayed primary rows. An absent comparative stays null. Draft disclosures carry no approval authority.
 
 Run bun test packages/server/tests/primary-statements.test.ts for the .NET fixture and refusal cases. The calculator alone cannot produce a complete presentation, authorize pinning or establish artifact integrity.
+
+## Draft presentation
+
+GET /api/ui/accounting/packages/:packageId/presentation uses the package review scope and reads one completed worker result through a published layout of the same client and framework. An optional layoutVersionId selects a specific published version. The request, supplementary data and layout digests are checked before presentation. Source review is read again before returning the draft.
+
+The equity statement uses the same transfer movements as request validation. The cash statement uses the same indirect cash-flow classification as the build. Missing sections, unresolved source links and absent FX review remain explicit. Cash and equity schedules preserve exact decimal strings. The client rounds displayed amounts half-even.
+
+The draft builder does not yet retain all identities required by the source v8 manifest. Its source hash is null and canPin is false. Comparative arithmetic tests do not authorize comparative intake. No export, approval or release relies on this draft.

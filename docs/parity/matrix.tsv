@@ -168,7 +168,7 @@ HTTP	api/ui/accounting	GET	/api/ui/accounting/packages/{id}	modules/reporting/pa
 HTTP	api/ui/accounting	POST	/api/ui/accounting/packages/{id}/artifact		No literal handler found	Unverified
 HTTP	api/ui/accounting	GET	/api/ui/accounting/packages/{id}/cash-flow-source-review	modules/reporting/package-controller.ts	Review behavior	Unverified
 HTTP	api/ui/accounting	POST	/api/ui/accounting/packages/{id}/cash-flow-source-review	modules/reporting/package-controller.ts	Review behavior	Unverified
-HTTP	api/ui/accounting	GET	/api/ui/accounting/packages/{id}/presentation		No literal handler found	Primary statement and note calculations only, HTTP unverified - docs/evidence/C10/handoff.md
+HTTP	api/ui/accounting	GET	/api/ui/accounting/packages/{id}/presentation	modules/reporting/package-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
 HTTP	api/ui/accounting	POST	/api/ui/accounting/packages/{id}/presentation/export		No literal handler found	Unverified
 HTTP	api/ui/accounting	GET	/api/ui/accounting/packages/{id}/presentation/pins		No literal handler found	Unverified
 HTTP	api/ui/accounting	POST	/api/ui/accounting/packages/{id}/presentation/pins		No literal handler found	Unverified

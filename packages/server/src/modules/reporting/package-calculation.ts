@@ -57,7 +57,7 @@ export function packageDigest(request: PackageRequest, input: StatementInputs, s
 }
 
 const sum = (values: string[]) => Decimal6.sum(values.map(Decimal6.fromInput));
-const profit = new Set(['INCOME', 'REVENUE', 'EXPENSE', 'EXPENSES', 'P&L', 'PROFIT_LOSS', 'P_AND_L']);
+export const profitSections: ReadonlySet<string> = new Set(['INCOME', 'REVENUE', 'EXPENSE', 'EXPENSES', 'P&L', 'PROFIT_LOSS', 'P_AND_L']);
 const sections = new Set(['ASSETS', 'LIABILITIES', 'EQUITY', 'OCI', 'SFP', 'BALANCE_SHEET', 'INCOME', 'EXPENSE', 'P&L', 'PROFIT_LOSS', 'P_AND_L']);
 
 export function calculateStatement(request: PackageRequest, input: StatementInputs) {
@@ -109,7 +109,7 @@ export function calculateStatement(request: PackageRequest, input: StatementInpu
   check('SUPPLEMENTARY_INFORMATION', !!schedules, schedules ? 'Cash-flow workings and disclosures accompany this package.' : 'Supplementary information is required.');
   const equity = schedules?.equityLines;
   if (equity) check('EQUITY_ROLLFORWARD', true, 'Each equity component reconciles opening and closing amounts.');
-  const netProfit = sum(statementTotals.filter(t => profit.has(t.section.toUpperCase())).map(t => t.amount));
+  const netProfit = sum(statementTotals.filter(t => profitSections.has(t.section.toUpperCase())).map(t => t.amount));
   const oci = sum(statementTotals.filter(t => t.section.toUpperCase() === 'OCI').map(t => t.amount));
   check('EQUITY_PROFIT', !!equity && netProfit.add(sum(equity.map(l => l.profitOrLossAmount))).isZero() &&
     oci.add(sum(equity.map(l => l.ociAmount))).isZero(), 'Equity movements must agree with mapped profit or loss and OCI.');

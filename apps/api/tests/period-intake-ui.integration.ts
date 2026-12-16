@@ -57,7 +57,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     ].join(' ')], { timeout: 60000, stdio: 'pipe', env: { ...env, SERVICE_NAME: 'auditsphere-worker',
       DATABASE_URL: workerUrl.href, WORKER_DATABASE_URL: workerUrl.href, MIGRATION_DATABASE_URL: '' } });
     Object.assign(process.env, env);
-    const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, PortfolioUiController, PeriodIntakeController, PlanningUiController, StatementLayoutController, FinancialPackageController,
+    const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController, PortfolioUiController, PeriodIntakeController, PlanningUiController, StatementLayoutController, FinancialPackageController,
       createStaffSession, staffXsrfToken, validatePendingPeriods, calculatePendingProofs } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
     const evidenceId = randomUUID(), stockId = randomUUID(), riskId = randomUUID(), analyticalId = randomUUID();
@@ -74,7 +74,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ENGAGEMENT_READ' } });
     await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'FIELDWORK_WRITE' } });
     class ModuleUnderTest {}
-    Module({ controllers: [StaffSessionController, StaffSignInController, PortfolioUiController, PeriodIntakeController, PlanningUiController, StatementLayoutController, FinancialPackageController], providers: [StaffSessionGuard] })(ModuleUnderTest);
+    Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, PortfolioUiController, PeriodIntakeController, PlanningUiController, StatementLayoutController, FinancialPackageController], providers: [StaffSessionGuard] })(ModuleUnderTest);
     const listen = async () => {
       const application = await NestFactory.create<NestFastifyApplication>(ModuleUnderTest, createFastifyAdapter(), { logger: false });
       await configureHttpSecurity(application, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
@@ -377,9 +377,15 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       assert.equal(catalogue.items[0].layoutVersionId, successor.layoutVersionId);
       assert.equal((await ok(await read(detailUrl))).status, 'PUBLISHED');
       await assert.rejects(db.statementLayout.update({ where: { id: successor.layoutVersionId }, data: { revision: { increment: 1 } } }));
-      return saveInput;
+      const capital = { ...asset, lineCode: 'capital', label: 'Share capital', order: 3,
+        taxonomyNodeCode: 'CAP', displaySign: 'INVERTED' };
+      const financial = (await ok(await write(saveLayout, { ...saveInput, requestId: randomUUID(),
+        draft: { ...definition, frameworkPolicy: 'IFRS', lines: [asset, total, capital] } }))).value;
+      await ok(await write(layouts + '/' + financial.layoutVersionId + '/publish', { ...sign,
+        requestId: randomUUID(), expectedLayoutHash: financial.resultLayoutHash }, reviewer));
+      return { saveInput, financial, otherLayout: layoutId, unpublished: successor.layoutVersionId };
     };
-    const retainedLayout = await layoutCases().finally(() => layoutServer.application.close());
+    const { saveInput: retainedLayout, financial, otherLayout, unpublished } = await layoutCases().finally(() => layoutServer.application.close());
     const beforeAlias = await reviewChart();
     assert.equal(beforeAlias.canPublish, true);
     assert.equal((await reviewChart(xsrf)).canPublish, false);
@@ -2438,6 +2444,39 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
           processPackages(1);
           const pkg = await ok(await read(poll.replace(op, validatedOp).replace(packageServer.origin, componentServer.origin)));
           assert.equal(pkg.status, 'COMPLETED');
+          const presentation = base + '/accounting/packages/' + pkg.packageId + '/presentation';
+          const response = await read(presentation);
+          assert.equal(response.headers.get('cache-control'), 'no-store');
+          const shown = await ok(response);
+          assert.equal(shown.header.currency, 'QAR');
+          assert.equal(shown.status, 'UNAPPROVED_DRAFT');
+          assert.equal(shown.manifest.layoutVersionId, financial.layoutVersionId);
+          assert.equal(shown.manifest.layoutHash, financial.resultLayoutHash);
+          assert.equal(shown.canPin, false);
+          assert.deepEqual(shown.statements.map((x: { code: string }) => x.code), ['FINANCIAL_POSITION', 'CHANGES_IN_EQUITY', 'CASH_FLOWS']);
+          assert.equal(shown.statements[0].rows[2].current, '10000000000000');
+          assert.equal(shown.statements[1].rows.at(-1).current, raw.debits);
+          assert.equal(shown.statements[2].rows.at(-2).current, null);
+          assert.equal(shown.statements[2].rows.at(-1).current, raw.debits);
+          assert.equal(shown.notes[0].current.state, 'PREPARER_SUPPLIED_UNREVIEWED');
+          assert.deepEqual(await ok(await read(presentation + '?layoutVersionId=' + financial.layoutVersionId, reviewer)), shown);
+          for (const layoutId of [otherLayout, unpublished, randomUUID()]) {
+            const denied = await read(presentation + '?layoutVersionId=' + layoutId);
+            assert.equal(denied.status, 400);
+            assert.equal((await denied.json() as { code: string }).code, 'mapping.incomplete');
+          }
+          assert.equal((await read(presentation + '?layoutVersionId=bad')).status, 400);
+          assert.equal((await read(presentation.replace(pkg.packageId, randomUUID()))).status, 403);
+          assert.equal((await read(presentation, otherReviewer)).status, 403);
+          if (process.env['RUN_PRESENTATION_BROWSER'] === '1') {
+            await new Promise<void>((resolve, reject) => {
+              const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
+                'scripts/parity/visual.config.ts', '--grep', 'Compare draft presentation', '--output', 'dist/parity-presentation'],
+              { env: { ...process.env, INTAKE_FIXTURE_ORIGIN: componentServer.origin, INTAKE_FIXTURE_ID: pkg.packageId, PRESENTATION_PACKAGE_ID: pkg.packageId }, stdio: 'inherit' });
+              child.once('error', reject);
+              child.once('exit', code => code === 0 ? resolve() : reject(new Error('Presentation browser check failed')));
+            });
+          }
           const root = base + '/consolidation';
           const post = (path: string, body: object, headers = reviewer) => fetch(root + path, { method: 'POST',
             headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -2579,12 +2618,12 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
             DATABASE_URL: workerUrl.href, WORKER_DATABASE_URL: workerUrl.href, MIGRATION_DATABASE_URL: '' } });
           const finished = new Promise<number | null>(done => worker.once('exit', done));
           // Keep the event loop free to serve the same Nest application to the pinned Playwright CLI.
-          const runBrowser = (cashPackage?: string) => new Promise<void>((done, reject) => {
+          const runBrowser = (cashPackage?: string, planOrigin = planBrowser.origin) => new Promise<void>((done, reject) => {
             const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts',
               ...(cashPackage ? ['--grep', '^.*Independent cash review and replay$', '--output', 'dist/parity-cash-review'] : [])], {
               env: { ...process.env, INTAKE_CASH_PACKAGE: cashPackage, SPECIALIST_FIXTURE_ORIGIN: specialistBrowser.origin,
                 INTAKE_ANALYTICAL: analyticalId, INTAKE_RISK: riskId, INTAKE_ECL: evidenceId, INTAKE_STOCK: stockId,
-                WORKPAPER_FIXTURE_ORIGIN: paperBrowser.origin, INTAKE_WORKPAPER: browserPaper, INTAKE_FIXTURE_ORIGIN: browser.origin, PLAN_FIXTURE_ORIGIN: planBrowser.origin, INTAKE_FIXTURE_ID: engagementId, INTAKE_PERIOD: first.id, INTAKE_CLIENT: clientId, INTAKE_ACCEPTED_GL: ledgerBatch.id,
+                WORKPAPER_FIXTURE_ORIGIN: paperBrowser.origin, INTAKE_WORKPAPER: browserPaper, INTAKE_FIXTURE_ORIGIN: browser.origin, PLAN_FIXTURE_ORIGIN: planOrigin, INTAKE_FIXTURE_ID: engagementId, INTAKE_PERIOD: first.id, INTAKE_CLIENT: clientId, INTAKE_ACCEPTED_GL: ledgerBatch.id,
                 INTAKE_REVIEWED_PACKAGE: reviewedPackageId, INTAKE_ACCEPTED_TB: sourceId, INTAKE_MAPPING_TARGET: second, INTAKE_MAPPING_ID: mappingId, INTAKE_COMPLETE_GL: imported }, stdio: 'inherit',
             });
             child.once('error', reject);
@@ -2597,7 +2636,10 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
           await db.membership.update({ where: member, data: { role: 'REVIEWER' } });
           const reviewGrant = await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ADJUSTMENT_POST' } });
           try {
-            await runBrowser(independentPackageId);
+            // Independent review starts a fresh browser session with its own normal request budget.
+            const reviewBrowser = await listen();
+            try { await runBrowser(independentPackageId, reviewBrowser.origin); }
+            finally { await reviewBrowser.application.close(); }
             const history = await db.packageCashReview.findMany({ where: { packageId: independentPackageId }, orderBy: { sequence: 'asc' } });
             assert.deepEqual(history.map(r => [r.actorId, r.decision, r.previousId]), [
               [fixtureUser, 'APPROVED', null], [fixtureUser, 'RETURNED', history[0]?.id],
@@ -2771,13 +2813,15 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         splits: [{ destinationCode: 'CASH', fraction: '1', rationale: 'Reviewed cash classification' }] }] };
       const candidate = (await ok(await write(latestRoot + '/draft-preview', edit))).value;
       const revised = (await ok(await write(latestRoot + '/draft', { intent: edit, revision: candidate.revision }))).value;
+      // The optional browser recovery scenario creates and reads back version 3.
+      assert.equal(revised.version, process.env['RUN_INTAKE_BROWSER'] === '1' ? 4 : 3);
       const revisedUrl = approvalUrl.replace(mappingId, revised.mappingId);
       const reviewVersion = await ok(await read(revisedUrl, otherReviewer));
       assert.equal((await write(revisedUrl, { revision: reviewVersion.revision }, otherReviewer)).status, 200);
       assert.equal((await read(selectedPlan)).status, 409);
       const remapped = decodePlan(await ok(await read(auditPlanUrl)), 'remapped');
       assert.equal(remapped.latestCalculation?.state, 'STALE');
-      assert.equal(remapped.materialitySource?.mappingVersion, 3);
+      assert.equal(remapped.materialitySource?.mappingVersion, revised.version);
       assert.equal(remapped.routing.find(r => r.area === 'Cash recovery')?.band, null);
       assert.equal(remapped.routing.find(r => r.area === 'النقد')?.band, null);
       const booked = await db.clientLedgerBatch.findFirstOrThrow({ where: { engagementId, bookId: localBook } });

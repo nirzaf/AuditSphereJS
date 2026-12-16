@@ -68,13 +68,19 @@ export function longDate(isoDate: string): string {
  */
 export function presentationAmount(value: string | null | undefined, decimals = 0): string {
   if (value === null || value === undefined) return 'Not available';
-  if (!exactDecimal(value)) return '—';
-  if (/^-?0+(\.0+)?$/.test(value)) return '–';
+  if (!exactDecimal(value) || !Number.isInteger(decimals) || decimals < 0 || decimals > 2) return '—';
   const negative = value.startsWith('-');
   const [whole, fraction = ''] = (negative ? value.slice(1) : value).split('.');
-  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  const body = decimals > 0 ? `${grouped}.${fraction.padEnd(decimals, '0').slice(0, decimals)}` : grouped;
-  return negative ? `(${body})` : body;
+  // Supplementary schedules and notes retain their exact values. Match the renderer's half-even policy.
+  let units = BigInt(whole + fraction.padEnd(decimals, '0').slice(0, decimals));
+  const rest = fraction.slice(decimals);
+  if (rest && (rest[0] > '5' || (rest[0] === '5' && (/[1-9]/.test(rest.slice(1)) || units % 2n === 1n)))) units++;
+  if (!units) return '–';
+  const digits = units.toString().padStart(decimals + 1, '0');
+  const split = digits.length - decimals;
+  const grouped = digits.slice(0, split).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const body = decimals ? grouped + '.' + digits.slice(split) : grouped;
+  return negative ? '(' + body + ')' : body;
 }
 
 @Component({
