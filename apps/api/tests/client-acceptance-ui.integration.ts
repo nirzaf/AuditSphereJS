@@ -1712,6 +1712,60 @@ test('client acceptance answers, specialist reviews and continuance follow the s
           if (process.env['RUN_NATIVE_INVOICE_APPROVAL_BROWSER'] !== '1') {
             delete process.env['AUDITSPHERE_NATIVE_INVOICE_POSTING_ENABLED'];
           }
+          // 141: there are exactly two allowed outstanding invoice principals from the genuine 140 postings.
+          const invoiceAssuranceOrigin = await nativeListener();
+          const invoiceAssuranceBase = invoiceAssuranceOrigin + '/api/ui/' + accountingPath;
+          const invoiceAssurance = (suffix:string,auth=roleReader,base=invoiceAssuranceBase) =>
+            roleCall(suffix,undefined,auth,base);
+          const balancesPath = '/open-item-balances?asOf=2026-01-01&periodId='+nativePeriodId;
+          const reconcilePath = '/open-item-control-reconciliation?periodId='+nativePeriodId+'&asOf=2026-01-01';
+          await failure(await invoiceAssurance(balancesPath),403,'scope.denied');
+          await failure(await invoiceAssurance(reconcilePath),403,'scope.denied');
+          const openItemReadPower = await roleGrant(roleReviewer,'NATIVE_OPEN_ITEM_READ');
+          await failure(await invoiceAssurance(balancesPath,roleWriter),403,'scope.denied');
+          await failure(await invoiceAssurance(reconcilePath,roleWriter),403,'scope.denied');
+          const foreignAssuranceBase=invoiceAssuranceBase.replace(nativeClient,randomUUID());
+          await failure(await invoiceAssurance(balancesPath,roleReader,foreignAssuranceBase),403,'scope.denied');
+          await failure(await invoiceAssurance(reconcilePath,roleReader,foreignAssuranceBase),403,'scope.denied');
+          await failure(await invoiceAssurance('/open-item-balances?asOf=2026-02-30&periodId='+nativePeriodId),400,'request.invalid');
+          await failure(await invoiceAssurance('/open-item-control-reconciliation?periodId='+nativePeriodId+'&asOf=2025-12-31'),400,'gate.blocked');
+
+          const outstanding = await nativeOkay(await invoiceAssurance(balancesPath));
+          assert.equal(outstanding.length,2);
+          const byKind=new Map<string,{kind:string;openItemId:string;sourceDocumentId:string;counterpartyId:string;counterpartyName:string;
+            currency:string;originalAmount:string;appliedAmount:string;openAmount:string;dueDate:string;asOfDate:string;status:string}>(
+              outstanding.map((x:{kind:string})=>[x.kind,x]));
+          for (const [kind,candidate,name] of [
+            ['SALES_INVOICE',salePostingCandidate,invoiceCustomerName],
+            ['PURCHASE_INVOICE',purchasePostingCandidate,invoiceSupplierName],
+          ] as const) {
+            const retainedOpen=await db.nativeOperationalInvoiceOpenItem.findUniqueOrThrow({where:{submissionId:candidate.id}});
+            const row=byKind.get(kind);
+            assert.ok(row);
+            assert.deepEqual([row.openItemId,row.sourceDocumentId,row.counterpartyId,row.counterpartyName,row.currency,
+              row.originalAmount,row.appliedAmount,row.openAmount,row.dueDate,row.asOfDate,row.status],
+            [retainedOpen.id,candidate.invoiceId,retainedOpen.partyId,name,'QAR','12.500000','0.000000','12.500000','2026-01-05','2026-01-01','OUTSTANDING']);
+          }
+          assert.deepEqual(await nativeOkay(await invoiceAssurance('/open-item-balances?asOf=2026-01-01')),outstanding);
+          const overdue=await nativeOkay(await invoiceAssurance(balancesPath.replace('2026-01-01','2026-01-06')));
+          assert.deepEqual(overdue,outstanding.map((x:object)=>({...x,asOfDate:'2026-01-06',status:'OVERDUE'})));
+
+          const controlReconciliation = await nativeOkay(await invoiceAssurance(reconcilePath));
+          assert.deepEqual([controlReconciliation.nativeInvoiceOnly,controlReconciliation.clientId,controlReconciliation.periodId,
+            controlReconciliation.currency,controlReconciliation.asOfDate,controlReconciliation.ledgerBasis,controlReconciliation.allocationBasis,
+            controlReconciliation.unlinkedOpenItemCount,controlReconciliation.reconciled],
+          [true,nativeClient,nativePeriodId,'QAR','2026-01-01','POSTED_NATIVE_CLIENT_JOURNALS_TO_AS_OF_DATE','NO_SETTLEMENTS_SUPPORTED',0,true]);
+          assert.equal(controlReconciliation.openingDetailStatus,openingApprovedForLedger?
+            'AGGREGATE_OPENING_DETAIL_NOT_INCLUDED':'NO_APPROVED_OPENING');
+          assert.deepEqual(controlReconciliation.accounts.map((row:{role:string;accountId:string;accountCode:string;ledgerBalance:string;
+            openItemBalance:string;difference:string;openItemCount:number;status:string})=>[
+            row.role,row.accountId,row.accountCode,row.ledgerBalance,row.openItemBalance,row.difference,row.openItemCount,row.status,
+          ]),[
+            ['AP',accountId('211'),'211','12.500000','12.500000','0.000000',1,'RECONCILED'],
+            ['AR',accountId('111'),'111','12.500000','12.500000','0.000000',1,'RECONCILED'],
+          ]);
+          assert.deepEqual(await nativeOkay(await nativeLedger(heldInvoiceLedgerPath)),beforeNativeInvoiceLedger);
+          // Retain openItemReadPower through the 141 opt-in read-only reviewer browser, then revoke it.
           // Retain grants through the opt-in 135/136/138 browser invocation; revoke afterward.
           if (process.env['RUN_NATIVE_INVOICE_BROWSER'] === '1') {
             await new Promise<void>((done, reject) => {
@@ -1727,6 +1781,9 @@ test('client acceptance answers, specialist reviews and continuance follow the s
               child.once('exit',code=>code===0?done():reject(new Error('Native manual invoice browser verification failed.')));
             });
           }
+          await db.roleGrant.update({where:{id:openItemReadPower.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+          await failure(await invoiceAssurance(balancesPath),403,'scope.denied');
+          await failure(await invoiceAssurance(reconcilePath),403,'scope.denied');
           // Current may include optional independently posted browser fixtures; the earlier token must not.
           assert.deepEqual(await nativeOkay(await nativeLedger(heldInvoiceLedgerPath)),beforeNativeInvoiceLedger);
           await db.roleGrant.update({where:{id:invoiceApprovePower.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});

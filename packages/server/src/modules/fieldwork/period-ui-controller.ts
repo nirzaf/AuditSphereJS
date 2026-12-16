@@ -15,6 +15,7 @@ import { readNativeJournals, createNativeJournal, readNativeJournalProof, change
   postNativeJournal, nativeJournalPostReceipt, nativeLedgerPeriod, reverseNativeJournal } from './native-operational-journals.js';
 import { getNativeOpening, prepareNativeOpening, approveNativeOpening } from './native-operational-opening.js';
 import { nativePurchaseHistory, nativeSalesLifecycle } from './native-invoice-history.js';
+import { readNativeOpenItems } from './native-open-item-reads.js';
 import { previewNativeInvoice, submitNativeInvoice, previewNativeInvoiceReturn,
   decideNativeInvoice, nativeInvoiceReceipt } from './native-invoice-review.js';
 import { getNativeInvoice, listNativePurchaseDrafts, saveNativeInvoice } from './native-invoices.js';
@@ -551,6 +552,18 @@ export class PeriodIntakeController {
   approveOperationalJournal(@Req() request: Request, @Param('clientId') client: string, @Param('journalId') journal: string,
     @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => postNativeJournal(request.staffActor, guid(client), guid(journal), body));
+  }
+
+  @Get('accounting/clients/:clientId/open-item-balances')
+  nativeOpenItemBalances(@Req() request: Request, @Param('clientId') client: string,
+    @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => readNativeOpenItems(request.staffActor, guid(client), query, 'balances'));
+  }
+
+  @Get('accounting/clients/:clientId/open-item-control-reconciliation')
+  nativeControlReconciliation(@Req() request: Request, @Param('clientId') client: string,
+    @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => readNativeOpenItems(request.staffActor, guid(client), query, 'controls'));
   }
 
   @Get('accounting/clients/:clientId/sales-invoices/:invoiceId/lifecycle')

@@ -10,6 +10,8 @@ test('Create native sales and purchase drafts with no posting, and recover a los
   const base = origin + '/api/ui/accounting/clients/' + client;
   const build = resolve('dist/ui/browser');
   const approval = process.env['RUN_NATIVE_INVOICE_APPROVAL_BROWSER'] === '1';
+  const openItems = process.env['RUN_NATIVE_OPEN_ITEMS_BROWSER'] === '1';
+  if (openItems && !approval) throw new Error('Open-item proof requires real invoice posting.');
   const history = process.env['RUN_NATIVE_INVOICE_HISTORY_BROWSER'] === '1';
   const lifecycle = process.env['RUN_NATIVE_INVOICE_REVIEW_BROWSER'] === '1';
   if ((history || approval) && !lifecycle) throw new Error('Native invoice history requires the real submit and return workflow.');
@@ -218,6 +220,22 @@ test('Create native sales and purchase drafts with no posting, and recover a los
           await review.getByRole('button', { name: approval ? 'Approve and post exact invoice' : 'Return native invoice to preparer' }).click();
           await expect(review.getByText(approval ? /Native invoice posting confirmed; not issued/ : /Native invoice returned/)).toBeVisible();
           if ((history || approval) && type === 'purchase') await purchaseHistory(approval ? 'POSTED' : 'RETURNED');
+        }
+        if (openItems) {
+          const balances = reviewer.getByRole('region', { name: 'Native invoice open balances' });
+          await balances.getByLabel('Native balances as of').fill(date);
+          await balances.getByRole('button', { name: 'Read native invoice balances and reconciliation' }).click();
+          const principals = balances.getByRole('table', { name: 'Retained native invoice open principals' });
+          const arPrincipal = principals.getByRole('row').filter({ hasText: customer }).filter({ has: reviewer.getByRole('cell', { name: date, exact: true }) });
+          const apPrincipal = principals.getByRole('row').filter({ hasText: supplier }).filter({ has: reviewer.getByRole('cell', { name: date, exact: true }) });
+          await expect(arPrincipal).toContainText('SALES_INVOICE');
+          await expect(apPrincipal).toContainText('PURCHASE_INVOICE');
+          await expect(arPrincipal).toContainText('12.500000');
+          await expect(apPrincipal).toContainText('12.500000');
+          const controls = balances.getByRole('table', { name: 'Native AR/AP control reconciliation' });
+          await expect(controls.getByRole('row').filter({ has: reviewer.getByRole('cell', { name: 'AR', exact: true }) }).first()).toContainText('0.000000');
+          await expect(controls.getByRole('row').filter({ has: reviewer.getByRole('cell', { name: 'AP', exact: true }) }).first()).toContainText('0.000000');
+          await expect(balances.getByText('Reconciled on this no-settlement basis')).toBeVisible();
         }
       } finally { await independent.close(); }
       if (history || approval) await salesHistory(approval ? 'POSTED' : 'RETURNED');
