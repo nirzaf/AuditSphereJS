@@ -8,10 +8,10 @@ import { SessionService } from '../../core/session';
 
 type Mode = 'sales' | 'purchase';
 interface Role { id: string; role: 'AR' | 'AP'; accountCode: string; accountName: string; effectiveFrom: string; effectiveTo: string | null }
-export interface NativeInvoiceReviewSetup { canSubmit: boolean; canReturn: boolean; controlRoles: Role[] }
+export interface NativeInvoiceReviewSetup { canApprove?: boolean; canSubmit: boolean; canReturn: boolean; controlRoles: Role[] }
 interface MakerDraft { id: string; revisionId: string; revision: string; periodId: string; currency: string; gross: string; canSubmit: boolean }
-interface Preview { invoiceId: string; periodId: string; draftId: string; submissionId: string | null; digest: string; makerId: string; rows: { accountCode: string; debit: string; credit: string }[] }
-interface Target { mode: Mode; commandId: string; invoiceId: string; submissionId: string | null; actor: string; kind: 'SUBMIT' | 'REVIEW' }
+interface Preview { canApprove: boolean; duplicateWarning: boolean; invoiceId: string; periodId: string; draftId: string; submissionId: string | null; digest: string; makerId: string; rows: { accountCode: string; debit: string; credit: string }[] }
+interface Target { mode: Mode; commandId: string; invoiceId: string; submissionId: string | null; actor: string; kind: 'SUBMIT' | 'REVIEW'; decision?: 'APPROVE' | 'RETURN' }
 const obj = (value: unknown): Record<string, unknown> => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid native review response');
   return value as Record<string, unknown>;
@@ -26,7 +26,7 @@ const amount = (value: unknown): bigint => {
 };
 export function decodeNativeInvoiceReviewSetup(value: unknown): NativeInvoiceReviewSetup {
   const v = obj(value);
-  if (typeof v['canSubmit'] !== 'boolean' || typeof v['canReturn'] !== 'boolean' || !Array.isArray(v['controlRoles']) || v['controlRoles'].length > 100)
+  if ('canApprove' in v && typeof v['canApprove'] !== 'boolean' || v['canApprove'] === true && v['canReturn'] !== true || typeof v['canSubmit'] !== 'boolean' || typeof v['canReturn'] !== 'boolean' || !Array.isArray(v['controlRoles']) || v['controlRoles'].length > 100)
     throw new Error('Invalid native invoice review authority');
   const seen = new Set<string>();
   for (const raw of v['controlRoles']) {
@@ -40,10 +40,11 @@ export function decodeNativeInvoiceReviewSetup(value: unknown): NativeInvoiceRev
   return value as NativeInvoiceReviewSetup;
 }
 export function parseNativeReturnPreview(value: unknown, client: string, actor: string, mode: Mode, draft: MakerDraft | null,
-    requested: string | null, roleId?: string): Preview {
+    requested: string | null, roleId?: string, approvedSeat = false): Preview {
   const p = obj(value), m = obj(p['manifest']);
   const invoiceId = p['invoiceId'], periodId = p['periodId'], draftId = m['draftId'], digest = p['digest'], makerId = p['makerId'];
-  if (p['nativeReturnOnly'] !== true || p['clientId'] !== client || !guid(invoiceId) || !guid(periodId) || !guid(draftId) ||
+  const approval = !draft && approvedSeat && p['nativeInvoicePosting'] === true && p['nativeReturnOnly'] === false;
+  if (!approval && p['nativeReturnOnly'] !== true || p['clientId'] !== client || !guid(invoiceId) || !guid(periodId) || !guid(draftId) ||
       !guid(makerId) || !hash(digest) || !hash(m['draftHash']) || m['sourceReceiptId'] !== null || m['sourceReceiptHash'] !== null ||
       m['invoiceId'] !== undefined && m['invoiceId'] !== invoiceId || m['periodId'] !== undefined && m['periodId'] !== periodId)
     throw new Error('Invalid reviewed invoice identity');
@@ -52,7 +53,7 @@ export function parseNativeReturnPreview(value: unknown, client: string, actor: 
         p['currency'] !== draft.currency || amount(p['gross']) !== amount(draft.gross) ||
         p[mode === 'sales' ? 'draftRevision' : 'revision'] !== draft.revision ||
         m[mode === 'sales' ? 'receivableRoleId' : 'payableRoleId'] !== roleId) throw new Error('Invalid maker preview');
-  } else if (makerId === actor || !guid(requested) || p['submissionId'] !== requested || p['canReturn'] !== true || p['canPost'] !== false) {
+  } else if (makerId === actor || !guid(requested) || p['submissionId'] !== requested || p['canReturn'] !== true || (approval ? typeof p['canPost'] !== 'boolean' || p['canPost'] && p['postingBlock'] !== null : p['canPost'] !== false)) {
     throw new Error('Invalid independent return preview');
   }
   const lines = m['lines'];
@@ -67,15 +68,16 @@ export function parseNativeReturnPreview(value: unknown, client: string, actor: 
     return { accountCode: code, debit: String(l['debit']), credit: String(l['credit']) };
   });
   if (debit !== credit || debit === 0n || draft && debit !== amount(draft.gross)) throw new Error('Unbalanced invoice review lines');
-  return { invoiceId, periodId, draftId, digest, makerId, submissionId: requested, rows };
+  return { invoiceId, periodId, draftId, digest, makerId, submissionId: requested, rows,
+    canApprove: approval && p['canPost'] === true && p['postingBlock'] === null, duplicateWarning: p['duplicateWarning'] === true };
 }
 @Component({
   selector: 'audit-native-invoice-review', imports: [FormsModule, MatButtonModule],
   template: `<section [attr.aria-label]="makerDraft() ? 'Native invoice submission' : 'Independent native invoice return'">
     <h4>{{ makerDraft() ? 'Submit retained native draft' : 'Return retained native submission' }}</h4>
-    <p>Submission and independent return only. This workflow cannot post, create an open item, issue, or send an invoice.</p>
+    <p>Preparation and independent review. Where explicitly authorized, approval posts and creates a native open item. No present action issues, sends, or settles an invoice.</p>
     @if (error()) { <p role="alert">{{ error() }}</p> }
-    @if (outcome(); as receipt) { <p>{{ receipt.kind === 'SUBMIT' ? 'Native invoice submitted' : 'Native invoice returned' }} · Submission ID {{ receipt.submission }}</p> }
+    @if (outcome(); as receipt) { <p>{{ receipt.kind === 'SUBMIT' ? 'Native invoice submitted' : receipt.posted ? 'Native invoice posting confirmed; not issued' : 'Native invoice returned' }} · Submission ID {{ receipt.submission }}</p> }
     @if (pending()) {
       <p>Command outcome unconfirmed. Lookup only; do not resend.</p>
       <button matButton type="button" [disabled]="busy()" (click)="recover()">Recover exact invoice command</button>
@@ -104,8 +106,17 @@ export function parseNativeReturnPreview(value: unknown, client: string, actor: 
       @if (!makerDraft()) {
         <label>Native invoice return reason <textarea [ngModel]="reason" (ngModelChange)="reason = $event; reviewed.set(false)" maxlength="2000" [disabled]="busy() || !!pending()"></textarea></label>
       }
+      @if (p.canApprove) {
+        <label>Native invoice decision <select [ngModel]="decision" (ngModelChange)="decision = $event; reviewed.set(false)">
+          <option value="RETURN">Return without posting</option><option value="APPROVE">Approve and post exact invoice</option>
+        </select></label>
+        @if (decision === 'APPROVE' && p.duplicateWarning) {
+          <label>Duplicate resolution reason <textarea [ngModel]="duplicateReason" (ngModelChange)="duplicateReason = $event; reviewed.set(false)" maxlength="2000"></textarea></label>
+        }
+        @if (decision === 'APPROVE') { <p>Confirm this exact invoice will post to the native ledger and establish an open item; it will not be issued or paid.</p> }
+      }
       <label><input type="checkbox" [ngModel]="reviewed()" (ngModelChange)="reviewed.set($event)" [disabled]="busy() || !!pending()" /> I reviewed the exact retained invoice and proposed lines.</label>
-      <button matButton type="button" [disabled]="busy() || !!pending() || !reviewed() || (!makerDraft() && !reason.trim())" (click)="execute()">{{ makerDraft() ? 'Submit native invoice for independent review' : 'Return native invoice to preparer' }}</button>
+      <button matButton type="button" [disabled]="busy() || !!pending() || !reviewed() || (!makerDraft() && !reason.trim())" (click)="execute()">{{ makerDraft() ? 'Submit native invoice for independent review' : decision === 'APPROVE' ? 'Approve and post exact invoice' : 'Return native invoice to preparer' }}</button>
     }
   </section>`,
 })
@@ -116,11 +127,11 @@ export class NativeInvoiceReview {
   readonly initialMode = input<Mode>('sales');
   readonly preview = signal<Preview | null>(null);
   readonly pending = signal<Target | null>(null);
-  readonly outcome = signal<{ kind: Target['kind']; submission: string } | null>(null);
+  readonly outcome = signal<{ kind: Target['kind']; submission: string; posted: boolean } | null>(null);
   readonly busy = signal(false);
   readonly error = signal('');
   readonly reviewed = signal(false);
-  kind: Mode = 'sales'; roleId = ''; sourceBasis = ''; noTax = ''; submissionId = ''; reason = '';
+  kind: Mode = 'sales'; decision: 'APPROVE' | 'RETURN' = 'RETURN'; duplicateReason = ''; roleId = ''; sourceBasis = ''; noTax = ''; submissionId = ''; reason = '';
   private body: Record<string, unknown> | null = null;
   private readonly http = inject(HttpClient);
   private readonly session = inject(SessionService);
@@ -131,7 +142,7 @@ export class NativeInvoiceReview {
       this.kind = 'sales'; this.resetPreview(); });
   });
   constructor() { inject(DestroyRef).onDestroy(() => this.operation?.unsubscribe()); }
-  resetPreview(): void { this.preview.set(null); this.body = null; this.reviewed.set(false); this.outcome.set(null); this.reason = ''; this.error.set(''); }
+  resetPreview(): void { this.preview.set(null); this.body = null; this.reviewed.set(false); this.outcome.set(null); this.reason = ''; this.duplicateReason = ''; this.decision = 'RETURN'; this.error.set(''); }
   private url(): string { return '/api/ui/accounting/clients/' + this.clientId(); }
   private mode(): Mode { return this.makerDraft() ? this.initialMode() : this.kind; }
   private run(request: Observable<unknown>, receive: (value: unknown, actor: string) => void): void {
@@ -165,7 +176,7 @@ export class NativeInvoiceReview {
     if (this.makerDraft() || !this.setup().canReturn || !guid(id) || !['sales','purchase'].includes(mode) || this.pending() || this.busy()) return;
     this.resetPreview();
     this.run(this.http.get<unknown>(this.url() + '/' + mode + '-invoice-submissions/' + id + '/preview'),
-      (value, actor) => this.preview.set(parseNativeReturnPreview(value, this.clientId(), actor, mode, null, id)));
+      (value, actor) => this.preview.set(parseNativeReturnPreview(value, this.clientId(), actor, mode, null, id, undefined, this.setup().canApprove === true)));
   }
   execute(): void {
     const p = this.preview(), d = this.makerDraft(), mode = this.mode(), actor = this.session.current()?.userId;
@@ -173,9 +184,13 @@ export class NativeInvoiceReview {
     const maker = !!d, reason = this.reason.trim(), command = maker ? this.body?.['commandId'] : crypto.randomUUID();
     if (!guid(command) || (maker ? !this.setup().canSubmit || !d.canSubmit || p.makerId !== actor || !this.body :
         !this.setup().canReturn || p.makerId === actor || !guid(p.submissionId) || !reason || reason.length > 2000)) return;
-    const target: Target = { mode, actor, commandId: command, invoiceId: p.invoiceId, submissionId: p.submissionId, kind: maker ? 'SUBMIT' : 'REVIEW' };
-    const payload = maker ? this.body : { commandId: command, submissionId: p.submissionId, decision: 'RETURN', reason, previewDigest: p.digest,
-      ...(mode === 'purchase' ? { duplicateResolutionReason: '' } : {}), reviewed: true };
+    const decision = maker ? undefined : this.decision;
+    if (decision === 'APPROVE' && (!this.setup().canApprove || !p.canApprove ||
+        mode === 'purchase' && p.duplicateWarning && (!this.duplicateReason.trim() || this.duplicateReason.length > 2000))) return;
+    if (decision !== undefined && decision !== 'APPROVE' && decision !== 'RETURN') return;
+    const target: Target = { decision, mode, actor, commandId: command, invoiceId: p.invoiceId, submissionId: p.submissionId, kind: maker ? 'SUBMIT' : 'REVIEW' };
+    const payload = maker ? this.body : { commandId: command, submissionId: p.submissionId, decision, reason, previewDigest: p.digest,
+      ...(mode === 'purchase' ? { duplicateResolutionReason: decision === 'APPROVE' ? this.duplicateReason.trim() : '' } : {}), reviewed: true };
     const path = maker ? '/' + mode + '-invoices/' + p.invoiceId + '/submit' : '/' + mode + '-invoice-reviews';
     this.pending.set(target); this.reviewed.set(false);
     this.run(this.http.post<unknown>(this.url() + path, payload), value => this.accept(value, target));
@@ -184,14 +199,25 @@ export class NativeInvoiceReview {
     const target = this.pending();
     if (!target || target.actor !== this.session.current()?.userId || target.mode !== this.mode()) return;
     this.run(this.http.get<unknown>(this.url() + '/' + target.mode + '-invoice-requests/' + target.commandId, { params: { kind: target.kind } }),
-      value => this.accept(target.mode === 'purchase' ? obj(value)['receipt'] : value, target));
+      value => {
+        if (target.mode === 'purchase') {
+          const envelope = obj(value), receipt = obj(envelope['receipt']);
+          if (target.decision === 'APPROVE') {
+            const posted = obj(envelope['postingReceipt']);
+            if (posted['commandId'] !== target.commandId || posted['clientId'] !== this.clientId() || posted['actorUserId'] !== target.actor ||
+                !guid(posted['journalId']) || posted['journalId'] !== envelope['journalId'] ||
+                posted['intentHash'] !== receipt['intentHash'] || posted['status'] !== 'POSTED') throw new Error('Purchase posting receipt mismatch');
+          }
+          this.accept(receipt, target);
+        } else this.accept(value, target);
+      });
   }
   private accept(value: unknown, target: Target): void {
     const r = obj(value), submission = r['submissionId'];
     if (r['commandId'] !== target.commandId || r['invoiceId'] !== target.invoiceId || r['actorUserId'] !== target.actor ||
         r['kind'] !== target.kind || !hash(r['intentHash']) || !guid(submission) ||
         (target.kind === 'SUBMIT' ? r['outcome'] !== 'SUBMITTED' || r['decisionId'] !== null :
-          r['outcome'] !== 'RETURNED' || submission !== target.submissionId || !guid(r['decisionId']))) throw new Error('Wrong exact review receipt');
-    this.pending.set(null); this.resetPreview(); this.outcome.set({ kind: target.kind, submission });
+          r['outcome'] !== (target.decision === 'APPROVE' ? 'POSTED' : 'RETURNED') || submission !== target.submissionId || !guid(r['decisionId']))) throw new Error('Wrong exact review receipt');
+    this.pending.set(null); this.resetPreview(); this.outcome.set({ kind: target.kind, submission, posted: target.decision === 'APPROVE' });
   }
 }

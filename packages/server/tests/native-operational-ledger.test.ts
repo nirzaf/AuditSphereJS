@@ -6,6 +6,8 @@ const scope = { periodId, startDate: new Date('2026-01-01T00:00:00Z'), endDate: 
 const initial = { periodId, page: '0', pageSize: '100' };
 
 test('native ledger normalizes supported filters and bigint snapshot without changing period dates', () => {
+  for (const sourceType of ['SALES_INVOICE', 'PURCHASE_INVOICE'] as const)
+    expect(decodeNativeLedgerQuery({ ...initial, sourceType }, scope).sourceType).toBe(sourceType);
   expect(decodeNativeLedgerQuery(initial, scope)).toMatchObject({ fromDate: '2026-01-01', toDate: '2026-12-31', page: 0, pageSize: 100 });
   expect(decodeNativeLedgerQuery({ ...initial, sourceType: ' reversal ' }, scope).sourceType).toBe('REVERSAL');
   expect(decodeNativeLedgerQuery({ ...initial, page: '1', postingSnapshotThrough: '9223372036854775807',
@@ -17,7 +19,7 @@ test('native ledger normalizes supported filters and bigint snapshot without cha
 test('native ledger refuses changing scopes, unbounded pagination and unsupported source filters', () => {
   for (const overrides of [
     { page: '1' }, { pageSize: '201' }, { postingSnapshotThrough: '9223372036854775808' }, { postingSnapshotThrough: '-1' },
-    { sourceType: 'SALES_INVOICE' }, { includeZeroAccounts: 'true' }, { counterpartyId: periodId },
+    { sourceType: 'SALES_CREDIT_NOTE' }, { includeZeroAccounts: 'true' }, { counterpartyId: periodId },
     { fromDate: '2025-12-31' }, { toDate: '2027-01-01' }, { fromDate: '2026-02-29' },
     { fromDate: '2026-07-01', toDate: '2026-06-30' }, { accountCodeFrom: 'ZZZ', accountCodeTo: 'AAA' },
     { periodId: '11111111-2222-4333-8444-555555555556' }, { reference: ['one','two'] },

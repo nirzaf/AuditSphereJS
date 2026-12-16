@@ -73,6 +73,8 @@ async function chartForOpening(tx: Tx, scope: Scope, start: Date, lines: readonl
 async function ensureNoPost(tx: Tx, where: Scope, periodId: string) {
   if (await tx.nativeOperationalJournalTransition.findFirst({
     where: { ...where, action: 'POST', journal: { periodId } }, select: { id: true },
+  }) || await tx.nativeOperationalInvoiceApproval.findFirst({
+    where: { ...where, openItem: { periodId } }, select: { id: true },
   })) throw blocked();
 }
 

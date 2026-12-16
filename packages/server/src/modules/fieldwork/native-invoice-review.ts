@@ -6,7 +6,7 @@ import { db } from '../../platform/db.js';
 import type { StaffSessionActor as Actor } from '../../platform/staff-session.js';
 import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import { UiError } from '../../platform/ui-errors.js';
-import { lockNativeClient, nativeInvoiceAccess, nativeInvoiceReviewAccess } from './native-bookkeeping.js';
+import { invoicePostingEnabled, lockNativeClient, nativeInvoiceAccess, nativeInvoiceReviewAccess } from './native-bookkeeping.js';
 import type { InvoiceKind } from './native-invoice-input.js';
 
 type Tx = Prisma.TransactionClient;
@@ -45,8 +45,7 @@ function reviewInput(kind: InvoiceKind, body: unknown) {
   const parsed = (kind === 'SALES' ? review : purchaseReview).safeParse(body);
   if (!parsed.success) throw invalid();
   const v = parsed.data;
-  if (v.decision !== 'RETURN') throw blocked();
-  return { commandId: v.commandId, submissionId: v.submissionId, previewDigest: v.previewDigest,
+  return { decision: v.decision, commandId: v.commandId, submissionId: v.submissionId, previewDigest: v.previewDigest,
     reason: v.reason, duplicateResolutionReason: 'duplicateResolutionReason' in v ? String(v.duplicateResolutionReason) : '' };
 }
 
@@ -69,7 +68,7 @@ async function authority(tx: Tx, actor: Actor, clientId: string, action: Action)
   const access = action === 'SUBMIT' ? await nativeInvoiceAccess(tx, actor, clientId) :
     await nativeInvoiceReviewAccess(tx, actor, clientId);
   if (!access || (action === 'SUBMIT' && !('maySubmit' in access && access.maySubmit))) throw deny();
-  return { seat: access.seat, periodId: access.period.id, mandateId: access.mandateId, epoch: BigInt(actor.generation) };
+  return { mayApprove: 'mayApprove' in access && access.mayApprove === true, seat: access.seat, periodId: access.period.id, mandateId: access.mandateId, epoch: BigInt(actor.generation) };
 }
 type Authority = Awaited<ReturnType<typeof authority>>;
 const scope = (actor: Actor, clientId: string, kind: InvoiceKind) =>
@@ -121,9 +120,14 @@ async function reviewerPreview(tx: Tx, s: Scope, a: Authority, submissionId: str
   const checked = proof.safeParse(row?.value);
   if (!checked.success || checked.data.invoiceId !== saved.invoiceId || checked.data.manifest.draftId !== saved.draftId ||
       checked.data['journalId'] !== saved.journalId || checked.data['submissionId'] !== submissionId ||
-      checked.data['canPost'] !== false) throw blocked();
-  return { ...checked.data, nativeReturnOnly: true, makerId: saved.actorId, clientId: s.clientId,
-    periodId: a.periodId, canReturn: true };
+      typeof checked.data['canPost'] !== 'boolean' ||
+      (s.kind === 'PURCHASE' && typeof checked.data['duplicateWarning'] !== 'boolean')) throw blocked();
+  const enabled = a.mayApprove && invoicePostingEnabled();
+  const canPost = enabled && checked.data['canPost'] === true && checked.data['postingBlock'] === null;
+  return { ...checked.data, nativeReturnOnly: !enabled, nativeInvoicePosting: enabled, makerId: saved.actorId,
+    clientId: s.clientId, periodId: a.periodId, canReturn: true, canPost,
+    duplicateWarning: checked.data['duplicateWarning'] === true,
+    postingBlock: canPost ? null : checked.data['postingBlock'] ?? 'gate.blocked' };
 }
 
 export function previewNativeInvoice(actor: Actor, clientId: string, kind: InvoiceKind, invoiceId: string, body: unknown) {
@@ -137,7 +141,47 @@ export function previewNativeInvoiceReturn(actor: Actor, clientId: string, kind:
   });
 }
 
+async function approvedPost(tx: Tx, firmId: string, clientId: string, actorId: string, commandId: string, kind?: InvoiceKind) {
+  const approval = await tx.nativeOperationalInvoiceApproval.findFirst({
+    where: { firmId, clientId, actorId, commandId, ...(kind ? {kind} : {}) },
+    include: { submission: true, openItem: true } });
+  if (!approval) return null;
+  const s = approval.submission, item = approval.openItem;
+  if (!item || item.invoiceId !== s.invoiceId || item.journalId !== s.journalId || item.approvalId !== approval.id ||
+      item.submissionId !== s.id || item.controlRoleId !== s.controlRoleId || !item.originalAmount.gt(0) ||
+      s.actorId === actorId || s.journalSubmittedRevision + 1n !== approval.journalRevision) throw blocked();
+  const postingReceipt = { commandId, clientId, journalId: s.journalId, actorUserId: actorId,
+    submittedRevision: s.journalSubmittedRevision.toString(), postedRevision: approval.journalRevision.toString(),
+    previewDigest: approval.previewDigest, intentHash: approval.intentHash, recordedAt: approval.createdAt.toISOString(),
+    status: 'POSTED', invoiceOrigin: s.kind === 'SALES' ? {
+      clientId, journalId: s.journalId, invoiceId: s.invoiceId, submissionId: s.id,
+      draftRevision: s.draftRevision.toString(), journalSubmittedRevision: s.journalSubmittedRevision.toString(),
+    } : null };
+  return { receipt: { commandId, invoiceId: s.invoiceId, submissionId: s.id, kind: 'REVIEW', actorUserId: actorId,
+    intentHash: approval.intentHash, outcome: 'POSTED', decisionId: approval.id }, journalId: s.journalId, postingReceipt };
+}
+
+// An invoice posting receipt is not a generic journal permission. Only the
+// actor holding the independent invoice approval authority may recover it.
+export async function nativeInvoicePostingReceipt(actor: Actor, clientId: string, commandId: string) {
+  const view = await db.$transaction(async tx => {
+    await requireStaffSession(tx, actor);
+    const access = await nativeInvoiceReviewAccess(tx, actor, clientId);
+    if (!access?.mayApprove) return null;
+    const result = await approvedPost(tx, actor.firmId, clientId, actor.userId, commandId);
+    return result ? { access, receipt: result.postingReceipt } : null;
+  }, { isolationLevel: 'RepeatableRead' });
+  if (!view) return null;
+  await requireStaffSession(db, actor);
+  if (!isDeepStrictEqual(view.access, await nativeInvoiceReviewAccess(db, actor, clientId))) throw deny();
+  return view.receipt;
+}
+
 async function retained(tx: Tx, s: Scope, commandId: string, action: Action) {
+  if (action === 'REVIEW') {
+    const posted = await approvedPost(tx,s.firmId,s.clientId,s.actorId,commandId,s.kind);
+    if (posted) return posted;
+  }
   const where = { ...s, commandId };
   const key = { id: true, invoiceId: true, journalId: true } as const;
   const submitted = action === 'SUBMIT' ? await tx.nativeOperationalInvoiceSubmission.findFirst({
@@ -149,18 +193,19 @@ async function retained(tx: Tx, s: Scope, commandId: string, action: Action) {
   if (!submission || !intentHash) return null;
   const receipt = { commandId, invoiceId: submission.invoiceId, submissionId: submission.id, kind: action,
     actorUserId: s.actorId, intentHash, outcome: returned ? 'RETURNED' : 'SUBMITTED', decisionId: returned?.id ?? null };
-  return { receipt, journalId: submission.journalId };
+  return { receipt, journalId: submission.journalId, postingReceipt: null };
 }
 
 export function nativeInvoiceReceipt(actor: Actor, clientId: string, kind: InvoiceKind, commandId: string, query: unknown) {
   const parsed = z.strictObject({ kind: z.enum(['SUBMIT','REVIEW']) }).safeParse(query);
   if (!parsed.success) throw invalid();
   const action = parsed.data.kind;
-  return read(actor, clientId, kind, action, async (tx,s) => {
+  return read(actor, clientId, kind, action, async (tx,s,a) => {
     const result = await retained(tx, s, commandId, action);
+    if (result?.postingReceipt && !a.mayApprove) throw deny();
     if (!result) throw new UiError(404, 'command.receipt-not-found');
     if (kind === 'SALES') return result.receipt;
-    return { ...result.receipt, draftId: null, draft: null, ...result, postingReceipt: null };
+    return { ...result.receipt, draftId: null, draft: null, ...result };
   });
 }
 
@@ -194,10 +239,14 @@ export function submitNativeInvoice(actor: Actor, clientId: string, kind: Invoic
   });
 }
 
-export function returnNativeInvoice(actor: Actor, clientId: string, kind: InvoiceKind, body: unknown) {
+export function decideNativeInvoice(actor: Actor, clientId: string, kind: InvoiceKind, body: unknown) {
   return write(actor, clientId, kind, 'REVIEW', async (tx,s,a) => {
-    const input = reviewInput(kind, body);
-    const intentHash = await digest(tx, Prisma.sql`SELECT public.native_operational_invoice_return_intent(
+    const { decision, ...input } = reviewInput(kind, body);
+    const approving = decision === 'APPROVE';
+    if (approving && !a.mayApprove) throw blocked();
+    const fn = approving ? Prisma.sql`public.native_operational_invoice_approve_intent` :
+      Prisma.sql`public.native_operational_invoice_return_intent`;
+    const intentHash = await digest(tx, Prisma.sql`SELECT ${fn}(
       ${s.firmId}::uuid,${s.clientId}::uuid,${s.kind}::text,${s.actorId}::uuid,${a.epoch}::bigint,
       ${input.commandId}::uuid,${input.submissionId}::uuid,${input.reason}::text,${input.duplicateResolutionReason}::text,
       ${input.previewDigest}::text) AS hash`);
@@ -206,13 +255,28 @@ export function returnNativeInvoice(actor: Actor, clientId: string, kind: Invoic
       if (previous.receipt.intentHash !== intentHash) throw conflict();
       return previous.receipt;
     }
+    if (approving && !invoicePostingEnabled()) throw blocked();
     const fresh = await reviewerPreview(tx,s,a,input.submissionId);
     if (fresh.digest !== input.previewDigest) throw stale();
-    const decision = await tx.nativeOperationalInvoiceReturn.create({ data: {
-      ...s, ...input, id: randomUUID(), actorEpoch: a.epoch, authorityEngagementId: a.seat, intentHash,
-    }, select: { id: true } });
+    const data = { ...s, ...input, id: randomUUID(), actorEpoch: a.epoch, authorityEngagementId: a.seat, intentHash };
+    if (approving) {
+      if (!fresh.canPost || fresh.postingBlock !== null) throw blocked();
+      if (kind === 'PURCHASE' && fresh.duplicateWarning && !input.duplicateResolutionReason) {
+        throw new UiError(400, 'mapping.invalid');
+      }
+      const occupied = await tx.nativeOperationalJournalTransition.findFirst({ where: {
+        firmId: s.firmId, clientId, commandId: input.commandId, action: 'POST',
+      }, select: { id: true } });
+      if (occupied || await tx.nativeOperationalInvoiceApproval.findFirst({ where: {
+        firmId: s.firmId, clientId, commandId: input.commandId,
+      }, select: { id: true } })) throw conflict();
+      await tx.nativeOperationalInvoiceApproval.create({ data, select: { id: true } });
+    } else {
+      await tx.nativeOperationalInvoiceReturn.create({ data, select: { id: true } });
+    }
     const saved = await retained(tx,s,input.commandId,'REVIEW');
-    if (!saved || saved.receipt.intentHash !== intentHash || saved.receipt.decisionId !== decision.id) throw blocked();
+    if (!saved || saved.receipt.intentHash !== intentHash || saved.receipt.decisionId !== data.id ||
+        (approving && (!saved.postingReceipt || saved.receipt.outcome !== 'POSTED'))) throw blocked();
     return saved.receipt;
   });
 }

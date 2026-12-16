@@ -24,7 +24,7 @@ const schema = z.strictObject({
   accountCodeFrom: code.optional(),
   accountCodeTo: code.optional(),
   reference: code.optional(),
-  sourceType: z.string().max(100).trim().transform(x => x.toUpperCase()).pipe(z.enum(['', 'NATIVE_JOURNAL', 'REVERSAL'])).optional(),
+  sourceType: z.string().max(100).trim().transform(x => x.toUpperCase()).pipe(z.enum(['', 'NATIVE_JOURNAL', 'REVERSAL', 'SALES_INVOICE', 'PURCHASE_INVOICE'])).optional(),
   includeZeroAccounts: z.literal('false').optional(),
   postingSnapshotThrough: digits.transform(BigInt).refine(x => x <= maxSignedBigint).optional(),
 });
@@ -46,7 +46,8 @@ type AccountIdentity = { accountId: string; accountCode: string; accountName: st
 type AccountRow = AccountIdentity & { debitMovement: string; creditMovement: string; netMovement: string };
 type TrialBalanceRow = AccountIdentity & { openingDebit: string; openingCredit: string; periodDebit: string; periodCredit: string;
   closingDebit: string; closingCredit: string };
-type EntryRow = { journalId: string; journalNumber: string; postingDate: string; lineNumber: number;
+type EntryRow = { sourceType: 'NATIVE_JOURNAL' | 'REVERSAL' | 'SALES_INVOICE' | 'PURCHASE_INVOICE';
+  invoiceId: string | null; invoiceSubmissionId: string | null; journalId: string; journalNumber: string; postingDate: string; lineNumber: number;
   accountCode: string; accountName: string; description: string; debit: string; credit: string; reversesJournalId: string | null;
   reversedByJournalId: string | null; reversedByStatus: string | null };
 type Summary = Omit<TrialBalanceRow, keyof AccountIdentity>;
@@ -105,14 +106,24 @@ export async function readNativeOperationalLedger(tx: Tx, scope: NativeLedgerSco
     FROM "NativeOperationalPostedLedgerLine" WHERE ${entryScope} GROUP BY ${grouped}
     ORDER BY "accountCode" COLLATE "C","accountId","accountName" COLLATE "C" LIMIT ${maxSummaries+1}`;
   if (accounts.length > maxSummaries) throw invalid();
-  const entries = await tx.$queryRaw<EntryRow[]>`
+  const entryRows = await tx.$queryRaw<EntryRow[]>`
     SELECT "journalId","journalNumber","postingDate"::text,"lineNumber","accountCode","accountName",description,
-      debit::text,credit::text,"reversesJournalId",
+      debit::text,credit::text,"reversesJournalId","sourceType","invoiceId","invoiceSubmissionId",
       CASE WHEN "reversedByPostingSequence"<=${sequence}::bigint THEN "reversedByJournalId" END AS "reversedByJournalId",
       CASE WHEN "reversedByPostingSequence"<=${sequence}::bigint THEN "reversedByStatus" END AS "reversedByStatus"
     FROM "NativeOperationalPostedLedgerLine" WHERE ${entryScope}
     ORDER BY "postingDate","journalNumber" COLLATE "C","journalId","lineNumber"
     LIMIT ${q.pageSize} OFFSET ${q.page*q.pageSize}`;
+  const entries = entryRows.map(({ sourceType, invoiceId, invoiceSubmissionId, ...entry }) => {
+    if (sourceType === 'SALES_INVOICE' || sourceType === 'PURCHASE_INVOICE') {
+      if (!invoiceId || !invoiceSubmissionId || entry.reversesJournalId || entry.reversedByJournalId || entry.reversedByStatus)
+        throw new UiError(400, 'protected-state.denied');
+      return { ...entry, sourceType, invoiceId, invoiceSubmissionId };
+    }
+    if (invoiceId || invoiceSubmissionId || !['REVERSAL', 'NATIVE_JOURNAL'].includes(sourceType))
+      throw new UiError(400, 'protected-state.denied');
+    return entry;
+  });
   // A reference filter narrows visible entries/account movements, not the trial balance basis.
   const rows = await tx.$queryRaw<TrialBalanceRow[]>`
     WITH movement AS (
@@ -138,7 +149,7 @@ export async function readNativeOperationalLedger(tx: Tx, scope: NativeLedgerSco
     FROM balances WHERE opening<>0 OR debit<>0 OR credit<>0
     ORDER BY "accountCode" COLLATE "C","accountId","accountName" COLLATE "C" LIMIT ${maxSummaries+1}`;
   if (rows.length > maxSummaries) throw invalid();
-  return { nativeManualLedger: true as const, clientId: scope.clientId, periodId: scope.periodId, periodCode: scope.periodCode,
+  return { nativeManualLedger: true as const, nativeInvoicePosting: true as const, clientId: scope.clientId, periodId: scope.periodId, periodCode: scope.periodCode,
     currency: scope.currency, basis: scope.basis, page: q.page, pageSize: q.pageSize, totalEntries: Number(counts.totalEntries),
     periodTotalEntries: Number(counts.periodTotalEntries), postingSnapshotThrough: token.toString(), accounts, entries,
     bookkeepingActive: scope.bookkeepingActive,

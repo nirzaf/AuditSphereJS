@@ -417,6 +417,8 @@ test('client acceptance answers, specialist reviews and continuance follow the s
     await failure(await get(`clients/${client}/acceptance`), 403, 'scope.denied');
 
     // Separate real client-wide BOOKKEEPING acceptance and first native profile; no preloaded mandate or periods.
+    const invoicePostingBefore = process.env['AUDITSPHERE_NATIVE_INVOICE_POSTING_ENABLED'];
+    delete process.env['AUDITSPHERE_NATIVE_INVOICE_POSTING_ENABLED'];
     const postingBefore = process.env['AUDITSPHERE_NATIVE_MANUAL_POSTING_ENABLED'];
     process.env['AUDITSPHERE_NATIVE_MANUAL_POSTING_ENABLED'] = 'true';
     const nativeBefore = process.env.AUDITSPHERE_NATIVE_BOOKKEEPING_ENABLED;
@@ -1547,6 +1549,169 @@ test('client acceptance answers, specialist reviews and continuance follow the s
             }
           }
           assert.deepEqual(await nativeOkay(await nativeLedger(signedLedgerPath)),beforeNativeInvoiceLedger);
+          // 140: independently post the two genuine, still-submitted 139 resubmissions.
+          const invoiceApprovalOrigin = await nativeListener();
+          const invoiceApprovalBase = invoiceApprovalOrigin + '/api/ui/' + accountingPath;
+          const invoiceApprovalCall = (suffix:string,body?:object,auth=roleReader,base=invoiceApprovalBase) =>
+            roleCall(suffix,body,auth,base);
+          const oldInvoiceLedgerToken = beforeNativeInvoiceLedger.postingSnapshotThrough as string;
+          const heldInvoiceLedgerPath = signedLedgerPath + '&postingSnapshotThrough=' + oldInvoiceLedgerToken;
+          const [physicalLedgerBeforeInvoices] = await db.$queryRaw<{max:bigint}[]>`
+            SELECT coalesce(max("postingSequence"),0)::bigint AS max FROM "NativeOperationalPostedLedgerLine"
+            WHERE ("firmId","clientId","periodId")=(
+             ${firmId}::uuid,${nativeClient}::uuid,${nativePeriodId}::uuid)
+          `;
+          assert.ok(physicalLedgerBeforeInvoices);
+          const salePostingCandidate = await db.nativeOperationalInvoiceSubmission.findFirstOrThrow({
+            where:{firmId,clientId:nativeClient,kind:'SALES',invoiceId:saleSubmitDraft.invoiceId},orderBy:{draftRevision:'desc'},
+          });
+          const purchasePostingCandidate = await db.nativeOperationalInvoiceSubmission.findFirstOrThrow({
+            where:{firmId,clientId:nativeClient,kind:'PURCHASE',invoiceId:purchaseSubmitDraft.invoiceId},orderBy:{draftRevision:'desc'},
+          });
+          assert.deepEqual([salePostingCandidate.journalSubmittedRevision,purchasePostingCandidate.journalSubmittedRevision],[5n,5n]);
+          const noPostReviewPath = '/sales-invoice-submissions/' + salePostingCandidate.id + '/preview';
+          const reviewBeforeInvoiceApprovalGrant = await nativeOkay(await invoiceApprovalCall(noPostReviewPath));
+          assert.deepEqual([reviewBeforeInvoiceApprovalGrant.canReturn,reviewBeforeInvoiceApprovalGrant.canPost],[true,false]);
+          const cannotApprove = await invoiceApprovalCall('/sales-invoice-reviews',{
+            commandId:randomUUID(),submissionId:salePostingCandidate.id,decision:'APPROVE',
+            reason:'Independently reviewed synthetic invoice',previewDigest:reviewBeforeInvoiceApprovalGrant.digest,reviewed:true,
+          });
+          assert.ok([400,403].includes(cannotApprove.status));
+          assert.ok(['gate.blocked','scope.denied'].includes((await cannotApprove.json()).code));
+          assert.equal(await db.nativeOperationalInvoiceApproval.count({where:{firmId,clientId:nativeClient}}),0);
+          const invoiceApprovePower = await roleGrant(roleReviewer,'NATIVE_INVOICE_APPROVE');
+          const disabledReview = await nativeOkay(await invoiceApprovalCall(noPostReviewPath));
+          assert.equal(disabledReview.canPost,false);
+          await failure(await invoiceApprovalCall('/sales-invoice-reviews',{
+            commandId:randomUUID(),submissionId:salePostingCandidate.id,decision:'APPROVE',
+            reason:'Invoice posting disabled',previewDigest:disabledReview.digest,reviewed:true,
+          }),400,'gate.blocked');
+          process.env['AUDITSPHERE_NATIVE_INVOICE_POSTING_ENABLED'] = 'true';
+          const duplicateInvoiceReviewRow = await nativeOkay(await invoiceApprovalCall(purchasePath,{
+            ...purchaseFirst,commandId:randomUUID(),voucherReference:'SYN-NATIVE-PURCHASE-APPROVAL-DUPLICATE',
+          },roleWriter));
+          assert.notEqual(duplicateInvoiceReviewRow.invoiceId,purchasePostingCandidate.invoiceId);
+
+          for (const [ordinal,expected] of [
+            {slug:'sales',sourceType:'SALES_INVOICE',candidate:salePostingCandidate,controlCode:'111',ordinaryCode:'410',side:['12.500000','-12.500000']},
+            {slug:'purchase',sourceType:'PURCHASE_INVOICE',candidate:purchasePostingCandidate,controlCode:'211',ordinaryCode:'510',side:['-12.500000','12.500000']},
+          ].entries()) {
+            const {candidate,slug}=expected;
+            const reviewPath='/' + slug + '-invoice-submissions/' + candidate.id + '/preview';
+            const reviewAction='/' + slug + '-invoice-reviews';
+            const review=await nativeOkay(await invoiceApprovalCall(reviewPath));
+            assert.deepEqual([review.submissionId,review.journalId,review.journalRevision,review.canPost,review.postingBlock],
+              [candidate.id,candidate.journalId,'5',true,null]);
+            if(slug==='sales') assert.notEqual(review.digest,reviewBeforeInvoiceApprovalGrant.digest);
+            else assert.equal(review.duplicateWarning,true);
+            const exactApproval={
+              commandId:randomUUID(),submissionId:candidate.id,decision:'APPROVE',
+              reason:'Independently reviewed synthetic invoice posting',previewDigest:review.digest,reviewed:true,
+              ...(slug==='purchase'?{duplicateResolutionReason:'Distinct synthetic buyer obligation reviewed despite same supplier reference'}:{}),
+            };
+            await failure(await invoiceApprovalCall(reviewAction,exactApproval,roleWriter),403,'scope.denied');
+            await failure(await invoiceApprovalCall(reviewAction,exactApproval,roleReader,
+              invoiceApprovalBase.replace(nativeClient,randomUUID())),403,'scope.denied');
+            await failure(await invoiceApprovalCall(reviewAction,{...exactApproval,previewDigest:'0'.repeat(64)}),400,'revision.stale');
+            if(slug==='purchase') {
+              const withoutRationale=await invoiceApprovalCall(reviewAction,{...exactApproval,duplicateResolutionReason:''});
+              assert.equal(withoutRationale.status,400);
+              assert.ok(['mapping.invalid','revision.stale'].includes((await withoutRationale.json()).code));
+            }
+            const invoiceApprovalReceipt=await nativeOkay(await invoiceApprovalCall(reviewAction,exactApproval));
+            assert.deepEqual([invoiceApprovalReceipt.commandId,invoiceApprovalReceipt.invoiceId,invoiceApprovalReceipt.submissionId,
+              invoiceApprovalReceipt.actorUserId,invoiceApprovalReceipt.kind,invoiceApprovalReceipt.outcome],
+            [exactApproval.commandId,candidate.invoiceId,candidate.id,roleReviewer,'REVIEW','POSTED']);
+            assert.match(invoiceApprovalReceipt.intentHash,/^[a-f0-9]{64}$/);
+            assert.deepEqual(await nativeOkay(await invoiceApprovalCall(reviewAction,exactApproval)),invoiceApprovalReceipt);
+            await failure(await invoiceApprovalCall(reviewAction,{...exactApproval,reason:'Changed retained approval intent'}),400,'idempotency.conflict');
+            const competingReturn=await invoiceApprovalCall(reviewAction,{
+              ...exactApproval,commandId:randomUUID(),decision:'RETURN',reason:'Competing decision must not change a posted invoice',
+            });
+            assert.equal(competingReturn.status,400);
+            assert.ok(['idempotency.conflict','revision.stale','gate.blocked'].includes((await competingReturn.json()).code));
+
+            const restoredInvoiceReceipt=await nativeOkay(await invoiceApprovalCall('/' + slug + '-invoice-requests/' + exactApproval.commandId + '?kind=REVIEW'));
+            assert.deepEqual(slug==='sales'?restoredInvoiceReceipt:restoredInvoiceReceipt.receipt,invoiceApprovalReceipt);
+            const posting=await nativeOkay(await invoiceApprovalCall('/operational-posting-receipts/' + exactApproval.commandId));
+            assert.deepEqual([posting.commandId,posting.clientId,posting.journalId,posting.actorUserId,
+              posting.submittedRevision,posting.postedRevision,posting.intentHash,posting.status],
+            [exactApproval.commandId,nativeClient,candidate.journalId,roleReviewer,'5','6',invoiceApprovalReceipt.intentHash,'POSTED']);
+            if(slug==='sales') assert.deepEqual(posting.invoiceOrigin,
+              {clientId:nativeClient,journalId:candidate.journalId,invoiceId:candidate.invoiceId,submissionId:candidate.id,
+                draftRevision:'2',journalSubmittedRevision:'5'});
+            else {
+              assert.equal(posting.invoiceOrigin,null);
+              assert.deepEqual(restoredInvoiceReceipt.postingReceipt,posting);
+            }
+
+            const approved=await db.nativeOperationalInvoiceApproval.findUniqueOrThrow({where:{id:invoiceApprovalReceipt.decisionId}});
+            assert.deepEqual([approved.actorId,approved.submissionId,approved.journalRevision,approved.postingSequence],
+              [roleReviewer,candidate.id,6n,physicalLedgerBeforeInvoices.max+BigInt(ordinal)+1n]);
+            const draftProof=await db.nativeOperationalInvoiceDraft.findUniqueOrThrow({where:{id:candidate.draftId}});
+            const openItem=await db.nativeOperationalInvoiceOpenItem.findUniqueOrThrow({where:{submissionId:candidate.id}});
+            assert.deepEqual([openItem.firmId,openItem.clientId,openItem.periodId,openItem.kind,openItem.approvalId,openItem.invoiceId,
+              openItem.journalId,openItem.partyId,openItem.controlRoleId,openItem.currency,openItem.originalAmount.toFixed(6),
+              openItem.dueDate,openItem.postedAt],
+            [firmId,nativeClient,nativePeriodId,candidate.kind,approved.id,candidate.invoiceId,candidate.journalId,draftProof.partyId,
+              candidate.controlRoleId,draftProof.currency,'12.500000',draftProof.dueDate,approved.createdAt]);
+            assert.equal(await db.nativeOperationalInvoiceReturn.count({where:{submissionId:candidate.id}}),0);
+            assert.equal(await db.nativeOperationalJournalDraft.count({where:{id:candidate.journalId}}),0);
+            await assert.rejects(db.nativeOperationalInvoiceApproval.update({where:{id:approved.id},data:{reason:'Forbidden overwrite'}}));
+            await assert.rejects(db.nativeOperationalInvoiceOpenItem.delete({where:{id:openItem.id}}));
+
+            const invoiceRows=await db.$queryRaw<{code:string;signed:string;sequence:bigint;origin:string;submission:string}[]>`
+              SELECT "accountCode" AS code,"signedAmount"::text AS signed,"postingSequence" AS sequence,
+                "invoiceId"::text AS origin,"invoiceSubmissionId"::text AS submission
+              FROM "NativeOperationalPostedLedgerLine"
+              WHERE ("firmId","clientId","periodId","journalId","sourceType")=(
+               ${firmId}::uuid,${nativeClient}::uuid,${nativePeriodId}::uuid,${candidate.journalId}::uuid,${expected.sourceType})
+            `;
+            assert.equal(invoiceRows.length,2);
+            assert.equal(invoiceRows.find(x=>x.code===expected.controlCode)?.signed,expected.side[0]);
+            assert.equal(invoiceRows.find(x=>x.code===expected.ordinaryCode)?.signed,expected.side[1]);
+            assert.ok(invoiceRows.every(row=>row.sequence===approved.postingSequence&&row.origin===candidate.invoiceId&&row.submission===candidate.id));
+            const routeInvoiceRows=await nativeOkay(await nativeLedger(signedLedgerPath + '&sourceType=' + expected.sourceType));
+            assert.deepEqual(routeInvoiceRows.entries.map((x:{journalId:string})=>x.journalId),[candidate.journalId,candidate.journalId]);
+          }
+          const afterNativeInvoiceApprovalLedger = await nativeOkay(await nativeLedger(signedLedgerPath));
+          assert.equal(BigInt(afterNativeInvoiceApprovalLedger.postingSnapshotThrough),BigInt(oldInvoiceLedgerToken)+2n);
+          assert.equal(afterNativeInvoiceApprovalLedger.entries.length,beforeNativeInvoiceLedger.entries.length+4);
+          assert.deepEqual(await nativeOkay(await nativeLedger(heldInvoiceLedgerPath)),beforeNativeInvoiceLedger);
+          // Keep invoiceApprovePower through the opt-in dedicated invoice approval browser.
+          // Optional reverse-direction proof of one allocator: a later manual journal must follow the
+          // two invoice posts and must not reuse either invoice's client-wide posting command key.
+          const mixedPostingManual = await nativeOkay(await invoiceApprovalCall(journalPath,{
+            ...journal,journalNumber:'NATIVE-HTTP-POST-AFTER-INVOICES',
+          },roleWriter));
+          const mixedPostingPath = journalPath + '/' + mixedPostingManual.id;
+          const mixedPostingDraft = await nativeOkay(await invoiceApprovalCall(mixedPostingPath+'/preview',undefined,roleWriter));
+          assert.deepEqual(await nativeOkay(await invoiceApprovalCall(mixedPostingPath+'/submit',{
+            revision:'1',previewDigest:mixedPostingDraft.digest,reviewed:true,
+          },roleWriter)),{accepted:true});
+          const mixedPostingReview = await nativeOkay(await invoiceApprovalCall(mixedPostingPath+'/preview'));
+          const approvedPurchaseForKeyCollision = await db.nativeOperationalInvoiceApproval.findUniqueOrThrow({
+            where:{submissionId:purchasePostingCandidate.id},
+          });
+          const mixedPostCommand={
+            commandId:randomUUID(),revision:'2',previewDigest:mixedPostingReview.digest,reviewed:true,
+            reason:'Independently post manual journal after the two typed synthetic invoices',
+          };
+          await failure(await invoiceApprovalCall(mixedPostingPath+'/post',{
+            ...mixedPostCommand,commandId:approvedPurchaseForKeyCollision.commandId,
+          }),400,'idempotency.conflict');
+          const mixedReceipt=await nativeOkay(await invoiceApprovalCall(mixedPostingPath+'/post',mixedPostCommand));
+          assert.deepEqual([mixedReceipt.journalId,mixedReceipt.status],[mixedPostingManual.id,'POSTED']);
+          const mixedPostPhysical=await db.nativeOperationalJournalTransition.findFirstOrThrow({
+            where:{firmId,clientId:nativeClient,journalId:mixedPostingManual.id,action:'POST'},
+          });
+          assert.equal(mixedPostPhysical.postingSequence,physicalLedgerBeforeInvoices.max+3n);
+          const pinnedAfterTwoInvoicePosts=await nativeOkay(await nativeLedger(
+            signedLedgerPath+'&postingSnapshotThrough='+afterNativeInvoiceApprovalLedger.postingSnapshotThrough));
+          assert.deepEqual(pinnedAfterTwoInvoicePosts,afterNativeInvoiceApprovalLedger);
+          if (process.env['RUN_NATIVE_INVOICE_APPROVAL_BROWSER'] !== '1') {
+            delete process.env['AUDITSPHERE_NATIVE_INVOICE_POSTING_ENABLED'];
+          }
           // Retain grants through the opt-in 135/136/138 browser invocation; revoke afterward.
           if (process.env['RUN_NATIVE_INVOICE_BROWSER'] === '1') {
             await new Promise<void>((done, reject) => {
@@ -1562,7 +1727,9 @@ test('client acceptance answers, specialist reviews and continuance follow the s
               child.once('exit',code=>code===0?done():reject(new Error('Native manual invoice browser verification failed.')));
             });
           }
-          assert.deepEqual(await nativeOkay(await nativeLedger(signedLedgerPath)),ledgerBeforeInvoices);
+          // Current may include optional independently posted browser fixtures; the earlier token must not.
+          assert.deepEqual(await nativeOkay(await nativeLedger(heldInvoiceLedgerPath)),beforeNativeInvoiceLedger);
+          await db.roleGrant.update({where:{id:invoiceApprovePower.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
           for (const capability of [invoiceSubmitPower,invoiceReviewPower]) {
             await db.roleGrant.update({where:{id:capability.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
           }
@@ -1588,6 +1755,8 @@ test('client acceptance answers, specialist reviews and continuance follow the s
       }
     } finally {
       await Promise.all(nativeServers.map(f => f.server.close()));
+      if (invoicePostingBefore === undefined) delete process.env['AUDITSPHERE_NATIVE_INVOICE_POSTING_ENABLED'];
+      else process.env['AUDITSPHERE_NATIVE_INVOICE_POSTING_ENABLED'] = invoicePostingBefore;
       if (postingBefore === undefined) delete process.env['AUDITSPHERE_NATIVE_MANUAL_POSTING_ENABLED'];
       else process.env['AUDITSPHERE_NATIVE_MANUAL_POSTING_ENABLED'] = postingBefore;
       if (nativeBefore === undefined) delete process.env.AUDITSPHERE_NATIVE_BOOKKEEPING_ENABLED;

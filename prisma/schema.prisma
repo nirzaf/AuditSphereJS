@@ -260,6 +260,7 @@ model EngagementHold {
 /// Engagement is scoped to a firm and one of that firm's clients. The composite foreign
 /// key means an engagement cannot point at another firm's client.
 model Engagement {
+ nativeInvoiceApprovals NativeOperationalInvoiceApproval[]
  nativeInvoiceSubmissions NativeOperationalInvoiceSubmission[]
  nativeInvoiceReturns NativeOperationalInvoiceReturn[]
  nativeOperationalInvoiceDrafts NativeOperationalInvoiceDraft[]
@@ -344,6 +345,7 @@ model Engagement {
 }
 
 model User {
+ nativeInvoiceApprovals NativeOperationalInvoiceApproval[]
  nativeInvoiceSubmissions NativeOperationalInvoiceSubmission[]
  nativeInvoiceReturns NativeOperationalInvoiceReturn[]
  nativeOperationalInvoiceDrafts NativeOperationalInvoiceDraft[]
@@ -3813,6 +3815,7 @@ model ClientLedgerChart {
 }
 
 model ClientLedgerAccount {
+ nativeInvoiceOpenItems NativeOperationalInvoiceOpenItem[]
  nativeInvoiceSubmissionLines NativeOperationalInvoiceSubmissionLine[]
   nativeOperationalJournalDraftLines NativeOperationalJournalDraftLine[]
   nativeClientAccountRoles NativeClientAccountRoleConfiguration[]
@@ -6903,6 +6906,7 @@ model NativeJournalRiskFlagPreparation {
 }
 
 model NativeBookkeepingCounterparty {
+ nativeInvoiceOpenItems NativeOperationalInvoiceOpenItem[]
  nativeOperationalInvoiceDrafts NativeOperationalInvoiceDraft[]
   id String @id @db.Uuid
   firmId String @db.Uuid
@@ -6997,6 +7001,7 @@ model NativeCounterpartyAmendmentDecision {
 }
 
 model NativeClientAccountRoleConfiguration {
+ nativeInvoiceOpenItems NativeOperationalInvoiceOpenItem[]
  invoiceSubmissions NativeOperationalInvoiceSubmission[]
   id String @id @db.Uuid
   firmId String @db.Uuid
@@ -7053,6 +7058,7 @@ model NativeClientAccountRoleDecision {
 }
 
 model NativeBookkeepingPeriod {
+ nativeInvoiceOpenItems NativeOperationalInvoiceOpenItem[]
  nativeOperationalInvoiceDrafts NativeOperationalInvoiceDraft[]
  native_opening_approval NativeOperationalOpeningApproval[]
  native_opening_balance NativeOperationalOpeningBalance[]
@@ -7327,6 +7333,7 @@ model NativeOperationalInvoiceDraft {
 }
 
 model NativeOperationalInvoiceSubmission {
+ approved NativeOperationalInvoiceApproval?
  id String @id @db.Uuid
  firmId String @db.Uuid
  clientId String @db.Uuid
@@ -7403,4 +7410,58 @@ model NativeOperationalInvoiceReturn {
  seat Engagement @relation(fields:[firmId,clientId,authorityEngagementId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_invoice_return_exact_seat_fk")
  @@unique([firmId,clientId,kind,actorId,commandId],map:"native_invoice_return_command")
  @@unique([firmId,clientId,kind,submissionId],map:"native_invoice_return_exact_unique")
+}
+
+model NativeOperationalInvoiceApproval {
+ id String @id @db.Uuid
+ firmId String @db.Uuid
+ clientId String @db.Uuid
+ kind String @db.VarChar(8)
+ submissionId String @unique @db.Uuid
+ actorId String @db.Uuid
+ actorEpoch BigInt
+ commandId String @db.Uuid
+ authorityEngagementId String @db.Uuid
+ reason String @db.VarChar(2000)
+ duplicateResolutionReason String @db.VarChar(2000)
+ previewDigest String @db.Char(64)
+ intentHash String @db.Char(64)
+ journalRevision BigInt @default(0)
+ postingSequence BigInt @default(0)
+ reviewContextJson String @default("")
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ submission NativeOperationalInvoiceSubmission @relation(fields:[firmId,clientId,kind,submissionId],references:[firmId,clientId,kind,id],onDelete:Restrict,onUpdate:NoAction,map:"native_invoice_approval_submission_fk")
+ actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ seat Engagement @relation(fields:[firmId,clientId,authorityEngagementId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_invoice_approval_seat_fk")
+ openItem NativeOperationalInvoiceOpenItem?
+ @@unique([firmId,clientId,commandId],map:"native_invoice_approval_command")
+ @@unique([firmId,clientId,postingSequence],map:"native_invoice_approval_sequence")
+ @@unique([firmId,clientId,kind,submissionId],map:"native_invoice_approval_exact_submit")
+ @@unique([firmId,clientId,kind,submissionId,id],map:"native_invoice_approval_exact")
+}
+model NativeOperationalInvoiceOpenItem {
+ id String @id @db.Uuid
+ firmId String @db.Uuid
+ clientId String @db.Uuid
+ kind String @db.VarChar(8)
+ submissionId String @unique @db.Uuid
+ approvalId String @unique @db.Uuid
+ invoiceId String @db.Uuid
+ journalId String @db.Uuid
+ partyId String @db.Uuid
+ periodId String @db.Uuid
+ controlRoleId String @db.Uuid
+ chartVersionId String @db.Uuid
+ controlAccountId String @db.Uuid
+ currency String @db.VarChar(3)
+ originalAmount Decimal @db.Decimal(19,6)
+ dueDate DateTime @db.Date
+ postedAt DateTime @db.Timestamptz(6)
+ approval NativeOperationalInvoiceApproval @relation(fields:[firmId,clientId,kind,submissionId,approvalId],references:[firmId,clientId,kind,submissionId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_invoice_open_approval_fk")
+ party NativeBookkeepingCounterparty @relation(fields:[firmId,clientId,partyId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_invoice_open_party_fk")
+ period NativeBookkeepingPeriod @relation(fields:[firmId,clientId,periodId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_invoice_open_period_fk")
+ controlRole NativeClientAccountRoleConfiguration @relation(fields:[firmId,clientId,controlRoleId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_invoice_open_role_fk")
+ account ClientLedgerAccount @relation(fields:[firmId,clientId,chartVersionId,controlAccountId],references:[firmId,clientId,chartId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_invoice_open_account_fk")
+ @@unique([firmId,clientId,kind,invoiceId],map:"native_invoice_open_origin_key")
+ @@unique([firmId,clientId,kind,submissionId,approvalId],map:"native_invoice_open_exact_approval")
 }

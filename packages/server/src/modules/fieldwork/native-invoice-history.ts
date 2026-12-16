@@ -37,6 +37,9 @@ async function history<T>(actor: Actor, clientId: string, query: unknown, projec
   return view.data;
 }
 
+const posted = { ...unsupported, nativeInvoicePosting: true, nativeReturnOnly: false,
+  posted: true, hasOpenItem: true, openItemCreated: true } as const;
+
 const money = z.string().regex(/^(0|[1-9]\d{0,12})(\.\d{1,6})?$/);
 const saleLines = z.array(z.looseObject({ lineNumber: z.number().int().positive(), description: z.string().min(1),
   accountCode: z.string().min(1), net: money })).min(1).max(100);
@@ -51,12 +54,18 @@ export function nativeSalesLifecycle(actor: Actor, clientId: string, invoiceId: 
     const own = latest.actorId === actor.userId;
     if (own ? !access.maker : !access.reviewer) throw deny();
     const filed = await tx.nativeOperationalInvoiceSubmission.findFirst({ where,
-      orderBy: { draftRevision: 'desc' }, include: { returned: true } });
+      orderBy: { draftRevision: 'desc' }, include: { returned: true, approved: { include: { openItem: true } } } });
     if (filed && (filed.actorId !== latest.actorId || filed.draftRevision > latest.revision ||
         !filed.returned && filed.draftId !== latest.id ||
         filed.returned && (filed.returned.actorId === latest.actorId ||
           filed.returned.journalRevision !== filed.journalSubmittedRevision + 1n))) throw blocked();
-    const state = !filed || filed.draftRevision < latest.revision ? 'DRAFT' : filed.returned ? 'RETURNED' : 'SUBMITTED';
+    const approval = filed?.approved, item = approval?.openItem;
+    if (approval && (!filed || filed.returned || !item || approval.actorId === latest.actorId ||
+        approval.journalRevision !== filed.journalSubmittedRevision + 1n || item.approvalId !== approval.id ||
+        item.journalId !== filed.journalId || item.invoiceId !== invoiceId || item.currency !== latest.currency ||
+        item.periodId !== latest.periodId || !item.originalAmount.eq(latest.gross))) throw blocked();
+    const state = !filed || filed.draftRevision < latest.revision ? 'DRAFT' :
+      approval ? 'POSTED' : filed.returned ? 'RETURNED' : 'SUBMITTED';
     if (!own && state === 'DRAFT') throw deny();
     // The lines behind a previously filed submission remain its exact retained
     // lines even when the maker has begun a newer private revision.
@@ -76,15 +85,17 @@ export function nativeSalesLifecycle(actor: Actor, clientId: string, invoiceId: 
     const lines = saleLines.safeParse(evidence?.lines);
     if (!evidence?.verified || !lines.success || lines.data.some((line,i) => line.lineNumber !== i + 1)) throw blocked();
     const active = !!access.mandateId;
-    return { ...unsupported, clientId, invoiceId, draftRevision: latest.revision.toString(), state,
-      bookkeepingActive: active, canRevise: active && own && state !== 'SUBMITTED',
+    return { ...(approval ? posted : unsupported), clientId, invoiceId, draftRevision: latest.revision.toString(), state,
+      bookkeepingActive: active, canRevise: active && own && (state === 'DRAFT' || state === 'RETURNED'),
       canSubmit: own && state === 'DRAFT' && access.mandateId === latest.mandateId && latest.gross.gt(0),
       canReview: active && !own && state === 'SUBMITTED' && !!access.reviewer,
       submissionId: filed?.id ?? null, journalId: filed?.journalId ?? null, makerId: latest.actorId,
-      journalRevision: (filed?.returned?.journalRevision ?? filed?.journalSubmittedRevision)?.toString() ?? null,
-      decision: filed?.returned ? 'RETURN' : null, decisionReason: filed?.returned?.reason ?? null,
+      journalRevision: (approval?.journalRevision ?? filed?.returned?.journalRevision ?? filed?.journalSubmittedRevision)?.toString() ?? null,
+      decision: approval ? 'APPROVE' : filed?.returned ? 'RETURN' : null,
+      decisionReason: approval?.reason ?? filed?.returned?.reason ?? null,
       manifestHash: filed?.manifestHash ?? null, manifest: filed?.manifest ?? null,
-      openAmount: null, dueDate: null, periodId: latest.periodId, currency: latest.currency,
+      openAmount: item?.originalAmount.toFixed(6) ?? null, dueDate: item?.dueDate.toISOString().slice(0,10) ?? null,
+      openItemId: item?.id ?? null, periodId: latest.periodId, currency: latest.currency,
       sourceLines: lines.data.map(l => ({ lineNumber: l.lineNumber, description: l.description,
         accountCode: l.accountCode, amount: l.net })) };
   });
@@ -94,7 +105,7 @@ type PurchaseSubmission = {
   invoiceId: string; supplierId: string; supplierInvoiceReference: string; voucherReference: string;
   currency: string; gross: string; dueDate: string; receiptDate: string; lateArrival: boolean;
   duplicateWarning: boolean; submissionId: string; journalId: string; makerId: string; verified: boolean;
-  decisionReason: string | null; duplicateResolutionReason: string | null;
+  openItemId: string | null; decisionReason: string | null; duplicateResolutionReason: string | null;
 };
 
 export function nativePurchaseHistory(actor: Actor, clientId: string, query: unknown) {
@@ -106,16 +117,25 @@ export function nativePurchaseHistory(actor: Actor, clientId: string, query: unk
         d.reference AS "voucherReference", d.currency, trunc(d.gross,6)::text AS gross,
         to_char(d."dueDate",'YYYY-MM-DD') AS "dueDate", to_char(d."receiptDate",'YYYY-MM-DD') AS "receiptDate",
         d."receiptDate">d."documentDate" AS "lateArrival", (d.snapshot->>'possibleDuplicateCount')::int>0 AS "duplicateWarning",
-        s.id AS "submissionId",s."journalId",s."actorId" AS "makerId",r.reason AS "decisionReason",r."duplicateResolutionReason",
+        s.id AS "submissionId",s."journalId",s."actorId" AS "makerId",o.id AS "openItemId",
+        coalesce(a.reason,r.reason) AS "decisionReason",coalesce(a."duplicateResolutionReason",r."duplicateResolutionReason") AS "duplicateResolutionReason",
         (d."actorId"=s."actorId" AND d."snapshotHash"=encode(sha256(convert_to(d.snapshot::text,'UTF8')),'hex')
           AND s."manifestHash"=encode(sha256(convert_to(s.manifest::text,'UTF8')),'hex')
           AND d.snapshot->>'version'='client-purchase-invoice-v1' AND d.snapshot->>'voucherReference'=d.reference
           AND s.manifest->>'version'='client-purchase-submission-v1' AND s.manifest->>'draftId'=d.id::text
           AND s.manifest->>'draftHash'=d."snapshotHash"
+          AND (a.id IS NULL OR (r.id IS NULL AND o.id IS NOT NULL AND a."actorId"<>s."actorId"
+            AND a."journalRevision"=s."journalSubmittedRevision"+1 AND o."journalId"=s."journalId"
+            AND o."invoiceId"=s."invoiceId" AND o."originalAmount"=d.gross AND o."partyId"=d."partyId"
+            AND o."dueDate"=d."dueDate" AND o.currency=d.currency AND o."periodId"=d."periodId"))
           AND (r.id IS NULL OR r."actorId"<>s."actorId" AND r."journalRevision"=s."journalSubmittedRevision"+1)) AS verified
       FROM "NativeOperationalInvoiceSubmission" s JOIN "NativeOperationalInvoiceDraft" d
         ON (s."firmId",s."clientId",s.kind,s."invoiceId",s."draftId",s."draftRevision")=
            (d."firmId",d."clientId",d.kind,d."invoiceId",d.id,d.revision)
+      LEFT JOIN "NativeOperationalInvoiceApproval" a ON
+        (s."firmId",s."clientId",s.kind,s.id)=(a."firmId",a."clientId",a.kind,a."submissionId")
+      LEFT JOIN "NativeOperationalInvoiceOpenItem" o ON
+        (s."firmId",s."clientId",s.kind,s.id,a.id)=(o."firmId",o."clientId",o.kind,o."submissionId",o."approvalId")
       LEFT JOIN "NativeOperationalInvoiceReturn" r ON
         (s."firmId",s."clientId",s.kind,s.id)=(r."firmId",r."clientId",r.kind,r."submissionId")
       WHERE s."firmId"=${actor.firmId}::uuid AND s."clientId"=${clientId}::uuid AND s.kind='PURCHASE'
@@ -125,8 +145,9 @@ export function nativePurchaseHistory(actor: Actor, clientId: string, query: unk
       ORDER BY s."createdAt" DESC,s.id ASC LIMIT 101`;
     if (rows.length > 100 || rows.some(row => !row.verified || typeof row.duplicateWarning !== 'boolean')) throw blocked();
     return rows.map(({ verified: _verified, ...row }) => ({
-      ...row, ...unsupported, clientId, state: row.decisionReason ? 'RETURNED' : 'SUBMITTED',
-      decision: row.decisionReason ? 'RETURN' : null,
+      ...row, ...(row.openItemId ? posted : unsupported), clientId,
+      state: row.openItemId ? 'POSTED' : row.decisionReason ? 'RETURNED' : 'SUBMITTED',
+      decision: row.openItemId ? 'APPROVE' : row.decisionReason ? 'RETURN' : null,
     }));
   });
 }

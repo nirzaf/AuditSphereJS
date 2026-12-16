@@ -13,17 +13,22 @@ const obj = (v: unknown): Record<string, unknown> => {
   if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('Invalid native history');
   return v as Record<string, unknown>;
 };
-function returnOnly(v: Record<string, unknown>): void {
-  if (v['nativeReturnOnly'] !== true || v['hasOpenItem'] !== false || v['openItemCreated'] !== false ||
-      v['deliveryState'] !== 'NOT_REQUESTED' || v['issueStatus'] !== 'NOT_REQUESTED' ||
-      v['posted'] === true || v['issued'] === true) throw new Error('Unsupported native invoice effects');
+function validateEffects(v: Record<string, unknown>): boolean {
+  const posted = v['state'] === 'POSTED';
+  if (posted ? v['nativeInvoicePosting'] !== true || v['nativeReturnOnly'] !== false || v['posted'] !== true :
+      !(v['nativeReturnOnly'] === true && v['posted'] !== true || v['nativeInvoicePosting'] === true && v['nativeReturnOnly'] === false && v['posted'] === false))
+    throw new Error('Unsupported native invoice lifecycle');
+  if (v['hasOpenItem'] !== posted || v['openItemCreated'] !== posted ||
+      v['deliveryState'] !== 'NOT_REQUESTED' || v['issueStatus'] !== 'NOT_REQUESTED' || v['issued'] === true)
+    throw new Error('Unsupported native invoice effects');
+  return posted;
 }
 export function nativeSalesHistory(value: unknown, client: string, invoice: string, actor: string) {
   const raw = obj(value);
-  returnOnly(raw);
+  const posted = validateEffects(raw);
   const s = decodeInvoiceLifecycle(value, client, invoice);
-  if (s.makerId !== actor || !['DRAFT','SUBMITTED','RETURNED'].includes(s.state) || s.posted !== false ||
-      s.openAmount !== null || s.dueDate !== null || s.manifest &&
+  if (s.makerId !== actor || !['DRAFT','SUBMITTED','RETURNED','POSTED'].includes(s.state) || s.posted !== posted ||
+      (!posted && (s.openAmount !== null || s.dueDate !== null)) || s.manifest &&
         (s.manifest.sourceReceiptId !== null || s.manifest.sourceReceiptHash !== null || !hash(s.manifestHash)))
     throw new Error('Unsupported native sales history');
   return s;
@@ -33,14 +38,15 @@ export function nativePurchaseHistory(value: unknown, client: string) {
   const identity = new Set<string>();
   return value.map(raw => {
     const v = obj(raw);
-    returnOnly(v);
+    const posted = validateEffects(v);
     const { invoiceId, submissionId, voucherReference, supplierInvoiceReference, state, gross, currency, decision, decisionReason, makerId } = v;
     if (v['clientId'] !== undefined && v['clientId'] !== client || !guid(invoiceId) || !guid(submissionId) || !guid(makerId) ||
         !guid(v['supplierId']) || identity.has(submissionId) || !guid(v['journalId']) || typeof voucherReference !== 'string' || !voucherReference.trim() ||
         typeof supplierInvoiceReference !== 'string' || !supplierInvoiceReference.trim() ||
         typeof gross !== 'string' || !/^(?:0|[1-9]\d{0,12})\.\d{6}$/.test(gross) || typeof currency !== 'string' || !/^[A-Z]{3}$/.test(currency) ||
         (state === 'SUBMITTED' ? decision !== null || decisionReason !== null && decisionReason !== '' :
-          state !== 'RETURNED' || decision !== 'RETURN' || typeof decisionReason !== 'string' || !decisionReason.trim())) throw new Error('Invalid retained purchase submission');
+          state !== (posted ? 'POSTED' : 'RETURNED') || decision !== (posted ? 'APPROVE' : 'RETURN') ||
+          typeof decisionReason !== 'string' || !decisionReason.trim())) throw new Error('Invalid retained purchase submission');
     identity.add(submissionId);
     return { invoiceId, submissionId, voucherReference, supplierInvoiceReference, state, gross, currency, decisionReason: String(decisionReason ?? '') };
   });
@@ -49,7 +55,7 @@ export function nativePurchaseHistory(value: unknown, client: string) {
   selector: 'audit-native-invoice-history', imports: [FormsModule, MatButtonModule],
   template: `<section aria-label="Native invoice history">
     <h4>Native invoice history</h4>
-    <p>Read-only manual submissions and retained decisions. Does not show issued, posted, open-item or externally sourced invoices.</p>
+    <p>Read-only manual submissions and retained decisions. Where retained, shows native posting and open-item evidence only. Posted does not mean issued or settled. External invoices are excluded.</p>
     <label>My exact sales invoice ID <input [ngModel]="salesId" (ngModelChange)="salesId = $event; sales.set(null)" [disabled]="busy()" /></label>
     <button matButton type="button" [disabled]="busy()" (click)="readSales()">Read exact sales lifecycle</button>
     <button matButton type="button" [disabled]="busy()" (click)="readPurchase()">Read retained purchase submissions</button>
@@ -58,7 +64,8 @@ export function nativePurchaseHistory(value: unknown, client: string) {
       <section aria-label="Exact retained sales lifecycle">
         <p>Sales state {{ s.state }} · current draft revision {{ s.draftRevision }}</p>
         @if (s.submissionId) { <p>Retained sales submission {{ s.submissionId }}</p> }
-        @if (s.decisionReason) { <p>Retained return reason: {{ s.decisionReason }}</p> }
+        @if (s.posted) { <p>Unissued native AR open item: {{ s.openAmount }} {{ s.currency }} · due {{ s.dueDate }}</p> }
+        @if (s.decisionReason) { <p>Retained {{ s.posted ? 'approval' : 'return' }} reason: {{ s.decisionReason }}</p> }
         @if (s.sourceLines.length) {
           <table><caption>Retained sales source lines (latest submitted revision when present)</caption><thead><tr><th>Account</th><th>Description</th><th>Amount</th></tr></thead>
             <tbody>@for (row of s.sourceLines; track row.lineNumber) { <tr><td>{{ row.accountCode }}</td><td>{{ row.description }}</td><td>{{ row.amount }}</td></tr> }</tbody></table>
@@ -67,8 +74,8 @@ export function nativePurchaseHistory(value: unknown, client: string) {
     }
     @if (purchases(); as list) {
       <p>Up to 100 scoped retained manual purchase submissions. An invoice can have multiple submissions.</p>
-      <table><caption>Retained native purchase submissions</caption><thead><tr><th>Voucher</th><th>Submission ID</th><th>State</th><th>Gross</th><th>Return reason</th></tr></thead>
-        <tbody>@for (row of list; track row.submissionId) { <tr><td>{{ row.voucherReference }}</td><td>{{ row.submissionId }}</td><td>{{ row.state }}</td><td>{{ row.gross }} {{ row.currency }}</td><td>{{ row.decisionReason }}</td></tr> }</tbody></table>
+      <table><caption>Retained native purchase submissions</caption><thead><tr><th>Voucher</th><th>Submission ID</th><th>State</th><th>Gross</th><th>Decision reason</th></tr></thead>
+        <tbody>@for (row of list; track row.submissionId) { <tr><td>{{ row.voucherReference }}</td><td>{{ row.submissionId }}</td><td>{{ row.state }} @if (row.state === 'POSTED') { · Native AP open item; not issued or paid }</td><td>{{ row.gross }} {{ row.currency }}</td><td>{{ row.decisionReason }}</td></tr> }</tbody></table>
       @if (!list.length) { <p>No supported retained purchase submissions in this scope.</p> }
     }
   </section>`,

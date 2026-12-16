@@ -1078,7 +1078,7 @@
                   },
                   "capabilities": {
                     "minItems": 1,
-                    "maxItems": 46,
+                    "maxItems": 47,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -1110,6 +1110,7 @@
                         "NATIVE_INVOICE_DRAFT",
                         "NATIVE_INVOICE_SUBMIT",
                         "NATIVE_INVOICE_REVIEW",
+                        "NATIVE_INVOICE_APPROVE",
                         "NATIVE_OPERATIONAL_OPENING_PREPARE",
                         "NATIVE_OPERATIONAL_OPENING_APPROVE",
                         "NATIVE_PERIOD_MANAGE",
@@ -1216,6 +1217,7 @@
                           "NATIVE_INVOICE_DRAFT",
                           "NATIVE_INVOICE_SUBMIT",
                           "NATIVE_INVOICE_REVIEW",
+                          "NATIVE_INVOICE_APPROVE",
                           "NATIVE_OPERATIONAL_OPENING_PREPARE",
                           "NATIVE_OPERATIONAL_OPENING_APPROVE",
                           "NATIVE_PERIOD_MANAGE",

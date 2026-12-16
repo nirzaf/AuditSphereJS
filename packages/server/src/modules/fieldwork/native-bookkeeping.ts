@@ -7,7 +7,7 @@ import { readableUiScope } from '../../platform/ui-scope.js';
 type Tx = Prisma.TransactionClient;
 type Power = 'NATIVE_BOOKKEEPING_PROFILE' | 'COUNTERPARTY_MANAGE' | 'COUNTERPARTY_REVIEW' | 'NATIVE_ACCOUNT_ROLE_MANAGE' | 'NATIVE_ACCOUNT_ROLE_REVIEW'
   | 'NATIVE_PERIOD_MANAGE' | 'NATIVE_OPERATIONAL_JOURNAL_DRAFT' | 'NATIVE_OPERATIONAL_JOURNAL_REVIEW' | 'NATIVE_OPERATIONAL_JOURNAL_POST' | 'NATIVE_OPERATIONAL_JOURNAL_REVERSE'
-  | 'NATIVE_OPERATIONAL_OPENING_PREPARE' | 'NATIVE_OPERATIONAL_OPENING_APPROVE' | 'NATIVE_INVOICE_DRAFT' | 'NATIVE_INVOICE_SUBMIT' | 'NATIVE_INVOICE_REVIEW';
+  | 'NATIVE_OPERATIONAL_OPENING_PREPARE' | 'NATIVE_OPERATIONAL_OPENING_APPROVE' | 'NATIVE_INVOICE_DRAFT' | 'NATIVE_INVOICE_SUBMIT' | 'NATIVE_INVOICE_REVIEW' | 'NATIVE_INVOICE_APPROVE';
 
 export const nativeBookkeepingEnabled = () => process.env['AUDITSPHERE_NATIVE_BOOKKEEPING_ENABLED'] === 'true';
 
@@ -170,6 +170,8 @@ async function nativeOpeningSetup(tx: Tx, actor: StaffSessionActor, clientId: st
   });
   const posted = await tx.nativeOperationalJournalTransition.findFirst({
     where: { ...where, action: 'POST', journal: { periodId: period.id } }, select: { id: true },
+  }) ?? await tx.nativeOperationalInvoiceApproval.findFirst({
+    where: { ...where, openItem: { periodId: period.id } }, select: { id: true },
   });
   return {
     period: { id: period.id, code: period.periodCode, basis: period.basis, currency: period.currency,
@@ -194,11 +196,15 @@ export async function nativeInvoiceAccess(tx: Tx, actor: StaffSessionActor, clie
 
 // A return reviewer may inspect an exact submitted proposal without an
 // independent grant to the maker's drafts or client contact catalogue.
+export const invoicePostingEnabled = () => process.env['AUDITSPHERE_NATIVE_INVOICE_POSTING_ENABLED'] === 'true';
+
 export async function nativeInvoiceReviewAccess(tx: Tx, actor: StaffSessionActor, clientId: string) {
   const seat = await bookkeepingSeat(tx, actor, clientId, 'NATIVE_INVOICE_REVIEW');
   if (!seat) return null;
   const basis = await nativePeriodBasis(tx, actor, clientId);
-  return basis?.period ? { ...basis, period: basis.period, seat } : null;
+  if (!basis?.period) return null;
+  const approve = await bookkeepingSeat(tx, actor, clientId, 'NATIVE_INVOICE_APPROVE');
+  return { ...basis, period: basis.period, seat, mayApprove: approve === seat };
 }
 
 async function invoiceReviewSetup(tx: Tx, actor: StaffSessionActor, clientId: string,
@@ -221,5 +227,6 @@ async function invoiceReviewSetup(tx: Tx, actor: StaffSessionActor, clientId: st
     id: r.id, role: r.role, accountCode: r.account.accountCode, accountName: r.account.accountName,
     effectiveFrom: r.effectiveFrom.toISOString().slice(0,10), effectiveTo: r.effectiveTo?.toISOString().slice(0,10) ?? null,
   }));
-  return { canSubmit: !!submit?.mandateId && controlRoles.length !== 0, canReturn: !!review?.mandateId, controlRoles };
+  return { canSubmit: !!submit?.mandateId && controlRoles.length !== 0, canReturn: !!review?.mandateId,
+    canApprove: invoicePostingEnabled() && !!review?.mandateId && review.mayApprove, controlRoles };
 }

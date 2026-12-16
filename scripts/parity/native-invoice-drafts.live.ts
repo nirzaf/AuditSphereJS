@@ -9,9 +9,10 @@ test('Create native sales and purchase drafts with no posting, and recover a los
     throw new Error('Isolated native invoice fixture required.');
   const base = origin + '/api/ui/accounting/clients/' + client;
   const build = resolve('dist/ui/browser');
+  const approval = process.env['RUN_NATIVE_INVOICE_APPROVAL_BROWSER'] === '1';
   const history = process.env['RUN_NATIVE_INVOICE_HISTORY_BROWSER'] === '1';
   const lifecycle = process.env['RUN_NATIVE_INVOICE_REVIEW_BROWSER'] === '1';
-  if (history && !lifecycle) throw new Error('Native invoice history requires the real submit and return workflow.');
+  if ((history || approval) && !lifecycle) throw new Error('Native invoice history requires the real submit and return workflow.');
   const independentCookie = env('REVIEWER_COOKIE')?.match(/^auditsphere_session=([^;\s=]+)$/)?.[1];
   const ar = env('AR_ROLE_ID'), ap = env('AP_ROLE_ID');
   if (lifecycle && (!independentCookie || independentCookie === cookie || !ar || !ap)) throw new Error('Independent invoice reviewer fixture required.');
@@ -152,7 +153,7 @@ test('Create native sales and purchase drafts with no posting, and recover a los
     await form.getByRole('button', { name: 'BROWSER-NATIVE-PURCHASE-001', exact: true }).click();
     await expect(form.getByRole('heading', { name: 'Retained purchase draft BROWSER-NATIVE-PURCHASE-001' })).toBeVisible();
     const sale = 'POST:' + base + '/sales-invoice-drafts', purchase = 'POST:' + base + '/purchase-invoice-drafts';
-    async function salesHistory(state: 'SUBMITTED' | 'RETURNED') {
+    async function salesHistory(state: 'SUBMITTED' | 'RETURNED' | 'POSTED') {
       const view = page.getByRole('region', { name: 'Native invoice history' });
       await view.getByLabel('My exact sales invoice ID').fill(heads.get(base + '/sales-invoice-drafts')!.id);
       await view.getByRole('button', { name: 'Read exact sales lifecycle' }).click();
@@ -175,17 +176,18 @@ test('Create native sales and purchase drafts with no posting, and recover a los
             writes.push(req.method() + ':' + req.url());
             if (req.method() !== 'POST' || req.url() !== base + '/' + kind + '-invoice-reviews') return route.abort();
             const body = req.postDataJSON();
-            expect(body).toMatchObject({ submissionId: submissionIds.get(kind), decision: 'RETURN', previewDigest: reviewDigests.get(kind), reviewed: true });
+            expect(body).toMatchObject({ submissionId: submissionIds.get(kind), decision: approval ? 'APPROVE' : 'RETURN', previewDigest: reviewDigests.get(kind), reviewed: true });
             const response = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
             expect(response.ok()).toBe(true);
-            expect(await response.json()).toMatchObject({ submissionId: submissionIds.get(kind), outcome: 'RETURNED' });
+            expect(await response.json()).toMatchObject({ submissionId: submissionIds.get(kind), outcome: approval ? 'POSTED' : 'RETURNED' });
             return route.fulfill({ response });
           }
           if (req.url() === base + '/' + kind + '-invoice-submissions/' + submissionIds.get(kind) + '/preview') {
             const response = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
             expect(response.ok()).toBe(true);
             const body = await response.json();
-            expect(body).toMatchObject({ submissionId: submissionIds.get(kind), canPost: false, canReturn: true, nativeReturnOnly: true });
+            expect(body).toMatchObject({ submissionId: submissionIds.get(kind), canPost: approval, canReturn: true, nativeReturnOnly: !approval });
+            if (approval) expect(body).toMatchObject({ nativeInvoicePosting: true, postingBlock: null });
             reviewDigests.set(kind, body.digest);
             return route.fulfill({ response });
           }
@@ -199,7 +201,7 @@ test('Create native sales and purchase drafts with no posting, and recover a los
         await reviewerSearch.fill(name); await reviewerSearch.press('Enter');
         await reviewer.getByRole('button', { name, exact: true }).click();
         const review = reviewer.getByRole('region', { name: 'Independent native invoice return' });
-        const purchaseHistory = async (state: 'SUBMITTED' | 'RETURNED') => {
+        const purchaseHistory = async (state: 'SUBMITTED' | 'RETURNED' | 'POSTED') => {
           const view = reviewer.getByRole('region', { name: 'Native invoice history' });
           await view.getByRole('button', { name: 'Read retained purchase submissions' }).click();
           const table = view.getByRole('table', { name: 'Retained native purchase submissions' });
@@ -210,14 +212,16 @@ test('Create native sales and purchase drafts with no posting, and recover a los
           await review.getByLabel('Submitted invoice type').selectOption(type);
           await review.getByLabel('Retained native submission ID').fill(submissionIds.get(type)!);
           await review.getByRole('button', { name: 'Open retained native submission' }).click();
-          await review.getByLabel('Native invoice return reason').fill('Synthetic independent invoice return');
+          await review.getByLabel('Native invoice return reason').fill(approval ? 'Synthetic independent invoice approval' : 'Synthetic independent invoice return');
+          if (approval) await review.getByLabel('Native invoice decision').selectOption('APPROVE');
           await review.getByRole('checkbox').check();
-          await review.getByRole('button', { name: 'Return native invoice to preparer' }).click();
-          await expect(review.getByText(/Native invoice returned/)).toBeVisible();
-          if (history && type === 'purchase') await purchaseHistory('RETURNED');
+          await review.getByRole('button', { name: approval ? 'Approve and post exact invoice' : 'Return native invoice to preparer' }).click();
+          await expect(review.getByText(approval ? /Native invoice posting confirmed; not issued/ : /Native invoice returned/)).toBeVisible();
+          if ((history || approval) && type === 'purchase') await purchaseHistory(approval ? 'POSTED' : 'RETURNED');
         }
       } finally { await independent.close(); }
-      if (history) await salesHistory('RETURNED');
+      if (history || approval) await salesHistory(approval ? 'POSTED' : 'RETURNED');
+      if (approval) await expect(page.getByText(/Unissued native AR open item:/)).toBeVisible();
       expect(writes).toHaveLength(revise ? 10 : 8);
       expect(writes.filter(w => /-invoice-reviews$/.test(w))).toHaveLength(2);
     } else expect(writes).toEqual(revise ? [sale, sale, purchase, purchase] : [sale, purchase]);

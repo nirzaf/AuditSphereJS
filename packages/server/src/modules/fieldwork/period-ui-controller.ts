@@ -16,7 +16,7 @@ import { readNativeJournals, createNativeJournal, readNativeJournalProof, change
 import { getNativeOpening, prepareNativeOpening, approveNativeOpening } from './native-operational-opening.js';
 import { nativePurchaseHistory, nativeSalesLifecycle } from './native-invoice-history.js';
 import { previewNativeInvoice, submitNativeInvoice, previewNativeInvoiceReturn,
-  returnNativeInvoice, nativeInvoiceReceipt } from './native-invoice-review.js';
+  decideNativeInvoice, nativeInvoiceReceipt } from './native-invoice-review.js';
 import { getNativeInvoice, listNativePurchaseDrafts, saveNativeInvoice } from './native-invoices.js';
 import { accountingClients, accountingClient, saveAccountingProfile } from './accounting-profile.js';
 import { currencyCatalogue, currencyDetail, createCurrencyConfiguration, addCurrencyRate, approveCurrencyConfiguration } from './currency-configuration.js';
@@ -589,7 +589,7 @@ export class PeriodIntakeController {
   @HttpCode(200)
   salesInvoiceReview(@Req() request: Request, @Param('clientId') client: string,
     @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
-    return this.respond(request, reply, () => returnNativeInvoice(request.staffActor, guid(client), 'SALES', body));
+    return this.respond(request, reply, () => decideNativeInvoice(request.staffActor, guid(client), 'SALES', body));
   }
 
   @Get('accounting/clients/:clientId/sales-invoice-requests/:commandId')
@@ -622,7 +622,7 @@ export class PeriodIntakeController {
   @HttpCode(200)
   purchaseInvoiceReview(@Req() request: Request, @Param('clientId') client: string,
     @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
-    return this.respond(request, reply, () => returnNativeInvoice(request.staffActor, guid(client), 'PURCHASE', body));
+    return this.respond(request, reply, () => decideNativeInvoice(request.staffActor, guid(client), 'PURCHASE', body));
   }
 
   @Get('accounting/clients/:clientId/purchase-invoice-requests/:commandId')

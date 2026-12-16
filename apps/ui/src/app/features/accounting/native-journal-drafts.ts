@@ -547,6 +547,15 @@ export class NativeJournalDrafts {
                 view.entries.some(e => e.reversesJournalId === e.journalId || e.reversedByJournalId === e.journalId ||
                   (e.reversesJournalId && e.reversedByJournalId) || (e.reversedByJournalId ? e.reversedByStatus !== 'POSTED' : !!e.reversedByStatus)))
               throw new Error('Unsupported native ledger');
+            for (const row of view.entries) {
+              const entry = record(row);
+              const source = entry['sourceType'];
+              const invoice = source === 'SALES_INVOICE' || source === 'PURCHASE_INVOICE';
+              if (invoice && (record(value)['nativeInvoicePosting'] !== true || !nonzero(entry['invoiceId']) ||
+                  !nonzero(entry['invoiceSubmissionId']) || row.reversesJournalId || row.reversedByJournalId) ||
+                  !invoice && (entry['invoiceId'] != null || entry['invoiceSubmissionId'] != null) ||
+                  invoice && row.journalId === original.id) throw new Error('Unexpected invoice ledger provenance');
+            }
             const found = view.entries.filter(e => e.journalId === original.id);
             if (found.length !== basis.lines.length || new Set(found.map(e => e.lineNumber)).size !== found.length)
               throw new Error('Confirmed journal not complete in current ledger page');

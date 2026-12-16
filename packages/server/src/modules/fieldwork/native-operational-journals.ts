@@ -10,6 +10,7 @@ import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import type { StaffSessionActor as Actor } from '../../platform/staff-session.js';
 import { readNativeOperationalLedger } from './native-operational-ledger.js';
 import { nativePeriodAccess, lockNativeClient } from './native-bookkeeping.js';
+import { nativeInvoicePostingReceipt } from './native-invoice-review.js';
 import { clientNativeStoredAmount, calculateClientOperationalJournal } from './client-operational-journal-calculator.js';
 
 type Tx = Prisma.TransactionClient;
@@ -348,6 +349,8 @@ async function recordedPost(tx: Tx, actor: Actor, clientId: string, commandId: s
 }
 
 export async function nativeJournalPostReceipt(actor: Actor, clientId: string, commandId: string) {
+  const invoice = await nativeInvoicePostingReceipt(actor, clientId, commandId);
+  if (invoice) return invoice;
   return withJournalRead(actor, clientId, async (tx, authority) => {
     if (!authority.poster) throw deny();
     const receipt = await recordedPost(tx, actor, clientId, commandId, true);
@@ -377,6 +380,9 @@ export async function postNativeJournal(actor: Actor, clientId: string, journalI
       if (prior.journalId !== journalId || prior.actorUserId !== actor.userId || prior.intentHash !== intent.hash) throw duplicate();
       return prior;
     }
+    if (await tx.nativeOperationalInvoiceApproval.findFirst({
+      where: {firmId: actor.firmId, clientId, commandId}, select: { id: true },
+    })) throw duplicate();
     if (!postingEnabled() || !authority.mandateId || authority.openingPending) throw blocked();
     const journal = await readJournal(tx, actor, clientId, journalId);
     if (journal.row.actorId === actor.userId || journal.row.periodId !== authority.period?.id) throw deny();
