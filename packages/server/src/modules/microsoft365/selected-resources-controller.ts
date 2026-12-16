@@ -7,7 +7,7 @@ import {
   activateSelectedResource, approveFolderTemplate, saveFolderTemplate, saveSelectedResource, selectedResourceWorkspace, verifySelectedResource,
 } from './selected-resources.js';
 import { TenantRefusal, currentAdministrator, denied, parseRevision } from './tenant-administration.js';
-import { provisionWorkspaceTarget, reviewWorkspaceTarget, workspaceAdministration } from './workspace-administration.js';
+import { clientSiteAdministration, provisionWorkspaceTarget, reviewWorkspaceTarget, workspaceAdministration } from './workspace-administration.js';
 
 type UiRequest = { headers: Record<string, string | string[] | undefined>; staffActor?: StaffSessionActor };
 type UiReply = { header(name: string, value: string): UiReply };
@@ -177,5 +177,17 @@ export class SelectedResourcesUiController {
         throw new TenantRefusal('review.required', 'Review the exact target, resource binding and templates and provide a reason before provisioning.');
       return provisionWorkspaceTarget(actor, { targetId, engagement, reviewToken: b.reviewToken, reason: b.reason });
     });
+  }
+
+  /** Dedicated client sites are off (D-P59): the panel reports that every client stays in the selected working site. */
+  @Get('client-sites')
+  async clientSites(@Req() request: UiRequest, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const actor = actorOf(request);
+    try {
+      const view = await clientSiteAdministration(actor);
+      await stillSignedIn(request, actor);
+      return view;
+    } catch (error) { throw refused(error); }
   }
 }

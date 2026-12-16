@@ -214,6 +214,12 @@ test('Microsoft 365 selected site checks the exact resources and an unrelated-si
     assert.equal((await get(`/workspaces/archives/${randomUUID()}/review`)).status, 404);
     await refusal(await get(`/workspaces/clients/${randomUUID()}/review`), 403, 'scope.denied');
     await refusal(await post('/workspaces/clients/provision', { targetId: randomUUID(), reason: 'x', reviewed: false }), 400, 'review.required');
+    await refusal(await get('/client-sites', other), 403, 'scope.denied');
+    const sites = await get('/client-sites');
+    assert.equal(sites.status, 200);
+    const siteView = await sites.json() as Json;
+    assert.deepEqual([siteView.enabled, siteView.policyState, siteView.workerReadiness, siteView.workerDiagnosticCode, siteView.clients],
+      [false, 'DISABLED', 'DISABLED', 'client-site-policy-disabled', []]);
     await refusal(await post('/templates/save', { purpose: 'CLIENT_WORKSPACE', manifestJson: view.workspace.clientDefaultManifest, expectedVersion: '0', reviewed: true }, other), 403, 'scope.denied');
 
     // 3. The selected resource is saved only from a review of the current revision, as an exact HTTPS SharePoint site.

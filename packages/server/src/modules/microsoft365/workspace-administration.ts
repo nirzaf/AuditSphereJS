@@ -284,3 +284,30 @@ export async function provisionWorkspaceTarget(actor: TenantActor, input: { targ
     ? provisionEngagement(actor, reviewed, reviewed.view.reviewToken, reason, siteConfig, dependencies, now)
     : provisionClient(actor, reviewed, reviewed.view.reviewToken, reason, siteConfig, dependencies, now);
 }
+
+export type ClientSiteAdministrationView = {
+  enabled: boolean; policyState: string; configuredRolloutBoundary: Date | null; effectiveRolloutBoundary: Date | null;
+  eligibleClientCount: number; existingClientsOutsideRollout: number; tenantConsentState: string; workerReadiness: string;
+  workerDiagnosticCode: string | null; workerLastSeenAt: Date | null; microsoftPermissionState: string;
+  microsoftPermissionVerifiedAt: Date | null; clients: never[];
+};
+
+/**
+ * The dedicated client-site panel (source ClientSharePointSiteQuery.GetAdministrationAsync with the policy disabled; D-P59).
+ * Dedicated per-client SharePoint sites are not provided here: they need tenant-wide site and group write permissions that the
+ * least-privilege setup does not grant. Every client stays in the selected working site, and the panel says so.
+ */
+export async function clientSiteAdministration(actor: TenantActor): Promise<ClientSiteAdministrationView> {
+  await administrator(actor);
+  const latest = await db.m365ConnectionRevision.findFirst({ where: { firmId: actor.firmId }, orderBy: { revision: 'desc' },
+    select: { state: true, consentState: true } });
+  const clients = await db.client.count({ where: { firmId: actor.firmId } });
+  await administrator(actor);
+  return {
+    enabled: false, policyState: 'DISABLED', configuredRolloutBoundary: null, effectiveRolloutBoundary: null, eligibleClientCount: 0,
+    existingClientsOutsideRollout: clients, tenantConsentState: latest?.consentState ?? 'REQUIRED', workerReadiness: 'DISABLED',
+    workerDiagnosticCode: 'client-site-policy-disabled', workerLastSeenAt: null,
+    microsoftPermissionState: latest?.state === 'ACTIVE' && latest.consentState === 'VERIFIED' ? 'NOT_YET_VERIFIED' : 'BLOCKED_TENANT_CONSENT',
+    microsoftPermissionVerifiedAt: null, clients: [],
+  };
+}

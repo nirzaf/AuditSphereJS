@@ -232,7 +232,7 @@ HTTP	api/ui/administration	POST	/api/ui/administration/groups/{id}/retire		No li
 HTTP	api/ui/administration	POST	/api/ui/administration/groups/approve		No literal handler found	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/groups/change		No literal handler found	Unverified
 HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365		No literal handler found	Unverified
-HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/client-sites		No literal handler found	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/client-sites	modules/microsoft365/selected-resources-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/client-sites/{id}/request		No literal handler found	Unverified
 HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/client-sites/{id}/review		No literal handler found	Unverified
 HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/client-sites/{id}/staff-review		No literal handler found	Unverified
