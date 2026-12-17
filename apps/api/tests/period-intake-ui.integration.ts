@@ -776,9 +776,20 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     await db.engagementHold.update({ where: { id: hold.id }, data: { releasedAt: new Date() } });
     assert.equal(await db.periodSourceDecision.count(), 0);
     const refreshed = await ok(await readReview());
+    // Source acceptance and reporting-period activation are different decisions.
+    const selectedPeriod = () => db.clientReportingPeriod.findFirstOrThrow({
+      where: { id: refreshed.periodId, firmId, clientId },
+      select: { id: true, status: true, revision: true },
+    });
+    const beforeAcceptance = await selectedPeriod();
+    assert.equal(beforeAcceptance.status, 'DRAFT');
     const race = await Promise.all([accept(refreshed.revision), accept(refreshed.revision)]);
     assert.deepEqual(race.map(r => r.status).sort(), [200, 400]);
     const accepted = (await ok(race.find(r => r.status === 200)!)).value;
+    const acceptedDecision = await db.periodSourceDecision.findUniqueOrThrow({ where: { id: accepted } });
+    assert.equal(acceptedDecision.periodId, beforeAcceptance.id);
+    assert.equal(acceptedDecision.sourceIdentityHash, refreshed.sourceHash);
+    assert.deepEqual(await selectedPeriod(), beforeAcceptance, 'accepting this trial balance must not activate its reporting period');
     const mappingUrl = origin + '/api/ui/datasets/' + sourceId;
     const memoryUrl = mappingUrl + '/mapping-memory';
     assert.equal((await read(memoryUrl.replace(sourceId, randomUUID()))).status, 403);
