@@ -203,6 +203,8 @@ function suite(path: string, method?: string) {
 }
 // A dated scenario is narrower than a full endpoint contract. Avoid turning presence into a pass.
 function evidence(path: string, method: string) {
+  if (path === '/api/ui/administration/project-progress' && method === 'GET')
+    return 'Partial: protected JS ledger cards, not accounting-module or audit-phase parity - docs/evidence/C02/project-progress-publication.md';
   if (['/', '/auth/landing', '/auth/sign-out'].includes(path))
     return 'Partial: same-origin staff navigation and exact-session sign-out; no portal routing - docs/evidence/C02/staff-entry-and-sign-out-2026-12-17.md';
   if (path.startsWith('/api/ui/engagements/{id}/analytical-preparation'))
@@ -387,6 +389,7 @@ for (const [method, path, area] of operations) {
   const test = suite(path, method);
   const verification = !handler ? 'No literal handler found' : ['/', '/auth/landing', '/auth/sign-out'].includes(path)
     ? 'Review apps/api/tests/staff-ui-session.integration.ts' : portalBranding(path) ? 'Review apps/api/tests/portal-auth.integration.ts'
+    : path === '/api/ui/administration/project-progress' ? 'Review apps/api/tests/m365-tenant-connection.integration.ts'
     : test ? `Review apps/api/tests/${test}-ui.integration.ts` : 'Review behavior';
   matrix.push(['HTTP', area, method, path, handler ?? '', verification, evidence(path, method)].join('\t'));
 }
@@ -394,6 +397,7 @@ const routes = new Set([...read('apps/ui/src/app/app.routes.ts').matchAll(/\bpat
 for (const [path, title] of sourceRoutes) {
   matrix.push(['Angular', title, 'GET', path, routes.has(path) ? 'apps/ui/src/app/app.routes.ts' : '',
     path === 'app' ? 'Review scripts/parity/native-portfolio.live.ts'
+      : path === 'app/administration/project-progress' ? 'Review scripts/parity/admin-project-progress.live.ts'
       : path === 'app/engagements/:id/analysis/new' ? 'Review scripts/parity/analytical-preparation.live.ts'
       : path === 'app/accounting/journals/:id/management' ? 'Review scripts/parity/journal-management.live.ts'
       : path === 'app/clients/:id/assessment' ? 'Review scripts/parity/evidence.live.ts and scripts/parity/acceptance.visual.ts'
@@ -407,6 +411,7 @@ for (const [path, title] of sourceRoutes) {
         'app/accounting/gl-sources/:id/completeness', 'app/engagements/:id/general-ledger', 'app/engagements/:id/general-ledger/upload', 'app/accounting/gl-sources/:id/acceptance'].includes(path) ? 'Review scripts/parity/intake.live.ts'
       : routes.has(path) ? 'Review rendered workflow' : 'No literal path found',
     path === 'app' ? 'Partial: scoped dashboard - docs/evidence/C07/native-portfolio-page-2026-12-16.md'
+      : path === 'app/administration/project-progress' ? 'Partial: published JS ledger, real administrator and denied staff - docs/evidence/C02/project-progress-publication.md'
       : path === 'app/engagements/:id/analysis/new' ? 'Partial: manual draft and retained receipts - docs/evidence/C14/analytical-preparation-2026-12-16.md'
       : path === 'app/accounting/journals/:id/management' ? 'Partial: offline evidence only - docs/evidence/C14/offline-journal-management-2026-12-16.md'
       : path === 'app/engagements/:id/activation' ? 'Live review and recovery - docs/evidence/C07/handoff.md'

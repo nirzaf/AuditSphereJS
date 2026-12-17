@@ -1,0 +1,71 @@
+import { expect, test, type Browser } from '@playwright/test';
+import { resolve, sep } from 'node:path';
+
+const origin = process.env['ADMIN_PROJECT_PROGRESS_ORIGIN'] ?? '';
+const path = '/api/ui/administration/project-progress';
+const pagePath = '/ui/app/administration/project-progress';
+
+async function actor(browser: Browser, key: 'ADMIN' | 'STAFF', width: number) {
+  const cookie = process.env['ADMIN_PROJECT_PROGRESS_' + key + '_COOKIE'] ?? '';
+  const match = /^auditsphere_session=([-\w]+)$/u.exec(cookie);
+  if (!/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/u.test(origin) || !match)
+    throw new Error('Synthetic loopback staff session required.');
+  const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width, height: 1000 } });
+  await context.addCookies([{ name: 'auditsphere_session', value: match[1]!, url: origin, httpOnly: true }]);
+  const build = resolve('dist/ui/browser');
+  await context.route('**/*', async route => {
+    const req = route.request(), url = new URL(req.url());
+    if (url.origin !== origin) return route.abort();
+    if (!url.pathname.startsWith('/ui/')) return route.continue();
+    const file = resolve(build, req.isNavigationRequest() ? 'index.html' : url.pathname.slice(4));
+    return file.startsWith(build + sep) ? route.fulfill({ path: file }) : route.abort();
+  });
+  return context;
+}
+
+test('installed administrator sees exact published task-card totals; signed-in preparer sees no tracker data', async ({ browser }, info) => {
+  const admin = await actor(browser, 'ADMIN', 1440), staff = await actor(browser, 'STAFF', 390);
+  try {
+    const page = await admin.newPage(), workspace = page.getByRole('region', { name: 'Task-card totals' });
+    const reply = page.waitForResponse(response => response.url() === origin + path && response.request().method() === 'GET');
+    await page.goto(origin + pagePath);
+    const response = await reply;
+    expect(response.status()).toBe(200);
+    expect(response.headers()['cache-control']).toBe('no-store');
+    const publication = await response.json();
+    const { tasks, publishedAtUtc, publicationAgeDays, freshnessWindowDays, completed, completionPercent, active, pending, blocked, isStale } = publication.snapshot;
+    expect(publication.snapshot).toMatchObject({ modules: [], auditPhases: [], auditTasks: [] });
+    expect(tasks.length).toBeGreaterThan(0);
+    await expect(page.getByRole('heading', { name: 'Project task progress' })).toBeVisible();
+    await expect(workspace).toContainText(`${completed} / ${tasks.length} (${completionPercent}%) completed · ${active} active or in review · ${pending} pending or reopened · ${blocked} blocked`);
+    await expect(workspace).toContainText(`${publishedAtUtc} UTC · ${publicationAgeDays} days old · stale after ${freshnessWindowDays} days.`);
+    await expect(workspace.getByRole('alert', { name:'Stale task-card snapshot' })).toHaveCount(isStale ? 1 : 0);
+    await expect(page.getByText('No reviewed audit-phase mapping is published.', { exact:true })).toBeVisible();
+    await expect(page.getByRole('heading', { name:'Task cards without a reviewed module mapping' })).toBeVisible();
+    await expect(page.getByRole('img', { name:'Numbered accounting modules and audit phases: implementation progress not measured' })).toBeVisible();
+    await expect(page.getByText(/not a percentage of working software or production readiness/u)).toBeVisible();
+    const refresh = page.waitForResponse(r => r.url() === origin + path && r.request().method() === 'GET');
+    await page.getByRole('button', { name:'Refresh task progress' }).click();
+    expect((await (await refresh).json()).snapshot.tasks).toEqual(tasks);
+    await workspace.screenshot({ path:info.outputPath('admin-project-progress-1440.png') });
+    await page.setViewportSize({ width:390,height:1000 });
+    await workspace.screenshot({ path:info.outputPath('admin-project-progress-390.png') });
+
+    const withheld = await staff.newPage();
+    const staffSession = withheld.waitForResponse(r=>r.url()===origin+'/api/ui/session'&&r.request().method()==='GET');
+    const rejection = withheld.waitForResponse(r=>r.url()===origin+path&&r.request().method()==='GET');
+    await withheld.goto(origin + pagePath);
+    expect((await (await staffSession).json()).staff).toBe(true);
+    const refusal = await rejection;
+    expect(refusal.status()).toBe(403);
+    expect(refusal.headers()['cache-control']).toBe('no-store');
+    expect(await refusal.json()).toMatchObject({ code:'scope.denied' });
+    await expect(withheld.getByRole('heading', { name:'Project task progress' })).toBeVisible();
+    await expect(withheld.getByRole('alert').getByText('Only an authorized firm administrator can view the implementation tracker.')).toBeVisible();
+    await expect(withheld.getByRole('region', { name:'Task-card totals' })).toHaveCount(0);
+    await expect(withheld.getByRole('region', { name:'Task-card filters' })).toHaveCount(0);
+    await expect(withheld.getByText(tasks[0].title,{exact:true})).toHaveCount(0);
+  } finally {
+    await Promise.all([admin.close(), staff.close()]);
+  }
+});

@@ -12,6 +12,7 @@
   },
   "include": [
     "scripts/verify-bun-install-policy.ts",
+    "scripts/publish-project-progress.ts",
     "scripts/run-bun-tests.ts",
     "scripts/dependency-evidence.ts",
     "scripts/verify-tooling.ts",

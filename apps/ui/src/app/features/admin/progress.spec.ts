@@ -50,6 +50,17 @@ describe('Project task progress parity and recovery', () => {
     expect(body.textContent).toContain('Showing 1 of 6 distinct task cards');
   });
 
+  it('labels unmapped cards without implying zero audit progress', () => {
+    const fixture = loaded();
+    fixture.componentInstance.p.reload();
+    http.expectOne(endpoint).flush({ ...publication, snapshot: { ...publication.snapshot, auditTasks: [], auditPhases: [], modules: [], auditCompleted: 0 } });
+    fixture.detectChanges();
+    const body: HTMLElement = fixture.nativeElement;
+    expect(body.querySelector('#audit-workflow-heading')?.parentElement?.textContent).toContain('No reviewed audit-phase mapping is published.');
+    expect(body.querySelector('#shared-foundation-heading')?.textContent).toContain('without a reviewed module mapping');
+    expect(body.querySelector('#audit-workflow-heading')?.parentElement?.querySelector('audit-task-bar')).toBeNull();
+  });
+
   it('clears old data on refresh and recovers from a transient error only on explicit retry', () => {
     const fixture = loaded();
     fixture.componentInstance.p.reload(); fixture.detectChanges();

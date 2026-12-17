@@ -4,7 +4,7 @@ import { createHash, createSign, generateKeyPairSync, randomBytes, randomUUID, t
 import { createServer, type Server } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
@@ -29,7 +29,7 @@ function cookies(response: Response): Map<string, { value: string; attributes: s
   return jar;
 }
 
-test('Microsoft 365 administration prepares only the configured tenant and saves reviewed setup labels', { timeout: process.platform === 'win32' ? 480_000 : 150_000 }, async () => {
+test('Microsoft 365 administration prepares only the configured tenant and saves reviewed setup labels', { timeout: process.platform === 'win32' ? 480_000 : process.env['RUN_ADMIN_PROJECT_PROGRESS_BROWSER'] === '1' ? 270_000 : 150_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withStartupTimeout(process.platform === 'win32' ? 240_000 : 120_000).withDatabase('auditsphere_m365_tenant').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let issuer: Server | undefined;
@@ -179,6 +179,33 @@ test('Microsoft 365 administration prepares only the configured tenant and saves
     await db.roleGrant.create({ data: { userId: preparer.id, capability: 'ENGAGEMENT_READ', firmId, grantedBy: preparer.id, reason: 'test' } });
     const other = await staff(preparerOid);
     const administration = (path: string, who = admin) => fetch(api + '/api/ui/' + path, { headers: { cookie: who.cookie } });
+    const progressHttp = await administration('administration/project-progress');
+    assert.equal(progressHttp.status,200);
+    assert.equal(progressHttp.headers.get('cache-control'),'no-store');
+    const publication = await progressHttp.json() as Json;
+    assert.deepEqual([publication.snapshot.modules,publication.snapshot.auditPhases,publication.snapshot.auditTasks],[[],[],[]]);
+    assert.ok(!('ledgerSha256' in publication.snapshot) && !('sourceCommit' in publication.snapshot));
+    const progressCards = publication.snapshot.tasks as { id:string; status:string }[];
+    assert.ok(progressCards.length > 0);
+    assert.equal(new Set(progressCards.map(card=>card.id)).size,progressCards.length);
+    const completedCards = progressCards.filter(card=>card.status==='COMPLETED').length;
+    const activeCards = progressCards.filter(card=>['IN_PROGRESS','IN_REVIEW'].includes(card.status)).length;
+    const blockedCards = progressCards.filter(card=>card.status==='BLOCKED').length;
+    assert.deepEqual([publication.snapshot.completed,publication.snapshot.active,publication.snapshot.pending,
+      publication.snapshot.blocked,publication.snapshot.completionPercent],
+      [completedCards,activeCards,progressCards.length-completedCards-activeCards-blockedCards,
+        blockedCards,Math.floor(completedCards*100/progressCards.length)]);
+    await refusal(await administration('administration/project-progress',other),403,'scope.denied');
+    if (process.env['RUN_ADMIN_PROJECT_PROGRESS_BROWSER'] === '1') {
+      await new Promise<void>((done,reject)=>{
+        const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/admin-project-progress.config.ts'],{
+          stdio:'inherit',env:{...process.env,ADMIN_PROJECT_PROGRESS_ORIGIN:api,
+            ADMIN_PROJECT_PROGRESS_ADMIN_COOKIE:admin.cookie,ADMIN_PROJECT_PROGRESS_STAFF_COOKIE:other.cookie},
+        });
+        child.once('error',reject);
+        child.once('exit',code=>code===0?done():reject(new Error('Admin project progress Chromium check failed.')));
+      });
+    }
     const outsiderFirm = await db.firm.create({ data: { name: 'Unrelated firm' } });
     const seedOperation = async (owner: string, state: string) => {
       const client = await db.client.create({ data: { firmId: owner, name: 'Synthetic operations client' } });
@@ -195,6 +222,21 @@ test('Microsoft 365 administration prepares only the configured tenant and saves
     const failed = await seedOperation(firmId, 'FAILED');
     const uncertain = await seedOperation(firmId, 'UNKNOWN');
     await seedOperation(firmId, 'COMPLETED');
+    // A role label alone does not expose the tracker. Keep the scoped grant alive so
+    // withdrawing the broad grant tests authorization, not loss of the staff session.
+    const scopedOid = randomUUID();
+    const scopedAdmin = await db.user.create({ data: { email: 'scoped-tracker@example.test', displayName: 'Scoped tracker fixture',
+      role: 'ADMIN', tenantId, entraObjectId: scopedOid } });
+    await db.roleGrant.create({ data: { userId: scopedAdmin.id, capability: 'ENGAGEMENT_READ', firmId,
+      clientId: uncertain.clientId, grantedBy: preparer.id, reason: 'Scoped tracker fixture' } });
+    const limited = await staff(scopedOid);
+    await refusal(await administration('administration/project-progress', limited), 403, 'scope.denied');
+    const promotion = await db.roleGrant.create({ data: { userId: scopedAdmin.id, capability: 'ENGAGEMENT_READ', firmId,
+      grantedBy: preparer.id, reason: 'Temporary broad tracker fixture' } });
+    assert.equal((await administration('administration/project-progress', limited)).status, 200);
+    await db.roleGrant.update({ where: { id: promotion.id }, data: { revokedAt: new Date(), revokedBy: preparer.id } });
+    await refusal(await administration('administration/project-progress', limited), 403, 'scope.denied');
+
     for (const path of ['administration/overview', 'administration/runtime', 'administration/access',
       'administration/role-catalogue', 'operations', 'operations/discovery']) {
       await refusal(await administration(path, other), 403, 'scope.denied');

@@ -265,7 +265,7 @@ HTTP	api/ui/administration	POST	/api/ui/administration/pbc-storage/commands/acti
 HTTP	api/ui/administration	POST	/api/ui/administration/pbc-storage/commands/preview		No literal handler found	Unverified
 HTTP	api/ui/administration	GET	/api/ui/administration/pbc-storage/commands/receipts/{requestId}		No literal handler found	Unverified
 HTTP	api/ui/administration	GET	/api/ui/administration/pbc-storage/commands/state		No literal handler found	Unverified
-HTTP	api/ui/administration	GET	/api/ui/administration/project-progress		No literal handler found	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/project-progress	modules/microsoft365/administration-controller.ts	Review apps/api/tests/m365-tenant-connection.integration.ts	Partial: protected JS ledger cards, not accounting-module or audit-phase parity - docs/evidence/C02/project-progress-publication.md
 HTTP	api/ui/administration	GET	/api/ui/administration/role-catalogue	modules/microsoft365/administration-controller.ts	Review behavior	Partial - docs/evidence/C02/platform-2026-12-16.md and apps/api/tests/m365-tenant-connection.integration.ts
 HTTP	api/ui/administration	GET	/api/ui/administration/runtime	modules/microsoft365/administration-controller.ts	Review behavior	Partial - docs/evidence/C02/platform-2026-12-16.md and apps/api/tests/m365-tenant-connection.integration.ts
 HTTP	api/ui/amendments	POST	/api/ui/amendments/{id}/approve		No literal handler found	Unverified
@@ -875,7 +875,7 @@ Angular	Group consolidation	GET	app/consolidation	apps/ui/src/app/app.routes.ts	
 Angular	Consolidation scope workspace	GET	app/consolidation/scopes/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Draft readiness and ownership - docs/evidence/C15/handoff.md
 Angular	Advanced consolidation	GET	app/consolidation/advanced/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Asset transfer schedule review and execution - docs/evidence/C15/handoff.md
 Angular	Operations	GET	app/operations	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
-Angular	Project task progress	GET	app/administration/project-progress	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
+Angular	Project task progress	GET	app/administration/project-progress	apps/ui/src/app/app.routes.ts	Review scripts/parity/admin-project-progress.live.ts	Partial: published JS ledger, real administrator and denied staff - docs/evidence/C02/project-progress-publication.md
 Angular		GET	app/overview	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Client acceptance	GET	app/assessments/:id/decision	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Client acceptance	GET	app/assessments/:id	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified

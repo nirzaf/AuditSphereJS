@@ -10,6 +10,7 @@ import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
 import { access, administratorRead, catalogue, overview, runtime } from './administration.js';
 import { discover, operations } from './operation-discovery.js';
 import { TenantRefusal } from './tenant-administration.js';
+import { projectProgress } from './project-progress.js';
 import { oversightAccessPage } from './oversight-access.js';
 
 type Request = { headers: Record<string, string | string[] | undefined>; staffActor?: StaffSessionActor };
@@ -88,6 +89,10 @@ export class AdministrationController {
     if (!request.staffActor) throw new UiError(401, 'session.unavailable');
     return { value: await revokeAccess(request.staffActor, body) };
   }
+
+  @Get('administration/project-progress')
+  @Header('Cache-Control', 'no-store')
+  progress(@Req() request: Request) { return read(request, async () => projectProgress()); }
 
   @Get('administration/overview')
   @Header('Cache-Control', 'no-store')
