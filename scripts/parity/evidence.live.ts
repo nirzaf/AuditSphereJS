@@ -27,7 +27,12 @@ test('defer required evidence and later attach the registration certificate with
   await expect(question).toBeVisible({ timeout: 20000 });
   await expect(summary).toHaveCount(1);
   await expect(question).toContainText('Required evidence outstanding');
-  await expect(page.locator('#CE-093-attachment')).toHaveCount(0);
+  // The source requires no document here. The current product permits voluntary evidence.
+  const unrequested = page.getByRole('region', { name: 'CE-093 assessment question' });
+  await expect(unrequested).toContainText('Optional upload available');
+  await expect(unrequested.locator('#CE-093-attachment')).toBeVisible();
+  await expect(unrequested).not.toContainText('Required evidence outstanding');
+  await expect(unrequested.getByRole('button', { name: 'Skip for now' })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'CE-005 assessment question' })).not.toContainText('Required evidence outstanding');
   await page.locator('#CE-001-response-state').selectOption('ANSWERED');
   await page.locator('#CE-001-answer').selectOption('Yes');
@@ -43,12 +48,52 @@ test('defer required evidence and later attach the registration certificate with
   await expect(summary.getByText('CE-001', { exact: true })).toBeVisible();
   await summary.getByRole('button', { name: 'Return to evidence for CE-001' }).click();
   await expect(page.locator('#CE-001-attachment')).toBeFocused();
-  await page.setViewportSize({ width: 390, height: 900 });
-  await question.screenshot({ path: info.outputPath('deferred-390.png') });
   const file = page.locator('#CE-001-attachment');
-  await file.setInputFiles({ name: 'unsupported.doc', mimeType: 'application/msword', buffer: docx });
+  const returnButton = summary.getByRole('button', { name: 'Return to evidence for CE-001' });
+  const skip = question.getByRole('button', { name: 'Skip for now', exact: true });
+  await expect(skip).toHaveAttribute('aria-describedby', 'CE-001-defer-help');
+  await expect(skip).toHaveAccessibleDescription(/records a deferral and saves any completed answer/);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: width === 390 ? 900 : 1000 });
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    for (const control of [question, file, skip, returnButton]) {
+      await control.scrollIntoViewIfNeeded();
+      const bounds = await control.evaluate(element => {
+        const {left, right} = element.getBoundingClientRect();
+        const root = document.documentElement;
+        return {left, right, viewport: root.clientWidth, overflow: root.scrollWidth - root.clientWidth};
+      });
+      expect(bounds.left, 'Evidence control left edge at ' + width).toBeGreaterThanOrEqual(-1);
+      expect(bounds.right, 'Evidence control right edge at ' + width).toBeLessThanOrEqual(bounds.viewport + 1);
+      expect(bounds.overflow, 'Document horizontal overflow at ' + width).toBeLessThanOrEqual(1);
+    }
+    await returnButton.focus();
+    await page.keyboard.press('Enter');
+    await expect(file).toBeFocused();
+    await expect(file).toBeInViewport();
+    await question.screenshot({ path: info.outputPath('deferred-' + width + '.png') });
+  }
   const attach = question.getByRole('button', { name: 'Attach evidence' });
+  // Plain legacy Word is now a supported choice. A macro-enabled extension is not.
+  await file.setInputFiles({ name: 'unsupported.docm', mimeType: 'application/vnd.ms-word.document.macroEnabled.12', buffer: docx });
   await expect(attach).toBeDisabled();
+  await expect(file).toHaveAttribute('aria-describedby', 'CE-001-attachment-error');
+  await expect(file).toHaveAccessibleDescription(/Choose a nonempty PDF, Word, JPG or PNG/);
+  // A supported filename is not enough: the API must reject a mislabeled payload.
+  await file.setInputFiles({ name: 'mislabeled.doc', mimeType: 'application/msword', buffer: docx });
+  await expect(file).not.toHaveAttribute('aria-describedby', 'CE-001-attachment-error');
+  const invalidUpload = page.waitForResponse(r => r.url().endsWith('/CE-001/evidence') && r.request().method() === 'POST');
+  const refreshed = page.waitForResponse(r => new URL(r.url()).pathname === '/api/ui/clients/' + id + '/assessment' && r.request().method() === 'GET');
+  await attach.click();
+  const refused = await invalidUpload;
+  expect(refused.status()).toBe(400);
+  expect((await refused.json()).code).toBe('acceptance.evidence.invalid');
+  const afterInvalid = await refreshed;
+  expect(afterInvalid.status()).toBe(200);
+  const unchanged = (await afterInvalid.json()).checklist.questions.find((row: {code: string}) => row.code === 'CE-001');
+  expect(unchanged).toMatchObject({ answer: 'Yes', evidenceRevision: '1', attachment: {action: 'SKIPPED'} });
+  await expect(question).toContainText('Required evidence outstanding');
+  await expect(summary).toContainText('Amber · Partner decision required');
   await file.setInputFiles({ name: 'registration.docx', mimeType: docxType, buffer: docx });
   const uploaded = page.waitForResponse(r => r.url().endsWith('/CE-001/evidence'));
   await attach.click();
@@ -60,7 +105,7 @@ test('defer required evidence and later attach the registration certificate with
   await expect(summary).toContainText('Green · Good to proceed');
   await expect(summary).toContainText('Score: 49');
   await expect(summary.getByText('CE-001', { exact: true })).toHaveCount(0);
-  await expect(question.getByRole('link', { name: 'Preview attached image for CE-001' })).toHaveCount(0);
+  await expect(question.getByRole('link', { name: 'Preview evidence for CE-001', exact: true })).toHaveCount(0);
 
   // Open the separate image view from the actual Angular link, not a hand-built
   // URL. Fetching the ordinary link must still download the original bytes.
@@ -72,7 +117,7 @@ test('defer required evidence and later attach the registration certificate with
   expect(imageResponse.status()).toBe(200);
   const imageId = (await imageResponse.json()).id;
   const imagePath = origin + '/api/ui/clients/' + id + '/acceptance/evidence/' + imageId;
-  const preview = optional.getByRole('link', { name: 'Preview attached image for CE-005' });
+  const preview = optional.getByRole('link', { name: 'Preview evidence for CE-005', exact: true });
   await expect(preview).toBeVisible({ timeout: 15000 });
   const opened = context.waitForEvent('page');
   const navigated = context.waitForEvent('response', r => r.url() === imagePath + '?preview=true');
