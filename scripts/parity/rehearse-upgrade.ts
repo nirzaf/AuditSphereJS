@@ -309,6 +309,140 @@ async function catalogueAdmission(client: RehearsalClient, f: Awaited<ReturnType
   return {retained,rowCounts};
 }
 
+async function firstTaskDueFixture(client: RehearsalClient) {
+  // Only the prerequisite historical facts are installed by the disposable owner.
+  // Never seed the pulse receipt, background operation, worker outcome or resulting task.
+  const { id: firm } = (await client.query<{ id: string }>('SELECT id FROM public."Firm" ORDER BY id LIMIT 1')).rows[0]!;
+  const [account, engagement, maker, reviewer, assignee, session, lead, opportunity, proposal, contact,
+    decision, activation, intent, rule, revision, publication, task, binding, request] =
+    Array.from({length:19},()=>randomUUID());
+  const digest='d'.repeat(64);
+  const email=contact+'@example.invalid';
+  const recorded=(await client.query<{ now: Date }>('SELECT date_trunc(\'second\',clock_timestamp()) AS now')).rows[0]!.now;
+  // The application also checks the canonical rule digest; do not seed an arbitrary matching pair of hashes.
+  const quiet=(hours:number)=>new Date(recorded.getTime()+hours*3_600_000).toISOString().slice(11,16);
+  const effectiveFromUtc=new Date(recorded.getTime()-3_600_000).toISOString().slice(0,19)+'+00:00';
+  const ruleDigest=createHash('sha256').update(JSON.stringify({name:'Synthetic independently reviewed TaskDue',sourceKind:'TASK_DUE',
+    recipientKind:'RESPONSIBLE_STAFF',offsetDays:0,repeatEveryDays:0,timeZoneId:'UTC',quietHoursStart:quiet(2),quietHoursEnd:quiet(3),
+    effectiveFromUtc})).digest('hex');
+  await client.query(`INSERT INTO public."User"(id,email,role) VALUES
+    ($1,$1::uuid::text||'@example.invalid','APPROVER'),($2,$2::uuid::text||'@example.invalid','APPROVER'),($3,$3::uuid::text||'@example.invalid','PREPARER')`,
+    [maker,reviewer,assignee]);
+  await client.query(`INSERT INTO public."Client"(id,"firmId",name,status,"inputGeneration") VALUES($1,$2,'Synthetic TaskDue client','ACTIVE',1)`,[account,firm]);
+  await client.query(`INSERT INTO public."Engagement"(id,"firmId","clientId",name,state,"serviceRoute","periodStart","periodEnd",currency,version)
+    VALUES($1,$2,$3,'Synthetic TaskDue audit','FIELDWORK_EXECUTION','FinancialStatementAudit',(clock_timestamp() AT TIME ZONE 'UTC')::date-365,(clock_timestamp() AT TIME ZONE 'UTC')::date,'QAR',2)`,[engagement,firm,account]);
+  await client.query(`INSERT INTO public."Membership"("userId","firmId","clientId","engagementId",role)
+    VALUES($1,$2,$3,$4,'APPROVER'),($5,$2,$3,$4,'PREPARER')`,[maker,firm,account,engagement,assignee]);
+  await client.query(`INSERT INTO public."RoleGrant"(id,"userId","firmId","clientId","engagementId",capability,"grantedBy","grantedAt")
+    VALUES(gen_random_uuid(),$1,$2,NULL,NULL,'ENGAGEMENT_READ',$1,(clock_timestamp() AT TIME ZONE 'UTC')-interval '1 minute'),
+      (gen_random_uuid(),$1,$2,$3,$4,'FIELDWORK_WRITE',$1,(clock_timestamp() AT TIME ZONE 'UTC')-interval '1 minute'),
+      (gen_random_uuid(),$5,$2,$3,$4,'ENGAGEMENT_READ',$1,(clock_timestamp() AT TIME ZONE 'UTC')-interval '1 minute'),
+      (gen_random_uuid(),$5,$2,$3,$4,'FIELDWORK_WRITE',$1,(clock_timestamp() AT TIME ZONE 'UTC')-interval '1 minute')`,
+    [maker,firm,account,engagement,assignee]);
+  await client.query(`INSERT INTO public."StaffSession"(id,"userId","tokenHash","createdAt","expiresAt")
+    VALUES($1,$2,$3,$4::timestamptz AT TIME ZONE 'UTC',($4::timestamptz AT TIME ZONE 'UTC')+interval '2 hours')`,[session,maker,randomBytes(32).toString('hex'),recorded]);
+  await client.query(`INSERT INTO public."Lead"(id,"firmId",source,"legalName","createdBy")
+    VALUES($1,$2,'REFERRAL','Synthetic TaskDue lead',$3)`,[lead,firm,maker]);
+  await client.query(`INSERT INTO public."Opportunity"(id,"firmId","leadId","serviceRoute","entityScope","periodStart","periodEnd")
+    VALUES($1,$2,$3,'FinancialStatementAudit','Synthetic scope',(clock_timestamp() AT TIME ZONE 'UTC')::date-365,(clock_timestamp() AT TIME ZONE 'UTC')::date)`,[opportunity,firm,lead]);
+  // The active intent needs an existing scoped proposal, not a dispatched or external message.
+  await client.query(`INSERT INTO public."OpportunityProposal"(id,"firmId","opportunityId",revision,"serviceProfileId",scope,
+    exclusions,deliverables,dependencies,fee,currency,"periodStart","periodEnd","createdAt")
+    VALUES($1,$2,$3,1,'FinancialStatementAudit','Synthetic scope','','Synthetic report','',0,'QAR',(clock_timestamp() AT TIME ZONE 'UTC')::date-365,(clock_timestamp() AT TIME ZONE 'UTC')::date,$4)`,
+    [proposal,firm,opportunity,recorded]);
+  await client.query(`INSERT INTO public."ClientContact"(id,"firmId","clientId",name,email,role,"createdBy")
+    VALUES($1,$2,$3,'Synthetic TaskDue contact',$4,'AUDIT_LIAISON',$5)`,[contact,firm,account,email,maker]);
+  await client.query(`INSERT INTO public."ClientAcceptanceDecision"(id,"firmId","clientId",decision,"serviceRoute",generation,path,"decidedByUserId","decidedAt")
+    VALUES($1,$2,$3,'Accepted','FinancialStatementAudit',1,'NEW_CLIENT',$4,$5)`,[decision,firm,account,reviewer,recorded]);
+  await client.query(`INSERT INTO public."EngagementActivation"(id,"firmId","clientId","engagementId","actorId","actorGeneration",
+    "requestId","requestHash","reviewBasis","acceptanceDecisionId","acceptancePath","clientGeneration","engagementGeneration","resultGeneration","activatedAt",evidence)
+    VALUES($1,$2,$3,$4,$5,'0',$6,$7,$7,$8,'NEW_CLIENT',1,1,2,$9,'{}')`,
+    [activation,firm,account,engagement,maker,randomUUID(),digest,decision,recorded]);
+  await client.query(`INSERT INTO public."ClientPortalIntent"(id,"firmId","clientId","clientContactId","recipientEmail",
+    "sourceProposalId",state,"activatedEngagementId","createdAt","updatedAt")
+    VALUES($1,$2,$3,$4,$5,$6,'READY_TO_INVITE',$7,$8,$8)`,[intent,firm,account,contact,email,proposal,engagement,recorded]);
+  await client.query(`INSERT INTO public."WorkflowReminderRule"(id,"firmId","createdByUserId","createdAt",revision)
+    VALUES($1,$2,$3,$4,1)`,[rule,firm,maker,recorded]);
+  await client.query(`INSERT INTO public."WorkflowReminderRuleRevision"(id,"firmId","ruleId",version,"creationRequestKey","creationRequestDigest",
+    name,"sourceKind","recipientKind","offsetDays","repeatEveryDays","timeZoneId","quietHoursStart","quietHoursEnd","effectiveFromUtc",status,
+    "contentDigest","createdByUserId","lastEditedByUserId","reviewedByUserId","reviewedAt","publishedByUserId","publishedSessionGeneration",
+    "publishedAt","createdAt","updatedAt",revision)
+    VALUES($1,$2,$3,1,$4,$5,'Synthetic independently reviewed TaskDue','TASK_DUE','RESPONSIBLE_STAFF',0,0,'UTC',
+    to_char(($8::timestamptz+interval '2 hours') AT TIME ZONE 'UTC','HH24:MI'),
+    to_char(($8::timestamptz+interval '3 hours') AT TIME ZONE 'UTC','HH24:MI'),
+    $8::timestamptz-interval '1 hour','PUBLISHED',$5,$6,$6,$7,$8::timestamptz-interval '1 second',$6,'0',
+    $8,$8::timestamptz-interval '2 seconds',$8,1)`,[revision,firm,rule,randomUUID(),ruleDigest,maker,reviewer,recorded]);
+  await client.query(`INSERT INTO public."WorkflowReminderRuleDecision"(id,"firmId","ruleId","ruleRevisionId",kind,"contentDigest",rationale,"actorUserId","occurredAt")
+    VALUES($1,$2,$3,$4,'REVIEWED',$5,'Synthetic independent review',$6,$7::timestamptz-interval '1 second'),
+    ($8,$2,$3,$4,'PUBLISHED',$5,'Synthetic exact rule publication',$9,$7)`,[randomUUID(),firm,rule,revision,ruleDigest,reviewer,recorded,publication,maker]);
+  await client.query(`UPDATE public."WorkflowReminderRule" SET "currentPublishedRevisionId"=$1,revision=2 WHERE id=$2`,[revision,rule]);
+  await client.query(`INSERT INTO public."WorkTask"(id,"firmId","clientId","engagementId",title,status,"assigneeUserId","dueDate","createdAt")
+    VALUES($1,$2,$3,$4,'Synthetic first-admission task','OPEN',$5,($6::timestamptz AT TIME ZONE 'UTC')::date-1,$6)`,
+    [task,firm,account,engagement,assignee,recorded]);
+  await client.query(`INSERT INTO public."WorkflowTaskBinding"(id,"firmId","clientId","engagementId","workTaskId",phase,ordinal,"sourceKey","creationRequestDigest",
+    generation,"dueDatePolicy","assigneeUserIdSnapshot","assignmentSource","createdAt","createdByUserId",revision)
+    VALUES($1,$2,$3,$4,$5,'AUDIT_FIELDWORK',1,'TEST:FIRST-ADMISSION',$6,1,'FIXED',$7,'MANUAL',$8,$9,1)`,
+    [binding,firm,account,engagement,task,digest,assignee,recorded,maker]);
+  return {firm,account,engagement,task,binding,publication,assignee,args:[firm,maker,session,0,rule,task,request]};
+}
+
+async function firstTaskDueAdmission(client: RehearsalClient, f: Awaited<ReturnType<typeof firstTaskDueFixture>>,
+  restored?: { operation: string; hash: string }) {
+  const basisSql='SELECT public.native_task_reminder_basis($1::uuid,$2::uuid,$3::uuid,$4::bigint,$5::uuid,$6::uuid,$7::uuid) AS row';
+  const admitSql='SELECT public.native_task_reminder_admit($1::uuid,$2::uuid,$3::uuid,$4::bigint,$5::uuid,$6::uuid,$7::uuid,$8::text) AS row';
+  const workerSql='SELECT public.native_task_reminder_execute($1::uuid) AS executed';
+  // Production opens both the API and worker connections in UTC (platform/db.ts).
+  // Transaction-local setting is discarded even if the role probe rolls back.
+  const useProductionTimeZone=async()=>{
+    await client.query("SET LOCAL TIME ZONE 'UTC'");
+    assert.equal((await client.query("SELECT current_setting('TimeZone') AS tz")).rows[0].tz,'UTC');
+  };
+  const evidence=await asReminderRole(client,'auditsphere_api',async()=>{
+    await useProductionTimeZone();
+    if (restored) {
+      const replay=(await client.query(admitSql,[...f.args,restored.hash])).rows[0].row;
+      assert.equal(replay.id,restored.operation);return restored;
+    }
+    const before=await client.query('SELECT count(*)::int AS n FROM public."NativeTaskReminderRun" WHERE "engagementId"=$1',[f.engagement]);
+    assert.equal(before.rows[0].n,0);
+    const basis=(await client.query(basisSql,f.args)).rows[0].row;
+    assert.deepEqual([basis.publicationId,basis.bindingId,basis.engagementId,basis.recipientUserId],
+      [f.publication,f.binding,f.engagement,f.assignee]);
+    const hash=basis.requestHash as string;
+    assert.match(hash,/^[a-f0-9]{64}$/);
+    await expectReminderSqlDenied(client,admitSql,[...f.args,'0'.repeat(64)],'40001');
+    const commandArgs=[...f.args,hash];
+    const inserted=(await client.query(admitSql,commandArgs)).rows[0].row;
+    assert.deepEqual([inserted.engagementId,inserted.taskId,inserted.requestHash,inserted.recipientUserId],
+      [f.engagement,f.task,hash,f.assignee]);
+    assert.deepEqual((await client.query(admitSql,commandArgs)).rows[0].row,inserted);
+    await expectReminderSqlDenied(client,workerSql,[inserted.id]);
+    return {operation:inserted.id as string,hash};
+  });
+  await asReminderRole(client,'auditsphere_worker',async()=>{
+    await useProductionTimeZone();
+    await expectReminderSqlDenied(client,basisSql,f.args);
+    await expectReminderSqlDenied(client,admitSql,[...f.args,evidence.hash]);
+    const pending=(await client.query('SELECT id FROM public.native_task_reminder_pending()')).rows.map(row=>row.id);
+    assert.equal(pending.includes(evidence.operation),!restored);
+    assert.equal((await client.query(workerSql,[evidence.operation])).rows[0].executed,!restored);
+    assert.equal((await client.query(workerSql,[evidence.operation])).rows[0].executed,false);
+  });
+  const rows=(await client.query(`SELECT r.id,o.status outcome,o."followUpTaskId",t."assigneeUserId",b."sourceKey",
+    (SELECT count(*)::int FROM public."WorkflowTaskActivity" a WHERE a."workflowTaskBindingId"=b.id) activities,
+    op.state operation,op."attemptCount",
+    (SELECT count(*)::int FROM public."NativeTaskReminderRun" WHERE "engagementId"=r."engagementId") runs
+    FROM public."NativeTaskReminderRun" r JOIN public."NativeTaskReminderOutcome" o ON o."operationId"=r.id
+    JOIN public."WorkTask" t ON t.id=o."followUpTaskId" JOIN public."WorkflowTaskBinding" b ON b.id=o."followUpBindingId" AND b."workTaskId"=t.id
+    JOIN public.background_operations op ON op.id=r.id WHERE r.id=$1 AND r."engagementId"=$2`,[evidence.operation,f.engagement])).rows;
+  assert.equal(rows.length,1);
+  const row=rows[0];
+  assert.deepEqual([row.outcome,row.assigneeUserId,row.sourceKey,row.activities,row.operation,row.attemptCount,row.runs],
+    ['COMPLETED',f.assignee,'LOCAL-REMINDER:'+evidence.operation,2,'COMPLETED',1,1]);
+  assert.notEqual(row.followUpTaskId,f.task);
+  return {evidence,rows};
+}
+
 try {
   postgres = await new PostgreSqlContainer('postgres:18.6')
     .withStartupTimeout(process.platform === 'win32' ? 240_000 : 120_000)
@@ -539,6 +673,8 @@ try {
   const retainedReminder = await connect(url, client => reminderAclAndRecovery(client, reminder, true));
   const catalogue = await connect(url, catalogueFixture);
   const retainedCatalogue = await connect(url, client => catalogueAdmission(client, catalogue, true));
+  const firstTaskDue = await connect(url, firstTaskDueFixture);
+  const retainedFirstTaskDue = await connect(url, client => firstTaskDueAdmission(client, firstTaskDue));
   await pg('pg_dump', '-U', user, '-Fc', '-f', '/tmp/after-reminders.dump', 'auditsphere');
   await pg('createdb', '-U', user, 'rehearsal_forward_restore');
   await pg('pg_restore', '-U', user, '--exit-on-error', '-d', 'rehearsal_forward_restore', '/tmp/after-reminders.dump');
@@ -546,6 +682,7 @@ try {
   forwardRestore.pathname = '/rehearsal_forward_restore';
   await connect(forwardRestore.href, async client => {
     assert.deepEqual(await reminderAclAndRecovery(client, reminder, false), retainedReminder);
+    assert.deepEqual(await firstTaskDueAdmission(client, firstTaskDue, retainedFirstTaskDue.evidence), retainedFirstTaskDue);
     // Reuse the forward dump in a fresh database. No new admission occurs during recovery.
     assert.deepEqual(await catalogueAdmission(client, catalogue, false), retainedCatalogue);
   });
