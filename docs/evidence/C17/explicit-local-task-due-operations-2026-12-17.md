@@ -1,0 +1,12 @@
+# Explicit local task due: one reviewed follow-up
+
+With both `WORKFLOW_EXPERIENCE_ENABLED=true` and `NATIVE_LOCAL_TASK_REMINDERS_ENABLED=true` on the isolated API and worker, the current rule publisher can review a preview for one known, assigned task under the current independently reviewed and published task-due rule. Quiet hours, rule/task currentness and scope can withhold a follow-up. The worker only drains explicitly queued requests; it does not discover due tasks or create schedules. It records either a single scoped local follow-up task or suppression. Administrator history is read-only; only the original authorized actor can recover the exact queue acknowledgment without resubmitting.
+
+- [PostgreSQL fixture](../../../apps/api/tests/fee-payments-ui.integration.ts) covers rule independence, quiet hours, wrong request digest, cross-actor denial, one-time queueing, post-queue suppression, durable outcome, pagination and no outbound messages.
+- [Chromium](../../../scripts/parity/native-task-due-executions.live.ts) reads local history as an Administrator and separately exercises confirmation and original receipt recovery as the rule publisher.
+- [Restricted-role rehearsal](../../../scripts/parity/rehearse-upgrade.ts) checks the issued API and worker privileges independently. It exercises recovery of an existing receipt as the API role, execution of a suppression as the worker role, and rejection of the opposite role. The business fixture creates the initial queue request through the real application with a disposable database owner; it is not proof of first admission under an installed production API role.
+- [Migration](../../../prisma/migrations/202612170185_native_local_task_due_reminders/migration.sql) creates the durable request and outcome history. Preserve it on application rollback. A reverted application may not expose that history.
+
+Run the existing PostgreSQL fee integration with `RUN_NATIVE_TASK_DUE_EXECUTIONS_BROWSER=1` and the locally built Angular application. Use a disposable PostgreSQL database and synthetic actors, and verify API and worker roles independently. No outbound provider or credentials are needed.
+
+A completed record proves creation of a local task. It does not prove that a notification was sent, delivered, read or acknowledged by its intended recipient. It is not automatic scheduling, outbound email, provider dispatch, retry or broad legacy reminder parity.

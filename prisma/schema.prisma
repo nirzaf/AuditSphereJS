@@ -9908,3 +9908,48 @@ model NativeZeroOpeningBookedSourceApproval {
  @@unique([firmId,clientId,engagementId,reconciliationId],map:"native_booked_source_once")
  @@unique([firmId,clientId,engagementId,actorUserId,requestId],map:"native_booked_source_request")
 }
+
+model NativeTaskReminderRun {
+  id              String   @id @db.Uuid
+  firmId          String   @db.Uuid
+  clientId        String   @db.Uuid
+  engagementId    String   @db.Uuid
+  ruleId          String   @db.Uuid
+  ruleRevisionId  String   @db.Uuid
+  ruleRevision    BigInt
+  ruleVersion     Int
+  publicationId   String   @db.Uuid
+  ruleDigest      String   @db.Char(64)
+  taskId          String   @db.Uuid
+  bindingId       String   @db.Uuid
+  taskRevision    BigInt
+  dueRevision     BigInt
+  dueDate         DateTime @db.Date
+  windowDate      DateTime @db.Date
+  recipientUserId String   @db.Uuid
+  actorUserId     String   @db.Uuid
+  actorSessionId  String   @db.Uuid
+  actorEpoch      BigInt
+  requestId       String   @db.Uuid
+  requestHash     String   @db.Char(64)
+  createdAt       DateTime @db.Timestamptz(6)
+  outcome         NativeTaskReminderOutcome?
+  @@unique([firmId, clientId, engagementId, id])
+  @@unique([firmId, ruleId, actorUserId, requestId])
+  @@unique([firmId, ruleId, taskId, dueRevision, recipientUserId])
+  @@index([firmId, ruleId, createdAt(sort: Desc), id(sort: Desc)], map: "native_task_reminder_page")
+}
+
+model NativeTaskReminderOutcome {
+  operationId       String   @id @db.Uuid
+  firmId            String   @db.Uuid
+  clientId          String   @db.Uuid
+  engagementId      String   @db.Uuid
+  status            String
+  reasonCode        String?
+  followUpTaskId    String?  @unique @db.Uuid
+  followUpBindingId String?  @unique @db.Uuid
+  finishedAt        DateTime @db.Timestamptz(6)
+  run               NativeTaskReminderRun @relation(fields: [firmId, clientId, engagementId, operationId], references: [firmId, clientId, engagementId, id], onDelete: NoAction, onUpdate: NoAction)
+  @@unique([firmId, clientId, engagementId, operationId])
+}

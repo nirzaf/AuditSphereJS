@@ -114,6 +114,7 @@ function suite(path: string, method?: string) {
   if (['/api/ui/portal/documents/{id}/signed-representation','/api/ui/representation-scans/{id}/verify','/api/representation-scans/{scanId}/download'].includes(path)) return 'fee-payments';
   if (path === '/api/ui/selection-items/{id}/cut-off-test') return 'fee-payments';
   if (path.startsWith('/api/ui/engagements/{id}/confirmations/bank-sources')) return 'fee-payments';
+  if (path === '/api/ui/practice/reminder-rules/{ruleId}/executions') return 'fee-payments';
   if (path.startsWith('/api/ui/engagements/{id}/fieldwork/bank-reconciliations')) return 'fee-payments';
   if (path.startsWith('/api/ui/procedures/{id}/commands/')) return 'fee-payments';
   if (path.startsWith('/api/ui/engagements/{id}/completion/subsequent-events')) return 'fee-payments';
@@ -263,6 +264,7 @@ function evidence(path: string, method: string) {
   if (['/api/ui/portal/documents/{id}/signed-representation','/api/ui/representation-scans/{id}/verify','/api/representation-scans/{scanId}/download'].includes(path)) return 'Partial: retained manual representation PDF and independent appointed Partner review; not legal signature verification or release - docs/evidence/C17/manual-representation-scan-2026-12-17.md';
   if (path === '/api/ui/selection-items/{id}/cut-off-test') return 'Partial: approved retained GL only; date discrepancy, not clearance - docs/evidence/C17/gl-cutoff-2026-12-17.md';
   if (path.startsWith('/api/ui/engagements/{id}/confirmations/bank-sources')) return 'Partial: independently approved zero-opening booked amounts only - docs/evidence/C17/booked-bank-source-2026-12-17.md';
+  if (path === '/api/ui/practice/reminder-rules/{ruleId}/executions') return 'Partial: reviewed one-shot local task follow-ups only - docs/evidence/C17/explicit-local-task-due-operations-2026-12-17.md';
   if (path.startsWith('/api/ui/engagements/{id}/fieldwork/bank-reconciliations')) return 'Partial: reviewed same-date closing control matches only - docs/evidence/C17/bank-closing-controls-2026-12-17.md';
   if (path.startsWith('/api/ui/procedures/{id}/commands/'))
     return 'Partial: current supplemental workpaper commands, retained manual references and independent approval only - docs/evidence/C17/supplemental-workpaper-commands-2026-12-17.md';

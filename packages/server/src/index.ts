@@ -148,6 +148,8 @@ export {
 export type { WorkflowTemplateDraftRequest, WorkflowTemplateStepRequest } from './modules/practice/workflow-templates.js';
 export { workflowTemplateArchiveInput, workflowTemplateDecisionInput, workflowTemplateDraftInput } from './modules/practice/workflow-templates-input.js';
 export { WorkflowReminderRulesUiController } from './modules/practice/workflow-reminder-rules-ui-controller.js';
+export { NativeLocalTaskRemindersUiController } from './modules/practice/native-local-task-reminders-ui-controller.js';
+export { processNativeTaskReminderPass } from './modules/practice/native-local-task-reminder-worker.js';
 export { ResourcePlanningUiController } from './modules/practice/resource-planning-ui-controller.js';
 export { WorkflowTasksUiController, WorkflowTaskQueueUiController } from './modules/practice/workflow-tasks-ui-controller.js';
 export { WorkflowEvidenceSourcesController } from './modules/practice/workflow-evidence-sources-controller.js';

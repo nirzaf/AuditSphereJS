@@ -85,6 +85,7 @@ const withFeeBrowser = [
   'RUN_NATIVE_BANK_SCHEDULES_BROWSER',
   'RUN_NATIVE_BOOKED_SOURCE_BROWSER',
   'RUN_NATIVE_BANK_RECONCILIATION_BROWSER',
+  'RUN_NATIVE_TASK_DUE_EXECUTIONS_BROWSER',
   'RUN_NATIVE_GL_CUTOFF_BROWSER',
 ].some(flag => process.env[flag] === '1');
 
@@ -1010,7 +1011,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       class PbcDraftTestModule {}
       Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.PortalFinanceController, server.PortalPackageController, server.PortalAuthController,
         server.NativeSharedPbcStaffController, server.NativeSharedPbcPortalController,
-        server.NativePbcPdfPortalController, server.NativePbcPdfTransferController, server.NativePbcPdfStaffController, server.NativePbcDelegationPermitController, server.NativePbcTextDelegationController, server.NativeVerifiedPbcTransferUiController, server.NativeSimulatedTaskApplicabilityUiController, server.NativeAuditDifferencesUiController, server.NativeDifferenceAggregateUiController, server.NativeDifferencesAreaUiController, server.NativeTbAccountSchedulesUiController, server.NativeTbSelectionReviewUiController, server.NativeTbItemLimitationUiController, server.NativeManagementLetterStaffUiController, server.NativeManagementLetterArtifactController, server.NativeManagementLetterPortalController, server.NativeBankScheduleUiController, server.NativeBookedBankSourceUiController, server.NativeBankReconciliationUiController, server.NativeGlCutOffUiController, server.NativeRepresentationScanStaffUiController, server.NativeRepresentationScanPortalUiController, server.NativeRepresentationScanDownloadController, server.ResourcePlanningUiController, server.BudgetUiController, server.NativeRepresentationStaffUiController, server.NativeRepresentationPortalUiController, server.WorkflowTemplatesUiController,
+        server.NativePbcPdfPortalController, server.NativePbcPdfTransferController, server.NativePbcPdfStaffController, server.NativePbcDelegationPermitController, server.NativePbcTextDelegationController, server.NativeVerifiedPbcTransferUiController, server.NativeSimulatedTaskApplicabilityUiController, server.NativeAuditDifferencesUiController, server.NativeDifferenceAggregateUiController, server.NativeDifferencesAreaUiController, server.NativeTbAccountSchedulesUiController, server.NativeTbSelectionReviewUiController, server.NativeTbItemLimitationUiController, server.NativeManagementLetterStaffUiController, server.NativeManagementLetterArtifactController, server.NativeManagementLetterPortalController, server.NativeBankScheduleUiController, server.NativeBookedBankSourceUiController, server.NativeBankReconciliationUiController, server.NativeLocalTaskRemindersUiController, server.WorkflowReminderRulesUiController, server.NativeGlCutOffUiController, server.NativeRepresentationScanStaffUiController, server.NativeRepresentationScanPortalUiController, server.NativeRepresentationScanDownloadController, server.ResourcePlanningUiController, server.BudgetUiController, server.NativeRepresentationStaffUiController, server.NativeRepresentationPortalUiController, server.WorkflowTemplatesUiController,
         server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
         WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeSupplementalCommandUiController, server.NativeSupplementalReviewPointOriginController, server.NativeSupplementalReviewPointController, server.NativeSupplementalReviewUiController, server.NativeInvestigationUiController, server.NativeQualitativeRiskUiController, server.PortfolioUiController, server.NativeManualNoteUiController, server.NativeVarianceUiController, server.NativeGoingConcernUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard,{provide:server.NATIVE_PBC_VERIFIED_TRANSFER_TEST_POLICY,useValue:{policyId:simulationPolicy262}},
         ...(options.scanPolicyId?[{provide:server.NATIVE_REPRESENTATION_SCAN_TEST_POLICY,useValue:{policyId:options.scanPolicyId}}]:[]),
@@ -4966,6 +4967,223 @@ test('finance records partial and full fee milestone payments with a voucher for
           }
           await db.roleGrant.update({where:{id:forecastPower.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
           await failure(await fc(),403,'scope.denied');
+        });
+        // 233–235 use real reviewed reminder publication and active paid scoped tasks; no timers or outbound job.
+        await withPbcDraftListener(async dueOrigin=>{
+          const dueScope='/engagements/'+engagementId+'/workflow/tasks';
+          const rules='/practice/reminder-rules';
+          const sendDue=(path:string,auth:Record<string,string>=planAuth,body?:object)=>fetch(dueOrigin+'/api/ui'+path,{
+            method:body===undefined?'GET':'POST',headers:{...auth,...(body===undefined?{}:{'content-type':'application/json'})},
+            ...(body===undefined?{}:{body:JSON.stringify(body)}),
+          });
+          const ruleAuthorId=randomUUID(), ruleReviewerId=randomUUID(), historyReaderId=randomUUID();
+          await db.user.createMany({data:[
+            {id:ruleAuthorId,email:'due-author-233@example.invalid',displayName:'Synthetic Due Rule Author',role:'APPROVER'},
+            {id:ruleReviewerId,email:'due-reviewer-233@example.invalid',displayName:'Synthetic Due Rule Reviewer',role:'APPROVER'},
+            {id:historyReaderId,email:'due-observer-233@example.invalid',displayName:'Synthetic Due History Reader',role:'ADMIN'},
+          ]});
+          const dueGrants=await Promise.all([ruleAuthorId,ruleReviewerId,historyReaderId].map(userId=>db.roleGrant.create({
+            data:{firmId,userId,capability:'ENGAGEMENT_READ',grantedBy:fixtureUser,reason:'Synthetic rule publication or read scope'},
+          })));
+          await db.membership.create({data:{...pbcScope,userId:ruleAuthorId,role:'APPROVER'}});
+          dueGrants.push(...await Promise.all(['ENGAGEMENT_READ','FIELDWORK_WRITE'].map(capability=>db.roleGrant.create({
+            data:{...pbcScope,userId:ruleAuthorId,capability,grantedBy:fixtureUser,reason:'Synthetic exact on-demand reminder scope'},
+          }))));
+          const [ruleAuthor,ruleReviewer,historyReader]=await Promise.all([ruleAuthorId,ruleReviewerId,historyReaderId].map(issuePbcStaff));
+          const asOf=new Date(), dueDate=asOf.toISOString().slice(0,10);
+          const zonedTime=(offsetMinutes:number)=>new Date(asOf.getTime()+offsetMinutes*60_000).toISOString().slice(11,16);
+          const policy=(quiet:boolean)=>({
+            name:quiet?'Synthetic due reminder during quiet hours':'Synthetic reviewed task due reminder',
+            sourceKind:'TASK_DUE',recipientKind:'RESPONSIBLE_STAFF',offsetDays:0,repeatEveryDays:0,maxScheduledWindowCount:null,
+            timeZoneId:'UTC',quietHoursStart:zonedTime(quiet?-45:60),quietHoursEnd:zonedTime(quiet?45:120),
+            effectiveFromUtc:new Date(asOf.getTime()-60_000).toISOString(),
+          });
+          const prepareRule=async(quiet:boolean)=>{
+            const drafted=(await ok(await sendDue(rules+'/drafts',ruleAuthor,{requestKey:randomUUID(),definition:policy(quiet)}))).value;
+            const {ruleId,revisionId,contentDigest}=drafted as {ruleId:string;revisionId:string;contentDigest:string};
+            assert.equal(drafted.status,'DRAFT');
+            const revision=rules+'/'+ruleId+'/revisions/'+revisionId;
+            const review={expectedRevision:drafted.revision,contentDigest,rationale:'Independently reviewed this exact synthetic task-only reminder definition.'};
+            assert.equal((await sendDue(revision+'/review',ruleAuthor,review)).status,400);
+            const reviewed=(await ok(await sendDue(revision+'/review',ruleReviewer,review))).value;
+            assert.equal(reviewed,true);
+            const latest=await ok(await sendDue(revision,ruleAuthor));
+            assert.equal(latest.status,'REVIEWED');
+            const published=(await ok(await sendDue(revision+'/publish',ruleAuthor,{expectedRevision:latest.revision,contentDigest,
+              rationale:'Publish the independently reviewed internal synthetic reminder policy.'}))).value;
+            assert.equal(published,true);
+            const book=await db.workflowReminderRuleRevision.findUniqueOrThrow({where:{id:revisionId}});
+            assert.deepEqual([book.firmId,book.ruleId,book.status,book.contentDigest,book.publishedByUserId,book.reviewedByUserId],
+              [firmId,ruleId,'PUBLISHED',contentDigest,ruleAuthorId,ruleReviewerId]);
+            assert.ok(book.publishedSessionGeneration);
+            const publication=await db.workflowReminderRuleDecision.findFirstOrThrow({
+              where:{firmId,ruleId,ruleRevisionId:revisionId,kind:'PUBLISHED'},
+            });
+            return {ruleId,revisionId,contentDigest,publicationId:publication.id};
+          };
+          const actualTask=async(ordinal:number,title:string)=>{
+            const taskId=(await ok(await sendDue(dueScope,planAuth,{title,phase:'AUDIT_FIELDWORK',ordinal,dueDate,
+              assignedRole:'SENIOR_AUDITOR',assigneeUserId:pbcPreparerId,idempotencyKey:randomUUID()}))).value as string;
+            const task=await db.workTask.findUniqueOrThrow({where:{id:taskId}});
+            const binding=await db.workflowTaskBinding.findFirstOrThrow({where:{...pbcScope,workTaskId:taskId}});
+            assert.deepEqual([task.firmId,task.clientId,task.engagementId,task.status,task.assigneeUserId,
+              task.dueDate?.toISOString().slice(0,10),binding.assigneeUserIdSnapshot],
+              [firmId,clientId,engagementId,'IN_PROGRESS',pbcPreparerId,dueDate,pbcPreparerId]);
+            return {task,binding};
+          };
+          const oldDueFlag=process.env.NATIVE_LOCAL_TASK_REMINDERS_ENABLED;
+          process.env.NATIVE_LOCAL_TASK_REMINDERS_ENABLED='true';
+          try {
+            const liveRule=await prepareRule(false);
+            const quietRule=await prepareRule(true);
+            const positive=await actualTask(99811,'Synthetic due reminder source');
+            const suppressed=await actualTask(99812,'Synthetic work closes before internal reminder');
+            const quietSource=await actualTask(99813,'Synthetic wait during quiet hours');
+            const pulse=(ruleId:string)=>rules+'/'+ruleId+'/native-pulse';
+            const executions=(ruleId:string,query='')=>sendDue(rules+'/'+ruleId+'/executions'+query,historyReader).then(ok);
+            const preview=(ruleId:string,taskId:string,requestId=randomUUID(),auth=ruleAuthor)=>
+              sendDue(pulse(ruleId)+'/preview',auth,{requestId,taskId});
+            const originalOutboxCount=await db.outboundMessage.count({where:{engagementId}});
+            const originalWorkCount=await db.workTask.count({where:pbcScope});
+            const noRun=await executions(liveRule.ruleId);
+            assert.equal(noRun.nativeLocalTaskRemindersOnly,true);
+            assert.deepEqual([noRun.ruleId,noRun.items,noRun.hasMore,noRun.nextCursor,noRun.canOpenOperations],
+              [liveRule.ruleId,[],false,null,false]);
+
+            const refusesWithoutEffect=(response:Response)=>failure(response,409,'gate.blocked');
+            await failure(await preview(liveRule.ruleId,positive.task.id,randomUUID(),pbcAuth),403,'scope.denied');
+            await failure(await preview(liveRule.ruleId,positive.task.id,randomUUID(),ruleReviewer),403,'scope.denied');
+            await failure(await preview(liveRule.ruleId,randomUUID()),403,'scope.denied');
+            await refusesWithoutEffect(await preview(quietRule.ruleId,quietSource.task.id));
+            assert.equal((await executions(quietRule.ruleId)).items.length,0);
+            const queue=async(taskId:string)=>{
+              const draft={requestId:randomUUID(),taskId};
+              const previewProof=(await ok(await preview(liveRule.ruleId,taskId,draft.requestId))).value;
+              assert.match(previewProof.requestHash,/^[0-9a-f]{64}$/);
+              assert.equal(previewProof.canProceed,true);
+              const scope= pulse(liveRule.ruleId);
+              const body={...draft,reviewed:true,expectedRequestHash:previewProof.requestHash};
+              await failure(await sendDue(scope,ruleAuthor,{...body,expectedRequestHash:'0'.repeat(64)}),409,'revision.stale');
+              await failure(await sendDue(scope,{cookie:ruleAuthor.cookie},body),403,'csrf.invalid');
+              const accepted=(await ok(await sendDue(scope,ruleAuthor,body))).value;
+              assert.match(accepted.operationId,/^[0-9a-f-]{36}$/);
+              assert.equal(accepted.actorUserId,ruleAuthorId);
+              const receiptPath=scope+'/receipts/'+draft.requestId+'?requestHash='+previewProof.requestHash;
+              const receipt=await ok(await sendDue(receiptPath,ruleAuthor));
+              assert.equal(receipt.found,true);
+              assert.deepEqual(receipt.receipt,accepted);
+              assert.equal((await sendDue(receiptPath,pbcAuth)).status,403);
+              assert.deepEqual((await ok(await sendDue(scope,ruleAuthor,body))).value,accepted);
+              return {accepted,body,scope};
+            };
+            const positiveRun=await queue(positive.task.id);
+            const suppressedRun=await queue(suppressed.task.id);
+            assert.notEqual(positiveRun.accepted.operationId,suppressedRun.accepted.operationId);
+            const queued=await executions(liveRule.ruleId);
+            assert.deepEqual(queued.items.map((row:{state:string})=>row.state),['QUEUED','QUEUED']);
+            assert.equal(await db.workTask.count({where:pbcScope}),originalWorkCount);
+            assert.equal(await db.outboundMessage.count({where:{engagementId}}),originalOutboxCount);
+
+            // Real source completion after queueing, not a fixture override or a fabricated suppression row.
+            assert.equal((await ok(await sendDue(dueScope+'/'+suppressed.task.id+'/complete',planAuth,{
+              expectedRevision:Number(suppressed.binding.revision),
+            }))).value,true);
+            assert.equal((await db.workTask.findUniqueOrThrow({where:{id:suppressed.task.id}})).status,'COMPLETED');
+            await server.processNativeTaskReminderPass();
+            await server.processNativeTaskReminderPass();
+            await server.processNativeTaskReminderPass();
+
+            const executed=await executions(liveRule.ruleId);
+            assert.deepEqual([executed.ruleId,executed.items.length,executed.hasMore,executed.nextCursor],[liveRule.ruleId,2,false,null]);
+            const complete=executed.items.find((row:{sourceId:string})=>row.sourceId===positive.task.id);
+            const withheld=executed.items.find((row:{sourceId:string})=>row.sourceId===suppressed.task.id);
+            assert.ok(complete&&withheld);
+            assert.deepEqual([complete.state,complete.operationId,complete.ruleRevisionId,complete.clientId,complete.engagementId,
+              complete.sourceKind,complete.sourceDueDate,complete.recipientUserId],
+              ['COMPLETED',positiveRun.accepted.operationId,liveRule.revisionId,clientId,engagementId,'TASK_DUE',dueDate,pbcPreparerId]);
+            assert.deepEqual([withheld.state,withheld.operationId,withheld.createdTaskId],
+              ['SUPPRESSED',suppressedRun.accepted.operationId,null]);
+            assert.ok(withheld.errorCode);
+            const followupId=complete.createdTaskId as string;
+            assert.match(followupId,/^[0-9a-f-]{36}$/);
+            assert.notEqual(followupId,positive.task.id);
+            const followup=await db.workTask.findUniqueOrThrow({where:{id:followupId}});
+            const followupBinding=await db.workflowTaskBinding.findFirstOrThrow({where:{...pbcScope,workTaskId:followupId}});
+            assert.deepEqual([followup.firmId,followup.clientId,followup.engagementId,followup.assigneeUserId,followup.dueDate?.toISOString().slice(0,10)],
+              [firmId,clientId,engagementId,pbcPreparerId,dueDate]);
+            const databaseRuns=await db.$queryRaw<{
+              id:string;taskId:string;bindingId:string;ruleRevisionId:string;ruleDigest:string;publicationId:string;
+            }[]>`SELECT id,"taskId","bindingId","ruleRevisionId","ruleDigest","publicationId" FROM "NativeTaskReminderRun"
+              WHERE "firmId"=${firmId}::uuid AND "clientId"=${clientId}::uuid AND "engagementId"=${engagementId}::uuid ORDER BY id`;
+            assert.deepEqual(databaseRuns.map(row=>[row.id,row.taskId,row.bindingId,row.ruleRevisionId,row.ruleDigest,row.publicationId]),
+              [[positiveRun.accepted.operationId,positive.task.id,positive.binding.id,liveRule.revisionId,liveRule.contentDigest,liveRule.publicationId],
+                [suppressedRun.accepted.operationId,suppressed.task.id,suppressed.binding.id,liveRule.revisionId,liveRule.contentDigest,liveRule.publicationId]]
+                .sort((a,b)=>a[0]!.localeCompare(b[0]!)));
+            const outcomes=await db.$queryRaw<{
+              operationId:string;status:string;reasonCode:string|null;followUpTaskId:string|null;followUpBindingId:string|null;
+            }[]>`SELECT "operationId",status,"reasonCode","followUpTaskId","followUpBindingId" FROM "NativeTaskReminderOutcome"
+              WHERE "operationId" IN (${positiveRun.accepted.operationId}::uuid,${suppressedRun.accepted.operationId}::uuid) ORDER BY status`;
+            assert.deepEqual(outcomes,[
+              {operationId:positiveRun.accepted.operationId,status:'COMPLETED',reasonCode:null,followUpTaskId:followupId,followUpBindingId:followupBinding.id},
+              {operationId:suppressedRun.accepted.operationId,status:'SUPPRESSED',reasonCode:'source-changed',followUpTaskId:null,followUpBindingId:null},
+            ]);
+
+            // Replayed commands and outbox passes do not add obligations, and a follow-up cannot spawn itself.
+            await refusesWithoutEffect(await preview(liveRule.ruleId,followupId));
+            assert.equal((await executions(quietRule.ruleId)).items.length,0);
+            assert.deepEqual((await ok(await sendDue(positiveRun.scope,ruleAuthor,positiveRun.body))).value,positiveRun.accepted);
+            assert.deepEqual((await ok(await sendDue(suppressedRun.scope,ruleAuthor,suppressedRun.body))).value,suppressedRun.accepted);
+            await server.processNativeTaskReminderPass();
+            assert.equal(await db.workTask.count({where:pbcScope}),originalWorkCount+1);
+            assert.equal(await db.outboundMessage.count({where:{engagementId}}),originalOutboxCount);
+
+            const pageOne=await executions(liveRule.ruleId,'?pageSize=1');
+            assert.equal(pageOne.hasMore,true);
+            assert.equal(pageOne.items.length,1);
+            assert.ok(pageOne.nextCursor);
+            const rest=await executions(liveRule.ruleId,'?pageSize=1&afterCreatedAt='+encodeURIComponent(pageOne.nextCursor.createdAt)+
+              '&afterOperationId='+pageOne.nextCursor.operationId);
+            assert.equal(rest.hasMore,false);
+            assert.deepEqual([...pageOne.items,...rest.items],executed.items);
+            assert.equal((await sendDue(rules+'/'+liveRule.ruleId+'/executions?afterOperationId='+randomUUID(),historyReader)).status,400);
+            assert.equal((await sendDue(rules+'/'+liveRule.ruleId+'/executions',pbcAuth)).status,403);
+            if(process.env.RUN_NATIVE_TASK_DUE_EXECUTIONS_BROWSER==='1') {
+              const browserSource=await actualTask(99814,'Synthetic browser-only local due reminder source');
+              const beforeBrowserDrain=await db.workTask.count({where:pbcScope});
+              await new Promise<void>((done,reject)=>{
+                const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                  env:{...process.env,NATIVE_TASK_DUE_EXECUTIONS_ORIGIN:dueOrigin,NATIVE_TASK_DUE_EXECUTIONS_ADMIN_COOKIE:historyReader.cookie,
+                    NATIVE_TASK_DUE_EXECUTIONS_RULE_ID:liveRule.ruleId,NATIVE_TASK_DUE_EXECUTIONS_FOLLOWUP_TASK_ID:followupId,
+                    NATIVE_TASK_DUE_EXECUTIONS_SUPPRESSED_SOURCE_TASK_ID:suppressed.task.id,
+                    NATIVE_TASK_DUE_EXECUTIONS_ADMIN_USER_ID:historyReaderId,NATIVE_TASK_DUE_EXECUTIONS_AUTHOR_USER_ID:ruleAuthorId,
+                    NATIVE_TASK_DUE_EXECUTIONS_AUTHOR_COOKIE:ruleAuthor.cookie,NATIVE_TASK_DUE_EXECUTIONS_PULSE_TASK_ID:browserSource.task.id},
+                  stdio:'inherit',
+                });
+                child.once('error',reject);
+                child.once('exit',code=>code===0?done():reject(new Error('Native task-due execution browser proof failed.')));
+              });
+              const pendingBrowser=await executions(liveRule.ruleId);
+              const browserRun=pendingBrowser.items.find((row:{sourceId:string})=>row.sourceId===browserSource.task.id);
+              assert.ok(browserRun);
+              assert.deepEqual([pendingBrowser.items.length,browserRun.state,browserRun.createdTaskId],[3,'QUEUED',null]);
+              assert.equal(await db.workTask.count({where:pbcScope}),beforeBrowserDrain);
+              assert.equal(await server.processNativeTaskReminderPass(),1);
+              const completedBrowser=await executions(liveRule.ruleId);
+              const completedRun=completedBrowser.items.find((row:{operationId:string})=>row.operationId===browserRun.operationId);
+              assert.deepEqual([completedBrowser.items.length,completedRun?.state,completedRun?.sourceId],[3,'COMPLETED',browserSource.task.id]);
+              assert.ok(completedRun?.createdTaskId&&completedRun.createdTaskId!==browserSource.task.id);
+              const browserFollowup=await db.workTask.findUniqueOrThrow({where:{id:completedRun.createdTaskId}});
+              assert.deepEqual([browserFollowup.firmId,browserFollowup.clientId,browserFollowup.engagementId,browserFollowup.assigneeUserId],
+                [firmId,clientId,engagementId,pbcPreparerId]);
+              assert.equal(await db.workTask.count({where:pbcScope}),beforeBrowserDrain+1);
+              assert.equal(await db.outboundMessage.count({where:{engagementId}}),originalOutboxCount);
+            }
+          } finally {
+            if(oldDueFlag===undefined) delete process.env.NATIVE_LOCAL_TASK_REMINDERS_ENABLED;
+            else process.env.NATIVE_LOCAL_TASK_REMINDERS_ENABLED=oldDueFlag;
+            await db.roleGrant.updateMany({where:{id:{in:dueGrants.map(row=>row.id)},revokedAt:null},
+              data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+          }
         });
         });
       }

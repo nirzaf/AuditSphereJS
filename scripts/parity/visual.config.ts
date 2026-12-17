@@ -5,6 +5,7 @@ export default defineConfig({
   testMatch: process.env['RUN_NATIVE_BOOKED_SOURCE_BROWSER'] === '1' && process.env['NATIVE_BOOKED_SOURCE_ORIGIN'] ? 'native-bank-booked-source.live.ts' :
     process.env['RUN_NATIVE_BANK_SCHEDULES_BROWSER'] === '1' && process.env['NATIVE_BANK_ORIGIN'] ? 'native-bank-schedules.live.ts' :
     process.env['RUN_NATIVE_BANK_RECONCILIATION_BROWSER'] === '1' && process.env['NATIVE_BANK_ORIGIN'] ? 'native-bank-reconciliation.live.ts' :
+    process.env['RUN_NATIVE_TASK_DUE_EXECUTIONS_BROWSER'] === '1' && process.env['NATIVE_TASK_DUE_EXECUTIONS_ORIGIN'] ? 'native-task-due-executions.live.ts' :
     process.env['RUN_NATIVE_GL_CUTOFF_BROWSER'] === '1' && process.env['NATIVE_GL_CUTOFF_ORIGIN'] ? 'native-gl-cutoff.live.ts' :
     process.env['RUN_NATIVE_REPRESENTATION_SCAN_BROWSER'] === '1' && process.env['NATIVE_REPRESENTATION_SCAN_ORIGIN'] ? 'native-representation-scan.live.ts' :
     process.env['RUN_NATIVE_UNSIGNED_REPRESENTATION_BROWSER'] === '1' && process.env['NATIVE_UNSIGNED_REPRESENTATION_ORIGIN'] ? 'native-unsigned-representation.live.ts' :
@@ -55,6 +56,7 @@ export default defineConfig({
   outputDir: process.env['RUN_NATIVE_BOOKED_SOURCE_BROWSER'] === '1' && process.env['NATIVE_BOOKED_SOURCE_ORIGIN'] ? '../../dist/parity-native-bank-booked-source' :
     process.env['RUN_NATIVE_BANK_SCHEDULES_BROWSER'] === '1' && process.env['NATIVE_BANK_ORIGIN'] ? '../../dist/parity-native-bank-schedules' :
     process.env['RUN_NATIVE_BANK_RECONCILIATION_BROWSER'] === '1' && process.env['NATIVE_BANK_ORIGIN'] ? '../../dist/parity-native-bank-reconciliation' :
+    process.env['RUN_NATIVE_TASK_DUE_EXECUTIONS_BROWSER'] === '1' && process.env['NATIVE_TASK_DUE_EXECUTIONS_ORIGIN'] ? '../../dist/parity-native-task-due-executions' :
     process.env['RUN_NATIVE_GL_CUTOFF_BROWSER'] === '1' && process.env['NATIVE_GL_CUTOFF_ORIGIN'] ? '../../dist/parity-native-gl-cutoff' :
     process.env['RUN_NATIVE_REPRESENTATION_SCAN_BROWSER'] === '1' && process.env['NATIVE_REPRESENTATION_SCAN_ORIGIN'] ? '../../dist/parity-native-representation-scan' :
     process.env['RUN_NATIVE_UNSIGNED_REPRESENTATION_BROWSER'] === '1' && process.env['NATIVE_UNSIGNED_REPRESENTATION_ORIGIN'] ? '../../dist/parity-native-unsigned-representation' :

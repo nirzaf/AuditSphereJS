@@ -12,6 +12,7 @@ import { sweepUnfinishedDocumentTemplateAssetUploads } from './platform/document
 import { renderPendingStatement } from './modules/reporting/statement-render-worker.js';
 import { calculatePendingPackages } from './modules/reporting/package-worker.js';
 import { calculatePendingProofs } from './modules/fieldwork/ledger-proof-worker.js';
+import { processNativeTaskReminderPass } from './modules/practice/native-local-task-reminder-worker.js';
 import { validatePendingPeriods } from './modules/fieldwork/period-validation.js';
 import { createTrialBalanceImportProcessor } from './modules/fieldwork/import-worker.js';
 import { dispatchPendingOutbox } from './platform/outbox.js';
@@ -220,6 +221,10 @@ export async function runWorker() {
   let validationInFlight: Promise<void> | undefined;
   const validateOnce = () => validationInFlight ??= validatePendingPeriods().then(() => calculatePendingProofs()).then(() => calculatePendingPackages()).then(() => undefined)
     .catch(() => { console.error('Accounting validation failed. Queued operations remain available.'); })
+    .then(() => processNativeTaskReminderPass().catch(() => {
+      console.error('Local task reminder pass failed. Reviewed requests remain queued.');
+    }))
+    .then(() => undefined)
     .finally(() => { validationInFlight = undefined; });
   const validationTimer = setInterval(() => { void validateOnce(); }, 5000);
   void validateOnce();

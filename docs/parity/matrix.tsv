@@ -744,7 +744,7 @@ HTTP	api/ui/practice	POST	/api/ui/practice/rate-cards	modules/practice/portfolio
 HTTP	api/ui/practice	POST	/api/ui/practice/rate-cards/{id}/approve	modules/practice/portfolio-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/practice	POST	/api/ui/practice/rate-cards/ste-baseline	modules/practice/portfolio-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/practice	GET	/api/ui/practice/reminder-rules	modules/practice/workflow-reminder-rules-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/practice	GET	/api/ui/practice/reminder-rules/{ruleId}/executions		No literal handler found	Unverified
+HTTP	api/ui/practice	GET	/api/ui/practice/reminder-rules/{ruleId}/executions	modules/practice/native-local-task-reminders-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: reviewed one-shot local task follow-ups only - docs/evidence/C17/explicit-local-task-due-operations-2026-12-17.md
 HTTP	api/ui/practice	GET	/api/ui/practice/reminder-rules/{ruleId}/history	modules/practice/workflow-reminder-rules-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/practice	POST	/api/ui/practice/reminder-rules/{ruleId}/resume	modules/practice/workflow-reminder-rules-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/practice	GET	/api/ui/practice/reminder-rules/{ruleId}/revisions/{revisionId}	modules/practice/workflow-reminder-rules-ui-controller.ts	Review behavior	Unverified

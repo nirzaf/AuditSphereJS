@@ -51,6 +51,136 @@ async function seed(client: import('pg').Client) {
   }
 }
 
+type RehearsalClient = import('pg').Client;
+type ReminderRole = 'auditsphere_api' | 'auditsphere_worker' | 'auditsphere_report';
+const retainedReminderTables = ['"NativeTaskReminderRun"', '"NativeTaskReminderOutcome"'] as const;
+async function asReminderRole<T>(client: RehearsalClient, role: ReminderRole, run: () => Promise<T>) {
+  await client.query('BEGIN');
+  try {
+    await client.query('SET LOCAL ROLE ' + role);
+    assert.equal((await client.query('SELECT current_user AS name')).rows[0].name, role);
+    const result = await run();
+    await client.query('COMMIT');
+    return result;
+  } catch (error) { await client.query('ROLLBACK'); throw error; }
+}
+async function expectReminderSqlDenied(client: RehearsalClient, sql: string, values: unknown[] = [], code = '42501', message?: RegExp) {
+  await client.query('SAVEPOINT rejected_reminder_statement');
+  try {
+    await assert.rejects(client.query(sql, values), (error: unknown) => {
+      const pgError = error as { code?: string; message?: string };
+      return pgError.code === code && (!message || message.test(pgError.message ?? ''));
+    });
+  } finally {
+    await client.query('ROLLBACK TO SAVEPOINT rejected_reminder_statement');
+    await client.query('RELEASE SAVEPOINT rejected_reminder_statement');
+  }
+}
+async function reminderFixture(client: RehearsalClient) {
+  // Artificial retained request with a stale rule head. This exercises scoped replay,
+  // worker suppression and restore without certifying a new business admission.
+  const { firm, account, engagement } = (await client.query<{ firm: string; account: string; engagement: string }>(
+    'SELECT "firmId" AS firm,"clientId" AS account,id AS engagement FROM "Engagement" ORDER BY id LIMIT 1')).rows[0]!;
+  const [actor, session, rule, revision, decision, task, binding, operation, request] = Array.from({ length: 9 }, () => randomUUID());
+  const hash = 'a'.repeat(64);
+  await client.query('INSERT INTO "User" (id,email,role) VALUES ($1,$2,\'APPROVER\')', [actor, actor + '@example.invalid']);
+  await client.query(`INSERT INTO "RoleGrant"(id,"userId","firmId",capability,"grantedBy","grantedAt")
+    VALUES ($1,$2,$3,'ENGAGEMENT_READ',$2,clock_timestamp())`, [randomUUID(), actor, firm]);
+  await client.query(`INSERT INTO "StaffSession"(id,"userId","tokenHash","expiresAt")
+    VALUES ($1,$2,$3,clock_timestamp()+interval '2 hours')`, [session, actor, 'b'.repeat(64)]);
+  await client.query(`INSERT INTO "WorkflowReminderRule"(id,"firmId","createdByUserId","createdAt",revision)
+    VALUES ($1,$2,$3,clock_timestamp(),2)`, [rule, firm, actor]);
+  await client.query(`INSERT INTO "WorkflowReminderRuleRevision"(id,"firmId","ruleId",version,"creationRequestKey","creationRequestDigest",
+    name,"sourceKind","recipientKind","offsetDays","repeatEveryDays","timeZoneId","quietHoursStart","quietHoursEnd","effectiveFromUtc",status,
+    "contentDigest","createdByUserId","lastEditedByUserId","createdAt","updatedAt",revision)
+    VALUES ($1,$2,$3,1,$4,$5,'Synthetic stale fixture rule','TASK_DUE','RESPONSIBLE_STAFF',0,0,'UTC',
+      to_char((clock_timestamp()+interval '2 hours') AT TIME ZONE 'UTC','HH24:MI'),
+      to_char((clock_timestamp()+interval '3 hours') AT TIME ZONE 'UTC','HH24:MI'),
+      clock_timestamp()-interval '1 day','DRAFT',$5,$6,$6,clock_timestamp(),clock_timestamp(),1)`,
+    [revision, firm, rule, randomUUID(), hash, actor]);
+  await client.query(`INSERT INTO "WorkflowReminderRuleDecision"(id,"firmId","ruleId","ruleRevisionId",kind,"contentDigest",rationale,"actorUserId","occurredAt")
+    VALUES ($1,$2,$3,$4,'DRAFT_CREATED',$5,'Synthetic stale receipt data; not publication evidence',$6,clock_timestamp())`,
+    [decision, firm, rule, revision, hash, actor]);
+  await client.query(`INSERT INTO "WorkTask"(id,"firmId","clientId","engagementId",title,status,"assigneeUserId","dueDate","createdAt")
+    VALUES ($1,$2,$3,$4,'Synthetic reminder task','OPEN',$5,CURRENT_DATE,clock_timestamp())`, [task, firm, account, engagement, actor]);
+  await client.query(`INSERT INTO "WorkflowTaskBinding"(id,"firmId","clientId","engagementId","workTaskId",phase,ordinal,"sourceKey",
+    "creationRequestDigest",generation,"dueDatePolicy","assigneeUserIdSnapshot","assignmentSource","createdAt","createdByUserId",revision)
+    VALUES ($1,$2,$3,$4,$5,'AUDIT_FIELDWORK',1,'TEST:ROLE-WITNESS',$6,1,'FIXED',$7,'MANUAL',clock_timestamp(),$7,1)`,
+    [binding, firm, account, engagement, task, hash, actor]);
+  await client.query(`INSERT INTO background_operations(id,"firmId","clientId","engagementId",type,state)
+    VALUES ($1,$2,$3,$4,'CreateWorkflowReminderTask.v1','QUEUED')`, [operation, firm, account, engagement]);
+  await client.query(`INSERT INTO "NativeTaskReminderRun"(id,"firmId","clientId","engagementId","ruleId","ruleRevisionId","ruleRevision","ruleVersion",
+    "publicationId","ruleDigest","taskId","bindingId","taskRevision","dueRevision","dueDate","windowDate","recipientUserId",
+    "actorUserId","actorSessionId","actorEpoch","requestId","requestHash","createdAt")
+    VALUES ($1,$2,$3,$4,$5,$6,1,1,$7,$8,$9,$10,1,1,CURRENT_DATE,CURRENT_DATE,$11,$11,$12,0,$13,$8,clock_timestamp())`,
+    [operation, firm, account, engagement, rule, revision, decision, hash, task, binding, actor, session, request]);
+  return { operation, admission: [firm, actor, session, 0, rule, task, request, hash] };
+}
+async function reminderAclAndRecovery(client: RehearsalClient, fixture: Awaited<ReturnType<typeof reminderFixture>>, drain: boolean) {
+  const signatures = [
+    'native_task_reminder_epoch(uuid)', 'native_task_reminder_firm(uuid,uuid,timestamptz)',
+    'native_task_reminder_scope(uuid,uuid,uuid,uuid,boolean,timestamptz)', 'native_task_reminder_quiet(timestamptz,text,text)',
+    'native_task_reminder_basis(uuid,uuid,uuid,bigint,uuid,uuid,uuid)', 'native_task_reminder_admit(uuid,uuid,uuid,bigint,uuid,uuid,uuid,text)',
+    'native_task_reminder_pending()', 'native_task_reminder_execute(uuid)',
+  ];
+  const acl = (await client.query(`SELECT signature,
+    has_function_privilege('auditsphere_api',signature,'EXECUTE') AS api,
+    has_function_privilege('auditsphere_worker',signature,'EXECUTE') AS worker,
+    has_function_privilege('auditsphere_report',signature,'EXECUTE') AS report,
+    EXISTS (SELECT 1 FROM pg_proc p
+      CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) a
+      WHERE p.oid=to_regprocedure(signature) AND a.grantee=0 AND a.privilege_type='EXECUTE') AS public_execute
+    FROM unnest($1::text[]) WITH ORDINALITY f(signature,i) ORDER BY i`, [signatures])).rows;
+  assert.deepEqual(acl, signatures.map((signature,i) => ({ signature, api: i < 6, worker: i >= 6, report: false, public_execute: false })));
+  for (const table of retainedReminderTables) {
+    const access = await client.query(`SELECT has_table_privilege('auditsphere_api',$1::text,'SELECT') AS api_read,
+      has_table_privilege('auditsphere_api',$1::text,'INSERT,UPDATE,DELETE,TRUNCATE') AS api_write,
+      has_table_privilege('auditsphere_worker',$1::text,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE') AS worker_access,
+      has_table_privilege('auditsphere_report',$1::text,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE') AS report_access`, [table]);
+    assert.deepEqual(access.rows[0], { api_read: true, api_write: false, worker_access: false, report_access: false }, table);
+  }
+  const admit = 'SELECT (native_task_reminder_admit($1::uuid,$2::uuid,$3::uuid,$4::bigint,$5::uuid,$6::uuid,$7::uuid,$8::text))->>\'id\' AS id';
+  await asReminderRole(client, 'auditsphere_api', async () => {
+    const recovered = await client.query(admit, fixture.admission);
+    assert.equal(recovered.rows[0].id, fixture.operation);
+    const mistaken = [...fixture.admission]; mistaken[2] = randomUUID();
+    await expectReminderSqlDenied(client, admit, mistaken, '42501', /Current reminder authorization required/);
+    await expectReminderSqlDenied(client, 'SELECT * FROM native_task_reminder_pending()');
+    await expectReminderSqlDenied(client, 'SELECT native_task_reminder_execute($1::uuid)', [fixture.operation]);
+    for (const table of retainedReminderTables) {
+      await client.query('SELECT 1 FROM ' + table + ' LIMIT 1');
+      await expectReminderSqlDenied(client, 'DELETE FROM ' + table + ' WHERE false');
+    }
+  });
+  await asReminderRole(client, 'auditsphere_worker', async () => {
+    await expectReminderSqlDenied(client, admit, fixture.admission);
+    for (const table of retainedReminderTables) await expectReminderSqlDenied(client, 'SELECT 1 FROM ' + table + ' LIMIT 1');
+    const queued = await client.query('SELECT id FROM native_task_reminder_pending()');
+    assert.deepEqual(queued.rows, drain ? [{ id: fixture.operation }] : []);
+    for (const expected of drain ? [true,false] : [false]) {
+      const done = await client.query('SELECT native_task_reminder_execute($1::uuid) AS executed', [fixture.operation]);
+      assert.equal(done.rows[0].executed, expected);
+    }
+  });
+  await asReminderRole(client, 'auditsphere_report', async () => {
+    await expectReminderSqlDenied(client, admit, fixture.admission);
+    await expectReminderSqlDenied(client, 'SELECT * FROM native_task_reminder_pending()');
+    await expectReminderSqlDenied(client, 'SELECT native_task_reminder_execute($1::uuid)', [fixture.operation]);
+  });
+  await client.query('BEGIN');
+  try {
+    for (const table of retainedReminderTables)
+      await expectReminderSqlDenied(client, 'DELETE FROM ' + table + ' WHERE false', [], '23514', /history is immutable/);
+  } finally { await client.query('ROLLBACK'); }
+  const evidence = (await client.query(`SELECT to_jsonb(n) AS request,to_jsonb(o) AS outcome, op.state, op.result
+    FROM "NativeTaskReminderRun" n JOIN "NativeTaskReminderOutcome" o ON o."operationId"=n.id
+    JOIN background_operations op ON op.id=n.id WHERE n.id=$1`, [fixture.operation])).rows;
+  assert.equal(evidence.length, 1);
+  assert.deepEqual([evidence[0].outcome.status,evidence[0].outcome.reasonCode,evidence[0].outcome.followUpTaskId,evidence[0].state],
+    ['SUPPRESSED','rule-changed',null,'COMPLETED']);
+  return evidence;
+}
+
 try {
   postgres = await new PostgreSqlContainer('postgres:18.6')
     .withStartupTimeout(process.platform === 'win32' ? 240_000 : 120_000)
@@ -277,6 +407,16 @@ try {
       has_table_privilege('auditsphere_worker','"AuditEvent"','INSERT') AS audit`);
     assert.deepEqual(scope.rows[0], { seal: true, edit: false, source: true, rows: true, validate: true, audit: false });
   });
+  const reminder = await connect(url, reminderFixture);
+  const retainedReminder = await connect(url, client => reminderAclAndRecovery(client, reminder, true));
+  await pg('pg_dump', '-U', user, '-Fc', '-f', '/tmp/after-reminders.dump', 'auditsphere');
+  await pg('createdb', '-U', user, 'rehearsal_forward_restore');
+  await pg('pg_restore', '-U', user, '--exit-on-error', '-d', 'rehearsal_forward_restore', '/tmp/after-reminders.dump');
+  const forwardRestore = new URL(url);
+  forwardRestore.pathname = '/rehearsal_forward_restore';
+  await connect(forwardRestore.href, async client => {
+    assert.deepEqual(await reminderAclAndRecovery(client, reminder, false), retainedReminder);
+  });
   await pg('createdb', '-U', user, 'rehearsal_restore');
   await pg('pg_restore', '-U', user, '--exit-on-error', '-d', 'rehearsal_restore', '/tmp/before.dump');
   const restored = new URL(url);
@@ -284,6 +424,7 @@ try {
   await connect(restored.href, async client => {
     assert.deepEqual(await snapshot(client), before.rows);
     assert.deepEqual(await history(client), before.migrations);
+    assert.equal((await client.query(`SELECT to_regclass('"NativeTaskReminderRun"') AS receipt`)).rows[0].receipt, null);
     assert.equal((await client.query(`SELECT to_regclass('"EngagementDirectory"') AS receipt`)).rows[0].receipt, null);
   });
   console.log(`Verified ${split} -> ${ids.length} migrations, replay, dimension revision and member privileges, ledger, retained evidence and validator privileges and isolated restore of two synthetic firms.`);

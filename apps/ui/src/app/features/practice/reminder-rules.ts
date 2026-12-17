@@ -8,6 +8,7 @@ import { Decoder, arr, bool, guid, instant, int, nullable, obj, oneOf, sha256, s
 import { SessionService } from '../../core/session';
 import { NavigationProtected } from '../../core/unsaved-changes';
 import { SHARED } from '../../core/ui';
+import { decodeNativeTaskDuePage } from './native-task-due-contracts';
 import { firstValueFrom, timeout } from 'rxjs';
 
 const SOURCE_KINDS = ['TASK_DUE', 'PBC_DUE'] as const;
@@ -89,9 +90,16 @@ const executionItemShape = obj({
 const executionItem = strictNullable(executionItemShape, ['errorCode', 'sourceKind', 'sourceId', 'dueRevision', 'sourceDueDate', 'recipientUserId', 'sourceHref', 'createdTaskId']);
 const executionCursorShape = obj({ createdAt: instant, operationId: guid });
 const executionCursor = strictNullable(executionCursorShape, []);
-export const decodeReminderRuleExecutions = strictNullable(obj({
+const decodeLegacyReminderRuleExecutions = strictNullable(obj({
   items: arr(executionItem, 100), hasMore: bool, nextCursor: nullable(executionCursor), canOpenOperations: bool,
 }), ['nextCursor']);
+export function decodeReminderRuleExecutions(raw:unknown,path:string){
+  if(raw && typeof raw==='object' && 'nativeLocalTaskRemindersOnly' in raw && raw.nativeLocalTaskRemindersOnly===true) {
+    const v=decodeNativeTaskDuePage(raw,path);
+    return {...v,nativeRuleId:v.ruleId};
+  }
+  return {...decodeLegacyReminderRuleExecutions(raw,path),nativeRuleId:null};
+}
 
 type Catalog = ReturnType<typeof decodeReminderRuleCatalog>;
 type CatalogItem = Catalog['items'][number];
@@ -165,7 +173,7 @@ function validOffsetInstant(value: string): boolean {
       <button matButton="filled" (click)="startNewRule()" [disabled]="busy() || uncertain() || !catalog()?.canManage">New rule draft</button>
     </nav>
     @if (catalog()?.executionEnabled === false) {
-      <p class="notice" role="status">Reminder execution is disabled by server configuration. Rules can be reviewed and published, but no reminder work will be queued.</p>
+      <p class="notice" role="status">Scheduled reminder execution is disabled. You can review and publish rules, but they will not queue follow-ups automatically.</p>
     }
     <audit-state [loading]="catalogLoading()" [error]="catalogError()" label="reminder rule catalog" />
     @if (catalog(); as page) {
@@ -274,6 +282,10 @@ function validOffsetInstant(value: string): boolean {
               <h3 id="executions-heading">Reminder executions</h3>
               @if (executionError()) { <p role="alert">{{ executionError() }}</p> }
               @if (executionLoading()) { <p role="status">Loading executions…</p> }
+              @if (nativeLocalExecutionRule(); as nativeRule) {
+                <p>Only this rule’s local task-due evidence is available. Scheduled reminders remain unchanged.</p>
+                <a [routerLink]="['/app','practice','reminder-rules',nativeRule,'local-task-due']">Open local task-due history</a>
+              } @else {
               <ul>@for (entry of executions(); track entry.operationId) {
                 <li><strong>{{ entry.state }}</strong> · operation {{ entry.operationId }} · {{ entry.createdAt }}
                   <p>Rule v{{ entry.ruleVersion }} · client {{ entry.clientId }} · engagement {{ entry.engagementId }}</p>
@@ -287,6 +299,7 @@ function validOffsetInstant(value: string): boolean {
               } @empty { @if (!executionLoading() && !executionError()) { <li>No reminder executions are recorded.</li> } }</ul>
               @if (executionCanOpenOperations()) { <p class="muted">Your current scope can open the related operations records from Operations.</p> }
               @if (executionsHasMore()) { <button matButton (click)="loadMoreExecutions()" [disabled]="busy() || executionLoading()">Load more executions</button> }
+              }
             </section>
           } @else if (revisionLoading()) { <p role="status">Loading selected rule revision…</p>
           } @else if (revisionError()) { <p role="alert">{{ revisionError() }}</p>
@@ -355,6 +368,7 @@ export class WorkflowReminderRules implements NavigationProtected {
   readonly executionsHasMore = signal(false);
   readonly executionCursor = signal<ReturnType<typeof decodeReminderRuleExecutions>['nextCursor']>(null);
   readonly executionCanOpenOperations = signal(false);
+  readonly nativeLocalExecutionRule = signal<string | null>(null);
   readonly catalogLoading = signal(false);
   readonly revisionLoading = signal(false);
   readonly historyLoading = signal(false);
@@ -464,7 +478,7 @@ export class WorkflowReminderRules implements NavigationProtected {
     this.revision.set(null); this.revisionError.set(''); this.revisionLoading.set(false);
     this.draftMode.set(null); this.baseline = ''; this.rationale = ''; this.assent = false;
     this.history.set([]); this.historyError.set(''); this.historyHasMore.set(false); this.historyNextId.set(null);
-    this.executions.set([]); this.executionError.set(''); this.executionsHasMore.set(false); this.executionCursor.set(null);
+    this.nativeLocalExecutionRule.set(null); this.executions.set([]); this.executionError.set(''); this.executionsHasMore.set(false); this.executionCursor.set(null);
     if (item.revisionId) void this.loadRevision(item.ruleId, item.revisionId);
     void this.loadHistory(item.ruleId, null, false);
     void this.loadExecutions(item.ruleId, null, false);
@@ -783,7 +797,9 @@ export class WorkflowReminderRules implements NavigationProtected {
     try {
       const page = await this.api.get(this.executionsUrl(ruleId, after, PAGE_SIZE), decodeReminderRuleExecutions);
       if (!this.isCurrent(epoch, generation) || request !== this.executionEpoch || this.selectedRuleId() !== ruleId) return;
-      if (page.items.length > PAGE_SIZE || page.hasMore !== (page.nextCursor !== null)) throw new Error('Unsupported reminder execution page.');
+      if (page.items.length > PAGE_SIZE || page.hasMore !== (page.nextCursor !== null) ||
+          page.nativeRuleId !== null && page.nativeRuleId !== ruleId) throw new Error('Unsupported reminder execution page.');
+      this.nativeLocalExecutionRule.set(page.nativeRuleId);
       const old = append ? this.executions() : [], ids = new Set(old.map(x => x.operationId));
       this.executions.set([...old, ...page.items.filter(x => !ids.has(x.operationId))]);
       this.executionsHasMore.set(page.hasMore); this.executionCursor.set(page.nextCursor); this.executionCanOpenOperations.set(page.canOpenOperations);
@@ -834,7 +850,7 @@ export class WorkflowReminderRules implements NavigationProtected {
     this.revision.set(null); this.revisionError.set(''); this.revisionLoading.set(false);
     this.draftMode.set(null); this.baseline = ''; this.rationale = ''; this.assent = false;
     this.history.set([]); this.historyError.set(''); this.historyHasMore.set(false); this.historyNextId.set(null);
-    this.executions.set([]); this.executionError.set(''); this.executionsHasMore.set(false); this.executionCursor.set(null);
+    this.nativeLocalExecutionRule.set(null); this.executions.set([]); this.executionError.set(''); this.executionsHasMore.set(false); this.executionCursor.set(null);
     void this.loadRevision(ruleId, revisionId);
     void this.loadHistory(ruleId, null, false);
     void this.loadExecutions(ruleId, null, false);
@@ -844,7 +860,7 @@ export class WorkflowReminderRules implements NavigationProtected {
     this.selectedRuleId.set(null); this.selectedRevisionId.set(null); this.revision.set(null);
     this.draftMode.set(null); this.baseline = ''; this.rationale = ''; this.assent = false;
     this.history.set([]); this.historyHasMore.set(false); this.historyNextId.set(null);
-    this.executions.set([]); this.executionsHasMore.set(false); this.executionCursor.set(null);
+    this.nativeLocalExecutionRule.set(null); this.executions.set([]); this.executionsHasMore.set(false); this.executionCursor.set(null);
     this.revisionError.set(message);
     this.revisionEpoch++; this.historyEpoch++; this.executionEpoch++;
     this.revisionLoading.set(false); this.historyLoading.set(false); this.executionLoading.set(false);
@@ -914,7 +930,7 @@ export class WorkflowReminderRules implements NavigationProtected {
     this.catalog.set(null); this.items.set([]); this.selectedRuleId.set(null); this.selectedRevisionId.set(null); this.revision.set(null);
     this.draftMode.set(null); this.draft = blankDraft(); this.baseline = ''; this.rationale = ''; this.assent = false;
     this.hasMoreRules.set(false); this.nextRuleCursor.set(null); this.history.set([]); this.historyHasMore.set(false); this.historyNextId.set(null);
-    this.executions.set([]); this.executionsHasMore.set(false); this.executionCursor.set(null); this.executionCanOpenOperations.set(false);
+    this.nativeLocalExecutionRule.set(null); this.executions.set([]); this.executionsHasMore.set(false); this.executionCursor.set(null); this.executionCanOpenOperations.set(false);
     this.pending.set(pending); this.uncertain.set(pending !== null); this.receiptMissing.set(false); this.catalogError.set(''); this.revisionError.set('');
     this.historyError.set(''); this.executionError.set(''); this.failed.set(false); this.message.set(message);
     this.catalogEpoch++; this.revisionEpoch++; this.historyEpoch++; this.executionEpoch++;
