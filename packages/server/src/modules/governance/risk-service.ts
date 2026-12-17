@@ -139,7 +139,7 @@ export async function planningRisk(tx: Tx, scope: Scope, riskId: string, approve
   const latest = item.assessments[0];
   const a = approvedId && latest?.materialityAssessmentId === approvedId ? latest : null;
   const team = a?.assignments[0] ? (await planningTeam(tx, scope)).team : [];
-  const owner = a ? currentRiskOwner(a.assignments[0], a, team)?.assignment : null;
+  const owner = a ? currentRiskOwner(a.assignments[0], a, team) : null;
   const clearance = a ? await validRiskClearance(tx, scope, a) : null;
   return { riskId, area: item.title, assertion: item.assertion, description: item.description, drivers: item.drivers,
     significanceDecision: item.significanceDecision, response: item.response, controlsConsidered: item.controlsConsidered,
@@ -147,7 +147,7 @@ export async function planningRisk(tx: Tx, scope: Scope, riskId: string, approve
     likelihood: a?.likelihood ?? null, magnitude: a?.magnitude ?? null, fraud: a?.fraudRisk ?? false,
     criticalEstimate: a?.criticalEstimate ?? false, band: a?.band ?? null, accountCode: a?.accountCode ?? null,
     clearanceId: clearance?.id ?? null, clearedByUserId: clearance?.partnerId ?? null, clearanceNote: clearance?.note ?? null,
-    ownerAssignmentId: owner?.id ?? null, ownerUserId: owner?.ownerUserId ?? null, ownerStaffingLevel: owner?.ownerStaffingLevel ?? null };
+    ownerAssignmentId: owner?.assignment.id ?? null, ownerUserId: owner?.assignment.ownerUserId ?? null, ownerStaffingLevel: owner?.level ?? null };
 }
 
 export async function clearRiskBand(actorId: string, engagementId: string, assessmentId: string, input: unknown, unitOfWork?: UnitOfWork,
@@ -237,14 +237,14 @@ export async function currentRisks(engagementId: string, page: PaginationQuery =
   for (const risk of risks) {
     const latest = risk.assessments[0];
     const current = plan.ready && latest?.materialityAssessmentId === plan.assessment?.id ? latest : null;
-    const owner = current ? currentRiskOwner(risk.assignments[0], current, team)?.assignment : null;
+    const owner = current ? currentRiskOwner(risk.assignments[0], current, team) : null;
     result.push({
       riskId: risk.id, title: risk.title, // The publication client accepts at most 2,000 characters. Never truncate a professional judgement.
       description: risk.description && risk.description.length > 2000 ? 'See the audit plan for the full risk description.' : risk.description, createdAt: risk.createdAt,
       currentBand: current?.band ?? null, currentAssessmentId: current?.id ?? null,
       requiresPartnerClearance: current?.band === 'RED', cleared: !!(current && await validRiskClearance(db, firmScope(engagement), current)),
       assessmentCount: risk.assessments.length,
-      owner: owner && owner.assessmentId === current?.id ? { ownerUserId: owner.ownerUserId, ownerStaffingLevel: owner.ownerStaffingLevel, assignedAt: owner.assignedAt } : null,
+      owner: owner ? { ownerUserId: owner.assignment.ownerUserId, ownerStaffingLevel: owner.level, assignedAt: owner.assignment.assignedAt } : null,
     });
   }
   return result;
