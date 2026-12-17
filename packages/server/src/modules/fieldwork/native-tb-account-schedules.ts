@@ -153,6 +153,7 @@ export function nativeTbScheduleList(actor:Actor,g:string,query:unknown){
 
 const pageInput=z.strictObject({page:z.string().regex(/^[1-9][0-9]{0,5}$/).optional(),pageSize:z.string().regex(/^[1-9][0-9]{0,2}$/).optional()});
 const withheld={
+  canReview:false,
   testResult:null,testRevision:null,exceptionAmount:null,cutOffTestId:null,cutOffIndicator:null,cutOffException:null,cutOffRevision:null,
   subsequentMatchId:null,subsequentState:null,matchedAmount:null,subsequentRevision:null,auditItemTestId:null,testWorkPerformed:null,
   evidenceReferences:null,contradictoryEvidence:null,followUp:null,testReviewed:null,testReviewDecision:null,testReviewComment:null,canReviewTest:false,
@@ -169,11 +170,16 @@ export async function nativeTbSampleSet(actor:Actor,selectionId:string,input:unk
     WHERE (s."firmId",s."selectionId",s.action)=(${actor.firmId}::uuid,${selectionId}::uuid,'SAMPLE')`;
   if(!row)throw denied();
   return differenceRead(actor,row.engagementId,async(tx,ctx)=>{
-    if(!await can(tx,actor,ctx,'SAMPLE')&&!await can(tx,actor,ctx,'APPROVE'))throw denied();
+    const reviewAccess=await can(tx,actor,ctx,'APPROVE');
+    if(!reviewAccess&&!await can(tx,actor,ctx,'SAMPLE'))throw denied();
     if(!await currentDifferencePlanning(tx,ctx))throw blocked('Current accepted source and planning are required.');
     const {firmId,clientId,engagementId}=ctx.scope;
-    const [set]=await tx.$queryRaw<{scheduleId:string;procedureId:string;rationale:string;inputGeneration:string;selectedCount:number;selectedSignedTotal:string;totalCount:number}[]>`
-      SELECT s."scheduleId",s."procedureId",s.fields->>'rationale' AS rationale,
+    const [set]=await tx.$queryRaw<{scheduleId:string;procedureId:string;rationale:string;inputGeneration:string;selectedCount:number;selectedSignedTotal:string;totalCount:number; sourceDigest:string; canReview:boolean; selectionReview:{id:string;decision:string;comment:string|null;revision:string;reviewedAt:string}|null}[]>`
+      SELECT s."scheduleId",s."procedureId",s.fields->>'rationale' AS rationale,s."sourceDigest",
+        (${reviewAccess} AND rv.id IS NULL AND s."actorUserId"<>${actor.userId}::uuid AND
+         coalesce((native_qualitative_risk_staff(s."firmId",s."clientId",s."engagementId",${actor.userId}::uuid)->>'rank')::int,0)>=3) AS "canReview",
+        CASE WHEN rv.id IS NOT NULL THEN jsonb_build_object('id',rv.id,'decision',rv.decision,
+           'comment',rv.comment,'revision',rv.revision::text,'reviewedAt',rv."createdAt") END AS "selectionReview",
         pr.p->>'inputGeneration' AS "inputGeneration",(s."previewJson"->'outcome'->>'selectedCount')::int AS "selectedCount",
         s."previewJson"->'outcome'->>'selectedSignedTotal' AS "selectedSignedTotal",
         (SELECT count(*)::int FROM "NativeTbSampleItem" i WHERE (i."firmId",i."clientId",i."engagementId",i."selectionId")=
@@ -181,19 +187,23 @@ export async function nativeTbSampleSet(actor:Actor,selectionId:string,input:unk
       FROM "NativeTbScheduleEvent" s
       JOIN "NativeTbScheduleEvent" a ON (a."firmId",a."clientId",a."engagementId",a."scheduleId",a.action)=
         (s."firmId",s."clientId",s."engagementId",s."scheduleId",'APPROVE')
+      LEFT JOIN "NativeTbSelectionReview" rv ON (rv."firmId",rv."clientId",rv."engagementId",rv."selectionId")=
+        (s."firmId",s."clientId",s."engagementId",s."selectionId")
+      CROSS JOIN LATERAL (SELECT native_tb_selection_current(s."firmId",s."clientId",s."engagementId",s."activationId",s."selectionId") AS p) exact
       CROSS JOIN LATERAL (SELECT native_tb_schedule_procedure(s."firmId",s."clientId",s."engagementId",s."activationId",s."procedureId") AS p) pr
       CROSS JOIN LATERAL (SELECT native_tb_schedule_population(s."firmId",s."clientId",s."engagementId") AS p) pop
       WHERE (s."firmId",s."clientId",s."engagementId",s."activationId",s."selectionId",s.action)=
         (${firmId}::uuid,${clientId}::uuid,${engagementId}::uuid,${ctx.activationId}::uuid,${selectionId}::uuid,'SAMPLE')
        AND a."sourceDigest"=s."sourceDigest" AND a.population=s.population AND s.population=(pop.p->'__proof')
-       AND s."sourceDigest"=(pop.p->>'sourceDigest') AND pr.p=(s."previewJson"->'__procedure')`;
+       AND s."sourceDigest"=(pop.p->>'sourceDigest') AND pr.p=(s."previewJson"->'__procedure') AND exact.p IS NOT NULL
+       AND (rv.id IS NULL OR (rv."actorUserId"<>s."actorUserId" AND rv.revision=2 AND rv.reviewed AND (rv."proofJson"-'reviewerGrade')=exact.p))`;
     if(!set||set.totalCount!==set.selectedCount||set.totalCount<1||set.totalCount>500)throw blocked('The exact current retained selection is unavailable.');
     if(page>Math.ceil(set.totalCount/pageSize))throw invalid();
     const items=await tx.$queryRaw<Record<string,unknown>[]>`SELECT i.id AS "selectionItemId",i."sourceRowId",i."stableRowId",i."signedAmount"::text,
       i.currency,i."inclusionReason" FROM "NativeTbSampleItem" i
       WHERE (i."firmId",i."clientId",i."engagementId",i."selectionId")=(${firmId}::uuid,${clientId}::uuid,${engagementId}::uuid,${selectionId}::uuid)
       ORDER BY i.ordinal LIMIT ${pageSize} OFFSET ${(page-1)*pageSize}`;
-    return {...marker,...set,selectionId,method:'KEY_ITEM',status:'SUBMITTED',page,pageSize,testedCount:null,exceptionCount:null,cutOffRecordedCount:null,
+    return {...marker,...set,engagementId,selectionId,method:'KEY_ITEM',status:set.selectionReview?.decision??'SUBMITTED',page,pageSize,testedCount:null,exceptionCount:null,cutOffRecordedCount:null,
       subsequentMatchedCount:null,items:items.map(x=>({...x,...withheld}))};
   });
 }

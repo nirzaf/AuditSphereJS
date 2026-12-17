@@ -1,4 +1,4 @@
-import { arr,bool,guid,nat,nullable,obj,oneOf,sha256,str,type Decoder } from '../../core/decode';
+import { arr,bool,guid,instant,nat,nullable,obj,oneOf,sha256,str,type Decoder } from '../../core/decode';
 export const trueOnly:Decoder<true>=(v,p)=>{if(v!==true)throw new Error(p+': wrong trial balance sampling scope');return true;};
 export const text=(max:number):Decoder<string>=>(v,p)=>{const s=str(max)(v,p);if(!s.trim()||s!==s.trim())throw new Error(p+': expected recorded value');return s;};
 export const fixed:Decoder<string>=(v,p)=>{const s=str(32)(v,p);if(!/^-?(?:0|[1-9]\d{0,23})\.\d{6}$/.test(s)||s==='-0.000000')throw new Error(p+': expected signed fixed-six amount');return s;};
@@ -82,17 +82,43 @@ const generation:Decoder<string>=(v,p)=>{const s=str(19)(v,p);if(!/^(0|[1-9]\d{0
 const sampleRow=obj({selectionItemId:guid,sourceRowId:guid,stableRowId:text(200),signedAmount:fixed,currency,inclusionReason:text(1000),
  testResult:nil,testRevision:nil,exceptionAmount:nil,cutOffTestId:nil,cutOffIndicator:nil,cutOffException:nil,cutOffRevision:nil,
  subsequentMatchId:nil,subsequentState:nil,matchedAmount:nil,subsequentRevision:nil,auditItemTestId:nil,testWorkPerformed:nil,evidenceReferences:nil,
- contradictoryEvidence:nil,followUp:nil,testReviewed:nil,testReviewDecision:nil,testReviewComment:nil,canReviewTest:disabled});
-const set=obj({nativeTbAccountSamplingOnly:trueOnly,scheduleId:guid,
- selectionId:guid,procedureId:guid,method,rationale:text(4000),status:oneOf('SUBMITTED'),selectedCount:nat,selectedSignedTotal:fixed,
+ contradictoryEvidence:nil,followUp:nil,testReviewed:nil,testReviewDecision:nil,testReviewComment:nil,canReviewTest:disabled,canReview:disabled});
+export const selectionDecision=oneOf('REVIEWED','CHANGES_REQUIRED');
+export const selectionStatus=oneOf('SUBMITTED','REVIEWED','CHANGES_REQUIRED');
+const selectionReview=obj({id:guid,decision:selectionDecision,comment:nullable(text(4000)),revision:oneOf('2'),reviewedAt:instant});
+const set=obj({nativeTbAccountSamplingOnly:trueOnly,engagementId:guid,scheduleId:guid,sourceDigest:sha256,canReview:bool,selectionReview:nullable(selectionReview),
+ selectionId:guid,procedureId:guid,method,rationale:text(4000),status:selectionStatus,selectedCount:nat,selectedSignedTotal:fixed,
  inputGeneration:generation,testedCount:nil,exceptionCount:nil,cutOffRecordedCount:nil,subsequentMatchedCount:nil,items:arr(sampleRow,100),
  totalCount:nat,page:nat,pageSize:nat});
 export function fullTbSampleSet(v:unknown,p:string,selectionId:string,scheduleId:string){
  const x=set(v,p);
- if(x.selectionId!==selectionId||x.scheduleId!==scheduleId||x.page!==1||x.pageSize!==100||x.totalCount!==x.selectedCount||x.items.length!==x.totalCount||
+ if(((x.status==='SUBMITTED')!==(x.selectionReview===null))||x.canReview&&x.status!=='SUBMITTED'||
+   x.selectionReview&&(x.selectionReview.decision!==x.status||x.selectionReview.decision==='CHANGES_REQUIRED'&&!x.selectionReview.comment)||
+   x.selectionId!==selectionId||x.scheduleId!==scheduleId||x.page!==1||x.pageSize!==100||x.totalCount!==x.selectedCount||x.items.length!==x.totalCount||
    !x.totalCount||new Set(x.items.map(r=>r.selectionItemId)).size!==x.totalCount||new Set(x.items.map(r=>r.sourceRowId)).size!==x.totalCount||
    new Set(x.items.map(r=>r.stableRowId)).size!==x.totalCount||x.items.some(r=>r.currency!==x.items[0]!.currency||r.signedAmount==='0.000000')||
    x.items.reduce((sum,r)=>sum+moneyMinor(r.signedAmount),0n)!==moneyMinor(x.selectedSignedTotal))
   throw new Error(p+': incomplete or mismatched retained account selection');
+ return x;
+}
+
+export function scopedTbSampleSet(v:unknown,p:string,context:{engagementId:string;selectionId:string}){
+ const {scheduleId}=obj({scheduleId:guid})(v,p);
+ const result=fullTbSampleSet(v,p,context.selectionId,scheduleId);
+ if(result.engagementId!==context.engagementId)throw new Error(p+': wrong engagement for retained sample');
+ return result;
+}
+export const reviewPreview=obj({nativeTbAccountSamplingOnly:trueOnly,selectionId:guid,requestId:guid,decision:selectionDecision,
+ comment:nullable(text(4000)),expectedRevision:oneOf('1'),reviewBasis:sha256,requestHash:sha256,canProceed:trueOnly,
+ selectedCount:nat,selectedSignedTotal:fixed,sourceDigest:sha256});
+export const reviewAck=obj({selectionId:guid,selectedCount:nat,selectedSignedTotal:fixed,status:selectionDecision});
+
+const reviewReceipt=obj({nativeTbAccountSamplingOnly:trueOnly,id:guid,reviewerUserId:guid,selectionId:guid,engagementId:guid,requestId:guid,
+ decision:selectionDecision,comment:nullable(text(4000)),revision:oneOf('2'),reviewedAt:instant,reviewBasis:sha256,requestHash:sha256,
+ sourceDigest:sha256,selectedCount:nat,selectedSignedTotal:fixed,status:selectionDecision});
+export function reviewReceiptLookup(v:unknown,p:string){
+ const x=obj({found:bool,receipt:nullable(reviewReceipt)})(v,p);
+ if(x.found!==!!x.receipt||x.receipt&&(x.receipt.status!==x.receipt.decision||x.receipt.decision==='CHANGES_REQUIRED'&&!x.receipt.comment||!x.receipt.selectedCount))
+   throw new Error(p+': unsupported independent selection review receipt');
  return x;
 }

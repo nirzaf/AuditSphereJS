@@ -1,4 +1,5 @@
 import { Component,computed,effect,inject,signal,untracked } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { Api,routeGuid } from '../../core/api';
 import { SessionService } from '../../core/session';
@@ -17,7 +18,7 @@ type Receipt=ReturnType<typeof retainedReceipt>;
 const equal=(x:unknown,fields:Fields)=>x!==null&&typeof x==='object'&&Object.keys(x).length===Object.keys(fields).length&&
  Object.entries(fields).every(([k,v])=>(x as Fields)[k]===v);
 @Component({
- imports:[MatButtonModule,...SHARED],
+ imports:[MatButtonModule,RouterLink,...SHARED],
  template:`
  <audit-page-header title="Trial balance account balance selection" description="This selects account-balance rows from an independently approved, exact accepted trial balance schedule. It is not transaction sampling, tested evidence or an audit-readiness determination." />
  <button matButton type="button" (click)="view.reload()" [disabled]="busy()">Refresh current account schedules</button>
@@ -85,6 +86,7 @@ const equal=(x:unknown,fields:Fields)=>x!==null&&typeof x==='object'&&Object.key
    <button matButton type="button" (click)="recover()" [disabled]="busy()">Check original account selection receipt</button>
  }
  @if(selection();as saved){
+   <a [routerLink]="['/app/engagements',id(),'audit-fieldwork','tb-account-selection',saved.selectionId]">Open exact selection and independent review status</a>
    <button matButton type="button" (click)="loadSampleSet()" [disabled]="busy()">Open retained account selection</button>
    @if(sampleSet();as result){
      <section class="panel" aria-label="Retained trial balance account selection">
@@ -239,7 +241,7 @@ export class NativeTbAccountSampling {
   try{
    const result=await this.api.get('/api/ui/selections/'+ref.selectionId+'/sample-set?page=1&pageSize=100',(v,p)=>fullTbSampleSet(v,p,ref.selectionId,ref.scheduleId));
    if(this.scope()!==s||this.selection()!==ref)return;
-   if(result.procedureId!==ref.procedureId)throw new Error();
+   if(result.engagementId!==this.id()||result.procedureId!==ref.procedureId)throw new Error();
    this.sampleSet.set(result);
   }catch{if(this.scope()===s)this.notice.set('Could not verify the exact retained account selection.');}
   finally{if(this.scope()===s)this.busy.set(false);}

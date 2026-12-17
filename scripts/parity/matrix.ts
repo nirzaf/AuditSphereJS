@@ -108,6 +108,7 @@ function suite(path: string, method?: string) {
   if (['/api/ui/accounting/differences','/api/ui/engagements/{id}/fieldwork/aggregate','/api/ui/area-assessments/{id}/review'].includes(path)) return 'fee-payments';
   if (path === '/api/ui/engagements/{id}/fieldwork/areas/{areaCode}/summary') return 'fee-payments';
   if (['/api/ui/engagements/{id}/fieldwork/sampling','/api/ui/engagements/{id}/fieldwork/sampling/preview','/api/ui/selections/{id}/sample-set'].includes(path)) return 'fee-payments';
+  if (path === '/api/ui/selections/{id}/review') return 'fee-payments';
   if (path.startsWith('/api/ui/procedures/{id}/commands/')) return 'fee-payments';
   if (path.startsWith('/api/ui/engagements/{id}/completion/subsequent-events')) return 'fee-payments';
   if (['/api/ui/portfolio', '/api/ui/portfolio/workspace'].includes(path)) return 'portfolio';
@@ -249,6 +250,7 @@ function evidence(path: string, method: string) {
   if (['/api/ui/accounting/differences','/api/ui/engagements/{id}/fieldwork/aggregate','/api/ui/area-assessments/{id}/review'].includes(path)) return 'Partial: native uncorrected differences over explicit independent materiality ratification - docs/evidence/C17/uncorrected-difference-assessment-2026-12-17.md';
   if (path === '/api/ui/engagements/{id}/fieldwork/areas/{areaCode}/summary') return 'Partial: exact reviewed section 19 differences without procedural coverage - docs/evidence/C17/audit-differences-area-2026-12-17.md';
   if (['/api/ui/engagements/{id}/fieldwork/sampling','/api/ui/engagements/{id}/fieldwork/sampling/preview','/api/ui/selections/{id}/sample-set'].includes(path)) return 'Partial: reviewed trial balance account schedule and key item selection only - docs/evidence/C17/key-item-balance-sampling-2026-12-17.md';
+  if (path === '/api/ui/selections/{id}/review') return 'Partial: independent selection disposition for current reviewed TB balances - docs/evidence/C17/tb-account-selection-review-2026-12-17.md';
   if (path.startsWith('/api/ui/procedures/{id}/commands/'))
     return 'Partial: current supplemental workpaper commands, retained manual references and independent approval only - docs/evidence/C17/supplemental-workpaper-commands-2026-12-17.md';
   if (path.startsWith('/api/ui/engagements/{id}/completion/subsequent-events'))

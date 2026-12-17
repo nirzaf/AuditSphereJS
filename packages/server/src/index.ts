@@ -301,3 +301,4 @@ export { NativeAuditDifferencesUiController } from './modules/fieldwork/native-a
 export { NativeDifferenceAggregateUiController } from './modules/fieldwork/native-difference-aggregate-ui-controller.js';
 export { NativeDifferencesAreaUiController } from './modules/fieldwork/native-differences-area-ui-controller.js';
 export { NativeTbAccountSchedulesUiController } from './modules/fieldwork/native-tb-account-schedules-ui-controller.js';
+export { NativeTbSelectionReviewUiController } from './modules/fieldwork/native-tb-selection-review-ui-controller.js';

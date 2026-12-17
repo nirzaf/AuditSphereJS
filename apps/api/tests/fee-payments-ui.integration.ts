@@ -970,7 +970,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       class PbcDraftTestModule {}
       Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.PortalFinanceController, server.PortalPackageController, server.PortalAuthController,
         server.NativeSharedPbcStaffController, server.NativeSharedPbcPortalController,
-        server.NativePbcPdfPortalController, server.NativePbcPdfTransferController, server.NativePbcPdfStaffController, server.NativePbcDelegationPermitController, server.NativePbcTextDelegationController, server.NativeVerifiedPbcTransferUiController, server.NativeSimulatedTaskApplicabilityUiController, server.NativeAuditDifferencesUiController, server.NativeDifferenceAggregateUiController, server.NativeDifferencesAreaUiController, server.NativeTbAccountSchedulesUiController, server.WorkflowTemplatesUiController,
+        server.NativePbcPdfPortalController, server.NativePbcPdfTransferController, server.NativePbcPdfStaffController, server.NativePbcDelegationPermitController, server.NativePbcTextDelegationController, server.NativeVerifiedPbcTransferUiController, server.NativeSimulatedTaskApplicabilityUiController, server.NativeAuditDifferencesUiController, server.NativeDifferenceAggregateUiController, server.NativeDifferencesAreaUiController, server.NativeTbAccountSchedulesUiController, server.NativeTbSelectionReviewUiController, server.WorkflowTemplatesUiController,
         server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
         WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeSupplementalCommandUiController, server.NativeSupplementalReviewPointOriginController, server.NativeSupplementalReviewPointController, server.NativeSupplementalReviewUiController, server.NativeInvestigationUiController, server.NativeQualitativeRiskUiController, server.PortfolioUiController, server.NativeManualNoteUiController, server.NativeVarianceUiController, server.NativeGoingConcernUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard,{provide:server.NATIVE_PBC_VERIFIED_TRANSFER_TEST_POLICY,useValue:{policyId:simulationPolicy262}}] })(PbcDraftTestModule);
       const previousFlag = process.env.WORKFLOW_EXPERIENCE_ENABLED;
@@ -3373,8 +3373,9 @@ test('finance records partial and full fee milestone payments with a voucher for
                   type SamplingAuth=Record<string,string>;
                   const sampleHttp=(path:string,auth:SamplingAuth|null=pbcAuth,body?:object,csrf=true)=>fetch(samplingOrigin+'/api/ui'+path,{
                     method:body===undefined?'GET':'POST',
-                    headers:auth?{cookie:auth.cookie!,...(body===undefined?{}:{'content-type':'application/json',
-                      ...(csrf?{'x-xsrf-token':auth['x-xsrf-token']!}:{})})}:undefined,
+                    headers:{...(body===undefined?{}:{'content-type':'application/json'}),
+                      ...(auth?{cookie:auth.cookie!}:{}),
+                      ...(auth&&csrf&&body!==undefined?{'x-xsrf-token':auth['x-xsrf-token']!}:{})},
                     ...(body===undefined?{}:{body:JSON.stringify(body)}),
                   });
                   const nativeSchedules='/engagements/'+engagementId+'/native-tb-account-schedules';
@@ -3475,6 +3476,88 @@ test('finance records partial and full fee milestone payments with a voucher for
                       [[sampleSet.items[0].selectionItemId,originalSourceRows[0]!.id,'100000.000000','100000.000000','QAR'],
                         [sampleSet.items[1].selectionItemId,originalSourceRows[1]!.id,'-100000.000000','200000.000000','QAR']]);
                     assert.deepEqual(outcome.items.map((i:{sourceRowId:string})=>i.sourceRowId),originalSourceRows.map(r=>r.id));
+                    {
+                      const reviewPath=(selectionId:string)=>'/selections/'+selectionId+'/review';
+                      const reviewRoot=(selectionId:string)=>'/selections/'+selectionId+'/native-review';
+                      const reviewReceipt204=(selectionId:string,requestId:string,requestHash:string,actor:SamplingAuth=planAuth)=>
+                        sampleHttp(reviewRoot(selectionId)+'/receipts/'+requestId+'?requestHash='+requestHash,actor);
+                      assert.deepEqual([sampleSet.engagementId,sampleSet.sourceDigest,sampleSet.canReview,sampleSet.selectionReview],
+                        [engagementId,rendered.sourceDigest,true,null]);
+                      const originalDraft={requestId:randomUUID(),decision:'REVIEWED',comment:'Independent review of the exact selected account balances; no item tests.',
+                        expectedRevision:'1'};
+                      await failure(await sampleHttp(reviewRoot(selected.selectionId)+'/preview',pbcAuth,originalDraft),403,'scope.denied');
+                      await failure(await sampleHttp(reviewRoot(randomUUID())+'/preview',planAuth,originalDraft),403,'scope.denied');
+                      assert.equal((await sampleHttp(reviewRoot(selected.selectionId)+'/preview',null,originalDraft)).status,401);
+                      assert.equal((await sampleHttp(reviewRoot(selected.selectionId)+'/preview',planAuth,{...originalDraft,expectedRevision:'2'})).status,409);
+                      assert.equal((await sampleHttp(reviewPath(selected.selectionId),planAuth,{decision:'REVIEWED',comment:originalDraft.comment})).status,400);
+                      const preview207=(await ok(await sampleHttp(reviewRoot(selected.selectionId)+'/preview',planAuth,originalDraft))).value;
+                      assert.deepEqual([preview207.nativeTbAccountSamplingOnly,preview207.selectionId,preview207.requestId,
+                        preview207.expectedRevision,preview207.decision,preview207.canProceed,preview207.selectedCount,
+                        preview207.selectedSignedTotal,preview207.sourceDigest],
+                        [true,selected.selectionId,originalDraft.requestId,'1','REVIEWED',true,2,'0.000000',rendered.sourceDigest]);
+                      assert.match(preview207.requestHash,/^[a-f0-9]{64}$/);
+                      assert.match(preview207.reviewBasis,/^[a-f0-9]{64}$/);
+                      const execution={...originalDraft,reviewed:true,reviewBasis:preview207.reviewBasis,expectedRequestHash:preview207.requestHash};
+                      assert.equal((await sampleHttp(reviewPath(selected.selectionId),planAuth,execution,false)).status,403);
+                      assert.equal((await sampleHttp(reviewPath(selected.selectionId),planAuth,{...execution,expectedRequestHash:'f'.repeat(64)})).status,409);
+                      const reviewed207=(await ok(await sampleHttp(reviewPath(selected.selectionId),planAuth,execution))).value;
+                      assert.deepEqual([reviewed207.selectionId,reviewed207.selectedCount,reviewed207.selectedSignedTotal,reviewed207.status],
+                        [selected.selectionId,2,'0.000000','REVIEWED']);
+                      assert.deepEqual((await ok(await sampleHttp(reviewPath(selected.selectionId),planAuth,execution))).value,reviewed207);
+                      assert.equal((await sampleHttp(reviewPath(selected.selectionId),planAuth,{...execution,comment:'Changed independent review content.'})).status,409);
+                      const recovered=await ok(await reviewReceipt204(selected.selectionId,originalDraft.requestId,preview207.requestHash));
+                      assert.deepEqual([recovered.found,recovered.receipt?.selectionId,recovered.receipt?.engagementId,recovered.receipt?.requestId,
+                        recovered.receipt?.requestHash,recovered.receipt?.decision,recovered.receipt?.revision,recovered.receipt?.comment,recovered.receipt?.reviewerUserId],
+                        [true,selected.selectionId,engagementId,originalDraft.requestId,preview207.requestHash,'REVIEWED','2',originalDraft.comment,planManagerId]);
+                      await failure(await reviewReceipt204(selected.selectionId,originalDraft.requestId,preview207.requestHash,pbcAuth),403,'scope.denied');
+                      assert.deepEqual(await ok(await reviewReceipt204(selected.selectionId,randomUUID(),preview207.requestHash)),{found:false,receipt:null});
+                      assert.equal((await reviewReceipt204(selected.selectionId,originalDraft.requestId,'e'.repeat(64))).status,409);
+                      const afterReview=await ok(await sampleHttp(sampleSetPath+'?page=1&pageSize=100',planAuth));
+                      assert.deepEqual([afterReview.status,afterReview.canReview,afterReview.selectionReview?.decision],
+                        ['REVIEWED',false,'REVIEWED']);
+                      assert.deepEqual(afterReview.items,sampleSet.items,'Professional item tests and selected source rows were not changed by selection review.');
+                      assert.deepEqual(await db.nativeTbScheduleEvent.findUniqueOrThrow({where:{id:selected.selectionId}}),retainedSample);
+                      assert.deepEqual(await db.nativeTbSampleItem.findMany({where:{selectionId:selected.selectionId},orderBy:{ordinal:'asc'}}),retainedItems);
+                      assert.equal(await db.nativeTbSelectionReview.count({where:{selectionId:selected.selectionId}}),1);
+                      const physicalReview=await db.nativeTbSelectionReview.findFirstOrThrow({where:{selectionId:selected.selectionId}});
+                      assert.deepEqual([physicalReview.id,physicalReview.selectionId,physicalReview.actorUserId,physicalReview.decision],
+                        [recovered.receipt.id,selected.selectionId,planManagerId,'REVIEWED']);
+                      assert.deepEqual([physicalReview.revision,physicalReview.expectedRevision,(physicalReview.proofJson as {sourceDigest:string}).sourceDigest],
+                        [2n,1n,rendered.sourceDigest]);
+                      const freshSelection=async (code:string)=>{
+                        const procedureId=await applicable165(code);
+                        const draft={...sampleDraft,requestId:randomUUID(),procedureId};
+                        const preview=(await ok(await sampleHttp(sampleScope+'/preview',pbcAuth,draft))).value;
+                        const sampled=(await ok(await sampleHttp(sampleScope,pbcAuth,{...draft,expectedPreviewDigest:preview.previewDigest,reviewed:true}))).value;
+                        assert.ok(sampled.selectionId&&sampled.selectionId!==selected.selectionId);
+                        assert.equal((await ok(await sampleHttp('/selections/'+sampled.selectionId+'/sample-set',planAuth))).status,'SUBMITTED');
+                        return {procedureId,selectionId:sampled.selectionId as string};
+                      };
+                      const reconsider=await freshSelection('MANUAL-TB-RETURN-207');
+                      const requested={requestId:randomUUID(),decision:'CHANGES_REQUIRED',comment:'Independently flag the account-balance selection rationale for correction.',
+                        expectedRevision:'1'};
+                      assert.equal((await sampleHttp(reviewRoot(reconsider.selectionId)+'/preview',planAuth,{...requested,comment:' '})).status,400);
+                      const returnProof=(await ok(await sampleHttp(reviewRoot(reconsider.selectionId)+'/preview',planAuth,requested))).value;
+                      const returned=(await ok(await sampleHttp(reviewPath(reconsider.selectionId),planAuth,{...requested,reviewed:true,
+                        reviewBasis:returnProof.reviewBasis,expectedRequestHash:returnProof.requestHash}))).value;
+                      assert.deepEqual([returned.selectionId,returned.status],[reconsider.selectionId,'CHANGES_REQUIRED']);
+                      const returnedState=await ok(await sampleHttp('/selections/'+reconsider.selectionId+'/sample-set',planAuth));
+                      assert.deepEqual([returnedState.status,returnedState.canReview,returnedState.selectionReview?.decision],
+                        ['CHANGES_REQUIRED',false,'CHANGES_REQUIRED']);
+                      assert.equal((await sampleHttp(reviewRoot(reconsider.selectionId)+'/preview',planAuth,{...originalDraft,requestId:randomUUID()})).status,409);
+                      if(process.env['RUN_NATIVE_TB_SELECTION_REVIEW_BROWSER']==='1'){
+                        const browser=await freshSelection('MANUAL-TB-REV-BROWSER-207');
+                        await new Promise<void>((done,reject)=>{
+                          const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                            env:{...process.env,NATIVE_TB_SELECTION_REVIEW_ORIGIN:samplingOrigin,NATIVE_TB_SELECTION_REVIEW_ENGAGEMENT_ID:engagementId,
+                              NATIVE_TB_SELECTION_REVIEW_REVIEWER_COOKIE:planAuth.cookie,NATIVE_TB_SELECTION_REVIEW_SELECTION_ID:browser.selectionId,
+                              NATIVE_TB_SELECTION_REVIEW_PROCEDURE_ID:browser.procedureId,NATIVE_TB_SELECTION_REVIEW_SCHEDULE_ID:scheduleId},stdio:'inherit',
+                          });
+                          child.once('error',reject);
+                          child.once('exit',code=>code===0?done():reject(new Error('Native trial-balance sample selection review browser verification failed.')));
+                        });
+                      }
+                    }
                     if(process.env['RUN_NATIVE_TB_SAMPLING_BROWSER']==='1'){
                       const browserProcedureId=await applicable165('MANUAL-TB-BROWSER-206');
                       assert.notEqual(browserProcedureId,samplingProcedureId);

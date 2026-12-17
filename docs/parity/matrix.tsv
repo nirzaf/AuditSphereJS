@@ -846,7 +846,7 @@ HTTP	api/ui/search	GET	/api/ui/search	platform/ui-profile-controller.ts	Review b
 HTTP	api/ui/selection-items	POST	/api/ui/selection-items/{id}/cut-off-test		No literal handler found	Unverified
 HTTP	api/ui/selection-items	POST	/api/ui/selection-items/{id}/subsequent-match		No literal handler found	Unverified
 HTTP	api/ui/selection-items	POST	/api/ui/selection-items/{id}/tests		No literal handler found	Unverified
-HTTP	api/ui/selections	POST	/api/ui/selections/{id}/review		No literal handler found	Unverified
+HTTP	api/ui/selections	POST	/api/ui/selections/{id}/review	modules/fieldwork/native-tb-selection-review-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: independent selection disposition for current reviewed TB balances - docs/evidence/C17/tb-account-selection-review-2026-12-17.md
 HTTP	api/ui/selections	GET	/api/ui/selections/{id}/sample-set	modules/fieldwork/native-tb-account-schedules-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: reviewed trial balance account schedule and key item selection only - docs/evidence/C17/key-item-balance-sampling-2026-12-17.md
 HTTP	api/ui/session	GET	/api/ui/session	platform/staff-session-controller.ts	Review behavior	Unverified
 HTTP	api/ui/sign-out	POST	/api/ui/sign-out	platform/staff-session-controller.ts	Review behavior	Unverified

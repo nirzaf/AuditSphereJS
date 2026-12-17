@@ -372,6 +372,7 @@ model Engagement {
 }
 
 model User {
+  nativeTbSelectionReviews NativeTbSelectionReview[] @relation("NativeTbSelectionReviewActor")
   nativeTbScheduleEvents NativeTbScheduleEvent[] @relation("NativeTbScheduleActor")
   nativeDifferenceEvents NativeAuditDifferenceEvent[] @relation("NativeDifferenceEventActor")
   nativeDifferenceAggregates NativeDifferenceAggregateEvent[] @relation("NativeDifferenceAggregateActor")
@@ -9308,6 +9309,7 @@ model NativeDifferenceAggregateEvent {
 }
 
 model NativeTbScheduleEvent {
+  selectionReview NativeTbSelectionReview?
   id String @id @db.Uuid
   firmId String @db.Uuid
   clientId String @db.Uuid
@@ -9359,4 +9361,30 @@ model NativeTbSampleItem {
   source PeriodDatasetRow @relation(fields:[sourceRowId],references:[id],onDelete:Restrict,onUpdate:NoAction)
   @@unique([selectionId,ordinal],map:"native_tb_sample_item_order")
   @@unique([selectionId,sourceRowId],map:"native_tb_sample_item_source")
+}
+
+model NativeTbSelectionReview {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  selectionId String @db.Uuid
+  actorUserId String @db.Uuid
+  actorSessionId String @db.Uuid
+  actorEpoch BigInt
+  requestId String @db.Uuid
+  decision String @db.VarChar(16)
+  comment String? @db.VarChar(4000)
+  expectedRevision BigInt
+  revision BigInt @default(2)
+  reviewed Boolean
+  reviewBasis String @db.Char(64)
+  requestHash String @db.Char(64)
+  proofJson Json @default("{}")
+  receiptJson Json @default("{}")
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  actor User @relation("NativeTbSelectionReviewActor",fields:[actorUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  selection NativeTbScheduleEvent @relation(fields:[firmId,clientId,engagementId,selectionId],references:[firmId,clientId,engagementId,selectionId],onDelete:Restrict,onUpdate:NoAction,map:"native_tb_selection_review_origin_fk")
+  @@unique([firmId,clientId,engagementId,selectionId],map:"native_tb_selection_review_once")
+  @@unique([firmId,clientId,engagementId,actorUserId,requestId],map:"native_tb_selection_review_request")
 }
