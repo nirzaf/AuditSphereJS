@@ -551,6 +551,11 @@ export class NativeJournalDrafts {
               const entry = record(row);
               const source = entry['sourceType'];
               const invoice = source === 'SALES_INVOICE' || source === 'PURCHASE_INVOICE';
+              const credit = source === 'SALES_CREDIT_NOTE' || source === 'PURCHASE_CREDIT_NOTE';
+              if (credit && (record(value)['nativeCreditPosting'] !== true || !nonzero(entry['creditNoteId']) ||
+                  !nonzero(entry['creditSubmissionId']) || row.reversesJournalId || row.reversedByJournalId ||
+                  row.reversedByStatus || row.journalId === original.id) ||
+                  !credit && (entry['creditNoteId'] != null || entry['creditSubmissionId'] != null)) throw new Error('Unexpected credit ledger provenance');
               if (invoice && (record(value)['nativeInvoicePosting'] !== true || !nonzero(entry['invoiceId']) ||
                   !nonzero(entry['invoiceSubmissionId']) || row.reversesJournalId || row.reversedByJournalId) ||
                   !invoice && (entry['invoiceId'] != null || entry['invoiceSubmissionId'] != null) ||

@@ -28,6 +28,17 @@ describe('Native linked credit preview and receipt', () => {
     expect(() => decodeCreditPreview({ ...dto, manifest: { ...manifest, lines: [{ ...line, debit: '2.250001' }, manifest.lines[1]] } },
       'sales', client, actor, submissionId)).toThrow();
   });
+  it('requires independent approval capability and accepts exact posted credit origin only', () => {
+    const approve = { ...dto, nativeCreditReturnOnly: false, nativeCreditPosting: true, canPost: true, postingBlock: null };
+    expect(decodeCreditPreview(approve, 'sales', client, actor, submissionId).canApprove).toBe(true);
+    expect(() => decodeCreditPreview({ ...approve, nativeCreditReturnOnly: true }, 'sales', client, actor, submissionId)).toThrow();
+    expect(() => decodeCreditPreview({ ...approve, canPost: false }, 'sales', client, actor, submissionId)).toThrow();
+    const row = { ...approve, state: 'POSTED', creditNoteReference: 'Approved retained credit', amount: '1.250001', currency: 'QAR',
+      decision: 'APPROVE', decisionReason: 'Independent approval', unappliedCustomerCredit: true };
+    expect(creditHistory([row], 'sales')[0].state).toBe('POSTED');
+    expect(() => creditHistory([{ ...row, unappliedCustomerCredit: false }], 'sales')).toThrow();
+    expect(() => creditHistory([{ ...row, journalId: null }], 'sales')).toThrow();
+  });
   it('binds actor, command and original/submission to return-only recovery and excludes financial history', () => {
     const pending = { actor, client, side: 'sales' as const, kind: 'REVIEW' as const, command, credit: creditNoteId, invoice: invoiceId, submission: submissionId };
     const receipt = { actorUserId: actor, commandId: command, creditNoteId, invoiceId, submissionId, kind: 'REVIEW',

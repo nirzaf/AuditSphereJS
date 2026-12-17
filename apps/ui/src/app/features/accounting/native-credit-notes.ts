@@ -10,13 +10,17 @@ import { creditHistory, CreditLine, CreditPending, CreditPreview, creditReceipt,
   selector: 'audit-native-credit-notes', imports: [FormsModule, MatButtonModule],
   template: `<section class="panel" aria-label="Native credit notes">
     <h4>Native credit notes</h4>
-    <p>Linked corrections only for approved native untaxed invoices. These credits may be submitted or returned for correction. They cannot be approved, issued, posted or paid here.</p>
+    <p>Linked corrections only for approved native untaxed invoices. These credits may be submitted or returned for correction. @if (setup().canApprove) { An independent approved credit may be posted to the native ledger only. No issue, refund, settlement or payment is made. }
+      @else { No issuing, posting or payment is available in this scope. }</p>
     @if (message()) { <p role="status">{{ message() }}</p> }
     @if (pending()) {
       <div role="alert">The result is unconfirmed. No command is automatically resent.</div>
       <button matButton type="button" [disabled]="busy()" (click)="recover()">Look up exact credit receipt</button>
     }
     @if (retainedSubmission()) { <p>Retained credit submission <code>{{ retainedSubmission() }}</code></p> }
+    @if (lastApproval()) {
+      <button matButton type="button" [disabled]="busy() || !!pending()" (click)="readHistory()">Verify posted native credit in retained history</button>
+    }
     <label>Credit note type
       <select [ngModel]="side()" (ngModelChange)="chooseSide($event)" [disabled]="busy() || !!pending()">
         @if (setup().canSubmitSales || setup().canReturnSales) { <option value="sales">Sales</option> }
@@ -72,13 +76,18 @@ import { creditHistory, CreditLine, CreditPending, CreditPreview, creditReceipt,
             <tr><td>{{ row.originalLineNumber || 'Control' }}</td><td>{{ row.accountCode }}</td><td>{{ row.debit }}</td><td>{{ row.credit }}</td></tr>
           }</tbody></table>
         @if (view.submissionId) {
-          <label>Return reason <textarea [ngModel]="reviewReason" [disabled]="busy() || !!pending()" (ngModelChange)="reviewReason = $event; confirmed.set(false)" maxlength="2000"></textarea></label>
+          @if (canApprove(view)) {
+            <label>Independent credit decision <select [ngModel]="decision()" (ngModelChange)="chooseDecision($event)" [disabled]="busy() || !!pending()">
+              <option value="RETURN">Return for correction</option><option value="APPROVE">Approve and post</option>
+            </select></label>
+          }
+          <label>{{ decision() === 'APPROVE' ? 'Approval reason' : 'Return reason' }} <textarea [ngModel]="reviewReason" [disabled]="busy() || !!pending()" (ngModelChange)="reviewReason = $event; confirmed.set(false)" maxlength="2000"></textarea></label>
           @if (side() === 'purchase' && view.duplicateWarning) {
             <label>Duplicate review reason <textarea [ngModel]="duplicateReason" [disabled]="busy() || !!pending()" (ngModelChange)="duplicateReason = $event; confirmed.set(false)" maxlength="2000"></textarea></label>
           }
         }
         <label><input type="checkbox" [ngModel]="confirmed()" (ngModelChange)="confirmed.set($event)" [disabled]="busy() || !!pending()" /> I reviewed this exact native credit preview.</label>
-        <button matButton="filled" type="button" (click)="commit()" [disabled]="!confirmed() || busy() || !!pending()">{{ view.submissionId ? 'Return native credit' : 'Submit native credit for review' }}</button>
+        <button matButton="filled" type="button" (click)="commit()" [disabled]="!confirmed() || busy() || !!pending()">{{ view.submissionId ? decision() === 'APPROVE' ? 'Approve and post native credit' : 'Return native credit' : 'Submit native credit for review' }}</button>
       </section>
     }
     @if (history(); as rows) {
@@ -98,6 +107,8 @@ export class NativeCreditNotes {
   readonly pending = signal<CreditPending | null>(null);
   readonly message = signal('');
   readonly retainedSubmission = signal('');
+  readonly decision = signal<'RETURN' | 'APPROVE'>('RETURN');
+  readonly lastApproval = signal<{ credit: string; invoice: string; submission: string } | null>(null);
   readonly confirmed = signal(false);
   readonly busy = signal(false);
   readonly history = signal<ReturnType<typeof creditHistory> | null>(null);
@@ -122,7 +133,7 @@ export class NativeCreditNotes {
       untracked(() => {
         this.generation++; this.message.set(''); this.busy.set(false);
         this.salesInvoiceId = ''; this.reviewSubmission = ''; this.choices.set(null);
-        this.clearOrigin(); this.retainedSubmission.set('');
+        this.clearOrigin(); this.retainedSubmission.set(''); this.lastApproval.set(null);
         const held = actor && uuid(client) ? this.loadPending(actor, client) : null;
         this.pending.set(held);
         this.side.set(held?.side ?? (setup.canSubmitSales || setup.canReturnSales ? 'sales' : 'purchase'));
@@ -139,11 +150,18 @@ export class NativeCreditNotes {
   private listPath(side: Side, invoice: string) { return this.base() + (side === 'sales' ? '/sales-invoices/' + invoice + '/credit-notes' : '/purchase-credit-notes'); }
   canSubmit() { return this.side() === 'sales' ? this.setup().canSubmitSales : this.setup().canSubmitPurchase; }
   canReturn() { return this.side() === 'sales' ? this.setup().canReturnSales : this.setup().canReturnPurchase; }
+  canApprove(preview: CreditPreview) { return this.setup().canApprove === true && this.canReturn() && preview.canApprove === true; }
+  chooseDecision(value: string) {
+    const preview = this.currentPreview();
+    if (this.busy() || this.pending() || !preview?.submissionId ||
+        (value !== 'RETURN' && (value !== 'APPROVE' || !this.canApprove(preview)))) return;
+    this.decision.set(value); this.confirmed.set(false);
+  }
   chooseSide(value: string) {
     if (this.busy() || this.pending() || value !== 'sales' && value !== 'purchase') return;
-    this.side.set(value); this.choices.set(null); this.reviewSubmission = ''; this.retainedSubmission.set(''); this.clearOrigin();
+    this.side.set(value); this.choices.set(null); this.reviewSubmission = ''; this.retainedSubmission.set(''); this.lastApproval.set(null); this.clearOrigin();
   }
-  discardPreview() { this.currentPreview.set(null); this.submitBody = null; this.confirmed.set(false); }
+  discardPreview() { this.currentPreview.set(null); this.submitBody = null; this.confirmed.set(false); this.decision.set('RETURN'); }
   clearOrigin() {
     this.origin.set(null); this.history.set(null); this.reference = ''; this.postingDate = ''; this.reason = '';
     this.sourceBasis = ''; this.reviewReason = ''; this.duplicateReason = ''; this.amounts = {}; this.discardPreview();
@@ -211,25 +229,31 @@ export class NativeCreditNotes {
     finally { if (context.matches()) this.busy.set(false); }
   }
   async readHistory() {
-    const context = this.ownership(), invoice = this.origin()?.invoiceId ?? '';
+    const context = this.ownership(), approval = this.lastApproval(), invoice = approval?.invoice ?? this.origin()?.invoiceId ?? '';
     if (!context.actor || !(this.canReturn() || this.canSubmit()) || this.busy() || this.pending() ||
         (context.side === 'sales' && !uuid(invoice))) return;
     this.busy.set(true); this.history.set(null); this.message.set('');
     try {
       const rows = await this.api.get(this.listPath(context.side, invoice), value => creditHistory(value, context.side));
-      if (context.matches()) this.history.set(rows);
+      if (context.matches()) {
+        this.history.set(rows);
+        if (approval) this.message.set(rows.some(row => row.creditNoteId === approval.credit && row.submissionId === approval.submission &&
+          row.state === 'POSTED') ? 'Posted native credit verified in retained history. No settlement or payment was made.' :
+          'The posted credit could not be independently verified in retained history.');
+      }
     } catch { if (context.matches()) this.message.set('Retained native credit history is unavailable.'); }
     finally { if (context.matches()) this.busy.set(false); }
   }
   async commit() {
     const context = this.ownership(), preview = this.currentPreview(), prepared = this.submitBody;
     if (!context.actor || !preview || !this.confirmed() || this.busy() || this.pending()) return;
-    const review = preview.submissionId !== null, reason = this.reviewReason.trim(), duplicate = this.duplicateReason.trim();
-    if (review ? !this.canReturn() || !nonblank(reason) || (context.side === 'purchase' && preview.duplicateWarning && !nonblank(duplicate)) :
+    const review = preview.submissionId !== null, decision = this.decision(), reason = this.reviewReason.trim(), duplicate = this.duplicateReason.trim();
+    if (review ? !this.canReturn() || decision === 'APPROVE' && !this.canApprove(preview) || !nonblank(reason) || (context.side === 'purchase' && preview.duplicateWarning && !nonblank(duplicate)) :
         !this.canSubmit() || !prepared) return this.message.set('Complete the exact reviewed action before continuing.');
     const p: CreditPending = { actor: context.actor, client: context.client, side: context.side, kind: review ? 'REVIEW' : 'SUBMIT',
-      command: crypto.randomUUID(), credit: preview.creditNoteId, invoice: preview.invoiceId, submission: preview.submissionId };
-    const body = review ? { commandId: p.command, submissionId: p.submission, decision: 'RETURN', reason, previewDigest: preview.digest,
+      command: crypto.randomUUID(), credit: preview.creditNoteId, invoice: preview.invoiceId, submission: preview.submissionId,
+      ...(review ? { decision } : {}) };
+    const body = review ? { commandId: p.command, submissionId: p.submission, decision, reason, previewDigest: preview.digest,
       reviewed: true, ...(p.side === 'purchase' ? { duplicateResolutionReason: duplicate } : {}) } :
       p.side === 'sales' ? { ...prepared, commandId: p.command, previewDigest: preview.digest, reviewed: true } :
         { commandId: p.command, credit: prepared, previewDigest: preview.digest, reviewed: true };
@@ -257,6 +281,11 @@ export class NativeCreditNotes {
   }
   private accept(p: CreditPending, submission: string) {
     this.clearPending(p); this.discardPreview(); this.retainedSubmission.set(submission);
+    if (p.kind === 'REVIEW' && p.decision === 'APPROVE') {
+      this.lastApproval.set({ credit: p.credit, invoice: p.invoice, submission });
+      this.message.set('Approval receipt retained. Verify the posted credit in retained history.');
+      return;
+    }
     this.message.set(p.kind === 'SUBMIT' ? 'Native credit submitted for independent review. Nothing was posted.' :
       'Native credit returned for correction. Nothing was posted.');
   }
@@ -268,7 +297,8 @@ export class NativeCreditNotes {
       const p = object(JSON.parse(raw));
       if (p['actor'] !== actor || p['client'] !== client || !uuid(p['command']) || !uuid(p['credit']) || !uuid(p['invoice']) ||
           (p['side'] !== 'sales' && p['side'] !== 'purchase') ||
-          (p['kind'] === 'REVIEW' ? !uuid(p['submission']) : p['kind'] !== 'SUBMIT' || p['submission'] !== null)) return null;
+          (p['kind'] === 'REVIEW' ? !uuid(p['submission']) || (p['decision'] !== undefined && p['decision'] !== 'RETURN' && p['decision'] !== 'APPROVE') :
+            p['kind'] !== 'SUBMIT' || p['submission'] !== null || p['decision'] !== undefined)) return null;
       return p as unknown as CreditPending;
     } catch { return null; }
   }

@@ -6,7 +6,7 @@ import { db } from '../../platform/db.js';
 import type { StaffSessionActor as Actor } from '../../platform/staff-session.js';
 import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import { UiError } from '../../platform/ui-errors.js';
-import { lockNativeClient, nativeCreditAccess } from './native-bookkeeping.js';
+import { creditPostingEnabled, lockNativeClient, nativeCreditAccess } from './native-bookkeeping.js';
 import type { InvoiceKind } from './native-invoice-input.js';
 
 type Tx = Prisma.TransactionClient;
@@ -31,7 +31,7 @@ const purchase = z.strictObject({ ...base, creditNoteReference: nonempty.pipe(z.
   originalInvoiceId: id, supplierId: id, payableRoleId: id, unlinkedExceptionRationale: z.literal(''),
   lines: z.array(line.extend({ accountCode: nonempty.pipe(z.string().max(100)) })).min(1).max(99) });
 const send = { commandId: id, previewDigest: sha, reviewed: z.literal(true) };
-const decision = z.strictObject({ ...send, submissionId: id, decision: z.literal('RETURN'), reason: nonempty });
+const decision = z.strictObject({ ...send, submissionId: id, decision: z.enum(['RETURN','APPROVE']), reason: nonempty });
 const queryKind = z.strictObject({ kind: z.enum(['SUBMIT','REVIEW']) });
 
 function decode<T>(schema: z.ZodType<T>, value: unknown) {
@@ -116,7 +116,7 @@ const storedPreview = z.looseObject({ digest: sha, partyId: id, controlRoleId: i
   duplicateWarnings: z.array(z.string()), manifest: z.looseObject({ creditNoteId:id,
     creditNoteReference: z.string(), periodId:id, totalCredit:z.string(), currency:z.string(), lines:z.array(z.unknown()) }) });
 const storedReview = z.looseObject({ digest:sha, submissionId:id, journalId:id, journalRevision:z.literal('2'),
-  canPost:z.literal(false), canReturn:z.literal(true), manifest:z.looseObject({ periodId:id, creditNoteId:id }) });
+  canPost:z.boolean(), duplicateWarning:z.boolean(), postingBlock:z.string().nullable(), canReturn:z.literal(true), manifest:z.looseObject({ periodId:id, creditNoteId:id }) });
 
 async function preview(tx: Tx, s: Scope, a: Authority, input: CreditInput) {
   const { originalInvoiceId, purchaseProof, payload: p } = input;
@@ -149,7 +149,10 @@ async function reviewPreview(tx: Tx, s: Scope, a: Authority, submissionId: strin
   const preview = storedReview.safeParse(row?.view);
   if (!preview.success || preview.data.submissionId !== submissionId || preview.data.manifest.periodId !== a.periodId ||
       preview.data.journalId !== retained.journalId || preview.data.manifest.creditNoteId !== retained.creditNoteId) throw blocked();
-  return { ...preview.data, nativeCreditReturnOnly:true, clientId:s.clientId, periodId:a.periodId, makerId:retained.actorId };
+  const canPost = a.canPost && preview.data.canPost && preview.data.postingBlock === null;
+  return { ...preview.data, canPost, nativeCreditReturnOnly:!canPost, nativeCreditPosting:canPost,
+    postingBlock:canPost ? null : preview.data.postingBlock ?? 'Native credit posting is unavailable.',
+    clientId:s.clientId, periodId:a.periodId, makerId:retained.actorId };
 }
 
 export function previewNativeCredit(actor: Actor, clientId: string, kind: InvoiceKind, invoiceId: string | null, body: unknown) {
@@ -169,26 +172,37 @@ async function retained(tx: Tx, s: Scope, commandId: string) {
   const submission = await tx.nativeOperationalCreditSubmission.findFirst({ where, select:{ ...key, intentHash:true } });
   const returned = submission ? null : await tx.nativeOperationalCreditReturn.findFirst({
     where, select:{ id:true, intentHash:true, submission:{ select:key } } });
-  const row = submission ?? returned?.submission;
-  const intentHash = submission?.intentHash ?? returned?.intentHash;
+  const approved = submission || returned ? null : await tx.nativeOperationalCreditApproval.findFirst({ where,
+    select:{ id:true, intentHash:true, journalRevision:true, submission:{ select:{ ...key, actorId:true,
+      journalId:true, amount:true, currency:true, originalOpenItemId:true } }, openItem:true } });
+  if (approved) {
+    const posted = approved.submission, item = approved.openItem;
+    if (!item || approved.journalRevision !== 3n || posted.actorId === s.actorId || item.approvalId !== approved.id ||
+        item.submissionId !== posted.id || item.originalOpenItemId !== posted.originalOpenItemId ||
+        item.journalId !== posted.journalId || item.currency !== posted.currency ||
+        item.originalInvoiceId !== posted.originalInvoiceId || !item.originalAmount.eq(posted.amount)) throw blocked();
+  }
+  const row = submission ?? returned?.submission ?? approved?.submission;
+  const intentHash = submission?.intentHash ?? returned?.intentHash ?? approved?.intentHash;
   if (!row || !intentHash) return null;
-  const receipt = { commandId, creditNoteId:row.creditNoteId, submissionId:row.id, kind:returned ? 'REVIEW' : 'SUBMIT',
-    actorUserId:s.actorId, intentHash, outcome:returned ? 'RETURNED' : 'SUBMITTED', decisionId:returned?.id ?? null,
+  const receipt = { commandId, creditNoteId:row.creditNoteId, submissionId:row.id, kind:submission ? 'SUBMIT' : 'REVIEW',
+    actorUserId:s.actorId, intentHash, outcome:approved ? 'POSTED' : returned ? 'RETURNED' : 'SUBMITTED', decisionId:approved?.id ?? returned?.id ?? null,
     ...(s.kind === 'SALES' ? { invoiceId:row.originalInvoiceId } : {}) };
   return { receipt, partyId:row.partyId, controlRoleId:row.controlRoleId };
 }
 
 export function nativeCreditReceipt(actor: Actor, clientId: string, kind: InvoiceKind, commandId: string, query: unknown) {
   const action = decode(queryKind,query).kind;
-  return read(actor,clientId,kind,action,async (tx,s) => {
+  return read(actor,clientId,kind,action,async (tx,s,a) => {
     const result = await retained(tx,s,commandId);
+    if (result?.receipt.outcome === 'POSTED' && !a.mayApprove) throw deny();
     if (!result || result.receipt.kind !== action) throw new UiError(404,'command.receipt-not-found');
     return result.receipt;
   });
 }
 
 async function intent(tx: Tx, s: Scope, a: Authority, commandId: string, target: string,
-    operation: 'SUBMIT'|'RETURN', digest: string, payload: object) {
+    operation: 'SUBMIT'|'RETURN'|'APPROVE', digest: string, payload: object) {
   const [row] = await tx.$queryRaw<{ hash:string }[]>`
     SELECT public.native_credit_intent(${s.firmId}::uuid,${s.clientId}::uuid,${s.kind}::text,${s.actorId}::uuid,
       ${a.epoch}::bigint,${commandId}::uuid,${target}::uuid,${operation}::text,
@@ -220,24 +234,29 @@ export function submitNativeCredit(actor: Actor, clientId: string, kind: Invoice
   });
 }
 
-export function returnNativeCredit(actor: Actor, clientId: string, kind: InvoiceKind, body: unknown) {
+export function decideNativeCredit(actor: Actor, clientId: string, kind: InvoiceKind, body: unknown) {
   return write(actor,clientId,kind,'REVIEW',async (tx,s,a) => {
     const input = kind === 'SALES' ? { ...decode(decision,body), duplicateResolutionReason:'' }
       : decode(decision.extend({ duplicateResolutionReason:reasonText }),body);
     const { commandId, previewDigest, submissionId, reason, duplicateResolutionReason } = input;
-    const hash = await intent(tx,s,a,commandId,submissionId,'RETURN',previewDigest,{ reason, duplicateResolutionReason });
+    const approval = input.decision === 'APPROVE';
+    if (approval && !creditPostingEnabled()) throw invalid();
+    if (approval && !a.canPost) throw deny();
+    const hash = await intent(tx,s,a,commandId,submissionId,input.decision,previewDigest,{ reason, duplicateResolutionReason });
     const previous = await retained(tx,s,commandId);
     if (previous) {
       if (previous.receipt.intentHash !== hash) throw conflict();
       return previous.receipt;
     }
-    if ((await reviewPreview(tx,s,a,submissionId)).digest !== previewDigest) throw stale();
-    const returned = await tx.nativeOperationalCreditReturn.create({ data:{
-      ...s, id:randomUUID(), commandId, previewDigest, submissionId, reason, duplicateResolutionReason,
-      actorEpoch:a.epoch, authorityEngagementId:a.seat,
-    }, select:{ id:true } });
+    const fresh = await reviewPreview(tx,s,a,submissionId);
+    if (fresh.digest !== previewDigest) throw stale();
+    if (approval && (!fresh.canPost || (fresh.duplicateWarning && !duplicateResolutionReason))) throw blocked();
+    const data = { ...s, id:randomUUID(), commandId, previewDigest, submissionId, reason,
+      duplicateResolutionReason, actorEpoch:a.epoch, authorityEngagementId:a.seat };
+    const result = approval ? await tx.nativeOperationalCreditApproval.create({ data, select:{ id:true } })
+      : await tx.nativeOperationalCreditReturn.create({ data, select:{ id:true } });
     const saved = await retained(tx,s,commandId);
-    if (saved?.receipt.intentHash !== hash || saved.receipt.decisionId !== returned.id) throw blocked();
+    if (saved?.receipt.intentHash !== hash || saved.receipt.decisionId !== result.id) throw blocked();
     return saved.receipt;
   });
 }
@@ -255,20 +274,28 @@ export function listNativeCredits(actor: Actor, clientId: string, kind: InvoiceK
       where:{ ...scope, ...actorScope, ...(invoiceId ? { originalInvoiceId:invoiceId } : {}) },
       select:{ id:true, creditNoteId:true, creditNoteReference:true, originalInvoiceId:true, amount:true,
         currency:true, postingDate:true, reason:true, actorId:true, journalId:true, journalSubmittedRevision:true,
-        returned:{ select:{ actorId:true, reason:true, duplicateResolutionReason:true, journalRevision:true } } },
+        approved:{ include:{openItem:true} },
+        originalOpenItemId:true, returned:{ select:{ actorId:true, reason:true, duplicateResolutionReason:true, journalRevision:true } } },
       orderBy:[{ createdAt:kind === 'SALES' ? 'asc' : 'desc' },{ id:'asc' }], take:101,
     });
     if (rows.length > 100) throw blocked();
     return rows.map(row => {
       if (row.journalSubmittedRevision !== 2n || row.returned &&
           (row.returned.journalRevision !== 3n || row.returned.actorId === row.actorId)) throw blocked();
-      return { nativeCreditReturnOnly:true, clientId, periodId:a.periodId,
+      const posted = row.approved;
+      const item = posted?.openItem;
+      if (posted && (!item || row.returned || posted.actorId === row.actorId || posted.journalRevision !== 3n ||
+          item.approvalId !== posted.id || item.creditNoteId !== row.creditNoteId ||
+          item.originalOpenItemId !== row.originalOpenItemId || item.journalId !== row.journalId ||
+          !item.originalAmount.eq(row.amount) || item.periodId !== a.periodId)) throw blocked();
+      const outcome = posted ?? row.returned;
+      return { nativeCreditReturnOnly:!posted, nativeCreditPosting:!!posted, clientId, periodId:a.periodId,
         creditNoteId:row.creditNoteId, creditNoteReference:row.creditNoteReference, submissionId:row.id,
-        state:row.returned ? 'RETURNED' : 'SUBMITTED', currency:row.currency, amount:row.amount.toFixed(6),
+        state:posted ? 'POSTED' : row.returned ? 'RETURNED' : 'SUBMITTED', currency:row.currency, amount:row.amount.toFixed(6),
         postingDate:row.postingDate.toISOString().slice(0,10), reason:row.reason, makerId:row.actorId,
-        decision:row.returned ? 'RETURN' : null, decisionReason:row.returned?.reason ?? null, journalId:row.journalId,
-        ...(kind === 'SALES' ? { unappliedCustomerCredit:false } : { originalInvoiceId:row.originalInvoiceId,
-          duplicateResolutionReason:row.returned?.duplicateResolutionReason ?? null, unappliedSupplierDebit:false }) };
+        decision:posted ? 'APPROVE' : row.returned ? 'RETURN' : null, decisionReason:outcome?.reason ?? null, journalId:row.journalId,
+        ...(kind === 'SALES' ? { unappliedCustomerCredit:!!item } : { originalInvoiceId:row.originalInvoiceId,
+          duplicateResolutionReason:outcome?.duplicateResolutionReason ?? null, unappliedSupplierDebit:!!item }) };
     });
   });
 }

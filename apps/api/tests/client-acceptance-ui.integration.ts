@@ -1891,7 +1891,7 @@ test('client acceptance answers, specialist reviews and continuance follow the s
             assert.equal(await db.nativeOperationalJournalDraft.count({where:{id:reviewPreview.journalId}}),0);
             assert.deepEqual(await db.nativeOperationalInvoiceOpenItem.findUniqueOrThrow({where:{id:principal.id}}),principal);
           }
-          if (process.env['RUN_NATIVE_CREDIT_BROWSER']==='1') {
+          if (process.env['RUN_NATIVE_CREDIT_BROWSER']==='1' && process.env['RUN_NATIVE_CREDIT_APPROVAL_BROWSER']!=='1') {
             await new Promise<void>((done,reject)=>{
               const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
                 env:{...process.env,NATIVE_CREDIT_ORIGIN:creditOrigin,NATIVE_CREDIT_CLIENT_ID:nativeClient,
@@ -1909,6 +1909,132 @@ test('client acceptance answers, specialist reviews and continuance follow the s
           assert.deepEqual(await nativeOkay(await nativeLedger(signedLedgerPath)),creditLedgerBefore);
           assert.deepEqual(await nativeOkay(await invoiceAssurance(balancesPath)),outstanding);
           assert.deepEqual(await nativeOkay(await invoiceAssurance(reconcilePath)),controlReconciliation);
+          // 149: approve separate exact credits; held read snapshots still represent prior posted state.
+          const heldCreditLedger=await nativeOkay(await nativeLedger(signedLedgerPath));
+          assert.deepEqual(heldCreditLedger,creditLedgerBefore);
+          const heldCreditToken=heldCreditLedger.postingSnapshotThrough;
+          const earlyCreditBalances=await nativeOkay(await invoiceAssurance(balancesPath));
+          const earlyCreditControl=await nativeOkay(await invoiceAssurance(reconcilePath));
+          const savedCreditPostingFlag=process.env['AUDITSPHERE_NATIVE_CREDIT_POSTING_ENABLED'];
+          process.env['AUDITSPHERE_NATIVE_CREDIT_POSTING_ENABLED']='true';
+          const approveCreditOrigin=await nativeListener();
+          const approveCreditBase=approveCreditOrigin+'/api/ui/'+accountingPath;
+          const approveCreditCall=(suffix:string,body?:object,auth=roleWriter,base=approveCreditBase)=>
+            roleCall(suffix,body,auth,base);
+          let approveCreditPower:Awaited<ReturnType<typeof roleGrant>>|undefined;
+          try {
+            for (const [ordinal,expected] of [
+              {slug:'sales',principal:salePostingCandidate,list:saleCreditList,code:'410',control:'111',type:'SALES_CREDIT_NOTE',balanceKind:'SALES_CREDIT'},
+              {slug:'purchase',principal:purchasePostingCandidate,list:purchaseCreditList,code:'510',control:'211',type:'PURCHASE_CREDIT_NOTE',balanceKind:'PURCHASE_CREDIT'},
+            ].entries()) {
+              const orig=await db.nativeOperationalInvoiceOpenItem.findUniqueOrThrow({where:{submissionId:expected.principal.id}});
+              const creditNoteId=randomUUID();
+              const amount='1.250001';
+              const common={
+                creditNoteId,creditNoteReference:'SYN-APPROVED-CREDIT-'+expected.slug.toUpperCase(),periodId:nativePeriodId,
+                postingDate:'2026-01-02',reason:'Correct independently reviewed source invoice',
+                sourceReceiptId:null,sourceBasis:'Manually retained synthetic correction basis',
+              };
+              const sales=expected.slug==='sales';
+              const body=sales ? {
+                ...common,lines:[{originalLineNumber:1,amount}],previewDigest:'',reviewed:false,
+              } : {
+                ...common,originalInvoiceId:expected.principal.invoiceId,supplierId:orig.partyId,
+                payableRoleId:orig.controlRoleId,unlinkedExceptionRationale:'',
+                lines:[{originalLineNumber:1,accountCode:expected.code,amount}],
+              };
+              const preview=await nativeOkay(await approveCreditCall(expected.list+'/preview',body));
+              const submitId=randomUUID();
+              const command=sales
+                ? {...body,commandId:submitId,previewDigest:preview.digest,reviewed:true}
+                : {commandId:submitId,credit:body,previewDigest:preview.digest,reviewed:true};
+              const receipt=await nativeOkay(await approveCreditCall(expected.list,command));
+              const reviewPath='/'+expected.slug+'-credit-note-submissions/'+receipt.submissionId+'/preview';
+              const reviewAction='/'+expected.slug+'-credit-note-reviews';
+              const beforeApproval=await nativeOkay(await approveCreditCall(reviewPath,undefined,roleReader));
+              const approvalCommand={
+                commandId:randomUUID(),submissionId:receipt.submissionId,decision:'APPROVE',
+                reason:'Independent synthetic credit posting',reviewed:true,previewDigest:beforeApproval.digest,
+                ...(sales?{}:{duplicateResolutionReason:''}),
+              };
+              if (!approveCreditPower) {
+                assert.equal(beforeApproval.canPost,false);
+                await failure(await approveCreditCall(reviewAction,approvalCommand,roleReader),403,'scope.denied');
+                approveCreditPower=await roleGrant(roleReviewer,'NATIVE_CREDIT_APPROVE');
+              }
+              const ready=await nativeOkay(await approveCreditCall(reviewPath,undefined,roleReader));
+              assert.equal(ready.canPost,true);
+              const exact={...approvalCommand,previewDigest:ready.digest};
+              await failure(await approveCreditCall(reviewAction,exact),403,'scope.denied');
+              await failure(await approveCreditCall(reviewAction,exact,roleReader,
+                approveCreditBase.replace(nativeClient,randomUUID())),403,'scope.denied');
+              await failure(await approveCreditCall(reviewAction,{...exact,previewDigest:'0'.repeat(64)},roleReader),400,'revision.stale');
+              const result=await nativeOkay(await approveCreditCall(reviewAction,exact,roleReader));
+              assert.deepEqual([result.creditNoteId,result.submissionId,result.actorUserId,result.outcome],
+                [creditNoteId,receipt.submissionId,roleReviewer,'POSTED']);
+              assert.deepEqual(await nativeOkay(await approveCreditCall(reviewAction,exact,roleReader)),result);
+              await failure(await approveCreditCall(reviewAction,{...exact,reason:'Changed approved request'},roleReader),400,'idempotency.conflict');
+              const recovery='/'+expected.slug+'-credit-note-requests/'+exact.commandId+'?kind=REVIEW';
+              assert.deepEqual(await nativeOkay(await approveCreditCall(recovery,undefined,roleReader)),result);
+              const decision=await db.nativeOperationalCreditApproval.findUniqueOrThrow({where:{id:result.decisionId}});
+              const creditItem=await db.nativeOperationalCreditOpenItem.findUniqueOrThrow({where:{submissionId:receipt.submissionId}});
+              assert.deepEqual([creditItem.originalOpenItemId,creditItem.approvalId,creditItem.originalInvoiceId,
+                creditItem.originalAmount.toFixed(6),creditItem.direction,creditItem.controlAccountId],
+                [orig.id,decision.id,expected.principal.invoiceId,amount,sales?'CREDIT':'DEBIT',orig.controlAccountId]);
+              assert.equal(await db.nativeOperationalCreditReturn.count({where:{submissionId:receipt.submissionId}}),0);
+              const posted=await nativeOkay(await nativeLedger(signedLedgerPath+'&sourceType='+expected.type));
+              assert.equal(BigInt(posted.postingSnapshotThrough),BigInt(heldCreditToken)+1n+BigInt(ordinal));
+              assert.equal(posted.entries.length,2);
+              for(const row of posted.entries) {
+                assert.deepEqual([row.creditNoteId,row.creditSubmissionId,row.journalId,row.sourceType],
+                  [creditNoteId,receipt.submissionId,creditItem.journalId,expected.type]);
+                assert.equal(row.invoiceId,undefined);
+              }
+              const controlLeg=posted.entries.find((row:{accountCode:string})=>row.accountCode===expected.control);
+              assert.deepEqual([controlLeg?.debit,controlLeg?.credit],sales?['0.000000',amount]:[amount,'0.000000']);
+              assert.deepEqual(await db.nativeOperationalInvoiceOpenItem.findUniqueOrThrow({where:{id:orig.id}}),orig);
+            }
+            assert.deepEqual(await nativeOkay(await nativeLedger(signedLedgerPath+'&postingSnapshotThrough='+heldCreditToken)),heldCreditLedger);
+            assert.deepEqual(await nativeOkay(await invoiceAssurance(balancesPath)),earlyCreditBalances);
+            assert.deepEqual(await nativeOkay(await invoiceAssurance(reconcilePath)),earlyCreditControl);
+            const cutoffBalances=await nativeOkay(await invoiceAssurance(balancesPath.replace('2026-01-01','2026-01-02')));
+            assert.equal(cutoffBalances.length,4);
+            for(const creditKind of ['SALES_CREDIT','PURCHASE_CREDIT']) {
+              const row=cutoffBalances.find((x:{kind:string})=>x.kind===creditKind);
+              assert.deepEqual([row.nativeInvoiceOnly,row.nativeInvoiceAndCreditOnly,row.originalAmount,row.appliedAmount,row.openAmount,row.dueDate,row.status],
+                [false,true,'1.250001','0.000000','1.250001',null,'OUTSTANDING']);
+            }
+            for(const principalKind of ['SALES_INVOICE','PURCHASE_INVOICE']) {
+              const row=cutoffBalances.find((x:{kind:string})=>x.kind===principalKind);
+              assert.deepEqual([row.originalAmount,row.appliedAmount,row.openAmount],['12.500000','0.000000','12.500000']);
+            }
+            const combined=await nativeOkay(await invoiceAssurance(reconcilePath.replace('2026-01-01','2026-01-02')));
+            assert.deepEqual([combined.nativeInvoiceOnly,combined.nativeInvoiceAndCreditOnly,combined.reconciled,combined.allocationBasis,
+              combined.unlinkedOpenItemCount],[false,true,true,'NO_SETTLEMENTS_SUPPORTED',0]);
+            assert.deepEqual(combined.accounts.map((r:{role:string;ledgerBalance:string;openItemBalance:string;difference:string;openItemCount:number})=>
+              [r.role,r.ledgerBalance,r.openItemBalance,r.difference,r.openItemCount]),[
+              ['AP','11.249999','11.249999','0.000000',2],['AR','11.249999','11.249999','0.000000',2],
+            ]);
+            if (process.env['RUN_NATIVE_CREDIT_BROWSER']==='1' && process.env['RUN_NATIVE_CREDIT_APPROVAL_BROWSER']==='1') {
+              await new Promise<void>((done,reject)=>{
+                const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                  env:{...process.env,NATIVE_CREDIT_ORIGIN:approveCreditOrigin,NATIVE_CREDIT_CLIENT_ID:nativeClient,
+                    NATIVE_CREDIT_CLIENT_NAME:nativeClientName,NATIVE_CREDIT_PERIOD_ID:nativePeriodId,
+                    NATIVE_CREDIT_SALES_INVOICE_ID:salePostingCandidate.invoiceId,
+                    NATIVE_CREDIT_PURCHASE_INVOICE_ID:purchasePostingCandidate.invoiceId,
+                    NATIVE_CREDIT_SUPPLIER_ID:creditPurchasePartyId,NATIVE_CREDIT_AP_ROLE_ID:apRoleId,
+                    NATIVE_CREDIT_MAKER_COOKIE:cookie.split(';')[0],NATIVE_CREDIT_REVIEWER_COOKIE:roleReviewerCookie,
+                    NATIVE_CREDIT_EXPENSE_CODE:'510'},stdio:'inherit',
+                });
+                child.once('error',reject);
+                child.once('exit',code=>code===0?done():reject(new Error('Native credit browser verification failed.')));
+              });
+            }
+          } finally {
+            if (approveCreditPower) await db.roleGrant.update({where:{id:approveCreditPower.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+            if (savedCreditPostingFlag===undefined) delete process.env['AUDITSPHERE_NATIVE_CREDIT_POSTING_ENABLED'];
+            else process.env['AUDITSPHERE_NATIVE_CREDIT_POSTING_ENABLED']=savedCreditPostingFlag;
+          }
           for (const grant of [creditSubmitPower,creditReviewPower]) {
             await db.roleGrant.update({where:{id:grant.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
           }

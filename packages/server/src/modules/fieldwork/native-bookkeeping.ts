@@ -8,7 +8,7 @@ type Tx = Prisma.TransactionClient;
 type Power = 'NATIVE_BOOKKEEPING_PROFILE' | 'COUNTERPARTY_MANAGE' | 'COUNTERPARTY_REVIEW' | 'NATIVE_ACCOUNT_ROLE_MANAGE' | 'NATIVE_ACCOUNT_ROLE_REVIEW'
   | 'NATIVE_PERIOD_MANAGE' | 'NATIVE_OPERATIONAL_JOURNAL_DRAFT' | 'NATIVE_OPERATIONAL_JOURNAL_REVIEW' | 'NATIVE_OPERATIONAL_JOURNAL_POST' | 'NATIVE_OPERATIONAL_JOURNAL_REVERSE'
   | 'NATIVE_OPERATIONAL_OPENING_PREPARE' | 'NATIVE_OPERATIONAL_OPENING_APPROVE' | 'NATIVE_INVOICE_DRAFT' | 'NATIVE_INVOICE_SUBMIT' | 'NATIVE_INVOICE_REVIEW' | 'NATIVE_INVOICE_APPROVE' | 'NATIVE_OPEN_ITEM_READ'
-  | 'NATIVE_CREDIT_SUBMIT' | 'NATIVE_CREDIT_REVIEW';
+  | 'NATIVE_CREDIT_SUBMIT' | 'NATIVE_CREDIT_REVIEW' | 'NATIVE_CREDIT_APPROVE';
 
 export const nativeBookkeepingEnabled = () => process.env['AUDITSPHERE_NATIVE_BOOKKEEPING_ENABLED'] === 'true';
 
@@ -82,7 +82,7 @@ export async function profileSetup(tx: Tx, actor: StaffSessionActor, clientId: s
     const credit = await nativeCreditAccess(tx, actor, clientId);
     const creditNotes = credit.maker || credit.reviewer ? {
       canSubmitSales: !!credit.maker, canSubmitPurchase: !!credit.maker,
-      canReturnSales: !!credit.reviewer, canReturnPurchase: !!credit.reviewer,
+      canReturnSales: !!credit.reviewer, canReturnPurchase: !!credit.reviewer, canApprove: credit.canPost,
     } : undefined;
     const openItems = await nativeOpenItemAccess(tx, actor, clientId);
     const openItemSetup = openItems ? {
@@ -254,6 +254,8 @@ export async function nativeOpenItemAccess(tx: Tx, actor: StaffSessionActor, cli
 
 // Credit-note rights do not confer access to the originating invoice. Require
 // both current authorities, at the same live staff seat, for each side.
+export const creditPostingEnabled = () => process.env['AUDITSPHERE_NATIVE_CREDIT_POSTING_ENABLED'] === 'true';
+
 export async function nativeCreditAccess(tx: Tx, actor: StaffSessionActor, clientId: string) {
   const [submit, review] = await Promise.all([
     bookkeepingSeat(tx, actor, clientId, 'NATIVE_CREDIT_SUBMIT'),
@@ -264,5 +266,7 @@ export async function nativeCreditAccess(tx: Tx, actor: StaffSessionActor, clien
   const maker = writer?.mandateId && writer.maySubmit && writer.seat === submit ? writer : null;
   const reviewer = reader?.mandateId && reader.seat === review ? reader : null;
   const basis = maker ?? reviewer;
-  return { maker: maker?.seat, reviewer: reviewer?.seat, periodId: basis?.period.id, mandateId: basis?.mandateId };
+  const mayApprove = !!reviewer && reviewer.seat === await bookkeepingSeat(tx,actor,clientId,'NATIVE_CREDIT_APPROVE');
+  return { maker: maker?.seat, reviewer: reviewer?.seat, periodId: basis?.period.id, mandateId: basis?.mandateId,
+    mayApprove, canPost: mayApprove && creditPostingEnabled() };
 }

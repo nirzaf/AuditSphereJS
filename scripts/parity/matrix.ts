@@ -223,10 +223,10 @@ function evidence(path: string, method: string) {
   if (path.startsWith('/api/ui/accounting/clients/{clientId}/purchase-credit-note') ||
       path.startsWith('/api/ui/accounting/clients/{clientId}/sales-credit-note-') ||
       path.startsWith('/api/ui/accounting/clients/{clientId}/sales-invoices/{invoiceId}/credit-notes'))
-    return 'Partial: linked native untaxed credit submission, independent return and private receipt only; no credit posting or allocation - docs/evidence/C14/native-linked-credit-notes-2026-12-17.md';
+    return 'Partial: linked native untaxed submission, independent credit review, signed posting, private receipt; no allocation or settlement - docs/evidence/C14/native-approved-credits-2026-12-17.md';
   if (path === '/api/ui/accounting/clients/{clientId}/open-item-balances' ||
       path === '/api/ui/accounting/clients/{clientId}/open-item-control-reconciliation')
-    return 'Partial: dated native invoice principal and independently summed AR/AP control balances; no settlement, credit or open-item opening - docs/evidence/C14/native-operational-journals-2026-12-16.md';
+    return 'Partial: dated native invoice and credit principals and independently summed AR/AP control balances; no settlement or open-item opening - docs/evidence/C14/native-approved-credits-2026-12-17.md';
   if (path.startsWith('/api/ui/accounting/clients/{clientId}/account-roles'))
     return 'Partial: approved native chart roles, including guarded AR/AP reservations - docs/evidence/C14/native-account-roles-2026-12-16.md';
   if (path === '/api/ui/accounting/clients/{clientId}/sales-invoices/{invoiceId}/lifecycle' ||

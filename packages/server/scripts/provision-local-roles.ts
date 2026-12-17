@@ -116,6 +116,9 @@ try {
   await client.query('GRANT SELECT, INSERT ON "NativeOperationalInvoiceApproval", "NativeOperationalInvoiceOpenItem" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "NativeOperationalCreditSubmission", "NativeOperationalCreditReturn" TO auditsphere_api');
   await client.query('GRANT SELECT ON "NativeOperationalCreditJournalLine" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "NativeOperationalCreditApproval" TO auditsphere_api');
+  await client.query('GRANT SELECT ON "NativeOperationalCreditOpenItem" TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_credit_approval_power(uuid,uuid,uuid,bigint) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION public.native_credit_authority(uuid,uuid,uuid,bigint,boolean,uuid), public.lock_native_credit_authority(uuid,uuid,uuid,bigint,boolean,uuid), public.native_credit_intent(uuid,uuid,text,uuid,bigint,uuid,uuid,text,text,jsonb), public.build_native_credit_basis(uuid,uuid,text,uuid,uuid,bigint,uuid,text,uuid,date,text,text,jsonb,uuid), public.native_credit_submit_preview(uuid,uuid,text,uuid,uuid,bigint,uuid,text,uuid,date,text,text,jsonb), public.native_credit_return_preview(uuid,uuid,text,uuid,uuid,bigint) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION public.native_operational_invoice_approve_intent(uuid,uuid,text,uuid,bigint,uuid,uuid,text,text,text), public.native_invoice_approval_power(uuid,uuid,uuid), public.next_native_operational_posting(uuid,uuid,uuid) TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "NativeOperationalInvoiceSubmission", "NativeOperationalInvoiceSubmissionLine", "NativeOperationalInvoiceReturn" TO auditsphere_api');

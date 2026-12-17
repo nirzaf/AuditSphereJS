@@ -3,8 +3,8 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { UiError } from '../../platform/ui-errors.js';
 
 type NativeOpenItemScope = Readonly<{ firmId: string; clientId: string; periodId: string; startDate: Date; endDate: Date; currency: string }>;
-type OriginRow = { kind: 'SALES' | 'PURCHASE'; openItemId: string; sourceDocumentId: string; counterpartyId: string;
-  counterpartyName: string | null; currency: string; originalAmount: string; dueDate: string;
+type OriginRow = { kind: 'SALES' | 'PURCHASE'; isCredit: boolean; openItemId: string; sourceDocumentId: string; counterpartyId: string;
+  counterpartyName: string | null; currency: string; originalAmount: string; dueDate: string | null;
   accountingDate: string | null; valid: boolean | null };
 
 const malformed = () => new UiError(400,'request.invalid');
@@ -14,7 +14,7 @@ const date = z.iso.date().refine(x => !x.startsWith('0000'));
 const maxInteractiveRows = 1000;
 
 // Scope/feature authority, covering period selection and repeatable-read transaction are supplied by the controller.
-// This is the posted invoice-only principal slice: no opening-party inserts, allocation, credit, or firm ledger.
+// Posted native invoices and unapplied credits only, not allocations or a firm ledger.
 export async function readNativeInvoiceOpenItemBalances(tx: Prisma.TransactionClient, scope: NativeOpenItemScope, asOf: unknown) {
   const parsed = date.safeParse(asOf);
   if (!parsed.success) throw malformed();
@@ -29,7 +29,7 @@ export async function readNativeInvoiceOpenItemBalances(tx: Prisma.TransactionCl
 
   // LEFT joins leave any broken linkage visible for refusal instead of making an incomplete report look empty.
   const rows = await tx.$queryRaw<OriginRow[]>`
-    SELECT oi.kind,oi.id AS "openItemId",oi."invoiceId" AS "sourceDocumentId",oi."partyId" AS "counterpartyId",
+    WITH invoice_items AS (SELECT false AS "isCredit",oi.kind,oi.id AS "openItemId",oi."invoiceId" AS "sourceDocumentId",oi."partyId" AS "counterpartyId",
       CASE oi.kind WHEN 'SALES' THEN d.snapshot->'customer'->>'displayName' WHEN 'PURCHASE' THEN d.snapshot->>'supplierName' END COLLATE "C" AS "counterpartyName",
       oi.currency,oi."originalAmount"::text AS "originalAmount",oi."dueDate"::text AS "dueDate",
       d."accountingDate"::text AS "accountingDate",
@@ -53,17 +53,67 @@ export async function readNativeInvoiceOpenItemBalances(tx: Prisma.TransactionCl
       (d."firmId",d."clientId",d.kind,d.id,d.revision,d."invoiceId")=(s."firmId",s."clientId",s.kind,s."draftId",s."draftRevision",s."invoiceId")
     WHERE (oi."firmId",oi."clientId",oi."periodId")=(${scope.firmId}::uuid,${scope.clientId}::uuid,${scope.periodId}::uuid)
       AND (d."accountingDate" IS NULL OR d."accountingDate"<=${asOfDate}::date)
-    ORDER BY "counterpartyName",oi."dueDate",oi.id
+    ), credit_items AS (
+      SELECT true AS "isCredit",oi.kind,oi.id AS "openItemId",oi."creditNoteId" AS "sourceDocumentId",
+        oi."partyId" AS "counterpartyId",
+        CASE oi.kind WHEN 'SALES' THEN d.snapshot->'customer'->>'displayName'
+          WHEN 'PURCHASE' THEN d.snapshot->>'supplierName' END COLLATE "C" AS "counterpartyName",
+        oi.currency,oi."originalAmount"::text AS "originalAmount",NULL::text AS "dueDate",
+        oi."postingDate"::text AS "accountingDate",
+        (ca.id IS NOT NULL AND cs.id IS NOT NULL AND p.id IS NOT NULL AND oa.id IS NOT NULL AND d.id IS NOT NULL
+          AND ca."postingSequence">oa."postingSequence" AND ca."actorId"<>cs."actorId"
+          AND ca."journalRevision"=cs."journalSubmittedRevision"+1 AND ca."createdAt"=oi."postedAt"
+          AND (oi."creditNoteId",oi."journalId",oi."originalInvoiceId",oi."originalOpenItemId",oi."partyId",oi."periodId",
+            oi."controlRoleId",oi."controlAccountId",oi."chartVersionId",oi.currency,oi."postingDate") IS NOT DISTINCT FROM
+            (cs."creditNoteId",cs."journalId",p."invoiceId",p.id,p."partyId",p."periodId",p."controlRoleId",p."controlAccountId",
+            p."chartVersionId",p.currency,cs."postingDate")
+          AND oi."postingDate">=d."accountingDate" AND oi."originalAmount"=cs.amount AND oi."originalAmount">0 AND oi."originalAmount"<=p."originalAmount" AND (SELECT count(*) FROM "NativeOperationalPostedLedgerLine" l WHERE (l."firmId",l."clientId",l."periodId",l."journalId",l."creditNoteId",l."creditSubmissionId",l."postingSequence",l."postedRevision",
+              l."accountId",l.currency,l."postingDate")=(oi."firmId",oi."clientId",oi."periodId",oi."journalId",oi."creditNoteId",oi."submissionId",
+              ca."postingSequence",ca."journalRevision",oi."controlAccountId",oi.currency,oi."postingDate")
+            AND ((oi.kind='SALES' AND oi.direction='CREDIT' AND l."sourceType"='SALES_CREDIT_NOTE' AND l.credit=oi."originalAmount" AND l.debit=0) OR
+              (oi.kind='PURCHASE' AND oi.direction='DEBIT' AND l."sourceType"='PURCHASE_CREDIT_NOTE' AND l.debit=oi."originalAmount" AND l.credit=0)))=1) AS valid
+      FROM "NativeOperationalCreditOpenItem" oi
+      LEFT JOIN "NativeOperationalCreditApproval" ca ON
+        (ca."firmId",ca."clientId",ca.kind,ca."submissionId",ca.id)=(oi."firmId",oi."clientId",oi.kind,oi."submissionId",oi."approvalId")
+      LEFT JOIN "NativeOperationalCreditSubmission" cs ON
+        (cs."firmId",cs."clientId",cs.kind,cs.id)=(oi."firmId",oi."clientId",oi.kind,oi."submissionId")
+      LEFT JOIN "NativeOperationalInvoiceOpenItem" p ON
+        (p."firmId",p."clientId",p.kind,p.id,p."submissionId",p."approvalId")=
+        (oi."firmId",oi."clientId",oi.kind,oi."originalOpenItemId",cs."originalSubmissionId",cs."originalApprovalId")
+      LEFT JOIN "NativeOperationalInvoiceApproval" oa ON
+        (oa."firmId",oa."clientId",oa.kind,oa.id,oa."submissionId")=(p."firmId",p."clientId",p.kind,p."approvalId",p."submissionId")
+      LEFT JOIN "NativeOperationalInvoiceSubmission" os ON
+        (os."firmId",os."clientId",os.kind,os.id)=(p."firmId",p."clientId",p.kind,p."submissionId")
+      LEFT JOIN "NativeOperationalInvoiceDraft" d ON
+        (d."firmId",d."clientId",d.kind,d.id,d.revision,d."invoiceId")=(os."firmId",os."clientId",os.kind,os."draftId",os."draftRevision",os."invoiceId")
+      WHERE (oi."firmId",oi."clientId",oi."periodId")=(${scope.firmId}::uuid,${scope.clientId}::uuid,${scope.periodId}::uuid)
+        AND oi."postingDate"<=${asOfDate}::date
+    ), missing_credit AS (
+      SELECT true AS "isCredit",s.kind,s.id AS "openItemId",s."creditNoteId" AS "sourceDocumentId",
+        s."partyId" AS "counterpartyId",NULL::text COLLATE "C" AS "counterpartyName",s.currency,
+        s.amount::text AS "originalAmount",NULL::text AS "dueDate",s."postingDate"::text AS "accountingDate",false AS valid
+      FROM "NativeOperationalCreditApproval" a JOIN "NativeOperationalCreditSubmission" s ON
+        (s."firmId",s."clientId",s.kind,s.id)=(a."firmId",a."clientId",a.kind,a."submissionId")
+      WHERE (s."firmId",s."clientId",s."periodId")=(${scope.firmId}::uuid,${scope.clientId}::uuid,${scope.periodId}::uuid)
+        AND s."postingDate"<=${asOfDate}::date AND NOT EXISTS (
+          SELECT FROM "NativeOperationalCreditOpenItem" ci WHERE
+            (ci."firmId",ci."clientId",ci.kind,ci."submissionId",ci."approvalId",ci."periodId")=
+            (a."firmId",a."clientId",a.kind,a."submissionId",a.id,s."periodId"))
+    ), items AS (SELECT * FROM invoice_items UNION ALL SELECT * FROM credit_items UNION ALL SELECT * FROM missing_credit)
+    SELECT * FROM items ORDER BY "counterpartyName" COLLATE "C","dueDate" NULLS LAST,"openItemId"
     LIMIT ${maxInteractiveRows+1}`;
   if (rows.length > maxInteractiveRows) throw blocked();
+  const hasCredits=rows.some(row=>row.isCredit);
   return rows.map(row => {
     if (!row.valid || !row.counterpartyName?.trim() || !row.accountingDate || row.accountingDate < start ||
       row.currency !== scope.currency || !/^(?:0|[1-9]\d{0,12})\.\d{6}$/.test(row.originalAmount) ||
-      row.originalAmount === '0.000000' || !date.safeParse(row.dueDate).success || !['SALES','PURCHASE'].includes(row.kind)) throw protectedState();
-    return { nativeInvoiceOnly: true as const, kind: row.kind === 'SALES' ? 'SALES_INVOICE' as const : 'PURCHASE_INVOICE' as const,
+      row.originalAmount === '0.000000' || (row.isCredit ? row.dueDate !== null : !date.safeParse(row.dueDate).success) || !['SALES','PURCHASE'].includes(row.kind)) throw protectedState();
+    return { ...(hasCredits ? { nativeInvoiceOnly:false as const,nativeInvoiceAndCreditOnly:true as const } : { nativeInvoiceOnly:true as const }),
+      kind: row.isCredit ? (row.kind === 'SALES' ? 'SALES_CREDIT' as const : 'PURCHASE_CREDIT' as const) :
+        (row.kind === 'SALES' ? 'SALES_INVOICE' as const : 'PURCHASE_INVOICE' as const),
       openItemId: row.openItemId, sourceDocumentId: row.sourceDocumentId, counterpartyId: row.counterpartyId,
       counterpartyName: row.counterpartyName, currency: row.currency, originalAmount: row.originalAmount,
       appliedAmount: '0.000000', openAmount: row.originalAmount, dueDate: row.dueDate, asOfDate,
-      status: row.dueDate < asOfDate ? 'OVERDUE' as const : 'OUTSTANDING' as const };
+      status: row.dueDate !== null && row.dueDate < asOfDate ? 'OVERDUE' as const : 'OUTSTANDING' as const };
   });
 }

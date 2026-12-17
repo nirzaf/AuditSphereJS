@@ -266,6 +266,7 @@ model EngagementHold {
 /// Engagement is scoped to a firm and one of that firm's clients. The composite foreign
 /// key means an engagement cannot point at another firm's client.
 model Engagement {
+  nativeOperationalCreditApprovals NativeOperationalCreditApproval[]
   nativeOperationalCreditSubmissions NativeOperationalCreditSubmission[]
   nativeOperationalCreditReturns NativeOperationalCreditReturn[]
  nativePhysicalItems NativePhysicalItem[]
@@ -356,6 +357,7 @@ model Engagement {
 }
 
 model User {
+  nativeOperationalCreditApprovals NativeOperationalCreditApproval[]
   nativeOperationalCreditSubmissions NativeOperationalCreditSubmission[]
   nativeOperationalCreditReturns NativeOperationalCreditReturn[]
  nativePhysicalItems NativePhysicalItem[]
@@ -3835,6 +3837,7 @@ model ClientLedgerChart {
 }
 
 model ClientLedgerAccount {
+  nativeOperationalCreditOpenItems NativeOperationalCreditOpenItem[]
   nativeOperationalCreditJournalLines NativeOperationalCreditJournalLine[]
  nativeInvoiceOpenItems NativeOperationalInvoiceOpenItem[]
  nativeInvoiceSubmissionLines NativeOperationalInvoiceSubmissionLine[]
@@ -6927,6 +6930,7 @@ model NativeJournalRiskFlagPreparation {
 }
 
 model NativeBookkeepingCounterparty {
+  nativeOperationalCreditOpenItems NativeOperationalCreditOpenItem[]
  nativeInvoiceOpenItems NativeOperationalInvoiceOpenItem[]
  nativeOperationalInvoiceDrafts NativeOperationalInvoiceDraft[]
   id String @id @db.Uuid
@@ -7022,6 +7026,7 @@ model NativeCounterpartyAmendmentDecision {
 }
 
 model NativeClientAccountRoleConfiguration {
+  nativeOperationalCreditOpenItems NativeOperationalCreditOpenItem[]
  nativeInvoiceOpenItems NativeOperationalInvoiceOpenItem[]
  invoiceSubmissions NativeOperationalInvoiceSubmission[]
   id String @id @db.Uuid
@@ -7079,6 +7084,7 @@ model NativeClientAccountRoleDecision {
 }
 
 model NativeBookkeepingPeriod {
+  nativeOperationalCreditOpenItems NativeOperationalCreditOpenItem[]
  nativeInvoiceOpenItems NativeOperationalInvoiceOpenItem[]
  nativeOperationalInvoiceDrafts NativeOperationalInvoiceDraft[]
  native_opening_approval NativeOperationalOpeningApproval[]
@@ -7462,6 +7468,7 @@ model NativeOperationalInvoiceApproval {
  @@unique([firmId,clientId,kind,submissionId,id],map:"native_invoice_approval_exact")
 }
 model NativeOperationalInvoiceOpenItem {
+  nativeOperationalCreditOpenItems NativeOperationalCreditOpenItem[]
   nativeOperationalCredits NativeOperationalCreditSubmission[]
  id String @id @db.Uuid
  firmId String @db.Uuid
@@ -7685,6 +7692,7 @@ model NativePhysicalMovement {
 }
 
 model NativeOperationalCreditSubmission {
+  approved NativeOperationalCreditApproval?
  id String @id @db.Uuid
  firmId String @db.Uuid
  clientId String @db.Uuid
@@ -7731,6 +7739,7 @@ model NativeOperationalCreditSubmission {
  @@unique([firmId,clientId,kind,creditNoteId],map:"native_credit_id_identity")
  @@unique([firmId,clientId,kind,creditNoteReference],map:"native_credit_reference_identity")
  @@unique([firmId,clientId,kind,actorId,commandId],map:"native_credit_submit_key")
+ @@index([firmId,clientId,kind,originalInvoiceId],map:"native_credit_orig_lookup")
 }
 
 model NativeOperationalCreditJournalLine {
@@ -7781,8 +7790,68 @@ model NativeCreditCommandRegistry {
  kind String @db.VarChar(8)
  actorId String @map("actor_id") @db.Uuid
  commandId String @map("command_id") @db.Uuid
- action String @db.VarChar(6)
+ action String @db.VarChar(7)
  outcomeId String @unique @map("outcome_id") @db.Uuid
  @@id([firmId,clientId,kind,actorId,commandId])
  @@map("native_credit_command_registry")
+}
+
+model NativeOperationalCreditApproval {
+ id String @id @db.Uuid
+ firmId String @db.Uuid
+ clientId String @db.Uuid
+ kind String @db.VarChar(8)
+ submissionId String @unique @db.Uuid
+ actorId String @db.Uuid
+ actorEpoch BigInt
+ authorityEngagementId String @db.Uuid
+ commandId String @db.Uuid
+ reason String @db.VarChar(2000)
+ duplicateResolutionReason String @default("") @db.VarChar(2000)
+ previewDigest String @db.Char(64)
+ intentHash String @default(dbgenerated("repeat('0'::text, 64)")) @db.Char(64)
+ journalRevision BigInt @default(3)
+ postingSequence BigInt @default(0)
+ reviewContextJson String @default("")
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ submission NativeOperationalCreditSubmission @relation(fields:[firmId,clientId,kind,submissionId],references:[firmId,clientId,kind,id],onDelete:Restrict,onUpdate:NoAction,map:"native_credit_approval_fk")
+ actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:NoAction,map:"native_credit_approval_actorId_fkey")
+ seat Engagement @relation(fields:[firmId,clientId,authorityEngagementId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_credit_approval_seat_fk")
+ openItem NativeOperationalCreditOpenItem?
+ @@unique([firmId,clientId,commandId],map:"native_credit_approval_post_key")
+ @@unique([firmId,clientId,postingSequence],map:"native_credit_approval_sequence")
+ @@unique([firmId,clientId,kind,submissionId],map:"native_credit_approval_submit")
+ @@unique([firmId,clientId,kind,submissionId,id],map:"native_credit_approval_exact")
+}
+
+model NativeOperationalCreditOpenItem {
+ id String @id @db.Uuid
+ firmId String @db.Uuid
+ clientId String @db.Uuid
+ kind String @db.VarChar(8)
+ submissionId String @unique @db.Uuid
+ approvalId String @unique @db.Uuid
+ originalInvoiceId String @db.Uuid
+ originalOpenItemId String @db.Uuid
+ creditNoteId String @db.Uuid
+ journalId String @db.Uuid
+ periodId String @db.Uuid
+ partyId String @db.Uuid
+ controlRoleId String @db.Uuid
+ controlAccountId String @db.Uuid
+ chartVersionId String @db.Uuid
+ direction String @db.VarChar(6)
+ currency String @db.VarChar(3)
+ originalAmount Decimal @db.Decimal(19,6)
+ postingDate DateTime @db.Date
+ postedAt DateTime @db.Timestamptz(6)
+ approval NativeOperationalCreditApproval @relation(fields:[firmId,clientId,kind,submissionId,approvalId],references:[firmId,clientId,kind,submissionId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_credit_open_approval_fk")
+ originalOpenItem NativeOperationalInvoiceOpenItem @relation(fields:[originalOpenItemId],references:[id],onDelete:Restrict,onUpdate:NoAction,map:"native_credit_open_original_fk")
+ party NativeBookkeepingCounterparty @relation(fields:[firmId,clientId,partyId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_credit_open_party_fk")
+ period NativeBookkeepingPeriod @relation(fields:[firmId,clientId,periodId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_credit_open_period_fk")
+ role NativeClientAccountRoleConfiguration @relation(fields:[firmId,clientId,controlRoleId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_credit_open_role_fk")
+ account ClientLedgerAccount @relation(fields:[firmId,clientId,chartVersionId,controlAccountId],references:[firmId,clientId,chartId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_credit_open_account_fk")
+ @@unique([firmId,clientId,kind,submissionId,approvalId],map:"native_credit_open_approval_key")
+ @@unique([firmId,clientId,kind,creditNoteId],map:"native_credit_open_origin_key")
+ @@index([firmId,clientId,periodId,postingDate],map:"native_credit_open_asof_lookup")
 }

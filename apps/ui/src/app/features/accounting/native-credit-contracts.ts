@@ -2,7 +2,7 @@ import { guidPattern } from '../../core/contracts';
 import { nativePurchaseHistory, nativeSalesHistory } from './native-invoice-history';
 
 export type Side = 'sales' | 'purchase';
-export interface CreditSetup { canSubmitSales: boolean; canSubmitPurchase: boolean; canReturnSales: boolean; canReturnPurchase: boolean }
+export interface CreditSetup { canSubmitSales: boolean; canSubmitPurchase: boolean; canReturnSales: boolean; canReturnPurchase: boolean; canApprove?: boolean }
 export interface CreditLine { originalLineNumber: number; accountCode: string; amount: string }
 export interface Origin { invoiceId: string; submissionId: string; periodId: string; supplierId: string | null; payableRoleId: string | null;
   currency: string; lines: CreditLine[] }
@@ -28,8 +28,9 @@ export function sourceAmount(v: unknown): string {
 export function nativeCreditSetup(value: unknown): CreditSetup {
   const r = object(value), { canSubmitSales, canSubmitPurchase, canReturnSales, canReturnPurchase } = r;
   if (typeof canSubmitSales !== 'boolean' || typeof canSubmitPurchase !== 'boolean' ||
-      typeof canReturnSales !== 'boolean' || typeof canReturnPurchase !== 'boolean') throw new Error('Invalid native credit capability');
-  return { canSubmitSales, canSubmitPurchase, canReturnSales, canReturnPurchase };
+      typeof canReturnSales !== 'boolean' || typeof canReturnPurchase !== 'boolean' ||
+      (r['canApprove'] !== undefined && typeof r['canApprove'] !== 'boolean')) throw new Error('Invalid native credit capability');
+  return { canSubmitSales, canSubmitPurchase, canReturnSales, canReturnPurchase, ...(typeof r['canApprove'] === 'boolean' ? { canApprove: r['canApprove'] } : {}) };
 }
 function sourceLine(raw: unknown): CreditLine {
   const { originalLineNumber, accountCode, amount } = object(raw);
@@ -66,7 +67,7 @@ export function purchaseOrigins(raw: unknown, client: string): Origin[] {
 }
 export interface CreditPreview {
   creditNoteId: string; invoiceId: string; originalSubmissionId: string; periodId: string; submissionId: string | null;
-  reference: string; total: string; currency: string; digest: string; duplicateWarning: boolean;
+  reference: string; total: string; currency: string; digest: string; duplicateWarning: boolean; canApprove: boolean;
   rows: { originalLineNumber: number; accountCode: string; amount: string; debit: string; credit: string }[];
 }
 export function decodeCreditPreview(raw: unknown, side: Side, client: string, actor: string, reviewId: string | null,
@@ -75,7 +76,9 @@ export function decodeCreditPreview(raw: unknown, side: Side, client: string, ac
   const invoiceId = m[side === 'sales' ? 'invoiceId' : 'originalInvoiceId'];
   const { creditNoteId, originalSubmissionId, periodId, currency, totalCredit, lines } = m;
   const reference = m['creditNoteReference'], digest = v['digest'];
-  if (v['nativeCreditReturnOnly'] !== true || v['clientId'] !== client || v['periodId'] !== periodId ||
+  const canApprove = reviewId !== null && v['nativeCreditPosting'] === true &&
+    v['nativeCreditReturnOnly'] === false && v['canPost'] === true && v['postingBlock'] === null;
+  if ((!canApprove && (v['nativeCreditReturnOnly'] !== true || v['nativeCreditPosting'] === true)) || v['clientId'] !== client || v['periodId'] !== periodId ||
       v['creditNoteId'] !== creditNoteId || v[side === 'sales' ? 'invoiceId' : 'originalInvoiceId'] !== invoiceId ||
       !uuid(creditNoteId) || !uuid(invoiceId) || !uuid(originalSubmissionId) || !uuid(m['originalOpenItemId']) || !uuid(periodId) ||
       !currencyCode(currency) || !hash(m['originalManifestHash']) || !hash(digest) || !nonblank(reference, 200) ||
@@ -87,7 +90,8 @@ export function decodeCreditPreview(raw: unknown, side: Side, client: string, ac
       typeof totalCredit !== 'string' || !Array.isArray(lines) || lines.length < 2 || lines.length > 101) throw new Error('Invalid retained credit basis');
   if (reviewId !== null) {
     if (v['submissionId'] !== reviewId || !uuid(v['makerId']) || v['makerId'] === actor || v['canReturn'] !== true ||
-        v['canPost'] !== false || !uuid(v['journalId']) || !nonblank(v['journalRevision'], 19) || !nonblank(v['postingBlock']))
+        (!canApprove && (v['canPost'] !== false || !nonblank(v['postingBlock']))) ||
+        !uuid(v['journalId']) || !nonblank(v['journalRevision'], 19))
       throw new Error('Invalid independent return basis');
   } else if (!expected || v['totalCredit'] !== totalCredit || v['currency'] !== currency || expected.credit !== creditNoteId ||
       expected.origin.invoiceId !== invoiceId || expected.origin.submissionId !== originalSubmissionId ||
@@ -114,18 +118,18 @@ export function decodeCreditPreview(raw: unknown, side: Side, client: string, ac
   });
   if (balance !== 0n || positive !== units(totalCredit) || expected && expected.lines.length !== rows.length - 1)
     throw new Error('Credit amounts are inconsistent');
-  return { creditNoteId, invoiceId, originalSubmissionId, periodId, submissionId: reviewId, reference, total: totalCredit, currency, digest, rows,
+  return { creditNoteId, invoiceId, originalSubmissionId, periodId, submissionId: reviewId, reference, total: totalCredit, currency, digest, rows, canApprove,
     duplicateWarning: v['duplicateWarning'] === true || (Array.isArray(v['duplicateWarnings']) && v['duplicateWarnings'].length > 0) };
 }
 export interface CreditPending { actor: string; client: string; side: Side; kind: 'SUBMIT' | 'REVIEW'; command: string; credit: string;
-  invoice: string; submission: string | null }
+  invoice: string; submission: string | null; decision?: 'RETURN' | 'APPROVE' }
 export function creditReceipt(raw: unknown, p: CreditPending): string {
   const r = object(raw);
   const submission = r['submissionId'];
   if (r['commandId'] !== p.command || r['creditNoteId'] !== p.credit || r['actorUserId'] !== p.actor ||
       r['kind'] !== p.kind || !hash(r['intentHash']) || !uuid(submission) || (p.side === 'sales' && r['invoiceId'] !== p.invoice) ||
       (p.kind === 'SUBMIT' ? r['outcome'] !== 'SUBMITTED' || r['decisionId'] !== null :
-        r['outcome'] !== 'RETURNED' || submission !== p.submission || !uuid(r['decisionId']))) throw new Error('Credit receipt does not match');
+        r['outcome'] !== (p.decision === 'APPROVE' ? 'POSTED' : 'RETURNED') || submission !== p.submission || !uuid(r['decisionId']))) throw new Error('Credit receipt does not match');
   return submission;
 }
 export function creditHistory(raw: unknown, side: Side) {
@@ -134,11 +138,14 @@ export function creditHistory(raw: unknown, side: Side) {
   return raw.map(row => {
     const r = object(row);
     const { creditNoteId, submissionId, creditNoteReference, state, amount, currency, decisionReason } = r;
-    if (r['nativeCreditReturnOnly'] !== true || !uuid(creditNoteId) || !uuid(submissionId) || ids.has(submissionId) ||
-        !nonblank(creditNoteReference, 200) || !currencyCode(currency) || (state !== 'SUBMITTED' && state !== 'RETURNED') ||
-        r[side === 'sales' ? 'unappliedCustomerCredit' : 'unappliedSupplierDebit'] !== false ||
-        (state === 'SUBMITTED' ? r['decision'] !== null : r['decision'] !== 'RETURN' || !nonblank(decisionReason)) ||
-        typeof amount !== 'string' || units(amount) <= 0n) throw new Error('Credit history is outside the native return-only scope');
+    const posted = state === 'POSTED';
+    if ((posted ? r['nativeCreditPosting'] !== true || r['nativeCreditReturnOnly'] !== false || !uuid(r['journalId']) :
+        r['nativeCreditReturnOnly'] !== true || r['nativeCreditPosting'] === true || (state !== 'SUBMITTED' && state !== 'RETURNED')) ||
+        !uuid(creditNoteId) || !uuid(submissionId) || ids.has(submissionId) ||
+        !nonblank(creditNoteReference, 200) || !currencyCode(currency) ||
+        r[side === 'sales' ? 'unappliedCustomerCredit' : 'unappliedSupplierDebit'] !== posted ||
+        (state === 'SUBMITTED' ? r['decision'] !== null : r['decision'] !== (posted ? 'APPROVE' : 'RETURN') || !nonblank(decisionReason)) ||
+        typeof amount !== 'string' || units(amount) <= 0n) throw new Error('Credit history has unsupported posting provenance');
     ids.add(submissionId);
     return { creditNoteId, submissionId, creditNoteReference, state, amount, currency, decisionReason: String(decisionReason ?? '') };
   });

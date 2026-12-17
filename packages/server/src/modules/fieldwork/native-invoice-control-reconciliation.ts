@@ -13,7 +13,7 @@ type ControlRow = {
   status: 'RECONCILED' | 'UNRECONCILED';
 };
 type Result = {
-  authenticatedBasis: boolean; hasOpening: boolean; unsupportedOpening: boolean;
+  authenticatedBasis: boolean; hasCredits: boolean; hasOpening: boolean; unsupportedOpening: boolean;
   invalidRoleOrPosting: boolean; unmatched: bigint; rowCount: bigint; accounts: unknown;
 };
 const isoDate = z.iso.date().refine(value => !value.startsWith('0000'));
@@ -26,7 +26,7 @@ const accountRows = z.array(z.strictObject({
 const dateOnly = (date: Date) => Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 10) : '';
 
 /** Requires the controller's client-wide read authority and one repeatable-read snapshot.
- * This opt-in book supports no imported control balance, allocation, credit or settlement.
+ * This opt-in book supports no imported control balance, allocation or settlement.
  * Both sums are reconstructed independently with each logical invoice pinned to one actual control leg.
  */
 export async function readNativeInvoiceControlReconciliation(tx: Tx, scope: NativeInvoiceControlScope, asOf: string) {
@@ -67,7 +67,7 @@ export async function readNativeInvoiceControlReconciliation(tx: Tx, scope: Nati
       LEFT JOIN "NativeOperationalOpeningApproval" a ON (a."firmId",a."clientId",a."periodId",a."openingId")=(o."firmId",o."clientId",o."periodId",o.id)
     ),
     posted_controls AS MATERIALIZED (
-      SELECT l."journalId",l."invoiceId",l."invoiceSubmissionId",l."postingSequence",l."postedRevision",
+      SELECT l."firmId",l."clientId",l."periodId",l."journalId",l."invoiceId",l."invoiceSubmissionId",l."creditNoteId",l."creditSubmissionId",l."postingSequence",l."postedRevision",
         l."accountId",l."accountCode",l."accountName",l."postingDate",l."sourceType",l.currency,l.debit,l.credit,
         r.id AS "roleId",r."decisionId",r.role
       FROM basis p JOIN "NativeOperationalPostedLedgerLine" l ON (l."firmId",l."clientId",l."periodId")=(p."firmId",p."clientId",p.id)
@@ -102,13 +102,69 @@ export async function readNativeInvoiceControlReconciliation(tx: Tx, scope: Nati
       FROM basis p JOIN "NativeOperationalInvoiceOpenItem" o ON (o."firmId",o."clientId",o."periodId")=(p."firmId",p."clientId",p.id)
       JOIN invoices i ON i."submissionId"=o."submissionId"
     ),
+    credits AS MATERIALIZED (
+      SELECT oi."submissionId",oi."controlAccountId" AS "accountId",r.role,-oi."originalAmount" AS "signedOpen",oi."creditNoteId",oi."journalId",oi."postingDate",oi.currency,
+        ca."postingSequence",ca."journalRevision",oi."controlRoleId",cs."controlRoleDecisionId",r."accountCode",r."accountName",
+        coalesce(ca.id IS NOT NULL AND cs.id IS NOT NULL AND p.id IS NOT NULL AND oa.id IS NOT NULL AND d.id IS NOT NULL
+          AND ca."postingSequence">oa."postingSequence" AND ca."actorId"<>cs."actorId"
+          AND ca."journalRevision"=cs."journalSubmittedRevision"+1 AND ca."createdAt"=oi."postedAt"
+          AND (oi."creditNoteId",oi."journalId",oi."originalInvoiceId",oi."originalOpenItemId",oi."partyId",oi."periodId",
+            oi."controlRoleId",oi."controlAccountId",oi."chartVersionId",oi.currency,oi."postingDate") IS NOT DISTINCT FROM
+            (cs."creditNoteId",cs."journalId",p."invoiceId",p.id,p."partyId",p."periodId",p."controlRoleId",p."controlAccountId",
+            p."chartVersionId",p.currency,cs."postingDate")
+          AND oi."postingDate">=d."accountingDate" AND oi."originalAmount"=cs.amount AND oi."originalAmount">0 AND oi."originalAmount"<=p."originalAmount" AND r.valid AND r."decisionId"=cs."controlRoleDecisionId" AND
+        r."chartVersionId"=oi."chartVersionId" AND r."accountId"=oi."controlAccountId" AND
+        r.role=CASE WHEN oi.kind='SALES' THEN 'AR' ELSE 'AP' END
+        AND oi."postingDate" BETWEEN r."effectiveFrom" AND coalesce(r."effectiveTo",p0."endDate")
+        AND (SELECT count(*) FROM posted_controls l WHERE l."roleId"=r.id
+          AND (l."firmId",l."clientId",l."periodId",l."journalId",l."creditNoteId",l."creditSubmissionId",l."postingSequence",l."postedRevision",
+              l."accountId",l.currency,l."postingDate")=(oi."firmId",oi."clientId",oi."periodId",oi."journalId",oi."creditNoteId",oi."submissionId",
+              ca."postingSequence",ca."journalRevision",oi."controlAccountId",oi.currency,oi."postingDate")
+            AND ((oi.kind='SALES' AND oi.direction='CREDIT' AND l."sourceType"='SALES_CREDIT_NOTE' AND l.credit=oi."originalAmount" AND l.debit=0) OR
+              (oi.kind='PURCHASE' AND oi.direction='DEBIT' AND l."sourceType"='PURCHASE_CREDIT_NOTE' AND l.debit=oi."originalAmount" AND l.credit=0)))=1,false) AS valid
+      FROM "NativeOperationalCreditOpenItem" oi
+      LEFT JOIN "NativeOperationalCreditApproval" ca ON
+        (ca."firmId",ca."clientId",ca.kind,ca."submissionId",ca.id)=(oi."firmId",oi."clientId",oi.kind,oi."submissionId",oi."approvalId")
+      LEFT JOIN "NativeOperationalCreditSubmission" cs ON
+        (cs."firmId",cs."clientId",cs.kind,cs.id)=(oi."firmId",oi."clientId",oi.kind,oi."submissionId")
+      LEFT JOIN "NativeOperationalInvoiceOpenItem" p ON
+        (p."firmId",p."clientId",p.kind,p.id,p."submissionId",p."approvalId")=
+        (oi."firmId",oi."clientId",oi.kind,oi."originalOpenItemId",cs."originalSubmissionId",cs."originalApprovalId")
+      LEFT JOIN "NativeOperationalInvoiceApproval" oa ON
+        (oa."firmId",oa."clientId",oa.kind,oa.id,oa."submissionId")=(p."firmId",p."clientId",p.kind,p."approvalId",p."submissionId")
+      LEFT JOIN "NativeOperationalInvoiceSubmission" os ON
+        (os."firmId",os."clientId",os.kind,os.id)=(p."firmId",p."clientId",p.kind,p."submissionId")
+      LEFT JOIN "NativeOperationalInvoiceDraft" d ON
+        (d."firmId",d."clientId",d.kind,d.id,d.revision,d."invoiceId")=(os."firmId",os."clientId",os.kind,os."draftId",os."draftRevision",os."invoiceId")
+      JOIN basis p0 ON (p0."firmId",p0."clientId",p0.id,p0.currency)=(oi."firmId",oi."clientId",oi."periodId",oi.currency)
+      LEFT JOIN roles r ON r.id=oi."controlRoleId"
+      WHERE oi."postingDate" BETWEEN p0."startDate" AND ${asOf}::date
+    ),
+    missing_credit AS (
+      SELECT a."submissionId" FROM basis p0
+      JOIN "NativeOperationalCreditSubmission" s ON
+        (s."firmId",s."clientId",s."periodId")=(p0."firmId",p0."clientId",p0.id)
+      JOIN "NativeOperationalCreditApproval" a ON
+        (a."firmId",a."clientId",a.kind,a."submissionId")=(s."firmId",s."clientId",s.kind,s.id)
+      WHERE s."postingDate"<=${asOf}::date AND NOT EXISTS (SELECT FROM credits c WHERE c."submissionId"=s.id AND c.valid)
+    ),
     proven_ledger AS MATERIALIZED (
-      SELECT l.*,i.valid AND (l."invoiceId",l."journalId",l."postingSequence",l."postedRevision",l."roleId",l."decisionId",
+      SELECT l.*,CASE WHEN l."sourceType" IN ('SALES_CREDIT_NOTE','PURCHASE_CREDIT_NOTE') THEN
+        l."invoiceId" IS NULL AND l."invoiceSubmissionId" IS NULL AND EXISTS (
+          SELECT FROM credits c WHERE c."submissionId"=l."creditSubmissionId" AND c."accountId"=l."accountId"
+            AND c.role=l.role AND c.valid
+            AND (l."creditNoteId",l."journalId",l."postingSequence",l."postedRevision",l."postingDate",l.currency,
+                  l."roleId",l."decisionId",l."accountCode",l."accountName")
+             =(c."creditNoteId",c."journalId",c."postingSequence",c."journalRevision",c."postingDate",c.currency,
+                 c."controlRoleId",c."controlRoleDecisionId",c."accountCode",c."accountName")
+            AND CASE WHEN l.role='AR' THEN l."sourceType"='SALES_CREDIT_NOTE' AND l.credit=-c."signedOpen" AND l.debit=0
+                      ELSE l."sourceType"='PURCHASE_CREDIT_NOTE' AND l.debit=-c."signedOpen" AND l.credit=0 END)
+        ELSE l."creditNoteId" IS NULL AND l."creditSubmissionId" IS NULL AND i.valid AND (l."invoiceId",l."journalId",l."postingSequence",l."postedRevision",l."roleId",l."decisionId",
         l."accountId",l."accountCode",l."accountName",l.currency,l."postingDate",l."sourceType") IS NOT DISTINCT FROM
         (i."invoiceId",i."journalId",i."postingSequence",i."journalRevision",i."controlRoleId",i."controlRoleDecisionId",
         i."accountId",i."accountCode",i."accountName",i.currency,i."accountingDate",
         CASE WHEN i.kind='SALES' THEN 'SALES_INVOICE' ELSE 'PURCHASE_INVOICE' END)
-        AND CASE WHEN l.role='AR' THEN l.debit=i.gross AND l.credit=0 ELSE l.credit=i.gross AND l.debit=0 END AS valid
+        AND CASE WHEN l.role='AR' THEN l.debit=i.gross AND l.credit=0 ELSE l.credit=i.gross AND l.debit=0 END END AS valid
       FROM posted_controls l LEFT JOIN invoices i ON i."submissionId"=l."invoiceSubmissionId"
     ),
     unmatched AS (
@@ -121,7 +177,10 @@ export async function readNativeInvoiceControlReconciliation(tx: Tx, scope: Nati
       FROM proven_ledger GROUP BY role,"accountId"
     ),
     open_accounts AS (
-      SELECT role,"accountId",sum("originalAmount") AS amount,count(*) AS n FROM open_proof WHERE valid
+      SELECT role,"accountId",sum("signedOpen") AS amount,count(*) AS n FROM (
+          SELECT role,"accountId","originalAmount" AS "signedOpen" FROM open_proof WHERE valid
+          UNION ALL SELECT role,"accountId","signedOpen" FROM credits WHERE valid
+        ) signed_items
       GROUP BY role,"accountId"
     ),
     keys AS (
@@ -137,13 +196,14 @@ export async function readNativeInvoiceControlReconciliation(tx: Tx, scope: Nati
       ORDER BY k.role COLLATE "C",r."accountCode" COLLATE "C",k."accountId"
       LIMIT 10001
     )
-    SELECT EXISTS(SELECT FROM basis) AS "authenticatedBasis", EXISTS(SELECT FROM opening) AS "hasOpening",
+    SELECT EXISTS(SELECT FROM basis) AS "authenticatedBasis", EXISTS(SELECT FROM credits) AS "hasCredits", EXISTS(SELECT FROM opening) AS "hasOpening",
       EXISTS(SELECT FROM opening o WHERE NOT o.valid OR
         EXISTS(SELECT FROM jsonb_array_elements(o.lines) l JOIN roles r ON r."accountId"=(l.value->>'accountId')::uuid
           WHERE (l.value->>'debit')::numeric<>0 OR (l.value->>'credit')::numeric<>0)) AS "unsupportedOpening",
       (EXISTS(SELECT FROM roles r WHERE NOT r.valid)
         OR EXISTS(SELECT FROM proven_ledger l WHERE l.valid IS DISTINCT FROM true)
         OR EXISTS(SELECT FROM open_proof o WHERE NOT o.valid)
+        OR EXISTS(SELECT FROM credits c WHERE NOT c.valid) OR EXISTS(SELECT FROM missing_credit)
         OR EXISTS(SELECT FROM basis p JOIN "NativeOperationalInvoiceOpenItem" o ON (o."firmId",o."clientId",o."periodId")=(p."firmId",p."clientId",p.id)
           LEFT JOIN "NativeOperationalInvoiceSubmission" s ON (s."firmId",s."clientId",s.kind,s.id)=(o."firmId",o."clientId",o.kind,o."submissionId")
           LEFT JOIN "NativeOperationalInvoiceDraft" d ON (d."firmId",d."clientId",d.kind,d.id)=(s."firmId",s."clientId",s.kind,s."draftId")
@@ -160,7 +220,7 @@ export async function readNativeInvoiceControlReconciliation(tx: Tx, scope: Nati
   if (!parsed.success || BigInt(parsed.data.length) !== result.rowCount) throw new UiError(400, 'gate.blocked');
   const accounts: ControlRow[] = parsed.data;
   return {
-    nativeInvoiceOnly: true as const, clientId: scope.clientId, periodId: scope.periodId, periodCode: scope.periodCode,
+    ...(result.hasCredits ? {nativeInvoiceOnly:false as const,nativeInvoiceAndCreditOnly:true as const} : {nativeInvoiceOnly:true as const}), clientId: scope.clientId, periodId: scope.periodId, periodCode: scope.periodCode,
     currency: scope.currency, asOfDate: asOf, ledgerBasis: 'POSTED_NATIVE_CLIENT_JOURNALS_TO_AS_OF_DATE' as const,
     allocationBasis: 'NO_SETTLEMENTS_SUPPORTED' as const,
     openingDetailStatus: result.hasOpening ? 'AGGREGATE_OPENING_DETAIL_NOT_INCLUDED' as const : 'NO_APPROVED_OPENING' as const,
