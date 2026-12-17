@@ -236,23 +236,25 @@ export async function assignRiskOwner(actorId: string, engagementId: string, ris
 }
 
 export async function currentRisks(engagementId: string, page: PaginationQuery = { offset: 0, limit: 50 }) {
-  await loadEngagement(engagementId);
+  const engagement = await loadEngagement(engagementId);
   const plan = await planningBasis(db, engagementId);
   const risks = await db.riskItem.findMany({ where: { engagementId }, orderBy: { createdAt: 'asc' }, skip: page.offset, take: page.limit, include: {
     assessments: { orderBy: currentOrder, include: { clearances: true } },
     assignments: { orderBy: [{ assignedAt: 'desc' }, { id: 'desc' }] },
   } });
-  return risks.map((risk) => {
+  const result = [];
+  for (const risk of risks) {
     const latest = risk.assessments[0];
     const current = plan.ready && latest?.materialityAssessmentId === plan.assessment?.id ? latest : null;
     const owner = risk.assignments[0] ?? null;
-    return {
+    result.push({
       riskId: risk.id, title: risk.title, // The publication client accepts at most 2,000 characters. Never truncate a professional judgement.
       description: risk.description && risk.description.length > 2000 ? 'See the audit plan for the full risk description.' : risk.description, createdAt: risk.createdAt,
       currentBand: current?.band ?? null, currentAssessmentId: current?.id ?? null,
-      requiresPartnerClearance: current?.band === 'RED', cleared: Boolean(current?.clearances.some(c => c.partnerId !== current.assessedBy)),
+      requiresPartnerClearance: current?.band === 'RED', cleared: !!(current && await validRiskClearance(db, firmScope(engagement), current)),
       assessmentCount: risk.assessments.length,
       owner: owner && owner.assessmentId === current?.id ? { ownerUserId: owner.ownerUserId, ownerStaffingLevel: owner.ownerStaffingLevel, assignedAt: owner.assignedAt } : null,
-    };
-  });
+    });
+  }
+  return result;
 }

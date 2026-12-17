@@ -192,6 +192,7 @@ test('risk colours follow the published balance against approved TE and PM, are 
       await db.roleGrant.update({ where: { id: grant.id }, data: { grantedAt: new Date(Date.now() + 60_000) } });
       assert.deepEqual((await evidence()).blockedRiskIds, [risk.riskId]);
       assert.equal((await routing())?.partnerCleared, false, 'the plan cannot display an unauthorized clearance');
+      assert.equal((await currentRisks(engagementId))[0]?.cleared, false, 'legacy reads cannot display an unauthorized clearance');
       await db.roleGrant.update({ where: { id: grant.id }, data: { grantedAt: grant.grantedAt } });
       const { partnerAssignmentAt } = await import('../packages/server/src/modules/governance/partner-authority.js');
       assert.equal(await db.$transaction(tx => partnerAssignmentAt(tx, scope, partnerId, new Date(partnerStaffing.assignedAt.getTime() - 1))), null);
