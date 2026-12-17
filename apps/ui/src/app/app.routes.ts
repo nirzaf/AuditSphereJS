@@ -4,6 +4,10 @@ import { clientGuard } from './core/client.guard';
 import { unsavedChangesGuard } from './core/unsaved-changes.guard';
 import { staffGuard } from './core/staff.guard';
 export const routes: Routes = [
+  { path: 'portal/unsigned-representations', canActivate: [clientGuard], title: 'Unsigned representation drafts · AuditSphere',
+    loadComponent: () => import('./features/portal/native-portal-representations').then(m => m.NativePortalRepresentations) },
+  { path: 'app/engagements/:id/audit-fieldwork/unsigned-representation', canActivate: [staffGuard], title: 'Unsigned representation drafts · AuditSphere',
+    loadComponent: () => import('./features/audit/native-staff-representation').then(m => m.NativeStaffRepresentation) },
   { path: 'setup/microsoft365', title: 'Initial administrator setup · AuditSphere',
     loadComponent: () => import('./features/admin/bootstrap').then(m => m.InstallationBootstrap) },
   { path: 'app/administration/microsoft365/tenant-connection', canActivate: [staffGuard], canDeactivate: [unsavedChangesGuard], title: 'Microsoft tenant connection · AuditSphere',

@@ -64,6 +64,7 @@ const withFeeBrowser = [
   'RUN_NATIVE_TB_SELECTION_REVIEW_BROWSER',
   'RUN_NATIVE_TB_ITEM_LIMITATION_BROWSER',
   'RUN_NATIVE_MANAGEMENT_LETTER_BROWSER',
+  'RUN_NATIVE_UNSIGNED_REPRESENTATION_BROWSER',
 ].some(flag => process.env[flag] === '1');
 
 test('finance records partial and full fee milestone payments with a voucher for each payment and one settlement receipt', { timeout: withFeeBrowser ? 540_000 : process.platform === 'win32' ? 360_000 : 240_000 }, async () => {
@@ -983,13 +984,15 @@ test('finance records partial and full fee milestone payments with a voucher for
     };
     const pbcAuth = await issuePbcStaff(pbcPreparerId);
     const pbcReviewerAuth = await issuePbcStaff(pbcReviewerId);
-    async function withPbcDraftListener<T>(inspect: (pbcOrigin: string) => Promise<T>): Promise<T> {
+    const representationPolicy192=randomUUID();
+    async function withPbcDraftListener<T>(inspect: (pbcOrigin: string) => Promise<T>,options:{representationPolicyId?:string}={}): Promise<T> {
       class PbcDraftTestModule {}
       Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.PortalFinanceController, server.PortalPackageController, server.PortalAuthController,
         server.NativeSharedPbcStaffController, server.NativeSharedPbcPortalController,
-        server.NativePbcPdfPortalController, server.NativePbcPdfTransferController, server.NativePbcPdfStaffController, server.NativePbcDelegationPermitController, server.NativePbcTextDelegationController, server.NativeVerifiedPbcTransferUiController, server.NativeSimulatedTaskApplicabilityUiController, server.NativeAuditDifferencesUiController, server.NativeDifferenceAggregateUiController, server.NativeDifferencesAreaUiController, server.NativeTbAccountSchedulesUiController, server.NativeTbSelectionReviewUiController, server.NativeTbItemLimitationUiController, server.NativeManagementLetterStaffUiController, server.NativeManagementLetterArtifactController, server.NativeManagementLetterPortalController, server.WorkflowTemplatesUiController,
+        server.NativePbcPdfPortalController, server.NativePbcPdfTransferController, server.NativePbcPdfStaffController, server.NativePbcDelegationPermitController, server.NativePbcTextDelegationController, server.NativeVerifiedPbcTransferUiController, server.NativeSimulatedTaskApplicabilityUiController, server.NativeAuditDifferencesUiController, server.NativeDifferenceAggregateUiController, server.NativeDifferencesAreaUiController, server.NativeTbAccountSchedulesUiController, server.NativeTbSelectionReviewUiController, server.NativeTbItemLimitationUiController, server.NativeManagementLetterStaffUiController, server.NativeManagementLetterArtifactController, server.NativeManagementLetterPortalController, server.NativeRepresentationStaffUiController, server.NativeRepresentationPortalUiController, server.WorkflowTemplatesUiController,
         server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
-        WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeSupplementalCommandUiController, server.NativeSupplementalReviewPointOriginController, server.NativeSupplementalReviewPointController, server.NativeSupplementalReviewUiController, server.NativeInvestigationUiController, server.NativeQualitativeRiskUiController, server.PortfolioUiController, server.NativeManualNoteUiController, server.NativeVarianceUiController, server.NativeGoingConcernUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard,{provide:server.NATIVE_PBC_VERIFIED_TRANSFER_TEST_POLICY,useValue:{policyId:simulationPolicy262}}] })(PbcDraftTestModule);
+        WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeSupplementalCommandUiController, server.NativeSupplementalReviewPointOriginController, server.NativeSupplementalReviewPointController, server.NativeSupplementalReviewUiController, server.NativeInvestigationUiController, server.NativeQualitativeRiskUiController, server.PortfolioUiController, server.NativeManualNoteUiController, server.NativeVarianceUiController, server.NativeGoingConcernUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard,{provide:server.NATIVE_PBC_VERIFIED_TRANSFER_TEST_POLICY,useValue:{policyId:simulationPolicy262}},
+        ...(options.representationPolicyId?[{provide:server.NATIVE_REPRESENTATION_TEST_POLICY,useValue:{policyId:options.representationPolicyId}}]:[]),] })(PbcDraftTestModule);
       const previousFlag = process.env.WORKFLOW_EXPERIENCE_ENABLED;
       const previousPbcOrigin = process.env.WEB_ORIGIN;
       process.env.WORKFLOW_EXPERIENCE_ENABLED = 'true';
@@ -4175,6 +4178,78 @@ test('finance records partial and full fee milestone payments with a voucher for
                       });
                     }
                   }
+                  const {exerciseUnsignedRepresentationFeeWitness}=await import('./fee-unsigned-representation-fixture.js');
+                  await withPbcDraftListener(async representationOrigin=>{
+                    assert.ok(parkedPbcClient);
+                    const bytes192=(x:string|Buffer)=>createHash('sha256').update(x).digest('hex');
+                    const templateText192=JSON.stringify([{
+                      heading:'Synthetic management review draft',
+                      paragraphs:['This independently authored training draft identifies the retained accounting source and the specific recorded differences to be discussed.',
+                        'No statement about completeness, materiality of the financial statements as a whole, signature authority, issuance or audit opinion is made.'],
+                    }]);
+                    const portalCookie192='auditsphere_portal_session='+parkedPbcClient.sessionToken+
+                      '; auditsphere_portal_csrf='+parkedPbcClient.csrfToken;
+                    const consent192=await db.portalFirstSignInReceipt.findFirstOrThrow({where:{...pbcScope,portalUserId:participant.id,
+                      membershipId:participantGrant.id,termsVersion:'SYN-171',identityPath:'UNOBSERVED'},include:{nativeConsent:true}});
+                    assert.ok(consent192.nativeConsent);
+                    const reviewerReceipt192=await db.nativeDifferenceAggregateEvent.findFirstOrThrow({where:{...pbcScope,assessmentId:next.auditAreaAssessmentId,action:'REVIEW'}});
+                    const activation192=await db.engagementActivation.findFirstOrThrow({where:pbcScope,select:{id:true}});
+                    const termsText192='Synthetic plain-text local portal terms for test 171.';
+                    const terms192={NATIVE_PORTAL_TERMS_VERSION:'SYN-171',NATIVE_PORTAL_TERMS_TEXT:termsText192,NATIVE_PORTAL_TERMS_SHA256:bytes192(termsText192)};
+                    const restore192=Object.fromEntries(Object.keys(terms192).map(k=>[k,process.env[k]]));
+                    Object.assign(process.env,terms192);
+                    try {
+                      const mandate192=randomUUID();
+                      await exerciseUnsignedRepresentationFeeWitness({
+                        origin:representationOrigin,...pbcScope,makerId:planManagerId,reviewerId:differencePartner,
+                        recipientUserId:participant.id,membershipId:participantGrant.id,grantedBy:fixtureUser,
+                        maker:planAuth,reviewer:differencePartnerAuth,client:{cookie:portalCookie192,origin:representationOrigin,'x-csrf-token':parkedPbcClient.csrfToken},
+                        wrongStaff:pbcAuth,wrongClient:{cookie:'auditsphere_portal_session='+clientToken,origin:representationOrigin},
+                        mandateId:mandate192,materialityAssessmentId,differenceAssessmentId:next.auditAreaAssessmentId,
+                        differenceReviewId:reviewerReceipt192.id,differencePopulationHash:replacement.proof.basis.populationHash,
+                        differenceRatificationId:ratification.eventId,grossUncorrected:'20.510001',netUncorrected:'0.010001',
+                        seededPolicy:async()=>{
+                          await db.$executeRaw`INSERT INTO "NativeRepresentationPolicy"(id,"firmId","clientId","engagementId","activationId","templateText",
+                            "templateSha256","templateVersion","approvalReference","approvalEvidenceSha256","authoredByUserId","approvedByUserId","validFrom","validUntil")
+                           VALUES(${representationPolicy192}::uuid,${firmId}::uuid,${clientId}::uuid,${engagementId}::uuid,${activation192.id}::uuid,
+                             ${templateText192},${bytes192(templateText192)},'LOCAL-REPRESENTATION-SYNTHETIC','isolated-template-review-192',
+                             ${bytes192('Synthetic independent approved draft text reference 192')},${planManagerId}::uuid,${differencePartner}::uuid,
+                             now()-interval '5 minutes',now()+interval '2 hours')`;
+                          await db.$executeRaw`INSERT INTO "NativeRepresentationMandate"(id,"firmId","clientId","engagementId","policyId","membershipId",
+                            "membershipVersion","portalUserId","termsReceiptId","termsDigest","authorityReference","authorityEvidenceSha256","approvedByUserId","validFrom","validUntil")
+                           VALUES(${mandate192}::uuid,${firmId}::uuid,${clientId}::uuid,${engagementId}::uuid,${representationPolicy192}::uuid,
+                             ${participantGrant.id}::uuid,${consent192.nativeConsent!.membershipVersion},${participant.id}::uuid,${consent192.id}::uuid,
+                             ${terms192.NATIVE_PORTAL_TERMS_SHA256},'isolated-representative-mandate-192',${bytes192('Synthetic named representative mandate approval 192')},
+                             ${differencePartner}::uuid,now()-interval '5 minutes',now()+interval '2 hours')`;
+                        },
+                        assertPhysical:async e=>{
+                          const rows=await db.$queryRaw<Array<{makerId:string;reviewerId:string;portalUserId:string;draftSha:string;sharedSha:string;ackSha:string;
+                            draftFileName:string;byteCount:number;mandateId:string;authoritySession:string;sourceReviewId:string;rawDigest:string}>>`
+                            SELECT d."actorUserId" AS "makerId",r."actorUserId" AS "reviewerId",a."portalUserId",d."artifactSha256" AS "draftSha",
+                             r."artifactSha256" AS "sharedSha",a."artifactSha256" AS "ackSha",d."fileName" AS "draftFileName",
+                             octet_length(d.content) AS "byteCount",r."mandateId",a."portalSessionId" AS "authoritySession",
+                             d."sourceModel"->>'differenceReviewId' AS "sourceReviewId",encode(sha256(d.content),'hex') AS "rawDigest"
+                            FROM "NativeRepresentationDraft" d JOIN "NativeRepresentationDisclosure" r ON
+                             (r."firmId",r."clientId",r."engagementId",r."draftId")=(d."firmId",d."clientId",d."engagementId",d.id)
+                            JOIN "NativeRepresentationAcknowledgement" a ON
+                             (a."firmId",a."clientId",a."engagementId",a."reviewId")=(r."firmId",r."clientId",r."engagementId",r.id)
+                            WHERE (d."firmId",d."clientId",d."engagementId",d.id,r.id,d."policyId",r."membershipId",r."termsReceiptId")=
+                             (${firmId}::uuid,${clientId}::uuid,${engagementId}::uuid,${e.deliverableId}::uuid,${e.reviewId}::uuid,
+                              ${representationPolicy192}::uuid,${participantGrant.id}::uuid,${consent192.id}::uuid) AND a.reviewed`;
+                          assert.equal(rows.length,1);
+                          const row=rows[0]!;
+                          assert.deepEqual([row.makerId,row.reviewerId,row.portalUserId,row.draftSha,row.sharedSha,row.ackSha,row.rawDigest,row.draftFileName,
+                            row.byteCount,row.mandateId,row.sourceReviewId],
+                            [planManagerId,differencePartner,participant.id,e.artifactSha256,e.artifactSha256,e.artifactSha256,e.artifactSha256,e.fileName,
+                             e.byteCount,mandate192,reviewerReceipt192.id]);
+                          assert.match(row.authoritySession,/^[a-f0-9-]{36}$/);
+                        },
+                      });
+                    }finally{
+                      for(const [k,v] of Object.entries(restore192)) { if(v===undefined)delete process.env[k];else process.env[k]=v; }
+                    }
+                  },{representationPolicyId:representationPolicy192});
+
                   if(process.env['RUN_NATIVE_UNCORRECTED_DIFFERENCES_BROWSER']==='1'){
                     await new Promise<void>((done,reject)=>{
                       const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{

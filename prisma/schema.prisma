@@ -9560,3 +9560,119 @@ model NativeManagementLetterAcknowledgement {
   review NativeManagementLetterDisclosure @relation(fields:[firmId,clientId,engagementId,reviewId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_letter_ack_review")
   @@unique([reviewId],map:"native_letter_ack_once")
 }
+
+// Provisional 192. Custom relational/FK metadata is in SQL; do not use Prisma db push.
+model NativeRepresentationPolicy {
+ id String @id @db.Uuid
+ firmId String @db.Uuid
+ clientId String @db.Uuid
+ engagementId String @db.Uuid
+ activationId String @db.Uuid
+ templateText String
+ templateSha256 String @db.Char(64)
+ templateVersion String @db.VarChar(64)
+ approvalReference String @db.VarChar(160)
+ approvalEvidenceSha256 String @db.Char(64)
+ authoredByUserId String @db.Uuid
+ approvedByUserId String @db.Uuid
+ validFrom DateTime @db.Timestamptz(6)
+ validUntil DateTime @db.Timestamptz(6)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+ @@unique([firmId, clientId, engagementId, id])
+ @@unique([firmId, clientId, engagementId, activationId])
+}
+model NativeRepresentationPolicyRevocation {
+ policyId String @id @db.Uuid
+ actorUserId String @db.Uuid
+ reason String @db.VarChar(2000)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+}
+model NativeRepresentationMandate {
+ id String @id @db.Uuid
+ firmId String @db.Uuid
+ clientId String @db.Uuid
+ engagementId String @db.Uuid
+ policyId String @unique @db.Uuid
+ membershipId String @db.Uuid
+ membershipVersion Int
+ portalUserId String @db.Uuid
+ termsReceiptId String @db.Uuid
+ termsDigest String @db.Char(64)
+ authorityReference String @db.VarChar(160)
+ authorityEvidenceSha256 String @db.Char(64)
+ approvedByUserId String @db.Uuid
+ validFrom DateTime @db.Timestamptz(6)
+ validUntil DateTime @db.Timestamptz(6)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+ @@unique([firmId, clientId, engagementId, id])
+}
+model NativeRepresentationMandateRevocation {
+ mandateId String @id @db.Uuid
+ actorUserId String @db.Uuid
+ reason String @db.VarChar(2000)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+}
+model NativeRepresentationDraft {
+ id String @id @db.Uuid
+ firmId String @db.Uuid
+ clientId String @db.Uuid
+ engagementId String @db.Uuid
+ policyId String @db.Uuid
+ activationId String @db.Uuid
+ version Int
+ artifactDate DateTime @db.Date
+ templateSha256 String @db.Char(64)
+ sourceDigest String @db.Char(64)
+ sourceModel Json
+ artifactSha256 String @db.Char(64)
+ content Bytes
+ fileName String @db.VarChar(96)
+ actorUserId String @db.Uuid
+ actorSessionId String @db.Uuid
+ actorEpoch BigInt
+ requestId String @db.Uuid
+ reviewBasis String @db.Char(64)
+ requestHash String @db.Char(64)
+ receipt Json
+ createdAt DateTime @db.Timestamptz(6)
+ @@unique([firmId, clientId, engagementId, id])
+ @@unique([firmId, clientId, engagementId, version])
+ @@unique([firmId, clientId, engagementId, policyId, sourceDigest])
+ @@unique([firmId, clientId, engagementId, actorUserId, requestId])
+}
+model NativeRepresentationDisclosure {
+ id String @id @db.Uuid
+ firmId String @db.Uuid
+ clientId String @db.Uuid
+ engagementId String @db.Uuid
+ draftId String @unique @db.Uuid
+ mandateId String @db.Uuid
+ membershipId String @db.Uuid
+ membershipVersion Int
+ portalUserId String @db.Uuid
+ termsReceiptId String @db.Uuid
+ artifactSha256 String @db.Char(64)
+ sourceDigest String @db.Char(64)
+ actorUserId String @db.Uuid
+ actorSessionId String @db.Uuid
+ actorEpoch BigInt
+ requestId String @db.Uuid
+ reviewBasis String @db.Char(64)
+ requestHash String @db.Char(64)
+ receipt Json
+ createdAt DateTime @db.Timestamptz(6)
+ @@unique([firmId, clientId, engagementId, id], map: "rep_disclose_1_uk")
+ @@unique([firmId, clientId, engagementId, actorUserId, requestId], map: "rep_disclose_2_uk")
+}
+model NativeRepresentationAcknowledgement {
+ id String @id @db.Uuid
+ firmId String @db.Uuid
+ clientId String @db.Uuid
+ engagementId String @db.Uuid
+ reviewId String @unique @db.Uuid
+ portalUserId String @db.Uuid
+ portalSessionId String @db.Uuid
+ artifactSha256 String @db.Char(64)
+ reviewed Boolean
+ createdAt DateTime @db.Timestamptz(6)
+}

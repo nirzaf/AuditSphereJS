@@ -1,4 +1,8 @@
-import { Body,Controller,Get,Header,HttpCode,Param,Post,Query,Req,Res,UseFilters,UseGuards } from '@nestjs/common';
+import { NATIVE_REPRESENTATION_TEST_POLICY,type NativeRepresentationTestPolicy,representationKind,
+ nativeRepresentationDraft,nativeRepresentationShare } from './native-representation.js';
+const representationRequest=(b:unknown)=>!!b&&typeof b==='object'&&!Array.isArray(b)&&
+ Object.hasOwn(b,'kind')&&(b as {kind?:unknown}).kind===representationKind;
+import { Inject,Optional,Body,Controller,Get,Header,HttpCode,Param,Post,Query,Req,Res,UseFilters,UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { portalSessionTokenFromCookieHeader } from '../../platform/portal-auth.js';
 import { csrfCookie,requireSameOrigin } from '../../platform/portal-auth-controller.js';
@@ -32,6 +36,7 @@ function download(res:Reply,b:{fileName:string;sha256:string;content:Uint8Array}
 @UseGuards(StaffSessionGuard)
 @Controller('api/ui')
 export class NativeManagementLetterStaffUiController {
+ constructor(@Optional() @Inject(NATIVE_REPRESENTATION_TEST_POLICY) private readonly representationFixture?:NativeRepresentationTestPolicy){}
  @Get('engagements/:id/native-management-letter')
  @Header('cache-control','no-store')
  list(@Req() r:StaffRequest,@Param('id') id:string,@Query() q:unknown){return staff(r,()=>nativeLetterStaffList(r.staffActor,guid(id),q));}
@@ -45,7 +50,11 @@ export class NativeManagementLetterStaffUiController {
  @Post('engagements/:id/completion/reports')
  @HttpCode(200)
  @Header('cache-control','no-store')
- draft(@Req() r:StaffRequest,@Param('id') id:string,@Body() b:unknown){return staff(r,()=>nativeLetterDraft(r.staffActor,guid(id),b,true));}
+ draft(@Req() r:StaffRequest,@Param('id') id:string,@Body() b:unknown,@Query() q:unknown){
+
+ return staff<unknown>(r,()=>representationRequest(b)?nativeRepresentationDraft(r.staffActor,this.representationFixture,guid(id),b,true,q):
+  nativeLetterDraft(r.staffActor,guid(id),b,true));
+ }
  @Post('deliverables/:id/native-share/preview')
  @HttpCode(200)
  @Header('cache-control','no-store')
@@ -53,7 +62,11 @@ export class NativeManagementLetterStaffUiController {
  @Post('deliverables/:id/share')
  @HttpCode(200)
  @Header('cache-control','no-store')
- share(@Req() r:StaffRequest,@Param('id') id:string,@Body() b:unknown){return staff(r,()=>nativeLetterDisclose(r.staffActor,guid(id),'SHARE',b,true));}
+ share(@Req() r:StaffRequest,@Param('id') id:string,@Body() b:unknown,@Query() q:unknown){
+
+ return staff<unknown>(r,()=>representationRequest(b)?nativeRepresentationShare(r.staffActor,this.representationFixture,guid(id),b,true,q):
+  nativeLetterDisclose(r.staffActor,guid(id),'SHARE',b,true));
+ }
  @Post('deliverables/:id/native-withdraw/preview')
  @HttpCode(200)
  @Header('cache-control','no-store')
