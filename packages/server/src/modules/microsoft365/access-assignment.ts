@@ -55,6 +55,21 @@ async function evaluate(tx: Prisma.TransactionClient, actor: StaffSessionActor, 
       else if (checks.some(c => c.status !== 'CLEARED')) independenceImpact.push('Client independence clearance is pending or conditional.');
     }
   }
+  // A firm-wide grant covers every client (clientAcceptanceAuthority), so a hold on any client blocks it too.
+  // The held client ids enter the review digest, so a hold recorded after preview makes the review stale.
+  let heldClientIds: string[] = [];
+  if (p.scopeKind === 'FIRM_WIDE' && !p.clientId) {
+    const held = await tx.clientAcceptanceClearance.findMany({ where: { firmId, engagementId: null, status: 'HOLD',
+      area: { equals: 'Independence', mode: 'insensitive' } }, select: { clientId: true }, distinct: ['clientId'],
+      orderBy: { clientId: 'asc' } });
+    heldClientIds = held.map(h => h.clientId);
+    if (heldClientIds.length) {
+      const count = heldClientIds.length === 1 ? 'one client' : heldClientIds.length + ' clients';
+      if (p.role === 'Administrator')
+        independenceImpact.push(`An independence hold is recorded on ${count}. Firm-wide administrator access includes them.`);
+      else blockingReasons.push(`An independence hold is recorded on ${count}. Release it or grant access client by client.`);
+    }
+  }
   if (p.effectiveFrom && Date.parse(p.effectiveFrom) > now.getTime() + 60000)
     blockingReasons.push('Access must start on approval.');
   if (p.expiresAt && Date.parse(p.expiresAt) <= now.getTime() + 300000)
@@ -86,7 +101,7 @@ async function evaluate(tx: Prisma.TransactionClient, actor: StaffSessionActor, 
     removedCapabilities: [], independenceImpact, blockingReasons,
     warnings: ['Local grants only. Microsoft directory status is unverified. Engagement membership is unchanged.'] };
   const key = fingerprint(actor.sessionId, actor.generation, actor.userId, firmId, JSON.stringify(p));
-  const digest = fingerprint(key, JSON.stringify({ target, review, capability }));
+  const digest = fingerprint(key, JSON.stringify({ target, review, capability, heldClientIds }));
   return { key, digest, capability, prior, now, review: { ...review, proposed: {
     grantId: '00000000-0000-0000-0000-000000000000', role: p.role + ' · ' + (capability ?? 'Unsupported'),
     scopeKind: p.scopeKind, clientId: p.clientId, engagementId: p.engagementId, groupId: p.groupId,

@@ -416,10 +416,16 @@ test('Microsoft 365 administration prepares only the configured tenant and saves
       await refusal(await changeAccess('assign', await reviewedChange(patch, true)), 400, 'roles.blocked');
     const heldClient = await db.client.create({ data: { firmId, name: 'Synthetic conflict' } });
     const beforeHold = await reviewedChange({ clientId: heldClient.id });
+    const firmWide = { scopeKind: 'FIRM_WIDE', clientId: null };
+    const firmWideBeforeHold = await reviewedChange(firmWide);
     await db.clientAcceptanceClearance.create({ data: { id: randomUUID(), firmId, clientId: heldClient.id,
       area: 'Independence', status: 'HOLD', specialistName: 'Synthetic specialist', createdAt: new Date() } });
     await refusal(await changeAccess('assign', beforeHold), 409, 'revision.stale');
     await refusal(await changeAccess('assign', await reviewedChange({ clientId: heldClient.id }, true)), 400, 'roles.blocked');
+    // A firm-wide grant covers the held client too, so the hold also blocks it and stales an earlier review.
+    await refusal(await changeAccess('assign', firmWideBeforeHold), 409, 'revision.stale');
+    await refusal(await changeAccess('assign', await reviewedChange(firmWide, true)), 400, 'roles.blocked');
+    assert.equal(await db.roleGrant.count({ where: { userId: finance.id, firmId, clientId: null, capability: 'PRACTICE_MANAGE' } }), 0);
     const reviewed = await reviewedChange({});
     await refusal(await changeAccess('assign', { ...reviewed, request: { ...reviewed.request, reason: 'Different purpose' } }),
       409, 'revision.stale');
