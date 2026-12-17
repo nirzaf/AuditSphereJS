@@ -1,3 +1,4 @@
+import { nativeTbItemLimitationViews } from './native-tb-item-limitation.js';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
@@ -199,11 +200,12 @@ export async function nativeTbSampleSet(actor:Actor,selectionId:string,input:unk
        AND (rv.id IS NULL OR (rv."actorUserId"<>s."actorUserId" AND rv.revision=2 AND rv.reviewed AND (rv."proofJson"-'reviewerGrade')=exact.p))`;
     if(!set||set.totalCount!==set.selectedCount||set.totalCount<1||set.totalCount>500)throw blocked('The exact current retained selection is unavailable.');
     if(page>Math.ceil(set.totalCount/pageSize))throw invalid();
-    const items=await tx.$queryRaw<Record<string,unknown>[]>`SELECT i.id AS "selectionItemId",i."sourceRowId",i."stableRowId",i."signedAmount"::text,
+    const items=await tx.$queryRaw<Array<{selectionItemId:string}&Record<string,unknown>>>`SELECT i.id AS "selectionItemId",i."sourceRowId",i."stableRowId",i."signedAmount"::text,
       i.currency,i."inclusionReason" FROM "NativeTbSampleItem" i
       WHERE (i."firmId",i."clientId",i."engagementId",i."selectionId")=(${firmId}::uuid,${clientId}::uuid,${engagementId}::uuid,${selectionId}::uuid)
       ORDER BY i.ordinal LIMIT ${pageSize} OFFSET ${(page-1)*pageSize}`;
+    const limitations=await nativeTbItemLimitationViews(tx,ctx,actor,selectionId,items.map(x=>x.selectionItemId),set.selectionReview?.decision==='REVIEWED');
     return {...marker,...set,engagementId,selectionId,method:'KEY_ITEM',status:set.selectionReview?.decision??'SUBMITTED',page,pageSize,testedCount:null,exceptionCount:null,cutOffRecordedCount:null,
-      subsequentMatchedCount:null,items:items.map(x=>({...x,...withheld}))};
+      subsequentMatchedCount:null,items:items.map(x=>({...x,...withheld,...limitations.get(x.selectionItemId)}))};
   });
 }

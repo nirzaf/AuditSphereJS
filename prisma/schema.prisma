@@ -372,6 +372,7 @@ model Engagement {
 }
 
 model User {
+  nativeTbItemLimitations NativeTbItemLimitationEvent[] @relation("NativeTbLimitationActor")
   nativeTbSelectionReviews NativeTbSelectionReview[] @relation("NativeTbSelectionReviewActor")
   nativeTbScheduleEvents NativeTbScheduleEvent[] @relation("NativeTbScheduleActor")
   nativeDifferenceEvents NativeAuditDifferenceEvent[] @relation("NativeDifferenceEventActor")
@@ -9309,6 +9310,7 @@ model NativeDifferenceAggregateEvent {
 }
 
 model NativeTbScheduleEvent {
+  nativeTbItemLimitations NativeTbItemLimitationEvent[]
   selectionReview NativeTbSelectionReview?
   id String @id @db.Uuid
   firmId String @db.Uuid
@@ -9345,6 +9347,7 @@ model NativeTbScheduleEvent {
   @@index([firmId,clientId,engagementId,action,createdAt,id],map:"native_tb_schedule_scope_read")
 }
 model NativeTbSampleItem {
+  nativeTbItemLimitations NativeTbItemLimitationEvent[]
   id String @id @db.Uuid
   firmId String @db.Uuid
   clientId String @db.Uuid
@@ -9364,6 +9367,7 @@ model NativeTbSampleItem {
 }
 
 model NativeTbSelectionReview {
+  nativeTbItemLimitations NativeTbItemLimitationEvent[]
   id String @id @db.Uuid
   firmId String @db.Uuid
   clientId String @db.Uuid
@@ -9387,4 +9391,38 @@ model NativeTbSelectionReview {
   selection NativeTbScheduleEvent @relation(fields:[firmId,clientId,engagementId,selectionId],references:[firmId,clientId,engagementId,selectionId],onDelete:Restrict,onUpdate:NoAction,map:"native_tb_selection_review_origin_fk")
   @@unique([firmId,clientId,engagementId,selectionId],map:"native_tb_selection_review_once")
   @@unique([firmId,clientId,engagementId,actorUserId,requestId],map:"native_tb_selection_review_request")
+}
+
+model NativeTbItemLimitationEvent {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  selectionId String @default("00000000-0000-0000-0000-000000000000") @db.Uuid
+  selectionItemId String @db.Uuid
+  selectionReviewId String @default("00000000-0000-0000-0000-000000000000") @db.Uuid
+  testId String @default("00000000-0000-0000-0000-000000000000") @db.Uuid
+  actorUserId String @db.Uuid
+  actorSessionId String @db.Uuid
+  actorEpoch BigInt
+  requestId String @db.Uuid
+  action String @db.VarChar(6)
+  decision String? @db.VarChar(16)
+  expectedRevision BigInt
+  revision BigInt @default(0)
+  fields Json
+  reviewed Boolean
+  reviewBasis String @db.Char(64)
+  requestHash String @db.Char(64)
+  proofJson Json @default("{}")
+  receiptJson Json @default("{}")
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  actor User @relation("NativeTbLimitationActor",fields:[actorUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  selection NativeTbScheduleEvent @relation(fields:[firmId,clientId,engagementId,selectionId],references:[firmId,clientId,engagementId,selectionId],onDelete:Restrict,onUpdate:NoAction,map:"native_tb_limitation_selection_fk")
+  selectionItem NativeTbSampleItem @relation(fields:[selectionItemId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  selectionReview NativeTbSelectionReview @relation(fields:[selectionReviewId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  origin NativeTbItemLimitationEvent @relation("NativeTbLimitationOrigin",fields:[firmId,clientId,engagementId,testId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_tb_limitation_test_origin")
+  history NativeTbItemLimitationEvent[] @relation("NativeTbLimitationOrigin")
+  @@unique([firmId,clientId,engagementId,id],map:"native_tb_limitation_event_scope")
+  @@unique([firmId,clientId,engagementId,actorUserId,requestId],map:"native_tb_limitation_actor_request")
 }

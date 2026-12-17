@@ -970,7 +970,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       class PbcDraftTestModule {}
       Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.PortalFinanceController, server.PortalPackageController, server.PortalAuthController,
         server.NativeSharedPbcStaffController, server.NativeSharedPbcPortalController,
-        server.NativePbcPdfPortalController, server.NativePbcPdfTransferController, server.NativePbcPdfStaffController, server.NativePbcDelegationPermitController, server.NativePbcTextDelegationController, server.NativeVerifiedPbcTransferUiController, server.NativeSimulatedTaskApplicabilityUiController, server.NativeAuditDifferencesUiController, server.NativeDifferenceAggregateUiController, server.NativeDifferencesAreaUiController, server.NativeTbAccountSchedulesUiController, server.NativeTbSelectionReviewUiController, server.WorkflowTemplatesUiController,
+        server.NativePbcPdfPortalController, server.NativePbcPdfTransferController, server.NativePbcPdfStaffController, server.NativePbcDelegationPermitController, server.NativePbcTextDelegationController, server.NativeVerifiedPbcTransferUiController, server.NativeSimulatedTaskApplicabilityUiController, server.NativeAuditDifferencesUiController, server.NativeDifferenceAggregateUiController, server.NativeDifferencesAreaUiController, server.NativeTbAccountSchedulesUiController, server.NativeTbSelectionReviewUiController, server.NativeTbItemLimitationUiController, server.WorkflowTemplatesUiController,
         server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
         WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeSupplementalCommandUiController, server.NativeSupplementalReviewPointOriginController, server.NativeSupplementalReviewPointController, server.NativeSupplementalReviewUiController, server.NativeInvestigationUiController, server.NativeQualitativeRiskUiController, server.PortfolioUiController, server.NativeManualNoteUiController, server.NativeVarianceUiController, server.NativeGoingConcernUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard,{provide:server.NATIVE_PBC_VERIFIED_TRANSFER_TEST_POLICY,useValue:{policyId:simulationPolicy262}}] })(PbcDraftTestModule);
       const previousFlag = process.env.WORKFLOW_EXPERIENCE_ENABLED;
@@ -3524,6 +3524,95 @@ test('finance records partial and full fee milestone payments with a voucher for
                         [recovered.receipt.id,selected.selectionId,planManagerId,'REVIEWED']);
                       assert.deepEqual([physicalReview.revision,physicalReview.expectedRevision,(physicalReview.proofJson as {sourceDigest:string}).sourceDigest],
                         [2n,1n,rendered.sourceDigest]);
+                      {
+                        const testedItem=retainedItems[0]!, browserItem=retainedItems[1]!;
+                        const recordPath='/selection-items/'+testedItem.id+'/tests';
+                        const recordRoot='/selection-items/'+testedItem.id+'/native-test';
+                        await failure(await sampleHttp(recordRoot+'/preview',pbcAuth,{
+                          requestId:randomUUID(),expectedRevision:'0',workPerformed:'Synthetic unapproved attempt.',evidenceReferences:[],
+                          result:'LIMITATION',exceptionAmount:null,contradictoryEvidence:null,followUp:'Synthetic follow-up.',
+                        }),403,'scope.denied');
+                        const itemPowers=await Promise.all([[pbcPreparerId,'NATIVE_TB_ITEM_LIMITATION_PREPARE'],
+                          [planManagerId,'NATIVE_TB_ITEM_LIMITATION_REVIEW']].map(([userId,capability])=>db.roleGrant.create({
+                            data:{...pbcScope,userId:userId!,capability:capability!,grantedBy:fixtureUser},
+                          })));
+                        try {
+                          const draft={requestId:randomUUID(),expectedRevision:'0',
+                            workPerformed:'Traced the selected exact signed account balance to retained source account 001 and its current trial-balance schedule.',
+                            evidenceReferences:[],result:'LIMITATION',exceptionAmount:null,contradictoryEvidence:null,
+                            followUp:'Obtain transaction-level supporting records before drawing any conclusion about underlying transactions.'};
+                          await failure(await sampleHttp(recordRoot+'/preview',planAuth,draft),403,'scope.denied');
+                          await failure(await sampleHttp(recordRoot.replace(testedItem.id,randomUUID())+'/preview',pbcAuth,draft),403,'scope.denied');
+                          assert.equal((await sampleHttp(recordRoot+'/preview',null,draft)).status,401);
+                          for(const altered of [{result:'PASS'},{followUp:' '},{exceptionAmount:'0.010001'},
+                            {evidenceReferences:['unverified-reference']},{contradictoryEvidence:'Unverified allegation.'}]){
+                            const refused=await sampleHttp(recordRoot+'/preview',pbcAuth,{...draft,...altered});
+                            assert.equal(refused.status,400,await refused.clone().text());
+                          }
+                          const recordPreview=(await ok(await sampleHttp(recordRoot+'/preview',pbcAuth,draft))).value;
+                          assert.deepEqual([recordPreview.engagementId,recordPreview.selectionId,recordPreview.selectionItemId,recordPreview.testId,
+                            recordPreview.action,recordPreview.requestId,recordPreview.expectedRevision,recordPreview.canProceed,recordPreview.fields?.result],
+                            [engagementId,selected.selectionId,testedItem.id,null,'RECORD',draft.requestId,'0',true,'LIMITATION']);
+                          assert.match(recordPreview.reviewBasis,/^[a-f0-9]{64}$/);
+                          assert.match(recordPreview.requestHash,/^[a-f0-9]{64}$/);
+                          const execute={...draft,reviewBasis:recordPreview.reviewBasis,expectedRequestHash:recordPreview.requestHash,reviewed:true};
+                          assert.equal((await sampleHttp(recordPath,pbcAuth,execute,false)).status,403);
+                          assert.equal((await sampleHttp(recordPath,pbcAuth,{...execute,expectedRequestHash:'f'.repeat(64)})).status,409);
+                          const recorded=(await ok(await sampleHttp(recordPath,pbcAuth,execute))).value;
+                          assert.deepEqual([recorded.revision,recorded.result],['1','LIMITATION']);
+                          const testId=recorded.auditItemTestId;
+                          assert.ok(testId);
+                          assert.deepEqual((await ok(await sampleHttp(recordPath,pbcAuth,execute))).value,recorded);
+                          const actorReceipt=(root:string,input:{requestId:string;expectedRequestHash:string},actor:SamplingAuth)=>
+                            sampleHttp(root+'/receipts/'+input.requestId+'?requestHash='+input.expectedRequestHash,actor);
+                          const recoveredRecord=await ok(await actorReceipt(recordRoot,execute,pbcAuth));
+                          assert.deepEqual([recoveredRecord.found,recoveredRecord.receipt?.status,recoveredRecord.receipt?.testId,
+                            recoveredRecord.receipt?.selectionItemId,recoveredRecord.receipt?.actorUserId],
+                           [true,'RECORDED',testId,testedItem.id,pbcPreparerId]);
+                          assert.equal((await actorReceipt(recordRoot,execute,planAuth)).status,403);
+                          assert.equal((await actorReceipt(recordRoot,{...execute,expectedRequestHash:'a'.repeat(64)},pbcAuth)).status,409);
+                          const testRoot='/item-tests/'+testId+'/native-review';
+                          const reviewRoute='/item-tests/'+testId+'/review';
+                          const reviewDraft={requestId:randomUUID(),expectedRevision:'1',decision:'REVIEWED',
+                            comment:'Independently reviewed the stated account-balance limitation; no transaction work is represented.'};
+                          await failure(await sampleHttp(testRoot+'/preview',pbcAuth,reviewDraft),403,'scope.denied');
+                          assert.equal((await sampleHttp(testRoot+'/preview',planAuth,{...reviewDraft,expectedRevision:'2'})).status,409);
+                          const reviewProof=(await ok(await sampleHttp(testRoot+'/preview',planAuth,reviewDraft))).value;
+                          assert.deepEqual([reviewProof.engagementId,reviewProof.selectionId,reviewProof.selectionItemId,reviewProof.testId,
+                            reviewProof.action,reviewProof.expectedRevision,reviewProof.fields?.decision],
+                            [engagementId,selected.selectionId,testedItem.id,testId,'REVIEW','1','REVIEWED']);
+                          const decision={...reviewDraft,reviewBasis:reviewProof.reviewBasis,expectedRequestHash:reviewProof.requestHash,reviewed:true};
+                          assert.equal((await sampleHttp(reviewRoute,planAuth,decision,false)).status,403);
+                          assert.equal((await sampleHttp(reviewRoute,planAuth,{...decision,expectedRequestHash:'f'.repeat(64)})).status,409);
+                          assert.deepEqual(await ok(await sampleHttp(reviewRoute,planAuth,decision)),{value:true});
+                          assert.deepEqual(await ok(await sampleHttp(reviewRoute,planAuth,decision)),{value:true});
+                          const recoveredReview=await ok(await actorReceipt(testRoot,decision,planAuth));
+                          assert.deepEqual([recoveredReview.found,recoveredReview.receipt?.testId,recoveredReview.receipt?.selectionItemId,
+                            recoveredReview.receipt?.actorUserId,recoveredReview.receipt?.status,recoveredReview.receipt?.revision],
+                            [true,testId,testedItem.id,planManagerId,'REVIEWED','2']);
+                          assert.equal((await actorReceipt(testRoot,decision,pbcAuth)).status,403);
+                          const actual=await db.nativeTbItemLimitationEvent.findMany({where:{...pbcScope,testId},orderBy:{revision:'asc'}});
+                          assert.deepEqual(actual.map(r=>[r.action,r.selectionId,r.selectionItemId,r.actorUserId,r.revision]),
+                            [['RECORD',selected.selectionId,testedItem.id,pbcPreparerId,1n],['REVIEW',selected.selectionId,testedItem.id,planManagerId,2n]]);
+                          assert.deepEqual(await db.nativeTbSelectionReview.findFirstOrThrow({where:{selectionId:selected.selectionId}}),physicalReview);
+                          assert.deepEqual(await db.nativeTbSampleItem.findMany({where:{selectionId:selected.selectionId},orderBy:{ordinal:'asc'}}),retainedItems);
+                          if(process.env['RUN_NATIVE_TB_ITEM_LIMITATION_BROWSER']==='1'){
+                            assert.equal(await db.nativeTbItemLimitationEvent.count({where:{selectionItemId:browserItem.id}}),0);
+                            await new Promise<void>((done,reject)=>{
+                              const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                                env:{...process.env,NATIVE_TB_ITEM_LIMITATION_ORIGIN:samplingOrigin,NATIVE_TB_ITEM_LIMITATION_ENGAGEMENT_ID:engagementId,
+                                  NATIVE_TB_ITEM_LIMITATION_SELECTION_ID:selected.selectionId,NATIVE_TB_ITEM_LIMITATION_ITEM_ID:browserItem.id,
+                                  NATIVE_TB_ITEM_LIMITATION_PREPARER_COOKIE:pbcAuth.cookie,
+                                  NATIVE_TB_ITEM_LIMITATION_REVIEWER_COOKIE:planAuth.cookie},stdio:'inherit',
+                              });
+                              child.once('error',reject);
+                              child.once('exit',code=>code===0?done():reject(new Error('Native trial-balance item limitation browser verification failed.')));
+                            });
+                          }
+                        } finally {
+                          for(const cap of itemPowers)await db.roleGrant.update({where:{id:cap.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+                        }
+                      }
                       const freshSelection=async (code:string)=>{
                         const procedureId=await applicable165(code);
                         const draft={...sampleDraft,requestId:randomUUID(),procedureId};

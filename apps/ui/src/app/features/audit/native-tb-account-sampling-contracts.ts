@@ -79,12 +79,36 @@ export type ExactOutcome=ReturnType<typeof exactOutcome>;
 const nil:Decoder<null>=(v,p)=>{if(v!==null)throw new Error(p+': unsupported test facts');return null;};
 const disabled:Decoder<false>=(v,p)=>{if(v!==false)throw new Error(p+': unsupported test permission');return false;};
 const generation:Decoder<string>=(v,p)=>{const s=str(19)(v,p);if(!/^(0|[1-9]\d{0,18})$/.test(s)||BigInt(s)>9223372036854775807n)throw new Error(p+': invalid input generation');return s;};
-const sampleRow=obj({selectionItemId:guid,sourceRowId:guid,stableRowId:text(200),signedAmount:fixed,currency,inclusionReason:text(1000),
+
+export const limitationAction=oneOf('RECORD','REVIEW');
+export const limitationStatus=oneOf('RECORDED','REVIEWED','CHANGES_REQUIRED');
+const emptyEvidence:Decoder<[]>=(v,p)=>{if(!Array.isArray(v)||v.length)throw new Error(p+': this limitation does not assert evidence');return [];};
+export const recordLimitationFields=obj({workPerformed:text(4000),evidenceReferences:emptyEvidence,result:oneOf('LIMITATION'),
+ exceptionAmount:nil,contradictoryEvidence:nil,followUp:text(4000)});
+export const reviewLimitationFields=obj({decision:oneOf('REVIEWED','CHANGES_REQUIRED'),comment:nullable(text(4000))});
+const retainedLimitation=obj({testId:guid,workPerformed:text(4000),followUp:text(4000),revision:oneOf('1'),status:limitationStatus,
+ review:nullable(obj({id:guid,decision:oneOf('REVIEWED','CHANGES_REQUIRED'),comment:nullable(text(4000)),reviewedAt:instant}))});
+const enabled=(v:unknown,p:string)=>v===undefined?false:bool(v,p);
+const limitationSubset=obj({nativeTbItemLimitationOnly:enabled,canRecordLimitation:enabled,canReviewLimitation:enabled,limitation:nullable(retainedLimitation)});
+export function readItemLimitation(v:unknown,p:string){
+ const x=limitationSubset(v,p),r=x.limitation;
+ if(!x.nativeTbItemLimitationOnly&&(x.canRecordLimitation||x.canReviewLimitation||r!==null)||
+    x.canRecordLimitation&&r!==null||x.canReviewLimitation&&r?.status!=='RECORDED'||
+    r&&(((r.status==='RECORDED')!==(r.review===null))||r.review&&(r.review.decision!==r.status||r.review.decision==='CHANGES_REQUIRED'&&!r.review.comment)))
+   throw new Error(p+': inconsistent scoped limitation state');
+ return x;
+}
+
+const sampleRowCore=obj({selectionItemId:guid,sourceRowId:guid,stableRowId:text(200),signedAmount:fixed,currency,inclusionReason:text(1000),
  testResult:nil,testRevision:nil,exceptionAmount:nil,cutOffTestId:nil,cutOffIndicator:nil,cutOffException:nil,cutOffRevision:nil,
  subsequentMatchId:nil,subsequentState:nil,matchedAmount:nil,subsequentRevision:nil,auditItemTestId:nil,testWorkPerformed:nil,evidenceReferences:nil,
  contradictoryEvidence:nil,followUp:nil,testReviewed:nil,testReviewDecision:nil,testReviewComment:nil,canReviewTest:disabled,canReview:disabled});
 export const selectionDecision=oneOf('REVIEWED','CHANGES_REQUIRED');
 export const selectionStatus=oneOf('SUBMITTED','REVIEWED','CHANGES_REQUIRED');
+const sampleRow:Decoder<ReturnType<typeof sampleRowCore>&ReturnType<typeof readItemLimitation>>=(v,p)=>{
+ const row=sampleRowCore(v,p);
+ return {...row,...readItemLimitation(v,p)};
+};
 const selectionReview=obj({id:guid,decision:selectionDecision,comment:nullable(text(4000)),revision:oneOf('2'),reviewedAt:instant});
 const set=obj({nativeTbAccountSamplingOnly:trueOnly,engagementId:guid,scheduleId:guid,sourceDigest:sha256,canReview:bool,selectionReview:nullable(selectionReview),
  selectionId:guid,procedureId:guid,method,rationale:text(4000),status:selectionStatus,selectedCount:nat,selectedSignedTotal:fixed,
@@ -96,7 +120,7 @@ export function fullTbSampleSet(v:unknown,p:string,selectionId:string,scheduleId
    x.selectionReview&&(x.selectionReview.decision!==x.status||x.selectionReview.decision==='CHANGES_REQUIRED'&&!x.selectionReview.comment)||
    x.selectionId!==selectionId||x.scheduleId!==scheduleId||x.page!==1||x.pageSize!==100||x.totalCount!==x.selectedCount||x.items.length!==x.totalCount||
    !x.totalCount||new Set(x.items.map(r=>r.selectionItemId)).size!==x.totalCount||new Set(x.items.map(r=>r.sourceRowId)).size!==x.totalCount||
-   new Set(x.items.map(r=>r.stableRowId)).size!==x.totalCount||x.items.some(r=>r.currency!==x.items[0]!.currency||r.signedAmount==='0.000000')||
+   new Set(x.items.map(r=>r.stableRowId)).size!==x.totalCount||x.items.some(r=>r.currency!==x.items[0]!.currency||r.signedAmount==='0.000000'||r.nativeTbItemLimitationOnly&&x.status!=='REVIEWED')||
    x.items.reduce((sum,r)=>sum+moneyMinor(r.signedAmount),0n)!==moneyMinor(x.selectedSignedTotal))
   throw new Error(p+': incomplete or mismatched retained account selection');
  return x;
@@ -120,5 +144,18 @@ export function reviewReceiptLookup(v:unknown,p:string){
  const x=obj({found:bool,receipt:nullable(reviewReceipt)})(v,p);
  if(x.found!==!!x.receipt||x.receipt&&(x.receipt.status!==x.receipt.decision||x.receipt.decision==='CHANGES_REQUIRED'&&!x.receipt.comment||!x.receipt.selectedCount))
    throw new Error(p+': unsupported independent selection review receipt');
+ return x;
+}
+
+const limitIntent={nativeTbItemLimitationOnly:trueOnly,engagementId:guid,selectionId:guid,selectionItemId:guid,
+ sourceRowId:guid,signedAmount:fixed,sourceDigest:sha256,testId:nullable(guid),action:limitationAction,requestId:guid,
+ fields:(v:unknown)=>v,reviewBasis:sha256,requestHash:sha256};
+export const itemLimitationPreview=obj({...limitIntent,expectedRevision:oneOf('0','1'),canProceed:trueOnly});
+export const itemLimitationAck=obj({auditItemTestId:guid,revision:oneOf('1'),result:oneOf('LIMITATION')});
+const itemReceipt=obj({...limitIntent,id:guid,revision:oneOf('1','2'),actorUserId:guid,status:limitationStatus,result:oneOf('LIMITATION')});
+export function itemLimitationLookup(v:unknown,p:string){
+ const x=obj({found:bool,receipt:nullable(itemReceipt)})(v,p);
+ if(x.found!==!!x.receipt||x.receipt&&(!x.receipt.testId||(x.receipt.action==='RECORD')!==(x.receipt.status==='RECORDED')))
+    throw new Error(p+': invalid scoped limitation receipt');
  return x;
 }

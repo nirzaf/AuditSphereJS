@@ -1,5 +1,6 @@
 import { Component,computed,effect,inject,signal,untracked } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
+import { NativeTbItemLimitation } from './native-tb-item-limitation';
 import { Api,routeGuid } from '../../core/api';
 import { SessionService } from '../../core/session';
 import { SHARED } from '../../core/ui';
@@ -13,7 +14,7 @@ const digestText=async(s:string)=>Array.from(new Uint8Array(await crypto.subtle.
  x=>x.toString(16).padStart(2,'0')).join('');
 
 @Component({
- imports:[MatButtonModule,...SHARED],
+ imports:[MatButtonModule,NativeTbItemLimitation,...SHARED],
  template:`
  <audit-page-header title="Review account-balance selection" description="Independent review covers only this recorded account-balance selection. It does not test any item, perform cut-off work, or establish audit clearance." />
  <button matButton type="button" (click)="view.reload()" [disabled]="busy()">Refresh retained account selection</button>
@@ -21,11 +22,20 @@ const digestText=async(s:string)=>Array.from(new Uint8Array(await crypto.subtle.
  @if(view.data();as x){
    <section class="panel" aria-label="Exact recorded account balance selection">
      <h2>{{x.status}}</h2>
-     <p>{{x.selectedCount}} selected account rows · signed total {{x.selectedSignedTotal}}. Item tests, cut-off and subsequent matching are unavailable.</p>
+     <p>{{x.selectedCount}} selected account rows · signed total {{x.selectedSignedTotal}}. General item testing, cut-off and subsequent matching are unavailable. Any separately listed limitation is a recorded scope restriction only.</p>
      <p>Procedure <code>{{x.procedureId}}</code> · accepted schedule <code>{{x.scheduleId}}</code>.</p>
      <p>{{x.rationale}}</p>
      <ul>@for(row of x.items;track row.selectionItemId){
-       <li [attr.data-source-row-id]="row.sourceRowId">{{row.stableRowId}} · {{row.signedAmount}} {{row.currency}}</li>
+       <li [attr.data-source-row-id]="row.sourceRowId" [attr.data-selection-item-id]="row.selectionItemId">{{row.stableRowId}} · {{row.signedAmount}} {{row.currency}}
+         @if(row.nativeTbItemLimitationOnly && x.status==='REVIEWED'){
+           <button matButton type="button" (click)="openLimitation(row.selectionItemId)" [disabled]="limitationItem()===row.selectionItemId">Open account-balance limitation</button>
+           @if(limitationItem()===row.selectionItemId){
+             <audit-native-tb-item-limitation [engagementId]="x.engagementId" [selectionId]="x.selectionId" [itemId]="row.selectionItemId"
+               [sourceRowId]="row.sourceRowId" [sourceDigest]="x.sourceDigest" [amount]="row.signedAmount" [currency]="row.currency" [current]="row"
+               (refresh)="refreshLimitation($event)" />
+           }
+         }
+       </li>
      }</ul>
      @if(x.selectionReview;as retained){
        <h3>Recorded independent decision · {{retained.decision}}</h3>
@@ -55,7 +65,7 @@ const digestText=async(s:string)=>Array.from(new Uint8Array(await crypto.subtle.
  @if(pending()){
    <button matButton type="button" (click)="recover()" [disabled]="busy()">Check original selection review receipt</button>
  }
- <p role="status">{{notice()}}</p>
+ <p role="status">{{notice()}}</p><p role="status">{{limitationNotice()}}</p>
  `,
 })
 export class NativeTbSelectionReview {
@@ -73,16 +83,23 @@ export class NativeTbSelectionReview {
   if(!engagementId||!selectionId)throw new Error('Selection scope changed');
   return scopedTbSampleSet(v,p,{engagementId,selectionId});
  });
+ readonly limitationItem=signal('');readonly limitationNotice=signal('');
  readonly decision=signal<'REVIEWED'|'CHANGES_REQUIRED'|''>('');
  readonly comment=signal('');readonly busy=signal(false);readonly ready=signal(false);readonly reviewed=signal(false);
  readonly pending=signal<Pending|null>(null);readonly proof=signal<Preview|null>(null);readonly notice=signal('');
  private key:string|null=null;
  constructor(){
   effect(()=>{const s=this.scope();untracked(()=>{this.key=null;this.pending.set(null);this.notice.set('');this.busy.set(false);this.ready.set(false);
-   this.reset();this.decision.set('');this.comment.set('');if(s)void this.restore(s);
+   this.reset();this.limitationItem.set('');this.limitationNotice.set('');this.decision.set('');this.comment.set('');if(s)void this.restore(s);
   });});
   effect(()=>{this.view.data();untracked(()=>this.reset());});
  }
+ openLimitation(id:string){
+  if(this.view.data()?.status==='REVIEWED'&&this.view.data()?.items.some(r=>r.selectionItemId===id&&r.nativeTbItemLimitationOnly)){
+    this.limitationItem.set(id);this.limitationNotice.set('');
+  }
+ }
+ refreshLimitation(verified:string){this.limitationNotice.set(verified);this.view.reload();}
  reset(){this.proof.set(null);this.reviewed.set(false);}
  choose(d:string){if(d===''||d==='REVIEWED'||d==='CHANGES_REQUIRED'){this.decision.set(d);this.reset();}}
  private async restore(s:string){
