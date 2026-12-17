@@ -721,7 +721,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       class PbcDraftTestModule {}
       Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.WorkflowTemplatesUiController,
         server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
-        WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
+        WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
       const previousFlag = process.env.WORKFLOW_EXPERIENCE_ENABLED;
       process.env.WORKFLOW_EXPERIENCE_ENABLED = 'true';
       let application: NestFastifyApplication | undefined;
@@ -1634,6 +1634,92 @@ test('finance records partial and full fee milestone payments with a voucher for
           await failure(await custody(itemPath),403,'scope.denied');
           await failure(await move({expectedRevision:'2'}),403,'scope.denied');
         });
+        // 159: exact supplemental procedure authority, independent publication, no catalogue or readiness claim.
+        {
+          const manualRoot='/api/ui/engagements/'+engagementId+'/native-manual-procedures';
+          const manualCall=(suffix='',auth=pbcAuth,body?:object,target=engagementId)=>fetch(
+            pbcOrigin+manualRoot.replace(engagementId,target)+suffix,{
+            method:body?'POST':'GET',headers:{...auth,...(body?{'content-type':'application/json'}:{})},
+            ...(body?{body:JSON.stringify(body)}:{}),
+          });
+          await failure(await manualCall(),403,'scope.denied');
+          const authorPower=await db.roleGrant.create({data:{...pbcScope,userId:pbcPreparerId,
+            capability:'NATIVE_MANUAL_PROCEDURE_AUTHOR',grantedBy:fixtureUser}});
+          const publishPower=await db.roleGrant.create({data:{...pbcScope,userId:planManagerId,
+            capability:'NATIVE_MANUAL_PROCEDURE_PUBLISH',grantedBy:fixtureUser}});
+          try {
+            const initial=await ok(await manualCall());
+            assert.deepEqual([initial.nativeSupplementalOnly,initial.engagementId,initial.canAuthor,initial.canPublish],
+              [true,engagementId,true,false]);
+            const independent=await ok(await manualCall('',planAuth));
+            assert.deepEqual([independent.canAuthor,independent.canPublish],[false,true]);
+            await failure(await manualCall('',pbcReviewerAuth),403,'scope.denied');
+            await failure(await manualCall('',pbcAuth,undefined,randomUUID()),403,'scope.denied');
+            const authoredInput={requestId:randomUUID(),code:'MANUAL-FIXTURE-159',title:'Synthetic supplemental procedure',
+              wording:'Trace the flagged synthetic occurrence to its documented entry.',
+              rationale:'Record an additional local procedure, not an official catalogue step.'};
+            const authorPreview=await ok(await manualCall('/definitions/preview',pbcAuth,authoredInput));
+            assert.deepEqual([authorPreview.nativeSupplementalOnly,authorPreview.engagementId,authorPreview.requestId],
+              [true,engagementId,authoredInput.requestId]);
+            assert.match(authorPreview.reviewBasis,/^[a-f0-9]{64}$/);
+            assert.match(authorPreview.contentHash,/^[a-f0-9]{64}$/);
+            const authorSave={...authoredInput,reviewed:true,reviewBasis:authorPreview.reviewBasis};
+            await failure(await manualCall('/definitions',pbcAuth,{...authorSave,reviewed:false}),400,'request.invalid');
+            const authored=await ok(await manualCall('/definitions',pbcAuth,authorSave));
+            assert.deepEqual([authored.nativeSupplementalOnly,authored.engagementId,authored.requestId,authored.actorId,
+              authored.action,authored.contentHash],[true,engagementId,authoredInput.requestId,pbcPreparerId,'AUTHOR',authorPreview.contentHash]);
+            assert.deepEqual(await ok(await manualCall('/definitions',pbcAuth,authorSave)),authored);
+            const authorRecovery='/receipts/'+authoredInput.requestId;
+            assert.deepEqual(await ok(await manualCall(authorRecovery)),{found:true,receipt:authored});
+            assert.deepEqual(await ok(await manualCall(authorRecovery,planAuth)),{found:false,receipt:null});
+            const inspect=async()=> (await ok(await manualCall('',planAuth))).items.find((r:{id:string})=>r.id===authored.definitionId);
+            const authorRow=await inspect();
+            assert.deepEqual([authorRow.code,authorRow.title,authorRow.wording,authorRow.rationale,authorRow.authorId,
+              authorRow.status,authorRow.publicationId,authorRow.applicabilityId],[authoredInput.code,authoredInput.title,
+              authoredInput.wording,authoredInput.rationale,pbcPreparerId,'DRAFT',null,null]);
+            const publish={requestId:randomUUID(),definitionId:authored.definitionId,kind:'PUBLISH',publicationId:null,
+              rationale:'Independently verified the exact supplemental text.'};
+            await failure(await manualCall('/decisions/preview',pbcAuth,publish),403,'scope.denied');
+            const publishPreview=await ok(await manualCall('/decisions/preview',planAuth,publish));
+            const publishExact={...publish,reviewed:true,reviewBasis:publishPreview.reviewBasis};
+            const published=await ok(await manualCall('/decisions',planAuth,publishExact));
+            assert.deepEqual([published.definitionId,published.actorId,published.action,published.contentHash],
+              [authored.definitionId,planManagerId,'PUBLISH',authored.contentHash]);
+            const publishedRow=await inspect();
+            assert.deepEqual([publishedRow.status,publishedRow.publicationId,publishedRow.applicabilityId],['PUBLISHED',published.recordId,null]);
+            const applies={requestId:randomUUID(),definitionId:authored.definitionId,kind:'APPLICABLE',publicationId:published.recordId,
+              rationale:'This supplemental procedure applies to this exact synthetic FSA only.'};
+            await failure(await manualCall('/decisions/preview',pbcAuth,applies),403,'scope.denied');
+            const applicationPreview=await ok(await manualCall('/decisions/preview',planAuth,applies));
+            const exactApplication={...applies,reviewed:true,reviewBasis:applicationPreview.reviewBasis};
+            const applied=await ok(await manualCall('/decisions',planAuth,exactApplication));
+            assert.deepEqual([applied.definitionId,applied.actorId,applied.action,applied.contentHash],
+              [authored.definitionId,planManagerId,'APPLICABLE',authored.contentHash]);
+            assert.deepEqual(await ok(await manualCall('/decisions',planAuth,exactApplication)),applied);
+            assert.deepEqual(await ok(await manualCall('/receipts/'+applies.requestId,planAuth)),{found:true,receipt:applied});
+            assert.deepEqual(await ok(await manualCall('/receipts/'+applies.requestId,pbcAuth)),{found:false,receipt:null});
+            const finalManual=await inspect();
+            assert.deepEqual([finalManual.status,finalManual.publicationId,finalManual.applicabilityId,finalManual.contentHash],
+              ['APPLICABLE',published.recordId,applied.recordId,authored.contentHash]);
+            assert.ok(!Object.hasOwn(finalManual,'reviewedResultId')&&!Object.hasOwn(finalManual,'catalogueId'));
+            if(process.env['RUN_NATIVE_MANUAL_PROCEDURE_BROWSER']==='1') {
+              await new Promise<void>((done,reject)=>{
+                const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                  env:{...process.env,NATIVE_MANUAL_PROCEDURE_ORIGIN:pbcOrigin,NATIVE_MANUAL_PROCEDURE_ENGAGEMENT_ID:engagementId,
+                    NATIVE_MANUAL_PROCEDURE_AUTHOR_COOKIE:pbcAuth.cookie.split(';')[0],
+                    NATIVE_MANUAL_PROCEDURE_PUBLISHER_COOKIE:planAuth.cookie.split(';')[0]},stdio:'inherit',
+                });
+                child.once('error',reject);
+                child.once('exit',code=>code===0?done():reject(new Error('Native supplemental procedure browser verification failed.')));
+              });
+            }
+          } finally {
+            for(const grant of [authorPower,publishPower])
+              await db.roleGrant.update({where:{id:grant.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+          }
+          await failure(await manualCall(),403,'scope.denied');
+        }
+
         const templateBase = '/api/ui/practice/workflow-templates';
         const planBase = '/api/ui/engagements/' + engagementId + '/task-plan';
         const call = (path: string, credentials: Record<string, string>, body?: object) => fetch(pbcOrigin + path, {

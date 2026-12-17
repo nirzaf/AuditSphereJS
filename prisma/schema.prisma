@@ -191,6 +191,8 @@ model LeadActivity {
 
 /// Immutable Partner receipt and evidence for exactly one engagement.
 model EngagementActivation {
+  nativeManualProcedureDefinitions NativeManualProcedureDefinition[] @relation("NativeManualProcedureDefinitionActivation")
+  nativeManualProcedureDecisions NativeManualProcedureDecision[] @relation("NativeManualProcedureDecisionActivation")
  nativePhysicalItems NativePhysicalItem[]
  nativeConfirmationRegistrations NativeManualConfirmationRegistration[]
  nativeConfirmationActions NativeManualConfirmationAction[]
@@ -266,6 +268,7 @@ model EngagementHold {
 /// Engagement is scoped to a firm and one of that firm's clients. The composite foreign
 /// key means an engagement cannot point at another firm's client.
 model Engagement {
+  nativeManualProcedureDefinitions NativeManualProcedureDefinition[]
   workpaperReservations WorkpaperReservation[]
  nativeLedgerSourceCaptures NativeLedgerSourceCapture[]
  nativeSettlementSeat NativeManualSettlementDraft[] @relation("SettlementSeat")
@@ -362,6 +365,8 @@ model Engagement {
 }
 
 model User {
+  nativeManualProcedureDefinitions NativeManualProcedureDefinition[] @relation("NativeManualProcedureDefinitionActor")
+  nativeManualProcedureDecisions NativeManualProcedureDecision[] @relation("NativeManualProcedureDecisionActor")
   workpaperReservations WorkpaperReservation[] @relation("WorkpaperReservationHolder")
   workpaperReservationReleases WorkpaperReservationRelease[] @relation("WorkpaperReservationReleaseActor")
  nativeSettlementActor NativeManualSettlementDraft[] @relation("SettlementActor")
@@ -8123,4 +8128,65 @@ model WorkpaperReservationRelease {
   reservation WorkpaperReservation @relation(fields: [reservationId, firmId, clientId, engagementId, workpaperId], references: [id, firmId, clientId, engagementId, workpaperId], onDelete: Restrict, onUpdate: NoAction, map: "workpaper_reservation_release_scope_fkey")
   actor User @relation("WorkpaperReservationReleaseActor", fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   @@unique([reservationId, firmId, clientId, engagementId, workpaperId], map: "workpaper_reservation_release_scope_key")
+}
+
+model NativeManualProcedureDefinition {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  activationId String @default("00000000-0000-0000-0000-000000000000") @db.Uuid
+  engagementVersion Int @default(0)
+  inputGeneration BigInt @default(0)
+  revision Int @default(1)
+  code String @db.VarChar(39)
+  title String @db.VarChar(200)
+  wording String @db.VarChar(4000)
+  rationale String @db.VarChar(2000)
+  actorUserId String @db.Uuid
+  actorSessionId String @db.Uuid
+  actorEpoch BigInt
+  requestId String @db.Uuid
+  reviewed Boolean
+  reviewBasis String @db.Char(64)
+  intentHash String @default("") @db.Char(64)
+  contentHash String @default("") @db.Char(64)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  engagement Engagement @relation(fields:[firmId,clientId,engagementId], references:[firmId,clientId,id], onDelete:Restrict, onUpdate:NoAction, map:"native_manual_procedure_definition_engagement_fkey")
+  activation EngagementActivation @relation("NativeManualProcedureDefinitionActivation", fields:[firmId,clientId,engagementId,activationId], references:[firmId,clientId,engagementId,id], onDelete:Restrict, onUpdate:NoAction, map:"native_manual_procedure_definition_activation_fkey")
+  actor User @relation("NativeManualProcedureDefinitionActor", fields:[actorUserId], references:[id], onDelete:Restrict, onUpdate:NoAction)
+  decisions NativeManualProcedureDecision[]
+  @@unique([firmId,clientId,engagementId,id],map:"native_manual_procedure_definition_scope_key")
+  @@unique([firmId,clientId,engagementId,actorUserId,requestId],map:"native_manual_procedure_definition_request_key")
+  @@unique([firmId,clientId,engagementId,activationId,engagementVersion,inputGeneration,code],map:"native_manual_procedure_definition_code_key")
+}
+
+model NativeManualProcedureDecision {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  definitionId String @db.Uuid
+  activationId String @default("00000000-0000-0000-0000-000000000000") @db.Uuid
+  engagementVersion Int @default(0)
+  inputGeneration BigInt @default(0)
+  kind String @db.VarChar(10)
+  publicationId String? @db.Uuid
+  rationale String @db.VarChar(2000)
+  actorUserId String @db.Uuid
+  actorSessionId String @db.Uuid
+  actorEpoch BigInt
+  requestId String @db.Uuid
+  reviewed Boolean
+  reviewBasis String @db.Char(64)
+  intentHash String @default("") @db.Char(64)
+  contentHash String @default("") @db.Char(64)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  definition NativeManualProcedureDefinition @relation(fields:[firmId,clientId,engagementId,definitionId], references:[firmId,clientId,engagementId,id], onDelete:Restrict, onUpdate:NoAction, map:"native_manual_procedure_decision_definition_fkey")
+  activation EngagementActivation @relation("NativeManualProcedureDecisionActivation", fields:[firmId,clientId,engagementId,activationId], references:[firmId,clientId,engagementId,id], onDelete:Restrict, onUpdate:NoAction, map:"native_manual_procedure_decision_activation_fkey")
+  publication NativeManualProcedureDecision? @relation("NativeManualProcedurePublication", fields:[publicationId], references:[id], onDelete:Restrict, onUpdate:NoAction)
+  applicability NativeManualProcedureDecision[] @relation("NativeManualProcedurePublication")
+  actor User @relation("NativeManualProcedureDecisionActor", fields:[actorUserId], references:[id], onDelete:Restrict, onUpdate:NoAction)
+  @@unique([definitionId,kind],map:"native_manual_procedure_decision_kind_key")
+  @@unique([firmId,clientId,engagementId,actorUserId,requestId],map:"native_manual_procedure_decision_request_key")
 }

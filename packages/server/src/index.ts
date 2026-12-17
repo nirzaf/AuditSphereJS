@@ -275,3 +275,4 @@ export { ManualConfirmationsUiController } from './modules/fieldwork/manual-conf
 export { PhysicalCustodyUiController } from './modules/fieldwork/physical-custody-ui-controller.js';
 
 export { NativePracticeForecastUiController } from './modules/practice/native-practice-forecast-ui-controller.js';
+export { NativeManualProcedureUiController } from './modules/fieldwork/native-manual-procedure-ui-controller.js';

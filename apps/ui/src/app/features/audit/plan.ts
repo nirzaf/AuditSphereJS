@@ -11,6 +11,7 @@ import { calculatedMilestones, decodeNativeFindingCreation, decodeNativePopulati
 export { decodePlan } from './plan-contracts';
 import { PlanningCommandState } from './planning-command-state';
 import { PlanningCommandReview } from './planning-command-review';
+import { NativeSupplementalProcedures } from './native-supplemental-procedures';
 import { SHARED } from '../../core/ui';
 
 type Plan = ReturnType<typeof decodePlan>;
@@ -19,7 +20,7 @@ interface WorkpaperContext { engagementId: string; generation: number; actorKey:
 
 @Component({
   selector: 'audit-plan',
-  imports: [FormsModule, RouterLink, MatButtonModule, PlanningCommandReview, ...SHARED],
+  imports: [FormsModule, RouterLink, MatButtonModule, PlanningCommandReview, NativeSupplementalProcedures, ...SHARED],
   template: `
     <nav aria-label="Breadcrumb"><a routerLink="/app">Portfolio</a> / <a [routerLink]="['/app/engagements', id()]">Engagement</a> / <span>Audit plan</span></nav>
     <audit-page-header title="Audit plan & strategy" eyebrow="Engagement audit" description="Planning, risk assessment, materiality, and program adoption for this engagement." />
@@ -39,6 +40,9 @@ interface WorkpaperContext { engagementId: string; generation: number; actorKey:
       }
       @if (p.professionalWorkBlocked) { <p role="alert">Professional work is blocked on this engagement; planning commands are refused until the hold is cleared.</p> }
       <button matButton="outlined" (click)="plan.reload()">Refresh plan</button>
+      @if (p.nativeSupplementalProcedures && !p.professionalWorkBlocked) {
+        <audit-native-supplemental-procedures [engagementId]="p.engagementId" />
+      }
 
       <section class="panel" aria-labelledby="milestones-heading">
         <h2 id="milestones-heading">Statutory filing & operational schedule (§4.2.2)</h2>

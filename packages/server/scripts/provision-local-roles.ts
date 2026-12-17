@@ -136,6 +136,13 @@ try {
   await client.query('GRANT EXECUTE ON FUNCTION public.native_manual_settlement_intent(uuid,uuid,uuid,bigint,uuid,text,jsonb) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION public.native_manual_settlement_preview(uuid,uuid,uuid,bigint,uuid,uuid,uuid,text,text,text,date,text,numeric,text,text) TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "NativeLedgerSourceCapture" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "NativeManualProcedureDefinition" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "NativeManualProcedureDecision" TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_manual_procedure_hash(jsonb) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_manual_procedure_text(text,int,boolean) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_manual_procedure_authority(uuid,uuid,uuid,uuid,uuid,bigint,text) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_manual_procedure_author_preview(uuid,uuid,uuid,uuid,uuid,bigint,uuid,text,text,text,text) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_manual_procedure_decision_preview(uuid,uuid,uuid,uuid,uuid,bigint,uuid,uuid,text,uuid,text) TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "WorkpaperReservation" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "WorkpaperReservationRelease" TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION public.lock_workpaper_reservation_context(uuid,uuid,uuid,uuid,uuid,uuid,text,text) TO auditsphere_api');

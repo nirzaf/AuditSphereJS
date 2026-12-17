@@ -13,3 +13,4 @@ export { planningPopulations } from './native-populations.js';
 export { planningPhysicalCustody } from './native-physical-custody.js';
 
 export { nativeEngagementWorkflow } from './native-engagement-workflow.js';
+export { planningSupplementalProcedures } from './native-manual-procedures.js';
