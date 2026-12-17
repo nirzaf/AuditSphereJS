@@ -62,3 +62,5 @@ Fieldwork submission rechecks the current independently approved materiality bas
 Audit fieldwork, managerial review, report authorization and package release commands require the exact `FinancialStatementAudit` route. Other services need their own approved completion criteria. A missing legacy route cannot authorize an audit transition.
 
 Red risk clearance requires an effective Engagement Partner grade, an approver membership and a current scoped grant. Lifecycle reliance checks the grade and grant at the recorded decision date, preserving historical decisions after a later change of grade.
+
+Risk owner assignment checks the effective scoped staffing grade on both the legacy and reviewed paths. Caller-supplied staffing levels cannot establish authority.

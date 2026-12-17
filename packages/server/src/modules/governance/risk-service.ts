@@ -214,13 +214,12 @@ export async function assignRiskOwner(actorId: string, engagementId: string, ris
     const plan = await planningBasis(tx, engagementId);
     if (!plan.ready || plan.assessment?.id !== current.materialityAssessmentId)
       throw new ConflictException('Reassess the risk against the current approved materiality');
-    if (expectedAssessmentId) {
-      if (expectedAssessmentId !== current.id) throw new ConflictException('The risk assessment changed');
-      const { team } = await planningTeam(tx, firmScope(engagement));
-      const level = riskOwnerLevel(team.find(person => person.userId === body.ownerUserId)?.level);
-      if (!level || level !== body.ownerStaffingLevel) throw new ConflictException('The current staffing level changed');
-    } else if (current.ruleVersion === reviewedRiskRuleVersion) throw new ConflictException('Assign the current risk through the audit plan');
+    if (expectedAssessmentId && expectedAssessmentId !== current.id) throw new ConflictException('The risk assessment changed');
+    if (!expectedAssessmentId && current.ruleVersion === reviewedRiskRuleVersion) throw new ConflictException('Assign the current risk through the audit plan');
     if (body.ownerUserId === actorId) throw new ConflictException('A user cannot assign a risk to themselves');
+    const { team } = await planningTeam(tx, firmScope(engagement));
+    const level = riskOwnerLevel(team.find(person => person.userId === body.ownerUserId)?.level);
+    if (!level || level !== body.ownerStaffingLevel) throw new ConflictException('The current staffing level changed');
     const ownerRank = riskStaffingRanks[body.ownerStaffingLevel];
     const requiredRank = minimumRiskOwnerRank(current.band);
     if (ownerRank < requiredRank) throw new ConflictException(`A ${current.band} risk needs an owner at rank ${requiredRank} or above`);
