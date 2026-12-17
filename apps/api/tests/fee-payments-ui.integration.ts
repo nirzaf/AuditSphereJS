@@ -781,7 +781,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       class PbcDraftTestModule {}
       Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.WorkflowTemplatesUiController,
         server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
-        WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeSupplementalCommandUiController, server.NativeSupplementalReviewUiController, server.NativeInvestigationUiController, server.PortfolioUiController, server.NativeManualNoteUiController, server.NativeVarianceUiController, server.NativeGoingConcernUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
+        WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeSupplementalCommandUiController, server.NativeSupplementalReviewUiController, server.NativeInvestigationUiController, server.NativeQualitativeRiskUiController, server.PortfolioUiController, server.NativeManualNoteUiController, server.NativeVarianceUiController, server.NativeGoingConcernUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
       const previousFlag = process.env.WORKFLOW_EXPERIENCE_ENABLED;
       process.env.WORKFLOW_EXPERIENCE_ENABLED = 'true';
       let application: NestFastifyApplication | undefined;
@@ -2449,6 +2449,121 @@ test('finance records partial and full fee milestone payments with a voucher for
             for(const cap of grants160) await db.roleGrant.update({where:{id:cap.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
           }
         }
+
+        // Native qualitative (not quantitative FSLI) risk; scoped staff, independent Partner and ranked owner.
+        await withPbcDraftListener(async riskOrigin => {
+          const partner172 = randomUUID();
+          const partnerName172 = 'Synthetic qualitative risk Partner';
+          await db.user.create({data:{id:partner172,email:'synthetic-risk-partner-172@example.test',
+            displayName:partnerName172,role:'APPROVER'}});
+          await db.membership.create({data:{...pbcScope,userId:partner172,role:'APPROVER'}});
+          await db.practiceStaffGradeAssignment.create({data:{firmId,userId:partner172,grade:'ENGAGEMENT_PARTNER',
+            effectiveFrom:new Date('2025-01-01'),assignedBy:fixtureUser}});
+          const partnerAuth172=await issuePbcStaff(partner172);
+          const root='/api/ui/engagements/'+engagementId+'/qualitative-risks';
+          const original='/api/ui/engagements/'+engagementId+'/audit-plan/risks';
+          const direct=(id:string,action:'band'|'owner'|'partner-review')=>'/api/ui/risks/'+id+'/'+action;
+          const call172=(path:string,auth:Record<string,string>=pbcReviewerAuth,body?:object,xsrf=true)=>
+            fetch(riskOrigin+path,{method:body===undefined?'GET':'POST',
+              headers:{cookie:auth.cookie!,...(body===undefined?{}:{'content-type':'application/json',
+                ...(xsrf?{'x-xsrf-token':auth['x-xsrf-token']!}:{})})},...(body===undefined?{}:{body:JSON.stringify(body)})});
+          const createFields={area:'Synthetic audit cash area',assertion:'Completeness',
+            description:'Synthetic qualitative risk 172 direct',drivers:'Synthetic manually described risk drivers',
+            significance:'SIGNIFICANT',response:'Independently inspect synthetic receipts against acknowledgements.'};
+          const request=(action:'CREATE'|'BAND'|'PARTNER_REVIEW'|'OWNER',expectedRevision:string,
+            fields:object,riskId:string|null=null)=>({requestId:randomUUID(),riskId,action,expectedRevision,fields});
+          const first=request('CREATE','0',createFields);
+          await failure(await call172(root+'/preview',pbcReviewerAuth,first),403,'scope.denied');
+          const initial=await db.nativeQualitativeRiskEvent.count({where:pbcScope});
+          const grantSpecs=[
+            ...[pbcReviewerId,planManagerId].flatMap(userId=>['RISK_MANAGE','NATIVE_QUALITATIVE_RISK_PREPARE'].map(capability=>({userId,capability}))),
+            ...['ENGAGEMENT_READ','FIELDWORK_WRITE','REVIEW_RESOLVE','RISK_PARTNER_CLEAR','NATIVE_QUALITATIVE_RISK_APPROVE']
+              .map(capability=>({userId:partner172,capability})),
+          ];
+          const grants=await Promise.all(grantSpecs.map(data=>db.roleGrant.create({data:{...pbcScope,...data,grantedBy:fixtureUser}})));
+          const preview=(input:ReturnType<typeof request>,auth:Record<string,string>=pbcReviewerAuth)=>call172(root+'/preview',auth,input).then(ok);
+          const command=(input:ReturnType<typeof request>,proof:{requestHash:string;reviewBasis:string})=>({
+            ...input.fields,requestId:input.requestId,expectedRevision:input.expectedRevision,
+            reviewed:true,expectedRequestHash:proof.requestHash,reviewBasis:proof.reviewBasis,
+          });
+          const receipt=(input:ReturnType<typeof request>,proof:{requestHash:string},auth:Record<string,string>=pbcReviewerAuth)=>
+            call172(root+'/receipts/'+input.requestId+'?requestHash='+proof.requestHash,auth).then(ok);
+          try {
+            const initialState=await ok(await call172(root));
+            assert.equal(initialState.nativeQualitativeRisk,true);
+            assert.equal(initialState.canCreate,true);
+            assert.ok(initialState.owners.some((owner:{userId:string;grade:string;rank:number})=>
+              owner.userId===planManagerId && owner.grade==='AUDIT_MANAGER' && owner.rank===3));
+            const firstProof=await preview(first);
+            assert.deepEqual([firstProof.nativeQualitativeRisk,firstProof.engagementId,firstProof.action,firstProof.expectedRevision,firstProof.canProceed],
+              [true,engagementId,'CREATE','0',true]);
+            assert.match(firstProof.reviewBasis,/^[a-f0-9]{64}$/);
+            assert.match(firstProof.requestHash,/^[a-f0-9]{64}$/);
+            assert.equal((await call172(original,pbcReviewerAuth,command(first,firstProof),false)).status,403);
+            await failure(await call172(original,pbcReviewerAuth,createFields),400,'request.invalid');
+            await failure(await call172(original,pbcReviewerAuth,{...command(first,firstProof),reviewBasis:'0'.repeat(64)}),409,'revision.stale');
+            const accepted=(await ok(await call172(original,pbcReviewerAuth,command(first,firstProof)))).value;
+            assert.deepEqual([accepted.area,accepted.assertion,accepted.significanceDecision,accepted.severity,accepted.status],
+              [createFields.area,createFields.assertion,'SIGNIFICANT','Significant','IDENTIFIED']);
+            const riskId=String(accepted.riskId);
+            assert.match(riskId,/^[a-f0-9-]{36}$/);
+            assert.deepEqual((await ok(await call172(original,pbcReviewerAuth,command(first,firstProof)))).value,accepted);
+            const recovered=await receipt(first,firstProof);
+            assert.equal(recovered.found,true);
+            assert.deepEqual([recovered.receipt.action,recovered.receipt.riskId,recovered.receipt.actorUserId,recovered.receipt.revision],
+              ['CREATE',riskId,pbcReviewerId,'1']);
+            assert.deepEqual(await receipt(first,firstProof,planAuth),{found:false,receipt:null});
+            await failure(await call172(original,pbcReviewerAuth,{...command(first,firstProof),description:'Changed synthetic risk payload'}),409,'idempotency.conflict');
+            const bandFields={likelihood:1,magnitude:1,fraud:false,rationale:'Significance still routes the risk as RED.',criticalEstimate:false};
+            const band=request('BAND','1',bandFields,riskId);
+            await failure(await call172(root+'/preview',pbcReviewerAuth,{...band,fields:{...bandFields,likelihood:4}}),400,'request.invalid');
+            const bandProof=await preview(band);
+            const bandId=(await ok(await call172(direct(riskId,'band'),pbcReviewerAuth,command(band,bandProof)))).value;
+            const ownerFields={ownerUserId:partner172};
+            const beforeClear=request('OWNER','2',ownerFields,riskId);
+            await failure(await call172(root+'/preview',planAuth,beforeClear),409,'gate.blocked');
+            const clearance=request('PARTNER_REVIEW','2',{note:'Synthetic independent qualitative risk clearance.'},riskId);
+            await failure(await call172(root+'/preview',planAuth,clearance),403,'scope.denied');
+            const clearanceProof=await preview(clearance,partnerAuth172);
+            const clearanceId=(await ok(await call172(direct(riskId,'partner-review'),partnerAuth172,command(clearance,clearanceProof)))).value;
+            const owner=request('OWNER','3',ownerFields,riskId);
+            await failure(await call172(root+'/preview',pbcAuth,owner),403,'scope.denied');
+            await failure(await call172(root+'/preview',planAuth,{...owner,fields:{ownerUserId:pbcPreparerId}}),409,'gate.blocked');
+            const ownerProof=await preview(owner,planAuth);
+            const holder=await db.engagementHold.create({data:{id:randomUUID(),...pbcScope,kind:'PROFESSIONAL',
+              reason:'Synthetic qualitative risk hold',createdAt:new Date()}});
+            try { await failure(await call172(direct(riskId,'owner'),planAuth,command(owner,ownerProof)),409,'gate.blocked'); }
+            finally { await db.engagementHold.update({where:{id:holder.id},data:{releasedAt:new Date()}}); }
+            const currentOwnerProof=await preview(owner,planAuth);
+            const ownerId=(await ok(await call172(direct(riskId,'owner'),planAuth,command(owner,currentOwnerProof)))).value;
+            const final=await ok(await call172(root,planAuth));
+            const row=final.items.find((item:{riskId:string})=>item.riskId===riskId);
+            assert.ok(row);
+            assert.deepEqual([row.revision,row.assessment.id,row.assessment.band,row.clearance.id,
+              row.clearance.partnerUserId,row.owner.id,row.owner.ownerUserId,row.owner.rank],
+              ['4',bandId,'RED',clearanceId,partner172,ownerId,partner172,4]);
+            const persisted=await db.nativeQualitativeRiskEvent.findMany({where:{...pbcScope,riskId},orderBy:{revision:'asc'}});
+            assert.deepEqual(persisted.map(v=>[v.action,v.revision,v.previousId]),
+              [['CREATE',1n,null],['BAND',2n,persisted[0]!.id],['PARTNER_REVIEW',3n,bandId],['OWNER',4n,clearanceId]]);
+            assert.deepEqual(persisted.slice(1).map(v=>v.id),[bandId,clearanceId,ownerId]);
+            assert.equal(await db.nativeQualitativeRiskEvent.count({where:pbcScope}),initial+4);
+            if(process.env['RUN_NATIVE_QUALITATIVE_RISK_BROWSER']==='1') {
+              await new Promise<void>((done,reject)=>{
+                const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                  env:{...process.env,NATIVE_QUALITATIVE_RISK_ORIGIN:riskOrigin,NATIVE_QUALITATIVE_RISK_ENGAGEMENT_ID:engagementId,
+                    NATIVE_QUALITATIVE_RISK_AUTHOR_COOKIE:planAuth.cookie.split(';')[0],
+                    NATIVE_QUALITATIVE_RISK_PARTNER_COOKIE:partnerAuth172.cookie.split(';')[0],
+                    NATIVE_QUALITATIVE_RISK_OWNER_USER_ID:partner172,NATIVE_QUALITATIVE_RISK_OWNER_NAME:partnerName172},stdio:'inherit',
+                });
+                child.once('error',reject);
+                child.once('exit',code=>code===0?done():reject(new Error('Native qualitative risk browser verification failed.')));
+              });
+            }
+          } finally {
+            for(const grant of grants) await db.roleGrant.update({where:{id:grant.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+          }
+          await failure(await call172(root+'/preview',pbcReviewerAuth,{...first,requestId:randomUUID()}),403,'scope.denied');
+        });
 
         const templateBase = '/api/ui/practice/workflow-templates';
         const planBase = '/api/ui/engagements/' + engagementId + '/task-plan';

@@ -48,6 +48,7 @@ export const decodeNativeFindingCreation = obj({ findingId: guid, findingType: t
 export const decodePlan = obj({
   nativeInvestigations: (value: unknown, path: string) => value === undefined ? false : bool(value, path),
   nativeVarianceInvestigations: (value: unknown, path: string) => value === undefined ? false : bool(value, path),
+  nativeQualitativeRisk: (value: unknown, path: string) => value === undefined ? false : bool(value, path),
   nativeGoingConcern: (value: unknown, path: string) => value === undefined ? false : bool(value, path),
   nativeManualResults: (value: unknown, path: string) => value === undefined ? false : bool(value, path),
   nativeSupplementalProcedures: (value: unknown, path: string) => value === undefined ? false : bool(value, path),

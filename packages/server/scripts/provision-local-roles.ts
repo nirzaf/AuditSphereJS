@@ -264,6 +264,8 @@ try {
   await client.query('GRANT SELECT, INSERT, UPDATE ON "InvoiceNumberSequence" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "PracticeTimeEntryCorrection" TO auditsphere_api');
   await client.query('GRANT SELECT, UPDATE ON "PortalUser" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "NativeQualitativeRiskEvent" TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION native_qualitative_risk_staff(uuid,uuid,uuid,uuid), native_qualitative_risk_context(uuid,uuid,uuid,uuid,uuid,bigint,text), native_qualitative_risk_preview(uuid,uuid,uuid,uuid,uuid,bigint,uuid,uuid,bigint,text,jsonb) TO auditsphere_api');
   await client.query('GRANT SELECT ON "PortalMembership" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "NativePortalPasswordRotation", "NativePortalTermsConsent" TO auditsphere_api');
   await client.query('GRANT SELECT ON "PortalFirstSignInReceipt" TO auditsphere_api');

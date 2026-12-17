@@ -191,6 +191,7 @@ model LeadActivity {
 
 /// Immutable Partner receipt and evidence for exactly one engagement.
 model EngagementActivation {
+  nativeQualitativeRiskEvents NativeQualitativeRiskEvent[]
   nativeManualProcedureDefinitions NativeManualProcedureDefinition[] @relation("NativeManualProcedureDefinitionActivation")
   nativeManualProcedureDecisions NativeManualProcedureDecision[] @relation("NativeManualProcedureDecisionActivation")
  nativePhysicalItems NativePhysicalItem[]
@@ -365,6 +366,7 @@ model Engagement {
 }
 
 model User {
+  nativeQualitativeRiskEvents NativeQualitativeRiskEvent[]
   nativeSupplementalProcedureCommands NativeSupplementalProcedureCommand[] @relation("NativeSupplementalProcedureCommandActor")
   nativeSupplementalWorkpapers NativeSupplementalWorkpaper[] @relation("NativeSupplementalWorkpaperCreator")
   nativePhysicalProcedureLinks NativePhysicalProcedureLink[] @relation("NativePhysicalProcedureLinkActor")
@@ -8482,4 +8484,38 @@ model NativePortalTermsConsent {
   termsDigest String @db.Char(64)
   receipt PortalFirstSignInReceipt @relation(fields: [receiptId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   rotation NativePortalPasswordRotation @relation(fields: [portalUserId], references: [portalUserId], onDelete: Restrict, onUpdate: NoAction)
+}
+
+model NativeQualitativeRiskEvent {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  riskId String @db.Uuid
+  revision BigInt
+  previousId String? @db.Uuid
+  action String @db.VarChar(24)
+  activationId String @db.Uuid
+  engagementVersion Int
+  inputGeneration BigInt
+  actorUserId String @db.Uuid
+  actorSessionId String @db.Uuid
+  actorEpoch BigInt
+  requestId String @db.Uuid
+  expectedRevision BigInt
+  reviewed Boolean
+  reviewBasis String @db.Char(64)
+  expectedRequestHash String @db.Char(64)
+  fields Json
+  preview Json
+  result Json
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+
+  actor User @relation(fields:[actorUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  activation EngagementActivation @relation(fields:[firmId,clientId,engagementId,activationId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_qual_risk_activation_fk")
+  previous NativeQualitativeRiskEvent? @relation("NativeQualRiskPredecessor",fields:[firmId,clientId,engagementId,riskId,previousId],references:[firmId,clientId,engagementId,riskId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_qual_risk_previous_fk")
+  successors NativeQualitativeRiskEvent[] @relation("NativeQualRiskPredecessor")
+  @@unique([firmId,clientId,engagementId,riskId,id],map:"native_qual_risk_scope_id_key")
+  @@unique([firmId,clientId,engagementId,riskId,revision],map:"native_qual_risk_scope_revision_key")
+  @@unique([firmId,clientId,engagementId,actorUserId,requestId],map:"native_qual_risk_actor_request_key")
 }

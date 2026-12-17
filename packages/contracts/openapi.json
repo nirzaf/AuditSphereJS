@@ -1078,7 +1078,7 @@
                   },
                   "capabilities": {
                     "minItems": 1,
-                    "maxItems": 77,
+                    "maxItems": 79,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -1094,6 +1094,8 @@
                         "MATERIALITY_MANAGE",
                         "MATERIALITY_APPROVE",
                         "RISK_MANAGE",
+                        "NATIVE_QUALITATIVE_RISK_PREPARE",
+                        "NATIVE_QUALITATIVE_RISK_APPROVE",
                         "RISK_PARTNER_CLEAR",
                         "REVIEW_RAISE",
                         "REVIEW_RESOLVE",
@@ -1231,6 +1233,8 @@
                           "MATERIALITY_MANAGE",
                           "MATERIALITY_APPROVE",
                           "RISK_MANAGE",
+                          "NATIVE_QUALITATIVE_RISK_PREPARE",
+                          "NATIVE_QUALITATIVE_RISK_APPROVE",
                           "RISK_PARTNER_CLEAR",
                           "REVIEW_RAISE",
                           "REVIEW_RESOLVE",

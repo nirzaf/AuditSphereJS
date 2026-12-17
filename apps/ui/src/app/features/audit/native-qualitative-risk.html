@@ -1,0 +1,85 @@
+<a matButton [routerLink]="['/app/engagements', engagementId(), 'audit-plan']">Back to audit plan</a>
+<audit-page-header title="Qualitative risk register" description="Staff risk identification, qualitative scoring, staffing and independent Partner review only. These records do not verify monetary exposure, clear fieldwork, or establish audit readiness." />
+<button matButton type="button" [disabled]="busy() || page.loading()" (click)="refresh()">Refresh qualitative risks</button>
+<audit-state [loading]="page.loading()" [error]="page.error()" label="qualitative risks" />
+@if (page.data(); as list) {
+  <section class="panel"><h2>Qualitative risks</h2>
+    @if (list.canCreate) { <button matButton type="button" [disabled]="busy() || !!pending()" (click)="select('CREATE')">Identify risk</button> }
+    @for (r of list.items; track r.riskId) {
+      <article [attr.data-risk-id]="r.riskId">
+        <h3>{{ r.origin.area }} · {{ r.origin.assertion }}</h3>
+        <p>{{ r.origin.description }}</p><p>Drivers: {{ r.origin.drivers }}</p><p>Planned response: {{ r.origin.response }}</p>
+        <p>Identified significance: {{ r.origin.significance }}</p>
+        @if (r.assessment; as a) {
+          <p>Qualitative band: {{ a.band }} · Likelihood {{ a.likelihood }} · Magnitude {{ a.magnitude }}</p>
+          <p>{{ a.rationale }}</p>
+          @if (a.band === 'RED' && !r.clearance) { <p>Current red assessment requires independent Partner review before owner assignment.</p> }
+        }
+        @if (r.clearance; as c) { <p>Independent Partner review recorded: {{ c.note }}</p> }
+        @if (r.owner; as o) {
+          <p>Owner assigned: {{ o.grade }} ({{ o.ownerUserId }})</p>
+        }
+        @if (r.canAssess) { <button matButton type="button" [disabled]="busy() || !!pending()" (click)="select('BAND',r.riskId)">Assess qualitative band</button> }
+        @if (r.canClear) { <button matButton type="button" [disabled]="busy() || !!pending()" (click)="select('PARTNER_REVIEW',r.riskId)">Record Partner review</button> }
+        @if (r.canAssign) { <button matButton type="button" [disabled]="busy() || !!pending()" (click)="select('OWNER',r.riskId)">Assign owner</button> }
+      </article>
+    } @empty { <p>No qualitative risks in this scoped register.</p> }
+  </section>
+  @if (selection(); as command) {
+    @if (!pending()) {
+      <section class="panel"><h2>{{ label[command.action] }}</h2>
+        <form (ngSubmit)="preview()" (input)="changed()" (change)="changed()">
+          <fieldset [disabled]="busy()">
+            @switch (command.action) {
+              @case ('CREATE') {
+                <label>Area <input name="area" maxlength="200" required [(ngModel)]="fields.area" /></label>
+                <label>Assertion <input name="assertion" maxlength="100" required [(ngModel)]="fields.assertion" /></label>
+                <label>Description <textarea name="description" maxlength="4000" required [(ngModel)]="fields.description"></textarea></label>
+                <label>Drivers <textarea name="drivers" maxlength="4000" required [(ngModel)]="fields.drivers"></textarea></label>
+                <label>Significance <select name="significance" required [(ngModel)]="fields.significance"><option value="">Select</option><option value="NORMAL">Normal</option><option value="SIGNIFICANT">Significant</option></select></label>
+                <label>Planned response <textarea name="response" maxlength="4000" required [(ngModel)]="fields.response"></textarea></label>
+              }
+              @case ('BAND') {
+                <label>Likelihood <select name="likelihood" [(ngModel)]="fields.likelihood"><option [ngValue]="0">Select</option><option [ngValue]="1">1</option><option [ngValue]="2">2</option><option [ngValue]="3">3</option></select></label>
+                <label>Magnitude <select name="magnitude" [(ngModel)]="fields.magnitude"><option [ngValue]="0">Select</option><option [ngValue]="1">1</option><option [ngValue]="2">2</option><option [ngValue]="3">3</option></select></label>
+                <label>Fraud risk considered <select name="fraud" [(ngModel)]="fields.fraud"><option value="">Select</option><option value="yes">Yes</option><option value="no">No</option></select></label>
+                <label>Critical estimate <select name="criticalEstimate" [(ngModel)]="fields.criticalEstimate"><option value="">Select</option><option value="yes">Yes</option><option value="no">No</option></select></label>
+                <label>Assessment rationale <textarea name="rationale" maxlength="4000" required [(ngModel)]="fields.rationale"></textarea></label>
+              }
+              @case ('PARTNER_REVIEW') { <label>Partner review note <textarea name="note" maxlength="4000" required [(ngModel)]="fields.note"></textarea></label> }
+              @case ('OWNER') {
+                <label>Scoped owner <select name="ownerUserId" [(ngModel)]="fields.ownerUserId"><option value="">Select</option>
+                  @for (o of owners(); track o.userId) { <option [value]="o.userId">{{ o.displayName }} · {{ o.grade }}</option> }
+                </select></label>
+                @if (!owners().length) { <p>No current staffed owner meets this assessment’s grade requirement.</p> }
+              }
+            }
+            <button matButton type="submit">Preview qualitative risk change</button>
+          </fieldset>
+        </form>
+      </section>
+    }
+  }
+  @if (review(); as r) {
+    <section class="panel"><h2>Review exact qualitative risk change</h2>
+      <p>{{ r.preview.resultFacts.origin.area }} · {{ r.preview.resultFacts.origin.assertion }}</p>
+      <p>{{ r.preview.resultFacts.origin.description }}</p>
+      @if (r.preview.action === 'CREATE') {
+        <p>Drivers: {{ r.preview.resultFacts.origin.drivers }}</p><p>Significance: {{ r.preview.resultFacts.origin.significance }}</p><p>Planned response: {{ r.preview.resultFacts.origin.response }}</p>
+      }
+      @if (r.preview.resultFacts.assessment; as a) {
+        <p>Qualitative band: {{ a.band }} · Likelihood {{ a.likelihood }} · Magnitude {{ a.magnitude }}</p>
+        <p>Fraud risk: {{ a.fraud ? 'Yes' : 'No' }} · Critical estimate: {{ a.criticalEstimate ? 'Yes' : 'No' }}</p><p>{{ a.rationale }}</p>
+      }
+      @if (r.preview.resultFacts.clearance; as c) { <p>Partner review note: {{ c.note }}</p> }
+      @if (r.preview.resultFacts.owner; as o) { <p>Owner: {{ o.ownerUserId }} · {{ o.grade }}</p> }
+      <label><input #consent type="checkbox" [checked]="reviewed()" (change)="reviewed.set(consent.checked)" /> I reviewed this exact qualitative risk change</label>
+      <button matButton type="button" [disabled]="!reviewed() || busy() || page.loading()" (click)="execute()">Record reviewed change</button>
+    </section>
+  }
+}
+@if (pending()) {
+  <p>Original request {{ pending()!.preview.requestId }}. Check its receipt without sending it again.</p>
+  <button matButton type="button" [disabled]="busy()" (click)="recover()">Look up qualitative risk receipt</button>
+}
+@if (notice()) { <p role="status">{{ notice() }}</p> }

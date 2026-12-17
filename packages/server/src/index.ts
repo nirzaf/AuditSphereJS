@@ -283,3 +283,4 @@ export { NativeManualNoteUiController } from './modules/fieldwork/native-manual-
 export { NativeSupplementalCommandUiController } from './modules/fieldwork/native-supplemental-command-ui-controller.js';
 export { NativeSupplementalReviewUiController } from './modules/fieldwork/native-supplemental-review-ui-controller.js';
 export { NativeInvestigationUiController } from './modules/fieldwork/native-investigation-ui-controller.js';
+export { NativeQualitativeRiskUiController } from './modules/fieldwork/native-qualitative-risk-ui-controller.js';

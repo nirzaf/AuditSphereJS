@@ -461,7 +461,7 @@ HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/audit-plan	modules/governan
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/audit-plan/findings	modules/fieldwork/findings-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual activated FSA findings, reviewed response and letter designation metadata only - docs/evidence/C17/native-manual-findings-2026-12-17.md
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/audit-plan/materiality/calculate		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/audit-plan/populations	modules/fieldwork/findings-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: declared pending populations only; no verified source, sample or approval - docs/evidence/C17/native-manual-findings-2026-12-17.md
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/audit-plan/risks		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/audit-plan/risks	modules/fieldwork/native-qualitative-risk-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: scoped qualitative initial assessment only - docs/evidence/C17/qualitative-risk-register-2026-12-17.md
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/budget-approval	modules/practice/budget-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/budget-approval/preview	modules/practice/budget-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/budget-approval/receipts/{requestId}	modules/practice/budget-ui-controller.ts	Review behavior	Unverified
@@ -839,9 +839,9 @@ HTTP	api/ui/reviews	POST	/api/ui/reviews/{reviewPointId}/commands/actions		No li
 HTTP	api/ui/reviews	POST	/api/ui/reviews/{reviewPointId}/commands/preview		No literal handler found	Unverified
 HTTP	api/ui/reviews	GET	/api/ui/reviews/{reviewPointId}/commands/receipts/{requestId}		No literal handler found	Unverified
 HTTP	api/ui/reviews	GET	/api/ui/reviews/{reviewPointId}/commands/state		No literal handler found	Unverified
-HTTP	api/ui/risks	POST	/api/ui/risks/{riskId}/band		No literal handler found	Unverified
-HTTP	api/ui/risks	POST	/api/ui/risks/{riskId}/owner		No literal handler found	Unverified
-HTTP	api/ui/risks	POST	/api/ui/risks/{riskId}/partner-review		No literal handler found	Unverified
+HTTP	api/ui/risks	POST	/api/ui/risks/{riskId}/band	modules/fieldwork/native-qualitative-risk-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: scoped qualitative initial assessment only - docs/evidence/C17/qualitative-risk-register-2026-12-17.md
+HTTP	api/ui/risks	POST	/api/ui/risks/{riskId}/owner	modules/fieldwork/native-qualitative-risk-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: scoped qualitative initial assessment only - docs/evidence/C17/qualitative-risk-register-2026-12-17.md
+HTTP	api/ui/risks	POST	/api/ui/risks/{riskId}/partner-review	modules/fieldwork/native-qualitative-risk-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: scoped qualitative initial assessment only - docs/evidence/C17/qualitative-risk-register-2026-12-17.md
 HTTP	api/ui/search	GET	/api/ui/search	platform/ui-profile-controller.ts	Review behavior	Unverified
 HTTP	api/ui/selection-items	POST	/api/ui/selection-items/{id}/cut-off-test		No literal handler found	Unverified
 HTTP	api/ui/selection-items	POST	/api/ui/selection-items/{id}/subsequent-match		No literal handler found	Unverified

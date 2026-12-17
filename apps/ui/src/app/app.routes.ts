@@ -166,6 +166,8 @@ export const routes: Routes = [
     loadComponent: () => import('./features/audit/native-investigations-page').then(m => m.NativeInvestigationsPage) },
   { path: 'app/engagements/:id/audit-fieldwork', canActivate: [staffGuard], title: 'Audit fieldwork · AuditSphere',
     loadComponent: () => import('./features/audit/fieldwork').then(m => m.AuditFieldwork) },
+  { path: 'app/engagements/:id/audit-plan/qualitative-risks', canActivate: [staffGuard], title: 'Qualitative risks · AuditSphere',
+    loadComponent: () => import('./features/audit/native-qualitative-risk').then(m => m.NativeQualitativeRisk) },
   { path: 'app/engagements/:id/audit-plan', canActivate: [staffGuard], title: 'Audit plan · AuditSphere',
     loadComponent: () => import('./features/audit/plan').then(m => m.AuditPlan) },
   { path: 'app/audit/plans/:id', canActivate: [staffGuard], title: 'Audit plan · AuditSphere',
