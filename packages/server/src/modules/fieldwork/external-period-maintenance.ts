@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { externalDraftPackagePins } from '../reporting/public.js';
+import { externalDraftPackagePins, hasVisibleSupersededExternalPackageApprovals } from '../reporting/public.js';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
@@ -109,7 +109,7 @@ async function externalReadiness(tx: Tx, actor: Actor, clientId: string, periodI
   if (!period) throw deny();
   const scope = { firmId: actor.firmId, clientId, periodId };
   const exactBasis = { ...scope, currency: period.currency, dataset: { ...scope, currency: period.currency, bookId: null } };
-  const [sourceCount, journalCount, holdCount, packageCount, unapprovedReconciliation] = await Promise.all([
+  const [sourceCount, journalCount, holdCount, packageCount, unapprovedReconciliation, supersededPackageApprovals] = await Promise.all([
     tx.periodSourceDecision.count({ where: { ...exactBasis, dataset: { ...exactBasis.dataset, importState: 'SEALED' } } }),
     tx.periodJournalCreation.count({ where: { firmId: scope.firmId, clientId, decision: exactBasis, journal: { status: { not: 'POSTED' } } } }),
     tx.engagementHold.count({ where: { firmId: scope.firmId, clientId, releasedAt: null,
@@ -119,6 +119,7 @@ async function externalReadiness(tx: Tx, actor: Actor, clientId: string, periodI
     tx.financialPackage.count({ where: { currency: period.currency, build: { firmId: scope.firmId, clientId,
       mapping: { firmId: scope.firmId, clientId, decision: exactBasis } } } }),
     hasVisibleUnapprovedReconciliation(tx, actor, clientId, periodId, period.endDate),
+    hasVisibleSupersededExternalPackageApprovals(tx, actor, clientId, periodId, period),
   ]);
   const blockers: { code: string; detail: string }[] = [];
   if (!sourceCount) blockers.push({ code: 'external-source.missing-accepted-trial-balance', detail: 'No accepted sealed no-book trial balance is recorded for this period.' });
@@ -126,6 +127,8 @@ async function externalReadiness(tx: Tx, actor: Actor, clientId: string, periodI
   if (holdCount) blockers.push({ code: 'external-period.active-hold', detail: 'An engagement overlapping this period has an active hold.' });
   if (unapprovedReconciliation) blockers.push({ code: 'reconciliations.unapproved',
     detail: 'A visible period-end reconciliation for this reporting period has not been approved.' });
+  if (supersededPackageApprovals) blockers.push({ code: 'external-packages.superseded-approvals',
+    detail: 'An accounting review and Partner approval on a visible current package precede its renewed management approval.' });
   if (period.priorPeriod) blockers.push({ code: 'external-period.prior-period-present', detail: 'Prior-period and rollforward controls were not assessed.' });
   blockers.push({ code: 'period.additional-checks-unavailable',
     detail: 'Complete reconciliation coverage, package eligibility, risk and other close controls were not assessed. Closing and reopening are unavailable.' });

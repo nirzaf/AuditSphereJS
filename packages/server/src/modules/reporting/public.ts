@@ -19,4 +19,4 @@ export async function componentPackages(tx: Prisma.TransactionClient, scope: { f
   return { ...row, page, pageSize: 100 };
 }
 export { comparativeOptions } from './package-comparative.js';
-export { externalDraftPackagePins } from './external-package-pins.js';
+export { externalDraftPackagePins, hasVisibleSupersededExternalPackageApprovals } from './external-package-pins.js';
