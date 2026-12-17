@@ -365,6 +365,8 @@ model Engagement {
 }
 
 model User {
+  nativeManualResultNotes NativeManualResultNote[] @relation("NativeManualResultNoteActor")
+  nativeManualResultNoteEvents NativeManualResultNoteEvent[] @relation("NativeManualResultNoteEventActor")
   nativeVarianceRevisions NativeVarianceRevision[] @relation("NativeVarianceActor")
   nativeGoingConcernRevisions NativeGoingConcernRevision[] @relation("NativeGoingConcernActor")
   nativeManualProcedureResults NativeManualProcedureResult[] @relation("NativeManualProcedureResultActor")
@@ -8199,6 +8201,7 @@ model NativeManualProcedureDecision {
 }
 
 model NativeManualProcedureResult {
+  notes NativeManualResultNote[]
   nativeVarianceRevisions NativeVarianceRevision[]
   goingConcernRevisions NativeGoingConcernRevision[]
   id String @id @db.Uuid
@@ -8322,4 +8325,45 @@ model NativeVarianceRevision {
   @@unique([firmId,clientId,engagementId,accountArea,periodReference,revision],map:"native_variance_exact_revision_key")
   @@unique([firmId,clientId,engagementId,actorUserId,requestId],map:"native_variance_request_key")
   @@index([firmId,clientId,engagementId,varianceId,revision],map:"native_variance_assessment_idx")
+}
+
+model NativeManualResultNote {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  resultId String @db.Uuid
+  resultRevision BigInt @default(1)
+  field String @db.VarChar(15)
+  excerpt String @db.VarChar(500)
+  startOffset Int @default(0)
+  body String @db.VarChar(4000)
+  actorUserId String @db.Uuid
+  actorSessionId String @db.Uuid
+  actorEpoch BigInt
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  result NativeManualProcedureResult @relation(fields:[firmId,clientId,engagementId,resultId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_manual_result_note_result_fkey")
+  actor User @relation("NativeManualResultNoteActor",fields:[actorUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  events NativeManualResultNoteEvent[]
+  @@unique([firmId,clientId,engagementId,resultId,id],map:"native_manual_result_note_scope_key")
+  @@index([firmId,clientId,engagementId,resultId,createdAt,id],map:"native_manual_result_notes_order")
+}
+
+model NativeManualResultNoteEvent {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  resultId String @db.Uuid
+  noteId String @db.Uuid
+  ordinal BigInt @default(1)
+  kind String @db.VarChar(8)
+  body String @db.VarChar(4000)
+  actorUserId String @db.Uuid
+  actorSessionId String @db.Uuid
+  actorEpoch BigInt
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  note NativeManualResultNote @relation(fields:[firmId,clientId,engagementId,resultId,noteId],references:[firmId,clientId,engagementId,resultId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_manual_result_note_event_scope_fkey")
+  actor User @relation("NativeManualResultNoteEventActor",fields:[actorUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  @@unique([noteId,ordinal],map:"native_manual_result_note_event_order")
 }

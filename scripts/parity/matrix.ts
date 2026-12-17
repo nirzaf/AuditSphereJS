@@ -80,6 +80,7 @@ function suite(path: string, method?: string) {
   if (path.startsWith('/api/ui/engagements/{id}/completion/opening-balances')) return 'fee-payments';
   if (path.startsWith('/api/ui/engagements/{id}/completion/going-concern-assessments/')) return 'fee-payments';
   if (path.startsWith('/api/ui/engagements/{id}/completion/variance-investigations/')) return 'fee-payments';
+  if (path==='/api/ui/review-notes' || path==='/api/ui/review-notes/{id}/events') return 'fee-payments';
   if (path.startsWith('/api/ui/engagements/{id}/completion/subsequent-events')) return 'fee-payments';
   if (['/api/ui/portfolio', '/api/ui/portfolio/workspace'].includes(path)) return 'portfolio';
   if (nativeTaskTime(path)) return 'workflow-tasks';
@@ -184,6 +185,8 @@ function evidence(path: string, method: string) {
     return 'Partial: activated audit, reviewed supplemental evidence only, no opinion or readiness - docs/evidence/C17/native-reviewed-going-concern-2026-12-17.md';
   if (path.startsWith('/api/ui/engagements/{id}/completion/variance-investigations/'))
     return 'Partial: activated audit, declared amounts, reviewed supplemental evidence only - docs/evidence/C17/native-reviewed-variance-2026-12-17.md';
+  if (path==='/api/ui/review-notes' || path==='/api/ui/review-notes/{id}/events')
+    return 'Partial: current unreviewed supplemental results, exact text anchors and independent resolution - docs/evidence/C17/anchored-supplemental-notes-2026-12-17.md';
   if (path.startsWith('/api/ui/engagements/{id}/completion/subsequent-events'))
     return 'Partial: manual subsequent events - docs/evidence/C17/native-subsequent-events-2026-12-16.md';
   if (method === 'GET' && ['/api/ui/portfolio', '/api/ui/portfolio/workspace'].includes(path))

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { attachNotes } from './native-manual-note.js';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import type { NativeManualProcedureResult as Result, NativeManualProcedureResultReview as Review } from '../../generated/prisma/client.js';
@@ -59,7 +60,8 @@ export function listManualResults(actor:Actor,key:string,query:unknown) {
         state:reviewed?'REVIEWED':result?'SUBMITTED':'APPLICABLE'}];
     });
     const planningReady=!!current;
-    return {...envelope(ctx.scope.engagementId),planningReady,items,unavailablePriorResults,
+    return {...envelope(ctx.scope.engagementId),planningReady,nativeAnchoredNotes:true,
+      items:await attachNotes(tx,ctx,actor,items),unavailablePriorResults,
       canSubmit:planningReady&&access.canPrepare,
       canReview:planningReady&&access.canReview&&await noOpenReviewNotes(tx,ctx)};
   });

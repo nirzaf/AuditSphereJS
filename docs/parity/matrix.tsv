@@ -831,8 +831,8 @@ HTTP	api/ui/releases	GET	/api/ui/releases/{id}		No literal handler found	Unverif
 HTTP	api/ui/releases	POST	/api/ui/releases/{id}/checkpoint		No literal handler found	Unverified
 HTTP	api/ui/releases	POST	/api/ui/releases/{id}/issue		No literal handler found	Unverified
 HTTP	api/ui/representation-scans	POST	/api/ui/representation-scans/{id}/verify		No literal handler found	Unverified
-HTTP	api/ui/review-notes	POST	/api/ui/review-notes		No literal handler found	Unverified
-HTTP	api/ui/review-notes	POST	/api/ui/review-notes/{id}/events		No literal handler found	Unverified
+HTTP	api/ui/review-notes	POST	/api/ui/review-notes	modules/fieldwork/native-manual-note-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: current unreviewed supplemental results, exact text anchors and independent resolution - docs/evidence/C17/anchored-supplemental-notes-2026-12-17.md
+HTTP	api/ui/review-notes	POST	/api/ui/review-notes/{id}/events	modules/fieldwork/native-manual-note-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: current unreviewed supplemental results, exact text anchors and independent resolution - docs/evidence/C17/anchored-supplemental-notes-2026-12-17.md
 HTTP	api/ui/reviews	GET	/api/ui/reviews/{id}		No literal handler found	Unverified
 HTTP	api/ui/reviews	POST	/api/ui/reviews/{id}/disposition		No literal handler found	Unverified
 HTTP	api/ui/reviews	POST	/api/ui/reviews/{reviewPointId}/commands/actions		No literal handler found	Unverified

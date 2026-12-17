@@ -3,7 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { Api } from '../../core/api';
 import { SessionService } from '../../core/session';
-import { arr, bool, decode, guid, nullable, nat, obj, oneOf, sha256, str } from '../../core/decode';
+import { arr, bool, decode, guid, instant, nullable, nat, obj, oneOf, sha256, str } from '../../core/decode';
 
 const evidence = arr(obj({ reference: str(500), observation: str(4000) }), 50);
 type Evidence = ReturnType<typeof evidence>;
@@ -11,12 +11,23 @@ const actionCodec = oneOf('SUBMIT', 'REVIEW');
 type Action = ReturnType<typeof actionCodec>;
 const provenance = { definitionId: guid, publicationId: guid, applicabilityId: guid, contentHash: sha256 };
 const content = { workPerformed: str(20000), conclusion: str(4000), manualEvidence: evidence };
+const noteField = oneOf('WORK_PERFORMED', 'CONCLUSION');
+type NoteField = ReturnType<typeof noteField>;
+const eventShape = obj({ kind: oneOf('RESPONSE', 'RESOLVED'), body: str(4000), actorUserId: guid, createdAt: instant });
+const noteShape = obj({ id: guid, field: noteField, excerpt: str(500), start: nat,
+  body: str(4000), actorUserId: guid, canResolve: bool, status: oneOf('OPEN', 'RESOLVED'),
+  createdAt: instant, events: arr(eventShape, 100) });
+const notesShape = obj({ canOpen: bool, canRespond: bool, canResolve: bool, items: arr(noteShape, 50) });
+type Note = ReturnType<typeof noteShape>;
+const noteBody = (raw: string, max: number) => raw.trim().length > 0 && raw.trim().length <= max;
 const itemShape = obj({ ...provenance, code: str(39), title: str(200), wording: str(4000), resultId: nullable(guid),
   reviewId: nullable(guid), submittedBy: nullable(guid), workPerformed: nullable(content.workPerformed),
   conclusion: nullable(content.conclusion), manualEvidence: nullable(evidence), evidenceDigest: nullable(sha256),
-  state: oneOf('APPLICABLE', 'SUBMITTED', 'REVIEWED') });
+  state: oneOf('APPLICABLE', 'SUBMITTED', 'REVIEWED'),
+  notes: (raw, path) => raw === undefined || raw === null ? null : notesShape(raw, path) });
 type Item = ReturnType<typeof itemShape>;
 const page = obj({ nativeManualResultsOnly: bool, engagementId: guid, canSubmit: bool, canReview: bool, planningReady: bool, unavailablePriorResults: nat,
+  nativeAnchoredNotes: (raw, path) => raw === undefined ? false : bool(raw, path),
   items: arr(itemShape, 1000) });
 function validEvidence(rows: Evidence): boolean {
   return rows.length > 0 && rows.every(r => r.reference.trim() === r.reference && r.observation.trim() === r.observation &&
@@ -33,6 +44,23 @@ export function decodeNativeManualResults(value: unknown, path: string) {
           : !item.resultId || !item.submittedBy || !item.workPerformed?.trim() || !item.conclusion?.trim() ||
             !item.manualEvidence || !validEvidence(item.manualEvidence) || !item.evidenceDigest ||
             (item.state === 'REVIEWED') !== Boolean(item.reviewId)))) throw new Error('Invalid supplemental result scope or provenance');
+  for (const item of read.items) {
+    const n = item.notes;
+    if ((!read.nativeAnchoredNotes && n) || (read.nativeAnchoredNotes && !!n !== !!item.resultId))
+      throw new Error('Missing or unsupported note scope');
+    if (!n) continue;
+    if ((item.state !== 'SUBMITTED' && (n.canOpen || n.canRespond || n.canResolve)) ||
+        n.canResolve !== n.items.some(note => note.canResolve) ||
+        n.canRespond && !n.items.some(note => note.status === 'OPEN') ||
+        new Set(n.items.map(note => note.id)).size !== n.items.length ||
+        n.items.some(note => {
+          const text = note.field === 'WORK_PERFORMED' ? item.workPerformed : item.conclusion;
+          const resolution = note.events.findIndex(event => event.kind === 'RESOLVED');
+          return !note.excerpt.trim() || !note.body.trim() || !text || text.indexOf(note.excerpt) !== note.start ||
+            note.canResolve && note.status !== 'OPEN' ||
+            (note.status === 'RESOLVED' ? resolution < 0 || resolution !== note.events.length - 1 : resolution !== -1);
+        })) throw new Error('Inconsistent anchored note and result lineage');
+  }
   return read;
 }
 const previewCommon = { ...provenance, ...content, nativeManualResultsOnly: bool, engagementId: guid, requestId: guid,
@@ -72,17 +100,56 @@ const sameEvidence = (a: Evidence, b: Evidence) =>
                   @for (e of retainedEvidence; track e.reference) { <li>{{ e.reference }} · {{ e.observation }}</li> }
                 </ul>
               }
+              @if (item.notes; as notes) {
+                <section aria-label="Exact result review notes">
+                  <h4>Review notes</h4>
+                  @if (hasOpenNotes(item)) { <p>Independent review is blocked while an exact review note remains open.</p> }
+                  @if (notes.canOpen && item.submittedBy !== actorId()) {
+                    <button matButton type="button" (click)="beginNote(item, 'OPEN')">Prepare anchored review note</button>
+                  }
+                  <ul aria-label="Retained review notes">
+                    @for (note of notes.items; track note.id) {
+                      <li>
+                        <p>{{ note.status }} · {{ note.field === 'WORK_PERFORMED' ? 'Work performed' : 'Conclusion' }} · exact offset {{ note.start }}</p>
+                        <blockquote>{{ note.excerpt }}</blockquote><p>{{ note.body }}</p>
+                        <ul>@for (event of note.events; track $index) { <li>{{ event.kind }} · {{ event.body }}</li> }</ul>
+                        @if (note.status === 'OPEN' && notes.canRespond && item.submittedBy === actorId()) {
+                          <button matButton type="button" (click)="beginNote(item, 'RESPONSE', note)">Prepare note response</button>
+                        }
+                        @if (note.status === 'OPEN' && notes.canResolve && note.canResolve && note.actorUserId === actorId()) {
+                          <button matButton type="button" (click)="beginNote(item, 'RESOLVED', note)">Prepare resolution</button>
+                        }
+                      </li>
+                    } @empty { <li>No review notes in this exact result.</li> }
+                  </ul>
+                </section>
+              }
               @if (page.planningReady) {
                 @if (page.canSubmit && item.state === 'APPLICABLE') {
                   <button matButton type="button" (click)="select(item, 'SUBMIT')">Prepare manual result</button>
                 }
-                @if (page.canReview && item.state === 'SUBMITTED' && item.submittedBy !== actorId()) {
+                @if (page.canReview && item.state === 'SUBMITTED' && item.submittedBy !== actorId() && !hasOpenNotes(item)) {
                   <button matButton type="button" (click)="select(item, 'REVIEW')">Prepare independent result review</button>
                 }
               }
             </li>
           } @empty { <li>No current supplemental results in this authorized view.</li> }
         </ul>
+        @if (noteIntent(); as intent) {
+          <section aria-label="Review exact note action">
+            <h3>{{ intent.action }} · {{ intent.item.code }}</h3>
+            @if (intent.action === 'OPEN') {
+              <label>Result field <select [(ngModel)]="noteField" (ngModelChange)="noteAssent.set(false)">
+                <option value="">Choose exact field</option><option value="WORK_PERFORMED">Work performed</option>
+                <option value="CONCLUSION">Conclusion</option></select></label>
+              <label>Exact literal excerpt <input [(ngModel)]="noteExcerpt" maxlength="500" (ngModelChange)="noteAssent.set(false)" /></label>
+            } @else { <p>{{ intent.note?.excerpt }}</p><p>{{ intent.note?.body }}</p> }
+            <label>Note action text <textarea [(ngModel)]="noteText" maxlength="4000" (ngModelChange)="noteAssent.set(false)"></textarea></label>
+            <label><input type="checkbox" [ngModel]="noteAssent()" (ngModelChange)="noteAssent.set($event)" /> I reviewed this exact note action.</label>
+            <button matButton type="button" [disabled]="!noteReady()" (click)="sendNote()">Confirm exact note action</button>
+            <button matButton type="button" (click)="clearNote()">Cancel note action</button>
+          </section>
+        }
         @if (selected(); as s) {
           <h3>{{ s.item.code }} · {{ s.action }}</h3>
           @if (s.action === 'SUBMIT') {
@@ -117,6 +184,10 @@ const sameEvidence = (a: Evidence, b: Evidence) =>
       <p>Original request {{ p.proof.requestId }}. No command will be resent.</p>
       <button matButton type="button" [disabled]="busy()" (click)="recover()">Look up manual result receipt</button>
     }
+    @if (noteUncertain()) {
+      <p role="status">The note action is unconfirmed. Refresh retained notes to inspect what was recorded; this is not a receipt and nothing is resent.</p>
+      <button matButton type="button" (click)="inspectNotes()" [disabled]="busy()">Inspect current retained notes</button>
+    }
     @if (notice()) { <p role="status">{{ notice() }}</p> }
   </section>`,
 })
@@ -131,6 +202,59 @@ export class NativeManualResults {
     if (read.engagementId !== this.engagementId()) throw new Error('Different supplemental result scope');
     return read;
   });
+  readonly noteIntent = signal<{ item: Item; action: 'OPEN' | 'RESPONSE' | 'RESOLVED'; note: Note | null } | null>(null);
+  readonly noteAssent = signal(false);
+  readonly noteUncertain = signal(false);
+  noteField: NoteField | '' = '';
+  noteExcerpt = ''; noteText = '';
+  hasOpenNotes(item: Item): boolean { return item.notes?.items.some(note => note.status === 'OPEN') ?? false; }
+  clearNote(): void { this.noteIntent.set(null); this.noteAssent.set(false); this.noteField = ''; this.noteExcerpt = ''; this.noteText = ''; }
+  private allowedNote(item: Item, action: 'OPEN' | 'RESPONSE' | 'RESOLVED', note: Note | null): boolean {
+    const page = this.workspace.data(), n = item.notes, actor = this.actorId();
+    if (!actor || !n || !page?.nativeAnchoredNotes || !page.planningReady || page.engagementId !== this.engagementId() ||
+        item.state !== 'SUBMITTED' || !item.resultId || !page.items.includes(item)) return false;
+    if (action === 'OPEN') return n.canOpen && item.submittedBy !== actor;
+    return !!note && n.items.includes(note) && note.status === 'OPEN' && (action === 'RESPONSE'
+      ? n.canRespond && item.submittedBy === actor : n.canResolve && note.canResolve && note.actorUserId === actor);
+  }
+  beginNote(item: Item, action: 'OPEN' | 'RESPONSE' | 'RESOLVED', note: Note | null = null): void {
+    if (this.busy() || this.pending() || this.noteUncertain() || !this.allowedNote(item, action, note)) return;
+    this.clear(); this.clearNote(); this.notice.set(''); this.noteIntent.set({ item, action, note });
+  }
+  noteReady(): boolean {
+    const intent = this.noteIntent();
+    if (!intent || this.busy() || this.pending() || this.noteUncertain() || !this.noteAssent() ||
+        !this.allowedNote(intent.item, intent.action, intent.note) || !noteBody(this.noteText, 4000)) return false;
+    if (intent.action !== 'OPEN') return true;
+    const full = this.noteField === 'WORK_PERFORMED' ? intent.item.workPerformed : this.noteField === 'CONCLUSION' ? intent.item.conclusion : null;
+    return !!full && !!this.noteExcerpt.trim() && this.noteExcerpt.trim().length <= 500 && full.indexOf(this.noteExcerpt.trim()) >= 0;
+  }
+  inspectNotes(): void {
+    if (this.busy()) return;
+    this.clearNote(); this.notice.set('Inspect retained notes before deciding whether another action is needed. No command was repeated.');
+    this.workspace.reload(); this.noteUncertain.set(false);
+  }
+  async sendNote(): Promise<void> {
+    const i = this.noteIntent();
+    if (!i || !this.noteReady()) return;
+    const valid = this.ticket();
+    const body = this.noteText.trim();
+    const command = i.action === 'OPEN'
+      ? { url: '/api/ui/review-notes', body: { resultId: i.item.resultId, field: this.noteField, excerpt: this.noteExcerpt.trim(), body } }
+      : { url: '/api/ui/review-notes/' + i.note!.id + '/events', body: { kind: i.action, body } };
+    this.clearNote(); this.busy.set(true); this.notice.set('');
+    try {
+      const result = await this.api.command(command.url, command.body);
+      if (!valid()) return;
+      if (result.ok) {
+        if (i.action === 'OPEN') decode(guid, result.value);
+        else if (result.value !== true) throw new Error('Unexpected note response');
+        this.notice.set('Note action acknowledged. Refreshing retained notes.'); this.workspace.reload();
+      } else if (result.unknown) this.noteUncertain.set(true);
+      else { this.notice.set('Note action refused. Refreshing the current result.'); this.workspace.reload(); }
+    } catch { if (valid()) this.noteUncertain.set(true); }
+    finally { if (valid()) this.busy.set(false); }
+  }
   readonly selected = signal<{ item: Item; action: Action } | null>(null);
   readonly review = signal<Review | null>(null);
   readonly pending = signal<Review | null>(null);
@@ -146,7 +270,7 @@ export class NativeManualResults {
     effect(() => {
       this.engagementId(); this.session.current(); this.session.invalidation();
       untracked(() => {
-        this.scopeRevision++; this.clear(); this.pending.set(null); this.busy.set(false); this.notice.set('');
+        this.scopeRevision++; this.clear(); this.clearNote(); this.noteUncertain.set(false); this.pending.set(null); this.busy.set(false); this.notice.set('');
       });
     });
     inject(DestroyRef).onDestroy(() => { this.scopeRevision++; });
@@ -162,11 +286,11 @@ export class NativeManualResults {
     const page = this.workspace.data();
     return !!(this.session.current()?.staff && page?.engagementId === this.engagementId() && page.planningReady &&
       page.items.includes(item) && (action === 'SUBMIT' ? page.canSubmit && item.state === 'APPLICABLE' :
-        page.canReview && item.state === 'SUBMITTED' && item.submittedBy !== this.actorId()));
+        page.canReview && item.state === 'SUBMITTED' && item.submittedBy !== this.actorId() && !this.hasOpenNotes(item)));
   }
   select(item: Item, action: Action): void {
-    if (!this.busy() && !this.pending() && this.allowed(item, action)) {
-      this.clear(); this.notice.set(''); this.selected.set({ item, action });
+    if (!this.busy() && !this.pending() && !this.noteUncertain() && this.allowed(item, action)) {
+      this.clear(); this.clearNote(); this.notice.set(''); this.selected.set({ item, action });
     }
   }
   private ticket() {

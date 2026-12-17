@@ -8,6 +8,20 @@ const item = { definitionId: id, publicationId: id, applicabilityId: id, content
   workPerformed: null, conclusion: null, manualEvidence: null, evidenceDigest: null, state: 'APPLICABLE' };
 const read = { nativeManualResultsOnly: true, engagementId: id, canSubmit: true, canReview: false, planningReady: true, unavailablePriorResults: 0 };
 describe('Native manual supplemental result scope', () => {
+  it('pins the first literal UTF-16 excerpt and never accepts mismatched note scope', () => {
+    const reviewed = { ...item, state: 'SUBMITTED', resultId: id, submittedBy: id, evidenceDigest: h,
+      workPerformed: '😀 Literal note anchor', conclusion: 'Recorded.', manualEvidence: [{ reference: 'RETAINED', observation: 'Evidence.' }] };
+    const note = { id, field: 'WORK_PERFORMED', excerpt: 'Literal', start: 3, body: 'Inspect this statement.',
+      actorUserId: id, canResolve: true, status: 'OPEN', createdAt: '2026-01-01T00:00:00Z', events: [] };
+    const scope = { ...read, nativeAnchoredNotes: true };
+    const notes = { canOpen: true, canRespond: false, canResolve: true, items: [note] };
+    expect(decodeNativeManualResults({ ...scope, items: [{ ...reviewed, notes }] }, 'test').items[0].notes?.items[0].start).toBe(3);
+    expect(() => decodeNativeManualResults({ ...scope, items: [{ ...reviewed, notes: { ...notes,
+      items: [{ ...note, start: 2 }],
+    } }] }, 'test')).toThrow();
+    expect(() => decodeNativeManualResults({ ...scope, items: [reviewed] }, 'test')).toThrow();
+  });
+
   it('preserves explicit unassessed values and rejects invented or duplicate evidence and unsupported lineage', () => {
     expect(decodeNativeManualResults({ ...read, items: [item] }, 'test').items[0].manualEvidence).toBeNull();
     expect(() => decodeNativeManualResults({ ...read, items: [{ ...item, manualEvidence: [] }] }, 'test')).toThrow();

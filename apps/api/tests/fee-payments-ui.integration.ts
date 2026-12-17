@@ -722,7 +722,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       class PbcDraftTestModule {}
       Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.WorkflowTemplatesUiController,
         server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
-        WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeVarianceUiController, server.NativeGoingConcernUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
+        WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeManualNoteUiController, server.NativeVarianceUiController, server.NativeGoingConcernUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
       const previousFlag = process.env.WORKFLOW_EXPERIENCE_ENABLED;
       process.env.WORKFLOW_EXPERIENCE_ENABLED = 'true';
       let application: NestFastifyApplication | undefined;
@@ -1749,7 +1749,7 @@ test('finance records partial and full fee milestone payments with a voucher for
             assert.equal(definition.state,'APPLICABLE');
             const proof160Reference='SYNTHETIC-DIRECT-RESULT-160';
             const submission={requestId:randomUUID(),definitionId:definition.definitionId,applicabilityId:definition.applicabilityId,
-              workPerformed:'Reviewed synthetic scoped source entries.',conclusion:'The retained observation supports the local procedure.',
+              workPerformed:'😀 Reviewed synthetic scoped source entries.',conclusion:'The retained observation supports the local procedure.',
               manualEvidence:[{reference:proof160Reference,observation:'Independently review the exact recorded synthetic observation.'}]};
             await failure(await resultCall('/submit/preview',planAuth,submission),403,'scope.denied');
             const submitPreview=await ok(await resultCall('/submit/preview',pbcAuth,submission));
@@ -1781,6 +1781,80 @@ test('finance records partial and full fee milestone payments with a voucher for
                 await db.roleGrant.update({ where: { id: testGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
               }
             });
+            // 163: immutable typed notes on the exact submitted result; response does not satisfy independent review.
+            await withPbcDraftListener(async noteOrigin=>{
+              const noteWrite=(suffix:string,auth:Record<string,string>,body:object)=>fetch(noteOrigin+'/api/ui/review-notes'+suffix,{
+                method:'POST',headers:{...auth,'content-type':'application/json'},body:JSON.stringify(body),
+              });
+              const noteReviewTrial=()=>fetch(noteOrigin+resultRoot+'/review/preview',{
+                method:'POST',headers:{...planAuth,'content-type':'application/json'},
+                body:JSON.stringify({requestId:randomUUID(),resultId:submitted.resultId,rationale:'Review will wait for exact note resolution.'}),
+              });
+              const excerpt='synthetic scoped source entries';
+              const noteInput={resultId:submitted.resultId,field:'WORK_PERFORMED',excerpt,body:'Clarify which synthetic entry was compared.'};
+              await failure(await noteWrite('',planAuth,noteInput),403,'scope.denied');
+              const noteRespondGrant=await db.roleGrant.create({data:{...pbcScope,userId:pbcPreparerId,
+                capability:'NATIVE_MANUAL_NOTE_RESPOND',grantedBy:fixtureUser}});
+              const noteReviewGrant=await db.roleGrant.create({data:{...pbcScope,userId:planManagerId,
+                capability:'NATIVE_MANUAL_NOTE_REVIEW',grantedBy:fixtureUser}});
+              try {
+                await failure(await noteWrite('',pbcAuth,noteInput),403,'scope.denied');
+                await failure(await noteWrite('',planAuth,{...noteInput,resultId:randomUUID()}),403,'scope.denied');
+                const invalidExcerpt=await noteWrite('',planAuth,{...noteInput,excerpt:excerpt.toUpperCase()});
+                await failure(invalidExcerpt,400,'request.invalid');
+                const initialNote=(await ok(await noteWrite('',planAuth,noteInput))).value;
+                const anchor=await db.nativeManualResultNote.findUniqueOrThrow({where:{id:initialNote}});
+                assert.deepEqual([anchor.resultId,anchor.resultRevision,anchor.field,anchor.excerpt,anchor.startOffset,anchor.actorUserId],
+                  [submitted.resultId,1n,'WORK_PERFORMED',excerpt,submission.workPerformed.indexOf(excerpt),planManagerId]);
+                assert.notEqual(anchor.startOffset,[...submission.workPerformed.slice(0,anchor.startOffset)].length,'UTF-16 rather than code-point offset');
+                const assertReviewBlocked=async()=>{
+                  const response=await noteReviewTrial();
+                  assert.equal(response.status,409,await response.clone().text());
+                  assert.equal((await response.json()).code,'gate.blocked');
+                };
+                await assertReviewBlocked();
+                const notesView=await ok(await resultCall('',planAuth));
+                assert.equal(notesView.nativeAnchoredNotes,true);
+                const noteItem=notesView.items.find((row:{resultId:string})=>row.resultId===submitted.resultId).notes.items
+                  .find((row:{id:string})=>row.id===initialNote);
+                assert.deepEqual([noteItem.field,noteItem.excerpt,noteItem.start,noteItem.body,noteItem.status,noteItem.events],
+                  [noteInput.field,excerpt,anchor.startOffset,noteInput.body,'OPEN',[]]);
+                const events='/'+initialNote+'/events';
+                const responseDraft={kind:'RESPONSE',body:'Identified the exact synthetic sample entry and its scoped record.'};
+                const resolution={kind:'RESOLVED',body:'Independently reviewed the exact focused response.'};
+                await failure(await noteWrite(events,pbcAuth,resolution),403,'scope.denied');
+                await failure(await noteWrite(events,planAuth,responseDraft),403,'scope.denied');
+                assert.deepEqual(await ok(await noteWrite(events,pbcAuth,responseDraft)),{value:true});
+                await assertReviewBlocked();
+                assert.deepEqual(await ok(await noteWrite(events,planAuth,resolution)),{value:true});
+                const noteEvents=await db.nativeManualResultNoteEvent.findMany({where:{noteId:initialNote},orderBy:{ordinal:'asc'}});
+                assert.deepEqual(noteEvents.map(row=>[row.kind,row.actorUserId,row.body]),
+                  [['RESPONSE',pbcPreparerId,responseDraft.body],['RESOLVED',planManagerId,resolution.body]]);
+                const reviewedQuestion=await ok(await noteReviewTrial());
+                assert.equal(reviewedQuestion.action,'REVIEW');
+                assert.equal(reviewedQuestion.evidenceDigest,submitted.evidenceDigest);
+                const unchanged=(await ok(await resultCall())).items.find((row:{resultId:string})=>row.resultId===submitted.resultId);
+                assert.deepEqual([unchanged.state,unchanged.evidenceDigest,unchanged.workPerformed,unchanged.conclusion,unchanged.manualEvidence],
+                  ['SUBMITTED',submitted.evidenceDigest,submission.workPerformed,submission.conclusion,submission.manualEvidence]);
+                if(process.env['RUN_NATIVE_ANCHORED_NOTES_BROWSER']==='1') {
+                  await new Promise<void>((done,reject)=>{
+                    const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                      env:{...process.env,NATIVE_MANUAL_REVIEW_NOTES_ORIGIN:noteOrigin,NATIVE_MANUAL_REVIEW_NOTES_ENGAGEMENT_ID:engagementId,
+                        NATIVE_MANUAL_REVIEW_NOTES_DEFINITION_ID:definition.definitionId,NATIVE_MANUAL_REVIEW_NOTES_RESULT_ID:submitted.resultId,
+                        NATIVE_MANUAL_REVIEW_NOTES_PROCEDURE_CODE:definition.code,NATIVE_MANUAL_REVIEW_NOTES_PREPARER_COOKIE:pbcAuth.cookie.split(';')[0],
+                        NATIVE_MANUAL_REVIEW_NOTES_REVIEWER_COOKIE:planAuth.cookie.split(';')[0]},stdio:'inherit',
+                    });
+                    child.once('error',reject);
+                    child.once('exit',code=>code===0?done():reject(new Error('Native anchored notes browser verification failed.')));
+                  });
+                }
+              } finally {
+                for(const grant of [noteRespondGrant,noteReviewGrant])
+                  await db.roleGrant.update({where:{id:grant.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+              }
+              await failure(await noteWrite('',planAuth,noteInput),403,'scope.denied');
+            });
+
             assert.deepEqual(await ok(await resultCall('/submit',pbcAuth,submit)),submitted);
             assert.deepEqual(await ok(await resultCall('/receipts/'+submission.requestId,planAuth)),{found:false,receipt:null});
             const review={requestId:randomUUID(),resultId:submitted.resultId,rationale:'Independently reviewed actual supplemental evidence.'};

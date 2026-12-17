@@ -279,3 +279,4 @@ export { NativeManualProcedureUiController } from './modules/fieldwork/native-ma
 export { NativeManualResultUiController } from './modules/fieldwork/native-manual-result-ui-controller.js';
 export { NativeGoingConcernUiController } from './modules/fieldwork/native-going-concern-ui-controller.js';
 export { NativeVarianceUiController } from './modules/fieldwork/native-variance-ui-controller.js';
+export { NativeManualNoteUiController } from './modules/fieldwork/native-manual-note-ui-controller.js';
