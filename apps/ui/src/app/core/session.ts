@@ -10,6 +10,7 @@ export interface Session {
   displayName?: string;
   email?: string;
   microsoftAccount?: boolean;
+  nativePortalAccount?: boolean;
 }
 @Injectable({ providedIn: 'root' })
 export class SessionService {
@@ -53,6 +54,8 @@ export class SessionService {
         if (s[key] !== undefined && (typeof s[key] !== 'string' || (s[key] as string).length > 2000))
           throw new Error('Invalid account details');
       }
+      if (s['nativePortalAccount'] !== undefined && (typeof s['nativePortalAccount'] !== 'boolean' || s['staff'] !== false))
+        throw new Error('Invalid portal presentation capability');
       if (s['microsoftAccount'] !== undefined && typeof s['microsoftAccount'] !== 'boolean')
         throw new Error('Invalid account provider');
       if (started !== this.invalidation()) return false;
@@ -72,7 +75,7 @@ export class SessionService {
         old.generation !== next.generation ||
         old.staff !== next.staff ||
         old.displayName !== next.displayName || old.email !== next.email ||
-        old.microsoftAccount !== next.microsoftAccount
+        old.microsoftAccount !== next.microsoftAccount || old.nativePortalAccount !== next.nativePortalAccount
       )
         this.current.set(next);
       return true;

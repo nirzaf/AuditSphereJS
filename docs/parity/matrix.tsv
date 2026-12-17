@@ -708,7 +708,7 @@ HTTP	api/ui/portal	GET	/api/ui/portal/accounting/packages/{id}	modules/reporting
 HTTP	api/ui/portal	POST	/api/ui/portal/accounting/packages/{id}/compositions/{compositionId}/pdf	modules/reporting/portal-package-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
 HTTP	api/ui/portal	POST	/api/ui/portal/accounting/packages/{id}/decision	modules/reporting/portal-package-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
 HTTP	api/ui/portal	GET	/api/ui/portal/accounting/packages/{id}/decision-receipts/{requestId}	modules/reporting/portal-package-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
-HTTP	api/ui/portal	GET	/api/ui/portal/activity		No literal handler found	Unverified
+HTTP	api/ui/portal	GET	/api/ui/portal/activity	modules/commercial/portal-finance-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: explicitly configured local terms and verified fee activity only - docs/evidence/T020/portal-local-terms-activity-2026-12-17.md
 HTTP	api/ui/portal	GET	/api/ui/portal/branding	modules/commercial/portal-branding-controller.ts	Review apps/api/tests/portal-auth.integration.ts	Scoped branding and PNG reads - docs/evidence/C24/portal-branding-2026-12-16.md
 HTTP	api/ui/portal	GET	/api/ui/portal/branding/{profileId}/logo	modules/commercial/portal-branding-controller.ts	Review apps/api/tests/portal-auth.integration.ts	Scoped branding and PNG reads - docs/evidence/C24/portal-branding-2026-12-16.md
 HTTP	api/ui/portal	POST	/api/ui/portal/bundles/{id}/acknowledge		No literal handler found	Unverified
@@ -719,7 +719,7 @@ HTTP	api/ui/portal	GET	/api/ui/portal/documents/{id}/comment-receipts/{requestId
 HTTP	api/ui/portal	POST	/api/ui/portal/documents/{id}/signed-representation		No literal handler found	Unverified
 HTTP	api/ui/portal	GET	/api/ui/portal/finance	modules/commercial/portal-finance-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial - docs/evidence/T020/handoff.md
 HTTP	api/ui/portal	GET	/api/ui/portal/finance/agreements/{agreementId}/receipts	modules/commercial/portal-finance-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial - docs/evidence/T020/handoff.md
-HTTP	api/ui/portal	POST	/api/ui/portal/first-sign-in		No literal handler found	Unverified
+HTTP	api/ui/portal	POST	/api/ui/portal/first-sign-in	modules/commercial/portal-finance-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: explicitly configured local terms and verified fee activity only - docs/evidence/T020/portal-local-terms-activity-2026-12-17.md
 HTTP	api/ui/portal	GET	/api/ui/portal/requests/{id}		No literal handler found	Unverified
 HTTP	api/ui/portal	POST	/api/ui/portal/requests/{id}/delegations		No literal handler found	Unverified
 HTTP	api/ui/portal	POST	/api/ui/portal/requests/{id}/delegations/{delegationId}/revoke		No literal handler found	Unverified

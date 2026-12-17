@@ -204,7 +204,13 @@ export async function completePortalFirstLogin(sessionToken: string, csrfToken: 
     const sessionTokenNext = randomBytes(32).toString('hex');
     const csrfTokenNext = randomBytes(32).toString('hex');
     const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
-    await tx.portalSession.create({ data: { portalUserId: current.portalUserId, tokenHash: digest(sessionTokenNext), csrfHash: digest(csrfTokenNext), mustChangePassword: false, expiresAt } });
+    const fresh = await tx.portalSession.create({ data: { portalUserId: current.portalUserId, tokenHash: digest(sessionTokenNext), csrfHash: digest(csrfTokenNext), mustChangePassword: false, expiresAt } });
+    // Record the first actual password rotation only, not a reset or later
+    // login. A second invitation cannot rewrite the retained first proof.
+    const rotated = await tx.nativePortalPasswordRotation.findUnique({where:{portalUserId:current.portalUserId}});
+    if (!rotated) await tx.nativePortalPasswordRotation.create({data:{
+      portalUserId:current.portalUserId,oldSessionId:current.id,newSessionId:fresh.id,
+    }});
     return { sessionToken: sessionTokenNext, csrfToken: csrfTokenNext, expiresAt, mustChangePassword: false };
   });
 }

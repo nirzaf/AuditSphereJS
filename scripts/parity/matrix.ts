@@ -142,6 +142,7 @@ function suite(path: string, method?: string) {
   if (path === '/api/ui/engagements/{engagementId}/task-plan/pbc-drafts' ||
       path === '/api/ui/engagements/{engagementId}/task-plan/pbc-pack/preview') return 'fee-payments';
   if (portalFinance(path)) return 'fee-payments';
+  if (path==='/api/ui/portal/activity' || path==='/api/ui/portal/first-sign-in') return 'fee-payments';
   if (['/api/ui/engagements/{engagementId}/task-plan/templates', '/api/ui/engagements/{engagementId}/task-plan/preview',
     '/api/ui/engagements/{engagementId}/task-plan/execute', '/api/ui/engagements/{engagementId}/task-plan/receipts/{idempotencyKey}'].includes(path)) return 'workflow-templates';
   if (path === '/api/ui/materiality/{assessmentId}/approve') return 'period-intake';
@@ -245,6 +246,8 @@ function evidence(path: string, method: string) {
   if (dimensionSchema(path)) return 'Partial - exact dimension drafts, independent publication and lookup - docs/evidence/C09/handoff.md';
   if (clientChart(path)) return 'Partial - chart publication and dimensions - docs/evidence/C09/handoff.md';
   if (portalFinance(path)) return 'Partial - docs/evidence/T020/handoff.md';
+  if (path==='/api/ui/portal/activity' || path==='/api/ui/portal/first-sign-in')
+    return 'Partial: explicitly configured local terms and verified fee activity only - docs/evidence/T020/portal-local-terms-activity-2026-12-17.md';
   if (path === '/api/ui/gl-sources/{id}/acceptance') return 'Partial - external GL decision - docs/evidence/C09/handoff.md';
   if (externalLedger(path)) return 'Partial - external GL import and inspection - docs/evidence/C09/handoff.md';
   if (method === 'POST' && ['/api/ui/clients/{id}/assessment/preview', '/api/ui/clients/{id}/assessment/commands'].includes(path))

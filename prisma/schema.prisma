@@ -563,6 +563,7 @@ model User {
 /// Client identities are isolated from staff identity, membership and role grants.
 /// One client principal may have independently revocable memberships across engagements.
 model PortalUser {
+  nativePasswordRotation NativePortalPasswordRotation?
   id                 String                  @id @default(uuid()) @db.Uuid
   email              String                  @unique
   passwordHash       String?
@@ -630,13 +631,14 @@ enum PortalFirstSignInIdentityPath {
 
 /// Retained acceptance of portal terms. Storage only; no API writer is enabled.
 model PortalFirstSignInReceipt {
+  nativeConsent NativePortalTermsConsent?
   id               String                        @id @default(uuid()) @db.Uuid
   firmId           String                        @db.Uuid
   clientId         String                        @db.Uuid
   engagementId     String                        @db.Uuid
   portalUserId     String                        @db.Uuid
   membershipId     String                        @db.Uuid
-  identityPath     PortalFirstSignInIdentityPath
+  identityPath     PortalFirstSignInIdentityPath @default(UNOBSERVED)
   termsVersion     String
   observedSignInAt DateTime?
   completedAt      DateTime                      @default(now())
@@ -8460,4 +8462,24 @@ model NativeSupplementalWorkpaper {
   definition NativeManualProcedureDefinition @relation(fields:[firmId,clientId,engagementId,definitionId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"supplemental_workpaper_definition_fk")
   submissionCommand NativeSupplementalProcedureCommand @relation(fields:[submissionCommandId],references:[id],onDelete:Restrict,onUpdate:NoAction)
   creator User @relation("NativeSupplementalWorkpaperCreator",fields:[createdByUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+}
+
+// Session IDs are audit identities, not bearer material. No FK retains expired sessions.
+model NativePortalPasswordRotation {
+  portalUserId String @id @db.Uuid
+  oldSessionId String @unique @db.Uuid
+  newSessionId String @unique @db.Uuid
+  rotatedAt DateTime @default(dbgenerated("(clock_timestamp() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(3)
+  portalUser PortalUser @relation(fields: [portalUserId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  consents NativePortalTermsConsent[]
+}
+
+model NativePortalTermsConsent {
+  receiptId String @id @db.Uuid
+  portalUserId String @db.Uuid
+  portalSessionId String @db.Uuid
+  membershipVersion Int
+  termsDigest String @db.Char(64)
+  receipt PortalFirstSignInReceipt @relation(fields: [receiptId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  rotation NativePortalPasswordRotation @relation(fields: [portalUserId], references: [portalUserId], onDelete: Restrict, onUpdate: NoAction)
 }

@@ -1,5 +1,5 @@
 import { Location } from '@angular/common';
-import { afterNextRender, Component, computed, DestroyRef, effect, ElementRef, inject, Injector, signal, viewChild } from '@angular/core';
+import { afterNextRender, Component, computed, DestroyRef, effect, ElementRef, inject, Injector, input, signal, viewChild } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { Api } from '../../core/api';
@@ -12,6 +12,7 @@ const activityItem = obj({ key: str(200), at: instant, kind: str(80), label: tex
   actorLabel: nullable(text), context: obj({ clientLegalName: text, serviceRoute: nullable(text),
     periodStart: nullable(text), periodEnd: nullable(text) }), targetKind: str(40), targetId: guid });
 const activityPage = obj({ snapshotAtUtc: instant, pageSize: nat, items: arr(activityItem, 25),
+  nativeFinanceActivityOnly: (raw, path) => raw === undefined ? false : bool(raw, path),
   hasMore: bool, nextCursor: nullable(str(4096)) });
 const targetKinds = new Set(['document-review', 'signed-scan', 'bundle', 'pbc-request', 'invoice', 'payment-receipt']);
 export const portalActivityPage = (value: unknown, path: string) => {
@@ -19,6 +20,14 @@ export const portalActivityPage = (value: unknown, path: string) => {
   if (page.pageSize !== 25 || page.hasMore !== !!page.nextCursor || page.hasMore && page.items.length !== 25 ||
       new Set(page.items.map(item => item.key)).size !== page.items.length ||
       page.items.some(item => !targetKinds.has(item.targetKind))) throw new DecodeError('Unsupported client activity page.');
+  if (page.nativeFinanceActivityOnly && page.items.some(item => {
+    const labels: Record<string, string> = { INVOICE_POSTED: 'Invoice posted', INVOICE_SENT: 'Invoice marked sent',
+      PAYMENT_RECEIPT: 'Payment receipt date recorded' };
+    const receipt = item.kind === 'PAYMENT_RECEIPT';
+    return !Object.hasOwn(labels, item.kind) || item.label !== labels[item.kind] ||
+      item.targetKind !== (receipt ? 'payment-receipt' : 'invoice') || item.key !== item.kind + ':' + item.targetId ||
+      item.actorLabel !== null || !item.title.trim() || !item.context.clientLegalName.trim();
+  })) throw new DecodeError('Unsupported finance-only activity evidence.');
   return page;
 };
 type ActivityItem = ReturnType<typeof activityItem>;
@@ -31,6 +40,9 @@ type ActivityItem = ReturnType<typeof activityItem>;
     <audit-state [loading]="ws.loading()" [error]="ws.error() || pageError()" label="your client activity" />
     @if (navigationError()) { <p role="alert">{{ navigationError() }}</p> }
     @if (page(); as data) {
+      @if (data.nativeFinanceActivityOnly) {
+        <p>This view shows recorded invoice posting, invoices marked sent, and payment receipts. It does not verify delivery, payment clearance, document activity, or audit approval.</p>
+      }
       <p>Event timestamp cutoff: <time [attr.datetime]="data.snapshotAtUtc">{{ utcTime(data.snapshotAtUtc) }}</time>.
         This is live history; current sources and access are checked on each page. Refresh to include later events.</p>
       <ol class="activity-events">
@@ -38,7 +50,8 @@ type ActivityItem = ReturnType<typeof activityItem>;
           <li><time [attr.datetime]="item.at">{{ utcTime(item.at) }}</time> · {{ item.label }}
             @if (item.actorLabel) { <span> · {{ item.actorLabel }}</span> }
             <span> · </span>
-            @if (item.targetKind === 'pbc-request') {
+            @if (nativeFinanceOnly()) { <span>{{ item.title }}</span> }
+            @else if (item.targetKind === 'pbc-request') {
               <a [routerLink]="['/portal/requests', item.targetId]">{{ item.title }}</a>
             } @else { <a [href]="sourceHref(item)" (click)="openSource($event, item)">{{ item.title }}</a> }
             <p>Client: {{ item.context.clientLegalName || 'Not recorded' }}; service: {{ item.context.serviceRoute || 'Not recorded' }};
@@ -59,6 +72,7 @@ type ActivityItem = ReturnType<typeof activityItem>;
     h2:focus { outline:2px solid var(--mat-sys-primary); outline-offset:4px }
   ` })
 export class PortalActivity {
+  readonly nativeFinanceOnly = input(false);
   private readonly api = inject(Api);
   private readonly session = inject(SessionService);
   private readonly router = inject(Router);
@@ -76,7 +90,11 @@ export class PortalActivity {
   readonly navigationError = signal('');
   readonly ws = this.api.resource(() => this.session.current()?.staff === false
     ? `/api/ui/portal/activity?pageSize=25${this.cursors().at(-1) ? `&cursor=${encodeURIComponent(this.cursors().at(-1)!)}` : ''}` : null,
-  portalActivityPage, 'Client activity is unavailable in your current scope.');
+  (raw, path) => {
+    const data = portalActivityPage(raw, path);
+    if (this.nativeFinanceOnly() && !data.nativeFinanceActivityOnly) throw new DecodeError('Native finance-only activity unavailable.');
+    return data;
+  }, 'Client activity is unavailable in your current scope.');
   readonly pageError = computed(() => {
     const data = this.ws.data();
     if (data?.nextCursor && this.cursors().includes(data.nextCursor))

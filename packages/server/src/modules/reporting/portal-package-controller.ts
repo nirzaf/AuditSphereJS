@@ -23,7 +23,7 @@ export class PortalPackageController {
   session(@Req() req: Request) {
     return portalFinanceSnapshot(token(req), async (_tx, grants, session) => {
       if (!grants[0]) throw new UiError(403, 'scope.denied');
-      return { userId: session.portalUserId, firmId: grants[0].firmId, staff: false,
+      return { userId: session.portalUserId, firmId: grants[0].firmId, staff: false, nativePortalAccount: true,
         generation: String(session.createdAt.getTime()), microsoftAccount: false };
     });
   }

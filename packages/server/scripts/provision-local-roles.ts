@@ -265,6 +265,10 @@ try {
   await client.query('GRANT SELECT, INSERT ON "PracticeTimeEntryCorrection" TO auditsphere_api');
   await client.query('GRANT SELECT, UPDATE ON "PortalUser" TO auditsphere_api');
   await client.query('GRANT SELECT ON "PortalMembership" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "NativePortalPasswordRotation", "NativePortalTermsConsent" TO auditsphere_api');
+  await client.query('GRANT SELECT ON "PortalFirstSignInReceipt" TO auditsphere_api');
+  await client.query('GRANT INSERT (id, "firmId", "clientId", "engagementId", "portalUserId", "membershipId", "termsVersion") ON "PortalFirstSignInReceipt" TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION lock_local_portal_terms_membership(uuid,uuid,uuid,uuid,uuid,integer) TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT, UPDATE ON "PortalCredentialToken", "PortalSession" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT, UPDATE ON "StaffSession" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT, UPDATE ON "UserProfile" TO auditsphere_api');

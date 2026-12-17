@@ -21,6 +21,8 @@ export const routes: Routes = [
     loadComponent: () => import('./features/portal/package').then(m => m.ClientFinancialPackage) },
   { path: 'portal/requests/:id', canActivate: [clientGuard], title: 'Document request · AuditSphere',
     loadComponent: () => import('./features/portal/request').then(m => m.ClientPbcRequest) },
+  { path: 'portal/account', canActivate: [clientGuard], title: 'Client portal account · AuditSphere',
+    loadComponent: () => import('./features/portal/native-portal-account').then(m => m.NativePortalAccount) },
   { path: 'portal', canActivate: [clientGuard], title: 'Client portal · AuditSphere',
     loadComponent: () => import('./features/portal/home').then(m => m.ClientPortalHome) },
   { path: 'app/consolidation', canActivate: [staffGuard], pathMatch: 'full', title: 'Group consolidation · AuditSphere',

@@ -77,7 +77,7 @@ test('finance records partial and full fee milestone payments with a voucher for
 
     class BillingModule {}
     Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, FinanceUiController,
-      server.PortalFinanceController, server.CommercialDocumentDownloadController], providers: [StaffSessionGuard] })(BillingModule);
+      server.PortalFinanceController, server.PortalPackageController, server.CommercialDocumentDownloadController], providers: [StaffSessionGuard] })(BillingModule);
     const listen = async () => {
       const application = await NestFactory.create<NestFastifyApplication>(BillingModule, createFastifyAdapter(), { logger: false });
       await configureHttpSecurity(application, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
@@ -643,6 +643,65 @@ test('finance records partial and full fee milestone payments with a voucher for
       const pending = await server.redeemPortalInvitation(invitation.token);
       await failure(await portalGet(pending.sessionToken), 401, 'session.unavailable');
       const ready = await server.completePortalFirstLogin(pending.sessionToken, pending.csrfToken, randomBytes(20).toString('hex') + 'Tt3');
+      if(membershipId===staged.id) {
+        // 171: only genuine rotated local account in exact activated paid scope.
+        const sourceTerms='/api/ui/portal/first-sign-in',sourceActivity='/api/ui/portal/activity';
+        const text='Synthetic plain-text local portal terms for test 171.';
+        const digest=createHash('sha256').update(text,'utf8').digest('hex');
+        const termEnv={WEB_ORIGIN:origin,NATIVE_PORTAL_TERMS_VERSION:'SYN-171',NATIVE_PORTAL_TERMS_TEXT:text,NATIVE_PORTAL_TERMS_SHA256:digest};
+        const originalEnv=Object.fromEntries(Object.keys(termEnv).map(key=>[key,process.env[key]]));
+        Object.assign(process.env,termEnv);
+        try {
+          const readyCookie='auditsphere_portal_session='+ready.sessionToken;
+          const csrfCookie='auditsphere_portal_csrf='+ready.csrfToken;
+          const consent=(body:object,csrf=ready.csrfToken)=>fetch(origin+sourceTerms,{
+            method:'POST',headers:{origin,cookie:readyCookie+'; '+csrfCookie,'x-csrf-token':csrf,'content-type':'application/json'},
+            body:JSON.stringify(body),
+          });
+          await failure(await portalGet(pending.sessionToken,sourceTerms),401,'session.unavailable');
+          const state=await ok(await portalGet(ready.sessionToken,sourceTerms));
+          assert.deepEqual(state,{available:true,completed:false,termsVersion:'SYN-171',termsDigest:digest,termsText:text});
+          await failure(await portalGet(ready.sessionToken,sourceActivity),403,'scope.denied');
+          await failure(await portalGet(ready.sessionToken,sourceActivity+'?cursor=invalid'),400,'request.invalid');
+          await failure(await consent({acknowledged:true,termsDigest:'0'.repeat(64)}),409,'revision.stale');
+          await failure(await consent({acknowledged:false,termsDigest:digest}),400,'request.invalid');
+          const noCsrf=await consent({acknowledged:true,termsDigest:digest},'');
+          assert.ok([401,403].includes(noCsrf.status),await noCsrf.clone().text());
+          if(process.env['RUN_NATIVE_PORTAL_ACCOUNT_BROWSER']==='1') {
+            await new Promise<void>((done,reject)=>{
+              const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                env:{...process.env,NATIVE_PORTAL_ACCOUNT_ORIGIN:origin,NATIVE_PORTAL_ACCOUNT_SESSION_COOKIE:readyCookie,
+                  NATIVE_PORTAL_ACCOUNT_CSRF_COOKIE:csrfCookie,NATIVE_PORTAL_ACCOUNT_TERMS_DIGEST:digest,
+                  NATIVE_PORTAL_ACCOUNT_EXPECTED_EVENT:'Invoice posted'},stdio:'inherit',
+              });
+              child.once('error',reject);
+              child.once('exit',code=>code===0?done():reject(new Error('Native portal account browser verification failed.')));
+            });
+          } else {
+            assert.deepEqual(await ok(await consent({acknowledged:true,termsDigest:digest})),{value:true});
+          }
+          assert.deepEqual(await ok(await consent({acknowledged:true,termsDigest:digest})),{value:true});
+          const activity=await ok(await portalGet(ready.sessionToken,sourceActivity));
+          assert.equal(activity.nativeFinanceActivityOnly,true);
+          assert.ok(activity.items.some((item:{kind:string;targetId:string})=>item.kind==='INVOICE_POSTED'&&item.targetId===invoiceId));
+          assert.ok(activity.items.some((item:{kind:string;targetId:string})=>item.kind==='PAYMENT_RECEIPT'&&item.targetId===first.id));
+          assert.ok(activity.items.some((item:{kind:string;targetId:string})=>item.kind==='PAYMENT_RECEIPT'&&item.targetId===paid.id));
+          assert.ok(activity.items.every((item:{actorLabel:unknown})=>item.actorLabel===null));
+          const retained=await ok(await portalGet(ready.sessionToken,sourceTerms));
+          assert.deepEqual(retained,{...state,available:false,completed:true});
+          const rotation=await db.nativePortalPasswordRotation.findUniqueOrThrow({where:{portalUserId:portal.id}});
+          assert.equal(rotation.portalUserId,portal.id);
+          const receipt=await db.portalFirstSignInReceipt.findFirstOrThrow({where:{portalUserId:portal.id}});
+          const saved=await db.nativePortalTermsConsent.findFirstOrThrow({where:{portalUserId:portal.id}});
+          assert.deepEqual([receipt.identityPath,receipt.membershipId,saved.termsDigest],['UNOBSERVED',staged.id,digest]);
+          assert.equal(await db.nativePortalTermsConsent.count({where:{portalUserId:portal.id}}),1);
+        } finally {
+          for(const [key,value] of Object.entries(originalEnv)) {
+            if(value===undefined) delete process.env[key];
+            else process.env[key]=value;
+          }
+        }
+      }
       return ready.sessionToken;
     };
     const clientToken = await openFinance(staged.id);

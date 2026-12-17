@@ -19,6 +19,7 @@ interface PortalShell { generation: number; onboarding: boolean }
 @Component({ selector: 'audit-client-portal', imports: [ReactiveFormsModule, RouterLink, MatButtonModule, PortalActivity, PortalDocuments, PortalJournals, PortalFinance, PortalBranding, PortalReportAction, ...SHARED],
   template: `
     <audit-page-header title="Client portal" description="Your assigned requests and validated financial packages. Internal audit workpapers remain restricted." />
+    @if (nativeAccount()) { <p><a matButton routerLink="/portal/account">Portal account and terms</a></p> }
     <button matButton (click)="ws.reload()" [disabled]="busy() || ws.loading()">Refresh portal</button>
     <audit-state [loading]="ws.loading()" [error]="ws.error()" label="your portal" />
     <audit-command-message [message]="message()" [failed]="failed()" />
@@ -31,7 +32,9 @@ interface PortalShell { generation: number; onboarding: boolean }
         @if (ws.data(); as w) {
         @if (!w.firstSignIn.completed) {
           <section class="panel"><h2>Complete your first sign-in</h2><p>{{ w.firstSignIn.message }}</p>
-            @if (w.firstSignIn.canComplete) {
+            @if (nativeAccount()) {
+              <a matButton routerLink="/portal/account">Review exact portal terms</a>
+            } @else if (w.firstSignIn.canComplete) {
               <form [formGroup]="terms" (ngSubmit)="complete()">
                 <label><input type="checkbox" formControlName="acknowledged" /> I will keep my sign-in private, use multi-factor sign-in, and upload only requested files.</label>
                 <button matButton="filled" [disabled]="terms.invalid || busy()">Complete first sign-in</button>
@@ -110,6 +113,7 @@ interface PortalShell { generation: number; onboarding: boolean }
 export class ClientPortalHome {
   private readonly api = inject(Api);
   private readonly session = inject(SessionService);
+  readonly nativeAccount = () => this.session.current()?.staff === false && this.session.current()?.nativePortalAccount === true;
   readonly pageSizes = [10, 25, 50] as const;
   readonly requestPage = signal(0);
   readonly requestPageSize = signal(10);
@@ -192,7 +196,7 @@ export class ClientPortalHome {
     if ((this.pageSizes as readonly number[]).includes(size)) { this.packagePageSize.set(size); this.packagePage.set(0); }
   }
   async complete(): Promise<void> {
-    if (this.busy() || this.terms.invalid) return;
+    if (this.nativeAccount() || this.busy() || this.terms.invalid) return;
     const generation = this.session.invalidation(); this.busy.set(true);
     try {
       const r = await this.api.command('/api/ui/portal/first-sign-in', this.terms.getRawValue());
