@@ -4727,7 +4727,7 @@
               "type": "boolean"
             },
             "unmet": {
-              "maxItems": 25,
+              "maxItems": 27,
               "type": "array",
               "items": {
                 "type": "object",
@@ -4735,6 +4735,8 @@
                   "code": {
                     "type": "string",
                     "enum": [
+                      "ENGAGEMENT_HELD",
+                      "CLIENT_ARCHIVED",
                       "PROPOSAL_NOT_DRAFTED",
                       "PROPOSAL_NOT_PRESENTED",
                       "CLIENT_ACCEPTANCE_MISSING",

@@ -145,6 +145,21 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       await seedAssessment(publication2.id, 'd');
       assert.equal(await ready(), true);
 
+      const hold = await db.engagementHold.create({ data: { id: randomUUID(), firmId, clientId, engagementId,
+        kind: 'LEGAL', reason: 'Synthetic hold', createdAt: new Date() } });
+      const heldGate = (await lifecycleGates(engagementId)).commands.find(g => g.command === 'START_FIELDWORK');
+      assert.ok(heldGate?.unmet.some(reason => reason.code === 'ENGAGEMENT_HELD'));
+      await assert.rejects(applyLifecycleCommand(engagementId, reviewerId, {
+        command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('11'),
+      }), /ENGAGEMENT_HELD/);
+      assert.equal((await db.engagement.findUniqueOrThrow({ where: { id: engagementId } })).state, 'PORTAL_ACTIVE_PLANNING');
+      await db.engagementHold.update({ where: { id: hold.id }, data: { releasedAt: new Date() } });
+      await db.client.update({ where: { id: clientId }, data: { status: 'ARCHIVED' } });
+      await assert.rejects(applyLifecycleCommand(engagementId, reviewerId, {
+        command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('11'),
+      }), /CLIENT_ARCHIVED/);
+      await db.client.update({ where: { id: clientId }, data: { status: 'ACTIVE' } });
+
       const started = await applyLifecycleCommand(engagementId, reviewerId, { command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('01') });
       assert.deepEqual(started, { state: 'FIELDWORK_EXECUTION', version: 2 });
 

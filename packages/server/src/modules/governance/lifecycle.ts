@@ -163,6 +163,18 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
   const unmet: LifecycleGateReason[] = [];
   const fail = (code: LifecycleGateCode, message: string) => unmet.push({ code, message });
 
+  // Rework and rejection remain available to resolve a blocked engagement.
+  // Every forward transition must respect the current scoped hold and client status.
+  if (command !== 'RETURN_FOR_REWORK' && command !== 'REJECT_PROSPECT') {
+    const scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
+    const [holds, clientRecord] = await Promise.all([
+      client.engagementHold.count({ where: { ...scope, releasedAt: null } }),
+      client.client.findFirst({ where: { firmId: scope.firmId, id: scope.clientId }, select: { status: true } }),
+    ]);
+    if (holds) fail('ENGAGEMENT_HELD', 'Resolve the active engagement hold before advancing');
+    if (!clientRecord || clientRecord.status === 'ARCHIVED') fail('CLIENT_ARCHIVED', 'An active client record is required before advancing');
+  }
+
   if (command === 'OPEN_PROPOSAL') {
     const proposals = await client.commercialProposal.count({ where: { engagementId: engagement.id } });
     if (!proposals) fail('PROPOSAL_NOT_DRAFTED', 'Draft a commercial proposal before opening commercial work');
