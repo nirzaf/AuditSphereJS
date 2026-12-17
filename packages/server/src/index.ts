@@ -273,3 +273,5 @@ export { FindingsUiController } from './modules/fieldwork/findings-ui-controller
 export { ManualConfirmationsUiController } from './modules/fieldwork/manual-confirmations-ui-controller.js';
 
 export { PhysicalCustodyUiController } from './modules/fieldwork/physical-custody-ui-controller.js';
+
+export { NativePracticeForecastUiController } from './modules/practice/native-practice-forecast-ui-controller.js';

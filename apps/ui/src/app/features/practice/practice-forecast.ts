@@ -1,5 +1,6 @@
 import { Component, inject, linkedSignal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
+import { ActivatedRoute } from '@angular/router';
 import { arr, bool, date, dec, decode, guid, int, nat, nullable, obj, oneOf, str, text } from '../../core/decode';
 import { SessionService } from '../../core/session';
 import { CodeLabelPipe, MoneyPipe, StateBlock } from '../../core/ui';
@@ -14,7 +15,13 @@ const limitations = {
   COST_INCOMPLETE: 'Staff cost rates, currencies or effort are incomplete',
   NO_UNAMBIGUOUS_FEE: 'An agreed fee could not be established',
 } as const;
+const effortOnly = (value: unknown, path: string): boolean => {
+  if (value === undefined) return false;
+  if (value !== true) throw new Error('Invalid effort forecast capability at ' + path);
+  return true;
+};
 const forecastShape = obj({
+  nativeEffortOnly: effortOnly,
   asOfDateUtc: date, pageSize: nat, hasMore: bool, nextEngagementId: nullable(guid),
   items: arr(obj({
     engagementId: guid, label: text, currency: nullable(str(3)), remainingMinutes: nullable(nat),
@@ -25,7 +32,7 @@ const forecastShape = obj({
     resources: arr(obj({ role: str(100), knownRemainingMinutes: nat, unstaffedMinutes: nat, tasksWithoutEstimate: nat }), 500),
   }), 25),
 });
-export function decodeForecast(value: unknown, after: string | null) {
+export function decodeForecast(value: unknown, after: string | null, requireNative = false) {
   const page = decode(forecastShape, value);
   const ids = page.items.map(item => item.engagementId.toLowerCase());
   const cursor = after?.toLowerCase() ?? '';
@@ -35,6 +42,13 @@ export function decodeForecast(value: unknown, after: string | null) {
       page.items.some(item => item.resources.some(r => r.unstaffedMinutes > r.knownRemainingMinutes) ||
         (item.currency === null && [item.projectedStaffCost, item.costToComplete, item.projectedContribution].some(n => n !== null))))
     throw new Error('Unsupported engagement forecast.');
+  if (requireNative && !page.nativeEffortOnly) throw new Error('Native effort forecast unavailable');
+  if (page.nativeEffortOnly && page.items.some(item =>
+    [item.currency, item.costToComplete, item.projectedStaffCost, item.projectedContribution, item.budgetOverrunMinutes].some(value => value !== null) ||
+    item.limitations.some(key => key === 'COST_INCOMPLETE' || key === 'NO_UNAMBIGUOUS_FEE') ||
+    new Set(item.limitations).size !== item.limitations.length ||
+    new Set(item.resources.map(resource => resource.role)).size !== item.resources.length))
+    throw new Error('Unsupported native effort metrics');
   return page;
 }
 
@@ -43,10 +57,14 @@ export function decodeForecast(value: unknown, after: string | null) {
   imports: [MatButtonModule, CodeLabelPipe, MoneyPipe, StateBlock],
   template: `
     <section class="panel" aria-labelledby="forecast-heading">
-      <h2 #forecastHeading id="forecast-heading" tabindex="-1">Profitability forecast</h2>
-      <p>Estimates for active engagements combine approved time through the current UTC date with the recorded effort on open tasks. Projected contribution uses the agreed fee and staff cost. The forecast creates no billing or ledger entries.</p>
+      <h2 #forecastHeading id="forecast-heading" tabindex="-1">{{ nativeRoute || view.data()?.nativeEffortOnly ? 'Practice effort forecast' : 'Profitability forecast' }}</h2>
+      @if (nativeRoute || view.data()?.nativeEffortOnly) {
+        <p>Read-only effort estimates for supported active engagements. Approved time and known remaining effort are shown separately. Missing estimates remain unavailable.</p>
+      } @else {
+        <p>Estimates for active engagements combine approved time through the current UTC date with the recorded effort on open tasks. Projected contribution uses the agreed fee and staff cost. The forecast creates no billing or ledger entries.</p>
+      }
       <button matButton type="button" (click)="view.reload()" [disabled]="view.loading()">Refresh forecast</button>
-      <audit-state [loading]="view.loading()" [error]="view.error()" label="profitability forecast" />
+      <audit-state [loading]="view.loading()" [error]="view.error()" [label]="nativeRoute || view.data()?.nativeEffortOnly ? 'effort forecast' : 'profitability forecast'" />
       @if (view.data(); as result) {
         <p role="status">Evaluated <time [attr.datetime]="result.asOfDateUtc">{{ result.asOfDateUtc }}</time> (UTC) · {{ result.items.length }} active engagements on this page</p>
         @for (item of result.items; track item.engagementId) {
@@ -55,6 +73,7 @@ export function decodeForecast(value: unknown, after: string | null) {
             <dl class="forecast-metrics">
               <div><dt>Estimated remaining</dt><dd>{{ hours(item.remainingMinutes) }}</dd></div>
               <div><dt>Approved time to date</dt><dd>{{ hours(item.approvedMinutesToDate) }}</dd></div>
+              @if (!result.nativeEffortOnly) {
               <div><dt>Estimated cost to complete</dt><dd>{{ item.costToComplete === null ? 'Unavailable' : item.currency + ' ' + (item.costToComplete | money:'exact') }}</dd></div>
               <div><dt>Projected total staff cost</dt><dd>{{ item.projectedStaffCost === null ? 'Unavailable' : item.currency + ' ' + (item.projectedStaffCost | money:'exact') }}</dd></div>
               <div><dt>Forecast contribution</dt><dd>{{ item.projectedContribution === null ? 'Unavailable' : item.currency + ' ' + (item.projectedContribution | money:'exact') }}</dd></div>
@@ -64,6 +83,7 @@ export function decodeForecast(value: unknown, after: string | null) {
                 @else { {{ hours(item.budgetOverrunMinutes < 0 ? -item.budgetOverrunMinutes : item.budgetOverrunMinutes) }}
                   {{ item.budgetOverrunMinutes > 0 ? 'over budget' : 'under budget' }} }
               </dd></div>
+              }
             </dl>
             @if (item.limitations.length) {
               <ul class="limitations" aria-label="Forecast limitations">@for (key of item.limitations; track key) { <li>{{ limitations[key] }}</li> }</ul>
@@ -80,7 +100,7 @@ export function decodeForecast(value: unknown, after: string | null) {
             }
           </article>
         } @empty {
-          <p>{{ after() ? 'No further forecasts are available. Return to the first page to check current engagements.' : 'No active engagements are available for forecasting.' }}</p>
+          <p>{{ after() ? 'No further forecasts are available. Return to the first page to check current engagements.' : result.nativeEffortOnly ? 'No supported active engagement forecasts are available in this scope.' : 'No active engagements are available for forecasting.' }}</p>
         }
         <nav aria-label="Forecast pages">
           <button matButton type="button" [disabled]="!after() || view.loading()" (click)="forecastHeading.focus(); after.set(null)">First forecasts</button>
@@ -101,6 +121,7 @@ export function decodeForecast(value: unknown, after: string | null) {
 })
 export class PracticeForecast {
   private readonly session = inject(SessionService);
+  readonly nativeRoute = inject(ActivatedRoute, { optional: true })?.snapshot.data['nativeEffortOnly'] === true;
   readonly after = linkedSignal({
     source: this.session.staffScopeKey,
     computation: (): string | null => null,
@@ -109,7 +130,7 @@ export class PracticeForecast {
   readonly view = progressResource(() => {
     const after = this.after();
     return '/api/ui/practice/forecasts' + (after ? '?afterEngagementId=' + after : '');
-  }, value => decodeForecast(value, this.after()),
+  }, value => decodeForecast(value, this.after(), this.nativeRoute),
   'Forecasts require a current firm-wide Partner, Administrator, or Finance Manager assignment.', { poll: false });
 
   hours(minutes: number | null): string {

@@ -1,0 +1,9 @@
+# Practice forecast: staff effort only
+
+The original GET /api/ui/practice/forecasts operation has a limited native implementation. /app/practice/forecasts uses that single query; it does not load the legacy practice economics workspace. The nativeEffortOnly marker explicitly excludes fee, currency, budget, cost, utilisation and contribution forecasts. The associated fields are null, never estimates inferred from billing rates.
+
+Only current active staff with APPROVER identity and an explicit firm-wide NATIVE_PRACTICE_FORECAST_READ grant may read this report. Migration 140 permits this capability but does not grant it. The session and firm scope are rechecked after the repeatable-read query. Eligible active FSA engagements require an actual activation and are ordered by engagement UUID, 25 per page. The cursor is exclusive.
+
+For each outstanding task, remaining minutes are its retained effort estimate less currently approved native time through the UTC reporting date, floored at zero. Time is joined by exact firm, client, engagement, original owner and task. Drafts, pending time, future days and superseded entries do not count. Missing estimates and oversized cohorts are identified rather than interpreted as zero. Tasks with no eligible assigned staff are broken out by role. The UI reports at most 500 outstanding tasks per engagement and 2,000 approved effort summaries; totals affected by unavailable data are withheld.
+
+Verification: disposable PostgreSQL migration/role/restore and apps/api/tests/fee-payments-ui.integration.ts use a real synthetic activation, task assignment of 90 minutes and independently approved 60-minute time entry, denied/revoked access and cursor checks. RUN_NATIVE_PRACTICE_FORECAST_BROWSER=1 after building the UI verifies the dedicated staff route against those records. The focused Angular run passed 13 checks. Revoke the report grant to withdraw access. This read adds no accounting or time changes.

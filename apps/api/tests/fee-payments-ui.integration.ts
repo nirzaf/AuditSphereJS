@@ -721,7 +721,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       class PbcDraftTestModule {}
       Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.WorkflowTemplatesUiController,
         server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
-        WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.PlanningUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
+        WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
       const previousFlag = process.env.WORKFLOW_EXPERIENCE_ENABLED;
       process.env.WORKFLOW_EXPERIENCE_ENABLED = 'true';
       let application: NestFastifyApplication | undefined;
@@ -1936,6 +1936,77 @@ test('finance records partial and full fee milestone payments with a voucher for
         assert.equal(await db.outboundMessage.count({ where: { engagementId } }), mailBeforePack);
         assert.equal(await db.outboxEvent.count({ where: pbcScope }), outboxBeforePack);
         assert.equal(await db.commercialNotification.count({ where: { firmId } }), externalBeforePack);
+        // 146: effort-only forecast over actual active scope, real binding and independently approved time.
+        await withPbcDraftListener(async forecastOrigin=>{
+          const forecastPath='/api/ui/practice/forecasts';
+          const fc=(actor:Record<string,string>=planAuth,query='')=>fetch(forecastOrigin+forecastPath+query,{headers:actor});
+          const fw=(path:string,actor:Record<string,string>,body:object)=>fetch(forecastOrigin+'/api/ui'+path,
+            {method:'POST',headers:{...actor,'content-type':'application/json'},body:JSON.stringify(body)});
+          await failure(await fc(),403,'scope.denied');
+          const forecastPower=await db.roleGrant.create({data:{firmId,userId:planManagerId,
+            capability:'NATIVE_PRACTICE_FORECAST_READ',grantedBy:fixtureUser}});
+          await failure(await fc(pbcAuth),403,'scope.denied');
+          await failure(await fc(planAuth,'?afterEngagementId=not-a-uuid'),400,'request.invalid');
+          await failure(await fc(planAuth,'?afterEngagementId=00000000-0000-0000-0000-000000000000'),400,'request.invalid');
+          const page=()=>fc().then(ok);
+          const rowOf=(p:Awaited<ReturnType<typeof page>>)=>p.items.find((row:{engagementId:string})=>row.engagementId===engagementId);
+          const snapshot=await page();
+          const baseline=rowOf(snapshot);
+          assert.ok(baseline,'Authentically activated engagement must appear in the scoped forecast');
+          assert.deepEqual([snapshot.nativeEffortOnly,snapshot.pageSize,baseline.costToComplete,
+            baseline.projectedStaffCost,baseline.projectedContribution,baseline.budgetOverrunMinutes],[true,25,null,null,null,null]);
+          const staffPlan='SENIOR_AUDITOR';
+          const roleLine=(row:typeof baseline)=>row.resources.find((x:{role:string})=>x.role===staffPlan) ??
+            {role:staffPlan,knownRemainingMinutes:0,unstaffedMinutes:0,tasksWithoutEstimate:0};
+          const taskId=(await ok(await fw('/engagements/'+engagementId+'/workflow/tasks',planAuth,{
+            title:'Synthetic forecast time control',phase:'AUDIT_FIELDWORK',ordinal:99701,dueDate:null,plannedEffortMinutes:90,
+            assignedRole:staffPlan,assigneeUserId:pbcPreparerId,idempotencyKey:randomUUID(),
+          }))).value;
+          assert.match(taskId,/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+          const binding=await db.workflowTaskBinding.findFirstOrThrow({where:{...pbcScope,workTaskId:taskId}});
+          assert.deepEqual([binding.plannedEffortMinutes,binding.assigneeUserIdSnapshot],[90,pbcPreparerId]);
+          const beforeTime=rowOf(await page());
+          assert.equal(roleLine(beforeTime).knownRemainingMinutes,roleLine(baseline).knownRemainingMinutes+90);
+          assert.equal(beforeTime.approvedMinutesToDate,baseline.approvedMinutesToDate);
+          const time='/practice/time/entries';
+          const draft={taskId,workDate:'2026-07-15',startMinute:540,durationMinutes:60,role:'Staff',
+            activity:'Fieldwork',billable:false,narrative:'Synthetic actual approved forecast effort'};
+          const entryId=(await ok(await fw(time,pbcAuth,draft))).value;
+          assert.ok(entryId);
+          assert.equal((await ok(await fw(time+'/'+entryId+'/submit',pbcAuth,{}))).value,true);
+          const beforeApproval=rowOf(await page());
+          assert.deepEqual([beforeApproval.approvedMinutesToDate,roleLine(beforeApproval).knownRemainingMinutes],
+            [beforeTime.approvedMinutesToDate,roleLine(beforeTime).knownRemainingMinutes]);
+          assert.equal((await ok(await fw(time+'/'+entryId+'/approve',pbcReviewerAuth,{}))).value,true);
+          const evidence=await db.nativePracticeTimeCurrent.findUniqueOrThrow({where:{entryId}});
+          assert.deepEqual([evidence.firmId,evidence.clientId,evidence.engagementId,evidence.status,evidence.durationMinutes],
+            [firmId,pbcScope.clientId,engagementId,'APPROVED',60]);
+          const end=rowOf(await page());
+          assert.deepEqual([end.approvedMinutesToDate,roleLine(end).knownRemainingMinutes,roleLine(end).unstaffedMinutes,
+            roleLine(end).tasksWithoutEstimate,end.costToComplete,end.projectedStaffCost,end.projectedContribution],
+            [(baseline.approvedMinutesToDate??0)+60,roleLine(baseline).knownRemainingMinutes+30,
+              roleLine(baseline).unstaffedMinutes,roleLine(baseline).tasksWithoutEstimate,null,null,null]);
+          if(beforeTime.remainingMinutes!==null) assert.equal(end.remainingMinutes,beforeTime.remainingMinutes-60);
+          else assert.equal(end.remainingMinutes,null);
+          assert.equal(end.currency,null);
+          assert.ok(!end.limitations.includes('COST_INCOMPLETE'));
+          assert.ok(!end.limitations.includes('NO_UNAMBIGUOUS_FEE'));
+          const afterPage=await ok(await fc(planAuth,'?afterEngagementId='+engagementId));
+          assert.equal(afterPage.items.some((row:{engagementId:string})=>row.engagementId===engagementId),false);
+          if(process.env['RUN_NATIVE_PRACTICE_FORECAST_BROWSER']==='1'){
+            await new Promise<void>((done,reject)=>{
+              const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                stdio:'inherit',env:{...process.env,NATIVE_PRACTICE_FORECAST_ORIGIN:forecastOrigin,
+                  NATIVE_PRACTICE_FORECAST_STAFF_COOKIE:planAuth.cookie.split(';')[0],NATIVE_PRACTICE_FORECAST_ENGAGEMENT_ID:engagementId,
+                  NATIVE_PRACTICE_FORECAST_ENGAGEMENT_LABEL:end.label,NATIVE_PRACTICE_FORECAST_APPROVED_MINUTES:String(end.approvedMinutesToDate),
+                  NATIVE_PRACTICE_FORECAST_REMAINING_MINUTES:end.remainingMinutes===null?'UNAVAILABLE':String(end.remainingMinutes)}});
+              child.once('error',reject);
+              child.once('exit',code=>code===0?done():reject(new Error('Native effort forecast browser check failed.')));
+            });
+          }
+          await db.roleGrant.update({where:{id:forecastPower.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+          await failure(await fc(),403,'scope.denied');
+        });
       }
       // Exact activated source fixture; retain its original planning stage after the independent PBC assertions above.
       const analyticalBefore = await db.engagement.findUniqueOrThrow({ where: { id: engagementId } });
