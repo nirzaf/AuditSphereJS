@@ -192,6 +192,7 @@ model LeadActivity {
 
 /// Immutable Partner receipt and evidence for exactly one engagement.
 model EngagementActivation {
+  nativeGlCutOffEvents NativeGlCutOffEvent[]
   nativeBankScheduleEvents NativeBankScheduleEvent[]
   nativeBankReconciliationEvents NativeBankReconciliationEvent[]
   nativeLetterDrafts NativeManagementLetterDraft[]
@@ -375,6 +376,7 @@ model Engagement {
 }
 
 model User {
+  nativeGlCutOffEvents NativeGlCutOffEvent[]
   nativeBankScheduleEvents NativeBankScheduleEvent[]
   nativeBankReconciliationEvents NativeBankReconciliationEvent[]
   nativeLetterDrafts NativeManagementLetterDraft[]
@@ -4146,6 +4148,7 @@ model ClientLedgerJournal {
 }
 
 model ClientLedgerLine {
+  nativeGlCutOffItems NativeGlCutOffSampleItem[]
   id                      String @id @db.Uuid
   batchId                 String @db.Uuid
   journalId               String @db.Uuid
@@ -8198,6 +8201,7 @@ model WorkpaperReservationRelease {
 }
 
 model NativeManualProcedureDefinition {
+  nativeGlCutOffEvents NativeGlCutOffEvent[]
   nativeTbScheduleEvents NativeTbScheduleEvent[] @relation("NativeTbScheduleProcedure")
   supplementalCommands NativeSupplementalProcedureCommand[]
   supplementalWorkpapers NativeSupplementalWorkpaper[]
@@ -9819,4 +9823,57 @@ model NativeBankReconciliationEvent {
   @@unique([firmId,clientId,engagementId,id],map:"native_bank_reconciliation_scope")
   @@unique([firmId,clientId,engagementId,actorUserId,requestId],map:"native_bank_reconciliation_request")
   @@index([firmId,clientId,engagementId,action,createdAt,id],map:"native_bank_reconciliation_scope_read")
+}
+
+model NativeGlCutOffEvent {
+ id String @id @db.Uuid
+ firmId String @db.Uuid
+ clientId String @db.Uuid
+ engagementId String @db.Uuid
+ activationId String @db.Uuid
+ scheduleId String @db.Uuid
+ selectionId String? @db.Uuid
+ selectionItemId String? @db.Uuid
+ procedureId String? @db.Uuid
+ actorUserId String @db.Uuid
+ actorSessionId String @db.Uuid
+ actorEpoch BigInt
+ requestId String @db.Uuid
+ action String @db.VarChar(20)
+ fields Json
+ reviewed Boolean
+ reviewBasis String @db.Char(64)
+ requestHash String @db.Char(64)
+ sourceDigest String @db.Char(64)
+ proofJson Json
+ receiptJson Json
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+ actor User @relation(fields:[actorUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ activation EngagementActivation @relation(fields:[firmId,clientId,engagementId,activationId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_gl_cutoff_activation")
+ procedure NativeManualProcedureDefinition? @relation(fields:[firmId,clientId,engagementId,procedureId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_gl_cutoff_procedure")
+ schedule NativeGlCutOffEvent @relation("NativeGlCutOffSchedule",fields:[firmId,clientId,engagementId,scheduleId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_gl_cutoff_schedule")
+ scheduleEvents NativeGlCutOffEvent[] @relation("NativeGlCutOffSchedule")
+ selection NativeGlCutOffEvent? @relation("NativeGlCutOffSelection",fields:[firmId,clientId,engagementId,selectionId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_gl_cutoff_selection")
+ selectionEvents NativeGlCutOffEvent[] @relation("NativeGlCutOffSelection")
+ selectedItems NativeGlCutOffSampleItem[] @relation("NativeGlCutOffSample")
+ cutOffItem NativeGlCutOffSampleItem? @relation("NativeGlCutOffItemEvent",fields:[firmId,clientId,engagementId,selectionItemId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_gl_cutoff_event_item")
+ @@unique([firmId,clientId,engagementId,id],map:"native_gl_cutoff_scope")
+ @@unique([firmId,clientId,engagementId,actorUserId,requestId],map:"native_gl_cutoff_request")
+ @@index([firmId,clientId,engagementId,action,createdAt,id],map:"native_gl_cutoff_scope_read")
+}
+model NativeGlCutOffSampleItem {
+ id String @id @db.Uuid
+ firmId String @db.Uuid
+ clientId String @db.Uuid
+ engagementId String @db.Uuid
+ selectionId String @db.Uuid
+ sourceRowId String @db.Uuid
+ ordinal Int
+ sourceSnapshot Json
+ sourceRow ClientLedgerLine @relation(fields:[sourceRowId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ selection NativeGlCutOffEvent @relation("NativeGlCutOffSample",fields:[firmId,clientId,engagementId,selectionId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_gl_cutoff_item_selection")
+ outcomes NativeGlCutOffEvent[] @relation("NativeGlCutOffItemEvent")
+ @@unique([firmId,clientId,engagementId,id],map:"native_gl_cutoff_item_scope")
+ @@unique([selectionId,ordinal],map:"native_gl_cutoff_item_ordinal")
+ @@unique([selectionId,sourceRowId],map:"native_gl_cutoff_item_source")
 }

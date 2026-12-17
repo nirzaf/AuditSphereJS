@@ -342,6 +342,14 @@ try {
   await client.query('GRANT EXECUTE ON FUNCTION native_bank_reconciliation_current(uuid,uuid,uuid,uuid) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION native_bank_reconciliation_state(uuid,uuid,uuid,uuid,uuid,bigint,uuid,boolean,boolean) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION native_bank_reconciliation_preview(uuid,uuid,uuid,uuid,uuid,bigint,uuid,text,bigint,text,jsonb) TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "NativeGlCutOffEvent" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "NativeGlCutOffSampleItem" TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_gl_cutoff_authority(uuid,uuid,uuid,uuid,uuid,bigint,text) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_gl_cutoff_flags() TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_gl_cutoff_population(uuid,uuid,uuid,uuid,text,date) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_gl_cutoff_schedule(uuid,uuid,uuid,uuid) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_gl_cutoff_selection(uuid,uuid,uuid,uuid) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_gl_cutoff_preview(uuid,uuid,uuid,uuid,uuid,bigint,uuid,text,jsonb) TO auditsphere_api');
   await client.query('GRANT SELECT ON "PortalMembership" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "NativePortalPasswordRotation", "NativePortalTermsConsent" TO auditsphere_api');
   await client.query('GRANT SELECT ON "PortalFirstSignInReceipt" TO auditsphere_api');

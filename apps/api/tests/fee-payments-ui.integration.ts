@@ -83,6 +83,7 @@ const withFeeBrowser = [
   'RUN_NATIVE_REPRESENTATION_SCAN_BROWSER',
   'RUN_NATIVE_BANK_SCHEDULES_BROWSER',
   'RUN_NATIVE_BANK_RECONCILIATION_BROWSER',
+  'RUN_NATIVE_GL_CUTOFF_BROWSER',
 ].some(flag => process.env[flag] === '1');
 
 test('finance records partial and full fee milestone payments with a voucher for each payment and one settlement receipt', { timeout: withFeeBrowser ? 540_000 : process.platform === 'win32' ? 360_000 : 240_000 }, async () => {
@@ -1007,7 +1008,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       class PbcDraftTestModule {}
       Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.PortalFinanceController, server.PortalPackageController, server.PortalAuthController,
         server.NativeSharedPbcStaffController, server.NativeSharedPbcPortalController,
-        server.NativePbcPdfPortalController, server.NativePbcPdfTransferController, server.NativePbcPdfStaffController, server.NativePbcDelegationPermitController, server.NativePbcTextDelegationController, server.NativeVerifiedPbcTransferUiController, server.NativeSimulatedTaskApplicabilityUiController, server.NativeAuditDifferencesUiController, server.NativeDifferenceAggregateUiController, server.NativeDifferencesAreaUiController, server.NativeTbAccountSchedulesUiController, server.NativeTbSelectionReviewUiController, server.NativeTbItemLimitationUiController, server.NativeManagementLetterStaffUiController, server.NativeManagementLetterArtifactController, server.NativeManagementLetterPortalController, server.NativeBankScheduleUiController, server.NativeBankReconciliationUiController, server.NativeRepresentationScanStaffUiController, server.NativeRepresentationScanPortalUiController, server.NativeRepresentationScanDownloadController, server.ResourcePlanningUiController, server.BudgetUiController, server.NativeRepresentationStaffUiController, server.NativeRepresentationPortalUiController, server.WorkflowTemplatesUiController,
+        server.NativePbcPdfPortalController, server.NativePbcPdfTransferController, server.NativePbcPdfStaffController, server.NativePbcDelegationPermitController, server.NativePbcTextDelegationController, server.NativeVerifiedPbcTransferUiController, server.NativeSimulatedTaskApplicabilityUiController, server.NativeAuditDifferencesUiController, server.NativeDifferenceAggregateUiController, server.NativeDifferencesAreaUiController, server.NativeTbAccountSchedulesUiController, server.NativeTbSelectionReviewUiController, server.NativeTbItemLimitationUiController, server.NativeManagementLetterStaffUiController, server.NativeManagementLetterArtifactController, server.NativeManagementLetterPortalController, server.NativeBankScheduleUiController, server.NativeBankReconciliationUiController, server.NativeGlCutOffUiController, server.NativeRepresentationScanStaffUiController, server.NativeRepresentationScanPortalUiController, server.NativeRepresentationScanDownloadController, server.ResourcePlanningUiController, server.BudgetUiController, server.NativeRepresentationStaffUiController, server.NativeRepresentationPortalUiController, server.WorkflowTemplatesUiController,
         server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
         WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeSupplementalCommandUiController, server.NativeSupplementalReviewPointOriginController, server.NativeSupplementalReviewPointController, server.NativeSupplementalReviewUiController, server.NativeInvestigationUiController, server.NativeQualitativeRiskUiController, server.PortfolioUiController, server.NativeManualNoteUiController, server.NativeVarianceUiController, server.NativeGoingConcernUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard,{provide:server.NATIVE_PBC_VERIFIED_TRANSFER_TEST_POLICY,useValue:{policyId:simulationPolicy262}},
         ...(options.scanPolicyId?[{provide:server.NATIVE_REPRESENTATION_SCAN_TEST_POLICY,useValue:{policyId:options.scanPolicyId}}]:[]),
@@ -5459,7 +5460,10 @@ test('finance records partial and full fee milestone payments with a voucher for
 
           // Current accepted GL is explicitly superseded by a real independently accepted mismatching source.
           // Prior receipts and review rows survive, but no fresh comparison may fall back to the old source.
-          const newer=await acceptBankMovement(cashGL('CAPITAL-STALE-221','99999.000000'));
+          const cutoffDocumentDate='2027-01-02';
+          const cutoffGlWithDates=cashGL('CAPITAL-STALE-221','99999.000000').split('\n')
+            .map((line,index)=>line+','+(index===0?'DocumentDate':cutoffDocumentDate)).join('\n');
+          const newer=await acceptBankMovement(cutoffGlWithDates);
           assert.notEqual(newer.decision.id,currentBankGl.decision.id);
           assert.equal((await db.periodSourceDecision.findFirstOrThrow({
             where:{...pbcScope,periodId:bankPeriodId,currency:'QAR',entity:'HQ',dataset:{bookId:null}},orderBy:{generation:'desc'},
@@ -5470,6 +5474,246 @@ test('finance records partial and full fee milestone payments with a voucher for
           assert.equal(staleState.canReview,false);
           assert.notEqual(staleState.expectedGeneration,beforeRecon.expectedGeneration);
           assert.equal(await db.clientLedgerDecision.count({where:{...pbcScope,periodId:bankPeriodId}}),2);
+          const cutoffCash=await db.clientLedgerLine.findFirstOrThrow({
+            where:{batchId:newer.batch.id,accountCode:bankCode},
+            include:{journal:true},
+          });
+          assert.deepEqual([cutoffCash.originalCurrency,cutoffCash.functionalAmount.toFixed(6),
+            cutoffCash.journal.postingDate.toISOString().slice(0,10),cutoffCash.journal.documentDate?.toISOString().slice(0,10),
+            cutoffCash.journal.serviceDate,newer.batch.rawFileSha256],
+          ['QAR','99999.000000',bankAsOf,cutoffDocumentDate,null,sha256(Buffer.from(cutoffGlWithDates,'utf8'))]);
+          const cutoffCashAccount=await db.clientLedgerAccount.findFirstOrThrow({where:{
+            firmId,clientId,chartId:newer.batch.chartId,accountCode:bankCode,
+          }});
+          assert.deepEqual([cutoffCashAccount.stableIdentity,cutoffCashAccount.status,cutoffCashAccount.isPosting],
+            ['FSA-CASH-160','ACTIVE',true]);
+          const [currentPlanning]=await db.$queryRaw<{basis:{assessmentId:string;sourceDecisionId:string;datasetId:string;
+            accountingGeneration:string}|null}[]>`SELECT native_manual_result_planning_basis(
+              ${firmId}::uuid,${clientId}::uuid,${engagementId}::uuid) AS basis`;
+          assert.ok(currentPlanning?.basis);
+          assert.deepEqual([currentPlanning.basis.sourceDecisionId,currentPlanning.basis.datasetId],[bankTb.id,bankTb.datasetId]);
+          assert.match(currentPlanning.basis.accountingGeneration,/^[1-9][0-9]*$/);
+          const cutoffReviewerId=bankReviewerId;
+          const cutoffReviewerAuth=bankAuth;
+          const widerCutoff=await db.roleGrant.create({data:{firmId,clientId,userId:cutoffReviewerId,
+            capability:'NATIVE_GL_CUTOFF_REVIEW',grantedBy:fixtureUser}});
+          try { assert.equal((await bankCall(bankEngagement+'/native-gl-cutoff',cutoffReviewerAuth)).status,403); }
+          finally { await db.roleGrant.update({where:{id:widerCutoff.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}}); }
+          const cutoffGrants=await Promise.all([
+            bankGrant(pbcPreparerId,'NATIVE_MANUAL_PROCEDURE_AUTHOR'),
+            bankGrant(cutoffReviewerId,'NATIVE_MANUAL_PROCEDURE_PUBLISH'),
+            bankGrant(pbcPreparerId,'NATIVE_GL_CUTOFF_PREPARE'),
+            bankGrant(cutoffReviewerId,'NATIVE_GL_CUTOFF_REVIEW'),
+          ]);
+          try {
+            const manualPath=bankEngagement+'/native-manual-procedures';
+            const freshApplicableCutoff=async(code:string)=>{
+              const author={requestId:randomUUID(),code,title:'Booked and recorded synthetic document dates',
+                wording:'Compare the booked transaction date with the document date recorded on the accepted external ledger.',
+                rationale:'Capture a date discrepancy only; this does not inspect a document or assess shipping or clearance.'};
+              const sourceProof=await ok(await bankCall(manualPath+'/definitions/preview',pbcAuth,author));
+              const definition=await ok(await bankCall(manualPath+'/definitions',pbcAuth,
+                {...author,reviewed:true,reviewBasis:sourceProof.reviewBasis}));
+              const publish=async(kind:'PUBLISH'|'APPLICABLE',publicationId:string|null)=>{
+                const decision={requestId:randomUUID(),definitionId:definition.definitionId,kind,publicationId,
+                  rationale:'Independently reviewed this exact scope-limited date-comparison purpose.'};
+                const proof=await ok(await bankCall(manualPath+'/decisions/preview',cutoffReviewerAuth,decision));
+                return ok(await bankCall(manualPath+'/decisions',cutoffReviewerAuth,{...decision,reviewed:true,reviewBasis:proof.reviewBasis}));
+              };
+              const publication=await publish('PUBLISH',null);
+              const applicability=await publish('APPLICABLE',publication.recordId);
+              return {procedureId:definition.definitionId as string,publicationId:publication.recordId as string,
+                applicabilityId:applicability.recordId as string};
+            };
+            const cutoffProcedure=await freshApplicableCutoff('MANUAL-GL-CUTOFF-225');
+            const glCutoff=bankEngagement+'/native-gl-cutoff';
+            const cutoffIntent=(action:string,fields:object)=>({requestId:randomUUID(),action,fields});
+            const cutoffPreview=async(input:ReturnType<typeof cutoffIntent>,auth=pbcAuth)=>
+              (await ok(await bankCall(glCutoff+'/preview',auth,input))).value;
+            const executeCutoff=async(input:ReturnType<typeof cutoffIntent>,proof:{reviewBasis:string;requestHash:string},auth=pbcAuth)=>
+              (await ok(await bankCall(glCutoff+'/actions',auth,exactCommand(input,proof)))).value;
+            const cutoffState=async(auth=pbcAuth)=>ok(await bankCall(glCutoff,auth));
+            const cutoffReceipt=async(requestId:string,requestHash:string,auth=pbcAuth)=>ok(await bankCall(
+              glCutoff+'/receipts/'+requestId+'?requestHash='+requestHash,auth));
+            const cutoffFlags=(value:Record<string,unknown>)=>{
+              assert.deepEqual([value.nativeGlCutOffOnly,value.documentArtifactVerified,value.shippingEvidenceAvailable,
+                value.balancesReconciled,value.cutOffClearanceAvailable],[true,false,false,false,false]);
+            };
+            const glState=await cutoffState();
+            cutoffFlags(glState);
+            assert.ok(glState.eligibleSources.some((source:{periodId:string;accountCode:string;asOfDate:string})=>
+              source.periodId===bankPeriodId&&source.accountCode===bankCode&&source.asOfDate===bankAsOf));
+            assert.ok(glState.procedures.some((source:{procedureId:string})=>source.procedureId===cutoffProcedure.procedureId));
+            assert.equal((await bankCall(glCutoff,pbcReviewerAuth)).status,403);
+            assert.equal((await bankCall(glCutoff.replace(engagementId,randomUUID()),cutoffReviewerAuth)).status,403);
+
+            const prepareSchedule=cutoffIntent('PREPARE_SCHEDULE',{periodId:bankPeriodId,accountCode:bankCode,asOfDate:bankAsOf});
+            assert.equal((await bankCall(glCutoff+'/preview',cutoffReviewerAuth,prepareSchedule)).status,403);
+            const scheduleProof=await cutoffPreview(prepareSchedule);
+            assert.equal(scheduleProof.canProceed,true);
+            assert.match(scheduleProof.requestHash,/^[a-f0-9]{64}$/);
+            assert.equal((await bankCall(glCutoff+'/actions',pbcAuth,{...exactCommand(prepareSchedule,scheduleProof),
+              expectedRequestHash:'0'.repeat(64)})).status,409);
+            const drafted=await executeCutoff(prepareSchedule,scheduleProof);
+            assert.ok(drafted.scheduleId);
+            const cutoffScheduleId=drafted.scheduleId as string;
+            const draftedState=await cutoffState(cutoffReviewerAuth);
+            const exactSchedule=draftedState.schedules.find((row:{scheduleId:string})=>row.scheduleId===cutoffScheduleId);
+            assert.deepEqual([exactSchedule.status,exactSchedule.periodId,exactSchedule.accountCode,exactSchedule.populationCount],
+              ['DRAFT',bankPeriodId,bankCode,1]);
+            assert.equal(exactSchedule.rows.length,1);
+            assert.deepEqual(exactSchedule.rows.map((row:{sourceRowId:string;journalId:string;postingDate:string;documentDate:string;signedAmount:string})=>
+              [row.sourceRowId,row.journalId,row.postingDate,row.documentDate,row.signedAmount]),
+            [[cutoffCash.id,cutoffCash.journal.id,bankAsOf,cutoffDocumentDate,'99999.000000']]);
+            assert.match(exactSchedule.sourceDigest,/^[a-f0-9]{64}$/);
+            const approval=cutoffIntent('APPROVE_SCHEDULE',{scheduleId:cutoffScheduleId,
+              conclusion:'Independently reviewed the complete scoped transaction row and recorded dates, no other evidence asserted.'});
+            assert.equal((await bankCall(glCutoff+'/preview',pbcAuth,approval)).status,403);
+            const approvalProof=await cutoffPreview(approval,cutoffReviewerAuth);
+            const approved=await executeCutoff(approval,approvalProof,cutoffReviewerAuth);
+            assert.equal(approved.scheduleId,cutoffScheduleId);
+            assert.equal((await cutoffReceipt(approval.requestId,approvalProof.requestHash,cutoffReviewerAuth)).found,true);
+            const approvedState=await cutoffState();
+            assert.equal(approvedState.schedules.find((row:{scheduleId:string})=>row.scheduleId===cutoffScheduleId).status,'APPROVED');
+
+            const createSample=async(procedureId:string)=>{
+              const sample=cutoffIntent('SAMPLE',{scheduleId:cutoffScheduleId,procedureId,keyItemThreshold:'99999.000000',
+                rationale:'Choose exact key item from independently approved transaction date population.'});
+              const above=cutoffIntent('SAMPLE',{...sample.fields,keyItemThreshold:'99999.000001'});
+              const zero=await bankCall(glCutoff+'/preview',pbcAuth,above);
+              assert.ok(!zero.ok||!(await ok(zero)).value.canProceed);
+              const proof=await cutoffPreview(sample);
+              const receipt=await executeCutoff(sample,proof);
+              assert.ok(receipt.selectionId);
+              const state=await cutoffState(cutoffReviewerAuth);
+              const selection=state.selections.find((row:{selectionId:string})=>row.selectionId===receipt.selectionId);
+              assert.deepEqual([selection.status,selection.scheduleId,selection.procedureId,selection.selectedCount],
+                ['SUBMITTED',cutoffScheduleId,procedureId,1]);
+              assert.deepEqual([selection.items[0].sourceRowId,selection.items[0].cutOff],[cutoffCash.id,null]);
+              return {selectionId:receipt.selectionId as string,item:selection.items[0] as {
+                selectionItemId:string;sourceRowId:string;postingDate:string;documentDate:string;evidenceReference:string;
+              }};
+            };
+            const selected=await createSample(cutoffProcedure.procedureId);
+            const input={periodEndDate:bankAsOf,transactionDate:selected.item.postingDate,documentDate:selected.item.documentDate,
+              shipReceiveDate:null,workPerformed:'Compared the booked date with the document date recorded in the accepted ledger.',
+              evidenceReferences:[selected.item.evidenceReference],expectedRevision:0};
+            const record=cutoffIntent('RECORD_CUTOFF',{...input,selectionItemId:selected.item.selectionItemId});
+            const blockedBeforeReview=await bankCall(glCutoff+'/preview',pbcAuth,record);
+            assert.ok(!blockedBeforeReview.ok||!(await ok(blockedBeforeReview)).value.canProceed);
+            const selectionReview=cutoffIntent('REVIEW_SELECTION',{selectionId:selected.selectionId,decision:'REVIEWED',
+              conclusion:'Independently reproduced selection for comparison of imported dates only.'});
+            assert.equal((await bankCall(glCutoff+'/preview',pbcAuth,selectionReview)).status,403);
+            const proofReview=await cutoffPreview(selectionReview,cutoffReviewerAuth);
+            const acceptedSelection=await executeCutoff(selectionReview,proofReview,cutoffReviewerAuth);
+            assert.equal(acceptedSelection.selectionId,selected.selectionId);
+            assert.equal((await cutoffReceipt(selectionReview.requestId,proofReview.requestHash,cutoffReviewerAuth)).found,true);
+            assert.equal((await cutoffState()).selections.find((row:{selectionId:string})=>row.selectionId===selected.selectionId).status,'REVIEWED');
+
+            for(const altered of [{documentDate:null},{documentDate:bankAsOf},{transactionDate:cutoffDocumentDate},
+              {shipReceiveDate:cutoffDocumentDate},{evidenceReferences:[]},{evidenceReferences:['arbitrary synthetic unverified source']},
+              {expectedRevision:1}]){
+              const denied=await bankCall(glCutoff+'/preview',pbcAuth,cutoffIntent('RECORD_CUTOFF',{...record.fields,...altered}));
+              assert.ok(!denied.ok||!(await ok(denied)).value.canProceed,JSON.stringify(altered));
+            }
+            const cutoffProof=await cutoffPreview(record);
+            cutoffFlags(cutoffProof);
+            assert.equal(cutoffProof.canProceed,true);
+            assert.deepEqual([cutoffProof.cutOff.selectionItemId,cutoffProof.cutOff.periodEndIndicator,cutoffProof.cutOff.isCutOffException,
+              cutoffProof.cutOff.transactionDate,cutoffProof.cutOff.documentDate,cutoffProof.cutOff.evidenceReferences],
+            [selected.item.selectionItemId,'BEFORE_PERIOD_END',true,bankAsOf,cutoffDocumentDate,input.evidenceReferences]);
+            const originalCutoff='/selection-items/'+selected.item.selectionItemId+'/cut-off-test';
+            const cutoffCommand=exactCommand({...input,requestId:record.requestId},cutoffProof);
+            assert.equal((await bankCall(originalCutoff,pbcAuth,input)).status,400);
+            assert.equal((await bankCall(originalCutoff,pbcAuth,{...cutoffCommand,expectedRequestHash:'0'.repeat(64)})).status,409);
+            assert.equal((await bankCall(originalCutoff,cutoffReviewerAuth,cutoffCommand)).status,403);
+            assert.equal((await bankCall(originalCutoff.replace(selected.item.selectionItemId,randomUUID()),pbcAuth,cutoffCommand)).status,403);
+            const recorded=(await ok(await bankCall(originalCutoff,pbcAuth,cutoffCommand))).value;
+            cutoffFlags(recorded);
+            assert.deepEqual([recorded.selectionItemId,recorded.periodEndIndicator,recorded.isCutOffException,recorded.revision],
+              [selected.item.selectionItemId,'BEFORE_PERIOD_END',true,1]);
+            assert.match(recorded.cutOffTestId,/^[0-9a-f-]{36}$/);
+            assert.deepEqual((await ok(await bankCall(originalCutoff,pbcAuth,cutoffCommand))).value,recorded);
+            const recovered=await cutoffReceipt(record.requestId,cutoffProof.requestHash);
+            assert.deepEqual([recovered.found,recovered.receipt.cutOffTestId,recovered.receipt.actorUserId],
+              [true,recorded.cutOffTestId,pbcPreparerId]);
+            const observer=await cutoffReceipt(record.requestId,cutoffProof.requestHash,cutoffReviewerAuth);
+            assert.equal(observer.found,false);
+
+            const rowProof=await db.$queryRaw<{id:string;sourceRowId:string}[]>`SELECT id,"sourceRowId"
+              FROM "NativeGlCutOffSampleItem" WHERE "selectionId"=${selected.selectionId}::uuid`;
+            assert.deepEqual(rowProof,[{id:selected.item.selectionItemId,sourceRowId:cutoffCash.id}]);
+            const retainedCutoff=await db.$queryRaw<{action:string;actorUserId:string}[]>`
+              SELECT action,"actorUserId" FROM "NativeGlCutOffEvent" WHERE id=${recorded.cutOffTestId}::uuid`;
+            assert.deepEqual(retainedCutoff,[{action:'RECORD_CUTOFF',actorUserId:pbcPreparerId}]);
+            const afterCutoff=await cutoffState();
+            const storedSelection=afterCutoff.selections.find((row:{selectionId:string})=>row.selectionId===selected.selectionId);
+            assert.equal(storedSelection.status,'REVIEWED');
+            assert.equal(storedSelection.items[0].cutOff.cutOffTestId,recorded.cutOffTestId);
+            assert.equal(storedSelection.items[0].cutOff.isCutOffException,true);
+            assert.equal(await db.clientLedgerDecision.count({where:{...pbcScope,periodId:bankPeriodId}}),2);
+            if(process.env.RUN_NATIVE_GL_CUTOFF_BROWSER==='1'){
+              const browserProcedure=await freshApplicableCutoff('MANUAL-BROWSER-GL-CUTOFF-229');
+              const pristine=await createSample(browserProcedure.procedureId);
+              await new Promise<void>((done,reject)=>{
+                const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                  env:{...process.env,NATIVE_GL_CUTOFF_ORIGIN:bankOrigin,NATIVE_GL_CUTOFF_ENGAGEMENT_ID:engagementId,
+                    NATIVE_GL_CUTOFF_PREPARER_COOKIE:pbcAuth.cookie,NATIVE_GL_CUTOFF_REVIEWER_COOKIE:cutoffReviewerAuth.cookie,
+                    NATIVE_GL_CUTOFF_SELECTION_ID:pristine.selectionId,NATIVE_GL_CUTOFF_SELECTION_ITEM_ID:pristine.item.selectionItemId,
+                    NATIVE_GL_CUTOFF_PROCEDURE_ID:browserProcedure.procedureId},
+                  stdio:'inherit',
+                });
+                child.once('error',reject);
+                child.once('exit',code=>code===0?done():reject(new Error('Native GL cutoff browser proof failed.')));
+              });
+            }
+            const reviseUnchangedCutoffProfile=async()=>{
+              const power=await db.roleGrant.create({data:{
+                firmId,clientId,userId:bankReviewerId,capability:'FIELDWORK_WRITE',grantedBy:fixtureUser,
+              }});
+              try{
+                const existing=(await ok(await bankCall('/accounting/clients/'+clientId,bankAuth))).profile;
+                assert.equal(existing.sourceMode,'EXTERNAL_SOURCE');assert.equal(existing.currency,'QAR');
+                const next=await ok(await bankCall('/accounting/clients/'+clientId+'/profile',bankAuth,{
+                  profileId:existing.id,revision:existing.revision,jurisdiction:existing.jurisdiction,
+                  currency:existing.currency,fiscalMonth:existing.fiscalMonth,fiscalDay:existing.fiscalDay,
+                  sourceSystem:existing.sourceSystem,sourceIdentifier:existing.sourceIdentifier,
+                  sourceMode:existing.sourceMode,reviewed:true,reason:'Synthetic profile revision currentness witness without changes to imported bytes.',
+                }));
+                assert.equal(next.revision,String(BigInt(existing.revision)+1n));
+                return next.revision as string;
+              }finally{
+                await db.roleGrant.update({where:{id:power.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+              }
+            };
+            {
+              const revision=await reviseUnchangedCutoffProfile();
+              const unchangedGl=await db.clientLedgerDecision.findFirstOrThrow({where:{...pbcScope,periodId:bankPeriodId},orderBy:{generation:'desc'}});
+              assert.equal(unchangedGl.id,newer.decision.id);
+              const samePlanning=await db.$queryRaw<{basis:unknown}[]>`SELECT native_manual_result_planning_basis(
+                ${firmId}::uuid,${clientId}::uuid,${engagementId}::uuid) AS basis`;
+              assert.deepEqual(samePlanning[0]?.basis,currentPlanning.basis,'Only the profile revision changed, not the planning or GL/TB generation.');
+              const current=await cutoffState();
+              cutoffFlags(current);
+              assert.ok(current.eligibleSources.some((source:{periodId:string;accountCode:string})=>
+                source.periodId===bankPeriodId&&source.accountCode===bankCode));
+              assert.equal(current.schedules.length,0);
+              assert.equal(current.selections.length,0);
+              await failure(await bankCall(glCutoff+'/preview',pbcAuth,{...record,requestId:randomUUID()}),409,'revision.stale');
+              const stillRetained=await cutoffReceipt(record.requestId,cutoffProof.requestHash);
+              assert.deepEqual(stillRetained,recovered);
+              const repinned=await cutoffPreview({...prepareSchedule,requestId:randomUUID()});
+              assert.notEqual(repinned.sourceDigest,scheduleProof.sourceDigest);
+              const [physical]=await db.$queryRaw<{revision:string;sourceDigest:string}[]>`SELECT
+                "proofJson"#>>'{source,accountingProfileRevision}' AS revision,"sourceDigest"
+                FROM "NativeGlCutOffEvent" WHERE id=${cutoffScheduleId}::uuid`;
+              assert.equal(BigInt(physical!.revision)+1n,BigInt(revision));
+              assert.equal(physical!.sourceDigest,scheduleProof.sourceDigest);
+            }
+          } finally {
+            await db.roleGrant.updateMany({where:{id:{in:cutoffGrants.map(row=>row.id)},revokedAt:null},
+              data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+          }
           // 222 confirmation-source discovery intentionally deferred. No booked amount or confirmation eligibility asserted.
         } finally {
           await db.roleGrant.updateMany({where:{id:{in:bankGrants.map(row=>row.id)},revokedAt:null},

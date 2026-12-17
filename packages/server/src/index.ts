@@ -309,3 +309,4 @@ export { NATIVE_REPRESENTATION_TEST_POLICY } from './modules/fieldwork/native-re
 export { NativeRepresentationScanStaffUiController, NativeRepresentationScanPortalUiController, NativeRepresentationScanDownloadController } from './modules/fieldwork/native-representation-scan-ui-controller.js';
 export { NATIVE_REPRESENTATION_SCAN_TEST_POLICY } from './modules/fieldwork/native-representation-scan.js';
 export { NativeBankScheduleUiController, NativeBankReconciliationUiController } from './modules/fieldwork/native-bank-controls-ui-controller.js';
+export { NativeGlCutOffUiController } from './modules/fieldwork/native-gl-cutoff-ui-controller.js';
