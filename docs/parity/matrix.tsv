@@ -583,11 +583,11 @@ HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/specialist-preparation/pre
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/specialist-preparation/receipts/{requestId}	modules/fieldwork/period-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/specialist-preparation/source-lines	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C10/handoff.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/specialist-preparation/state	modules/fieldwork/period-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/staffing		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/staffing-change		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/staffing-change/preview		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/staffing-change/receipts/{requestId}		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/staffing/{assignmentId}/revoke		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/staffing	modules/practice/budget-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/staffing-change	modules/practice/budget-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/staffing-change/preview	modules/practice/budget-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/staffing-change/receipts/{requestId}	modules/practice/budget-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/staffing/{assignmentId}/revoke	modules/practice/budget-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/statements	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial: current unadjusted mapped balances, exact contribution CSV, no procedure links - docs/evidence/C17/current-statement-drilldown-export-2026-12-17.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/statements/contexts	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial: unadjusted mapped balances - docs/evidence/C14/statement-basis-2026-12-16.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/statements/contributions	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial: unadjusted mapped balances - docs/evidence/C14/statement-basis-2026-12-16.md

@@ -198,6 +198,7 @@ jobs:
             apps/api/tests/statutory-milestones-ui.integration.ts
             apps/api/tests/workflow-dependencies-ui.integration.ts
             apps/api/tests/engagement-budgets-ui.integration.ts
+            apps/api/tests/engagement-staffing-ui.integration.ts
             apps/api/tests/technical-library-ui.integration.ts
             apps/api/tests/communication-register-ui.integration.ts
             apps/api/tests/client-plain-creation-ui.integration.ts

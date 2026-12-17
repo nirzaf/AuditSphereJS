@@ -8870,3 +8870,40 @@ model NativeParkedPbcPdfTransfer {
   stage NativePbcPdfStage @relation(fields:[uploadId],references:[uploadId],onDelete:Restrict,onUpdate:NoAction)
   pbcRequest NativeSharedPbcEvent @relation(fields:[firmId,clientId,engagementId,pbcRequestId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"NativeParkedPbcPdfTransfer_firmId_clientId_engagementId_pb_fkey")
 }
+
+/// Source EngagementStaffAssignment (D-P61): one person staffed on one engagement at one source staffing level. Retained;
+/// the only change is its one revocation stamp. The membership and engagement-scoped grants it created carry the access.
+model EngagementStaffAssignment {
+  id               String    @id @db.Uuid
+  firmId           String    @db.Uuid
+  clientId         String    @db.Uuid
+  engagementId     String    @db.Uuid
+  userId           String    @db.Uuid
+  staffingLevel    String    @db.VarChar(32)
+  membershipRole   String    @db.VarChar(16)
+  assignedAt       DateTime  @db.Timestamptz(6)
+  assignedByUserId String    @db.Uuid
+  revokedAt        DateTime? @db.Timestamptz(6)
+  revokedByUserId  String?   @db.Uuid
+
+  @@unique([firmId, id], map: "EngagementStaffAssignment_firmId_id_key")
+}
+
+/// Append-only reviewed staffing change receipt (source StaffingChange, D-P61).
+model EngagementStaffingChange {
+  id              String   @id @db.Uuid
+  firmId          String   @db.Uuid
+  engagementId    String   @db.Uuid
+  assignmentId    String   @db.Uuid
+  targetUserId    String   @db.Uuid
+  actorId         String   @db.Uuid
+  actorGeneration String   @db.VarChar(32)
+  requestId       String   @db.Uuid
+  action          String   @db.VarChar(8)
+  requestHash     String   @db.VarChar(64)
+  reviewBasis     String   @db.VarChar(64)
+  previewJson     String
+  createdAt       DateTime @db.Timestamptz(6)
+
+  @@unique([firmId, actorId, requestId], map: "EngagementStaffingChange_request_key")
+}

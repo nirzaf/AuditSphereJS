@@ -155,6 +155,8 @@ export { StatutoryMilestonesUiController } from './modules/practice/statutory-mi
 export { BudgetUiController } from './modules/practice/budget-ui-controller.js';
 export { approveEngagementBudget, saveEngagementBudget } from './modules/practice/engagement-budgets.js';
 export { budgetActuals, engagementPlanning } from './modules/practice/engagement-planning.js';
+export { assignStaffing, executeStaffingChange, lookupStaffingChange, previewStaffingChange, revokeStaffing, STAFFING_LEVELS, staffingCapabilities } from './modules/practice/engagement-staffing.js';
+export { canManageEngagement, canReadEngagement, canWorkOnEngagement } from './modules/practice/engagement-authority.js';
 export { TechnicalLibraryUiController } from './modules/practice/technical-library-ui-controller.js';
 export { CommunicationRegisterUiController } from './modules/practice/communication-register-ui-controller.js';
 export { InstallationSetupController } from './modules/microsoft365/installation-controller.js';

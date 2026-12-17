@@ -10,6 +10,7 @@ import {
 } from './budget-workspaces.js';
 import { approveEngagementBudget, saveEngagementBudget } from './engagement-budgets.js';
 import { engagementPlanning } from './engagement-planning.js';
+import { assignStaffing, executeStaffingChange, lookupStaffingChange, previewStaffingChange, revokeStaffing } from './engagement-staffing.js';
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The source routes declare {id:guid}; any other segment matches no route. */
@@ -141,5 +142,61 @@ export class BudgetUiController {
     if (typeof requestHash !== 'string') throw new UiError(400, 'request.invalid');
     const actor = actorOf(request);
     return read(request, actor, () => lookupBudgetApproval(actor, engagementId, reference, requestHash));
+  }
+
+  /** Source POST /api/ui/engagements/{id}/staffing: { id }, or { code } with 403 for scope.denied and 400 otherwise. */
+  @Post('engagements/:id/staffing')
+  @HttpCode(200)
+  async staff(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const engagementId = guid(id);
+    const input = (body && typeof body === 'object' && !Array.isArray(body) ? body : {}) as Record<string, unknown>;
+    const value = (name: string) => input[Object.keys(input).find(k => k.toLowerCase() === name.toLowerCase()) ?? ''];
+    if (value('reviewedClientSiteAccess') !== true) throw new UiError(400, 'staffing.review-required');
+    try {
+      return { id: await assignStaffing(actorOf(request), engagementId, value('userId'), value('level')) };
+    } catch (error) {
+      throw error instanceof BillingRefusal ? new UiError(error.code === 'scope.denied' ? 403 : 400, error.code) : error;
+    }
+  }
+
+  /** Source POST /api/ui/engagements/{id}/staffing/{assignmentId}/revoke: 204, or 403 with the refusal code. */
+  @Post('engagements/:id/staffing/:assignmentId/revoke')
+  @HttpCode(204)
+  async unstaff(@Req() request: UiRequest, @Param('id') id: string, @Param('assignmentId') assignmentId: string, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const engagementId = guid(id), assignment = guid(assignmentId);
+    try {
+      await revokeStaffing(actorOf(request), engagementId, assignment);
+    } catch (error) {
+      throw error instanceof BillingRefusal ? new UiError(403, error.code) : error;
+    }
+  }
+
+  @Post('engagements/:id/staffing-change/preview')
+  @HttpCode(200)
+  async staffingPreview(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const engagementId = guid(id);
+    return command(() => previewStaffingChange(actorOf(request), engagementId, body));
+  }
+
+  @Post('engagements/:id/staffing-change')
+  @HttpCode(200)
+  async staffingChange(@Req() request: UiRequest, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const engagementId = guid(id);
+    return command(() => executeStaffingChange(actorOf(request), engagementId, body));
+  }
+
+  @Get('engagements/:id/staffing-change/receipts/:requestId')
+  async staffingReceipt(@Req() request: UiRequest, @Param('id') id: string, @Param('requestId') requestId: string,
+    @Query('requestHash') requestHash: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const engagementId = guid(id);
+    const reference = guid(requestId);
+    if (typeof requestHash !== 'string') throw new UiError(400, 'request.invalid');
+    const actor = actorOf(request);
+    return read(request, actor, () => lookupStaffingChange(actor, engagementId, reference, requestHash));
   }
 }

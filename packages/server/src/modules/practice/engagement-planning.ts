@@ -7,6 +7,7 @@ import { refusal } from './billing.js';
 import { canPrepareBudget, draftLines } from './budget-workspaces.js';
 import { canManageEngagement, canReadEngagement, canWorkOnEngagement } from './engagement-authority.js';
 import { BUDGET_APPROVED, BUDGET_DRAFT, BUDGET_PHASES, BUDGET_UNASSIGNED, minorOf, sumText, totalText } from './engagement-budgets.js';
+import { staffedTeamRows } from './engagement-staffing.js';
 import { planningStaff } from './planning-staff.js';
 import { ACTIVE_GRANT } from './resource-planning.js';
 
@@ -40,18 +41,25 @@ const phaseOrder = (phase: string) => {
 
 const unavailable = (code: string) => refusal(code, 'Planning unavailable.');
 
-/** Source StaffingService.ListAsync: active assignments, highest level first, then by name. */
+/**
+ * Source StaffingService.ListAsync: active assignments, highest level first, then by name. Active staffing assignments
+ * (D-P61) list with their source level and authorization role; a member placed by the native team assignment API keeps
+ * its graded row (D-P51) until it is staffed.
+ */
 export async function planningTeamRows(client: Client, firmId: string, engagementId: string) {
+  const staffed = await staffedTeamRows(client, firmId, engagementId);
+  const staffedIds = new Set(staffed.map(r => r.userId));
   const members = await client.membership.findMany({
-    where: { firmId, engagementId, role: { not: 'BILLING' }, user: { active: true } },
+    where: { firmId, engagementId, role: { not: 'BILLING' }, user: { active: true }, userId: { notIn: [...staffedIds] } },
     select: { userId: true, role: true, user: { select: { displayName: true, email: true } } },
   });
   const grades = new Map((await planningStaff(client as Prisma.TransactionClient, firmId, members.map(m => m.userId))).map(g => [g.userId, g]));
-  return members.flatMap(m => {
+  const graded = members.flatMap(m => {
     const g = grades.get(m.userId);
-    return g ? [{ assignmentId: g.id, userId: m.userId, name: nameOf(m.user), level: g.grade, levelLabel: level(g.grade).label, authorizationRole: m.role, certified: g.certified }] : [];
-  }).sort((a, b) => level(b.level).rank - level(a.level).rank || ordinal(a.name, b.name) || ordinal(a.userId, b.userId))
-    .map(({ level: _level, ...row }) => row);
+    return g ? [{ assignmentId: g.id, userId: m.userId, name: nameOf(m.user), rank: level(g.grade).rank, levelLabel: level(g.grade).label, authorizationRole: m.role, certified: g.certified }] : [];
+  });
+  return [...staffed, ...graded].sort((a, b) => b.rank - a.rank || ordinal(a.name, b.name) || ordinal(a.userId, b.userId))
+    .map(({ rank: _rank, ...row }) => row);
 }
 
 /** Source StaffingService.CandidatesAsync: current firm staff other than the actor, by name. */
