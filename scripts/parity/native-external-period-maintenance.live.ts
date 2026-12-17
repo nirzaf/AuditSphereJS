@@ -64,6 +64,7 @@ test('scoped external reporting period overview with explicitly selected partial
    const section=page.getByRole('region',{name:'Recorded partial period readiness'});
    await expect(section.getByText(packageCount+' recorded '+(packageCount===1?'package':'packages')+' · revision '+revision,{exact:true})).toBeVisible();
    await expect(section.getByText(/This is not a close-readiness determination/)).toBeVisible();
+   await expect(section.getByText('A visible period-end reconciliation for this reporting period has not been approved.',{exact:true})).toBeVisible();
    await expect(page.getByRole('button',{name:/^Close period$|^Reopen period$|roll forward|restate/i})).toHaveCount(0);
    expect(requests).toEqual([overview,readiness]);
    await section.getByRole('button',{name:'Inspect roll-forward blocker'}).click();

@@ -8,6 +8,7 @@ import type { StaffSessionActor as Actor } from '../../platform/staff-session.js
 import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import { readableUiScope } from '../../platform/ui-scope.js';
 import { UiError } from '../../platform/ui-errors.js';
+import { periodRecordScope } from './period-evidence.js';
 import { nativeReadiness } from './native-period-readiness.js';
 
 type Tx = Prisma.TransactionClient;
@@ -81,12 +82,34 @@ export async function externalPeriodMaintenance(actor: Actor, query: unknown) {
   return { nativeExternalPeriodMaintenanceReadOnly: true, restatementsAvailable: false, restatements: null, clients, periods: views };
 }
 
+// Surface only a positive blocker from period-end no-book reconciliation records the
+// actor could inspect through the existing accounting permissions. Missing/hidden
+// rows, and even a retained APPROVED label, do not prove whole-period readiness.
+async function hasVisibleUnapprovedReconciliation(tx: Tx, actor: Actor, clientId: string, periodId: string, endDate: Date) {
+  // Use the record reader's actual authority, including the client-wide ENGAGEMENT_READ
+  // requirement. An overview-only reader must not learn whether a restricted row exists.
+  let visible: Awaited<ReturnType<typeof periodRecordScope>>;
+  try { visible = await periodRecordScope(tx, actor, periodId); }
+  catch (error) {
+    if (error instanceof UiError && error.getStatus() === 403 &&
+        (error.getResponse() as { code?: string }).code === 'scope.denied') return false;
+    throw error;
+  }
+  if (visible.firmId !== actor.firmId || visible.clientId !== clientId) return false;
+  const engagementIds = visible.engagements;
+  return !!await tx.retainedReconciliation.findFirst({
+    where: { firmId: actor.firmId, clientId, periodId, bookId: null, asOfDate: endDate,
+      engagementId: { in: engagementIds }, status: { not: 'APPROVED' } },
+    select: { id: true },
+  });
+}
+
 async function externalReadiness(tx: Tx, actor: Actor, clientId: string, periodId: string) {
   const { profiles, rows: [period] } = await periods(tx, actor, clientId, periodId);
   if (!period) throw deny();
   const scope = { firmId: actor.firmId, clientId, periodId };
   const exactBasis = { ...scope, currency: period.currency, dataset: { ...scope, currency: period.currency, bookId: null } };
-  const [sourceCount, journalCount, holdCount, packageCount] = await Promise.all([
+  const [sourceCount, journalCount, holdCount, packageCount, unapprovedReconciliation] = await Promise.all([
     tx.periodSourceDecision.count({ where: { ...exactBasis, dataset: { ...exactBasis.dataset, importState: 'SEALED' } } }),
     tx.periodJournalCreation.count({ where: { firmId: scope.firmId, clientId, decision: exactBasis, journal: { status: { not: 'POSTED' } } } }),
     tx.engagementHold.count({ where: { firmId: scope.firmId, clientId, releasedAt: null,
@@ -95,14 +118,17 @@ async function externalReadiness(tx: Tx, actor: Actor, clientId: string, periodI
     // even a retained package that never won final approval is a package, not evidence of readiness.
     tx.financialPackage.count({ where: { currency: period.currency, build: { firmId: scope.firmId, clientId,
       mapping: { firmId: scope.firmId, clientId, decision: exactBasis } } } }),
+    hasVisibleUnapprovedReconciliation(tx, actor, clientId, periodId, period.endDate),
   ]);
   const blockers: { code: string; detail: string }[] = [];
   if (!sourceCount) blockers.push({ code: 'external-source.missing-accepted-trial-balance', detail: 'No accepted sealed no-book trial balance is recorded for this period.' });
   if (journalCount) blockers.push({ code: 'external-journals.unposted', detail: 'Unposted source-linked adjustment journals: ' + journalCount + '.' });
   if (holdCount) blockers.push({ code: 'external-period.active-hold', detail: 'An engagement overlapping this period has an active hold.' });
+  if (unapprovedReconciliation) blockers.push({ code: 'reconciliations.unapproved',
+    detail: 'A visible period-end reconciliation for this reporting period has not been approved.' });
   if (period.priorPeriod) blockers.push({ code: 'external-period.prior-period-present', detail: 'Prior-period and rollforward controls were not assessed.' });
   blockers.push({ code: 'period.additional-checks-unavailable',
-    detail: 'Package eligibility, reconciliation, risk and other close controls were not assessed. Closing and reopening are unavailable.' });
+    detail: 'Complete reconciliation coverage, package eligibility, risk and other close controls were not assessed. Closing and reopening are unavailable.' });
   return { profiles, period, view: {
     nativeExternalPeriodMaintenanceReadOnly: true, readinessAssessmentAvailable: false,
     clientId, periodId, periodCode: period.periodCode, periodStatus: 'DRAFT' as const, revision: String(period.revision),

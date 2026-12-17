@@ -527,6 +527,50 @@ export async function exerciseStatementCandidate(f: Fixture) {
       [true,clientId,periodId,'2029','DRAFT',beforePeriod195.revision.toString(),false,packageCount195,false,false,false]);
     assert.ok(Array.isArray(proof195.blockers)&&proof195.blockers.length>0);
     assert.deepEqual(await get(readiness195,reviewer),proof195);
+    const reconciliationBlocker195='reconciliations.unapproved';
+    const hasReconciliationBlocker195=(view:{blockers:{code:string}[]})=>
+      view.blockers.some(b=>b.code===reconciliationBlocker195);
+    assert.equal(hasReconciliationBlocker195(proof195),false);
+    const hiddenReconciliationSeat195=await db.engagement.create({data:{firmId,clientId,name:'Unassigned synthetic reconciliation',
+      serviceRoute:'FinancialStatementAudit',serviceProfileId:'standard',
+      periodStart:beforePeriod195.startDate,periodEnd:beforePeriod195.endDate}});
+    const retained195={firmId,clientId,engagementId,periodId,area:'BANK',accountSelection:'001',
+      asOfDate:beforePeriod195.endDate,agingBasis:'POSTING',agingBucketRuleVersion:'1',
+      sourceTotal:'140.000000',glTotal:'140.000000',residual:'0.000000',sourceHash:'d'.repeat(64),
+      status:'UNRECONCILED',revision:1n,inputGeneration:1n,createdByUserId:fixtureUser,createdAt:new Date()};
+    await db.retainedReconciliation.createMany({data:[
+      {...retained195,id:randomUUID(),engagementId:hiddenReconciliationSeat195.id},
+      {...retained195,id:randomUUID(),asOfDate:beforePeriod195.startDate},
+      {...retained195,id:randomUUID(),status:'APPROVED',reviewedAt:new Date(),reviewedByUserId:reviewerId},
+    ]});
+    assert.equal(hasReconciliationBlocker195(await get(readiness195,reviewer)),false);
+    const visible195=await db.retainedReconciliation.create({data:{...retained195,id:randomUUID()}});
+    const blockedReadiness195=await get(readiness195,reviewer);
+    const overviewOnly195=randomUUID();
+    await db.user.create({data:{id:overviewOnly195,email:overviewOnly195+'@example.invalid',role:'REVIEWER'}});
+    await db.membership.create({data:{firmId,clientId,engagementId,userId:overviewOnly195,role:'REVIEWER'}});
+    await db.roleGrant.createMany({data:[
+      {firmId,clientId,engagementId:null,userId:overviewOnly195,capability:'NATIVE_EXTERNAL_PERIOD_READ',grantedBy:fixtureUser,reason:'Synthetic overview'},
+      {firmId,clientId,engagementId,userId:overviewOnly195,capability:'ENGAGEMENT_READ',grantedBy:fixtureUser,reason:'Synthetic engagement only'},
+      {firmId,clientId,engagementId,userId:overviewOnly195,capability:'ADJUSTMENT_POST',grantedBy:fixtureUser,reason:'Synthetic engagement only'},
+    ]});
+    const {createStaffSession,staffXsrfToken}=await import('@auditsphere/server');
+    const onlyToken195=(await createStaffSession(overviewOnly195)).sessionToken;
+    const onlyXsrf195=staffXsrfToken(onlyToken195);
+    const hiddenFromOverview195=await get(readiness195,{
+      cookie:'auditsphere_session='+onlyToken195+'; XSRF-TOKEN='+onlyXsrf195,'x-xsrf-token':onlyXsrf195,
+    });
+    assert.equal(hasReconciliationBlocker195(hiddenFromOverview195),false);
+    assert.equal(hiddenFromOverview195.canClose,false);
+    assert.deepEqual(blockedReadiness195.blockers.filter((b:{code:string})=>b.code===reconciliationBlocker195),[
+      {code:reconciliationBlocker195,detail:'A visible period-end reconciliation for this reporting period has not been approved.'},
+    ]);
+    assert.deepEqual([blockedReadiness195.canClose,blockedReadiness195.canDecideClose,blockedReadiness195.canReopen,
+      blockedReadiness195.readinessAssessmentAvailable,blockedReadiness195.revision],
+      [false,false,false,false,beforePeriod195.revision.toString()]);
+    assert.ok(blockedReadiness195.blockers.some((b:{code:string})=>b.code==='period.additional-checks-unavailable'));
+    assert.equal(JSON.stringify(blockedReadiness195).includes(visible195.id),false);
+    assert.deepEqual(await db.retainedReconciliation.findUniqueOrThrow({where:{id:visible195.id}}),visible195);
     // This original read can prove a real ineligible DRAFT and validated package identities, not closure.
     await denied195(rollState269(randomUUID()),reviewer,403,'scope.denied');
     await denied195(rollState269(periodId,randomUUID()),reviewer,403,'scope.denied');
