@@ -737,7 +737,7 @@ HTTP	api/ui/portfolio	POST	/api/ui/portfolio/export	modules/practice/portfolio-u
 HTTP	api/ui/portfolio	GET	/api/ui/portfolio/progress	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/engagement-creation-ui.integration.ts	Partial: scoped early audit summaries - docs/evidence/C07/native-engagement-progress-2026-12-16.md
 HTTP	api/ui/portfolio	GET	/api/ui/portfolio/renewals	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/portfolio	GET	/api/ui/portfolio/workspace	modules/practice/portfolio-ui-controller.ts	Review apps/api/tests/portfolio-ui.integration.ts	Partial: scoped client page and native counters - docs/evidence/C07/native-portfolio-page-2026-12-16.md
-HTTP	api/ui/practice	GET	/api/ui/practice/analytics		No literal handler found	Unverified
+HTTP	api/ui/practice	GET	/api/ui/practice/analytics	modules/practice/practice-analytics-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/practice	GET	/api/ui/practice/forecasts	modules/practice/native-practice-forecast-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: effort-only native active engagements, no cost, margin or fee forecast - docs/evidence/C08/native-practice-effort-2026-12-17.md
 HTTP	api/ui/practice	GET	/api/ui/practice/rate-cards	modules/practice/portfolio-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/practice	POST	/api/ui/practice/rate-cards	modules/practice/portfolio-ui-controller.ts	Review behavior	Unverified

@@ -278,6 +278,8 @@ export { ManualConfirmationsUiController } from './modules/fieldwork/manual-conf
 export { PhysicalCustodyUiController } from './modules/fieldwork/physical-custody-ui-controller.js';
 
 export { NativePracticeForecastUiController } from './modules/practice/native-practice-forecast-ui-controller.js';
+export { PracticeAnalyticsUiController } from './modules/practice/practice-analytics-ui-controller.js';
+export { practiceAnalytics, practiceAnalyticsRequest, PRACTICE_ANALYTICS_DEFINITIONS } from './modules/practice/practice-analytics.js';
 export { NativeManualProcedureUiController } from './modules/fieldwork/native-manual-procedure-ui-controller.js';
 export { NativeManualResultUiController } from './modules/fieldwork/native-manual-result-ui-controller.js';
 export { NativeGoingConcernUiController } from './modules/fieldwork/native-going-concern-ui-controller.js';

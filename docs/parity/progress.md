@@ -733,3 +733,12 @@ The source invitation routes are served: `POST administration/access/assign-invi
 ### 2026-12-17 · C02 — directory and group administration decision
 
 Microsoft directory search and binding, tenant user creation, guest invitation, managed groups and the external operation pipeline stay unported, recorded as D-P65. This deployment keeps their capabilities switched off (D-P56) and the pages already show them blocked, so serving refusal-only routes would add nothing. Staff identities reach review through manual binding (D-P63).
+
+## 2026-12-17 · C23 — practice analytics
+
+- Served `GET /api/ui/practice/analytics` from source `PracticeAnalyticsQuery.GetAsync` and its paging partial (`practice/practice-analytics.ts`, `practice/practice-analytics-ui-controller.ts`).
+- Kept the source order of checks: missing or invalid dates (`request.invalid`), then the engagement page size and cursor (`analytics.invalid-page`), then a period of at most 800 days (`analytics.invalid`), then firm-wide Partner, Administrator or finance manager authority (`scope.denied`).
+- Engagement pages select approved period time, fee agreements and posted time- and milestone-billed engagements in identity order; economics keep money as decimals, refuse mixed or unknown currencies and use the source's pro-rata billed and collected figures, the latest approved budget and the contract contribution calculator.
+- Department utilization uses the resource grid's working-day capacity less recorded unavailability; task, workload and phase counts and the source definitions are served as written.
+- Recorded staff cost, review chronology and client wait follow the data held here, as D-P66 records.
+- Checked by `practice-analytics-ui.integration` in CI shard 6.
