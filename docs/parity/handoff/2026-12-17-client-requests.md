@@ -36,3 +36,7 @@ The first contact must already be authorized. A second admitted contact may read
 The migration name is a proposal until the current head is checked. If another author is changing persistence, coordinate before modifying shared files, use a new migration after theirs and never rewrite a published one. Please leave other C02 invitation, directory and identity changes in their original ownership. This work does not change the portal finance controller or package service.
 
 Planned checks: apply against a clean local PostgreSQL database, rehearse service grants and backup restoration, exercise actor and visibility boundaries including revocation through a real synthetic HTTP session and Chromium, then run the UI checks, builds, lint, contract and matrix checks. Record the completed evidence and release ownership in this note with the implementation. No live policy changes, external sends or deployments.
+
+## Verified handoff
+
+The [request summary evidence](../../evidence/C17/primary-reviewed-pbc-delegation-2026-12-17.md) records the local PostgreSQL 18.6 rehearsal, immutable grant/revoke and browser scope checks. Ownership of the listed changes is released with this commit. No production configuration, portal finance controller or package-service change is included. Next independent scope: verify an isolated PDF transfer and separately authorized review using synthetic data only. Leave C02 coordination separate and take the next available migration number after checking main.

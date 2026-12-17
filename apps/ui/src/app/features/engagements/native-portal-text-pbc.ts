@@ -7,6 +7,7 @@ import { SessionService } from '../../core/session';
 import { SHARED } from '../../core/ui';
 import { TabDrafts,pendingRequestReference,type PendingRequestReference } from '../../core/tab-drafts';
 import { guid } from '../../core/decode';
+import { PbcSummaryDelegation } from '../portal/pbc-summary-delegation';
 import { StaffLocalPbcPdf } from './staff-local-pbc-pdf';
 import { assertDistinct,proposalFields,staffPbcInbox,staffPbcPreview,staffPbcLookup,textFields,type StaffPbcAction } from './portal-text-pbc-contracts';
 
@@ -17,10 +18,10 @@ type Receipt=NonNullable<ReturnType<typeof staffPbcLookup>['receipt']>;
 const canonical=(input:Input)=>JSON.stringify(Object.entries(input).sort(([a],[b])=>a.localeCompare(b)));
 const empty=()=>({description:'',membershipId:'',reviewerId:'',dueDate:''});
 @Component({
-  imports:[RouterLink,FormField,MatButtonModule,StaffLocalPbcPdf,...SHARED],
+  imports:[RouterLink,FormField,MatButtonModule,StaffLocalPbcPdf,PbcSummaryDelegation,...SHARED],
   template:`
     <a [routerLink]="['/app/engagements',id(),'audit-plan']">Back to Audit Plan</a>
-    <audit-page-header title="Client portal text requests" description="Request text is only visible in app to the exact authorized client recipient once the assigned independent reviewer publishes it. A notification can be recorded in the queue, but dispatch is off. No email, delegation or evidence acceptance happens here. Exact local PDF staging, where enabled, is separate from transfer." />
+    <audit-page-header title="Client portal text requests" description="Request text is only visible in app to the exact authorized client recipient once the assigned independent reviewer publishes it. A notification can be recorded in the queue, but dispatch is off. No email or evidence acceptance happens here. Any separate summary permit is limited and does not grant access by itself. Exact local PDF staging, where enabled, is separate from transfer." />
     <button matButton type="button" (click)="load.reload()" [disabled]="busy()">Refresh portal text requests</button>
     <audit-state [loading]="load.loading()" [error]="load.error()" label="current engagement portal text requests" />
     @if(load.data();as w){
@@ -60,6 +61,9 @@ const empty=()=>({description:'',membershipId:'',reviewerId:'',dueDate:''});
             @for(event of r.timeline;track event.id){<p><time [dateTime]="event.at">{{event.at}}</time> · {{event.speaker==='staff'?'Audit team':'Client'}}: {{event.body}}</p>}
             @if(r.nativeLocalPbcPdfAvailable && r.attachmentsAvailable) {
               <audit-staff-local-pbc-pdf [requestId]="r.id" [upload]="r.localPdfUpload" (refreshRequested)="load.reload()" />
+            }
+            @if(r.canPermitTextDelegation){
+              <audit-pbc-summary-delegation [requestId]="r.id" [staffCandidates]="w.clientOwners" (refreshRequested)="load.reload()" />
             }
             @if(r.canRequestMore&&!pending()){
               @if(selected()===r.id){

@@ -1,0 +1,9 @@
+# Primary contact delegation of a reviewed request summary (17 December 2026)
+
+Only the active primary contact for an already published request can grant or revoke access to a separately reviewed summary. The recipient must be another currently admitted contact for that same paid engagement who has completed the current local terms. Staff select an eligible recipient and approve the exact text; changing the text invalidates the preview. The customer's preview and consent are separate. Immutable permit, grant and revocation records carry independent request identities. The source-shaped grant and revoke POSTs require additional reviewed proof.
+
+Access is checked at read time, including current membership, contact and account identity. Bounded lists cover at most 50 candidates or entries; refusal or truncation is not a global roster. The delegated view contains the approved summary, request identity and due date only. It does not expose the owner’s objective, discussion, documents, upload or reply rights. It neither creates membership nor extends finance permissions. Revocation blocks subsequent reads. No email, external message or provider transfer is sent.
+
+Verified on synthetic data: PostgreSQL 18.6 migration, local roles and dump/restore; paid-contact HTTP flow covering altered preview, independent admission, identity-bound receipts, direct denials, unchanged finance and membership, and no extra outbox writes. Chromium exercised separate staff, primary and recipient sessions including lost acknowledgement, recovery by read, and revocation. Both browser-created and API-created requests are counted explicitly. The focused Angular run passed 21 tests, with production UI/web builds, lint, contract, OpenAPI, TypeScript and 486 Bun tests passing. The capability remains opt-in and unseeded.
+
+This is bounded HTTP coverage on synthetic data. It does not certify a full replacement, enable a provider or deploy the API.

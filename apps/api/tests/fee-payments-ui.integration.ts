@@ -639,6 +639,8 @@ test('finance records partial and full fee milestone payments with a voucher for
     });
     await failure(await get('portal/finance'), 401, 'session.unavailable');
     let parkedPbcClient: { sessionToken: string; csrfToken: string } | undefined;
+    const primaryRequests192:string[]=[];
+    let closedPrimaryRequest192: string | undefined;
     const openFinance = async (membershipId: string) => {
       const invitation = await server.issuePortalInvitation(membershipId);
       const pending = await server.redeemPortalInvitation(invitation.token);
@@ -696,6 +698,172 @@ test('finance records partial and full fee milestone payments with a voucher for
           const saved=await db.nativePortalTermsConsent.findFirstOrThrow({where:{portalUserId:portal.id}});
           assert.deepEqual([receipt.identityPath,receipt.membershipId,saved.termsDigest],['UNOBSERVED',staged.id,digest]);
           assert.equal(await db.nativePortalTermsConsent.count({where:{portalUserId:portal.id}}),1);
+          // Execute only during the real original primary member's current activated window.
+          assert.equal(membershipId,staged.id);
+          const scope192={firmId,clientId,engagementId};
+          const primary192=await db.clientContact.findFirstOrThrow({where:{firmId,clientId,clientPrimary:true,isActive:true,
+            AND:[{OR:[{validFrom:null},{validFrom:{lte:new Date()}}]},{OR:[{validTo:null},{validTo:{gte:new Date()}}]}]}});
+          const intent192=await db.clientPortalIntent.findUniqueOrThrow({where:{firmId_clientId:{firmId,clientId}}});
+          assert.deepEqual([primary192.id,primary192.email.toLowerCase(),intent192.activatedEngagementId,intent192.state],
+            [intent192.clientContactId,portal.email.toLowerCase(),engagementId,'READY_TO_INVITE']);
+          const member192=await db.portalMembership.findUniqueOrThrow({where:{id:staged.id}});
+          assert.deepEqual([member192.portalUserId,member192.releasedAt,member192.revokedAt],[portal.id,null,null]);
+          assert.ok(member192.advanceClearedAt);
+          const syntheticDelegate192=await db.portalUser.create({data:{email:'synthetic-delegate-'+randomUUID()+'@example.test'}});
+          const target192=await db.portalMembership.create({data:{...scope192,portalUserId:syntheticDelegate192.id,
+            advanceClearedAt:new Date()}});
+          const invite192=await server.issuePortalInvitation(target192.id);
+          const pending192=await server.redeemPortalInvitation(invite192.token);
+          const targetSession192=await server.completePortalFirstLogin(pending192.sessionToken,pending192.csrfToken,
+            randomBytes(20).toString('hex')+'Tt4');
+          const makerId192=randomUUID(), reviewerId192=randomUUID();
+          await db.user.createMany({data:[
+            {id:makerId192,email:'pbc-del-maker-'+makerId192+'@example.test',role:'PREPARER'},
+            {id:reviewerId192,email:'pbc-del-reviewer-'+reviewerId192+'@example.test',role:'REVIEWER'},
+          ]});
+          await db.membership.createMany({data:[
+            {...scope192,userId:makerId192,role:'PREPARER'},
+            {...scope192,userId:reviewerId192,role:'REVIEWER'},
+          ]});
+          const grants192=await Promise.all([
+            {userId:makerId192,capability:'ENGAGEMENT_READ'},
+            {userId:makerId192,capability:'FIELDWORK_WRITE'},
+            {userId:reviewerId192,capability:'ENGAGEMENT_READ'},
+            {userId:reviewerId192,capability:'FIELDWORK_WRITE'},
+            {userId:reviewerId192,capability:'REVIEW_RESOLVE'},
+            {userId:reviewerId192,capability:'NATIVE_PBC_PUBLISH'},
+            {userId:reviewerId192,capability:'NATIVE_PBC_DELEGATION_APPROVE'},
+          ].map(x=>db.roleGrant.create({data:{...scope192,...x,grantedBy:fixtureUser}})));
+          const session192=async(userId:string)=>{
+            const {sessionToken}=await server.createStaffSession(userId);
+            const csrf=server.staffXsrfToken(sessionToken);
+            return {cookie:'auditsphere_session='+sessionToken+'; XSRF-TOKEN='+csrf,'x-xsrf-token':csrf};
+          };
+          const prevDelegation192=process.env.NATIVE_PBC_TEXT_DELEGATION_ENABLED;
+          process.env.NATIVE_PBC_TEXT_DELEGATION_ENABLED='true';
+          try {
+            const maker192=await session192(makerId192), reviewer192=await session192(reviewerId192);
+            await withPbcDraftListener(async origin192=>{
+              const client192=(s:{sessionToken:string;csrfToken:string})=>({
+                cookie:'auditsphere_portal_session='+s.sessionToken+'; auditsphere_portal_csrf='+s.csrfToken,
+                'x-csrf-token':s.csrfToken,origin:origin192,
+              });
+              const owner192=client192(ready), delegate192=client192(targetSession192);
+              const wire192=(path:string,auth:Record<string,string>,body?:object)=>fetch(origin192+'/api/ui'+path,{
+                method:body===undefined?'GET':'POST',headers:{...auth,...(body===undefined?{}:{'content-type':'application/json'})},
+                ...(body===undefined?{}:{body:JSON.stringify(body)}),
+              });
+              assert.deepEqual(await ok(await wire192('/portal/first-sign-in',delegate192,{acknowledged:true,termsDigest:digest})),{value:true});
+              const targetTerms192=await db.portalFirstSignInReceipt.findFirstOrThrow({where:{portalUserId:syntheticDelegate192.id}});
+              assert.deepEqual([targetTerms192.membershipId,targetTerms192.engagementId,targetTerms192.identityPath],
+                [target192.id,engagementId,'UNOBSERVED']);
+              const finance192=()=>wire192('/portal/finance',delegate192).then(ok).then(x=>x.agreements);
+              const initialFinance192=await finance192();
+              assert.ok(initialFinance192.some((x:{engagementId:string})=>x.engagementId===engagementId));
+              const initialOutbox192=await db.outboxEvent.count({where:scope192});
+              const fields192={description:'Private synthetic owner request; not disclosed to the delegate.',
+                clientOwnerId:portal.id,membershipId:staged.id,reviewerId:reviewerId192,
+                dueDate:new Date(Date.now()+86400000*10).toISOString().slice(0,10),requestedFormat:'Text only'};
+              const staffRoot192='/engagements/'+engagementId;
+              const prepareReviewed192=async(path:string,auth:Record<string,string>,body:object)=>{
+                const draft={...body,requestId:randomUUID(),reviewed:false};
+                const preview=(await ok(await wire192(path,auth,draft))).value;
+                assert.equal(preview.canProceed,true);
+                return {...draft,reviewed:true,reviewBasis:preview.reviewBasis,expectedRequestHash:preview.requestHash};
+              };
+              const propose192=staffRoot192+'/native-shared-pbc-proposals';
+              const proposal192=(await ok(await wire192(propose192,maker192,
+                await prepareReviewed192(propose192+'/preview',maker192,fields192)))).value;
+              const published192=(await ok(await wire192(staffRoot192+'/pbc',reviewer192,
+                await prepareReviewed192(staffRoot192+'/native-shared-pbc-publication/preview',reviewer192,
+                  {...fields192,proposalId:proposal192})))).value as string;
+              const clientPath192='/portal/requests/'+published192;
+              assert.equal((await ok(await wire192(clientPath192,owner192))).objective,fields192.description);
+              await failure(await wire192(clientPath192,delegate192),403,'scope.denied');
+              const permitPath192=(id:string)=>'/pbc-requests/'+id+'/native-delegation-permits';
+              const summary192='Reviewed delegated text says where to find the reference, and nothing else.';
+              const permitBody192=await prepareReviewed192(permitPath192(published192)+'/preview',reviewer192,
+                {membershipId:target192.id,summary:summary192});
+              const denyAltered192=await wire192(permitPath192(published192),reviewer192,{...permitBody192,summary:'Not reviewed.'});
+              assert.equal(denyAltered192.status,409);
+              const permit192=(await ok(await wire192(permitPath192(published192),reviewer192,permitBody192))).value as string;
+              assert.match(permit192,/^[a-f0-9-]{36}$/);
+              const readReceipt192=(root:string,body:{requestId:string;expectedRequestHash:string},auth:Record<string,string>)=>
+                wire192(root+'/receipts/'+body.requestId+'?requestHash='+body.expectedRequestHash,auth).then(ok);
+              const approvedPermit192=await readReceipt192(permitPath192(published192),permitBody192,reviewer192);
+              assert.deepEqual([approvedPermit192.found,approvedPermit192.receipt.permitId],[true,permit192]);
+              // Staff approval alone is not a client disclosure.
+              await failure(await wire192(clientPath192,delegate192),403,'scope.denied');
+              const grantPath192=clientPath192+'/delegations';
+              const add192={userId:syntheticDelegate192.id,permitId:permit192};
+              await failure(await wire192(grantPath192,owner192,add192),400,'request.invalid');
+              const grant192=await prepareReviewed192(grantPath192+'/preview',owner192,add192);
+              await failure(await wire192(grantPath192,delegate192,grant192),403,'scope.denied');
+              const delegated192=(await ok(await wire192(grantPath192,owner192,grant192))).value as string;
+              assert.match(delegated192,/^[a-f0-9-]{36}$/);
+              assert.deepEqual(await ok(await wire192(grantPath192,owner192,grant192)),{value:delegated192});
+              const grantReceipt192=await readReceipt192(grantPath192,grant192,owner192);
+              assert.deepEqual([grantReceipt192.found,grantReceipt192.receipt.delegationId],[true,delegated192]);
+              assert.deepEqual(await ok(await wire192(clientPath192,delegate192)),
+                {nativeTextDelegatedSummaryOnly:true,id:published192,summary:summary192,dueDate:fields192.dueDate});
+              for(const suffix of ['/history','/reply-receipts/'+randomUUID()])
+                await failure(await wire192(clientPath192+suffix,delegate192),403,'scope.denied');
+              const delegateHistory192=await wire192(clientPath192+'/reply/preview',delegate192,
+                {requestId:randomUUID(),body:'Attempt forbidden delegate reply.',expectedConversationRevision:'0',reviewed:false});
+              assert.equal(delegateHistory192.status,403);
+              await failure(await wire192(clientPath192+'/uploads',delegate192,{fileName:'not-accessible.pdf',
+                contentType:'application/pdf',byteCount:'1',sha256:'a'.repeat(64),requestId:randomUUID()}),403,'scope.denied');
+              assert.deepEqual(await finance192(),initialFinance192);
+              assert.deepEqual(await db.portalMembership.findUniqueOrThrow({where:{id:target192.id}}),target192);
+              assert.deepEqual(await db.portalFirstSignInReceipt.findFirstOrThrow({where:{portalUserId:syntheticDelegate192.id}}),targetTerms192);
+
+              const revokePath192=grantPath192+'/'+delegated192+'/revoke';
+              const revoke192=await prepareReviewed192(revokePath192+'/preview',owner192,{});
+              await failure(await wire192(revokePath192,delegate192,revoke192),403,'scope.denied');
+              assert.deepEqual(await ok(await wire192(revokePath192,owner192,revoke192)),{value:true});
+              assert.deepEqual(await ok(await wire192(revokePath192,owner192,revoke192)),{value:true});
+              const revoked192=await readReceipt192(grantPath192,revoke192,owner192);
+              assert.deepEqual([revoked192.found,revoked192.receipt.delegationId],[true,delegated192]);
+              await failure(await wire192(clientPath192,delegate192),403,'scope.denied');
+              assert.equal((await ok(await wire192(clientPath192,owner192))).objective,fields192.description);
+              assert.deepEqual(await finance192(),initialFinance192);
+              assert.deepEqual(await db.portalMembership.findUniqueOrThrow({where:{id:target192.id}}),target192);
+              assert.deepEqual(await db.portalFirstSignInReceipt.findFirstOrThrow({where:{portalUserId:syntheticDelegate192.id}}),targetTerms192);
+              assert.equal(await db.nativePbcDelegationPermit.count({where:{id:permit192}}),1);
+              assert.equal(await db.nativePbcTextDelegation.count({where:{id:delegated192}}),1);
+              assert.equal(await db.nativePbcTextDelegationRevocation.count({where:{delegationId:delegated192}}),1);
+              if(process.env['RUN_NATIVE_PORTAL_PBC_DELEGATION_BROWSER']==='1'){
+                const bFields192={...fields192,description:'Separate private synthetic owner request for the delegation browser.'};
+                const bp192=(await ok(await wire192(propose192,maker192,
+                  await prepareReviewed192(propose192+'/preview',maker192,bFields192)))).value;
+                const bRequest192=(await ok(await wire192(staffRoot192+'/pbc',reviewer192,
+                  await prepareReviewed192(staffRoot192+'/native-shared-pbc-publication/preview',reviewer192,
+                    {...bFields192,proposalId:bp192})))).value;
+                await new Promise<void>((done,reject)=>{
+                  const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                    env:{...process.env,NATIVE_PORTAL_PBC_DELEGATION_ORIGIN:origin192,NATIVE_PORTAL_PBC_DELEGATION_ENGAGEMENT_ID:engagementId,
+                      NATIVE_PORTAL_PBC_DELEGATION_PBC_REQUEST_ID:bRequest192,NATIVE_PORTAL_PBC_DELEGATION_STAFF_COOKIE:reviewer192.cookie,
+                      NATIVE_PORTAL_PBC_DELEGATION_OWNER_COOKIE:owner192.cookie,NATIVE_PORTAL_PBC_DELEGATION_DELEGATE_COOKIE:delegate192.cookie,
+                      NATIVE_PORTAL_PBC_DELEGATION_DELEGATE_MEMBERSHIP_ID:target192.id,NATIVE_PORTAL_PBC_DELEGATION_DELEGATE_USER_ID:syntheticDelegate192.id},
+                    stdio:'inherit',
+                  });
+                  child.once('error',reject);
+                  child.once('exit',code=>code===0?done():reject(new Error('Native text-delegation browser verification failed.')));
+                });
+                primaryRequests192.push(bRequest192);
+              }
+              assert.equal(await db.outboxEvent.count({where:scope192}),initialOutbox192);
+              primaryRequests192.push(published192);
+              closedPrimaryRequest192=published192;
+            });
+          } finally {
+            if(prevDelegation192===undefined) delete process.env.NATIVE_PBC_TEXT_DELEGATION_ENABLED;
+            else process.env.NATIVE_PBC_TEXT_DELEGATION_ENABLED=prevDelegation192;
+            await db.roleGrant.updateMany({where:{id:{in:grants192.map(row=>row.id)}},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+            // Remove only this test-created secondary membership from later roster assumptions.
+            await db.portalMembership.update({where:{id:target192.id},data:{releasedAt:new Date()}});
+          }
+
         } finally {
           for(const [key,value] of Object.entries(originalEnv)) {
             if(value===undefined) delete process.env[key];
@@ -739,6 +907,24 @@ test('finance records partial and full fee milestone payments with a voucher for
     await assert.rejects(server.assertPortalUploadAllowed(portal.id, engagementId), /Portal uploads are not available for this engagement/);
     assert.deepEqual((await ok(await portalGet(clientToken))).agreements, []);
     await failure(await portalGet(clientToken, download), 403, 'scope.denied');
+    if(closedPrimaryRequest192) {
+      const releaseEnv192={NATIVE_PBC_TEXT_DELEGATION_ENABLED:'true',
+        NATIVE_PORTAL_TERMS_VERSION:'SYN-171',NATIVE_PORTAL_TERMS_TEXT:'Synthetic plain-text local portal terms for test 171.',
+        NATIVE_PORTAL_TERMS_SHA256:createHash('sha256').update('Synthetic plain-text local portal terms for test 171.').digest('hex')};
+      const previous192=Object.fromEntries(Object.keys(releaseEnv192).map(key=>[key,process.env[key]]));
+      Object.assign(process.env,releaseEnv192);
+      try {
+        await withPbcDraftListener(async closedOrigin192=>{
+          const response=await fetch(closedOrigin192+'/api/ui/portal/requests/'+closedPrimaryRequest192,{
+            headers:{cookie:'auditsphere_portal_session='+clientToken},
+          });
+          await failure(response,403,'scope.denied');
+        });
+      } finally {
+        for(const [key,value] of Object.entries(previous192)) if(value===undefined) delete process.env[key]; else process.env[key]=value;
+      }
+    }
+
     const participant = await db.portalUser.create({ data: { email: 'accounts@gulf.example' } });
     const participantGrant = await db.portalMembership.create({ data: {
       firmId, clientId, engagementId, portalUserId: participant.id, advanceClearedAt: new Date(),
@@ -783,7 +969,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       class PbcDraftTestModule {}
       Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.PortalFinanceController, server.PortalPackageController, server.PortalAuthController,
         server.NativeSharedPbcStaffController, server.NativeSharedPbcPortalController,
-        server.NativePbcPdfPortalController, server.NativePbcPdfTransferController, server.NativePbcPdfStaffController, server.WorkflowTemplatesUiController,
+        server.NativePbcPdfPortalController, server.NativePbcPdfTransferController, server.NativePbcPdfStaffController, server.NativePbcDelegationPermitController, server.NativePbcTextDelegationController, server.WorkflowTemplatesUiController,
         server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
         WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeSupplementalCommandUiController, server.NativeSupplementalReviewPointOriginController, server.NativeSupplementalReviewPointController, server.NativeSupplementalReviewUiController, server.NativeInvestigationUiController, server.NativeQualitativeRiskUiController, server.PortfolioUiController, server.NativeManualNoteUiController, server.NativeVarianceUiController, server.NativeGoingConcernUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
       const previousFlag = process.env.WORKFLOW_EXPERIENCE_ENABLED;
@@ -913,8 +1099,8 @@ test('finance records partial and full fee milestone payments with a voucher for
         assert.deepEqual([termsReceipt182.engagementId,termsReceipt182.membershipId,termsReceipt182.identityPath],
           [engagementId,participantGrant.id,'UNOBSERVED']);
         const initial182=await ok(await pbcWire182(queue182,pbcAuth));
-        assert.deepEqual([initial182.nativePortalTextPbcOnly,initial182.engagementId,initial182.canPropose,initial182.requests],
-          [true,engagementId,true,[]]);
+        assert.deepEqual([initial182.nativePortalTextPbcOnly,initial182.engagementId,initial182.canPropose,initial182.requests.map((row:{id:string})=>row.id).sort()],
+          [true,engagementId,true,[...primaryRequests192].sort()]);
         assert.ok(initial182.clientOwners.some((r:{id:string;membershipId:string})=>r.id===participant.id&&r.membershipId===participantGrant.id));
         assert.ok(initial182.reviewers.some((r:{id:string})=>r.id===pbcReviewerId));
         const fields182={description:'Synthetic request for the exact engagement document reference.',

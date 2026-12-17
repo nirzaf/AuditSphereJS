@@ -5,6 +5,7 @@ import { Api } from '../../core/api';
 import { arr, bool, date, guid, nat, obj, oneOf, str, type Decoder } from '../../core/decode';
 import { SessionService } from '../../core/session';
 import { SHARED } from '../../core/ui';
+import { delegatedSummary } from './pbc-summary-delegation-contracts';
 import { portalTermsState } from './native-portal-account';
 import { assertDistinct,portalTextRequestSummary } from '../engagements/portal-text-pbc-contracts';
 
@@ -33,6 +34,7 @@ const root = obj({
   pendingOnboarding:literal(null),nativePortalTextPbcAvailable:(v:unknown)=>v===true,
   requests:(v:unknown,path:string)=>v===null?null:arr(portalTextRequestSummary,50)(v,path),
   hasMoreRequests:(v:unknown,path:string)=>v===null?null:bool(v,path),
+  nativeDelegatedSummaries:(v:unknown,p:string)=>v===undefined||v===null?null:arr(delegatedSummary,100)(v,p),
   nativePublishedJournalsAvailable:(v:unknown)=>v===true,
   packages:arr(packageSummary,50),asOfDateUtc:calendarDate,hasMorePackages:bool,packagePage:nat,packagePageSize:nat,
 });
@@ -48,6 +50,10 @@ export const decodeNativePortalWorkspace: Decoder<ReturnType<typeof root>> = (v,
       x.requests.some(r=>r.periodEnd<r.periodStart||(r.canReply&&!r.canWrite)))throw new Error(p+': invalid exact portal request page');
     assertDistinct(x.requests.map(r=>r.id),'assigned portal requests');
   }else if(x.requests!==null||x.hasMoreRequests!==null)throw new Error(p+': unsupported portal request data');
+  if(x.nativeDelegatedSummaries){
+    assertDistinct(x.nativeDelegatedSummaries.map(row=>row.id),'delegated summaries');
+    if(x.nativeDelegatedSummaries.some(row=>x.requests?.some(own=>own.id===row.id)))throw new Error(p+': mixed primary and delegated scope');
+  }
   return x;
 };
 
@@ -69,7 +75,7 @@ export const decodeNativePortalWorkspace: Decoder<ReturnType<typeof root>> = (v,
           @if (page.nativePortalTextPbcAvailable && page.requests; as requests) {
             <section class="panel" aria-label="Text requests assigned to your portal membership">
               <h2>Client portal text requests</h2>
-              <p>Only explicitly shared requests are listed. Any allowed local staging is shown within the assigned request; delegation is unavailable.</p>
+              <p>Only explicitly shared requests are listed. Any allowed local staging is shown within the assigned request; summary-only access, where available, is separate.</p>
               @for (req of requests;track req.id) {
                 <p><a [routerLink]="['/portal/text-requests',req.id]">{{req.objective}}</a> · requested date {{req.dueDate}}</p>
               } @empty {<p>No current text requests assigned to your portal membership on this page.</p>}
@@ -81,6 +87,15 @@ export const decodeNativePortalWorkspace: Decoder<ReturnType<typeof root>> = (v,
             </section>
           } @else {
             <p>Document requests (PBC) are unavailable in this workspace.</p>
+          }
+          @if (page.nativeDelegatedSummaries;as summaries) {
+            <section class="panel" aria-label="Delegated request summaries">
+              <h2>Delegated request summaries</h2>
+              <p>This view checks the latest 50 unexpired delegations. Only approved summaries, identifiers and due dates are visible. Threads, files and replies are not accessible.</p>
+              @for (item of summaries;track item.id) {
+                <p><a [routerLink]="['/portal/delegated-summaries',item.id]">{{item.summary}}</a> · due {{item.dueDate}}</p>
+              } @empty {<p>No current summaries are available in this window.</p>}
+            </section>
           }
           @if (page.nativePublishedJournalsAvailable) {
             <p><a routerLink="/portal/published-journals">Published adjustment journals</a></p>

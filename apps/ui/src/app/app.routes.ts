@@ -24,6 +24,8 @@ export const routes: Routes = [
     loadComponent: () => import('./features/accounting/journal-management').then(m => m.JournalManagement) },
   { path: 'portal/accounting/packages/:id', canActivate: [clientGuard], title: 'Management review · AuditSphere',
     loadComponent: () => import('./features/portal/package').then(m => m.ClientFinancialPackage) },
+  { path: 'portal/delegated-summaries/:id', canActivate: [clientGuard], title: 'Delegated request summary · AuditSphere',
+    loadComponent: () => import('./features/portal/delegated-pbc-summary').then(m => m.DelegatedPbcSummary) },
   { path: 'portal/text-requests/:id', canActivate: [clientGuard], title: 'Client portal text request · AuditSphere',
     loadComponent: () => import('./features/portal/native-portal-text-pbc').then(m => m.ClientPortalTextPbc) },
   { path: 'portal/requests/:id', canActivate: [clientGuard], title: 'Document request · AuditSphere',

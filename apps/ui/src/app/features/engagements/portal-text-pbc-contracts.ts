@@ -1,4 +1,5 @@
 import { arr,bool,date,guid,instant,nat,nullable,obj,oneOf,sha256,str } from '../../core/decode';
+import { delegationOwner } from '../portal/pbc-summary-delegation-contracts';
 import { decodeLocalPbcPdf } from '../portal/local-pbc-pdf-contracts';
 
 export const trueOnly=(v:unknown,p:string):true=>{if(v!==true)throw new Error(p+': expected native scope');return true;};
@@ -28,7 +29,7 @@ export const staffPbcInbox=obj({nativePortalTextPbcOnly:trueOnly,engagementId:gu
   proposals:arr(obj({id:guid,proposerId:guid,clientOwnerId:guid,membershipId:guid,reviewerId:guid,description:objective,dueDate:date,
     requestedFormat:nullable(str(200)),canPublish:bool}),100),
   requests:arr(obj({...portalRequestSummaryShape,state:oneOf('Sent'),revision:oneOf('2'),conversationRevision:revision,canRequestMore:bool,
-    canStartReview:falseOnly,canAccept:falseOnly,intents:nil,acceptance:nil,timeline:conversation,notificationState:parked,...local}),100)});
+    canStartReview:falseOnly,canAccept:falseOnly,intents:nil,acceptance:nil,timeline:conversation,notificationState:parked,canPermitTextDelegation:(v:unknown)=>v===true,...local}),100)});
 const transport={requestId:guid,reviewBasis:sha256,requestHash:sha256,canProceed:trueOnly,blockers:arr(str(4000),10)};
 export const staffPbcPreview=obj({...transport,action,fields:(v:unknown)=>v});
 export const staffPbcReceipt=obj({requestId:guid,requestHash:sha256,action,proposalId:nullable(guid),pbcRequestId:nullable(guid),
@@ -36,7 +37,7 @@ export const staffPbcReceipt=obj({requestId:guid,requestHash:sha256,action,propo
 export const staffPbcLookup=obj({found:bool,receipt:nullable(staffPbcReceipt)});
 const portalPbcDetailShape=obj({nativePortalTextPbcOnly:trueOnly,...local,notificationDispatchEnabled:falseOnly,
   ...portalRequestSummaryShape,instructions:str(4000),conversationRevision:revision,canReply:bool,uploads:nil,hasMoreUploads:nil,state:oneOf('Sent'),
-  revision:oneOf('2'),canUpload:bool,canDelegate:falseOnly,canManageDelegations:falseOnly,delegations:nil,candidates:nil,acceptance:nil,
+  revision:oneOf('2'),canUpload:bool,canDelegate:bool,acceptance:nil,
   firstSignIn:obj({completed:trueOnly})});
 const portalPbcHistoryShape=obj({nativePortalTextPbcOnly:trueOnly,...local,notificationDispatchEnabled:falseOnly,
   requestId:guid,uploadPage:nat,conversationPage:nat,pageSize:nat,conversation,conversationRevision:revision,hasMoreConversation:bool,uploads:nil,hasMoreUploads:nil});
@@ -45,7 +46,16 @@ export function portalPbcDetail(v:unknown,p:string){
   if(x.nativeLocalPbcPdfAvailable!==x.attachmentsAvailable||!x.nativeLocalPbcPdfAvailable&&(x.localPdfUpload||x.canUpload)||
     x.localPdfUpload&&(x.localPdfUpload.pbcRequestId!==x.id||x.localPdfUpload.canComplete||x.localPdfUpload.canDownload))
     throw new Error(p+': unsupported local upload authority');
-  return x;
+  const raw = v as Record<string,unknown>;
+  const delegation = raw['nativeTextDelegationOnly']===true?delegationOwner(v,p):null;
+  if(delegation){
+    if(!delegation.canManageDelegations)throw new Error(p+': invalid owner scope');
+    assertDistinct(delegation.candidates.map(row=>row.permitId),'delegation permit');
+    assertDistinct(delegation.delegations.map(row=>row.id),'summary access');
+    if(delegation.delegations.some(row=>Date.parse(row.createdAt)>=Date.parse(row.expiresAt)))throw new Error(p+': invalid delegation expiry');
+  }else if(x.canDelegate||raw['canManageDelegations']!==false||raw['delegations']!==null||raw['candidates']!==null)
+    throw new Error(p+': unsupported delegation data');
+  return {...x,delegation};
 }
 export function portalPbcHistory(v:unknown,p:string){
   const x=portalPbcHistoryShape(v,p);

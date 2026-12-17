@@ -6,6 +6,7 @@ import { Api,routeGuid } from '../../core/api';
 import { SessionService } from '../../core/session';
 import { SHARED } from '../../core/ui';
 import { guid,obj,sha256 } from '../../core/decode';
+import { PbcSummaryDelegation } from './pbc-summary-delegation';
 import { LocalPbcPdfUpload } from './local-pbc-pdf-upload';
 import { assertDistinct,optionalPortalPbcReplyReceipt,portalPbcDetail,portalPbcHistory,portalPbcPreview,portalPbcReplyReceipt } from '../engagements/portal-text-pbc-contracts';
 
@@ -16,10 +17,10 @@ type Receipt=ReturnType<typeof portalPbcReplyReceipt>;
 const hash=async(text:string)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))),
   n=>n.toString(16).padStart(2,'0')).join('');
 @Component({
-  imports:[RouterLink,FormField,MatButtonModule,LocalPbcPdfUpload,...SHARED],
+  imports:[RouterLink,FormField,MatButtonModule,LocalPbcPdfUpload,PbcSummaryDelegation,...SHARED],
   template:`
     <a routerLink="/portal">Back to client portal</a>
-    <audit-page-header title="Client portal text request" description="Reply only in the portal. Any allowed local staging is separate from acceptance and provider delivery. Delegation stays unavailable." />
+    <audit-page-header title="Client portal text request" description="Reply only in the portal. Any allowed local staging is separate from acceptance and provider delivery. Any supported summary delegation is separate and does not share this request or thread." />
     <button matButton type="button" (click)="detail.reload()" [disabled]="busy()">Refresh exact text request</button>
     <audit-state [loading]="detail.loading()" [error]="detail.error()" label="text request assigned to your active portal membership" />
     @if(detail.data();as d){
@@ -28,6 +29,9 @@ const hash=async(text:string)=>Array.from(new Uint8Array(await crypto.subtle.dig
         @if(d.instructions&&d.instructions!==d.objective){<p>{{d.instructions}}</p>}
         <p>Visible in your portal only. {{d.nativeLocalPbcPdfAvailable?'Local PDF staging is available below.':'Attachments are unavailable for this request.'}}</p>
       </section>
+      @if(d.delegation;as owner){
+        <audit-pbc-summary-delegation [requestId]="d.id" [owner]="owner" (refreshRequested)="detail.reload()" />
+      }
       <section class="panel" aria-label="Current request conversation">
         <h2>Text conversation</h2>
         <audit-state [loading]="history.loading()" [error]="history.error()" label="retained text messages" />

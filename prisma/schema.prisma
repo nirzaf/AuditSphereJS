@@ -109,6 +109,7 @@ model Client {
 }
 
 model ClientContact {
+  nativePbcDelegationPrimaryRows NativePbcDelegationPermit[] @relation("NativePbcDelegationPrimary")
   id        String   @id @default(uuid()) @db.Uuid
   firmId    String   @db.Uuid
   clientId  String   @db.Uuid
@@ -367,6 +368,7 @@ model Engagement {
 }
 
 model User {
+  nativePbcDelegationPermitReviewerRows NativePbcDelegationPermit[] @relation("NativePbcDelegationPermitReviewer")
   nativePbcPdfStages NativePbcPdfStage[] @relation("NativePbcPdfStager")
   nativeSharedPbcEvents NativeSharedPbcEvent[]
   nativeReviewPoints NativeSupplementalReviewPoint[]
@@ -573,6 +575,10 @@ model User {
 /// Client identities are isolated from staff identity, membership and role grants.
 /// One client principal may have independently revocable memberships across engagements.
 model PortalUser {
+  nativePbcDelegationPermitOwnerRows NativePbcDelegationPermit[] @relation("NativePbcDelegationPermitOwner")
+  nativePbcDelegationPermitDelegateRows NativePbcDelegationPermit[] @relation("NativePbcDelegationPermitDelegate")
+  nativePbcTextDelegationOwnerRows NativePbcTextDelegation[] @relation("NativePbcTextDelegationOwner")
+  nativePbcTextDelegationRevokerRows NativePbcTextDelegationRevocation[] @relation("NativePbcTextDelegationRevoker")
   nativePbcPdfUploads NativePbcPdfUpload[] @relation("NativePbcPdfOwner")
   nativeSharedPbcEvents NativeSharedPbcEvent[]
   nativeJournalPublications NativePortalJournalPublication[]
@@ -593,6 +599,8 @@ model PortalUser {
 /// A CLIENT principal can only act within the explicitly bound engagement tuple.
 /// Payment/release/archive timestamps are written by their owning workflow gates.
 model PortalMembership {
+  nativePbcDelegationPermitOwnerMemberRows NativePbcDelegationPermit[] @relation("NativePbcDelegationPermitOwnerMember")
+  nativePbcDelegationPermitDelegateMemberRows NativePbcDelegationPermit[] @relation("NativePbcDelegationPermitDelegateMember")
   nativeSharedPbcEvents NativeSharedPbcEvent[]
   nativeParkedPbcNotifications NativeParkedPbcNotification[]
   nativeJournalPublications NativePortalJournalPublication[]
@@ -8501,6 +8509,8 @@ model NativePortalPasswordRotation {
 }
 
 model NativePortalTermsConsent {
+  nativePbcDelegationPermitOwnerTermsRows NativePbcDelegationPermit[] @relation("NativePbcDelegationPermitOwnerTerms")
+  nativePbcDelegationPermitDelegateTermsRows NativePbcDelegationPermit[] @relation("NativePbcDelegationPermitDelegateTerms")
   nativePbcPdfUploads NativePbcPdfUpload[]
   nativeSharedPbcEvents NativeSharedPbcEvent[]
   nativeJournalPublications NativePortalJournalPublication[]
@@ -8717,6 +8727,8 @@ model NativeSupplementalReviewPointRequestKey {
 }
 
 model NativeSharedPbcEvent {
+  nativePbcDelegationPermitsRows NativePbcDelegationPermit[] @relation("NativePbcDelegationPermits")
+  nativePbcTextDelegationsRows NativePbcTextDelegation[] @relation("NativePbcTextDelegations")
   nativePbcPdfUploads NativePbcPdfUpload[]
   nativeParkedPdfTransfers NativeParkedPbcPdfTransfer[]
   id                         String   @id @db.Uuid
@@ -8965,4 +8977,97 @@ model AdministratorOversightAccessEvent {
   @@unique([firmId, requestId], map: "AdministratorOversightAccessEvent_firmId_requestId_key")
   @@index([firmId, authorizedAt, id], map: "AdministratorOversightAccessEvent_firmId_authorizedAt_id_idx")
   @@index([firmId, actorUserId], map: "AdministratorOversightAccessEvent_firmId_actorUserId_idx")
+}
+
+model NativePbcDelegationPermit {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  pbcRequestId String @db.Uuid
+  activationId String @db.Uuid
+  ownerUserId String @db.Uuid
+  ownerMembershipId String @db.Uuid
+  ownerTermsReceiptId String @db.Uuid
+  ownerTermsDigest String @db.Char(64)
+  primaryContactId String @db.Uuid
+  delegateUserId String @db.Uuid
+  delegateMembershipId String @db.Uuid
+  delegateTermsReceiptId String @db.Uuid
+  delegateTermsDigest String @db.Char(64)
+  staffUserId String @db.Uuid
+  staffSessionId String @db.Uuid
+  staffEpoch BigInt
+  requestId String @db.Uuid
+  summary String @db.VarChar(500)
+  reviewed Boolean
+  reviewBasis String @db.Char(64)
+  requestHash String @db.Char(64)
+  subjectProof Json
+  expiresAt DateTime @db.Timestamptz(6)
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  pbcRequest NativeSharedPbcEvent @relation("NativePbcDelegationPermits",fields:[firmId,clientId,engagementId,pbcRequestId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_pbc_del_permit_request_fk")
+  ownerUser PortalUser @relation("NativePbcDelegationPermitOwner",fields:[ownerUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  ownerMembership PortalMembership @relation("NativePbcDelegationPermitOwnerMember",fields:[ownerMembershipId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  ownerTermsReceipt NativePortalTermsConsent @relation("NativePbcDelegationPermitOwnerTerms",fields:[ownerTermsReceiptId],references:[receiptId],onDelete:Restrict,onUpdate:NoAction)
+  primaryContact ClientContact @relation("NativePbcDelegationPrimary",fields:[primaryContactId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  delegateUser PortalUser @relation("NativePbcDelegationPermitDelegate",fields:[delegateUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  delegateMembership PortalMembership @relation("NativePbcDelegationPermitDelegateMember",fields:[delegateMembershipId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  delegateTermsReceipt NativePortalTermsConsent @relation("NativePbcDelegationPermitDelegateTerms",fields:[delegateTermsReceiptId],references:[receiptId],onDelete:Restrict,onUpdate:NoAction)
+  staffUser User @relation("NativePbcDelegationPermitReviewer",fields:[staffUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  delegations NativePbcTextDelegation[]
+  @@unique([firmId,clientId,engagementId,id],map:"native_pbc_del_permit_scope")
+  @@unique([firmId,staffUserId,requestId],map:"native_pbc_del_permit_request")
+}
+
+model NativePbcTextDelegation {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  pbcRequestId String @db.Uuid
+  permitId String @unique @db.Uuid
+  ownerUserId String @db.Uuid
+  ownerSessionId String @db.Uuid
+  requestId String @db.Uuid
+  reviewed Boolean
+  reviewBasis String @db.Char(64)
+  requestHash String @db.Char(64)
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  permit NativePbcDelegationPermit @relation(fields:[firmId,clientId,engagementId,permitId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_pbc_text_del_permit_fk")
+  pbcRequest NativeSharedPbcEvent @relation("NativePbcTextDelegations",fields:[firmId,clientId,engagementId,pbcRequestId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_pbc_text_del_pbc_fk")
+  ownerUser PortalUser @relation("NativePbcTextDelegationOwner",fields:[ownerUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  revocations NativePbcTextDelegationRevocation[]
+  @@unique([firmId,clientId,engagementId,id],map:"native_pbc_text_del_scope")
+  @@unique([firmId,ownerUserId,requestId],map:"native_pbc_text_del_request")
+}
+
+model NativePbcTextDelegationRevocation {
+  delegationId String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  ownerUserId String @db.Uuid
+  ownerSessionId String @db.Uuid
+  requestId String @db.Uuid
+  reviewed Boolean
+  reviewBasis String @db.Char(64)
+  requestHash String @db.Char(64)
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  delegation NativePbcTextDelegation @relation(fields:[firmId,clientId,engagementId,delegationId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_pbc_text_revoke_del_fk")
+  ownerUser PortalUser @relation("NativePbcTextDelegationRevoker",fields:[ownerUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  @@unique([firmId,ownerUserId,requestId],map:"native_pbc_text_revoke_request")
+}
+
+model NativePbcDelegationSubjectEpoch {
+  kind String
+  id String @db.Uuid
+  epoch BigInt @default(0)
+  @@id([kind,id])
+}
+model NativePbcDelegationOwnerKey {
+  firmId String @db.Uuid
+  ownerUserId String @db.Uuid
+  requestId String @db.Uuid
+  @@id([firmId,ownerUserId,requestId])
 }

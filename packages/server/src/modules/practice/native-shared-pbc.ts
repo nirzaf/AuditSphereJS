@@ -10,6 +10,7 @@ import { financeIdentity, portalFinanceSnapshot, type PortalFinanceGrant } from 
 import { UiError } from '../../platform/ui-errors.js';
 import { commercialOnboardingCleared, requireNativePortalTerms } from '../commercial/public.js';
 import { nativePbcPdfPortalProjection, nativePbcPdfStaffProjection } from './native-pbc-pdf.js';
+import { nativePbcDelegatedDetail, nativePbcOwnerDelegationProjection, nativePbcPermitHint } from './native-pbc-text-delegation.js';
 
 type Tx=Prisma.TransactionClient;
 type Scope={firmId:string;clientId:string;engagementId:string};
@@ -191,7 +192,7 @@ export function nativeSharedPbcStaffWorkspace(actor:StaffSessionActor,rawEngagem
       requests.push({id:p.id,area:s.area,objective:s.objective,dueDate:s.dueDate,state:'Sent',revision:'2',
         conversationRevision:await revision(tx,p),intents:null,acceptance:null,canRequestMore:flags.canPublish && p.reviewerUserId===actor.userId &&
           clientOwners.some(m=>m.membershipId===p.recipientMembershipId),canStartReview:false,canAccept:false,
-        timeline:conversation,hasMoreConversation,notificationState,...await nativePbcPdfStaffProjection(tx,p,actor)});
+        timeline:conversation,hasMoreConversation,notificationState,...await nativePbcPdfStaffProjection(tx,p,actor),...await nativePbcPermitHint(tx,p,actor)});
     }
     return {...supported,engagementId:engagement,serviceRoute:ctx.serviceRoute,periodStart:ctx.periodStart,periodEnd:ctx.periodEnd,
       canPropose:flags.canPropose,canPublish:flags.canPublish,clientOwners,reviewers,proposals,requests,
@@ -308,6 +309,9 @@ export async function nativeSharedPbcPortalWorkspace(tx:Tx,grants:PortalFinanceG
 export function nativeSharedPbcDetail(token:string,rawId:string,query:unknown){
   const id=parse(uid,rawId);parse(empty,query);
   return clientRead(token,async(tx,p,s)=>{
+    // A strictly separate summary-only projection cannot inherit any conversation/upload authority.
+    const delegated=await nativePbcDelegatedDetail(tx,p,s,id);
+    if(delegated)return delegated;
     const r=await requireClient(tx,p,s,id),v=requestSnapshot.parse(r.requestSnapshot);
     const {conversation,hasMoreConversation}=await timeline(tx,r,0,25);
     return {...supported,id:r.id,area:v.area,objective:v.objective,instructions:v.instructions,
@@ -315,7 +319,7 @@ export function nativeSharedPbcDetail(token:string,rawId:string,query:unknown){
       firstSignIn:{completed:true,identityPath:'UNOBSERVED',canComplete:false,message:'Current terms recorded.'},canWrite:true,
       canDelegate:false,delegations:null,candidates:null,uploads:null,conversation,clarificationReason:null,
       hasMoreUploads:null,hasMoreConversation,canManageDelegations:false,acceptance:null,canUpload:false,canReply:true,
-      conversationRevision:await revision(tx,r),...await nativePbcPdfPortalProjection(tx,r,p,s)};
+      conversationRevision:await revision(tx,r),...await nativePbcPdfPortalProjection(tx,r,p,s),...await nativePbcOwnerDelegationProjection(tx,r,p,s)};
   });
 }
 export function nativeSharedPbcHistory(token:string,rawId:string,query:unknown){

@@ -286,6 +286,13 @@ try {
   await client.query('GRANT EXECUTE ON FUNCTION public.native_pbc_pdf_append_chunk(uuid,uuid,uuid,text,integer,integer,text,bytea) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION public.native_pbc_pdf_staff_summary(uuid,uuid,uuid,uuid,bigint) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION public.native_pbc_pdf_transport(uuid,text,text) TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "NativePbcDelegationPermit", "NativePbcTextDelegation", "NativePbcTextDelegationRevocation" TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_pbc_delegate_staff(uuid,uuid,uuid,uuid,uuid,uuid,bigint) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_pbc_delegate_owner(uuid,uuid,uuid,uuid,uuid,uuid) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_pbc_delegate_preview(uuid,uuid,uuid,uuid,uuid,uuid,bigint,uuid,text,uuid,uuid,text,jsonb) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_pbc_delegate_summary_if_current(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,text) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_pbc_delegate_permit_available(uuid,uuid,uuid,uuid,uuid,uuid,uuid) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_pbc_delegate_owner_available(uuid,uuid,uuid,uuid,uuid,uuid) TO auditsphere_api');
   await client.query('GRANT SELECT ON "PortalMembership" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "NativePortalPasswordRotation", "NativePortalTermsConsent" TO auditsphere_api');
   await client.query('GRANT SELECT ON "PortalFirstSignInReceipt" TO auditsphere_api');

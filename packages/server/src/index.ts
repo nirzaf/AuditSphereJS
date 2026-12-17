@@ -293,3 +293,4 @@ export { NativePortalJournalPublicationController, NativePortalJournalController
 export { NativeSupplementalReviewPointOriginController, NativeSupplementalReviewPointController } from './modules/fieldwork/native-supplemental-review-point-controller.js';
 export { NativeSharedPbcStaffController, NativeSharedPbcPortalController } from './modules/practice/native-shared-pbc-controller.js';
 export { NativePbcPdfPortalController, NativePbcPdfTransferController, NativePbcPdfStaffController } from './modules/practice/native-pbc-pdf-controller.js';
+export { NativePbcDelegationPermitController, NativePbcTextDelegationController } from './modules/practice/native-pbc-text-delegation-controller.js';
