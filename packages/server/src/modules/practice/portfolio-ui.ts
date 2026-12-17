@@ -22,14 +22,24 @@ const portfolioScope = (actor: StaffSessionActor, at = new Date()) => readableUi
 
 type PortfolioClient = { id: string; name: string; engagements: number; isArchived: boolean };
 
-function visibleClients(scope: UiScope): PortfolioClient[] {
-  const byId = new Map<string, PortfolioClient>();
-  for (const engagement of scope.engagements) {
-    const row = byId.get(engagement.clientId) ?? { id: engagement.clientId, name: engagement.clientName, engagements: 0, isArchived: engagement.clientStatus === 'ARCHIVED' };
+type ScopedClientStatus = { clientId: string; clientStatus: string };
+
+async function visibleClients(tx: Prisma.TransactionClient, firmId: string, scope: ScopedClientStatus[]): Promise<PortfolioClient[]> {
+  const byId = new Map<string, { engagements: number; isArchived: boolean }>();
+  for (const item of scope) {
+    const row = byId.get(item.clientId) ?? { engagements: 0, isArchived: item.clientStatus === 'ARCHIVED' };
     row.engagements += 1;
-    byId.set(engagement.clientId, row);
+    byId.set(item.clientId, row);
   }
-  return [...byId.values()].sort((a, b) => compareText(a.name, b.name) || compareText(a.id, b.id));
+  if (!byId.size) return [];
+  // Project the source's legal name and collation only after the portfolio owner has
+  // authorized the client IDs. Legacy JS rows without a retained legal name use name.
+  const names = await tx.$queryRaw<{ id: string; name: string }[]>`
+    SELECT id,COALESCE("legalName",name) AS name FROM public."Client"
+    WHERE "firmId"=${firmId}::uuid AND id=ANY(${[...byId.keys()]}::uuid[])
+    ORDER BY COALESCE("legalName",name),id`;
+  if (names.length !== byId.size) throw scopeDenied();
+  return names.map(({ id, name }) => ({ id, name, ...byId.get(id)! }));
 }
 
 const compareText = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
@@ -68,8 +78,7 @@ async function exactPortfolioRows(tx: Prisma.TransactionClient, actor: StaffSess
     where: { userId: actor.userId, firmId: actor.firmId, role: { in: portfolioReadRoles } },
     select: { role: true, clientId: true, engagementId: true,
       engagement: { select: { client: { select: { name: true, status: true } } } } },
-    // Use database name ordering, then the source's UUID tie-breaker.
-    orderBy: [{ engagement: { client: { name: 'asc' } } }, { clientId: 'asc' }, { engagementId: 'asc' }],
+    orderBy: [{ clientId: 'asc' }, { engagementId: 'asc' }],
   });
   const visible = memberships.filter(m => roleCapabilityAllowed(m.role, 'ENGAGEMENT_READ', identity.role) &&
     (broad || clients.has(m.clientId) || exact.has(m.clientId + ':' + m.engagementId)));
@@ -84,20 +93,19 @@ export async function portfolioClients(actor: StaffSessionActor, query: Portfoli
       pageSize < 1 || pageSize > 100 || search.length > 100)
     throw new UiError(400, 'request.invalid', 'Invalid pagination or search.');
 
-  const snapshot = () => db.$transaction(tx => exactPortfolioRows(tx, actor), { isolationLevel: 'RepeatableRead' });
-  const visible = await snapshot();
-  // This projection includes only scoped input rows. Check the entire ordered basis
-  // again (including off-page input) before returning any search, count or item.
+  const snapshot = () => db.$transaction(async tx => {
+    const visible = await exactPortfolioRows(tx, actor);
+    const clients = await visibleClients(tx, actor.firmId, visible.map(row => ({
+      clientId: row.clientId, clientStatus: row.engagement.client.status,
+    })));
+    return { visible, clients };
+  }, { isolationLevel: 'RepeatableRead' });
+  const observed = await snapshot();
+  // Check the entire scoped basis again, including off-page canonical names.
   const fresh = await snapshot();
-  if (JSON.stringify(fresh) !== JSON.stringify(visible)) throw scopeDenied();
+  if (JSON.stringify(fresh) !== JSON.stringify(observed)) throw scopeDenied();
 
-  const byClient = new Map<string, PortfolioClient>();
-  for (const { clientId, engagement: { client } } of visible) {
-    const row = byClient.get(clientId) ?? { id: clientId, name: client.name, engagements: 0, isArchived: client.status === 'ARCHIVED' };
-    row.engagements++;
-    byClient.set(clientId, row);
-  }
-  const matched = matchClients([...byClient.values()], search);
+  const matched = matchClients(fresh.clients, search);
   return { items: matched.slice(page * pageSize, page * pageSize + pageSize), total: matched.length, page, pageSize };
 }
 
@@ -130,16 +138,16 @@ export async function portfolioWorkspace(actor: StaffSessionActor, query: Portfo
     });
     const active = revisions.length === 1 && revisions[0]?.consentState === 'VERIFIED' &&
       revisions[0].verifiedAt !== null && revisions[0].activatedAt !== null ? revisions[0].id : null;
-    return { scope, openHolds, pendingOperations, active };
+    return { scope, clients: await visibleClients(tx, actor.firmId, scope.engagements), openHolds, pendingOperations, active };
   }, { isolationLevel: 'RepeatableRead' });
   const observed = await snapshot();
   const current = await snapshot();
   const orderedScope = (scope: UiScope) => scope.engagements.map(e => [e.clientId, e.id, e.membershipRole, e.clientName, e.clientStatus])
     .sort((a, b) => compareText(a[1]!, b[1]!));
   if ((current.scope.validUntil && current.scope.validUntil.getTime() <= Date.now()) ||
-      JSON.stringify(orderedScope(observed.scope)) !== JSON.stringify(orderedScope(current.scope))) throw scopeDenied();
-  const { scope, openHolds, pendingOperations, active } = current;
-  const all = visibleClients(scope);
+      JSON.stringify(orderedScope(observed.scope)) !== JSON.stringify(orderedScope(current.scope)) ||
+      JSON.stringify(observed.clients) !== JSON.stringify(current.clients)) throw scopeDenied();
+  const { scope, clients: all, openHolds, pendingOperations, active } = current;
   const matched = matchClients(all, search);
   return {
     search: search.trim(),
@@ -167,9 +175,15 @@ export function csvCell(value: string): string {
 export async function portfolioExport(actor: StaffSessionActor, body: unknown) {
   const search = body && typeof body === 'object' && !Array.isArray(body) ? (body as { search?: unknown }).search ?? '' : null;
   if (typeof search !== 'string' || search.length > 100) throw new UiError(400, 'request.invalid', 'Invalid search.');
-  const scope = await portfolioScope(actor);
-  if (!scope) throw scopeDenied();
-  const rows = matchClients(visibleClients(scope), search);
+  const snapshot = () => db.$transaction(async tx => {
+    const scope = await readableUiScope(actor, 'ENGAGEMENT_READ', new Date(), undefined, tx);
+    if (!scope) throw scopeDenied();
+    const basis = scope.engagements.map(row => [row.clientId,row.id,row.membershipRole]).sort((a,b)=>compareText(a[1]!,b[1]!));
+    return { basis, clients: await visibleClients(tx, actor.firmId, scope.engagements) };
+  }, { isolationLevel: 'RepeatableRead' });
+  const observed = await snapshot(), current = await snapshot();
+  if (JSON.stringify(observed) !== JSON.stringify(current)) throw scopeDenied();
+  const rows = matchClients(current.clients, search);
   if (rows.length > PORTFOLIO_EXPORT_CLIENT_LIMIT)
     throw new UiError(400, 'export.limit', 'Narrow the search before exporting. The client export limit was exceeded.');
   const lines = ['record_type,client,identifier,status,period,details',
@@ -265,8 +279,13 @@ export async function portfolioContextChoices(actor: StaffSessionActor, sessionS
       throw new UiError(400, 'request.invalid', 'Invalid context continuation.');
     after = cursor.a; expectedStamp = cursor.t;
   }
-  const scope = await readableUiScope(actor, 'ENGAGEMENT_READ', at, clientId);
-  if (!scope) throw new UiError(403, 'scope.denied', 'Context unavailable.');
+  const { scope, clientName } = await db.$transaction(async tx => {
+    const scope = await readableUiScope(actor, 'ENGAGEMENT_READ', at, clientId, tx);
+    if (!scope) throw new UiError(403, 'scope.denied', 'Context unavailable.');
+    const [client] = await visibleClients(tx, actor.firmId, scope.engagements);
+    if (!client || client.id !== clientId) throw new UiError(403, 'scope.denied', 'Context unavailable.');
+    return { scope, clientName: client.name };
+  }, { isolationLevel: 'RepeatableRead' });
   const engagements = [...scope.engagements].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const stamp = createHash('sha256').update(engagements.map(e => e.id).join(',')).digest('hex');
   if (expectedStamp !== null && expectedStamp !== stamp) throw new UiError(409, 'scope.changed', 'Context changed; start again.');
@@ -276,7 +295,7 @@ export async function portfolioContextChoices(actor: StaffSessionActor, sessionS
   const validForMs = Math.min(30_000, Math.floor((scope.validUntil?.getTime() ?? Infinity) - at.getTime()));
   if (validForMs <= 0) throw new UiError(409, 'scope.changed', 'Context changed; start again.');
   return {
-    clientId, clientName: engagements[0].clientName, canOpenClient: true, pageSize,
+    clientId, clientName, canOpenClient: true, pageSize,
     items: items.map(e => ({ engagementId: e.id, serviceRoute: uiServiceRoute(e), periodStart: uiDate(e.periodStart), periodEnd: uiDate(e.periodEnd), status: uiEngagementStatus(e.state) })),
     hasMore,
     nextCursor: hasMore ? signCursor(sessionSecret, { c: clientId, s: pageSize, a: items[items.length - 1].id, t: stamp, e: at.getTime() + CHOICE_CURSOR_LIFETIME_MS }) : null,

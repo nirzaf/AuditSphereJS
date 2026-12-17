@@ -212,6 +212,43 @@ test('the ported UI portfolio and workspace availability show only the current r
     assert.equal(csv[1], `"CLIENT","'=Alpha Holdings","${alpha}","CURRENT","","Visible engagements: 2"`, 'a formula-like client name is neutralised');
     assert.equal(csv[3], `"CLIENT","Gamma Archive","${gamma}","ARCHIVED","","Visible engagements: 1"`);
 
+    // The directory supports a retained legal name different from the older display name.
+    // Same-firm and foreign records with that legal name remain outside this actor's scope.
+    const canonical = 'Legal Atlas Holdings';
+    await db.client.updateMany({ where: { id: { in: [beta,hidden,foreign] } }, data: { legalName: canonical } });
+    const canonicalRow = { id: beta, name: canonical, engagements: 1, isArchived: false };
+    assert.deepEqual(await legacyPage('search=Atlas&pageSize=1'),{ items:[canonicalRow],total:1,page:0,pageSize:1 });
+    assert.deepEqual(await legacyPage('page=1&pageSize=2'),{ items:[canonicalRow],total:3,page:1,pageSize:2 });
+    assert.deepEqual(await legacyPage('search=Beta'),{ items:[],total:0,page:0,pageSize:25 });
+    const canonicalWorkspace = await (await get('/api/ui/portfolio/workspace?search=Atlas')).json();
+    assert.deepEqual(canonicalWorkspace.clients,{ items:[canonicalRow],total:1,page:0,pageSize:25 });
+    assert.equal(canonicalWorkspace.metrics.clients,3);
+    assert.deepEqual((await legacyPage('search='+beta)).items,[canonicalRow]);
+    assert.deepEqual((await legacyPage('search=Gamma')).items,[{ id:gamma,name:'Gamma Archive',engagements:1,isArchived:true }]);
+
+    const canonicalExport = await fetch(`${origin}/api/ui/portfolio/export`,{
+      method:'POST',headers:{cookie,'content-type':'application/json','x-xsrf-token':jar.get('XSRF-TOKEN')!},
+      body:JSON.stringify({ search:'Atlas' }),
+    });
+    assert.equal(canonicalExport.status,200);
+    assert.equal(canonicalExport.headers.get('x-portfolio-clients'),'1');
+    assert.deepEqual((await canonicalExport.text()).split('\n'),[
+      'record_type,client,identifier,status,period,details',`"CLIENT","${canonical}","${beta}","CURRENT","","Visible engagements: 1"`,
+    ]);
+
+    const pickerReply = await get('/api/ui/portfolio/context-choices?clientId='+beta);
+    assert.equal(pickerReply.status,200);
+    const picker = await pickerReply.json();
+    assert.equal(picker.clientName,canonical);
+    assert.deepEqual(picker.items.map((row:{engagementId:string})=>row.engagementId),[beta1]);
+    for (const unavailableId of [hidden,foreign]) {
+      const reply = await get('/api/ui/portfolio/context-choices?clientId='+unavailableId);
+      assert.equal(reply.status,403);
+      assert.doesNotMatch(await reply.text(),/Legal Atlas Holdings/);
+    }
+    // Other existing regression/browser fixtures continue to demonstrate legacy fallback.
+    await db.client.updateMany({ where: { id: { in: [beta,hidden,foreign] } }, data: { legalName:null } });
+
     // Revoking the remaining grants removes the scope immediately.
     await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: 'ENGAGEMENT_READ', id: { not: gammaGrant.id } }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
     const narrowed = await (await get('/api/ui/portfolio/workspace')).json();

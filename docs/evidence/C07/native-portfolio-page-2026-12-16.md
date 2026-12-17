@@ -31,3 +31,9 @@ stayed hidden, and the unsupported indicators stayed unavailable.
 No Microsoft tenant or external system was contacted.
 
 [Parity matrix](../../parity/README.md)
+
+## Retained legal client names
+
+The [reference portfolio](https://github.com/nirzaf/AuditSphere/blob/f79de08aeea38d7f080c02f94804ecea6064563d/src/AuditSphereOps.Application/Practice/PortfolioQuery.cs#L30-L43) uses legal names for search, ordering and display. The target uses the retained legal name across the scoped client page, workspace, CSV and context picker. Legacy rows without one still use their existing name; the eligible clients and engagements are unchanged. The CSV still protects formula-like names.
+
+The [synthetic PostgreSQL fixture](../../../apps/api/tests/portfolio-ui.integration.ts) reproduced the error before the change: searching for the legal name found zero clients instead of one. The same HTTP fixture passed in 6.75 s after the fix. It verified all four surfaces, paging and UUID lookup, legacy fallback, and exclusion of same- and other-firm records with the same legal name. No new endpoint, production data, or whole-group parity is claimed.
