@@ -1,4 +1,4 @@
-import { engagementCommunicationTimeline } from '../practice/public.js';
+import { engagementCommunicationTimeline, engagementActivity } from '../practice/public.js';
 import { groupedProgress, type GroupedProgressQuery } from './grouped-progress-ui.js';
 import { engagementLifecycle, engagementProgress, engagementProgressPage } from './engagement-lifecycle-ui.js';
 import { onboardingReadiness } from './onboarding-readiness.js';
@@ -187,6 +187,15 @@ export class WorkspaceUiController {
     const report = await engagementProgress(request.staffActor!, guid(id));
     await staffStillSignedIn(request, request.staffActor!);
     return report;
+  }
+
+  @Get('engagements/:id/activity')
+  async activity(@Req() request: UiRequest, @Param('id') id: string, @Query() query: Record<string,unknown>,
+    @Res({ passthrough: true }) reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const page = await engagementActivity(request.staffActor!, guid(id), query);
+    await staffStillSignedIn(request, request.staffActor!);
+    return page;
   }
 
   @Get('engagements/:id/communications')

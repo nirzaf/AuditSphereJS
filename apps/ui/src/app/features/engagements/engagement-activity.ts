@@ -1,9 +1,10 @@
-import { Component, computed, inject, input, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { Api } from '../../core/api';
 import { arr, bool, date, guid, instant, int, nullable, obj, str } from '../../core/decode';
+import { SessionService } from '../../core/session';
 import { SHARED } from '../../core/ui';
 
 const activityItemDecoder = obj({
@@ -19,6 +20,12 @@ const activityItemDecoder = obj({
 
 const activityCursorDecoder = obj({ atUtc: instant, source: int, id: guid });
 const activityPageDecoder = obj({
+  nativeActivityOnly: (raw: unknown, path: string) => {
+    if (raw === undefined) return false;
+    if (raw !== true) throw new Error('Invalid native activity marker at ' + path);
+    return true;
+  },
+  supportedSources: (raw: unknown, path: string) => raw === undefined ? undefined : arr(int, 7)(raw, path),
   engagementId: guid,
   from: date,
   to: date,
@@ -54,9 +61,15 @@ export function activitySourceHrefAllowed(engagementId: string, href: string): b
 }
 
 export function decodeEngagementActivity(value: unknown, expectedEngagementId: string,
-  expectedFrom?: string, expectedTo?: string, path = ''): EngagementActivityPage {
+  expectedFrom?: string, expectedTo?: string, path = '', snapshotEcho?: string | null): EngagementActivityPage {
   const page = activityPageDecoder(value, path);
   const expected = expectedEngagementId.toLowerCase();
+  const native = page.nativeActivityOnly;
+  const supports = (source: number) => source === 3 || source === 6 || source === 7;
+  if (native ? page.supportedSources?.join(',') !== '3,6,7' : page.supportedSources !== undefined)
+    throw new Error('Invalid supported engagement activity sources');
+  if (snapshotEcho && page.snapshotAtUtc !== snapshotEcho) throw new Error('Invalid engagement activity snapshot echo');
+  const itemKeys = new Set<string>();
   if (page.engagementId.toLowerCase() !== expected) throw new Error('Engagement context mismatch');
   if ((expectedFrom !== undefined && page.from !== expectedFrom) ||
       (expectedTo !== undefined && page.to !== expectedTo)) throw new Error('Activity date context mismatch');
@@ -68,6 +81,9 @@ export function decodeEngagementActivity(value: unknown, expectedEngagementId: s
   const endExclusive = to + 24 * 60 * 60 * 1000;
   for (const item of page.items) {
     const at = utcInstantValue(item.atUtc);
+    const key = item.source + ':' + item.id.toLowerCase();
+    if (itemKeys.has(key) || native && !supports(item.source)) throw new Error('Unsupported or duplicate engagement activity source');
+    itemKeys.add(key);
     if (item.source < 1 || item.source > 7 || !item.kind.trim() || !item.label.trim() ||
         (item.currentStatus !== null && !item.currentStatus.trim()) || at === null ||
         at < from || at >= endExclusive || at > snapshot ||
@@ -77,7 +93,7 @@ export function decodeEngagementActivity(value: unknown, expectedEngagementId: s
       throw new Error('Invalid activity item');
   }
   if (page.hasMore !== (page.nextCursor !== null)) throw new Error('Invalid activity cursor');
-  if (page.nextCursor && (page.nextCursor.source < 1 || page.nextCursor.source > 7 ||
+  if (page.nextCursor && (native && !supports(page.nextCursor.source) || page.nextCursor.source < 1 || page.nextCursor.source > 7 ||
       page.nextCursor.id.toLowerCase() === '00000000-0000-0000-0000-000000000000' ||
       utcInstantValue(page.nextCursor.atUtc) === null))
     throw new Error('Invalid activity cursor');
@@ -130,6 +146,9 @@ function defaultUtcDate(daysAgo: number): string {
         <p role="alert">{{ activity.error() }} <button matButton type="button" (click)="refresh()">Retry</button></p>
       }
       @if (activity.data(); as page) {
+        @if (page.nativeActivityOnly) {
+          <p>Supported activity only: operational tasks, correspondence and commercial notifications. Other activity sources are not included. A notification record does not establish delivery.</p>
+        }
         @if (page.items.length) {
           <ol aria-label="Recorded engagement activity">
             @for (item of page.items; track item.source + ':' + item.id) {
@@ -141,12 +160,16 @@ function defaultUtcDate(daysAgo: number): string {
                 @if (item.currentStatus !== null) {
                   <p>Current stored status: {{ item.currentStatus }}</p>
                 }
-                <a [routerLink]="item.sourceHref">Open source workspace</a>
+                @if (!page.nativeActivityOnly) {
+                  <a [routerLink]="item.sourceHref">Open source workspace</a>
+                } @else if (item.source === 6 || item.source === 7) {
+                  <a [routerLink]="['/app/engagements', engagementId()]" fragment="engagement-messages">Open engagement communications</a>
+                }
               </li>
             }
           </ol>
         } @else {
-          <p>No recorded activity in this date range.</p>
+          <p>{{ page.nativeActivityOnly ? 'No supported activity was recorded in this date range.' : 'No recorded activity in this date range.' }}</p>
         }
         <nav aria-label="Activity pages">
           <button matButton type="button" (click)="next()" [disabled]="!page.hasMore || activity.loading()">
@@ -165,6 +188,10 @@ export class EngagementActivity {
   readonly cursor = signal<EngagementActivityCursor | null>(null);
   readonly rangeError = signal('');
   private readonly api = inject(Api);
+  private readonly session = inject(SessionService);
+  constructor() {
+    effect(() => { this.engagementId(); this.session.staffScopeKey(); untracked(() => this.resetPaging()); });
+  }
   private readonly requestUrl = computed(() => {
     const id = this.engagementId().toLowerCase();
     const from = this.from();
@@ -187,7 +214,7 @@ export class EngagementActivity {
   });
   readonly activity = this.api.resource(
     () => this.rangeError() ? null : this.requestUrl(),
-    (value, path) => decodeEngagementActivity(value, this.engagementId(), this.from(), this.to(), path),
+    (value, path) => decodeEngagementActivity(value, this.engagementId(), this.from(), this.to(), path, this.snapshotAtUtc()),
     'Activity is unavailable for your current role or engagement.',
   );
   readonly utcTime = engagementActivityUtcTime;

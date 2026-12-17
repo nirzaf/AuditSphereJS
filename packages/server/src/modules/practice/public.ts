@@ -89,4 +89,4 @@ export { READ_ROLES, WORK_ROLES, canReadEngagement, canWorkOnEngagement, holdsEn
 export { MAX_DAY, dayOf, isoDay } from './resource-planning.js';
 export { nativeEngagementProgress } from './engagement-progress-query.js';
 
-export { engagementCommunicationTimeline } from './engagement-communication-kernel.js';
+export { engagementCommunicationTimeline, engagementActivity } from './engagement-communication-kernel.js';

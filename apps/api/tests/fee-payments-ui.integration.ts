@@ -1832,6 +1832,76 @@ test('finance records partial and full fee milestone payments with a voucher for
         assert.equal(await db.retainedPbcRequest.count({ where: pbcScope }), beforeRetained);
         assert.equal(await db.commercialNotification.count({ where: { firmId } }), commercialBeforeLink);
 
+        // 155: exact scoped activities, explicit omission of unsupported sources, stable UTC cursor.
+        {
+          const activityGet=(query='',auth:{cookie:string}|null=planAuth,target=engagementId)=>
+            fetch(pbcOrigin+'/api/ui/engagements/'+target+'/activity'+query,
+              {headers:auth?{cookie:auth.cookie}:{}});
+          assert.equal((await activityGet('',null)).status,401);
+          await failure(await activityGet(),403,'scope.denied');
+          const externalActivityGrant=await db.roleGrant.create({data:{...pbcScope,userId:planManagerId,
+            capability:'EXTERNAL_COMMUNICATION_READ',grantedBy:fixtureUser}});
+          try {
+            await failure(await activityGet('',pbcAuth),403,'scope.denied');
+            await failure(await activityGet('',planAuth,randomUUID()),403,'scope.denied');
+            await failure(await activityGet('',planAuth,engagement),403,'scope.denied');
+            await failure(await activityGet('?pageSize=101'),400,'activity.cursor-invalid');
+            await failure(await activityGet('?afterSource=3'),400,'activity.cursor-invalid');
+            await failure(await activityGet('?from=2000-01-01&to=2000-04-01'),400,'activity.range-invalid');
+            const firstDispatch=await db.correspondenceDispatchRecord.findUniqueOrThrow({where:{id:dispatchId}});
+            const at=new Date();
+            const privateRef='Private synthetic activity reference 155';
+            const syntheticActivityRoutingId=randomUUID(), excludedActivityRoutingId=randomUUID();
+            const activityRouting={...firstDispatch,documentType:'DOCUMENT_REGISTER',documentReference:privateRef,
+              documentSha256:createHash('sha256').update(privateRef).digest('hex')};
+            await db.correspondenceDispatchRecord.create({data:{...activityRouting,id:syntheticActivityRoutingId,
+              engagementId,dispatchedAt:at}});
+            const nativeActivity=await ok(await activityGet('?pageSize=100'));
+            assert.deepEqual([nativeActivity.engagementId,nativeActivity.nativeActivityOnly,nativeActivity.supportedSources],
+              [engagementId,true,[3,6,7]]);
+            assert.ok(nativeActivity.items.every((row:{source:number})=>[3,6,7].includes(row.source)));
+            const taskActivity=nativeActivity.items.find((row:{id:string})=>row.id===activity.id);
+            const routingActivity=nativeActivity.items.find((row:{id:string})=>row.id===syntheticActivityRoutingId);
+            const voucherActivity=nativeActivity.items.find((row:{id:string})=>row.id===voucherEmail.id);
+            assert.deepEqual([taskActivity.source,taskActivity.kind,taskActivity.actorUserId,taskActivity.sourceHref],
+              [3,activity.kind,activity.actorUserId,'/app/work']);
+            assert.deepEqual([routingActivity.source,routingActivity.kind,routingActivity.currentStatus,routingActivity.sourceHref],
+              [6,'CORRESPONDENCE_RECORDED','RECORDED','/app/engagements/'+engagementId+'/completion']);
+            assert.deepEqual([voucherActivity.source,voucherActivity.kind,voucherActivity.actorUserId,voucherActivity.sourceHref],
+              [7,'PAYMENT_VOUCHER',null,'/app/engagements/'+engagementId+'/completion']);
+            assert.ok(!JSON.stringify(nativeActivity).includes(privateRef));
+            assert.ok(!JSON.stringify(nativeActivity).includes(voucherEmail.body));
+            const small=await ok(await activityGet('?pageSize=1'));
+            assert.equal(small.items.length,1);
+            assert.equal(small.hasMore,true);
+            assert.deepEqual(small.items[0],nativeActivity.items[0]);
+            assert.deepEqual(small.nextCursor,{atUtc:small.items[0].atUtc,source:small.items[0].source,id:small.items[0].id});
+            const newerAt=new Date(Date.parse(small.snapshotAtUtc)+1000);
+            await db.correspondenceDispatchRecord.create({data:{...activityRouting,id:excludedActivityRoutingId,
+              engagementId,dispatchedAt:newerAt}});
+            const cursorQuery=new URLSearchParams({from:small.from,to:small.to,pageSize:'100',snapshotAtUtc:small.snapshotAtUtc,
+              afterAtUtc:small.nextCursor.atUtc,afterSource:String(small.nextCursor.source),afterId:small.nextCursor.id});
+            const continuation=await ok(await activityGet('?'+cursorQuery));
+            assert.equal(continuation.snapshotAtUtc,small.snapshotAtUtc);
+            assert.deepEqual(continuation.items,nativeActivity.items.slice(1));
+            assert.ok(!continuation.items.some((row:{id:string})=>row.id===excludedActivityRoutingId));
+            if(process.env['RUN_NATIVE_ACTIVITY_BROWSER']==='1') {
+              await new Promise<void>((done,reject)=>{
+                const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                  env:{...process.env,NATIVE_ACTIVITY_FROM:nativeActivity.from,NATIVE_ACTIVITY_TO:nativeActivity.to,NATIVE_ACTIVITY_ORIGIN:pbcOrigin,NATIVE_ACTIVITY_ENGAGEMENT_ID:engagementId,
+                    NATIVE_ACTIVITY_MANAGER_COOKIE:planAuth.cookie.split(';')[0],NATIVE_ACTIVITY_STAFF_COOKIE:pbcAuth.cookie.split(';')[0]},stdio:'inherit',
+                });
+                child.once('error',reject);
+                child.once('exit',code=>code===0?done():reject(new Error('Native activity browser verification failed.')));
+              });
+            }
+          } finally {
+            for(const grant of [externalActivityGrant])
+              await db.roleGrant.update({where:{id:grant.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+          }
+          await failure(await activityGet(),403,'scope.denied');
+        }
+
         // 114: a separate real retained plan supports review and materialization
         // of one strictly pinned, unsent pack item. Keep the 113 path unchanged.
         const packKey = 'tb-pack';
