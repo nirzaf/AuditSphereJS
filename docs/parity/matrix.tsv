@@ -132,7 +132,7 @@ HTTP	api/ui/accounting	POST	/api/ui/accounting/currency-configuration/sets	modul
 HTTP	api/ui/accounting	GET	/api/ui/accounting/currency-configuration/sets/{id}	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/currency-configuration-ui.integration.ts	Partial - docs/evidence/C14/handoff.md
 HTTP	api/ui/accounting	POST	/api/ui/accounting/currency-configuration/sets/{id}/approve	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/currency-configuration-ui.integration.ts	Partial - docs/evidence/C14/handoff.md
 HTTP	api/ui/accounting	POST	/api/ui/accounting/currency-configuration/sets/{id}/rates	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/currency-configuration-ui.integration.ts	Partial - docs/evidence/C14/handoff.md
-HTTP	api/ui/accounting	GET	/api/ui/accounting/differences		No literal handler found	Unverified
+HTTP	api/ui/accounting	GET	/api/ui/accounting/differences	modules/fieldwork/native-audit-differences-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: native uncorrected differences over explicit independent materiality ratification - docs/evidence/C17/uncorrected-difference-assessment-2026-12-17.md
 HTTP	api/ui/accounting	GET	/api/ui/accounting/evidence	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - reporting books and scoped evidence - docs/evidence/C09/handoff.md
 HTTP	api/ui/accounting	GET	/api/ui/accounting/evidence/{kind}/{id}	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - reporting books and scoped evidence - docs/evidence/C09/handoff.md
 HTTP	api/ui/accounting	GET	/api/ui/accounting/evidence/{kind}/{id}/actions	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - reporting books and scoped evidence - docs/evidence/C09/handoff.md
@@ -270,7 +270,7 @@ HTTP	api/ui/administration	GET	/api/ui/administration/role-catalogue	modules/mic
 HTTP	api/ui/administration	GET	/api/ui/administration/runtime	modules/microsoft365/administration-controller.ts	Review behavior	Partial - docs/evidence/C02/platform-2026-12-16.md and apps/api/tests/m365-tenant-connection.integration.ts
 HTTP	api/ui/amendments	POST	/api/ui/amendments/{id}/approve		No literal handler found	Unverified
 HTTP	api/ui/amendments	POST	/api/ui/amendments/{id}/close		No literal handler found	Unverified
-HTTP	api/ui/area-assessments	POST	/api/ui/area-assessments/{id}/review		No literal handler found	Unverified
+HTTP	api/ui/area-assessments	POST	/api/ui/area-assessments/{id}/review	modules/fieldwork/native-difference-aggregate-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: native uncorrected differences over explicit independent materiality ratification - docs/evidence/C17/uncorrected-difference-assessment-2026-12-17.md
 HTTP	api/ui/assessments	GET	/api/ui/assessments/{id}	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/assessments	GET	/api/ui/assessments/{id}/decision	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/audit	GET	/api/ui/audit/library		No literal handler found	Unverified
@@ -523,7 +523,7 @@ HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/early-lock/readiness		No li
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork	modules/fieldwork/period-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/ad-hoc		No literal handler found	Unverified
 HTTP	api/ui/engagements	PUT	/api/ui/engagements/{id}/fieldwork/ad-hoc/{procedureId}		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/aggregate		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/aggregate	modules/fieldwork/native-difference-aggregate-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: native uncorrected differences over explicit independent materiality ratification - docs/evidence/C17/uncorrected-difference-assessment-2026-12-17.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/areas/{areaCode}/summary		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/bank-reconciliations		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/bank-reconciliations/{reconciliationId}		No literal handler found	Unverified

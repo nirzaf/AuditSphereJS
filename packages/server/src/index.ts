@@ -297,3 +297,5 @@ export { NativePbcDelegationPermitController, NativePbcTextDelegationController 
 export { NativeVerifiedPbcTransferUiController } from './modules/practice/native-verified-pbc-transfer-ui-controller.js';
 export { NATIVE_PBC_VERIFIED_TRANSFER_TEST_POLICY } from './modules/practice/native-verified-pbc-transfer.js';
 export { NativeSimulatedTaskApplicabilityUiController } from './modules/practice/native-simulated-task-applicability-ui-controller.js';
+export { NativeAuditDifferencesUiController } from './modules/fieldwork/native-audit-differences-ui-controller.js';
+export { NativeDifferenceAggregateUiController } from './modules/fieldwork/native-difference-aggregate-ui-controller.js';

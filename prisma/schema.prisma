@@ -192,6 +192,8 @@ model LeadActivity {
 
 /// Immutable Partner receipt and evidence for exactly one engagement.
 model EngagementActivation {
+  nativeDifferenceEvents NativeAuditDifferenceEvent[] @relation("NativeDifferenceEventActivation")
+  nativeDifferenceAggregates NativeDifferenceAggregateEvent[] @relation("NativeDifferenceAggregateActivation")
   nativeSharedPbcEvents NativeSharedPbcEvent[]
   nativeQualitativeRiskEvents NativeQualitativeRiskEvent[]
   nativeManualProcedureDefinitions NativeManualProcedureDefinition[] @relation("NativeManualProcedureDefinitionActivation")
@@ -369,6 +371,8 @@ model Engagement {
 }
 
 model User {
+  nativeDifferenceEvents NativeAuditDifferenceEvent[] @relation("NativeDifferenceEventActor")
+  nativeDifferenceAggregates NativeDifferenceAggregateEvent[] @relation("NativeDifferenceAggregateActor")
   nativePbcSimulationPolicies NativePbcSimulationPolicy[] @relation("NativePbcSimulationPolicyApprover")
   nativePbcSimulationPolicyRevocations NativePbcSimulationPolicyRevocation[] @relation("NativePbcSimulationPolicyRevoker")
   nativePbcVerifiedTransferEvents NativePbcVerifiedTransferEvent[] @relation("NativePbcVerifiedTransferActor")
@@ -9230,4 +9234,71 @@ model NativeSimulatedTaskApplicabilityEvent {
   occurredAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
   @@unique([firmId,actorUserId,idempotencyKey])
   @@index([conditionalPlanId,occurredAt(sort: Desc),id(sort: Desc)],map:"native_task_sim_history")
+}
+model NativeAuditDifferenceEvent {
+  nativeAggregates NativeDifferenceAggregateEvent[] @relation("NativeDifferenceAggregateRatification")
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  activationId String @default("00000000-0000-0000-0000-000000000000") @db.Uuid
+  differenceId String? @db.Uuid
+  materialityAssessmentId String @default("00000000-0000-0000-0000-000000000000") @db.Uuid
+  action String @db.VarChar(22)
+  actorUserId String @db.Uuid
+  actorSessionId String @db.Uuid
+  actorEpoch BigInt
+  requestId String @db.Uuid
+  expectedRevision BigInt
+  revision BigInt @default(0)
+  fields Json
+  reviewed Boolean
+  reviewBasis String @db.Char(64)
+  requestHash String @db.Char(64)
+  planningHash String @default("") @db.Char(64)
+  planningProof Json @default("{}")
+  previewJson Json @default("{}")
+  receiptJson Json @default("{}")
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  actor User @relation("NativeDifferenceEventActor",fields:[actorUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  activation EngagementActivation @relation("NativeDifferenceEventActivation",fields:[firmId,clientId,engagementId,activationId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_difference_activation_fk")
+  origin NativeAuditDifferenceEvent? @relation("NativeDifferenceEventOrigin",fields:[firmId,clientId,engagementId,differenceId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_difference_origin_fk")
+  history NativeAuditDifferenceEvent[] @relation("NativeDifferenceEventOrigin")
+  @@unique([firmId,clientId,engagementId,id],map:"native_difference_scope_key")
+  @@unique([firmId,clientId,engagementId,actorUserId,requestId],map:"native_difference_actor_request")
+  @@index([firmId,clientId,engagementId,action,createdAt,id],map:"native_difference_scope_read")
+}
+
+model NativeDifferenceAggregateEvent {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  activationId String @default("00000000-0000-0000-0000-000000000000") @db.Uuid
+  assessmentId String @default("00000000-0000-0000-0000-000000000000") @db.Uuid
+  ratificationId String @default("00000000-0000-0000-0000-000000000000") @db.Uuid
+  action String @db.VarChar(7)
+  actorUserId String @db.Uuid
+  actorSessionId String @db.Uuid
+  actorEpoch BigInt
+  requestId String @db.Uuid
+  expectedRevision BigInt
+  revision BigInt @default(0)
+  conclusion String? @db.VarChar(4000)
+  reviewed Boolean
+  reviewBasis String @db.Char(64)
+  requestHash String @db.Char(64)
+  populationHash String @default("") @db.Char(64)
+  snapshot Json @default("{}")
+  previewJson Json @default("{}")
+  receiptJson Json @default("{}")
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  actor User @relation("NativeDifferenceAggregateActor",fields:[actorUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  activation EngagementActivation @relation("NativeDifferenceAggregateActivation",fields:[firmId,clientId,engagementId,activationId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_difference_aggregate_activation_fk")
+  ratification NativeAuditDifferenceEvent @relation("NativeDifferenceAggregateRatification",fields:[firmId,clientId,engagementId,ratificationId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_difference_aggregate_ratification_fk")
+  origin NativeDifferenceAggregateEvent @relation("NativeDifferenceAggregateOrigin",fields:[firmId,clientId,engagementId,assessmentId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_difference_aggregate_origin_fk")
+  history NativeDifferenceAggregateEvent[] @relation("NativeDifferenceAggregateOrigin")
+  @@unique([firmId,clientId,engagementId,id],map:"native_difference_aggregate_scope_key")
+  @@unique([firmId,clientId,engagementId,actorUserId,requestId],map:"native_difference_aggregate_actor_request")
+  @@index([firmId,clientId,engagementId,action,createdAt,id],map:"native_difference_aggregate_read")
 }

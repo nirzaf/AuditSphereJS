@@ -970,7 +970,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       class PbcDraftTestModule {}
       Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.PortalFinanceController, server.PortalPackageController, server.PortalAuthController,
         server.NativeSharedPbcStaffController, server.NativeSharedPbcPortalController,
-        server.NativePbcPdfPortalController, server.NativePbcPdfTransferController, server.NativePbcPdfStaffController, server.NativePbcDelegationPermitController, server.NativePbcTextDelegationController, server.NativeVerifiedPbcTransferUiController, server.NativeSimulatedTaskApplicabilityUiController, server.WorkflowTemplatesUiController,
+        server.NativePbcPdfPortalController, server.NativePbcPdfTransferController, server.NativePbcPdfStaffController, server.NativePbcDelegationPermitController, server.NativePbcTextDelegationController, server.NativeVerifiedPbcTransferUiController, server.NativeSimulatedTaskApplicabilityUiController, server.NativeAuditDifferencesUiController, server.NativeDifferenceAggregateUiController, server.WorkflowTemplatesUiController,
         server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
         WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeSupplementalCommandUiController, server.NativeSupplementalReviewPointOriginController, server.NativeSupplementalReviewPointController, server.NativeSupplementalReviewUiController, server.NativeInvestigationUiController, server.NativeQualitativeRiskUiController, server.PortfolioUiController, server.NativeManualNoteUiController, server.NativeVarianceUiController, server.NativeGoingConcernUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard,{provide:server.NATIVE_PBC_VERIFIED_TRANSFER_TEST_POLICY,useValue:{policyId:simulationPolicy262}}] })(PbcDraftTestModule);
       const previousFlag = process.env.WORKFLOW_EXPERIENCE_ENABLED;
@@ -3372,6 +3372,218 @@ test('finance records partial and full fee milestone payments with a voucher for
               } finally {
                 for(const grant of [author165,publish165]) await db.roleGrant.update({where:{id:grant.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
               }
+            });
+
+            await withPbcDraftListener(async differencesOrigin => {
+              const differencePartner = randomUUID();
+              await db.user.create({data:{id:differencePartner,email:'synthetic-difference-partner-198@example.test',
+                displayName:'Synthetic independent materiality Partner',role:'APPROVER'}});
+              await db.membership.create({data:{...pbcScope,userId:differencePartner,role:'APPROVER'}});
+              await db.practiceStaffGradeAssignment.create({data:{firmId,userId:differencePartner,grade:'ENGAGEMENT_PARTNER',
+                effectiveFrom:new Date('2025-01-01'),assignedBy:fixtureUser}});
+              const differencePartnerAuth=await issuePbcStaff(differencePartner);
+              const root='/engagements/'+engagementId+'/native-audit-differences';
+              const original='/accounting/differences';
+              type DifferenceAuth = Record<string,string>;
+              const readWrite=(path:string,auth:DifferenceAuth|null=pbcAuth,body?:object,csrf=true)=>fetch(
+                differencesOrigin+'/api/ui'+path,{method:body===undefined?'GET':'POST',
+                  headers:auth?{cookie:auth.cookie!,...(body===undefined?{}:{'content-type':'application/json',
+                    ...(csrf?{'x-xsrf-token':auth['x-xsrf-token']!}:{})})}:undefined,
+                  ...(body===undefined?{}:{body:JSON.stringify(body)})});
+              const materialityAssessmentId=basis160.assessed.result.resultId;
+              const managerMateriality=await db.materialityAssessment.findUniqueOrThrow({where:{id:materialityAssessmentId}});
+              assert.deepEqual([managerMateriality.engagementId,managerMateriality.clientId,managerMateriality.status,
+                managerMateriality.approvedBy,managerMateriality.periodMappingId,managerMateriality.datasetId],
+              [engagementId,clientId,'APPROVED',planManagerId,basis160.mappingId,basis160.dataset]);
+              assert.ok(managerMateriality.approvedAt);
+              const originalRoles=[
+                [pbcPreparerId,'NATIVE_DIFFERENCE_PREPARE'],[planManagerId,'NATIVE_DIFFERENCE_REVIEW'],
+                ...['ENGAGEMENT_READ','FIELDWORK_WRITE','REVIEW_RESOLVE','MATERIALITY_APPROVE','NATIVE_DIFFERENCE_PARTNER']
+                  .map(capability=>[differencePartner,capability]),
+              ];
+              await failure(await readWrite(root),403,'scope.denied');
+              const grants=await Promise.all(originalRoles.map(([userId,capability])=>db.roleGrant.create({
+                data:{...pbcScope,userId:userId!,capability:capability!,grantedBy:fixtureUser},
+              })));
+              try {
+                const prepare=(action:'DECLARE'|'EVALUATE'|'RATIFY_MATERIALITY',expectedRevision:string,fields:object)=>
+                  ({requestId:randomUUID(),action,expectedRevision,fields});
+                const reviewed=async (input:ReturnType<typeof prepare>,actor:DifferenceAuth)=>{
+                  const proof=(await ok(await readWrite(root+'/preview',actor,input))).value;
+                  assert.equal(proof.requestId,input.requestId);
+                  assert.match(proof.requestHash,/^[a-f0-9]{64}$/);
+                  assert.equal(typeof proof.reviewBasis,'string');
+                  return {...input,reviewBasis:proof.reviewBasis,expectedRequestHash:proof.requestHash,reviewed:true};
+                };
+                const actions=root+'/actions';
+                const lookup=(command:{requestId:string;expectedRequestHash:string})=>
+                  root+'/receipts/'+command.requestId+'?requestHash='+command.expectedRequestHash;
+                const signedFields={accountArea:'SYNTHETIC_CASH_DIFFERENCES_198',differenceType:'FACTUAL',
+                  description:'Synthetic staff-declared uncorrected difference.',amount:'10.250001',currency:'QAR',
+                  qualitativeConcerns:'Synthetic scoped observation only; no journal or external adjustment.'};
+                await failure(await readWrite(root.replace(engagementId,randomUUID())),403,'scope.denied');
+                assert.equal((await readWrite(root,null)).status,401);
+                for(const amount of ['0.000000','0.0000001','1e-6']){
+                  assert.equal((await readWrite(root+'/preview',pbcAuth,prepare('DECLARE','0',{...signedFields,amount}))).status,400);
+                }
+                const initialEventCount=await db.nativeAuditDifferenceEvent.count({where:pbcScope});
+                const firstDraft=prepare('DECLARE','0',signedFields);
+                await failure(await readWrite(root+'/preview',planAuth,firstDraft),403,'scope.denied');
+                const first=await reviewed(firstDraft,pbcAuth);
+                assert.equal((await readWrite(actions,pbcAuth,first,false)).status,403);
+                assert.equal((await readWrite(actions,pbcAuth,{...first,expectedRequestHash:'f'.repeat(64)})).status,409);
+                const declared=(await ok(await readWrite(actions,pbcAuth,first))).value;
+                assert.deepEqual([declared.action,declared.engagementId,declared.revision,declared.requestHash,declared.differenceId],
+                  ['DECLARE',engagementId,'1',first.expectedRequestHash,declared.eventId]);
+                assert.ok(declared.differenceId);
+                assert.deepEqual((await ok(await readWrite(actions,pbcAuth,first))).value,declared);
+                assert.deepEqual(await ok(await readWrite(lookup(first),pbcAuth)),{found:true,receipt:declared});
+                assert.deepEqual(await ok(await readWrite(lookup(first),planAuth)),{found:false,receipt:null});
+                assert.equal((await readWrite(actions,pbcAuth,{...first,fields:{...signedFields,amount:'10.250002'}})).status,409);
+                const secondDraft=prepare('DECLARE','0',{...signedFields,amount:'-10.250000',
+                  description:'Synthetic independent signed negative-direction difference.'});
+                const second=await reviewed(secondDraft,pbcAuth);
+                const declaredNegative=(await ok(await readWrite(actions,pbcAuth,second))).value;
+                assert.ok(declaredNegative.differenceId && declaredNegative.differenceId!==declared.differenceId);
+                const beforeEvaluations=await ok(await readWrite(original,planAuth));
+                for(const id of [declared.differenceId,declaredNegative.differenceId]){
+                  assert.equal(beforeEvaluations.find((row:{id:string})=>row.id===id)?.status,'OPEN');
+                }
+                const evaluated=[];
+                for(const differenceId of [declared.differenceId,declaredNegative.differenceId]){
+                  const draft=prepare('EVALUATE','1',{differenceId,evaluation:'Independently evaluated exact staff declaration; remains uncorrected.'});
+                  await failure(await readWrite(root+'/preview',pbcAuth,draft),403,'scope.denied');
+                  const command=await reviewed(draft,planAuth);
+                  const receipt=(await ok(await readWrite(actions,planAuth,command))).value;
+                  assert.deepEqual([receipt.engagementId,receipt.differenceId,receipt.revision,receipt.action,receipt.status],
+                    [engagementId,differenceId,'2','EVALUATE','EVALUATED']);
+                  assert.deepEqual(await ok(await readWrite(lookup(command),planAuth)),{found:true,receipt});
+                  evaluated.push(receipt);
+                }
+                await failure(await readWrite(original,pbcAuth),403,'scope.denied');
+                const register=await ok(await readWrite(original,planAuth));
+                assert.ok(Array.isArray(register));
+                for(const [id,amount] of [[declared.differenceId,'10.250001'],[declaredNegative.differenceId,'-10.250000']] as const){
+                  const row:{id:string;accountArea:string;differenceType:string;amount:string;currency:string;status:string;proposedJournalId:string|null;nativeUncorrectedOnly:boolean}|undefined=register.find((candidate:{id:string})=>candidate.id===id);
+                  assert.deepEqual([row?.id,row?.accountArea,row?.differenceType,row?.amount,row?.currency,row?.status,
+                    row?.proposedJournalId,row?.nativeUncorrectedOnly],
+                  [id,signedFields.accountArea,'FACTUAL',amount,'QAR','EVALUATED',null,true]);
+                }
+                const ratifyDraft=prepare('RATIFY_MATERIALITY','0',{materialityAssessmentId,
+                  rationale:'Synthetic independent Partner ratifies the exact current approved assessment and retained source only.'});
+                await failure(await readWrite(root+'/preview',planAuth,ratifyDraft),403,'scope.denied');
+                assert.equal((await readWrite(root+'/preview',differencePartnerAuth,{...ratifyDraft,
+                  fields:{...ratifyDraft.fields,materialityAssessmentId:randomUUID()}})).status,409);
+                const ratify=await reviewed(ratifyDraft,differencePartnerAuth);
+                const ratification=(await ok(await readWrite(actions,differencePartnerAuth,ratify))).value;
+                assert.deepEqual([ratification.action,ratification.status,ratification.revision,ratification.differenceId],
+                  ['RATIFY_MATERIALITY','MATERIALITY_RATIFIED','1',null]);
+                assert.deepEqual(await ok(await readWrite(lookup(ratify),differencePartnerAuth)),{found:true,receipt:ratification});
+                assert.deepEqual(await ok(await readWrite(lookup(ratify),planAuth)),{found:false,receipt:null});
+                assert.equal(await db.nativeAuditDifferenceEvent.count({where:pbcScope}),initialEventCount+5);
+                const physicalRatification=await db.nativeAuditDifferenceEvent.findUniqueOrThrow({where:{id:ratification.eventId}});
+                assert.deepEqual([physicalRatification.id,physicalRatification.actorUserId,
+                  physicalRatification.materialityAssessmentId,physicalRatification.differenceId,physicalRatification.action],
+                  [ratification.eventId,differencePartner,materialityAssessmentId,null,'RATIFY_MATERIALITY']);
+                const physicalDifferences=await db.nativeAuditDifferenceEvent.findMany({where:{...pbcScope,
+                  differenceId:{in:[declared.differenceId,declaredNegative.differenceId]}},orderBy:[{differenceId:'asc'},{revision:'asc'}]});
+                assert.equal(physicalDifferences.length,4);
+                for(const [id,signed] of [[declared.differenceId,'10.250001'],[declaredNegative.differenceId,'-10.250000']] as const){
+                  const chain=physicalDifferences.filter(x=>x.differenceId===id);
+                  assert.deepEqual(chain.map(x=>[x.action,x.revision,x.actorUserId,x.materialityAssessmentId,x.planningHash]),
+                    [['DECLARE',1n,pbcPreparerId,materialityAssessmentId,physicalRatification.planningHash],
+                      ['EVALUATE',2n,planManagerId,materialityAssessmentId,physicalRatification.planningHash]]);
+                  assert.equal((chain[0]?.fields as {amount:string}).amount,signed);
+                  assert.equal(chain[0]?.id,id);
+                }
+                assert.deepEqual(await db.materialityAssessment.findUniqueOrThrow({where:{id:materialityAssessmentId}}),managerMateriality);
+                {
+                  const aggregate=root+'/aggregate';
+                  const originalAggregate='/engagements/'+engagementId+'/fieldwork/aggregate';
+                  const snapshotDraft={requestId:randomUUID(),expectedRevision:'0',
+                    conclusion:'Synthetic independent aggregation of the complete currently evaluated uncorrected population.'};
+                  const aggregateProof=async (path:string, actor:DifferenceAuth, body:{requestId:string;expectedRevision:string;conclusion?:string})=>{
+                    const p=(await ok(await readWrite(path,actor,body))).value;
+                    assert.equal(p.requestId,body.requestId);
+                    assert.match(p.requestHash,/^[a-f0-9]{64}$/);
+                    return {...body,reviewBasis:p.reviewBasis,expectedRequestHash:p.requestHash,reviewed:true,proof:p};
+                  };
+                  const wireAggregate=<T extends {proof:unknown}>(command:T)=>{const {proof:_,...body}=command;return body;};
+                  const readAggregateReceipt=(command:{requestId:string;expectedRequestHash:string},actor:DifferenceAuth)=>
+                    readWrite(aggregate+'/receipts/'+command.requestId+'?requestHash='+command.expectedRequestHash,actor).then(ok);
+                  await failure(await readWrite(aggregate+'/preview',planAuth,snapshotDraft),403,'scope.denied');
+                  const prepareCommand=await aggregateProof(aggregate+'/preview',pbcAuth,snapshotDraft);
+                  const pinned=prepareCommand.proof.basis;
+                  assert.deepEqual([pinned.rowCount,pinned.currency,pinned.grossUncorrected,pinned.netUncorrected,
+                    pinned.materialityAssessmentId,pinned.ratificationId],[2,'QAR','20.500001','0.000001',materialityAssessmentId,ratification.eventId]);
+                  assert.match(pinned.populationHash,/^[a-f0-9]{64}$/);
+                  assert.equal((await readWrite(originalAggregate,pbcAuth,snapshotDraft)).status,400);
+                  assert.equal((await readWrite(originalAggregate,pbcAuth,{...wireAggregate(prepareCommand),expectedRequestHash:'f'.repeat(64)})).status,409);
+                  const prepared=(await ok(await readWrite(originalAggregate,pbcAuth,wireAggregate(prepareCommand)))).value;
+                  assert.ok(prepared.auditAreaAssessmentId);
+                  assert.deepEqual((await ok(await readWrite(originalAggregate,pbcAuth,wireAggregate(prepareCommand)))).value,prepared);
+                  const prepareReceipt=await readAggregateReceipt(prepareCommand,pbcAuth);
+                  assert.equal(prepareReceipt.found,true);
+                  assert.deepEqual(await readAggregateReceipt(prepareCommand,planAuth),{found:false,receipt:null});
+                  const originalReview=(id:string)=>'/area-assessments/'+id+'/review';
+                  const reviewPreview=(id:string)=>aggregate+'/'+id+'/review/preview';
+                  const assessmentId=prepared.auditAreaAssessmentId;
+                  const draftReview={requestId:randomUUID(),expectedRevision:'1'};
+                  await failure(await readWrite(reviewPreview(assessmentId),pbcAuth,draftReview),403,'scope.denied');
+                  const staleAfterPopulationChange=await aggregateProof(reviewPreview(assessmentId),planAuth,draftReview);
+                  assert.equal(staleAfterPopulationChange.proof.basis.populationHash,pinned.populationHash);
+                  // Actual newly declared and independently evaluated row changes the whole-population fingerprint.
+                  const added=await reviewed(prepare('DECLARE','0',{...signedFields,amount:'0.010000',
+                    description:'Synthetic subsequent exact-population change.'}),pbcAuth);
+                  const addedReceipt=(await ok(await readWrite(actions,pbcAuth,added))).value;
+                  const addedEval=await reviewed(prepare('EVALUATE','1',{differenceId:addedReceipt.differenceId,
+                    evaluation:'Independently reviewed subsequent difference remains uncorrected.'}),planAuth);
+                  const addedEvaluated=(await ok(await readWrite(actions,planAuth,addedEval))).value;
+                  assert.equal(addedEvaluated.status,'EVALUATED');
+                  assert.equal((await readWrite(originalReview(assessmentId),planAuth,wireAggregate(staleAfterPopulationChange))).status,409);
+                  const replacement=await aggregateProof(aggregate+'/preview',pbcAuth,{...snapshotDraft,requestId:randomUUID()});
+                  assert.notEqual(replacement.proof.basis.populationHash,pinned.populationHash);
+                  assert.deepEqual([replacement.proof.basis.rowCount,replacement.proof.basis.grossUncorrected,
+                    replacement.proof.basis.netUncorrected,replacement.proof.basis.ratificationId],
+                    [3,'20.510001','0.010001',ratification.eventId]);
+                  const next=(await ok(await readWrite(originalAggregate,pbcAuth,wireAggregate(replacement)))).value;
+                  const decision=await aggregateProof(reviewPreview(next.auditAreaAssessmentId),planAuth,{...draftReview,requestId:randomUUID()});
+                  assert.equal(decision.proof.basis.populationHash,replacement.proof.basis.populationHash);
+                  assert.equal((await readWrite(originalReview(next.auditAreaAssessmentId),planAuth,wireAggregate(decision),false)).status,403);
+                  assert.deepEqual(await ok(await readWrite(originalReview(next.auditAreaAssessmentId),planAuth,wireAggregate(decision))),{value:true});
+                  assert.deepEqual(await ok(await readWrite(originalReview(next.auditAreaAssessmentId),planAuth,wireAggregate(decision))),{value:true});
+                  const reviewedReceipt=await readAggregateReceipt(decision,planAuth);
+                  assert.equal(reviewedReceipt.found,true);
+                  assert.deepEqual(await readAggregateReceipt(decision,pbcAuth),{found:false,receipt:null});
+                  const currentAggregate=await db.nativeDifferenceAggregateEvent.findMany({where:{...pbcScope,
+                    assessmentId:next.auditAreaAssessmentId},orderBy:{revision:'asc'}});
+                  assert.deepEqual(currentAggregate.map(x=>[x.action,x.revision]),[['PREPARE',1n],['REVIEW',2n]]);
+                  const assessmentHistory=await ok(await readWrite(aggregate,planAuth));
+                  assert.deepEqual(assessmentHistory.items.map((item:{current:boolean;revision:string;canReview:boolean})=>
+                    [item.current,item.revision,item.canReview]),[[true,'2',false],[false,'1',false]]);
+                  assert.equal(decision.proof.population.length,3);
+                  assert.equal(new Set(decision.proof.population.map((entry:{differenceId:string})=>entry.differenceId)).size,3);
+                  assert.equal(decision.proof.population.some((entry:object)=>Object.hasOwn(entry,'description')||Object.hasOwn(entry,'evaluation')),false);
+                  assert.equal(await db.nativeDifferenceAggregateEvent.count({where:{...pbcScope,assessmentId,action:'REVIEW'}}),0);
+                  assert.deepEqual(await db.materialityAssessment.findUniqueOrThrow({where:{id:materialityAssessmentId}}),managerMateriality);
+                  if(process.env['RUN_NATIVE_UNCORRECTED_DIFFERENCES_BROWSER']==='1'){
+                    await new Promise<void>((done,reject)=>{
+                      const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                        env:{...process.env,NATIVE_UNCORRECTED_DIFFERENCES_ORIGIN:differencesOrigin,
+                          NATIVE_UNCORRECTED_DIFFERENCES_ENGAGEMENT_ID:engagementId,
+                          NATIVE_UNCORRECTED_DIFFERENCES_PREPARER_COOKIE:pbcAuth.cookie,
+                          NATIVE_UNCORRECTED_DIFFERENCES_REVIEWER_COOKIE:planAuth.cookie,
+                          NATIVE_UNCORRECTED_DIFFERENCES_PARTNER_COOKIE:differencePartnerAuth.cookie},stdio:'inherit',
+                      });
+                      child.once('error',reject);
+                      child.once('exit',code=>code===0?done():reject(new Error('Native uncorrected differences browser verification failed.')));
+                    });
+                  }
+                }
+              } finally {
+                for(const grant of grants) await db.roleGrant.update({where:{id:grant.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+              }
+              await failure(await readWrite(root),403,'scope.denied');
             });
 
             if(process.env['RUN_NATIVE_MANUAL_RESULTS_BROWSER']==='1') {

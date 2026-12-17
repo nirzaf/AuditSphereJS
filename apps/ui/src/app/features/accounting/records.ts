@@ -9,7 +9,7 @@ import { SHARED } from '../../core/ui';
 export const decodeMappings = arr(obj({ id: guid, clientName: text, engagementName: text, periodStart: text, periodEnd: text, version: nat, generation: nat, hasChart: bool, status: text }), 1000);
 export const decodeJournals = arr(obj({ id: guid, journalNumber: text, clientName: text, engagementName: text, purpose: text, periodCode: text, currency: nullable(text), status: text, revision: nat }), 1000);
 export const decodeDifferences = arr(obj({ id: guid, accountArea: text, differenceType: text, clientName: text, engagementName: text, amount: dec, currency: text, status: text,
-  correctionState: nullable(text), proposedJournalId: nullable(guid) }), 1000);
+  correctionState: nullable(text), proposedJournalId: nullable(guid), nativeUncorrectedOnly: (v: unknown) => v === true }), 1000);
 type Mode = 'mappings' | 'journals' | 'differences';
 const TITLES: Record<Mode, string> = { mappings: 'COA and accounting mappings', journals: 'Adjustment journals', differences: 'Audit differences' };
 const PAGE = 25;
@@ -65,15 +65,15 @@ const PAGE_SIZES = [10, 25, 50] as const;
       @case ('differences') {
         <audit-state [loading]="differences.loading()" [error]="differences.error()" label="scoped accounting records" />
         @if (differences.data(); as rows) {
-          <p>Differences remain separate from journal posting. A proposed journal link is shown only when one is persisted for the exact difference.</p>
+          <p>This may show only supported declared uncorrected records, not all audit differences. A proposed journal link is shown only when one is persisted for the exact difference.</p>
           <p role="status">{{ rows.length }} differences shown · {{ linked(rows) }} linked journals</p>
           <div class="table-scroll"><table><caption>Audit differences</caption>
             <thead><tr><th>Area</th><th>Client</th><th>Engagement</th><th class="number">Amount</th><th>Status</th><th>Correction</th><th><span class="sr-only">Action</span></th></tr></thead>
             <tbody>@for (d of page(rows); track d.id) {
               <tr><td><strong>{{ d.accountArea }}</strong><small>{{ d.differenceType }}</small></td><td>{{ d.clientName }}</td><td>{{ d.engagementName }}</td>
-                <td class="number">{{ d.amount | money }} {{ d.currency }}</td><td><audit-status [value]="d.status" /></td><td>{{ d.correctionState ?? 'Not recorded' }}</td>
+                <td class="number">{{ d.nativeUncorrectedOnly ? d.amount : (d.amount | money) }} {{ d.currency }}</td><td><audit-status [value]="d.status" /></td><td>{{ d.correctionState ?? 'Not recorded' }}</td>
                 <td>@if (d.proposedJournalId) { <a [routerLink]="['/app/accounting/journals', d.proposedJournalId]">Open linked journal</a> } @else { <small>No journal linked</small> }</td></tr>
-            } @empty { <tr><td colspan="7">No audit differences are available in the current scope.</td></tr> }</tbody></table></div>
+            } @empty { <tr><td colspan="7">No supported audit difference records are visible in the current scope. This does not establish absence of audit differences.</td></tr> }</tbody></table></div>
           <nav aria-label="Pages" class="actions"><button type="button" (click)="prev()" [disabled]="pageIndex() === 0">Previous</button><span>Page {{ pageIndex() + 1 }} of {{ pages(rows.length) }}</span><button type="button" (click)="next(rows.length)" [disabled]="pageIndex() + 1 >= pages(rows.length)">Next</button>
             <label>Rows per page <select aria-label="Rows per page" (change)="setPageSize($event)">
               @for (size of pageSizes; track size) { <option [value]="size" [selected]="size === pageSize()">{{ size }}</option> }

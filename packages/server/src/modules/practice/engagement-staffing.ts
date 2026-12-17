@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { capabilities, staffRoles } from '@auditsphere/contracts';
+import { capabilities, explicitWorkflowCapabilities, staffRoles } from '@auditsphere/contracts';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { type Capability, roleCapabilityAllowed } from '../../platform/authorization.js';
 import { db } from '../../platform/db.js';
@@ -15,7 +15,7 @@ import { ACTIVE_GRANT, todayDay } from './resource-planning.js';
  * user at one of four levels and grants the matching authorization role on the engagement. Here a staffing level maps to
  * the engagement membership role that is the capability ceiling (ENGAGEMENT_PARTNER → APPROVER, AUDIT_MANAGER → REVIEWER,
  * SENIOR_AUDITOR and STAFF_ASSOCIATE → PREPARER), and the source role grant becomes engagement-scoped grants for every
- * capability that ceiling allows inside an engagement, reasoned "Engagement staffing: <level>". An identity role is a
+ * non-opt-in capability that ceiling allows inside an engagement, reasoned "Engagement staffing: <level>". An identity role is a
  * ceiling, so only an APPROVER can be an Engagement Partner and only a REVIEWER or APPROVER an Audit Manager.
  * Hashes bind the actor's session generation in place of the source session epoch (D-P30).
  */
@@ -33,6 +33,7 @@ export const STAFFING_LEVELS: Readonly<Record<string, Level>> = Object.freeze({
   STAFF_ASSOCIATE: { rank: 1, label: 'Staff Associate', role: 'Staff', membershipRole: 'PREPARER', identities: ['PREPARER', 'REVIEWER', 'APPROVER'] },
 });
 /** Firm configuration and firm-wide commercial work never come from an engagement staffing grant. */
+const EXPLICIT_WORKFLOW_GRANTS = new Set<string>(explicitWorkflowCapabilities);
 const FIRM_ONLY: readonly string[] = ['CURRENCY_CONFIGURE', 'CONSOLIDATION_CREATE', 'COMMERCIAL_MANAGE', 'DOCUMENT_TEMPLATE_MANAGE'];
 /** Source ActorRankAsync over the actor's role: a Partner staffs any level, a Manager up to Audit Manager. */
 const ACTOR_RANK: Readonly<Record<string, number>> = Object.freeze({ APPROVER: 4, REVIEWER: 3 });
@@ -89,7 +90,7 @@ async function actorRank(client: Client, a: Actor) {
 /** Engagement-scoped capabilities the membership ceiling allows for this identity. */
 export function staffingCapabilities(membershipRole: string, identityRole: string): Capability[] {
   return (capabilities as readonly Capability[])
-    .filter(c => !FIRM_ONLY.includes(c) && roleCapabilityAllowed(membershipRole, c) && roleCapabilityAllowed(membershipRole, c, identityRole))
+    .filter(c => !FIRM_ONLY.includes(c) && !EXPLICIT_WORKFLOW_GRANTS.has(c) && roleCapabilityAllowed(membershipRole, c) && roleCapabilityAllowed(membershipRole, c, identityRole))
     .sort();
 }
 

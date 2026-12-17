@@ -155,6 +155,8 @@ export const routes: Routes = [
     loadComponent: () => import('./features/accounting/adjustment-plans').then(m => m.AdjustmentPlanReview) },
   { path: 'app/accounting/adjustment-plans', canActivate: [staffGuard], title: 'Adjustment plan review · AuditSphere',
     loadComponent: () => import('./features/accounting/adjustment-plans').then(m => m.AdjustmentPlanQueue) },
+  { path: 'app/engagements/:id/audit-fieldwork/uncorrected-differences', canActivate: [staffGuard], title: 'Recorded uncorrected audit differences · AuditSphere',
+    loadComponent: () => import('./features/audit/native-uncorrected-differences').then(m => m.NativeUncorrectedDifferences) },
   { path: 'app/accounting/differences', canActivate: [staffGuard], title: 'Audit differences · AuditSphere', data: { mode: 'differences' },
     loadComponent: () => import('./features/accounting/records').then(m => m.AccountingRecords) },
   { path: 'app/engagements/:engagementId/workflow/tasks/:taskId/simulated-applicability', canActivate: [staffGuard], title: 'Simulated task applicability · AuditSphere',

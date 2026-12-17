@@ -298,6 +298,14 @@ try {
   // Prisma includes the plan row ID in a bounded findMany, even with a narrower result selection.
   await client.query('GRANT SELECT (id, "firmId", "clientId", "engagementId", "receiptId", "templateRevisionId", "templateStepId", "bindingId", "workTaskId", "itemOrdinal") ON "NativeSimulatedConditionalTaskPlan" TO auditsphere_api');
   await client.query("GRANT EXECUTE ON FUNCTION public.native_workflow_sim_compile_gate(uuid,uuid,uuid,uuid,uuid,uuid), public.native_workflow_sim_link(uuid,uuid,uuid,uuid,uuid,bigint,uuid,uuid,uuid,text), public.native_workflow_sim_workspace(uuid,uuid,uuid,uuid,uuid,bigint,uuid,text,text,uuid,uuid), public.native_workflow_sim_history(uuid,uuid,uuid,uuid,uuid,bigint,uuid,timestamptz,text,uuid), public.native_workflow_sim_receipt(uuid,uuid,uuid,uuid,uuid,bigint,uuid,uuid), public.native_workflow_sim_command(uuid,uuid,uuid,uuid,uuid,bigint,uuid,text,text,text,uuid,uuid,uuid,uuid,bigint,text,text,boolean) TO auditsphere_api");
+  await client.query('GRANT SELECT, INSERT ON "NativeAuditDifferenceEvent", "NativeDifferenceAggregateEvent" TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION native_difference_authority(uuid,uuid,uuid,uuid,uuid,bigint,text) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION native_difference_planning(uuid,uuid,uuid) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION native_difference_canonical(text,jsonb) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION native_difference_preview(uuid,uuid,uuid,uuid,uuid,bigint,uuid,text,bigint,jsonb) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION native_difference_grade_locked(uuid,uuid,uuid,uuid) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION native_difference_snapshot(uuid,uuid,uuid,uuid,boolean) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION native_difference_aggregate_preview(uuid,uuid,uuid,uuid,uuid,bigint,uuid,text,uuid,bigint,text) TO auditsphere_api');
   await client.query('GRANT SELECT ON "PortalMembership" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "NativePortalPasswordRotation", "NativePortalTermsConsent" TO auditsphere_api');
   await client.query('GRANT SELECT ON "PortalFirstSignInReceipt" TO auditsphere_api');
