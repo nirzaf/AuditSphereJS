@@ -54,6 +54,7 @@ interface ScoringDecisionIntent {
 export function supportedEvidence(file: File): boolean {
   const extension = file.name.split('.').pop()?.toLowerCase();
   const type = extension === 'pdf' ? 'application/pdf'
+    : extension === 'doc' ? 'application/msword'
     : extension === 'docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
     : extension === 'jpg' || extension === 'jpeg' ? 'image/jpeg'
     : extension === 'png' ? 'image/png' : null;
@@ -318,8 +319,7 @@ export class AcceptanceChecklist implements NavigationProtected {
   readonly supportedEvidence = supportedEvidence;
   canUploadQuestionEvidence(question: Checklist['questions'][number]): boolean {
     const file = this.evidenceFile(question);
-    return this.data()?.canEdit === true && !this.locked() && !!file && this.supportedEvidence(file) &&
-      question.attachmentRequirement !== 'NONE';
+    return this.data()?.canEdit === true && !this.locked() && !!file && this.supportedEvidence(file);
   }
   async uploadQuestionEvidence(question: Checklist['questions'][number]) {
     if (!this.canUploadQuestionEvidence(question) || !this.data()) return;
@@ -400,7 +400,7 @@ export class AcceptanceChecklist implements NavigationProtected {
     return '/api/ui/clients/' + encodeURIComponent(clientId) + '/acceptance/evidence/' + encodeURIComponent(evidenceId);
   }
   canPreviewEvidence(fileName: string | null): boolean {
-    return fileName !== null && /^.+\.(?:jpe?g|png)$/i.test(fileName);
+    return fileName !== null && /^.+\.(?:pdf|jpe?g|png)$/i.test(fileName);
   }
   private scoringScope(checklist: Checklist): { bank: 'CE' | 'RV'; templateVersion: string } | null {
     if (!checklist.questions.length) return null;

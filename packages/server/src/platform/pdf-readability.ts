@@ -11,12 +11,12 @@ export async function isReadablePdf(bytes: Uint8Array): Promise<boolean> {
   return inspectReadability(bytes, 'pdf');
 }
 
-export async function inspectReadability(bytes: Uint8Array, format: 'pdf' | 'jpeg' | 'png' | 'docx' | 'docx-admission' | 'jpeg-admission' | 'png-admission'): Promise<boolean> {
+export async function inspectReadability(bytes: Uint8Array, format: 'pdf' | 'pdf-admission' | 'doc' | 'doc-admission' | 'jpeg' | 'png' | 'docx' | 'docx-admission' | 'jpeg-admission' | 'png-admission'): Promise<boolean> {
   if (bytes.length < 5) return false;
   const copy = new Uint8Array(bytes).buffer;
   return new Promise<boolean>((resolve, reject) => {
     let settled = false;
-    const worker = new Worker(new URL(format === 'pdf' ? './pdf-readability-worker.js' : './evidence-readability-worker.js', import.meta.url), {
+    const worker = new Worker(new URL(format === 'pdf' || format === 'pdf-admission' ? './pdf-readability-worker.js' : './evidence-readability-worker.js', import.meta.url), {
       workerData: { bytes: copy, format }, transferList: [copy], execArgv: [],
       resourceLimits: { maxOldGenerationSizeMb: 128, maxYoungGenerationSizeMb: 32, stackSizeMb: 4 },
     });

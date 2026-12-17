@@ -319,7 +319,7 @@
           @switch (question.attachmentRequirement) {
             @case ('REQUIRED') { <strong>Required</strong> }
             @case ('OPTIONAL') { <strong>Optional</strong> }
-            @default { <strong>No attachment needed</strong> }
+            @default { <strong>Optional upload available</strong> }
           }
         </p>
         <p>Answer treatment:
@@ -395,22 +395,22 @@
             <a [href]="evidenceDownloadUrl(checklist.clientId, attachment.id)">Download attached evidence for {{ question.code }}</a>
             @if (canPreviewEvidence(attachment.fileName)) {
               <a [href]="evidenceDownloadUrl(checklist.clientId, attachment.id) + '?preview=true'"
-                target="_blank" rel="noopener">Preview attached image for {{ question.code }}</a>
+                target="_blank" rel="noopener">Preview evidence for {{ question.code }}</a>
             }
           } @else {
             <p role="status">Evidence deferred on {{ attachment.createdAt }}. {{ attachment.skipReason }}</p>
           }
         }
-        @if (question.attachmentRequirement !== 'NONE' && checklist.canEdit) {
+        @if (checklist.canEdit) {
           <fieldset [disabled]="locked()">
             <legend>{{ question.code }} supporting document</legend>
-            <label [for]="question.code + '-attachment'">Evidence file (PDF, Word .docx, JPEG or PNG, up to 10 MB)</label>
-            <input [id]="question.code + '-attachment'" [name]="question.code + '-attachment'" type="file" accept=".pdf,.docx,.jpg,.jpeg,.png,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png"
+            <label [for]="question.code + '-attachment'">Evidence file (PDF, Word, JPG or PNG, up to 10 MB)</label>
+            <input [id]="question.code + '-attachment'" [name]="question.code + '-attachment'" type="file" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png"
               (change)="selectEvidenceFile(question, $event)" />
             @if (evidenceFile(question); as file) {
               <p>{{ file.name }} · {{ file.size }} bytes</p>
               @if (!supportedEvidence(file)) {
-                <p role="alert">Choose a nonempty PDF, DOCX, JPEG or PNG up to 10 MB.</p>
+                <p role="alert">Choose a nonempty PDF, Word, JPG or PNG file up to 10 MB.</p>
               }
             }
             <button matButton type="button" [disabled]="!canUploadQuestionEvidence(question)"

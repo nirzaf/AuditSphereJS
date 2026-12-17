@@ -2,6 +2,7 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { crc32 } from 'node:zlib';
 import { SaxesParser } from 'saxes';
 import { inspectOfficeArchive } from './workbook-archive.js';
+import { isSafeWordBinary } from './word-binary.js';
 
 // This module runs under the pinned Bun worker. Keep its API local to avoid merging
 // Bun's browser stream globals into the server's Node stream declarations.
@@ -118,6 +119,7 @@ function completePng(bytes: Buffer) {
 
 async function readable(bytes: Buffer, format: string) {
   if (format === 'docx' || format === 'docx-admission') return wordDocument(bytes, format === 'docx-admission');
+  if (format === 'doc' || format === 'doc-admission') return isSafeWordBinary(bytes);
   const admission = format === 'jpeg-admission' || format === 'png-admission';
   const imageType = format === 'png-admission' ? 'png' : format === 'jpeg-admission' ? 'jpeg' : format;
   if (imageType === 'png' ? !completePng(bytes) :

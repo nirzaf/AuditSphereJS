@@ -382,8 +382,8 @@ describe('Assessment Signal Forms and retained request recovery', () => {
   });
   it.each([
     ['scan.PNG', true], ['scan.JPG', true], ['scan.jpeg', true],
-    ['scan.pdf', false], ['scan.docx', false], ['scan.doc', false], ['scan.svg', false], ['scan.png.zip', false],
-  ])('offers a separate scoped inline link only for attached images (%s)', (fileName, previewImage) => {
+    ['scan.pdf', true], ['scan.docx', false], ['scan.doc', false], ['scan.svg', false], ['scan.png.zip', false],
+  ])('offers a separate scoped inline link only for attached PDFs and images (%s)', (fileName, previewImage) => {
     const f = open();
     read({
       ...workspace,
@@ -400,7 +400,7 @@ describe('Assessment Signal Forms and retained request recovery', () => {
     const host = f.nativeElement as HTMLElement;
     const links = [...host.querySelectorAll<HTMLAnchorElement>('a')];
     const download = links.find(link => link.textContent?.includes('Download attached evidence for CE-001'));
-    const inline = links.find(link => link.textContent?.includes('Preview attached image for CE-001'));
+    const inline = links.find(link => link.textContent?.includes('Preview evidence for CE-001'));
     const scope = `/api/ui/clients/${id}/acceptance/evidence/${other}`;
     expect(download?.getAttribute('href')).toBe(scope);
     if (previewImage) {

@@ -183,7 +183,7 @@ test('reviewed client assessment actions publish receipts and the assessment wor
     assert.equal(attachment.status, 200, await attachment.clone().text());
     const requestedPdf = await get(`clients/${client}/acceptance/evidence/${(await attachment.json()).id}?preview=true`);
     assert.equal(requestedPdf.status, 200);
-    assert.match(requestedPdf.headers.get('content-disposition') ?? '', /^attachment;/);
+    assert.equal(requestedPdf.headers.get('content-disposition'), 'inline');
     await db.acceptanceQuestionEvidence.createMany({
       data: acceptanceQuestionBanks.CE.filter(q => q.requiresEvidence && q.code !== 'CE-001')
         .map(q => prerequisiteEvidence(firmId, client, fixtureUser, q.code)),

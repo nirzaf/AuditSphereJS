@@ -22,21 +22,22 @@ const invalid = () => new UiError(400, 'acceptance.evidence.invalid');
 const denied = () => new UiError(403, 'scope.denied');
 type Upload = { fileName: string; bytes: Buffer; mediaType: string };
 const media = {
-  pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  pdf: 'application/pdf', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   jpeg: 'image/jpeg', png: 'image/png',
 } as const;
 
 function evidenceFormat(name: string, declared?: string): keyof typeof media | null {
-  const ext = /^.+\.(pdf|docx|png|jpe?g)$/i.exec(name)?.[1]?.toLowerCase();
+  const ext = /^.+\.(pdf|docx?|png|jpe?g)$/i.exec(name)?.[1]?.toLowerCase();
   const format = ext === 'jpg' ? 'jpeg' : ext;
-  if (format !== 'pdf' && format !== 'docx' && format !== 'jpeg' && format !== 'png') return null;
+  if (format !== 'pdf' && format !== 'doc' && format !== 'docx' && format !== 'jpeg' && format !== 'png') return null;
   const type = media[format];
   if (declared && declared !== 'application/octet-stream' && declared.toLowerCase() !== type) return null;
   return format;
 }
 
+/** Current admission rules (source AcceptanceEvidenceFile.Validate), stricter than historical readability. */
 function admissible(bytes: Uint8Array, format: keyof typeof media) {
-  return inspectReadability(bytes, format === 'pdf' ? format : `${format}-admission`);
+  return inspectReadability(bytes, `${format}-admission`);
 }
 
 export async function recordEvidence(actor: StaffSessionActor, clientId: string, code: string, input: unknown, file?: Upload) {
@@ -79,7 +80,8 @@ export async function recordEvidence(actor: StaffSessionActor, clientId: string,
     if (generation !== current) throw new UiError(409, 'generation.stale');
     const checklist = await loadChecklist(tx, firmId, clientId, engagementId, generation, serviceRoute, opportunityId);
     const item = checklist.items.find(i => i.question.code === questionCode);
-    if (!item || item.question.attachmentRequirement === 'NONE') throw denied();
+    // Source 10018fb: any current question may carry an attachment. A deferral still needs a requested document.
+    if (!item || (!file && item.question.attachmentRequirement === 'NONE')) throw denied();
     if (!file && !item.question.requiresEvidence) throw invalid();
     if (checklist.path === 'CONTINUANCE' && !(await hasCurrentContinuance(tx, firmId, clientId, generation,
       serviceRoute, opportunityId, engagementId))) throw new UiError(400, 'gate.blocked');
@@ -114,9 +116,9 @@ export async function downloadEvidence(actor: StaffSessionActor, clientId: strin
       row.content.length > MAX_QUESTION_BYTES) throw denied();
   const format = evidenceFormat(row.fileName);
   if (!format) throw denied();
-  // Retained PDFs and Word files are download-only. An image receives an
-  // inline disposition only when its exact bytes pass current admission.
-  const inline = preview && (format === 'jpeg' || format === 'png') && await admissible(row.content, format);
+  // Word files are download-only. A PDF or image receives an inline disposition only
+  // when its exact bytes pass current admission; historical PDFs stay downloadable.
+  const inline = preview && (format === 'pdf' || format === 'jpeg' || format === 'png') && await admissible(row.content, format);
   if (!inline && !await inspectReadability(row.content, format)) throw denied();
   if (!await acceptanceAuthorityFor(actor, 'ENGAGEMENT_READ', clientId)) throw denied();
   return { mediaType: media[format], fileName: row.fileName, content: Buffer.from(row.content), inline };

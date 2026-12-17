@@ -10,6 +10,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
 import { png, jpeg, docx, docxType, alteredDocument } from './question-file-fixture.js';
 import { questionUpload, prerequisiteEvidence } from './question-evidence-fixture.js';
+import { legacyWord } from '../../../packages/server/tests/word-binary-fixture.js';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { assertQuestionnaireHttpContract } from '../../../packages/server/tests/acceptance-dotnet-contract.js';
 
@@ -231,7 +232,7 @@ test('client acceptance answers, specialist reviews and continuance follow the s
     assert.equal(await db.acceptanceQuestionEvidence.count({ where: { clientId: client, questionCode: 'CE-005' } }), 0);
     let optionalRevision = 0;
     for (const [bytes, filename, media] of [[docx, 'certificate.docx', docxType], [jpeg, 'copy.JPEG', 'image/jpeg'],
-      [png, 'copy.png', 'image/png']] as const) {
+      [png, 'copy.png', 'image/png'], [legacyWord(), 'legacy.DOC', 'application/msword']] as const) {
       const saved = await upload('CE-005', String(optionalRevision++), randomUUID(), bytes, filename, media);
       assert.equal(saved.status, 200, await saved.clone().text());
       const file = (await saved.json()).id;
@@ -244,7 +245,9 @@ test('client acceptance answers, specialist reviews and continuance follow the s
       assert.equal(row.contentSha256, createHash('sha256').update(bytes).digest('hex'));
       await failure(await get(`clients/${sibling}/acceptance/evidence/${file}`), 403, 'scope.denied');
     }
-    await failure(await upload('CE-093', '0', randomUUID(), png, 'unused.png', 'image/png'), 403, 'scope.denied');
+    // Source 10018fb: a question without a required attachment still accepts an optional upload.
+    const unrequested = await upload('CE-093', '0', randomUUID(), png, 'optional.png', 'image/png');
+    assert.equal(unrequested.status, 200, await unrequested.clone().text());
     for (const q of acceptanceQuestionBanks.CE.filter(x => x.requiresEvidence && x.code !== 'CE-031')) {
       const reply = q.answerType === 'TEXT' ? 'Documented' : q.adverseAnswer === 'YES' ? 'No' : 'Yes';
       const revision = String(question(await sheet(), q.code).revision);

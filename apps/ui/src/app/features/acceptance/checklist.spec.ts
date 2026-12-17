@@ -138,13 +138,13 @@ describe('Assessment context bounds', () => {
 
 describe('Question evidence selection', () => {
   it.each([
-    ['certificate.pdf', 'application/pdf'], ['registry.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+    ['certificate.pdf', 'application/pdf'], ['legacy.doc', 'application/msword'], ['registry.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
     ['entry.JPG', 'image/jpeg'], ['scan.jpeg', 'image/jpeg'], ['image.png', 'image/png'], ['image.png', ''],
   ])('accepts %s for server verification', (name, type) => {
     expect(supportedEvidence(new File(['fixture'], name, { type }))).toBe(true);
   });
   it('rejects unsupported types, misleading names, empty files, and files above 10 MiB', () => {
-    for (const name of ['old.doc', 'macro.docm', 'vector.svg', 'data.zip', 'pdf', 'image.jpg.exe'])
+    for (const name of ['macro.docm', 'template.dot', 'vector.svg', 'data.zip', 'pdf', 'image.jpg.exe'])
       expect(supportedEvidence(new File(['fixture'], name))).toBe(false);
     expect(supportedEvidence(new File(['test'], 'file.pdf', { type: 'image/png' }))).toBe(false);
     expect(supportedEvidence(new File([], 'file.pdf'))).toBe(false);

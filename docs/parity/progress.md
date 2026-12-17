@@ -742,3 +742,12 @@ Microsoft directory search and binding, tenant user creation, guest invitation, 
 - Department utilization uses the resource grid's working-day capacity less recorded unavailability; task, workload and phase counts and the source definitions are served as written.
 - Recorded staff cost, review chronology and client wait follow the data held here, as D-P66 records.
 - Checked by `practice-analytics-ui.integration` in CI shard 6.
+
+
+## 2026-12-17 · C06 — acceptance evidence formats (source 10018fb, 0f927e4)
+
+- Question uploads now admit legacy Word (.doc) files. The server parses the compound file and refuses VBA storage, templates, encrypted files, embedded objects and a missing table stream.
+- Every PDF upload is screened for active content (JavaScript, launch, submit, import, remote go-to and URI actions, embedded files, rich media, XFA and forms), including inside compressed object streams. Anything it cannot read is refused.
+- Screened PDFs preview inline beside images; Word files stay downloads. Any question accepts an optional upload.
+- Kept: required evidence still blocks approval, with the deferral flow, per the stakeholder changes (D-P67).
+- Checks: 19 new unit tests; client-acceptance-ui and client-assessment-ui integration tests; unit 505/505; UI 2432/2432; tsc, lint and contracts clean.
