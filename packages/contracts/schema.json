@@ -7992,7 +7992,7 @@
       },
       "capabilities": {
         "minItems": 1,
-        "maxItems": 82,
+        "maxItems": 83,
         "type": "array",
         "items": {
           "type": "string",
@@ -8013,6 +8013,7 @@
             "NATIVE_PORTAL_JOURNAL_PUBLISH",
             "NATIVE_SUPPLEMENTAL_REVIEW_POINT",
             "NATIVE_PBC_PUBLISH",
+            "NATIVE_PBC_STAGE_PDF",
             "RISK_PARTNER_CLEAR",
             "REVIEW_RAISE",
             "REVIEW_RESOLVE",
@@ -8355,6 +8356,7 @@
             "NATIVE_PORTAL_JOURNAL_PUBLISH",
             "NATIVE_SUPPLEMENTAL_REVIEW_POINT",
             "NATIVE_PBC_PUBLISH",
+            "NATIVE_PBC_STAGE_PDF",
             "RISK_PARTNER_CLEAR",
             "REVIEW_RAISE",
             "REVIEW_RESOLVE",

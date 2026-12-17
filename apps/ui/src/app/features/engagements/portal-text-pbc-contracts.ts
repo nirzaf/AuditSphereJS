@@ -1,4 +1,5 @@
 import { arr,bool,date,guid,instant,nat,nullable,obj,oneOf,sha256,str } from '../../core/decode';
+import { decodeLocalPbcPdf } from '../portal/local-pbc-pdf-contracts';
 
 export const trueOnly=(v:unknown,p:string):true=>{if(v!==true)throw new Error(p+': expected native scope');return true;};
 const falseOnly=(v:unknown,p:string):false=>{if(v!==false)throw new Error(p+': unsupported permission');return false;};
@@ -12,6 +13,7 @@ const requiredText=(max:number)=>(v:unknown,p:string)=>{const s=str(max)(v,p);if
 const objective=requiredText(2000),message=requiredText(4000);
 const conversation=arr(obj({id:guid,at:instant,speaker:oneOf('staff','client'),body:message}),50);
 const parked=oneOf('QUEUED_DISPATCH_DISABLED');
+const local={nativeLocalPbcPdfAvailable:(v:unknown)=>v===true,attachmentsAvailable:(v:unknown)=>v===true,localPdfUpload:nullable(decodeLocalPbcPdf)};
 const action=oneOf('PROPOSE','PUBLISH','MORE_FILES');
 export type StaffPbcAction=ReturnType<typeof action>;
 export const proposalFields=obj({description:objective,clientOwnerId:guid,membershipId:guid,reviewerId:guid,dueDate:date,requestedFormat:nullable(str(200))});
@@ -26,18 +28,32 @@ export const staffPbcInbox=obj({nativePortalTextPbcOnly:trueOnly,engagementId:gu
   proposals:arr(obj({id:guid,proposerId:guid,clientOwnerId:guid,membershipId:guid,reviewerId:guid,description:objective,dueDate:date,
     requestedFormat:nullable(str(200)),canPublish:bool}),100),
   requests:arr(obj({...portalRequestSummaryShape,state:oneOf('Sent'),revision:oneOf('2'),conversationRevision:revision,canRequestMore:bool,
-    canStartReview:falseOnly,canAccept:falseOnly,intents:nil,acceptance:nil,timeline:conversation,notificationState:parked}),100)});
+    canStartReview:falseOnly,canAccept:falseOnly,intents:nil,acceptance:nil,timeline:conversation,notificationState:parked,...local}),100)});
 const transport={requestId:guid,reviewBasis:sha256,requestHash:sha256,canProceed:trueOnly,blockers:arr(str(4000),10)};
 export const staffPbcPreview=obj({...transport,action,fields:(v:unknown)=>v});
 export const staffPbcReceipt=obj({requestId:guid,requestHash:sha256,action,proposalId:nullable(guid),pbcRequestId:nullable(guid),
   communicationId:nullable(guid),conversationRevision:nullable(revision),notificationState:nullable(parked)});
 export const staffPbcLookup=obj({found:bool,receipt:nullable(staffPbcReceipt)});
-export const portalPbcDetail=obj({nativePortalTextPbcOnly:trueOnly,attachmentsAvailable:falseOnly,notificationDispatchEnabled:falseOnly,
+const portalPbcDetailShape=obj({nativePortalTextPbcOnly:trueOnly,...local,notificationDispatchEnabled:falseOnly,
   ...portalRequestSummaryShape,instructions:str(4000),conversationRevision:revision,canReply:bool,uploads:nil,hasMoreUploads:nil,state:oneOf('Sent'),
-  revision:oneOf('2'),canUpload:falseOnly,canDelegate:falseOnly,canManageDelegations:falseOnly,delegations:nil,candidates:nil,acceptance:nil,
+  revision:oneOf('2'),canUpload:bool,canDelegate:falseOnly,canManageDelegations:falseOnly,delegations:nil,candidates:nil,acceptance:nil,
   firstSignIn:obj({completed:trueOnly})});
-export const portalPbcHistory=obj({nativePortalTextPbcOnly:trueOnly,attachmentsAvailable:falseOnly,notificationDispatchEnabled:falseOnly,
+const portalPbcHistoryShape=obj({nativePortalTextPbcOnly:trueOnly,...local,notificationDispatchEnabled:falseOnly,
   requestId:guid,uploadPage:nat,conversationPage:nat,pageSize:nat,conversation,conversationRevision:revision,hasMoreConversation:bool,uploads:nil,hasMoreUploads:nil});
+export function portalPbcDetail(v:unknown,p:string){
+  const x=portalPbcDetailShape(v,p);
+  if(x.nativeLocalPbcPdfAvailable!==x.attachmentsAvailable||!x.nativeLocalPbcPdfAvailable&&(x.localPdfUpload||x.canUpload)||
+    x.localPdfUpload&&(x.localPdfUpload.pbcRequestId!==x.id||x.localPdfUpload.canComplete||x.localPdfUpload.canDownload))
+    throw new Error(p+': unsupported local upload authority');
+  return x;
+}
+export function portalPbcHistory(v:unknown,p:string){
+  const x=portalPbcHistoryShape(v,p);
+  if(x.nativeLocalPbcPdfAvailable!==x.attachmentsAvailable||!x.nativeLocalPbcPdfAvailable&&x.localPdfUpload||
+    x.localPdfUpload&&(x.localPdfUpload.pbcRequestId!==x.requestId||x.localPdfUpload.canComplete||x.localPdfUpload.canDownload))
+    throw new Error(p+': unsupported local upload history');
+  return x;
+}
 export const portalPbcPreview=obj({...transport,fields:textFields});
 export const portalPbcReplyReceipt=obj({requestId:guid,pbcRequestId:guid,communicationId:guid,bodySha256:sha256});
 export const optionalPortalPbcReplyReceipt=nullable(portalPbcReplyReceipt);

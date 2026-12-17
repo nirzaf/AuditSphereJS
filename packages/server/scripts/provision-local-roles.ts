@@ -276,6 +276,16 @@ try {
   await client.query('GRANT EXECUTE ON FUNCTION public.native_shared_pbc_staff(uuid,uuid,uuid,uuid,uuid,bigint,boolean) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION public.native_shared_pbc_participant(uuid,uuid,uuid,uuid,uuid,uuid,uuid,text) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION public.native_shared_pbc_preview(uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,uuid,uuid,text,jsonb) TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "NativePbcPdfUpload", "NativePbcPdfStage" TO auditsphere_api');
+  await client.query('GRANT SELECT ON "NativeParkedPbcPdfTransfer" TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_pbc_pdf_reviewer(uuid,uuid,uuid,uuid,uuid,bigint,uuid) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_pbc_pdf_participant(uuid,uuid,uuid,uuid,uuid,uuid,uuid,text) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_pbc_pdf_client_status(uuid,uuid,uuid,text) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_pbc_pdf_staff_read(uuid,uuid,uuid,uuid,bigint,boolean) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_pbc_pdf_issue_cap(uuid,uuid,uuid,text,text) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_pbc_pdf_append_chunk(uuid,uuid,uuid,text,integer,integer,text,bytea) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_pbc_pdf_staff_summary(uuid,uuid,uuid,uuid,bigint) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_pbc_pdf_transport(uuid,text,text) TO auditsphere_api');
   await client.query('GRANT SELECT ON "PortalMembership" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "NativePortalPasswordRotation", "NativePortalTermsConsent" TO auditsphere_api');
   await client.query('GRANT SELECT ON "PortalFirstSignInReceipt" TO auditsphere_api');

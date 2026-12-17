@@ -6,6 +6,7 @@ import { Api,routeGuid } from '../../core/api';
 import { SessionService } from '../../core/session';
 import { SHARED } from '../../core/ui';
 import { guid,obj,sha256 } from '../../core/decode';
+import { LocalPbcPdfUpload } from './local-pbc-pdf-upload';
 import { assertDistinct,optionalPortalPbcReplyReceipt,portalPbcDetail,portalPbcHistory,portalPbcPreview,portalPbcReplyReceipt } from '../engagements/portal-text-pbc-contracts';
 
 const reference=obj({requestId:guid,bodySha256:sha256});
@@ -15,17 +16,17 @@ type Receipt=ReturnType<typeof portalPbcReplyReceipt>;
 const hash=async(text:string)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))),
   n=>n.toString(16).padStart(2,'0')).join('');
 @Component({
-  imports:[RouterLink,FormField,MatButtonModule,...SHARED],
+  imports:[RouterLink,FormField,MatButtonModule,LocalPbcPdfUpload,...SHARED],
   template:`
     <a routerLink="/portal">Back to client portal</a>
-    <audit-page-header title="Client portal text request" description="Reply only in the portal. Attachments and delegation are unavailable. A retained reply is not external delivery, evidence acceptance or approval." />
+    <audit-page-header title="Client portal text request" description="Reply only in the portal. Any allowed local staging is separate from acceptance and provider delivery. Delegation stays unavailable." />
     <button matButton type="button" (click)="detail.reload()" [disabled]="busy()">Refresh exact text request</button>
     <audit-state [loading]="detail.loading()" [error]="detail.error()" label="text request assigned to your active portal membership" />
     @if(detail.data();as d){
       <section class="panel" aria-label="Exact request assigned to your portal membership">
         <h2>{{d.objective}}</h2><p>{{d.area}} · requested date {{d.dueDate}}</p>
         @if(d.instructions&&d.instructions!==d.objective){<p>{{d.instructions}}</p>}
-        <p>Visible in your portal only. Attachments are unavailable for this request.</p>
+        <p>Visible in your portal only. {{d.nativeLocalPbcPdfAvailable?'Local PDF staging is available below.':'Attachments are unavailable for this request.'}}</p>
       </section>
       <section class="panel" aria-label="Current request conversation">
         <h2>Text conversation</h2>
@@ -51,6 +52,7 @@ const hash=async(text:string)=>Array.from(new Uint8Array(await crypto.subtle.dig
         </section>
       }
     }
+    <audit-local-pbc-pdf-upload [requestId]="id()" [context]="detail.data()" (refreshRequested)="detail.reload()" />
     @if(proof();as p){
       <section class="panel" aria-label="Reviewed exact portal reply">
         <h2>Review your exact portal reply</h2><p>{{p.fields.body}}</p>

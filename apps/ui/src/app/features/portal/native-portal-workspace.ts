@@ -69,7 +69,7 @@ export const decodeNativePortalWorkspace: Decoder<ReturnType<typeof root>> = (v,
           @if (page.nativePortalTextPbcAvailable && page.requests; as requests) {
             <section class="panel" aria-label="Text requests assigned to your portal membership">
               <h2>Client portal text requests</h2>
-              <p>Only explicitly shared requests are listed. Files, uploads and delegation are unavailable here.</p>
+              <p>Only explicitly shared requests are listed. Any allowed local staging is shown within the assigned request; delegation is unavailable.</p>
               @for (req of requests;track req.id) {
                 <p><a [routerLink]="['/portal/text-requests',req.id]">{{req.objective}}</a> · requested date {{req.dueDate}}</p>
               } @empty {<p>No current text requests assigned to your portal membership on this page.</p>}

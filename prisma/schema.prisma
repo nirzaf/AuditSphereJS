@@ -367,6 +367,7 @@ model Engagement {
 }
 
 model User {
+  nativePbcPdfStages NativePbcPdfStage[] @relation("NativePbcPdfStager")
   nativeSharedPbcEvents NativeSharedPbcEvent[]
   nativeReviewPoints NativeSupplementalReviewPoint[]
   nativeReviewPointEvents NativeSupplementalReviewPointEvent[]
@@ -571,6 +572,7 @@ model User {
 /// Client identities are isolated from staff identity, membership and role grants.
 /// One client principal may have independently revocable memberships across engagements.
 model PortalUser {
+  nativePbcPdfUploads NativePbcPdfUpload[] @relation("NativePbcPdfOwner")
   nativeSharedPbcEvents NativeSharedPbcEvent[]
   nativeJournalPublications NativePortalJournalPublication[]
   nativeJournalDecisions NativePortalJournalDecision[]
@@ -8498,6 +8500,7 @@ model NativePortalPasswordRotation {
 }
 
 model NativePortalTermsConsent {
+  nativePbcPdfUploads NativePbcPdfUpload[]
   nativeSharedPbcEvents NativeSharedPbcEvent[]
   nativeJournalPublications NativePortalJournalPublication[]
   nativeJournalDecisions NativePortalJournalDecision[]
@@ -8713,6 +8716,8 @@ model NativeSupplementalReviewPointRequestKey {
 }
 
 model NativeSharedPbcEvent {
+  nativePbcPdfUploads NativePbcPdfUpload[]
+  nativeParkedPdfTransfers NativeParkedPbcPdfTransfer[]
   id                         String   @id @db.Uuid
   firmId                     String   @db.Uuid
   clientId                   String   @db.Uuid
@@ -8777,4 +8782,91 @@ model NativeParkedPbcNotification {
   state                String   @default("QUEUED") @db.VarChar(6)
   dispatchEnabled      Boolean  @default(false)
   createdAt            DateTime @db.Timestamptz(6)
+}
+
+model NativePbcPdfUpload {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  pbcRequestId String @unique @db.Uuid
+  portalUserId String @db.Uuid
+  initialSessionId String @db.Uuid
+  requestId String @db.Uuid
+  termsReceiptId String @db.Uuid
+  termsDigest String @db.Char(64)
+  fileName String @db.VarChar(120)
+  declaredByteCount Int
+  declaredSha256 String @db.Char(64)
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  pbcRequest NativeSharedPbcEvent @relation(fields:[firmId,clientId,engagementId,pbcRequestId], references:[firmId,clientId,engagementId,id], onDelete:Restrict,onUpdate:NoAction,map:"NativePbcPdfUpload_firmId_clientId_engagementId_pbcRequest_fkey")
+  portalUser PortalUser @relation("NativePbcPdfOwner",fields:[portalUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  termsReceipt NativePortalTermsConsent @relation(fields:[termsReceiptId],references:[receiptId],onDelete:Restrict,onUpdate:NoAction)
+  capabilities NativePbcPdfCapability[]
+  chunks NativePbcPdfChunk[]
+  stage NativePbcPdfStage?
+  @@unique([firmId,clientId,engagementId,id],map:"native_pbc_pdf_scope_key")
+  @@unique([firmId,portalUserId,requestId],map:"native_pbc_pdf_request_key")
+}
+
+model NativePbcPdfCapability {
+  uploadId String @db.Uuid
+  ordinal Int
+  portalUserId String @db.Uuid
+  portalSessionId String @db.Uuid
+  capabilityHash String @db.Char(64)
+  transportHash String @unique @db.Char(64)
+  expiresAt DateTime @db.Timestamptz(6)
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  upload NativePbcPdfUpload @relation(fields:[uploadId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  chunks NativePbcPdfChunk[]
+  @@id([uploadId,ordinal])
+}
+
+model NativePbcPdfChunk {
+  uploadId String @db.Uuid
+  chunkIndex Int
+  uploadOffset Int
+  byteCount Int
+  contentSha256 String @db.Char(64)
+  bytes Bytes
+  portalUserId String @db.Uuid
+  portalSessionId String @db.Uuid
+  capabilityOrdinal Int
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  upload NativePbcPdfUpload @relation(fields:[uploadId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  capability NativePbcPdfCapability @relation(fields:[uploadId,capabilityOrdinal],references:[uploadId,ordinal],onDelete:Restrict,onUpdate:NoAction)
+  @@id([uploadId,chunkIndex])
+}
+
+model NativePbcPdfStage {
+  uploadId String @id @db.Uuid
+  stageId String @unique @db.Uuid
+  staffUserId String @db.Uuid
+  staffSessionId String @db.Uuid
+  staffEpoch BigInt
+  expectedRevision Int
+  finalRevision Int
+  contentSha256 String @db.Char(64)
+  bytesFingerprint String @db.Char(64)
+  admission String @db.VarChar(25)
+  reviewed Boolean
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  upload NativePbcPdfUpload @relation(fields:[uploadId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  staffUser User @relation("NativePbcPdfStager",fields:[staffUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  parkedTransfer NativeParkedPbcPdfTransfer?
+}
+
+model NativeParkedPbcPdfTransfer {
+  uploadId String @id @db.Uuid
+  pbcRequestId String @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  state String @default("QUEUED") @db.VarChar(6)
+  dispatchEnabled Boolean @default(false)
+  contentSha256 String @db.Char(64)
+  createdAt DateTime @db.Timestamptz(6)
+  stage NativePbcPdfStage @relation(fields:[uploadId],references:[uploadId],onDelete:Restrict,onUpdate:NoAction)
+  pbcRequest NativeSharedPbcEvent @relation(fields:[firmId,clientId,engagementId,pbcRequestId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"NativeParkedPbcPdfTransfer_firmId_clientId_engagementId_pb_fkey")
 }

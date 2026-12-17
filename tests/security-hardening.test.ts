@@ -4,6 +4,22 @@ import { ApiProblemExceptionFilter } from '../apps/api/src/problem-filter.js';
 import { BODY_LIMIT_BYTES, MAX_REQUEST_URL_LENGTH, rateLimitPolicyFor, requestEnvelopeViolation, requestRateLimitPolicies } from '../apps/api/src/security-controls.js';
 
 describe('HTTP security envelope', () => {
+  it('admits binary input only on explicitly enabled, exact local PDF chunk routes', () => {
+    const flag='NATIVE_PBC_PDF_STAGING_ENABLED', before=process.env[flag];
+    const base='/api/pbc/uploads/12345678-1234-1234-1234-123456789abc/chunks/';
+    const attempt=(index:string,verb='POST',type='application/octet-stream')=>requestEnvelopeViolation(verb,base+index,
+      {'content-type':type,'content-length':'32'});
+    try {
+      delete process.env[flag];
+      expect(attempt('0')?.status).toBe(415);
+      process.env[flag]='true';
+      for(let i=0;i<16;i++)expect(attempt(String(i))).toBeNull();
+      for(const index of ['00','16','-1','0?x','0/','0/extra'])expect(attempt(index)?.status).toBe(415);
+      expect(attempt('4','PUT')?.status).toBe(415);
+      expect(attempt('4','POST','application/octet-stream; x=1')?.status).toBe(415);
+      expect(rateLimitPolicyFor('POST',base+'0')).toBe(requestRateLimitPolicies.uploads);
+    } finally { if(before===undefined)delete process.env[flag];else process.env[flag]=before; }
+  });
   it('rejects non-JSON request bodies, methods carrying a body, and oversized query strings', () => {
     expect(BODY_LIMIT_BYTES).toBe(16 * 1024 * 1024);
     expect(MAX_REQUEST_URL_LENGTH).toBe(8 * 1024);

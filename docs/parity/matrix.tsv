@@ -3,8 +3,8 @@ HTTP		GET	/	platform/staff-session-controller.ts	Review apps/api/tests/staff-ui-
 HTTP	api/commercial/documents	GET	/api/commercial/documents/{documentId}/download	modules/commercial/commercial-document-download-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial - docs/evidence/T020/handoff.md
 HTTP	api/deliverable-bundles/{bundleId}	GET	/api/deliverable-bundles/{bundleId}/download		No literal handler found	Unverified
 HTTP	api/deliverables/{deliverableId}	GET	/api/deliverables/{deliverableId}/download		No literal handler found	Unverified
-HTTP	api/pbc/uploads	POST	/api/pbc/uploads/{uploadId}/chunks/{chunkIndex}		No literal handler found	Unverified
-HTTP	api/pbc/uploads	GET	/api/pbc/uploads/{uploadId}/download		No literal handler found	Unverified
+HTTP	api/pbc/uploads	POST	/api/pbc/uploads/{uploadId}/chunks/{chunkIndex}	modules/practice/native-pbc-pdf-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: inspected local PDF bytes and parked transfer only - docs/evidence/C17/scoped-local-pbc-pdf-staging-2026-12-17.md
+HTTP	api/pbc/uploads	GET	/api/pbc/uploads/{uploadId}/download	modules/practice/native-pbc-pdf-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: inspected local PDF bytes and parked transfer only - docs/evidence/C17/scoped-local-pbc-pdf-staging-2026-12-17.md
 HTTP	api/representation-scans/{scanId}	GET	/api/representation-scans/{scanId}/download		No literal handler found	Unverified
 HTTP	api/setup/bootstrap	POST	/api/setup/bootstrap	modules/microsoft365/installation-controller.ts	Review behavior	Unverified
 HTTP	api/setup/session	GET	/api/setup/session	modules/microsoft365/installation-controller.ts	Review behavior	Unverified
@@ -694,7 +694,7 @@ HTTP	api/ui/operations	POST	/api/ui/operations/lift-quarantine		No literal handl
 HTTP	api/ui/opportunities	POST	/api/ui/opportunities/{id}/proposals	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/pbc-requests	POST	/api/ui/pbc-requests/{id}/more-files	modules/practice/native-shared-pbc-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: reviewed text requests, parked notifications and scoped client replies only - docs/evidence/C17/native-shared-pbc-text-2026-12-17.md
 HTTP	api/ui/pbc-requests	POST	/api/ui/pbc-requests/{id}/state		No literal handler found	Unverified
-HTTP	api/ui/pbc-uploads	POST	/api/ui/pbc-uploads/{id}/complete		No literal handler found	Unverified
+HTTP	api/ui/pbc-uploads	POST	/api/ui/pbc-uploads/{id}/complete	modules/practice/native-pbc-pdf-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: inspected local PDF bytes and parked transfer only - docs/evidence/C17/scoped-local-pbc-pdf-staging-2026-12-17.md
 HTTP	api/ui/physical-items	POST	/api/ui/physical-items/{id}/link	modules/fieldwork/physical-custody-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: exact physical item association with applicable supplemental procedure only - docs/evidence/C17/native-physical-association-2026-12-17.md
 HTTP	api/ui/physical-items	POST	/api/ui/physical-items/{id}/move	modules/fieldwork/physical-custody-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual unlinked custody, reviewed exact-head movement only, no physical attestation - docs/evidence/C17/native-physical-custody-2026-12-17.md
 HTTP	api/ui/pipeline	GET	/api/ui/pipeline	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
@@ -726,8 +726,8 @@ HTTP	api/ui/portal	POST	/api/ui/portal/requests/{id}/delegations/{delegationId}/
 HTTP	api/ui/portal	GET	/api/ui/portal/requests/{id}/history	modules/practice/native-shared-pbc-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: reviewed text requests, parked notifications and scoped client replies only - docs/evidence/C17/native-shared-pbc-text-2026-12-17.md
 HTTP	api/ui/portal	POST	/api/ui/portal/requests/{id}/reply	modules/practice/native-shared-pbc-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: reviewed text requests, parked notifications and scoped client replies only - docs/evidence/C17/native-shared-pbc-text-2026-12-17.md
 HTTP	api/ui/portal	GET	/api/ui/portal/requests/{id}/reply-receipts/{requestId}	modules/practice/native-shared-pbc-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: reviewed text requests, parked notifications and scoped client replies only - docs/evidence/C17/native-shared-pbc-text-2026-12-17.md
-HTTP	api/ui/portal	POST	/api/ui/portal/requests/{id}/uploads		No literal handler found	Unverified
-HTTP	api/ui/portal	POST	/api/ui/portal/requests/{id}/uploads/{uploadId}/resume		No literal handler found	Unverified
+HTTP	api/ui/portal	POST	/api/ui/portal/requests/{id}/uploads	modules/practice/native-pbc-pdf-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: inspected local PDF bytes and parked transfer only - docs/evidence/C17/scoped-local-pbc-pdf-staging-2026-12-17.md
+HTTP	api/ui/portal	POST	/api/ui/portal/requests/{id}/uploads/{uploadId}/resume	modules/practice/native-pbc-pdf-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: inspected local PDF bytes and parked transfer only - docs/evidence/C17/scoped-local-pbc-pdf-staging-2026-12-17.md
 HTTP	api/ui/portfolio	GET	/api/ui/portfolio	modules/practice/portfolio-ui-controller.ts	Review apps/api/tests/portfolio-ui.integration.ts	Partial: scoped client page and native counters - docs/evidence/C07/native-portfolio-page-2026-12-16.md
 HTTP	api/ui/portfolio	GET	/api/ui/portfolio/client-progress	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/engagement-creation-ui.integration.ts	Partial: scoped early audit client groups - docs/evidence/C07/native-engagement-progress-2026-12-16.md
 HTTP	api/ui/portfolio	GET	/api/ui/portfolio/client-progress/{id}/engagements	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/engagement-creation-ui.integration.ts	Partial: scoped early audit client groups - docs/evidence/C07/native-engagement-progress-2026-12-16.md

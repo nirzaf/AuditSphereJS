@@ -287,3 +287,4 @@ export { NativeQualitativeRiskUiController } from './modules/fieldwork/native-qu
 export { NativePortalJournalPublicationController, NativePortalJournalController } from './modules/fieldwork/native-portal-journal-controller.js';
 export { NativeSupplementalReviewPointOriginController, NativeSupplementalReviewPointController } from './modules/fieldwork/native-supplemental-review-point-controller.js';
 export { NativeSharedPbcStaffController, NativeSharedPbcPortalController } from './modules/practice/native-shared-pbc-controller.js';
+export { NativePbcPdfPortalController, NativePbcPdfTransferController, NativePbcPdfStaffController } from './modules/practice/native-pbc-pdf-controller.js';

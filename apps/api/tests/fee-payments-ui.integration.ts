@@ -782,7 +782,8 @@ test('finance records partial and full fee milestone payments with a voucher for
     async function withPbcDraftListener<T>(inspect: (pbcOrigin: string) => Promise<T>): Promise<T> {
       class PbcDraftTestModule {}
       Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.PortalFinanceController, server.PortalPackageController, server.PortalAuthController,
-        server.NativeSharedPbcStaffController, server.NativeSharedPbcPortalController, server.WorkflowTemplatesUiController,
+        server.NativeSharedPbcStaffController, server.NativeSharedPbcPortalController,
+        server.NativePbcPdfPortalController, server.NativePbcPdfTransferController, server.NativePbcPdfStaffController, server.WorkflowTemplatesUiController,
         server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
         WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeSupplementalCommandUiController, server.NativeSupplementalReviewPointOriginController, server.NativeSupplementalReviewPointController, server.NativeSupplementalReviewUiController, server.NativeInvestigationUiController, server.NativeQualitativeRiskUiController, server.PortfolioUiController, server.NativeManualNoteUiController, server.NativeVarianceUiController, server.NativeGoingConcernUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
       const previousFlag = process.env.WORKFLOW_EXPERIENCE_ENABLED;
@@ -792,7 +793,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       try {
         application = await NestFactory.create<NestFastifyApplication>(PbcDraftTestModule, createFastifyAdapter(), { logger: false });
         await configureHttpSecurity(application, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
-        application.setGlobalPrefix('api/v1', { exclude: ['api/ui/{*splat}'] });
+        application.setGlobalPrefix('api/v1', { exclude: ['api/ui/{*splat}', 'api/pbc/uploads/{*splat}'] });
         await application.listen(0, '127.0.0.1');
         const address = application.getHttpServer().address();
         assert.ok(address && typeof address === 'object');
@@ -989,6 +990,147 @@ test('finance records partial and full fee milestone payments with a voucher for
           [participantGrant.id,'QUEUED',false]);
         assert.equal(await db.outboxEvent.count({where:pbcScope}),outboxBefore182);
         assert.equal(await db.retainedPbcRequest.count({where:pbcScope}),oldRequests182);
+        // Exact local bytes only; no provider transfer/acceptance is inferred or executed.
+        const pdf185=syntheticPdf('Synthetic PBC PDF for local staged byte proof only.');
+        const wholeSha185=createHash('sha256').update(pdf185).digest('hex');
+        const stageGrant185=()=>db.roleGrant.create({data:{...pbcScope,userId:pbcReviewerId,
+          capability:'NATIVE_PBC_STAGE_PDF',grantedBy:fixtureUser}});
+        let pbcPdfPower=await stageGrant185();
+        const declineGrant185=()=>db.roleGrant.update({where:{id:pbcPdfPower.id},
+          data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+        const bare185=(path:string,auth:Record<string,string>,token:string,offset:number,bytes:Uint8Array,sha:string)=>
+          fetch(pbcOrigin+path,{method:'POST',headers:{...auth,'content-type':'application/octet-stream',
+            'X-Upload-Offset':String(offset),'X-Content-SHA256':sha,'X-Pbc-Upload-Capability':token},body:new Uint8Array(bytes)});
+        const originalStageFlag185=process.env.NATIVE_PBC_PDF_STAGING_ENABLED;
+        process.env.NATIVE_PBC_PDF_STAGING_ENABLED='true';
+        try {
+          const uploadBase185=clientPbc182+'/uploads';
+          const detailBefore185=await ok(await pbcWire182(clientPbc182,parkedClient182));
+          assert.deepEqual([detailBefore185.nativeLocalPbcPdfAvailable,detailBefore185.localPdfUpload],[true,null]);
+          const original185={requestId:randomUUID(),fileName:'synthetic-retained-pbc.pdf',contentType:'application/pdf',
+            byteCount:String(pdf185.byteLength),sha256:wholeSha185};
+          await failure(await pbcWire182(uploadBase185,parkedClient182,{...original185,contentType:'application/zip'}),400,'request.invalid');
+          const staleSigner185={...parkedClient182,'x-csrf-token':'not-the-retained-token'};
+          assert.equal((await pbcWire182(uploadBase185,staleSigner185,original185)).status,403);
+          const transport185=(response:Response)=>{
+            const transport=response.headers.getSetCookie().find(value=>value.startsWith('auditsphere_pbc_pdf_transport='));
+            if(!transport) throw new Error('No scoped PBC upload transport cookie.');
+            assert.ok(/(?:^|;\s*)HttpOnly(?:;|$)/i.test(transport));
+            assert.ok(/(?:^|;\s*)Path=\/api\/pbc\/uploads(?:;|$)/i.test(transport));
+            return transport.split(';',1)[0]!;
+          };
+          const startedResponse185=await pbcWire182(uploadBase185,parkedClient182,original185);
+          const started185=(await ok(startedResponse185)).value;
+          const firstTransport185=transport185(startedResponse185);
+          const uploadId185=started185.uploadIntentId as string;
+          assert.match(uploadId185,/^[a-f0-9-]{36}$/);
+          assert.deepEqual([started185.pbcRequestId,started185.state,String(started185.receivedByteCount)],
+            [publishedId182,'STARTED','0']);
+          const firstCapability185=started185.capability;
+          assert.equal(typeof firstCapability185,'string');
+          assert.ok(firstCapability185.length>20);
+          const resume185={fileName:original185.fileName,byteCount:original185.byteCount,sha256:wholeSha185};
+          const download185=pbcOrigin+'/api/pbc/uploads/'+uploadId185+'/download';
+          await failure(await fetch(download185,{headers:pbcReviewerAuth}),409,'gate.blocked');
+          const resumedResponse185=await pbcWire182(uploadBase185+'/'+uploadId185+'/resume',parkedClient182,resume185);
+          const resumed185=(await ok(resumedResponse185)).value;
+          const freshTransport185=transport185(resumedResponse185);
+          assert.ok(firstTransport185!==freshTransport185);
+          const rawCookies185=(transport:string)=>transport+'; auditsphere_portal_csrf='+parkedClient182['x-csrf-token'];
+          const rawAuth185={origin:pbcOrigin,cookie:rawCookies185(freshTransport185),'x-csrf-token':parkedClient182['x-csrf-token']};
+          assert.equal(resumed185.uploadIntentId,uploadId185);
+          assert.equal(resumed185.nextChunkIndex,0);
+          const cap185=resumed185.capability;
+          assert.ok(cap185!==firstCapability185,'Exact capability rotation expected.');
+          const split185=Math.floor(pdf185.byteLength/2);
+          const left185=pdf185.subarray(0,split185), right185=pdf185.subarray(split185);
+          const partSha185=(bytes:Uint8Array)=>createHash('sha256').update(bytes).digest('hex');
+          const chunks185='/api/pbc/uploads/'+uploadId185+'/chunks/';
+          const oldNonce185=await bare185(chunks185+'0',{...rawAuth185,cookie:rawCookies185(firstTransport185)},firstCapability185,0,left185,partSha185(left185));
+          await failure(oldNonce185,403,'scope.denied');
+          await failure(await bare185(chunks185+'0',rawAuth185,firstCapability185,0,left185,partSha185(left185)),403,'scope.denied');
+          await failure(await bare185(chunks185+'0',{...rawAuth185,cookie:rawCookies185(firstTransport185)},cap185,0,left185,partSha185(left185)),403,'scope.denied');
+          const wrongDigest185=await bare185(chunks185+'0',rawAuth185,cap185,0,left185,'a'.repeat(64));
+          assert.ok([400,409].includes(wrongDigest185.status),await wrongDigest185.clone().text());
+          const wrongOffset185=await bare185(chunks185+'0',rawAuth185,cap185,1,left185,partSha185(left185));
+          await failure(wrongOffset185,409,'pbc.chunk-offset');
+          const acceptedFirst185=await ok(await bare185(chunks185+'0',rawAuth185,cap185,0,left185,partSha185(left185)));
+          assert.deepEqual(acceptedFirst185,{state:'CHUNKING',uploadId:uploadId185,chunkIndex:0,offset:0,byteCount:split185});
+          for(let index=1;index<=4;index++){
+            const offset=split185+index-1;
+            const bytes=index<4?right185.subarray(index-1,index):right185.subarray(index-1);
+            const ack=await ok(await bare185(chunks185+index,rawAuth185,cap185,offset,bytes,partSha185(bytes)));
+            assert.deepEqual(ack,{state:'CHUNKING',uploadId:uploadId185,chunkIndex:index,offset,byteCount:bytes.length});
+          }
+          const current185=(await ok(await pbcWire182(clientPbc182,parkedClient182))).localPdfUpload;
+          assert.deepEqual([current185.state,current185.receivedByteCount,current185.revision],['CHUNKING',pdf185.byteLength,7]);
+          const complete185='/pbc-uploads/'+uploadId185+'/complete';
+          const completeBody185={declaredSha256:wholeSha185,expectedRevision:current185.revision,reviewed:true};
+          assert.ok(Number.isSafeInteger(completeBody185.expectedRevision));
+          await failure(await pbcWire182(complete185,pbcAuth,completeBody185),403,'scope.denied');
+          await declineGrant185();
+          await failure(await pbcWire182(complete185,pbcReviewerAuth,completeBody185),403,'scope.denied');
+          pbcPdfPower=await stageGrant185();
+          const wrongComplete185=await pbcWire182(complete185,pbcReviewerAuth,{...completeBody185,declaredSha256:'b'.repeat(64)});
+          assert.ok([400,409].includes(wrongComplete185.status),await wrongComplete185.clone().text());
+          const staged185=(await ok(await pbcWire182(complete185,pbcReviewerAuth,completeBody185))).value;
+          assert.deepEqual([staged185.uploadIntentId,staged185.state,staged185.capability],[uploadId185,'STAGED',null]);
+          const detailAfter185=await ok(await pbcWire182(clientPbc182,parkedClient182));
+          assert.deepEqual([detailAfter185.state,detailAfter185.acceptance,detailAfter185.localPdfUpload.state,
+            detailAfter185.localPdfUpload.sha256,detailAfter185.localPdfUpload.transferDispatchEnabled],
+            [detailBefore185.state,null,'STAGED',wholeSha185,false]);
+          assert.ok([401,403].includes((await fetch(download185,{headers:parkedClient182})).status));
+          const downloaded185=await fetch(download185,{headers:pbcReviewerAuth});
+          assert.equal(downloaded185.status,200,await (downloaded185.ok?Promise.resolve(''):downloaded185.clone().text()));
+          assert.match(downloaded185.headers.get('content-type')??'',/^application\/pdf(?:[; ]|$)/i);
+          assert.match(downloaded185.headers.get('content-disposition')??'',/^attachment;/i);
+          assert.equal(downloaded185.headers.get('x-content-sha256'),wholeSha185);
+          assert.equal(downloaded185.headers.get('x-pbc-upload-id'),uploadId185);
+          const downloadedBytes185=Buffer.from(await downloaded185.arrayBuffer());
+          assert.deepEqual(downloadedBytes185,Buffer.from(pdf185));
+          assert.equal(partSha185(downloadedBytes185),wholeSha185);
+          assert.equal(await db.nativePbcPdfUpload.count({where:{...pbcScope,id:uploadId185}}),1);
+          assert.equal(await db.nativePbcPdfChunk.count({where:{uploadId:uploadId185}}),5);
+          assert.equal(await db.nativePbcPdfStage.count({where:{uploadId:uploadId185}}),1);
+          const caps185=await db.nativePbcPdfCapability.findMany({where:{uploadId:uploadId185},orderBy:{ordinal:'asc'},
+            select:{ordinal:true,capabilityHash:true,transportHash:true}});
+          assert.equal(caps185.length,2);
+          assert.deepEqual(caps185.map(c=>c.capabilityHash),[firstCapability185,cap185].map(t=>createHash('sha256').update(t).digest('hex')));
+          assert.deepEqual(caps185.map(c=>c.transportHash),[firstTransport185,freshTransport185].map(cookie=>
+            createHash('sha256').update(cookie.slice(cookie.indexOf('=')+1)).digest('hex')));
+
+          assert.equal(await db.nativeParkedPbcPdfTransfer.count({where:{...pbcScope,uploadId:uploadId185,state:'QUEUED',dispatchEnabled:false,contentSha256:wholeSha185}}),1);
+          assert.equal(await db.outboxEvent.count({where:pbcScope}),outboxBefore182);
+
+          if(process.env['RUN_NATIVE_PORTAL_PBC_UPLOAD_BROWSER']==='1'){
+            const fieldsBrowser185={...fields182,description:'Separate synthetic approved request for browser-stage PDF.'};
+            const pBrowser185={...fieldsBrowser185,requestId:randomUUID(),reviewed:false};
+            const pPreviewBrowser185=(await ok(await pbcWire182(proposal182+'/preview',pbcAuth,pBrowser185))).value;
+            const pIdBrowser185=(await ok(await pbcWire182(proposal182,pbcAuth,{...pBrowser185,reviewed:true,
+              reviewBasis:pPreviewBrowser185.reviewBasis,expectedRequestHash:pPreviewBrowser185.requestHash}))).value;
+            const bPub185={...fieldsBrowser185,proposalId:pIdBrowser185,requestId:randomUUID(),reviewed:false};
+            const bPubPreview185=(await ok(await pbcWire182(publishPreview182,pbcReviewerAuth,bPub185))).value;
+            const bRequest185=(await ok(await pbcWire182(queue182,pbcReviewerAuth,{...bPub185,reviewed:true,
+              reviewBasis:bPubPreview185.reviewBasis,expectedRequestHash:bPubPreview185.requestHash}))).value as string;
+            assert.equal((await ok(await pbcWire182('/portal/requests/'+bRequest185,parkedClient182))).localPdfUpload,null);
+            await new Promise<void>((done,reject)=>{
+              const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                env:{...process.env,NATIVE_PORTAL_PBC_UPLOAD_ORIGIN:pbcOrigin,NATIVE_PORTAL_PBC_UPLOAD_ENGAGEMENT_ID:engagementId,
+                  NATIVE_PORTAL_PBC_UPLOAD_PBC_REQUEST_ID:bRequest185,NATIVE_PORTAL_PBC_UPLOAD_CLIENT_COOKIE:parkedClient182.cookie,
+                  NATIVE_PORTAL_PBC_UPLOAD_REVIEWER_COOKIE:pbcReviewerAuth.cookie,
+                  NATIVE_PORTAL_PBC_UPLOAD_PDF_BASE64:Buffer.from(syntheticPdf('Separate browser synthetic PDF only.')).toString('base64')},
+                stdio:'inherit',
+              });
+              child.once('error',reject);
+              child.once('exit',code=>code===0?done():reject(new Error('Native local PBC upload browser verification failed.')));
+            });
+          }
+        } finally {
+          if(originalStageFlag185===undefined) delete process.env.NATIVE_PBC_PDF_STAGING_ENABLED;
+          else process.env.NATIVE_PBC_PDF_STAGING_ENABLED=originalStageFlag185;
+          await declineGrant185();
+        }
+
         if(process.env['RUN_NATIVE_PORTAL_PBC_BROWSER']==='1'){
           await new Promise<void>((done,reject)=>{
             const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{

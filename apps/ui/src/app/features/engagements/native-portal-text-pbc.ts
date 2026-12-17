@@ -7,6 +7,7 @@ import { SessionService } from '../../core/session';
 import { SHARED } from '../../core/ui';
 import { TabDrafts,pendingRequestReference,type PendingRequestReference } from '../../core/tab-drafts';
 import { guid } from '../../core/decode';
+import { StaffLocalPbcPdf } from './staff-local-pbc-pdf';
 import { assertDistinct,proposalFields,staffPbcInbox,staffPbcPreview,staffPbcLookup,textFields,type StaffPbcAction } from './portal-text-pbc-contracts';
 
 type Workspace=ReturnType<typeof staffPbcInbox>;
@@ -16,10 +17,10 @@ type Receipt=NonNullable<ReturnType<typeof staffPbcLookup>['receipt']>;
 const canonical=(input:Input)=>JSON.stringify(Object.entries(input).sort(([a],[b])=>a.localeCompare(b)));
 const empty=()=>({description:'',membershipId:'',reviewerId:'',dueDate:''});
 @Component({
-  imports:[RouterLink,FormField,MatButtonModule,...SHARED],
+  imports:[RouterLink,FormField,MatButtonModule,StaffLocalPbcPdf,...SHARED],
   template:`
     <a [routerLink]="['/app/engagements',id(),'audit-plan']">Back to Audit Plan</a>
-    <audit-page-header title="Client portal text requests" description="Request text is only visible in app to the exact authorized client recipient once the assigned independent reviewer publishes it. A notification can be recorded in the queue, but dispatch is off. No email, upload, delegation or evidence acceptance happens here." />
+    <audit-page-header title="Client portal text requests" description="Request text is only visible in app to the exact authorized client recipient once the assigned independent reviewer publishes it. A notification can be recorded in the queue, but dispatch is off. No email, delegation or evidence acceptance happens here. Exact local PDF staging, where enabled, is separate from transfer." />
     <button matButton type="button" (click)="load.reload()" [disabled]="busy()">Refresh portal text requests</button>
     <audit-state [loading]="load.loading()" [error]="load.error()" label="current engagement portal text requests" />
     @if(load.data();as w){
@@ -57,6 +58,9 @@ const empty=()=>({description:'',membershipId:'',reviewerId:'',dueDate:''});
           <article [attr.data-request-id]="r.id"><h3>{{r.objective}}</h3>
             <p>Due {{r.dueDate}} · visible to the authorized client in the portal · notification queued, dispatch off.</p>
             @for(event of r.timeline;track event.id){<p><time [dateTime]="event.at">{{event.at}}</time> · {{event.speaker==='staff'?'Audit team':'Client'}}: {{event.body}}</p>}
+            @if(r.nativeLocalPbcPdfAvailable && r.attachmentsAvailable) {
+              <audit-staff-local-pbc-pdf [requestId]="r.id" [upload]="r.localPdfUpload" (refreshRequested)="load.reload()" />
+            }
             @if(r.canRequestMore&&!pending()){
               @if(selected()===r.id){
                 <label>Follow-up text<textarea aria-label="Follow-up text" rows="3" #more [value]="followUp()" [disabled]="busy()" (input)="followUp.set(more.value)"></textarea></label>
@@ -106,6 +110,8 @@ export class StaffPortalTextPbc {
     assertDistinct(w.reviewers.map(i=>i.id),'reviewer');
     assertDistinct(w.proposals.map(i=>i.id),'proposal');
     assertDistinct(w.requests.map(i=>i.id),'request');
+    if(w.requests.some(x=>x.nativeLocalPbcPdfAvailable!==x.attachmentsAvailable||!x.nativeLocalPbcPdfAvailable&&!!x.localPdfUpload||
+      x.localPdfUpload&&x.localPdfUpload.pbcRequestId!==x.id))throw new Error('Wrong exact local reviewer upload');
     return w;
   });
   readonly model=signal(empty());

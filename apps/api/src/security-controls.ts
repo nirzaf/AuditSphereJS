@@ -54,6 +54,12 @@ const UI_QUESTION_UPLOAD_ROUTE =
 const UI_INTAKE_UPLOAD_ROUTE =
   /^\/api\/ui\/engagements\/(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|:id)\/(?:tb-intake|general-ledger)\/(?:preview|import|reconcile)$/i;
 
+export function isLocalPbcChunk(method:string,url:string,contentType:string|undefined):boolean {
+  return process.env['NATIVE_PBC_PDF_STAGING_ENABLED']==='true' && method==='POST' &&
+    contentType==='application/octet-stream' &&
+    /^\/api\/pbc\/uploads\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/chunks\/(?:[0-9]|1[0-5])$/i.test(url);
+}
+
 function isAuthorizedMultipartRoute(method: string, url: string, value: string | undefined): boolean {
   const verb = method.toUpperCase();
   return ((verb === 'PUT'
@@ -73,7 +79,7 @@ export function requestEnvelopeViolation(method: string, url: string, headers: R
     return { status: 400, code: 'BAD_REQUEST', message: 'Request bodies are not allowed for this method.' };
   }
   const contentType = headerValue(headers['content-type']);
-  if (!isSupportedJsonContentType(contentType) && !isAuthorizedMultipartRoute(method, url, contentType)) {
+  if (!isSupportedJsonContentType(contentType) && !isAuthorizedMultipartRoute(method, url, contentType) && !isLocalPbcChunk(method, url, contentType)) {
     return { status: 415, code: 'UNSUPPORTED_MEDIA_TYPE', message: 'Request bodies must use application/json.' };
   }
   return null;

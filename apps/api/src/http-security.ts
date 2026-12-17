@@ -4,7 +4,7 @@ import rateLimit from '@fastify/rate-limit';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { apiProblemSchema } from '@auditsphere/contracts';
 import { ApiProblemExceptionFilter } from './problem-filter.js';
-import { BODY_LIMIT_BYTES, RATE_LIMIT_WINDOW_MS, rateLimitPolicyFor, requestEnvelopeViolation, requestRateLimitPolicies } from './security-controls.js';
+import { BODY_LIMIT_BYTES, RATE_LIMIT_WINDOW_MS, isLocalPbcChunk, rateLimitPolicyFor, requestEnvelopeViolation, requestRateLimitPolicies } from './security-controls.js';
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import { performance } from 'node:perf_hooks';
@@ -15,6 +15,8 @@ const SAFE_CORRELATION_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const REDACTED_LOG_PATHS = [
   'req.headers.authorization',
   'req.headers.cookie',
+  'req.headers[\'x-pbc-upload-capability\']',
+  '**.capability',
   'req.headers[\'x-api-key\']',
   '**.authorization',
   '**.cookie',
@@ -60,10 +62,18 @@ export async function configureHttpSecurity(app: NestFastifyApplication, config:
   await app.register(helmet, { contentSecurityPolicy: config.NODE_ENV === 'production' });
   await app.register(multipart, { limits: { fileSize: 15_000_000, files: 1, fields: 0, parts: 1 } });
   // /api/ui, /api/setup and /auth are the ported AuditSphere UI's same-origin contract (docs/parity/README.md).
-  app.setGlobalPrefix('api/v1', { exclude: ['/', 'health', 'health/{*splat}', 'api/ui/{*splat}', 'api/setup/{*splat}', 'api/commercial/{*splat}', 'auth/{*splat}'] });
+  app.setGlobalPrefix('api/v1', { exclude: ['/', 'health', 'health/{*splat}', 'api/ui/{*splat}', 'api/pbc/uploads/{*splat}', 'api/setup/{*splat}', 'api/commercial/{*splat}', 'auth/{*splat}'] });
   app.useGlobalFilters(new ApiProblemExceptionFilter());
   app.enableShutdownHooks();
   const fastify = app.getHttpAdapter().getInstance();
+  // Accept raw bytes only for the bounded local staged-PDF chunk operation.
+  fastify.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: 524_288 },
+    (request, bytes, done) => {
+      if (!isLocalPbcChunk(request.method,request.url,request.headers['content-type'])) {
+        return done(Object.assign(new Error('Unsupported content type'), { statusCode: 415 }));
+      }
+      done(null, bytes);
+    });
   const requestStartedAt = new WeakMap<object, number>();
   fastify.addHook('onRequest', async request => { requestStartedAt.set(request, performance.now()); });
   fastify.addHook('onResponse', async (request, reply) => {

@@ -9,6 +9,7 @@ import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import { financeIdentity, portalFinanceSnapshot, type PortalFinanceGrant } from '../../platform/portal-auth.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { commercialOnboardingCleared, requireNativePortalTerms } from '../commercial/public.js';
+import { nativePbcPdfPortalProjection, nativePbcPdfStaffProjection } from './native-pbc-pdf.js';
 
 type Tx=Prisma.TransactionClient;
 type Scope={firmId:string;clientId:string;engagementId:string};
@@ -190,10 +191,11 @@ export function nativeSharedPbcStaffWorkspace(actor:StaffSessionActor,rawEngagem
       requests.push({id:p.id,area:s.area,objective:s.objective,dueDate:s.dueDate,state:'Sent',revision:'2',
         conversationRevision:await revision(tx,p),intents:null,acceptance:null,canRequestMore:flags.canPublish && p.reviewerUserId===actor.userId &&
           clientOwners.some(m=>m.membershipId===p.recipientMembershipId),canStartReview:false,canAccept:false,
-        timeline:conversation,hasMoreConversation,notificationState});
+        timeline:conversation,hasMoreConversation,notificationState,...await nativePbcPdfStaffProjection(tx,p,actor)});
     }
     return {...supported,engagementId:engagement,serviceRoute:ctx.serviceRoute,periodStart:ctx.periodStart,periodEnd:ctx.periodEnd,
-      canPropose:flags.canPropose,canPublish:flags.canPublish,clientOwners,reviewers,proposals,requests};
+      canPropose:flags.canPropose,canPublish:flags.canPublish,clientOwners,reviewers,proposals,requests,
+      attachmentsAvailable:requests.some(x=>x.nativeLocalPbcPdfAvailable===true)};
   },{isolationLevel:'ReadCommitted',timeout:30_000})));
 }
 async function prior(tx:Tx,scope:Scope,actorKind:'STAFF'|'CLIENT',actorUserId:string,session:string,epoch:bigint,q:string){
@@ -297,9 +299,9 @@ export async function nativeSharedPbcPortalWorkspace(tx:Tx,grants:PortalFinanceG
   const requests=[];
   for(const row of rows.slice(0,pageSize)){
     await requireClient(tx,p,s,row.id);
-    const v=requestSnapshot.parse(row.requestSnapshot);
+    const v=requestSnapshot.parse(row.requestSnapshot),pdf=await nativePbcPdfPortalProjection(tx,row,p,s);
     requests.push({id:row.id,area:v.area,objective:v.objective,periodStart:v.periodStart,periodEnd:v.periodEnd,dueDate:v.dueDate,
-      state:'Sent',delegated:false,clarificationReason:null,clarificationReasonTruncated:false,canWrite:true,canUpload:false,canReply:true});
+      state:'Sent',delegated:false,clarificationReason:null,clarificationReasonTruncated:false,canWrite:true,canUpload:pdf.canUpload===true,canReply:true});
   }
   return {nativePortalTextPbcAvailable:true as const,requests,hasMoreRequests:rows.length>pageSize};
 }
@@ -313,7 +315,7 @@ export function nativeSharedPbcDetail(token:string,rawId:string,query:unknown){
       firstSignIn:{completed:true,identityPath:'UNOBSERVED',canComplete:false,message:'Current terms recorded.'},canWrite:true,
       canDelegate:false,delegations:null,candidates:null,uploads:null,conversation,clarificationReason:null,
       hasMoreUploads:null,hasMoreConversation,canManageDelegations:false,acceptance:null,canUpload:false,canReply:true,
-      conversationRevision:await revision(tx,r)};
+      conversationRevision:await revision(tx,r),...await nativePbcPdfPortalProjection(tx,r,p,s)};
   });
 }
 export function nativeSharedPbcHistory(token:string,rawId:string,query:unknown){
@@ -321,7 +323,7 @@ export function nativeSharedPbcHistory(token:string,rawId:string,query:unknown){
   return clientRead(token,async(tx,p,s)=>{
     const r=await requireClient(tx,p,s,id);
     return {...supported,requestId:id,uploadPage,conversationPage,pageSize,uploads:null,hasMoreUploads:null,
-      ...await timeline(tx,r,conversationPage,pageSize),conversationRevision:await revision(tx,r)};
+      ...await timeline(tx,r,conversationPage,pageSize),conversationRevision:await revision(tx,r),...await nativePbcPdfPortalProjection(tx,r,p,s)};
   });
 }
 export function nativeSharedPbcReplyReceipt(token:string,rawId:string,rawRequest:string,query:unknown){
