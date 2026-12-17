@@ -97,6 +97,10 @@ D assigns the service route; F authorizes activation and begins the applicable p
 
 **Shared practice lane.** Work queues, staffing, deadlines, time, invoices and collections span all service branches. A reminder, task completion, invoice or receipt may support a gate; it does not approve work outside its own authority.
 
+## Requirements authority
+
+This lifecycle defines the business sequence. The [approved AuditSphere Revision 2.3 requirements index](https://github.com/nirzaf/AuditSphere/blob/1f452b1068fc9efd1fe51c02a2d6eb97b07c2941/docs/requirements/auditsphere-requirements-index-current.md) points to the detailed requirements and acceptance criteria. Use the approved owner decisions and applicable architecture decisions in the scope they govern. Unresolved professional, policy, and live-operation decisions remain unresolved; implementation or a passing test is not approval.
+
 ## AuditSphereJS evidence and remaining boundaries
 
 | Area | What the repository currently demonstrates | What is not established |
