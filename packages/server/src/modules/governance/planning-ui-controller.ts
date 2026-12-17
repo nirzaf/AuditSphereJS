@@ -1,6 +1,6 @@
 import { nativeEngagementWorkflow } from '../fieldwork/public.js';
 import { auditPlan } from './audit-plan.js';
-import { approvePeriodMateriality, planningCommand, planningLookup, planningState } from './planning-commands.js';
+import { approvePeriodMateriality, calculateSourceMateriality, planningCommand, planningLookup, planningState, roundSourceMateriality } from './planning-commands.js';
 import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
@@ -28,6 +28,25 @@ export class PlanningUiController {
     @Res() reply: Reply & { type(value: string): unknown; send(body: string): unknown }) {
     const json = await this.respond(request, reply, () => approvePeriodMateriality(request.staffActor, id, body));
     // Preserve the original numeric JSON contract without passing Decimal(28,6) through Number.
+    reply.type('application/json; charset=utf-8');
+    return reply.send(json);
+  }
+
+
+  @Post('engagements/:id/audit-plan/materiality/calculate')
+  @HttpCode(200)
+  async sourceCalculate(@Req() request: Request, @Param('id') id: string, @Body() body: unknown,
+    @Res() reply: Reply & { type(value: string): unknown; send(body: string): unknown }) {
+    const json=await this.respond(request,reply,()=>calculateSourceMateriality(request.staffActor,id,body));
+    reply.type('application/json; charset=utf-8');
+    return reply.send(json);
+  }
+
+  @Post('materiality/:assessmentId/rounding')
+  @HttpCode(200)
+  async sourceRounding(@Req() request: Request, @Param('assessmentId') id: string, @Body() body: unknown,
+    @Res() reply: Reply & { type(value: string): unknown; send(body: string): unknown }) {
+    const json=await this.respond(request,reply,()=>roundSourceMateriality(request.staffActor,id,body));
     reply.type('application/json; charset=utf-8');
     return reply.send(json);
   }

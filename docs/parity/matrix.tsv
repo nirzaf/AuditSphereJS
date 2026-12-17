@@ -459,7 +459,7 @@ HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/analytical-preparation/stat
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/archive		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/audit-plan	modules/governance/planning-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/audit-plan/findings	modules/fieldwork/findings-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual activated FSA findings, reviewed response and letter designation metadata only - docs/evidence/C17/native-manual-findings-2026-12-17.md
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/audit-plan/materiality/calculate		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/audit-plan/materiality/calculate	modules/governance/planning-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial: Reviewed period calculation and exact current rounding only - docs/evidence/C17/materiality-direct-2026-12-17.md
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/audit-plan/populations	modules/fieldwork/findings-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: declared pending populations only; no verified source, sample or approval - docs/evidence/C17/native-manual-findings-2026-12-17.md
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/audit-plan/risks	modules/fieldwork/native-qualitative-risk-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: scoped qualitative initial assessment only - docs/evidence/C17/qualitative-risk-register-2026-12-17.md
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/budget-approval	modules/practice/budget-ui-controller.ts	Review behavior	Unverified
@@ -679,7 +679,7 @@ HTTP	api/ui/library	GET	/api/ui/library/search	modules/practice/technical-librar
 HTTP	api/ui/library	POST	/api/ui/library/versions/{versionId}/publish	modules/practice/technical-library-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/locks	POST	/api/ui/locks/{id}/release	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial: workpaper editing only, no external document lock - docs/evidence/C17/native-workpaper-reservations-2026-12-17.md
 HTTP	api/ui/materiality	POST	/api/ui/materiality/{assessmentId}/approve	modules/governance/planning-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial: current mapped period draft, independent approval only - docs/evidence/C09/materiality-approval-2026-12-16.md
-HTTP	api/ui/materiality	POST	/api/ui/materiality/{assessmentId}/rounding		No literal handler found	Unverified
+HTTP	api/ui/materiality	POST	/api/ui/materiality/{assessmentId}/rounding	modules/governance/planning-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial: Reviewed period calculation and exact current rounding only - docs/evidence/C17/materiality-direct-2026-12-17.md
 HTTP	api/ui/me	GET	/api/ui/me/profile	platform/ui-profile-controller.ts	Review behavior	Unverified
 HTTP	api/ui/me	PUT	/api/ui/me/profile	platform/ui-profile-controller.ts	Review behavior	Unverified
 HTTP	api/ui/operations	GET	/api/ui/operations	modules/microsoft365/administration-controller.ts	Review behavior	Partial - docs/evidence/C02/platform-2026-12-16.md and apps/api/tests/m365-tenant-connection.integration.ts

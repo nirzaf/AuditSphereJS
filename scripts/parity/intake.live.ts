@@ -2052,3 +2052,43 @@ if (process.env['SIBLING_PRIOR']) test('Sibling package access follows both staf
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 });
+
+if (process.env['PLANNING_FIXTURE']) test('Native reviewed period materiality receipt', async ({ browser }) => {
+  const origin = process.env['INTAKE_FIXTURE_ORIGIN']!, id = process.env['INTAKE_FIXTURE_ID']!;
+  const mapping = process.env['INTAKE_MAPPING_ID']!;
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) || !mapping || !id) throw new Error('Local planning fixture required');
+  const context = await browser.newContext({ reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
+  try {
+    expect((await context.request.get(origin + '/auth/sign-in', { maxRedirects: 0 })).status()).toBe(302);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.name));
+    page.on('response', response => {
+      if (response.url().startsWith(origin + '/api/ui/engagements/' + id + '/') && response.status() >= 400) {
+        errors.push(String(response.status()));
+      }
+    });
+    await serveBuild(page, resolve('dist/ui/browser'), origin);
+    await page.goto(origin + '/ui/app/engagements/' + id + '/audit-plan');
+    const picker = page.locator('select[name="materialityContext"]');
+    await expect(picker).toBeVisible({ timeout: 15000 });
+    const selected = page.waitForResponse(r => r.url().endsWith('/audit-plan?mappingId=' + mapping));
+    await picker.selectOption(mapping);
+    expect((await selected).status()).toBe(200);
+    await expect(picker).toHaveValue(mapping);
+    await page.locator('select[name="option"]').selectOption('TOTAL_ASSETS|');
+    await page.getByLabel('Rationale for the benchmark').fill('Native reviewed period context');
+    await page.getByRole('button', { name: 'Preview materiality calculation' }).click();
+    const preview = page.getByRole('region', { name: 'Exact planning preview' });
+    await expect(preview).toContainText('100000000000.000000 QAR');
+    await expect(preview).toContainText(mapping);
+    const commit = preview.getByRole('button', { name: 'Confirm reviewed planning action' });
+    await expect(commit).toBeDisabled();
+    await preview.getByRole('checkbox').check();
+    await commit.click();
+    await expect(page.getByRole('region', { name: 'Verified planning receipt' })).toContainText('CALCULATE_MATERIALITY');
+    await page.reload();
+    await expect(page.locator('body')).toContainText('Native reviewed period context');
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});

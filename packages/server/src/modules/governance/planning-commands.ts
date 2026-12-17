@@ -344,3 +344,105 @@ export function planningCommand(actor: Actor, id: string, body: unknown, execute
     return { value: receipt };
   });
 }
+
+const emptyRiskFields={createRisk:null,assessRisk:null,assignRiskOwner:null,clearRisk:null,linkProcedureRisk:null};
+const sourceAssent={requestId:guid,reviewBasis:sha,expectedRequestHash:sha,reviewed:z.literal(true)};
+const sourceCalculation=z.strictObject({...sourceAssent,...pins,
+  benchmarkKind:z.enum(materialityBenchmarks),destinationCode:z.null().optional(),
+  ratePercent:percent,performancePercent:percent,trivialPercent:percent,rationale:z.string().trim().min(1).max(4000),
+  qualitativeConsiderations:z.string().trim().max(4000).nullable().optional(),
+});
+const sourceRounding=z.strictObject({...sourceAssent,planningMateriality:exact,tolerableError:exact,sadThreshold:exact,
+  rationale:z.string().trim().min(1).max(4000)});
+const draftReceipt=z.object({
+  action:z.enum(['CALCULATE_MATERIALITY','ROUND_MATERIALITY']),actorId:guid,createdAt:z.iso.datetime(),clientId:guid,engagementId:guid,
+  result:z.object({resultId:guid,materiality:z.object({
+    assessmentId:guid,calculationId:guid,roundingDecisionId:guid.nullable(),preparedByUserId:guid,
+    state:z.literal('DRAFT'),benchmarkKind:z.enum(materialityBenchmarks),destinationCode:z.null(),currency:z.string(),
+    mappingId:guid,mappingVersion:pins.expectedMappingVersion,datasetId:guid,datasetDigest:sha,policyVersion:z.string(),
+    benchmarkAmount:moneySchema,ratePercent:moneySchema,performancePercent:moneySchema,trivialPercent:moneySchema,
+    planningMateriality:moneySchema,tolerableError:moneySchema,sadThreshold:moneySchema,computedPlanningMateriality:moneySchema,
+    computedTolerableError:moneySchema,computedSadThreshold:moneySchema,rationale:z.string(),
+    qualitativeConsiderations:z.string().nullable(),roundingRationale:z.string().nullable(),roundedByUserId:guid.nullable(),
+  })}),
+});
+
+// The source emits JSON decimals. Reject anything except a validated exact numeric token;
+// never round through JavaScript Number. Other fields use regular escaped JSON serialization.
+function sourceObject(fields:Record<string,unknown>, numeric:Record<string,string>={}) {
+  return '{'+[...Object.entries(fields).map(([key,value])=>JSON.stringify(key)+':'+JSON.stringify(value)),
+    ...Object.entries(numeric).map(([key,value])=>{
+      if (!/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value)) throw stale();
+      return JSON.stringify(key)+':'+value;
+    })].join(',')+'}';
+}
+
+export async function calculateSourceMateriality(actor: Actor, rawId: string, raw: unknown) {
+  const id=guid.safeParse(rawId),payload=sourceCalculation.safeParse(raw);
+  if (!id.success || !payload.success) throw invalid();
+  const {requestId,reviewBasis,reviewed,expectedRequestHash,...input}=payload.data;
+  const committed=await planningCommand(actor,id.data,{requestId,reviewBasis,reviewed,expectedRequestHash,fields:{
+    ...emptyRiskFields,action:'CALCULATE_MATERIALITY',round:null,approve:null,
+    calculate:{...input,destinationCode:null,qualitativeConsiderations:input.qualitativeConsiderations||null},
+  }},true);
+  const receipt=draftReceipt.parse(committed.value),m=receipt.result.materiality;
+  if (receipt.action!=='CALCULATE_MATERIALITY'||receipt.result.resultId!==m.assessmentId||
+      m.calculationId!==m.assessmentId||m.roundingDecisionId!==null) throw stale();
+  const calculation=sourceObject({
+    materialityAssessmentId:m.assessmentId,nativeCalculationAssessmentId:m.calculationId,
+    firmId:actor.firmId,clientId:receipt.clientId,engagementId:receipt.engagementId,
+    mappingVersionId:m.mappingId,datasetId:m.datasetId,datasetDigest:m.datasetDigest,benchmarkKind:m.benchmarkKind,
+    destinationCode:m.destinationCode,currency:m.currency,policyVersion:m.policyVersion,createdByUserId:m.preparedByUserId,nativeRetainedAt:receipt.createdAt,
+  },{
+    mappingVersionNumber:m.mappingVersion,benchmarkAmount:m.benchmarkAmount,ratePercent:m.ratePercent,performancePercent:m.performancePercent,
+    trivialPercent:m.trivialPercent,planningMateriality:m.planningMateriality,tolerableError:m.tolerableError,sadThreshold:m.sadThreshold,
+  });
+  return '{"value":{"nativeReviewedMaterialityOnly":true,"assessmentId":'+JSON.stringify(m.assessmentId)+
+    ',"calculation":'+calculation+',"state":"DRAFT","route":"Awaiting independent approval.","rounding":null}}';
+}
+
+export async function roundSourceMateriality(actor: Actor, rawId:string, raw:unknown) {
+  const id=guid.safeParse(rawId),payload=sourceRounding.safeParse(raw);
+  if (!id.success || !payload.success) throw invalid();
+  if (!actor.staff) throw denied();
+  const assessment=await runUnitOfWork(async ({client:tx})=>{
+    await requireStaffSession(tx,actor);
+    const row=await tx.materialityAssessment.findFirst({where:{id:id.data,firmId:actor.firmId,periodMappingId:{not:null}},
+      select:{firmId:true,clientId:true,engagementId:true}});
+    if (!row || !await planningCapability(tx,actor.userId,'ENGAGEMENT_READ',row)) throw denied();
+    return row;
+  });
+  const {requestId,reviewBasis,reviewed,expectedRequestHash,...input}=payload.data;
+  const committed=await planningCommand(actor,assessment.engagementId,{requestId,reviewBasis,reviewed,expectedRequestHash,fields:{
+    ...emptyRiskFields,action:'ROUND_MATERIALITY',calculate:null,approve:null,round:{assessmentId:id.data,...input},
+  }},true);
+  const receipt=draftReceipt.parse(committed.value),m=receipt.result.materiality;
+  if (receipt.action!=='ROUND_MATERIALITY'||receipt.result.resultId!==m.assessmentId||
+      !m.roundingDecisionId||m.roundedByUserId!==actor.userId||!m.roundingRationale) throw stale();
+  const sc={firmId:actor.firmId,clientId:receipt.clientId,engagementId:receipt.engagementId};
+  const adjusted={planningMateriality:m.planningMateriality,tolerableError:m.tolerableError,sadThreshold:m.sadThreshold};
+  const computed={planningMateriality:m.computedPlanningMateriality,tolerableError:m.computedTolerableError,sadThreshold:m.computedSadThreshold};
+  const {adjustment}=evaluatePracticalRounding({
+    planningMateriality:Decimal6.from(computed.planningMateriality),tolerableError:Decimal6.from(computed.tolerableError),
+    sadThreshold:Decimal6.from(computed.sadThreshold),
+  },{
+    planningMateriality:Decimal6.from(adjusted.planningMateriality),tolerableError:Decimal6.from(adjusted.tolerableError),
+    sadThreshold:Decimal6.from(adjusted.sadThreshold),
+  });
+  if (!adjustment) throw stale();
+  const decision=sourceObject({...sc,nativeRoundingAssessmentId:m.roundingDecisionId,nativeCalculationAssessmentId:m.calculationId,
+    sourceAssessmentId:id.data,effectiveAssessmentId:m.assessmentId,rationale:m.roundingRationale,policyVersion:m.policyVersion,
+    decidedByUserId:m.roundedByUserId,nativeRetainedAt:receipt.createdAt},{
+    computedPlanningMateriality:computed.planningMateriality,computedTolerableError:computed.tolerableError,computedSadThreshold:computed.sadThreshold,
+    adjustedPlanningMateriality:adjusted.planningMateriality,adjustedTolerableError:adjusted.tolerableError,adjustedSadThreshold:adjusted.sadThreshold,
+    planningDeltaPercent:adjustment.planningDeltaPercent,tolerableDeltaPercent:adjustment.tolerableDeltaPercent,
+    sadDeltaPercent:adjustment.sadDeltaPercent,
+  });
+  const effective=sourceObject({...sc,id:m.assessmentId,actorId:m.preparedByUserId,benchmarkSource:m.benchmarkKind,benchmarkVersion:m.policyVersion,
+    rationale:m.rationale,qualitativeConsiderations:m.qualitativeConsiderations,status:m.state,nativeRetainedAt:receipt.createdAt},{
+    benchmarkAmount:m.benchmarkAmount,rateApplied:m.ratePercent,overallMateriality:adjusted.planningMateriality,
+    performanceMateriality:adjusted.tolerableError,clearlyTrivialThreshold:adjusted.sadThreshold,
+  });
+  return '{"value":{"nativeReviewedMaterialityOnly":true,"effectiveAssessmentId":'+JSON.stringify(m.assessmentId)+
+    ',"decision":'+decision+',"effectiveAssessment":'+effective+',"state":"DRAFT"}}';
+}

@@ -961,13 +961,14 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     assert.equal((await read(identifyUrl)).status, 403);
     const riskGrant = await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'RISK_MANAGE' } });
     const journeys = {
+      nativeMateriality: ['Native reviewed period materiality receipt', 'dist/parity-native-reviewed-materiality'],
       context: ['Select the reviewed audit planning context', 'dist/parity-planning'],
       assessment: ['Review an account risk band', 'dist/parity-assessment'],
       routing: ['Review red risk routing', 'dist/parity-routing'],
       link: ['Review procedure risk links', 'dist/parity-link'],
     } as const;
     const planningBrowser = async (journey: keyof typeof journeys = 'context') => {
-      if (process.env['RUN_PLANNING_BROWSER'] !== '1') return;
+      if (journey === 'nativeMateriality' ? process.env['RUN_NATIVE_MATERIALITY_BROWSER'] !== '1' : process.env['RUN_PLANNING_BROWSER'] !== '1') return;
       // Each browser journey signs in against its own rate-limited test application.
       const browserServer = await listen();
       const [name, output] = journeys[journey];
@@ -984,6 +985,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       } finally { await browserServer.application.close(); }
     };
     await planningBrowser();
+    if (process.env['RUN_PLANNING_BROWSER'] !== '1') await planningBrowser('nativeMateriality');
     const partnerId = randomUUID();
     {
       const { decodePlanningFields, decodePlanningState, decodePlanningPreview, decodePlanningReceipt, decodePlanningLookup } =
@@ -1081,6 +1083,18 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       assert.equal(saved.publicationId, null);
       assert.equal(saved.datasetDigest, pins.expectedDatasetDigest);
       assert.equal(saved.periodMappingId, mappingId);
+      const sourceCalculateUrl = auditPlanUrl + '/materiality/calculate';
+      const sourceCalculateInput = {
+        ...calculate, requestId: input.requestId, reviewBasis: input.reviewBasis,
+        expectedRequestHash: prepared.requestHash, reviewed: true,
+      };
+      assert.equal((await write(sourceCalculateUrl, calculate)).status, 400);
+      assert.equal((await write(sourceCalculateUrl, { ...sourceCalculateInput, expectedRequestHash: 'a'.repeat(64) })).status, 409);
+      const calculationReplay = (await ok(await write(sourceCalculateUrl, sourceCalculateInput))).value;
+      assert.equal(calculationReplay.assessmentId, assessmentId);
+      assert.equal(calculationReplay.state, 'DRAFT');
+      assert.equal(calculationReplay.rounding, null);
+      assert.equal(await db.planningReceipt.count({ where: { engagementId, requestId: input.requestId } }), 1);
       await assert.rejects(db.materialityAssessment.create({ data: { ...saved, id: randomUUID(),
         datasetDigest: 'a'.repeat(64), normalizationAdjustments: undefined } }), /exact reviewed source/);
       await assert.rejects(db.materialityAssessment.update({ where: { id: assessmentId }, data: { benchmarkRationale: 'Rewrite' } }), /immutable/);
@@ -1103,8 +1117,26 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         assert.equal(current.owners.find(o => o.userId === reviewerId)?.staffingLevel, 'AUDIT_MANAGER');
         const body = { fields, requestId: randomUUID(), reviewBasis: current.reviewBasis, reviewed: false, expectedRequestHash: null };
         const review = decodePlanningPreview((await ok(await write(planningUrl + 'preview', body, headers))).value, 'decision');
-        return decodePlanningReceipt((await ok(await write(actions, { ...body, fields: review.canonicalInput,
-          reviewed: true, expectedRequestHash: review.requestHash }, headers))).value, 'decision receipt');
+        const reviewed = { ...body, fields: review.canonicalInput, reviewed: true, expectedRequestHash: review.requestHash };
+        if (review.canonicalInput.action === 'ROUND_MATERIALITY' && review.canonicalInput.round) {
+          const url = planningServer.origin + '/api/ui/materiality/' + id + '/rounding';
+          const { assessmentId: _pathIdentity, ...figures } = review.canonicalInput.round;
+          const direct = { ...figures, requestId: body.requestId, reviewBasis: body.reviewBasis,
+            expectedRequestHash: review.requestHash, reviewed: true };
+          assert.equal(_pathIdentity, id);
+          assert.equal((await write(url, figures, headers)).status, 400);
+          assert.equal((await write(url, { ...direct, expectedRequestHash: 'a'.repeat(64) }, headers)).status, 409);
+          const roundedDirect = (await ok(await write(url, direct, headers))).value;
+          assert.equal(roundedDirect.state, 'DRAFT');
+          const recovered = decodePlanningLookup(await ok(await read(planningUrl + 'receipts/' + body.requestId +
+            '?requestHash=' + review.requestHash, headers)), 'round alias recovery').receipt;
+          assert.ok(recovered);
+          assert.equal(roundedDirect.effectiveAssessmentId, recovered.result.resultId);
+          assert.deepEqual((await ok(await write(actions, reviewed, headers))).value, recovered);
+          assert.equal(await db.planningReceipt.count({ where: { engagementId, requestId: body.requestId } }), 1);
+          return recovered;
+        }
+        return decodePlanningReceipt((await ok(await write(actions, reviewed, headers))).value, 'decision receipt');
       };
       const rounded = await decide(reviewer, assessmentId, decodePlanningFields({ action: 'ROUND_MATERIALITY', round: {
         assessmentId, planningMateriality: '101000000000', tolerableError: '75000000000', sadThreshold: '5000000000', rationale: 'Practical boundaries' } }, 'round'));
