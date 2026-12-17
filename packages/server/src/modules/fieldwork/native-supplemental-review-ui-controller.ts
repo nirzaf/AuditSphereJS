@@ -1,5 +1,6 @@
 import { nativeSupplementalProcedureReview, nativeSupplementalReviewInbox } from './native-supplemental-review.js';
-import { Controller, Get, Param, Query, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
+import { supplementalApplicability } from './native-manual-procedures.js';
+import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { StaffSessionGuard, staffStillSignedIn } from '../../platform/staff-session-controller.js';
@@ -18,6 +19,13 @@ export class NativeSupplementalReviewUiController {
     const result = await operation();
     await staffStillSignedIn(request, request.staffActor);
     return result;
+  }
+
+  @Post('procedures/:id/applicability')
+  @HttpCode(200)
+  applicability(@Req() request: Request, @Param('id') key: string, @Body() body:unknown,
+    @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request,reply,()=>supplementalApplicability(request.staffActor,key,body,query));
   }
 
   @Get('procedures/:id/review')

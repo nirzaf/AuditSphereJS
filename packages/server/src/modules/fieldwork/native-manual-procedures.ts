@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { db } from '../../platform/db.js';
 import type { NativeManualProcedureDecision as Decision, NativeManualProcedureDefinition as Definition } from '../../generated/prisma/client.js';
 import type { Scope } from '../../platform/authorization.js';
 import { blocked, conflict, denied, stale, type CompletionActor as Actor, type CompletionTx as Tx } from './completion-authority.js';
@@ -34,7 +35,7 @@ export function listSupplementalProcedures(actor:Actor,key:string,query:unknown)
       return {...definition,authorId:actorUserId,publicationId:pub?.id??null,applicabilityId:applied?.id??null,
         status:applied?'APPLICABLE':pub?'PUBLISHED':'DRAFT'};
     });
-    return {...envelope(where.engagementId),canAuthor:canPrepare,canPublish:canReview,items};
+    return {...envelope(where.engagementId),nativeSourceApplicability:true,canAuthor:canPrepare,canPublish:canReview,items};
   });
 }
 
@@ -65,13 +66,51 @@ const proof=z.object({engagementId:identifier,requestId:identifier,code:author.s
 const reviewProof=proof.extend({kind:decision.shape.kind,definitionId:identifier,publicationId:identifier.nullable(),
   definitionRationale:narrative(2000)});
 
-export function supplementalAction(actor:Actor,key:string,body:unknown,review:boolean,preview:boolean) {
+const sourceApplicability=z.strictObject({
+  decision:z.literal('APPLICABLE'),commandId:identifier,expectedApplicabilityRevision:z.literal(0),
+  expectedDefinitionRevision:z.literal(1),proposalDecisionId:z.null(),rationale:narrative(1000),
+  publicationId:identifier,...assent,
+});
+
+// An applicability mark is an explicit reviewed decision, not publication or
+// the conclusion of a professional procedure. Both adapters share one command.
+export async function supplementalApplicability(actor:Actor,key:string,body:unknown,query:unknown) {
+  if (!actor.staff) throw denied();
+  parse(z.strictObject({}),query);
+  const definitionId=parse(identifier,key), input=parse(sourceApplicability,body);
+  const location=await db.nativeManualProcedureDefinition.findFirst({
+    where:{id:definitionId,firmId:actor.firmId},select:{engagementId:true},
+  });
+  if (!location) throw denied();
+  return supplementalAction(actor,location.engagementId,{
+    requestId:input.commandId,definitionId,kind:input.decision,rationale:input.rationale,
+    publicationId:input.publicationId,reviewed:input.reviewed,reviewBasis:input.reviewBasis,
+  },true,false,true);
+}
+
+export function supplementalAction(actor:Actor,key:string,body:unknown,review:boolean,preview:boolean,source=false) {
   const data=review ? (preview?parse(decision,body):parse(decisionSave,body))
     : (preview?parse(author,body):parse(authorSave,body));
   const {requestId,rationale}=data;
   return manualCommand(actor,key,powers,review,async(tx,ctx)=>{
     const {firmId:f,clientId:c,engagementId:g}=ctx.scope;
     const {userId:u,sessionId:s}=actor, e=BigInt(actor.generation);
+    const finish=async(row: Definition|Decision)=>{
+      if (!source) return receipt(row);
+      if (!('kind' in row) || row.kind!=='APPLICABLE' || !row.publicationId) throw conflict();
+      const current=await tx.nativeManualProcedureDefinition.findFirst({
+        where:{...pins(ctx),id:row.definitionId,contentHash:row.contentHash},
+        select:{code:true,decisions:{where:{...pins(ctx),kind:'PUBLISH',id:row.publicationId,contentHash:row.contentHash},
+          select:{id:true}}},
+      });
+      if (!current || current.decisions.length!==1) throw stale();
+      // Return the actual retained lifecycle only on a still-current decision.
+      // A receipt can be recovered separately without projecting a stale result.
+      if (await tx.nativeManualProcedureResult.findFirst({where:{...ctx.scope,definitionId:row.definitionId},select:{id:true}}))
+        throw stale();
+      return {value:{nativeSupplementalOnly:true,auditProcedureId:row.definitionId,sourceProcedureId:current.code,
+        status:'APPLICABLE',procedureStatus:'IN_PROGRESS',decisionId:row.id,applicabilityRevision:1,action:'APPLICABLE'}};
+    };
     const prior=await retained(tx,actor,ctx.scope,requestId);
     if (prior) {
       if (!('reviewBasis' in data) || prior.actorEpoch!==e || prior.actorSessionId!==s ||
@@ -79,7 +118,7 @@ export function supplementalAction(actor:Actor,key:string,body:unknown,review:bo
           ('kind' in data ? (!('kind' in prior) || prior.kind!==data.kind || prior.definitionId!==data.definitionId ||
             prior.publicationId!==data.publicationId)
             : (!('code' in prior) || prior.code!==data.code || prior.title!==data.title || prior.wording!==data.wording))) throw conflict();
-      return receipt(prior);
+      return finish(prior);
     }
     const [result]='kind' in data ?
       await tx.$queryRaw<{proof:unknown}[]>`SELECT native_manual_procedure_decision_preview(
@@ -96,6 +135,6 @@ export function supplementalAction(actor:Actor,key:string,body:unknown,review:bo
     const saved='kind' in data ? await tx.nativeManualProcedureDecision.create({data:{...base,...parse(decisionSave,data)}})
       : await tx.nativeManualProcedureDefinition.create({data:{...base,...parse(authorSave,data)}});
     if (saved.contentHash!==current.contentHash) throw stale();
-    return receipt(saved);
+    return finish(saved);
   });
 }

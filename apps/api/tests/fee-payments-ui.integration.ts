@@ -1694,7 +1694,34 @@ test('finance records partial and full fee milestone payments with a voucher for
             await failure(await manualCall('/decisions/preview',pbcAuth,applies),403,'scope.denied');
             const applicationPreview=await ok(await manualCall('/decisions/preview',planAuth,applies));
             const exactApplication={...applies,reviewed:true,reviewBasis:applicationPreview.reviewBasis};
+            assert.equal(independent.nativeSourceApplicability,true);
+            const applyOriginal=(data:object,auth=planAuth,id=authored.definitionId)=>fetch(
+              pbcOrigin+'/api/ui/procedures/'+id+'/applicability',{
+                method:'POST',headers:{...auth,'content-type':'application/json'},body:JSON.stringify(data),
+              });
+            const expectedApplicability={commandId:applies.requestId,decision:'APPLICABLE',rationale:applies.rationale,
+              expectedApplicabilityRevision:0,expectedDefinitionRevision:1,proposalDecisionId:null,
+              publicationId:published.recordId,reviewed:true,reviewBasis:applicationPreview.reviewBasis};
+            await failure(await applyOriginal(expectedApplicability,pbcAuth),403,'scope.denied');
+            await failure(await applyOriginal(expectedApplicability,planAuth,randomUUID()),403,'scope.denied');
+            await failure(await applyOriginal({...expectedApplicability,reviewed:false}),400,'request.invalid');
+            await failure(await applyOriginal({...expectedApplicability,decision:'NOT_APPLICABLE'}),400,'request.invalid');
+            await failure(await applyOriginal({...expectedApplicability,expectedDefinitionRevision:2}),400,'request.invalid');
+            await failure(await applyOriginal({...expectedApplicability,expectedApplicabilityRevision:1}),400,'request.invalid');
+            await failure(await applyOriginal({...expectedApplicability,reviewBasis:'f'.repeat(64)}),409,'generation.stale');
+            assert.equal((await inspect()).status,'PUBLISHED');
+            const sourceApplicable=await ok(await applyOriginal(expectedApplicability));
+            assert.ok(sourceApplicable.value.decisionId);
+            assert.deepEqual(sourceApplicable.value,{nativeSupplementalOnly:true,auditProcedureId:authored.definitionId,
+              sourceProcedureId:authoredInput.code,status:'APPLICABLE',procedureStatus:'IN_PROGRESS',
+              decisionId:sourceApplicable.value.decisionId,applicabilityRevision:1,action:'APPLICABLE'});
+            assert.deepEqual(await ok(await applyOriginal(expectedApplicability)),sourceApplicable);
             const applied=await ok(await manualCall('/decisions',planAuth,exactApplication));
+            assert.equal(sourceApplicable.value.decisionId,applied.recordId);
+            assert.equal(await db.nativeManualProcedureDecision.count({
+              where:{...pbcScope,definitionId:authored.definitionId,kind:'APPLICABLE'},
+            }),1);
+            assert.equal((await applyOriginal({...expectedApplicability,rationale:'Changed already reviewed decision.'})).status,409);
             assert.deepEqual([applied.definitionId,applied.actorId,applied.action,applied.contentHash],
               [authored.definitionId,planManagerId,'APPLICABLE',authored.contentHash]);
             assert.deepEqual(await ok(await manualCall('/decisions',planAuth,exactApplication)),applied);

@@ -83,6 +83,7 @@ function suite(path: string, method?: string) {
   if (path==='/api/ui/review-notes' || path==='/api/ui/review-notes/{id}/events') return 'fee-payments';
   if (path==='/api/ui/physical-items/{id}/link') return 'fee-payments';
   if (path === '/api/ui/procedures/{id}/review' || path === '/api/ui/work/reviews') return 'fee-payments';
+  if (path === '/api/ui/procedures/{id}/applicability') return 'fee-payments';
   if (path.startsWith('/api/ui/procedures/{id}/commands/')) return 'fee-payments';
   if (path.startsWith('/api/ui/engagements/{id}/completion/subsequent-events')) return 'fee-payments';
   if (['/api/ui/portfolio', '/api/ui/portfolio/workspace'].includes(path)) return 'portfolio';
@@ -194,6 +195,8 @@ function evidence(path: string, method: string) {
     return 'Partial: exact physical item association with applicable supplemental procedure only - docs/evidence/C17/native-physical-association-2026-12-17.md';
   if (path === '/api/ui/procedures/{id}/review' || path === '/api/ui/work/reviews')
     return 'Partial: current signed supplemental submissions only, scoped higher-grade inbox and read-only review detail - docs/evidence/C17/supplemental-procedure-review-2026-12-17.md';
+  if (path === '/api/ui/procedures/{id}/applicability')
+    return 'Partial: only initial applicable decisions on published supplemental procedures; additive publication pin and reviewed basis - docs/evidence/C17/supplemental-procedure-applicability-2026-12-17.md';
   if (path.startsWith('/api/ui/procedures/{id}/commands/'))
     return 'Partial: current supplemental workpaper commands, retained manual references and independent approval only - docs/evidence/C17/supplemental-workpaper-commands-2026-12-17.md';
   if (path.startsWith('/api/ui/engagements/{id}/completion/subsequent-events'))

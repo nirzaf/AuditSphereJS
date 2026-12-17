@@ -9,6 +9,8 @@ test('Draft, independently publish, and explicitly mark one manual supplemental 
   if (!/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(origin) || !id || !authorCookie || !publisherCookie || authorCookie === publisherCookie)
     throw new Error('Two isolated supplemental procedure browser actors required.');
   const build = resolve('dist/ui/browser'), base = '/api/ui/engagements/' + id + '/native-manual-procedures';
+  const requiredNative = process.env['RUN_NATIVE_SOURCE_APPLICABILITY_BROWSER'] === '1';
+  let originalApplicable = false, lostApplicable: { requestId: string; decisionId: string } | null = null, recoveredApplicable = false;
   const code = 'MANUAL-BROWSER-159', title = 'Check supplemental planning record';
   const author = await browser.newContext({ serviceWorkers: 'block' });
   const publisher = await browser.newContext({ serviceWorkers: 'block' });
@@ -22,6 +24,20 @@ test('Draft, independently publish, and explicitly mark one manual supplemental 
         const request = route.request(), url = new URL(request.url());
         if (url.origin !== origin) return route.abort();
         if (request.method() === 'POST') {
+          if (definitionId && url.pathname === '/api/ui/procedures/' + definitionId + '/applicability' && context === publisher) {
+            expect(originalApplicable).toBe(true);
+            const body = request.postDataJSON();
+            expect(body).toMatchObject({ decision: 'APPLICABLE', rationale: 'Applicable to this synthetic engagement only.',
+              expectedApplicabilityRevision: 0, expectedDefinitionRevision: 1, proposalDecisionId: null, publicationId,
+              commandId: proof.get('APPLICABLE')?.requestId, reviewBasis: proof.get('APPLICABLE')?.reviewBasis, reviewed: true });
+            const response = await route.fetch({ maxRetries: 0, maxRedirects: 0 });
+            expect(response.ok()).toBe(true);
+            const ack = (await response.json()).value;
+            expect(ack).toMatchObject({ auditProcedureId: definitionId, status: 'APPLICABLE', applicabilityRevision: 1, nativeSupplementalOnly: true });
+            lostApplicable = { requestId: body.commandId, decisionId: ack.decisionId };
+            writes.push('APPLICABLE:original');
+            return route.abort();
+          }
           const match = /^\/(definitions|decisions)(\/preview)?$/.exec(url.pathname.slice(base.length));
           if (!url.pathname.startsWith(base) || !match) {
             writes.push('unexpected:' + url.pathname); return route.abort();
@@ -46,6 +62,21 @@ test('Draft, independently publish, and explicitly mark one manual supplemental 
             expect(result.actorId).not.toBe(authorId);
             if (key === 'PUBLISH') publicationId = result.recordId;
           }
+          return route.fulfill({ response });
+        }
+        if (url.pathname === base && context === publisher) {
+          const response = await route.fetch({ maxRetries: 0, maxRedirects: 0 });
+          expect(response.ok()).toBe(true);
+          originalApplicable = (await response.json()).nativeSourceApplicability === true;
+          if (requiredNative) expect(originalApplicable).toBe(true);
+          return route.fulfill({ response });
+        }
+        if (lostApplicable && url.pathname === base + '/receipts/' + lostApplicable.requestId) {
+          expect(context === publisher).toBe(true);
+          const response = await route.fetch({ maxRetries: 0, maxRedirects: 0 });
+          expect(response.ok()).toBe(true);
+          expect(await response.json()).toMatchObject({ found: true, receipt: { action: 'APPLICABLE', definitionId, recordId: lostApplicable.decisionId } });
+          recoveredApplicable = true;
           return route.fulfill({ response });
         }
         if (url.pathname === base + '/receipts/' + proof.get('AUTHOR')?.requestId) {
@@ -93,10 +124,14 @@ test('Draft, independently publish, and explicitly mark one manual supplemental 
     await confirm(reviewer);
     await expect(row.getByText('Status: PUBLISHED', { exact: true })).toBeVisible();
     await reviewer.getByLabel('Decision rationale').fill('Applicable to this synthetic engagement only.');
-    await row.getByRole('button', { name: 'Preview applicability' }).click();
+    await row.getByRole('button', { name: /^Preview (?:original )?applicability$/ }).click();
     await confirm(reviewer);
+    if (originalApplicable) {
+      await reviewer.getByRole('button', { name: 'Look up supplemental receipt' }).click();
+      await expect.poll(() => recoveredApplicable).toBe(true);
+    }
     await expect(row.getByText('Status: APPLICABLE', { exact: true })).toBeVisible();
     await expect(reviewer.getByText(/does not establish completion/)).toBeVisible();
-    expect(writes).toEqual(['AUTHOR:preview', 'AUTHOR:execute', 'PUBLISH:preview', 'PUBLISH:execute', 'APPLICABLE:preview', 'APPLICABLE:execute']);
+    expect(writes).toEqual(['AUTHOR:preview', 'AUTHOR:execute', 'PUBLISH:preview', 'PUBLISH:execute', 'APPLICABLE:preview', originalApplicable ? 'APPLICABLE:original' : 'APPLICABLE:execute']);
   } finally { await author.close(); await publisher.close(); }
 });

@@ -1,5 +1,9 @@
 {
   "extends": "./tsconfig.server.json",
+  "references": [
+    { "path": "packages/contracts" },
+    { "path": "packages/server" }
+  ],
   "compilerOptions": {
     "composite": false,
     "declaration": false,

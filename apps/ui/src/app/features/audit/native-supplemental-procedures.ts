@@ -3,7 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { Api } from '../../core/api';
 import { SessionService } from '../../core/session';
-import { arr, bool, decode, guid, nullable, obj, oneOf, sha256, str } from '../../core/decode';
+import { arr, bool, decode, guid, nat, nullable, obj, oneOf, sha256, str } from '../../core/decode';
 
 const codePattern = /^MANUAL-[A-Z0-9][A-Z0-9-]{0,31}$/;
 const fields = { code: str(39), title: str(200), wording: str(4000), rationale: str(2000) };
@@ -12,13 +12,22 @@ const itemShape = obj({ ...fields, id: guid, contentHash: sha256, authorId: guid
   applicabilityId: nullable(guid), status: oneOf('DRAFT', 'PUBLISHED', 'APPLICABLE') });
 type Item = ReturnType<typeof itemShape>;
 type Action = ReturnType<typeof actionType>;
-const pageShape = obj({ nativeSupplementalOnly: bool, engagementId: guid, canAuthor: bool, canPublish: bool, items: arr(itemShape, 1000) });
+const pageShape = obj({ nativeSupplementalOnly: bool, nativeSourceApplicability: (raw, path) => raw === undefined ? false : bool(raw, path), engagementId: guid, canAuthor: bool, canPublish: bool, items: arr(itemShape, 1000) });
 const baseProof = { ...fields, nativeSupplementalOnly: bool, engagementId: guid, requestId: guid, contentHash: sha256, reviewBasis: sha256 };
 const authorProof = obj({ ...baseProof, kind: oneOf('AUTHOR') });
 const decisionProof = obj({ ...baseProof, kind: oneOf('PUBLISH', 'APPLICABLE'), definitionId: guid,
   publicationId: nullable(guid), definitionRationale: str(2000) });
 const receiptShape = obj({ nativeSupplementalOnly: bool, engagementId: guid, requestId: guid, contentHash: sha256, reviewBasis: sha256,
   definitionId: guid, recordId: guid, actorId: guid, action: actionType });
+const originalApplicability = obj({ nativeSupplementalOnly: bool, auditProcedureId: guid, sourceProcedureId: str(39),
+  status: oneOf('APPLICABLE'), procedureStatus: oneOf('IN_PROGRESS'), decisionId: guid,
+  applicabilityRevision: nat, action: oneOf('APPLICABLE') });
+export function sourceApplicabilityBody(input: Decision, reviewBasis: string) {
+  if (input.kind !== 'APPLICABLE' || !input.publicationId || !input.rationale.trim() || input.rationale.length > 1000)
+    throw new Error('Exact reviewed publication and rationale required');
+  return { decision: 'APPLICABLE', rationale: input.rationale, expectedApplicabilityRevision: 0, expectedDefinitionRevision: 1,
+    commandId: input.requestId, proposalDecisionId: null, publicationId: input.publicationId, reviewBasis, reviewed: true };
+}
 const lookup = obj({ found: bool, receipt: nullable(receiptShape) });
 type Receipt = ReturnType<typeof receiptShape>;
 type Definition = { requestId: string; code: string; title: string; wording: string; rationale: string };
@@ -65,7 +74,7 @@ export function decodeNativeSupplementalPage(value: unknown, path: string) {
                 <p>Status: {{ item.status }}</p><p>{{ item.wording }}</p><p>{{ item.rationale }}</p><p>Definition SHA-256 <code>{{ item.contentHash }}</code></p>
                 @if (page.canPublish && item.authorId !== actorId()) {
                   @if (item.status === 'DRAFT') { <button matButton type="button" (click)="preview('PUBLISH', item)">Preview publication</button> }
-                  @if (item.status === 'PUBLISHED') { <button matButton type="button" (click)="preview('APPLICABLE', item)">Preview applicability</button> }
+                  @if (item.status === 'PUBLISHED') { <button matButton type="button" (click)="preview('APPLICABLE', item)">{{ page.nativeSourceApplicability ? 'Preview original applicability' : 'Preview applicability' }}</button> }
                 }
               </li>
             } @empty { <li>No supplemental definitions recorded in this scope.</li> }
@@ -140,7 +149,8 @@ export class NativeSupplementalProcedures {
     let body: Definition | Decision = author;
     if (action === 'AUTHOR' && (!codePattern.test(author.code) || !author.title || author.title.length > 200 ||
         !author.wording || author.wording.length > 4000 || !author.rationale || author.rationale.length > 2000) ||
-        action !== 'AUTHOR' && (!item || !decisionRationale || decisionRationale.length > 2000)) {
+        action !== 'AUTHOR' && (!item || !decisionRationale || decisionRationale.length >
+          (action === 'APPLICABLE' && this.workspace.data()?.nativeSourceApplicability ? 1000 : 2000))) {
       this.notice.set('Complete the exact required fields. Use a MANUAL- code for new definitions.');
       return;
     }
@@ -169,7 +179,11 @@ export class NativeSupplementalProcedures {
     this.pending.set(review);
     this.invalidateReview(); this.busy.set(true);
     try {
-      const result = await this.api.command(this.resource(review.action), { ...review.body, reviewBasis: review.proof.reviewBasis, reviewed: true });
+      const original = review.action === 'APPLICABLE' && this.workspace.data()?.nativeSourceApplicability === true &&
+        'kind' in review.body;
+      const result = await (original && 'kind' in review.body
+        ? this.api.command('/api/ui/procedures/' + review.body.definitionId + '/applicability', sourceApplicabilityBody(review.body, review.proof.reviewBasis))
+        : this.api.command(this.resource(review.action), { ...review.body, reviewBasis: review.proof.reviewBasis, reviewed: true }));
       if (!valid()) return;
       if (!result.ok && !result.unknown) {
         this.pending.set(null); this.workspace.reload();
@@ -177,7 +191,16 @@ export class NativeSupplementalProcedures {
         return;
       }
       if (!result.ok) throw new Error('Unknown command outcome');
-      this.complete(decode(receiptShape, result.value), review);
+      if (original) {
+        const applicability = decode(originalApplicability, result.value);
+        if (!applicability.nativeSupplementalOnly || applicability.auditProcedureId !== review.item?.id ||
+            applicability.sourceProcedureId !== review.item?.code || applicability.applicabilityRevision !== 1) throw new Error('Incorrect applicability receipt');
+        const canonical = await this.api.get(this.base() + '/receipts/' + review.body.requestId, lookup);
+        if (!valid()) return;
+        if (!canonical.found || !canonical.receipt || canonical.receipt.recordId !== applicability.decisionId)
+          throw new Error('Original applicability could not be matched to its canonical receipt');
+        this.complete(canonical.receipt, review);
+      } else this.complete(decode(receiptShape, result.value), review);
     } catch { if (valid()) this.notice.set('Outcome unconfirmed. Look up the original receipt; no command will be resent.'); }
     finally { if (valid()) this.busy.set(false); }
   }
