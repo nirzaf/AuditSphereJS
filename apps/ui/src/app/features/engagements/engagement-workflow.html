@@ -12,6 +12,22 @@
   @if (error()) {
     <p role="alert">{{ error() }}</p>
   }
+  @if (nativePlanning(); as native) {
+    <section class="phase-card" aria-labelledby="active-planning-heading">
+      <h4 id="active-planning-heading">{{ native.canonicalLabel }}</h4>
+      <p>Other phases, professional clearance and handoff readiness are unavailable in this view.</p>
+      <h5>Engagement tasks</h5>
+      <ul aria-label="Engagement tasks">
+        @for (task of native.tasks; track task.id) {
+          <li>{{ task.title }} · {{ task.status.replace('_', ' ') }}
+            @if (task.dueDate) { · Due <time [attr.datetime]="task.dueDate">{{ task.dueDate }}</time> }
+          </li>
+        } @empty {
+          <li>No recorded tasks in this authorized engagement view.</li>
+        }
+      </ul>
+    </section>
+  }
   @if (data(); as report) {
     <ol class="phase-stepper" role="list" aria-label="Seven workflow phases">
       @for (phase of report.phases; track phase.index) {

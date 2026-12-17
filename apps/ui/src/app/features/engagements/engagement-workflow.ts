@@ -9,7 +9,7 @@ import { arr, decode, guid, obj, str } from '../../core/decode';
 import {
   EngagementMilestonePlan, EngagementWorkflowReport, PhaseChecklist, WorkbenchLink, WorkflowMilestoneRow,
   decodeEngagementMilestonePlan, decodeEngagementWorkflowReport, decodeEngagementWorkflowTasks, EngagementWorkflowTask,
-  phaseChecklists, projectWorkflowMilestones, workbenchLinksFor,
+  decodeNativeActivePlanningWorkflow, NativeActivePlanningWorkflow, phaseChecklists, projectWorkflowMilestones, workbenchLinksFor,
 } from './engagement-workflow-contracts';
 import { EngagementReminders } from './engagement-reminders';
 import { WorkflowTaskCreate } from './workflow-task-create';
@@ -36,6 +36,7 @@ const assigneeOptionsDecoder = arr(obj({ userId: guid, displayName: str(200) }),
 })
 export class EngagementWorkflow {
   readonly engagementId = input.required<string>();
+  readonly nativePlanning = signal<NativeActivePlanningWorkflow | null>(null);
   readonly data = signal<EngagementWorkflowReport | null>(null);
   readonly milestonePlan = signal<EngagementMilestonePlan | null>(null);
   readonly milestonePlanLoaded = signal(false);
@@ -84,6 +85,7 @@ export class EngagementWorkflow {
         this.assignmentReviewed.set(false);
         this.assignmentRequest?.unsubscribe();
         this.checklistError.set('');
+        this.nativePlanning.set(null);
         this.data.set(null);
         this.milestonePlan.set(null);
         this.milestonePlanLoaded.set(false);
@@ -240,27 +242,41 @@ export class EngagementWorkflow {
   load(): void {
     const id = this.engagementId()?.toLowerCase();
     if (!id || !guidPattern.test(id)) {
+      this.nativePlanning.set(null);
       this.error.set('Invalid engagement identifier.');
       return;
     }
 
     this.request?.unsubscribe();
+    this.taskRequest?.unsubscribe();
+    this.milestoneRequest?.unsubscribe();
+    this.assignmentRequest?.unsubscribe();
+    this.nativePlanning.set(null);
+    this.data.set(null);
     this.loading.set(true);
     this.error.set('');
 
     const generation = this.session.invalidation();
-    this.loadChecklists(id, generation);
-    this.loadMilestones(id, generation);
     this.request = this.http
       .get<unknown>(`/api/ui/engagements/${id}/workflow`)
       .pipe(timeout(15000))
       .subscribe({
         next: (value) => {
-          if (this.destroyed || generation !== this.session.invalidation()) return;
+          if (this.destroyed || generation !== this.session.invalidation() ||
+              this.engagementId().toLowerCase() !== id) return;
           try {
+            if (value && typeof value === 'object' && 'nativeActivePlanningOnly' in value) {
+              const native = decodeNativeActivePlanningWorkflow(value);
+              if (native.engagementId.toLowerCase() !== id) throw new Error('Engagement context mismatch');
+              this.nativePlanning.set(native);
+              this.loading.set(false);
+              return;
+            }
             const report = decodeEngagementWorkflowReport(value);
             if (report.engagementId.toLowerCase() !== id) throw new Error('Engagement context mismatch');
             this.data.set(report);
+            this.loadChecklists(id, generation);
+            this.loadMilestones(id, generation);
           } catch {
             this.data.set(null);
             this.error.set('Unsupported workflow response format.');

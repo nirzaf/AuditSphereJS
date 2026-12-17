@@ -142,6 +142,36 @@ export function decodeEngagementWorkflowReport(value: unknown) {
   return { ...report, blockerDetails: blockerDetailsByIndex(rawDetails, report.blockers) };
 }
 
+const absentWorkflowFact = (value: unknown, path: string) => {
+  if (value !== null) throw new Error(`${path}: expected unavailable workflow fact`);
+  return null;
+};
+const nativeActivePlanningShape = obj({
+  nativeActivePlanningOnly: (value, path) => {
+    if (value !== true) throw new Error(`${path}: native planning marker required`);
+    return true as const;
+  },
+  engagementId: guid, clientId: guid, serviceRoute: str(200),
+  canonicalStage: oneOf('PORTAL_ACTIVE_PLANNING'), canonicalIndex: absentWorkflowFact,
+  currentPhase: oneOf('AUDIT_PLANNING'), canonicalLabel: oneOf('Active audit planning'),
+  phases: absentWorkflowFact, responsibleRole: absentWorkflowFact, responsibleUsers: absentWorkflowFact,
+  nextActions: absentWorkflowFact, blockers: absentWorkflowFact, archive: absentWorkflowFact,
+  evaluatedAtUtc: instant,
+  tasks: arr(obj({ id: guid, title: str(300), status: oneOf('OPEN', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'),
+    dueDate: nullable(date) }), 500),
+});
+
+export function decodeNativeActivePlanningWorkflow(value: unknown) {
+  const report = decode(nativeActivePlanningShape, value);
+  if (!report.serviceRoute.trim() || report.tasks.some(task => !task.title.trim()) ||
+      new Set(report.tasks.map(task => task.id.toLowerCase())).size !== report.tasks.length) {
+    throw new Error('Invalid native workflow task scope');
+  }
+  return report;
+}
+
+export type NativeActivePlanningWorkflow = ReturnType<typeof decodeNativeActivePlanningWorkflow>;
+
 export type EngagementWorkflowReport = ReturnType<typeof decodeEngagementWorkflowReport>;
 
 const milestonePlanDecoder = obj({

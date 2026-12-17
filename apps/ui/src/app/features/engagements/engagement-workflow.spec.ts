@@ -189,6 +189,40 @@ describe('Engagement workflow saved milestone display', () => {
     expect(text).not.toContain('No saved milestone schedule is recorded.');
   });
 
+  it('renders only exact native planning evidence and refuses a mixed or incorrect response', () => {
+    const fixture = TestBed.createComponent(EngagementWorkflow);
+    fixture.componentRef.setInput('engagementId', engagementId);
+    fixture.detectChanges();
+    TestBed.tick();
+    const http = TestBed.inject(HttpTestingController);
+    const path = `/api/ui/engagements/${engagementId}/workflow`;
+    const native = {
+      nativeActivePlanningOnly: true, engagementId, clientId: savedPlan.id, serviceRoute: 'FinancialStatementAudit',
+      canonicalStage: 'PORTAL_ACTIVE_PLANNING', canonicalIndex: null, currentPhase: 'AUDIT_PLANNING',
+      canonicalLabel: 'Active audit planning', phases: null, responsibleRole: null, responsibleUsers: null,
+      nextActions: null, blockers: null, archive: null, evaluatedAtUtc: savedPlan.scheduledAt,
+      tasks: [{ id: savedPlan.scheduledByUserId, title: 'Review planning notes', status: 'OPEN', dueDate: '2026-12-20' }],
+    };
+    http.expectOne(path).flush(native);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Review planning notes');
+    expect(fixture.nativeElement.textContent).toContain('Other phases, professional clearance and handoff readiness are unavailable');
+    expect(fixture.nativeElement.querySelectorAll('a, ol, audit-workflow-task-create')).toHaveLength(0);
+    http.expectNone(path + '/tasks');
+    http.expectNone(`/api/ui/engagements/${engagementId}/milestones`);
+
+    fixture.componentInstance.load();
+    http.expectOne(path).flush({ ...native, phases: [] });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Unsupported workflow response format');
+    expect(fixture.nativeElement.textContent).not.toContain('Review planning notes');
+
+    fixture.componentInstance.load();
+    http.expectOne(path).flush({ ...native, engagementId: savedPlan.id });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).not.toContain('Review planning notes');
+  });
+
   it('announces workflow loading through a persistent status region and clears it after the response', () => {
     const fixture = TestBed.createComponent(EngagementWorkflow);
     fixture.componentRef.setInput('engagementId', engagementId);

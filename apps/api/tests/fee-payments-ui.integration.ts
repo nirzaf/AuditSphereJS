@@ -1902,6 +1902,49 @@ test('finance records partial and full fee milestone payments with a voucher for
           await failure(await activityGet(),403,'scope.denied');
         }
 
+        // 156: real active FSA and verified native task, without projecting unimplemented phase gates.
+        {
+          const workflowGet=(auth:{cookie:string}|null=planAuth,target=engagementId)=>
+            fetch(pbcOrigin+'/api/ui/engagements/'+target+'/workflow',{headers:auth?{cookie:auth.cookie}:{}});
+          assert.equal((await workflowGet(null)).status,401);
+          await failure(await workflowGet(planAuth,randomUUID()),403,'scope.denied');
+          await failure(await workflowGet(planAuth,engagement),403,'scope.denied');
+          await failure(await workflowGet(pbcAuth),403,'scope.denied');
+          const retainedWork=await db.workTask.findUniqueOrThrow({where:{id:retainedTaskId}});
+          const activeEngagement=await db.engagement.findUniqueOrThrow({where:{id:engagementId}});
+          assert.deepEqual([retainedWork.firmId,retainedWork.clientId,retainedWork.engagementId],[firmId,clientId,engagementId]);
+          // The dated item originates in the genuine reviewed plan, not a generated default or a milestone guess.
+          const nativeWorkflow=await ok(await workflowGet());
+          assert.deepEqual([nativeWorkflow.nativeActivePlanningOnly,nativeWorkflow.engagementId,nativeWorkflow.clientId,
+            nativeWorkflow.serviceRoute,nativeWorkflow.canonicalStage,nativeWorkflow.canonicalIndex,nativeWorkflow.currentPhase,
+            nativeWorkflow.canonicalLabel],[true,engagementId,clientId,activeEngagement.serviceRoute,
+            activeEngagement.state,null,'AUDIT_PLANNING','Active audit planning']);
+          for(const absent of ['phases','responsibleRole','responsibleUsers','nextActions','blockers','archive'])
+            assert.equal(nativeWorkflow[absent],null,absent);
+          assert.match(nativeWorkflow.evaluatedAtUtc,/Z$/);
+          const task=nativeWorkflow.tasks.find((row:{id:string})=>row.id===retainedTaskId);
+          assert.deepEqual(task,{id:retainedTaskId,title:retainedWork.title,status:retainedWork.status,
+            dueDate:retainedWork.dueDate?.toISOString().slice(0,10)??null});
+          assert.equal(nativeWorkflow.tasks.some((row:object)=>Object.hasOwn(row,'href')||Object.hasOwn(row,'assigneeUserId')),false);
+          const workflowHold=await db.engagementHold.create({data:{id:randomUUID(),...pbcScope,kind:'PROFESSIONAL',
+            reason:'Synthetic native workflow hold',createdAt:new Date()}});
+          try { await failure(await workflowGet(),400,'gate.blocked'); }
+          finally {await db.engagementHold.update({where:{id:workflowHold.id},data:{releasedAt:new Date()}});}
+          await ok(await workflowGet());
+          if(process.env['RUN_NATIVE_ENGAGEMENT_WORKFLOW_BROWSER']==='1') {
+            await new Promise<void>((done,reject)=>{
+              const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                env:{...process.env,NATIVE_ENGAGEMENT_WORKFLOW_ORIGIN:pbcOrigin,NATIVE_ENGAGEMENT_WORKFLOW_ENGAGEMENT_ID:engagementId,
+                  NATIVE_ENGAGEMENT_WORKFLOW_STAFF_COOKIE:planAuth.cookie.split(';')[0],
+                  NATIVE_ENGAGEMENT_WORKFLOW_DENIED_COOKIE:pbcAuth.cookie.split(';')[0],
+                  NATIVE_ENGAGEMENT_WORKFLOW_TASK_ID:retainedTaskId,NATIVE_ENGAGEMENT_WORKFLOW_TASK_TITLE:retainedWork.title},stdio:'inherit',
+              });
+              child.once('error',reject);
+              child.once('exit',code=>code===0?done():reject(new Error('Native workflow browser verification failed.')));
+            });
+          }
+        }
+
         // 114: a separate real retained plan supports review and materialization
         // of one strictly pinned, unsent pack item. Keep the 113 path unchanged.
         const packKey = 'tb-pack';

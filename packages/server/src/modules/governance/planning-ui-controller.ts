@@ -1,3 +1,4 @@
+import { nativeEngagementWorkflow } from '../fieldwork/public.js';
 import { auditPlan } from './audit-plan.js';
 import { approvePeriodMateriality, planningCommand, planningLookup, planningState } from './planning-commands.js';
 import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
@@ -29,6 +30,12 @@ export class PlanningUiController {
     // Preserve the original numeric JSON contract without passing Decimal(28,6) through Number.
     reply.type('application/json; charset=utf-8');
     return reply.send(json);
+  }
+
+  @Get('engagements/:id/workflow')
+  workflow(@Req() request: Request, @Param('id') id: string, @Query() query: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => nativeEngagementWorkflow(request.staffActor, id, query));
   }
 
   @Get('engagements/:id/audit-plan')
