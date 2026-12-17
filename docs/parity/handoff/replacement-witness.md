@@ -2,6 +2,8 @@
 
 **Status on 17 December 2026: not demonstrated.** Keep this separate from the [HTTP crosswalk](../matrix.tsv) and [later configuration decisions](configuration-dependencies.md). A matching route, a green build or a downloadable statement is not evidence that a complete audit can be safely issued and recovered.
 
+The [release-to-archive differential witness](2026-12-17-release-archive-differential.md) checks the matching Angular handoff and exact lifecycle refusal against the approved Revision 2.3 requirements without claiming a successful release or freeze.
+
 ## What already exists
 
 | Current evidence | What it does not establish |
