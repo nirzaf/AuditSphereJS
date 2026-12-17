@@ -12,7 +12,7 @@ type View=ReturnType<typeof decodeIndependentLibrary>;
 type Group=View['sections'][number];
 type Decision={owner:string;actorId:string;actorEpoch:string;policy:IndependentPolicy;version:string;
   prepare:boolean;target:IndependentVersion|null;reviewReference:string|null;commandId:string};
-type Choice={owner:string;policy:IndependentPolicy;versionId:string;section:Group;search:string};
+type Choice={owner:string;policy:IndependentPolicy;versionId:string;section:Group;search:string;page:number};
 type Readback=ReturnType<typeof decodeIndependentOutcome>;
 const samePolicy=(a:IndependentPolicy,b:IndependentPolicy)=>JSON.stringify(a)===JSON.stringify(b);
 
@@ -88,6 +88,13 @@ const samePolicy=(a:IndependentPolicy,b:IndependentPolicy)=>JSON.stringify(a)===
           <label>Search this exact section <input maxlength="100" [(ngModel)]="searchText" [disabled]="locked()"></label>
           <button type="button" [disabled]="locked()" (click)="search()">Search section</button>
           <p>{{d.items.length}} of {{d.totalCount}} approved-source entries on this page.</p>
+          @if (d.totalCount > d.pageSize || d.page > 1) {
+            <nav aria-label="Catalogue section pages">
+              <button type="button" [disabled]="locked() || d.page < 2" (click)="goToPage(d.page-1)">Previous page</button>
+              <span>Page {{d.page}} of {{pageCount(d)}}</span>
+              <button type="button" [disabled]="locked() || d.page >= pageCount(d)" (click)="goToPage(d.page+1)">Next page</button>
+            </nav>
+          }
           <ul>@for (r of d.items; track r.procedureId) {
             <li><strong>{{r.sourceProcedureId}}</strong><p>{{r.sourceWording}}</p>
               @if (r.applicabilityCondition) {<p>Applicability: {{r.applicabilityCondition}}</p>}
@@ -135,11 +142,15 @@ export class NativeIndependentCatalogue {
   protected readonly section=this.api.resource(()=>{
     const x=this.chosen(), view=this.library.data();
     if(!x||x.owner!==this.owner()||!view||!samePolicy(x.policy,view.policy)||x.versionId!==view.selectedVersion?.programVersionId)return null;
-    return `${root}/${x.versionId}/sections/${x.section.sectionNumber}`+(x.search?'?search='+encodeURIComponent(x.search):'');
+    const params=new URLSearchParams();
+    if(x.search)params.set('search',x.search);
+    if(x.page!==1)params.set('page',String(x.page));
+    const query=params.toString();
+    return `${root}/${x.versionId}/sections/${x.section.sectionNumber}`+(query?'?'+query:'');
   },(raw,p)=>{
     const d=decodeIndependentSection(raw,p),expected=this.chosen();
     if(!expected||d.programVersionId!==expected.versionId||d.sectionNumber!==expected.section.sectionNumber||
-      d.sectionTitle!==expected.section.sectionTitle||!samePolicy(d.policy,expected.policy)||
+      d.sectionTitle!==expected.section.sectionTitle||d.page!==expected.page||d.pageSize!==100||!samePolicy(d.policy,expected.policy)||
       (expected.search ? d.totalCount>expected.section.procedureCount : d.totalCount!==expected.section.procedureCount))
       throw new Error('This section does not match the retained deployment pin and exact version.');
     return d;
@@ -169,12 +180,19 @@ export class NativeIndependentCatalogue {
     const owner=this.owner(),v=this.library.data();
     if(!owner||!v?.selectedVersion||!v.sections.includes(section)||this.locked())return;
     this.searchText='';
-    this.chosen.set({owner,policy:v.policy,versionId:v.selectedVersion.programVersionId,section,search:''});
+    this.chosen.set({owner,policy:v.policy,versionId:v.selectedVersion.programVersionId,section,search:'',page:1});
   }
   protected search(){
     const c=this.chosen(), search=this.searchText.trim();
     if(!c||c.owner!==this.owner()||this.locked()||search.length>100)return;
-    if(c.search===search)this.section.reload();else this.chosen.set({...c,search});
+    if(c.search===search&&c.page===1)this.section.reload();else this.chosen.set({...c,search,page:1});
+  }
+  protected pageCount(data:{totalCount:number;pageSize:number}){return Math.max(1,Math.ceil(data.totalCount/data.pageSize));}
+  protected goToPage(page:number){
+    const c=this.chosen(), data=this.section.data();
+    if(!c||!data||c.owner!==this.owner()||this.locked()||!Number.isInteger(page)||
+      page<1||page>this.pageCount(data)||page===c.page)return;
+    this.chosen.set({...c,page});
   }
   protected assessPreparation(){this.assess(true);}
   protected assessPublication(){this.assess(false);}

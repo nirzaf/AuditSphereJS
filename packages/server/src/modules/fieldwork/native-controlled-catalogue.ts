@@ -37,16 +37,19 @@ const bounded=(value:unknown,max:number,empty=false)=>{
 
 export async function readNativeControlledCatalogue(a:Actor,raw:unknown,id?:string,section?:string) {
   const isSection=id!==undefined;
-  const q=only(raw,[isSection?'search':'version'],true);
+  const q=only(raw,isSection?['search','page']:['version'],true);
   const term=isSection ? q.search===undefined?null:bounded(q.search,200,true)||null
     : q.version===undefined||q.version===''?null:version(q.version);
   const v=id===undefined?null:catalogueId(id);
   if (isSection && (typeof section!=='string'||!/^([1-9]|1[0-9]|20)$/.test(section))) throw invalid();
   const n=isSection?Number(section):null;
+  const page=q.page===undefined?'1':q.page;
+  if (typeof page!=='string'||!(/^[1-5]$/).test(page)) throw invalid();
+  const kind=!isSection?'LIBRARY':page==='1'?'SECTION':'SECTION:'+page;
   try {
     const [r]=await db.$queryRaw<{value:Data}[]>`SELECT public.native_ctl_catalogue_read(
       ${a.firmId}::uuid,${a.userId}::uuid,${a.sessionId}::uuid,${BigInt(a.generation)}::bigint,
-      ${isSection?'SECTION':'LIBRARY'}::text,${v}::uuid,${n}::int,${term}::text) AS value`;
+      ${kind}::text,${v}::uuid,${n}::int,${term}::text) AS value`;
     if (!r?.value) throw new UiError(409,'gate.blocked');
     return r.value;
   } catch (e) { raiseNativeCatalogueError(e); }

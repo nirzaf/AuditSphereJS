@@ -230,13 +230,15 @@ async function catalogueFixture(client: RehearsalClient) {
     await client.query(`INSERT INTO public."StaffSession"(id,"userId","tokenHash","createdAt","expiresAt")
       VALUES($1,$2,$3,clock_timestamp() AT TIME ZONE 'UTC',(clock_timestamp() AT TIME ZONE 'UTC')+interval '2 hours')`,[a.session,a.id,randomBytes(32).toString('hex')]);
   }
-  const row={sourceProcedureId:'LOCAL-REHEARSAL-01',sectionNumber:1,sectionTitle:'Fictional document control',ordinal:1,
-    sourceWording:'Count the three fictional samples and record the example.'};
+  const rows=Array.from({length:101},(_,i)=>({
+    sourceProcedureId:'LOCAL-REHEARSAL-'+String(i+1).padStart(3,'0'),sectionNumber:1,sectionTitle:'Fictional document control',
+    ordinal:i+1,sourceWording:i===100?'Count fictional Quartz %_ examples.':'Count synthetic sample '+(i+1)+'.',
+  }));
   const word=(value:string)=>{const b=Buffer.from(value,'utf8'), n=Buffer.alloc(4);n.writeInt32BE(b.length);return Buffer.concat([n,b]);};
   const int=(value:number)=>{const p=Buffer.alloc(4);p.writeInt32BE(value);return p;};
   const sha=(v:string|Buffer)=>createHash('sha256').update(v).digest('hex');
-  const text=JSON.stringify([row]), sourceHash=sha(text);
-  const contentDigest=sha(Buffer.concat([word(row.sourceProcedureId),int(row.sectionNumber),word(row.sectionTitle),int(row.ordinal),word(row.sourceWording)]));
+  const text=JSON.stringify(rows), sourceHash=sha(text);
+  const contentDigest=sha(Buffer.concat(rows.flatMap(row=>[word(row.sourceProcedureId),int(row.sectionNumber),word(row.sectionTitle),int(row.ordinal),word(row.sourceWording)])));
   const [maker, reviewer, foreign]=actors as [typeof actors[number],typeof actors[number],typeof actors[number]];
   const id=randomUUID(), draftKey=randomUUID(), reviewKey=randomUUID();
   await client.query(`INSERT INTO public."NativeControlledCataloguePolicy"
@@ -244,7 +246,7 @@ async function catalogueFixture(client: RehearsalClient) {
     VALUES($1,$2,'NATIVE-INDEPENDENT-REHEARSAL','synthetic-catalogue-rehearsal',$3,$4,$5,
       clock_timestamp()-interval '1 minute',clock_timestamp()+interval '1 hour',$6,$7)`,
   [id,firm,sourceHash,contentDigest,text,maker.id,reviewer.id]);
-  return { id,firm,foreignFirm,maker,reviewer,foreign,row,sourceHash,contentDigest,draftKey,reviewKey };
+  return { id,firm,foreignFirm,maker,reviewer,foreign,rows,sourceHash,contentDigest,draftKey,reviewKey };
 }
 
 async function catalogueAdmission(client: RehearsalClient, f: Awaited<ReturnType<typeof catalogueFixture>>, fresh: boolean) {
@@ -287,9 +289,25 @@ async function catalogueAdmission(client: RehearsalClient, f: Awaited<ReturnType
     const library=await result(read,readArgs);
     const section=await result(read,[...actor(f.reviewer),'SECTION',approved.receipt.result.programVersionId,1,null]);
     assert.equal(library.selectedVersion.programVersionId,approved.receipt.result.programVersionId);
-    assert.equal(section.items.length,1);assert.equal(section.items[0].sourceWording,f.row.sourceWording);
-    assert.equal(section.items[0].applicabilityCondition,null);
-    return {approved,library,section};
+    assert.equal(section.totalCount,101);
+    assert.deepEqual(section.items.map((item:{sourceProcedureId:string})=>item.sourceProcedureId),f.rows.slice(0,100).map(item=>item.sourceProcedureId));
+    const exact=[...actor(f.reviewer),'SECTION:2',approved.receipt.result.programVersionId,1,null];
+    const next=await result(read,exact);
+    assert.deepEqual([next.page,next.pageSize,next.totalCount,next.items.length],[2,100,101,1]);
+    assert.equal(next.items[0].sourceProcedureId,f.rows[100]!.sourceProcedureId);
+    assert.equal(next.items[0].sourceWording,f.rows[100]!.sourceWording);
+    assert.equal(next.items[0].applicabilityCondition,null);
+    assert.equal(next.items[0].expectedEvidence,null);
+    const lookup=(term:string,kind='SECTION')=>result(read,[...actor(f.reviewer),kind,approved.receipt.result.programVersionId,1,term]);
+    const literal=await lookup(' %_ ');
+    assert.deepEqual(literal.items,next.items);
+    const noMatch=await lookup('quartz');
+    assert.deepEqual([noMatch.items,noMatch.totalCount,noMatch.sectionTitle],[[],0,next.sectionTitle]);
+    const past=await lookup('%_','SECTION:5');
+    assert.deepEqual([past.items,past.totalCount,past.page],[[],1,5]);
+    await expectReminderSqlDenied(client,read,[...actor(f.reviewer),'SECTION:6',approved.receipt.result.programVersionId,1,null],'22023');
+    await expectReminderSqlDenied(client,read,[...actor(f.foreign),...exact.slice(4)]);
+    return {approved,library,section,next};
   });
   await client.query('BEGIN');
   try {
@@ -305,7 +323,7 @@ async function catalogueAdmission(client: RehearsalClient, f: Awaited<ReturnType
     (SELECT count(*)::int FROM public."NativeControlledCatalogueVersion") AS versions,
     (SELECT count(*)::int FROM public."NativeControlledCatalogueProcedure") AS procedures,
     (SELECT count(*)::int FROM public."NativeControlledCatalogueCommand") AS commands`)).rows[0];
-  assert.deepEqual(rowCounts,{policies:1,revocations:0,versions:1,procedures:1,commands:2});
+  assert.deepEqual(rowCounts,{policies:1,revocations:0,versions:1,procedures:101,commands:2});
   return {retained,rowCounts};
 }
 

@@ -50,7 +50,8 @@ const sectionRow=obj({procedureId:guid,sourceProcedureId:str(200),sectionNumber:
 export function decodeIndependentSection(raw:unknown,p:string){
   const pin=scope(raw,p),v=obj({programVersionId:guid,sectionNumber:nat,sectionTitle:str(300),items:arr(sectionRow,500),
     totalCount:nat,page:nat,pageSize:nat})(raw,p);
-  if(v.sectionNumber<1||v.sectionNumber>20||v.page!==1||v.pageSize<1||v.pageSize>500||v.items.length!==Math.min(v.pageSize,v.totalCount)||
+  if(v.sectionNumber<1||v.sectionNumber>20||v.page<1||v.page>5||v.pageSize<1||v.pageSize>500||v.totalCount>500||
+    v.items.length!==Math.min(v.pageSize,Math.max(0,v.totalCount-(v.page-1)*v.pageSize))||
     new Set(v.items.map(x=>x.procedureId)).size!==v.items.length||new Set(v.items.map(x=>x.sourceProcedureId)).size!==v.items.length||
     v.items.some((x,i)=>x.sectionNumber!==v.sectionNumber||x.sectionTitle!==v.sectionTitle||!x.sourceWording.trim()||
       !x.sourceProcedureId.trim()||!x.ordinal||(i>0&&v.items[i-1].ordinal>=x.ordinal)))

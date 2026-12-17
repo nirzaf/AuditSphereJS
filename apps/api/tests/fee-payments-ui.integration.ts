@@ -5378,7 +5378,11 @@ test('finance records partial and full fee milestone payments with a voucher for
               sourceWording:'Count three blue sample tokens in a fictional inventory tray.'},
             {sourceProcedureId:'LOCAL-236-02',sectionNumber:1,sectionTitle:'Synthetic catalogue controls',ordinal:2,
               sourceWording:'Match the fictional tray label to its demo index.'},
-            {sourceProcedureId:'LOCAL-236-03',sectionNumber:2,sectionTitle:'Synthetic catalogue wrap-up',ordinal:1,
+            ...Array.from({length:99},(_,i)=>({
+              sourceProcedureId:'LOCAL-236-'+String(i+3).padStart(2,'0'),sectionNumber:1,sectionTitle:'Synthetic catalogue controls',
+              ordinal:i+3,sourceWording:i===98?'Count the fictional Quartz token labeled %_.':'Count fictional inventory token '+(i+3)+'.',
+            })),
+            {sourceProcedureId:'LOCAL-236-WRAP-01',sectionNumber:2,sectionTitle:'Synthetic catalogue wrap-up',ordinal:1,
               sourceWording:'Record the demo outcome without drawing an audit conclusion.'},
           ];
           const int236=(value:number)=>{const b=Buffer.alloc(4);b.writeInt32BE(value);return b;};
@@ -5439,16 +5443,37 @@ test('finance records partial and full fee milestone payments with a voucher for
             const sectionPath236='/'+versionId236+'/sections/1';
             const draftSection236=await ok(await request236(sectionPath236,cataloguePublisher));
             assert.deepEqual([draftSection236.nativeIndependentCatalogueOnly,draftSection236.sectionTitle,draftSection236.totalCount,
-              draftSection236.page,draftSection236.pageSize],[true,rows236[0].sectionTitle,2,1,100]);
+              draftSection236.page,draftSection236.pageSize],[true,rows236[0].sectionTitle,101,1,100]);
             assert.deepEqual(draftSection236.items.map((item:{sourceProcedureId:string;sourceWording:string;
               applicabilityCondition:string|null;expectedEvidence:string|null})=>[
               item.sourceProcedureId,item.sourceWording,item.applicabilityCondition,item.expectedEvidence]),
-              rows236.slice(0,2).map(r=>[r.sourceProcedureId,r.sourceWording,null,null]));
+              rows236.slice(0,100).map(r=>[r.sourceProcedureId,r.sourceWording,null,null]));
+            const tail236=await ok(await request236(sectionPath236+'?page=2',cataloguePublisher));
+            assert.deepEqual([tail236.page,tail236.pageSize,tail236.totalCount,tail236.items.length],[2,100,101,1]);
+            assert.deepEqual(tail236.items.map((item:{sourceProcedureId:string;sourceWording:string})=>[item.sourceProcedureId,item.sourceWording]),
+              [[rows236[100]!.sourceProcedureId,rows236[100]!.sourceWording]]);
+            const allIds236=[...draftSection236.items,...tail236.items].map((item:{procedureId:string;sourceProcedureId:string})=>
+              [item.procedureId,item.sourceProcedureId]);
+            assert.equal(new Set(allIds236.map(([id]:string[])=>id)).size,101);
+            assert.deepEqual(allIds236.map(([,code]:string[])=>code),rows236.slice(0,101).map(r=>r.sourceProcedureId));
+            const literal236=await ok(await request236(sectionPath236+'?search='+encodeURIComponent(' %_ '),cataloguePublisher));
+            assert.deepEqual([literal236.page,literal236.totalCount,literal236.items],[1,1,tail236.items]);
+            const literalSecond236=await ok(await request236(sectionPath236+'?search='+encodeURIComponent('%_')+'&page=2',cataloguePublisher));
+            assert.deepEqual([literalSecond236.page,literalSecond236.totalCount,literalSecond236.items],[2,1,[]]);
+            const miss236=await ok(await request236(sectionPath236+'?search=quartz',cataloguePublisher));
+            assert.deepEqual([miss236.totalCount,miss236.items,miss236.sectionTitle],[0,[],draftSection236.sectionTitle]);
+            const wrap236=await ok(await request236('/'+versionId236+'/sections/2',cataloguePublisher));
+            assert.deepEqual([wrap236.totalCount,wrap236.items[0]?.sourceProcedureId],[1,rows236[101]!.sourceProcedureId]);
+            for (const q of ['?page=0','?page=6','?page=01','?page=1&page=2'])
+              await failure(await request236(sectionPath236+q,cataloguePublisher),400,'request.invalid');
             const searched236=await ok(await request236(sectionPath236+'?search=LOCAL-236-02',cataloguePublisher));
             assert.deepEqual([searched236.totalCount,searched236.items[0].sourceProcedureId],[1,'LOCAL-236-02']);
             const foreign236=await request236(sectionPath236,otherCatalogueOwner);
             assert.ok([403,404].includes(foreign236.status),await foreign236.clone().text());
             assert.ok(!(await foreign236.text()).includes(rows236[0].sourceWording));
+            const foreignTail236=await request236(sectionPath236+'?page=2',otherCatalogueOwner);
+            assert.ok([403,404].includes(foreignTail236.status),await foreignTail236.clone().text());
+            assert.ok(!(await foreignTail236.text()).includes(rows236[100]!.sourceWording));
             await failure(await request236(publishPath236,catalogueMaker,publish236),403,'scope.denied');
             await failure(await request236(publishPath236,cataloguePublisher,
               {...publish236,expectedContentDigest:sha236('different content')}),409,'revision.stale');
@@ -5494,6 +5519,9 @@ test('finance records partial and full fee milestone payments with a voucher for
             await db.roleGrant.updateMany({where:{userId:cataloguePublisherId,capability:'NATIVE_CONTROLLED_LIBRARY_READ',
               firmId,clientId:null,engagementId:null,revokedAt:null},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
             await failure(await request236(sectionPath236,cataloguePublisher),403,'scope.denied');
+            const revokedTail236=await request236(sectionPath236+'?page=2',cataloguePublisher);
+            assert.equal(revokedTail236.status,403,await revokedTail236.clone().text());
+            assert.ok(!(await revokedTail236.text()).includes(rows236[100]!.sourceWording));
             const retainedCount236=await db.nativeControlledCatalogueCommand.count({where:{firmId}});
             await db.nativeControlledCataloguePolicyRevocation.create({data:{firmId,policyId:policy236.id,
               revokedByUserId:catalogueMakerId,reason:'Retire the isolated synthetic deployment policy.'}});

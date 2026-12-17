@@ -30,6 +30,7 @@ test('prepares and independently publishes the real synthetic catalogue pin, rea
   const pinned={sourceHash,contentDigest},posts:string[]=[];
   let makerId='',makerEpoch='',publisherId='',publisherEpoch='',commandId='',publishCommandId='',versionId='',policyId='';
   let lost=false,recovered=false,publishLost=false,publishRecovered=false,sectionRequested=false,sectionFetched=false;
+  const observedPages:{page:number;search:string;rows:string[]}[]=[];
   const handler=(actor:'PREPARER'|'PUBLISHER')=>async(route:Route,u:URL)=>{
     const req=route.request(),path=u.pathname;
     if(path==='/api/ui/session'){
@@ -76,13 +77,16 @@ test('prepares and independently publishes the real synthetic catalogue pin, rea
             result:{programVersionId:versionId,status:'PUBLISHED',createdByUserId:makerId,approvedByUserId:publisherId}}});
           publishRecovered=true;
         }else{
-          expect(sectionRequested&&publishRecovered).toBe(true);expect(u.search).toBe('');
+          expect(sectionRequested&&publishRecovered).toBe(true);
           expect(path).toBe(root+'/'+versionId+'/sections/'+n);
           expect(raw).toMatchObject({nativeIndependentCatalogueOnly:true,policy:{...pinned,id:policyId},
             programVersionId:versionId,sectionNumber:Number(n),sectionTitle:title});
-          expect(raw.items.length).toBeGreaterThan(0);expect(raw.items).toHaveLength(raw.totalCount);
+          const page=Number(u.searchParams.get('page')??1),search=u.searchParams.get('search')??'';
+          expect([raw.page,raw.pageSize,raw.totalCount]).toEqual([page,100,search==='%_'?1:101]);
+          expect(raw.items).toHaveLength(Math.max(0,Math.min(raw.pageSize,raw.totalCount-(page-1)*raw.pageSize)));
           expect(new Set(raw.items.map((row:{procedureId:string})=>row.procedureId)).size).toBe(raw.items.length);
           expect(raw.items.every((row:{sectionNumber:number})=>row.sectionNumber===Number(n))).toBe(true);
+          observedPages.push({page,search,rows:raw.items.map((row:{sourceProcedureId:string})=>row.sourceProcedureId)});
           sectionFetched=true;
         }
       }
@@ -121,7 +125,31 @@ test('prepares and independently publishes the real synthetic catalogue pin, rea
     expect(sectionFetched).toBe(false);
     sectionRequested=true;
     await r.locator('[data-section-number="'+n+'"]').getByRole('button').click();
-    await expect(r.getByRole('region',{name:'Exact independent catalogue section'})).toContainText(title);
+    const section=r.getByRole('region',{name:'Exact independent catalogue section'});
+    await expect(section).toContainText(title);
+    const pages=section.getByRole('navigation',{name:'Catalogue section pages'});
+    await expect(pages).toContainText('Page 1 of 2');
+    await expect(pages.getByRole('button',{name:'Previous page'})).toBeDisabled();
+    await expect(section.getByText('LOCAL-236-100',{exact:true})).toBeVisible();
+    await expect(section.getByText('LOCAL-236-101',{exact:true})).toHaveCount(0);
+    await pages.getByRole('button',{name:'Next page'}).click();
+    await expect(pages).toContainText('Page 2 of 2');
+    await expect(pages.getByRole('button',{name:'Next page'})).toBeDisabled();
+    await expect(section.getByText('LOCAL-236-101',{exact:true})).toBeVisible();
+    await expect(section.getByText('LOCAL-236-100',{exact:true})).toHaveCount(0);
+    await pages.getByRole('button',{name:'Previous page'}).click();
+    await expect(pages).toContainText('Page 1 of 2');
+    await pages.getByRole('button',{name:'Next page'}).click();
+    await expect(pages).toContainText('Page 2 of 2');
+    const search=section.getByLabel('Search this exact section');
+    await search.fill('%_');
+    await section.getByRole('button',{name:'Search section'}).click();
+    await expect(section).toContainText('1 of 1 approved-source entries on this page.');
+    await expect(pages).toHaveCount(0);
+    await expect(section.getByText('LOCAL-236-101',{exact:true})).toBeVisible();
+    const first=observedPages.find(p=>p.page===1&&!p.search),next=observedPages.find(p=>p.page===2&&!p.search);
+    expect([...first?.rows??[],...next?.rows??[]]).toEqual(Array.from({length:101},(_,i)=>'LOCAL-236-'+String(i+1).padStart(2,'0')));
+    expect(observedPages.find(p=>p.search==='%_')).toEqual({page:1,search:'%_',rows:['LOCAL-236-101']});
     expect(sectionFetched).toBe(true);
     expect(makerId).toMatch(uuid);expect(publisherId).toMatch(uuid);expect(makerId).not.toBe(publisherId);
     expect(posts).toEqual([root+'/versions/prepare',root+'/versions/'+versionId+'/publish']);

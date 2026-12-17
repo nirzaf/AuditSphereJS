@@ -29,5 +29,10 @@ describe('authenticated independent catalogue only',()=>{
     expect(decodeIndependentSection(section,'section').items[0].sourceProcedureId).toBe(row.sourceProcedureId);
     expect(()=>decodeIndependentSection({...section,items:[{...row,sectionNumber:2}]},'section')).toThrow();
     expect(()=>decodeIndependentSection({...section,totalCount:2},'section')).toThrow();
+    const last={...section,items:[{...row,ordinal:101}],page:2,pageSize:100,totalCount:101};
+    expect(decodeIndependentSection(last,'section').items[0].ordinal).toBe(101);
+    expect(decodeIndependentSection({...last,items:[],page:5},'section').items).toEqual([]);
+    expect(()=>decodeIndependentSection({...last,page:6},'section')).toThrow();
+    expect(()=>decodeIndependentSection({...last,page:1},'section')).toThrow();
   });
 });
