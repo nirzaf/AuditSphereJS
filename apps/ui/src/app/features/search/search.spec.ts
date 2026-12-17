@@ -205,3 +205,121 @@ describe('Authorized navigation search contract', () => {
     fixture.destroy();
   });
 });
+
+describe('Global search shortcut and stale responses', () => {
+  const actor = { userId: identity, firmId: identity, generation: '0', staff: true };
+  function mount() {
+    TestBed.configureTestingModule({
+      imports: [GlobalSearch],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+    });
+    TestBed.inject(SessionService).current.set(actor);
+    const fixture = TestBed.createComponent(GlobalSearch);
+    fixture.detectChanges();
+    return fixture;
+  }
+  const result = (term: string) => ({ term, truncated: false,
+    hits: [{ kind: 'Client', title: term + ' result', detail: 'Synthetic', href: '/app/practice/time' }] });
+  const slash = (target: EventTarget, init: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true, ...init });
+    target.dispatchEvent(event);
+    return event;
+  };
+  afterEach(() => {
+    vi.useRealTimers();
+    document.querySelectorAll('[data-search-test]').forEach((node) => node.remove());
+    TestBed.inject(HttpTestingController).verify();
+    TestBed.resetTestingModule();
+  });
+
+  it('focuses search on slash from the page but not from a field, a modified key or an open dialog', () => {
+    const fixture = mount();
+    const input = fixture.nativeElement.querySelector('input') as HTMLInputElement;
+    const outside = document.createElement('button');
+    outside.dataset['searchTest'] = '';
+    document.body.append(outside);
+    outside.focus();
+    const page = slash(document.body);
+    expect(page.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(input);
+
+    for (const tag of ['textarea', 'input', 'select']) {
+      const field = document.createElement(tag);
+      field.dataset['searchTest'] = '';
+      document.body.append(field);
+      field.focus();
+      const typed = slash(field);
+      expect(typed.defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(field);
+    }
+    outside.focus();
+    for (const modifier of ['ctrlKey', 'metaKey', 'altKey'] as const) {
+      expect(slash(document.body, { [modifier]: true }).defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(outside);
+    }
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    dialog.dataset['searchTest'] = '';
+    document.body.append(dialog);
+    expect(slash(document.body).defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(outside);
+    fixture.destroy();
+    dialog.remove();
+    expect(slash(document.body).defaultPrevented).toBe(false);
+  });
+
+  it('cancels an earlier typed search so its late response cannot replace a newer result', () => {
+    vi.useFakeTimers();
+    const fixture = mount();
+    const component = fixture.componentInstance;
+    const http = TestBed.inject(HttpTestingController);
+    component.typing('alpha');
+    vi.advanceTimersByTime(250);
+    const first = http.expectOne('/api/ui/search?term=alpha');
+    component.typing('beta');
+    expect(first.cancelled).toBe(true);
+    expect(component.loading()).toBe(false);
+    vi.advanceTimersByTime(249);
+    http.expectNone('/api/ui/search?term=beta');
+    vi.advanceTimersByTime(1);
+    http.expectOne('/api/ui/search?term=beta').flush(result('beta'));
+    fixture.detectChanges();
+    expect(component.data()?.term).toBe('beta');
+    expect(fixture.nativeElement.querySelector('.search-panel a')?.textContent).toBe('beta result');
+    fixture.destroy();
+  });
+
+  it('refuses a response for an older term even if it arrives on the current request', () => {
+    const fixture = mount();
+    const component = fixture.componentInstance;
+    component.search(new Event('submit'), 'newer');
+    TestBed.inject(HttpTestingController).expectOne('/api/ui/search?term=newer').flush(result('older'));
+    fixture.detectChanges();
+    expect(component.data()).toBeNull();
+    expect(fixture.nativeElement.textContent).not.toContain('older result');
+    expect(component.error()).toContain('unsupported response');
+    fixture.destroy();
+  });
+
+  it('clears results, the entered term and any pending response when the firm scope changes', () => {
+    const fixture = mount();
+    const component = fixture.componentInstance;
+    const http = TestBed.inject(HttpTestingController);
+    const input = fixture.nativeElement.querySelector('input') as HTMLInputElement;
+    input.value = 'private';
+    component.search(new Event('submit'), 'private');
+    http.expectOne('/api/ui/search?term=private').flush(result('private'));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('private result');
+    component.search(new Event('submit'), 'pending');
+    const pending = http.expectOne('/api/ui/search?term=pending');
+    TestBed.inject(SessionService).current.set({ ...actor, firmId: '22222222-2222-4222-8222-222222222222' });
+    TestBed.tick();
+    fixture.detectChanges();
+    expect(pending.cancelled).toBe(true);
+    expect(component.data()).toBeNull();
+    expect(input.value).toBe('');
+    expect(fixture.nativeElement.textContent).not.toContain('private result');
+    fixture.destroy();
+  });
+});

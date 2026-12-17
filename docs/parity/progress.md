@@ -758,3 +758,10 @@ Microsoft directory search and binding, tenant user creation, guest invitation, 
 - Component tests now cover the three evidence requirements, deferral with a saved answer, a later attachment clearing the outstanding state, and keyboard return from the summary to the file input.
 - The deferral help text and the unsupported-file alert are announced with their controls. Claim and handoff: docs/parity/handoff/2026-12-17-acceptance-evidence-checklist.md.
 - Not performed: real-browser comparison at 390 px and 1440 px (no browser in this checkout).
+
+
+## 2026-12-17 · Global search and client hierarchy checks (Duet tasks 2 and 3)
+
+- Search shortcut and out-of-order responses are covered by component tests; no change to search.ts was needed.
+- Client hierarchy now drops previously authorized rows when a page or workspace read is refused (401 or 403) and keeps the last page on a transient failure. Handoff: docs/parity/handoff/2026-12-17-search-and-hierarchy.md.
+- Not performed: real-browser layout at 390 px and 1440 px.

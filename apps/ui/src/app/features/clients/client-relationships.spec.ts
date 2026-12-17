@@ -318,6 +318,94 @@ describe('ClientRelationships Component', () => {
     expect(fixture.nativeElement.textContent).toContain('Page 2 of 2 · 51 authorized relationships');
   });
 
+  it('keeps the last authorized page on a transient failure, announces it, and shows each row once after retry', async () => {
+    const fixture = TestBed.createComponent(ClientRelationships);
+    fixture.componentRef.setInput('clientId', clientId);
+    fixture.detectChanges();
+    flushWorkspace(httpMock, fixture);
+    await fixture.whenStable();
+    const component = fixture.componentInstance;
+    const named = (start: number, count: number) => Array.from({ length: count }, (_, index) => ({
+      ...mockHierarchy.parents[0], id: `00000000-0000-4000-8000-${String(start + index).padStart(12, '0')}`,
+      primaryClientName: `Synthetic parent ${start + index} ` + 'Holding Company With A Very Long Registered Legal Name '.repeat(3),
+    }));
+    const firstPage = named(1, 50), secondPage = named(51, 1);
+    const pageUrl = `/api/ui/clients/${clientId}/hierarchy-pages?parentsPage=1&subsidiariesPage=0&affiliatesPage=0&pageSize=50`;
+    component.hierarchy.set(decodeClientHierarchyPages({ ...mockHierarchyPages, parents: relationshipPage(firstPage, 51) }));
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const parentRows = () => [...host.querySelectorAll('table')].find(table =>
+      table.querySelector('caption')?.textContent === 'Parent corporate entities')!.querySelectorAll('tbody tr');
+    const next = () => [...host.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Next parent companies')!;
+
+    component.changeHierarchyPage('parents', 1);
+    fixture.detectChanges();
+    expect(host.textContent).toContain('Loading organization relationship page…');
+    expect(next().disabled).toBe(true);
+    httpMock.expectOne(pageUrl).flush({ message: 'Temporarily unavailable. Retry shortly.' }, { status: 503, statusText: 'Unavailable' });
+    fixture.detectChanges();
+    const alert = [...host.querySelectorAll('[role="alert"]')].find(node => node.textContent?.includes('Temporarily unavailable'));
+    expect(alert).toBeTruthy();
+    expect(component.hierarchy()?.parents.page).toBe(0);
+    expect(parentRows()).toHaveLength(50);
+    expect(next().disabled).toBe(false);
+
+    next().click();
+    fixture.detectChanges();
+    httpMock.expectOne(pageUrl).flush({ ...mockHierarchyPages, parents: relationshipPage(secondPage, 51, 1) });
+    fixture.detectChanges();
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(parentRows()).toHaveLength(1);
+    expect(host.textContent?.split('Synthetic parent 51 ').length).toBe(2);
+    expect(host.textContent).not.toContain('Synthetic parent 1 ');
+    expect(host.textContent).toContain('Page 2 of 2 · 51 authorized relationships');
+  });
+
+  it.each([[403, "You no longer have access to this client's relationships."], [401, 'Your session ended. Sign in again.']])(
+    'removes previously authorized rows when a page read is refused with %s', async (status, message) => {
+      const fixture = TestBed.createComponent(ClientRelationships);
+      fixture.componentRef.setInput('clientId', clientId);
+      fixture.detectChanges();
+      flushWorkspace(httpMock, fixture);
+      await fixture.whenStable();
+      const component = fixture.componentInstance;
+      const refresh = vi.spyOn(TestBed.inject(SessionService), 'refresh').mockResolvedValue(true);
+      component.hierarchy.set(decodeClientHierarchyPages({
+        ...mockHierarchyPages, parents: relationshipPage(mockHierarchy.parents, 51),
+      }));
+      fixture.detectChanges();
+      const host = fixture.nativeElement as HTMLElement;
+      const parentName = mockHierarchy.parents[0].primaryClientName;
+      expect(host.textContent).toContain(parentName);
+      component.changeHierarchyPage('parents', 1);
+      httpMock.expectOne(`/api/ui/clients/${clientId}/hierarchy-pages?parentsPage=1&subsidiariesPage=0&affiliatesPage=0&pageSize=50`)
+        .flush({}, { status, statusText: 'Refused' });
+      fixture.detectChanges();
+      expect(component.hierarchy()).toBeNull();
+      expect(component.routings()).toBeNull();
+      expect(host.textContent).not.toContain(parentName);
+      expect(host.textContent).not.toContain(mockRoutings[0].contactName);
+      expect(host.querySelector('.relationships-error')?.textContent).toContain(message);
+      expect(refresh).toHaveBeenCalledTimes(status === 401 ? 1 : 0);
+    });
+
+  it('clears the prior client rows as soon as the client changes', async () => {
+    const fixture = TestBed.createComponent(ClientRelationships);
+    fixture.componentRef.setInput('clientId', clientId);
+    fixture.detectChanges();
+    flushWorkspace(httpMock, fixture);
+    await fixture.whenStable();
+    const host = fixture.nativeElement as HTMLElement;
+    const parentName = mockHierarchy.parents[0].primaryClientName;
+    expect(host.textContent).toContain(parentName);
+    const other = '99999999-9999-4999-8999-999999999999';
+    fixture.componentRef.setInput('clientId', other);
+    fixture.detectChanges();
+    expect(fixture.componentInstance.hierarchy()).toBeNull();
+    expect(host.textContent).not.toContain(parentName);
+    expect(httpMock.match(request => request.url.startsWith(`/api/ui/clients/${other}`)).length).toBeGreaterThan(0);
+  });
+
   it('prevents overlapping authorized relationship-candidate page reads', async () => {
     const fixture = TestBed.createComponent(ClientRelationships);
     fixture.componentRef.setInput('clientId', clientId);

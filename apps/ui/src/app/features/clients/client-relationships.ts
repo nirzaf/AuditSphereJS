@@ -276,11 +276,39 @@ export class ClientRelationships {
       },
       error: (err) => {
         if (this.destroyed) return;
+        if (this.clearAfterAuthorizationFailure(err)) return;
         const msg = err?.error?.message ?? err?.message ?? 'Failed to load client relationships.';
         this.error.set(typeof msg === 'string' ? msg : 'Failed to load client relationships.');
         this.loading.set(false);
       },
     });
+  }
+
+  /** Removes previously authorized relationship rows once the server refuses this client or session. */
+  private clearAfterAuthorizationFailure(err: unknown): boolean {
+    const status = (err as { status?: unknown } | null)?.status;
+    if (status !== 401 && status !== 403) return false;
+    this.candidateRequest?.unsubscribe();
+    this.hierarchy.set(null);
+    this.routings.set(null);
+    this.clientWorkspace.set(null);
+    this.relationshipCandidates.set([]);
+    this.relationshipCandidateTotal.set(0);
+    this.relationshipCandidatePage.set(0);
+    this.routingResolution.set(null);
+    this.routingReview.set(null);
+    this.relationshipReview.set(null);
+    this.routingRevokeReview.set(null);
+    this.relationshipRevokeReview.set(null);
+    this.hierarchyPaging.set(false);
+    this.hierarchyPageError.set('');
+    this.loading.set(false);
+    const message = (err as { error?: { message?: unknown } }).error?.message;
+    this.error.set(typeof message === 'string' && message.trim() ? message : status === 401
+      ? 'Your session ended. Sign in again.'
+      : 'You no longer have access to this client\'s relationships.');
+    if (status === 401) void this.session.refresh();
+    return true;
   }
 
   private hierarchyPagesUrl(id: string, parentsPage: number, subsidiariesPage: number, affiliatesPage: number): string {
@@ -331,6 +359,8 @@ export class ClientRelationships {
       },
       error: (err) => {
         if (this.destroyed) return;
+        if (this.clearAfterAuthorizationFailure(err)) return;
+        // A transient failure keeps the last authorized page visible beside the announced error.
         this.hierarchyPageError.set(err?.error?.message ?? 'The organization relationship page is unavailable.');
         this.hierarchyPaging.set(false);
       },
