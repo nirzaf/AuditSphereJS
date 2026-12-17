@@ -157,6 +157,16 @@ test('risk colours follow the published balance against approved TE and PM, are 
       assert.equal(risks[0].currentBand, 'RED');
       assert.equal(risks[0].cleared, true);
       assert.equal(risks[0].assessmentCount, 4);
+      const { lifecycleRiskEvidence } = await import('../packages/server/src/modules/governance/lifecycle-risk-evidence.js');
+      const scope = { firmId, clientId, engagementId };
+      const evidence = () => db.$transaction(tx => lifecycleRiskEvidence(tx, scope));
+      assert.deepEqual(await evidence(), { blockedRiskIds: [], clearanceIds: [clearance.clearanceId] });
+      // A grant which begins after the clearance cannot authorize it retrospectively.
+      const grant = await db.roleGrant.findFirstOrThrow({ where: { userId: partnerId, capability: 'RISK_PARTNER_CLEAR', engagementId } });
+      await db.roleGrant.update({ where: { id: grant.id }, data: { grantedAt: new Date(Date.now() + 60_000) } });
+      assert.deepEqual((await evidence()).blockedRiskIds, [risk.riskId]);
+      await db.roleGrant.update({ where: { id: grant.id }, data: { grantedAt: grant.grantedAt } });
+
 
       // A valid assessment from another risk cannot be attached to this risk's assignment.
       const unrelatedRisk = await createRisk(managerId, engagementId, { title: 'Inventory valuation' }) as { riskId: string };
@@ -180,6 +190,7 @@ test('risk colours follow the published balance against approved TE and PM, are 
       const suspended = await routing();
       assert.equal(suspended?.band, null);
       assert.equal(suspended?.partnerCleared, false);
+      assert.ok((await evidence()).blockedRiskIds.includes(risk.riskId), 'a replacement materiality draft suspends historical clearance');
       assert.equal(suspended?.ownerLevel, null);
       assert.equal((await currentRisks(engagementId)).find(r => r.riskId === risk.riskId)?.currentBand, null);
       await assert.rejects(assessRiskBand(managerId, engagementId, risk.riskId, {

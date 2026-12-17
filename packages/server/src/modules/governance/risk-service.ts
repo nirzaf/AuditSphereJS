@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import { planningTeam } from './planning-team.js';
 import { planningBasis } from './planning-basis.js';
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { db } from '../../platform/db.js';
 import { Decimal6 } from '../../platform/decimal6.js';
-import { requireCapability, type Scope } from '../../platform/authorization.js';
+import { planningCapability, requireCapability, type Scope } from '../../platform/authorization.js';
 import { withUnitOfWork, lockForUpdate, type UnitOfWork, type TransactionClient as Tx } from '../../platform/unit-of-work.js';
 import { assessRiskSchema, assignRiskOwnerSchema, clearRiskSchema, createRiskSchema } from '@auditsphere/contracts';
 import type { PaginationQuery } from '@auditsphere/contracts';
@@ -167,6 +167,8 @@ export async function clearRiskBand(actorId: string, engagementId: string, asses
     const engagement = await tx.engagement.findUnique({ where: { id: engagementId } });
     if (!engagement) throw new NotFoundException('Engagement not found');
     await requireCapability(tx, actorId, 'RISK_PARTNER_CLEAR', firmScope(engagement));
+    if (!await planningCapability(tx, actorId, 'RISK_PARTNER_CLEAR', firmScope(engagement)))
+      throw new ForbiddenException('RISK_PARTNER_CLEAR is not granted for this engagement');
     const assessment = await tx.riskBandAssessment.findUnique({ where: { id: assessmentId }, include: { risk: true } });
     if (!assessment || assessment.risk.engagementId !== engagementId) throw new NotFoundException('Risk band assessment not found');
     if (assessment.assessedBy === actorId) throw new ConflictException('The assessor cannot clear their own risk band');

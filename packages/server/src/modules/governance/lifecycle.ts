@@ -1,4 +1,5 @@
 import { planningBasis } from './planning-basis.js';
+import { lifecycleRiskEvidence } from './lifecycle-risk-evidence.js';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client.js';
@@ -252,16 +253,15 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
     fail('CRITICAL_CONFIRMATIONS_PENDING', 'Critical confirmation returns must be recorded before Partner approval');
   }
   if (command === 'AUTHORIZE_FINAL_REPORT') {
-    const risks = await client.riskItem.findMany({
-      where: { engagementId: engagement.id },
-      include: { assessments: { orderBy: [{ assessedAt: 'desc' }, { id: 'desc' }], take: 1, include: { clearances: true } } },
+    const riskEvidence = await lifecycleRiskEvidence(client, {
+      firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id,
     });
-    const redPending = risks.filter(risk => {
-      const current = risk.assessments[0];
-      return current?.band === 'RED' && !current.clearances.some(c => c.partnerId !== current.assessedBy);
-    }).length;
-    if (redPending) fail('RED_RISK_CLEARANCE_MISSING', 'Every current Red risk area must have Partner clearance before report authorization');
-    else values.unclearedRedRisks = 0;
+    if (riskEvidence.blockedRiskIds.length) fail('RED_RISK_CLEARANCE_MISSING',
+      'Current risk assessments and independently authorized Red risk clearances are required before report authorization');
+    else {
+      values.unclearedRedRisks = 0;
+      values.riskClearanceIds = riskEvidence.clearanceIds;
+    }
     fail('REPORT_OPINION_MISSING', 'Select and approve the engagement-type-specific report opinion before authorization');
     fail('PARTNER_IMAGE_APPROVAL_MISSING', 'Record Partner approval bound to the report digest and approved signature-artwork version');
   }

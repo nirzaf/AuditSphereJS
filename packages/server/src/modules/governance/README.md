@@ -46,3 +46,7 @@ Period materiality uses a reviewed mapping, exact dataset digest and explicit or
 Staff risk identification uses the reviewed planning command transaction. It requires engagement read and risk management authority. Retain the original assertion, drivers, significance and planned response. Severity derives from significance. A later balance-based band is a separate assessment and cannot downgrade a significant identification. The audit plan displays the full description when it exceeds the v1 list limit.
 
 Reviewed assessments require an explicit account from the approved materiality source. D05 uses the absolute balance and six-place thresholds. Significance, fraud or a critical estimate forces red. Retain scores and rationale as evidence. Red requires independent Partner review before assignment. Bind clearance and owner receipts to the current assessment and derive the owner's grade from current scoped staffing. Reassessment invalidates both decisions. Legacy v1 writers cannot replace a reviewed band or act on it.
+
+### Lifecycle risk clearance
+
+Report authorization checks the latest scoped risk assessment against the current approved planning basis. A Red assessment requires a distinct Partner clearance on that exact assessment and a scoped grant effective when the decision was recorded. A later materiality revision suspends reliance on earlier risk decisions. The lifecycle still requires separate opinion and signature-artwork approval evidence.
