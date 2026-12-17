@@ -8,7 +8,7 @@ import type { db as database } from '@auditsphere/server';
 type Headers = { cookie: string; 'x-xsrf-token': string };
 type Fixture = {
   db: typeof database; firmId: string; clientId: string; engagementId: string; fixtureUser: string; reviewerId: string; secondReviewer: string;
-  base: string; exportBase: string; comparisonBase: string; siblingBase: string; xsrf: Headers; reviewer: Headers; partner: Headers; validatePendingPeriods: () => Promise<number>;
+  base: string; maintenanceBase: string; exportBase: string; comparisonBase: string; siblingBase: string; xsrf: Headers; reviewer: Headers; partner: Headers; validatePendingPeriods: () => Promise<number>;
   processPackages: (count: number) => void; render: () => void;
 };
 
@@ -469,6 +469,111 @@ export async function exerciseStatementCandidate(f: Fixture) {
   assert.equal(entries.at(-1).id, last.value);
   assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PACKAGE_DECISION_RECORDED' } }), sequence.length + 1);
   await assert.rejects(db.packageDecision.delete({ where: { id: last.value } }));
+  // C09 true external-source DRAFT readiness; not an authorization to close or reopen.
+  const overview195=f.maintenanceBase+'/accounting/period-maintenance';
+  const readiness195=f.maintenanceBase+'/accounting/clients/'+clientId+'/periods/'+periodId+'/readiness';
+  const rollState269=(target:string=periodId, clientTarget:string=clientId)=>overview195+'/clients/'+clientTarget+
+    '/state?action=ROLL_FORWARD&periodId='+target;
+  const denied195=async(url:string,headers:Record<string,string>,status:number,code:string)=>{
+    const response=await fetch(url,{headers});
+    assert.equal(response.status,status,await response.clone().text());
+    assert.equal((await response.json()).code,code);
+  };
+  const beforePeriod195=await db.clientReportingPeriod.findUniqueOrThrow({where:{id:periodId}});
+  assert.deepEqual([beforePeriod195.firmId,beforePeriod195.clientId,beforePeriod195.periodCode,beforePeriod195.status,beforePeriod195.priorPeriodId],
+    [firmId,clientId,'2029','DRAFT',null]);
+  const beforePackage195=await db.financialPackage.findUniqueOrThrow({where:{id:result.packageId},
+    include:{build:{include:{mapping:{include:{decision:{include:{dataset:true}},review:true}}}}}});
+  assert.ok(beforePackage195.build.mapping.review);
+  assert.deepEqual([beforePackage195.build.mapping.decision.periodId,beforePackage195.build.mapping.decision.dataset.importState,
+    beforePackage195.build.mapping.review.reviewedByUserId],[periodId,'SEALED',reviewerId]);
+  assert.notEqual(beforePackage195.build.mapping.createdByUserId,beforePackage195.build.mapping.review.reviewedByUserId);
+  const packageCount195=await db.financialPackage.count({where:{build:{firmId,clientId,mapping:{decision:{periodId,dataset:{periodId,bookId:null}}}}}});
+  assert.ok(packageCount195>=1);
+  await denied195(overview195,{},401,'session.unavailable');
+  await denied195(overview195,reviewer,403,'scope.denied');
+  await denied195(rollState269(),{},401,'session.unavailable');
+  await denied195(rollState269(),reviewer,403,'scope.denied');
+  const registerRead195=(engagementId:string|null)=>db.roleGrant.create({data:{firmId,clientId,engagementId,userId:reviewerId,
+    capability:'NATIVE_EXTERNAL_PERIOD_READ',grantedBy:fixtureUser,reason:'Exact synthetic external reporting period readiness'}});
+  const engRead195=await registerRead195(engagementId);
+  try {
+    await denied195(overview195,reviewer,403,'scope.denied');
+    await denied195(readiness195,reviewer,403,'scope.denied');
+    await denied195(rollState269(),reviewer,403,'scope.denied');
+  } finally {
+    await db.roleGrant.update({where:{id:engRead195.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+  }
+  const clientRead195=await registerRead195(null);
+  try {
+    const overviewView195=await get(overview195,reviewer);
+    assert.deepEqual([overviewView195.nativeExternalPeriodMaintenanceReadOnly,overviewView195.restatementsAvailable,overviewView195.restatements],
+      [true,false,null]);
+    const client195=await db.client.findUniqueOrThrow({where:{id:clientId}});
+    assert.deepEqual(overviewView195.clients,[{id:clientId,name:client195.name}]);
+    const exact195=overviewView195.periods.find((row:{id:string})=>row.id===periodId);
+    assert.deepEqual(exact195,{id:periodId,clientId,clientName:client195.name,periodCode:beforePeriod195.periodCode,
+      startDate:beforePeriod195.startDate.toISOString().slice(0,10),endDate:beforePeriod195.endDate.toISOString().slice(0,10),
+      status:'DRAFT',revision:beforePeriod195.revision.toString(),priorPeriodCode:null});
+    assert.ok(overviewView195.periods.every((p:{clientId:string})=>p.clientId===clientId));
+    const ordered195=overviewView195.periods.map((p:{endDate:string})=>p.endDate);
+    assert.deepEqual(ordered195,[...ordered195].sort().reverse());
+    await denied195(overview195+'?clientId='+clientId,reviewer,400,'request.invalid');
+    await denied195(readiness195.replace(clientId,randomUUID()),reviewer,403,'scope.denied');
+    await denied195(readiness195.replace(periodId,randomUUID()),reviewer,403,'scope.denied');
+    const proof195=await get(readiness195,reviewer);
+    assert.deepEqual([proof195.nativeExternalPeriodMaintenanceReadOnly,proof195.clientId,proof195.periodId,proof195.periodCode,
+      proof195.periodStatus,proof195.revision,proof195.readinessAssessmentAvailable,proof195.packageCount,proof195.canClose,proof195.canDecideClose,proof195.canReopen],
+      [true,clientId,periodId,'2029','DRAFT',beforePeriod195.revision.toString(),false,packageCount195,false,false,false]);
+    assert.ok(Array.isArray(proof195.blockers)&&proof195.blockers.length>0);
+    assert.deepEqual(await get(readiness195,reviewer),proof195);
+    // This original read can prove a real ineligible DRAFT and validated package identities, not closure.
+    await denied195(rollState269(randomUUID()),reviewer,403,'scope.denied');
+    await denied195(rollState269(periodId,randomUUID()),reviewer,403,'scope.denied');
+    await denied195(rollState269().replace('ROLL_FORWARD','CREATE_RESTATEMENT'),reviewer,400,'request.invalid');
+    await denied195(rollState269()+'&restatementId='+randomUUID(),reviewer,400,'request.invalid');
+    const draftState269=await get(rollState269(),reviewer);
+    assert.deepEqual([draftState269.nativeExternalPeriodMaintenanceReadOnly,draftState269.readinessAssessmentAvailable,
+      draftState269.clientId,draftState269.periodId,draftState269.action,draftState269.restatementId,draftState269.canProceed,
+      draftState269.periodStatus,draftState269.revision,draftState269.blockers],
+      [true,false,clientId,periodId,'ROLL_FORWARD',null,false,'DRAFT','1',['A closed reporting period is required.']]);
+    assert.match(draftState269.reviewBasis,/^[a-f0-9]{64}$/);
+    assert.equal(Object.hasOwn(draftState269,'stateJson'),false);
+    assert.deepEqual(draftState269.packages.find((x:{id:string})=>x.id===result.packageId),
+      {id:result.packageId,calculationHash:beforePackage195.calculationHash,currency:beforePackage195.currency});
+    assert.ok(draftState269.packages.every((x:{id:string;calculationHash:string;currency:string})=>
+      /^[a-f0-9-]{36}$/.test(x.id)&&/^[a-f0-9]{64}$/.test(x.calculationHash)&&x.currency===beforePeriod195.currency));
+    assert.deepEqual(await get(rollState269(),reviewer),draftState269);
+    const noCandidate269=await db.clientReportingPeriod.findMany({
+      where:{firmId,clientId,status:'DRAFT',id:{not:periodId},currency:beforePeriod195.currency,books:{none:{}}},take:5,
+    });
+    for(const period of noCandidate269){
+      const count=await db.financialPackage.count({where:{build:{firmId,clientId,mapping:{decision:{periodId:period.id}}}}});
+      if(!count){await denied195(rollState269(period.id),reviewer,409,'gate.blocked');break;}
+    }
+    if(process.env['RUN_NATIVE_EXTERNAL_PERIOD_MAINTENANCE_BROWSER']==='1'){
+      await new Promise<void>((done,reject)=>{
+        const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+          env:{...process.env,NATIVE_EXTERNAL_PERIOD_MAINTENANCE_ORIGIN:new URL(f.maintenanceBase).origin,
+            NATIVE_EXTERNAL_PERIOD_MAINTENANCE_STAFF_COOKIE:reviewer.cookie,NATIVE_EXTERNAL_PERIOD_MAINTENANCE_CLIENT_ID:clientId,
+            NATIVE_EXTERNAL_PERIOD_MAINTENANCE_PERIOD_ID:periodId,NATIVE_EXTERNAL_PERIOD_MAINTENANCE_PERIOD_CODE:'2029',
+            NATIVE_EXTERNAL_PERIOD_MAINTENANCE_PACKAGE_COUNT:String(packageCount195),
+            NATIVE_EXTERNAL_PERIOD_MAINTENANCE_PACKAGE_ID:result.packageId},stdio:'inherit',
+        });
+        child.once('error',reject);
+        child.once('exit',code=>code===0?done():reject(new Error('Native read-only external-period browser verification failed.')));
+      });
+    }
+    assert.deepEqual(await db.clientReportingPeriod.findUniqueOrThrow({where:{id:periodId}}),beforePeriod195);
+    assert.deepEqual(await db.packageDecision.findMany({where:{packageId:result.packageId,compositionId:sealed.value.id},
+      orderBy:{sequence:'asc'},select:{id:true,previousId:true}}),storedChain);
+  } finally {
+    await db.roleGrant.update({where:{id:clientRead195.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+  }
+  await denied195(overview195,reviewer,403,'scope.denied');
+  await denied195(readiness195,reviewer,403,'scope.denied');
+  await denied195(rollState269(),reviewer,403,'scope.denied');
+
   // Original presentation export, restricted to the exact current, already sealed and independently approved composition.
   const exactExport190=root.replace(base,f.exportBase)+'/presentation/export';
   const currentPin190=await db.statementPin.findUniqueOrThrow({where:{id:pinId}});

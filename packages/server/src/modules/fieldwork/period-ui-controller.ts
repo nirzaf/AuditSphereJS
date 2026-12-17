@@ -39,7 +39,7 @@ import { nativeSettlementOptions,
 import { listNativeCredits, nativeCreditReceipt, previewNativeCredit, previewNativeCreditReturn,
   decideNativeCredit, submitNativeCredit } from './native-credit-notes.js';
 import { nativePurchaseHistory, nativeSalesLifecycle } from './native-invoice-history.js';
-import { nativeReadiness } from './native-period-readiness.js';
+import { externalDraftRollForwardState, externalPeriodMaintenance, periodReadiness } from './external-period-maintenance.js';
 import { readNativeOpenItems } from './native-open-item-reads.js';
 import { previewNativeInvoice, submitNativeInvoice, previewNativeInvoiceReturn,
   decideNativeInvoice, nativeInvoiceReceipt } from './native-invoice-review.js';
@@ -713,10 +713,22 @@ export class PeriodIntakeController {
     return this.respond(request, reply, () => nativeSettlementReceipt(request.staffActor, guid(client), guid(target), query));
   }
 
+  @Get('accounting/period-maintenance/clients/:clientId/state')
+  externalDraftRollForwardState(@Req() request: Request, @Param('clientId') client: string, @Query() query: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => externalDraftRollForwardState(request.staffActor, guid(client), query));
+  }
+
+  @Get('accounting/period-maintenance')
+  externalPeriodMaintenance(@Req() request: Request, @Query() query: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => externalPeriodMaintenance(request.staffActor, query));
+  }
+
   @Get('accounting/clients/:id/periods/:periodId/readiness')
   periodBlockers(@Req() request: Request, @Param('id') client: string, @Param('periodId') target: string,
     @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
-    return this.respond(request, reply, () => nativeReadiness(request.staffActor, guid(client), guid(target), query));
+    return this.respond(request, reply, () => periodReadiness(request.staffActor, guid(client), guid(target), query));
   }
 
   @Get('accounting/clients/:clientId/open-item-balances')

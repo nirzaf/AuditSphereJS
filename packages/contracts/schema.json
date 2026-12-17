@@ -7992,7 +7992,7 @@
       },
       "capabilities": {
         "minItems": 1,
-        "maxItems": 87,
+        "maxItems": 88,
         "type": "array",
         "items": {
           "type": "string",
@@ -8015,6 +8015,7 @@
             "NATIVE_PBC_PUBLISH",
             "NATIVE_PBC_STAGE_PDF",
             "NATIVE_PBC_DELEGATION_APPROVE",
+            "NATIVE_EXTERNAL_PERIOD_READ",
             "NATIVE_PBC_VERIFY_SIMULATED",
             "NATIVE_WORKFLOW_SIMULATED_APPLICABILITY_PLAN",
             "NATIVE_WORKFLOW_SIMULATED_APPLICABILITY_MANAGE",
@@ -8362,6 +8363,7 @@
             "NATIVE_PBC_PUBLISH",
             "NATIVE_PBC_STAGE_PDF",
             "NATIVE_PBC_DELEGATION_APPROVE",
+            "NATIVE_EXTERNAL_PERIOD_READ",
             "NATIVE_PBC_VERIFY_SIMULATED",
             "NATIVE_WORKFLOW_SIMULATED_APPLICABILITY_PLAN",
             "NATIVE_WORKFLOW_SIMULATED_APPLICABILITY_MANAGE",

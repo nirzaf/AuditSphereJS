@@ -4309,6 +4309,8 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       const partnerToken = staffXsrfToken(partnerSession);
       const partner = { cookie: 'auditsphere_session=' + partnerSession + '; XSRF-TOKEN=' + partnerToken, 'x-xsrf-token': partnerToken };
       const candidateServer = await listen();
+      // Keep these read and browser assertions on their own listener under the production rate limits.
+      const maintenanceServer = await listen();
       const presentationExportServer = await listen();
       const comparisonServer = await listen();
       const siblingServer = await listen();
@@ -4320,9 +4322,9 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       ]);
       try {
         await exerciseStatementCandidate({ db, firmId, clientId, engagementId, fixtureUser, reviewerId, secondReviewer, xsrf, reviewer, partner,
-          exportBase: presentationExportServer.origin + '/api/ui', siblingBase: siblingServer.origin + '/api/ui', comparisonBase: comparisonServer.origin + '/api/ui', base: candidateServer.origin + '/api/ui', validatePendingPeriods, processPackages, render });
+          maintenanceBase: maintenanceServer.origin + '/api/ui', exportBase: presentationExportServer.origin + '/api/ui', siblingBase: siblingServer.origin + '/api/ui', comparisonBase: comparisonServer.origin + '/api/ui', base: candidateServer.origin + '/api/ui', validatePendingPeriods, processPackages, render });
       } finally {
-        await Promise.all([candidateServer.application.close(), presentationExportServer.application.close(), comparisonServer.application.close(), siblingServer.application.close()]);
+        await Promise.all([maintenanceServer.application.close(), candidateServer.application.close(), presentationExportServer.application.close(), comparisonServer.application.close(), siblingServer.application.close()]);
         await db.roleGrant.updateMany({ where: { id: { in: candidateGrants.map(g => g.id) } }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
       }
       const booked = await db.clientLedgerBatch.findFirstOrThrow({ where: { engagementId, bookId: localBook } });

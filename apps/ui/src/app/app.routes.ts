@@ -121,6 +121,8 @@ export const routes: Routes = [
     loadComponent: () => import('./features/accounting/analysis-review').then(m => m.AnalysisReview) },
   { path: 'app/accounting/evidence/:kind/:id/actions', canActivate: [staffGuard], canDeactivate: [unsavedChangesGuard], title: 'Review accounting evidence · AuditSphere',
     loadComponent: () => import('./features/accounting/evidence-actions').then(m => m.EvidenceActions) },
+  { path: 'app/accounting/external-periods', canActivate: [staffGuard], title: 'External reporting periods · AuditSphere',
+    loadComponent: () => import('./features/accounting/external-period-maintenance').then(m => m.ExternalPeriodMaintenance) },
   { path: 'app/accounting/rollforward', canActivate: [staffGuard], title: 'Period roll-forward · AuditSphere',
     loadComponent: () => import('./features/accounting/rollforward').then(m => m.PeriodRollforward) },
   { path: 'app/accounting/restatements', canActivate: [staffGuard], title: 'Period restatements · AuditSphere',
