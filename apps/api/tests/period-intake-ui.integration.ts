@@ -1198,6 +1198,9 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       const beforeStaffChange = decodePlanningState(await ok(await read(exactUrl)), 'before grade');
       await db.practiceStaffGradeAssignment.create({ data: { firmId, userId: reviewerId, grade: 'AUDIT_MANAGER',
         effectiveFrom: new Date('2020-01-01'), assignedBy: fixtureUser } });
+      await db.engagementStaffAssignment.create({ data: { id: randomUUID(), firmId, clientId, engagementId,
+        userId: reviewerId, staffingLevel: 'AUDIT_MANAGER', membershipRole: 'REVIEWER',
+        assignedAt: new Date(), assignedByUserId: fixtureUser } });
       assert.equal((await write(planningUrl + 'preview', { ...input, requestId: randomUUID(),
         reviewBasis: beforeStaffChange.reviewBasis })).status, 409);
       const decide = async (headers: typeof xsrf, id: string, fields: ReturnType<typeof decodePlanningFields>) => {
@@ -1235,6 +1238,11 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       assert.equal(rounded.result.materiality?.rationale, calculate.rationale);
       await db.user.create({ data: { id: partnerId, role: 'APPROVER', email: 'planning-partner@example.test' } });
       await db.membership.create({ data: { ...assignment, userId: partnerId, engagementId, role: 'APPROVER' } });
+      await db.practiceStaffGradeAssignment.create({ data: { firmId, userId: partnerId, grade: 'ENGAGEMENT_PARTNER',
+        effectiveFrom: new Date('2020-01-01'), assignedBy: fixtureUser } });
+      await db.engagementStaffAssignment.create({ data: { id: randomUUID(), firmId, clientId, engagementId,
+        userId: partnerId, staffingLevel: 'ENGAGEMENT_PARTNER', membershipRole: 'APPROVER',
+        assignedAt: new Date(), assignedByUserId: fixtureUser } });
       for (const capability of ['ENGAGEMENT_READ','MATERIALITY_APPROVE']) {
         await db.roleGrant.create({ data: { ...grant, userId: partnerId, engagementId, capability } });
       }

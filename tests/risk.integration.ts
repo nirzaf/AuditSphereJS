@@ -13,6 +13,7 @@ const engagementId = 'c6c6c6c6-c6c6-46c6-86c6-c6c6c6c6c6c6';
 const managerId = 'd7d7d7d7-d7d7-47d7-87d7-d7d7d7d7d7d7';
 const partnerId = 'e8e8e8e8-e8e8-48e8-88e8-e8e8e8e8e8e8';
 const preparerId = '9a9a9a9a-9a9a-49a9-89a9-9a9a9a9a9a9a';
+const ownerId = 'abababab-abab-4bab-8bab-abababababab';
 const documentId = 'ab0b0b0b-ab0b-40b0-80b0-b0b0b0b0b0b0';
 
 test('risk colours follow the published balance against approved TE and PM, are append-only, and a red band needs current Partner clearance', { timeout: 240_000 }, async () => {
@@ -30,11 +31,13 @@ test('risk colours follow the published balance against approved TE and PM, are 
         { id: managerId, email: 'manager@example.test', role: 'REVIEWER' },
         { id: partnerId, email: 'partner@example.test', role: 'APPROVER' },
         { id: preparerId, email: 'calculator@example.test', role: 'APPROVER' },
+        { id: ownerId, email: 'owner@example.test', role: 'REVIEWER' },
       ] });
       await db.membership.createMany({ data: [
         { userId: managerId, firmId, clientId, engagementId, role: 'REVIEWER' },
         { userId: partnerId, firmId, clientId, engagementId, role: 'APPROVER' },
         { userId: preparerId, firmId, clientId, engagementId, role: 'APPROVER' },
+        { userId: ownerId, firmId, clientId, engagementId, role: 'REVIEWER' },
       ] });
       for (const capability of ['ENGAGEMENT_READ', 'RISK_MANAGE'] as const) {
         await db.roleGrant.create({ data: { userId: managerId, capability, firmId, clientId, engagementId, grantedBy: managerId } });
@@ -141,9 +144,13 @@ test('risk colours follow the published balance against approved TE and PM, are 
       await assert.rejects(assignRiskOwner(managerId, engagementId, risk.riskId, { ownerUserId: preparerId, ownerStaffingLevel: 'AuditManager' }), /staffing level changed/);
       await assert.rejects(assignRiskOwner(managerId, engagementId, risk.riskId, { ownerUserId: partnerId, ownerStaffingLevel: 'StaffAssociate' }), /staffing level changed/);
       await assert.rejects(assignRiskOwner(managerId, engagementId, risk.riskId, { ownerUserId: managerId, ownerStaffingLevel: 'AuditManager' }), /cannot assign a risk to themselves/);
-      await db.practiceStaffGradeAssignment.create({ data: { firmId, userId: preparerId,
+      await db.practiceStaffGradeAssignment.create({ data: { firmId, userId: ownerId,
         grade: 'AUDIT_MANAGER', effectiveFrom: new Date('2020-01-01'), assignedBy: managerId } });
-      const assignment = await assignRiskOwner(managerId, engagementId, risk.riskId, { ownerUserId: preparerId, ownerStaffingLevel: 'AuditManager' }) as { assignmentId: string; band: string };
+      await assert.rejects(assignRiskOwner(managerId, engagementId, risk.riskId, { ownerUserId: ownerId, ownerStaffingLevel: 'AuditManager' }), /staffing level changed/);
+      await db.roleGrant.create({ data: { userId: ownerId, capability: 'ENGAGEMENT_READ', firmId, clientId, engagementId, grantedBy: managerId } });
+      const ownerStaffing = await db.engagementStaffAssignment.create({ data: { id: randomUUID(), firmId, clientId, engagementId,
+        userId: ownerId, staffingLevel: 'AUDIT_MANAGER', membershipRole: 'REVIEWER', assignedAt: new Date(), assignedByUserId: managerId } });
+      const assignment = await assignRiskOwner(managerId, engagementId, risk.riskId, { ownerUserId: ownerId, ownerStaffingLevel: 'AuditManager' }) as { assignmentId: string; band: string };
       assert.equal(assignment.band, 'RED');
       const evidenceAfterAssignment = () => db.$transaction(tx => lifecycleRiskEvidence(tx, scope));
       assert.deepEqual((await evidenceAfterAssignment()).unownedRiskIds, [], 'current manager grade qualifies for red');
@@ -174,6 +181,8 @@ test('risk colours follow the published balance against approved TE and PM, are 
       assert.equal(risks[0].cleared, true);
       assert.equal(risks[0].assessmentCount, 4);
       assert.deepEqual(await evidence(), { blockedRiskIds: [], clearanceIds: [clearance.clearanceId], unownedRiskIds: [] });
+      await db.engagementStaffAssignment.update({ where: { id: ownerStaffing.id }, data: { revokedAt: new Date(), revokedByUserId: managerId } });
+      assert.deepEqual((await evidence()).unownedRiskIds, [risk.riskId], 'revoked staffing cannot satisfy handover');
       // A grant which begins after the clearance cannot authorize it retrospectively.
       const grant = await db.roleGrant.findFirstOrThrow({ where: { userId: partnerId, capability: 'RISK_PARTNER_CLEAR', engagementId } });
       await db.roleGrant.update({ where: { id: grant.id }, data: { grantedAt: new Date(Date.now() + 60_000) } });

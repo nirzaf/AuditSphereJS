@@ -66,3 +66,5 @@ Red risk clearance requires an effective Engagement Partner grade, an approver m
 Risk owner assignment checks the effective scoped staffing grade on both the legacy and reviewed paths. Caller-supplied staffing levels cannot establish authority.
 
 Partner clearance and manual archive locking also require the exact engagement's effective Partner staffing assignment. Risk-clearance reliance checks the assignment interval at the decision instant, preserving a decision made before later revocation.
+
+The planning team requires an effective assignment on the exact engagement, a matching practice grade and membership role, and current scoped engagement read authority. A firm grade or membership alone cannot qualify a risk owner. Revocation removes the person from current owner eligibility and can block handover without changing historical decisions.
