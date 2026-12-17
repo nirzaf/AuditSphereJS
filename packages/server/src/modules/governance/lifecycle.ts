@@ -253,6 +253,12 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
         values.publicationId = latestPublication.id;
       }
     } else {
+      if (finalized) {
+        const plan = await planningBasis(client, engagement.id);
+        if (!plan.independent) fail('APPROVED_MATERIALITY_MISSING', 'Current independently approved materiality is required before submitting fieldwork');
+        else if (!plan.current) fail('MATERIALITY_STALE', 'The approved planning basis is stale; refresh it before submitting fieldwork');
+        else values.approvedMaterialityAssessmentId = plan.assessment?.id;
+      }
       // T091 owns versioned workprogram instances and the complete assigned-procedure submission predicate.
       fail('WORKPROGRAM_SUBMISSIONS_MISSING', 'Every assigned workprogram procedure must be submitted before manager review can begin');
     }

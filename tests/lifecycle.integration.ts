@@ -183,6 +183,12 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
         applyLifecycleCommand(engagementId, actorId, { command: 'SUBMIT_FOR_REVIEW', expectedVersion: 2, idempotencyKey: key('03') }),
         /WORKPROGRAM_SUBMISSIONS_MISSING/,
       );
+      await seedAssessment(publication2.id, 'd', null);
+      const submissionGate = (await lifecycleGates(engagementId)).commands.find(g => g.command === 'SUBMIT_FOR_REVIEW');
+      assert.ok(submissionGate?.unmet.some(reason => reason.code === 'APPROVED_MATERIALITY_MISSING'));
+      await assert.rejects(applyLifecycleCommand(engagementId, actorId, {
+        command: 'SUBMIT_FOR_REVIEW', expectedVersion: 2, idempotencyKey: key('03'),
+      }), /APPROVED_MATERIALITY_MISSING/);
       assert.equal((await db.engagement.findUniqueOrThrow({ where: { id: engagementId } })).state, 'FIELDWORK_EXECUTION');
 
       // Seed the review state as a database fixture so the rework edge is tested while its
