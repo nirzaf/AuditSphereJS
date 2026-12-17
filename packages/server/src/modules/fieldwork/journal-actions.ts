@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor as Actor } from '../../platform/staff-session.js';
@@ -82,13 +83,15 @@ export async function lockedJournal<T>(actor: Actor, journalId: string, requestI
   }, { timeout: 15000 });
 }
 
-export async function executeAction(actor: Actor, journalId: string, body: unknown) {
+export async function executeAction(actor: Actor, journalId: string, body: unknown, expectedRequestHash?: string) {
   const intent = readIntent(body);
   if (!intent.reviewed) throw blocked('Preview and explicitly review this exact journal action.');
   const { action, requestId, reviewBasis } = intent;
   return lockedJournal(actor, journalId, requestId, async (tx, current) => {
     if (['POST', 'RETURN'].includes(action) ? !current.post : !current.manage) throw denied();
-    const prior = await lookup(tx, actor, journalId, requestId, hash(journalId, intent));
+    const requestHash = hash(journalId, intent);
+    const prior = await lookup(tx, actor, journalId, requestId, requestHash);
+    if (expectedRequestHash !== undefined && expectedRequestHash !== requestHash) throw stale();
     if (prior) return { value: prior };
     const proof = await preview(tx, current, intent);
     if (!proof.canProceed) throw blocked(proof.errors[0] ?? proof.blocker ?? 'Journal action unavailable.');
@@ -126,6 +129,23 @@ export async function executeAction(actor: Actor, journalId: string, body: unkno
       payload: { journalId, eventId: event.id, oldRevision, newRevision, oldStatus, newStatus } } });
     return { value: actionReceipt(event) };
   });
+}
+
+const directPostInput = z.strictObject({
+  requestId: z.uuid(), reviewBasis: z.string().regex(/^[a-f0-9]{64}$/),
+  expectedRequestHash: z.string().regex(/^[a-f0-9]{64}$/), reason: z.string().max(4000),
+  evidenceReference: z.string().max(2000), reviewed: z.literal(true),
+});
+
+export async function postReviewedJournal(actor: Actor, journalId: string, body: unknown) {
+  const parsed = directPostInput.safeParse(body);
+  if (!parsed.success) throw new UiError(400, 'journal.invalid');
+  const { expectedRequestHash, ...fields } = parsed.data;
+  const intent = readIntent({ ...fields, action: 'POST', reversalNumber: '', lines: [] });
+  // Never regenerate assent or use a new request key. Same intent goes through canonical
+  // review, locking, live publication protection and exact actor-bound replay.
+  await executeAction(actor, journalId, intent, expectedRequestHash);
+  return { value: true };
 }
 
 export async function reconcileJournal(actor: Actor, journalId: string, body: unknown) {

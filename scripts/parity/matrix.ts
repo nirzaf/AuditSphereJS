@@ -104,6 +104,7 @@ function suite(path: string, method?: string) {
   if (path === '/api/ui/pbc-requests/{id}/state') return 'fee-payments';
   if (path.startsWith('/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/applicability')) return 'fee-payments';
   if (['/api/ui/accounting/period-maintenance','/api/ui/accounting/period-maintenance/clients/{clientId}/state'].includes(path)) return 'period-intake';
+  if (path === '/api/ui/accounting/journals/{id}/post') return 'period-intake';
   if (path.startsWith('/api/ui/procedures/{id}/commands/')) return 'fee-payments';
   if (path.startsWith('/api/ui/engagements/{id}/completion/subsequent-events')) return 'fee-payments';
   if (['/api/ui/portfolio', '/api/ui/portfolio/workspace'].includes(path)) return 'portfolio';
@@ -241,6 +242,7 @@ function evidence(path: string, method: string) {
   if (path === '/api/ui/pbc-requests/{id}/state') return 'Partial: scoped, separately verified simulated PDF only; no live provider or external evidence - docs/evidence/C17/simulated-pbc-source-admission-2026-12-17.md';
   if (path.startsWith('/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/applicability')) return 'Partial: conditional task decisions for a verified local simulation only; no task progress or external evidence - docs/evidence/C17/simulated-conditional-task-applicability-2026-12-17.md';
   if (['/api/ui/accounting/period-maintenance','/api/ui/accounting/period-maintenance/clients/{clientId}/state'].includes(path)) return 'Partial: visible no-book external drafts and roll-forward blocker for DRAFT only - docs/evidence/C17/external-period-maintenance-2026-12-17.md';
+  if (path === '/api/ui/accounting/journals/{id}/post') return 'Partial: explicit reviewed exact current operational adjustment only - docs/evidence/C17/reviewed-adjustment-post-2026-12-17.md';
   if (path.startsWith('/api/ui/procedures/{id}/commands/'))
     return 'Partial: current supplemental workpaper commands, retained manual references and independent approval only - docs/evidence/C17/supplemental-workpaper-commands-2026-12-17.md';
   if (path.startsWith('/api/ui/engagements/{id}/completion/subsequent-events'))

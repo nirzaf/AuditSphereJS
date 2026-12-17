@@ -2161,8 +2161,34 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         await ok(await command(intent(await workspace(), 'SUBMIT')));
         assert.equal((await command(intent(submittedView, 'POST'), reviewer)).status, 409);
         const posting = intent(await workspace(reviewer), 'POST');
-        assert.equal((await check(posting, reviewer)).value.totalCredit, '10.000002');
-        await ok(await command(posting, reviewer));
+        const reviewedPost196=(await check(posting,reviewer)).value;
+        assert.equal(reviewedPost196.totalCredit,'10.000002');
+        assert.equal(posting.action,'POST');
+        const post196={requestId:posting.requestId,reviewBasis:posting.reviewBasis,
+          reason:posting.reason,evidenceReference:posting.evidenceReference,reviewed:true,expectedRequestHash:reviewedPost196.requestHash};
+        const directPost196=(data:object,headers:Record<string,string>=reviewer,url=journalUrl+'/post')=>
+          fetch(url,{method:'POST',headers:{...headers,'content-type':'application/json'},body:JSON.stringify(data)});
+        const rejected196=async(response:Response,status:number,code?:string)=>{
+          assert.equal(response.status,status,await response.clone().text());
+          if(code) assert.equal((await response.json()).code,code);
+        };
+        await rejected196(await directPost196({}),400);
+        await rejected196(await directPost196(post196,{cookie:reviewer.cookie}),403,'csrf.invalid');
+        await rejected196(await directPost196(post196,xsrf),403,'scope.denied');
+        await rejected196(await directPost196(post196,reviewer,journalUrl.replace(journalId,randomUUID())+'/post'),403,'scope.denied');
+        await rejected196(await directPost196({...post196,reason:'Altered posting intent.'}),409,'revision.stale');
+        assert.deepEqual(await ok(await directPost196(post196)),{value:true});
+        await rejected196(await directPost196({...post196,reason:'Altered posting intent.'}),409,'idempotency.conflict');
+        const mismatchedHash196=post196.expectedRequestHash==='0'.repeat(64)?'1'.repeat(64):'0'.repeat(64);
+        await rejected196(await directPost196({...post196,expectedRequestHash:mismatchedHash196}),409,'revision.stale');
+        assert.deepEqual(await ok(await directPost196(post196)),{value:true});
+        const recovered196=(await ok(await command(posting,reviewer))).value;
+        assert.deepEqual([recovered196.journalId,recovered196.action,recovered196.requestHash,recovered196.newStatus],
+          [journalId,'POST',reviewedPost196.requestHash,'Posted']);
+        const readReceipt196=await ok(await read(journalUrl+'/receipts/'+posting.requestId+
+          '?requestHash='+reviewedPost196.requestHash,reviewer));
+        assert.deepEqual(readReceipt196,{found:true,receipt:recovered196});
+        assert.equal(await db.periodJournalAction.count({where:{journalId,requestId:posting.requestId,action:'POST'}}),1);
         const posted = await workspace(reviewer);
         assert.equal(posted.revision, 2);
         assert.equal(posted.status, 'Posted');

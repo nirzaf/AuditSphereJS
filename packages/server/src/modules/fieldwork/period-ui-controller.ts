@@ -80,7 +80,7 @@ import { planOptions, planQueue, planReview, planHistory } from './adjustment-pl
 import { executePlan, lookupPlan, previewPlan } from './plan-commands.js';
 import { journalManagement, previewManagement, executeManagement, managementLookup } from './journal-management.js';
 import { downloadJournalInstructions, journalDetail, journalWorkspace, journalHistory } from './journal-review.js';
-import { previewAction, executeAction, actionLookup, reconcileJournal } from './journal-actions.js';
+import { previewAction, executeAction, actionLookup, reconcileJournal, postReviewedJournal } from './journal-actions.js';
 import { createPeriodJournal, journalQueue, journalReceipt, journalSource, previewJournal } from './period-journal.js';
 import { readTrialBalanceCurrencyReview } from './trial-balance-currency-review.js';
 import { readPeriodSource, exportPeriodSource } from './period-source.js';
@@ -1556,6 +1556,12 @@ export class PeriodIntakeController {
   @HttpCode(200)
   executeAction(@Req() req: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(req, reply, () => executeAction(req.staffActor, guid(id), body));
+  }
+
+  @Post('accounting/journals/:id/post')
+  @HttpCode(200)
+  postReviewedJournal(@Req() req: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => postReviewedJournal(req.staffActor, guid(id), body));
   }
 
   @Post('accounting/journals/:id/source-reflection')
