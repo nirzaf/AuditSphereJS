@@ -136,6 +136,11 @@ try {
   await client.query('GRANT EXECUTE ON FUNCTION public.native_manual_settlement_intent(uuid,uuid,uuid,bigint,uuid,text,jsonb) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION public.native_manual_settlement_preview(uuid,uuid,uuid,bigint,uuid,uuid,uuid,text,text,text,date,text,numeric,text,text) TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "NativeLedgerSourceCapture" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "NativeVarianceRevision" TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_variance_evidence(uuid,uuid,uuid,jsonb) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_variance_amounts(numeric,numeric,numeric,boolean) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_variance_state(uuid,uuid,uuid,uuid,uuid,bigint,text,text) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_variance_preview(uuid,uuid,uuid,uuid,uuid,bigint,uuid,text,text,text,uuid,bigint,text,jsonb) TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "NativeGoingConcernRevision" TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION public.native_going_concern_evidence(uuid,uuid,uuid,jsonb) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION public.native_going_concern_state(uuid,uuid,uuid,uuid,uuid,bigint,date) TO auditsphere_api');

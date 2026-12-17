@@ -31,8 +31,8 @@ function translate(error: unknown): never {
 }
 
 export type ManualPowers = {
-  prepare: 'NATIVE_MANUAL_PROCEDURE_AUTHOR'|'NATIVE_MANUAL_RESULT_SUBMIT'|'NATIVE_GOING_CONCERN_PREPARE';
-  review: 'NATIVE_MANUAL_PROCEDURE_PUBLISH'|'NATIVE_MANUAL_RESULT_REVIEW'|'NATIVE_GOING_CONCERN_REVIEW';
+  prepare: 'NATIVE_MANUAL_PROCEDURE_AUTHOR'|'NATIVE_MANUAL_RESULT_SUBMIT'|'NATIVE_GOING_CONCERN_PREPARE'|'NATIVE_VARIANCE_PREPARE';
+  review: 'NATIVE_MANUAL_PROCEDURE_PUBLISH'|'NATIVE_MANUAL_RESULT_REVIEW'|'NATIVE_GOING_CONCERN_REVIEW'|'NATIVE_VARIANCE_REVIEW';
 };
 export const pins = (ctx: Context) => ({
   ...ctx.scope, activationId: ctx.activationId, engagementVersion: ctx.engagementVersion, inputGeneration: ctx.inputGeneration,

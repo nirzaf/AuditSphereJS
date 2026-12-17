@@ -722,7 +722,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       class PbcDraftTestModule {}
       Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.WorkflowTemplatesUiController,
         server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
-        WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeGoingConcernUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
+        WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeVarianceUiController, server.NativeGoingConcernUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
       const previousFlag = process.env.WORKFLOW_EXPERIENCE_ENABLED;
       process.env.WORKFLOW_EXPERIENCE_ENABLED = 'true';
       let application: NestFastifyApplication | undefined;
@@ -1948,6 +1948,77 @@ test('finance records partial and full fee milestone payments with a voucher for
               for (const grant of [goingMakerGrant, goingReviewGrant])
                 await db.roleGrant.update({ where: { id: grant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
             }
+            // 162: exact independently reviewed manual evidence, not external balance or audit-clearance proof.
+            await withPbcDraftListener(async varianceOrigin=>{
+              const varianceRoot='/api/ui/engagements/'+engagementId+'/completion/variance-investigations';
+              const varianceCall=(suffix:string,auth=pbcAuth,body?:object,target=engagementId)=>
+                fetch(varianceOrigin+varianceRoot.replace(engagementId,target)+suffix,{
+                  method:body?'POST':'GET',headers:{...auth,...(body?{'content-type':'application/json'}:{})},
+                  ...(body?{body:JSON.stringify(body)}:{}),
+                });
+              const fields={procedureId:null,accountArea:'SYNTHETIC DIRECT VARIANCE 162',periodReference:'2026',
+                expectedAmount:'-200.000000',actualAmount:'-150.000000',investigationThreshold:'50.000000',
+                currency:'QAR',explanation:null,evidenceReferences:[proof160Reference]};
+              const qs='/state?'+new URLSearchParams({accountArea:fields.accountArea,periodReference:fields.periodReference});
+              await failure(await varianceCall(qs),403,'scope.denied');
+              const varianceGrants=await Promise.all([
+                db.roleGrant.create({data:{...pbcScope,userId:pbcPreparerId,capability:'NATIVE_VARIANCE_PREPARE',grantedBy:fixtureUser}}),
+                db.roleGrant.create({data:{...pbcScope,userId:planManagerId,capability:'NATIVE_VARIANCE_REVIEW',grantedBy:fixtureUser}}),
+              ]);
+              try {
+                await failure(await varianceCall(qs,pbcAuth,undefined,randomUUID()),403,'scope.denied');
+                const begin=await ok(await varianceCall(qs));
+                assert.deepEqual([begin.nativeReviewedManualEvidenceOnly,begin.declaredAmounts,begin.record,begin.canPrepare,begin.canReview],
+                  [true,true,null,true,false]);
+                const prep={requestId:randomUUID(),expectedRevision:begin.expectedRevision,reviewBasis:begin.reviewBasis,fields};
+                await failure(await varianceCall('/prepare/preview',pbcAuth,{...prep,fields:{...fields,evidenceReferences:['UNVERIFIED-162']}}),
+                  409,'gate.blocked');
+                const pv=(await ok(await varianceCall('/prepare/preview',pbcAuth,prep))).value;
+                assert.equal(pv.canProceed,true);
+                const preparedInput={...prep,reviewed:true,expectedRequestHash:pv.requestHash};
+                const prepared=(await ok(await varianceCall('/prepare',pbcAuth,preparedInput))).value;
+                assert.deepEqual([prepared.result.expectedAmount,prepared.result.actualAmount,prepared.result.differenceAmount,
+                  prepared.result.differencePercent,prepared.result.exceedsThreshold,prepared.result.conclusion,prepared.result.revision],
+                  ['-200.000000','-150.000000','50.000000','25.0000',false,'EXPLAINED','1']);
+                assert.deepEqual((await ok(await varianceCall('/prepare',pbcAuth,preparedInput))).value,prepared);
+                const prepRecovery='/receipts/'+prep.requestId+'?requestHash='+pv.requestHash;
+                assert.deepEqual(await ok(await varianceCall(prepRecovery)),{found:true,receipt:prepared});
+                assert.deepEqual(await ok(await varianceCall(prepRecovery,planAuth)),{found:false,receipt:null});
+                const afterPrepare=await ok(await varianceCall(qs,planAuth));
+                assert.equal(afterPrepare.canReview,true);
+                const reviewPath='/'+prepared.varianceInvestigationId+'/review';
+                const review={requestId:randomUUID(),expectedRevision:afterPrepare.expectedRevision,reviewBasis:afterPrepare.reviewBasis,fields:null};
+                const reviewPreview=(await ok(await varianceCall(reviewPath+'/preview',planAuth,review))).value;
+                assert.equal(reviewPreview.canProceed,true);
+                const exactReview={...review,reviewed:true,expectedRequestHash:reviewPreview.requestHash};
+                const reviewed=(await ok(await varianceCall(reviewPath,planAuth,exactReview))).value;
+                assert.deepEqual([reviewed.varianceInvestigationId,reviewed.result.revision,reviewed.result.reviewedRevision,
+                  reviewed.result.reviewedByUserId,reviewed.result.evidenceReferences],
+                [prepared.varianceInvestigationId,'2','1',planManagerId,[proof160Reference]]);
+                assert.deepEqual(await ok(await varianceCall('/receipts/'+review.requestId+'?requestHash='+reviewPreview.requestHash,planAuth)),
+                  {found:true,receipt:reviewed});
+                const final=await ok(await varianceCall(qs));
+                assert.equal(final.canReview,false);
+                const physical=await db.nativeVarianceRevision.findMany({where:{...pbcScope,varianceId:prepared.varianceInvestigationId},orderBy:{revision:'asc'}});
+                assert.deepEqual(physical.map(row=>[row.action,row.resultId,row.resultReviewId]),
+                  [['PREPARE',result160Reviewed.resultId,result160Reviewed.reviewId],['REVIEW',result160Reviewed.resultId,result160Reviewed.reviewId]]);
+                if(process.env['RUN_NATIVE_VARIANCE_BROWSER']==='1') {
+                  await new Promise<void>((done,reject)=>{
+                    const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                      env:{...process.env,NATIVE_VARIANCE_ORIGIN:varianceOrigin,NATIVE_VARIANCE_ENGAGEMENT_ID:engagementId,
+                        NATIVE_VARIANCE_PREPARER_COOKIE:pbcAuth.cookie.split(';')[0],
+                        NATIVE_VARIANCE_REVIEWER_COOKIE:planAuth.cookie.split(';')[0],NATIVE_VARIANCE_REFERENCE:proof160Reference,
+                        NATIVE_VARIANCE_AREA_CODE:'SYNTHETIC BROWSER VARIANCE 162',NATIVE_VARIANCE_SUBJECT_KEY:fields.periodReference},stdio:'inherit',
+                    });
+                    child.once('error',reject);
+                    child.once('exit',code=>code===0?done():reject(new Error('Native variance browser verification failed.')));
+                  });
+                }
+              } finally {
+                for(const grant of varianceGrants) await db.roleGrant.update({where:{id:grant.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+              }
+              await failure(await varianceCall(qs),403,'scope.denied');
+            });
             if(process.env['RUN_NATIVE_MANUAL_RESULTS_BROWSER']==='1') {
               const browserDefinition=(await ok(await resultCall())).items.find((row:{code:string})=>row.code==='MANUAL-BROWSER-159');
               assert.ok(browserDefinition?.definitionId,'Run 159 browser prerequisite to create a distinct applicable procedure');

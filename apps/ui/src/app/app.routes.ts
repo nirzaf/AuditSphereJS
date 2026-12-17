@@ -144,6 +144,8 @@ export const routes: Routes = [
     loadComponent: () => import('./features/engagements/pbc-drafts').then(m => m.PbcDrafts) },
   { path: 'app/engagements/:id/pbc', canActivate: [staffGuard], title: 'PBC requests · AuditSphere',
     loadComponent: () => import('./features/engagements/pbc').then(m => m.PbcInbox) },
+  { path: 'app/engagements/:id/completion/variance-investigations', canActivate: [staffGuard], title: 'Manual variance investigations · AuditSphere',
+    data: { nativeVarianceOnly: true }, loadComponent: () => import('./features/audit/completion').then(m => m.EngagementCompletion) },
   { path: 'app/engagements/:id/completion/going-concern', canActivate: [staffGuard], title: 'Going-concern assessment · AuditSphere',
     loadComponent: () => import('./features/audit/going-concern-page').then(m => m.GoingConcernPage) },
   { path: 'app/engagements/:id/completion/subsequent-events', canActivate: [staffGuard], title: 'Subsequent events · AuditSphere',

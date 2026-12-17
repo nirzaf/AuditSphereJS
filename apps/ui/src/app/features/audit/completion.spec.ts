@@ -676,6 +676,41 @@ describe('Report certificate signing (ADR-0016)', () => {
 describe('Completion variance investigation panel (R03)', () => {
   afterEach(() => { try { TestBed.inject(HttpTestingController).verify({ ignoreCancelled: true }); } finally { TestBed.resetTestingModule(); sessionStorage.clear(); } });
 
+  it('requires both native markers and never loads full completion or links a procedure on the standalone route', async () => {
+    const params = new BehaviorSubject(convertToParamMap({ id: id1 }));
+    TestBed.configureTestingModule({ imports: [EngagementCompletion], providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([]),
+      { provide: ActivatedRoute, useValue: { paramMap: params, snapshot: { data: { nativeVarianceOnly: true } } } }] });
+    TestBed.inject(SessionService).current.set({ userId: id3, firmId: id2, generation: '7', staff: true });
+    const http = TestBed.inject(HttpTestingController), fixture = TestBed.createComponent(EngagementCompletion);
+    fixture.detectChanges();
+    http.expectNone(`/api/ui/engagements/${id1}/completion`);
+    http.expectNone(`/api/ui/engagements/${id1}/fieldwork`);
+    const page = fixture.componentInstance;
+    page.varianceForm.accountArea = 'REVENUE'; page.varianceForm.periodReference = '2026';
+    const wire = { engagementId: id1, clientId: id2, accountArea: 'REVENUE', periodReference: '2026',
+      expectedRevision: '0', reviewBasis: hash64, record: null, canPrepare: true, canReview: false, blockers: [] };
+    const path = `/api/ui/engagements/${id1}/completion/variance-investigations`;
+    let load = page.loadVarianceState();
+    http.expectOne(path + '/state?accountArea=REVENUE&periodReference=2026').flush({ ...wire, nativeReviewedManualEvidenceOnly: true });
+    expect(await load).toBe(false);
+    load = page.loadVarianceState();
+    http.expectOne(path + '/state?accountArea=REVENUE&periodReference=2026').flush({ ...wire, nativeReviewedManualEvidenceOnly: true, declaredAmounts: true });
+    expect(await load).toBe(true);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[name="varianceProcedure"]')).toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('Amounts are staff declarations, not verified against the ledger.');
+    Object.assign(page.varianceForm, { expectedAmount: '-200.000000', actualAmount: '-150.000000', investigationThreshold: '50.000000',
+      currency: 'QAR', explanation: 'Synthetic', procedureId: id3 });
+    expect(page.varianceInputsValid()).toBe(false);
+    page.varianceForm.evidenceReferences = 'SYNTHETIC-REFERENCE';
+    const preview = page.previewVariancePreparation();
+    const request = http.expectOne(path + '/prepare/preview');
+    expect(request.request.body.fields.procedureId).toBeNull();
+    request.flush({ code: 'gate.blocked' }, { status: 400, statusText: 'Blocked' });
+    await preview;
+    fixture.destroy();
+  });
+
   it('loads the exact-scope panel independently when the completion projection is denied and preserves exact decimals and revisions', async () => {
     const params = new BehaviorSubject(convertToParamMap({ id: id1 }));
     TestBed.configureTestingModule({ imports: [EngagementCompletion], providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([]),

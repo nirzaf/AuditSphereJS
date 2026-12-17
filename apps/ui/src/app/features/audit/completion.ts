@@ -1,6 +1,6 @@
 import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { Api, CommandState, routeGuid } from '../../core/api';
 import { guidPattern } from '../../core/contracts';
@@ -120,6 +120,9 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
   imports: [FormsModule, RouterLink, MatButtonModule, EqrDecision, GoingConcern, SubsequentEvents, OpeningBalancesPanel, ...SHARED],
   template: `
     <nav aria-label="Breadcrumb"><a routerLink="/app">Portfolio</a> / <a [routerLink]="['/app/engagements', id()]">Engagement</a> / <span>Completion</span></nav>
+    @if (nativeVarianceRoute) {
+      <audit-page-header title="Manual variance investigations" eyebrow="Engagement audit" description="Scoped supplemental evidence and staff-declared amounts only." />
+    } @else {
     <audit-page-header title="Engagement completion checklist" eyebrow="Engagement audit" description="Completion gates, unresolved items, and the exact state required before release." />
     <audit-state [loading]="ws.loading()" [error]="ws.error()" label="completion state" />
     @if (ws.data(); as w) {
@@ -134,10 +137,15 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
       </section>
     }
     @if (id(); as engagementId) { <audit-going-concern [engagementId]="engagementId" (refreshed)="ws.reload()" /><audit-subsequent-events [engagementId]="engagementId" (refreshed)="ws.reload()" /><audit-opening-balances [engagementId]="engagementId" (refreshed)="ws.reload()" /> }
+    }
     <section class="panel" aria-labelledby="variance-investigation-heading" data-variance-investigation>
       <h2 id="variance-investigation-heading">Analytical completion variance investigation</h2>
+      @if (nativeVariance()) {
+        <p>Amounts are staff declarations, not verified against the ledger. References must all be from the same current independently reviewed supplemental result. This does not establish controlled programme coverage, forecast verification, completion readiness or an audit opinion.</p>
+      } @else {
       <p>This is the variance investigation used by the completion gate. Preparation and review remain separate decisions; this panel does not make an accounting or audit conclusion for you.</p>
       <p>Use identifiers for current exact-engagement evidence; other uploads do not become eligible by implication. <a [routerLink]="['/app/engagements', id(), 'audit-fieldwork']">Open fieldwork evidence</a>.</p>
+      }
       <div class="form-grid">
         <label>Account area<input name="varianceArea" maxlength="80" [disabled]="varianceBusy()" [(ngModel)]="varianceForm.accountArea" (ngModelChange)="varianceSelectionChanged()" /></label>
         <label>Period reference<input name="variancePeriod" maxlength="60" [disabled]="varianceBusy()" [(ngModel)]="varianceForm.periodReference" (ngModelChange)="varianceSelectionChanged()" /></label>
@@ -183,13 +191,13 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
           @if (!variancePending() && state.canPrepare && !variancePreview()) {
             <h3>Prepare or revise the investigation</h3>
             <div class="form-grid">
-              <label>Procedure ID (optional, exact scope)<input name="varianceProcedure" [disabled]="varianceBusy()" [(ngModel)]="varianceForm.procedureId" (ngModelChange)="clearVarianceAssent()" /></label>
+              @if (!nativeVariance()) { <label>Procedure ID (optional, exact scope)<input name="varianceProcedure" [disabled]="varianceBusy()" [(ngModel)]="varianceForm.procedureId" (ngModelChange)="clearVarianceAssent()" /></label> }
               <label>Expected amount<input name="varianceExpected" inputmode="decimal" [disabled]="varianceBusy()" [(ngModel)]="varianceForm.expectedAmount" (ngModelChange)="clearVarianceAssent()" /></label>
               <label>Actual amount<input name="varianceActual" inputmode="decimal" [disabled]="varianceBusy()" [(ngModel)]="varianceForm.actualAmount" (ngModelChange)="clearVarianceAssent()" /></label>
               <label>Investigation threshold<input name="varianceThreshold" inputmode="decimal" [disabled]="varianceBusy()" [(ngModel)]="varianceForm.investigationThreshold" (ngModelChange)="clearVarianceAssent()" /></label>
               <label>Currency<input name="varianceCurrency" maxlength="3" [disabled]="varianceBusy()" [(ngModel)]="varianceForm.currency" (ngModelChange)="clearVarianceAssent()" /></label>
               <label>Investigation explanation<textarea name="varianceExplanation" maxlength="4000" [disabled]="varianceBusy()" [(ngModel)]="varianceForm.explanation" (ngModelChange)="clearVarianceAssent()"></textarea></label>
-              <label>Exact evidence references (one per line)<textarea name="varianceEvidence" maxlength="20000" [disabled]="varianceBusy()" [(ngModel)]="varianceForm.evidenceReferences" (ngModelChange)="clearVarianceAssent()"></textarea></label>
+              <label>{{ nativeVariance() ? 'Reviewed supplemental reference labels (one per line)' : 'Exact evidence references (one per line)' }}<textarea name="varianceEvidence" maxlength="20000" [disabled]="varianceBusy()" [(ngModel)]="varianceForm.evidenceReferences" (ngModelChange)="clearVarianceAssent()"></textarea></label>
             </div>
             <button matButton="filled" type="button" (click)="previewVariancePreparation()" [disabled]="varianceBusy() || !varianceInputsValid()">Review preparation preview</button>
           }
@@ -218,6 +226,7 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
         }
       }
     </section>
+    @if (!nativeVarianceRoute) {
     @if (confirmedEqrDecision(); as decisionId) {
       <p role="status" data-eqr-confirmation>The server confirmed EQR decision {{ decisionId }}. Current concurrence is not assumed; the completion state is refreshed separately.</p>
     }
@@ -542,14 +551,18 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
       </section>
     }
     <audit-command-message [message]="cmd.message()" [failed]="cmd.failed()" />
+    }
   `,
 })
 export class EngagementCompletion {
   private readonly api = inject(Api);
   readonly id = routeGuid();
-  readonly ws = this.api.resource(() => (this.id() ? `/api/ui/engagements/${this.id()}/completion` : null), decodeCompletion,
+  readonly nativeVarianceRoute = inject(ActivatedRoute).snapshot?.data?.['nativeVarianceOnly'] === true;
+  private readonly nativeVarianceState = signal(false);
+  readonly nativeVariance = computed(() => this.nativeVarianceRoute || this.nativeVarianceState());
+  readonly ws = this.api.resource(() => (!this.nativeVarianceRoute && this.id() ? `/api/ui/engagements/${this.id()}/completion` : null), decodeCompletion,
     'Sign in with an authorized internal staff identity assigned to this engagement to view its completion checklist.');
-  readonly programBasis = this.api.resource(() => (this.id() ? `/api/ui/engagements/${this.id()}/fieldwork` : null), fieldworkBasis,
+  readonly programBasis = this.api.resource(() => (!this.nativeVarianceRoute && this.id() ? `/api/ui/engagements/${this.id()}/fieldwork` : null), fieldworkBasis,
     'The applicable workprogramme review set is available only within the authorized engagement scope.');
   readonly cmd = new CommandState(this.api);
   readonly kind = signal('');
@@ -667,7 +680,7 @@ export class EngagementCompletion {
   }
   private clearVarianceDisplay(message = ''): void {
     ++this.varianceOperation;
-    this.varianceState.set(null); this.variancePreview.set(null); this.varianceLoadedState = null; this.varianceIntent = null;
+    this.varianceState.set(null); this.nativeVarianceState.set(false); this.variancePreview.set(null); this.varianceLoadedState = null; this.varianceIntent = null;
     this.varianceAssent = false; this.varianceLoading.set(false); this.varianceBusy.set(false); this.varianceError.set(''); this.varianceMessage.set(message);
   }
   private resetVarianceContext(engagementId: string, actor: ReturnType<SessionService['current']>, epoch: number): void {
@@ -737,8 +750,19 @@ export class EngagementCompletion {
     const operation = this.varianceOperation, context = this.varianceContext(owner);
     this.varianceLoading.set(true);
     try {
-      const state = await this.api.get(`/api/ui/engagements/${owner.engagementId}/completion/variance-investigations/state?accountArea=${encodeURIComponent(scope.accountArea)}&periodReference=${encodeURIComponent(scope.periodReference)}`, varianceStateDecoder);
+      const decoded = await this.api.get(`/api/ui/engagements/${owner.engagementId}/completion/variance-investigations/state?accountArea=${encodeURIComponent(scope.accountArea)}&periodReference=${encodeURIComponent(scope.periodReference)}`, (raw, path) => {
+        const state = varianceStateDecoder(raw, path);
+        const flags = raw as Record<string, unknown>;
+        const hasCapability = 'nativeReviewedManualEvidenceOnly' in flags || 'declaredAmounts' in flags;
+        const native = flags['nativeReviewedManualEvidenceOnly'] === true && flags['declaredAmounts'] === true;
+        if ((hasCapability || this.nativeVarianceRoute) && !native)
+          throw new Error('Current reviewed supplemental variance scope is unavailable.');
+        return { state, native };
+      });
       if (!this.varianceIsCurrent(operation, context)) return false;
+      const { state, native } = decoded;
+      this.nativeVarianceState.set(native);
+      if (native) this.varianceForm.procedureId = '';
       if (state.engagementId.toLowerCase() !== owner.engagementId || state.accountArea !== scope.accountArea || state.periodReference !== scope.periodReference ||
           !isCanonicalLong(state.expectedRevision) || state.expectedRevision !== (state.record?.revision ?? '0') || !/^[0-9a-f]{64}$/.test(state.reviewBasis) ||
           state.record && !this.validVarianceRecord(state.record, state)) throw new Error('The server returned a variance basis for a different scope or unsupported revision.');
@@ -758,7 +782,7 @@ export class EngagementCompletion {
     return !!this.varianceState() && this.varianceState() === this.varianceLoadedState && !this.variancePending() && !this.varianceRecoveryUnavailable() &&
       this.varianceState()!.canPrepare && amount(this.varianceForm.expectedAmount) && amount(this.varianceForm.actualAmount) &&
       amount(this.varianceForm.investigationThreshold, true) && /^[A-Za-z]{3}$/.test(serverTrim(this.varianceForm.currency)) &&
-      (!serverTrim(this.varianceForm.procedureId) || guidPattern.test(serverTrim(this.varianceForm.procedureId))) &&
+      (this.nativeVariance() ? references.length > 0 : !serverTrim(this.varianceForm.procedureId) || guidPattern.test(serverTrim(this.varianceForm.procedureId))) &&
       serverTrim(this.varianceForm.explanation).length <= 4000 && references.length <= 100 && references.every(x => x.length <= 2000) &&
       new Set(references).size === references.length;
   }
@@ -770,7 +794,7 @@ export class EngagementCompletion {
         action === 'PREPARE' && !this.varianceInputsValid() || action === 'REVIEW' && (!state.canReview || !state.record)) return;
     const operation = ++this.varianceOperation, context = this.varianceContext(owner);
     this.varianceBusy.set(true); this.varianceError.set(''); this.varianceMessage.set(''); this.variancePreview.set(null); this.varianceAssent = false;
-    const fields = action === 'PREPARE' ? { procedureId: serverTrim(this.varianceForm.procedureId) || null, accountArea: scope.accountArea,
+    const fields = action === 'PREPARE' ? { procedureId: this.nativeVariance() ? null : serverTrim(this.varianceForm.procedureId) || null, accountArea: scope.accountArea,
       periodReference: scope.periodReference, expectedAmount: this.varianceForm.expectedAmount.trim(), actualAmount: this.varianceForm.actualAmount.trim(),
       investigationThreshold: this.varianceForm.investigationThreshold.trim(), currency: serverTrim(this.varianceForm.currency).toUpperCase(),
       explanation: serverTrim(this.varianceForm.explanation) || null,
@@ -849,7 +873,8 @@ export class EngagementCompletion {
   }
   private validVarianceRecord(record: VarianceRecord, state: VarianceState): boolean {
     const exactMoney = (value: string) => /^-?\d{1,13}(?:\.\d{1,6})?$/.test(value);
-    return record.clientId.toLowerCase() === state.clientId.toLowerCase() && record.engagementId.toLowerCase() === state.engagementId.toLowerCase() &&
+    return (!this.nativeVariance() || record.procedureId === null && record.evidenceReferences.length > 0) &&
+      record.clientId.toLowerCase() === state.clientId.toLowerCase() && record.engagementId.toLowerCase() === state.engagementId.toLowerCase() &&
       record.accountArea === state.accountArea && record.periodReference === state.periodReference &&
       isCanonicalLong(record.revision) && exactMoney(record.expectedAmount) && exactMoney(record.actualAmount) &&
       exactMoney(record.differenceAmount) && exactMoney(record.investigationThreshold) &&

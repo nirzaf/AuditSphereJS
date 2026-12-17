@@ -365,6 +365,7 @@ model Engagement {
 }
 
 model User {
+  nativeVarianceRevisions NativeVarianceRevision[] @relation("NativeVarianceActor")
   nativeGoingConcernRevisions NativeGoingConcernRevision[] @relation("NativeGoingConcernActor")
   nativeManualProcedureResults NativeManualProcedureResult[] @relation("NativeManualProcedureResultActor")
   nativeManualProcedureResultReviews NativeManualProcedureResultReview[] @relation("NativeManualProcedureResultReviewActor")
@@ -8198,6 +8199,7 @@ model NativeManualProcedureDecision {
 }
 
 model NativeManualProcedureResult {
+  nativeVarianceRevisions NativeVarianceRevision[]
   goingConcernRevisions NativeGoingConcernRevision[]
   id String @id @db.Uuid
   firmId String @db.Uuid
@@ -8231,6 +8233,7 @@ model NativeManualProcedureResult {
 }
 
 model NativeManualProcedureResultReview {
+  nativeVarianceRevisions NativeVarianceRevision[]
   goingConcernRevisions NativeGoingConcernRevision[]
   id String @id @db.Uuid
   firmId String @db.Uuid
@@ -8286,4 +8289,37 @@ model NativeGoingConcernRevision {
   @@unique([firmId,clientId,engagementId,assessmentDate,revision],map:"native_going_concern_exact_revision_key")
   @@unique([firmId,clientId,engagementId,actorUserId,requestId],map:"native_going_concern_request_key")
   @@index([firmId,clientId,engagementId,assessmentId,revision],map:"native_going_concern_assessment_idx")
+}
+
+model NativeVarianceRevision {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  varianceId String @default("00000000-0000-0000-0000-000000000000") @db.Uuid
+  accountArea String @db.VarChar(80)
+  periodReference String @db.VarChar(60)
+  action String @db.VarChar(7)
+  revision BigInt @default(0)
+  expectedRevision BigInt
+  actorUserId String @db.Uuid
+  actorSessionId String @db.Uuid
+  actorEpoch BigInt
+  requestId String @db.Uuid
+  reviewed Boolean
+  reviewBasis String @db.Char(64)
+  requestHash String @db.Char(64)
+  fields Json?
+  resultId String @default("00000000-0000-0000-0000-000000000000") @db.Uuid
+  resultReviewId String @default("00000000-0000-0000-0000-000000000000") @db.Uuid
+  evidenceIdentityHash String @default("") @db.Char(64)
+  previewJson Json @default("{}")
+  resultJson Json @default("{}")
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  result NativeManualProcedureResult @relation(fields:[firmId,clientId,engagementId,resultId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_variance_result_scope_fkey")
+  resultReview NativeManualProcedureResultReview @relation(fields:[resultReviewId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  actor User @relation("NativeVarianceActor",fields:[actorUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  @@unique([firmId,clientId,engagementId,accountArea,periodReference,revision],map:"native_variance_exact_revision_key")
+  @@unique([firmId,clientId,engagementId,actorUserId,requestId],map:"native_variance_request_key")
+  @@index([firmId,clientId,engagementId,varianceId,revision],map:"native_variance_assessment_idx")
 }
