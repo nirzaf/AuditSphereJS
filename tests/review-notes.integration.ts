@@ -57,6 +57,15 @@ test('review notes need explicit authority, forbid self-review and freeze once r
       assert.equal(resolved.status, 'RESOLVED');
       await assert.rejects(resolveReviewNote(reviewerId, engagementId, raised.noteId, { resolution: 'Again' }), /Only an open review note/);
 
+      const { unresolvedReviewNotes } = await import('../packages/server/src/modules/fieldwork/review-note-evidence.js');
+      const scope = { firmId, clientId, engagementId };
+      const outstanding = () => db.$transaction(tx => unresolvedReviewNotes(tx, scope));
+      assert.deepEqual(await outstanding(), [selfNote.noteId]);
+      const authority = await db.roleGrant.findFirstOrThrow({ where: { userId: reviewerId, capability: 'REVIEW_RESOLVE' } });
+      await db.roleGrant.update({ where: { id: authority.id }, data: { grantedAt: new Date(Date.now() + 60_000) } });
+      assert.deepEqual(new Set(await outstanding()), new Set([selfNote.noteId, raised.noteId]));
+      await db.roleGrant.update({ where: { id: authority.id }, data: { grantedAt: authority.grantedAt } });
+
       // The database independently refuses a self-resolved row and freezes resolved notes.
       await assert.rejects(db.$executeRaw`INSERT INTO "ReviewNote" (id,"firmId","clientId","engagementId",workpackage,body,status,"raisedBy","resolvedBy",resolution,"resolvedAt") VALUES (gen_random_uuid(), ${firmId}::uuid, ${clientId}::uuid, ${engagementId}::uuid, 'W', 'B', 'RESOLVED', ${bothId}::uuid, ${bothId}::uuid, 'x', now())`, /review_note_no_self_review_check/);
       await assert.rejects(db.$executeRaw`UPDATE "ReviewNote" SET resolution = 'changed' WHERE id = ${raised.noteId}::uuid`, /immutable/);

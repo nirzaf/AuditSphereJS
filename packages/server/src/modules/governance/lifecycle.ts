@@ -1,5 +1,6 @@
 import { planningBasis } from './planning-basis.js';
 import { lifecycleRiskEvidence } from './lifecycle-risk-evidence.js';
+import { unresolvedReviewNotes } from '../fieldwork/public.js';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client.js';
@@ -256,8 +257,10 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
     }
   }
   if (command === 'APPROVE_MANAGER_REVIEW') {
-    const openReviewNotes = await client.reviewNote.count({ where: { engagementId: engagement.id, status: 'OPEN' } });
-    if (openReviewNotes) fail('OPEN_REVIEW_NOTES', 'Resolve all open review notes before approving managerial review');
+    const outstandingNotes = await unresolvedReviewNotes(client, {
+      firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id,
+    });
+    if (outstandingNotes.length) fail('OPEN_REVIEW_NOTES', 'Resolve all review notes independently with authorized evidence before managerial approval');
     else values.openReviewNotes = 0;
     const riskEvidence = await lifecycleRiskEvidence(client, {
       firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id,

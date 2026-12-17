@@ -109,3 +109,5 @@ Chart access never grants an unrelated client or engagement access to a
 revision. A reviewer must name the exact draft and digest and cannot be its
 author or an editor. The legacy flat dimension list is not a revision fallback.
 See [the C09/C12 evidence](../../../../../docs/evidence/C09/handoff.md).
+
+Lifecycle handover uses the scoped review-note evidence reader. Every thread, including historical revisions, must have an independent recorded resolution with a grant effective at resolution time. Future grants cannot authorize earlier resolutions.

@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { db } from '../../platform/db.js';
-import { requireCapability, type Scope } from '../../platform/authorization.js';
+import { planningCapability, requireCapability, type Scope } from '../../platform/authorization.js';
 import { raiseReviewNoteSchema, resolveReviewNoteSchema } from '@auditsphere/contracts';
 import type { PaginationQuery } from '@auditsphere/contracts';
 import { withUnitOfWork, lockForUpdate, type TransactionClient, type UnitOfWork } from '../../platform/unit-of-work.js';
@@ -50,6 +50,8 @@ export async function resolveReviewNote(actorId: string, engagementId: string, n
     const note = await tx.reviewNote.findFirst({ where: { id: noteId, engagementId, firmId: engagement.firmId, clientId: engagement.clientId } });
     if (!note) throw new NotFoundException('Review note not found');
     if (note.status !== 'OPEN') throw new ConflictException('Only an open review note can be resolved');
+    if (!await planningCapability(tx, actorId, 'REVIEW_RESOLVE', firmScope(engagement)))
+      throw new ForbiddenException('REVIEW_RESOLVE is not granted for this engagement');
     if (note.raisedBy === actorId) throw new ForbiddenException('A reviewer cannot resolve their own review note');
     const resolvedAt = new Date();
     const changed = await tx.reviewNote.updateMany({ where: { id: noteId, status: 'OPEN' }, data: { status: 'RESOLVED', resolvedBy: actorId, resolution: parsed.data.resolution, resolvedAt } });
