@@ -1,5 +1,6 @@
 import { populationDetail, registerPopulation } from './native-populations.js';
-import { applyFinding, createFinding, findingDetail, findingLookup, findingState, previewFinding } from './native-findings.js';
+import { applyFinding, createFinding, findingDetail, findingLookup, findingState, previewFinding,
+  reviewedFindingResponse, reviewedLetterDesignation } from './native-findings.js';
 import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
@@ -45,6 +46,20 @@ export class FindingsUiController {
   @Get('findings/:findingId/commands/state')
   state(@Req() request: Request, @Param('findingId') key: string, @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => findingState(request.staffActor, key, query));
+  }
+
+  @Post('findings/:id/response')
+  @HttpCode(200)
+  reviewedFindingResponse(@Req() request: Request, @Param('id') key: string, @Body() body: unknown,
+    @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => reviewedFindingResponse(request.staffActor, key, body, query));
+  }
+
+  @Post('findings/:id/management-letter-designation')
+  @HttpCode(200)
+  reviewedLetterDesignation(@Req() request: Request, @Param('id') key: string, @Body() body: unknown,
+    @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => reviewedLetterDesignation(request.staffActor, key, body, query));
   }
 
   @Post('findings/:findingId/commands/preview')

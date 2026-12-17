@@ -75,6 +75,7 @@ function suite(path: string, method?: string) {
   if (path.startsWith('/api/ui/engagements/{id}/analytical-preparation')) return 'fee-payments';
   if (path === '/api/ui/engagements/{id}/audit-plan/findings' || path === '/api/ui/findings/{id}' ||
       path.startsWith('/api/ui/findings/{findingId}/commands/')) return 'fee-payments';
+  if (path === '/api/ui/findings/{id}/response' || path === '/api/ui/findings/{id}/management-letter-designation') return 'fee-payments';
   if (path === '/api/ui/engagements/{id}/audit-plan/populations' || path === '/api/ui/audit/populations/{id}') return 'fee-payments';
   if (['/api/ui/engagements/{id}/confirmations', '/api/ui/engagements/{id}/confirmations/{caseId}', '/api/ui/engagements/{id}/confirmations/batch', '/api/ui/engagements/{id}/confirmations/{caseId}/actions'].includes(path)) return 'fee-payments';
   if (path === '/api/ui/engagements/{id}/fieldwork/physical' || path === '/api/ui/physical-items/{id}/move') return 'fee-payments';
@@ -178,6 +179,8 @@ function evidence(path: string, method: string) {
   if (path === '/api/ui/engagements/{id}/audit-plan/findings' || path === '/api/ui/findings/{id}' ||
       path.startsWith('/api/ui/findings/{findingId}/commands/'))
     return 'Partial: manual activated FSA findings, reviewed response and letter designation metadata only - docs/evidence/C17/native-manual-findings-2026-12-17.md';
+  if (path === '/api/ui/findings/{id}/response' || path === '/api/ui/findings/{id}/management-letter-designation')
+    return 'Partial: reviewed response and recommendation metadata only - docs/evidence/C17/reviewed-finding-transport-2026-12-17.md';
   if (path === '/api/ui/engagements/{id}/audit-plan/populations' || path === '/api/ui/audit/populations/{id}')
     return 'Partial: declared pending populations only; no verified source, sample or approval - docs/evidence/C17/native-manual-findings-2026-12-17.md';
   if (['/api/ui/engagements/{id}/confirmations', '/api/ui/engagements/{id}/confirmations/{caseId}', '/api/ui/engagements/{id}/confirmations/batch', '/api/ui/engagements/{id}/confirmations/{caseId}/actions'].includes(path))

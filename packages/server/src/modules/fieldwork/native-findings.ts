@@ -252,3 +252,31 @@ export async function planningFindings(tx: Tx, actor: Actor, scope: Scope) {
     await planningCapability(tx, actor.userId, 'NATIVE_FINDING_RESPOND', scope);
   return { findings, nativeManualFindings: true, canCreateFinding };
 }
+
+const directPins = { requestId: id, expectedRevision: revision, reviewBasis: digest,
+  expectedRequestHash: digest, reviewed: z.literal(true) };
+const directResponse = fields.options[0].shape.response.extend(directPins);
+const directDesignation = z.discriminatedUnion('designated', [
+  fields.options[1].shape.designation.extend({ ...directPins, designated: z.literal(true) }),
+  z.strictObject({ ...directPins, designated: z.literal(false), recommendation: z.null() }),
+]);
+
+// Preserve the old result projection only. Both transports use the exact
+// previewed command, authorization, immutable receipt and conflict checks.
+export async function reviewedFindingResponse(actor: Actor, key: string, body: unknown, query: unknown) {
+  parse(z.strictObject({}), query);
+  const { managementResponse, corrected, ...pins } = parse(directResponse, body);
+  const { amendment: { after } } = await applyFinding(actor, key, { ...pins, fields: {
+    action: 'RECORD_RESPONSE', response: { managementResponse, corrected }, designation: null } });
+  return { value: { findingId: after.findingId, status: after.status, corrected: after.corrected, nativeReviewedCommandOnly: true } };
+}
+
+export async function reviewedLetterDesignation(actor: Actor, key: string, body: unknown, query: unknown) {
+  parse(z.strictObject({}), query);
+  const { designated, recommendation, ...pins } = parse(directDesignation, body);
+  const { amendment: { after } } = await applyFinding(actor, key, { ...pins, fields: {
+    action: designated ? 'DESIGNATE_MANAGEMENT_LETTER' : 'UNDESIGNATE_MANAGEMENT_LETTER',
+    response: null, designation: designated ? { recommendation } : null } });
+  return { value: { findingId: after.findingId, designated: after.letterDesignatedAt !== null,
+    designatedAt: after.letterDesignatedAt, recommendation: after.letterRecommendation, nativeReviewedCommandOnly: true } };
+}

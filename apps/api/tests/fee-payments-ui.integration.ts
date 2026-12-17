@@ -1399,6 +1399,51 @@ test('finance records partial and full fee milestone payments with a voucher for
           assert.deepEqual(await db.nativeAuditFinding.findUniqueOrThrow({where:{id}}),originRow);
           assert.equal(await db.nativeAuditFindingAmendment.count({where:{findingId:id}}),3);
           assert.deepEqual(await ok(await rpc(recovery)),{found:true,receipt});
+          // 170: old paths may only execute the same previously reviewed native command.
+          {
+            const directFinding=(await ok(await add({...draft,impactDescription:'Synthetic direct finding adapter evidence'}))).value;
+            const directId=directFinding.findingId as string;
+            const directRoot='/findings/'+directId;
+            const originBefore=await db.nativeAuditFinding.findUniqueOrThrow({where:{id:directId}});
+            const countBefore=await db.commercialNotification.count({where:{firmId}});
+            const executeReviewedDirect=async(suffix:string,actor:Record<string,string>,fields:object,sourceFields:object)=>{
+              const state=await ok(await rpc(directRoot+'/commands/state',actor));
+              const request={requestId:randomUUID(),expectedRevision:state.finding.revision,reviewBasis:state.reviewBasis,fields,
+                reviewed:false,expectedRequestHash:null};
+              const preview=(await ok(await rpc(directRoot+'/commands/preview',actor,request))).value;
+              const body={...sourceFields,requestId:request.requestId,expectedRevision:request.expectedRevision,
+                reviewBasis:request.reviewBasis,expectedRequestHash:preview.requestHash,reviewed:true};
+              await failure(await rpc(directRoot+suffix,actor,sourceFields),400,'request.invalid');
+              await failure(await rpc(directRoot+suffix,{cookie:actor.cookie!},body),403,'csrf.invalid');
+              await failure(await rpc(directRoot+suffix,actor,{...body,reviewed:false}),400,'request.invalid');
+              const wrongHash=await rpc(directRoot+suffix,actor,{...body,expectedRequestHash:'0'.repeat(64)});
+              assert.equal(wrongHash.status,409,await wrongHash.clone().text());
+              const result=(await ok(await rpc(directRoot+suffix,actor,body))).value;
+              assert.deepEqual((await ok(await rpc(directRoot+suffix,actor,body))).value,result);
+              const recovery=await ok(await rpc(directRoot+'/commands/receipts/'+request.requestId+'?requestHash='+preview.requestHash,actor));
+              assert.equal(recovery.found,true);
+              return {result,body};
+            };
+            const responseFields={managementResponse:'Reviewed synthetic direct response',corrected:true};
+            const response=await executeReviewedDirect('/response',pbcAuth,
+              {action:'RECORD_RESPONSE',response:responseFields,designation:null},responseFields);
+            assert.deepEqual([response.result.findingId,response.result.status,response.result.corrected],[directId,'CORRECTED',true]);
+            await failure(await rpc(directRoot+'/response',planAuth,response.body),403,'scope.denied');
+            const recommendation='Synthetic direct designation recommendation';
+            const designate=await executeReviewedDirect('/management-letter-designation',planAuth,
+              {action:'DESIGNATE_MANAGEMENT_LETTER',response:null,designation:{recommendation}},{designated:true,recommendation});
+            assert.deepEqual([designate.result.findingId,designate.result.designated,designate.result.recommendation],
+              [directId,true,recommendation]);
+            assert.ok(designate.result.designatedAt);
+            await failure(await rpc(directRoot+'/management-letter-designation',pbcAuth,designate.body),403,'scope.denied');
+            const remove=await executeReviewedDirect('/management-letter-designation',planAuth,
+              {action:'UNDESIGNATE_MANAGEMENT_LETTER',response:null,designation:null},{designated:false,recommendation:null});
+            assert.deepEqual([remove.result.findingId,remove.result.designated,remove.result.designatedAt,remove.result.recommendation],
+              [directId,false,null,null]);
+            assert.equal(await db.nativeAuditFindingAmendment.count({where:{findingId:directId}}),3);
+            assert.deepEqual(await db.nativeAuditFinding.findUniqueOrThrow({where:{id:directId}}),originBefore);
+            assert.equal(await db.commercialNotification.count({where:{firmId}}),countBefore);
+          }
           if(process.env['RUN_NATIVE_FINDINGS_BROWSER']==='1'){
             await new Promise<void>((done,reject)=>{
               const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
