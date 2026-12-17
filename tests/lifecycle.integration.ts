@@ -366,8 +366,10 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       await db.roleGrant.create({ data: { userId: approverId, capability: 'LIFECYCLE_COMMAND', firmId, clientId, engagementId: archiveId, grantedBy: approverId, reason: 'Archive fixture' } });
       await db.engagementTransition.create({ data: { engagementId: archiveId, command: 'RELEASE_FINAL_PACKAGE', fromState: 'DELIVERABLE_RELEASE', toState: 'COMPLIANCE_COUNTDOWN', actorId: approverId, evidence: {}, version: 1 } });
       const lock = { command: 'LOCK_ARCHIVE', expectedVersion: 1, idempotencyKey: randomUUID(), reason: 'Synthetic early lock' };
+      assert.equal((await lifecycleGates(archiveId, approverId)).commands[0]?.ready, false);
       await assert.rejects(applyLifecycleCommand(archiveId, approverId, lock), /effective engagement Partner/);
       await db.practiceStaffGradeAssignment.create({ data: { firmId, userId: approverId, grade: 'ENGAGEMENT_PARTNER', effectiveFrom: new Date('2000-01-01'), assignedBy: approverId } });
+      assert.equal((await lifecycleGates(archiveId, approverId)).commands[0]?.ready, true);
       assert.deepEqual(await applyLifecycleCommand(archiveId, approverId, lock), { state: 'ARCHIVED_READ_ONLY', version: 2 });
       assert.deepEqual(await applyLifecycleCommand(archiveId, approverId, lock), { state: 'ARCHIVED_READ_ONLY', version: 2 });
       const locked = await db.engagementTransition.findFirstOrThrow({ where: { engagementId: archiveId, command: 'LOCK_ARCHIVE' } });

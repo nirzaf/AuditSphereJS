@@ -8,7 +8,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { Decimal6 } from '../../platform/decimal6.js';
 import { lifecycleCommandSchema, lifecycleCommands, lifecycleTerminalOutcomes } from '@auditsphere/contracts';
-import { requireCapability, requireStaffRole, type StaffRole } from '../../platform/authorization.js';
+import { hasCapability, requireCapability, requireStaffRole, type StaffRole } from '../../platform/authorization.js';
 import { withUnitOfWork, type UnitOfWork } from '../../platform/unit-of-work.js';
 import { advanceInvoiceEvidence, finalInvoiceEvidence } from '../practice/public.js';
 import { acceptedInvoiceContract, hasClientAcceptanceEvidence } from '../commercial/public.js';
@@ -160,7 +160,7 @@ async function terminalOutcome(client: LifecycleClient, engagementId: string) {
 }
 
 /** All transition predicates run against the locked transaction for commands and the same data for gate previews. */
-async function evaluateEvidence(client: LifecycleClient, engagement: { id: string; firmId: string; clientId: string }, command: LifecycleCommand): Promise<LifecycleEvidence> {
+async function evaluateEvidence(client: LifecycleClient, engagement: { id: string; firmId: string; clientId: string }, command: LifecycleCommand, actorId?: string): Promise<LifecycleEvidence> {
   const values: Record<string, unknown> = {};
   const unmet: LifecycleGateReason[] = [];
   const fail = (code: LifecycleGateCode, message: string) => unmet.push({ code, message });
@@ -313,18 +313,27 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
     if (!release) fail('ARCHIVE_DEADLINE_OR_PARTNER_LOCK_REQUIRED',
       'A recorded final package release is required before the compliance archive can be locked');
     else values.finalReleaseTransitionId = release.id;
+    if (!actorId) fail('ARCHIVE_DEADLINE_OR_PARTNER_LOCK_REQUIRED', 'An authorized engagement Partner must review the archive lock');
+    else {
+      const scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
+      const [grade] = await planningStaff(client, scope.firmId, [actorId]);
+      const membership = await client.membership.findFirst({ where: { ...scope, userId: actorId, role: 'APPROVER' }, select: { userId: true } });
+      if (grade?.grade !== 'ENGAGEMENT_PARTNER' || !membership || !await hasCapability(client, actorId, 'LIFECYCLE_COMMAND', scope)) {
+        fail('ARCHIVE_DEADLINE_OR_PARTNER_LOCK_REQUIRED', 'An effective engagement Partner assignment and scoped approval authority are required for manual locking');
+      } else values.partnerGradeAssignmentId = grade.id;
+    }
     values.lockReasonRequired = true;
   }
 
   return { values, unmet };
 }
 
-export async function lifecycleGates(engagementId: string) {
+export async function lifecycleGates(engagementId: string, actorId?: string) {
   const engagement = await db.engagement.findUnique({ where: { id: engagementId }, select: { id: true, firmId: true, clientId: true, state: true, version: true } });
   if (!engagement) throw new NotFoundException('Engagement not found');
   const outcome = await terminalOutcome(db, engagementId);
   const commands = await Promise.all(permittedCommands(engagement.state, outcome).map(async (command) => {
-    const result = await evaluateEvidence(db, engagement, command);
+    const result = await evaluateEvidence(db, engagement, command, actorId);
     return { command, ready: result.unmet.length === 0, requiresReason: transitions[command].requiresReason, unmet: result.unmet };
   }));
   return { state: engagement.state, version: engagement.version, terminalOutcome: outcome, commands };
@@ -357,16 +366,8 @@ export async function applyLifecycleCommand(engagementId: string, actorId: strin
     }
     if (engagement.version !== body.expectedVersion) throw new ConflictException('Engagement changed; reload before saving');
     if (definition.requiresReason && !body.reason) throw new BadRequestException('A reason is required for this command');
-    const checked = await evaluateEvidence(tx, engagement, body.command);
+    const checked = await evaluateEvidence(tx, engagement, body.command, actorId);
     if (checked.unmet.length) throw new ConflictException(`${checked.unmet[0].code}: ${checked.unmet[0].message}`);
-    if (body.command === 'LOCK_ARCHIVE') {
-      const grades = await planningStaff(tx, scope.firmId, [actorId]);
-      const partner = grades.find(person => person.userId === actorId && person.grade === 'ENGAGEMENT_PARTNER');
-      if (!partner) {
-        throw new ConflictException('ARCHIVE_DEADLINE_OR_PARTNER_LOCK_REQUIRED: An effective engagement Partner assignment is required for manual locking');
-      }
-      checked.values.partnerGradeAssignmentId = partner.id;
-    }
     const evidence = checked.values;
     const changed = await tx.engagement.updateMany({
       where: { id: engagementId, state: engagement.state, version: body.expectedVersion },

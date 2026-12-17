@@ -16,7 +16,7 @@ export class GovernanceController {
   @Get('gates')
   @ApiOkResponse({ standardSchema: lifecycleGatesSchema })
   @SerializeOptions({ schema: lifecycleGatesSchema })
-  gates(@Param('engagementId') engagementId: string) { return lifecycleGates(engagementId); }
+  gates(@Param('engagementId') engagementId: string, @Req() req: { actorId: string }) { return lifecycleGates(engagementId, req.actorId); }
 
   @Post('lifecycle')
   @ApiCreatedResponse({ standardSchema: lifecycleCommandResultSchema })
