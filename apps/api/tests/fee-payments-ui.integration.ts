@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { approveNativePlanningBasisFixture } from './native-planning-basis-fixture.js';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -721,7 +722,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       class PbcDraftTestModule {}
       Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.WorkflowTemplatesUiController,
         server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
-        WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
+        WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
       const previousFlag = process.env.WORKFLOW_EXPERIENCE_ENABLED;
       process.env.WORKFLOW_EXPERIENCE_ENABLED = 'true';
       let application: NestFastifyApplication | undefined;
@@ -747,6 +748,7 @@ test('finance records partial and full fee milestone payments with a voucher for
     const pbcDraftPost = (pbcOrigin: string, body: object, auth: Record<string, string> = pbcAuth) =>
       fetch(pbcDraftUrl(pbcOrigin), { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
+    let planningBasis160PeriodId = '';
     const pbcCommand = await withPbcDraftListener(async pbcOrigin => {
       const portalSnapshot = await db.portalMembership.findUniqueOrThrow({ where: { id: current.id } });
       const beforeRetained = await db.retainedPbcRequest.count({ where: pbcScope });
@@ -1702,10 +1704,10 @@ test('finance records partial and full fee milestone payments with a voucher for
             assert.deepEqual([finalManual.status,finalManual.publicationId,finalManual.applicabilityId,finalManual.contentHash],
               ['APPLICABLE',published.recordId,applied.recordId,authored.contentHash]);
             assert.ok(!Object.hasOwn(finalManual,'reviewedResultId')&&!Object.hasOwn(finalManual,'catalogueId'));
-            if(process.env['RUN_NATIVE_MANUAL_PROCEDURE_BROWSER']==='1') {
+            if(process.env['RUN_NATIVE_MANUAL_PROCEDURE_BROWSER']==='1'||process.env['RUN_NATIVE_MANUAL_RESULTS_BROWSER']==='1') {
               await new Promise<void>((done,reject)=>{
                 const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
-                  env:{...process.env,NATIVE_MANUAL_PROCEDURE_ORIGIN:pbcOrigin,NATIVE_MANUAL_PROCEDURE_ENGAGEMENT_ID:engagementId,
+                  env:{...process.env,RUN_NATIVE_MANUAL_PROCEDURE_BROWSER:'1',NATIVE_MANUAL_PROCEDURE_ORIGIN:pbcOrigin,NATIVE_MANUAL_PROCEDURE_ENGAGEMENT_ID:engagementId,
                     NATIVE_MANUAL_PROCEDURE_AUTHOR_COOKIE:pbcAuth.cookie.split(';')[0],
                     NATIVE_MANUAL_PROCEDURE_PUBLISHER_COOKIE:planAuth.cookie.split(';')[0]},stdio:'inherit',
                 });
@@ -1718,6 +1720,78 @@ test('finance records partial and full fee milestone payments with a voucher for
               await db.roleGrant.update({where:{id:grant.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
           }
           await failure(await manualCall(),403,'scope.denied');
+        }
+
+        // Exercise a real accepted TB, approved mapping and materiality before relying on supplemental results.
+        {
+          const grants160=await Promise.all([
+            ...['FIELDWORK_WRITE','ENGAGEMENT_READ'].map(capability=>db.roleGrant.create({data:{firmId,clientId,userId:pbcPreparerId,capability,grantedBy:fixtureUser}})),
+            ...['FIELDWORK_FINALIZE','ENGAGEMENT_READ'].map(capability=>db.roleGrant.create({data:{firmId,clientId,userId:pbcReviewerId,capability,grantedBy:fixtureUser}})),
+            ...[planManagerId,pbcReviewerId].map(userId=>db.roleGrant.create({data:{firmId,userId,capability:'TAXONOMY_MANAGE',grantedBy:fixtureUser}})),
+            ...[[pbcReviewerId,'MATERIALITY_MANAGE'],[planManagerId,'MATERIALITY_APPROVE'],
+              [pbcPreparerId,'NATIVE_MANUAL_RESULT_SUBMIT'],[planManagerId,'NATIVE_MANUAL_RESULT_REVIEW']].map(([userId,capability])=>
+              db.roleGrant.create({data:{...pbcScope,userId:userId!,capability:capability!,grantedBy:fixtureUser}})),
+          ]);
+          try {
+            const resultRoot='/api/ui/engagements/'+engagementId+'/native-manual-results';
+            const resultCall=(suffix='',auth=pbcAuth,input?:object)=>fetch(pbcOrigin+resultRoot+suffix,{
+              method:input?'POST':'GET',headers:{...auth,...(input?{'content-type':'application/json'}:{})},
+              ...(input?{body:JSON.stringify(input)}:{}),
+            });
+            assert.equal((await ok(await resultCall())).planningReady,false);
+            const basis160=await approveNativePlanningBasisFixture({origin:pbcOrigin,clientId,engagementId,
+              approverId:planManagerId,reviewerId:pbcReviewerId,preparer:pbcAuth,reviewer:pbcReviewerAuth,approver:planAuth});
+            planningBasis160PeriodId=basis160.period;
+            const panel=await ok(await resultCall());
+            assert.deepEqual([panel.nativeManualResultsOnly,panel.engagementId,panel.canSubmit,panel.canReview,panel.planningReady,
+              panel.unavailablePriorResults],[true,engagementId,true,false,true,0]);
+            const definition=panel.items.find((row:{code:string})=>row.code==='MANUAL-FIXTURE-159');
+            assert.equal(definition.state,'APPLICABLE');
+            const proof160Reference='SYNTHETIC-DIRECT-RESULT-160';
+            const submission={requestId:randomUUID(),definitionId:definition.definitionId,applicabilityId:definition.applicabilityId,
+              workPerformed:'Reviewed synthetic scoped source entries.',conclusion:'The retained observation supports the local procedure.',
+              manualEvidence:[{reference:proof160Reference,observation:'Independently review the exact recorded synthetic observation.'}]};
+            await failure(await resultCall('/submit/preview',planAuth,submission),403,'scope.denied');
+            const submitPreview=await ok(await resultCall('/submit/preview',pbcAuth,submission));
+            assert.deepEqual([submitPreview.action,submitPreview.definitionId,submitPreview.applicabilityId],
+              ['SUBMIT',definition.definitionId,definition.applicabilityId]);
+            assert.match(submitPreview.evidenceDigest,/^[a-f0-9]{64}$/);
+            const submit={...submission,reviewed:true,reviewBasis:submitPreview.reviewBasis};
+            const submitted=await ok(await resultCall('/submit',pbcAuth,submit));
+
+            assert.deepEqual(await ok(await resultCall('/submit',pbcAuth,submit)),submitted);
+            assert.deepEqual(await ok(await resultCall('/receipts/'+submission.requestId,planAuth)),{found:false,receipt:null});
+            const review={requestId:randomUUID(),resultId:submitted.resultId,rationale:'Independently reviewed actual supplemental evidence.'};
+            await failure(await resultCall('/review/preview',pbcAuth,review),403,'scope.denied');
+            const reviewPreview=await ok(await resultCall('/review/preview',planAuth,review));
+            assert.deepEqual([reviewPreview.action,reviewPreview.resultId,reviewPreview.evidenceDigest],
+              ['REVIEW',submitted.resultId,submitted.evidenceDigest]);
+            const result160Reviewed=await ok(await resultCall('/review',planAuth,{...review,reviewed:true,reviewBasis:reviewPreview.reviewBasis}));
+            assert.deepEqual([result160Reviewed.resultId,result160Reviewed.actorId,result160Reviewed.evidenceDigest],
+              [submitted.resultId,planManagerId,submitted.evidenceDigest]);
+            assert.ok(result160Reviewed.reviewId);
+            assert.deepEqual(await ok(await resultCall('/receipts/'+review.requestId,planAuth)),{found:true,receipt:result160Reviewed});
+            const final=(await ok(await resultCall())).items.find((row:{resultId:string})=>row.resultId===submitted.resultId);
+            assert.deepEqual([final.state,final.reviewId,final.manualEvidence],['REVIEWED',result160Reviewed.reviewId,submission.manualEvidence]);
+
+            if(process.env['RUN_NATIVE_MANUAL_RESULTS_BROWSER']==='1') {
+              const browserDefinition=(await ok(await resultCall())).items.find((row:{code:string})=>row.code==='MANUAL-BROWSER-159');
+              assert.ok(browserDefinition?.definitionId,'Run 159 browser prerequisite to create a distinct applicable procedure');
+              await new Promise<void>((done,reject)=>{
+                const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                  env:{...process.env,NATIVE_MANUAL_RESULTS_ORIGIN:pbcOrigin,NATIVE_MANUAL_RESULTS_ENGAGEMENT_ID:engagementId,
+                    NATIVE_MANUAL_RESULTS_PROCEDURE_CODE:browserDefinition.code,NATIVE_MANUAL_RESULTS_DEFINITION_ID:browserDefinition.definitionId,
+                    NATIVE_MANUAL_RESULTS_PREPARER_COOKIE:pbcAuth.cookie.split(';')[0],
+                    NATIVE_MANUAL_RESULTS_REVIEWER_COOKIE:planAuth.cookie.split(';')[0]},stdio:'inherit',
+                });
+                child.once('error',reject);
+                child.once('exit',code=>code===0?done():reject(new Error('Native manual results browser verification failed.')));
+              });
+            }
+            assert.ok(basis160.assessed.result.resultId);
+          } finally {
+            for(const cap of grants160) await db.roleGrant.update({where:{id:cap.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+          }
         }
 
         const templateBase = '/api/ui/practice/workflow-templates';
@@ -2212,12 +2286,14 @@ test('finance records partial and full fee milestone payments with a voucher for
       assert.ok(await db.engagementActivation.count({ where: pbcScope }));
       assert.ok(await db.clientPortalIntent.count({ where: { firmId, clientId, activatedEngagementId: engagementId } }));
       assert.ok(analyticalBefore.periodStart && analyticalBefore.periodEnd);
-      const analyticalCurrent = randomUUID(), analyticalPrior = randomUUID(), analyticalOther = randomUUID();
+      const primary = await db.clientReportingPeriod.findUniqueOrThrow({where:{id:planningBasis160PeriodId}});
+      assert.deepEqual([primary.firmId,primary.clientId,primary.periodCode,primary.currency,primary.status,
+        primary.startDate.toISOString(),primary.endDate.toISOString()],
+      [firmId,clientId,'2026','QAR','DRAFT',analyticalBefore.periodStart.toISOString(),analyticalBefore.periodEnd.toISOString()]);
+      const analyticalCurrent = primary.id, analyticalPrior = randomUUID(), analyticalOther = randomUUID();
       const analyticalPeriod = { firmId, clientId, basis: 'Accrual', status: 'DRAFT', revision: 1n,
         currency: 'QAR', createdAt: new Date(), createdByUserId: pbcPreparerId };
       await db.clientReportingPeriod.createMany({ data: [
-        { ...analyticalPeriod, id: analyticalCurrent, periodCode: 'AN-2026',
-          startDate: analyticalBefore.periodStart, endDate: analyticalBefore.periodEnd },
         { ...analyticalPeriod, id: analyticalPrior, periodCode: 'AN-2025',
           startDate: new Date('2025-01-01T00:00:00Z'), endDate: new Date('2025-12-31T00:00:00Z') },
         { ...analyticalPeriod, id: analyticalOther, periodCode: 'AN-2024-USD', currency: 'USD',

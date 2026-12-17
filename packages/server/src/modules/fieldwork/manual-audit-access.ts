@@ -31,8 +31,8 @@ function translate(error: unknown): never {
 }
 
 export type ManualPowers = {
-  prepare: 'NATIVE_MANUAL_PROCEDURE_AUTHOR';
-  review: 'NATIVE_MANUAL_PROCEDURE_PUBLISH';
+  prepare: 'NATIVE_MANUAL_PROCEDURE_AUTHOR'|'NATIVE_MANUAL_RESULT_SUBMIT';
+  review: 'NATIVE_MANUAL_PROCEDURE_PUBLISH'|'NATIVE_MANUAL_RESULT_REVIEW';
 };
 export const pins = (ctx: Context) => ({
   ...ctx.scope, activationId: ctx.activationId, engagementVersion: ctx.engagementVersion, inputGeneration: ctx.inputGeneration,
@@ -43,6 +43,7 @@ async function permissions(tx: Tx, actor: Actor, ctx: Context, powers: ManualPow
   const canPrepare = ctx.prepare && ctx.staffRole === 'PREPARER' &&
     await planningCapability(tx,actor.userId,powers.prepare,ctx.scope);
   const canReview = ctx.review && ctx.staffRole === 'APPROVER' &&
+    (powers.review === 'NATIVE_MANUAL_PROCEDURE_PUBLISH' || ctx.prepare) &&
     await planningCapability(tx,actor.userId,powers.review,ctx.scope);
   if (!canPrepare && !canReview) throw denied();
   return {canPrepare,canReview};

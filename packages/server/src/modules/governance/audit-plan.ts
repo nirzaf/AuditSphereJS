@@ -5,7 +5,7 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { runUnitOfWork, type TransactionClient as Tx } from '../../platform/unit-of-work.js';
-import { planningFindings, planningPapers, planningPhysicalCustody, planningSupplementalProcedures, planningPopulations, planningSources } from '../fieldwork/public.js';
+import { planningFindings, planningPapers, planningPhysicalCustody, planningManualResults, planningSupplementalProcedures, planningPopulations, planningSources } from '../fieldwork/public.js';
 import { planningTeam } from './planning-team.js';
 import { evaluatePracticalRounding, planningPolicy, reviewedRiskRuleVersion, riskRoute } from './materiality.js';
 import { sourceView } from './period-materiality.js';
@@ -85,6 +85,7 @@ export function auditPlan(actor: StaffSessionActor, id: string, raw: unknown) {
     const findings = await planningFindings(tx, actor, scope);
     const populations = await planningPopulations(tx, actor, scope);
     const nativeSupplementalProcedures = await planningSupplementalProcedures(tx, actor, scope);
+    const nativeManualResults = await planningManualResults(tx, actor, scope);
     const nativePhysicalCustody = await planningPhysicalCustody(tx, actor, scope);
     const professionalWorkBlocked = engagement.client.status === 'ARCHIVED' ||
       !['PORTAL_ACTIVE_PLANNING','FIELDWORK_EXECUTION'].includes(engagement.state) ||
@@ -107,6 +108,6 @@ export function auditPlan(actor: StaffSessionActor, id: string, raw: unknown) {
       materialitySourceMessage: selected ? null : 'Select one approved mapping over a sealed balanced trial balance.',
       ...planningPolicy(), riskRuleVersion: reviewedRiskRuleVersion, canAssignOwners, isPartner,
       // These source registers do not yet have target stores. Do not infer them from unrelated review notes or billing milestones.
-      ...findings, ...populations, nativePhysicalCustody, nativeSupplementalProcedures, milestonePlan: null, fsliStratification: [] };
+      ...findings, ...populations, nativePhysicalCustody, nativeSupplementalProcedures, nativeManualResults, milestonePlan: null, fsliStratification: [] };
   });
 }

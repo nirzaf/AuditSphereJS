@@ -7992,7 +7992,7 @@
       },
       "capabilities": {
         "minItems": 1,
-        "maxItems": 68,
+        "maxItems": 70,
         "type": "array",
         "items": {
           "type": "string",
@@ -8034,6 +8034,8 @@
             "NATIVE_MANUAL_SETTLEMENT_DRAFT",
             "NATIVE_LEDGER_CAPTURE",
             "NATIVE_PERIOD_READINESS",
+            "NATIVE_MANUAL_RESULT_SUBMIT",
+            "NATIVE_MANUAL_RESULT_REVIEW",
             "NATIVE_MANUAL_PROCEDURE_AUTHOR",
             "NATIVE_MANUAL_PROCEDURE_PUBLISH",
             "WORKPAPER_RESERVE",
@@ -8362,6 +8364,8 @@
             "NATIVE_MANUAL_SETTLEMENT_DRAFT",
             "NATIVE_LEDGER_CAPTURE",
             "NATIVE_PERIOD_READINESS",
+            "NATIVE_MANUAL_RESULT_SUBMIT",
+            "NATIVE_MANUAL_RESULT_REVIEW",
             "NATIVE_MANUAL_PROCEDURE_AUTHOR",
             "NATIVE_MANUAL_PROCEDURE_PUBLISH",
             "WORKPAPER_RESERVE",

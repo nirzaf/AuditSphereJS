@@ -365,6 +365,8 @@ model Engagement {
 }
 
 model User {
+  nativeManualProcedureResults NativeManualProcedureResult[] @relation("NativeManualProcedureResultActor")
+  nativeManualProcedureResultReviews NativeManualProcedureResultReview[] @relation("NativeManualProcedureResultReviewActor")
   nativeManualProcedureDefinitions NativeManualProcedureDefinition[] @relation("NativeManualProcedureDefinitionActor")
   nativeManualProcedureDecisions NativeManualProcedureDecision[] @relation("NativeManualProcedureDecisionActor")
   workpaperReservations WorkpaperReservation[] @relation("WorkpaperReservationHolder")
@@ -8131,6 +8133,7 @@ model WorkpaperReservationRelease {
 }
 
 model NativeManualProcedureDefinition {
+  results NativeManualProcedureResult[]
   id String @id @db.Uuid
   firmId String @db.Uuid
   clientId String @db.Uuid
@@ -8162,6 +8165,8 @@ model NativeManualProcedureDefinition {
 }
 
 model NativeManualProcedureDecision {
+  applicableResults NativeManualProcedureResult[] @relation("NativeManualResultApplicability")
+  publishedResults NativeManualProcedureResult[] @relation("NativeManualResultPublication")
   id String @id @db.Uuid
   firmId String @db.Uuid
   clientId String @db.Uuid
@@ -8189,4 +8194,61 @@ model NativeManualProcedureDecision {
   actor User @relation("NativeManualProcedureDecisionActor", fields:[actorUserId], references:[id], onDelete:Restrict, onUpdate:NoAction)
   @@unique([definitionId,kind],map:"native_manual_procedure_decision_kind_key")
   @@unique([firmId,clientId,engagementId,actorUserId,requestId],map:"native_manual_procedure_decision_request_key")
+}
+
+model NativeManualProcedureResult {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  definitionId String @unique(map:"native_manual_result_definition_once") @db.Uuid
+  applicabilityId String @db.Uuid
+  publicationId String @default("00000000-0000-0000-0000-000000000000") @db.Uuid
+  actorUserId String @db.Uuid
+  actorSessionId String @db.Uuid
+  actorEpoch BigInt
+  requestId String @db.Uuid
+  workPerformed String @db.VarChar(20000)
+  conclusion String @db.VarChar(4000)
+  manualEvidence Json
+  reviewed Boolean
+  reviewBasis String @db.Char(64)
+  intentHash String @default("") @db.Char(64)
+  contentHash String @default("") @db.Char(64)
+  planningHash String @default("") @db.Char(64)
+  evidenceDigest String @default("") @db.Char(64)
+  previewJson Json @default("{}")
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  definition NativeManualProcedureDefinition @relation(fields:[firmId,clientId,engagementId,definitionId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_manual_result_definition_fkey")
+  applicability NativeManualProcedureDecision @relation("NativeManualResultApplicability",fields:[applicabilityId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  publication NativeManualProcedureDecision @relation("NativeManualResultPublication",fields:[publicationId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  actor User @relation("NativeManualProcedureResultActor",fields:[actorUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  review NativeManualProcedureResultReview?
+  @@unique([firmId,clientId,engagementId,id],map:"native_manual_result_scope_key")
+  @@unique([firmId,clientId,engagementId,actorUserId,requestId],map:"native_manual_result_request_key")
+}
+
+model NativeManualProcedureResultReview {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  resultId String @unique(map:"native_manual_result_review_once") @db.Uuid
+  actorUserId String @db.Uuid
+  actorSessionId String @db.Uuid
+  actorEpoch BigInt
+  requestId String @db.Uuid
+  rationale String @db.VarChar(2000)
+  reviewed Boolean
+  reviewBasis String @db.Char(64)
+  intentHash String @default("") @db.Char(64)
+  contentHash String @default("") @db.Char(64)
+  planningHash String @default("") @db.Char(64)
+  evidenceDigest String @default("") @db.Char(64)
+  previewJson Json @default("{}")
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  result NativeManualProcedureResult @relation(fields:[firmId,clientId,engagementId,resultId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_manual_result_review_result_fkey")
+  actor User @relation("NativeManualProcedureResultReviewActor",fields:[actorUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  @@unique([firmId,clientId,engagementId,resultId],map:"native_manual_result_review_scope_key")
+  @@unique([firmId,clientId,engagementId,actorUserId,requestId],map:"native_manual_result_review_request_key")
 }

@@ -46,6 +46,7 @@ export const decodeNativeFindingCreation = obj({ findingId: guid, findingType: t
   corrected: (v: unknown, path: string) => { if (v !== false) throw new Error(path); return false; },
   status: (v: unknown, path: string) => { if (v !== 'OPEN') throw new Error(path); return 'OPEN'; } });
 export const decodePlan = obj({
+  nativeManualResults: (value: unknown, path: string) => value === undefined ? false : bool(value, path),
   nativeSupplementalProcedures: (value: unknown, path: string) => value === undefined ? false : bool(value, path),
   nativePhysicalCustody: (value: unknown, path: string) => value === undefined ? false : bool(value, path),
   nativeDeclaredOnly: (value: unknown, path: string) => value === undefined ? false : bool(value, path),
