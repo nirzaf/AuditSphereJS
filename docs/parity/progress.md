@@ -729,3 +729,7 @@ The source invitation routes are served: `POST administration/access/assign-invi
 ### 2026-12-17 · C02 — administrator oversight access history
 
 `GET administration/oversight-access`, which the administration page's oversight access panel already calls, is served. It pages an immutable `AdministratorOversightAccessEvent` table, 25 rows newest first with the source's cursor and refusals, for firm-wide administrators only. `recordOversightAccess` records one row per request before an oversight read discloses anything and refuses a conflicting retry. No oversight read records yet, because those reads are not ported; differences are recorded as D-P64. The access invitation integration suite covers recording, idempotency, conflicts, paging, cursor refusals, authority and the table guard.
+
+### 2026-12-17 · C02 — directory and group administration decision
+
+Microsoft directory search and binding, tenant user creation, guest invitation, managed groups and the external operation pipeline stay unported, recorded as D-P65. This deployment keeps their capabilities switched off (D-P56) and the pages already show them blocked, so serving refusal-only routes would add nothing. Staff identities reach review through manual binding (D-P63).
