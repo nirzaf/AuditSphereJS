@@ -96,6 +96,9 @@ function suite(path: string, method?: string) {
   if (['/api/ui/consolidation', '/api/ui/consolidation/groups', '/api/ui/consolidation/groups/{groupId}/members',
     '/api/ui/consolidation/groups/{groupId}/scope-options', '/api/ui/consolidation/scopes'].includes(path)) return 'consolidation';
   if (path.startsWith('/api/ui/accounting/clients/{clientId}/counterparties')) return 'client-acceptance';
+  if (path.startsWith('/api/ui/accounting/clients/{clientId}/purchase-credit-note') ||
+      path.startsWith('/api/ui/accounting/clients/{clientId}/sales-credit-note-') ||
+      path.startsWith('/api/ui/accounting/clients/{clientId}/sales-invoices/{invoiceId}/credit-notes')) return 'client-acceptance';
   if (path === '/api/ui/accounting/clients/{clientId}/open-item-balances' ||
       path === '/api/ui/accounting/clients/{clientId}/open-item-control-reconciliation') return 'client-acceptance';
   if (path.startsWith('/api/ui/accounting/clients/{clientId}/account-roles')) return 'client-acceptance';
@@ -217,6 +220,10 @@ function evidence(path: string, method: string) {
   if (method === 'GET' && path === '/api/ui/engagements/{id}/progress') return 'Partial: native audit tasks and early lifecycle gates - docs/evidence/C07/native-engagement-progress-2026-12-16.md';
   if (path.startsWith('/api/ui/accounting/clients/{clientId}/counterparties'))
     return 'Partial: new native clients with accepted bookkeeping only - docs/evidence/C14/native-bookkeeping-2026-12-16.md';
+  if (path.startsWith('/api/ui/accounting/clients/{clientId}/purchase-credit-note') ||
+      path.startsWith('/api/ui/accounting/clients/{clientId}/sales-credit-note-') ||
+      path.startsWith('/api/ui/accounting/clients/{clientId}/sales-invoices/{invoiceId}/credit-notes'))
+    return 'Partial: linked native untaxed credit submission, independent return and private receipt only; no credit posting or allocation - docs/evidence/C14/native-linked-credit-notes-2026-12-17.md';
   if (path === '/api/ui/accounting/clients/{clientId}/open-item-balances' ||
       path === '/api/ui/accounting/clients/{clientId}/open-item-control-reconciliation')
     return 'Partial: dated native invoice principal and independently summed AR/AP control balances; no settlement, credit or open-item opening - docs/evidence/C14/native-operational-journals-2026-12-16.md';

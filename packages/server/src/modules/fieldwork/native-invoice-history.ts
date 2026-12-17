@@ -5,7 +5,7 @@ import { db } from '../../platform/db.js';
 import type { StaffSessionActor as Actor } from '../../platform/staff-session.js';
 import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import { UiError } from '../../platform/ui-errors.js';
-import { nativeInvoiceAccess, nativeInvoiceReviewAccess } from './native-bookkeeping.js';
+import { bookkeepingSeat, nativeInvoiceAccess, nativeInvoiceReviewAccess } from './native-bookkeeping.js';
 
 type Tx = Prisma.TransactionClient;
 const deny = () => new UiError(403, 'scope.denied');
@@ -23,7 +23,8 @@ async function authorize(tx: Tx, actor: Actor, clientId: string) {
   const maker = writer?.maySubmit ? writer : null;
   const access = maker ?? reviewer;
   if (!access) throw deny();
-  return { maker: maker?.seat, reviewer: reviewer?.seat, mandateId: access.mandateId, periodId: access.period.id };
+  const credit = !!maker?.mandateId && await bookkeepingSeat(tx, actor, clientId, 'NATIVE_CREDIT_SUBMIT') === maker.seat;
+  return { credit, maker: maker?.seat, reviewer: reviewer?.seat, mandateId: access.mandateId, periodId: access.period.id };
 }
 type Access = Awaited<ReturnType<typeof authorize>>;
 
@@ -86,6 +87,7 @@ export function nativeSalesLifecycle(actor: Actor, clientId: string, invoiceId: 
     if (!evidence?.verified || !lines.success || lines.data.some((line,i) => line.lineNumber !== i + 1)) throw blocked();
     const active = !!access.mandateId;
     return { ...(approval ? posted : unsupported), clientId, invoiceId, draftRevision: latest.revision.toString(), state,
+      ...(approval && own && access.credit ? { nativeCreditEligible: true } : {}),
       bookkeepingActive: active, canRevise: active && own && (state === 'DRAFT' || state === 'RETURNED'),
       canSubmit: own && state === 'DRAFT' && access.mandateId === latest.mandateId && latest.gross.gt(0),
       canReview: active && !own && state === 'SUBMITTED' && !!access.reviewer,
@@ -105,6 +107,7 @@ type PurchaseSubmission = {
   invoiceId: string; supplierId: string; supplierInvoiceReference: string; voucherReference: string;
   currency: string; gross: string; dueDate: string; receiptDate: string; lateArrival: boolean;
   duplicateWarning: boolean; submissionId: string; journalId: string; makerId: string; verified: boolean;
+  creditLines: unknown; controlRoleId: string;
   openItemId: string | null; decisionReason: string | null; duplicateResolutionReason: string | null;
 };
 
@@ -114,6 +117,8 @@ export function nativePurchaseHistory(actor: Actor, clientId: string, query: unk
     // draft. Scope before the 101-row refusal, not after it.
     const rows = await tx.$queryRaw<PurchaseSubmission[]>`
       SELECT s."invoiceId", d."partyId" AS "supplierId", d."sourceReference" AS "supplierInvoiceReference",
+        s."controlRoleId", CASE WHEN ${access.credit}::boolean AND s."actorId"=${actor.userId}::uuid
+          AND o.id IS NOT NULL AND d.lines=d.snapshot->'lines' AND o."controlRoleId"=s."controlRoleId" THEN d.lines END AS "creditLines",
         d.reference AS "voucherReference", d.currency, trunc(d.gross,6)::text AS gross,
         to_char(d."dueDate",'YYYY-MM-DD') AS "dueDate", to_char(d."receiptDate",'YYYY-MM-DD') AS "receiptDate",
         d."receiptDate">d."documentDate" AS "lateArrival", (d.snapshot->>'possibleDuplicateCount')::int>0 AS "duplicateWarning",
@@ -144,10 +149,18 @@ export function nativePurchaseHistory(actor: Actor, clientId: string, query: unk
           OR (${!!access.maker}::boolean AND s."actorId"=${actor.userId}::uuid))
       ORDER BY s."createdAt" DESC,s.id ASC LIMIT 101`;
     if (rows.length > 100 || rows.some(row => !row.verified || typeof row.duplicateWarning !== 'boolean')) throw blocked();
-    return rows.map(({ verified: _verified, ...row }) => ({
-      ...row, ...(row.openItemId ? posted : unsupported), clientId,
+    return rows.map(({ verified: _verified, creditLines, controlRoleId, ...row }) => {
+      const eligible = row.openItemId && access.credit && row.makerId === actor.userId;
+      const parsed = eligible ? saleLines.safeParse(creditLines) : null;
+      if (parsed && (!parsed.success || parsed.data.length > 99 || parsed.data.some((l,i) => l.lineNumber !== i + 1))) throw blocked();
+      const nativeCreditOrigin = parsed?.success ? { invoiceId: row.invoiceId, submissionId: row.submissionId,
+        periodId: access.periodId, supplierId: row.supplierId, payableRoleId: controlRoleId, currency: row.currency,
+        lines: parsed.data.map(l => ({ originalLineNumber: l.lineNumber, accountCode: l.accountCode,
+          amount: new Prisma.Decimal(l.net).toFixed(6) })) } : undefined;
+      return { ...row, ...(row.openItemId ? posted : unsupported), clientId,
+      ...(nativeCreditOrigin ? { nativeCreditOrigin } : {}),
       state: row.openItemId ? 'POSTED' : row.decisionReason ? 'RETURNED' : 'SUBMITTED',
-      decision: row.openItemId ? 'APPROVE' : row.decisionReason ? 'RETURN' : null,
-    }));
+      decision: row.openItemId ? 'APPROVE' : row.decisionReason ? 'RETURN' : null };
+    });
   });
 }

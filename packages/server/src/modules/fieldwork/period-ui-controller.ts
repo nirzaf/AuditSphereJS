@@ -14,6 +14,8 @@ import { accountRoleList, changeAccountRole } from './account-roles.js';
 import { readNativeJournals, createNativeJournal, readNativeJournalProof, changeNativeJournal,
   postNativeJournal, nativeJournalPostReceipt, nativeLedgerPeriod, reverseNativeJournal } from './native-operational-journals.js';
 import { getNativeOpening, prepareNativeOpening, approveNativeOpening } from './native-operational-opening.js';
+import { listNativeCredits, nativeCreditReceipt, previewNativeCredit, previewNativeCreditReturn,
+  returnNativeCredit, submitNativeCredit } from './native-credit-notes.js';
 import { nativePurchaseHistory, nativeSalesLifecycle } from './native-invoice-history.js';
 import { readNativeOpenItems } from './native-open-item-reads.js';
 import { previewNativeInvoice, submitNativeInvoice, previewNativeInvoiceReturn,
@@ -576,6 +578,84 @@ export class PeriodIntakeController {
   purchaseInvoiceSubmissions(@Req() request: Request, @Param('clientId') client: string,
     @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => nativePurchaseHistory(request.staffActor, guid(client), query));
+  }
+
+  @Get('accounting/clients/:clientId/sales-invoices/:invoiceId/credit-notes')
+  salesCredits(@Req() request: Request, @Param('clientId') client: string, @Param('invoiceId') target: string,
+    @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => listNativeCredits(request.staffActor, guid(client), 'SALES', guid(target), query));
+  }
+
+  @Post('accounting/clients/:clientId/sales-invoices/:invoiceId/credit-notes/preview')
+  @HttpCode(200)
+  salesCreditPreview(@Req() request: Request, @Param('clientId') client: string, @Param('invoiceId') target: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => previewNativeCredit(request.staffActor, guid(client), 'SALES', guid(target), body));
+  }
+
+  @Post('accounting/clients/:clientId/sales-invoices/:invoiceId/credit-notes')
+  @HttpCode(200)
+  salesCreditSubmit(@Req() request: Request, @Param('clientId') client: string, @Param('invoiceId') target: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => submitNativeCredit(request.staffActor, guid(client), 'SALES', guid(target), body));
+  }
+
+  @Get('accounting/clients/:clientId/sales-credit-note-submissions/:submissionId/preview')
+  salesCreditReviewPreview(@Req() request: Request, @Param('clientId') client: string, @Param('submissionId') target: string,
+    @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => previewNativeCreditReturn(request.staffActor, guid(client), 'SALES', guid(target), query));
+  }
+
+  @Post('accounting/clients/:clientId/sales-credit-note-reviews')
+  @HttpCode(200)
+  salesCreditReview(@Req() request: Request, @Param('clientId') client: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => returnNativeCredit(request.staffActor, guid(client), 'SALES', body));
+  }
+
+  @Get('accounting/clients/:clientId/sales-credit-note-requests/:commandId')
+  salesCreditCommandReceipt(@Req() request: Request, @Param('clientId') client: string, @Param('commandId') target: string,
+    @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => nativeCreditReceipt(request.staffActor, guid(client), 'SALES', guid(target), query));
+  }
+
+  @Get('accounting/clients/:clientId/purchase-credit-notes')
+  purchaseCredits(@Req() request: Request, @Param('clientId') client: string,
+    @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => listNativeCredits(request.staffActor, guid(client), 'PURCHASE', null, query));
+  }
+
+  @Post('accounting/clients/:clientId/purchase-credit-notes/preview')
+  @HttpCode(200)
+  purchaseCreditPreview(@Req() request: Request, @Param('clientId') client: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => previewNativeCredit(request.staffActor, guid(client), 'PURCHASE', null, body));
+  }
+
+  @Post('accounting/clients/:clientId/purchase-credit-notes')
+  @HttpCode(200)
+  purchaseCreditSubmit(@Req() request: Request, @Param('clientId') client: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => submitNativeCredit(request.staffActor, guid(client), 'PURCHASE', null, body));
+  }
+
+  @Get('accounting/clients/:clientId/purchase-credit-note-submissions/:submissionId/preview')
+  purchaseCreditReviewPreview(@Req() request: Request, @Param('clientId') client: string, @Param('submissionId') target: string,
+    @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => previewNativeCreditReturn(request.staffActor, guid(client), 'PURCHASE', guid(target), query));
+  }
+
+  @Post('accounting/clients/:clientId/purchase-credit-note-reviews')
+  @HttpCode(200)
+  purchaseCreditReview(@Req() request: Request, @Param('clientId') client: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => returnNativeCredit(request.staffActor, guid(client), 'PURCHASE', body));
+  }
+
+  @Get('accounting/clients/:clientId/purchase-credit-note-requests/:commandId')
+  purchaseCreditCommandReceipt(@Req() request: Request, @Param('clientId') client: string, @Param('commandId') target: string,
+    @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => nativeCreditReceipt(request.staffActor, guid(client), 'PURCHASE', guid(target), query));
   }
 
   @Post('accounting/clients/:clientId/sales-invoices/:invoiceId/preview')
