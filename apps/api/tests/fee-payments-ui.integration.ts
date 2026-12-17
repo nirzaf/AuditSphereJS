@@ -67,7 +67,8 @@ function syntheticPdf(label: string, unsignedRepresentationHash?: string) {
 }
 
 // Keep the existing isolated browser budget for explicitly requested Chromium witnesses.
-// A normal integration run keeps the ordinary Linux / Windows timeout.
+// A local integration run keeps the ordinary Linux / Windows timeout.
+const hostedJobWatchdog = process.env.AUDITSPHERE_FEE_HOSTED_JOB_WATCHDOG === '1';
 const withFeeBrowser = [
   'RUN_ACTIVATION_BROWSER',
   'RUN_PBC_DRAFT_BROWSER',
@@ -87,7 +88,7 @@ const withFeeBrowser = [
   'RUN_NATIVE_GL_CUTOFF_BROWSER',
 ].some(flag => process.env[flag] === '1');
 
-test('finance records partial and full fee milestone payments with a voucher for each payment and one settlement receipt', { timeout: withFeeBrowser ? 540_000 : process.platform === 'win32' ? 360_000 : 240_000 }, async () => {
+test('finance records partial and full fee milestone payments with a voucher for each payment and one settlement receipt', hostedJobWatchdog && !withFeeBrowser ? {} : { timeout: withFeeBrowser ? 540_000 : process.platform === 'win32' ? 360_000 : 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_fee_payments').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;

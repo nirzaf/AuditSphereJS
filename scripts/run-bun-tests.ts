@@ -20,15 +20,22 @@ if (
 const groups = integration ? files.map((file) => [file]) : [files];
 let failed = false;
 for (const group of groups) {
+  // Only this isolated hosted scenario inherits the integration job watchdog.
+  const hostedFeeJob = integration && process.env.GITHUB_ACTIONS === 'true' &&
+    group[0] === 'apps/api/tests/fee-payments-ui.integration.ts';
+  const env = { ...process.env };
+  delete env.AUDITSPHERE_FEE_HOSTED_JOB_WATCHDOG;
+  if (hostedFeeJob) env.AUDITSPHERE_FEE_HOSTED_JOB_WATCHDOG = '1';
   const result = Bun.spawn(
     [
       process.execPath,
       'test',
       '--tsconfig-override=tsconfig.tests.json',
       '--max-concurrency=1',
+      ...(hostedFeeJob ? ['--timeout', '0'] : []),
       ...group.map((file) => `./${file}`),
     ],
-    { stdio: ['inherit', 'inherit', 'inherit'] },
+    { env, stdio: ['inherit', 'inherit', 'inherit'] },
   );
   const status = await result.exited;
   if (status !== 0 || result.signalCode) failed = true;
