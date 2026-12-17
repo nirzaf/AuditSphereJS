@@ -111,7 +111,7 @@ export type { RealtimePrincipal, AuthorizedRealtimeJoin } from './platform/realt
 export { publishRealtimeInvalidation, subscribeRealtimeInvalidations } from './platform/realtime/invalidation.js';
 export { internalEngagementRoom, internalImportRoom, portalEngagementRoom } from './platform/realtime/rooms.js';
 export { installRealtimeRedisAdapter } from './platform/realtime/redis-transport.js';
-export { StaffSessionController, StaffSignInController, StaffSessionGuard, staffStillSignedIn } from './platform/staff-session-controller.js';
+export { StaffRootController, StaffSessionController, StaffSignInController, StaffSessionGuard, staffStillSignedIn } from './platform/staff-session-controller.js';
 export { createStaffSession, resolveStaffSession, revokeStaffSession, staffXsrfToken, localReturnUrl, STAFF_SESSION_COOKIE, STAFF_XSRF_COOKIE } from './platform/staff-session.js';
 export type { StaffSessionActor } from './platform/staff-session.js';
 export { UiError, UiErrorFilter } from './platform/ui-errors.js';

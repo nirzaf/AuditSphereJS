@@ -78,6 +78,30 @@ export async function staffStillSignedIn(request: UiRequest, actor: StaffSession
     throw sessionUnavailable();
 }
 
+const STAFF_ENTRY = '/ui/app';
+
+async function endStaffSession(request: UiRequest, reply: UiReply, redirect: boolean) {
+  reply.header('cache-control', 'no-store');
+  const token = cookieFromHeader(header(request, 'cookie'), STAFF_SESSION_COOKIE);
+  const actor = await resolveStaffSession(token);
+  if (!actor || !token) throw sessionUnavailable();
+  if (!staffXsrfMatches(token, header(request, STAFF_XSRF_HEADER))) throw new UiError(403, 'csrf.invalid');
+  await revokeStaffSession(actor.sessionId);
+  reply.header('set-cookie', clearedCookies());
+  return redirect ? reply.redirect('/', 302) : reply.code(204).send();
+}
+
+// Keep entry same-origin. Navigation does not sign anyone in or redirect to
+// an arbitrary return URL; the Angular staff guard remains authoritative.
+@ApiExcludeController()
+@Controller('/')
+export class StaffRootController {
+  @Get()
+  home(@Res() reply: UiReply) {
+    return reply.header('cache-control', 'no-store').redirect(STAFF_ENTRY, 302);
+  }
+}
+
 @ApiExcludeController()
 @UseFilters(UiErrorFilter)
 @Controller('api/ui')
@@ -98,13 +122,7 @@ export class StaffSessionController {
 
   @Post('sign-out')
   async signOut(@Req() request: UiRequest, @Res() reply: UiReply) {
-    reply.header('cache-control', 'no-store');
-    const token = cookieFromHeader(header(request, 'cookie'), STAFF_SESSION_COOKIE);
-    const actor = await resolveStaffSession(token);
-    if (!actor || !token) throw sessionUnavailable();
-    if (!staffXsrfMatches(token, header(request, STAFF_XSRF_HEADER))) throw new UiError(403, 'csrf.invalid');
-    await revokeStaffSession(actor.sessionId);
-    return reply.header('set-cookie', clearedCookies()).code(204).send();
+    return endStaffSession(request, reply, false);
   }
 }
 
@@ -112,6 +130,20 @@ export class StaffSessionController {
 @UseFilters(UiErrorFilter)
 @Controller('auth')
 export class StaffSignInController {
+  @Get('landing')
+  async landing(@Req() request: UiRequest, @Res() reply: UiReply) {
+    reply.header('cache-control', 'no-store');
+    const token = cookieFromHeader(header(request, 'cookie'), STAFF_SESSION_COOKIE);
+    if (!token) return reply.redirect(STAFF_ENTRY, 302);
+    const identity = await resolveStaffSession(token);
+    return reply.redirect(identity?.staff ? STAFF_ENTRY : '/auth/access-not-assigned', 302);
+  }
+
+  @Post('sign-out')
+  async staffSignOut(@Req() request: UiRequest, @Res() reply: UiReply) {
+    return endStaffSession(request, reply, true);
+  }
+
   /**
    * Starts sign-in, as in the source application. With the development identity enabled it signs
    * in the seeded fixture identity; otherwise, when Microsoft web sign-in is configured, it starts

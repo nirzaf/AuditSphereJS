@@ -156,6 +156,8 @@ function suite(path: string, method?: string) {
 }
 // A dated scenario is narrower than a full endpoint contract. Avoid turning presence into a pass.
 function evidence(path: string, method: string) {
+  if (['/', '/auth/landing', '/auth/sign-out'].includes(path))
+    return 'Partial: same-origin staff navigation and exact-session sign-out; no portal routing - docs/evidence/C02/staff-entry-and-sign-out-2026-12-17.md';
   if (path.startsWith('/api/ui/engagements/{id}/analytical-preparation'))
     return 'Partial: manual draft and retained receipts - docs/evidence/C14/analytical-preparation-2026-12-16.md';
   if (path.startsWith('/api/ui/administration/microsoft365/workspaces/'))
@@ -278,7 +280,8 @@ for (const [method, path, area] of operations) {
   const handler = handlers.get(method + ' ' + normalize(path));
   if (handler) candidates++;
   const test = suite(path, method);
-  const verification = !handler ? 'No literal handler found' : portalBranding(path) ? 'Review apps/api/tests/portal-auth.integration.ts'
+  const verification = !handler ? 'No literal handler found' : ['/', '/auth/landing', '/auth/sign-out'].includes(path)
+    ? 'Review apps/api/tests/staff-ui-session.integration.ts' : portalBranding(path) ? 'Review apps/api/tests/portal-auth.integration.ts'
     : test ? `Review apps/api/tests/${test}-ui.integration.ts` : 'Review behavior';
   matrix.push(['HTTP', area, method, path, handler ?? '', verification, evidence(path, method)].join('\t'));
 }

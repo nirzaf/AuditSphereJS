@@ -30,7 +30,7 @@ test('the ported UI cookie session signs in, reports identity, enforces XSRF, ho
     const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-session-token', AUTH_PROVIDER: 'development' };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
-    const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, UiErrorFilter } = await import('@auditsphere/server');
+    const { db, fixtureUser, StaffRootController, StaffSessionController, StaffSignInController, StaffSessionGuard, UiErrorFilter } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
 
     const firmId = randomUUID();
@@ -45,13 +45,23 @@ test('the ported UI cookie session signs in, reports identity, enforces XSRF, ho
       probe(@Req() request: { actorId?: string }) { return { actorId: request.actorId }; }
     }
     class UiSessionModule {}
-    Module({ controllers: [StaffSessionController, StaffSignInController, ProbeController], providers: [StaffSessionGuard] })(UiSessionModule);
+    Module({ controllers: [StaffRootController, StaffSessionController, StaffSignInController, ProbeController], providers: [StaffSessionGuard] })(UiSessionModule);
     app = await NestFactory.create(UiSessionModule, new FastifyAdapter(), { logger: false });
-    app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'auth/{*splat}'] });
+    app.setGlobalPrefix('api/v1', { exclude: ['/', 'health', 'health/{*splat}', 'api/ui/{*splat}', 'auth/{*splat}'] });
     await app.listen(0, '127.0.0.1');
     const address = app.getHttpServer().address();
     assert.ok(address && typeof address === 'object');
     const origin = `http://127.0.0.1:${address.port}`;
+
+    const localRedirect = async (suffix: string, expected: string, extra: Record<string,string> = {}) => {
+      const result=await fetch(origin+suffix,{headers:extra,redirect:'manual'});
+      assert.equal(result.status,302);
+      assert.equal(result.headers.get('location'),expected);
+      assert.equal(result.headers.get('cache-control'),'no-store');
+    };
+    await localRedirect('/?returnUrl=https%3A%2F%2Fexample.test','/ui/app');
+    await localRedirect('/auth/landing?returnUrl=%2F%2Fexample.test','/ui/app');
+    await localRedirect('/auth/landing','/auth/access-not-assigned',{cookie:'auditsphere_session='+'c'.repeat(64)});
 
     const anonymous = await fetch(`${origin}/api/ui/session`);
     assert.equal(anonymous.status, 401);
@@ -63,6 +73,12 @@ test('the ported UI cookie session signs in, reports identity, enforces XSRF, ho
     assert.equal(ungranted.status, 302);
     const ungrantedSession = await fetch(`${origin}/api/ui/session`, { headers: { cookie: `auditsphere_session=${cookies(ungranted).get('auditsphere_session')}` } });
     assert.equal(ungrantedSession.status, 401);
+    const earlyCookie = 'auditsphere_session=' + cookies(ungranted).get('auditsphere_session');
+    const scheduled = await db.roleGrant.create({ data: { userId: fixtureUser, capability: 'FIELDWORK_WRITE', firmId,
+      grantedBy: fixtureUser, grantedAt: new Date(Date.now() + 86400000), reason: 'Scheduled grant is not current authority' } });
+    await localRedirect('/auth/landing', '/auth/access-not-assigned', { cookie: earlyCookie });
+    assert.equal((await fetch(origin + '/api/ui/session', { headers: { cookie: earlyCookie } })).status, 401);
+    assert.ok(scheduled.id);
     await db.roleGrant.create({ data: { userId: fixtureUser, capability: 'PRACTICE_READ', firmId, grantedBy: fixtureUser, reason: 'UI session fixture' } });
 
     const offsite = await fetch(`${origin}/auth/sign-in?returnUrl=${encodeURIComponent('//evil.example/steal')}`, { redirect: 'manual' });
@@ -91,6 +107,8 @@ test('the ported UI cookie session signs in, reports identity, enforces XSRF, ho
     });
     assert.equal(cookies(session).get('XSRF-TOKEN'), xsrf, 'reading the session reissues the same session-bound XSRF token');
 
+    await localRedirect('/auth/landing?returnUrl=%2F%2Fexample.test','/ui/app',{cookie});
+
     const missingXsrf = await fetch(`${origin}/api/ui/probe`, { method: 'POST', headers: { cookie } });
     assert.equal(missingXsrf.status, 403);
     assert.deepEqual(await missingXsrf.json(), { code: 'csrf.invalid' });
@@ -105,12 +123,34 @@ test('the ported UI cookie session signs in, reports identity, enforces XSRF, ho
     await db.identitySessionRevocation.create({ data: { userId: fixtureUser, revokedBefore } });
     assert.equal((await fetch(`${origin}/api/ui/session`, { headers: { cookie } })).status, 401);
     assert.equal((await fetch(`${origin}/api/ui/probe`, { method: 'POST', headers: { cookie, 'x-xsrf-token': xsrf } })).status, 401);
+    await localRedirect('/auth/landing','/auth/access-not-assigned',{cookie});
     await new Promise(done => setTimeout(done, Math.max(0, revokedBefore.getTime() - Date.now()) + 50));
     const second = cookies(await fetch(`${origin}/auth/sign-in`, { redirect: 'manual' }));
     const secondCookie = `auditsphere_session=${second.get('auditsphere_session')}`;
     const secondSession = await fetch(`${origin}/api/ui/session`, { headers: { cookie: secondCookie } });
     assert.equal(secondSession.status, 200);
     assert.equal((await secondSession.json()).generation, String(revokedBefore.getTime()));
+
+    const thirdAuth = cookies(await fetch(origin+'/auth/sign-in',{redirect:'manual'}));
+    const thirdAuthCookie='auditsphere_session='+thirdAuth.get('auditsphere_session');
+    const authExit=(csrf?:string)=>fetch(origin+'/auth/sign-out?returnUrl=%2F%2Fexample.test',{
+      method:'POST',headers:{cookie:thirdAuthCookie,...(csrf?{'x-xsrf-token':csrf}:{})},redirect:'manual',
+    });
+    for (const csrf of [undefined,second.get('XSRF-TOKEN')]) {
+      const denied=await authExit(csrf);
+      assert.equal(denied.status,403);
+      assert.equal((await denied.json()).code,'csrf.invalid');
+      assert.equal(denied.headers.getSetCookie().length,0);
+      await localRedirect('/auth/landing','/ui/app',{cookie:thirdAuthCookie});
+    }
+    const exited=await authExit(thirdAuth.get('XSRF-TOKEN'));
+    assert.equal(exited.status,302);
+    assert.equal(exited.headers.get('location'),'/');
+    for(const name of ['auditsphere_session','XSRF-TOKEN'])
+      assert.ok(exited.headers.getSetCookie().some(item=>item.startsWith(name+'=;')&&/Max-Age=0/.test(item)));
+    await localRedirect('/auth/landing','/auth/access-not-assigned',{cookie:thirdAuthCookie});
+    assert.equal((await fetch(origin+'/api/ui/session',{headers:{cookie:thirdAuthCookie}})).status,401);
+    assert.equal((await fetch(origin+'/api/ui/session',{headers:{cookie:secondCookie}})).status,200);
 
     const signOutWithoutXsrf = await fetch(`${origin}/api/ui/sign-out`, { method: 'POST', headers: { cookie: secondCookie } });
     assert.equal(signOutWithoutXsrf.status, 403);

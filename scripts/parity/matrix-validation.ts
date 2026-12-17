@@ -8,7 +8,7 @@ export function literalControllerRoutes(source: string) {
     const prefix = /^['"]([^'"]+)['"]\)/.exec(block)?.[1];
     if (!prefix) continue;
     for (const [, verb, suffix = ''] of block.matchAll(/@(Get|Post|Patch|Put|Delete)\(\s*(?:['"]([^'"]*)['"])?\s*\)/g)) {
-      routes.push(verb.toUpperCase() + ' ' + normalize('/' + prefix + (suffix ? '/' + suffix : '')));
+      routes.push(verb.toUpperCase() + ' ' + normalize(prefix === '/' ? '/' + suffix : '/' + prefix + (suffix ? '/' + suffix : '')));
     }
   }
   return routes;

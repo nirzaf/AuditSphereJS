@@ -71,7 +71,7 @@ export async function resolveStaffSession(sessionToken: string | null, now = new
   const [revocation, grant] = await Promise.all([
     db.identitySessionRevocation.findFirst({ where: { userId: session.user.id }, orderBy: { revokedBefore: 'desc' }, select: { revokedBefore: true } }),
     db.roleGrant.findFirst({
-      where: { userId: session.user.id, revokedAt: null, firmId: { not: null }, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+      where: { userId: session.user.id, grantedAt: { lte: now }, revokedAt: null, firmId: { not: null }, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
       orderBy: [{ grantedAt: 'asc' }, { id: 'asc' }],
       select: { firmId: true },
     }),

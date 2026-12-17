@@ -46,3 +46,9 @@ test('controller-root decorators map without a phantom trailing slash', () => {
     'GET /api/ui/engagements/{}/workflow/tasks/{}/activity',
   ]);
 });
+
+test('a literal root controller maps only its declared methods without a doubled slash', () => {
+  expect(literalControllerRoutes("@Controller('/') class Entry { @Get() root() {} @Post('save') save() {} }"))
+    .toEqual(['GET /', 'POST /save']);
+  expect(literalControllerRoutes("@Controller(dynamicPath) class Other { @Get() root() {} }")).toEqual([]);
+});

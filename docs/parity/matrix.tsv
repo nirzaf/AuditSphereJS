@@ -1,5 +1,5 @@
 surface	area	method	path	target candidate	verification	scenario evidence
-HTTP		GET	/		No literal handler found	Unverified
+HTTP		GET	/	platform/staff-session-controller.ts	Review apps/api/tests/staff-ui-session.integration.ts	Partial: same-origin staff navigation and exact-session sign-out; no portal routing - docs/evidence/C02/staff-entry-and-sign-out-2026-12-17.md
 HTTP	api/commercial/documents	GET	/api/commercial/documents/{documentId}/download	modules/commercial/commercial-document-download-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial - docs/evidence/T020/handoff.md
 HTTP	api/deliverable-bundles/{bundleId}	GET	/api/deliverable-bundles/{bundleId}/download		No literal handler found	Unverified
 HTTP	api/deliverables/{deliverableId}	GET	/api/deliverables/{deliverableId}/download		No literal handler found	Unverified
@@ -856,11 +856,11 @@ HTTP	api/ui/work	GET	/api/ui/work/reviews		No literal handler found	Unverified
 HTTP	api/ui/work	GET	/api/ui/work/tasks	modules/practice/workflow-tasks-ui-controller.ts	Review apps/api/tests/workflow-tasks-ui.integration.ts	Partial: eight bounded native views; no PBC, review filters or aggregate summary - docs/evidence/C08/engagement-workflow-queue-2026-12-16.md
 HTTP	api/ui/workspace-availability	GET	/api/ui/workspace-availability	modules/practice/portfolio-ui-controller.ts	Review behavior	Unverified
 HTTP	auth/access-not-assigned	GET	/auth/access-not-assigned	platform/staff-session-controller.ts	Review behavior	Unverified
-HTTP	auth/landing	GET	/auth/landing		No literal handler found	Unverified
+HTTP	auth/landing	GET	/auth/landing	platform/staff-session-controller.ts	Review apps/api/tests/staff-ui-session.integration.ts	Partial: same-origin staff navigation and exact-session sign-out; no portal routing - docs/evidence/C02/staff-entry-and-sign-out-2026-12-17.md
 HTTP	auth/m365-consent/callback	GET	/auth/m365-consent/callback	modules/microsoft365/tenant-consent-controller.ts	Review behavior	Unverified
 HTTP	auth/m365-consent/identity-callback	GET	/auth/m365-consent/identity-callback	modules/microsoft365/tenant-consent-controller.ts	Review behavior	Unverified
 HTTP	auth/sign-in	GET	/auth/sign-in	platform/staff-session-controller.ts	Review behavior	Unverified
-HTTP	auth/sign-out	POST	/auth/sign-out		No literal handler found	Unverified
+HTTP	auth/sign-out	POST	/auth/sign-out	platform/staff-session-controller.ts	Review apps/api/tests/staff-ui-session.integration.ts	Partial: same-origin staff navigation and exact-session sign-out; no portal routing - docs/evidence/C02/staff-entry-and-sign-out-2026-12-17.md
 Angular	Initial administrator setup	GET	setup/microsoft365	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular	Microsoft tenant connection	GET	app/administration/microsoft365/tenant-connection	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
 Angular		GET	app/administration/microsoft365	apps/ui/src/app/app.routes.ts	Review rendered workflow	Unverified
