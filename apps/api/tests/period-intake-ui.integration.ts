@@ -64,7 +64,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     ].join(' ')], { timeout: 60000, stdio: 'pipe', env: { ...env, SERVICE_NAME: 'auditsphere-worker',
       DATABASE_URL: workerUrl.href, WORKER_DATABASE_URL: workerUrl.href, MIGRATION_DATABASE_URL: '' } });
     Object.assign(process.env, env);
-    const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController, PortfolioUiController, PeriodIntakeController, PlanningUiController, StatementLayoutController, FinancialPackageController, PortalPackageController, PortalAuthController,
+    const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController, PortfolioUiController, NativeInvestigationUiController, PeriodIntakeController, PlanningUiController, StatementLayoutController, FinancialPackageController, PortalPackageController, PortalAuthController,
       createStaffSession, staffXsrfToken, validatePendingPeriods, calculatePendingProofs } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
     const evidenceId = randomUUID(), stockId = randomUUID(), riskId = randomUUID(), analyticalId = randomUUID();
@@ -81,7 +81,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ENGAGEMENT_READ' } });
     await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'FIELDWORK_WRITE' } });
     class ModuleUnderTest {}
-    Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, PortfolioUiController, PeriodIntakeController, PlanningUiController, StatementLayoutController, FinancialPackageController, PortalPackageController, PortalAuthController], providers: [StaffSessionGuard] })(ModuleUnderTest);
+    Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, PortfolioUiController, NativeInvestigationUiController, PeriodIntakeController, PlanningUiController, StatementLayoutController, FinancialPackageController, PortalPackageController, PortalAuthController], providers: [StaffSessionGuard] })(ModuleUnderTest);
     const listen = async () => {
       const application = await NestFactory.create<NestFastifyApplication>(ModuleUnderTest, createFastifyAdapter(), { logger: false });
       await configureHttpSecurity(application, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
@@ -1577,6 +1577,28 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
           await assert.rejects(db.nativeJournalRiskFlagPreparation.delete({ where: { id: prepared.id } }));
           recordedRiskIds.add(flag.value);
           assert.equal(await db.retainedJournalRisk.count({ where: { batchId: ledgerBatch.id } }), flagsBefore + 1);
+          // 168: use the actual selected sealed GL, exact accepted source decision and recorded OPEN journal flag.
+          {
+            const investigations=(id=engagementId,auth=xsrf)=>read(riskServer.origin+'/api/ui/engagements/'+id+'/fieldwork/investigations',auth);
+            await refuseRisk(await investigations(),403,'scope.denied');
+            const investigationsPower=await db.roleGrant.create({data:{...grant,engagementId,capability:'ADJUSTMENT_MANAGE'}});
+            try {
+              await refuseRisk(await investigations(randomUUID()),403,'scope.denied');
+              await refuseRisk(await investigations(engagementId,reviewer),403,'scope.denied');
+              const actual=await ok(await investigations());
+              assert.deepEqual([actual.engagementId,actual.nativeInvestigationSubset],[engagementId,true]);
+              const items=actual.groups.find((group:{category:string})=>group.category==='TRANSACTIONS')?.items??[];
+              const currentFlag=items.find((row:{sourceId:string})=>row.sourceId===stored.id);
+              assert.equal(currentFlag?.sourceKind,'JOURNAL_RISK');
+              assert.ok(currentFlag.subject.trim() && currentFlag.observation.trim() && currentFlag.nextStep.trim());
+              assert.deepEqual(items.map((row:{sourceId:string})=>row.sourceId),[stored.id]);
+              assert.equal(await db.retainedJournalRisk.count({where:{batchId:ledgerBatch.id}}),flagsBefore+1);
+              assert.deepEqual((await ok(await investigations())).groups,actual.groups);
+            } finally {
+              await db.roleGrant.update({where:{id:investigationsPower.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+            }
+            await refuseRisk(await investigations(),403,'scope.denied');
+          }
           if (process.env['RUN_JOURNAL_RISK_FLAG_BROWSER'] === '1') {
             await new Promise<void>((done, reject) => {
               const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {

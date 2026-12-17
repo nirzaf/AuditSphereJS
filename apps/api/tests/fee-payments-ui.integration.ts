@@ -722,7 +722,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       class PbcDraftTestModule {}
       Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.WorkflowTemplatesUiController,
         server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
-        WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeSupplementalCommandUiController, server.NativeSupplementalReviewUiController, server.PortfolioUiController, server.NativeManualNoteUiController, server.NativeVarianceUiController, server.NativeGoingConcernUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
+        WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeSupplementalCommandUiController, server.NativeSupplementalReviewUiController, server.NativeInvestigationUiController, server.PortfolioUiController, server.NativeManualNoteUiController, server.NativeVarianceUiController, server.NativeGoingConcernUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
       const previousFlag = process.env.WORKFLOW_EXPERIENCE_ENABLED;
       process.env.WORKFLOW_EXPERIENCE_ENABLED = 'true';
       let application: NestFastifyApplication | undefined;
@@ -2930,6 +2930,41 @@ test('finance records partial and full fee milestone payments with a voucher for
               assert.notEqual(held.reviewBasis, state.reviewBasis);
               assert.ok(held.blockers.length > 0);
             } finally { await db.engagementHold.update({ where: { id: hold.id }, data: { releasedAt: new Date() } }); }
+            // 168: actual retained non-zero analytical calculation, not a raw declared investigation balance.
+            {
+              const investigationBase=analyticalOrigin+'/api/ui/engagements/'+engagementId+'/fieldwork/investigations';
+              const investigations=(auth=pbcAuth,url=investigationBase)=>fetch(url,{headers:auth});
+              await failure(await investigations(),403,'scope.denied');
+              const investigatePower=await db.roleGrant.create({data:{...pbcScope,userId:pbcPreparerId,
+                capability:'ADJUSTMENT_MANAGE',grantedBy:fixtureUser}});
+              try {
+                await failure(await investigations(pbcReviewerAuth),403,'scope.denied');
+                await failure(await investigations(pbcAuth,investigationBase.replace(engagementId,randomUUID())),403,'scope.denied');
+                const actual=await ok(await investigations());
+                assert.deepEqual([actual.engagementId,actual.nativeInvestigationSubset],[engagementId,true]);
+                assert.equal(typeof actual.canOpenGeneralLedger,'boolean');
+                const items=actual.groups.find((group:{category:string})=>group.category==='MOVEMENTS')?.items??[];
+                const item=items.find((row:{sourceId:string})=>row.sourceId===retained.evidenceId);
+                assert.equal(item?.sourceKind,'ANALYTICAL');
+                assert.ok(item.subject.trim()&&item.observation.trim()&&item.nextStep.trim());
+                assert.ok(!items.some((row:{sourceId:string})=>row.sourceId===noPriorSaved.evidenceId));
+                assert.deepEqual((await ok(await investigations())).groups,actual.groups);
+                if(process.env['RUN_NATIVE_INVESTIGATIONS_BROWSER']==='1') {
+                  await new Promise<void>((done,reject)=>{
+                    const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                      env:{...process.env,NATIVE_INVESTIGATIONS_ORIGIN:analyticalOrigin,NATIVE_INVESTIGATIONS_ENGAGEMENT_ID:engagementId,
+                        NATIVE_INVESTIGATIONS_STAFF_COOKIE:pbcAuth.cookie.split(';')[0],NATIVE_INVESTIGATIONS_DENIED_COOKIE:pbcReviewerAuth.cookie.split(';')[0],
+                        NATIVE_INVESTIGATIONS_SOURCE_ID:retained.evidenceId,NATIVE_INVESTIGATIONS_EXPECTED_SUBJECT:item.subject},stdio:'inherit',
+                    });
+                    child.once('error',reject);
+                    child.once('exit',code=>code===0?done():reject(new Error('Native investigations browser verification failed.')));
+                  });
+                }
+              } finally {
+                await db.roleGrant.update({where:{id:investigatePower.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+              }
+              await failure(await investigations(),403,'scope.denied');
+            }
             if (process.env['RUN_ANALYTICAL_PREPARATION_BROWSER'] === '1') {
               const analyticalStaffCookie = pbcAuth.cookie.split(';')[0]!;
               assert.match(analyticalStaffCookie, /^auditsphere_session=.+$/);

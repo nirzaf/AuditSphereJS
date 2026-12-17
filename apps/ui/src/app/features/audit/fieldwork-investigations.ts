@@ -24,6 +24,9 @@ const suggestion = obj({
 });
 const page = obj({
   engagementId: guid, canOpenGeneralLedger: bool,
+  nativeInvestigationSubset: (raw, path) => raw === undefined ? false : bool(raw, path),
+  nativeEvidenceLinksAvailable: (raw, path) => raw === undefined ? null : bool(raw, path),
+  evaluatedGroups: (raw, path) => raw === undefined ? null : arr(oneOf('TRANSACTIONS', 'MOVEMENTS'), 2)(raw, path),
   groups: arr(obj({ category: oneOf('TRANSACTIONS', 'MOVEMENTS', 'EVIDENCE', 'REVIEWS'),
     isPartial: bool, items: arr(suggestion, 10) }), 4),
 });
@@ -37,6 +40,14 @@ export function decodeInvestigations(value: unknown, path: string, engagementId:
         return group.items.some(item => !sources.includes(item.sourceKind)) ||
           new Set(group.items.map(item => `${item.sourceKind}/${item.sourceId}`)).size !== group.items.length;
       })) throw new Error('Investigation sources did not match this engagement.');
+  if (result.nativeInvestigationSubset) {
+    const categories = result.groups.map(group => group.category);
+    if (result.nativeEvidenceLinksAvailable === null || !result.evaluatedGroups || !result.evaluatedGroups.length ||
+        categories.length !== result.evaluatedGroups.length || categories.some((category, i) => category !== result.evaluatedGroups?.[i]) ||
+        result.groups.some(group => group.items.some(item => !item.subject.trim() || !item.observation.trim() || !item.nextStep.trim())))
+      throw new Error('Unsupported native investigation projection');
+  } else if (result.nativeEvidenceLinksAvailable !== null || result.evaluatedGroups !== null)
+    throw new Error('Native investigation metadata requires its capability marker');
   return result;
 }
 
@@ -51,6 +62,9 @@ export function decodeInvestigations(value: unknown, path: string, engagementId:
         <button mat-button type="button" (click)="data.reload()" [disabled]="data.loading()">Refresh suggestions</button>
         <audit-state [loading]="data.loading()" [error]="data.error()" label="investigation suggestions" />
         @if (current(); as result) {
+          @if (result.nativeInvestigationSubset) {
+            <p>Only authorized journal indicators and financial movements are evaluated here. Evidence coverage, unresolved findings, and review points are not assessed. Indicators do not establish fraud or audit clearance.</p>
+          }
           @if (result.canOpenGeneralLedger) {
             <p><a [routerLink]="['/app/engagements', result.engagementId, 'general-ledger']">Open general ledger analysis</a></p>
           }
@@ -67,8 +81,8 @@ export function decodeInvestigations(value: unknown, path: string, engagementId:
                       <strong>{{ item.subject }}</strong>
                       <p>{{ item.observation }}</p>
                       <p>{{ item.nextStep }}</p>
-                      <a [routerLink]="sourceRoute(item)" [queryParams]="item.sourceKind === 'TASK' ? { engagementId: result.engagementId, taskId: item.sourceId } : null"
-                        [attr.aria-label]="'Open source for ' + item.subject">Open source</a>
+                      @if (!result.nativeInvestigationSubset || result.nativeEvidenceLinksAvailable) { <a [routerLink]="sourceRoute(item)" [queryParams]="item.sourceKind === 'TASK' ? { engagementId: result.engagementId, taskId: item.sourceId } : null"
+                        [attr.aria-label]="'Open source for ' + item.subject">Open source</a> }
                     </li>
                   }
                 </ul>
@@ -89,11 +103,16 @@ export function decodeInvestigations(value: unknown, path: string, engagementId:
 })
 export class FieldworkInvestigations {
   readonly engagementId = input.required<string>();
+  readonly nativeOnly = input(false);
   readonly expanded = signal(false);
   readonly labels = groupLabels;
   readonly data = inject(Api).resource(() => this.expanded() ?
     `/api/ui/engagements/${this.engagementId()}/fieldwork/investigations` : null,
-  (raw, path) => decodeInvestigations(raw, path, this.engagementId()));
+  (raw, path) => {
+    const result = decodeInvestigations(raw, path, this.engagementId());
+    if (this.nativeOnly() && !result.nativeInvestigationSubset) throw new Error('Scoped native investigations not available');
+    return result;
+  });
   readonly current = computed(() => {
     const result = this.data.data();
     return result?.engagementId === this.engagementId() ? result : null;

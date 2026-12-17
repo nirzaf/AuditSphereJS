@@ -533,7 +533,7 @@ HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/bank-reconciliati
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/bank-reconciliations/create		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/bank-reconciliations/create/preview		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/bank-reconciliations/receipts/{requestId}		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/investigations		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/investigations	modules/fieldwork/native-investigation-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: recorded native journal flags and current analytical movements only; additional period-intake HTTP proof - docs/evidence/C17/investigation-read-2026-12-17.md
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/physical	modules/fieldwork/physical-custody-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual unlinked custody, reviewed exact-head movement only, no physical attestation - docs/evidence/C17/native-physical-custody-2026-12-17.md
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/program		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/program-options		No literal handler found	Unverified

@@ -17,3 +17,4 @@ export { planningSupplementalProcedures } from './native-manual-procedures.js';
 export { planningManualResults } from './native-manual-result.js';
 export { planningGoingConcern } from './native-going-concern.js';
 export { planningVariance } from './native-variance.js';
+export { planningInvestigations } from './native-investigation-read.js';
