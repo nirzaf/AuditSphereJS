@@ -342,6 +342,12 @@ try {
   await client.query('GRANT EXECUTE ON FUNCTION native_bank_reconciliation_current(uuid,uuid,uuid,uuid) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION native_bank_reconciliation_state(uuid,uuid,uuid,uuid,uuid,bigint,uuid,boolean,boolean) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION native_bank_reconciliation_preview(uuid,uuid,uuid,uuid,uuid,bigint,uuid,text,bigint,text,jsonb) TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "NativeZeroOpeningBookedSourceApproval" TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_booked_source_authority(uuid,uuid,uuid,uuid,uuid,bigint) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_booked_source_flags() TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_booked_source_current(uuid,uuid,uuid,uuid) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_booked_source_option(uuid,uuid,uuid,uuid) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_booked_source_preview(uuid,uuid,uuid,uuid,uuid,bigint,uuid,uuid,text) TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "NativeGlCutOffEvent" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "NativeGlCutOffSampleItem" TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION public.native_gl_cutoff_authority(uuid,uuid,uuid,uuid,uuid,bigint,text) TO auditsphere_api');

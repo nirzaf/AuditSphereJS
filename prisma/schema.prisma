@@ -195,6 +195,7 @@ model EngagementActivation {
   nativeGlCutOffEvents NativeGlCutOffEvent[]
   nativeBankScheduleEvents NativeBankScheduleEvent[]
   nativeBankReconciliationEvents NativeBankReconciliationEvent[]
+  nativeBookedSourceApprovals NativeZeroOpeningBookedSourceApproval[]
   nativeLetterDrafts NativeManagementLetterDraft[]
   nativeTbScheduleEvents NativeTbScheduleEvent[] @relation("NativeTbScheduleActivation")
   nativeDifferenceEvents NativeAuditDifferenceEvent[] @relation("NativeDifferenceEventActivation")
@@ -379,6 +380,7 @@ model User {
   nativeGlCutOffEvents NativeGlCutOffEvent[]
   nativeBankScheduleEvents NativeBankScheduleEvent[]
   nativeBankReconciliationEvents NativeBankReconciliationEvent[]
+  nativeBookedSourceApprovals NativeZeroOpeningBookedSourceApproval[]
   nativeLetterDrafts NativeManagementLetterDraft[]
   nativeLetterDisclosures NativeManagementLetterDisclosure[]
   nativeLetterResolutions NativeManagementLetterResolution[]
@@ -9792,6 +9794,8 @@ model NativeBankScheduleEvent {
 }
 
 model NativeBankReconciliationEvent {
+  bookedSourceApproval NativeZeroOpeningBookedSourceApproval? @relation("NativeBookedSourceReconciliation")
+  bookedSourceReviews NativeZeroOpeningBookedSourceApproval[] @relation("NativeBookedSourceReview")
   id String @id @db.Uuid
   firmId String @db.Uuid
   clientId String @db.Uuid
@@ -9876,4 +9880,31 @@ model NativeGlCutOffSampleItem {
  @@unique([firmId,clientId,engagementId,id],map:"native_gl_cutoff_item_scope")
  @@unique([selectionId,ordinal],map:"native_gl_cutoff_item_ordinal")
  @@unique([selectionId,sourceRowId],map:"native_gl_cutoff_item_source")
+}
+
+model NativeZeroOpeningBookedSourceApproval {
+ id String @id @db.Uuid
+ firmId String @db.Uuid
+ clientId String @db.Uuid
+ engagementId String @db.Uuid
+ activationId String @db.Uuid
+ reconciliationId String @db.Uuid
+ reconciliationReviewId String @db.Uuid
+ actorUserId String @db.Uuid
+ actorSessionId String @db.Uuid
+ actorEpoch BigInt
+ requestId String @db.Uuid
+ reason String @db.VarChar(2000)
+ reviewed Boolean
+ reviewBasis String @db.Char(64)
+ requestHash String @db.Char(64)
+ sourceFingerprint String @db.Char(64)
+ snapshotSha256 String @db.Char(64)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+ actor User @relation(fields:[actorUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ activation EngagementActivation @relation(fields:[firmId,clientId,engagementId,activationId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_booked_source_activation")
+ reconciliation NativeBankReconciliationEvent @relation("NativeBookedSourceReconciliation",fields:[firmId,clientId,engagementId,reconciliationId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_booked_source_recon")
+ reconciliationReview NativeBankReconciliationEvent @relation("NativeBookedSourceReview",fields:[firmId,clientId,engagementId,reconciliationReviewId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_booked_source_review")
+ @@unique([firmId,clientId,engagementId,reconciliationId],map:"native_booked_source_once")
+ @@unique([firmId,clientId,engagementId,actorUserId,requestId],map:"native_booked_source_request")
 }

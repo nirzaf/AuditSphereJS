@@ -82,6 +82,7 @@ const withFeeBrowser = [
   'RUN_NATIVE_UNSIGNED_REPRESENTATION_BROWSER',
   'RUN_NATIVE_REPRESENTATION_SCAN_BROWSER',
   'RUN_NATIVE_BANK_SCHEDULES_BROWSER',
+  'RUN_NATIVE_BOOKED_SOURCE_BROWSER',
   'RUN_NATIVE_BANK_RECONCILIATION_BROWSER',
   'RUN_NATIVE_GL_CUTOFF_BROWSER',
 ].some(flag => process.env[flag] === '1');
@@ -1008,7 +1009,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       class PbcDraftTestModule {}
       Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.PortalFinanceController, server.PortalPackageController, server.PortalAuthController,
         server.NativeSharedPbcStaffController, server.NativeSharedPbcPortalController,
-        server.NativePbcPdfPortalController, server.NativePbcPdfTransferController, server.NativePbcPdfStaffController, server.NativePbcDelegationPermitController, server.NativePbcTextDelegationController, server.NativeVerifiedPbcTransferUiController, server.NativeSimulatedTaskApplicabilityUiController, server.NativeAuditDifferencesUiController, server.NativeDifferenceAggregateUiController, server.NativeDifferencesAreaUiController, server.NativeTbAccountSchedulesUiController, server.NativeTbSelectionReviewUiController, server.NativeTbItemLimitationUiController, server.NativeManagementLetterStaffUiController, server.NativeManagementLetterArtifactController, server.NativeManagementLetterPortalController, server.NativeBankScheduleUiController, server.NativeBankReconciliationUiController, server.NativeGlCutOffUiController, server.NativeRepresentationScanStaffUiController, server.NativeRepresentationScanPortalUiController, server.NativeRepresentationScanDownloadController, server.ResourcePlanningUiController, server.BudgetUiController, server.NativeRepresentationStaffUiController, server.NativeRepresentationPortalUiController, server.WorkflowTemplatesUiController,
+        server.NativePbcPdfPortalController, server.NativePbcPdfTransferController, server.NativePbcPdfStaffController, server.NativePbcDelegationPermitController, server.NativePbcTextDelegationController, server.NativeVerifiedPbcTransferUiController, server.NativeSimulatedTaskApplicabilityUiController, server.NativeAuditDifferencesUiController, server.NativeDifferenceAggregateUiController, server.NativeDifferencesAreaUiController, server.NativeTbAccountSchedulesUiController, server.NativeTbSelectionReviewUiController, server.NativeTbItemLimitationUiController, server.NativeManagementLetterStaffUiController, server.NativeManagementLetterArtifactController, server.NativeManagementLetterPortalController, server.NativeBankScheduleUiController, server.NativeBookedBankSourceUiController, server.NativeBankReconciliationUiController, server.NativeGlCutOffUiController, server.NativeRepresentationScanStaffUiController, server.NativeRepresentationScanPortalUiController, server.NativeRepresentationScanDownloadController, server.ResourcePlanningUiController, server.BudgetUiController, server.NativeRepresentationStaffUiController, server.NativeRepresentationPortalUiController, server.WorkflowTemplatesUiController,
         server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
         WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeSupplementalCommandUiController, server.NativeSupplementalReviewPointOriginController, server.NativeSupplementalReviewPointController, server.NativeSupplementalReviewUiController, server.NativeInvestigationUiController, server.NativeQualitativeRiskUiController, server.PortfolioUiController, server.NativeManualNoteUiController, server.NativeVarianceUiController, server.NativeGoingConcernUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard,{provide:server.NATIVE_PBC_VERIFIED_TRANSFER_TEST_POLICY,useValue:{policyId:simulationPolicy262}},
         ...(options.scanPolicyId?[{provide:server.NATIVE_REPRESENTATION_SCAN_TEST_POLICY,useValue:{policyId:options.scanPolicyId}}]:[]),
@@ -5458,12 +5459,137 @@ test('finance records partial and full fee milestone payments with a voucher for
           assert.match(persistedRecon[0]!.sourceFingerprint,/^[a-f0-9]{64}$/);
           assert.equal(persistedRecon[0]!.sourceFingerprint,persistedRecon[1]!.sourceFingerprint);
 
-          // Current accepted GL is explicitly superseded by a real independently accepted mismatching source.
-          // Prior receipts and review rows survive, but no fresh comparison may fall back to the old source.
+          // 184 is a separate eligibility decision. Existing bank approvals never change.
+          const bookedApprovalUserId=randomUUID();
+          await db.user.create({data:{id:bookedApprovalUserId,email:'booked-source-reviewer-184@example.invalid',
+            displayName:'Synthetic Booked Source Reviewer',role:'APPROVER'}});
+          await db.membership.create({data:{...pbcScope,userId:bookedApprovalUserId,role:'APPROVER'}});
+          await db.practiceStaffGradeAssignment.create({data:{firmId,userId:bookedApprovalUserId,
+            grade:'AUDIT_MANAGER',effectiveFrom:new Date('2025-01-01'),assignedBy:fixtureUser}});
+          const bookedApprover=await issuePbcStaff(bookedApprovalUserId);
+          const bookedGrants=await Promise.all([
+            bankGrant(bookedApprovalUserId,'ENGAGEMENT_READ'),
+            bankGrant(bookedApprovalUserId,'FIELDWORK_WRITE'),
+            bankGrant(bookedApprovalUserId,'REVIEW_RESOLVE'),
+            bankGrant(bookedApprovalUserId,'NATIVE_BANK_SOURCE_APPROVE'),
+            bankGrant(pbcPreparerId,'NATIVE_CONFIRMATION_PREPARE'),
+          ]);
+          const bookedPreparerGrant=bookedGrants[4]!;
+          const originalBankSources=bankEngagement+'/confirmations/bank-sources';
+          const sourceList=()=>bankCall(originalBankSources+'?page=0&pageSize=5',pbcAuth).then(ok);
+          const sourceDetail=()=>bankCall(originalBankSources+'/'+reconciliationId,pbcAuth).then(ok);
+          const registeredConfirmations=()=>db.nativeManualConfirmationRegistration.count({where:pbcScope});
+          const beforeBankSourceConfirmations=await registeredConfirmations();
           const cutoffDocumentDate='2027-01-02';
           const cutoffGlWithDates=cashGL('CAPITAL-STALE-221','99999.000000').split('\n')
             .map((line,index)=>line+','+(index===0?'DocumentDate':cutoffDocumentDate)).join('\n');
-          const newer=await acceptBankMovement(cutoffGlWithDates);
+          let newer:Awaited<ReturnType<typeof acceptBankMovement>>;
+          const assertBookedSourceLimits=(root:Record<string,unknown>)=>assert.deepEqual(
+            [root.nativeZeroOpeningBookedSourceOnly,root.openingVerified,root.statementExternallyVerified,root.canDispatch],
+            [true,false,false,false],
+          );
+          const assertUnusableBankSource=(record:{eligible:boolean;bookedAmount:string|null;snapshotSha256:string|null;blocker:string|null})=>{
+            assert.deepEqual([record.eligible,record.bookedAmount,record.snapshotSha256],[false,null,null]);
+            assert.equal(typeof record.blocker,'string');
+            assert.ok(record.blocker!.trim());
+          };
+          try {
+            const approvalRoot=bankEngagement+'/native-bank-source-approvals';
+            const approvalDraft={requestId:randomUUID(),reconciliationId,
+              reason:'Independently reviewed exact zero-declared-opening booked-balance arithmetic and retained sources.'};
+            const beforeSource=await sourceDetail();
+            assertBookedSourceLimits(beforeSource);
+            assertUnusableBankSource(beforeSource);
+            assert.equal(beforeSource.reconciliationId,reconciliationId);
+            const beforeList=await sourceList();
+            assertBookedSourceLimits(beforeList);
+            assert.deepEqual([beforeList.engagementId,beforeList.page,beforeList.pageSize,beforeList.total],[engagementId,0,5,1]);
+            assert.equal(beforeList.sources.length,1);
+            assertUnusableBankSource(beforeList.sources[0]);
+            for(const [page,pageSize] of [[1,1],[100000,5]] as const){
+              const absent=await ok(await bankCall(originalBankSources+'?page='+page+'&pageSize='+pageSize,pbcAuth));
+              assert.deepEqual([absent.page,absent.pageSize,absent.total,absent.sources],[page,pageSize,1,[]]);
+            }
+            assert.equal((await bankCall(originalBankSources+'?page=100001&pageSize=5',pbcAuth)).status,400);
+            assert.equal((await bankCall(originalBankSources,bankAuth)).status,403);
+            assert.equal((await bankCall(originalBankSources,pbcReviewerAuth)).status,403);
+            assert.equal((await bankCall(originalBankSources+'/'+randomUUID(),pbcAuth)).status,403);
+            assert.equal((await bankCall(originalBankSources.replace(engagementId,randomUUID()),pbcAuth)).status,403);
+            assert.equal((await bankCall(originalBankSources+'?page=0&pageSize=6',pbcAuth)).status,400);
+            assert.equal((await bankCall(approvalRoot+'/preview',pbcAuth,approvalDraft)).status,403);
+            assert.equal((await bankCall(approvalRoot+'/preview',bankAuth,approvalDraft)).status,403);
+            const reviewerGrant=await bankGrant(bankReviewerId,'NATIVE_BANK_SOURCE_APPROVE');
+            try{
+              const reviewState=await ok(await bankCall(approvalRoot,bankAuth));
+              assert.deepEqual(reviewState.candidates,[]);
+              assert.equal((await bankCall(approvalRoot+'/preview',bankAuth,approvalDraft)).status,403);
+            }finally{
+              await db.roleGrant.update({where:{id:reviewerGrant.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+            }
+            const state=await ok(await bankCall(approvalRoot,bookedApprover));
+            assert.ok(state.candidates.some((candidate:{reconciliationId:string})=>candidate.reconciliationId===reconciliationId));
+            let originalApprovalLookup:string|undefined;
+            if(process.env.RUN_NATIVE_BOOKED_SOURCE_BROWSER==='1'){
+              await new Promise<void>((done,reject)=>{
+                const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                  env:{...process.env,NATIVE_BOOKED_SOURCE_ORIGIN:bankOrigin,NATIVE_BOOKED_SOURCE_ENGAGEMENT_ID:engagementId,
+                    NATIVE_BOOKED_SOURCE_APPROVER_COOKIE:bookedApprover.cookie,NATIVE_BOOKED_SOURCE_PREPARER_COOKIE:pbcAuth.cookie,
+                    NATIVE_BOOKED_SOURCE_RECONCILIATION_ID:reconciliationId,NATIVE_BOOKED_SOURCE_BOOKED_AMOUNT:'100000.000000'},
+                  stdio:'inherit',
+                });
+                child.once('error',reject);
+                child.once('exit',code=>code===0?done():reject(new Error('Native booked-source browser proof failed.')));
+              });
+            } else {
+              const bookProof=(await ok(await bankCall(approvalRoot+'/preview',bookedApprover,approvalDraft))).value;
+              assert.deepEqual([bookProof.requestId,bookProof.engagementId,bookProof.reconciliationId,bookProof.canProceed],
+                [approvalDraft.requestId,engagementId,reconciliationId,true]);
+              assert.match(bookProof.reviewBasis,/^[0-9a-f]{64}$/);
+              assert.match(bookProof.requestHash,/^[0-9a-f]{64}$/);
+              assert.equal((await bankCall(approvalRoot+'/actions',bookedApprover,approvalDraft)).status,400);
+              assert.equal((await bankCall(approvalRoot+'/actions',bookedApprover,
+                exactCommand(approvalDraft,{...bookProof,requestHash:'0'.repeat(64)}))).status,409);
+              assertUnusableBankSource(await sourceDetail());
+              const approvalCommand=exactCommand(approvalDraft,bookProof);
+              const receipt=(await ok(await bankCall(approvalRoot+'/actions',bookedApprover,approvalCommand))).value;
+              assert.deepEqual([receipt.actorUserId,receipt.reconciliationId,receipt.requestId,receipt.requestHash],
+                [bookedApprovalUserId,reconciliationId,approvalDraft.requestId,bookProof.requestHash]);
+              assert.deepEqual((await ok(await bankCall(approvalRoot+'/actions',bookedApprover,approvalCommand))).value,receipt);
+              originalApprovalLookup=approvalRoot+'/receipts/'+approvalDraft.requestId+'?requestHash='+bookProof.requestHash;
+              const recovery=await ok(await bankCall(originalApprovalLookup,bookedApprover));
+              assert.equal(recovery.found,true);
+              assert.deepEqual(recovery.receipt,receipt);
+              assert.equal((await bankCall(originalApprovalLookup,pbcAuth)).status,403);
+            }
+            const approvedOption=await sourceDetail();
+            assertBookedSourceLimits(approvedOption);
+            assert.deepEqual([approvedOption.reconciliationId,approvedOption.sourceAsOfDate,approvedOption.entityIdentifier,
+              approvedOption.currency,approvedOption.bookedAmount,approvedOption.ledgerScheduleId,approvedOption.statementScheduleId,
+              approvedOption.eligible,approvedOption.blocker],
+              [reconciliationId,bankAsOf,'HQ','QAR','100000.000000',ledgerScheduleId,statementScheduleId,true,null]);
+            assert.match(approvedOption.snapshotSha256,/^[a-f0-9]{64}$/);
+            const exposed=JSON.stringify(approvedOption);
+            assert.equal(exposed.includes(statementFields.statementCsvBase64),false);
+            assert.equal(exposed.includes(statementAccountReference),false);
+            assert.equal(exposed.includes('SYN-STATEMENT-TRANSFER-215'),false);
+            const finalList=await sourceList();
+            assert.equal(finalList.total,1);
+            assertBookedSourceLimits(finalList);
+            assert.deepEqual(finalList.sources.map((option:{reconciliationId:string;bookedAmount:string;snapshotSha256:string;eligible:boolean})=>
+              [option.reconciliationId,option.bookedAmount,option.snapshotSha256,option.eligible]),
+              [[reconciliationId,approvedOption.bookedAmount,approvedOption.snapshotSha256,true]]);
+            const bookingProof=await db.$queryRaw<{
+              reconciliationId:string;reconciliationReviewId:string;sourceFingerprint:string;snapshotSha256:string;actorUserId:string;
+            }[]>`SELECT "reconciliationId","reconciliationReviewId","sourceFingerprint","snapshotSha256","actorUserId"
+              FROM "NativeZeroOpeningBookedSourceApproval"
+              WHERE "firmId"=${firmId}::uuid AND "clientId"=${clientId}::uuid AND "engagementId"=${engagementId}::uuid
+              AND "reconciliationId"=${reconciliationId}::uuid`;
+            assert.deepEqual(bookingProof,[{reconciliationId,reconciliationReviewId:persistedRecon[1]!.id,
+              sourceFingerprint:persistedRecon[1]!.sourceFingerprint,snapshotSha256:approvedOption.snapshotSha256,actorUserId:bookedApprovalUserId}]);
+            assert.equal(await registeredConfirmations(),beforeBankSourceConfirmations);
+          // Current accepted GL is explicitly superseded by a real independently accepted mismatching source.
+          // Prior receipts and review rows survive, but no fresh comparison may fall back to the old source.
+          newer=await acceptBankMovement(cutoffGlWithDates);
           assert.notEqual(newer.decision.id,currentBankGl.decision.id);
           assert.equal((await db.periodSourceDecision.findFirstOrThrow({
             where:{...pbcScope,periodId:bankPeriodId,currency:'QAR',entity:'HQ',dataset:{bookId:null}},orderBy:{generation:'desc'},
@@ -5474,6 +5600,35 @@ test('finance records partial and full fee milestone payments with a voucher for
           assert.equal(staleState.canReview,false);
           assert.notEqual(staleState.expectedGeneration,beforeRecon.expectedGeneration);
           assert.equal(await db.clientLedgerDecision.count({where:{...pbcScope,periodId:bankPeriodId}}),2);
+            const supersededOption=await sourceDetail();
+            assert.equal(supersededOption.reconciliationId,reconciliationId);
+            assertBookedSourceLimits(supersededOption);
+            assertUnusableBankSource(supersededOption);
+            const supersededList=await sourceList();
+            assert.equal(supersededList.total,1);
+            assertBookedSourceLimits(supersededList);
+            assert.equal(supersededList.sources.length,1);
+            assert.equal(supersededList.sources[0].reconciliationId,reconciliationId);
+            assertUnusableBankSource(supersededList.sources[0]);
+            const physicalAfter=await db.$queryRaw<{snapshotSha256:string}[]>`SELECT "snapshotSha256"
+              FROM "NativeZeroOpeningBookedSourceApproval"
+              WHERE "firmId"=${firmId}::uuid AND "clientId"=${clientId}::uuid AND "engagementId"=${engagementId}::uuid
+              AND "reconciliationId"=${reconciliationId}::uuid`;
+            assert.deepEqual(physicalAfter,[{snapshotSha256:approvedOption.snapshotSha256}]);
+            if(originalApprovalLookup) assert.equal((await ok(await bankCall(originalApprovalLookup,bookedApprover))).found,true);
+            assert.equal(await registeredConfirmations(),beforeBankSourceConfirmations);
+            await db.roleGrant.update({where:{id:bookedPreparerGrant.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+            const broadOnly=await db.roleGrant.create({data:{firmId,clientId,userId:pbcPreparerId,
+              capability:'NATIVE_CONFIRMATION_PREPARE',grantedBy:fixtureUser}});
+            try{
+              assert.equal((await bankCall(originalBankSources+'/'+reconciliationId,pbcAuth)).status,403);
+            }finally{
+              await db.roleGrant.update({where:{id:broadOnly.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+            }
+          } finally {
+            await db.roleGrant.updateMany({where:{id:{in:bookedGrants.map(row=>row.id)},revokedAt:null},
+              data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+          }
           const cutoffCash=await db.clientLedgerLine.findFirstOrThrow({
             where:{batchId:newer.batch.id,accountCode:bankCode},
             include:{journal:true},
@@ -5714,7 +5869,6 @@ test('finance records partial and full fee milestone payments with a voucher for
             await db.roleGrant.updateMany({where:{id:{in:cutoffGrants.map(row=>row.id)},revokedAt:null},
               data:{revokedAt:new Date(),revokedBy:fixtureUser}});
           }
-          // 222 confirmation-source discovery intentionally deferred. No booked amount or confirmation eligibility asserted.
         } finally {
           await db.roleGrant.updateMany({where:{id:{in:bankGrants.map(row=>row.id)},revokedAt:null},
             data:{revokedAt:new Date(),revokedBy:fixtureUser}});
