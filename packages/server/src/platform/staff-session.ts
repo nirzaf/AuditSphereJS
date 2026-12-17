@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { db } from './db.js';
+import type { Prisma } from '../generated/prisma/client.js';
 
 /**
  * Server-side cookie session for the AuditSphere UI (decision D-P2). It mirrors the source
@@ -12,6 +13,16 @@ export const STAFF_XSRF_COOKIE = 'XSRF-TOKEN';
 export const STAFF_XSRF_HEADER = 'x-xsrf-token';
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 const TOKEN_PATTERN = /^[a-f0-9]{64}$/;
+
+/** Session lookup and self-service mutations must resolve the same current firm. */
+export function currentSessionFirm(client: Pick<Prisma.TransactionClient, 'roleGrant'>, userId: string, now: Date):
+  Promise<{ firmId: string | null } | null> {
+  return client.roleGrant.findFirst({
+    where: { userId, grantedAt: { lte: now }, revokedAt: null, firmId: { not: null },
+      OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+    orderBy: [{ grantedAt: 'asc' }, { id: 'asc' }], select: { firmId: true },
+  });
+}
 
 export type StaffSessionActor = {
   sessionId: string;
@@ -70,11 +81,7 @@ export async function resolveStaffSession(sessionToken: string | null, now = new
   if (!session?.user.active) return null;
   const [revocation, grant] = await Promise.all([
     db.identitySessionRevocation.findFirst({ where: { userId: session.user.id }, orderBy: { revokedBefore: 'desc' }, select: { revokedBefore: true } }),
-    db.roleGrant.findFirst({
-      where: { userId: session.user.id, grantedAt: { lte: now }, revokedAt: null, firmId: { not: null }, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
-      orderBy: [{ grantedAt: 'asc' }, { id: 'asc' }],
-      select: { firmId: true },
-    }),
+    currentSessionFirm(db, session.user.id, now),
   ]);
   if (revocation && session.createdAt < revocation.revokedBefore) return null;
   if (!grant?.firmId) return null;

@@ -1,6 +1,8 @@
+import type { Prisma } from '../generated/prisma/client.js';
 import { db } from './db.js';
 import { readableUiScope } from './ui-scope.js';
-import type { StaffSessionActor } from './staff-session.js';
+import { currentSessionFirm, type StaffSessionActor } from './staff-session.js';
+import { lockStaffSession, requireStaffSession } from './staff-session-lock.js';
 import { UiError } from './ui-errors.js';
 
 /**
@@ -31,15 +33,22 @@ const invalid = (message: string) => new UiError(400, 'request.invalid', message
 const stale = () => new UiError(409, 'revision.stale', 'Your profile changed in another window. Reload it and apply your changes again.');
 const isoDate = (value: Date | null) => value ? value.toISOString().slice(0, 10) : null;
 
-async function currentUser(actor: StaffSessionActor) {
-  const user = await db.user.findUnique({ where: { id: actor.userId }, select: { id: true, active: true, email: true, displayName: true } });
+async function currentUser(actor: StaffSessionActor, client: Prisma.TransactionClient) {
+  const user = await client.user.findUnique({ where: { id: actor.userId }, select: { id: true, active: true, email: true, displayName: true } });
   return user?.active ? user : null;
 }
 
-export async function userProfile(actor: StaffSessionActor): Promise<UserProfileView> {
-  const user = await currentUser(actor);
+export function userProfile(actor: StaffSessionActor): Promise<UserProfileView> {
+  return readOwnProfile(actor, db);
+}
+
+async function readOwnProfile(actor: StaffSessionActor, client: Prisma.TransactionClient): Promise<UserProfileView> {
+  const user = await currentUser(actor, client);
   if (!user) throw unavailable();
-  const [profile, scope] = await Promise.all([db.userProfile.findUnique({ where: { userId: actor.userId } }), readableUiScope(actor)]);
+  const [profile, scope] = await Promise.all([
+    client.userProfile.findUnique({ where: { userId: actor.userId } }),
+    readableUiScope(actor, 'ENGAGEMENT_READ', new Date(), undefined, client),
+  ]);
   const roles = [...new Set((scope?.engagements ?? []).map(e => e.membershipRole))].sort();
   return {
     userId: user.id, userType: actor.staff ? 'Staff' : 'Client', roles, fullName: user.displayName ?? '', email: user.email,
@@ -104,26 +113,39 @@ export async function updateUserProfile(actor: StaffSessionActor, body: unknown,
   const expected = input.expectedRevision;
   if (typeof expected !== 'number' || !Number.isSafeInteger(expected)) throw invalid('Invalid profile request.');
   if (expected < 0) throw invalid('Refresh your profile and try again.');
-  if (!await currentUser(actor)) throw unavailable();
   const data = {
     position: details.position, gender: details.gender, mobileNumber: details.mobileNumber,
     dateOfBirth: details.dateOfBirth ? new Date(`${details.dateOfBirth}T00:00:00Z`) : null,
     joinedDate: details.joinedDate ? new Date(`${details.joinedDate}T00:00:00Z`) : null,
     updatedAt: now,
   };
-  if (expected === 0) {
-    try {
-      await db.userProfile.create({ data: { userId: actor.userId, revision: 1n, ...data } });
-    } catch (error) {
-      if (uniqueViolation(error)) throw stale();
-      throw error;
+  return db.$transaction(async tx => {
+    // Use the existing staff identity/session lock; keep the profile owned by the user,
+    // but require the same session-firm resolution before and after persistence.
+    await lockStaffSession(tx, actor);
+    const requireCurrentActor = async () => {
+      const grant = await currentSessionFirm(tx, actor.userId, new Date());
+      if (grant?.firmId !== actor.firmId) throw new UiError(401, 'session.unavailable');
+      if (!await currentUser(actor, tx)) throw unavailable();
+    };
+    await requireCurrentActor();
+    if (expected === 0) {
+      try {
+        await tx.userProfile.create({ data: { userId: actor.userId, revision: 1n, ...data } });
+      } catch (error) {
+        if (uniqueViolation(error)) throw stale();
+        throw error;
+      }
+    } else {
+      const updated = await tx.userProfile.updateMany({
+        where: { userId: actor.userId, revision: BigInt(expected) },
+        data: { ...data, revision: { increment: 1n } },
+      });
+      if (updated.count === 0) throw stale();
     }
-  } else {
-    const updated = await db.userProfile.updateMany({
-      where: { userId: actor.userId, revision: BigInt(expected) },
-      data: { ...data, revision: { increment: 1n } },
-    });
-    if (updated.count === 0) throw stale();
-  }
-  return userProfile(actor);
+    const profile = await readOwnProfile(actor, tx);
+    await requireStaffSession(tx, actor);
+    await requireCurrentActor();
+    return profile;
+  }, { isolationLevel: 'ReadCommitted' });
 }

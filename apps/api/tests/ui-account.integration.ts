@@ -20,7 +20,8 @@ test('the ported UI profile is self-service and search stays inside the readable
     const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-account-token', AUTH_PROVIDER: 'development' };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
-    const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, UiAccountController } = await import('@auditsphere/server');
+    const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, UiAccountController,
+      createStaffSession, resolveStaffSession, revokeStaffSession, staffXsrfToken, updateUserProfile } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
 
     const firmId = randomUUID();
@@ -100,6 +101,35 @@ test('the ported UI profile is self-service and search stays inside the readable
       assert.deepEqual(await response.json(), { code: 'request.invalid', message });
     }
     assert.equal(await db.userProfile.count({ where: { userId: otherUser } }), 0, 'no request touches another user');
+
+    // An ordinary separate live session may save a revision; after normal revocation it cannot.
+    const side = await createStaffSession(fixtureUser);
+    const sideActor = await resolveStaffSession(side.sessionToken);
+    assert.ok(sideActor);
+    const sidePut = (body: unknown) => fetch(`${origin}/api/ui/me/profile`, {
+      method: 'PUT', body: JSON.stringify(body), headers: {
+        cookie: `auditsphere_session=${side.sessionToken}`,
+        'content-type': 'application/json', 'x-xsrf-token': staffXsrfToken(side.sessionToken),
+      },
+    });
+    const saved = await sidePut({ position: 'Current synthetic revision', expectedRevision: 2,
+      userId: otherUser, fullName: 'Not a profile-owned field', email: 'ignored@example.invalid' });
+    assert.equal(saved.status, 200);
+    assert.equal(saved.headers.get('cache-control'), 'no-store');
+    const { value: sideProfile } = await saved.json();
+    assert.deepEqual([sideProfile.userId, sideProfile.fullName, sideProfile.email, sideProfile.position, sideProfile.revision],
+      [fixtureUser, 'Pat Preparer', 'preparer@example.test', 'Current synthetic revision', 3]);
+    const retained = await db.userProfile.findUniqueOrThrow({ where: { userId: fixtureUser } });
+    await revokeStaffSession(sideActor.sessionId);
+    const denied = await sidePut({ position: 'Do not retain', expectedRevision: 3 });
+    assert.equal(denied.status, 401);
+    assert.equal((await denied.json()).code, 'session.unavailable');
+    // Distinguish expired authority from a validation or stale-revision error, even at the service boundary.
+    await assert.rejects(updateUserProfile(sideActor, { position: 'Do not retain', expectedRevision: 3 }), {
+      name: 'UiError', status: 401, response: { code: 'session.unavailable' },
+    });
+    assert.deepEqual(await db.userProfile.findUniqueOrThrow({ where: { userId: fixtureUser } }), retained);
+    assert.equal(await db.userProfile.count({ where: { userId: otherUser } }), 0);
 
     // Search: clients and engagements inside the readable scope, pages only where their workspace is served.
     const search = async (term: string) => (await get(`/api/ui/search?term=${encodeURIComponent(term)}`)).json();

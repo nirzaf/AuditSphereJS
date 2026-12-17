@@ -33,7 +33,9 @@ export class UiAccountController {
   async updateProfile(@Req() request: UiRequest, @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
     reply.header('cache-control', 'no-store');
     const actor = actorOf(request);
-    return { value: await updateUserProfile(actor, body) };
+    const value = await updateUserProfile(actor, body);
+    await stillSignedIn(request, actor);
+    return { value };
   }
 
   @Get('search')
