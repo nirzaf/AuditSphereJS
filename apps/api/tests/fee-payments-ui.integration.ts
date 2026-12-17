@@ -3525,11 +3525,17 @@ test('finance records partial and full fee milestone payments with a voucher for
                   expectedResultRevision:basis.currentResultRevision,
                 });
                 const shared={reviewed:false,expectedRequestHash:null};
-                const ref='SYNTHETIC-COMMAND-165',observation='One exact synthetic declared observation';
+                const observation='Two exact synthetic declared observations';
+                // Reverse lexical order witnesses the retained submission order, not a coincidentally sorted list.
+                const manualSelections = [
+                  { kind: 'MANUAL_REFERENCE', manualReference: 'SYNTHETIC-165-Z', observation: 'Counted three register entries.' },
+                  { kind: 'MANUAL_REFERENCE', manualReference: 'SYNTHETIC-165-A', observation: 'Noted a QAR 0.01 difference.' },
+                ];
+                const evidenceReferences = manualSelections.map(item => item.manualReference);
                 const submit={...shared,...pins(current.basis),action:'SUBMIT_RESULT',requestId:randomUUID(),resultId:null,
                   workPerformed:'Examined the exact synthetic declared basis.',conclusion:'Reviewed synthetic observation.',
-                  structuredResultJson:JSON.stringify({observation}),evidenceReferences:[ref],
-                  evidenceSelections:[{kind:'MANUAL_REFERENCE',manualReference:ref,observation}],decision:null,comment:null};
+                  structuredResultJson:JSON.stringify({observation}),evidenceReferences,
+                  evidenceSelections:manualSelections,decision:null,comment:null};
                 const unrelated=await wire('/procedures/'+randomUUID()+'/commands/state');
                 assert.ok([403,404].includes(unrelated.status),await unrelated.clone().text());
                 await failure(await wire(commands+'/preview',planAuth,submit),403,'scope.denied');
@@ -3565,10 +3571,16 @@ test('finance records partial and full fee milestone payments with a voucher for
                 assert.deepEqual([detailed.nativeSupplementalOnly,detailed.procedureId,detailed.currentResult.id,
                   detailed.currentResult.workpaperId,detailed.currentResult.nativeEvidenceDigest,detailed.storedEvidenceAvailable],
                 [true,procedureId,submitted165.resultId,submitted165.workpaperId,submitted165.evidenceDigest,false]);
-                assert.deepEqual(JSON.parse(detailed.currentResult.evidenceReferencesJson),[ref]);
+                assert.deepEqual(JSON.parse(detailed.currentResult.evidenceReferencesJson),evidenceReferences);
+                assert.equal(detailed.physicalAssociationsOnly,true);
                 assert.deepEqual(detailed.evidence,[]);
                 assert.deepEqual(detailed.notes,[]);
-                assert.match(detailed.currentResult.evidenceDigest,/^[a-f0-9]{64}$/);
+                const submittedEvidenceJson: string = detailed.currentResult.submittedEvidenceJson;
+                assert.equal(detailed.currentResult.evidenceDigest, sha256(Buffer.from(submittedEvidenceJson, 'utf8')));
+                const retainedManualEvidence = JSON.parse(submittedEvidenceJson);
+                assert.deepEqual(retainedManualEvidence,{version:1,selections:manualSelections.map(selection => ({
+                  ...selection, recordedByUserId: pbcPreparerId, recordedAt: retainedManualEvidence.selections[0]?.recordedAt,
+                })),legacyReferences:[]});
                 let reviewed165: {id:string;resultId:string;reviewId:string;workpaperId:string;procedureId:string;
                   resultStatus:string;decision:string};
                 const inboxPower=await db.roleGrant.create({data:{firmId,userId:planManagerId,
@@ -3583,6 +3595,8 @@ test('finance records partial and full fee milestone payments with a voucher for
                   assert.deepEqual([queued.resultId,queued.procedureId,queued.engagementId,queued.sourceProcedureId,queued.revision],
                     [submitted165.resultId,procedureId,engagementId,'MANUAL-FIXTURE-CMD-165',1]);
                   assert.match(queued.submittedAt,/^\d{4}-\d{2}-\d{2}T.*\.\d{6}Z$/);
+                  assert.equal(retainedManualEvidence.selections[0]?.recordedAt,queued.submittedAt);
+                  assert.equal(Date.parse(queued.submittedAt), workpaper.submittedAt.getTime());
                   assert.ok(!queued.preparedByDisplayName.includes('@'));
                   assert.ok(!queue.reviews.some((row:{resultId:string})=>row.resultId===result160Reviewed.resultId));
                   const after='?'+new URLSearchParams({afterSubmittedAt:queued.submittedAt,afterResultId:queued.resultId,pageSize:'1'});
@@ -3592,6 +3606,11 @@ test('finance records partial and full fee milestone payments with a voucher for
                       const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
                         env:{...process.env,NATIVE_PROCEDURE_INBOX_ORIGIN:procedureOrigin,NATIVE_PROCEDURE_INBOX_ENGAGEMENT_ID:engagementId,
                           NATIVE_PROCEDURE_INBOX_PROCEDURE_ID:procedureId,NATIVE_PROCEDURE_INBOX_RESULT_ID:submitted165.resultId,
+                          NATIVE_PROCEDURE_INBOX_WORKPAPER_ID:submitted165.workpaperId,
+                          NATIVE_PROCEDURE_INBOX_NATIVE_DIGEST:submitted165.evidenceDigest,
+                          NATIVE_PROCEDURE_INBOX_MANUAL_SELECTIONS:JSON.stringify(manualSelections.map(selection => ({
+                            ...selection, recordedByUserId: pbcPreparerId, recordedAt: queued.submittedAt,
+                          }))),
                           NATIVE_PROCEDURE_INBOX_REVIEWER_COOKIE:planAuth.cookie.split(';')[0]},stdio:'inherit',
                       });
                       child.once('error',reject);
