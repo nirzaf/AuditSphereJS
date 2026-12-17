@@ -451,6 +451,53 @@ export async function exerciseStatementCandidate(f: Fixture) {
   const approvedPartner = await send(after(final, approvedAccounting.value), f.partner).then(ok);
   assert.equal((await send(after({ ...accounting, decision: 'REJECTED' }, approvedPartner.value), f.partner)).status, 400);
   assert.equal(await item(), undefined);
+  const reviewedPresentation = root.replace(base, f.exportBase) + '/presentation';
+  const reviewedExport = reviewedPresentation + '/export';
+  // An approval decision changes eligibility, never the retained artifact or its composition.
+  const retainedInventory = () => Promise.all([
+    db.statementRender.count({ where: { pin: { packageId: result.packageId } } }),
+    db.statementArtifact.count({ where: { pin: { packageId: result.packageId } } }),
+    db.statementComposition.count({ where: { pin: { packageId: result.packageId } } }),
+    db.packageDecision.count({ where: { packageId: result.packageId } }),
+  ]);
+  const assertReviewedExport = async (eligible: boolean) => {
+    const before = await retainedInventory();
+    const presentation = await get(reviewedPresentation);
+    const downloaded = await post(reviewedExport, { format: 'pdf', layoutVersionId: layout.layoutVersionId });
+    if (eligible) {
+      assert.equal(presentation.nativeFinalPresentationExport?.compositionId, sealed.value.id);
+      assert.equal(presentation.nativeFinalPresentationExport?.presentationRevisionId, pinId);
+      assert.equal(presentation.nativeFinalPresentationExport?.compositionManifestDigest, expected);
+      assert.equal(downloaded.status, 200, downloaded.url);
+      assert.equal(downloaded.headers.get('x-statement-presentation-manifest-sha256'), expected);
+      assert.equal(createHash('sha256').update(Buffer.from(await downloaded.arrayBuffer())).digest('hex'), sealed.value.pdfSha256Hex);
+    } else {
+      assert.equal(presentation.nativeFinalPresentationExport, undefined);
+      assert.equal(downloaded.status, 409, downloaded.url);
+      assert.equal(downloaded.headers.get('content-disposition'), null);
+      assert.equal(downloaded.headers.get('x-statement-presentation-sha256'), null);
+      assert.equal((await downloaded.json()).code, 'gate.blocked');
+    }
+    assert.deepEqual(await retainedInventory(), before);
+  };
+  const reviewBrowser = async (expectBlocked: boolean) => {
+    const flag = expectBlocked ? 'RUN_NATIVE_PRESENTATION_EXPORT_RETURN_BROWSER' : 'RUN_NATIVE_PRESENTATION_EXPORT_BROWSER';
+    if (process.env[flag] !== '1') return;
+    await new Promise<void>((done, reject) => {
+      const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config', 'scripts/parity/visual.config.ts'], {
+        env: { ...process.env, RUN_NATIVE_PRESENTATION_EXPORT_BROWSER: '1', NATIVE_PRESENTATION_EXPORT_ORIGIN: new URL(f.exportBase).origin,
+          NATIVE_PRESENTATION_EXPORT_STAFF_COOKIE: xsrf.cookie, NATIVE_PRESENTATION_EXPORT_PACKAGE_ID: result.packageId,
+          NATIVE_PRESENTATION_EXPORT_LAYOUT_VERSION_ID: layout.layoutVersionId, NATIVE_PRESENTATION_EXPORT_PIN_ID: pinId,
+          NATIVE_PRESENTATION_EXPORT_COMPOSITION_ID: sealed.value.id, NATIVE_PRESENTATION_EXPORT_PDF_SHA256: sealed.value.pdfSha256Hex,
+          NATIVE_PRESENTATION_EXPORT_DOCX_SHA256: sealed.value.wordSha256Hex, NATIVE_PRESENTATION_EXPORT_XLSX_SHA256: sealed.value.excelSha256Hex,
+          NATIVE_PRESENTATION_EXPORT_EXPECT_BLOCKED: expectBlocked ? '1' : '0' },
+        stdio: 'inherit',
+      });
+      child.once('error', reject);
+      child.once('exit', code => code === 0 ? done() : reject(new Error('Native retained presentation browser verification failed.')));
+    });
+  };
+  await assertReviewedExport(true);
   const renewalReadiness = f.maintenanceBase + '/accounting/clients/' + clientId + '/periods/' + periodId + '/readiness';
   // The separate queue-overflow fixture deliberately exceeds the reader's bounded package inventory.
   const renewalGrant = process.env['RUN_QUEUE_WINDOW'] === '1' ? null : await db.roleGrant.create({ data: { firmId, clientId, engagementId: null, userId: reviewerId,
@@ -480,9 +527,12 @@ export async function exerciseStatementCandidate(f: Fixture) {
     await assertRenewalBlocker(false);
     changes = await send(after({ ...management, decision: 'CHANGES_REQUIRED' }, approvedPartner.value)).then(ok);
     await assertRenewalBlocker(false, true);
+    await assertReviewedExport(false);
+    await reviewBrowser(true);
     assert.deepEqual(await item(), { ...initial, managementDecision: 'CHANGES_REQUIRED' });
     renewed = await send(after(management, changes.value)).then(ok);
     await assertRenewalBlocker(true);
+    await assertReviewedExport(false);
     if (renewalGrant) {
       // A real staff member may see the period overview, but neither financial package source
       // nor approval metadata. Do not expose whether that package needs another independent signoff.
@@ -505,8 +555,10 @@ export async function exerciseStatementCandidate(f: Fixture) {
     assert.equal((await send(after(final, renewed.value), f.partner)).status, 400);
     assert.deepEqual(await item(), { ...initial, managementDecision: 'APPROVED', nextAction: 'ACCOUNTING_REVIEW' });
     checked = await send(after(accounting, renewed.value), reviewer).then(ok);
+    await assertReviewedExport(false);
     last = await send(after(final, checked.value), f.partner).then(ok);
     await assertRenewalBlocker(false);
+    await assertReviewedExport(true);
   } finally {
     if (renewalGrant) await db.roleGrant.update({ where: { id: renewalGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
   }
@@ -671,7 +723,7 @@ export async function exerciseStatementCandidate(f: Fixture) {
   await denied195(rollState269(),reviewer,403,'scope.denied');
 
   // Original presentation export, restricted to the exact current, already sealed and independently approved composition.
-  const exactExport190=root.replace(base,f.exportBase)+'/presentation/export';
+  const exactExport190=reviewedExport;
   const currentPin190=await db.statementPin.findUniqueOrThrow({where:{id:pinId}});
   const composed190=await db.statementComposition.findUniqueOrThrow({where:{id:sealed.value.id}});
   assert.equal(composed190.pinId,pinId);
@@ -720,22 +772,9 @@ export async function exerciseStatementCandidate(f: Fixture) {
   assert.equal(await db.statementArtifact.count({where:{pin:{packageId:result.packageId}}}),nArtifacts190);
   assert.equal(await db.statementComposition.count({where:{pin:{packageId:result.packageId}}}),nCompositions190);
   assert.equal(await db.packageDecision.count({where:{packageId:result.packageId}}),nDecisions190);
-  if(process.env['RUN_NATIVE_PRESENTATION_EXPORT_BROWSER']==='1'){
-    await new Promise<void>((done,reject)=>{
-      const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
-        env:{...process.env,NATIVE_PRESENTATION_EXPORT_ORIGIN:new URL(f.exportBase).origin,
-          NATIVE_PRESENTATION_EXPORT_STAFF_COOKIE:xsrf.cookie,NATIVE_PRESENTATION_EXPORT_PACKAGE_ID:result.packageId,
-          NATIVE_PRESENTATION_EXPORT_LAYOUT_VERSION_ID:currentPin190.layoutId,NATIVE_PRESENTATION_EXPORT_PIN_ID:pinId,
-          NATIVE_PRESENTATION_EXPORT_COMPOSITION_ID:sealed.value.id,NATIVE_PRESENTATION_EXPORT_PDF_SHA256:sealed.value.pdfSha256Hex,
-          NATIVE_PRESENTATION_EXPORT_DOCX_SHA256:sealed.value.wordSha256Hex,NATIVE_PRESENTATION_EXPORT_XLSX_SHA256:sealed.value.excelSha256Hex},
-        stdio:'inherit',
-      });
-      child.once('error',reject);
-      child.once('exit',code=>code===0?done():reject(new Error('Native retained presentation browser verification failed.')));
-    });
-    assert.equal(await db.statementRender.count({where:{pin:{packageId:result.packageId}}}),nRenders190);
-    assert.equal(await db.packageDecision.count({where:{packageId:result.packageId}}),nDecisions190);
-  }
+  await reviewBrowser(false);
+  assert.equal(await db.statementRender.count({where:{pin:{packageId:result.packageId}}}),nRenders190);
+  assert.equal(await db.packageDecision.count({where:{packageId:result.packageId}}),nDecisions190);
 
   const originalOrigin = process.env['WEB_ORIGIN'];
   process.env['WEB_ORIGIN'] = origin;

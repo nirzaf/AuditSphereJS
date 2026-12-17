@@ -24,6 +24,12 @@ Run against **one** synthetic engagement, period, active authority and current i
 
 For every step retain actor role, clock, current revision, action outcome and negative checks without credentials or real client content. Mark a step as witnessed only after an authorized run joins the preceding identities end to end. No deployment or professional approval follows from this checklist.
 
+## Withdraw a reviewed export when approval changes
+
+The [C09 regression fixture](../../../apps/api/tests/statement-candidate-fixture.ts) uses one sealed composition and the normal management, accounting and Partner review commands. The same version is eligible before management returns it for changes. The presentation no longer advertises reviewed files and the exact PDF endpoint refuses a download after the return, after management alone reapproves, and after the renewed accounting approval while the Partner decision is still stale. Only an independent renewed Partner approval restores eligibility. Restoring it returns the same three retained byte streams and digests; the export checks create no additional render, artifact, composition or review.
+
+The optional [Chromium witness](../../../scripts/parity/native-presentation-export.live.ts) loads the returned composition through the real API: the unapproved draft stays available for review, but no reviewed-download control appears or makes a write. A previously saved copy is not recalled. The standard PostgreSQL 18.6 suite passed in 144.56 s; the returned-state Chromium replay passed separately. This is I→J predecessor evidence, not a professional signature, release, export delivery, file freeze or archive.
+
 ## Local byte-recovery rehearsal
 
 [The synthetic test](../../../apps/api/tests/synthetic-statement-recovery.ts) receives the three actual statement downloads from the C09 accounting fixture after approval. A disposable signing key signs an export manifest pinned to the decision, scope, revision and artefacts. A different disposable key signs a **simulated** issue receipt referring to that exact signature. Only the test owns those keys. Nothing is posted, released, sent or trusted outside the test.

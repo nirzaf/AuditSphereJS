@@ -3,8 +3,10 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve,sep } from 'node:path';
 
-test('download the three exact independently reviewed presentation artifacts without new render or issue',async({browser})=>{
-  const env=(key:string)=>process.env['NATIVE_PRESENTATION_EXPORT_'+key]??'';
+const env=(key:string)=>process.env['NATIVE_PRESENTATION_EXPORT_'+key]??'';
+const expectBlocked=env('EXPECT_BLOCKED')==='1';
+test(expectBlocked ? 'a management return hides all reviewed downloads without writing'
+  : 'download the three exact independently reviewed presentation artifacts without new render or issue',async({browser})=>{
   const origin=env('ORIGIN'),pkg=env('PACKAGE_ID'),pin=env('PIN_ID'),composition=env('COMPOSITION_ID'),layout=env('LAYOUT_VERSION_ID');
   const session=env('STAFF_COOKIE').split(/;\s*/).find(x=>x.startsWith('auditsphere_session='))?.slice('auditsphere_session='.length);
   const id=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -23,7 +25,7 @@ test('download the three exact independently reviewed presentation artifacts wit
       const req=route.request(),url=new URL(req.url()),path=url.pathname;
       if(url.origin!==origin)return route.abort();
       if(req.method()!=='GET'){
-        if(req.method()!=='POST'||path!==api+'/export'){
+        if(expectBlocked||req.method()!=='POST'||path!==api+'/export'){
           writes.push(req.method()+':'+path);return route.abort();
         }
         const format=formats.find(f=>f===req.postDataJSON().format);
@@ -45,6 +47,10 @@ test('download the three exact independently reviewed presentation artifacts wit
         expect(response.ok()).toBe(true);
         const wire=await response.json();
         const summary=wire.nativeFinalPresentationExport;
+        if(expectBlocked){
+          expect(summary).toBeUndefined();
+          return route.fulfill({response});
+        }
         expect(summary).toMatchObject({presentationRevisionId:pin,compositionId:composition,layoutVersionId:layout,
           compositionManifestDigest:expect.stringMatching(/^[a-f0-9]{64}$/),formats:formats.map(format=>({format,sha256:hashes[format]}))});
         manifest=summary.compositionManifestDigest;
@@ -55,8 +61,18 @@ test('download the three exact independently reviewed presentation artifacts wit
       return file.startsWith(build+sep)?route.fulfill({path:file}):route.abort();
     });
     const page=await ctx.newPage();
+    const presentationLoaded=expectBlocked ? page.waitForResponse(response=>new URL(response.url()).pathname===api&&response.ok()) : null;
     await page.goto(origin+'/ui/app/accounting/packages/'+pkg);
+    if(presentationLoaded)await presentationLoaded;
     const region=page.getByRole('region',{name:'Retained reviewed presentation files',exact:true});
+    if(expectBlocked){
+      await expect(page.getByRole('heading',{name:'Statement presentation (unapproved draft)',exact:true})).toBeVisible();
+      await expect(page.getByRole('button',{name:'Download PDF draft',exact:true})).toBeVisible();
+      await expect(region).toHaveCount(0);
+      await expect(page.getByRole('button',{name:/^Download reviewed /})).toHaveCount(0);
+      expect(writes).toEqual([]);
+      return;
+    }
     await expect(region).toBeVisible();await expect(region).toContainText(composition);
     expect(writes).toEqual([]);
     for(const format of formats){
