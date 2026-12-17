@@ -787,7 +787,7 @@ HTTP	api/ui/procedures	GET	/api/ui/procedures/{id}/commands/receipts/{requestId}
 HTTP	api/ui/procedures	GET	/api/ui/procedures/{id}/commands/state	modules/fieldwork/native-supplemental-command-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: current supplemental workpaper commands, retained manual references and independent approval only - docs/evidence/C17/supplemental-workpaper-commands-2026-12-17.md
 HTTP	api/ui/procedures	POST	/api/ui/procedures/{id}/evidence		No literal handler found	Unverified
 HTTP	api/ui/procedures	POST	/api/ui/procedures/{id}/results	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Direct write refusal only - docs/evidence/C17/handoff.md
-HTTP	api/ui/procedures	GET	/api/ui/procedures/{id}/review		No literal handler found	Unverified
+HTTP	api/ui/procedures	GET	/api/ui/procedures/{id}/review	modules/fieldwork/native-supplemental-review-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: current signed supplemental submissions only, scoped higher-grade inbox and read-only review detail - docs/evidence/C17/supplemental-procedure-review-2026-12-17.md
 HTTP	api/ui/procedures	POST	/api/ui/procedures/{id}/risk		No literal handler found	Unverified
 HTTP	api/ui/procedures	POST	/api/ui/procedures/{id}/tailor		No literal handler found	Unverified
 HTTP	api/ui/procedures	POST	/api/ui/procedures/{id}/workpaper	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - controlled workpaper creation and reopen - docs/evidence/C17/handoff.md
@@ -852,7 +852,7 @@ HTTP	api/ui/session	GET	/api/ui/session	platform/staff-session-controller.ts	Rev
 HTTP	api/ui/sign-out	POST	/api/ui/sign-out	platform/staff-session-controller.ts	Review behavior	Unverified
 HTTP	api/ui/signatures	POST	/api/ui/signatures	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/unlisted-service-requests	POST	/api/ui/unlisted-service-requests/{id}/decision	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/unlisted-service-requests-ui.integration.ts	Partial - docs/evidence/C06/handoff.md
-HTTP	api/ui/work	GET	/api/ui/work/reviews		No literal handler found	Unverified
+HTTP	api/ui/work	GET	/api/ui/work/reviews	modules/fieldwork/native-supplemental-review-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: current signed supplemental submissions only, scoped higher-grade inbox and read-only review detail - docs/evidence/C17/supplemental-procedure-review-2026-12-17.md
 HTTP	api/ui/work	GET	/api/ui/work/tasks	modules/practice/workflow-tasks-ui-controller.ts	Review apps/api/tests/workflow-tasks-ui.integration.ts	Partial: eight bounded native views; no PBC, review filters or aggregate summary - docs/evidence/C08/engagement-workflow-queue-2026-12-16.md
 HTTP	api/ui/workspace-availability	GET	/api/ui/workspace-availability	modules/practice/portfolio-ui-controller.ts	Review behavior	Unverified
 HTTP	auth/access-not-assigned	GET	/auth/access-not-assigned	platform/staff-session-controller.ts	Review behavior	Unverified

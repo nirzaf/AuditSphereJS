@@ -1,5 +1,5 @@
 import { db } from '../../platform/db.js';
-import { activeGrants, roleCapabilityAllowed } from '../../platform/authorization.js';
+import { activeGrants, grantCoversScope, roleCapabilityAllowed } from '../../platform/authorization.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { nativeTaskAvailability } from './workflow-queue.js';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
@@ -180,18 +180,40 @@ export async function portfolioExport(actor: StaffSessionActor, body: unknown) {
 /** Destinations whose /api/ui reads are served by this application today. */
 const PORTED_DESTINATIONS = ['portfolio'] as const;
 
+// A queue discovery grant alone never discloses a matter. This is a navigation hint;
+// the review reader independently replays the current planning and signed workpaper proof.
+async function supplementalInboxHint(actor: StaffSessionActor, scope: UiScope | null, at: Date) {
+  const eligible = actor.staff && scope?.engagements.filter(e => e.membershipRole === 'APPROVER'
+    && e.serviceRoute === 'FinancialStatementAudit'
+    && ['PORTAL_ACTIVE_PLANNING', 'FIELDWORK_EXECUTION', 'MANAGERIAL_REVIEW'].includes(e.state));
+  if (!eligible || !eligible.length) return null;
+  const discover = (await activeGrants(db, actor.userId, 'NATIVE_PROCEDURE_INBOX', at))
+    .find(row => row.firmId === actor.firmId && row.clientId === null && row.engagementId === null);
+  if (!discover) return null;
+  const required = await Promise.all((['FIELDWORK_WRITE', 'REVIEW_RESOLVE', 'NATIVE_MANUAL_RESULT_REVIEW'] as const)
+    .map(capability => activeGrants(db, actor.userId, capability, at)));
+  for (const seat of eligible) {
+    const key = { firmId: actor.firmId, clientId: seat.clientId, engagementId: seat.id };
+    const grants = required.map(group => group.find(row => grantCoversScope(row, key)));
+    if (grants.every(Boolean)) return Math.min(...[discover, ...grants].map(g => g?.expiresAt?.getTime() ?? Infinity));
+  }
+  return null;
+}
+
 export async function workspaceAvailability(actor: StaffSessionActor, at = new Date()) {
   const scope = await portfolioScope(actor, at);
   const destinations: string[] = scope ? [...PORTED_DESTINATIONS] : [];
   const untilExpiry = scope?.validUntil ? scope.validUntil.getTime() - at.getTime() : AVAILABILITY_WINDOW_MS;
   const native = await nativeTaskAvailability(actor, at);
+  const inboxExpiry = await supplementalInboxHint(actor, scope, at);
   if (native?.nativeTasks === 'available') destinations.push('my-work');
   const nativeExpiry = native ? native.expiresAt - at.getTime() : Infinity;
-  const validForMs = Math.max(1, Math.floor(Math.min(AVAILABILITY_WINDOW_MS, untilExpiry, nativeExpiry)));
+  const validForMs = Math.max(1, Math.floor(Math.min(AVAILABILITY_WINDOW_MS, untilExpiry, nativeExpiry, inboxExpiry === null ? Infinity : inboxExpiry - at.getTime())));
   // Do not grant the broader legacy queue, mutation or summary capabilities by implication.
   return {
     userId: actor.userId, firmId: actor.firmId, generation: actor.generation, staff: actor.staff,
     ...(native ? { nativeTasks: native.nativeTasks } : {}),
+    ...(inboxExpiry !== null ? { nativeReviews: 'available' as const } : {}),
     destinations, tasks: 'not_enabled' as const, reviews: 'not_enabled' as const, templates: 'not_enabled' as const, validForMs,
   };
 }

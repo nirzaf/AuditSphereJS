@@ -15,6 +15,7 @@ export interface WorkspaceAvailabilityView {
   reviews: WorkspaceSectionAvailability;
   templates: WorkspaceSectionAvailability;
   nativeTasks?: WorkspaceSectionAvailability;
+  nativeReviews?: WorkspaceSectionAvailability;
   validForMs: number;
 }
 
@@ -150,10 +151,11 @@ export class WorkspaceAvailability {
         !Array.isArray(data['destinations']) || data['destinations'].length > this.knownDestinations.size ||
         !data['destinations'].every(id => typeof id === 'string' && this.knownDestinations.has(id)) ||
         new Set(data['destinations']).size !== data['destinations'].length ||
-        (data['nativeTasks'] !== undefined && !state(data['nativeTasks'])) || !state(data['tasks']) || !state(data['reviews']) || !state(data['templates']) ||
+        (data['nativeTasks'] !== undefined && !state(data['nativeTasks'])) ||
+        (data['nativeReviews'] !== undefined && !state(data['nativeReviews'])) || !state(data['tasks']) || !state(data['reviews']) || !state(data['templates']) ||
         typeof data['validForMs'] !== 'number' || !Number.isInteger(data['validForMs']) ||
         data['validForMs'] < 1 || data['validForMs'] > 30000) return null;
     return { userId: data['userId'], firmId: data['firmId'], generation: data['generation'], staff: data['staff'],
-      destinations: [...data['destinations'] as string[]].sort(), tasks: data['tasks'], reviews: data['reviews'], templates: data['templates'], ...(state(data['nativeTasks']) ? { nativeTasks: data['nativeTasks'] } : {}), validForMs: data['validForMs'] };
+      destinations: [...data['destinations'] as string[]].sort(), tasks: data['tasks'], reviews: data['reviews'], templates: data['templates'], ...(state(data['nativeTasks']) ? { nativeTasks: data['nativeTasks'] } : {}), ...(state(data['nativeReviews']) ? { nativeReviews: data['nativeReviews'] } : {}), validForMs: data['validForMs'] };
   }
 }

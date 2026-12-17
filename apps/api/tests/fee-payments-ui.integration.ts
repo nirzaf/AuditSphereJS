@@ -722,7 +722,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       class PbcDraftTestModule {}
       Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.WorkflowTemplatesUiController,
         server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
-        WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeSupplementalCommandUiController, server.NativeManualNoteUiController, server.NativeVarianceUiController, server.NativeGoingConcernUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
+        WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeSupplementalCommandUiController, server.NativeSupplementalReviewUiController, server.PortfolioUiController, server.NativeManualNoteUiController, server.NativeVarianceUiController, server.NativeGoingConcernUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
       const previousFlag = process.env.WORKFLOW_EXPERIENCE_ENABLED;
       process.env.WORKFLOW_EXPERIENCE_ENABLED = 'true';
       let application: NestFastifyApplication | undefined;
@@ -2220,6 +2220,46 @@ test('finance records partial and full fee milestone payments with a voucher for
                 if(originalLaneOnDirect.status===200) {
                   assert.equal((await originalLaneOnDirect.json()).basis.canReview,false);
                 } else assert.ok([403,409].includes(originalLaneOnDirect.status),await originalLaneOnDirect.clone().text());
+                // 166: exact signed workpaper in independent review queue, only while current and submitted.
+                const inboxPath='/work/reviews';
+                const reviewDetail='/procedures/'+procedureId+'/review';
+                await failure(await wire(inboxPath,planAuth),403,'scope.denied');
+                await failure(await wire(reviewDetail,pbcAuth),403,'scope.denied');
+                const detailed=await ok(await wire(reviewDetail,planAuth));
+                assert.deepEqual([detailed.nativeSupplementalOnly,detailed.procedureId,detailed.currentResult.id,
+                  detailed.currentResult.workpaperId,detailed.currentResult.nativeEvidenceDigest,detailed.storedEvidenceAvailable],
+                [true,procedureId,submitted165.resultId,submitted165.workpaperId,submitted165.evidenceDigest,false]);
+                assert.deepEqual(JSON.parse(detailed.currentResult.evidenceReferencesJson),[ref]);
+                assert.deepEqual(detailed.evidence,[]);
+                assert.deepEqual(detailed.notes,[]);
+                assert.match(detailed.currentResult.evidenceDigest,/^[a-f0-9]{64}$/);
+                const inboxPower=await db.roleGrant.create({data:{firmId,userId:planManagerId,
+                  capability:'NATIVE_PROCEDURE_INBOX',grantedBy:fixtureUser}});
+                try {
+                  await failure(await wire(inboxPath,pbcAuth),403,'scope.denied');
+                  await failure(await wire(inboxPath+'?pageSize=101',planAuth),400,'workflow.review-inbox-invalid');
+                  await failure(await wire(inboxPath+'?afterResultId='+submitted165.resultId,planAuth),400,'workflow.review-inbox-invalid');
+                  const queue=await ok(await wire(inboxPath,planAuth));
+                  assert.equal(queue.nativeSupplementalOnly,true);
+                  const queued=queue.reviews.find((row:{resultId:string})=>row.resultId===submitted165.resultId);
+                  assert.deepEqual([queued.resultId,queued.procedureId,queued.engagementId,queued.sourceProcedureId,queued.revision],
+                    [submitted165.resultId,procedureId,engagementId,'MANUAL-FIXTURE-CMD-165',1]);
+                  assert.match(queued.submittedAt,/^\d{4}-\d{2}-\d{2}T.*\.\d{6}Z$/);
+                  assert.ok(!queued.preparedByDisplayName.includes('@'));
+                  assert.ok(!queue.reviews.some((row:{resultId:string})=>row.resultId===result160Reviewed.resultId));
+                  const after='?'+new URLSearchParams({afterSubmittedAt:queued.submittedAt,afterResultId:queued.resultId,pageSize:'1'});
+                  assert.ok(!(await ok(await wire(inboxPath+after,planAuth))).reviews.some((row:{resultId:string})=>row.resultId===queued.resultId));
+                  if(process.env['RUN_NATIVE_PROCEDURE_INBOX_BROWSER']==='1') {
+                    await new Promise<void>((done,reject)=>{
+                      const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                        env:{...process.env,NATIVE_PROCEDURE_INBOX_ORIGIN:procedureOrigin,NATIVE_PROCEDURE_INBOX_ENGAGEMENT_ID:engagementId,
+                          NATIVE_PROCEDURE_INBOX_PROCEDURE_ID:procedureId,NATIVE_PROCEDURE_INBOX_RESULT_ID:submitted165.resultId,
+                          NATIVE_PROCEDURE_INBOX_REVIEWER_COOKIE:planAuth.cookie.split(';')[0]},stdio:'inherit',
+                      });
+                      child.once('error',reject);
+                      child.once('exit',code=>code===0?done():reject(new Error('Native procedure inbox browser verification failed.')));
+                    });
+                  }
                 const reviewerState=await ok(await wire(commands+'/state',planAuth));
                 assert.deepEqual([reviewerState.basis.latestResultId,reviewerState.basis.canReview],[submitted165.resultId,true]);
                 const review={...shared,...pins(reviewerState.basis),action:'REVIEW_RESULT',requestId:randomUUID(),resultId:submitted165.resultId,
@@ -2234,6 +2274,12 @@ test('finance records partial and full fee milestone payments with a voucher for
                 assert.deepEqual(await ok(await wire(commands+'/receipts/'+review.requestId+'?requestHash='+rp.requestHash,planAuth)),
                   {found:true,receipt:reviewed165});
                 assert.equal(await db.nativeSupplementalProcedureCommand.count({where:{id:{in:[submitted165.id,reviewed165.id]}}}),2);
+                  const postDecisionQueue=await ok(await wire(inboxPath,planAuth));
+                  assert.ok(!postDecisionQueue.reviews.some((row:{resultId:string})=>row.resultId===submitted165.resultId));
+                } finally {
+                  await db.roleGrant.update({where:{id:inboxPower.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+                }
+                await failure(await wire(inboxPath,planAuth),403,'scope.denied');
                 if(process.env['RUN_NATIVE_PROCEDURE_COMMAND_BROWSER']==='1') {
                   const browserCode='MANUAL-BROWSER-CMD-165';
                   const browserDef=await applicable165(browserCode);

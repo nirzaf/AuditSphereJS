@@ -170,6 +170,8 @@ export const routes: Routes = [
     loadComponent: () => import('./features/practice/time').then(m => m.PracticeTime) },
   { path: 'app/profile', canActivate: [staffGuard], canDeactivate: [unsavedChangesGuard], title: 'My profile · AuditSphere',
     loadComponent: () => import('./features/profile/profile').then(m => m.UserProfilePage) },
+  { path: 'app/work/supplemental-reviews', canActivate: [staffGuard], title: 'Supplemental procedure reviews · AuditSphere',
+    loadComponent: () => import('./features/practice/native-supplemental-review-inbox').then(m => m.NativeSupplementalReviewInbox) },
   { path: 'app/work/operational', canActivate: [staffGuard], title: 'Operational tasks · AuditSphere',
     loadComponent: () => import('./features/practice/native-work-queue').then(m => m.NativeWorkQueue) },
   { path: 'app/work', canActivate: [staffGuard], title: 'My work · AuditSphere',
