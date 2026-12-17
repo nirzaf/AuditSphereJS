@@ -1,0 +1,17 @@
+# Linked credit allocation and reversal
+
+This extends the opt-in native ledger without sending money or adding a ledger entry. A preparer may apply a posted sales or purchase credit to **its own original invoice**. The posted credit and invoice remain separate immutable principals. Existing approvals are reversed by referencing the original allocation line, never by editing or deleting it. There is no cash settlement, opening-item, cross-invoice, provider or multi-line allocation in this scope.
+
+## Review boundary
+
+The existing native bookkeeping switch and current client mandate are mandatory. Operators need current wide FIELDWORK_WRITE and NATIVE_OPEN_ITEM_READ plus NATIVE_OPEN_ITEM_ALLOCATE_PREPARE or NATIVE_OPEN_ITEM_ALLOCATE_REVIEW; a grant limited to another client or a single engagement is not client-wide authority. The reviewer must be an independent reviewer or approver on a live matching seat. No grant is seeded. The staff session and CSRF check apply before write handling. The maker sees a six-decimal preview and confirms the exact one-line input. The pending submission is not an effect. The reviewer reads a fresh actor-specific preview and records APPROVE or RETURN with a reason. Availability changes invalidate authorization to approve a stale submission, including when other decisions restore the same nominal amount.
+
+The seven mapped operations cover preview and submit, pending submissions, scoped review preview and decision, actor-only request lookup, and paged history. Approval alone contributes a signed amount in the retained effect view. Partial reversals cannot exceed the unreversed amount. The server checks both posted sources, scope, true original item identity, counterparty, currency, control record and available amount. It serializes decisions under the same client lock. Confirmation loss permits looking up the exact request without guessing from a reference or sending it again.
+
+## Reading and verification
+
+The requested accounting date selects posted principals. Approved allocations are **current**, not historical decision-as-of records. Both sides must be visible at the accounting cutoff for an effect to apply. The same amount comes off each side, leaving the independent signed control balance unchanged. Reversing a link restores the corresponding amounts, including when the net allocation returns to zero. The approved-effect marker persists in that case. No allocation writes a posting or changes the ledger high-water token.
+
+Run the synthetic client-acceptance integration with the disposable PostgreSQL harness. The direct sales case applies 0.750001 and reverses 0.250000, leaving 0.500001 applied to both items. It checks cross-scope refusal, current grants, stale previews, exact recovery, retained approvals and unchanged posted amounts. RUN_NATIVE_ALLOCATION_BROWSER=1 in the built UI harness exercises independent purchase review, recovery of a deliberately lost acknowledgement and reversal by the retained line. Run migration and restricted-role restore checks, focused Angular tests, builds, contracts, boundary, parity and unit checks as well. These checks do not imply a backend deployment.
+
+To stop new activity withdraw the preparation and review grants. Preserve migration 143, existing receipts, approval history and allocation-aware readers; a reader which ignores approved applications misstates available balances.

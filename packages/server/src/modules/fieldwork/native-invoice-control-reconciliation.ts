@@ -13,7 +13,7 @@ type ControlRow = {
   status: 'RECONCILED' | 'UNRECONCILED';
 };
 type Result = {
-  authenticatedBasis: boolean; hasCredits: boolean; hasOpening: boolean; unsupportedOpening: boolean;
+  authenticatedBasis: boolean; hasCredits: boolean; hasAllocations: boolean; hasOpening: boolean; unsupportedOpening: boolean;
   invalidRoleOrPosting: boolean; unmatched: bigint; rowCount: bigint; accounts: unknown;
 };
 const isoDate = z.iso.date().refine(value => !value.startsWith('0000'));
@@ -94,7 +94,7 @@ export async function readNativeInvoiceControlReconciliation(tx: Tx, scope: Nati
       WHERE d."periodId"=p.id AND d."accountingDate"<=${asOf}::date
     ),
     open_proof AS MATERIALIZED (
-      SELECT o."submissionId",o."controlAccountId" AS "accountId",i.role,o."originalAmount",
+      SELECT o.id AS "openItemId",o.kind,o."partyId",o.currency,o."submissionId",o."controlAccountId" AS "accountId",i.role,o."originalAmount",
         i.valid AND (o."approvalId",o."invoiceId",o."journalId",o.kind,o."partyId",o."periodId",o."controlRoleId",o."controlAccountId",
           o."chartVersionId",o.currency,o."originalAmount",o."dueDate",o."postedAt") IS NOT DISTINCT FROM
         (i."approvalId",i."invoiceId",i."journalId",i.kind,i."partyId",i."periodId",i."controlRoleId",i."accountId",
@@ -103,7 +103,7 @@ export async function readNativeInvoiceControlReconciliation(tx: Tx, scope: Nati
       JOIN invoices i ON i."submissionId"=o."submissionId"
     ),
     credits AS MATERIALIZED (
-      SELECT oi."submissionId",oi."controlAccountId" AS "accountId",r.role,-oi."originalAmount" AS "signedOpen",oi."creditNoteId",oi."journalId",oi."postingDate",oi.currency,
+      SELECT oi.id AS "openItemId",oi."originalOpenItemId",oi.kind,oi."partyId",oi."submissionId",oi."controlAccountId" AS "accountId",r.role,-oi."originalAmount" AS "signedOpen",oi."creditNoteId",oi."journalId",oi."postingDate",oi.currency,
         ca."postingSequence",ca."journalRevision",oi."controlRoleId",cs."controlRoleDecisionId",r."accountCode",r."accountName",
         coalesce(ca.id IS NOT NULL AND cs.id IS NOT NULL AND p.id IS NOT NULL AND oa.id IS NOT NULL AND d.id IS NOT NULL
           AND ca."postingSequence">oa."postingSequence" AND ca."actorId"<>cs."actorId"
@@ -176,12 +176,31 @@ export async function readNativeInvoiceControlReconciliation(tx: Tx, scope: Nati
       SELECT role,"accountId",sum(CASE WHEN role='AR' THEN debit-credit ELSE credit-debit END) AS amount
       FROM proven_ledger GROUP BY role,"accountId"
     ),
-    open_accounts AS (
-      SELECT role,"accountId",sum("signedOpen") AS amount,count(*) AS n FROM (
-          SELECT role,"accountId","originalAmount" AS "signedOpen" FROM open_proof WHERE valid
-          UNION ALL SELECT role,"accountId","signedOpen" FROM credits WHERE valid
-        ) signed_items
-      GROUP BY role,"accountId"
+    visible_effects AS MATERIALIZED (
+      SELECT e."sourceItemId",e."targetOpenItemId",e."signedAmount"
+      FROM basis b JOIN "NativeOpenItemAllocationEffect" e ON
+        (e."firmId",e."clientId",e."periodId")=(b."firmId",b."clientId",b.id)
+      JOIN credits source ON source."openItemId"=e."sourceItemId" AND source.valid
+        AND e."sourceKind"=CASE WHEN source.kind='SALES' THEN 'SALES_CREDIT' ELSE 'PURCHASE_CREDIT' END
+      JOIN open_proof target ON target."openItemId"=e."targetOpenItemId" AND target.valid AND target.kind=source.kind AND source."originalOpenItemId"=target."openItemId"
+        AND e."targetKind"=CASE WHEN target.kind='SALES' THEN 'SALES_INVOICE' ELSE 'PURCHASE_INVOICE' END
+      WHERE (source."partyId",source.currency,source.role,source."accountId")=
+        (target."partyId",target.currency,target.role,target."accountId")
+    ), effect_legs AS (
+      SELECT true AS "isCredit","sourceItemId" AS id,"signedAmount" FROM visible_effects
+      UNION ALL SELECT false,"targetOpenItemId","signedAmount" FROM visible_effects
+    ), effect_amount AS MATERIALIZED (
+      SELECT "isCredit",id,sum("signedAmount") AS total FROM effect_legs GROUP BY "isCredit",id
+    ), item_amounts AS (
+      SELECT false AS "isCredit","openItemId",role,"accountId","originalAmount" AS principal FROM open_proof WHERE valid
+      UNION ALL SELECT true,"openItemId",role,"accountId",-"signedOpen" FROM credits WHERE valid
+    ), outstanding AS MATERIALIZED (
+      SELECT i.*,i.principal-coalesce(a.total,0) AS amount,coalesce(a.total,0) AS applied
+      FROM item_amounts i LEFT JOIN effect_amount a ON (i."isCredit",i."openItemId")=(a."isCredit",a.id)
+    ), open_accounts AS (
+      SELECT role,"accountId",sum(CASE WHEN "isCredit" THEN -amount ELSE amount END) AS amount,
+        count(*) FILTER(WHERE amount>0) AS n
+      FROM outstanding GROUP BY role,"accountId"
     ),
     keys AS (
       SELECT role,"accountId" FROM ledger_accounts UNION SELECT role,"accountId" FROM open_accounts
@@ -196,13 +215,14 @@ export async function readNativeInvoiceControlReconciliation(tx: Tx, scope: Nati
       ORDER BY k.role COLLATE "C",r."accountCode" COLLATE "C",k."accountId"
       LIMIT 10001
     )
-    SELECT EXISTS(SELECT FROM basis) AS "authenticatedBasis", EXISTS(SELECT FROM credits) AS "hasCredits", EXISTS(SELECT FROM opening) AS "hasOpening",
+    SELECT EXISTS(SELECT FROM basis) AS "authenticatedBasis", EXISTS(SELECT FROM credits) AS "hasCredits", EXISTS(SELECT FROM visible_effects) AS "hasAllocations", EXISTS(SELECT FROM opening) AS "hasOpening",
       EXISTS(SELECT FROM opening o WHERE NOT o.valid OR
         EXISTS(SELECT FROM jsonb_array_elements(o.lines) l JOIN roles r ON r."accountId"=(l.value->>'accountId')::uuid
           WHERE (l.value->>'debit')::numeric<>0 OR (l.value->>'credit')::numeric<>0)) AS "unsupportedOpening",
       (EXISTS(SELECT FROM roles r WHERE NOT r.valid)
         OR EXISTS(SELECT FROM proven_ledger l WHERE l.valid IS DISTINCT FROM true)
         OR EXISTS(SELECT FROM open_proof o WHERE NOT o.valid)
+        OR EXISTS(SELECT FROM outstanding o WHERE o.applied<0 OR o.amount<0)
         OR EXISTS(SELECT FROM credits c WHERE NOT c.valid) OR EXISTS(SELECT FROM missing_credit)
         OR EXISTS(SELECT FROM basis p JOIN "NativeOperationalInvoiceOpenItem" o ON (o."firmId",o."clientId",o."periodId")=(p."firmId",p."clientId",p.id)
           LEFT JOIN "NativeOperationalInvoiceSubmission" s ON (s."firmId",s."clientId",s.kind,s.id)=(o."firmId",o."clientId",o.kind,o."submissionId")
@@ -222,7 +242,8 @@ export async function readNativeInvoiceControlReconciliation(tx: Tx, scope: Nati
   return {
     ...(result.hasCredits ? {nativeInvoiceOnly:false as const,nativeInvoiceAndCreditOnly:true as const} : {nativeInvoiceOnly:true as const}), clientId: scope.clientId, periodId: scope.periodId, periodCode: scope.periodCode,
     currency: scope.currency, asOfDate: asOf, ledgerBasis: 'POSTED_NATIVE_CLIENT_JOURNALS_TO_AS_OF_DATE' as const,
-    allocationBasis: 'NO_SETTLEMENTS_SUPPORTED' as const,
+    ...(result.hasAllocations ? {nativeLinkedAllocationOnly:true as const} : {}),
+    allocationBasis: result.hasAllocations ? 'CURRENT_APPROVED_NATIVE_LINKED_ALLOCATIONS_ON_VISIBLE_PRINCIPALS' as const : 'NO_SETTLEMENTS_SUPPORTED' as const,
     openingDetailStatus: result.hasOpening ? 'AGGREGATE_OPENING_DETAIL_NOT_INCLUDED' as const : 'NO_APPROVED_OPENING' as const,
     unlinkedOpenItemCount: 0, accounts, reconciled: accounts.every(x => x.status === 'RECONCILED'),
   };

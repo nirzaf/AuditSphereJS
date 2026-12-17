@@ -2015,6 +2015,164 @@ test('client acceptance answers, specialist reviews and continuance follow the s
               [r.role,r.ledgerBalance,r.openItemBalance,r.difference,r.openItemCount]),[
               ['AP','11.249999','11.249999','0.000000',2],['AR','11.249999','11.249999','0.000000',2],
             ]);
+            // 150: same posted principals, separately approved linked movements; no ledger mutation.
+            const allocationOrigin=await nativeListener();
+            const allocationBase=allocationOrigin+'/api/ui/'+accountingPath;
+            const allocationCall=(suffix:string,body?:object,auth=roleWriter,base=allocationBase)=>
+              roleCall(suffix,body,auth,base);
+            const allocationHistory='/open-item-allocations/history?page=0&pageSize=25';
+            const allocationPending='/open-item-allocation-submissions';
+            const allocationPreview='/open-item-allocations/preview';
+            const allocationSubmit='/open-item-allocations/submit';
+            const allocationReview='/open-item-allocation-reviews';
+            const allocationDate='2026-01-02';
+            const beforeAllocationLedger=await nativeOkay(await nativeLedger(signedLedgerPath));
+            const saleInvoiceOpen=await db.nativeOperationalInvoiceOpenItem.findUniqueOrThrow({where:{submissionId:salePostingCandidate.id}});
+            const purchaseInvoiceOpen=await db.nativeOperationalInvoiceOpenItem.findUniqueOrThrow({where:{submissionId:purchasePostingCandidate.id}});
+            const saleCreditOpen=await db.nativeOperationalCreditOpenItem.findFirstOrThrow({where:{
+              firmId,clientId:nativeClient,originalOpenItemId:saleInvoiceOpen.id,
+            }});
+            const purchaseCreditOpen=await db.nativeOperationalCreditOpenItem.findFirstOrThrow({where:{
+              firmId,clientId:nativeClient,originalOpenItemId:purchaseInvoiceOpen.id,
+            }});
+            await failure(await allocationCall(allocationHistory),403,'scope.denied');
+            await failure(await allocationCall(allocationPending,undefined,roleReader),403,'scope.denied');
+            const allocationWriterRead=await roleGrant(fixtureUser,'NATIVE_OPEN_ITEM_READ');
+            const allocationMakerPower=await roleGrant(fixtureUser,'NATIVE_OPEN_ITEM_ALLOCATE_PREPARE');
+            const allocationReviewPower=await roleGrant(roleReviewer,'NATIVE_OPEN_ITEM_ALLOCATE_REVIEW');
+            try {
+              const fixtureAction={
+                sourceKind:'SALES_CREDIT',sourceItemId:saleCreditOpen.id,disposition:'ALLOCATE',
+                reference:'SYN-LINKED-ALLOC-150',reason:'Synthetic paired allocation',
+                lines:[{lineNumber:1,targetKind:'SALES_INVOICE',targetOpenItemId:saleInvoiceOpen.id,amount:'0.750001',
+                  reversesAllocationLineId:null as string|null}],
+              };
+              const foreignAllocationBase=allocationBase.replace(nativeClient,randomUUID());
+              const previewAllocation=(action:typeof fixtureAction,commandId=randomUUID(),auth=roleWriter,base=allocationBase)=>
+                allocationCall(allocationPreview,{...action,commandId,previewDigest:'',reviewed:false},auth,base);
+              await failure(await previewAllocation(fixtureAction,randomUUID(),roleWriter,foreignAllocationBase),403,'scope.denied');
+              await failure(await previewAllocation(fixtureAction,randomUUID(),roleReader),403,'scope.denied');
+              await failure(await previewAllocation({...fixtureAction,lines:[{...fixtureAction.lines[0]!,
+                targetKind:'PURCHASE_INVOICE',targetOpenItemId:purchaseInvoiceOpen.id}]}),400,'mapping.invalid');
+              const assertDateScope=async(expectedSaleApplied:string,creditOpen:string,invoiceOpen:string,hasAllocation:boolean)=>{
+                assert.deepEqual(await nativeOkay(await invoiceAssurance(balancesPath)),earlyCreditBalances);
+                assert.deepEqual(await nativeOkay(await invoiceAssurance(reconcilePath)),earlyCreditControl);
+                const now=await nativeOkay(await invoiceAssurance(balancesPath.replace('2026-01-01',allocationDate)));
+                const sCredit=now.find((x:{openItemId:string})=>x.openItemId===saleCreditOpen.id);
+                const sInvoice=now.find((x:{openItemId:string})=>x.openItemId===saleInvoiceOpen.id);
+                assert.deepEqual([sCredit.appliedAmount,sInvoice.appliedAmount,sCredit.openAmount,sInvoice.openAmount],
+                  [expectedSaleApplied,expectedSaleApplied,creditOpen,invoiceOpen]);
+                assert.equal(sCredit.status,hasAllocation?'PARTIAL':'OUTSTANDING');
+                assert.equal(sInvoice.status,hasAllocation?'PARTIAL':'OUTSTANDING');
+                const nowControl=await nativeOkay(await invoiceAssurance(reconcilePath.replace('2026-01-01',allocationDate)));
+                assert.equal(nowControl.allocationBasis,hasAllocation
+                  ? 'CURRENT_APPROVED_NATIVE_LINKED_ALLOCATIONS_ON_VISIBLE_PRINCIPALS' : 'NO_SETTLEMENTS_SUPPORTED');
+                assert.equal(nowControl.reconciled,true);
+                assert.deepEqual(nowControl.accounts,combined.accounts);
+                assert.deepEqual(await nativeOkay(await nativeLedger(signedLedgerPath)),beforeAllocationLedger);
+              };
+              const executePair=async(action:typeof fixtureAction,oldAvailable:string)=>{
+                const commandId=randomUUID();
+                const preview=await nativeOkay(await previewAllocation(action,commandId));
+                assert.deepEqual([preview.sourceItemId,preview.disposition,preview.currency,preview.sourceOriginalAmount,preview.sourceAvailableAmount],
+                  [saleCreditOpen.id,action.disposition,'QAR','1.250001',oldAvailable]);
+                assert.match(preview.digest,/^[a-f0-9]{64}$/);
+                const command={...action,commandId,previewDigest:preview.digest,reviewed:true};
+                await failure(await allocationCall(allocationSubmit,{...command,previewDigest:'0'.repeat(64)}),400,'revision.stale');
+                const submitted=await nativeOkay(await allocationCall(allocationSubmit,command));
+                assert.deepEqual([submitted.commandId,submitted.outcome,submitted.decisionId],[commandId,'SUBMITTED',null]);
+                assert.deepEqual(await nativeOkay(await allocationCall(allocationSubmit,command)),submitted);
+                await failure(await allocationCall(allocationSubmit,{...command,reason:'Changed exact retained command'}),400,'idempotency.conflict');
+                const recovery='/open-item-allocation-requests/'+commandId+'?kind=SUBMIT';
+                const found=await nativeOkay(await allocationCall(recovery));
+                assert.deepEqual([found.found,found.receipt.commandId,found.receipt.actorUserId,found.receipt.submissionId],
+                  [true,commandId,fixtureUser,submitted.submissionId]);
+                const pending=await nativeOkay(await allocationCall(allocationPending,undefined,roleReader));
+                assert.ok(pending.some((entry:{submissionId:string;nativeLinkedAllocationOnly:boolean})=>
+                  entry.submissionId===submitted.submissionId&&entry.nativeLinkedAllocationOnly));
+                const reviewPreviewPath=allocationPending+'/'+submitted.submissionId+'/preview';
+                await failure(await allocationCall(reviewPreviewPath),403,'scope.denied');
+                const review=await nativeOkay(await allocationCall(reviewPreviewPath,undefined,roleReader));
+                assert.deepEqual([review.submissionId,review.canApprove,review.canReturn],[submitted.submissionId,true,true]);
+                const approve={commandId:randomUUID(),submissionId:submitted.submissionId,decision:'APPROVE',
+                  reason:'Independent synthetic linked action review',previewDigest:review.digest,reviewed:true};
+                await failure(await allocationCall(allocationReview,approve),403,'scope.denied');
+                await failure(await allocationCall(allocationReview,{...approve,previewDigest:'0'.repeat(64)},roleReader),400,'revision.stale');
+                const approved=await nativeOkay(await allocationCall(allocationReview,approve,roleReader));
+                assert.deepEqual([approved.commandId,approved.submissionId,approved.outcome],[approve.commandId,submitted.submissionId,'APPROVED']);
+                assert.ok(approved.decisionId);
+                assert.deepEqual(await nativeOkay(await allocationCall(allocationReview,approve,roleReader)),approved);
+                const recovered=await nativeOkay(await allocationCall('/open-item-allocation-requests/'+approve.commandId+'?kind=REVIEW',undefined,roleReader));
+                assert.deepEqual([recovered.found,recovered.receipt.decisionId,recovered.receipt.actorUserId],[true,approved.decisionId,roleReviewer]);
+                return approved;
+              };
+              await assertDateScope('0.000000','1.250001','12.500000',false);
+              // Competing instructions do not reserve or silently consume a principal.
+              const rivalInput={...fixtureAction,reference:'SYN-COMPETING-150'};
+              const rivalCommand=randomUUID();
+              const rivalBasis=await nativeOkay(await previewAllocation(rivalInput,rivalCommand));
+              const rival=await nativeOkay(await allocationCall(allocationSubmit,{...rivalInput,commandId:rivalCommand,
+                reviewed:true,previewDigest:rivalBasis.digest}));
+              const rivalPath=allocationPending+'/'+rival.submissionId+'/preview';
+              const firstReview=await nativeOkay(await allocationCall(rivalPath,undefined,roleReader));
+              assert.equal(firstReview.canApprove,true);
+              assert.notEqual(firstReview.digest,rivalBasis.digest);
+              const missing=await nativeOkay(await allocationCall('/open-item-allocation-requests/'+randomUUID()+'?kind=SUBMIT'));
+              assert.deepEqual(missing,{found:false,receipt:null});
+              const allocated=await executePair(fixtureAction,'1.250001');
+              const staleReview={commandId:randomUUID(),decision:'APPROVE',reason:'Competing instruction',
+                submissionId:rival.submissionId,previewDigest:firstReview.digest,reviewed:true};
+              await failure(await allocationCall(allocationReview,staleReview,roleReader),400,'revision.stale');
+              const movedReview=await nativeOkay(await allocationCall(rivalPath,undefined,roleReader));
+              assert.deepEqual([movedReview.canApprove,movedReview.canReturn],[false,true]);
+              await failure(await allocationCall(allocationReview,{...staleReview,previewDigest:movedReview.digest},roleReader),400,'gate.blocked');
+              const returnCommand={...staleReview,commandId:randomUUID(),decision:'RETURN',previewDigest:movedReview.digest};
+              const returned=await nativeOkay(await allocationCall(allocationReview,returnCommand,roleReader));
+              assert.equal(returned.outcome,'RETURNED');
+              assert.deepEqual(await nativeOkay(await allocationCall(allocationReview,returnCommand,roleReader)),returned);
+              assert.deepEqual(await nativeOkay(await allocationCall(allocationPending,undefined,roleReader)),[]);
+              await assertDateScope('0.750001','0.500000','11.749999',true);
+              const history=await nativeOkay(await allocationCall(allocationHistory,undefined,roleReader));
+              assert.equal(history.nativeLinkedAllocationOnly,true);
+              const line=history.lines.find((row:{submissionId:string})=>row.submissionId===allocated.submissionId);
+              assert.deepEqual([line.sourceItemId,line.targetOpenItemId,line.originalAmount,line.reversedAmount,line.reversibleAmount],
+                [saleCreditOpen.id,saleInvoiceOpen.id,'0.750001','0.000000','0.750001']);
+              const partialReversal={...fixtureAction,disposition:'UNALLOCATE',reference:'SYN-LINKED-UNALLOC-150',
+                lines:[{...fixtureAction.lines[0]!,amount:'0.250000',reversesAllocationLineId:line.allocationLineId}]};
+              const unallocated=await executePair(partialReversal,'0.500000');
+              await assertDateScope('0.500001','0.750000','11.999999',true);
+              const historyAfter=await nativeOkay(await allocationCall(allocationHistory,undefined,roleReader));
+              const lineAfter=historyAfter.lines.find((row:{allocationLineId:string})=>row.allocationLineId===line.allocationLineId);
+              assert.deepEqual([lineAfter.originalAmount,lineAfter.reversedAmount,lineAfter.reversibleAmount],['0.750001','0.250000','0.500001']);
+              const effects=await db.$queryRaw<{submissionId:string;signed:string}[]>`
+                SELECT "submissionId"::text,"signedAmount"::text AS signed FROM "NativeOpenItemAllocationEffect"
+                WHERE ("firmId","clientId","periodId","sourceItemId","targetOpenItemId")=(
+                  ${firmId}::uuid,${nativeClient}::uuid,${nativePeriodId}::uuid,${saleCreditOpen.id}::uuid,${saleInvoiceOpen.id}::uuid)
+              `;
+              assert.deepEqual(new Map(effects.map(x=>[x.submissionId,x.signed])),
+                new Map([[allocated.submissionId,'0.750001'],[unallocated.submissionId,'-0.250000']]));
+              assert.deepEqual(await db.nativeOperationalCreditOpenItem.findUniqueOrThrow({where:{id:saleCreditOpen.id}}),saleCreditOpen);
+              assert.deepEqual(await db.nativeOperationalInvoiceOpenItem.findUniqueOrThrow({where:{id:saleInvoiceOpen.id}}),saleInvoiceOpen);
+              if (process.env['RUN_NATIVE_ALLOCATION_BROWSER']==='1') {
+                await new Promise<void>((done,reject)=>{
+                  const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                    env:{...process.env,NATIVE_ALLOCATION_ORIGIN:allocationOrigin,NATIVE_ALLOCATION_CLIENT_ID:nativeClient,
+                      NATIVE_ALLOCATION_CLIENT_NAME:nativeClientName,NATIVE_ALLOCATION_PERIOD_ID:nativePeriodId,
+                      NATIVE_ALLOCATION_MAKER_COOKIE:cookie.split(';')[0],NATIVE_ALLOCATION_REVIEWER_COOKIE:roleReviewerCookie,
+                      NATIVE_ALLOCATION_CREDIT_OPEN_ITEM_ID:purchaseCreditOpen.id,NATIVE_ALLOCATION_INVOICE_OPEN_ITEM_ID:purchaseInvoiceOpen.id,
+                      NATIVE_ALLOCATION_AS_OF:allocationDate,NATIVE_ALLOCATION_AMOUNT:'0.600001'},stdio:'inherit',
+                  });
+                  child.once('error',reject);
+                  child.once('exit',code=>code===0?done():reject(new Error('Native allocation browser verification failed.')));
+                });
+              }
+            } finally {
+              for(const grant of [allocationWriterRead,allocationMakerPower,allocationReviewPower]) {
+                await db.roleGrant.update({where:{id:grant.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+              }
+            }
+            await failure(await allocationCall(allocationHistory),403,'scope.denied');
+            await failure(await allocationCall(allocationPending,undefined,roleReader),403,'scope.denied');
             if (process.env['RUN_NATIVE_CREDIT_BROWSER']==='1' && process.env['RUN_NATIVE_CREDIT_APPROVAL_BROWSER']==='1') {
               await new Promise<void>((done,reject)=>{
                 const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{

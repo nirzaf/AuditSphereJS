@@ -266,6 +266,8 @@ model EngagementHold {
 /// Engagement is scoped to a firm and one of that firm's clients. The composite foreign
 /// key means an engagement cannot point at another firm's client.
 model Engagement {
+  nativeOpenItemAllocationSubmissions NativeOpenItemAllocationSubmission[]
+  nativeOpenItemAllocationDecisions NativeOpenItemAllocationDecision[]
   nativeOperationalCreditApprovals NativeOperationalCreditApproval[]
   nativeOperationalCreditSubmissions NativeOperationalCreditSubmission[]
   nativeOperationalCreditReturns NativeOperationalCreditReturn[]
@@ -357,6 +359,8 @@ model Engagement {
 }
 
 model User {
+  nativeOpenItemAllocationSubmissions NativeOpenItemAllocationSubmission[]
+  nativeOpenItemAllocationDecisions NativeOpenItemAllocationDecision[]
   nativeOperationalCreditApprovals NativeOperationalCreditApproval[]
   nativeOperationalCreditSubmissions NativeOperationalCreditSubmission[]
   nativeOperationalCreditReturns NativeOperationalCreditReturn[]
@@ -7084,6 +7088,7 @@ model NativeClientAccountRoleDecision {
 }
 
 model NativeBookkeepingPeriod {
+  nativeOpenItemAllocationSubmissions NativeOpenItemAllocationSubmission[]
   nativeOperationalCreditOpenItems NativeOperationalCreditOpenItem[]
  nativeInvoiceOpenItems NativeOperationalInvoiceOpenItem[]
  nativeOperationalInvoiceDrafts NativeOperationalInvoiceDraft[]
@@ -7468,6 +7473,7 @@ model NativeOperationalInvoiceApproval {
  @@unique([firmId,clientId,kind,submissionId,id],map:"native_invoice_approval_exact")
 }
 model NativeOperationalInvoiceOpenItem {
+  allocationTargets NativeOpenItemAllocationSubmission[]
   nativeOperationalCreditOpenItems NativeOperationalCreditOpenItem[]
   nativeOperationalCredits NativeOperationalCreditSubmission[]
  id String @id @db.Uuid
@@ -7494,6 +7500,7 @@ model NativeOperationalInvoiceOpenItem {
  account ClientLedgerAccount @relation(fields:[firmId,clientId,chartVersionId,controlAccountId],references:[firmId,clientId,chartId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_invoice_open_account_fk")
  @@unique([firmId,clientId,kind,invoiceId],map:"native_invoice_open_origin_key")
  @@unique([firmId,clientId,kind,submissionId,approvalId],map:"native_invoice_open_exact_approval")
+ @@unique([firmId,clientId,id],map:"native_allocation_invoice_item_scope")
 }
 
 model NativeAuditFinding {
@@ -7825,6 +7832,7 @@ model NativeOperationalCreditApproval {
 }
 
 model NativeOperationalCreditOpenItem {
+  allocationSources NativeOpenItemAllocationSubmission[]
  id String @id @db.Uuid
  firmId String @db.Uuid
  clientId String @db.Uuid
@@ -7854,4 +7862,94 @@ model NativeOperationalCreditOpenItem {
  @@unique([firmId,clientId,kind,submissionId,approvalId],map:"native_credit_open_approval_key")
  @@unique([firmId,clientId,kind,creditNoteId],map:"native_credit_open_origin_key")
  @@index([firmId,clientId,periodId,postingDate],map:"native_credit_open_asof_lookup")
+ @@unique([firmId,clientId,id],map:"native_allocation_credit_item_scope")
+}
+
+model NativeOpenItemAllocationSubmission {
+ id String @id @db.Uuid
+ firmId String @db.Uuid
+ clientId String @db.Uuid
+ periodId String @default("00000000-0000-0000-0000-000000000000") @db.Uuid
+ actorId String @db.Uuid
+ actorEpoch BigInt
+ authorityEngagementId String @db.Uuid
+ commandId String @db.Uuid
+ sourceKind String @db.VarChar(16)
+ sourceItemId String @db.Uuid
+ targetKind String @db.VarChar(16)
+ targetOpenItemId String @db.Uuid
+ disposition String @db.VarChar(10)
+ reference String @db.VarChar(200)
+ reason String @db.VarChar(2000)
+ amount Decimal
+ reversesAllocationLineId String? @db.Uuid
+ previewDigest String @db.Char(64)
+ intentHash String @default(dbgenerated("repeat('0'::text, 64)")) @db.Char(64)
+ manifest Json @default("{}")
+ manifestHash String @default(dbgenerated("repeat('0'::text, 64)")) @db.Char(64)
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ sourceCredit NativeOperationalCreditOpenItem @relation(fields:[firmId,clientId,sourceItemId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_allocation_source_fk")
+ targetInvoice NativeOperationalInvoiceOpenItem @relation(fields:[firmId,clientId,targetOpenItemId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_allocation_target_fk")
+ period NativeBookkeepingPeriod @relation(fields:[firmId,clientId,periodId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_allocation_period_fk")
+ actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:NoAction,map:"native_allocation_submit_actorId_fkey")
+ seat Engagement @relation(fields:[firmId,clientId,authorityEngagementId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_allocation_submit_seat_fk")
+ reversesLine NativeOpenItemAllocationLine? @relation("NativeAllocationSubmissionReversal",fields:[firmId,clientId,reversesAllocationLineId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_allocation_submit_prev_fk")
+ line NativeOpenItemAllocationLine?
+ decision NativeOpenItemAllocationDecision?
+ @@unique([firmId,clientId,id],map:"native_allocation_submission_scope")
+ @@unique([firmId,clientId,actorId,commandId],map:"native_allocation_submit_command")
+ @@index([firmId,clientId,sourceItemId],map:"native_allocation_by_source")
+ @@index([firmId,clientId,targetOpenItemId],map:"native_allocation_by_target")
+}
+
+model NativeOpenItemAllocationLine {
+ id String @id @db.Uuid
+ firmId String @db.Uuid
+ clientId String @db.Uuid
+ submissionId String @unique @db.Uuid
+ lineNumber Int @default(1)
+ targetKind String @db.VarChar(16)
+ targetOpenItemId String @db.Uuid
+ amount Decimal
+ reversesAllocationLineId String? @db.Uuid
+ submission NativeOpenItemAllocationSubmission @relation(fields:[firmId,clientId,submissionId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_allocation_line_submit_fk")
+ reversesLine NativeOpenItemAllocationLine? @relation("NativeAllocationLineReversal",fields:[firmId,clientId,reversesAllocationLineId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_allocation_line_prev_fk")
+ reversals NativeOpenItemAllocationLine[] @relation("NativeAllocationLineReversal")
+ reversingSubmissions NativeOpenItemAllocationSubmission[] @relation("NativeAllocationSubmissionReversal")
+ @@unique([firmId,clientId,id],map:"native_allocation_line_scope")
+ @@unique([firmId,clientId,submissionId],map:"native_allocation_line_submit_scope")
+ @@index([firmId,clientId,reversesAllocationLineId],map:"native_allocation_by_prev")
+}
+
+model NativeOpenItemAllocationDecision {
+ id String @id @db.Uuid
+ firmId String @db.Uuid
+ clientId String @db.Uuid
+ submissionId String @unique @db.Uuid
+ actorId String @db.Uuid
+ actorEpoch BigInt
+ authorityEngagementId String @db.Uuid
+ commandId String @db.Uuid
+ decision String @db.VarChar(8)
+ reason String @db.VarChar(2000)
+ previewDigest String @db.Char(64)
+ intentHash String @default(dbgenerated("repeat('0'::text, 64)")) @db.Char(64)
+ reviewContextJson String @default("")
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ submission NativeOpenItemAllocationSubmission @relation(fields:[firmId,clientId,submissionId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_allocation_decision_submit_fk")
+ actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:NoAction,map:"native_allocation_review_actorId_fkey")
+ seat Engagement @relation(fields:[firmId,clientId,authorityEngagementId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_allocation_decision_seat_fk")
+ @@unique([firmId,clientId,actorId,commandId],map:"native_allocation_decision_key")
+ @@unique([firmId,clientId,submissionId],map:"native_allocation_decision_submit_scope")
+}
+
+model NativeOpenItemAllocationKey {
+ firmId String @map("firm_id") @db.Uuid
+ clientId String @map("client_id") @db.Uuid
+ actorId String @map("actor_id") @db.Uuid
+ commandId String @map("command_id") @db.Uuid
+ action String @db.VarChar(6)
+ outcomeId String @unique @map("outcome_id") @db.Uuid
+ @@id([firmId,clientId,actorId,commandId])
+ @@map("native_open_item_allocation_keys")
 }

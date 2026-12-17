@@ -8,7 +8,7 @@ type Tx = Prisma.TransactionClient;
 type Power = 'NATIVE_BOOKKEEPING_PROFILE' | 'COUNTERPARTY_MANAGE' | 'COUNTERPARTY_REVIEW' | 'NATIVE_ACCOUNT_ROLE_MANAGE' | 'NATIVE_ACCOUNT_ROLE_REVIEW'
   | 'NATIVE_PERIOD_MANAGE' | 'NATIVE_OPERATIONAL_JOURNAL_DRAFT' | 'NATIVE_OPERATIONAL_JOURNAL_REVIEW' | 'NATIVE_OPERATIONAL_JOURNAL_POST' | 'NATIVE_OPERATIONAL_JOURNAL_REVERSE'
   | 'NATIVE_OPERATIONAL_OPENING_PREPARE' | 'NATIVE_OPERATIONAL_OPENING_APPROVE' | 'NATIVE_INVOICE_DRAFT' | 'NATIVE_INVOICE_SUBMIT' | 'NATIVE_INVOICE_REVIEW' | 'NATIVE_INVOICE_APPROVE' | 'NATIVE_OPEN_ITEM_READ'
-  | 'NATIVE_CREDIT_SUBMIT' | 'NATIVE_CREDIT_REVIEW' | 'NATIVE_CREDIT_APPROVE';
+  | 'NATIVE_CREDIT_SUBMIT' | 'NATIVE_CREDIT_REVIEW' | 'NATIVE_CREDIT_APPROVE' | 'NATIVE_OPEN_ITEM_ALLOCATE_PREPARE' | 'NATIVE_OPEN_ITEM_ALLOCATE_REVIEW';
 
 export const nativeBookkeepingEnabled = () => process.env['AUDITSPHERE_NATIVE_BOOKKEEPING_ENABLED'] === 'true';
 
@@ -21,7 +21,7 @@ export async function bookkeepingSeat(tx: Tx, actor: StaffSessionActor, clientId
   const identity = await tx.user.findFirst({ where: { id: userId, active: true }, select: { role: true } });
   const roles = capability === 'COUNTERPARTY_MANAGE' || capability === 'NATIVE_ACCOUNT_ROLE_MANAGE' ||
     capability === 'NATIVE_OPERATIONAL_JOURNAL_DRAFT' || capability === 'NATIVE_OPERATIONAL_JOURNAL_REVERSE' ||
-    capability === 'NATIVE_OPERATIONAL_OPENING_PREPARE' || capability === 'NATIVE_INVOICE_DRAFT' || capability === 'NATIVE_INVOICE_SUBMIT' || capability === 'NATIVE_CREDIT_SUBMIT' || capability === 'NATIVE_OPEN_ITEM_READ' ? ['PREPARER', 'REVIEWER', 'APPROVER'] : ['REVIEWER', 'APPROVER'];
+    capability === 'NATIVE_OPERATIONAL_OPENING_PREPARE' || capability === 'NATIVE_INVOICE_DRAFT' || capability === 'NATIVE_INVOICE_SUBMIT' || capability === 'NATIVE_CREDIT_SUBMIT' || capability === 'NATIVE_OPEN_ITEM_ALLOCATE_PREPARE' || capability === 'NATIVE_OPEN_ITEM_READ' ? ['PREPARER', 'REVIEWER', 'APPROVER'] : ['REVIEWER', 'APPROVER'];
   if (!identity || !roles.includes(identity.role)) return null;
   const required = ['FIELDWORK_WRITE', capability];
   const grants = await tx.roleGrant.findMany({ where: {
@@ -90,11 +90,16 @@ export async function profileSetup(tx: Tx, actor: StaffSessionActor, clientId: s
       start: openItems.period.startDate.toISOString().slice(0, 10), end: openItems.period.endDate.toISOString().slice(0, 10),
       canRead: true,
     } : undefined;
+    const allocation = openItemSetup && active ? await nativeAllocationAccess(tx,actor,clientId) : null;
+    const allocationSetup = openItemSetup && allocation && (allocation.maker || allocation.reviewer) ? {
+      canPrepare:!!allocation.maker, canReview:!!allocation.reviewer, periodId:openItemSetup.periodId,
+      start:openItemSetup.start, end:openItemSetup.end, currency:openItemSetup.currency,
+    } : undefined;
     const invoiceSetup = invoice ? { canCreate: !!invoice.mandateId,
       period: { id: invoice.period.id, code: invoice.period.periodCode, basis: invoice.period.basis, currency: invoice.period.currency,
         start: invoice.period.startDate.toISOString().slice(0,10), end: invoice.period.endDate.toISOString().slice(0,10),
         status: invoice.period.status, revision: invoice.period.revision.toString() } } : null;
-    return { ...inactive, active, ...(creditNotes ? { creditNotes } : {}), ...(invoiceSetup ? { invoiceSetup } : {}), ...(invoiceReview ? { invoiceReview } : {}), ...(openItemSetup ? { openItemSetup } : {}), ...(openingSetup ? { openingSetup } : {}), ...(periodSetup ? { periodSetup } : {}), ...(parties ? { counterparties: parties.permission } : {}),
+    return { ...inactive, active, ...(allocationSetup ? { allocationSetup } : {}), ...(creditNotes ? { creditNotes } : {}), ...(invoiceSetup ? { invoiceSetup } : {}), ...(invoiceReview ? { invoiceReview } : {}), ...(openItemSetup ? { openItemSetup } : {}), ...(openingSetup ? { openingSetup } : {}), ...(periodSetup ? { periodSetup } : {}), ...(parties ? { counterparties: parties.permission } : {}),
       ...(roles ? { accountRoles: { nativeControlRoles: true, canPropose: roles.permission.canManage, canReview: roles.permission.canReview } } : {}) };
   }
   if (profile || await tx.clientReportingPeriod.count({ where }) ||
@@ -269,4 +274,14 @@ export async function nativeCreditAccess(tx: Tx, actor: StaffSessionActor, clien
   const mayApprove = !!reviewer && reviewer.seat === await bookkeepingSeat(tx,actor,clientId,'NATIVE_CREDIT_APPROVE');
   return { maker: maker?.seat, reviewer: reviewer?.seat, periodId: basis?.period.id, mandateId: basis?.mandateId,
     mayApprove, canPost: mayApprove && creditPostingEnabled() };
+}
+
+// Native linked allocations require both principal visibility and the command
+// grant on a single active seat. They do not grant ledger posting authority.
+export async function nativeAllocationAccess(tx:Tx, actor:StaffSessionActor, clientId:string) {
+  const facts = await nativeOpenItemAccess(tx,actor,clientId);
+  const maker = facts && await bookkeepingSeat(tx,actor,clientId,'NATIVE_OPEN_ITEM_ALLOCATE_PREPARE');
+  const reviewer = facts && await bookkeepingSeat(tx,actor,clientId,'NATIVE_OPEN_ITEM_ALLOCATE_REVIEW');
+  return { maker:maker && maker === facts?.seat ? maker : null, reviewer:reviewer && reviewer === facts?.seat ? reviewer : null,
+    periodId:facts?.period.id, mandateId:facts?.mandateId };
 }

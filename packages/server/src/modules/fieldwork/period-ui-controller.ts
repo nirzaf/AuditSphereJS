@@ -14,6 +14,13 @@ import { accountRoleList, changeAccountRole } from './account-roles.js';
 import { readNativeJournals, createNativeJournal, readNativeJournalProof, changeNativeJournal,
   postNativeJournal, nativeJournalPostReceipt, nativeLedgerPeriod, reverseNativeJournal } from './native-operational-journals.js';
 import { getNativeOpening, prepareNativeOpening, approveNativeOpening } from './native-operational-opening.js';
+import { nativeAllocationHistory,
+  pendingNativeAllocations,
+  nativeAllocationReceipt,
+  previewNativeAllocation,
+  submitNativeAllocation,
+  reviewNativeAllocationPreview,
+  reviewNativeAllocation } from './native-linked-allocations.js';
 import { listNativeCredits, nativeCreditReceipt, previewNativeCredit, previewNativeCreditReturn,
   decideNativeCredit, submitNativeCredit } from './native-credit-notes.js';
 import { nativePurchaseHistory, nativeSalesLifecycle } from './native-invoice-history.js';
@@ -554,6 +561,51 @@ export class PeriodIntakeController {
   approveOperationalJournal(@Req() request: Request, @Param('clientId') client: string, @Param('journalId') journal: string,
     @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => postNativeJournal(request.staffActor, guid(client), guid(journal), body));
+  }
+
+  @Get('accounting/clients/:clientId/open-item-allocations/history')
+  linkedAllocationHistory(@Req() request: Request, @Param('clientId') client: string,
+    @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => nativeAllocationHistory(request.staffActor, guid(client), query));
+  }
+
+  @Get('accounting/clients/:clientId/open-item-allocation-submissions')
+  linkedAllocationSubmissions(@Req() request: Request, @Param('clientId') client: string,
+    @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => pendingNativeAllocations(request.staffActor, guid(client), query));
+  }
+
+  @Get('accounting/clients/:clientId/open-item-allocation-requests/:commandId')
+  linkedAllocationReceipt(@Req() request: Request, @Param('clientId') client: string, @Param('commandId') target: string,
+    @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => nativeAllocationReceipt(request.staffActor, guid(client), guid(target), query));
+  }
+
+  @Post('accounting/clients/:clientId/open-item-allocations/preview')
+  @HttpCode(200)
+  linkedAllocationPreview(@Req() request: Request, @Param('clientId') client: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => previewNativeAllocation(request.staffActor, guid(client), body));
+  }
+
+  @Post('accounting/clients/:clientId/open-item-allocations/submit')
+  @HttpCode(200)
+  linkedAllocationSubmit(@Req() request: Request, @Param('clientId') client: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => submitNativeAllocation(request.staffActor, guid(client), body));
+  }
+
+  @Get('accounting/clients/:clientId/open-item-allocation-submissions/:submissionId/preview')
+  linkedAllocationReviewPreview(@Req() request: Request, @Param('clientId') client: string, @Param('submissionId') target: string,
+    @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => reviewNativeAllocationPreview(request.staffActor, guid(client), guid(target), query));
+  }
+
+  @Post('accounting/clients/:clientId/open-item-allocation-reviews')
+  @HttpCode(200)
+  linkedAllocationReview(@Req() request: Request, @Param('clientId') client: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => reviewNativeAllocation(request.staffActor, guid(client), body));
   }
 
   @Get('accounting/clients/:clientId/open-item-balances')

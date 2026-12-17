@@ -3,9 +3,9 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { UiError } from '../../platform/ui-errors.js';
 
 type NativeOpenItemScope = Readonly<{ firmId: string; clientId: string; periodId: string; startDate: Date; endDate: Date; currency: string }>;
-type OriginRow = { kind: 'SALES' | 'PURCHASE'; isCredit: boolean; openItemId: string; sourceDocumentId: string; counterpartyId: string;
+type OriginRow = { kind: 'SALES' | 'PURCHASE'; isCredit: boolean; originalOpenItemId: string | null; openItemId: string; sourceDocumentId: string; counterpartyId: string;
   counterpartyName: string | null; currency: string; originalAmount: string; dueDate: string | null;
-  accountingDate: string | null; valid: boolean | null };
+  allocationVisible: boolean; appliedAmount: string; openAmount: string; accountingDate: string | null; valid: boolean | null };
 
 const malformed = () => new UiError(400,'request.invalid');
 const blocked = () => new UiError(400,'gate.blocked');
@@ -29,7 +29,7 @@ export async function readNativeInvoiceOpenItemBalances(tx: Prisma.TransactionCl
 
   // LEFT joins leave any broken linkage visible for refusal instead of making an incomplete report look empty.
   const rows = await tx.$queryRaw<OriginRow[]>`
-    WITH invoice_items AS (SELECT false AS "isCredit",oi.kind,oi.id AS "openItemId",oi."invoiceId" AS "sourceDocumentId",oi."partyId" AS "counterpartyId",
+    WITH invoice_items AS (SELECT false AS "isCredit",NULL::uuid AS "originalOpenItemId",oi.kind,oi.id AS "openItemId",oi."invoiceId" AS "sourceDocumentId",oi."partyId" AS "counterpartyId",
       CASE oi.kind WHEN 'SALES' THEN d.snapshot->'customer'->>'displayName' WHEN 'PURCHASE' THEN d.snapshot->>'supplierName' END COLLATE "C" AS "counterpartyName",
       oi.currency,oi."originalAmount"::text AS "originalAmount",oi."dueDate"::text AS "dueDate",
       d."accountingDate"::text AS "accountingDate",
@@ -54,7 +54,7 @@ export async function readNativeInvoiceOpenItemBalances(tx: Prisma.TransactionCl
     WHERE (oi."firmId",oi."clientId",oi."periodId")=(${scope.firmId}::uuid,${scope.clientId}::uuid,${scope.periodId}::uuid)
       AND (d."accountingDate" IS NULL OR d."accountingDate"<=${asOfDate}::date)
     ), credit_items AS (
-      SELECT true AS "isCredit",oi.kind,oi.id AS "openItemId",oi."creditNoteId" AS "sourceDocumentId",
+      SELECT true AS "isCredit",oi."originalOpenItemId",oi.kind,oi.id AS "openItemId",oi."creditNoteId" AS "sourceDocumentId",
         oi."partyId" AS "counterpartyId",
         CASE oi.kind WHEN 'SALES' THEN d.snapshot->'customer'->>'displayName'
           WHEN 'PURCHASE' THEN d.snapshot->>'supplierName' END COLLATE "C" AS "counterpartyName",
@@ -89,7 +89,7 @@ export async function readNativeInvoiceOpenItemBalances(tx: Prisma.TransactionCl
       WHERE (oi."firmId",oi."clientId",oi."periodId")=(${scope.firmId}::uuid,${scope.clientId}::uuid,${scope.periodId}::uuid)
         AND oi."postingDate"<=${asOfDate}::date
     ), missing_credit AS (
-      SELECT true AS "isCredit",s.kind,s.id AS "openItemId",s."creditNoteId" AS "sourceDocumentId",
+      SELECT true AS "isCredit",s."originalOpenItemId",s.kind,s.id AS "openItemId",s."creditNoteId" AS "sourceDocumentId",
         s."partyId" AS "counterpartyId",NULL::text COLLATE "C" AS "counterpartyName",s.currency,
         s.amount::text AS "originalAmount",NULL::text AS "dueDate",s."postingDate"::text AS "accountingDate",false AS valid
       FROM "NativeOperationalCreditApproval" a JOIN "NativeOperationalCreditSubmission" s ON
@@ -100,20 +100,45 @@ export async function readNativeInvoiceOpenItemBalances(tx: Prisma.TransactionCl
             (ci."firmId",ci."clientId",ci.kind,ci."submissionId",ci."approvalId",ci."periodId")=
             (a."firmId",a."clientId",a.kind,a."submissionId",a.id,s."periodId"))
     ), items AS (SELECT * FROM invoice_items UNION ALL SELECT * FROM credit_items UNION ALL SELECT * FROM missing_credit)
-    SELECT * FROM items ORDER BY "counterpartyName" COLLATE "C","dueDate" NULLS LAST,"openItemId"
+    , visible_effects AS MATERIALIZED (
+      SELECT e."sourceItemId",e."targetOpenItemId",e."signedAmount"
+      FROM "NativeOpenItemAllocationEffect" e
+      JOIN items source ON source."openItemId"=e."sourceItemId" AND source."isCredit" AND source.valid
+        AND e."sourceKind"=CASE WHEN source.kind='SALES' THEN 'SALES_CREDIT' ELSE 'PURCHASE_CREDIT' END
+      JOIN items target ON target."openItemId"=e."targetOpenItemId" AND NOT target."isCredit" AND target.valid AND source.kind=target.kind AND source."originalOpenItemId"=target."openItemId"
+        AND e."targetKind"=CASE WHEN target.kind='SALES' THEN 'SALES_INVOICE' ELSE 'PURCHASE_INVOICE' END
+      WHERE (e."firmId",e."clientId",e."periodId")=(${scope.firmId}::uuid,${scope.clientId}::uuid,${scope.periodId}::uuid)
+        AND source."counterpartyId"=target."counterpartyId" AND source.currency=target.currency
+    ), legs AS (
+      SELECT true AS "isCredit","sourceItemId" AS id,"signedAmount" FROM visible_effects
+      UNION ALL SELECT false,"targetOpenItemId","signedAmount" FROM visible_effects
+    ), applied AS MATERIALIZED (
+      SELECT "isCredit",id,sum("signedAmount") AS total FROM legs GROUP BY "isCredit",id
+    )
+    SELECT i.*,EXISTS(SELECT FROM visible_effects) AS "allocationVisible",
+      trunc(coalesce(a.total,0),6)::numeric::text AS "appliedAmount",
+      trunc(i."originalAmount"::numeric-coalesce(a.total,0),6)::numeric::text AS "openAmount"
+    FROM items i LEFT JOIN applied a ON (a."isCredit",a.id)=(i."isCredit",i."openItemId")
+    ORDER BY i."counterpartyName" COLLATE "C",i."dueDate" NULLS LAST,i."openItemId"
     LIMIT ${maxInteractiveRows+1}`;
   if (rows.length > maxInteractiveRows) throw blocked();
   const hasCredits=rows.some(row=>row.isCredit);
   return rows.map(row => {
     if (!row.valid || !row.counterpartyName?.trim() || !row.accountingDate || row.accountingDate < start ||
       row.currency !== scope.currency || !/^(?:0|[1-9]\d{0,12})\.\d{6}$/.test(row.originalAmount) ||
-      row.originalAmount === '0.000000' || (row.isCredit ? row.dueDate !== null : !date.safeParse(row.dueDate).success) || !['SALES','PURCHASE'].includes(row.kind)) throw protectedState();
+      row.originalAmount === '0.000000' ||
+      !/^(?:0|[1-9]\d{0,12})\.\d{6}$/.test(row.appliedAmount) ||
+      !/^(?:0|[1-9]\d{0,12})\.\d{6}$/.test(row.openAmount) || (row.isCredit ? row.dueDate !== null : !date.safeParse(row.dueDate).success) || !['SALES','PURCHASE'].includes(row.kind)) throw protectedState();
     return { ...(hasCredits ? { nativeInvoiceOnly:false as const,nativeInvoiceAndCreditOnly:true as const } : { nativeInvoiceOnly:true as const }),
       kind: row.isCredit ? (row.kind === 'SALES' ? 'SALES_CREDIT' as const : 'PURCHASE_CREDIT' as const) :
         (row.kind === 'SALES' ? 'SALES_INVOICE' as const : 'PURCHASE_INVOICE' as const),
       openItemId: row.openItemId, sourceDocumentId: row.sourceDocumentId, counterpartyId: row.counterpartyId,
       counterpartyName: row.counterpartyName, currency: row.currency, originalAmount: row.originalAmount,
-      appliedAmount: '0.000000', openAmount: row.originalAmount, dueDate: row.dueDate, asOfDate,
-      status: row.dueDate !== null && row.dueDate < asOfDate ? 'OVERDUE' as const : 'OUTSTANDING' as const };
+      ...(row.isCredit ? {originalOpenItemId:row.originalOpenItemId} : {}),
+      ...(row.allocationVisible ? {nativeLinkedAllocationOnly:true as const,allocationBasis:'CURRENT_APPROVED_NATIVE_LINKED_ALLOCATIONS_ON_VISIBLE_PRINCIPALS' as const} : {}),
+      appliedAmount: row.appliedAmount, openAmount: row.openAmount, dueDate: row.dueDate, asOfDate,
+      status: row.openAmount==='0.000000' ? 'CREDITED' as const :
+        row.dueDate !== null && row.dueDate < asOfDate ? 'OVERDUE' as const :
+        row.appliedAmount!=='0.000000' ? 'PARTIAL' as const : 'OUTSTANDING' as const };
   });
 }
