@@ -58,6 +58,7 @@ async function authority(tx: CompletionTx, actor: CompletionActor, engagementId:
     engagement.periodStart, engagement.periodEnd, engagement.currency, engagement.client.status,
     String(engagement.client.inputGeneration), held, writable]);
   return { scope, prepare, review, obstacle, basis, currency: engagement.currency,
+    staffRole: seat.role, activationId: activation.id, inputGeneration: engagement.client.inputGeneration,
     engagementVersion: engagement.version, stage: engagement.state, serviceRoute: engagement.serviceRoute,
     periodStart: engagement.periodStart.toISOString().slice(0, 10), periodEnd: engagement.periodEnd.toISOString().slice(0, 10) };
 }

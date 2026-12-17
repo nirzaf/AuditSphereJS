@@ -191,6 +191,9 @@ model LeadActivity {
 
 /// Immutable Partner receipt and evidence for exactly one engagement.
 model EngagementActivation {
+ nativeManualPopulations NativeAuditPopulation[]
+ nativeManualFindings NativeAuditFinding[]
+ @@unique([firmId,clientId,engagementId,id],map:"native_finding_exact_activation_key")
   id                   String @id @db.Uuid
   firmId               String @db.Uuid
   clientId             String @db.Uuid
@@ -260,6 +263,8 @@ model EngagementHold {
 /// Engagement is scoped to a firm and one of that firm's clients. The composite foreign
 /// key means an engagement cannot point at another firm's client.
 model Engagement {
+ nativeManualPopulations NativeAuditPopulation[]
+ nativeManualFindings NativeAuditFinding[]
  nativeInvoiceApprovals NativeOperationalInvoiceApproval[]
  nativeInvoiceSubmissions NativeOperationalInvoiceSubmission[]
  nativeInvoiceReturns NativeOperationalInvoiceReturn[]
@@ -345,6 +350,9 @@ model Engagement {
 }
 
 model User {
+ nativeManualPopulations NativeAuditPopulation[]
+ nativeManualFindings NativeAuditFinding[]
+ nativeFindingAmendments NativeAuditFindingAmendment[]
  nativeInvoiceApprovals NativeOperationalInvoiceApproval[]
  nativeInvoiceSubmissions NativeOperationalInvoiceSubmission[]
  nativeInvoiceReturns NativeOperationalInvoiceReturn[]
@@ -7464,4 +7472,82 @@ model NativeOperationalInvoiceOpenItem {
  account ClientLedgerAccount @relation(fields:[firmId,clientId,chartVersionId,controlAccountId],references:[firmId,clientId,chartId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_invoice_open_account_fk")
  @@unique([firmId,clientId,kind,invoiceId],map:"native_invoice_open_origin_key")
  @@unique([firmId,clientId,kind,submissionId,approvalId],map:"native_invoice_open_exact_approval")
+}
+
+model NativeAuditFinding {
+ id String @id @db.Uuid
+ firmId String @db.Uuid
+ clientId String @db.Uuid
+ engagementId String @db.Uuid
+ actorId String @db.Uuid
+ actorEpoch BigInt
+ activationId String @db.Uuid
+ engagementVersion Int
+ inputGeneration BigInt
+ findingType String @db.VarChar(100)
+ impactDescription String
+ monetaryAmount Decimal? @db.Decimal
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+ actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ engagement Engagement @relation(fields:[firmId,clientId,engagementId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_finding_engagement_fk")
+ activation EngagementActivation @relation(fields:[firmId,clientId,engagementId,activationId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_finding_activation_fk")
+ amendments NativeAuditFindingAmendment[]
+ @@unique([firmId,clientId,engagementId,id],map:"native_finding_scope_key")
+ @@unique([firmId,clientId,engagementId,id,activationId],map:"native_finding_activation_scope_key")
+ @@index([firmId,clientId,engagementId,createdAt,id],map:"native_finding_engagement_history_idx")
+}
+model NativeAuditFindingAmendment {
+ id String @id @db.Uuid
+ amendmentId String @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ firmId String @db.Uuid
+ clientId String @db.Uuid
+ engagementId String @db.Uuid
+ findingId String @db.Uuid
+ actorId String @db.Uuid
+ actorEpoch BigInt
+ activationId String @db.Uuid
+ engagementVersion Int
+ inputGeneration BigInt
+ requestId String @db.Uuid
+ requestHash String @db.Char(64)
+ reviewBasis String @db.Char(64)
+ action String @db.VarChar(40)
+ expectedRevision BigInt
+ resultRevision BigInt @default(0)
+ reviewed Boolean @default(false)
+ fields Json
+ before Json @default("{}")
+ after Json @default("{}")
+ preview Json @default("{}")
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+ actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ origin NativeAuditFinding @relation(fields:[firmId,clientId,engagementId,findingId,activationId],references:[firmId,clientId,engagementId,id,activationId],onDelete:Restrict,onUpdate:NoAction,map:"native_finding_amendment_origin_fk")
+ @@unique([firmId,actorId,requestId],map:"native_finding_actor_request_key")
+ @@unique([firmId,clientId,engagementId,findingId,resultRevision],map:"native_finding_result_revision_key")
+}
+
+model NativeAuditPopulation {
+ id String @id @db.Uuid
+ firmId String @db.Uuid
+ clientId String @db.Uuid
+ engagementId String @db.Uuid
+ activationId String @db.Uuid
+ engagementVersion Int
+ inputGeneration BigInt
+ actorId String @db.Uuid
+ actorEpoch BigInt
+ purpose String @db.VarChar(300)
+ assertion String @db.VarChar(100)
+ sourceReceiptReference String @db.VarChar(200)
+ extractionParameters String
+ rowCount Int
+ monetaryControlTotal Decimal @db.Decimal
+ currency String @db.VarChar(3)
+ status String @default("PENDING_APPROVAL") @db.VarChar(30)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+ actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ engagement Engagement @relation(fields:[firmId,clientId,engagementId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_population_engagement_fk")
+ activation EngagementActivation @relation(fields:[firmId,clientId,engagementId,activationId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_population_activation_fk")
+ @@unique([firmId,clientId,engagementId,id],map:"native_population_scope_key")
+ @@index([firmId,clientId,engagementId,createdAt,id],map:"native_population_engagement_history_idx")
 }

@@ -66,6 +66,7 @@ describe('Audit Records Contracts', () => {
     const decoded = decodePopulation(raw, 'population');
     expect(decoded.id).toBe(id1);
     expect(decoded.rowCount).toBe(320);
+    if (decoded.nativeDeclaredOnly) throw new Error('Legacy selection history was discarded.');
     expect(decoded.selections[0].method).toBe('MUS');
   });
 

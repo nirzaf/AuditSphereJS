@@ -277,7 +277,7 @@ HTTP	api/ui/audit	GET	/api/ui/audit/library		No literal handler found	Unverified
 HTTP	api/ui/audit	GET	/api/ui/audit/library/{versionId}/sections/{section}		No literal handler found	Unverified
 HTTP	api/ui/audit	POST	/api/ui/audit/library/versions/{versionId}/publish		No literal handler found	Unverified
 HTTP	api/ui/audit	POST	/api/ui/audit/library/versions/prepare		No literal handler found	Unverified
-HTTP	api/ui/audit	GET	/api/ui/audit/populations/{id}		No literal handler found	Unverified
+HTTP	api/ui/audit	GET	/api/ui/audit/populations/{id}	modules/fieldwork/findings-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: declared pending populations only; no verified source, sample or approval - docs/evidence/C17/native-manual-findings-2026-12-17.md
 HTTP	api/ui/audit	GET	/api/ui/audit/workpapers/{id}	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - workpaper inspection, drafts and submission - docs/evidence/C17/handoff.md
 HTTP	api/ui/audit	POST	/api/ui/audit/workpapers/{id}/commands/actions	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - workpaper inspection, drafts and submission - docs/evidence/C17/handoff.md
 HTTP	api/ui/audit	POST	/api/ui/audit/workpapers/{id}/commands/prepare-save	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - workpaper inspection, drafts and submission - docs/evidence/C17/handoff.md
@@ -458,9 +458,9 @@ HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/analytical-preparation/rece
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/analytical-preparation/state	modules/fieldwork/analytical-preparation-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual draft and retained receipts - docs/evidence/C14/analytical-preparation-2026-12-16.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/archive		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/audit-plan	modules/governance/planning-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/audit-plan/findings		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/audit-plan/findings	modules/fieldwork/findings-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual activated FSA findings, reviewed response and letter designation metadata only - docs/evidence/C17/native-manual-findings-2026-12-17.md
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/audit-plan/materiality/calculate		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/audit-plan/populations		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/audit-plan/populations	modules/fieldwork/findings-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: declared pending populations only; no verified source, sample or approval - docs/evidence/C17/native-manual-findings-2026-12-17.md
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/audit-plan/risks		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/budget-approval	modules/practice/budget-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/budget-approval/preview	modules/practice/budget-ui-controller.ts	Review behavior	Unverified
@@ -649,11 +649,11 @@ HTTP	api/ui/finance	POST	/api/ui/finance/receipts/{id}/allocations	modules/pract
 HTTP	api/ui/finance	GET	/api/ui/finance/receivables-aging	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/finance	POST	/api/ui/finance/receivables-aging/export	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/finance	GET	/api/ui/finance/unbilled-time	modules/practice/finance-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/findings	POST	/api/ui/findings/{findingId}/commands/actions		No literal handler found	Unverified
-HTTP	api/ui/findings	POST	/api/ui/findings/{findingId}/commands/preview		No literal handler found	Unverified
-HTTP	api/ui/findings	GET	/api/ui/findings/{findingId}/commands/receipts/{requestId}		No literal handler found	Unverified
-HTTP	api/ui/findings	GET	/api/ui/findings/{findingId}/commands/state		No literal handler found	Unverified
-HTTP	api/ui/findings	GET	/api/ui/findings/{id}		No literal handler found	Unverified
+HTTP	api/ui/findings	POST	/api/ui/findings/{findingId}/commands/actions	modules/fieldwork/findings-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual activated FSA findings, reviewed response and letter designation metadata only - docs/evidence/C17/native-manual-findings-2026-12-17.md
+HTTP	api/ui/findings	POST	/api/ui/findings/{findingId}/commands/preview	modules/fieldwork/findings-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual activated FSA findings, reviewed response and letter designation metadata only - docs/evidence/C17/native-manual-findings-2026-12-17.md
+HTTP	api/ui/findings	GET	/api/ui/findings/{findingId}/commands/receipts/{requestId}	modules/fieldwork/findings-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual activated FSA findings, reviewed response and letter designation metadata only - docs/evidence/C17/native-manual-findings-2026-12-17.md
+HTTP	api/ui/findings	GET	/api/ui/findings/{findingId}/commands/state	modules/fieldwork/findings-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual activated FSA findings, reviewed response and letter designation metadata only - docs/evidence/C17/native-manual-findings-2026-12-17.md
+HTTP	api/ui/findings	GET	/api/ui/findings/{id}	modules/fieldwork/findings-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual activated FSA findings, reviewed response and letter designation metadata only - docs/evidence/C17/native-manual-findings-2026-12-17.md
 HTTP	api/ui/findings	POST	/api/ui/findings/{id}/management-letter-designation		No literal handler found	Unverified
 HTTP	api/ui/findings	POST	/api/ui/findings/{id}/response		No literal handler found	Unverified
 HTTP	api/ui/firm-seal	POST	/api/ui/firm-seal	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified

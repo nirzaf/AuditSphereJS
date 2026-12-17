@@ -70,6 +70,9 @@ const nativeTaskTime = (path: string) => [
 function suite(path: string, method?: string) {
   if (path.startsWith('/api/ui/administration/microsoft365/workspaces/')) return 'm365-workspace-provisioning';
   if (path.startsWith('/api/ui/engagements/{id}/analytical-preparation')) return 'fee-payments';
+  if (path === '/api/ui/engagements/{id}/audit-plan/findings' || path === '/api/ui/findings/{id}' ||
+      path.startsWith('/api/ui/findings/{findingId}/commands/')) return 'fee-payments';
+  if (path === '/api/ui/engagements/{id}/audit-plan/populations' || path === '/api/ui/audit/populations/{id}') return 'fee-payments';
   if (path.startsWith('/api/ui/engagements/{id}/completion/opening-balances')) return 'fee-payments';
   if (path.startsWith('/api/ui/engagements/{id}/completion/subsequent-events')) return 'fee-payments';
   if (['/api/ui/portfolio', '/api/ui/portfolio/workspace'].includes(path)) return 'portfolio';
@@ -148,6 +151,11 @@ function evidence(path: string, method: string) {
     return 'Partial: manual draft and retained receipts - docs/evidence/C14/analytical-preparation-2026-12-16.md';
   if (path.startsWith('/api/ui/administration/microsoft365/workspaces/'))
     return 'Partial: synthetic provider only - docs/evidence/C03/workspace-targets-2026-12-16.md';
+  if (path === '/api/ui/engagements/{id}/audit-plan/findings' || path === '/api/ui/findings/{id}' ||
+      path.startsWith('/api/ui/findings/{findingId}/commands/'))
+    return 'Partial: manual activated FSA findings, reviewed response and letter designation metadata only - docs/evidence/C17/native-manual-findings-2026-12-17.md';
+  if (path === '/api/ui/engagements/{id}/audit-plan/populations' || path === '/api/ui/audit/populations/{id}')
+    return 'Partial: declared pending populations only; no verified source, sample or approval - docs/evidence/C17/native-manual-findings-2026-12-17.md';
   if (path.startsWith('/api/ui/engagements/{id}/completion/opening-balances'))
     return 'Partial: manual opening balances - docs/evidence/C17/native-opening-balances-2026-12-16.md';
   if (path.startsWith('/api/ui/engagements/{id}/completion/subsequent-events'))

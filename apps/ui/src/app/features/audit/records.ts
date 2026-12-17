@@ -8,6 +8,7 @@ import { Api, CommandState, routeGuid } from '../../core/api';
 import { arr, bool, decode, dec, guid, instant, int, nat, nullable, obj, oneOf, sha256, text } from '../../core/decode';
 import { SessionService } from '../../core/session';
 import { SHARED } from '../../core/ui';
+import { populationFixedSix } from './plan-contracts';
 import { FindingCommandState } from './finding-command-state';
 import { FindingCommandReview } from './finding-command-review';
 import { FindingAction, FindingReceipt, findingRevision } from './finding-command-contracts';
@@ -17,11 +18,29 @@ import { ReviewPointCommandReview } from './review-point-command-review';
 import { reviewPointRevision, reviewPointTargetRevision } from './review-point-command-contracts';
 import { ArchiveIntent, ArchiveReference, clearArchiveIntent, readArchiveIntent, sameArchiveReference, saveArchiveIntent } from './archive-intent-recovery';
 
-export const decodePopulation = obj({ id: guid, engagementId: guid, purpose: text, assertion: text, sourceReceiptReference: text, extractionParameters: text, rowCount: nat,
+const decodeLegacyPopulation = obj({ id: guid, engagementId: guid, purpose: text, assertion: text, sourceReceiptReference: text, extractionParameters: text, rowCount: nat,
   monetaryControlTotal: dec, currency: text, exclusions: nullable(text), status: text, createdAt: instant,
   selections: arr(obj({ method: text, status: text, rationale: text, itemCount: nat, testCount: nat, reviewedTestCount: nat }), 1000),
   evidence: arr(obj({ purpose: text, assertion: text, receiptToken: text }), 5000) });
-export const decodeFinding = obj({ id: guid, engagementId: guid, findingType: text, impactDescription: text, monetaryAmount: nullable(dec), corrected: bool,
+const unsupportedPopulationField = (v: unknown, path: string): null => {
+  if (v !== null) throw new Error('Population field must be unsupported at ' + path);
+  return null;
+};
+const decodeDeclaredPopulation = obj({ id: guid, engagementId: guid, purpose: text, assertion: text, sourceReceiptReference: text,
+  extractionParameters: text, rowCount: nat, monetaryControlTotal: populationFixedSix, currency: text,
+  exclusions: unsupportedPopulationField, status: oneOf('PENDING_APPROVAL'), createdAt: instant,
+  selections: unsupportedPopulationField, evidence: unsupportedPopulationField });
+export function decodePopulation(raw: unknown, path: string) {
+  if (typeof raw === 'object' && raw !== null && 'nativeDeclaredOnly' in raw) {
+    if (raw['nativeDeclaredOnly'] !== true) throw new Error('Invalid native population marker');
+    const row = decodeDeclaredPopulation(raw, path);
+    if (!/^[A-Z]{3}$/.test(row.currency) || !row.purpose.trim() || !row.assertion.trim() ||
+        !row.sourceReceiptReference.trim() || !row.extractionParameters.trim()) throw new Error('Invalid population declarations');
+    return { ...row, nativeDeclaredOnly: true as const };
+  }
+  return { ...decodeLegacyPopulation(raw, path), nativeDeclaredOnly: false as const };
+}
+export const decodeFinding = obj({ nativeManualFindings: (v: unknown, path: string) => v === undefined ? false : bool(v, path), id: guid, engagementId: guid, findingType: text, impactDescription: text, monetaryAmount: nullable(dec), corrected: bool,
   managementResponse: nullable(text), status: text, createdAt: instant, professionalWorkBlocked: bool,
   letterDesignatedAt: nullable(instant), letterRecommendation: nullable(text), revision: findingRevision, canRecordResponse: bool, canDesignate: bool });
 export const decodeReviewPoint = obj({ id: guid, engagementId: guid, targetKind: text, targetId: guid, targetRevision: reviewPointTargetRevision, raisedByUserId: guid, raisedAt: instant,
@@ -86,11 +105,22 @@ const sum = (rows: { reviewedTestCount: number }[]) => rows.reduce((n, r) => n +
   selector: 'audit-population',
   imports: [RouterLink, MatButtonModule, ...SHARED],
   template: `
-    <nav aria-label="Breadcrumb"><a routerLink="/app">Portfolio</a> / @if (rec.data(); as p) { <a [routerLink]="['/app/engagements', p.engagementId, 'audit-fieldwork']">Fieldwork</a> / } <span>Population</span></nav>
-    <audit-page-header title="Population record" eyebrow="Audit sampling" description="Scoped audit population rows, sampling evidence, and objective-level progression." />
+    <nav aria-label="Breadcrumb"><a routerLink="/app">Portfolio</a> / @if (rec.data(); as p) { @if (!p.nativeDeclaredOnly) { <a [routerLink]="['/app/engagements', p.engagementId, 'audit-fieldwork']">Fieldwork</a> / } } <span>Population</span></nav>
+    <audit-page-header title="Population record" eyebrow="Audit sampling" description="View the scope and status of the recorded population." />
     <button matButton="outlined" type="button" (click)="rec.reload()">Refresh population</button>
     <audit-state [loading]="rec.loading()" [error]="rec.error()" label="population" />
     @if (rec.data(); as p) {
+      @if (p.nativeDeclaredOnly) {
+        <p class="actions"><audit-status [value]="p.status" /><a [routerLink]="['/app/engagements', p.engagementId, 'audit-plan']">Audit plan</a></p>
+        <section class="panel"><h2>Manual population declaration</h2>
+          <p>This declaration is pending approval. Source receipt and extraction parameters are typed by staff, not verified. No extraction, evidence verification, approval or sampling is established by this record.</p>
+          <dl class="facts"><dt>Purpose</dt><dd>{{ p.purpose }}</dd><dt>Assertion</dt><dd>{{ p.assertion }}</dd>
+            <dt>Manually declared source receipt reference</dt><dd>{{ p.sourceReceiptReference }}</dd>
+            <dt>Declared extraction parameters</dt><dd>{{ p.extractionParameters }}</dd><dt>Declared row count</dt><dd>{{ p.rowCount }}</dd>
+            <dt>Declared control total</dt><dd>{{ p.currency }} {{ p.monetaryControlTotal }}</dd>
+            <dt>Registered at</dt><dd>{{ p.createdAt }}</dd></dl>
+        </section>
+      } @else {
       <p class="actions"><audit-status [value]="p.status" /><a [routerLink]="['/app/engagements', p.engagementId, 'audit-fieldwork']">Fieldwork control center</a><a [routerLink]="['/app/engagements', p.engagementId, 'audit-plan']">Audit plan</a></p>
       <p role="status">{{ p.rowCount }} population rows · {{ p.selections.length }} selection sets · {{ reviewed(p.selections) }} reviewed item tests</p>
       <section class="panel"><h2>Population details (§20.1)</h2>
@@ -104,6 +134,7 @@ const sum = (rows: { reviewedTestCount: number }[]) => rows.reduce((n, r) => n +
           @empty { <tr><td colspan="6">No selection has been recorded for this population version.</td></tr> }</tbody></table></div></section>
       <section class="panel"><h2>Linked evidence</h2>
         <ul>@for (e of p.evidence; track $index) { <li>{{ e.purpose }} ({{ e.assertion }}) — receipt {{ e.receiptToken }}</li> } @empty { <li>No source receipts are linked to this engagement as evidence.</li> }</ul></section>
+      }
     }
   `,
 })
@@ -144,13 +175,15 @@ export class PopulationRecord {
         <p><small>Correction inside the audited period and future-period remediation are tracked separately; filing a response here does not state an audit conclusion.</small></p></section> }
       <section class="panel"><h2>Management letter designation</h2>
         <p>Designation status: <audit-status [value]="f.letterDesignatedAt ? 'DESIGNATED' : 'INTERNAL_ONLY'" /></p>
-        @if (f.letterRecommendation) { <p>Recommendation held for the client-facing letter:</p><blockquote>{{ f.letterRecommendation }}</blockquote> }
+        @if (f.letterRecommendation) { <p>{{ f.nativeManualFindings ? 'Recommendation retained as designation metadata:' : 'Recommendation held for the client-facing letter:' }}</p><blockquote>{{ f.letterRecommendation }}</blockquote> }
         @if (f.canDesignate) { <form (submit)="$event.preventDefault(); designate(f.id, designatedFlag)">
           <label><span><input type="checkbox" name="designated" [(ngModel)]="designatedFlag" /> Designate this matter for the client-facing management letter</span></label>
-          <label>Recommendation rendered in the letter <textarea name="rec" [(ngModel)]="designation" rows="3" [required]="designatedFlag" maxlength="2000"></textarea></label>
+          <label>{{ f.nativeManualFindings ? 'Retained recommendation' : 'Recommendation rendered in the letter' }} <textarea name="rec" [(ngModel)]="designation" rows="3" [required]="designatedFlag" maxlength="2000"></textarea></label>
           <button matButton="filled" type="submit" [disabled]="!flow.canPrepare(designatedFlag ? 'DESIGNATE_MANAGEMENT_LETTER' : 'UNDESIGNATE_MANAGEMENT_LETTER') || f.professionalWorkBlocked">Preview letter designation</button>
         </form>
-        } <p><small>Only designated matters with a complete recommendation are rendered in the management letter; findings left internal-only never appear in client reporting. A Manager, Partner or Administrator records the designation, and changing a designated matter invalidates the generated letter.</small></p></section>
+        }
+        @if (f.nativeManualFindings) { <p><small>Designation records a reviewed recommendation only. No client letter is generated, issued or sent here.</small></p> }
+        @else { <p><small>Only designated matters with a complete recommendation are rendered in the management letter; findings left internal-only never appear in client reporting. A Manager, Partner or Administrator records the designation, and changing a designated matter invalidates the generated letter.</small></p> }</section>
     }
     @if (rec.data() || flow.receipt() && rec.loading()) { <audit-finding-command-review [flow]="flow" /> }
   `,

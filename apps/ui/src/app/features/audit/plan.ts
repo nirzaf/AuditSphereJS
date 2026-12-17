@@ -7,7 +7,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { Api, CommandState, routeGuid } from '../../core/api';
 import { SessionService } from '../../core/session';
 import { decode, decimalInput, guid } from '../../core/decode';
-import { calculatedMilestones, decodePlan, source, workpaperProcedure, workpaperFieldwork } from './plan-contracts';
+import { calculatedMilestones, decodeNativeFindingCreation, decodeNativePopulationCreation, decodePlan, source, workpaperProcedure, workpaperFieldwork } from './plan-contracts';
 export { decodePlan } from './plan-contracts';
 import { PlanningCommandState } from './planning-command-state';
 import { PlanningCommandReview } from './planning-command-review';
@@ -303,39 +303,54 @@ interface WorkpaperContext { engagementId: string; generation: number; actorKey:
       }
 
       @if (p.limitedPlanning) {
-        <p role="status">Populations, findings and line-item stratification are unavailable in this workspace.</p>
-      } @else {
+        @if (!p.nativeDeclaredOnly && !p.nativeManualFindings) {
+          <p role="status">Populations, findings and line-item stratification are unavailable in this workspace.</p>
+        } @else {
+          <p role="status">Line-item stratification is unavailable in this workspace. @if (!p.nativeDeclaredOnly) { Populations are unavailable here. } @if (!p.nativeManualFindings) { Findings are unavailable here. }</p>
+        }
+      }
+      @if (!p.limitedPlanning || p.nativeDeclaredOnly) {
       <section class="panel" aria-labelledby="populations-heading">
         <h2 id="populations-heading">Populations (§20.1)</h2>
+        @if (p.nativeDeclaredOnly) {
+          <p>Manual population declarations only. A typed source receipt is not verified extraction or evidence. Registration does not approve a population or perform sampling.</p>
+          @if (populationUncertain() === id()) { <p role="alert">Population registration could not be confirmed. Inspect retained declarations before another request. No request was retried.</p> }
+        }
         <div class="table-scroll"><table>
           <thead><tr><th scope="col">Purpose</th><th scope="col">Assertion</th><th scope="col" class="number">Rows</th><th scope="col" class="number">Control total</th><th scope="col">Status</th></tr></thead>
-          <tbody>@for (x of p.populations; track x.id) { <tr><td><a [routerLink]="['/app/audit/populations', x.id]">{{ x.purpose }}</a></td><td>{{ x.assertion }}</td><td class="number">{{ x.rowCount }}</td><td class="number">{{ x.currency }} {{ x.monetaryControlTotal | money }}</td><td>{{ x.status }}</td></tr> }
-          @empty { <tr><td colspan="5">No population has been extracted for this engagement.</td></tr> }</tbody>
+          <tbody>@for (x of p.populations; track x.id) { <tr><td><a [routerLink]="['/app/audit/populations', x.id]">{{ x.purpose }}</a></td><td>{{ x.assertion }}</td><td class="number">{{ x.rowCount }}</td><td class="number">{{ x.currency }} {{ p.nativeDeclaredOnly ? x.monetaryControlTotal : (x.monetaryControlTotal | money) }}</td><td>{{ x.status }}</td></tr> }
+          @empty { <tr><td colspan="5">@if (p.nativeDeclaredOnly) { No manual population declarations are recorded for this engagement. } @else { No population has been extracted for this engagement. }</td></tr> }</tbody>
         </table></div>
-        <details><summary>Record a population version</summary>
+        @if (!p.nativeDeclaredOnly || p.canRegisterPopulation) { <details><summary>{{ p.nativeDeclaredOnly ? 'Register a manual population' : 'Record a population version' }}</summary>
           <form class="inline-form" (submit)="$event.preventDefault(); recordPopulation()">
             <label>Purpose <input name="pp" [(ngModel)]="pop.purpose" maxlength="300" required /></label>
             <label>Assertion <input name="pa" [(ngModel)]="pop.assertion" maxlength="100" required /></label>
-            <label>Source receipt reference <input name="pr" [(ngModel)]="pop.receipt" maxlength="200" required /></label>
-            <label>Extraction parameters <textarea name="pe" [(ngModel)]="pop.extraction" rows="2" required></textarea></label>
+            <label>{{ p.nativeDeclaredOnly ? 'Manually declared source receipt reference' : 'Source receipt reference' }} <input name="pr" [(ngModel)]="pop.receipt" maxlength="200" required /></label>
+            <label>{{ p.nativeDeclaredOnly ? 'Declared extraction parameters' : 'Extraction parameters' }} <textarea name="pe" [attr.maxlength]="p.nativeDeclaredOnly ? 20000 : null" [(ngModel)]="pop.extraction" rows="2" required></textarea></label>
             <label>Row count <input name="pn" type="number" min="0" [(ngModel)]="pop.rows" required /></label>
             <label>Monetary control total <input name="pt" inputmode="decimal" [(ngModel)]="pop.total" required /></label>
             <label>Currency (ISO 4217) <input name="pc" [(ngModel)]="pop.currency" maxlength="3" required /></label>
-            <button matButton="filled" type="submit" [disabled]="cmd.busy() || p.professionalWorkBlocked">Record population</button>
-          </form></details>
+            <button matButton="filled" type="submit" [disabled]="cmd.busy() || p.professionalWorkBlocked || populationBusy() || populationUncertain() === id()">Record population</button>
+          </form></details> }
       </section>
 
+      }
+      @if (!p.limitedPlanning || p.nativeManualFindings) {
       <section class="panel" aria-labelledby="findings-heading">
         <h2 id="findings-heading">Findings (§23)</h2>
+        @if (p.nativeManualFindings) {
+          <p>Manually recorded findings only. No procedure linkage or client letter generation, issue or delivery.</p>
+          @if (findingUncertain() === id()) { <p role="alert">Creation was not confirmed. Inspect the retained findings before another request; the original request is not retried.</p> }
+        }
         <ul>@for (f of p.findings; track f.id) { <li>{{ f.findingType }} · {{ f.status }} · {{ f.monetaryAmount === null ? 'unquantified' : (f.monetaryAmount | money) }} <a [routerLink]="['/app/findings', f.id]">Open</a></li> }
           @empty { <li>No finding has been recorded for this engagement.</li> }</ul>
-        <details><summary>Record a finding</summary>
+        @if (!p.nativeManualFindings || p.canCreateFinding) { <details><summary>Record a finding</summary>
           <form class="inline-form" (submit)="$event.preventDefault(); recordFinding()">
             <label>Finding type <input name="ft" [(ngModel)]="finding.type" maxlength="100" required /></label>
             <label>Impact description <textarea name="fi" [(ngModel)]="finding.impact" rows="2" required></textarea></label>
             <label>Monetary amount (optional) <input name="fa" inputmode="decimal" [(ngModel)]="finding.amount" /></label>
-            <button matButton="filled" type="submit" [disabled]="cmd.busy() || p.professionalWorkBlocked">Record finding</button>
-          </form></details>
+            <button matButton="filled" type="submit" [disabled]="cmd.busy() || p.professionalWorkBlocked || findingBusy() || findingUncertain() === id()">Record finding</button>
+          </form></details> }
       </section>
 
       }
@@ -446,6 +461,7 @@ export class AuditPlan {
         this.invalidateMilestonePreview();
         this.milestone = { cutoff: '', fieldwork: '', draft: '', finalReport: '', adjustment: '', override: '' };
         this.workpaperContextGeneration++;
+        this.pop = { purpose: '', assertion: '', receipt: '', extraction: '', rows: 0, total: '', currency: '' };
         this.workpaperBusy.set(false);
         this.workpaperUncertainProcedureId.set(null);
         this.workpaperMessage.set('');
@@ -717,20 +733,83 @@ export class AuditPlan {
       description: this.risk.description.trim(), drivers: this.risk.drivers.trim(), significanceDecision: this.risk.significance,
       response: this.risk.response.trim(), controlsConsidered: null } }));
   }
-  recordPopulation(): void {
-    const x = this.pop;
+  readonly populationBusy = signal(false);
+  readonly populationUncertain = signal<string | null>(null);
+  async recordPopulation(): Promise<void> {
+    const x = this.pop, plan = this.plan.data();
     const total = decimalInput(x.total, 6);
-    const rows = Math.trunc(Number(x.rows));
-    if (total === null || !Number.isSafeInteger(rows) || rows < 0) return this.invalid('Enter the row count and monetary control total as numbers.');
-    this.send(this.base() + '/populations', { purpose: x.purpose, assertion: x.assertion, sourceReceiptReference: x.receipt, extractionParameters: x.extraction,
-      rowCount: rows, monetaryControlTotal: total, currency: x.currency.toUpperCase() }, 'The population version was recorded as pending approval.',
-      () => (this.pop = { purpose: '', assertion: '', receipt: '', extraction: '', rows: 0, total: '', currency: '' }));
+    const rows = plan?.nativeDeclaredOnly ? x.rows : Math.trunc(Number(x.rows));
+    if (total === null || !Number.isSafeInteger(rows) || rows < 0) return this.invalid('Enter a nonnegative whole row count and an exact monetary control total.');
+    const reset = () => (this.pop = { purpose: '', assertion: '', receipt: '', extraction: '', rows: 0, total: '', currency: '' });
+    if (!plan?.nativeDeclaredOnly) {
+      if (!plan || plan.limitedPlanning) return;
+      this.send(this.base() + '/populations', { purpose: x.purpose, assertion: x.assertion, sourceReceiptReference: x.receipt, extractionParameters: x.extraction,
+        rowCount: rows, monetaryControlTotal: total, currency: x.currency.toUpperCase() }, 'The population version was recorded as pending approval.', reset);
+      return;
+    }
+    const id = this.id(), actor = this.session.current(), context = this.workpaperContext();
+    if (!id || plan.engagementId !== id || plan.professionalWorkBlocked || !plan.canRegisterPopulation || !actor?.staff ||
+        this.populationBusy() || this.populationUncertain() === id) return;
+    const purpose = x.purpose.trim(), assertion = x.assertion.trim(), sourceReceiptReference = x.receipt.trim();
+    const extractionParameters = x.extraction.trim(), currency = x.currency.trim().toUpperCase();
+    if (!purpose || purpose.length > 300 || !assertion || assertion.length > 100 || !sourceReceiptReference ||
+        sourceReceiptReference.length > 200 || !extractionParameters || extractionParameters.length > 20000 || !/^[A-Z]{3}$/.test(currency))
+      return this.invalid('Complete each declaration field and enter a three-letter currency.');
+    const fixedSix = (amount: string): bigint => { const [whole, frac = ''] = amount.replace(/^-/, '').split('.');
+      return BigInt(whole + frac.padEnd(6, '0')) * (amount.startsWith('-') ? -1n : 1n); };
+    this.populationBusy.set(true);
+    try {
+      const result = await this.api.command(this.base() + '/populations', { purpose, assertion, sourceReceiptReference, extractionParameters,
+        rowCount: rows, monetaryControlTotal: total, currency });
+      if (!this.isCurrentWorkpaperContext(context)) return;
+      if (!result.ok) throw new Error('Population creation not confirmed');
+      const receipt = decodeNativePopulationCreation(result.value, 'population creation');
+      if (receipt.purpose !== purpose || receipt.rowCount !== rows || fixedSix(receipt.monetaryControlTotal) !== fixedSix(total))
+        throw new Error('Wrong population creation');
+      reset();
+      this.cmd.failed.set(false); this.cmd.message.set('Manual population registered as pending approval.');
+    } catch {
+      if (this.isCurrentWorkpaperContext(context)) { this.populationUncertain.set(id); this.invalid('Population registration could not be confirmed.'); }
+    } finally {
+      this.populationBusy.set(false);
+      if (this.isCurrentWorkpaperContext(context)) this.plan.reload();
+    }
   }
-  recordFinding(): void {
+  readonly findingBusy = signal(false);
+  readonly findingUncertain = signal<string | null>(null);
+  async recordFinding(): Promise<void> {
     const amount = this.finding.amount.trim() ? decimalInput(this.finding.amount, 6) : '';
     if (amount === null) return this.invalid('Enter the monetary amount as a number or leave it blank.');
-    this.send(this.base() + '/findings', { findingType: this.finding.type, impactDescription: this.finding.impact, monetaryAmount: amount || null },
-      'The finding was recorded as open.', () => (this.finding = { type: '', impact: '', amount: '' }));
+    const plan = this.plan.data();
+    if (!plan?.nativeManualFindings) {
+      this.send(this.base() + '/findings', { findingType: this.finding.type, impactDescription: this.finding.impact, monetaryAmount: amount || null },
+        'The finding was recorded as open.', () => (this.finding = { type: '', impact: '', amount: '' }));
+      return;
+    }
+    const id = this.id(), actor = this.session.current(), epoch = this.session.invalidation();
+    const findingType = this.finding.type.trim(), impactDescription = this.finding.impact.trim();
+    if (!id || plan.engagementId !== id || plan.professionalWorkBlocked || !plan.canCreateFinding || !actor?.staff ||
+        this.findingBusy() || this.findingUncertain() === id || !findingType || findingType.length > 100 ||
+        !impactDescription || impactDescription.length > 20000) return;
+    const current = () => id === this.id() && actor === this.session.current() && epoch === this.session.invalidation();
+    this.findingBusy.set(true);
+    try {
+      const result = await this.api.command(this.base() + '/findings', { findingType, impactDescription, monetaryAmount: amount || null });
+      if (!current()) return;
+      if (!result.ok) {
+        this.findingUncertain.set(id); this.invalid('Finding creation could not be confirmed. Inspect the retained findings.');
+        return;
+      }
+      const created = decodeNativeFindingCreation(result.value, 'finding creation');
+      if (created.findingType !== findingType) throw new Error('Wrong finding creation');
+      this.finding = { type: '', impact: '', amount: '' };
+      this.cmd.failed.set(false); this.cmd.message.set('The finding was recorded as open.');
+    } catch {
+      if (current()) { this.findingUncertain.set(id); this.invalid('Finding creation could not be confirmed. Inspect the retained findings.'); }
+    } finally {
+      this.findingBusy.set(false);
+      if (current()) this.plan.reload();
+    }
   }
   async assess(riskId: string): Promise<void> {
     const row = this.plan.data()?.routing.find(r => r.riskId === riskId), i = this.inputs.get(riskId);

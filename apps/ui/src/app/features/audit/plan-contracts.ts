@@ -1,4 +1,4 @@
-import { arr, bool, date, dec, guid, instant, int, nat, nullable, obj, sha256, text } from '../../core/decode.js';
+import { arr, bool, date, dec, guid, instant, int, nat, nullable, obj, oneOf, sha256, text } from '../../core/decode.js';
 
 const materiality = obj({ id: guid, preparedByUserId: guid, benchmarkSource: text, benchmarkVersion: text, rationale: text, benchmarkAmount: dec, rateApplied: dec,
   overallMateriality: dec, performanceMateriality: dec, clearlyTrivialThreshold: dec, qualitativeConsiderations: nullable(text), status: text,
@@ -42,7 +42,14 @@ function paperRevision(value: unknown, path: string) {
   if (typeof value === 'string' && /^[1-9]\d{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n) return value;
   return nat(value, path);
 }
+export const decodeNativeFindingCreation = obj({ findingId: guid, findingType: text,
+  corrected: (v: unknown, path: string) => { if (v !== false) throw new Error(path); return false; },
+  status: (v: unknown, path: string) => { if (v !== 'OPEN') throw new Error(path); return 'OPEN'; } });
 export const decodePlan = obj({
+  nativeDeclaredOnly: (value: unknown, path: string) => value === undefined ? false : bool(value, path),
+  canRegisterPopulation: (value: unknown, path: string) => value === undefined ? false : bool(value, path),
+  nativeManualFindings: (value: unknown, path: string) => value === undefined ? false : bool(value, path),
+  canCreateFinding: (value: unknown, path: string) => value === undefined ? false : bool(value, path),
   canClearRisk: (value: unknown, path: string) => value === undefined ? null : bool(value, path),
   canAssessRisk: (value: unknown, path: string) => value === undefined ? null : bool(value, path),
   canCreateRisk: (value: unknown, path: string) => value === undefined ? null : bool(value, path),
@@ -58,3 +65,11 @@ export const decodePlan = obj({
   team: arr(obj({ assignmentId: guid, userId: guid, name: text, level: text, levelLabel: text, authorizationRole: text, certified: bool }), 500),
   canAssignOwners: bool, isPartner: bool, fsliStratification: arr(fsliRow, 500),
   milestonePlan: nullable(milestonePlan), canApplyPracticalRounding: bool });
+
+export function populationFixedSix(value: unknown, path: string): string {
+  if (typeof value !== 'string' || !/^-?\d+\.\d{6}$/.test(value)) throw new Error('Invalid fixed-six population total at ' + path);
+  return value;
+}
+
+export const decodeNativePopulationCreation = obj({ populationId: guid, purpose: text, rowCount: nat,
+  monetaryControlTotal: populationFixedSix, status: oneOf('PENDING_APPROVAL') });

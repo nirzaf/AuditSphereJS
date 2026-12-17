@@ -721,7 +721,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       class PbcDraftTestModule {}
       Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.WorkflowTemplatesUiController,
         server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
-        WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
+        WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.PlanningUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
       const previousFlag = process.env.WORKFLOW_EXPERIENCE_ENABLED;
       process.env.WORKFLOW_EXPERIENCE_ENABLED = 'true';
       let application: NestFastifyApplication | undefined;
@@ -1321,6 +1321,152 @@ test('finance records partial and full fee milestone payments with a voucher for
             });
           });
         }
+
+        // 142: real scoped FSA findings, with immutable reviewed response and designations only.
+        await withPbcDraftListener(async findingOrigin => {
+          const rpc = (path: string, actor: Record<string,string> = pbcAuth, body?: object) =>
+            fetch(findingOrigin + '/api/ui' + path, { method: body === undefined ? 'GET' : 'POST',
+              headers: {...actor,...(body===undefined?{}:{'content-type':'application/json'})},
+              ...(body===undefined?{}:{body:JSON.stringify(body)}) });
+          const planPath='/engagements/'+engagementId+'/audit-plan';
+          const draft={findingType:'CONTROL_DEFICIENCY',impactDescription:'Synthetic manual findings evidence',monetaryAmount:'10.000001'};
+          const add = (obj: object = draft, actor = pbcAuth, path=planPath) => rpc(path+'/findings',actor,obj);
+          await failure(await add(),403,'scope.denied');
+          const respondPower=await db.roleGrant.create({data:{...pbcScope,userId:pbcPreparerId,
+            capability:'NATIVE_FINDING_RESPOND',grantedBy:fixtureUser}});
+          const designatePower=await db.roleGrant.create({data:{...pbcScope,userId:planManagerId,
+            capability:'NATIVE_FINDING_DESIGNATE',grantedBy:fixtureUser}});
+          await failure(await add({...draft,monetaryAmount:'0.0000001'}),400,'request.invalid');
+          await failure(await add(draft,{cookie:pbcAuth.cookie} as typeof pbcAuth),403,'csrf.invalid');
+          await failure(await add(draft,pbcAuth,'/engagements/'+engagement+'/audit-plan'),403,'scope.denied');
+          const creation=(await ok(await add())).value;
+          const id=creation.findingId;
+          assert.match(id,/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+          assert.deepEqual([creation.findingType,creation.corrected,creation.status],[draft.findingType,false,'OPEN']);
+          const record='/findings/'+id, commandPath=record+'/commands';
+          const state=(actor=pbcAuth)=>rpc(commandPath+'/state',actor).then(ok);
+          const first=await state();
+          assert.deepEqual([first.finding.findingId,first.finding.engagementId,first.finding.monetaryAmount,first.finding.revision,
+            first.finding.managementResponse,first.canRecordResponse,first.canDesignate],[id,engagementId,'10.000001','1',null,true,false]);
+          const firstProjected=await ok(await rpc(record));
+          assert.equal(firstProjected.findingId ?? firstProjected.id,id);
+          const originRow=await db.nativeAuditFinding.findUniqueOrThrow({where:{id}});
+          const getPlan=await ok(await rpc(planPath));
+          assert.ok(getPlan.findings.some((finding:{id?:string;findingId?:string})=>(finding.findingId??finding.id)===id));
+          const request={requestId:randomUUID(),expectedRevision:'1',reviewBasis:first.reviewBasis,
+            fields:{action:'RECORD_RESPONSE',response:{managementResponse:'Synthetic management response',corrected:true},designation:null},
+            expectedRequestHash:null,reviewed:false};
+          const preview=(await ok(await rpc(commandPath+'/preview',pbcAuth,request))).value;
+          assert.deepEqual([preview.canProceed,preview.before.revision,preview.nextRevision],[true,'1','2']);
+          assert.match(preview.requestHash,/^[a-f0-9]{64}$/);
+          const action={...request,expectedRequestHash:preview.requestHash,reviewed:true};
+          await failure(await rpc(commandPath+'/actions',pbcAuth,{...action,reviewed:false}),400,'request.invalid');
+          const changed=await rpc(commandPath+'/actions',pbcAuth,{...action,expectedRequestHash:'f'.repeat(64)});
+          assert.ok(!changed.ok,await changed.clone().text());
+          const receipt=(await ok(await rpc(commandPath+'/actions',pbcAuth,action))).value;
+          assert.deepEqual([receipt.findingId,receipt.actorId,receipt.amendment.before.revision,receipt.amendment.after.revision,
+            receipt.amendment.after.status,receipt.amendment.after.managementResponse],
+          [id,pbcPreparerId,'1','2','CORRECTED',request.fields.response.managementResponse]);
+          assert.deepEqual((await ok(await rpc(commandPath+'/actions',pbcAuth,action))).value,receipt);
+          const recovery=commandPath+'/receipts/'+request.requestId+'?requestHash='+preview.requestHash;
+          assert.deepEqual(await ok(await rpc(recovery)),{found:true,receipt});
+          assert.deepEqual(await ok(await rpc(recovery,planAuth)),{found:false,receipt:null});
+          const conflict=await rpc(commandPath+'/actions',pbcAuth,{...action,fields:{...action.fields,
+            response:{managementResponse:'Different replay intent',corrected:true}}});
+          assert.ok(!conflict.ok,await conflict.clone().text());
+          const manager=await state(planAuth);
+          assert.deepEqual([manager.finding.revision,manager.canRecordResponse,manager.canDesignate],['2',false,true]);
+          const letter = async (kind:'DESIGNATE_MANAGEMENT_LETTER'|'UNDESIGNATE_MANAGEMENT_LETTER', revision:string) => {
+            const now=await state(planAuth);
+            const propose={requestId:randomUUID(),expectedRevision:revision,reviewBasis:now.reviewBasis,
+              fields:{action:kind,response:null,designation:kind==='DESIGNATE_MANAGEMENT_LETTER'?{recommendation:'Synthetic metadata recommendation'}:null},
+              expectedRequestHash:null,reviewed:false};
+            const checked=(await ok(await rpc(commandPath+'/preview',planAuth,propose))).value;
+            assert.equal(checked.canProceed,true);
+            await failure(await rpc(commandPath+'/actions',pbcAuth,
+              {...propose,reviewed:true,expectedRequestHash:checked.requestHash}),403,'scope.denied');
+            return (await ok(await rpc(commandPath+'/actions',planAuth,
+              {...propose,reviewed:true,expectedRequestHash:checked.requestHash}))).value;
+          };
+          const designated=await letter('DESIGNATE_MANAGEMENT_LETTER','2');
+          assert.deepEqual([designated.amendment.after.revision,designated.amendment.after.letterDesignatedByUserId,
+            designated.amendment.after.letterRecommendation],['3',planManagerId,'Synthetic metadata recommendation']);
+          const undesignated=await letter('UNDESIGNATE_MANAGEMENT_LETTER','3');
+          assert.deepEqual([undesignated.amendment.after.revision,undesignated.amendment.after.letterDesignatedAt,
+            undesignated.amendment.after.letterDesignatedByUserId,undesignated.amendment.after.letterRecommendation],['4',null,null,null]);
+          assert.deepEqual(await db.nativeAuditFinding.findUniqueOrThrow({where:{id}}),originRow);
+          assert.equal(await db.nativeAuditFindingAmendment.count({where:{findingId:id}}),3);
+          assert.deepEqual(await ok(await rpc(recovery)),{found:true,receipt});
+          if(process.env['RUN_NATIVE_FINDINGS_BROWSER']==='1'){
+            await new Promise<void>((done,reject)=>{
+              const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                stdio:'inherit',env:{...process.env,NATIVE_FINDINGS_ORIGIN:findingOrigin,NATIVE_FINDINGS_ENGAGEMENT_ID:engagementId,
+                  NATIVE_FINDINGS_STAFF_COOKIE:pbcAuth.cookie.split(';')[0]}});
+              child.once('error',reject);
+              child.once('exit',code=>code===0?done():reject(new Error('Native findings browser check failed.')));
+            });
+          }
+          await db.roleGrant.update({where:{id:respondPower.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+          await failure(await add(),403,'scope.denied');
+          await db.roleGrant.update({where:{id:designatePower.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+          assert.equal((await state(planAuth)).canDesignate,false);
+        });
+        // 143: caller-declared population metadata remains pending; this does not verify evidence.
+        await withPbcDraftListener(async populationOrigin => {
+          const populationRpc = (path:string, auth:Record<string,string>=pbcAuth, body?:object) =>
+            fetch(populationOrigin+'/api/ui'+path,{method:body===undefined?'GET':'POST',
+              headers:{...auth,...(body===undefined?{}:{'content-type':'application/json'})},
+              ...(body===undefined?{}:{body:JSON.stringify(body)})});
+          const nativePlanPath='/engagements/'+engagementId+'/audit-plan';
+          const declaration={purpose:'Synthetic declared inventory population',assertion:'COMPLETENESS',
+            sourceReceiptReference:'DECLARED-MANUAL-SOURCE',extractionParameters:'Declared source cut-off: 2026-12-31; all qualifying records.',
+            rowCount:37,monetaryControlTotal:'12.345678',currency:'QAR'};
+          const register=(data:object=declaration,auth:Record<string,string>=pbcAuth,base=nativePlanPath)=>
+            populationRpc(base+'/populations',auth,data);
+          await failure(await register(),403,'scope.denied');
+          const populationPower=await db.roleGrant.create({data:{...pbcScope,userId:pbcPreparerId,
+            capability:'NATIVE_POPULATION_REGISTER',grantedBy:fixtureUser}});
+          await failure(await register(declaration,{cookie:pbcAuth.cookie}),403,'csrf.invalid');
+          await failure(await register(declaration,pbcReviewerAuth),403,'scope.denied');
+          await failure(await register(declaration,pbcAuth,'/engagements/'+engagement+'/audit-plan'),403,'scope.denied');
+          for(const fields of [{purpose:''},{sourceReceiptReference:''},{extractionParameters:''},{rowCount:-1},
+            {monetaryControlTotal:'12.3456789'},{monetaryControlTotal:'-0.000001'},{currency:'qa'},{reviewed:true}]){
+            const invalid=await register({...declaration,...fields});
+            assert.equal(invalid.status,400,await invalid.clone().text());
+          }
+          const saved=(await ok(await register())).value;
+          const populationId=saved.populationId;
+          assert.match(populationId,/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+          assert.deepEqual([saved.purpose,saved.status,saved.rowCount,String(saved.monetaryControlTotal)],
+            [declaration.purpose,'PENDING_APPROVAL',37,'12.345678']);
+          const populationPath='/audit/populations/'+populationId;
+          await failure(await populationRpc('/audit/populations/'+randomUUID()),403,'scope.denied');
+          const view=await ok(await populationRpc(populationPath,pbcReviewerAuth));
+          assert.deepEqual([view.id,view.engagementId,view.purpose,view.assertion,view.sourceReceiptReference,view.extractionParameters,
+            view.rowCount,String(view.monetaryControlTotal),view.currency,view.exclusions,view.status,view.nativeDeclaredOnly],
+          [populationId,engagementId,declaration.purpose,declaration.assertion,declaration.sourceReceiptReference,declaration.extractionParameters,
+            37,'12.345678','QAR',null,'PENDING_APPROVAL',true]);
+          assert.deepEqual([view.selections,view.evidence],[null,null]);
+          const nativePlan=await ok(await populationRpc(nativePlanPath,pbcReviewerAuth));
+          const listed=nativePlan.populations.find((x:{ id?:string;populationId?:string })=>(x.id??x.populationId)===populationId);
+          assert.equal(listed?.nativeDeclaredOnly,true);
+          const retained=await db.nativeAuditPopulation.findUniqueOrThrow({where:{id:populationId}});
+          assert.deepEqual([retained.id,retained.firmId,retained.clientId,retained.engagementId,retained.monetaryControlTotal.toFixed(6)],
+            [populationId,firmId,pbcScope.clientId,engagementId,'12.345678']);
+          if(process.env['RUN_NATIVE_POPULATIONS_BROWSER']==='1'){
+            await new Promise<void>((done,reject)=>{
+              const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                stdio:'inherit',env:{...process.env,NATIVE_POPULATIONS_ORIGIN:populationOrigin,NATIVE_POPULATIONS_ENGAGEMENT_ID:engagementId,
+                  NATIVE_POPULATIONS_STAFF_COOKIE:pbcAuth.cookie.split(';')[0]}});
+              child.once('error',reject);
+              child.once('exit',code=>code===0?done():reject(new Error('Native declared population browser check failed.')));
+            });
+          }
+          await db.roleGrant.update({where:{id:populationPower.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+          await failure(await register(),403,'scope.denied');
+          assert.deepEqual(await ok(await populationRpc(populationPath)),view);
+          assert.deepEqual(await db.nativeAuditPopulation.findUniqueOrThrow({where:{id:populationId}}),retained);
+        });
         const templateBase = '/api/ui/practice/workflow-templates';
         const planBase = '/api/ui/engagements/' + engagementId + '/task-plan';
         const call = (path: string, credentials: Record<string, string>, body?: object) => fetch(pbcOrigin + path, {

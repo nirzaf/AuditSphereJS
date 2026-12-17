@@ -6,3 +6,6 @@ export { planningPapers } from './workpaper-record.js';
 export { accountingGeneration } from './period-acceptance.js';
 export { procedureRiskState, appendProcedureRisk } from './procedure-workpaper.js';
 export { observeWorkflowProcedures, retainedWorkflowRequests } from './workflow-evidence.js';
+
+export { planningFindings } from './native-findings.js';
+export { planningPopulations } from './native-populations.js';
