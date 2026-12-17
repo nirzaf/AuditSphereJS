@@ -510,13 +510,13 @@ HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/variance-invest
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion/variance-investigations/receipts/{requestId}		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion/variance-investigations/state		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/workprogram-approval		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/confirmations		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/confirmations		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/confirmations/{caseId}		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/confirmations/{caseId}/actions		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/confirmations	modules/fieldwork/manual-confirmations-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manually declared nonbank cases, independent approval and criticality only, never dispatch - docs/evidence/C17/manual-confirmations-2026-12-17.md
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/confirmations	modules/fieldwork/manual-confirmations-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manually declared nonbank cases, independent approval and criticality only, never dispatch - docs/evidence/C17/manual-confirmations-2026-12-17.md
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/confirmations/{caseId}	modules/fieldwork/manual-confirmations-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manually declared nonbank cases, independent approval and criticality only, never dispatch - docs/evidence/C17/manual-confirmations-2026-12-17.md
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/confirmations/{caseId}/actions	modules/fieldwork/manual-confirmations-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manually declared nonbank cases, independent approval and criticality only, never dispatch - docs/evidence/C17/manual-confirmations-2026-12-17.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/confirmations/bank-sources		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/confirmations/bank-sources/{reconciliationId}		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/confirmations/batch		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/confirmations/batch	modules/fieldwork/manual-confirmations-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manually declared nonbank cases, independent approval and criticality only, never dispatch - docs/evidence/C17/manual-confirmations-2026-12-17.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/deadline-reminders	modules/practice/statutory-milestones-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/early-lock		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/early-lock/readiness		No literal handler found	Unverified
@@ -534,7 +534,7 @@ HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/bank-reconciliat
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/bank-reconciliations/create/preview		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/bank-reconciliations/receipts/{requestId}		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/investigations		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/physical		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/physical	modules/fieldwork/physical-custody-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual unlinked custody, reviewed exact-head movement only, no physical attestation - docs/evidence/C17/native-physical-custody-2026-12-17.md
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/program		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/program-options		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/sampling		No literal handler found	Unverified
@@ -696,7 +696,7 @@ HTTP	api/ui/pbc-requests	POST	/api/ui/pbc-requests/{id}/more-files		No literal h
 HTTP	api/ui/pbc-requests	POST	/api/ui/pbc-requests/{id}/state		No literal handler found	Unverified
 HTTP	api/ui/pbc-uploads	POST	/api/ui/pbc-uploads/{id}/complete		No literal handler found	Unverified
 HTTP	api/ui/physical-items	POST	/api/ui/physical-items/{id}/link		No literal handler found	Unverified
-HTTP	api/ui/physical-items	POST	/api/ui/physical-items/{id}/move		No literal handler found	Unverified
+HTTP	api/ui/physical-items	POST	/api/ui/physical-items/{id}/move	modules/fieldwork/physical-custody-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual unlinked custody, reviewed exact-head movement only, no physical attestation - docs/evidence/C17/native-physical-custody-2026-12-17.md
 HTTP	api/ui/pipeline	GET	/api/ui/pipeline	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/portal	GET	/api/ui/portal		No literal handler found	Unverified
 HTTP	api/ui/portal	GET	/api/ui/portal/accounting/journals		No literal handler found	Unverified

@@ -191,6 +191,9 @@ model LeadActivity {
 
 /// Immutable Partner receipt and evidence for exactly one engagement.
 model EngagementActivation {
+ nativePhysicalItems NativePhysicalItem[]
+ nativeConfirmationRegistrations NativeManualConfirmationRegistration[]
+ nativeConfirmationActions NativeManualConfirmationAction[]
  nativeManualPopulations NativeAuditPopulation[]
  nativeManualFindings NativeAuditFinding[]
  @@unique([firmId,clientId,engagementId,id],map:"native_finding_exact_activation_key")
@@ -263,6 +266,7 @@ model EngagementHold {
 /// Engagement is scoped to a firm and one of that firm's clients. The composite foreign
 /// key means an engagement cannot point at another firm's client.
 model Engagement {
+ nativePhysicalItems NativePhysicalItem[]
  nativeManualPopulations NativeAuditPopulation[]
  nativeManualFindings NativeAuditFinding[]
  nativeInvoiceApprovals NativeOperationalInvoiceApproval[]
@@ -350,6 +354,10 @@ model Engagement {
 }
 
 model User {
+ nativePhysicalItems NativePhysicalItem[]
+ nativePhysicalMovements NativePhysicalMovement[]
+ nativeConfirmationRegistrations NativeManualConfirmationRegistration[]
+ nativeConfirmationActions NativeManualConfirmationAction[]
  nativeManualPopulations NativeAuditPopulation[]
  nativeManualFindings NativeAuditFinding[]
  nativeFindingAmendments NativeAuditFindingAmendment[]
@@ -7550,4 +7558,121 @@ model NativeAuditPopulation {
  activation EngagementActivation @relation(fields:[firmId,clientId,engagementId,activationId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_population_activation_fk")
  @@unique([firmId,clientId,engagementId,id],map:"native_population_scope_key")
  @@index([firmId,clientId,engagementId,createdAt,id],map:"native_population_engagement_history_idx")
+}
+
+model NativeManualConfirmationRegistration {
+ id String @id @db.Uuid
+ firmId String @db.Uuid
+ clientId String @db.Uuid
+ engagementId String @db.Uuid
+ activationId String @db.Uuid
+ engagementVersion Int
+ inputGeneration BigInt
+ actorId String @db.Uuid
+ actorEpoch BigInt
+ areaCode String @db.VarChar(20)
+ currency String @db.VarChar(3)
+ confirmationDate DateTime @db.Date
+ reviewToken String @db.Char(64)
+ reviewed Boolean @default(false)
+ items Json
+ caseCount Int @default(0)
+ totalBookedAmount Decimal @default(0) @db.Decimal(21,6)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+ activation EngagementActivation @relation(fields:[firmId,clientId,engagementId,activationId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_confirmation_registration_activation_fk")
+ actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ cases NativeManualConfirmationCase[]
+ @@unique([firmId,clientId,engagementId,id,areaCode,currency,confirmationDate],map:"native_confirmation_registration_case_key")
+ @@index([firmId,clientId,engagementId,createdAt,id],map:"native_confirmation_registration_scope_idx")
+}
+model NativeManualConfirmationCase {
+ id String @id @db.Uuid
+ firmId String @db.Uuid
+ clientId String @db.Uuid
+ engagementId String @db.Uuid
+ registrationId String @db.Uuid
+ ordinal Int
+ areaCode String @db.VarChar(20)
+ currency String @db.VarChar(3)
+ confirmationDate DateTime @db.Date
+ sourceRecordId String @db.VarChar(200)
+ bookedAmount Decimal @db.Decimal(19,6)
+ respondent String @db.VarChar(500)
+ contactValidationSource String @db.VarChar(2000)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+ registration NativeManualConfirmationRegistration @relation(fields:[firmId,clientId,engagementId,registrationId,areaCode,currency,confirmationDate],references:[firmId,clientId,engagementId,id,areaCode,currency,confirmationDate],onDelete:Restrict,onUpdate:NoAction,map:"native_confirmation_case_registration_fk")
+ actions NativeManualConfirmationAction[]
+ @@unique([firmId,clientId,engagementId,id],map:"native_confirmation_case_exact_key")
+ @@unique([registrationId,ordinal],map:"native_confirmation_case_registration_ordinal")
+ @@unique([firmId,clientId,engagementId,areaCode,sourceRecordId,confirmationDate],map:"native_confirmation_case_source_date_key")
+ @@index([firmId,clientId,engagementId,areaCode,respondent,id],map:"native_confirmation_case_order_idx")
+}
+model NativeManualConfirmationAction {
+ id String @id @db.Uuid
+ firmId String @db.Uuid
+ clientId String @db.Uuid
+ engagementId String @db.Uuid
+ caseId String @db.Uuid
+ activationId String @db.Uuid
+ engagementVersion Int
+ inputGeneration BigInt
+ actorId String @db.Uuid
+ actorEpoch BigInt
+ reviewToken String @db.Char(64)
+ reviewed Boolean @default(false)
+ action String @db.VarChar(20)
+ critical Boolean?
+ rationale String? @db.VarChar(4000)
+ revision BigInt @default(0)
+ snapshot Json @default("{}")
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+ case NativeManualConfirmationCase @relation(fields:[firmId,clientId,engagementId,caseId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_confirmation_action_case_fk")
+ activation EngagementActivation @relation(fields:[firmId,clientId,engagementId,activationId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_confirmation_action_activation_fk")
+ actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ @@unique([firmId,clientId,engagementId,caseId,revision],map:"native_confirmation_action_revision_key")
+}
+
+model NativePhysicalItem {
+ id String @id @db.Uuid
+ firmId String @db.Uuid
+ clientId String @db.Uuid
+ engagementId String @db.Uuid
+ activationId String @db.Uuid
+ engagementVersion Int
+ inputGeneration BigInt
+ createdByUserId String @db.Uuid
+ actorEpoch BigInt
+ fileIndex String @db.VarChar(40)
+ boxReference String @db.VarChar(40)
+ description String
+ initialLocation String @db.VarChar(500)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+ creator User @relation(fields:[createdByUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ engagement Engagement @relation(fields:[firmId,clientId,engagementId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_physical_item_engagement_fk")
+ activation EngagementActivation @relation(fields:[firmId,clientId,engagementId,activationId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_physical_item_activation_fk")
+ movements NativePhysicalMovement[]
+ @@unique([firmId,clientId,engagementId,id,activationId],map:"native_physical_item_exact_scope_key")
+ @@unique([firmId,clientId,engagementId,fileIndex],map:"native_physical_item_index_key")
+}
+model NativePhysicalMovement {
+ id String @id @db.Uuid
+ firmId String @db.Uuid
+ clientId String @db.Uuid
+ engagementId String @db.Uuid
+ itemId String @db.Uuid
+ activationId String @db.Uuid
+ engagementVersion Int
+ inputGeneration BigInt
+ movedByUserId String @db.Uuid
+ actorEpoch BigInt
+ action String @db.VarChar(10)
+ expectedRevision BigInt
+ fromLocation String? @db.VarChar(500)
+ toLocation String @db.VarChar(500)
+ revision BigInt @default(0)
+ reason String @default("") @db.VarChar(100)
+ movedAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+ mover User @relation(fields:[movedByUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ item NativePhysicalItem @relation(fields:[firmId,clientId,engagementId,itemId,activationId],references:[firmId,clientId,engagementId,id,activationId],onDelete:Restrict,onUpdate:NoAction,map:"native_physical_movement_item_fk")
+ @@unique([firmId,clientId,engagementId,itemId,revision],map:"native_physical_item_movement_revision_key")
 }

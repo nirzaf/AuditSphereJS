@@ -1,0 +1,7 @@
+# Unlinked physical file custody
+
+Two original commands: register a file and record a move. Two additional native list and detail reads for the staff workspace are not additional source operations. The Audit plan link appears only to staff with current explicit NATIVE_PHYSICAL_CUSTODY authority on a supported activated engagement. Standard session, staff seat, engagement read, fieldwork write and professional gates still apply.
+
+Migration 139 preserves the uppercase ASCII file identity, original box, description and initial declared location. Registration and its first movement are atomic. Moving requires reviewed assent, an exact current revision and a changed location. Immutable movement predecessors and a locked, checked head prevent two concurrent moves from silently overwriting each other. History is newest first, in pages of 25. This is a record of staff statements, not a verified physical inspection, procedure link, attachment or chain of third-party evidence.
+
+The synthetic PostgreSQL role/restore rehearsal and apps/api/tests/fee-payments-ui.integration.ts cover duplicates, cross-scope denial, stale and competing moves, unchanged origins and revocation. RUN_NATIVE_PHYSICAL_CUSTODY_BROWSER=1 after the production UI build runs the staff plan link, registration and movement flow. The focused Angular run for this and the confirmation scope passed 51 checks. Revoke the dedicated grant or roll back the application without deleting the custody history.

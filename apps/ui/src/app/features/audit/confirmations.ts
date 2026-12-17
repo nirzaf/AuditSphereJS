@@ -32,6 +32,9 @@ import {
   confirmationPage,
   confirmationDetail,
   confirmationAmount,
+  confirmationPrepared,
+  confirmationBatchPrepared,
+  nativeConfirmationAmount,
   confirmationBankSourcePage,
   confirmationBankSourceOption,
 } from './confirmation-contracts';
@@ -57,8 +60,11 @@ type BankSourceSelection = {
     <audit-page-header
       title="Confirmations"
       eyebrow="Audit evidence"
-      description="Prepare cases, record observed dispatch and responses, and independently review alternative work."
+      [description]="ws.data()?.nativeManualPreDispatchOnly ? 'Prepare and independently approve internal, unsent confirmation records.' : 'Prepare cases, record observed dispatch and responses, and independently review alternative work.'"
     />
+    @if (ws.data()?.nativeManualPreDispatchOnly) {
+      <p>Internal pre-dispatch records only. Booked amount and contact source are manually declared and not verified. Approval does not send a confirmation or establish audit evidence.</p>
+    } @else if (ws.data()) {
     <p>
       Preparation and approval do not send a confirmation. Dispatch is recorded only from an
       observed approved-channel reference; this workspace sends no external messages.
@@ -117,13 +123,15 @@ type BankSourceSelection = {
         <p role="status">{{ draftMessage() }}</p>
       }
     </section>
+    }
     <button matButton (click)="refresh()" [disabled]="busy()">Refresh confirmation register</button>
     <audit-state [loading]="ws.loading()" [error]="ws.error()" label="confirmation register" />
     @if (ws.data(); as w) {
       @if (w.outstandingCritical) {
         <p role="alert">
-          {{ w.outstandingCritical }} critical confirmation(s) remain outstanding. Report generation
-          remains held until the required evidence and human review clear the server gates.
+          {{ w.outstandingCritical }} critical confirmation(s) remain outstanding.
+          @if (w.nativeManualPreDispatchOnly) { This count covers only native internal records. }
+          @else { Report generation remains held until the required evidence and human review clear the server gates. }
         </p>
       }
       <label
@@ -159,8 +167,8 @@ type BankSourceSelection = {
               <tr>
                 <td>{{ c.areaCode }} · {{ c.sourceRecordId }}<br />{{ c.respondent }}</td>
                 <td>
-                  {{ c.bookedAmount | money }} {{ c.currency }}<br />
-                  <small>Booked-source proof is shown in case detail.</small>
+                  {{ w.nativeManualPreDispatchOnly ? c.bookedAmount : (c.bookedAmount | money) }} {{ c.currency }}<br />
+                  <small>{{ w.nativeManualPreDispatchOnly ? 'Manually declared, not verified' : 'Booked-source proof is shown in case detail.' }}</small>
                 </td>
                 <td><audit-status [value]="c.status" /></td>
                 <td>{{ c.critical ? 'Critical' : 'Not marked critical' }}</td>
@@ -207,7 +215,7 @@ type BankSourceSelection = {
               <legend>New case identity</legend>
               <label>Confirmation area<select [formField]="createForm.areaCode"><option value="" disabled>Select an area</option>@for (code of w.areaCodes; track code) { <option [value]="code">{{ code }}</option> }</select></label
               ><label>Source record<input [formField]="createForm.sourceRecordId" /></label>
-              @if (createModel().areaCode === 'CASH_BANK') {
+              @if (!w.nativeManualPreDispatchOnly && createModel().areaCode === 'CASH_BANK') {
                 <section aria-label="Approved Bank booked-source selection">
                   <h3>Approved Bank booked source</h3>
                   <p>
@@ -264,7 +272,7 @@ type BankSourceSelection = {
                   }
                 </section>
               }
-              @if (createModel().bookedSource && createModel().areaCode !== 'CASH_BANK') {
+              @if (!w.nativeManualPreDispatchOnly && createModel().bookedSource && createModel().areaCode !== 'CASH_BANK') {
                 <p role="alert">A Bank source pin can only be used for the CASH_BANK area.</p>
                 <button matButton type="button" (click)="clearCreateBankSource()" [disabled]="busy() || uncertain() || bankSourceBusy()">
                   Discard incompatible Bank source pin
@@ -281,10 +289,11 @@ type BankSourceSelection = {
                 }
               </label>
               <p id="amount-help">
-                Use an exact decimal amount with up to 14 whole digits and 6 decimal places.
+                Use an exact decimal amount with up to {{ w.nativeManualPreDispatchOnly ? 13 : 14 }} whole digits and 6 decimal places.
                 Unsupported precision is refused. No browser financial calculation determines the
                 result.
               </p>
+              @if (w.nativeManualPreDispatchOnly) { <p>Required engagement currency: {{ w.currency }}.</p> }
               <label for="confirmation-currency">Currency
                 @if (createModel().bookedSource) {
                   <input id="confirmation-currency" [value]="createModel().currency" readonly />
@@ -297,7 +306,7 @@ type BankSourceSelection = {
               /></label>
               <label>Respondent<input [formField]="createForm.respondent" /></label
               ><label
-                >Validated contact source<textarea
+                >{{ w.nativeManualPreDispatchOnly ? 'Declared contact source' : 'Validated contact source' }}<textarea
                   [formField]="createForm.contactValidationSource"
                 ></textarea>
               </label>
@@ -338,10 +347,10 @@ type BankSourceSelection = {
               <label
                 >Batch confirmation date<input type="date" [formField]="batchForm.confirmationDate"
               /></label>
-              <label
+              @if (!w.nativeManualPreDispatchOnly) { <label
                 >Linked applicable procedure ID (optional)<input
                   [formField]="batchForm.procedureId"
-              /></label>
+              /></label> }
               @for (c of batchModel().cases; track $index; let i = $index) {
                 <fieldset>
                   <legend>Batch case {{ i + 1 }}</legend>
@@ -349,7 +358,7 @@ type BankSourceSelection = {
                     >Batch source record {{ i + 1
                     }}<input [formField]="batchForm.cases[i].sourceRecordId"
                   /></label>
-                  @if (batchModel().areaCode === 'CASH_BANK') {
+                  @if (!w.nativeManualPreDispatchOnly && batchModel().areaCode === 'CASH_BANK') {
                     <section [attr.aria-label]="'Approved Bank source selection for batch case ' + (i + 1)">
                       <h4>Approved Bank booked source</h4>
                       <p>Source selection derives the signed ledger balance. Respondent, source-record reference and validated contact remain human declared.</p>
@@ -413,7 +422,7 @@ type BankSourceSelection = {
                     >Batch respondent {{ i + 1 }}<input [formField]="batchForm.cases[i].respondent"
                   /></label>
                   <label
-                    >Batch validated contact source {{ i + 1
+                    >{{ w.nativeManualPreDispatchOnly ? 'Batch declared contact source' : 'Batch validated contact source' }} {{ i + 1
                     }}<textarea [formField]="batchForm.cases[i].contactValidationSource"></textarea>
                   </label>
                   <button
@@ -442,7 +451,7 @@ type BankSourceSelection = {
               </p>
               <label
                 ><input type="checkbox" [formField]="batchForm.reviewed" />I reviewed every batch
-                case and the shared area, currency, date and procedure.</label
+                case and the shared area, currency and date. @if (!w.nativeManualPreDispatchOnly) { I reviewed the procedure, if linked. }</label
               >
               <button matButton="filled" [disabled]="!canCreateBatch()">
                 Prepare reviewed batch
@@ -471,6 +480,10 @@ type BankSourceSelection = {
         <p>
           Exact booked amount <code>{{ d.case.bookedAmount }}</code> {{ d.case.currency }}
         </p>
+        @if (d.nativeManualPreDispatchOnly) {
+          <p>Declared contact source: {{ d.contactValidationSource }}</p>
+          <p>Not dispatched. The booked amount and contact source are unverified. No external response or audit evidence is available on this record.</p>
+        } @else {
         @if (d.bookedSource; as source) {
           <section aria-label="Retained booked-source proof">
             <h3>Typed booked-source proof</h3>
@@ -569,6 +582,8 @@ type BankSourceSelection = {
             proof is inferred.
           </p>
         }
+        }
+        @if (!d.nativeManualPreDispatchOnly || actions().length) {
         <label
           >Case action<select
             aria-label="Case action"
@@ -582,7 +597,8 @@ type BankSourceSelection = {
             }
           </select></label
         >
-        @if (action()) {
+        }
+        @if (action() && actions().includes(action())) {
           <form (submit)="$event.preventDefault(); act()">
             <fieldset [disabled]="busy() || uncertain()">
               <legend>{{ label(action()) }}</legend>
@@ -643,15 +659,14 @@ type BankSourceSelection = {
               }
               @if (action() === 'CRITICALITY') {
                 <label
-                  ><input type="checkbox" [formField]="actionForm.critical" />Critical to the
-                  report</label
+                  ><input type="checkbox" [formField]="actionForm.critical" />{{ d.nativeManualPreDispatchOnly ? 'Mark internal record critical' : 'Critical to the report' }}</label
                 ><label
                   >Criticality rationale<textarea [formField]="actionForm.rationale"></textarea>
                 </label>
               }
               <label
                 ><input type="checkbox" [formField]="actionForm.reviewed" />I reviewed this exact
-                case and its current evidence revisions.</label
+                case{{ d.nativeManualPreDispatchOnly ? ' as an internal pre-dispatch record' : ' and its current evidence revisions' }}.</label
               >
               <button matButton="filled" [disabled]="!canAct()">{{ label(action()) }}</button>
             </fieldset>
@@ -718,11 +733,19 @@ export class Confirmations {
   readonly selected = signal<string | null>(null);
   readonly ws = this.api.resource(
     () => (this.id() ? this.base() + '?page=' + this.page() + '&filter=' + this.filter() : null),
-    confirmationPage,
+    (raw, path) => {
+      const w = confirmationPage(raw, path);
+      if (w.nativeManualPreDispatchOnly && (w.engagementId !== this.id() || w.page !== this.page())) throw new Error('Wrong confirmation register scope');
+      return w;
+    },
   );
   readonly detail = this.api.resource(
     () => (this.id() && this.selected() ? this.base() + '/' + this.selected() : null),
-    confirmationDetail,
+    (raw, path) => {
+      const d = confirmationDetail(raw, path);
+      if (d.nativeManualPreDispatchOnly && (d.case.id !== this.selected() || (this.ws.data()?.nativeManualPreDispatchOnly && d.case.currency !== this.ws.data()?.items.find(item => item.id === d.case.id)?.currency))) throw new Error('Wrong confirmation case scope');
+      return d;
+    },
   );
   readonly createModel = signal(emptyCreate());
   readonly createForm = form(this.createModel, (p) => {
@@ -763,7 +786,7 @@ export class Confirmations {
     () => {
       const selectingBank =
         this.createModel().areaCode === 'CASH_BANK' || this.batchModel().areaCode === 'CASH_BANK';
-      return this.id() && selectingBank && this.bankSourceListRequested()
+      return this.id() && !this.ws.data()?.nativeManualPreDispatchOnly && selectingBank && this.bankSourceListRequested()
         ? this.base() + '/bank-sources?page=' + this.bankSourcePage() + '&pageSize=5'
         : null;
     },
@@ -1100,6 +1123,7 @@ export class Confirmations {
   }
   loadBankSourceCandidates() {
     if (
+      this.ws.data()?.nativeManualPreDispatchOnly ||
       this.busy() ||
       this.uncertain() ||
       this.bankSourceBusy() ||
@@ -1366,10 +1390,12 @@ export class Confirmations {
       source.blocker === null;
   }
   canCreateBatch() {
-    const m = this.batchModel(),
+    const m = this.batchModel(), w = this.ws.data(),
       sources = m.cases.map((c) => c.sourceRecordId.trim());
     return (
-      !!this.ws.data()?.canPrepare &&
+      !!w?.canPrepare &&
+      (!w.nativeManualPreDispatchOnly || (!m.procedureId && m.currency === w.currency && w.areaCodes.some(code => code === m.areaCode) &&
+        m.cases.every(c => !c.bookedSource && nativeConfirmationAmount(c.bookedAmount) !== null))) &&
       !this.batchForm().invalid() &&
       m.reviewed &&
       !this.stale('batch') &&
@@ -1405,7 +1431,10 @@ export class Confirmations {
         ...m,
         procedureId: m.procedureId || null,
         reviewToken: w.createReviewToken,
-        cases: m.cases.map((c) => ({ ...c, bookedAmount: confirmationAmount(c.bookedAmount) })),
+        cases: m.cases.map((c) => w.nativeManualPreDispatchOnly ? {
+          sourceRecordId: c.sourceRecordId.trim(), respondent: c.respondent.trim(), contactValidationSource: c.contactValidationSource.trim(),
+          bookedAmount: nativeConfirmationAmount(c.bookedAmount), bookedSource: null,
+        } : { ...c, bookedAmount: confirmationAmount(c.bookedAmount) }),
       },
       () => this.reset('batch'),
     );
@@ -1490,6 +1519,14 @@ export class Confirmations {
     const d = this.detail.data(),
       w = this.ws.data();
     if (!d || !w) return [];
+    if (w.nativeManualPreDispatchOnly !== d.nativeManualPreDispatchOnly) return [];
+    if (d.nativeManualPreDispatchOnly) {
+      if (w.engagementId !== this.id() || !w.items.some(item => item.id === d.case.id && item.ownerId === d.case.ownerId)) return [];
+      const result: string[] = [];
+      if (w.canReview && d.canApprove && !d.preparedByMe) result.push('APPROVE');
+      if (w.canSetCriticality && d.canSetCriticality) result.push('CRITICALITY');
+      return result;
+    }
     const result: string[] = [];
     if (w.canPrepare) {
       if (d.case.status === 'APPROVED') result.push('DISPATCH');
@@ -1509,9 +1546,12 @@ export class Confirmations {
     return result;
   }
   canCreate() {
-    const m = this.createModel();
+    const m = this.createModel(), w = this.ws.data();
     return (
-      !!this.ws.data()?.canPrepare &&
+      !!w?.canPrepare &&
+      (!w.nativeManualPreDispatchOnly || (w.areaCodes.some(code => code === m.areaCode) && !m.bookedSource &&
+        nativeConfirmationAmount(m.bookedAmount) !== null && m.currency === w.currency &&
+        !!m.sourceRecordId.trim() && !!m.respondent.trim() && !!m.contactValidationSource.trim())) &&
       !this.createForm().invalid() &&
       m.reviewed &&
       !this.stale('create') &&
@@ -1557,7 +1597,11 @@ export class Confirmations {
     await this.send(
       'create',
       this.base(),
-      { ...m, bookedAmount: confirmationAmount(m.bookedAmount), reviewToken: w.createReviewToken },
+      w.nativeManualPreDispatchOnly ? { areaCode: m.areaCode, sourceRecordId: m.sourceRecordId.trim(),
+        respondent: m.respondent.trim(), contactValidationSource: m.contactValidationSource.trim(), currency: m.currency,
+        bookedAmount: nativeConfirmationAmount(m.bookedAmount), confirmationDate: m.confirmationDate, procedureId: null,
+        bookedSource: null, reviewed: true, reviewToken: w.createReviewToken } :
+        { ...m, bookedAmount: confirmationAmount(m.bookedAmount), reviewToken: w.createReviewToken },
       () => this.reset('create'),
     );
   }
@@ -1566,7 +1610,10 @@ export class Confirmations {
     const d = this.detail.data()!,
       m = this.actionModel(),
       a = this.action();
-    const body = {
+    const body = d.nativeManualPreDispatchOnly ? {
+      action: a, reviewToken: d.reviewToken, reviewed: true,
+      ...(a === 'CRITICALITY' ? { critical: m.critical, rationale: m.rationale.trim() } : {}),
+    } : {
       ...m,
       action: a,
       reviewToken: d.reviewToken,
@@ -1591,18 +1638,34 @@ export class Confirmations {
   private async send(kind: DraftKind, url: string, body: unknown, after: () => void) {
     const epoch = this.session.invalidation(),
       engagement = this.id();
-    this.saveDraft(kind, true);
+    const native = this.ws.data()?.nativeManualPreDispatchOnly === true;
+    if (!native) this.saveDraft(kind, true);
     this.busy.set(true);
     try {
       const r = await this.api.command(url, body);
       if (epoch !== this.session.invalidation() || engagement !== this.id()) return;
-      this.failed.set(!r.ok);
-      this.message.set(
-        r.ok ? 'Local evidence recorded. Review current persisted state.' : r.message,
-      );
       this.createModel.update((m) => ({ ...m, reviewed: false }));
       this.batchModel.update((m) => ({ ...m, reviewed: false }));
       this.actionModel.update((m) => ({ ...m, reviewed: false }));
+      if (native && r.ok) {
+        try {
+          if (kind === 'create') confirmationPrepared(r.value, 'confirmation receipt');
+          else if (kind === 'batch') {
+            const result = confirmationBatchPrepared(r.value, 'confirmation batch receipt');
+            if (result.areaCode !== this.batchModel().areaCode || result.createdCount !== this.batchModel().cases.length ||
+                result.cases.length !== result.createdCount ||
+                new Set(result.cases.map(item => item.confirmationCaseId)).size !== result.createdCount) throw new Error('Wrong batch receipt');
+          } else if (r.value !== true) throw new Error('Wrong action receipt');
+        } catch {
+          this.failed.set(true);
+          this.message.set('The confirmation receipt could not be verified. Refresh persisted state before any new command.');
+          this.uncertain.set(true);
+          return;
+        }
+      }
+      this.failed.set(!r.ok);
+      this.message.set(r.ok ? (native ? 'Internal confirmation record saved. Nothing was sent.' :
+        'Local evidence recorded. Review current persisted state.') : r.message);
       if (r.ok) {
         const scope = this.scope(kind);
         if (scope) this.drafts.clear(scope.entity);
@@ -1610,7 +1673,7 @@ export class Confirmations {
         this.ws.reload();
       } else if (r.unknown) this.uncertain.set(true);
       else {
-        this.saveDraft(kind, false);
+        if (!native) this.saveDraft(kind, false);
         this.selected.set(null);
         this.reset('action');
         this.action.set('');

@@ -108,6 +108,10 @@ try {
   await client.query('GRANT SELECT, INSERT ON "NativeOperationalOpeningBalance", "NativeOperationalOpeningApproval" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "NativeOperationalInvoiceDraft" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "NativeAuditFinding", "NativeAuditFindingAmendment", "NativeAuditPopulation" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "NativePhysicalItem", "NativePhysicalMovement" TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.lock_native_physical_custody(uuid,uuid,uuid,uuid,bigint) TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "NativeManualConfirmationRegistration", "NativeManualConfirmationCase", "NativeManualConfirmationAction" TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_confirmation_register_context(uuid,uuid,uuid,uuid,bigint), public.native_confirmation_case_context(uuid,uuid,uuid,uuid,uuid,bigint), public.lock_native_confirmation_write(uuid,uuid,uuid,uuid,bigint,text) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION public.native_audit_finding_granted(uuid,uuid,uuid,uuid,text), public.native_audit_finding_context(uuid,uuid,uuid,uuid,bigint), public.native_audit_finding_state(uuid,uuid,uuid,uuid,uuid,bigint), public.native_audit_finding_canonical_fields(jsonb), public.native_audit_finding_preview(uuid,uuid,uuid,uuid,uuid,bigint,uuid,bigint,text,jsonb), public.lock_native_audit_finding_write(uuid,uuid,uuid,uuid,bigint,text) TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "NativeOperationalInvoiceApproval", "NativeOperationalInvoiceOpenItem" TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION public.native_operational_invoice_approve_intent(uuid,uuid,text,uuid,bigint,uuid,uuid,text,text,text), public.native_invoice_approval_power(uuid,uuid,uuid), public.next_native_operational_posting(uuid,uuid,uuid) TO auditsphere_api');

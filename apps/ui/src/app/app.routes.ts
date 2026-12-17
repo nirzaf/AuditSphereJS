@@ -154,6 +154,8 @@ export const routes: Routes = [
     loadComponent: () => import('./features/audit/completion').then(m => m.EngagementCompletion) },
   { path: 'app/engagements/:id/confirmations', canActivate: [staffGuard], canDeactivate: [unsavedChangesGuard], runGuardsAndResolvers: 'paramsOrQueryParamsChange', title: 'Confirmations · AuditSphere',
     loadComponent: () => import('./features/audit/confirmations').then(m => m.Confirmations) },
+  { path: 'app/engagements/:id/physical', canActivate: [staffGuard], title: 'Physical custody · AuditSphere',
+    loadComponent: () => import('./features/audit/physical-custody').then(m => m.PhysicalCustody) },
   { path: 'app/engagements/:id/audit-fieldwork', canActivate: [staffGuard], title: 'Audit fieldwork · AuditSphere',
     loadComponent: () => import('./features/audit/fieldwork').then(m => m.AuditFieldwork) },
   { path: 'app/engagements/:id/audit-plan', canActivate: [staffGuard], title: 'Audit plan · AuditSphere',

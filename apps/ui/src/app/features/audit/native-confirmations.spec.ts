@@ -1,0 +1,30 @@
+import { describe, expect, it } from 'vitest';
+import { confirmationDetail, confirmationPage, nativeConfirmationAmount } from './confirmation-contracts';
+
+describe('Native pre-dispatch confirmations', () => {
+  const id = '10000000-0000-4000-8000-000000000001';
+  const ownerId = '10000000-0000-4000-8000-000000000002';
+  const token = 'a'.repeat(64);
+  const row = { id, ownerId, areaCode: 'LEGAL', sourceRecordId: 'Synthetic', respondent: 'Synthetic Respondent',
+    bookedAmount: '-10.000001', currency: 'QAR', confirmationDate: '2026-01-01', status: 'DRAFT', dispatchedAt: null,
+    monitoring: 'NOT_DISPATCHED', critical: false, criticalityRationale: null };
+  const detail = { nativeManualPreDispatchOnly: true, case: row, reviewToken: token, contactValidationSource: 'Declared',
+    dispatchReference: null, preparedByMe: false, responses: null, alternatives: null, closure: null, bookedSource: null,
+    canApprove: true, canSetCriticality: false };
+  it('rejects inferred evidence, observed dispatch, and self approval', () => {
+    expect(confirmationDetail(detail, 'detail')).toEqual(detail);
+    for (const changed of [{ preparedByMe: true }, { responses: [] }, { dispatchReference: 'fake' }, { nativeManualPreDispatchOnly: false },
+      { case: { ...row, status: 'APPROVED' } }, { case: { ...row, bookedAmount: '10.01' } }])
+      expect(() => confirmationDetail({ ...detail, ...changed }, 'detail')).toThrow();
+  });
+  it('requires one exact currency and supported non-bank areas', () => {
+    const page = { nativeManualPreDispatchOnly: true, engagementId: ownerId, page: 0, hasMore: false, outstandingCritical: 0,
+      createReviewToken: token, currency: 'QAR', canPrepare: true, canReview: false, canSetCriticality: false, items: [row],
+      areaCodes: ['LEGAL', 'PAYABLES', 'RECEIVABLES'] };
+    expect(confirmationPage(page, 'page')).toEqual(page);
+    expect(() => confirmationPage({ ...page, currency: 'USD' }, 'page')).toThrow();
+    expect(() => confirmationPage({ ...page, areaCodes: ['CASH_BANK'] }, 'page')).toThrow();
+    expect(nativeConfirmationAmount('-9999999999999.999999')).toBe('-9999999999999.999999');
+    expect(nativeConfirmationAmount('10000000000000.000000')).toBeNull();
+  });
+});

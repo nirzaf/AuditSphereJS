@@ -721,7 +721,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       class PbcDraftTestModule {}
       Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.WorkflowTemplatesUiController,
         server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
-        WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.PlanningUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
+        WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.PlanningUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
       const previousFlag = process.env.WORKFLOW_EXPERIENCE_ENABLED;
       process.env.WORKFLOW_EXPERIENCE_ENABLED = 'true';
       let application: NestFastifyApplication | undefined;
@@ -1466,6 +1466,173 @@ test('finance records partial and full fee milestone payments with a voucher for
           await failure(await register(),403,'scope.denied');
           assert.deepEqual(await ok(await populationRpc(populationPath)),view);
           assert.deepEqual(await db.nativeAuditPopulation.findUniqueOrThrow({where:{id:populationId}}),retained);
+        });
+        // 144: typed manual confirmation preparation/approval only, no email, evidence or provider action.
+        await withPbcDraftListener(async confirmationOrigin => {
+          const origin = confirmationOrigin + '/api/ui/engagements/';
+          const confirm = (suffix='', actor:Record<string,string>=pbcAuth, body?:object, scopedEngagement=engagementId) =>
+            fetch(origin+scopedEngagement+'/confirmations'+suffix,{method:body===undefined?'GET':'POST',
+              headers:{...actor,...(body===undefined?{}:{'content-type':'application/json'})},
+              ...(body===undefined?{}:{body:JSON.stringify(body)})});
+          const list=(actor=pbcAuth, filter='ALL')=>confirm('?page=0&filter='+filter,actor).then(ok);
+          const request={areaCode:'LEGAL',procedureId:null,currency:'QAR',confirmationDate:'2026-12-31',
+            sourceRecordId:'SYN-CONFIRM-LEGAL-144',bookedAmount:'12.345678',respondent:'Synthetic legal respondent',
+            contactValidationSource:'Synthetic independently traced contact register',bookedSource:null,reviewed:true};
+          const preexisting=await list();
+          assert.equal(preexisting.canPrepare,false);
+          await failure(await confirm('',pbcAuth,{...request,reviewToken:preexisting.createReviewToken}),403,'scope.denied');
+          const prep=await db.roleGrant.create({data:{...pbcScope,userId:pbcPreparerId,capability:'NATIVE_CONFIRMATION_PREPARE',grantedBy:fixtureUser}});
+          const approve=await db.roleGrant.create({data:{...pbcScope,userId:pbcReviewerId,capability:'NATIVE_CONFIRMATION_APPROVE',grantedBy:fixtureUser}});
+          const critical=await db.roleGrant.create({data:{...pbcScope,userId:planManagerId,capability:'NATIVE_CONFIRMATION_CRITICALITY',grantedBy:fixtureUser}});
+          const preparer=await list();
+          assert.deepEqual([preparer.engagementId,preparer.page,preparer.canPrepare,preparer.canReview,preparer.canSetCriticality],
+            [engagementId,0,true,false,false]);
+          assert.equal(preparer.nativeManualPreDispatchOnly,true);
+          assert.match(preparer.createReviewToken,/^[a-f0-9]{64}$/);
+          assert.deepEqual(new Set(preparer.areaCodes),new Set(['LEGAL','RECEIVABLES','PAYABLES']));
+          const reviewer=await list(pbcReviewerAuth);
+          assert.deepEqual([reviewer.canPrepare,reviewer.canReview],[false,true]);
+          assert.notEqual(reviewer.createReviewToken,preparer.createReviewToken);
+          await failure(await confirm('',{cookie:pbcAuth.cookie},{...request,reviewToken:preparer.createReviewToken}),403,'csrf.invalid');
+          await failure(await confirm('',pbcAuth,{...request,reviewToken:preparer.createReviewToken},engagement),403,'scope.denied');
+          await failure(await confirm('',pbcAuth,{...request,reviewToken:preparer.createReviewToken,bookedAmount:'12.3456789'}),400,'request.invalid');
+          await failure(await confirm('',pbcAuth,{...request,reviewToken:reviewer.createReviewToken}),409,'revision.stale');
+          const prepared=(await ok(await confirm('',pbcAuth,{...request,reviewToken:preparer.createReviewToken}))).value;
+          const caseId=prepared.confirmationCaseId, path='/'+caseId;
+          assert.match(caseId,/^[a-f0-9]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+          assert.equal(prepared.status,'DRAFT');
+          await failure(await confirm(path,pbcReviewerAuth,undefined,engagement),403,'scope.denied');
+          const detail=(actor=pbcAuth)=>confirm(path,actor).then(ok);
+          const maker=await detail();
+          assert.deepEqual([maker.case.id,maker.case.ownerId,maker.case.status,maker.case.bookedAmount,maker.preparedByMe,
+            maker.contactValidationSource,maker.case.dispatchedAt,maker.dispatchReference,maker.bookedSource,maker.closure],
+            [caseId,pbcPreparerId,'DRAFT','12.345678',true,request.contactValidationSource,null,null,null,null]);
+          assert.deepEqual([maker.nativeManualPreDispatchOnly,maker.case.monitoring,maker.responses,maker.alternatives,maker.canApprove],
+            [true,'NOT_DISPATCHED',null,null,false]);
+          const original=await db.nativeManualConfirmationCase.findUniqueOrThrow({where:{id:caseId}});
+          const reviewerDetail=await detail(pbcReviewerAuth);
+          assert.deepEqual([reviewerDetail.preparedByMe,reviewerDetail.canApprove],[false,true]);
+          assert.notEqual(reviewerDetail.reviewToken,maker.reviewToken);
+          const action=(input:object,actor:Record<string,string>)=>confirm(path+'/actions',actor,input);
+          await failure(await action({action:'APPROVE',reviewed:true,reviewToken:maker.reviewToken},pbcAuth),403,'scope.denied');
+          await failure(await action({action:'APPROVE',reviewed:true,reviewToken:maker.reviewToken},pbcReviewerAuth),409,'revision.stale');
+          assert.deepEqual(await ok(await action({action:'APPROVE',reviewed:true,reviewToken:reviewerDetail.reviewToken},pbcReviewerAuth)),{value:true});
+          const manager=await detail(planAuth);
+          assert.equal(manager.case.status,'APPROVED');
+          assert.equal(manager.case.critical,false);
+          await failure(await action({action:'CRITICALITY',reviewed:true,reviewToken:(await detail(pbcReviewerAuth)).reviewToken,
+            critical:true,rationale:'Independent synthetic criticality'},pbcReviewerAuth),403,'scope.denied');
+          assert.deepEqual(await ok(await action({action:'CRITICALITY',reviewed:true,reviewToken:manager.reviewToken,
+            critical:true,rationale:'Independent synthetic criticality'},planAuth)),{value:true});
+          const criticalProjection=await detail(planAuth);
+          assert.deepEqual([criticalProjection.case.status,criticalProjection.case.critical,criticalProjection.case.criticalityRationale,
+            criticalProjection.case.dispatchedAt,criticalProjection.dispatchReference,criticalProjection.bookedSource],
+            ['APPROVED',true,'Independent synthetic criticality',null,null,null]);
+          assert.ok((await list(pbcAuth,'CRITICAL')).items.some((x:{id:string})=>x.id===caseId));
+          assert.deepEqual(await db.nativeManualConfirmationCase.findUniqueOrThrow({where:{id:caseId}}),original);
+          const item=(sourceRecordId:string,bookedAmount:string)=>({sourceRecordId,bookedAmount,respondent:'Synthetic batch respondent',
+            contactValidationSource:'Synthetic independently checked contact record',bookedSource:null});
+          const batch={areaCode:'RECEIVABLES',procedureId:null,currency:'QAR',confirmationDate:'2026-12-31',reviewed:true,
+            reviewToken:(await list()).createReviewToken,cases:[item('SYN-BATCH-144-A','1.000001'),item('SYN-BATCH-144-B','2.000002')]};
+          const count=()=>db.nativeManualConfirmationCase.count({where:pbcScope});
+          const beforeBatch=await count();
+          await failure(await confirm('/batch',pbcAuth,{...batch,cases:[batch.cases[0],{...batch.cases[1],bookedAmount:'2.0000007'}]}),400,'request.invalid');
+          assert.equal(await count(),beforeBatch);
+          const batched=(await ok(await confirm('/batch',pbcAuth,batch))).value;
+          assert.deepEqual([batched.areaCode,batched.createdCount,batched.totalBookedAmount,batched.cases.map((x:{status:string})=>x.status)],
+            ['RECEIVABLES',2,'3.000003',['DRAFT','DRAFT']]);
+          assert.equal(await count(),beforeBatch+2);
+          const badDuplicate=await confirm('/batch',pbcAuth,{...batch,reviewToken:(await list()).createReviewToken,
+            cases:[item('SYN-BATCH-144-C','4'),batch.cases[0]]});
+          await failure(badDuplicate,409,'idempotency.conflict');
+          assert.equal(await count(),beforeBatch+2);
+          if(process.env['RUN_NATIVE_CONFIRMATIONS_BROWSER']==='1'){
+            await new Promise<void>((done,reject)=>{
+              const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                stdio:'inherit',env:{...process.env,NATIVE_CONFIRMATIONS_ORIGIN:confirmationOrigin,
+                  NATIVE_CONFIRMATIONS_ENGAGEMENT_ID:engagementId,NATIVE_CONFIRMATIONS_PREPARER_COOKIE:pbcAuth.cookie.split(';')[0],
+                  NATIVE_CONFIRMATIONS_APPROVER_COOKIE:pbcReviewerAuth.cookie.split(';')[0],
+                  NATIVE_CONFIRMATIONS_CRITICALITY_COOKIE:planAuth.cookie.split(';')[0]}});
+              child.once('error',reject);
+              child.once('exit',code=>code===0?done():reject(new Error('Native confirmations browser check failed.')));
+            });
+          }
+          for(const grant of [prep,approve,critical]){
+            await db.roleGrant.update({where:{id:grant.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+          }
+          assert.equal((await list()).canPrepare,false);
+          assert.equal((await list(pbcReviewerAuth)).canReview,false);
+          assert.equal((await list(planAuth)).canSetCriticality,false);
+        });
+        // 145: register real unlinked synthetic custody and retain location history only.
+        await withPbcDraftListener(async custodyOrigin=>{
+          const base='/engagements/'+engagementId+'/fieldwork/physical';
+          const custody=(path:string,auth:Record<string,string>=pbcAuth,body?:object)=>
+            fetch(custodyOrigin+'/api/ui'+path,{method:body===undefined?'GET':'POST',
+              headers:{...auth,...(body===undefined?{}:{'content-type':'application/json'})},
+              ...(body===undefined?{}:{body:JSON.stringify(body)})});
+          const specimen={fileIndex:'SYN-CUSTODY-145-01',boxReference:'SYN-BX-145-01',
+            description:'Synthetic custody control evidence held unlinked',location:'Audit workroom shelf A'};
+          const createCustody=(fields:object=specimen,actor:Record<string,string>=pbcAuth,route=base)=>custody(route,actor,fields);
+          await failure(await custody(base),403,'scope.denied');
+          await failure(await createCustody(),403,'scope.denied');
+          const custodyPower=await db.roleGrant.create({data:{...pbcScope,userId:pbcPreparerId,
+            capability:'NATIVE_PHYSICAL_CUSTODY',grantedBy:fixtureUser}});
+          const empty=await ok(await custody(base+'?page=0'));
+          assert.deepEqual([empty.nativePhysicalCustodyOnly,empty.engagementId,empty.page,empty.hasMore,empty.canManage,empty.items],
+            [true,engagementId,0,false,true,[]]);
+          await failure(await custody(base+'?page=-1'),400,'request.invalid');
+          await failure(await createCustody({...specimen,boxReference:''}),400,'request.invalid');
+          await failure(await createCustody(specimen,{cookie:pbcAuth.cookie}),403,'csrf.invalid');
+          await failure(await createCustody(specimen,pbcAuth,'/engagements/'+engagement+'/fieldwork/physical'),403,'scope.denied');
+          await failure(await createCustody(specimen,pbcReviewerAuth),403,'scope.denied');
+          const itemId=(await ok(await createCustody())).value;
+          assert.match(itemId,/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+          await failure(await createCustody(),409,'idempotency.conflict');
+          const itemPath=base+'/'+itemId;
+          const move=(changes:object={},actor:Record<string,string>=pbcAuth)=>
+            custody('/physical-items/'+itemId+'/move',actor,{toLocation:'Secured archive room',expectedRevision:'1',reviewed:true,...changes});
+          const start=await ok(await custody(itemPath));
+          assert.deepEqual([start.nativePhysicalCustodyOnly,start.item.id,start.item.createdByUserId,start.item.fileIndex,start.item.boxReference,
+            start.item.description,start.item.location,start.item.revision],
+          [true,itemId,pbcPreparerId,specimen.fileIndex,specimen.boxReference,specimen.description,specimen.location,'1']);
+          await failure(await custody('/engagements/'+engagement+'/fieldwork/physical/'+itemId),403,'scope.denied');
+          await failure(await custody(itemPath,pbcReviewerAuth),403,'scope.denied');
+          await failure(await move({expectedRevision:'2'}),409,'revision.stale');
+          await failure(await move({toLocation:specimen.location}),400,'request.invalid');
+          await failure(await move({reviewed:false}),400,'request.invalid');
+          await failure(await move({},pbcReviewerAuth),403,'scope.denied');
+          const races=await Promise.all([move(),move()]);
+          assert.equal(races.filter(x=>x.ok).length,1);
+          assert.deepEqual(await ok(races.find(x=>x.ok)!),{value:true});
+          await failure(races.find(x=>!x.ok)!,409,'revision.stale');
+          const current=await ok(await custody(itemPath));
+          assert.deepEqual([current.item.revision,current.item.location,current.item.createdAt],['2','Secured archive room',start.item.createdAt]);
+          const event=current.movements[0];
+          assert.deepEqual([event.revision,event.fromLocation,event.toLocation,event.movedByUserId],
+            ['2',specimen.location,'Secured archive room',pbcPreparerId]);
+          assert.deepEqual(current.movements.slice(1),start.movements);
+          const retainedItem=await db.nativePhysicalItem.findUniqueOrThrow({where:{id:itemId}});
+          assert.equal(retainedItem.initialLocation,specimen.location);
+          const movementRows=await db.nativePhysicalMovement.findMany({where:{...pbcScope,itemId},orderBy:{revision:'asc'}});
+          assert.deepEqual(movementRows.map(row=>[row.action,row.revision,row.fromLocation,row.toLocation]),
+            [['REGISTER',1n,null,specimen.location],['MOVE',2n,specimen.location,'Secured archive room']]);
+          await assert.rejects(db.nativePhysicalMovement.update({where:{id:movementRows[0].id},data:{toLocation:'forged'}}));
+          const inventory=await ok(await custody(base+'?page=0'));
+          const moved=inventory.items.find((x:{id:string})=>x.id===itemId);
+          assert.deepEqual(moved,current.item);
+          if(process.env['RUN_NATIVE_PHYSICAL_CUSTODY_BROWSER']==='1'){
+            await new Promise<void>((done,reject)=>{
+              const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                stdio:'inherit',env:{...process.env,NATIVE_PHYSICAL_CUSTODY_ORIGIN:custodyOrigin,
+                  NATIVE_PHYSICAL_CUSTODY_ENGAGEMENT_ID:engagementId,NATIVE_PHYSICAL_CUSTODY_STAFF_COOKIE:pbcAuth.cookie.split(';')[0]}});
+              child.once('error',reject);
+              child.once('exit',code=>code===0?done():reject(new Error('Native physical custody browser check failed.')));
+            });
+          }
+          await db.roleGrant.update({where:{id:custodyPower.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+          await failure(await custody(itemPath),403,'scope.denied');
+          await failure(await move({expectedRevision:'2'}),403,'scope.denied');
         });
         const templateBase = '/api/ui/practice/workflow-templates';
         const planBase = '/api/ui/engagements/' + engagementId + '/task-plan';

@@ -73,6 +73,8 @@ function suite(path: string, method?: string) {
   if (path === '/api/ui/engagements/{id}/audit-plan/findings' || path === '/api/ui/findings/{id}' ||
       path.startsWith('/api/ui/findings/{findingId}/commands/')) return 'fee-payments';
   if (path === '/api/ui/engagements/{id}/audit-plan/populations' || path === '/api/ui/audit/populations/{id}') return 'fee-payments';
+  if (['/api/ui/engagements/{id}/confirmations', '/api/ui/engagements/{id}/confirmations/{caseId}', '/api/ui/engagements/{id}/confirmations/batch', '/api/ui/engagements/{id}/confirmations/{caseId}/actions'].includes(path)) return 'fee-payments';
+  if (path === '/api/ui/engagements/{id}/fieldwork/physical' || path === '/api/ui/physical-items/{id}/move') return 'fee-payments';
   if (path.startsWith('/api/ui/engagements/{id}/completion/opening-balances')) return 'fee-payments';
   if (path.startsWith('/api/ui/engagements/{id}/completion/subsequent-events')) return 'fee-payments';
   if (['/api/ui/portfolio', '/api/ui/portfolio/workspace'].includes(path)) return 'portfolio';
@@ -156,6 +158,10 @@ function evidence(path: string, method: string) {
     return 'Partial: manual activated FSA findings, reviewed response and letter designation metadata only - docs/evidence/C17/native-manual-findings-2026-12-17.md';
   if (path === '/api/ui/engagements/{id}/audit-plan/populations' || path === '/api/ui/audit/populations/{id}')
     return 'Partial: declared pending populations only; no verified source, sample or approval - docs/evidence/C17/native-manual-findings-2026-12-17.md';
+  if (['/api/ui/engagements/{id}/confirmations', '/api/ui/engagements/{id}/confirmations/{caseId}', '/api/ui/engagements/{id}/confirmations/batch', '/api/ui/engagements/{id}/confirmations/{caseId}/actions'].includes(path))
+    return 'Partial: manually declared nonbank cases, independent approval and criticality only, never dispatch - docs/evidence/C17/manual-confirmations-2026-12-17.md';
+  if (path === '/api/ui/engagements/{id}/fieldwork/physical' || path === '/api/ui/physical-items/{id}/move')
+    return 'Partial: manual unlinked custody, reviewed exact-head movement only, no physical attestation - docs/evidence/C17/native-physical-custody-2026-12-17.md';
   if (path.startsWith('/api/ui/engagements/{id}/completion/opening-balances'))
     return 'Partial: manual opening balances - docs/evidence/C17/native-opening-balances-2026-12-16.md';
   if (path.startsWith('/api/ui/engagements/{id}/completion/subsequent-events'))

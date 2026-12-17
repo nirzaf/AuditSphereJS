@@ -269,3 +269,7 @@ export { PortalPackageController } from './modules/reporting/portal-package-cont
 export { AdministrationController } from './modules/microsoft365/administration-controller.js';
 
 export { FindingsUiController } from './modules/fieldwork/findings-ui-controller.js';
+
+export { ManualConfirmationsUiController } from './modules/fieldwork/manual-confirmations-ui-controller.js';
+
+export { PhysicalCustodyUiController } from './modules/fieldwork/physical-custody-ui-controller.js';

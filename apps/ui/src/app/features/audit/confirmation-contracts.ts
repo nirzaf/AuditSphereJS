@@ -13,14 +13,65 @@ export const confirmationBookedSource=obj({kind:oneOf('BANK_RECONCILIATION'),rec
 export type ConfirmationBookedSource=ReturnType<typeof confirmationBookedSource>;
 export const confirmationRow=obj({id:guid,areaCode:str(40),sourceRecordId:str(200),respondent:str(500),bookedAmount:dec,currency:str(3),confirmationDate:date,
   status:confirmationStatus,dispatchedAt:nullable(instant),monitoring:oneOf('CLOSED','RESPONSE_RECEIVED','ALTERNATIVE_PROCEDURES','ALTERNATIVE_PROCEDURES_DUE','FOLLOW_UP_DUE','AWAITING_RESPONSE','NOT_DISPATCHED'),critical:bool,criticalityRationale:nullable(str(4000)),ownerId:guid});
-export const confirmationPage=obj({engagementId:guid,page:nat,hasMore:bool,outstandingCritical:nat,createReviewToken:sha256,canPrepare:bool,canReview:bool,canSetCriticality:bool,items:arr(confirmationRow,25),areaCodes:arr(str(40),64)});
-export const confirmationDetail=obj({case:confirmationRow,reviewToken:sha256,contactValidationSource:str(2000),dispatchReference:nullable(str(4000)),preparedByMe:bool,
+const legacyConfirmationPage=obj({engagementId:guid,page:nat,hasMore:bool,outstandingCritical:nat,createReviewToken:sha256,canPrepare:bool,canReview:bool,canSetCriticality:bool,items:arr(confirmationRow,25),areaCodes:arr(str(40),64)});
+const legacyConfirmationDetail=obj({case:confirmationRow,reviewToken:sha256,contactValidationSource:str(2000),dispatchReference:nullable(str(4000)),preparedByMe:bool,
   responses:arr(obj({id:guid,revision:token,origin:str(4000),channel:str(4000),reference:str(4000),confirmedAmount:nullable(dec),differenceAmount:nullable(dec),authenticityAssessment:str(4000),decision:oneOf('AGREED','DIFFERENCE','NO_RESPONSE','ALTERNATIVE_REQUIRED'),receivedAt:instant,preparedByMe:bool,reviewerId:nullable(guid),reviewedAt:nullable(instant)}),100),
   alternatives:arr(obj({id:guid,purpose:str(4000),evidenceReferences:arr(str(1000),100),conclusion:str(4000),status:oneOf('SUBMITTED','REVIEWED'),preparedByMe:bool,reviewerId:nullable(guid),reviewedAt:nullable(instant)}),100),
   closure:nullable(obj({id:guid,conclusion:str(4000),evidenceSha256:sha256,closedByUserId:guid,closedAt:instant})),
   bookedSource:nullable(confirmationBookedSource)});
+export const nativeConfirmationArea = oneOf('LEGAL', 'PAYABLES', 'RECEIVABLES');
+export function nativeConfirmationAmount(value: string): string | null {
+  const trimmed = value.trim();
+  return /^-?\d{1,13}(\.\d{1,6})?$/.test(trimmed) ? trimmed : null;
+}
+const exactDeclaredAmount = (raw: unknown, path: string): string => {
+  const value = dec(raw, path);
+  if (!/^-?\d{1,13}\.\d{6}$/.test(value)) throw new Error('Invalid retained confirmation amount at ' + path);
+  return value;
+};
+const absentConfirmationField = (raw: unknown, path: string): null => {
+  if (raw !== null) throw new Error('Unsupported pre-dispatch confirmation field at ' + path);
+  return null;
+};
+const nativeConfirmationRow = obj({ id: guid, areaCode: nativeConfirmationArea, sourceRecordId: str(200), respondent: str(500),
+  bookedAmount: exactDeclaredAmount, currency: str(3), confirmationDate: date, status: oneOf('DRAFT', 'APPROVED'),
+  dispatchedAt: absentConfirmationField, monitoring: oneOf('NOT_DISPATCHED'), critical: bool, criticalityRationale: nullable(str(4000)), ownerId: guid });
+const nativeConfirmationPage = obj({ engagementId: guid, page: nat, hasMore: bool, outstandingCritical: nat, createReviewToken: sha256, currency: str(3),
+  canPrepare: bool, canReview: bool, canSetCriticality: bool, items: arr(nativeConfirmationRow, 25), areaCodes: arr(nativeConfirmationArea, 3) });
+const nativeConfirmationDetail = obj({ case: nativeConfirmationRow, reviewToken: sha256, contactValidationSource: str(2000),
+  dispatchReference: absentConfirmationField, preparedByMe: bool, responses: absentConfirmationField,
+  alternatives: absentConfirmationField, closure: absentConfirmationField, bookedSource: absentConfirmationField,
+  canApprove: bool, canSetCriticality: bool });
+const hasNativeMarker = (raw: unknown): boolean => {
+  if (typeof raw !== 'object' || raw === null || !('nativeManualPreDispatchOnly' in raw)) return false;
+  if (raw['nativeManualPreDispatchOnly'] !== true) throw new Error('Invalid manual confirmation marker');
+  return true;
+};
+export function confirmationPage(raw: unknown, path: string) {
+  if (!hasNativeMarker(raw)) return { ...legacyConfirmationPage(raw, path), nativeManualPreDispatchOnly: false as const };
+  const data = nativeConfirmationPage(raw, path);
+  if (new Set(data.items.map(item => item.id)).size !== data.items.length ||
+      new Set(data.areaCodes).size !== data.areaCodes.length || !/^[A-Z]{3}$/.test(data.currency) || data.items.some(item => item.currency !== data.currency))
+    throw new Error('Invalid native confirmation register');
+  return { ...data, nativeManualPreDispatchOnly: true as const };
+}
+export function confirmationDetail(raw: unknown, path: string) {
+  if (!hasNativeMarker(raw)) return { ...legacyConfirmationDetail(raw, path), nativeManualPreDispatchOnly: false as const };
+  const data = nativeConfirmationDetail(raw, path);
+  if (!/^[A-Z]{3}$/.test(data.case.currency) || (data.canApprove && (data.preparedByMe || data.case.status !== 'DRAFT')))
+    throw new Error('Inconsistent native confirmation capabilities');
+  return { ...data, nativeManualPreDispatchOnly: true as const };
+}
+export const confirmationPrepared = obj({ confirmationCaseId: guid, status: oneOf('DRAFT') });
+const fixedBatchTotal = (raw: unknown, path: string): string => {
+  const value = dec(raw, path);
+  if (!/^-?\d{1,15}\.\d{6}$/.test(value)) throw new Error('Invalid confirmation batch total at ' + path);
+  return value;
+};
+export const confirmationBatchPrepared = obj({ areaCode: nativeConfirmationArea, createdCount: nat, totalBookedAmount: fixedBatchTotal,
+  cases: arr(confirmationPrepared, 100) });
 export type ConfirmationDetail=ReturnType<typeof confirmationDetail>;
 /** A no-response observation is not a respondent's reviewed substantive response. */
-export function substantiveResponse(d:ConfirmationDetail):boolean {const r=d.responses[0];return !!r?.reviewerId&&['AGREED','DIFFERENCE'].includes(r.decision);}
+export function substantiveResponse(d:ConfirmationDetail):boolean {const r=d.responses?.[0];return !!r?.reviewerId&&['AGREED','DIFFERENCE'].includes(r.decision);}
 
 export function confirmationAmount(value:string):string|null {const v=value.trim();return /^-?\d{1,14}(\.\d{1,6})?$/.test(v)?v:null;}

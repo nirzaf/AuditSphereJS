@@ -5,7 +5,7 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { runUnitOfWork, type TransactionClient as Tx } from '../../platform/unit-of-work.js';
-import { planningFindings, planningPapers, planningPopulations, planningSources } from '../fieldwork/public.js';
+import { planningFindings, planningPapers, planningPhysicalCustody, planningPopulations, planningSources } from '../fieldwork/public.js';
 import { planningTeam } from './planning-team.js';
 import { evaluatePracticalRounding, planningPolicy, reviewedRiskRuleVersion, riskRoute } from './materiality.js';
 import { sourceView } from './period-materiality.js';
@@ -84,6 +84,7 @@ export function auditPlan(actor: StaffSessionActor, id: string, raw: unknown) {
     const workpapers = await planningPapers(tx, actor, id);
     const findings = await planningFindings(tx, actor, scope);
     const populations = await planningPopulations(tx, actor, scope);
+    const nativePhysicalCustody = await planningPhysicalCustody(tx, actor, scope);
     const professionalWorkBlocked = engagement.client.status === 'ARCHIVED' ||
       !['PORTAL_ACTIVE_PLANNING','FIELDWORK_EXECUTION'].includes(engagement.state) ||
       !!await tx.engagementHold.count({ where: { ...scope, releasedAt: null } });
@@ -105,6 +106,6 @@ export function auditPlan(actor: StaffSessionActor, id: string, raw: unknown) {
       materialitySourceMessage: selected ? null : 'Select one approved mapping over a sealed balanced trial balance.',
       ...planningPolicy(), riskRuleVersion: reviewedRiskRuleVersion, canAssignOwners, isPartner,
       // These source registers do not yet have target stores. Do not infer them from unrelated review notes or billing milestones.
-      ...findings, ...populations, milestonePlan: null, fsliStratification: [] };
+      ...findings, ...populations, nativePhysicalCustody, milestonePlan: null, fsliStratification: [] };
   });
 }
