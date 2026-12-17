@@ -9,10 +9,32 @@ import { SHARED } from '../../core/ui';
 import { SessionService } from '../../core/session';
 import { StatementContentReview } from './content-review';
 
+const finalExportShape=obj({presentationRevisionId:guid,compositionId:guid,compositionManifestDigest:sha256,layoutVersionId:guid,
+  formats:arr(obj({format:oneOf('pdf','docx','xlsx'),sha256}),3)});
+export function decodeFinalPresentationExport(raw:unknown,path:string){
+  if(raw===undefined||raw===null)return null;
+  const row=finalExportShape(raw,path);
+  if(row.formats.map(x=>x.format).join('/')!=='pdf/docx/xlsx')throw new Error(path+': incomplete retained statement artifact formats');
+  return row;
+}
+const artifactMime={
+  pdf:'application/pdf',
+  docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+} as const;
+const maxFinalExportBytes=32*1024*1024;
+function finalAttachmentName(value:string){
+  if(!/^attachment(?:;|$)/i.test(value))return null;
+  const encoded=/filename\*=UTF-8''([^;]+)/i.exec(value)?.[1];
+  if(encoded)try{return decodeURIComponent(encoded);}catch{return null;}
+  return /filename="?([^";]+)"?/i.exec(value)?.[1]?.trim()??null;
+}
+
 /** Read-only statement presentation (unapproved draft). Every amount is a display string produced by the server. */
 export const decodePresentation = obj({
   status: oneOf('UNAPPROVED_DRAFT', 'CANDIDATE', 'APPROVED', 'SUPERSEDED'),
   canPin: bool,
+  nativeFinalPresentationExport:decodeFinalPresentationExport,
   displayDecimals: nat,
   header: obj({ entity: text, framework: text, currency: text, currentPeriodEnd: text, priorPeriodEnd: nullable(text), reference: text }),
   manifest: obj({
@@ -87,6 +109,19 @@ export function presentationAmount(value: string | null | undefined, decimals = 
   selector: 'audit-statement-presentation',
   imports: [MatButtonModule, StatementContentReview, ...SHARED],
   template: `
+    @if(currentFinalExport();as final) {
+      <section class="panel" aria-labelledby="retained-presentation-heading">
+        <h2 id="retained-presentation-heading">Retained reviewed presentation files</h2>
+        <p>Download the exact already-produced bytes for the currently reviewed composition. This does not render a new file, issue or deliver a report, or apply a professional signature.</p>
+        <p>Composition <code>{{final.compositionId}}</code> · pin <code>{{final.presentationRevisionId}}</code> · manifest <code>{{final.compositionManifestDigest}}</code></p>
+        @for(f of final.formats;track f.format) {
+          <button matButton="outlined" type="button" [disabled]="busy()" (click)="downloadFinal(f.format)">
+            Download reviewed {{f.format==='pdf'?'PDF':f.format==='docx'?'Word':'Excel'}}
+          </button>
+        }
+        <p aria-live="polite">{{finalStatus()}}</p>
+      </section>
+    }
     <section class="panel" aria-labelledby="presentation-heading">
       <h2 id="presentation-heading">Statement presentation (unapproved draft)</h2>
       <p role="alert">Unapproved presentation draft: not reviewed, not sealed and not for issue. Figures are read from the exact persisted package through the published statement layout.</p>
@@ -303,6 +338,40 @@ export class StatementPresentation {
     decodePresentationPins, 'Saved statement drafts are unavailable in your current scope.');
   readonly busy = signal(false);
   readonly status = signal('');
+  readonly finalStatus=signal('');
+  currentFinalExport(){
+    const v=this.presentation.data(),f=v?.nativeFinalPresentationExport;
+    return this.session.current()?.staff&&v&&f&&v.manifest.packageId===this.packageId()&&v.manifest.layoutVersionId===f.layoutVersionId?f:null;
+  }
+  async downloadFinal(format:PresentationFormat){
+    const f=this.currentFinalExport(),actorKey=this.actorKey(this.session.current()),packageId=this.packageId();
+    const expected=f?.formats.find(x=>x.format===format);
+    if(!f||!expected||!packageId||!actorKey||this.busy())return;
+    const current=()=>this.actorKey(this.session.current())===actorKey&&this.packageId()===packageId&&this.currentFinalExport()===f;
+    this.busy.set(true);this.finalStatus.set('');
+    try{
+      const r=await firstValueFrom(this.http.post('/api/ui/accounting/packages/'+packageId+'/presentation/export',
+        {format,layoutVersionId:f.layoutVersionId},{observe:'response',responseType:'blob'}).pipe(timeout(60000)));
+      if(!current())return;
+      const h=r.headers,blob=r.body;
+      const name='auditsphere-statement-presentation-'+packageId+'-'+f.presentationRevisionId.replaceAll('-','')+'.'+format;
+      if(!blob||blob.size<=0||blob.size>maxFinalExportBytes||h.get('content-type')?.split(';')[0]!==artifactMime[format]||
+        finalAttachmentName(h.get('content-disposition')??'')!==name||
+        h.get('x-statement-presentation-revision')!==f.presentationRevisionId||h.get('x-statement-presentation-composition')!==f.compositionId||
+        h.get('x-statement-presentation-manifest-sha256')!==f.compositionManifestDigest||h.get('x-statement-presentation-format')!==format||
+        h.get('x-statement-presentation-sha256')!==expected.sha256)
+        throw new Error();
+      const bytes=await blob.arrayBuffer(),digest=await crypto.subtle.digest('SHA-256',bytes);
+      if(!current())return;
+      const actual=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('');
+      if(actual!==expected.sha256)throw new Error();
+      const url=URL.createObjectURL(new Blob([bytes],{type:artifactMime[format]})),anchor=document.createElement('a');
+      anchor.href=url;anchor.download=name;document.body.append(anchor);anchor.click();anchor.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+      this.finalStatus.set('Verified exact retained '+format.toUpperCase()+' bytes. No report was issued or sent.');
+    }catch{if(current())this.finalStatus.set('The exact retained file could not be verified. No file was saved.');}
+    finally{this.busy.set(false);}
+  }
   readonly selectedPin = signal<PinnedSelection | null>(null);
   readonly savedSnapshot = signal<StatementPresentationView | null>(null);
   readonly savedSnapshotLoading = signal(false);

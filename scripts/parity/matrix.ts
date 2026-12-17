@@ -98,6 +98,7 @@ function suite(path: string, method?: string) {
   if (['/api/ui/portal/requests/{id}/uploads','/api/ui/portal/requests/{id}/uploads/{uploadId}/resume',
     '/api/pbc/uploads/{uploadId}/chunks/{chunkIndex}','/api/pbc/uploads/{uploadId}/download',
     '/api/ui/pbc-uploads/{id}/complete'].includes(path)) return 'fee-payments';
+  if (path === '/api/ui/accounting/packages/{id}/presentation/export') return 'period-intake';
   if (path.startsWith('/api/ui/procedures/{id}/commands/')) return 'fee-payments';
   if (path.startsWith('/api/ui/engagements/{id}/completion/subsequent-events')) return 'fee-payments';
   if (['/api/ui/portfolio', '/api/ui/portfolio/workspace'].includes(path)) return 'portfolio';
@@ -229,6 +230,7 @@ function evidence(path: string, method: string) {
   if (['/api/ui/portal/requests/{id}/uploads','/api/ui/portal/requests/{id}/uploads/{uploadId}/resume',
     '/api/pbc/uploads/{uploadId}/chunks/{chunkIndex}','/api/pbc/uploads/{uploadId}/download',
     '/api/ui/pbc-uploads/{id}/complete'].includes(path)) return 'Partial: inspected local PDF bytes and parked transfer only - docs/evidence/C17/scoped-local-pbc-pdf-staging-2026-12-17.md';
+  if (path === '/api/ui/accounting/packages/{id}/presentation/export') return 'Partial: exact retained independently approved statement presentation only - docs/evidence/C17/approved-statement-bytes-2026-12-17.md';
   if (path.startsWith('/api/ui/procedures/{id}/commands/'))
     return 'Partial: current supplemental workpaper commands, retained manual references and independent approval only - docs/evidence/C17/supplemental-workpaper-commands-2026-12-17.md';
   if (path.startsWith('/api/ui/engagements/{id}/completion/subsequent-events'))

@@ -847,8 +847,9 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PERIOD_MAPPING_APPROVED' } }), 1);
     await assert.rejects(db.periodMappingReview.delete({ where: { mappingId } }));
     // Exact independently reviewed mapping, at the approval generation before later GL changes.
+    // Keep large sections in separate async control-flow graphs for the Bun TypeScript checker.
     const statementsServer = await listen();
-    try {
+    const exerciseStatements = async () => {
       const statements = statementsServer.origin + '/api/ui/engagements/' + engagementId + '/statements';
       const contextsUrl = statements + '/contexts';
       const workspaceUrl = statements + '/workspace';
@@ -1002,7 +1003,8 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       }
       assert.deepEqual(await db.periodMappingReview.findUniqueOrThrow({ where: { mappingId } }), approvedMapping);
       assert.deepEqual(await db.periodSourceDecision.findUniqueOrThrow({ where: { id: accepted } }), sourceDecision);
-    } finally { await statementsServer.application.close(); }
+    };
+    try { await exerciseStatements(); } finally { await statementsServer.application.close(); }
     const planView = decodePlan(await ok(await read(selectedPlan)), 'plan');
     assert.deepEqual(planView, decodePlan(await ok(await read(auditPlanUrl)), 'implicit'));
     assert.equal(planView.materialityContexts.length, 1);
@@ -1050,7 +1052,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     await planningBrowser();
     if (process.env['RUN_PLANNING_BROWSER'] !== '1') await planningBrowser('nativeMateriality');
     const partnerId = randomUUID();
-    {
+    const exercisePlanningCommands = async () => {
       const { decodePlanningFields, decodePlanningState, decodePlanningPreview, decodePlanningReceipt, decodePlanningLookup } =
         await import('../../ui/src/app/features/audit/planning-command-contracts.js');
       const riskState = decodePlanningState(await ok(await read(identifyUrl)), 'identify');
@@ -1469,7 +1471,8 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       await db.roleGrant.update({ where: { id: calculatorGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
       await db.membership.update({ where: calculatorMember, data: { role: 'PREPARER' } });
       assert.equal((await read(calculateState)).status, 403);
-    }
+    };
+    await exercisePlanningCommands();
     const proposed = await ok(await read(nextMemory));
     assert.equal(proposed.sourceMappingVersionId, mappingId);
     assert.equal(proposed.proposals[0].allocations[0].destinationCode, 'CASH');
@@ -1573,7 +1576,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     // Journal risk is analysis-only and requires the selected exact current GL with explicit metadata.
     const recordedRiskIds = new Set<string>();
     const riskServer = await listen();
-    try {
+    const exerciseJournalRisk = async () => {
       const riskEngagement = riskServer.origin + '/api/ui/engagements/' + engagementId;
       const riskEndpoint = riskEngagement + '/journal-risk/analyze';
       const analyze = (url: string, input: object) => fetch(url, { method: 'POST',
@@ -1748,7 +1751,8 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       }
       await refuseRisk(await analyze(riskEndpoint, riskBody), 403, 'scope.denied');
       assert.equal((await ok(await read(riskSource(ledgerBatch.id)))).context.canAnalyzeJournalRisk, false);
-    } finally { await riskServer.application.close(); }
+    };
+    try { await exerciseJournalRisk(); } finally { await riskServer.application.close(); }
     const inspected = await ok(await read(`${origin}/api/ui/engagements/${engagementId}/general-ledger/${ledgerBatch.id}`));
     assert.deepEqual(inspected.context.selected, glAccepted.selected);
     const tbEvidence = (await ok(await read(evidencePage('trial-balances')))).items[0];
@@ -1785,7 +1789,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     }
     assert.equal(await validatePendingPeriods(), 1);
     const proofServer = await listen();
-    try {
+    const exerciseLedgerProofs = async () => {
       const base = proofServer.origin + '/api/ui';
       const endpoint = (id: string) => `${base}/gl-sources/${id}/completeness`;
       const details = (id: string) => `${base}/gl-completeness/${id}`;
@@ -2548,7 +2552,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
         assert.equal(record.mappingId, mappingId);
         assert.equal(record.packageLabel, 'REVIEW_REQUIRED · v1 · QAR');
         assert.equal(record.mappingLabel, 'APPROVED · v1');
-        {
+        const exerciseRetainedEvidence = async (packageServer: Awaited<ReturnType<typeof listen>>) => {
           const root = recordPath + '/evidence';
           const scope = { firmId, clientId, engagementId };
           const periodId = first.id;
@@ -3257,7 +3261,8 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
           assert.equal(handoffs.pbc.dueDate, '2026-01-04');
           assert.equal(handoffs.task.title, 'Tie out cash');
           assert.equal(handoffs.task.dueDate, '2025-12-31');
-        }
+        };
+        await exerciseRetainedEvidence(packageServer);
         const following = await ok(await read(recordPath.replace(first.id, periodLinks.items[0].id)));
         assert.equal(following.packageId, null);
         assert.equal(following.priorPeriodId, first.id);
@@ -4278,6 +4283,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       const partnerToken = staffXsrfToken(partnerSession);
       const partner = { cookie: 'auditsphere_session=' + partnerSession + '; XSRF-TOKEN=' + partnerToken, 'x-xsrf-token': partnerToken };
       const candidateServer = await listen();
+      const presentationExportServer = await listen();
       const comparisonServer = await listen();
       const siblingServer = await listen();
       const candidateGrants = await Promise.all([
@@ -4288,9 +4294,9 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       ]);
       try {
         await exerciseStatementCandidate({ db, firmId, clientId, engagementId, fixtureUser, reviewerId, secondReviewer, xsrf, reviewer, partner,
-          siblingBase: siblingServer.origin + '/api/ui', comparisonBase: comparisonServer.origin + '/api/ui', base: candidateServer.origin + '/api/ui', validatePendingPeriods, processPackages, render });
+          exportBase: presentationExportServer.origin + '/api/ui', siblingBase: siblingServer.origin + '/api/ui', comparisonBase: comparisonServer.origin + '/api/ui', base: candidateServer.origin + '/api/ui', validatePendingPeriods, processPackages, render });
       } finally {
-        await Promise.all([candidateServer.application.close(), comparisonServer.application.close(), siblingServer.application.close()]);
+        await Promise.all([candidateServer.application.close(), presentationExportServer.application.close(), comparisonServer.application.close(), siblingServer.application.close()]);
         await db.roleGrant.updateMany({ where: { id: { in: candidateGrants.map(g => g.id) } }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
       }
       const booked = await db.clientLedgerBatch.findFirstOrThrow({ where: { engagementId, bookId: localBook } });
@@ -4305,7 +4311,8 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       assert.equal(refused.errorCode, 'completeness.authority-changed');
       assert.equal(await db.auditEvent.count({ where: { action: 'LEDGER_PROOF_FAILED', engagementId } }), 1);
       assert.equal(await calculatePendingProofs(), 0);
-    } finally { await proofServer.application.close(); }
+    };
+    try { await exerciseLedgerProofs(); } finally { await proofServer.application.close(); }
     assert.equal((await upload('import', csv, review)).status, 403);
     assert.equal((await create('2028')).status, 403);
     assert.equal((await write(books + '/statement-layouts/drafts', retainedLayout)).status, 403);

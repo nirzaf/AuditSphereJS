@@ -7,7 +7,7 @@ import type { db as database } from '@auditsphere/server';
 type Headers = { cookie: string; 'x-xsrf-token': string };
 type Fixture = {
   db: typeof database; firmId: string; clientId: string; engagementId: string; fixtureUser: string; reviewerId: string; secondReviewer: string;
-  base: string; comparisonBase: string; siblingBase: string; xsrf: Headers; reviewer: Headers; partner: Headers; validatePendingPeriods: () => Promise<number>;
+  base: string; exportBase: string; comparisonBase: string; siblingBase: string; xsrf: Headers; reviewer: Headers; partner: Headers; validatePendingPeriods: () => Promise<number>;
   processPackages: (count: number) => void; render: () => void;
 };
 
@@ -419,6 +419,9 @@ export async function exerciseStatementCandidate(f: Fixture) {
   // Match the reference decision chain with a management return both before and after partner approval.
   const earlyReturn = await send(after({ ...management, decision: 'CHANGES_REQUIRED', comment: 'Fix note 3' }, history[0].id)).then(ok);
   assert.equal((await send(after(accounting, earlyReturn.value), reviewer)).status, 400);
+  // A sealed historical composition does not survive a management return as an eligible current export.
+  const unapprovedExport190=await post(root+'/presentation/export',{format:'pdf',layoutVersionId:layout.layoutVersionId},xsrf);
+  assert.equal(unapprovedExport190.status,409,await unapprovedExport190.clone().text());
   const corrected = await send(after(management, earlyReturn.value)).then(ok);
   assert.equal((await send(after(management, corrected.value))).status, 409);
   const approvedAccounting = await send(after(accounting, corrected.value), reviewer).then(ok);
@@ -465,6 +468,68 @@ export async function exerciseStatementCandidate(f: Fixture) {
   assert.equal(entries.at(-1).id, last.value);
   assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PACKAGE_DECISION_RECORDED' } }), sequence.length + 1);
   await assert.rejects(db.packageDecision.delete({ where: { id: last.value } }));
+  // Original presentation export, restricted to the exact current, already sealed and independently approved composition.
+  const exactExport190=root.replace(base,f.exportBase)+'/presentation/export';
+  const currentPin190=await db.statementPin.findUniqueOrThrow({where:{id:pinId}});
+  const composed190=await db.statementComposition.findUniqueOrThrow({where:{id:sealed.value.id}});
+  assert.equal(composed190.pinId,pinId);
+  assert.equal(composed190.manifestDigest,expected);
+  // A review-only assignment is not authority to export the current source package.
+  assert.equal((await post(exactExport190,{format:'pdf',layoutVersionId:currentPin190.layoutId},reviewer)).status,403);
+  const nRenders190=await db.statementRender.count({where:{pin:{packageId:result.packageId}}});
+  const nArtifacts190=await db.statementArtifact.count({where:{pin:{packageId:result.packageId}}});
+  const nCompositions190=await db.statementComposition.count({where:{pin:{packageId:result.packageId}}});
+  const nDecisions190=await db.packageDecision.count({where:{packageId:result.packageId}});
+  const ext190=[
+    ['pdf','application/pdf','pdf'],['docx','application/vnd.openxmlformats-officedocument.wordprocessingml.document','word'],
+    ['xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','excel'],
+  ] as const;
+  for(const [format,contentType,manifestKey] of ext190){
+    const artifact=await db.statementArtifact.findUniqueOrThrow({where:{pinId_format:{pinId,format}},include:{render:true}});
+    assert.equal(artifact.render.state,'COMPLETED');
+    const retained=artifact.render.bytes;
+    assert.ok(retained);
+    const hash=createHash('sha256').update(retained).digest('hex');
+    assert.equal(hash,sealed.value[manifestKey+'Sha256Hex']);
+    assert.equal(artifact.render.id,sealed.value[manifestKey+'ArtifactId']);
+    const response=await post(exactExport190,{format,layoutVersionId:currentPin190.layoutId},xsrf);
+    assert.equal(response.status,200,await (response.ok?Promise.resolve(''):response.clone().text()));
+    assert.equal(response.headers.get('content-type'),contentType);
+    assert.equal(response.headers.get('cache-control'),'no-store');
+    assert.equal(response.headers.get('x-content-type-options'),'nosniff');
+    assert.equal(response.headers.get('x-statement-presentation-sha256'),hash);
+    assert.ok((response.headers.get('content-disposition')??'').includes('auditsphere-statement-presentation-'+result.packageId+'-'+pinId.replaceAll('-','')+'.'+format));
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()),Buffer.from(retained));
+  }
+  assert.equal((await post(exactExport190,{format:'zip',layoutVersionId:currentPin190.layoutId},xsrf)).status,400);
+  const unknownLayout190=await post(exactExport190,{format:'pdf',layoutVersionId:randomUUID()},xsrf);
+  assert.ok([403,409].includes(unknownLayout190.status),await unknownLayout190.clone().text());
+  assert.equal((await post(exactExport190.replace(result.packageId,randomUUID()),
+    {format:'pdf',layoutVersionId:currentPin190.layoutId},xsrf)).status,403);
+  const csrf190=await fetch(exactExport190,{method:'POST',headers:{cookie:xsrf.cookie,
+    'content-type':'application/json'},body:JSON.stringify({format:'pdf',layoutVersionId:currentPin190.layoutId})});
+  assert.equal(csrf190.status,403);
+  assert.equal(await db.statementRender.count({where:{pin:{packageId:result.packageId}}}),nRenders190);
+  assert.equal(await db.statementArtifact.count({where:{pin:{packageId:result.packageId}}}),nArtifacts190);
+  assert.equal(await db.statementComposition.count({where:{pin:{packageId:result.packageId}}}),nCompositions190);
+  assert.equal(await db.packageDecision.count({where:{packageId:result.packageId}}),nDecisions190);
+  if(process.env['RUN_NATIVE_PRESENTATION_EXPORT_BROWSER']==='1'){
+    await new Promise<void>((done,reject)=>{
+      const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+        env:{...process.env,NATIVE_PRESENTATION_EXPORT_ORIGIN:new URL(f.exportBase).origin,
+          NATIVE_PRESENTATION_EXPORT_STAFF_COOKIE:xsrf.cookie,NATIVE_PRESENTATION_EXPORT_PACKAGE_ID:result.packageId,
+          NATIVE_PRESENTATION_EXPORT_LAYOUT_VERSION_ID:currentPin190.layoutId,NATIVE_PRESENTATION_EXPORT_PIN_ID:pinId,
+          NATIVE_PRESENTATION_EXPORT_COMPOSITION_ID:sealed.value.id,NATIVE_PRESENTATION_EXPORT_PDF_SHA256:sealed.value.pdfSha256Hex,
+          NATIVE_PRESENTATION_EXPORT_DOCX_SHA256:sealed.value.wordSha256Hex,NATIVE_PRESENTATION_EXPORT_XLSX_SHA256:sealed.value.excelSha256Hex},
+        stdio:'inherit',
+      });
+      child.once('error',reject);
+      child.once('exit',code=>code===0?done():reject(new Error('Native retained presentation browser verification failed.')));
+    });
+    assert.equal(await db.statementRender.count({where:{pin:{packageId:result.packageId}}}),nRenders190);
+    assert.equal(await db.packageDecision.count({where:{packageId:result.packageId}}),nDecisions190);
+  }
+
   const originalOrigin = process.env['WEB_ORIGIN'];
   process.env['WEB_ORIGIN'] = origin;
   try {

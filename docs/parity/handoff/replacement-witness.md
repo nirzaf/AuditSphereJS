@@ -1,0 +1,25 @@
+# Replacement witness: review to issue to recover
+
+**Status on 17 December 2026: not demonstrated.** Keep this separate from the [HTTP crosswalk](../matrix.tsv) and [later configuration decisions](configuration-dependencies.md). A matching route, a green build or a downloadable statement is not evidence that a complete audit can be safely issued and recovered.
+
+## What already exists
+
+| Current evidence | What it does not establish |
+| --- | --- |
+| A reviewed supplemental workpaper can retain a staff observation, scoped inline notes and review points. | Complete coverage of the applicable controlled programme, all selections and confirmations, or managerial clearance. |
+| The [statement composition reader](../../../packages/server/src/modules/reporting/final-statement-export.ts) verifies current approval history and matches retained render identities and digests. | A signed audit opinion, approved signature application, an issued financial package or authority to release it. |
+| Commercial letters and signature specimens have their own review records. | A management-signed representation for this audit report or authorization to sign a new report revision. |
+| Group deliverable metadata and PostgreSQL schema restore rehearsals serve separate purposes. | A reviewed engagement archive, protected record copy or restoration of its issued contents. |
+
+The [lifecycle checks](../../../packages/server/src/modules/governance/lifecycle.ts) still fail closed at the unproven transitions. Do not remove them to make a UI path pass.
+
+## Acceptance sequence
+
+Run against **one** synthetic engagement, period, active authority and current input generation. Preserve the exact identifiers and SHA-256 fingerprints from one step to the next. Never combine unrelated positive examples.
+
+1. **Review.** Demonstrate a complete adopted baseline, current applicability and assigned results, independent higher-level review, resolved notes and points, and all required selections, investigations, confirmations and differences. Prove the current summary review memorandum, managerial review, Partner review, opinion and any mandatory independent quality review. A changed result or open point blocks reliance on earlier clearance.
+2. **Sign.** Bind the final proposed report bytes to the authorized Partner, the exact approved artwork version and an independent approval receipt. Require the current management representation, including verification of its exact file. Reject a previous revision, wrong engagement, withdrawn authority or unmatched file. A preview is not a signature.
+3. **Issue.** Recompute the complete required bundle and compare each part with its retained manifest entry. Verify the current release checkpoint, applicable billing prerequisites, scoped approvals and upload/write freeze. Prove exact actor recovery after a lost response and no second issue. An internal synthetic receipt must not be represented as delivery. Never exercise a real provider, key or client address in a local proof.
+4. **Archive and recover.** From the actual issued and completed engagement, select the approved records profile, custodian and retention policy. Build a pinned manifest, independently review the exact revision, export to an isolated store, restore into a clean environment and recompute every hash. Recheck access and retention, including legal holds. Missing bytes, broken ancestry and wrong-firm requests must fail. Prove external protection separately; a verification plan is not a verified copy.
+
+For every step retain actor role, clock, current revision, action outcome and negative checks without credentials or real client content. Mark a step as witnessed only after an authorized run joins the preceding identities end to end. No deployment or professional approval follows from this checklist.

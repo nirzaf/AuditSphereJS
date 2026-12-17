@@ -9,6 +9,7 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { StaffSessionGuard, staffStillSignedIn } from '../../platform/staff-session-controller.js';
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
 import { packagePresentation } from './package-presentation.js';
+import { exportFinalStatementPresentation, nativeFinalPresentationExportHint } from './final-statement-export.js';
 import { periodRecord } from './period-record.js';
 import { cashReview, decideCashReview } from './cash-review.js';
 import { enqueueText } from './package-text-job.js';
@@ -97,8 +98,30 @@ export class FinancialPackageController {
 
   @Get('accounting/packages/:packageId/presentation')
   @Header('cache-control', 'no-store')
-  presentation(@Req() req: Request, @Param('packageId') id: string, @Query() query: unknown) {
-    return this.respond(req, packagePresentation(req.staffActor, guid(id), query));
+  async presentation(@Req() req: Request, @Param('packageId') id: string, @Query() query: unknown) {
+    const packageId = guid(id);
+    return this.respond(req, (async () => {
+      const draft = await packagePresentation(req.staffActor, packageId, query);
+      const exportBasis = await nativeFinalPresentationExportHint(req.staffActor, packageId, query);
+      return exportBasis ? { ...draft, nativeFinalPresentationExport: exportBasis } : draft;
+    })());
+  }
+
+  @Post('accounting/packages/:packageId/presentation/export')
+  @HttpCode(200)
+  @Header('cache-control', 'no-store')
+  @Header('x-content-type-options', 'nosniff')
+  async directPresentationExport(@Req() req: Request, @Param('packageId') id: string, @Body() body: unknown,
+    @Res({ passthrough: true }) reply: { header(name: string, value: string): unknown }) {
+    const file = await this.respond(req, exportFinalStatementPresentation(req.staffActor, guid(id), body));
+    reply.header('content-type', file.contentType);
+    reply.header('content-disposition', 'attachment; filename="' + file.name + '"');
+    reply.header('x-statement-presentation-revision', file.presentationRevisionId);
+    reply.header('x-statement-presentation-composition', file.compositionId);
+    reply.header('x-statement-presentation-manifest-sha256', file.manifestDigest);
+    reply.header('x-statement-presentation-sha256', file.digest);
+    reply.header('x-statement-presentation-format', file.format);
+    return file.bytes;
   }
 
   @Get('accounting/packages/:packageId/presentation/pins')
