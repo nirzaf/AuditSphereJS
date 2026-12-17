@@ -12,7 +12,7 @@ import { configureHttpSecurity, createFastifyAdapter } from '../src/http-securit
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
-test('manual identity binding and reviewed access with invitation keep exact identities, copyable links, copies and first access', { timeout: process.platform === 'win32' ? 420_000 : 240_000 }, async () => {
+test('manual identity binding and reviewed access with invitation keep exact identities, copyable links, copies, first access and oversight access evidence', { timeout: process.platform === 'win32' ? 420_000 : 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_invitations').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
@@ -23,7 +23,7 @@ test('manual identity binding and reviewed access with invitation keep exact ide
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
     const { db, fixtureUser, AdministrationController, StaffSessionController, StaffSignInController, StaffSessionGuard,
-      createStaffSession, resolveStaffSession } = await import('@auditsphere/server');
+      createStaffSession, resolveStaffSession, recordOversightAccess } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
 
     // The signed-in Ada is the firm-wide Administrator. Sam is a PREPARER with client access only.
@@ -203,6 +203,35 @@ test('manual identity binding and reviewed access with invitation keep exact ide
     await assert.rejects(db.$executeRaw`UPDATE "FirmIdentityBinding" SET source = 'VERIFIED_SIGN_IN'`, /append-only/);
     await assert.rejects(db.firmIdentityBinding.create({ data: { id: randomUUID(), firmId, userId: nina.id, tenantId: randomUUID(), objectId,
       email: 'nina@example.test', displayName: 'Nina', source: 'APPROVED_ROSTER', created: false, boundByUserId: fixtureUser, boundAt: new Date() } }), /exact Microsoft identity/);
+
+    // Oversight access evidence: one immutable row per request, idempotent on retry, paged newest first for administrators.
+    const adaActor = (await resolveStaffSession((await createStaffSession(fixtureUser)).sessionToken))!;
+    assert.deepEqual(await ok(await get('oversight-access')), { items: [], hasMore: false, before: null, beforeId: null });
+    const invoiceId = randomUUID(), firstRequest = randomUUID();
+    const firstEvent = await recordOversightAccess(adaActor, { operation: 'invoice.oversight', resourceKind: 'INVOICE', resourceId: invoiceId }, firstRequest);
+    assert.equal(await recordOversightAccess(adaActor, { operation: 'invoice.oversight', resourceKind: 'INVOICE', resourceId: invoiceId }, firstRequest), firstEvent);
+    await assert.rejects(recordOversightAccess(adaActor, { operation: 'invoice.oversight', resourceKind: 'INVOICE', resourceId: randomUUID() }, firstRequest),
+      (error: { getResponse?: () => { code?: string } }) => error.getResponse?.().code === 'idempotency.conflict');
+    await assert.rejects(recordOversightAccess(adaActor, { operation: 'firm.oversight', resourceKind: 'FIRM', resourceId: invoiceId }),
+      (error: { getResponse?: () => { code?: string } }) => error.getResponse?.().code === 'oversight.audit-unavailable');
+    for (let i = 0; i < 26; i++) await recordOversightAccess(adaActor, { operation: 'firm.oversight', resourceKind: 'FIRM', resourceId: null });
+    const page1 = await ok(await get('oversight-access'));
+    assert.equal(page1.items.length, 25);
+    assert.equal(page1.hasMore, true);
+    assert.deepEqual([page1.items[0].sessionEpoch, page1.items[0].outcome, page1.items[0].resourceId], ['1', 'DISCLOSURE_AUTHORIZED', null]);
+    assert.equal(page1.beforeId, page1.items[24].id);
+    const page2 = await ok(await get(`oversight-access?before=${encodeURIComponent(page1.before)}&beforeId=${page1.beforeId}`));
+    assert.deepEqual([page2.items.length, page2.hasMore], [2, false]);
+    assert.deepEqual([page2.items[1].id, page2.items[1].resourceKind, page2.items[1].resourceId], [firstEvent, 'INVOICE', invoiceId]);
+    await failure(await get(`oversight-access?beforeId=${page1.beforeId}`), 400, 'request.invalid', 'Invalid access-history cursor.');
+    await failure(await get(`oversight-access?before=${encodeURIComponent(page1.before)}&beforeId=nope`), 400, 'request.invalid', 'Invalid access-history cursor.');
+    await assert.rejects(db.$executeRaw`UPDATE "AdministratorOversightAccessEvent" SET operation = 'changed'`, /immutable/);
+    await assert.rejects(db.$executeRaw`DELETE FROM "AdministratorOversightAccessEvent"`, /immutable/);
+    await db.user.update({ where: { id: fixtureUser }, data: { role: 'REVIEWER' } });
+    await failure(await get('oversight-access'), 403, 'scope.denied');
+    await assert.rejects(recordOversightAccess(adaActor, { operation: 'firm.oversight', resourceKind: 'FIRM', resourceId: null }),
+      (error: { getResponse?: () => { code?: string } }) => error.getResponse?.().code === 'scope.denied');
+    await db.user.update({ where: { id: fixtureUser }, data: { role: 'ADMIN' } });
   } finally {
     await app?.close();
     await disconnect?.();

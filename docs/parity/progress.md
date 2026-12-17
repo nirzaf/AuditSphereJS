@@ -725,3 +725,7 @@ The source invitation routes are served: `POST administration/access/assign-invi
 ### 2026-12-17 · C02 — manual identity binding
 
 `POST administration/access/bind-manual`, which the access page's roster form already calls, is served. It records one exact staff identity in an append-only `FirmIdentityBinding`, grants nothing, and makes the identity reviewable for assignment. The access workspace now lists unassigned identities as NO_ACCESS and splits its two views as the source does. Differences are recorded as D-P63. The access invitation integration suite covers binding refusals, creation, rebinding, workspace listing, assignment of the bound identity, self-binding, authority and the table guard.
+
+### 2026-12-17 · C02 — administrator oversight access history
+
+`GET administration/oversight-access`, which the administration page's oversight access panel already calls, is served. It pages an immutable `AdministratorOversightAccessEvent` table, 25 rows newest first with the source's cursor and refusals, for firm-wide administrators only. `recordOversightAccess` records one row per request before an oversight read discloses anything and refuses a conflicting retry. No oversight read records yet, because those reads are not ported; differences are recorded as D-P64. The access invitation integration suite covers recording, idempotency, conflicts, paging, cursor refusals, authority and the table guard.

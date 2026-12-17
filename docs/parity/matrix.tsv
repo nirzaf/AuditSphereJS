@@ -257,7 +257,7 @@ HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/workspaces/cl
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/workspaces/clients/provision	modules/microsoft365/selected-resources-controller.ts	Review apps/api/tests/m365-workspace-provisioning-ui.integration.ts	Partial: synthetic provider only - docs/evidence/C03/workspace-targets-2026-12-16.md
 HTTP	api/ui/administration	GET	/api/ui/administration/microsoft365/workspaces/engagements/{id}/review	modules/microsoft365/selected-resources-controller.ts	Review apps/api/tests/m365-workspace-provisioning-ui.integration.ts	Partial: synthetic provider only - docs/evidence/C03/workspace-targets-2026-12-16.md
 HTTP	api/ui/administration	POST	/api/ui/administration/microsoft365/workspaces/engagements/provision	modules/microsoft365/selected-resources-controller.ts	Review apps/api/tests/m365-workspace-provisioning-ui.integration.ts	Partial: synthetic provider only - docs/evidence/C03/workspace-targets-2026-12-16.md
-HTTP	api/ui/administration	GET	/api/ui/administration/oversight-access		No literal handler found	Unverified
+HTTP	api/ui/administration	GET	/api/ui/administration/oversight-access	modules/microsoft365/administration-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	GET	/api/ui/administration/overview	modules/microsoft365/administration-controller.ts	Review behavior	Partial - docs/evidence/C02/platform-2026-12-16.md and apps/api/tests/m365-tenant-connection.integration.ts
 HTTP	api/ui/administration	GET	/api/ui/administration/pbc-storage/backfill/plan		No literal handler found	Unverified
 HTTP	api/ui/administration	GET	/api/ui/administration/pbc-storage/cleanup/plan		No literal handler found	Unverified

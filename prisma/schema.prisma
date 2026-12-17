@@ -8947,3 +8947,22 @@ model FirmIdentityBinding {
 
   @@index([firmId, userId, boundAt], map: "FirmIdentityBinding_firmId_userId_boundAt_idx")
 }
+
+/// Source administrator_oversight_access_events (D-P64): immutable evidence of one authorized read-only oversight
+/// projection. Holds no query text or document content.
+model AdministratorOversightAccessEvent {
+  id           String    @id @db.Uuid
+  firmId       String    @db.Uuid
+  actorUserId  String    @db.Uuid
+  sessionEpoch BigInt
+  requestId    String    @db.Uuid
+  operation    String    @db.VarChar(100)
+  resourceKind String    @db.VarChar(30)
+  resourceId   String?   @db.Uuid
+  outcome      String    @default("DISCLOSURE_AUTHORIZED") @db.VarChar(30)
+  authorizedAt DateTime  @db.Timestamptz(6)
+
+  @@unique([firmId, requestId], map: "AdministratorOversightAccessEvent_firmId_requestId_key")
+  @@index([firmId, authorizedAt, id], map: "AdministratorOversightAccessEvent_firmId_authorizedAt_id_idx")
+  @@index([firmId, actorUserId], map: "AdministratorOversightAccessEvent_firmId_actorUserId_idx")
+}

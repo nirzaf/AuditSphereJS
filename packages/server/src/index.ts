@@ -269,6 +269,7 @@ export { createGroupProfile, acceptGroupProfile } from './modules/fieldwork/grou
 export { PortalPackageController } from './modules/reporting/portal-package-controller.js';
 
 export { AdministrationController } from './modules/microsoft365/administration-controller.js';
+export { recordOversightAccess, OVERSIGHT_RESOURCE_KINDS, type OversightTarget } from './modules/microsoft365/oversight-access.js';
 
 export { FindingsUiController } from './modules/fieldwork/findings-ui-controller.js';
 

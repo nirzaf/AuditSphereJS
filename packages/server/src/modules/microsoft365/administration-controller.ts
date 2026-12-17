@@ -10,6 +10,7 @@ import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
 import { access, administratorRead, catalogue, overview, runtime } from './administration.js';
 import { discover, operations } from './operation-discovery.js';
 import { TenantRefusal } from './tenant-administration.js';
+import { oversightAccessPage } from './oversight-access.js';
 
 type Request = { headers: Record<string, string | string[] | undefined>; staffActor?: StaffSessionActor };
 
@@ -99,6 +100,10 @@ export class AdministrationController {
   @Get('administration/access')
   @Header('Cache-Control', 'no-store')
   access(@Req() request: Request) { return read(request, actor => access(actor.firmId)); }
+
+  @Get('administration/oversight-access')
+  @Header('Cache-Control', 'no-store')
+  oversightAccess(@Req() request: Request, @Query() query: unknown) { return read(request, actor => oversightAccessPage(actor, query)); }
 
   @Get('administration/role-catalogue')
   @Header('Cache-Control', 'no-store')
