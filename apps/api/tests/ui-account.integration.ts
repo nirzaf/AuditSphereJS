@@ -148,8 +148,29 @@ test('the ported UI profile is self-service and search stays inside the readable
     assert.equal((await get(`/api/ui/search?term=${'a'.repeat(101)}`)).status, 400);
     assert.deepEqual(await (await get(`/api/ui/search?term=${'a'.repeat(101)}`)).json(), { code: 'request.invalid' });
 
+    const legalName = 'North Wharf Logistics';
+    await db.client.update({ where: { id: harbour }, data: {
+      legalName, commercialName: 'Wharf Commercial', registrationNumber: 'fixture-REG_%41',
+    } });
+    await db.client.update({ where: { id: hidden }, data: {
+      legalName: 'North Wharf Logistics Excluded', commercialName: 'Wharf Commercial', registrationNumber: 'fixture-REG_%42',
+    } });
+    const canonicalClient = { kind: 'Client', title: legalName, detail: 'Client · Trading as Wharf Commercial · ACTIVE', href: `/app/clients/${harbour}` };
+    assert.deepEqual(await search('fixture-reg_%41'), { term: 'fixture-reg_%41', hits: [canonicalClient], truncated: false });
+    assert.deepEqual(await search('fixture-reg_%42'), { term: 'fixture-reg_%42', hits: [], truncated: false });
+    assert.deepEqual(await search('fixture-regXx41'), { term: 'fixture-regXx41', hits: [], truncated: false });
+    assert.deepEqual(await search('wharf commercial'), { term: 'wharf commercial', hits: [canonicalClient], truncated: false });
+    const namedResults = await search('north wharf');
+    assert.equal(namedResults.hits.length, 4);
+    assert.deepEqual(namedResults.hits[0], canonicalClient);
+    assert.deepEqual(namedResults.hits.slice(1).map(({ title, href }: { title: string; href: string }) => [title, href]), [
+      [`${legalName} — StatutoryAudit`, `/app/engagements/${audit2026}`],
+      [`${legalName} — StatutoryAudit`, `/app/engagements/${audit2025}`],
+      [`${legalName} — Review engagement`, `/app/engagements/${review}`],
+    ]);
+
     await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: 'ENGAGEMENT_READ' }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
-    assert.deepEqual(await search('harbour'), { term: 'harbour', hits: [], truncated: false }, 'revocation empties search');
+    assert.deepEqual(await search('north wharf'), { term: 'north wharf', hits: [], truncated: false }, 'revocation empties search');
     assert.deepEqual((await (await get('/api/ui/me/profile')).json()).roles, [], 'roles follow current grants');
   } finally {
     await app?.close();

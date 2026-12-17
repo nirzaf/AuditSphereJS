@@ -1,0 +1,5 @@
+# Directory identity in scoped global search
+
+The [reference client search](https://github.com/nirzaf/AuditSphere/blob/f79de08aeea38d7f080c02f94804ecea6064563d/src/AuditSphereOps.Application/Search/GlobalSearchQuery.cs#L118-L149) matches legal name, trading name or registration number for client hits and legal client name or service for engagement hits. The target searches these values for currently readable engagement clients only. It displays the legal name or the existing name if no legal name was retained. A registration value is matched literally and never returned in the search response. Rechecking current scope before emitting the candidates preserves the existing narrower target authorization.
+
+The [real PostgreSQL HTTP fixture](../../../apps/api/tests/ui-account.integration.ts) first missed the authorized client's registration match on the baseline. It then passed in 6.39 s, covering legal and trading names, literal characters in the registration value, an unavailable same-firm client, unchanged legacy name behavior, the engagement display, and revocation. This extends an existing endpoint. No data migration, new route, or backend rollout is claimed.

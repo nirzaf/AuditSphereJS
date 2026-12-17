@@ -1,3 +1,4 @@
+import { db } from './db.js';
 import { readableUiScope, uiDate, uiEngagementStatus, uiServiceRoute } from './ui-scope.js';
 import type { StaffSessionActor } from './staff-session.js';
 
@@ -61,22 +62,44 @@ export async function globalSearch(actor: StaffSessionActor, term: string | unde
   const lowered = text.toLowerCase();
   const pending: GlobalSearchHit[] = [];
 
-  const clients = new Map<string, { id: string; name: string; status: string }>();
-  for (const e of scope?.engagements ?? []) clients.set(e.clientId, { id: e.clientId, name: e.clientName, status: e.clientStatus });
-  const clientHits = [...clients.values()].filter(c => c.name.toLowerCase().includes(lowered))
-    .sort((a, b) => compare(a.name, b.name) || compare(a.id, b.id)).slice(0, CANDIDATES);
-  for (const c of clientHits)
-    pending.push({ kind: 'Client', title: c.name, detail: `${c.status === 'ARCHIVED' ? 'Archived client' : 'Client'} · ${c.status}`, href: `/app/clients/${c.id}` });
-
-  const engagementHits = (scope?.engagements ?? [])
-    .filter(e => e.clientName.toLowerCase().includes(lowered) || uiServiceRoute(e).toLowerCase().includes(lowered))
-    .sort((a, b) => compare(a.clientName, b.clientName) || compare(uiDate(b.periodEnd), uiDate(a.periodEnd)) || compare(a.id, b.id))
-    .slice(0, CANDIDATES);
-  for (const e of engagementHits)
-    pending.push({
-      kind: 'Engagement', title: `${e.clientName} — ${uiServiceRoute(e).trim() || 'Engagement'}`,
-      detail: `${period(uiDate(e.periodStart), uiDate(e.periodEnd))} · ${uiEngagementStatus(e.state)}`, href: `/app/engagements/${e.id}`,
-    });
+  // Match and label clients by their retained directory values, never by an
+  // unrelated display name. Exact readable engagement IDs still define the scope.
+  // The registration value is only used in a parameterized comparison.
+  const readableEngagements = scope?.engagements ?? [];
+  const clientIds = [...new Set(readableEngagements.map(row => row.clientId))];
+  const clients = clientIds.length ? await db.$queryRaw<{
+    id: string; legalName: string; commercialName: string | null; status: string; clientMatch: boolean; legalMatch: boolean;
+  }[]>`
+    SELECT id, COALESCE("legalName", name) AS "legalName", "commercialName", status,
+      (strpos(lower(COALESCE("legalName", name)), lower(${text}::text)) > 0
+        OR COALESCE(strpos(lower("commercialName"), lower(${text}::text)) > 0, false)
+        OR COALESCE(strpos(lower("registrationNumber"), lower(${text}::text)) > 0, false)) AS "clientMatch",
+      strpos(lower(COALESCE("legalName", name)), lower(${text}::text)) > 0 AS "legalMatch"
+    FROM public."Client"
+    WHERE "firmId" = ${actor.firmId}::uuid AND id = ANY(${clientIds}::uuid[])
+    ORDER BY COALESCE("legalName", name), id` : [];
+  const directory = new Map(clients.map((client, rank) => [client.id, { ...client, rank }]));
+  const candidateEngagements = readableEngagements.flatMap(e => {
+    const identity = directory.get(e.clientId);
+    if (!identity || (!identity.legalMatch && !uiServiceRoute(e).toLowerCase().includes(lowered))) return [];
+    return [{ ...e, legalName: identity.legalName, rank: identity.rank }];
+  }).sort((a, b) => (a.legalName === b.legalName ? 0 : a.rank - b.rank) ||
+    compare(uiDate(b.periodEnd), uiDate(a.periodEnd)) || compare(a.id, b.id));
+  const clientMatches = clients.filter(row => row.clientMatch);
+  if (clientMatches.length || candidateEngagements.length) {
+    const current = await readableUiScope(actor);
+    const currentClients = new Set(current?.engagements.map(e => e.clientId));
+    const currentEngagements = new Set(current?.engagements.map(e => e.id));
+    for (const c of clientMatches.filter(row => currentClients.has(row.id)).slice(0, CANDIDATES)) {
+      const tradingName = c.commercialName?.trim() ? `Trading as ${c.commercialName} · ` : '';
+      pending.push({ kind: 'Client', title: c.legalName,
+        detail: `${c.status === 'ARCHIVED' ? 'Archived client' : 'Client'} · ${tradingName}${c.status}`, href: `/app/clients/${c.id}` });
+    }
+    for (const e of candidateEngagements.filter(row => currentEngagements.has(row.id)).slice(0, CANDIDATES)) {
+      pending.push({ kind: 'Engagement', title: `${e.legalName} — ${uiServiceRoute(e).trim() || 'Engagement'}`,
+        detail: `${period(uiDate(e.periodStart), uiDate(e.periodEnd))} · ${uiEngagementStatus(e.state)}`, href: `/app/engagements/${e.id}` });
+    }
+  }
 
   // The library has its own audience check. It does not require an engagement seat.
   const matches = (await librarySearch(actor, text)).slice(0, PER_KIND + 1);
