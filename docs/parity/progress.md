@@ -715,3 +715,9 @@ The [scoped published-template catalog](../evidence/C08/engagement-workflow-temp
 ### 2026-12-17 · C08 — engagement staffing commands
 
 The source staffing routes are served: the plain `POST staffing` and `POST staffing/{assignmentId}/revoke`, and the reviewed `staffing-change` preview, command and receipt lookup that the existing planning page already calls (D-P61). Assignments use the four source levels; the engagement membership and engagement-scoped grants carry the access, and revocation ends the person's sessions. `engagement-staffing-ui.integration.ts` (CI shard 6) checks rank, self-staffing, identity ceiling, certification, one Engagement Partner, stale review, receipts, revocation and the database guards; `engagement-budgets-ui.integration.ts` still passes. Under Bun, `tsc -p tsconfig.tests.json` overflows its call stack on main before and after this change; it passes under Node with `--stack-size=8000`.
+
+### 2026-12-17 · C02 — copyable access invitations
+
+The source invitation routes are served: `POST administration/access/assign-invitation`, `GET administration/access/invitations/{id}` and `POST administration/access/invitations/{id}/copied`, which the existing role dialog and access page already call. They reuse the reviewed local assignment, so the digest, replay and grant rules are the same. Each grant gets one retained `UserAccessInvitation`, the landing link uses `WEB_ORIGIN`, copies are recorded as `ROLE_INVITATION_COPIED`, and the first signed-in request stamps first access. Differences are recorded as D-P62.
+
+`access-invitations-ui.integration.ts` (CI shard 6) covers refusals, the atomic grant and invitation, replay, the copyable link, copy evidence, first access, revocation and the table guard. The engagement staffing and Microsoft 365 tenant connection suites still pass.

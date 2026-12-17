@@ -1,0 +1,165 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { Module } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
+
+const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
+
+test('reviewed access with invitation saves one copyable landing link per grant, records copies and first access', { timeout: process.platform === 'win32' ? 420_000 : 240_000 }, async () => {
+  const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_invitations').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
+  let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
+  let disconnect: (() => Promise<void>) | undefined;
+  try {
+    const uri = container.getConnectionUri();
+    const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri,
+      DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-invitation-token', AUTH_PROVIDER: 'development', WEB_ORIGIN: 'http://localhost:4200' };
+    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
+    Object.assign(process.env, env);
+    const { db, fixtureUser, AdministrationController, StaffSessionController, StaffSignInController, StaffSessionGuard,
+      createStaffSession, resolveStaffSession } = await import('@auditsphere/server');
+    disconnect = () => db.$disconnect();
+
+    // The signed-in Ada is the firm-wide Administrator. Sam is a PREPARER with client access only.
+    const firmId = randomUUID(), clientId = randomUUID(), sam = randomUUID(), other = randomUUID();
+    await db.firm.create({ data: { id: firmId, name: 'Invitation firm' } });
+    await db.client.create({ data: { id: clientId, firmId, name: 'Client one' } as never });
+    await db.user.create({ data: { id: fixtureUser, email: 'ada@example.test', displayName: 'Ada Admin', role: 'ADMIN' } });
+    await db.user.create({ data: { id: sam, email: ' Sam@Example.test ', displayName: 'Sam Staff', role: 'PREPARER' } });
+    await db.user.create({ data: { id: other, email: 'olly@example.test', displayName: 'Olly Other', role: 'ADMIN' } });
+    await db.roleGrant.create({ data: { userId: fixtureUser, capability: 'ENGAGEMENT_READ', firmId, grantedBy: other, reason: 'firm administrator' } });
+    await db.roleGrant.create({ data: { userId: other, capability: 'ENGAGEMENT_READ', firmId, grantedBy: fixtureUser, reason: 'second administrator' } });
+    await db.roleGrant.create({ data: { userId: sam, capability: 'ENGAGEMENT_READ', firmId, clientId, grantedBy: fixtureUser, reason: 'client work' } as never });
+
+    app = await NestFactory.create<NestFastifyApplication>((() => {
+      class InvitationModule {}
+      Module({ controllers: [StaffSessionController, StaffSignInController, AdministrationController], providers: [StaffSessionGuard] })(InvitationModule);
+      return InvitationModule;
+    })(), createFastifyAdapter(), { logger: false });
+    await configureHttpSecurity(app as NestFastifyApplication, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
+    app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'auth/{*splat}'] });
+    await app.listen(0, '127.0.0.1');
+    const address = app.getHttpServer().address();
+    assert.ok(address && typeof address === 'object');
+    const origin = `http://127.0.0.1:${address.port}`;
+    const signIn = await fetch(`${origin}/auth/sign-in`, { redirect: 'manual' });
+    const jar = new Map(signIn.headers.getSetCookie().map(line => line.split(';')[0].split('=') as [string, string]));
+    const cookie = `auditsphere_session=${jar.get('auditsphere_session')}; XSRF-TOKEN=${jar.get('XSRF-TOKEN')}`;
+    const xsrf = { 'x-xsrf-token': jar.get('XSRF-TOKEN')! };
+    const get = (path: string) => fetch(`${origin}/api/ui/administration/${path}`, { headers: { cookie } });
+    const post = (path: string, body?: unknown, withXsrf = true) => fetch(`${origin}/api/ui/administration/${path}`, {
+      method: 'POST', ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      headers: { cookie, ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...(withXsrf ? xsrf : {}) },
+    });
+    const failure = async (response: Response, status: number, code: string, message?: string) => {
+      assert.equal(response.status, status, await response.clone().text());
+      const body = await response.json();
+      assert.equal(body.code, code);
+      if (message) assert.equal(body.message, message);
+    };
+    const ok = async (response: Response) => {
+      assert.equal(response.status, 200, await response.clone().text());
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      return response.json();
+    };
+
+    const request = { userId: sam, role: 'Staff', scopeKind: 'FIRM_WIDE', clientId: null, engagementId: null, groupId: null,
+      replacesGrantId: null, effectiveFrom: null, expiresAt: null, reason: 'Joining the firm audit team', confirmScopeExpansion: false };
+    const preview = (await ok(await post('access/preview', request))).value;
+    assert.deepEqual(preview.review.blockingReasons, []);
+    const body = { request: { ...request, confirmScopeExpansion: true }, reviewDigest: preview.digest, reviewed: true };
+
+    // Group scopes, unreviewed bodies and a missing XSRF header are refused before anything is written.
+    await failure(await post('access/assign-invitation', { ...body, request: { ...body.request, scopeKind: 'GROUP' } }), 400, 'review.required',
+      'Review and confirm the complete non-group invitation assignment.');
+    await failure(await post('access/assign-invitation', { ...body, reviewed: false }), 400, 'review.required');
+    assert.equal((await post('access/assign-invitation', body, false)).status, 403);
+    assert.equal(await db.userAccessInvitation.count(), 0);
+
+    // The grant and its invitation intent are saved together; the address is the identity's, trimmed.
+    const assigned = (await ok(await post('access/assign-invitation', body))).value;
+    assert.equal(assigned.userId, sam);
+    assert.equal(assigned.destinationPath, '/auth/landing');
+    assert.equal(assigned.deliveryState, 'NOT_SENT');
+    const grant = await db.roleGrant.findUniqueOrThrow({ where: { id: assigned.roleGrantId } });
+    assert.deepEqual([grant.userId, grant.firmId, grant.clientId, grant.capability, grant.revokedAt], [sam, firmId, null, 'ENGAGEMENT_READ', null]);
+    const stored = await db.userAccessInvitation.findUniqueOrThrow({ where: { id: assigned.invitationId } });
+    assert.deepEqual([stored.firmId, stored.userId, stored.roleGrantId, stored.recipientEmail, stored.attemptCount, stored.firstAccessAt],
+      [firmId, sam, grant.id, 'Sam@Example.test', 0, null]);
+
+    // Replaying the reviewed request returns the same grant and the same invitation.
+    const replay = (await ok(await post('access/assign-invitation', body))).value;
+    assert.deepEqual(replay, assigned);
+    assert.equal(await db.userAccessInvitation.count(), 1);
+    assert.equal(await db.roleGrant.count({ where: { userId: sam, revokedAt: null } }), 2);
+
+    // The copyable link is the landing path on this deployment's browser origin; it carries no token.
+    const copyable = await ok(await get(`access/invitations/${assigned.invitationId}`));
+    assert.deepEqual(copyable, { id: assigned.invitationId, recipientEmail: 'Sam@Example.test', destinationPath: '/auth/landing',
+      deliveryState: 'NOT_SENT', link: 'http://localhost:4200/auth/landing' });
+    await failure(await get(`access/invitations/${randomUUID()}`), 403, 'scope.denied');
+    await failure(await get('access/invitations/not-a-guid'), 403, 'scope.denied');
+    let workspace = await ok(await get('access'));
+    let row = workspace.users.find((u: { userId: string }) => u.userId === sam);
+    assert.deepEqual([row.invitationId, row.invitationStatus], [assigned.invitationId, 'NOT_SENT']);
+    assert.equal(workspace.users.find((u: { userId: string }) => u.userId === other).invitationStatus, 'NONE');
+
+    // Copying is recorded on the invitation and as security evidence; nothing is sent.
+    await failure(await post('access/invitations/not-a-guid/copied'), 400, 'invitation.invalid');
+    await failure(await post(`access/invitations/${randomUUID()}/copied`), 403, 'scope.denied');
+    assert.deepEqual(await ok(await post(`access/invitations/${assigned.invitationId}/copied`)), { value: true });
+    assert.deepEqual(await ok(await post(`access/invitations/${assigned.invitationId}/copied`)), { value: true });
+    const copied = await db.userAccessInvitation.findUniqueOrThrow({ where: { id: assigned.invitationId } });
+    assert.deepEqual([copied.deliveryState, copied.attemptCount], ['COPIED', 2]);
+    assert.ok(copied.lastAttemptAt && copied.updatedAt >= copied.createdAt);
+    const events = await db.securityEvent.findMany({ where: { action: 'ROLE_INVITATION_COPIED' } });
+    assert.equal(events.length, 2);
+    assert.deepEqual(events[0]!.detail, { firmId, invitationId: assigned.invitationId, grantId: grant.id, targetUserId: sam });
+
+    // Sam's first signed-in request accepts the invitation once; later requests leave the stamp alone.
+    const { sessionToken } = await createStaffSession(sam);
+    const resolved = await resolveStaffSession(sessionToken);
+    assert.equal(resolved?.userId, sam);
+    const accepted = await db.userAccessInvitation.findUniqueOrThrow({ where: { id: assigned.invitationId } });
+    assert.ok(accepted.firstAccessAt);
+    await resolveStaffSession(sessionToken);
+    assert.equal((await db.userAccessInvitation.findUniqueOrThrow({ where: { id: assigned.invitationId } })).firstAccessAt?.getTime(), accepted.firstAccessAt.getTime());
+    workspace = await ok(await get('access'));
+    row = workspace.users.find((u: { userId: string }) => u.userId === sam);
+    assert.deepEqual([row.invitationId, row.invitationStatus], [null, 'ACCEPTED']);
+
+    // Once the grant is revoked the invitation can no longer be copied.
+    assert.deepEqual(await ok(await post('access/revoke', { grantId: grant.id, reviewed: true, groupGrant: false, reason: 'Left the audit team' })), { value: true });
+    await failure(await get(`access/invitations/${assigned.invitationId}`), 403, 'scope.denied');
+    await failure(await post(`access/invitations/${assigned.invitationId}/copied`), 403, 'scope.denied', 'The invitation no longer has an active access grant.');
+
+    // A non-administrator cannot read or copy invitations.
+    await db.user.update({ where: { id: fixtureUser }, data: { role: 'REVIEWER' } });
+    await failure(await get(`access/invitations/${assigned.invitationId}`), 403, 'scope.denied');
+    await db.user.update({ where: { id: fixtureUser }, data: { role: 'ADMIN' } });
+
+    // The table keeps every invitation and refuses changing what it belongs to.
+    const retained = /access invitations are retained/;
+    await assert.rejects(db.$executeRaw`DELETE FROM "UserAccessInvitation"`, retained);
+    await assert.rejects(db.$executeRaw`TRUNCATE TABLE "UserAccessInvitation"`, retained);
+    const fixed = /only delivery, recipient and first access details/;
+    await assert.rejects(db.userAccessInvitation.update({ where: { id: assigned.invitationId }, data: { roleGrantId: randomUUID() } }));
+    await assert.rejects(db.userAccessInvitation.update({ where: { id: assigned.invitationId }, data: { attemptCount: 0 } }), fixed);
+    await assert.rejects(db.userAccessInvitation.update({ where: { id: assigned.invitationId }, data: { firstAccessAt: null } }), fixed);
+    await assert.rejects(db.userAccessInvitation.create({ data: { id: randomUUID(), firmId, userId: other, roleGrantId: grant.id,
+      recipientEmail: 'olly@example.test', destinationPath: '/auth/landing', deliveryState: 'NOT_SENT', createdAt: new Date(), updatedAt: new Date() } }),
+      /must belong to its grant/);
+    await assert.rejects(db.userAccessInvitation.create({ data: { id: randomUUID(), firmId, userId: sam, roleGrantId: grant.id,
+      recipientEmail: 'x@example.test', destinationPath: 'https://elsewhere.example/', deliveryState: 'NOT_SENT', createdAt: new Date(), updatedAt: new Date() } }));
+  } finally {
+    await app?.close();
+    await disconnect?.();
+    await container.stop();
+  }
+});

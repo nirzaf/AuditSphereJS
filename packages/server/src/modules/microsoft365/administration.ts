@@ -2,6 +2,7 @@ import { db } from '../../platform/db.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { currentAdministrator, tenantWorkspace, type TenantActor } from './tenant-administration.js';
 import { selectedResourceWorkspace } from './selected-resources.js';
+import { invitationState, latestInvitations } from './access-invitation-state.js';
 
 export const catalogue = ['Administrator', 'Partner', 'Manager', 'Senior', 'Staff', 'RelationshipManager',
   'FinanceManager', 'FinanceReviewer', 'AccountingPreparer', 'AccountingReviewer', 'ClientUser'] as const;
@@ -37,6 +38,7 @@ export async function access(firmId: string, now = new Date()) {
       engagements.length > 5000 || clientGroups.length > 2000) throw new UiError(409, 'access.limit', 'Access records exceed the review window.');
   const actors = new Map(users.map(u => [u.id, u.displayName || u.email]));
   const name = (id: string | null) => id && actors.get(id) || 'Unavailable';
+  const invitations = await latestInvitations(firmId, users.map(u => u.id));
   const rows = users.map(user => {
     const first = user.grants[0]!;
     const access = user.grants.filter(g => !g.revokedAt && (!g.expiresAt || g.expiresAt > now)).map(g => ({
@@ -46,7 +48,7 @@ export async function access(firmId: string, now = new Date()) {
     return { userId: user.id, displayName: user.displayName || user.email, microsoftIdentity: user.email,
       tenantId: user.tenantId ?? 'Unbound', objectId: user.entraObjectId ?? 'Unbound', accountType: 'Staff (' + user.role + ')',
       directoryStatus: 'NOT_VERIFIED', auditSphereStatus: !user.active ? 'DISABLED' : access.length ? 'ACTIVE' : 'NO_ACTIVE_GRANTS',
-      access, invitationId: null, invitationStatus: 'UNAVAILABLE', lastMicrosoftVerification: null, lastAuditSphereAccess: null,
+      access, ...invitationState(invitations.get(user.id), access.map(a => a.grantId)), lastMicrosoftVerification: null, lastAuditSphereAccess: null,
       createdBy: name(first.grantedBy), createdDate: first.grantedAt };
   });
   const revocationReasons = new Map<string, string>();

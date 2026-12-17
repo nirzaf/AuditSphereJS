@@ -102,7 +102,15 @@ export function previewAccess(actor: StaffSessionActor, body: unknown) {
   });
 }
 
+export type AssignmentResult = { grantId: string; groupGrant: false; replaced: boolean };
+
 export function assignAccess(actor: StaffSessionActor, body: unknown) {
+  return assignReviewed(actor, body, async (_tx, result) => result);
+}
+
+/** Publishes one reviewed local grant, then lets `finish` add same-transaction work (the invitation intent). */
+export function assignReviewed<T>(actor: StaffSessionActor, body: unknown,
+  finish: (tx: Prisma.TransactionClient, result: AssignmentResult, targetUserId: string) => Promise<T>) {
   const parsed = assignment.safeParse(body);
   if (!parsed.success) throw new UiError(400, 'review.required');
   const { request, reviewDigest } = parsed.data;
@@ -111,7 +119,7 @@ export function assignAccess(actor: StaffSessionActor, body: unknown) {
     const { firmId, userId: actorId } = actor;
     const { key, digest, review, capability, prior, now } = await evaluate(tx, actor, p);
     const receipt = fingerprint(key, reviewDigest);
-    const result = (grantId: string) => ({ grantId, groupGrant: false, replaced: !!p.replacesGrantId });
+    const result = (grantId: string) => finish(tx, { grantId, groupGrant: false, replaced: !!p.replacesGrantId }, p.userId);
     if (reviewDigest !== digest) {
       const event = await tx.securityEvent.findFirst({ where: { actorId, action: 'ACCESS_GRANT_ASSIGNED',
         detail: { path: ['receipt'], equals: receipt } } });

@@ -78,6 +78,13 @@ export async function resolveStaffSession(sessionToken: string | null, now = new
   ]);
   if (revocation && session.createdAt < revocation.revokedBefore) return null;
   if (!grant?.firmId) return null;
+  // Source TrustedActorResolver: the first signed-in request accepts the latest invitation whose grant is active (D-P62).
+  await db.$executeRaw`UPDATE "UserAccessInvitation" i SET "firstAccessAt" = ${now}, "updatedAt" = GREATEST(i."updatedAt", ${now})
+    WHERE i."firstAccessAt" IS NULL AND i.id = (SELECT x.id FROM "UserAccessInvitation" x
+      JOIN "RoleGrant" g ON g.id = x."roleGrantId" AND g."firmId" = x."firmId" AND g."revokedAt" IS NULL
+        AND (g."expiresAt" IS NULL OR g."expiresAt" > ${now})
+      WHERE x."firmId" = ${grant.firmId}::uuid AND x."userId" = ${session.user.id}::uuid
+      ORDER BY x."createdAt" DESC, x.id DESC LIMIT 1)`;
   return {
     sessionId: session.id,
     userId: session.user.id,

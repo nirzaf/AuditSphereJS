@@ -8907,3 +8907,23 @@ model EngagementStaffingChange {
 
   @@unique([firmId, actorId, requestId], map: "EngagementStaffingChange_request_key")
 }
+
+/// Source UserAccessInvitation (D-P62): the copyable landing-link intent for one reviewed role grant. Never an
+/// authentication token. Retained; only delivery state, attempts, recipient and the first access stamp change.
+model UserAccessInvitation {
+  id              String    @id @db.Uuid
+  firmId          String    @db.Uuid
+  userId          String    @db.Uuid
+  roleGrantId     String    @db.Uuid
+  recipientEmail  String    @db.VarChar(320)
+  destinationPath String    @db.VarChar(200)
+  deliveryState   String    @db.VarChar(30)
+  attemptCount    Int       @default(0)
+  createdAt       DateTime  @db.Timestamptz(6)
+  updatedAt       DateTime  @db.Timestamptz(6)
+  firstAccessAt   DateTime? @db.Timestamptz(6)
+  lastAttemptAt   DateTime? @db.Timestamptz(6)
+
+  @@unique([firmId, roleGrantId], map: "UserAccessInvitation_firmId_roleGrantId_key")
+  @@index([firmId, userId, createdAt], map: "UserAccessInvitation_firmId_userId_createdAt_idx")
+}
