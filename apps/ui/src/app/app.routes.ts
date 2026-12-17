@@ -4,6 +4,8 @@ import { clientGuard } from './core/client.guard';
 import { unsavedChangesGuard } from './core/unsaved-changes.guard';
 import { staffGuard } from './core/staff.guard';
 export const routes: Routes = [
+  { path: 'app/engagements/:id/audit-fieldwork/representation-scans/:deliverableId', canActivate: [staffGuard], title: 'Manual representation scan review · AuditSphere',
+    loadComponent: () => import('./features/portal/native-representation-scan').then(m => m.NativeRepresentationScan) },
   { path: 'portal/unsigned-representations', canActivate: [clientGuard], title: 'Unsigned representation drafts · AuditSphere',
     loadComponent: () => import('./features/portal/native-portal-representations').then(m => m.NativePortalRepresentations) },
   { path: 'app/engagements/:id/audit-fieldwork/unsigned-representation', canActivate: [staffGuard], title: 'Unsigned representation drafts · AuditSphere',

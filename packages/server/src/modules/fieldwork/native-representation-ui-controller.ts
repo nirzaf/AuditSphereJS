@@ -71,9 +71,26 @@ export class NativeRepresentationStaffUiController{
 @UseFilters(UiErrorFilter)
 @Controller('api/ui/portal/native-representations')
 export class NativeRepresentationPortalUiController{
- constructor(@Optional() @Inject(NATIVE_REPRESENTATION_TEST_POLICY) private readonly fixture?:NativeRepresentationTestPolicy){}
+ constructor(@Optional() @Inject(NATIVE_REPRESENTATION_TEST_POLICY) private readonly fixture?:NativeRepresentationTestPolicy,
+   @Optional() @Inject(NATIVE_REPRESENTATION_SCAN_TEST_POLICY) private readonly scanFixture?:NativeRepresentationScanTestPolicy){}
  @Get() @Header('Cache-Control','no-store')
- list(@Req() r:ClientReq,@Query() q:unknown){return nativeRepresentationClientList(portalToken(r),this.fixture,q);}
+ async list(@Req() r:ClientReq,@Query() q:unknown){
+ const token=portalToken(r);
+ const preIssue=await nativeRepresentationClientList(token,this.fixture,q);
+ if (!this.scanFixture || process.env['NODE_ENV']!=='test') return preIssue;
+ const documents=await Promise.all(preIssue.documents.map(async doc=>{
+  if(!doc.acknowledgedAt)return doc;
+  try{
+   const scan=await nativeRepresentationScanPortalState(token,this.scanFixture,doc.deliverableId,{});
+   if(scan.reviewId===doc.reviewId&&scan.letterSha256===doc.artifactSha256&&scan.engagementId===preIssue.engagementId)
+     return {...doc,nativeRepresentationScanAvailable:true as const};
+  }catch(e){
+   if(!(e instanceof UiError)||![401,403,404,409].includes(e.getStatus()))throw e;
+  }
+  return doc;
+ }));
+ return {...preIssue,documents};
+ }
  @Get(':reviewId/download')
  async download(@Req() r:ClientReq,@Param('reviewId') id:string,@Query() q:unknown,@Res() res:Reply){
   return attachment(res,await nativeRepresentationClientDownload(portalToken(r),this.fixture,id,q));
@@ -83,3 +100,5 @@ export class NativeRepresentationPortalUiController{
   return nativeRepresentationAck(portalToken(r),portalCsrf(r),this.fixture,id,b,q);
  }
 }
+
+import { NATIVE_REPRESENTATION_SCAN_TEST_POLICY,type NativeRepresentationScanTestPolicy,nativeRepresentationScanPortalState } from './native-representation-scan.js';

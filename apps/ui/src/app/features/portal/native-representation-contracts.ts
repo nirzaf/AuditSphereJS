@@ -75,10 +75,11 @@ export function decodeStaffRepresentations(v:unknown,p:string){
   throw new Error(p+': inconsistent current representation scope');
  return x;
 }
+const scanEligibility:Decoder<boolean>=(v,p)=>v===undefined?false:only(v,p);
 function portalDocument(v:unknown,p:string){
- const doc=obj({reviewId:guid,title:text(300),kind:oneOf(representationKind),downloadPath:text(250),acknowledgedAt:nullable(instant)})(v,p),
+ const doc=obj({reviewId:guid,title:text(300),kind:oneOf(representationKind),downloadPath:text(250),acknowledgedAt:nullable(instant),nativeRepresentationScanAvailable:scanEligibility})(v,p),
   artifact=decodeArtifact(v,p);
- if(doc.downloadPath!==representationPath(artifact,doc.reviewId))throw new Error(p+': unexpected portal download path');
+ if(doc.downloadPath!==representationPath(artifact,doc.reviewId)||doc.nativeRepresentationScanAvailable&&!doc.acknowledgedAt)throw new Error(p+': unexpected portal download path');
  return {...doc,...artifact};
 }
 export type RepresentationDocument=ReturnType<typeof portalDocument>;

@@ -9676,3 +9676,77 @@ model NativeRepresentationAcknowledgement {
  reviewed Boolean
  createdAt DateTime @db.Timestamptz(6)
 }
+
+// Provisional 193. Preserve SQL compound FKs, locks and append-only rules; do not use db push.
+model NativeRepresentationScanPolicy {
+ id String @id @db.Uuid
+ firmId String @db.Uuid
+ clientId String @db.Uuid
+ engagementId String @db.Uuid
+ representationPolicyId String @db.Uuid
+ mandateId String @db.Uuid
+ assignmentId String @db.Uuid
+ assignmentReceiptId String @db.Uuid
+ certificationId String @db.Uuid
+ certificationReviewId String @db.Uuid
+ certificationSourceDigest String @db.Char(64)
+ authorizedSignatory String @db.VarChar(200)
+ signatoryAuthorityDigest String @db.Char(64)
+ approvedByUserId String @db.Uuid
+ validFrom DateTime @db.Timestamptz(6)
+ validUntil DateTime @db.Timestamptz(6)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+ @@unique([firmId, clientId, engagementId, id], map: "rep_scan_policy_1_uk")
+ @@unique([firmId, clientId, engagementId, representationPolicyId], map: "rep_scan_policy_2_uk")
+}
+model NativeRepresentationScanPolicyRevocation {
+ policyId String @id @db.Uuid
+ actorUserId String @db.Uuid
+ reason String @db.VarChar(2000)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+}
+model NativeRepresentationScan {
+ id String @id @db.Uuid
+ firmId String @db.Uuid
+ clientId String @db.Uuid
+ engagementId String @db.Uuid
+ policyId String @db.Uuid
+ deliverableId String @db.Uuid
+ reviewId String @unique @db.Uuid
+ acknowledgementId String @db.Uuid
+ mandateId String @db.Uuid
+ membershipId String @db.Uuid
+ membershipVersion Int
+ consentReceiptId String @db.Uuid
+ actorPortalUserId String @db.Uuid
+ actorPortalSessionId String @db.Uuid
+ letterSha256 String @db.Char(64)
+ sourceDigest String @db.Char(64)
+ scanSha256 String @db.Char(64)
+ signatory String @db.VarChar(200)
+ content Bytes
+ uploadedAt DateTime @db.Timestamptz(6)
+ @@unique([firmId, clientId, engagementId, id])
+}
+model NativeRepresentationScanVerification {
+ id String @id @db.Uuid
+ firmId String @db.Uuid
+ clientId String @db.Uuid
+ engagementId String @db.Uuid
+ scanId String @unique @db.Uuid
+ policyId String @db.Uuid
+ assignmentId String @db.Uuid
+ assignmentReceiptId String @db.Uuid
+ certificationId String @db.Uuid
+ certificationReviewId String @db.Uuid
+ actorUserId String @db.Uuid
+ actorSessionId String @db.Uuid
+ actorEpoch BigInt
+ letterSha256 String @db.Char(64)
+ scanSha256 String @db.Char(64)
+ signatoryAuthorityDigest String @db.Char(64)
+ reason String @db.VarChar(2000)
+ reviewed Boolean
+ verifiedAt DateTime @db.Timestamptz(6)
+ receipt Json
+}

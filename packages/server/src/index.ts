@@ -306,3 +306,5 @@ export { NativeTbItemLimitationUiController } from './modules/fieldwork/native-t
 export { NativeManagementLetterStaffUiController, NativeManagementLetterArtifactController, NativeManagementLetterPortalController } from './modules/fieldwork/native-management-letter-ui-controller.js';
 export { NativeRepresentationStaffUiController, NativeRepresentationPortalUiController } from './modules/fieldwork/native-representation-ui-controller.js';
 export { NATIVE_REPRESENTATION_TEST_POLICY } from './modules/fieldwork/native-representation.js';
+export { NativeRepresentationScanStaffUiController, NativeRepresentationScanPortalUiController, NativeRepresentationScanDownloadController } from './modules/fieldwork/native-representation-scan-ui-controller.js';
+export { NATIVE_REPRESENTATION_SCAN_TEST_POLICY } from './modules/fieldwork/native-representation-scan.js';

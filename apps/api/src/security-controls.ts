@@ -60,12 +60,16 @@ export function isLocalPbcChunk(method:string,url:string,contentType:string|unde
     /^\/api\/pbc\/uploads\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/chunks\/(?:[0-9]|1[0-5])$/i.test(url);
 }
 
+const UI_REPRESENTATION_SCAN_UPLOAD_ROUTE =
+  /^\/api\/ui\/portal\/documents\/(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|:deliverableId)\/signed-representation$/i;
+const REPRESENTATION_SCAN_EXPORT_ROUTE =
+  /^\/api\/representation-scans\/(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|:scanId)\/download$/i;
 function isAuthorizedMultipartRoute(method: string, url: string, value: string | undefined): boolean {
   const verb = method.toUpperCase();
   return ((verb === 'PUT'
     && (/^\/api\/v1\/documents\/uploads\/[0-9a-f-]{36}\/content(?:\?.*)?$/i.test(url)
       || /^\/api\/v1\/engagements\/[0-9a-f-]{36}\/practice\/expenses\/[0-9a-f-]{36}\/receipts(?:\?.*)?$/i.test(url)))
-    || (verb === 'POST' && (UI_PNG_UPLOAD_ROUTE.test(url) || UI_FIRM_JOURNAL_UPLOAD_ROUTE.test(url) || ((UI_SIGNED_LETTER_UPLOAD_ROUTE.test(url) || UI_QUESTION_UPLOAD_ROUTE.test(url) || UI_INTAKE_UPLOAD_ROUTE.test(url)) && !url.includes(':')))))
+    || (verb === 'POST' && ((process.env['NODE_ENV'] === 'test' && UI_REPRESENTATION_SCAN_UPLOAD_ROUTE.test(url) && !url.includes(':')) || UI_PNG_UPLOAD_ROUTE.test(url) || UI_FIRM_JOURNAL_UPLOAD_ROUTE.test(url) || ((UI_SIGNED_LETTER_UPLOAD_ROUTE.test(url) || UI_QUESTION_UPLOAD_ROUTE.test(url) || UI_INTAKE_UPLOAD_ROUTE.test(url)) && !url.includes(':')))))
     && /^multipart\/form-data\s*;\s*boundary=(?:"[^"]{1,200}"|[^;\s]{1,200})(?:\s*;.*)?$/i.test(value ?? '');
 }
 
@@ -89,6 +93,8 @@ export function requestEnvelopeViolation(method: string, url: string, headers: R
 export function rateLimitPolicyFor(method: string, routeUrl: string): RequestRateLimitPolicy {
   const verb = method.toUpperCase();
   const path = routeUrl.split('?', 1)[0].replace(/\/$/, '') || '/';
+  if (verb === 'POST' && UI_REPRESENTATION_SCAN_UPLOAD_ROUTE.test(path)) return requestRateLimitPolicies.uploads;
+  if (verb === 'GET' && REPRESENTATION_SCAN_EXPORT_ROUTE.test(path)) return requestRateLimitPolicies.expensiveReads;
   if (verb === 'POST' && /^\/api\/ui\/accounting\/packages\/[^/]+\/(?:render|artifact)$/i.test(path))
     return requestRateLimitPolicies.expensiveReads;
   if (verb === 'POST' && /^\/api\/ui\/portal\/accounting\/packages\/[^/]+\/compositions\/[^/]+\/pdf$/i.test(path))

@@ -111,6 +111,7 @@ function suite(path: string, method?: string) {
   if (path === '/api/ui/selections/{id}/review') return 'fee-payments';
   if (['/api/ui/selection-items/{id}/tests','/api/ui/item-tests/{id}/review'].includes(path)) return 'fee-payments';
   if (['/api/deliverables/{deliverableId}/download','/api/ui/deliverable-comments/{id}/resolve','/api/ui/deliverables/{id}/share','/api/ui/engagements/{id}/completion/reports','/api/ui/portal/documents','/api/ui/portal/documents/{id}/acknowledge','/api/ui/portal/documents/{id}/comment','/api/ui/portal/documents/{id}/comment-receipts/{requestId}'].includes(path)) return 'fee-payments';
+  if (['/api/ui/portal/documents/{id}/signed-representation','/api/ui/representation-scans/{id}/verify','/api/representation-scans/{scanId}/download'].includes(path)) return 'fee-payments';
   if (path.startsWith('/api/ui/procedures/{id}/commands/')) return 'fee-payments';
   if (path.startsWith('/api/ui/engagements/{id}/completion/subsequent-events')) return 'fee-payments';
   if (['/api/ui/portfolio', '/api/ui/portfolio/workspace'].includes(path)) return 'portfolio';
@@ -256,6 +257,7 @@ function evidence(path: string, method: string) {
   if (['/api/ui/selection-items/{id}/tests','/api/ui/item-tests/{id}/review'].includes(path)) return 'Partial: reviewed limitation for selected trial balance rows only - docs/evidence/C17/tb-item-limitations-2026-12-17.md';
   if (['/api/ui/engagements/{id}/completion/reports','/api/ui/deliverables/{id}/share'].includes(path)) return 'Partial: unsigned management letter and representation draft on the approved synthetic cohort; no opinion or independent report - docs/evidence/C17/unsigned-representation-2026-12-17.md';
   if (['/api/deliverables/{deliverableId}/download','/api/ui/deliverable-comments/{id}/resolve','/api/ui/deliverables/{id}/share','/api/ui/engagements/{id}/completion/reports','/api/ui/portal/documents','/api/ui/portal/documents/{id}/acknowledge','/api/ui/portal/documents/{id}/comment','/api/ui/portal/documents/{id}/comment-receipts/{requestId}'].includes(path)) return 'Partial: independently shared unsigned management letter drafts only - docs/evidence/C17/management-letter-2026-12-17.md';
+  if (['/api/ui/portal/documents/{id}/signed-representation','/api/ui/representation-scans/{id}/verify','/api/representation-scans/{scanId}/download'].includes(path)) return 'Partial: retained manual representation PDF and independent appointed Partner review; not legal signature verification or release - docs/evidence/C17/manual-representation-scan-2026-12-17.md';
   if (path.startsWith('/api/ui/procedures/{id}/commands/'))
     return 'Partial: current supplemental workpaper commands, retained manual references and independent approval only - docs/evidence/C17/supplemental-workpaper-commands-2026-12-17.md';
   if (path.startsWith('/api/ui/engagements/{id}/completion/subsequent-events'))

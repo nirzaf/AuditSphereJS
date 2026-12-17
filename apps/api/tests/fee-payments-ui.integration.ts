@@ -1,3 +1,4 @@
+import { RequestMethod } from '@nestjs/common';
 import { test } from 'node:test';
 import { approveNativePlanningBasisFixture } from './native-planning-basis-fixture.js';
 import assert from 'node:assert/strict';
@@ -30,13 +31,27 @@ function png(width: number, height: number, { corrupt = false, shade = 0x7f } = 
 }
 
 /** A one-page PDF that opens unencrypted; `label` changes its bytes. */
-function syntheticPdf(label: string) {
+function syntheticPdf(label: string, unsignedRepresentationHash?: string) {
+  // Keep old fixtures byte-for-byte; the scan exercise uses a legible demonstration page.
+  if (unsignedRepresentationHash !== undefined) assert.match(unsignedRepresentationHash, /^[a-f0-9]{64}$/);
+  const scan = unsignedRepresentationHash === undefined ? null : [
+    'BT /F1 16 Tf 50 740 Td (SYNTHETIC TRAINING COPY - NOT SIGNED) Tj',
+    '/F1 11 Tf 0 -40 Td (Recorded name: Synthetic approved representative 193) Tj',
+    '0 -25 Td (No identity check, signature or audit opinion.) Tj',
+    '0 -35 Td (Original unsigned draft SHA-256:) Tj',
+    '/F1 9 Tf 0 -18 Td (' + unsignedRepresentationHash + ') Tj ET',
+  ].join('\n');
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
     '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << >> /Contents 4 0 R >>',
     `<< /Length ${label.length + 2} >>\nstream\n% ${label}\nendstream`,
   ];
+  if (scan) {
+    objects[2] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>';
+    objects[3] = '<< /Length ' + Buffer.byteLength(scan) + ' >>\nstream\n' + scan + '\nendstream';
+    objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+  }
   const parts = ['%PDF-1.7\n'];
   const offsets: number[] = [];
   let length = Buffer.byteLength(parts[0]);
@@ -65,6 +80,7 @@ const withFeeBrowser = [
   'RUN_NATIVE_TB_ITEM_LIMITATION_BROWSER',
   'RUN_NATIVE_MANAGEMENT_LETTER_BROWSER',
   'RUN_NATIVE_UNSIGNED_REPRESENTATION_BROWSER',
+  'RUN_NATIVE_REPRESENTATION_SCAN_BROWSER',
 ].some(flag => process.env[flag] === '1');
 
 test('finance records partial and full fee milestone payments with a voucher for each payment and one settlement receipt', { timeout: withFeeBrowser ? 540_000 : process.platform === 'win32' ? 360_000 : 240_000 }, async () => {
@@ -984,14 +1000,15 @@ test('finance records partial and full fee milestone payments with a voucher for
     };
     const pbcAuth = await issuePbcStaff(pbcPreparerId);
     const pbcReviewerAuth = await issuePbcStaff(pbcReviewerId);
-    const representationPolicy192=randomUUID();
-    async function withPbcDraftListener<T>(inspect: (pbcOrigin: string) => Promise<T>,options:{representationPolicyId?:string}={}): Promise<T> {
+    const representationPolicy192=randomUUID(),scanPolicy193=randomUUID();
+    async function withPbcDraftListener<T>(inspect: (pbcOrigin: string) => Promise<T>,options:{representationPolicyId?:string;scanPolicyId?:string}={}): Promise<T> {
       class PbcDraftTestModule {}
       Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.PortalFinanceController, server.PortalPackageController, server.PortalAuthController,
         server.NativeSharedPbcStaffController, server.NativeSharedPbcPortalController,
-        server.NativePbcPdfPortalController, server.NativePbcPdfTransferController, server.NativePbcPdfStaffController, server.NativePbcDelegationPermitController, server.NativePbcTextDelegationController, server.NativeVerifiedPbcTransferUiController, server.NativeSimulatedTaskApplicabilityUiController, server.NativeAuditDifferencesUiController, server.NativeDifferenceAggregateUiController, server.NativeDifferencesAreaUiController, server.NativeTbAccountSchedulesUiController, server.NativeTbSelectionReviewUiController, server.NativeTbItemLimitationUiController, server.NativeManagementLetterStaffUiController, server.NativeManagementLetterArtifactController, server.NativeManagementLetterPortalController, server.NativeRepresentationStaffUiController, server.NativeRepresentationPortalUiController, server.WorkflowTemplatesUiController,
+        server.NativePbcPdfPortalController, server.NativePbcPdfTransferController, server.NativePbcPdfStaffController, server.NativePbcDelegationPermitController, server.NativePbcTextDelegationController, server.NativeVerifiedPbcTransferUiController, server.NativeSimulatedTaskApplicabilityUiController, server.NativeAuditDifferencesUiController, server.NativeDifferenceAggregateUiController, server.NativeDifferencesAreaUiController, server.NativeTbAccountSchedulesUiController, server.NativeTbSelectionReviewUiController, server.NativeTbItemLimitationUiController, server.NativeManagementLetterStaffUiController, server.NativeManagementLetterArtifactController, server.NativeManagementLetterPortalController, server.NativeRepresentationScanStaffUiController, server.NativeRepresentationScanPortalUiController, server.NativeRepresentationScanDownloadController, server.ResourcePlanningUiController, server.BudgetUiController, server.NativeRepresentationStaffUiController, server.NativeRepresentationPortalUiController, server.WorkflowTemplatesUiController,
         server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
         WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeSupplementalCommandUiController, server.NativeSupplementalReviewPointOriginController, server.NativeSupplementalReviewPointController, server.NativeSupplementalReviewUiController, server.NativeInvestigationUiController, server.NativeQualitativeRiskUiController, server.PortfolioUiController, server.NativeManualNoteUiController, server.NativeVarianceUiController, server.NativeGoingConcernUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard,{provide:server.NATIVE_PBC_VERIFIED_TRANSFER_TEST_POLICY,useValue:{policyId:simulationPolicy262}},
+        ...(options.scanPolicyId?[{provide:server.NATIVE_REPRESENTATION_SCAN_TEST_POLICY,useValue:{policyId:options.scanPolicyId}}]:[]),
         ...(options.representationPolicyId?[{provide:server.NATIVE_REPRESENTATION_TEST_POLICY,useValue:{policyId:options.representationPolicyId}}]:[]),] })(PbcDraftTestModule);
       const previousFlag = process.env.WORKFLOW_EXPERIENCE_ENABLED;
       const previousPbcOrigin = process.env.WEB_ORIGIN;
@@ -1000,7 +1017,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       try {
         application = await NestFactory.create<NestFastifyApplication>(PbcDraftTestModule, createFastifyAdapter(), { logger: false });
         await configureHttpSecurity(application, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
-        application.setGlobalPrefix('api/v1', { exclude: ['api/ui/{*splat}', 'api/pbc/uploads/{*splat}', 'api/deliverables/{*splat}'] });
+        application.setGlobalPrefix('api/v1', { exclude: ['api/ui/{*splat}', 'api/pbc/uploads/{*splat}', 'api/deliverables/{*splat}', { path: 'api/representation-scans/:scanId/download', method: RequestMethod.GET }] });
         await application.listen(0, '127.0.0.1');
         const address = application.getHttpServer().address();
         assert.ok(address && typeof address === 'object');
@@ -4200,7 +4217,7 @@ test('finance records partial and full fee milestone payments with a voucher for
                     Object.assign(process.env,terms192);
                     try {
                       const mandate192=randomUUID();
-                      await exerciseUnsignedRepresentationFeeWitness({
+                      const unsigned192 = await exerciseUnsignedRepresentationFeeWitness({
                         origin:representationOrigin,...pbcScope,makerId:planManagerId,reviewerId:differencePartner,
                         recipientUserId:participant.id,membershipId:participantGrant.id,grantedBy:fixtureUser,
                         maker:planAuth,reviewer:differencePartnerAuth,client:{cookie:portalCookie192,origin:representationOrigin,'x-csrf-token':parkedPbcClient.csrfToken},
@@ -4245,10 +4262,58 @@ test('finance records partial and full fee milestone payments with a voucher for
                           assert.match(row.authoritySession,/^[a-f0-9-]{36}$/);
                         },
                       });
+                      const {exerciseRepresentationScanFeeWitness}=await import('./fee-representation-scan-fixture.js');
+                      {
+                        assert.ok(parkedPbcClient);
+                        const scanCandidate193 = randomUUID();
+                        const certificationAdmin193 = randomUUID();
+                        await db.user.createMany({data:[
+                          {id:scanCandidate193,email:'synthetic-appointed-partner-193@example.test',
+                            displayName:'Synthetic appointed Partner candidate 193',role:'APPROVER'},
+                          {id:certificationAdmin193,email:'synthetic-certification-reviewer-193@example.test',
+                            displayName:'Synthetic independent certification reviewer 193',role:'ADMIN'},
+                        ]});
+                        const fixtureGrants193 = await Promise.all([
+                          // Real firm staff discovery for the certification target, not an engagement seat or scan capability.
+                          db.roleGrant.create({data:{firmId,clientId,userId:scanCandidate193,capability:'ENGAGEMENT_READ',grantedBy:fixtureUser}}),
+                          // Distinct current authorized administrative reviewer, not an engagement writer.
+                          db.roleGrant.create({data:{firmId,userId:certificationAdmin193,capability:'ENGAGEMENT_READ',grantedBy:fixtureUser}}),
+                          // Existing real grade-four Partner records the certification; the original endpoint requires firm-wide planning authority.
+                          db.roleGrant.create({data:{firmId,userId:differencePartner,capability:'ENGAGEMENT_READ',grantedBy:fixtureUser}}),
+                        ]);
+                        try {
+                          const pin193 = async () => {
+                            const [g,c,a] = await Promise.all([
+                              db.engagement.findUniqueOrThrow({where:{id:engagementId},select:{version:true,state:true}}),
+                              db.client.findUniqueOrThrow({where:{id:clientId},select:{inputGeneration:true}}),
+                              db.engagementActivation.findFirstOrThrow({where:pbcScope,select:{id:true,reviewBasis:true}}),
+                            ]);
+                            return {g,c,a};
+                          };
+                          const basisBefore193 = await pin193();
+                          await exerciseRepresentationScanFeeWitness({
+                            origin:representationOrigin,...pbcScope,
+                            representationPolicyId:representationPolicy192,scanPolicyId:scanPolicy193,mandateId:mandate192,
+                            deliverableId:unsigned192.deliverableId,reviewId:unsigned192.reviewId,letterSha256:unsigned192.artifactSha256,
+                            participantId:participant.id,signatory:'Synthetic approved representative 193',approvedByUserId:planManagerId,
+                            partnerId:scanCandidate193,staffingManager:differencePartnerAuth,certificationRecorder:differencePartnerAuth,
+                            certificationAdmin:await issuePbcStaff(certificationAdmin193),independentButNotAppointed:planAuth,
+                            portal:{cookie:portalCookie192,origin:representationOrigin,'x-csrf-token':parkedPbcClient.csrfToken},
+                            wrongPortal:{cookie:'auditsphere_portal_session='+clientToken,origin:representationOrigin},
+                            issuePartnerSession:()=>issuePbcStaff(scanCandidate193),
+                            syntheticPdf:syntheticPdf('Synthetic demonstration page',unsigned192.artifactSha256),
+                            grantedByUserId:fixtureUser,
+                          });
+                          assert.deepEqual(await pin193(),basisBefore193,'Exact appointment and revocation must preserve the acknowledged 192 source generation');
+                        } finally {
+                          for(const grant of fixtureGrants193)await db.roleGrant.updateMany({where:{id:grant.id,revokedAt:null},
+                            data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+                        }
+                      }
                     }finally{
                       for(const [k,v] of Object.entries(restore192)) { if(v===undefined)delete process.env[k];else process.env[k]=v; }
                     }
-                  },{representationPolicyId:representationPolicy192});
+                  },{representationPolicyId:representationPolicy192,scanPolicyId:scanPolicy193});
 
                   if(process.env['RUN_NATIVE_UNCORRECTED_DIFFERENCES_BROWSER']==='1'){
                     await new Promise<void>((done,reject)=>{

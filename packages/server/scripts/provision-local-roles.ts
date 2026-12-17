@@ -328,6 +328,7 @@ try {
   await client.query('GRANT EXECUTE ON FUNCTION native_management_letter_client(uuid,uuid,uuid,uuid,uuid,uuid) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION native_management_letter_resolve_preview(uuid,uuid,uuid,uuid,uuid,bigint,uuid,uuid,text) TO auditsphere_api');
   await client.query("GRANT EXECUTE ON FUNCTION public.native_representation_staff_read(uuid,uuid,uuid,uuid,uuid,bigint,uuid,text,uuid,uuid,text), public.native_representation_preview(uuid,uuid,uuid,uuid,uuid,bigint,uuid,text,uuid,uuid,uuid,bytea), public.native_representation_command(uuid,uuid,uuid,uuid,uuid,bigint,uuid,text,uuid,uuid,uuid,bytea,text,text,boolean), public.native_representation_portal(uuid,uuid,uuid,uuid,uuid,uuid,uuid,text,text,boolean), public.native_representation_locator(uuid,text,uuid,uuid,uuid) TO auditsphere_api");
+  await client.query("GRANT EXECUTE ON FUNCTION public.native_representation_scan_locator(uuid,text,uuid,uuid,uuid), public.native_representation_scan_portal(uuid,uuid,uuid,uuid,uuid,uuid,uuid,text,text,text,bytea), public.native_representation_scan_staff(uuid,uuid,uuid,uuid,uuid,bigint,uuid,uuid,text,text,text,boolean) TO auditsphere_api");
   await client.query('GRANT SELECT ON "PortalMembership" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "NativePortalPasswordRotation", "NativePortalTermsConsent" TO auditsphere_api');
   await client.query('GRANT SELECT ON "PortalFirstSignInReceipt" TO auditsphere_api');
