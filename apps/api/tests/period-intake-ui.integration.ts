@@ -2814,6 +2814,8 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
                 const physicalReservation=await db.workpaperReservation.findUniqueOrThrow({where:{id:originalReservation}});
                 assert.deepEqual([physicalReservation.workpaperId,physicalReservation.holderUserId],[workingId,reviewerId]);
                 await failure(await acquire(),409,'gate.blocked');
+                await failure(await write(paper+'/draft',{...savedBefore,saveId:check.requestId,
+                  expectedRequestHash:preLock.value.requestHash,reviewBasis:beforeReservation.reviewBasis,reviewed:true}),409,'gate.blocked');
                 await failure(await lockCommand(releaseUrl(originalReservation),{}),403,'scope.denied');
                 const ownerToken=xsrf.cookie.match(/(?:^|; *)auditsphere_session=([^;]+)/)?.[1];
                 assert.ok(ownerToken);
@@ -2862,6 +2864,71 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
                   await db.roleGrant.update({where:{id:cap.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
               }
               await failure(await acquire(),403,'scope.denied');
+            }
+            // 169: old paths accept only exact retained reviewed intent and continue using the locked C17 kernel.
+            {
+              const directId=randomUUID();
+              await db.retainedAuditProcedure.create({data:{...scope,id:randomUUID(),procedureCode:'DIRECT-WP-'+directId,
+                status:'IN_PROGRESS',currentResultRevision:0,papers:{create:{id:directId,content:{create:{
+                  policyGeneration:3n,record:{...record,status:'WORKING',submittedAt:null,submissions:[],workPerformed:null,conclusion:null},
+                }}}}}});
+              const direct=proofServer.origin+'/api/ui/audit/workpapers/'+directId;
+              const c=direct+'/commands/';
+              const directState=async()=>ok(await read(c+'state'));
+              const decline=async(response:Response,status:number,code?:string)=>{
+                assert.equal(response.status,status,await response.clone().text());
+                if(code) assert.equal((await response.json()).code,code);
+              };
+              const first=await directState();
+              const save={expectedDraftRevision:'0',baseWorkpaperRevision:record.revision,
+                baseInputGeneration:first.workpaper.inputGeneration,basePolicyGeneration:'3',
+                workPerformed:'Synthetic whose source intent is retained',conclusion:'Retained synthetic conclusion'};
+              const saveId=randomUUID();
+              await decline(await write(direct+'/draft',{...save,saveId}),400,'request.invalid');
+              const firstIntent={requestId:saveId,fields:{action:'SAVE_DRAFT',save,discard:null,submit:null}};
+              const prepared=(await ok(await write(c+'prepare-save',firstIntent))).value;
+              const executeSave={...save,saveId,reviewed:true,reviewBasis:first.reviewBasis,expectedRequestHash:prepared.requestHash};
+              await decline(await write(direct+'/draft',executeSave,{...xsrf,'x-xsrf-token':''}),403,'csrf.invalid');
+              await decline(await write(direct+'/draft',{...executeSave,reviewed:false}),400,'request.invalid');
+              await decline(await write(direct+'/draft',{...executeSave,baseWorkpaperRevision:Number(record.revision)}),400,'request.invalid');
+              const retainedDraft=(await ok(await write(direct+'/draft',executeSave))).value;
+              assert.deepEqual([retainedDraft.nativeReviewedCommandOnly,retainedDraft.workpaperId,retainedDraft.baseWorkpaperRevision,
+                retainedDraft.draftRevision,retainedDraft.lastSaveId,retainedDraft.lifecycle],[true,directId,record.revision,'1',saveId,'ACTIVE']);
+              assert.deepEqual((await ok(await write(direct+'/draft',executeSave))).value,retainedDraft);
+              assert.equal((await ok(await read(c+'receipts/'+saveId+'?requestHash='+prepared.requestHash))).found,true);
+              assert.equal((await ok(await read(c+'receipts/'+saveId+'?requestHash='+prepared.requestHash,reviewer))).found,false);
+              await decline(await write(direct+'/draft',{...executeSave,reviewBasis:'d'.repeat(64)}),409,'idempotency.conflict');
+              const discard={expectedDraftRevision:'1'};
+              await decline(await write(direct+'/draft/discard',discard),400,'request.invalid');
+              const discardIntent={requestId:randomUUID(),reviewBasis:(await directState()).reviewBasis,
+                fields:{action:'DISCARD_DRAFT',save:null,discard,submit:null}};
+              const discardPreview=(await ok(await write(c+'preview',discardIntent))).value;
+              const discardExact={...discard,requestId:discardIntent.requestId,reviewed:true,reviewBasis:discardIntent.reviewBasis,
+                expectedRequestHash:discardPreview.requestHash};
+              assert.deepEqual(await ok(await write(direct+'/draft/discard',discardExact)),{value:true});
+              assert.deepEqual(await ok(await write(direct+'/draft/discard',discardExact)),{value:true});
+              const restartId=randomUUID();
+              const restartPreview=(await ok(await write(c+'prepare-save',{...firstIntent,requestId:restartId}))).value;
+              const restored=(await ok(await write(direct+'/draft',{...executeSave,saveId:restartId,
+                reviewBasis:(await directState()).reviewBasis,expectedRequestHash:restartPreview.requestHash}))).value;
+              assert.equal(restored.draftRevision,'2');
+              const submit={expectedRevision:record.revision,expectedDraftRevision:'2',draftSaveId:restartId,
+                workPerformed:save.workPerformed,conclusion:save.conclusion};
+              await decline(await write(direct+'/submit',submit),400,'request.invalid');
+              const submitIntent={requestId:randomUUID(),reviewBasis:(await directState()).reviewBasis,
+                fields:{action:'SUBMIT',save:null,discard:null,submit}};
+              const submitPreview=(await ok(await write(c+'preview',submitIntent))).value;
+              const submitExact={...submit,requestId:submitIntent.requestId,reviewed:true,reviewBasis:submitIntent.reviewBasis,
+                expectedRequestHash:submitPreview.requestHash};
+              const held=await db.engagementHold.create({data:{...scope,id:randomUUID(),kind:'PROFESSIONAL',
+                reason:'Synthetic reviewed direct workpaper hold',createdAt:new Date()}});
+              try {await decline(await write(direct+'/submit',submitExact),409);}
+              finally {await db.engagementHold.update({where:{id:held.id},data:{releasedAt:new Date()}});}
+              const submittedDirect=(await ok(await write(direct+'/submit',submitExact))).value;
+              assert.deepEqual([submittedDirect.nativeReviewedCommandOnly,submittedDirect.workpaperId,submittedDirect.index,
+                submittedDirect.title,submittedDirect.revision],[true,directId,record.index,record.title,'9007199254740994']);
+              assert.deepEqual((await ok(await write(direct+'/submit',submitExact))).value,submittedDirect);
+              assert.equal(await db.workpaperCommand.count({where:{workpaperId:directId}}),4);
             }
             const initial = await state();
             assert.equal(initial.canSaveDraft, true);

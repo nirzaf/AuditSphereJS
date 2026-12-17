@@ -47,7 +47,7 @@ import { getNativeInvoice, listNativePurchaseDrafts, saveNativeInvoice } from '.
 import { accountingClients, accountingClient, saveAccountingProfile } from './accounting-profile.js';
 import { currencyCatalogue, currencyDetail, createCurrencyConfiguration, addCurrencyRate, approveCurrencyConfiguration } from './currency-configuration.js';
 import { procedureWorkpaper, planningProcedures } from './procedure-workpaper.js';
-import { workpaperCommand, workpaperLookup, workpaperState } from './workpaper-commands.js';
+import { reviewedWorkpaperAction, workpaperCommand, workpaperLookup, workpaperState } from './workpaper-commands.js';
 import { reserveWorkpaper, releaseWorkpaper } from './workpaper-reservations.js';
 import { workpaperRecord } from './workpaper-record.js';
 import { evidenceState, evidenceLookup, evidenceCommand } from './evidence-actions.js';
@@ -1255,6 +1255,27 @@ export class PeriodIntakeController {
   @HttpCode(200)
   releaseWorkpaper(@Req() req: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(req, reply, () => releaseWorkpaper(req.staffActor, guid(id), body));
+  }
+
+  @Post('audit/workpapers/:id/draft')
+  @HttpCode(200)
+  saveReviewedDraft(@Req() req: Request, @Param('id') id: string, @Body() body: unknown,
+    @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => reviewedWorkpaperAction(req.staffActor, guid(id), 'SAVE_DRAFT', body, query));
+  }
+
+  @Post('audit/workpapers/:id/draft/discard')
+  @HttpCode(200)
+  discardReviewedDraft(@Req() req: Request, @Param('id') id: string, @Body() body: unknown,
+    @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => reviewedWorkpaperAction(req.staffActor, guid(id), 'DISCARD_DRAFT', body, query));
+  }
+
+  @Post('audit/workpapers/:id/submit')
+  @HttpCode(200)
+  submitReviewedDraft(@Req() req: Request, @Param('id') id: string, @Body() body: unknown,
+    @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => reviewedWorkpaperAction(req.staffActor, guid(id), 'SUBMIT', body, query));
   }
 
   @Get('audit/workpapers/:id/commands/state')

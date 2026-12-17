@@ -92,12 +92,67 @@ function pascal(value: object): Record<string, unknown> {
     key[0]!.toUpperCase() + key.slice(1), v && typeof v === 'object' ? pascal(v) : v]));
 }
 
+type DirectAction = z.infer<typeof fields>['action'];
+const assent = { reviewBasis: hash, expectedRequestHash: hash, reviewed: z.literal(true) };
+const directKey = uuid.refine(value => value !== '00000000-0000-0000-0000-000000000000');
+const reviewedSave = fields.options[0].shape.save.extend({ ...assent, saveId: directKey });
+const reviewedDiscard = fields.options[1].shape.discard.extend({ ...assent, requestId: directKey });
+const reviewedSubmit = fields.options[2].shape.submit.extend({ ...assent, requestId: directKey });
+const directInvalid = () => new UiError(400, 'request.invalid', 'Use a reviewed workpaper request with the exact current revisions.');
+
+// Direct clients must first use the same state and command preview as the editor.
+// Reparse here so strict field and length checks cannot drift between transports.
+export function reviewedWorkpaperAction(actor: Actor, id: string, action: DirectAction, body: unknown, query: unknown) {
+  if (!z.strictObject({}).safeParse(query).success) throw directInvalid();
+  if (action === 'SAVE_DRAFT') {
+    const parsed = reviewedSave.safeParse(body);
+    if (!parsed.success) throw directInvalid();
+    const { saveId: requestId, reviewBasis, expectedRequestHash, reviewed, ...save } = parsed.data;
+    return workpaperCommand(actor, id, { requestId, reviewBasis, expectedRequestHash, reviewed,
+      fields: { action, save, discard: null, submit: null } }, 'actions', action);
+  }
+  const parsed = (action === 'SUBMIT' ? reviewedSubmit : reviewedDiscard).safeParse(body);
+  if (!parsed.success) throw directInvalid();
+  const { requestId, reviewBasis, expectedRequestHash, reviewed, ...input } = parsed.data;
+  return workpaperCommand(actor, id, { requestId, reviewBasis, expectedRequestHash, reviewed,
+    fields: { action, save: null, discard: action === 'DISCARD_DRAFT' ? input : null,
+      submit: action === 'SUBMIT' ? input : null } }, 'actions', action);
+}
+
+const directReceipt = z.object({ workpaperId: uuid, action: z.enum(['SAVE_DRAFT', 'DISCARD_DRAFT', 'SUBMIT']),
+  directReviewBasis: hash, commandEvent: z.object({ after: z.object({ workpaperId: uuid, index: z.string(),
+    title: z.string(), revision, status: z.string(), draft: z.object({ id: uuid, lifecycle: z.string(),
+      lastSaveId: uuid, lastSavedAt: z.string(), draftRevision: revision, baseWorkpaperRevision: revision,
+      baseInputGeneration: revision, basePolicyGeneration: revision, workPerformed: z.string(), conclusion: z.string() }) }) }) });
+
+// Project the immutable command snapshot, never a subsequent draft. Run before
+// the transaction commits, including when replaying the actor's original key.
+function directResult(receipt: unknown, id: string, action: DirectAction, basis?: string | null) {
+  const parsed = directReceipt.safeParse(receipt);
+  if (!parsed.success || parsed.data.action !== action || parsed.data.workpaperId !== id ||
+    parsed.data.directReviewBasis !== basis) throw conflict();
+  const { workpaperId, index, title, status, revision, draft } = parsed.data.commandEvent.after;
+  if (workpaperId !== id) throw conflict();
+  if (action === 'DISCARD_DRAFT') {
+    if (draft.lifecycle !== 'DISCARDED') throw conflict();
+    return { value: true };
+  }
+  if (action === 'SUBMIT') {
+    if (status !== 'SUBMITTED_SNAPSHOT' || draft.lifecycle !== 'CONSUMED') throw conflict();
+    return { value: { workpaperId, index, title, status, revision, nativeReviewedCommandOnly: true } };
+  }
+  if (draft.lifecycle !== 'ACTIVE') throw conflict();
+  const { id: draftId, ...data } = draft;
+  return { value: { workpaperId, draftId, ...data, nativeReviewedCommandOnly: true } };
+}
+
 export async function workpaperCommand(actor: Actor, id: string, body: unknown,
-  mode: 'prepare-save' | 'preview' | 'recover' | 'actions') {
+  mode: 'prepare-save' | 'preview' | 'recover' | 'actions', direct?: DirectAction) {
   const parsed = request.safeParse(body);
   if (!parsed.success) throw invalid();
   const { requestId, fields: f, reviewBasis, expectedRequestHash, reviewed } = parsed.data;
   const { action, save, submit, discard } = f;
+  if (direct && (mode !== 'actions' || direct !== action || !reviewed || !reviewBasis)) throw directInvalid();
   const { firmId, userId: actorId, generation: actorEpoch } = actor;
   if (!Number.isSafeInteger(Number(actorEpoch))) throw denied();
   if ((mode === 'prepare-save' && !save) || (mode === 'preview' && save) || (!save && !reviewBasis) ||
@@ -113,9 +168,10 @@ export async function workpaperCommand(actor: Actor, id: string, body: unknown,
     if (mode === 'actions') {
       if (expectedRequestHash !== requestHash) throw conflict();
       const prior = await original(tx, actor, id, requestId, requestHash);
-      if (prior.found) return { value: prior.receipt };
+      if (prior.found) return direct ? directResult(prior.receipt, id, direct, reviewBasis) : { value: prior.receipt };
     }
     if (current.reservation.writeBlocked) throw reserved();
+    if (direct && reviewBasis !== current.reviewBasis) throw stale();
     const intent = { requestId, requestHash, canonicalInput: f };
     const active = d?.lifecycle === 'ACTIVE';
     if (save) {
@@ -155,13 +211,13 @@ export async function workpaperCommand(actor: Actor, id: string, body: unknown,
     const after = { ...before, ...submission, status: submit ? 'SUBMITTED_SNAPSHOT' : before.status, draft: { id: draftId, ...rest } };
     const event = { id: randomUUID(), actorId, actorEpoch, action, createdAt, before, after };
     const receipt = { id: randomUUID(), workpaperId: id, actorId, actorEpoch, requestId, requestHash, action, createdAt,
-      preview, commandEvent: event };
+      preview, commandEvent: event, ...(direct ? { directReviewBasis: current.reviewBasis } : {}) };
     const previous = await tx.workpaperCommand.findFirst({ where: { workpaperId: id }, orderBy: { sequence: 'desc' }, select: { sequence: true } });
     await tx.workpaperCommand.create({ data: { workpaperId: id, sequence: (previous?.sequence ?? 0n) + 1n,
       firmId, actorId, actorEpoch, actorSessionId: actor.sessionId, requestId, requestHash, action, draft, ...(submission ? { submission } : {}), receipt } });
     await tx.auditEvent.create({ data: { engagementId, actorId, action: 'WORKPAPER_' + action,
       payload: { workpaperId: id, receiptId: receipt.id, eventId: event.id, requestHash, requestId } } });
-    return { value: receipt };
+    return direct ? directResult(receipt, id, direct, reviewBasis) : { value: receipt };
   };
   if (mode === 'preview' || mode === 'prepare-save') return db.$transaction(run, { isolationLevel: 'ReadCommitted' });
   try { return await locked(actor, id, run); }

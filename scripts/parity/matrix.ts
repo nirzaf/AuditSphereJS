@@ -30,7 +30,9 @@ const clientChart = (path: string) => /^\/api\/ui\/accounting\/clients\/\{id\}\/
 const externalLedger = (path: string) => /^\/api\/ui\/engagements\/\{id\}\/general-ledger(?:\/(?:preview|import|reconcile|\{batchId\}(?:\/journal)?))?$/.test(path);
 const refusedProcedureWrite = (path: string) => ['/api/ui/procedures/{id}/results', '/api/ui/procedure-results/{id}/review'].includes(path);
 const paperLock = (path: string) => path === '/api/ui/engagements/{id}/locks' || path === '/api/ui/locks/{id}/release';
-const workpaperEvidence = (path: string) => path === '/api/ui/audit/workpapers/{id}' ||
+const reviewedPaperPath = (path: string) => ['/draft', '/draft/discard', '/submit'].some(s =>
+  path === '/api/ui/audit/workpapers/{id}' + s);
+const workpaperEvidence = (path: string) => reviewedPaperPath(path) || path === '/api/ui/audit/workpapers/{id}' ||
   path.startsWith('/api/ui/audit/workpapers/{id}/commands/') || path === '/api/ui/procedures/{id}/workpaper';
 const periodEvidence = (path: string) => path === '/api/ui/accounting/evidence' ||
   path === '/api/ui/accounting/evidence/{kind}/{id}' || path.startsWith('/api/ui/accounting/evidence/{kind}/{id}/') ||
@@ -234,6 +236,7 @@ function evidence(path: string, method: string) {
   if (refusedProcedureWrite(path)) return 'Direct write refusal only - docs/evidence/C17/handoff.md';
   if (path === '/api/ui/procedures/{id}/workpaper') return 'Partial - controlled workpaper creation and reopen - docs/evidence/C17/handoff.md';
   if (paperLock(path)) return 'Partial: workpaper editing only, no external document lock - docs/evidence/C17/native-workpaper-reservations-2026-12-17.md';
+  if (reviewedPaperPath(path)) return 'Partial: mandatory reviewed command pins and exact decimal strings - docs/evidence/C17/reviewed-workpaper-transport-2026-12-17.md';
   if (workpaperEvidence(path)) return 'Partial - workpaper inspection, drafts and submission - docs/evidence/C17/handoff.md';
   if (periodEvidence(path)) return 'Partial - reporting books and scoped evidence - docs/evidence/C09/handoff.md';
   if (dimensionSchema(path)) return 'Partial - exact dimension drafts, independent publication and lookup - docs/evidence/C09/handoff.md';
