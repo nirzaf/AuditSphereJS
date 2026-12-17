@@ -125,6 +125,9 @@ test('risk colours follow the published balance against approved TE and PM, are 
       await assert.rejects(clearRiskBand(partnerId, engagementId, red.assessmentId, { note: 'Reviewed' }), /Partner assignment/);
       await db.practiceStaffGradeAssignment.create({ data: { firmId, userId: partnerId,
         grade: 'ENGAGEMENT_PARTNER', effectiveFrom: new Date('2020-01-01'), assignedBy: managerId } });
+      await assert.rejects(clearRiskBand(partnerId, engagementId, red.assessmentId, { note: 'Reviewed' }), /Partner assignment/);
+      const partnerStaffing = await db.engagementStaffAssignment.create({ data: { id: randomUUID(), firmId, clientId, engagementId,
+        userId: partnerId, staffingLevel: 'ENGAGEMENT_PARTNER', membershipRole: 'APPROVER', assignedAt: new Date(), assignedByUserId: managerId } });
       await assert.rejects(clearRiskBand(partnerId, engagementId, green.assessmentId, { note: 'Reviewed' }), /only to a red band/);
       const clearance = await clearRiskBand(partnerId, engagementId, red.assessmentId, { note: 'Reviewed with the engagement partner' }) as { clearanceId: string };
       assert.ok(clearance.clearanceId);
@@ -176,6 +179,12 @@ test('risk colours follow the published balance against approved TE and PM, are 
       await db.roleGrant.update({ where: { id: grant.id }, data: { grantedAt: new Date(Date.now() + 60_000) } });
       assert.deepEqual((await evidence()).blockedRiskIds, [risk.riskId]);
       await db.roleGrant.update({ where: { id: grant.id }, data: { grantedAt: grant.grantedAt } });
+      const { partnerAssignmentAt } = await import('../packages/server/src/modules/governance/partner-authority.js');
+      assert.equal(await db.$transaction(tx => partnerAssignmentAt(tx, scope, partnerId, new Date(partnerStaffing.assignedAt.getTime() - 1))), null);
+      const revokedAt = new Date(Date.now() + 1000);
+      await db.engagementStaffAssignment.update({ where: { id: partnerStaffing.id }, data: { revokedAt, revokedByUserId: managerId } });
+      assert.deepEqual((await evidence()).blockedRiskIds, [], 'later revocation preserves historical clearance');
+      assert.equal(await db.$transaction(tx => partnerAssignmentAt(tx, scope, partnerId, revokedAt)), null);
 
 
       // A valid assessment from another risk cannot be attached to this risk's assignment.

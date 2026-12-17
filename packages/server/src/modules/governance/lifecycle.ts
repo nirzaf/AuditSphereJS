@@ -1,6 +1,6 @@
 import { planningBasis } from './planning-basis.js';
 import { lifecycleRiskEvidence } from './lifecycle-risk-evidence.js';
-import { planningStaff } from '../practice/public.js';
+import { partnerAssignmentAt } from './partner-authority.js';
 import { unresolvedReviewNotes } from '../fieldwork/public.js';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
@@ -324,11 +324,11 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
     if (!actorId) fail('ARCHIVE_DEADLINE_OR_PARTNER_LOCK_REQUIRED', 'An authorized engagement Partner must review the archive lock');
     else {
       const scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
-      const [grade] = await planningStaff(client, scope.firmId, [actorId]);
+      const partner = await partnerAssignmentAt(client, scope, actorId, new Date());
       const membership = await client.membership.findFirst({ where: { ...scope, userId: actorId, role: 'APPROVER' }, select: { userId: true } });
-      if (grade?.grade !== 'ENGAGEMENT_PARTNER' || !membership || !await hasCapability(client, actorId, 'LIFECYCLE_COMMAND', scope)) {
+      if (!partner || !membership || !await hasCapability(client, actorId, 'LIFECYCLE_COMMAND', scope)) {
         fail('ARCHIVE_DEADLINE_OR_PARTNER_LOCK_REQUIRED', 'An effective engagement Partner assignment and scoped approval authority are required for manual locking');
-      } else values.partnerGradeAssignmentId = grade.id;
+      } else values.partnerStaffAssignmentId = partner.id;
     }
     values.lockReasonRequired = true;
   }

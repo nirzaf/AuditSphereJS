@@ -4,6 +4,7 @@ import { planningBasis } from './planning-basis.js';
 import { planningTeam } from './planning-team.js';
 import { minimumRiskOwnerRank } from './materiality.js';
 import { riskOwnerLevel, riskStaffingRanks } from './risk-service.js';
+import { partnerAssignmentAt } from './partner-authority.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -41,10 +42,8 @@ export async function lifecycleRiskEvidence(tx: Tx, scope: Scope) {
       OR: [{ clientId: null, engagementId: null }, { clientId, engagementId: null }, { clientId, engagementId }],
       AND: [{ OR: [{ revokedAt: null }, { revokedAt: { gte: clearance.clearedAt } }] },
         { OR: [{ expiresAt: null }, { expiresAt: { gt: clearance.clearedAt } }] }] }, select: { id: true } });
-    const day = new Date(clearance.clearedAt.toISOString().slice(0, 10));
-    const grades = await tx.practiceStaffGradeAssignment.findMany({ where: { firmId, userId: clearance.partnerId,
-      effectiveFrom: { lte: day }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: day } }] }, select: { grade: true } });
-    if (!grant || grades.length !== 1 || grades[0]?.grade !== 'ENGAGEMENT_PARTNER') blockedRiskIds.push(risk.id);
+    const partner = await partnerAssignmentAt(tx, scope, clearance.partnerId, clearance.clearedAt);
+    if (!grant || !partner) blockedRiskIds.push(risk.id);
     else clearanceIds.push(clearance.id);
   }
   return { blockedRiskIds, clearanceIds, unownedRiskIds };

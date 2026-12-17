@@ -64,3 +64,5 @@ Audit fieldwork, managerial review, report authorization and package release com
 Red risk clearance requires an effective Engagement Partner grade, an approver membership and a current scoped grant. Lifecycle reliance checks the grade and grant at the recorded decision date, preserving historical decisions after a later change of grade.
 
 Risk owner assignment checks the effective scoped staffing grade on both the legacy and reviewed paths. Caller-supplied staffing levels cannot establish authority.
+
+Partner clearance and manual archive locking also require the exact engagement's effective Partner staffing assignment. Risk-clearance reliance checks the assignment interval at the decision instant, preserving a decision made before later revocation.

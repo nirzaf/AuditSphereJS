@@ -377,6 +377,9 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       assert.equal((await lifecycleGates(archiveId, approverId)).commands[0]?.ready, false);
       await assert.rejects(applyLifecycleCommand(archiveId, approverId, lock), /effective engagement Partner/);
       await db.practiceStaffGradeAssignment.create({ data: { firmId, userId: approverId, grade: 'ENGAGEMENT_PARTNER', effectiveFrom: new Date('2000-01-01'), assignedBy: approverId } });
+      assert.equal((await lifecycleGates(archiveId, approverId)).commands[0]?.ready, false, 'a firm grade alone does not assign an engagement Partner');
+      await db.engagementStaffAssignment.create({ data: { id: randomUUID(), firmId, clientId, engagementId: archiveId,
+        userId: approverId, staffingLevel: 'ENGAGEMENT_PARTNER', membershipRole: 'APPROVER', assignedAt: new Date(), assignedByUserId: reviewerId } });
       assert.equal((await lifecycleGates(archiveId, approverId)).commands[0]?.ready, true);
       assert.deepEqual(await applyLifecycleCommand(archiveId, approverId, lock), { state: 'ARCHIVED_READ_ONLY', version: 2 });
       assert.deepEqual(await applyLifecycleCommand(archiveId, approverId, lock), { state: 'ARCHIVED_READ_ONLY', version: 2 });

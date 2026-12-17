@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { planningTeam } from './planning-team.js';
-import { planningStaff } from '../practice/public.js';
+import { partnerAssignmentAt } from './partner-authority.js';
 import { planningBasis } from './planning-basis.js';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { db } from '../../platform/db.js';
@@ -170,9 +170,9 @@ export async function clearRiskBand(actorId: string, engagementId: string, asses
     await requireCapability(tx, actorId, 'RISK_PARTNER_CLEAR', firmScope(engagement));
     if (!await planningCapability(tx, actorId, 'RISK_PARTNER_CLEAR', firmScope(engagement)))
       throw new ForbiddenException('RISK_PARTNER_CLEAR is not granted for this engagement');
-    const [grade] = await planningStaff(tx, engagement.firmId, [actorId]);
+    const partner = await partnerAssignmentAt(tx, firmScope(engagement), actorId, new Date());
     const membership = await tx.membership.findFirst({ where: { ...firmScope(engagement), userId: actorId, role: 'APPROVER' }, select: { userId: true } });
-    if (grade?.grade !== 'ENGAGEMENT_PARTNER' || !membership)
+    if (!partner || !membership)
       throw new ForbiddenException('An effective engagement Partner assignment is required for risk clearance');
     const assessment = await tx.riskBandAssessment.findUnique({ where: { id: assessmentId }, include: { risk: true } });
     if (!assessment || assessment.risk.engagementId !== engagementId) throw new NotFoundException('Risk band assessment not found');
