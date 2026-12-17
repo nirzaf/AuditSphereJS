@@ -968,7 +968,8 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       link: ['Review procedure risk links', 'dist/parity-link'],
     } as const;
     const planningBrowser = async (journey: keyof typeof journeys = 'context') => {
-      if (journey === 'nativeMateriality' ? process.env['RUN_NATIVE_MATERIALITY_BROWSER'] !== '1' : process.env['RUN_PLANNING_BROWSER'] !== '1') return;
+      const nativeLink = journey === 'link' && process.env['RUN_NATIVE_PROCEDURE_RISK_BROWSER'] === '1';
+      if (journey === 'nativeMateriality' ? process.env['RUN_NATIVE_MATERIALITY_BROWSER'] !== '1' : !nativeLink && process.env['RUN_PLANNING_BROWSER'] !== '1') return;
       // Each browser journey signs in against its own rate-limited test application.
       const browserServer = await listen();
       const [name, output] = journeys[journey];
@@ -1039,6 +1040,20 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       assert.equal(riskPlan.routing.find(r => r.riskId === identifiedId)?.significanceDecision, 'SIGNIFICANT');
       assert.equal(await db.riskItem.count({ where: { engagementId, title: identified.area } }), 1);
       await assert.rejects(db.riskItem.update({ where: { id: identifiedId }, data: { significanceDecision: 'NORMAL' } }), /append-only/);
+      // The full comparison journey creates its second selection in Chromium. The
+      // standalone journey needs the same real origin without either legacy build.
+      if (process.env['RUN_NATIVE_PROCEDURE_RISK_BROWSER'] === '1' && process.env['RUN_PLANNING_BROWSER'] !== '1') {
+        const state = decodePlanningState(await ok(await read(identifyUrl)), 'standalone risk origin');
+        const draft = { ...riskInput, requestId: randomUUID(), reviewBasis: state.reviewBasis,
+          fields: decodePlanningFields({ action: 'CREATE_RISK', createRisk: {
+            area: 'Cash deposits', assertion: 'Completeness', description: 'Unrecorded cash receipts',
+            drivers: 'Manual entry', significanceDecision: 'NORMAL', response: 'Trace bank deposits',
+            controlsConsidered: 'Review the deposit register' } }, 'standalone risk') };
+        const proposal = decodePlanningPreview((await ok(await write(planningUrl + 'preview', draft))).value, 'cash risk');
+        const created = decodePlanningReceipt((await ok(await write(riskActions, {
+          ...draft, expectedRequestHash: proposal.requestHash, reviewed: true }))).value, 'cash risk');
+        assert.equal(created.preview.canonicalInput.createRisk?.area, 'Cash deposits');
+      }
       await db.roleGrant.update({ where: { id: riskGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
       assert.equal((await read(recoveryUrl)).status, 403);
       assert.equal((await write(riskActions, publishRisk)).status, 403);
@@ -1286,7 +1301,20 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       const linked = decodePlanningReceipt(attached.value, 'attached');
       assert.equal(linked.result.procedure?.riskId, identifiedId);
       assert.equal((await write(actions, staleLink)).status, 409);
+      // Existing canonical attach also replays via the reviewed source-shaped route.
+      const directLink = planningServer.origin + '/api/ui/procedures/' + procedureId + '/risk';
+      const directLinkBody = (command: Awaited<ReturnType<typeof prepareLink>>) => ({
+        requestId: command.requestId, reviewBasis: command.reviewBasis, reviewed: command.reviewed,
+        expectedRequestHash: command.expectedRequestHash,
+        riskId: command.fields.linkProcedureRisk?.riskId ?? null,
+        expectedRiskId: command.fields.linkProcedureRisk?.expectedRiskId ?? null,
+      });
+      assert.equal((await write(directLink, { riskId: identifiedId })).status, 400);
+      assert.equal((await write(planningServer.origin + '/api/ui/procedures/' + foreignProcedure + '/risk', directLinkBody(attach))).status, 403);
+      assert.equal((await write(directLink, { ...directLinkBody(attach), expectedRequestHash: 'a'.repeat(64) })).status, 409);
+      assert.deepEqual(await ok(await write(directLink, directLinkBody(attach))), { value: true });
       const detach = await prepareLink(null, identifiedId);
+      assert.deepEqual(await ok(await write(directLink, directLinkBody(detach))), { value: true });
       const removed = decodePlanningReceipt((await ok(await write(actions, detach))).value, 'removed');
       assert.equal(removed.result.procedure?.riskId, null);
       assert.equal((await write(actions, staleLink)).status, 409);
@@ -1294,7 +1322,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       assert.deepEqual(decodePlanningLookup(await ok(await read(lookupLink)), 'link recovery').receipt, linked);
       assert.equal(await db.procedureRiskLink.count({ where: { procedureId } }), 2);
       assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'PROCEDURE_RISK_LINK_CHANGED' } }), 2);
-      if (process.env['RUN_PLANNING_BROWSER'] === '1') await planningBrowser('link');
+      if (process.env['RUN_PLANNING_BROWSER'] === '1' || process.env['RUN_NATIVE_PROCEDURE_RISK_BROWSER'] === '1') await planningBrowser('link');
       const legacyView = (await currentRisks(engagementId)).find(row => row.riskId === identifiedId);
       assert.equal(legacyView?.description, 'See the audit plan for the full risk description.');
       await assert.rejects(assessRiskBand(reviewerId, engagementId, identifiedId,

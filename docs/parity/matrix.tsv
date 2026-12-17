@@ -788,7 +788,7 @@ HTTP	api/ui/procedures	GET	/api/ui/procedures/{id}/commands/state	modules/fieldw
 HTTP	api/ui/procedures	POST	/api/ui/procedures/{id}/evidence		No literal handler found	Unverified
 HTTP	api/ui/procedures	POST	/api/ui/procedures/{id}/results	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Direct write refusal only - docs/evidence/C17/handoff.md
 HTTP	api/ui/procedures	GET	/api/ui/procedures/{id}/review	modules/fieldwork/native-supplemental-review-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: current signed supplemental submissions only, scoped higher-grade inbox and read-only review detail - docs/evidence/C17/supplemental-procedure-review-2026-12-17.md
-HTTP	api/ui/procedures	POST	/api/ui/procedures/{id}/risk		No literal handler found	Unverified
+HTTP	api/ui/procedures	POST	/api/ui/procedures/{id}/risk	modules/governance/planning-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial: Reviewed link or detach on eligible retained procedures only - docs/evidence/C17/procedure-risk-direct-2026-12-17.md
 HTTP	api/ui/procedures	POST	/api/ui/procedures/{id}/tailor		No literal handler found	Unverified
 HTTP	api/ui/procedures	POST	/api/ui/procedures/{id}/workpaper	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - controlled workpaper creation and reopen - docs/evidence/C17/handoff.md
 HTTP	api/ui/proposals	GET	/api/ui/proposals/{id}	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified

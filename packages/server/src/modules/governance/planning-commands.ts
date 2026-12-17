@@ -446,3 +446,23 @@ export async function roundSourceMateriality(actor: Actor, rawId:string, raw:unk
   return '{"value":{"nativeReviewedMaterialityOnly":true,"effectiveAssessmentId":'+JSON.stringify(m.assessmentId)+
     ',"decision":'+decision+',"effectiveAssessment":'+effective+',"state":"DRAFT"}}';
 }
+
+export async function recordSourceProcedureRisk(actor: Actor, rawId: string, raw: unknown) {
+  const id=guid.safeParse(rawId);
+  const payload=z.strictObject({...sourceAssent,riskId:guid.nullable(),expectedRiskId:guid.nullable()}).safeParse(raw);
+  if (!id.success || !payload.success) throw invalid();
+  if (!actor.staff) throw denied();
+  const procedure=await runUnitOfWork(async ({client:tx})=>{
+    await requireStaffSession(tx,actor);
+    const row=await tx.retainedAuditProcedure.findFirst({where:{id:id.data,firmId:actor.firmId},
+      select:{firmId:true,clientId:true,engagementId:true}});
+    if (!row || !await planningCapability(tx,actor.userId,'ENGAGEMENT_READ',row)) throw denied();
+    return row;
+  });
+  const {riskId,expectedRiskId,...assent}=payload.data;
+  await planningCommand(actor,procedure.engagementId,{...assent,fields:{
+    ...emptyRiskFields,action:'LINK_PROCEDURE_RISK',calculate:null,round:null,approve:null,
+    linkProcedureRisk:{procedureId:id.data,riskId,expectedRiskId},
+  }},true);
+  return {value:true};
+}

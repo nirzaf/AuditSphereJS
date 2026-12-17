@@ -91,6 +91,7 @@ function suite(path: string, method?: string) {
   if (path === '/api/ui/engagements/{id}/audit-plan/risks' || ['/band','/owner','/partner-review'].some(s => path === '/api/ui/risks/{riskId}' + s)) return 'fee-payments';
   if (['/api/ui/engagements/{id}/audit-plan/materiality/calculate','/api/ui/materiality/{assessmentId}/rounding'].includes(path)) return 'period-intake';
   if (path === '/api/ui/confirmations/{caseId}/criticality') return 'fee-payments';
+  if (path === '/api/ui/procedures/{id}/risk') return 'period-intake';
   if (path.startsWith('/api/ui/procedures/{id}/commands/')) return 'fee-payments';
   if (path.startsWith('/api/ui/engagements/{id}/completion/subsequent-events')) return 'fee-payments';
   if (['/api/ui/portfolio', '/api/ui/portfolio/workspace'].includes(path)) return 'portfolio';
@@ -213,6 +214,7 @@ function evidence(path: string, method: string) {
   if (path === '/api/ui/engagements/{id}/audit-plan/risks' || ['/band','/owner','/partner-review'].some(s => path === '/api/ui/risks/{riskId}' + s)) return 'Partial: scoped qualitative initial assessment only - docs/evidence/C17/qualitative-risk-register-2026-12-17.md';
   if (['/api/ui/engagements/{id}/audit-plan/materiality/calculate','/api/ui/materiality/{assessmentId}/rounding'].includes(path)) return 'Partial: Reviewed period calculation and exact current rounding only - docs/evidence/C17/materiality-direct-2026-12-17.md';
   if (path === '/api/ui/confirmations/{caseId}/criticality') return 'Partial: Reviewed criticality on native pre-dispatch cases only - docs/evidence/C17/criticality-direct-2026-12-17.md';
+  if (path === '/api/ui/procedures/{id}/risk') return 'Partial: Reviewed link or detach on eligible retained procedures only - docs/evidence/C17/procedure-risk-direct-2026-12-17.md';
   if (path.startsWith('/api/ui/procedures/{id}/commands/'))
     return 'Partial: current supplemental workpaper commands, retained manual references and independent approval only - docs/evidence/C17/supplemental-workpaper-commands-2026-12-17.md';
   if (path.startsWith('/api/ui/engagements/{id}/completion/subsequent-events'))

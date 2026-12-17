@@ -1,6 +1,6 @@
 import { nativeEngagementWorkflow } from '../fieldwork/public.js';
 import { auditPlan } from './audit-plan.js';
-import { approvePeriodMateriality, calculateSourceMateriality, planningCommand, planningLookup, planningState, roundSourceMateriality } from './planning-commands.js';
+import { approvePeriodMateriality, calculateSourceMateriality, planningCommand, planningLookup, planningState, recordSourceProcedureRisk, roundSourceMateriality } from './planning-commands.js';
 import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
@@ -49,6 +49,14 @@ export class PlanningUiController {
     const json=await this.respond(request,reply,()=>roundSourceMateriality(request.staffActor,id,body));
     reply.type('application/json; charset=utf-8');
     return reply.send(json);
+  }
+
+
+  @Post('procedures/:procedureId/risk')
+  @HttpCode(200)
+  sourceProcedureRisk(@Req() request: Request, @Param('procedureId') id: string, @Body() body: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => recordSourceProcedureRisk(request.staffActor,id,body));
   }
 
   @Get('engagements/:id/workflow')
