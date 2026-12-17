@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { planningTeam } from './planning-team.js';
 import { partnerAssignmentAt } from './partner-authority.js';
+import { validRiskClearance } from './risk-clearance-evidence.js';
 import { planningBasis } from './planning-basis.js';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { db } from '../../platform/db.js';
@@ -224,8 +225,9 @@ export async function assignRiskOwner(actorId: string, engagementId: string, ris
     const requiredRank = minimumRiskOwnerRank(current.band);
     if (ownerRank < requiredRank) throw new ConflictException(`A ${current.band} risk needs an owner at rank ${requiredRank} or above`);
     if (current.band === 'RED') {
-      const clearance = await tx.riskPartnerClearance.findUnique({ where: { assessmentId: current.id } });
-      if (!clearance || clearance.partnerId === current.assessedBy) throw new ConflictException('A red band must be cleared by a Partner before it is assigned');
+      const clearances = await tx.riskPartnerClearance.findMany({ where: { assessmentId: current.id } });
+      if (!await validRiskClearance(tx, firmScope(engagement), { assessedBy: current.assessedBy, clearances }))
+        throw new ConflictException('A red band must be cleared by a Partner before it is assigned');
     }
     const assignment = await tx.riskOwnerAssignment.create({ data: { riskId, assessmentId: current.id, ownerUserId: body.ownerUserId, ownerStaffingLevel: body.ownerStaffingLevel, assignedBy: actorId } });
     await tx.auditEvent.create({ data: { engagementId, actorId, action: 'RISK_OWNER_ASSIGNED', payload: { riskId, assessmentId: current.id, band: current.band, ownerUserId: body.ownerUserId, ownerStaffingLevel: body.ownerStaffingLevel, assignmentId: assignment.id } } });

@@ -4,7 +4,7 @@ import { planningBasis } from './planning-basis.js';
 import { planningTeam } from './planning-team.js';
 import { minimumRiskOwnerRank } from './materiality.js';
 import { riskOwnerLevel, riskStaffingRanks } from './risk-service.js';
-import { partnerAssignmentAt } from './partner-authority.js';
+import { validRiskClearance } from './risk-clearance-evidence.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -32,18 +32,8 @@ export async function lifecycleRiskEvidence(tx: Tx, scope: Scope) {
           riskStaffingRanks[level]! < minimumRiskOwnerRank(assessment.band)) unownedRiskIds.push(risk.id);
     }
     if (assessment.band !== 'RED') continue;
-    const clearance = assessment.clearances.find(c => c.partnerId !== assessment.assessedBy && c.note.trim());
-    if (!clearance) { blockedRiskIds.push(risk.id); continue; }
-    // A grant issued after the decision cannot retrospectively authorize it. Later revocation
-    // preserves the historical decision, while a grant expired at the instant does not.
-    const { firmId, clientId, engagementId } = scope;
-    const grant = await tx.roleGrant.findFirst({ where: { userId: clearance.partnerId, firmId,
-      capability: 'RISK_PARTNER_CLEAR', grantedAt: { lte: clearance.clearedAt },
-      OR: [{ clientId: null, engagementId: null }, { clientId, engagementId: null }, { clientId, engagementId }],
-      AND: [{ OR: [{ revokedAt: null }, { revokedAt: { gte: clearance.clearedAt } }] },
-        { OR: [{ expiresAt: null }, { expiresAt: { gt: clearance.clearedAt } }] }] }, select: { id: true } });
-    const partner = await partnerAssignmentAt(tx, scope, clearance.partnerId, clearance.clearedAt);
-    if (!grant || !partner) blockedRiskIds.push(risk.id);
+    const clearance = await validRiskClearance(tx, scope, assessment);
+    if (!clearance) blockedRiskIds.push(risk.id);
     else clearanceIds.push(clearance.id);
   }
   return { blockedRiskIds, clearanceIds, unownedRiskIds };

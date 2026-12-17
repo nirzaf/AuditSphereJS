@@ -150,6 +150,10 @@ test('risk colours follow the published balance against approved TE and PM, are 
       await db.roleGrant.create({ data: { userId: ownerId, capability: 'ENGAGEMENT_READ', firmId, clientId, engagementId, grantedBy: managerId } });
       const ownerStaffing = await db.engagementStaffAssignment.create({ data: { id: randomUUID(), firmId, clientId, engagementId,
         userId: ownerId, staffingLevel: 'AUDIT_MANAGER', membershipRole: 'REVIEWER', assignedAt: new Date(), assignedByUserId: managerId } });
+      const clearanceGrant = await db.roleGrant.findFirstOrThrow({ where: { userId: partnerId, capability: 'RISK_PARTNER_CLEAR', engagementId } });
+      await db.roleGrant.update({ where: { id: clearanceGrant.id }, data: { grantedAt: new Date(Date.now() + 60_000) } });
+      await assert.rejects(assignRiskOwner(managerId, engagementId, risk.riskId, { ownerUserId: ownerId, ownerStaffingLevel: 'AuditManager' }), /cleared by a Partner/);
+      await db.roleGrant.update({ where: { id: clearanceGrant.id }, data: { grantedAt: clearanceGrant.grantedAt } });
       const assignment = await assignRiskOwner(managerId, engagementId, risk.riskId, { ownerUserId: ownerId, ownerStaffingLevel: 'AuditManager' }) as { assignmentId: string; band: string };
       assert.equal(assignment.band, 'RED');
       const evidenceAfterAssignment = () => db.$transaction(tx => lifecycleRiskEvidence(tx, scope));
