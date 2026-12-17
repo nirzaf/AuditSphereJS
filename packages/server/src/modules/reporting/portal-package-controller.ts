@@ -1,9 +1,9 @@
-import { Body, Controller, Get, Header, HttpCode, Param, Post, Req, Res, UseFilters } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Query, Req, Res, UseFilters } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { portalFinanceSnapshot, portalSessionTokenFromCookieHeader, requirePortalCsrf } from '../../platform/portal-auth.js';
 import { csrfCookie, requireSameOrigin } from '../../platform/portal-auth-controller.js';
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
-import { clientDecision, clientPackage, clientPdf, clientReceipt } from './portal-package.js';
+import { clientDecision, clientPackage, clientPackageWorkspace, clientPdf, clientReceipt } from './portal-package.js';
 
 type Request = { headers: { cookie?: string; origin?: string; 'x-csrf-token'?: string } };
 const token = (req: Request) => portalSessionTokenFromCookieHeader(req.headers.cookie) ?? '';
@@ -26,6 +26,12 @@ export class PortalPackageController {
       return { userId: session.portalUserId, firmId: grants[0].firmId, staff: false, nativePortalAccount: true,
         generation: String(session.createdAt.getTime()), microsoftAccount: false };
     });
+  }
+
+  @Get()
+  @Header('cache-control', 'no-store')
+  workspace(@Req() req: Request, @Query() query: unknown) {
+    return clientPackageWorkspace(token(req), query);
   }
 
   @Get('accounting/packages/:id')

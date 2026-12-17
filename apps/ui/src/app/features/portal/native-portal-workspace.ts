@@ -1,0 +1,96 @@
+import { Component, computed, inject, linkedSignal } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { MatButtonModule } from '@angular/material/button';
+import { Api } from '../../core/api';
+import { arr, bool, date, guid, nat, obj, oneOf, str, type Decoder } from '../../core/decode';
+import { SessionService } from '../../core/session';
+import { SHARED } from '../../core/ui';
+import { portalTermsState } from './native-portal-account';
+
+function literal<const T extends boolean | number | null>(expected: T): Decoder<T> {
+  return (v,p) => { if (v !== expected) throw new Error(p + ': inconsistent native portal scope'); return expected; };
+}
+const calendarDate: Decoder<string> = (v,p) => {
+  const value = date(v,p), time = new Date(value + 'T00:00:00.000Z');
+  if (Number.isNaN(time.getTime()) || time.toISOString().slice(0,10) !== value) throw new Error(p + ': invalid calendar date');
+  return value;
+};
+const framework: Decoder<string> = (v,p) => {
+  const value = str(200)(v,p);
+  if (!value.trim()) throw new Error(p + ': missing framework');
+  return value;
+};
+const currency: Decoder<string> = (v,p) => {
+  const value = str(3)(v,p);
+  if (!/^[A-Z]{3}$/.test(value)) throw new Error(p + ': invalid currency');
+  return value;
+};
+const packageSummary = obj({ id: guid, framework, periodStart: calendarDate, periodEnd: calendarDate, currency });
+const root = obj({
+  nativeValidatedPackagesOnly: literal(true), engagementCount: literal(1),
+  firstSignIn: obj({completed:literal(true),identityPath:oneOf('UNOBSERVED'),canComplete:literal(false),message:str(2000)}),
+  pendingOnboarding:literal(null),requests:literal(null),hasMoreRequests:literal(null),
+  packages:arr(packageSummary,50),asOfDateUtc:calendarDate,hasMorePackages:bool,packagePage:nat,packagePageSize:nat,
+});
+export const decodeNativePortalWorkspace: Decoder<ReturnType<typeof root>> = (v,p) => {
+  const x = root(v,p);
+  if (x.packagePage > 10000 || ![10,25,50].includes(x.packagePageSize) || x.packages.length > x.packagePageSize ||
+      (x.hasMorePackages && x.packages.length !== x.packagePageSize) ||
+      new Set(x.packages.map(item => item.id)).size !== x.packages.length ||
+      x.packages.some(item => item.periodEnd < item.periodStart))
+    throw new Error(p + ': invalid native package page');
+  return x;
+};
+
+@Component({
+  selector:'audit-native-portal-workspace', imports: [RouterLink, MatButtonModule, ...SHARED],
+  template: `
+    <audit-page-header title="Client portal" description="Validated financial packages only. This workspace does not distribute audit deliverables." />
+    <nav aria-label="Portal account"><a matButton routerLink="/portal/account">Portal account and terms</a></nav>
+    <p>Document requests (PBC) are unavailable in this workspace.</p>
+    <button matButton type="button" [disabled]="terms.loading() || packages.loading()" (click)="terms.reload()">Refresh portal workspace</button>
+    <audit-state [loading]="terms.loading()" [error]="terms.error()" label="current portal access" />
+    @if (terms.data(); as t) {
+      @if (!t.completed) {
+        <p>Your portal account needs current terms acceptance before validated packages can be shown.</p>
+        <a matButton routerLink="/portal/account">Review exact portal terms</a>
+      } @else {
+        <audit-state [loading]="packages.loading()" [error]="packages.error()" label="current validated financial packages" />
+        @if (packages.data(); as page) {
+          <section class="panel" aria-labelledby="native-portal-packages">
+            <h2 id="native-portal-packages">Financial packages for management review</h2>
+            @for (p of page.packages; track p.id) {
+              <p><a [routerLink]="['/portal/accounting/packages', p.id]">{{ p.framework }} · {{ p.periodStart }} to {{ p.periodEnd }} · {{ p.currency }}</a></p>
+            } @empty {
+              <p>No current validated packages on this page.</p>
+            }
+            <nav class="actions" aria-label="Financial package pages">
+              <button matButton type="button" [disabled]="page.packagePage === 0 || packages.loading()" (click)="previous()">Previous packages</button>
+              <span aria-live="polite">Page {{ page.packagePage + 1 }} · {{ page.packages.length }} shown</span>
+              <button matButton type="button" [disabled]="!page.hasMorePackages || page.packagePage >= 10000 || packages.loading()" (click)="next()">Next packages</button>
+            </nav>
+          </section>
+        }
+      }
+    }
+  `,
+})
+export class NativePortalWorkspace {
+  private readonly api = inject(Api);
+  private readonly session = inject(SessionService);
+  private readonly scope = computed(() => {
+    const s = this.session.current();
+    return s?.staff === false && s.nativePortalAccount ? JSON.stringify([s.userId,s.firmId,s.generation,this.session.invalidation()]) : null;
+  });
+  readonly terms = this.api.resource(() => this.scope() ? '/api/ui/portal/first-sign-in' : null, portalTermsState);
+  private readonly page = linkedSignal({source: this.scope,computation: () => 0});
+  readonly packages = this.api.resource(() => this.scope() && this.terms.data()?.completed ?
+    '/api/ui/portal?page=0&pageSize=50&packagePage=' + this.page() + '&packagePageSize=10' : null, (v,p) => {
+      const page = decodeNativePortalWorkspace(v,p);
+      if (!this.terms.data()?.completed || page.packagePage !== this.page() || page.packagePageSize !== 10)
+        throw new Error('Validated package page does not match current portal scope');
+      return page;
+    });
+  previous(): void { if (this.packages.data()?.packagePage && !this.packages.loading()) this.page.update(p => Math.max(0,p-1)); }
+  next(): void { if (this.packages.data()?.hasMorePackages && !this.packages.loading()) this.page.update(p => Math.min(10000,p+1)); }
+}

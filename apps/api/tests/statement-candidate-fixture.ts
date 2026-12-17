@@ -483,6 +483,75 @@ export async function exerciseStatementCandidate(f: Fixture) {
     assert.equal(view.managementDecision, 'APPROVED');
     assert.equal(view.latestDecisionId, last.value);
     assert.equal(view.composition.compositionManifestDigest, expected);
+    // 173 real candidate composition; current local consent is required for the workspace list, not the preexisting detail.
+    {
+      const termsVersion='SYN-173';
+      const termsText='Synthetic statement workspace terms for isolated test 173.';
+      const termsDigest=createHash('sha256').update(termsText,'utf8').digest('hex');
+      const env={NATIVE_PORTAL_TERMS_VERSION:termsVersion,NATIVE_PORTAL_TERMS_TEXT:termsText,NATIVE_PORTAL_TERMS_SHA256:termsDigest};
+      const before=Object.fromEntries(Object.keys(env).map(key=>[key,process.env[key]]));
+      const workspace=base+'/portal?page=0&pageSize=50&packagePage=0&packagePageSize=10';
+      const terms=base+'/portal/first-sign-in';
+      const consent=(headers=manager.headers)=>fetch(terms,{method:'POST',headers,
+        body:JSON.stringify({acknowledged:true,termsDigest})});
+      const refused=async(res:Response,status:number,code?:string)=>{
+        assert.equal(res.status,status,await res.clone().text());
+        if(code) assert.equal((await res.json()).code,code);
+      };
+      Object.assign(process.env,env);
+      try {
+        await refused(await fetch(workspace),401);
+        await refused(await fetch(workspace,{headers:reviewer}),401);
+        await refused(await fetch(workspace,{headers:manager.headers}),403,'scope.denied');
+        assert.equal((await readClient()).composition.compositionManifestDigest,expected);
+        const initialTerms=await fetch(terms,{headers:manager.headers}).then(ok);
+        assert.deepEqual([initialTerms.available,initialTerms.completed,initialTerms.termsDigest],[true,false,termsDigest]);
+        assert.deepEqual(await consent().then(ok),{value:true});
+        assert.equal((await fetch(terms,{headers:manager.headers}).then(ok)).completed,true);
+        const listing=await fetch(workspace,{headers:manager.headers});
+        if(process.env['RUN_QUEUE_WINDOW']==='1'){
+          // The independent queue-window fixture deliberately adds one hundred same-scope builds.
+          // No partial package inventory may be exposed beyond the portal's scan ceiling.
+          await refused(listing,409,'gate.blocked');
+        }else{
+          assert.equal(listing.headers.get('cache-control'),'no-store');
+          const scoped=await ok(listing);
+          assert.deepEqual([scoped.nativeValidatedPackagesOnly,scoped.engagementCount,scoped.packagePage,scoped.packagePageSize,
+            scoped.firstSignIn.completed,scoped.firstSignIn.identityPath,scoped.firstSignIn.canComplete,scoped.pendingOnboarding,
+            scoped.requests,scoped.hasMoreRequests],[true,1,0,10,true,'UNOBSERVED',false,null,null,null]);
+          assert.match(scoped.asOfDateUtc,/^\d{4}-\d{2}-\d{2}$/);
+          assert.equal(typeof scoped.hasMorePackages,'boolean');
+          const pkg=scoped.packages.find((entry:{id:string})=>entry.id===result.packageId);
+          assert.deepEqual(pkg,{id:result.packageId,framework,periodStart:'2029-01-01',periodEnd:'2029-12-31',currency:'QAR'});
+          assert.ok(scoped.packages.every((entry:object)=>Object.keys(entry).sort().join(',')==='currency,framework,id,periodEnd,periodStart'));
+          const remotePage=await fetch(workspace.replace('packagePage=0','packagePage=10000'),{headers:manager.headers}).then(ok);
+          assert.deepEqual([remotePage.packagePage,remotePage.packages,remotePage.hasMorePackages],[10000,[],false]);
+          assert.ok([400,403].includes((await fetch(workspace.replace('packagePageSize=10','packagePageSize=3'),
+            {headers:manager.headers})).status));
+          await refused(await fetch(workspace,{headers:colleague.headers}),403,'scope.denied');
+          if(process.env['RUN_NATIVE_PORTAL_PACKAGE_WORKSPACE_BROWSER']==='1') {
+            await new Promise<void>((done,reject)=>{
+              const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                env:{...process.env,NATIVE_PORTAL_PACKAGE_WORKSPACE_ORIGIN:origin,
+                  NATIVE_PORTAL_PACKAGE_WORKSPACE_SESSION_COOKIE:manager.headers.cookie.split(';')[0],
+                  NATIVE_PORTAL_PACKAGE_WORKSPACE_PACKAGE_ID:result.packageId,
+                  NATIVE_PORTAL_PACKAGE_WORKSPACE_FRAMEWORK:framework},stdio:'inherit',
+              });
+              child.once('error',reject);
+              child.once('exit',code=>code===0?done():reject(new Error('Native portal package workspace browser verification failed.')));
+            });
+          }
+        }
+        const receipt=await db.portalFirstSignInReceipt.findUniqueOrThrow({
+          where:{firmId_portalUserId:{firmId,portalUserId:manager.access.portalUserId}},include:{nativeConsent:true}});
+        assert.deepEqual([receipt.membershipId,receipt.termsVersion,receipt.identityPath,receipt.nativeConsent?.termsDigest],
+          [manager.access.id,termsVersion,'UNOBSERVED',termsDigest]);
+      } finally {
+        for(const [key,value] of Object.entries(before)) {
+          if(value===undefined) delete process.env[key]; else process.env[key]=value;
+        }
+      }
+    }
     assert.deepEqual(view.statementTotals, detail.statementTotals.map((line: { section: string; amount: string }) =>
       ({ statementSection: line.section, amount: line.amount })));
     assert.equal('reviews' in view || 'cashEvidence' in view || 'actorId' in view, false);

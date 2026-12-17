@@ -38,3 +38,5 @@ export async function acceptedInvoiceContract(
   };
 }
 export { activationEvidence, activatePortalIntent, commercialOnboardingCleared } from './activation-evidence.js';
+
+export { requireNativePortalTerms } from './native-portal-first-sign-in.js';

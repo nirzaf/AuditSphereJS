@@ -3,7 +3,9 @@ import { supplementaryDigest } from './package-calculation.js';
 import { accountingGeneration } from '../fieldwork/public.js';
 import { packageValidationStatus } from './package-validation.js';
 import { createHash, randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
+import { requireNativePortalTerms } from '../commercial/public.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { financeIdentity, portalFinanceSnapshot, type PortalFinanceGrant } from '../../platform/portal-auth.js';
@@ -17,7 +19,10 @@ import { statementHash } from './statement-json.js';
 type Tx = Prisma.TransactionClient;
 const denied = () => new UiError(403, 'scope.denied', 'Package unavailable.');
 const stale = () => new UiError(409, 'revision.stale', 'Refresh the package and review the current report.');
-const unavailable = () => new UiError(400, 'gate.blocked', 'The report is unavailable for management approval.');
+class PackageUnavailable extends UiError {
+  constructor() { super(400, 'gate.blocked', 'The report is unavailable for management approval.'); }
+}
+const unavailable = () => new PackageUnavailable();
 const conflict = () => new UiError(409, 'idempotency.conflict');
 const guid = z.uuid().toLowerCase().refine(v => v !== '00000000-0000-0000-0000-000000000000');
 const hash = z.string().regex(/^[0-9a-f]{64}$/);
@@ -97,6 +102,59 @@ async function current(tx: Tx, grants: PortalFinanceGrant[], packageId: string, 
     managementDecision: management?.decision ?? 'PENDING', managementDecidedAt: management?.decidedAt.toISOString() ?? null,
     statementTotals: totals.map(t => ({ statementSection: t.section, amount: t.amount })), composition,
     latestDecisionId: latest?.id ?? null } };
+}
+
+const workspacePage = z.string().regex(/^(0|[1-9][0-9]{0,4})$/).transform(Number).refine(v => v <= 10_000);
+const workspaceSize = z.enum(['10', '25', '50']).transform(Number);
+const workspaceInput = z.strictObject({
+  page: workspacePage.optional(), pageSize: workspaceSize.optional(),
+  packagePage: workspacePage.optional(), packagePageSize: workspaceSize.optional(),
+});
+const workspaceScanLimit = 50;
+
+export async function clientPackageWorkspace(token: string, query: unknown) {
+  const parsed = workspaceInput.safeParse(query);
+  if (!parsed.success) throw new UiError(400, 'request.invalid');
+  const packagePage = parsed.data.packagePage ?? 0, packagePageSize = parsed.data.packagePageSize ?? 10;
+  const asOfDateUtc = new Date().toISOString().slice(0, 10);
+  const read = () => portalFinanceSnapshot(token, async (tx, grants, session) => {
+    await requireNativePortalTerms(tx, grants, session.portalUserId);
+    const [grant] = grants;
+    if (!grant || grants.length !== 1) throw denied();
+    const { firmId, clientId, engagementId } = grant;
+    const candidates = await tx.financialPackage.findMany({
+      where: { build: { firmId, clientId, engagementId, operation: { state: 'COMPLETED', type: BUILD_PACKAGE } } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: workspaceScanLimit + 1,
+      select: { id: true, supplementaryHash: true, validations: true },
+    });
+    if (candidates.length > workspaceScanLimit) {
+      throw new UiError(409, 'gate.blocked', 'The package workspace cannot reliably evaluate this many candidates.');
+    }
+    const packages = [];
+    for (const candidate of candidates) {
+      if (packageValidationStatus(candidate.supplementaryHash, candidate.validations) !== 'VALIDATED') continue;
+      try {
+        const { view } = await current(tx, grants, candidate.id, grant);
+        const { framework, periodStart, periodEnd, currency } = view;
+        packages.push({ id: view.packageId, framework, periodStart, periodEnd, currency });
+      } catch (error) {
+        // Only known ineligible detail records can be omitted. Unexpected provenance or read errors fail closed.
+        if (!(error instanceof PackageUnavailable)) throw error;
+      }
+    }
+    return { scope: { firmId, clientId, engagementId, portalUserId: session.portalUserId }, packages, sessionId: session.id };
+  });
+  const result = await read();
+  if (!isDeepStrictEqual(result, await read())) throw stale();
+  const start = packagePage * packagePageSize;
+  return {
+    nativeValidatedPackagesOnly: true, engagementCount: 1,
+    firstSignIn: { completed: true, identityPath: 'UNOBSERVED', canComplete: false, message: 'Current terms recorded.' },
+    pendingOnboarding: null, requests: null, hasMoreRequests: null,
+    packages: result.packages.slice(start, start + packagePageSize), asOfDateUtc,
+    hasMorePackages: start + packagePageSize < result.packages.length, packagePage, packagePageSize,
+  };
 }
 
 export function clientPackage(token: string, packageId: string) {

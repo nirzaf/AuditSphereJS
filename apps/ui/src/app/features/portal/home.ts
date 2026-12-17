@@ -11,15 +11,18 @@ import { PortalDocuments } from './documents';
 import { PortalActivity } from './activity';
 import { PortalFinance } from './finance';
 import { PortalBranding } from './branding';
+import { NativePortalWorkspace } from './native-portal-workspace';
 import { PortalReportAction } from './report-action';
 import { SessionService } from '../../core/session';
 
 interface PortalShell { generation: number; onboarding: boolean }
 
-@Component({ selector: 'audit-client-portal', imports: [ReactiveFormsModule, RouterLink, MatButtonModule, PortalActivity, PortalDocuments, PortalJournals, PortalFinance, PortalBranding, PortalReportAction, ...SHARED],
+@Component({ selector: 'audit-client-portal', imports: [ReactiveFormsModule, RouterLink, MatButtonModule, PortalActivity, PortalDocuments, PortalJournals, PortalFinance, PortalBranding, PortalReportAction, NativePortalWorkspace, ...SHARED],
   template: `
+    @if (nativeAccount()) {
+      <audit-native-portal-workspace />
+    } @else {
     <audit-page-header title="Client portal" description="Your assigned requests and validated financial packages. Internal audit workpapers remain restricted." />
-    @if (nativeAccount()) { <p><a matButton routerLink="/portal/account">Portal account and terms</a></p> }
     <button matButton (click)="ws.reload()" [disabled]="busy() || ws.loading()">Refresh portal</button>
     <audit-state [loading]="ws.loading()" [error]="ws.error()" label="your portal" />
     <audit-command-message [message]="message()" [failed]="failed()" />
@@ -32,9 +35,7 @@ interface PortalShell { generation: number; onboarding: boolean }
         @if (ws.data(); as w) {
         @if (!w.firstSignIn.completed) {
           <section class="panel"><h2>Complete your first sign-in</h2><p>{{ w.firstSignIn.message }}</p>
-            @if (nativeAccount()) {
-              <a matButton routerLink="/portal/account">Review exact portal terms</a>
-            } @else if (w.firstSignIn.canComplete) {
+            @if (w.firstSignIn.canComplete) {
               <form [formGroup]="terms" (ngSubmit)="complete()">
                 <label><input type="checkbox" formControlName="acknowledged" /> I will keep my sign-in private, use multi-factor sign-in, and upload only requested files.</label>
                 <button matButton="filled" [disabled]="terms.invalid || busy()">Complete first sign-in</button>
@@ -106,6 +107,7 @@ interface PortalShell { generation: number; onboarding: boolean }
         }
       }
     }
+    }
   `, styles: `.portal-request { padding: 1rem 0; border-bottom: 1px solid var(--mat-sys-outline-variant); }
     .portal-action-link { min-height: 44px; }
     .portal-due { font-weight: 600; }`
@@ -158,7 +160,8 @@ export class ClientPortalHome {
     if (dueDate < asOfDateUtc) return 'Overdue';
     return dueDate === asOfDateUtc ? 'Due today' : null;
   }
-  private workspaceUrl(): string {
+  private workspaceUrl(): string | null {
+    if (this.nativeAccount()) return null;
     const base = `/api/ui/portal?page=${this.requestPage()}&pageSize=${this.requestPageSize()}`;
     return this.packagePage() === 0 && this.packagePageSize() === 10
       ? base
@@ -177,7 +180,7 @@ export class ClientPortalHome {
   constructor() {
     effect(() => { this.session.invalidation(); if (!this.session.current()) { this.terms.reset(); this.message.set(''); } });
     const interval = setInterval(() => {
-      if (!this.busy() && !this.ws.loading() && this.session.current()) {
+      if (!this.nativeAccount() && !this.busy() && !this.ws.loading() && this.session.current()) {
         this.ws.reload();
       }
     }, 30_000);
