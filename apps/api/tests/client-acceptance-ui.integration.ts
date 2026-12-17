@@ -2414,6 +2414,74 @@ test('client acceptance answers, specialist reviews and continuance follow the s
             await db.roleGrant.update({where:{id:capturePower.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
           }
           await failure(await captureCall(captureTb+'/preview',captureTbBody),403,'scope.denied');
+          // 158: checked native blockers only. No package or full period-close assertion.
+          const readyOrigin=await nativeListener();
+          const readyBase=readyOrigin+'/api/ui/'+accountingPath;
+          const readyPath='/periods/'+nativePeriodId+'/readiness';
+          const readiness=(auth=roleWriter,suffix=readyPath,base=readyBase)=>roleCall(suffix,undefined,auth,base);
+          await failure(await readiness(),403,'scope.denied');
+          const readinessPower=await roleGrant(fixtureUser,'NATIVE_PERIOD_READINESS');
+          try {
+            await failure(await readiness(roleReader),403,'scope.denied');
+            await failure(await readiness(roleWriter,'/periods/'+randomUUID()+'/readiness'),403,'scope.denied');
+            await failure(await readiness(roleWriter,readyPath,readyBase.replace(nativeClient,randomUUID())),403,'scope.denied');
+            const scoped={firmId,clientId:nativeClient,periodId:nativePeriodId};
+            const before=await db.nativeBookkeepingPeriod.findUniqueOrThrow({where:{id:nativePeriodId}});
+            const signedBefore=await nativeOkay(await nativeLedger(signedLedgerPath));
+            const draftSettlements=await db.nativeManualSettlementDraft.count({where:{...scoped,status:'DRAFT'}});
+            assert.ok(draftSettlements>=2);
+            const view=await nativeOkay(await readiness());
+            assert.deepEqual([view.nativePeriodReadinessOnly,view.clientId,view.periodId,view.periodCode,view.periodStatus,
+              view.canClose,view.canDecideClose,view.canReopen,view.packageCount],
+              [true,nativeClient,nativePeriodId,before.periodCode,'DRAFT',false,false,false,null]);
+            const checked=new Set<string>(view.blockers.map((row:{code:string;detail:string})=>{
+              assert.ok(row.detail.trim());
+              return row.code;
+            }));
+            assert.equal(checked.size,view.blockers.length);
+            assert.ok(checked.has('native-journals.unposted'));
+            assert.equal(view.unposted.settlements,draftSettlements);
+            for(const family of ['manual','reversals','invoices','creditNotes']) {
+              assert.ok(Number.isSafeInteger(view.unposted[family])&&view.unposted[family]>=0,family);
+            }
+            assert.equal(checked.has('native-invoices.unposted'),view.unposted.invoices>0);
+            assert.ok(checked.has('period.additional-checks-unavailable'));
+            assert.ok([...checked].every(code=>['native-journals.unposted','native-invoices.unposted',
+              'native-credit-notes.unposted','native-opening.pending-approval','period.additional-checks-unavailable'].includes(code)));
+            const openingAtRead=await db.nativeOperationalOpeningBalance.findFirst({where:scoped,include:{approval:true}});
+            assert.equal(checked.has('native-opening.pending-approval'),!!openingAtRead&&!openingAtRead.approval);
+            const currentPendingCredit=await db.$queryRaw<{count:bigint}[]>`
+              SELECT count(*) AS count FROM "NativeOperationalCreditSubmission" s
+              WHERE (s."firmId",s."clientId",s."periodId")=(${firmId}::uuid,${nativeClient}::uuid,${nativePeriodId}::uuid)
+                AND NOT EXISTS(SELECT FROM "NativeOperationalCreditReturn" r
+                  WHERE (r."firmId",r."clientId",r.kind,r."submissionId")=(s."firmId",s."clientId",s.kind,s.id))
+                AND NOT EXISTS(SELECT FROM "NativeOperationalCreditApproval" a
+                  WHERE (a."firmId",a."clientId",a.kind,a."submissionId")=(s."firmId",s."clientId",s.kind,s.id))
+            `;
+            assert.equal(view.unposted.creditNotes,Number(currentPendingCredit[0]?.count??0n));
+            assert.equal(checked.has('native-credit-notes.unposted'),view.unposted.creditNotes>0);
+            assert.deepEqual(await nativeOkay(await readiness()),view);
+            if(process.env['RUN_NATIVE_PERIOD_READINESS_BROWSER']==='1') {
+              await new Promise<void>((done,reject)=>{
+                const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                  env:{...process.env,NATIVE_PERIOD_READINESS_ORIGIN:readyOrigin,NATIVE_PERIOD_READINESS_CLIENT_ID:nativeClient,
+                    NATIVE_PERIOD_READINESS_CLIENT_NAME:nativeClientName,NATIVE_PERIOD_READINESS_PERIOD_ID:nativePeriodId,
+                    NATIVE_PERIOD_READINESS_STAFF_COOKIE:cookie.split(';')[0],
+                    NATIVE_PERIOD_READINESS_DENIED_COOKIE:roleReviewerCookie,
+                    NATIVE_PERIOD_READINESS_BLOCKER_CODES:[...checked].join(',')},stdio:'inherit',
+                });
+                child.once('error',reject);
+                child.once('exit',code=>code===0?done():reject(new Error('Native period readiness browser verification failed.')));
+              });
+            }
+            assert.deepEqual(await db.nativeBookkeepingPeriod.findUniqueOrThrow({where:{id:nativePeriodId}}),before);
+            assert.equal(await db.nativeManualSettlementDraft.count({where:{...scoped,status:'DRAFT'}}),draftSettlements);
+            assert.deepEqual(await nativeOkay(await nativeLedger(signedLedgerPath)),signedBefore);
+          } finally {
+            await db.roleGrant.update({where:{id:readinessPower.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+          }
+          await failure(await readiness(),403,'scope.denied');
+
           // Retain openItemReadPower through the 141 opt-in read-only reviewer browser, then revoke it.
           // Retain grants through the opt-in 135/136/138 browser invocation; revoke afterward.
           if (process.env['RUN_NATIVE_INVOICE_BROWSER'] === '1') {

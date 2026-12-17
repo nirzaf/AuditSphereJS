@@ -8,7 +8,7 @@ type Tx = Prisma.TransactionClient;
 type Power = 'NATIVE_BOOKKEEPING_PROFILE' | 'COUNTERPARTY_MANAGE' | 'COUNTERPARTY_REVIEW' | 'NATIVE_ACCOUNT_ROLE_MANAGE' | 'NATIVE_ACCOUNT_ROLE_REVIEW'
   | 'NATIVE_PERIOD_MANAGE' | 'NATIVE_OPERATIONAL_JOURNAL_DRAFT' | 'NATIVE_OPERATIONAL_JOURNAL_REVIEW' | 'NATIVE_OPERATIONAL_JOURNAL_POST' | 'NATIVE_OPERATIONAL_JOURNAL_REVERSE'
   | 'NATIVE_OPERATIONAL_OPENING_PREPARE' | 'NATIVE_OPERATIONAL_OPENING_APPROVE' | 'NATIVE_INVOICE_DRAFT' | 'NATIVE_INVOICE_SUBMIT' | 'NATIVE_INVOICE_REVIEW' | 'NATIVE_INVOICE_APPROVE' | 'NATIVE_OPEN_ITEM_READ'
-  | 'NATIVE_CREDIT_SUBMIT' | 'NATIVE_CREDIT_REVIEW' | 'NATIVE_CREDIT_APPROVE' | 'NATIVE_OPEN_ITEM_ALLOCATE_PREPARE' | 'NATIVE_OPEN_ITEM_ALLOCATE_REVIEW' | 'NATIVE_MANUAL_SETTLEMENT_DRAFT' | 'NATIVE_LEDGER_CAPTURE';
+  | 'NATIVE_CREDIT_SUBMIT' | 'NATIVE_CREDIT_REVIEW' | 'NATIVE_CREDIT_APPROVE' | 'NATIVE_OPEN_ITEM_ALLOCATE_PREPARE' | 'NATIVE_OPEN_ITEM_ALLOCATE_REVIEW' | 'NATIVE_MANUAL_SETTLEMENT_DRAFT' | 'NATIVE_LEDGER_CAPTURE' | 'NATIVE_PERIOD_READINESS';
 
 export const nativeBookkeepingEnabled = () => process.env['AUDITSPHERE_NATIVE_BOOKKEEPING_ENABLED'] === 'true';
 
@@ -21,9 +21,9 @@ export async function bookkeepingSeat(tx: Tx, actor: StaffSessionActor, clientId
   const identity = await tx.user.findFirst({ where: { id: userId, active: true }, select: { role: true } });
   const roles = capability === 'COUNTERPARTY_MANAGE' || capability === 'NATIVE_ACCOUNT_ROLE_MANAGE' ||
     capability === 'NATIVE_OPERATIONAL_JOURNAL_DRAFT' || capability === 'NATIVE_OPERATIONAL_JOURNAL_REVERSE' ||
-    capability === 'NATIVE_OPERATIONAL_OPENING_PREPARE' || capability === 'NATIVE_INVOICE_DRAFT' || capability === 'NATIVE_INVOICE_SUBMIT' || capability === 'NATIVE_CREDIT_SUBMIT' || capability === 'NATIVE_OPEN_ITEM_ALLOCATE_PREPARE' || capability === 'NATIVE_LEDGER_CAPTURE' || capability === 'NATIVE_MANUAL_SETTLEMENT_DRAFT' || capability === 'NATIVE_OPEN_ITEM_READ' ? ['PREPARER', 'REVIEWER', 'APPROVER'] : ['REVIEWER', 'APPROVER'];
+    capability === 'NATIVE_OPERATIONAL_OPENING_PREPARE' || capability === 'NATIVE_INVOICE_DRAFT' || capability === 'NATIVE_INVOICE_SUBMIT' || capability === 'NATIVE_CREDIT_SUBMIT' || capability === 'NATIVE_OPEN_ITEM_ALLOCATE_PREPARE' || capability === 'NATIVE_LEDGER_CAPTURE' || capability === 'NATIVE_PERIOD_READINESS' || capability === 'NATIVE_MANUAL_SETTLEMENT_DRAFT' || capability === 'NATIVE_OPEN_ITEM_READ' ? ['PREPARER', 'REVIEWER', 'APPROVER'] : ['REVIEWER', 'APPROVER'];
   if (!identity || !roles.includes(identity.role)) return null;
-  const required = ['FIELDWORK_WRITE', capability, ...(capability === 'NATIVE_LEDGER_CAPTURE' ? ['ENGAGEMENT_READ'] : [])];
+  const required = ['FIELDWORK_WRITE', capability, ...(capability === 'NATIVE_LEDGER_CAPTURE' || capability === 'NATIVE_PERIOD_READINESS' ? ['ENGAGEMENT_READ'] : [])];
   const grants = await tx.roleGrant.findMany({ where: {
     userId, firmId, engagementId: null, capability: { in: required }, grantedAt: { lte: at }, revokedAt: null,
     AND: [{ OR: [{ expiresAt: null }, { expiresAt: { gt: at } }] }, { OR: [{ clientId }, { clientId: null }] }],
@@ -95,6 +95,8 @@ export async function profileSetup(tx: Tx, actor: StaffSessionActor, clientId: s
       canPrepare:!!allocation.maker, canReview:!!allocation.reviewer, periodId:openItemSetup.periodId,
       start:openItemSetup.start, end:openItemSetup.end, currency:openItemSetup.currency,
     } : undefined;
+    const readiness = active ? await nativeReadinessAccess(tx,actor,clientId) : null;
+    const periodReadiness = readiness ? { periodId:readiness.period.id, canRead:true } : undefined;
     const capture = active ? await nativeCaptureAccess(tx,actor,clientId) : null;
     const ledgerCapture = capture && !capture.blocked ? {
       engagementId: capture.seat, canCapture: true,
@@ -111,7 +113,7 @@ export async function profileSetup(tx: Tx, actor: StaffSessionActor, clientId: s
       period: { id: invoice.period.id, code: invoice.period.periodCode, basis: invoice.period.basis, currency: invoice.period.currency,
         start: invoice.period.startDate.toISOString().slice(0,10), end: invoice.period.endDate.toISOString().slice(0,10),
         status: invoice.period.status, revision: invoice.period.revision.toString() } } : null;
-    return { ...inactive, active, ...(ledgerCapture ? { ledgerCapture } : {}), ...(settlementSetup ? { settlementSetup } : {}), ...(allocationSetup ? { allocationSetup } : {}), ...(creditNotes ? { creditNotes } : {}), ...(invoiceSetup ? { invoiceSetup } : {}), ...(invoiceReview ? { invoiceReview } : {}), ...(openItemSetup ? { openItemSetup } : {}), ...(openingSetup ? { openingSetup } : {}), ...(periodSetup ? { periodSetup } : {}), ...(parties ? { counterparties: parties.permission } : {}),
+    return { ...inactive, active, ...(periodReadiness ? { periodReadiness } : {}), ...(ledgerCapture ? { ledgerCapture } : {}), ...(settlementSetup ? { settlementSetup } : {}), ...(allocationSetup ? { allocationSetup } : {}), ...(creditNotes ? { creditNotes } : {}), ...(invoiceSetup ? { invoiceSetup } : {}), ...(invoiceReview ? { invoiceReview } : {}), ...(openItemSetup ? { openItemSetup } : {}), ...(openingSetup ? { openingSetup } : {}), ...(periodSetup ? { periodSetup } : {}), ...(parties ? { counterparties: parties.permission } : {}),
       ...(roles ? { accountRoles: { nativeControlRoles: true, canPropose: roles.permission.canManage, canReview: roles.permission.canReview } } : {}) };
   }
   if (profile || await tx.clientReportingPeriod.count({ where }) ||
@@ -321,4 +323,12 @@ export async function nativeCaptureAccess(tx:Tx, actor:StaffSessionActor, client
     firmId:actor.firmId,clientId,engagementId:seat,releasedAt:null,
   }, select:{id:true} });
   return { seat, blocked: !!hold, period:basis.period, mandateId:basis.mandateId };
+}
+
+export async function nativeReadinessAccess(tx: Tx, actor: StaffSessionActor, clientId: string) {
+  const seat = await bookkeepingSeat(tx, actor, clientId, 'NATIVE_PERIOD_READINESS');
+  if (!seat) return null;
+  const basis = await nativePeriodBasis(tx, actor, clientId);
+  if (!basis?.period || !basis.mandateId || basis.period.mandateId !== basis.mandateId) return null;
+  return { seat, period: basis.period, mandateId: basis.mandateId };
 }

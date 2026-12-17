@@ -101,6 +101,7 @@ function suite(path: string, method?: string) {
       path.startsWith('/api/ui/accounting/clients/{clientId}/sales-credit-note-') ||
       path.startsWith('/api/ui/accounting/clients/{clientId}/sales-invoices/{invoiceId}/credit-notes')) return 'client-acceptance';
   if (/^\/api\/ui\/accounting\/clients\/\{clientId\}\/native-(?:tb|gl)-sources\//.test(path)) return 'client-acceptance';
+  if (path === '/api/ui/accounting/clients/{id}/periods/{periodId}/readiness') return 'client-acceptance';
   if (path.startsWith('/api/ui/accounting/clients/{clientId}/manual-settlement')) return 'client-acceptance';
   if (path.startsWith('/api/ui/accounting/clients/{clientId}/open-item-allocation')) return 'client-acceptance';
   if (path === '/api/ui/accounting/clients/{clientId}/open-item-balances' ||
@@ -234,6 +235,7 @@ function evidence(path: string, method: string) {
     return 'Partial: linked native untaxed submission, independent credit review, signed posting, private receipt; no payment or external settlement - docs/evidence/C14/native-approved-credits-2026-12-17.md';
   if (/^\/api\/ui\/accounting\/clients\/\{clientId\}\/native-(?:tb|gl)-sources\//.test(path))
     return 'Partial: sealed native first-period ledger only, GL paired to retained full TB and approved opening; no intake acceptance or schedule status - docs/evidence/C09/native-ledger-source-captures-2026-12-17.md';
+  if (path === '/api/ui/accounting/clients/{id}/periods/{periodId}/readiness') return 'Partial: checked first-period native blockers only, no close decisions - docs/evidence/C14/native-period-blockers-2026-12-17.md';
   if (path.startsWith('/api/ui/accounting/clients/{clientId}/manual-settlement'))
     return 'Partial: manual external event recorded as a two-line internal draft only, no verification, transfer, posting or settlement - docs/evidence/C14/native-manual-settlement-drafts-2026-12-17.md';
   if (path.startsWith('/api/ui/accounting/clients/{clientId}/open-item-allocation'))

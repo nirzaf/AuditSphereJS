@@ -1,3 +1,4 @@
+import { NativePeriodReadiness, NativePeriodReadinessSetup, nativePeriodReadinessSetup } from './native-period-readiness';
 import { NativeLedgerCapture, NativeLedgerCaptureSetup, nativeLedgerCaptureSetup } from './native-ledger-capture';
 import { NativeOpenItemAllocations } from './native-open-item-allocations';
 import { AllocationSetup, linkedAllocationSetup } from './native-open-item-allocation-contracts';
@@ -38,7 +39,7 @@ interface Book { id: string; periodId: string; revision: string; code: string; b
 interface Amendment { id: string; periodId: string; previousRevision: string; revision: string; reason: string; actorId: string; recordedAt: string }
 interface SourcePackage { id: string; hash: string; currency: string }
 interface Opening { id: string; periodId: string; priorPeriodId: string | null; sourcePackageId: string | null; sourceHash: string; priorClosing: string; currentOpening: string; residual: string; status: string; evidence: string; approvedBy: string | null; approvedAt: string | null; priorRevision: string | null; current: boolean; canReview: boolean; reviewBlocker: string | null; currentReviewId: string | null; currentReviewerId: string | null; currentReviewedAt: string | null }
-interface NativeBookkeepingSetup { ledgerCapture?: NativeLedgerCaptureSetup; settlementSetup?: NativeSettlementSetup; allocationSetup?: AllocationSetup; creditNotes?: CreditSetup; openItemSetup?: NativeOpenItemSetup; invoiceReview?: NativeInvoiceReviewSetup; invoiceSetup?: NativeInvoiceSetup; openingSetup?: NativeOpeningSetup; periodSetup?: NativePeriodSetup; accountRoles?: AccountRoleAuthority; counterparties?: PartyAuthority; canCreate: boolean; acceptanceDecisionId: string | null; active: boolean }
+interface NativeBookkeepingSetup { periodReadiness?: NativePeriodReadinessSetup; ledgerCapture?: NativeLedgerCaptureSetup; settlementSetup?: NativeSettlementSetup; allocationSetup?: AllocationSetup; creditNotes?: CreditSetup; openItemSetup?: NativeOpenItemSetup; invoiceReview?: NativeInvoiceReviewSetup; invoiceSetup?: NativeInvoiceSetup; openingSetup?: NativeOpeningSetup; periodSetup?: NativePeriodSetup; accountRoles?: AccountRoleAuthority; counterparties?: PartyAuthority; canCreate: boolean; acceptanceDecisionId: string | null; active: boolean }
 interface Workspace { nativeBookkeepingSetup?: NativeBookkeepingSetup; clientId: string; name: string; profile: Profile | null; periods: Period[]; hasMorePeriods: boolean; books: Book[]; hasMoreBooks: boolean; amendments: Amendment[]; hasMoreAmendments: boolean; openingBridges: Opening[]; canReviewOpening: boolean }
 export interface Dimension { id: string; dimensionType: string; code: string; name: string; status: string; revision: number; createdAt: string }
 function record(value: unknown): Record<string, unknown> {
@@ -108,6 +109,16 @@ export function decodeWorkspace(value: unknown): Workspace {
           decision !== '00000000-0000-0000-0000-000000000000') ||
         setup['canCreate'] && (!setup['active'] || decision === null || v['profile'] !== null ||
           v['hasMorePeriods'] || v['periods'].length !== 0)) throw new Error('Invalid native bookkeeping setup');
+    if ('periodReadiness' in setup) {
+      const profile = record(v['profile']);
+      if (profile['sourceMode'] !== 'NATIVE_BOOKKEEPING' || setup['active'] !== true)
+        throw new Error('Invalid native period readiness scope');
+      const readiness = nativePeriodReadinessSetup(setup['periodReadiness']);
+      if ('periodSetup' in setup) {
+        const scope = decodeNativePeriodSetup(setup['periodSetup'], profile['id'], profile['currency'], setup['active']);
+        if (!scope.periods.some(p => p.id === readiness.periodId)) throw new Error('Native readiness period mismatch');
+      }
+    }
     if ('counterparties' in setup) {
       if (v['profile'] === null || record(v['profile'])['sourceMode'] !== 'NATIVE_BOOKKEEPING')
         throw new Error('Counterparty capabilities require a native profile');
@@ -223,7 +234,7 @@ function isProfileSaveAcknowledgement(value: unknown, profile: Profile | null): 
   }
 }
 @Component({
-  selector: 'audit-accounting', imports: [NativeLedgerCapture, NativeOpenItemAllocations, NativeCreditNotes, NativeInvoiceOpenItems, NativeInvoiceHistory, NativeInvoiceReview, NativeInvoiceDrafts, NativeManualOpening, RouterLink, AccountingCharts, SalesInvoiceDrafts, PurchaseInvoiceWorkflow, PurchaseCreditNoteWorkflow, OpenItemAllocations, ClientAccountRoles, ClientCounterparties, ClientOperationalJournals, NativeJournalDrafts, ClientOperationalOpeningBalances, PeriodLifecycle, FormsModule, MatButtonModule, MatProgressBarModule],
+  selector: 'audit-accounting', imports: [NativePeriodReadiness, NativeLedgerCapture, NativeOpenItemAllocations, NativeCreditNotes, NativeInvoiceOpenItems, NativeInvoiceHistory, NativeInvoiceReview, NativeInvoiceDrafts, NativeManualOpening, RouterLink, AccountingCharts, SalesInvoiceDrafts, PurchaseInvoiceWorkflow, PurchaseCreditNoteWorkflow, OpenItemAllocations, ClientAccountRoles, ClientCounterparties, ClientOperationalJournals, NativeJournalDrafts, ClientOperationalOpeningBalances, PeriodLifecycle, FormsModule, MatButtonModule, MatProgressBarModule],
   template: `
     <p class="eyebrow">Client-owned books · Explicit client scope</p><h1>Accounting workspace</h1>
     <p>Import-first preparation and reporting. Firm books and group consolidation remain separate.</p>
@@ -296,6 +307,9 @@ function isProfileSaveAcknowledgement(value: unknown, profile: Profile | null): 
           }
           @if (w.nativeBookkeepingSetup?.openingSetup; as openingSetup) {
             <audit-native-manual-opening [clientId]="w.clientId" [setup]="openingSetup" />
+          }
+          @if (w.nativeBookkeepingSetup?.periodReadiness; as readiness) {
+            <audit-native-period-readiness [clientId]="w.clientId" [setup]="readiness" />
           }
           @if (w.nativeBookkeepingSetup?.periodSetup; as setup) {
             <section aria-label="Initial native reporting period">
