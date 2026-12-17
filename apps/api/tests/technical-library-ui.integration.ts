@@ -23,7 +23,7 @@ test('the technical library keeps versioned entries per audience, published by a
     Object.assign(process.env, env);
     const server = await import('@auditsphere/server');
     const {
-      db, fixtureUser, createStaffSession, staffXsrfToken, TechnicalLibraryUiController, PortfolioUiController, StaffSessionController, StaffSignInController, StaffSessionGuard,
+      db, fixtureUser, createStaffSession, staffXsrfToken, TechnicalLibraryUiController, UiAccountController, PortfolioUiController, StaffSessionController, StaffSignInController, StaffSessionGuard,
       createLibraryEntry, draftLibraryVersion, publishLibraryVersion, libraryCatalogue, openLibraryEntry, searchLibrary,
     } = server;
     disconnect = () => db.$disconnect();
@@ -58,7 +58,7 @@ test('the technical library keeps versioned entries per audience, published by a
 
     app = await NestFactory.create<NestFastifyApplication>((() => {
       class LibraryModule {}
-      Module({ controllers: [StaffSessionController, StaffSignInController, TechnicalLibraryUiController, ...(process.env['RUN_TECH_LIBRARY_BROWSER'] === '1' ? [PortfolioUiController] : [])], providers: [StaffSessionGuard] })(LibraryModule);
+      Module({ controllers: [StaffSessionController, StaffSignInController, TechnicalLibraryUiController, UiAccountController, ...(process.env['RUN_TECH_LIBRARY_BROWSER'] === '1' ? [PortfolioUiController] : [])], providers: [StaffSessionGuard] })(LibraryModule);
       return LibraryModule;
     })(), createFastifyAdapter(), { logger: false });
     await configureHttpSecurity(app as NestFastifyApplication, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
@@ -72,6 +72,8 @@ test('the technical library keeps versioned entries per audience, published by a
     const cookie = `auditsphere_session=${jar.get('auditsphere_session')}; XSRF-TOKEN=${jar.get('XSRF-TOKEN')}`;
     const xsrf = { 'x-xsrf-token': jar.get('XSRF-TOKEN')! };
     const get = (path: string) => fetch(`${origin}/api/ui/library${path}`, { headers: { cookie } });
+    const getGlobal = (term: string, session = cookie) => fetch(
+      `${origin}/api/ui/search?${new URLSearchParams({ term })}`, { headers: { cookie: session } });
     const post = (path: string, body: unknown, withXsrf = true) => fetch(`${origin}/api/ui/library${path}`, {
       method: 'POST', body: JSON.stringify(body), headers: { cookie, 'content-type': 'application/json', ...(withXsrf ? xsrf : {}) },
     });
@@ -189,6 +191,21 @@ test('the technical library keeps versioned entries per audience, published by a
     assert.deepEqual(await ok(await get('/search?term=l')), []);
     await failure(await get(`/search?term=${'x'.repeat(101)}`), 400, 'request.invalid', 'Search terms are limited to 100 characters.');
     await failure(await get('/search'), 400, 'request.invalid');
+    // Both actors have current library authority but no engagement seats to rely on.
+    const staffSession = await createStaffSession(sam);
+    const staffCookie = 'auditsphere_session=' + staffSession.sessionToken;
+    assert.equal(await db.membership.count({ where: { firmId, userId: { in: [fixtureUser, sam] } } }), 0);
+    assert.deepEqual(await ok(await getGlobal(' liability ')), { term: 'liability', hits: [{
+      kind: 'Technical library', title: 'IFRS-16 — Leases',
+      detail: 'IFRS · v1 · Lease LIABILITY measurement for lessees.', href: '/app/library/' + leases,
+    }], truncated: false });
+    assert.deepEqual(await ok(await getGlobal('liability', staffCookie)), { term: 'liability', hits: [], truncated: false });
+    const publishedForStaff = await ok(await getGlobal('isa-3', staffCookie));
+    assert.equal(publishedForStaff.hits.length, 1);
+    assert.deepEqual([publishedForStaff.hits[0].title, publishedForStaff.hits[0].href, publishedForStaff.truncated],
+      ['ISA-315 — Identifying risks', '/app/library/' + isa, false]);
+    assert.match(publishedForStaff.hits[0].detail, /^ISA · v2 · /);
+    assert.deepEqual(await ok(await getGlobal('Third')), { term: 'Third', hits: [], truncated: false });
     assert.deepEqual(await searchLibrary(actor(sam), 'liability'), []);
     assert.deepEqual((await searchLibrary(actor(ada), 'liability')).map(hit => hit.code), ['IFRS-16']);
     assert.deepEqual(await searchLibrary(actor(bea), 'guidance'), []);
@@ -211,6 +228,12 @@ test('the technical library keeps versioned entries per audience, published by a
     const first20 = await ok(await get('/search?term=ZePhYr'));
     assert.deepEqual(first20.map((hit: { code: string }) => hit.code),
       Array.from({ length: 20 }, (_, i) => 'LITERAL-' + String(i + 1).padStart(2, '0')));
+    const globalFirstSix = await ok(await getGlobal('ZePhYr', staffCookie));
+    assert.equal(globalFirstSix.truncated, true);
+    assert.deepEqual(globalFirstSix.hits, first20.slice(0, 6).map((hit: { documentId: string; code: string; title: string }) => ({
+      kind: 'Technical library', title: hit.code + ' — ' + hit.title,
+      detail: 'FIRM_GUIDANCE · v1 · Fictional sample family Zephyr.', href: '/app/library/' + hit.documentId,
+    })));
     await publishFixtureEntry({ code: 'LITERAL-PRIVATE', audience: 'PARTNERS_MANAGERS', title: 'Fictional %_ private',
       category: 'FIRM_GUIDANCE', body: 'Synthetic restricted match', sourceReference: 'Synthetic only' });
     assert.deepEqual((await searchLibrary(actor(sam), '%_')).map(hit => hit.code), ['LITERAL-21']);

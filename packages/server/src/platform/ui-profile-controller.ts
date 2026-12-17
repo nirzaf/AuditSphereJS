@@ -4,6 +4,7 @@ import { StaffSessionGuard, staffStillSignedIn as stillSignedIn } from './staff-
 import type { StaffSessionActor } from './staff-session.js';
 import { UiError, UiErrorFilter } from './ui-errors.js';
 import { updateUserProfile, userProfile } from './ui-profile.js';
+import { searchLibrary } from '../modules/practice/public.js';
 import { globalSearch, SEARCH_MAXIMUM_TERM_LENGTH } from './ui-search.js';
 
 type UiRequest = { headers: Record<string, string | string[] | undefined>; staffActor?: StaffSessionActor };
@@ -44,7 +45,7 @@ export class UiAccountController {
     const actor = actorOf(request);
     if (term !== undefined && typeof term !== 'string') throw new UiError(400, 'request.invalid');
     if (typeof term === 'string' && term.length > SEARCH_MAXIMUM_TERM_LENGTH) throw new UiError(400, 'request.invalid');
-    const result = await globalSearch(actor, term);
+    const result = await globalSearch(actor, term, searchLibrary);
     await stillSignedIn(request, actor);
     return result;
   }

@@ -8,7 +8,7 @@ import type { StaffSessionActor } from './staff-session.js';
  * same readable scope as the client and engagement pages. Pages are navigation entries; only
  * pages whose workspaces this application serves are listed, so a hit never leads to a screen
  * that cannot load. Record kinds the source also searched (PBC requests, leads, invoices,
- * technical library, workpapers, financial packages, PBC documents, evidence references) join
+ * workpapers, financial packages, PBC documents, evidence references) join
  * as their workspaces are served (docs/parity C01).
  */
 export type GlobalSearchHit = { kind: string; title: string; detail: string; href: string };
@@ -46,25 +46,29 @@ const PAGES: readonly { title: string; href: string; keywords: string; served: b
 export const searchTrim = (value: string) => value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
 
 const period = (start: string, end: string) => !start && !end ? 'Period not set' : `${start} to ${end}`;
+type LibrarySearch = (actor: StaffSessionActor, term: string) => Promise<readonly {
+  documentId: string; code: string; title: string; category: string; version: number; snippet: string;
+}[]>;
+const trimSnippet = (text: string) => text.length <= 90 ? text : text.slice(0, 89) + '…';
 const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 
-export async function globalSearch(actor: StaffSessionActor, term: string | undefined): Promise<GlobalSearchResult> {
+export async function globalSearch(actor: StaffSessionActor, term: string | undefined, librarySearch: LibrarySearch): Promise<GlobalSearchResult> {
   let text = searchTrim(term ?? '');
   if (text.length < SEARCH_MINIMUM_TERM_LENGTH) return { term: text, hits: [], truncated: false };
   if (text.length > SEARCH_MAXIMUM_TERM_LENGTH) text = text.slice(0, SEARCH_MAXIMUM_TERM_LENGTH);
+  if (!actor.staff) return { term: text, hits: [], truncated: false };
   const scope = await readableUiScope(actor);
-  if (!actor.staff || !scope) return { term: text, hits: [], truncated: false };
   const lowered = text.toLowerCase();
   const pending: GlobalSearchHit[] = [];
 
   const clients = new Map<string, { id: string; name: string; status: string }>();
-  for (const e of scope.engagements) clients.set(e.clientId, { id: e.clientId, name: e.clientName, status: e.clientStatus });
+  for (const e of scope?.engagements ?? []) clients.set(e.clientId, { id: e.clientId, name: e.clientName, status: e.clientStatus });
   const clientHits = [...clients.values()].filter(c => c.name.toLowerCase().includes(lowered))
     .sort((a, b) => compare(a.name, b.name) || compare(a.id, b.id)).slice(0, CANDIDATES);
   for (const c of clientHits)
     pending.push({ kind: 'Client', title: c.name, detail: `${c.status === 'ARCHIVED' ? 'Archived client' : 'Client'} · ${c.status}`, href: `/app/clients/${c.id}` });
 
-  const engagementHits = scope.engagements
+  const engagementHits = (scope?.engagements ?? [])
     .filter(e => e.clientName.toLowerCase().includes(lowered) || uiServiceRoute(e).toLowerCase().includes(lowered))
     .sort((a, b) => compare(a.clientName, b.clientName) || compare(uiDate(b.periodEnd), uiDate(a.periodEnd)) || compare(a.id, b.id))
     .slice(0, CANDIDATES);
@@ -74,8 +78,20 @@ export async function globalSearch(actor: StaffSessionActor, term: string | unde
       detail: `${period(uiDate(e.periodStart), uiDate(e.periodEnd))} · ${uiEngagementStatus(e.state)}`, href: `/app/engagements/${e.id}`,
     });
 
-  const needle = text.toLowerCase();
-  for (const page of PAGES.filter(p => p.served && (p.title.toLowerCase().includes(needle) || p.keywords.toLowerCase().includes(needle))).slice(0, PER_KIND + 1))
+  // The library has its own audience check. It does not require an engagement seat.
+  const matches = (await librarySearch(actor, text)).slice(0, PER_KIND + 1);
+  if (matches.length) {
+    const stillCurrent = new Set((await librarySearch(actor, text)).map(hit => `${hit.documentId}:${hit.version}`));
+    for (const hit of matches) {
+      if (!stillCurrent.has(`${hit.documentId}:${hit.version}`)) continue;
+      pending.push({ kind: 'Technical library', title: `${hit.code} — ${hit.title}`,
+        detail: `${hit.category} · v${hit.version} · ${trimSnippet(hit.snippet)}`, href: `/app/library/${hit.documentId}` });
+    }
+  }
+
+  // Preserve the existing scope gate for the ordinary page hints.
+  for (const page of (scope ? PAGES : []).filter(p => p.served &&
+    (p.title.toLowerCase().includes(lowered) || p.keywords.toLowerCase().includes(lowered))).slice(0, PER_KIND + 1))
     pending.push({ kind: 'Page', title: page.title, detail: 'Page', href: page.href });
 
   const counts = new Map<string, number>();
