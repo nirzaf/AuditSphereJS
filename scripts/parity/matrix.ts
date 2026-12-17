@@ -82,6 +82,7 @@ function suite(path: string, method?: string) {
   if (path.startsWith('/api/ui/engagements/{id}/completion/variance-investigations/')) return 'fee-payments';
   if (path==='/api/ui/review-notes' || path==='/api/ui/review-notes/{id}/events') return 'fee-payments';
   if (path==='/api/ui/physical-items/{id}/link') return 'fee-payments';
+  if (path.startsWith('/api/ui/procedures/{id}/commands/')) return 'fee-payments';
   if (path.startsWith('/api/ui/engagements/{id}/completion/subsequent-events')) return 'fee-payments';
   if (['/api/ui/portfolio', '/api/ui/portfolio/workspace'].includes(path)) return 'portfolio';
   if (nativeTaskTime(path)) return 'workflow-tasks';
@@ -190,6 +191,8 @@ function evidence(path: string, method: string) {
     return 'Partial: current unreviewed supplemental results, exact text anchors and independent resolution - docs/evidence/C17/anchored-supplemental-notes-2026-12-17.md';
   if (path==='/api/ui/physical-items/{id}/link')
     return 'Partial: exact physical item association with applicable supplemental procedure only - docs/evidence/C17/native-physical-association-2026-12-17.md';
+  if (path.startsWith('/api/ui/procedures/{id}/commands/'))
+    return 'Partial: current supplemental workpaper commands, retained manual references and independent approval only - docs/evidence/C17/supplemental-workpaper-commands-2026-12-17.md';
   if (path.startsWith('/api/ui/engagements/{id}/completion/subsequent-events'))
     return 'Partial: manual subsequent events - docs/evidence/C17/native-subsequent-events-2026-12-16.md';
   if (method === 'GET' && ['/api/ui/portfolio', '/api/ui/portfolio/workspace'].includes(path))

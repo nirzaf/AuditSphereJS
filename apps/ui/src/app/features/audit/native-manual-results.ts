@@ -5,6 +5,8 @@ import { Api } from '../../core/api';
 import { SessionService } from '../../core/session';
 import { arr, bool, decode, guid, instant, nullable, nat, obj, oneOf, sha256, str } from '../../core/decode';
 
+import { NativeSupplementalCommand, SupplementalCommandTarget } from './native-supplemental-command';
+
 const evidence = arr(obj({ reference: str(500), observation: str(4000) }), 50);
 type Evidence = ReturnType<typeof evidence>;
 const actionCodec = oneOf('SUBMIT', 'REVIEW');
@@ -24,9 +26,12 @@ const itemShape = obj({ ...provenance, code: str(39), title: str(200), wording: 
   reviewId: nullable(guid), submittedBy: nullable(guid), workPerformed: nullable(content.workPerformed),
   conclusion: nullable(content.conclusion), manualEvidence: nullable(evidence), evidenceDigest: nullable(sha256),
   state: oneOf('APPLICABLE', 'SUBMITTED', 'REVIEWED'),
+  nativeWorkpaperCommand: (raw, path) => raw === undefined ? false : bool(raw, path),
+  workpaperId: (raw, path) => raw === undefined ? null : nullable(guid)(raw, path),
   notes: (raw, path) => raw === undefined || raw === null ? null : notesShape(raw, path) });
 type Item = ReturnType<typeof itemShape>;
 const page = obj({ nativeManualResultsOnly: bool, engagementId: guid, canSubmit: bool, canReview: bool, planningReady: bool, unavailablePriorResults: nat,
+  nativeSupplementalCommands: (raw, path) => raw === undefined ? false : bool(raw, path),
   nativeAnchoredNotes: (raw, path) => raw === undefined ? false : bool(raw, path),
   items: arr(itemShape, 1000) });
 function validEvidence(rows: Evidence): boolean {
@@ -45,6 +50,8 @@ export function decodeNativeManualResults(value: unknown, path: string) {
             !item.manualEvidence || !validEvidence(item.manualEvidence) || !item.evidenceDigest ||
             (item.state === 'REVIEWED') !== Boolean(item.reviewId)))) throw new Error('Invalid supplemental result scope or provenance');
   for (const item of read.items) {
+    if (item.nativeWorkpaperCommand && (!read.nativeSupplementalCommands || !item.resultId) ||
+        item.workpaperId && !item.nativeWorkpaperCommand) throw new Error('Inconsistent supplemental command origin');
     const n = item.notes;
     if ((!read.nativeAnchoredNotes && n) || (read.nativeAnchoredNotes && !!n !== !!item.resultId))
       throw new Error('Missing or unsupported note scope');
@@ -77,7 +84,7 @@ const sameEvidence = (a: Evidence, b: Evidence) =>
   a.length === b.length && a.every((row, i) => row.reference === b[i].reference && row.observation === b[i].observation);
 
 @Component({
-  selector: 'audit-native-manual-results', imports: [FormsModule, MatButtonModule],
+  selector: 'audit-native-manual-results', imports: [FormsModule, MatButtonModule, NativeSupplementalCommand],
   template: `
   <section class="panel" aria-label="Manual supplemental results">
     <h2>Manual supplemental results</h2>
@@ -94,6 +101,9 @@ const sameEvidence = (a: Evidence, b: Evidence) =>
           @for (item of page.items; track item.definitionId) {
             <li>
               <h3>{{ item.code }} · {{ item.title }}</h3><p>{{ item.wording }}</p><p>Status: {{ item.state }}</p>
+              @if (item.nativeWorkpaperCommand && item.workpaperId && item.resultId) {
+                <p>Retained workpaper <code>{{ item.workpaperId }}</code> · submission <code>{{ item.resultId }}</code></p>
+              }
               @if (item.manualEvidence; as retainedEvidence) {
                 <p>Work performed: {{ item.workPerformed }}</p><p>Conclusion: {{ item.conclusion }}</p>
                 <ul aria-label="Retained manual attestations">
@@ -126,10 +136,19 @@ const sameEvidence = (a: Evidence, b: Evidence) =>
               }
               @if (page.planningReady) {
                 @if (page.canSubmit && item.state === 'APPLICABLE') {
-                  <button matButton type="button" (click)="select(item, 'SUBMIT')">Prepare manual result</button>
+                  @if (page.nativeSupplementalCommands) {
+                    <button matButton type="button" (click)="selectCommand(item, 'SUBMIT_RESULT')">Prepare workpaper-backed result</button>
+                    <button matButton type="button" (click)="select(item, 'SUBMIT')">Prepare manual result without workpaper</button>
+                  } @else {
+                    <button matButton type="button" (click)="select(item, 'SUBMIT')">Prepare manual result</button>
+                  }
                 }
                 @if (page.canReview && item.state === 'SUBMITTED' && item.submittedBy !== actorId() && !hasOpenNotes(item)) {
-                  <button matButton type="button" (click)="select(item, 'REVIEW')">Prepare independent result review</button>
+                  @if (page.nativeSupplementalCommands && item.nativeWorkpaperCommand) {
+                    <button matButton type="button" (click)="selectCommand(item, 'REVIEW_RESULT')">Prepare independent workpaper review</button>
+                  } @else {
+                    <button matButton type="button" (click)="select(item, 'REVIEW')">Prepare independent result review</button>
+                  }
                 }
               }
             </li>
@@ -180,6 +199,9 @@ const sameEvidence = (a: Evidence, b: Evidence) =>
         }
       </fieldset>
     }
+        @if (commandTarget(); as target) {
+          <audit-native-supplemental-command [engagementId]="engagementId()" [target]="target" (updated)="workspace.reload()" (closed)="commandTarget.set(null)" />
+        }
     @if (pending(); as p) {
       <p>Original request {{ p.proof.requestId }}. No command will be resent.</p>
       <button matButton type="button" [disabled]="busy()" (click)="recover()">Look up manual result receipt</button>
@@ -218,7 +240,7 @@ export class NativeManualResults {
       ? n.canRespond && item.submittedBy === actor : n.canResolve && note.canResolve && note.actorUserId === actor);
   }
   beginNote(item: Item, action: 'OPEN' | 'RESPONSE' | 'RESOLVED', note: Note | null = null): void {
-    if (this.busy() || this.pending() || this.noteUncertain() || !this.allowedNote(item, action, note)) return;
+    if (this.busy() || this.pending() || this.noteUncertain() || this.commandTarget() || !this.allowedNote(item, action, note)) return;
     this.clear(); this.clearNote(); this.notice.set(''); this.noteIntent.set({ item, action, note });
   }
   noteReady(): boolean {
@@ -255,6 +277,17 @@ export class NativeManualResults {
     } catch { if (valid()) this.noteUncertain.set(true); }
     finally { if (valid()) this.busy.set(false); }
   }
+  readonly commandTarget = signal<SupplementalCommandTarget | null>(null);
+  selectCommand(item: Item, action: SupplementalCommandTarget['action']): void {
+    const page = this.workspace.data();
+    if (this.busy() || this.pending() || this.noteUncertain() || this.commandTarget() ||
+        !page?.nativeSupplementalCommands || !page.planningReady || !page.items.includes(item) ||
+        (action === 'SUBMIT_RESULT' ? !page.canSubmit || item.state !== 'APPLICABLE' :
+          !page.canReview || !item.nativeWorkpaperCommand || item.state !== 'SUBMITTED' ||
+          item.submittedBy === this.actorId() || this.hasOpenNotes(item))) return;
+    this.clear(); this.clearNote(); this.notice.set('');
+    this.commandTarget.set({ definitionId: item.definitionId, code: item.code, resultId: item.resultId, workpaperId: item.workpaperId, action });
+  }
   readonly selected = signal<{ item: Item; action: Action } | null>(null);
   readonly review = signal<Review | null>(null);
   readonly pending = signal<Review | null>(null);
@@ -270,7 +303,7 @@ export class NativeManualResults {
     effect(() => {
       this.engagementId(); this.session.current(); this.session.invalidation();
       untracked(() => {
-        this.scopeRevision++; this.clear(); this.clearNote(); this.noteUncertain.set(false); this.pending.set(null); this.busy.set(false); this.notice.set('');
+        this.scopeRevision++; this.clear(); this.clearNote(); this.commandTarget.set(null); this.noteUncertain.set(false); this.pending.set(null); this.busy.set(false); this.notice.set('');
       });
     });
     inject(DestroyRef).onDestroy(() => { this.scopeRevision++; });
@@ -286,10 +319,10 @@ export class NativeManualResults {
     const page = this.workspace.data();
     return !!(this.session.current()?.staff && page?.engagementId === this.engagementId() && page.planningReady &&
       page.items.includes(item) && (action === 'SUBMIT' ? page.canSubmit && item.state === 'APPLICABLE' :
-        page.canReview && item.state === 'SUBMITTED' && item.submittedBy !== this.actorId() && !this.hasOpenNotes(item)));
+        page.canReview && !item.nativeWorkpaperCommand && item.state === 'SUBMITTED' && item.submittedBy !== this.actorId() && !this.hasOpenNotes(item)));
   }
   select(item: Item, action: Action): void {
-    if (!this.busy() && !this.pending() && !this.noteUncertain() && this.allowed(item, action)) {
+    if (!this.busy() && !this.pending() && !this.noteUncertain() && !this.commandTarget() && this.allowed(item, action)) {
       this.clear(); this.clearNote(); this.notice.set(''); this.selected.set({ item, action });
     }
   }

@@ -722,7 +722,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       class PbcDraftTestModule {}
       Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.WorkflowTemplatesUiController,
         server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
-        WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeManualNoteUiController, server.NativeVarianceUiController, server.NativeGoingConcernUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
+        WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeSupplementalCommandUiController, server.NativeManualNoteUiController, server.NativeVarianceUiController, server.NativeGoingConcernUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
       const previousFlag = process.env.WORKFLOW_EXPERIENCE_ENABLED;
       process.env.WORKFLOW_EXPERIENCE_ENABLED = 'true';
       let application: NestFastifyApplication | undefined;
@@ -2151,6 +2151,108 @@ test('finance records partial and full fee milestone payments with a voucher for
               }
               await failure(await varianceCall(qs),403,'scope.denied');
             });
+            // 165 after 161/162: genuinely separate supplemental procedure and actual signed workpaper.
+            await withPbcDraftListener(async procedureOrigin=>{
+              const wire=(path:string,auth=pbcAuth,input?:object)=>fetch(procedureOrigin+'/api/ui'+path,{
+                method:input?'POST':'GET',headers:{...auth,...(input?{'content-type':'application/json'}:{})},
+                ...(input?{body:JSON.stringify(input)}:{}),
+              });
+              const author165=await db.roleGrant.create({data:{...pbcScope,userId:pbcPreparerId,
+                capability:'NATIVE_MANUAL_PROCEDURE_AUTHOR',grantedBy:fixtureUser}});
+              const publish165=await db.roleGrant.create({data:{...pbcScope,userId:planManagerId,
+                capability:'NATIVE_MANUAL_PROCEDURE_PUBLISH',grantedBy:fixtureUser}});
+              try {
+                const manual='/engagements/'+engagementId+'/native-manual-procedures';
+                const applicable165=async(code:string)=>{
+                  const author={requestId:randomUUID(),code,title:'Synthetic procedure command '+code,
+                    wording:'Record a scoped synthetic observation.',rationale:'Independent local supplemental procedure.'};
+                  const pv=await ok(await wire(manual+'/definitions/preview',pbcAuth,author));
+                  const created=await ok(await wire(manual+'/definitions',pbcAuth,{...author,reviewed:true,reviewBasis:pv.reviewBasis}));
+                  const decision=async(kind:'PUBLISH'|'APPLICABLE',publicationId:string|null)=>{
+                    const item={requestId:randomUUID(),definitionId:created.definitionId,kind,publicationId,
+                      rationale:'Reviewed exact supplemental command fixture independently.'};
+                    const preview=await ok(await wire(manual+'/decisions/preview',planAuth,item));
+                    return ok(await wire(manual+'/decisions',planAuth,{...item,reviewed:true,reviewBasis:preview.reviewBasis}));
+                  };
+                  const published165=await decision('PUBLISH',null);
+                  await decision('APPLICABLE',published165.recordId);
+                  return created.definitionId as string;
+                };
+                const procedureId=await applicable165('MANUAL-FIXTURE-CMD-165');
+                const commands='/procedures/'+procedureId+'/commands';
+                const current=await ok(await wire(commands+'/state'));
+                assert.deepEqual([current.nativeSupplementalOnly,current.basis.procedureId,current.basis.canSubmit,current.basis.latestResultId],
+                  [true,procedureId,true,null]);
+                assert.match(current.stateHash,/^[a-f0-9]{64}$/);
+                const pins=(basis:{definitionRevision:number;inputGeneration:number;currentResultRevision:number})=>({
+                  expectedDefinitionRevision:basis.definitionRevision,expectedInputGeneration:basis.inputGeneration,
+                  expectedResultRevision:basis.currentResultRevision,
+                });
+                const shared={reviewed:false,expectedRequestHash:null};
+                const ref='SYNTHETIC-COMMAND-165',observation='One exact synthetic declared observation';
+                const submit={...shared,...pins(current.basis),action:'SUBMIT_RESULT',requestId:randomUUID(),resultId:null,
+                  workPerformed:'Examined the exact synthetic declared basis.',conclusion:'Reviewed synthetic observation.',
+                  structuredResultJson:JSON.stringify({observation}),evidenceReferences:[ref],
+                  evidenceSelections:[{kind:'MANUAL_REFERENCE',manualReference:ref,observation}],decision:null,comment:null};
+                const unrelated=await wire('/procedures/'+randomUUID()+'/commands/state');
+                assert.ok([403,404].includes(unrelated.status),await unrelated.clone().text());
+                await failure(await wire(commands+'/preview',planAuth,submit),403,'scope.denied');
+                const pv=(await ok(await wire(commands+'/preview',pbcAuth,submit))).value;
+                assert.deepEqual([pv.nativeSupplementalOnly,pv.action,pv.canProceed],[true,'SUBMIT_RESULT',true]);
+                assert.match(pv.requestHash,/^[a-f0-9]{64}$/);
+                const exact={...submit,reviewed:true,expectedRequestHash:pv.requestHash};
+                const submitted165=(await ok(await wire(commands+'/actions',pbcAuth,exact))).value;
+                assert.deepEqual([submitted165.procedureId,submitted165.action,submitted165.actorUserId,submitted165.resultStatus,
+                  submitted165.resultRevision],[procedureId,'SUBMIT_RESULT',pbcPreparerId,'SUBMITTED',1]);
+                assert.ok(submitted165.resultId&&submitted165.workpaperId);
+                assert.deepEqual((await ok(await wire(commands+'/actions',pbcAuth,exact))).value,submitted165);
+                const submitLookup=commands+'/receipts/'+submit.requestId+'?requestHash='+pv.requestHash;
+                assert.deepEqual(await ok(await wire(submitLookup)),{found:true,receipt:submitted165});
+                assert.deepEqual(await ok(await wire(submitLookup,planAuth)),{found:false,receipt:null});
+                const workpaper=await db.nativeSupplementalWorkpaper.findUniqueOrThrow({where:{id:submitted165.workpaperId}});
+                assert.deepEqual([workpaper.resultId,workpaper.definitionId,workpaper.submissionCommandId,workpaper.resultRevision,
+                  workpaper.status,workpaper.evidenceDigest,JSON.parse(workpaper.structuredResultJson)],
+                [submitted165.resultId,procedureId,submitted165.id,1n,'SUBMITTED_SNAPSHOT',submitted165.evidenceDigest,{observation}]);
+                const directReview=await resultCall('/review/preview',planAuth,{requestId:randomUUID(),resultId:submitted165.resultId,
+                  rationale:'Try crossing command origins, which must be rejected.'});
+                assert.ok([400,403,409].includes(directReview.status),await directReview.clone().text());
+                const originalLaneOnDirect=await wire('/procedures/'+definition.definitionId+'/commands/state',planAuth);
+                if(originalLaneOnDirect.status===200) {
+                  assert.equal((await originalLaneOnDirect.json()).basis.canReview,false);
+                } else assert.ok([403,409].includes(originalLaneOnDirect.status),await originalLaneOnDirect.clone().text());
+                const reviewerState=await ok(await wire(commands+'/state',planAuth));
+                assert.deepEqual([reviewerState.basis.latestResultId,reviewerState.basis.canReview],[submitted165.resultId,true]);
+                const review={...shared,...pins(reviewerState.basis),action:'REVIEW_RESULT',requestId:randomUUID(),resultId:submitted165.resultId,
+                  workPerformed:null,conclusion:null,structuredResultJson:null,evidenceReferences:null,evidenceSelections:null,
+                  decision:'REVIEWED',comment:'Independently reviewed the signed supplemental workpaper.'};
+                await failure(await wire(commands+'/preview',pbcAuth,review),403,'scope.denied');
+                const rp=(await ok(await wire(commands+'/preview',planAuth,review))).value;
+                const reviewed165=(await ok(await wire(commands+'/actions',planAuth,{...review,reviewed:true,expectedRequestHash:rp.requestHash}))).value;
+                assert.deepEqual([reviewed165.procedureId,reviewed165.resultId,reviewed165.workpaperId,reviewed165.resultStatus,reviewed165.decision],
+                  [procedureId,submitted165.resultId,submitted165.workpaperId,'REVIEWED','REVIEWED']);
+                assert.ok(reviewed165.reviewId);
+                assert.deepEqual(await ok(await wire(commands+'/receipts/'+review.requestId+'?requestHash='+rp.requestHash,planAuth)),
+                  {found:true,receipt:reviewed165});
+                assert.equal(await db.nativeSupplementalProcedureCommand.count({where:{id:{in:[submitted165.id,reviewed165.id]}}}),2);
+                if(process.env['RUN_NATIVE_PROCEDURE_COMMAND_BROWSER']==='1') {
+                  const browserCode='MANUAL-BROWSER-CMD-165';
+                  const browserDef=await applicable165(browserCode);
+                  await new Promise<void>((done,reject)=>{
+                    const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                      env:{...process.env,NATIVE_PROCEDURE_COMMAND_ORIGIN:procedureOrigin,NATIVE_PROCEDURE_COMMAND_ENGAGEMENT_ID:engagementId,
+                        NATIVE_PROCEDURE_COMMAND_DEFINITION_ID:browserDef,NATIVE_PROCEDURE_COMMAND_PROCEDURE_CODE:browserCode,
+                        NATIVE_PROCEDURE_COMMAND_PREPARER_COOKIE:pbcAuth.cookie.split(';')[0],
+                        NATIVE_PROCEDURE_COMMAND_REVIEWER_COOKIE:planAuth.cookie.split(';')[0]},stdio:'inherit',
+                    });
+                    child.once('error',reject);
+                    child.once('exit',code=>code===0?done():reject(new Error('Native supplemental procedure command browser verification failed.')));
+                  });
+                }
+              } finally {
+                for(const grant of [author165,publish165]) await db.roleGrant.update({where:{id:grant.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+              }
+            });
+
             if(process.env['RUN_NATIVE_MANUAL_RESULTS_BROWSER']==='1') {
               const browserDefinition=(await ok(await resultCall())).items.find((row:{code:string})=>row.code==='MANUAL-BROWSER-159');
               assert.ok(browserDefinition?.definitionId,'Run 159 browser prerequisite to create a distinct applicable procedure');

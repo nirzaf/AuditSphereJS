@@ -75,7 +75,7 @@ test('Recover a manual supplemental result submission and independently review i
     await a.goto(url);
     const first = a.getByRole('region', { name: 'Manual supplemental results' });
     const row = first.getByRole('listitem').filter({ has: a.getByRole('heading', { name: code, exact: false }) });
-    await row.getByRole('button', { name: 'Prepare manual result' }).click();
+    await row.getByRole('button', { name: /^Prepare manual result(?: without workpaper)?$/ }).click();
     await first.getByLabel('Manual work performed').fill(content.workPerformed);
     await first.getByLabel('Manual result conclusion').fill(content.conclusion);
     await first.getByLabel('Evidence reference 1').fill(content.manualEvidence[0].reference);

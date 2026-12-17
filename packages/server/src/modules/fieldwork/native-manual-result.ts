@@ -34,6 +34,7 @@ export function listManualResults(actor:Actor,key:string,query:unknown) {
       select:{id:true,definitionId:true,publicationId:true,contentHash:true,definition:{
         select:{code:true,title:true,wording:true,contentHash:true,results:{
           where:ctx.scope,select:{id:true,applicabilityId:true,publicationId:true,actorUserId:true,contentHash:true,
+            sourceCommandId:true,supplementalWorkpapers:{select:{id:true,submissionCommandId:true,evidenceDigest:true}},
             previewJson:true,evidenceDigest:true,workPerformed:true,conclusion:true,manualEvidence:true,
             review:{select:{id:true,actorUserId:true,evidenceDigest:true,contentHash:true}}}}},
       }},
@@ -53,14 +54,18 @@ export function listManualResults(actor:Actor,key:string,query:unknown) {
       if (result && (result.applicabilityId!==id || result.publicationId!==publicationId || result.contentHash!==contentHash ||
           (reviewed && (reviewed.actorUserId===result.actorUserId || reviewed.contentHash!==contentHash ||
            reviewed.evidenceDigest!==result.evidenceDigest)))) throw stale();
+      const paper=result?.supplementalWorkpapers[0];
+      if (result && (result.supplementalWorkpapers.length>1 || !!paper!==!!result.sourceCommandId ||
+          (paper && (paper.submissionCommandId!==result.sourceCommandId || paper.evidenceDigest!==result.evidenceDigest)))) throw stale();
       return [{definitionId,publicationId,applicabilityId:id,code,title,wording,contentHash,
+        nativeWorkpaperCommand:!!paper,workpaperId:paper?.id??null,
         resultId:result?.id??null,reviewId:reviewed?.id??null,submittedBy:result?.actorUserId??null,
         workPerformed:result?.workPerformed??null,conclusion:result?.conclusion??null,
         manualEvidence:result?evidence.parse(result.manualEvidence):null,evidenceDigest:result?.evidenceDigest??null,
         state:reviewed?'REVIEWED':result?'SUBMITTED':'APPLICABLE'}];
     });
     const planningReady=!!current;
-    return {...envelope(ctx.scope.engagementId),planningReady,nativeAnchoredNotes:true,
+    return {...envelope(ctx.scope.engagementId),planningReady,nativeAnchoredNotes:true,nativeSupplementalCommands:true,
       items:await attachNotes(tx,ctx,actor,items),unavailablePriorResults,
       canSubmit:planningReady&&access.canPrepare,
       canReview:planningReady&&access.canReview&&await noOpenReviewNotes(tx,ctx)};
@@ -84,7 +89,7 @@ export function manualResultReceipt(actor:Actor,key:string,id:string,query:unkno
   const requestId=parse(identifier,id);
   return manualRead(actor,key,query,powers,async(tx,ctx,access)=>{
     const row=await retained(tx,actor,ctx.scope,requestId);
-    if (!row || !('resultId' in row?access.canReview:access.canPrepare)) return {found:false,receipt:null};
+    if (!row || row.sourceCommandId || !('resultId' in row?access.canReview:access.canPrepare)) return {found:false,receipt:null};
     return {found:true,receipt:receipt(row)};
   });
 }
@@ -97,6 +102,12 @@ export function manualResultAction(actor:Actor,key:string,body:unknown,isReview:
   return manualCommand(actor,key,powers,isReview,async(tx,ctx)=>{
     const {firmId:f,clientId:c,engagementId:g}=ctx.scope;
     const {userId:u,sessionId:s}=actor, e=BigInt(actor.generation);
+    if (await tx.nativeSupplementalProcedureCommand.findFirst({
+      where:{...ctx.scope,actorUserId:u,requestId},select:{id:true},
+    })) throw conflict();
+    if ('resultId' in data && await tx.nativeManualProcedureResult.findFirst({
+      where:{...ctx.scope,id:data.resultId,sourceCommandId:{not:null}},select:{id:true},
+    })) throw blocked('Use the original workpaper command to review this result.');
     const prior=await retained(tx,actor,ctx.scope,requestId);
     if (prior) {
       if (!('reviewBasis' in data) || prior.actorEpoch!==e || prior.actorSessionId!==s || prior.reviewBasis!==data.reviewBasis ||

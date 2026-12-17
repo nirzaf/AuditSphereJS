@@ -365,6 +365,8 @@ model Engagement {
 }
 
 model User {
+  nativeSupplementalProcedureCommands NativeSupplementalProcedureCommand[] @relation("NativeSupplementalProcedureCommandActor")
+  nativeSupplementalWorkpapers NativeSupplementalWorkpaper[] @relation("NativeSupplementalWorkpaperCreator")
   nativePhysicalProcedureLinks NativePhysicalProcedureLink[] @relation("NativePhysicalProcedureLinkActor")
   nativeManualResultNotes NativeManualResultNote[] @relation("NativeManualResultNoteActor")
   nativeManualResultNoteEvents NativeManualResultNoteEvent[] @relation("NativeManualResultNoteEventActor")
@@ -8139,6 +8141,8 @@ model WorkpaperReservationRelease {
 }
 
 model NativeManualProcedureDefinition {
+  supplementalCommands NativeSupplementalProcedureCommand[]
+  supplementalWorkpapers NativeSupplementalWorkpaper[]
   physicalLinks NativePhysicalProcedureLink[]
   results NativeManualProcedureResult[]
   id String @id @db.Uuid
@@ -8206,6 +8210,9 @@ model NativeManualProcedureDecision {
 }
 
 model NativeManualProcedureResult {
+  sourceCommandId String? @unique @db.Uuid
+  sourceCommand NativeSupplementalProcedureCommand? @relation(fields:[sourceCommandId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  supplementalWorkpapers NativeSupplementalWorkpaper[]
   notes NativeManualResultNote[]
   nativeVarianceRevisions NativeVarianceRevision[]
   goingConcernRevisions NativeGoingConcernRevision[]
@@ -8241,6 +8248,8 @@ model NativeManualProcedureResult {
 }
 
 model NativeManualProcedureResultReview {
+  sourceCommandId String? @unique @db.Uuid
+  sourceCommand NativeSupplementalProcedureCommand? @relation(fields:[sourceCommandId],references:[id],onDelete:Restrict,onUpdate:NoAction)
   nativeVarianceRevisions NativeVarianceRevision[]
   goingConcernRevisions NativeGoingConcernRevision[]
   id String @id @db.Uuid
@@ -8396,4 +8405,59 @@ model NativePhysicalProcedureLink {
   applicability NativeManualProcedureDecision @relation("NativePhysicalProcedureApplicability",fields:[applicabilityId],references:[id],onDelete:Restrict,onUpdate:NoAction)
   actor User @relation("NativePhysicalProcedureLinkActor",fields:[actorUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
   @@unique([firmId,clientId,engagementId,itemId,definitionId],map:"native_physical_procedure_link_pair_key")
+}
+
+model NativeSupplementalProcedureCommand {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  definitionId String @db.Uuid
+  actorUserId String @db.Uuid
+  actorSessionId String @db.Uuid
+  actorEpoch BigInt
+  requestId String @db.Uuid
+  action String @db.VarChar(13)
+  expectedRequestHash String @db.Char(64)
+  reviewed Boolean
+  inputJson Json
+  resultId String @default("00000000-0000-0000-0000-000000000000") @db.Uuid
+  workpaperId String @default("00000000-0000-0000-0000-000000000000") @db.Uuid
+  reviewId String? @db.Uuid
+  nativeReviewBasis String @default("") @db.Char(64)
+  receiptJson Json @default("{}")
+  committedAt DateTime @default(now()) @db.Timestamptz(6)
+  definition NativeManualProcedureDefinition @relation(fields:[firmId,clientId,engagementId,definitionId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"supplemental_procedure_command_definition_fk")
+  actor User @relation("NativeSupplementalProcedureCommandActor",fields:[actorUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  submittedResult NativeManualProcedureResult?
+  reviewedResult NativeManualProcedureResultReview?
+  submittedWorkpaper NativeSupplementalWorkpaper?
+  @@unique([firmId,clientId,engagementId,actorUserId,requestId],map:"supplemental_procedure_actor_request_key")
+  @@unique([definitionId,action],map:"supplemental_procedure_action_once")
+}
+
+model NativeSupplementalWorkpaper {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  definitionId String @db.Uuid
+  resultId String @unique @db.Uuid
+  submissionCommandId String @unique @db.Uuid
+  createdByUserId String @db.Uuid
+  definitionRevision Int @default(1)
+  inputGeneration BigInt @default(0)
+  resultRevision BigInt @default(1)
+  status String @default("SUBMITTED_SNAPSHOT") @db.VarChar(20)
+  title String @default("") @db.VarChar(200)
+  workPerformed String @default("") @db.VarChar(20000)
+  conclusion String @default("") @db.VarChar(4000)
+  structuredResultJson String @default("")
+  evidenceDigest String @default("") @db.Char(64)
+  snapshotHash String @default("") @db.Char(64)
+  submittedAt DateTime @default(now()) @db.Timestamptz(6)
+  result NativeManualProcedureResult @relation(fields:[firmId,clientId,engagementId,resultId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"supplemental_workpaper_result_fk")
+  definition NativeManualProcedureDefinition @relation(fields:[firmId,clientId,engagementId,definitionId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"supplemental_workpaper_definition_fk")
+  submissionCommand NativeSupplementalProcedureCommand @relation(fields:[submissionCommandId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  creator User @relation("NativeSupplementalWorkpaperCreator",fields:[createdByUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
 }

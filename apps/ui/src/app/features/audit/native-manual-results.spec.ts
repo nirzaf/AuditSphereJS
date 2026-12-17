@@ -8,6 +8,10 @@ const item = { definitionId: id, publicationId: id, applicabilityId: id, content
   workPerformed: null, conclusion: null, manualEvidence: null, evidenceDigest: null, state: 'APPLICABLE' };
 const read = { nativeManualResultsOnly: true, engagementId: id, canSubmit: true, canReview: false, planningReady: true, unavailablePriorResults: 0 };
 describe('Native manual supplemental result scope', () => {
+  it('refuses a workpaper-backed command flag on an unsubmitted definition', () => {
+    expect(() => decodeNativeManualResults({ ...read, nativeSupplementalCommands: true,
+      items: [{ ...item, nativeWorkpaperCommand: true }] }, 'test')).toThrow();
+  });
   it('pins the first literal UTF-16 excerpt and never accepts mismatched note scope', () => {
     const reviewed = { ...item, state: 'SUBMITTED', resultId: id, submittedBy: id, evidenceDigest: h,
       workPerformed: '😀 Literal note anchor', conclusion: 'Recorded.', manualEvidence: [{ reference: 'RETAINED', observation: 'Evidence.' }] };
