@@ -1,3 +1,4 @@
+import { nativeDifferencesAreaAvailable } from './native-differences-area.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { db } from '../../platform/db.js';
@@ -116,6 +117,7 @@ export async function nativeAggregateList(actor:Actor,engagementId:string,query:
       WHERE (a."firmId",a."clientId",a."engagementId",a.action)=(${firmId}::uuid,${clientId}::uuid,${engagementId}::uuid,'PREPARE')
       ORDER BY a."createdAt" DESC,a.id DESC LIMIT 101`;
     if(items.length>100)throw blocked('The aggregate register exceeds the supported limit.');
-    return {nativeUncorrectedAggregateOnly:true,engagementId,canAggregate:make&&!!inputs?.hash&&!!inputs.rank&&items.length<100,items};
+    const area=review&&await nativeDifferencesAreaAvailable(tx,actor,ctx);
+    return {nativeUncorrectedAggregateOnly:true,engagementId,...(area?{nativeAuditDifferencesAreaAvailable:true}:{}),canAggregate:make&&!!inputs?.hash&&!!inputs.rank&&items.length<100,items};
   });
 }

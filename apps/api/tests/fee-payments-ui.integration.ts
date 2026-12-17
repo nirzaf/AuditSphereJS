@@ -970,7 +970,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       class PbcDraftTestModule {}
       Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.PortalFinanceController, server.PortalPackageController, server.PortalAuthController,
         server.NativeSharedPbcStaffController, server.NativeSharedPbcPortalController,
-        server.NativePbcPdfPortalController, server.NativePbcPdfTransferController, server.NativePbcPdfStaffController, server.NativePbcDelegationPermitController, server.NativePbcTextDelegationController, server.NativeVerifiedPbcTransferUiController, server.NativeSimulatedTaskApplicabilityUiController, server.NativeAuditDifferencesUiController, server.NativeDifferenceAggregateUiController, server.WorkflowTemplatesUiController,
+        server.NativePbcPdfPortalController, server.NativePbcPdfTransferController, server.NativePbcPdfStaffController, server.NativePbcDelegationPermitController, server.NativePbcTextDelegationController, server.NativeVerifiedPbcTransferUiController, server.NativeSimulatedTaskApplicabilityUiController, server.NativeAuditDifferencesUiController, server.NativeDifferenceAggregateUiController, server.NativeDifferencesAreaUiController, server.WorkflowTemplatesUiController,
         server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
         WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeSupplementalCommandUiController, server.NativeSupplementalReviewPointOriginController, server.NativeSupplementalReviewPointController, server.NativeSupplementalReviewUiController, server.NativeInvestigationUiController, server.NativeQualitativeRiskUiController, server.PortfolioUiController, server.NativeManualNoteUiController, server.NativeVarianceUiController, server.NativeGoingConcernUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard,{provide:server.NATIVE_PBC_VERIFIED_TRANSFER_TEST_POLICY,useValue:{policyId:simulationPolicy262}}] })(PbcDraftTestModule);
       const previousFlag = process.env.WORKFLOW_EXPERIENCE_ENABLED;
@@ -3418,7 +3418,7 @@ test('finance records partial and full fee milestone payments with a voucher for
                 const actions=root+'/actions';
                 const lookup=(command:{requestId:string;expectedRequestHash:string})=>
                   root+'/receipts/'+command.requestId+'?requestHash='+command.expectedRequestHash;
-                const signedFields={accountArea:'SYNTHETIC_CASH_DIFFERENCES_198',differenceType:'FACTUAL',
+                const signedFields={accountArea:'AUDIT_DIFFERENCES',differenceType:'FACTUAL',
                   description:'Synthetic staff-declared uncorrected difference.',amount:'10.250001',currency:'QAR',
                   qualitativeConcerns:'Synthetic scoped observation only; no journal or external adjustment.'};
                 await failure(await readWrite(root.replace(engagementId,randomUUID())),403,'scope.denied');
@@ -3566,6 +3566,53 @@ test('finance records partial and full fee milestone payments with a voucher for
                   assert.equal(decision.proof.population.some((entry:object)=>Object.hasOwn(entry,'description')||Object.hasOwn(entry,'evaluation')),false);
                   assert.equal(await db.nativeDifferenceAggregateEvent.count({where:{...pbcScope,assessmentId,action:'REVIEW'}}),0);
                   assert.deepEqual(await db.materialityAssessment.findUniqueOrThrow({where:{id:materialityAssessmentId}}),managerMateriality);
+                  {
+                    const areaPath='/engagements/'+engagementId+'/fieldwork/areas/AUDIT_DIFFERENCES/summary';
+                    await failure(await readWrite(areaPath,pbcAuth),403,'scope.denied');
+                    await failure(await readWrite(areaPath,differencePartnerAuth),403,'scope.denied');
+                    await failure(await readWrite(areaPath.replace(engagementId,randomUUID()),planAuth),403,'scope.denied');
+                    assert.equal((await readWrite(areaPath,null)).status,401);
+                    assert.notEqual((await readWrite(areaPath.replace('AUDIT_DIFFERENCES','CASH_AND_BANK'),planAuth)).status,200);
+                    assert.equal((await readWrite(areaPath+'?unexpected=true',planAuth)).status,400);
+                    const area=await ok(await readWrite(areaPath,planAuth));
+                    assert.deepEqual([area.nativeAuditDifferencesAreaOnly,area.engagementId,area.areaCode,area.sectionNumber,area.sectionTitle],
+                      [true,engagementId,'AUDIT_DIFFERENCES',19,'Audit Differences & Adjustments']);
+                    const unavailable=['procedureCount','applicableProcedureCount','reviewedProcedureCount','procedures','scheduleCount',
+                      'approvedScheduleCount','selectionCount','selectedItemCount','testedItemCount','exceptionItemCount','cutOffRecordedCount',
+                      'cutOffExceptionCount','subsequentRecordedCount','subsequentMatchedCount','confirmationCount','confirmationClosedCount',
+                      'workpapersReviewed','hasBlockingEvidence'];
+                    for(const key of unavailable)assert.equal(area[key],null,key+' is not measured by the audited differences subset');
+                    const physical=await db.nativeAuditDifferenceEvent.findMany({where:{...pbcScope,action:'DECLARE',
+                      id:{in:[declared.differenceId,declaredNegative.differenceId,addedReceipt.differenceId]}}});
+                    assert.equal(physical.length,3);
+                    assert.equal(area.differences.length,3);
+                    for(const row of physical){
+                      const f=row.fields as {accountArea:string;differenceType:string;amount:string;currency:string};
+                      assert.equal(f.accountArea,'AUDIT_DIFFERENCES');
+                      const found=area.differences.find((x:{differenceId:string})=>x.differenceId===row.id);
+                      assert.deepEqual([found?.differenceId,found?.differenceType,found?.amount,found?.currency,found?.status,found?.correctionState],
+                        [row.id,f.differenceType,f.amount,f.currency,'EVALUATED',null]);
+                    }
+                    const assessment=area.assessments.find((x:{assessmentId:string})=>x.assessmentId===next.auditAreaAssessmentId);
+                    assert.deepEqual([assessment?.assessmentId,assessment?.assessmentKind,assessment?.status,String(assessment?.revision),
+                      assessment?.conclusion,assessment?.preparedByMe],
+                      [next.auditAreaAssessmentId,'AGGREGATE_DIFFERENCES','REVIEWED','2',snapshotDraft.conclusion,false]);
+                    assert.ok(!area.assessments.some((x:{assessmentId:string})=>x.assessmentId===assessmentId),
+                      'A prior changed-population aggregate cannot be presented as the current reviewed assessment.');
+                    if(process.env['RUN_NATIVE_DIFFERENCE_AREA_SUMMARY_BROWSER']==='1'){
+                      await new Promise<void>((done,reject)=>{
+                        const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                          env:{...process.env,NATIVE_DIFFERENCE_AREA_SUMMARY_ORIGIN:differencesOrigin,
+                            NATIVE_DIFFERENCE_AREA_SUMMARY_ENGAGEMENT_ID:engagementId,
+                            NATIVE_DIFFERENCE_AREA_SUMMARY_REVIEWER_COOKIE:planAuth.cookie.split(';')[0],
+                            NATIVE_DIFFERENCE_AREA_SUMMARY_ASSESSMENT_ID:next.auditAreaAssessmentId,
+                            NATIVE_DIFFERENCE_AREA_SUMMARY_DIFFERENCE_ID:declaredNegative.differenceId},stdio:'inherit',
+                        });
+                        child.once('error',reject);
+                        child.once('exit',code=>code===0?done():reject(new Error('Native audit-differences area summary browser verification failed.')));
+                      });
+                    }
+                  }
                   if(process.env['RUN_NATIVE_UNCORRECTED_DIFFERENCES_BROWSER']==='1'){
                     await new Promise<void>((done,reject)=>{
                       const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{

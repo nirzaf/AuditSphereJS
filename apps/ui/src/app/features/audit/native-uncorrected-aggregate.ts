@@ -1,5 +1,6 @@
 import { Component,computed,effect,inject,input,signal,untracked } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
+import { NativeDifferenceAreaSummary } from './native-difference-area-summary';
 import { Api } from '../../core/api';
 import { SessionService } from '../../core/session';
 import { SHARED } from '../../core/ui';
@@ -15,7 +16,7 @@ const populationRow=obj({differenceId:guid,evaluationId:guid,accountArea:nonblan
 const basis=obj({rowCount:nat,currency,grossUncorrected:totalF6,netUncorrected:totalF6,
  materialityAssessmentId:guid,ratificationId:guid,populationHash:sha256});
 const entry=obj({assessmentId:guid,status:oneOf('SUBMITTED','REVIEWED'),revision:oneOf('1','2'),conclusion:nonblank(4000),basis,current:bool,canReview:bool});
-const list=obj({nativeUncorrectedAggregateOnly:yes,engagementId:guid,canAggregate:bool,items:arr(entry,100)});
+const list=obj({nativeUncorrectedAggregateOnly:yes,engagementId:guid,canAggregate:bool,nativeAuditDifferencesAreaAvailable:(v:unknown)=>v===true,items:arr(entry,100)});
 const preview=obj({action:oneOf('PREPARE','REVIEW'),conclusion:nonblank(4000),engagementId:guid,requestId:guid,requestHash:sha256,reviewBasis:sha256,expectedRevision:oneOf('0','1'),
  assessmentId:nullable(guid),basis,population:arr(populationRow,500),canProceed:yes,blockers:arr(str(500),10)});
 const receipt=obj({action:oneOf('PREPARE','REVIEW'),conclusion:nonblank(4000),engagementId:guid,assessmentId:guid,requestId:guid,requestHash:sha256,reviewBasis:sha256,basis,
@@ -53,7 +54,7 @@ export function decodeAggregateWorkspace(v:unknown,p:string){
 
 @Component({
  selector:'audit-native-uncorrected-aggregate',
- imports:[MatButtonModule,...SHARED],
+ imports:[MatButtonModule,NativeDifferenceAreaSummary,...SHARED],
  template:`
  <section class="panel" aria-label="Aggregate uncorrected differences">
    <h2>Aggregate uncorrected differences</h2>
@@ -61,6 +62,12 @@ export function decodeAggregateWorkspace(v:unknown,p:string){
    <button matButton type="button" (click)="view.reload()" [disabled]="busy()">Refresh aggregate assessments</button>
    <audit-state [loading]="view.loading()" [error]="view.error()" label="current scoped aggregate assessments" />
    @if(view.data();as w){
+     @if(w.nativeAuditDifferencesAreaAvailable && reviewedAssessments().length){
+       <button matButton type="button" [disabled]="areaOpen()||view.loading()" (click)="areaOpen.set(true)">View reviewed audit differences area</button>
+       @if(areaOpen()){
+         <audit-native-difference-area-summary [engagementId]="engagementId()" [reviewedAssessmentIds]="reviewedAssessments()" />
+       }
+     }
      @if(w.canAggregate&&!waiting()){
        <label>Aggregate conclusion<textarea aria-label="Aggregate conclusion" #note maxlength="4000" [value]="conclusion()" [disabled]="busy()" (input)="conclusion.set(note.value);reset()"></textarea></label>
        <button matButton type="button" (click)="prepare()" [disabled]="!ready()||busy()||!conclusion().trim()">Preview full uncorrected aggregate</button>
@@ -107,11 +114,13 @@ export class NativeUncorrectedAggregate {
  readonly view=this.api.resource(()=>this.scope()?this.base():null,(v,p)=>{
   const x=decodeAggregateWorkspace(v,p);if(x.engagementId!==this.engagementId())throw new Error('Wrong aggregate engagement');return x;
  });
+ readonly areaOpen=signal(false);
+ readonly reviewedAssessments=computed(()=>this.view.data()?.items.filter(r=>r.current&&r.status==='REVIEWED').map(r=>r.assessmentId)??[]);
  readonly conclusion=signal('');readonly busy=signal(false);readonly ready=signal(false);readonly reviewed=signal(false);
  readonly waiting=signal<Pending|null>(null);readonly proof=signal<Preview|null>(null);readonly notice=signal('');
  private key:string|null=null;
  constructor(){
-  effect(()=>{const s=this.scope();untracked(()=>{this.ready.set(false);this.busy.set(false);this.waiting.set(null);this.notice.set('');
+  effect(()=>{const s=this.scope();untracked(()=>{this.ready.set(false);this.areaOpen.set(false);this.busy.set(false);this.waiting.set(null);this.notice.set('');
     this.reset();this.key=null;this.conclusion.set('');if(s)void this.restore(s);
   });});
   effect(()=>{this.view.data();untracked(()=>this.reset());});

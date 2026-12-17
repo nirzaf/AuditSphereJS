@@ -299,3 +299,4 @@ export { NATIVE_PBC_VERIFIED_TRANSFER_TEST_POLICY } from './modules/practice/nat
 export { NativeSimulatedTaskApplicabilityUiController } from './modules/practice/native-simulated-task-applicability-ui-controller.js';
 export { NativeAuditDifferencesUiController } from './modules/fieldwork/native-audit-differences-ui-controller.js';
 export { NativeDifferenceAggregateUiController } from './modules/fieldwork/native-difference-aggregate-ui-controller.js';
+export { NativeDifferencesAreaUiController } from './modules/fieldwork/native-differences-area-ui-controller.js';

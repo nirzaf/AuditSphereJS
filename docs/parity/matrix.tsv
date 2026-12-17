@@ -524,7 +524,7 @@ HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork	modules/fieldwork
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/ad-hoc		No literal handler found	Unverified
 HTTP	api/ui/engagements	PUT	/api/ui/engagements/{id}/fieldwork/ad-hoc/{procedureId}		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/aggregate	modules/fieldwork/native-difference-aggregate-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: native uncorrected differences over explicit independent materiality ratification - docs/evidence/C17/uncorrected-difference-assessment-2026-12-17.md
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/areas/{areaCode}/summary		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/areas/{areaCode}/summary	modules/fieldwork/native-differences-area-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: exact reviewed section 19 differences without procedural coverage - docs/evidence/C17/audit-differences-area-2026-12-17.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/bank-reconciliations		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/bank-reconciliations/{reconciliationId}		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/bank-reconciliations/{reconciliationId}/review		No literal handler found	Unverified
