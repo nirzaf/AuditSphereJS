@@ -695,7 +695,7 @@ HTTP	api/ui/opportunities	POST	/api/ui/opportunities/{id}/proposals	modules/comm
 HTTP	api/ui/pbc-requests	POST	/api/ui/pbc-requests/{id}/more-files		No literal handler found	Unverified
 HTTP	api/ui/pbc-requests	POST	/api/ui/pbc-requests/{id}/state		No literal handler found	Unverified
 HTTP	api/ui/pbc-uploads	POST	/api/ui/pbc-uploads/{id}/complete		No literal handler found	Unverified
-HTTP	api/ui/physical-items	POST	/api/ui/physical-items/{id}/link		No literal handler found	Unverified
+HTTP	api/ui/physical-items	POST	/api/ui/physical-items/{id}/link	modules/fieldwork/physical-custody-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: exact physical item association with applicable supplemental procedure only - docs/evidence/C17/native-physical-association-2026-12-17.md
 HTTP	api/ui/physical-items	POST	/api/ui/physical-items/{id}/move	modules/fieldwork/physical-custody-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual unlinked custody, reviewed exact-head movement only, no physical attestation - docs/evidence/C17/native-physical-custody-2026-12-17.md
 HTTP	api/ui/pipeline	GET	/api/ui/pipeline	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/portal	GET	/api/ui/portal		No literal handler found	Unverified

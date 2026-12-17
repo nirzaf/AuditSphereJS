@@ -1,3 +1,4 @@
+import { linkPhysicalProcedure } from './native-physical-link.js';
 import { movePhysicalItem, physicalHistory, physicalItems, registerPhysicalItem } from './native-physical-custody.js';
 import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
@@ -34,6 +35,12 @@ export class PhysicalCustodyUiController {
   @HttpCode(200)
   register(@Req() request: Request, @Param('id') key: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, async () => ({ value: await registerPhysicalItem(request.staffActor, key, body) }));
+  }
+
+  @Post('physical-items/:id/link')
+  @HttpCode(200)
+  link(@Req() request: Request, @Param('id') key: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, async () => ({ value: await linkPhysicalProcedure(request.staffActor, key, body) }));
   }
 
   @Post('physical-items/:id/move')

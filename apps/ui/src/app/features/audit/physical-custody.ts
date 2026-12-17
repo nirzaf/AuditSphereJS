@@ -5,6 +5,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { Api, routeGuid } from '../../core/api';
 import { arr, bool, guid, instant, nat, nullable, obj, str } from '../../core/decode';
 import { SessionService } from '../../core/session';
+import { decodeNativeSupplementalPage } from './native-supplemental-procedures';
 import { SHARED } from '../../core/ui';
 
 const revision = (v: unknown, path: string): string => {
@@ -22,6 +23,9 @@ const movement = obj({ id: guid, revision, fromLocation: nullable(str(500)), toL
   movedAt: instant, movedByUserId: guid });
 const scope = { nativePhysicalCustodyOnly: nativeOnly, engagementId: guid, page: nat, hasMore: bool, canManage: bool };
 export const custodyList = obj({ ...scope, items: arr(custodyItem, 25) });
+const procedureLinkShape = obj({ id: guid, procedureId: guid, code: str(39), title: str(200), linkedAt: instant });
+const linkedProcedures = arr(procedureLinkShape, 100);
+type Supplemental = ReturnType<typeof decodeNativeSupplementalPage>['items'][number];
 const custodyDetailShape = obj({ ...scope, item: custodyItem, movements: arr(movement, 25) });
 export function custodyDetail(raw: unknown, path: string) {
   const value = custodyDetailShape(raw, path), first = value.movements[0];
@@ -34,7 +38,17 @@ export function custodyDetail(raw: unknown, path: string) {
         (index > 0 && value.movements[index - 1].fromLocation !== row.toLocation)) ||
       (value.hasMore !== (value.movements.at(-1)?.revision !== '1')) ||
       (value.hasMore && value.movements.length !== 25)) throw new Error('Inconsistent custody history');
-  return value;
+  const fields = raw as Record<string, unknown>;
+  const capability = fields['nativePhysicalProcedureLinks'];
+  const links = fields['procedureLinks'];
+  if ((capability !== undefined || links !== undefined) && capability !== true)
+    throw new Error('Unsupported custody association capability');
+  const procedureLinks = capability === true ? linkedProcedures(links, path + '.procedureLinks') : null;
+  if (procedureLinks && (new Set(procedureLinks.map(link => link.id)).size !== procedureLinks.length ||
+      new Set(procedureLinks.map(link => link.procedureId)).size !== procedureLinks.length ||
+      procedureLinks.some(link => !/^MANUAL-[A-Z0-9][A-Z0-9-]{0,31}$/.test(link.code) || !link.title.trim())))
+    throw new Error('Inconsistent custody association identity');
+  return { ...value, procedureLinks };
 }
 
 @Component({
@@ -43,7 +57,7 @@ export function custodyDetail(raw: unknown, path: string) {
   template: `
     <nav aria-label="Breadcrumb"><a [routerLink]="['/app/engagements', id(), 'audit-plan']">Audit plan</a> / <span>Physical custody</span></nav>
     <audit-page-header title="Physical custody register" eyebrow="Engagement fieldwork" description="Record internal physical file locations and custody history." />
-    <p>Locations are declared by staff. This register does not verify physical possession, upload evidence, or link files to procedures.</p>
+    <p>Locations are declared by staff. This register does not verify physical possession or upload evidence. An association, where authorized, does not establish inspection or evidence sufficiency.</p>
     <button matButton="outlined" type="button" [disabled]="busy()" (click)="refresh()">Refresh recorded custody</button>
     <p role="status">{{ message() }}</p>
     @if (uncertain()) { <p role="alert">The last command could not be confirmed. No command was retried. Refresh and inspect the recorded register and history before a new request.</p> }
@@ -84,6 +98,37 @@ export function custodyDetail(raw: unknown, path: string) {
         }</ol>
         <button matButton type="button" [disabled]="busy() || detail.page === 0" (click)="chooseHistoryPage(detail.page - 1)">Newer custody movements</button>
         <button matButton type="button" [disabled]="busy() || !detail.hasMore" (click)="chooseHistoryPage(detail.page + 1)">Older custody movements</button>
+        @if (detail.procedureLinks !== null && detail.page === 0) {
+          <section aria-label="Supplemental procedure associations">
+            <h3>Supplemental procedure associations</h3>
+            <p>Association only. The file is not inspected, moved, or accepted as evidence here.</p>
+            <ul>@for (link of detail.procedureLinks; track link.id) { <li>{{ link.code }} · {{ link.title }} · {{ link.linkedAt }}</li> }
+                @empty { <li>No supplemental procedures linked to this file.</li> }</ul>
+            @if (detail.canManage && detail.procedureLinks.length < 100) {
+              <button matButton type="button" [disabled]="busy() || uncertain() || associationLoading()"
+                (click)="loadAssociations()">Choose applicable supplemental procedure</button>
+            }
+            @if (associationLoading()) { <p role="status">Loading exact applicable definitions.</p> }
+            @if (associationError()) { <p role="alert">{{ associationError() }}</p> }
+            @if (associationChoices(); as choices) {
+              @if (choices.length) {
+                <label>Applicable supplemental procedure
+                  <select [ngModel]="associationId()" (ngModelChange)="associationChoice($event)" [disabled]="busy() || uncertain()">
+                    <option value="">Select exact applicable procedure</option>
+                    @for (definition of choices; track definition.id) { <option [value]="definition.id">{{ definition.code }} · {{ definition.title }}</option> }
+                  </select>
+                </label>
+                @if (associationSelected(); as definition) {
+                  <p>{{ detail.item.fileIndex }} · {{ definition.code }} · {{ definition.title }} · SHA-256 {{ definition.contentHash }}</p>
+                  <label><input type="checkbox" [ngModel]="associationReviewed()" (ngModelChange)="associationReviewed.set($event)" />
+                    I reviewed this exact file and supplemental procedure association.</label>
+                  <button matButton="filled" type="button" [disabled]="busy() || uncertain() || !associationReviewed()"
+                    (click)="linkProcedure()">Link exact procedure</button>
+                }
+              } @else { <p>No eligible unlinked supplemental procedure is available.</p> }
+            }
+          </section>
+        }
         @if (detail.canManage && detail.page === 0) {
           <form (submit)="$event.preventDefault(); reviewMove()">
             <label>New recorded location <input name="toLocation" [ngModel]="destination()" (ngModelChange)="changeLocation($event)" maxlength="500" required /></label>
@@ -114,6 +159,53 @@ export class PhysicalCustody {
   readonly destination = signal('');
   readonly reviewed = signal(false);
   readonly preview = signal<{ id: string; index: string; expectedRevision: string; fromLocation: string; toLocation: string } | null>(null);
+  readonly associationChoices = signal<Supplemental[] | null>(null);
+  readonly associationId = signal('');
+  readonly associationReviewed = signal(false);
+  readonly associationError = signal('');
+  readonly associationLoading = signal(false);
+  private associationRequest = 0;
+  private associationDetail: ReturnType<typeof custodyDetail> | null = null;
+  associationSelected(): Supplemental | null {
+    return this.associationChoices()?.find(definition => definition.id === this.associationId()) ?? null;
+  }
+  associationChoice(id: string): void {
+    this.associationReviewed.set(false);
+    this.associationId.set(this.associationChoices()?.some(definition => definition.id === id) ? id : '');
+  }
+  private clearAssociations() {
+    this.associationRequest++; this.associationDetail = null; this.associationChoices.set(null); this.associationId.set('');
+    this.associationReviewed.set(false); this.associationError.set(''); this.associationLoading.set(false);
+  }
+  async loadAssociations(): Promise<void> {
+    const detail = this.history.data(), id = this.id();
+    if (!id || !detail?.procedureLinks || detail.page !== 0 || !detail.canManage || this.busy() || this.uncertain() || this.associationLoading()) return;
+    this.clearAssociations();
+    const ticket = this.currentOwner(), request = this.associationRequest;
+    const current = () => ticket() && this.associationRequest === request && this.history.data() === detail;
+    this.associationLoading.set(true);
+    try {
+      const definitions = await this.api.get('/api/ui/engagements/' + id + '/native-manual-procedures', decodeNativeSupplementalPage);
+      if (!current()) return;
+      if (definitions.engagementId !== id || !definitions.canAuthor && !definitions.canPublish)
+        throw new Error('Incompatible procedure scope');
+      this.associationDetail = detail;
+      this.associationChoices.set(definitions.items.filter(definition => definition.status === 'APPLICABLE' &&
+        !detail.procedureLinks?.some(link => definition.id === link.procedureId)));
+    } catch {
+      if (current()) this.associationError.set('Current applicable supplemental definitions are unavailable.');
+    } finally { if (ticket() && this.associationRequest === request) this.associationLoading.set(false); }
+  }
+  async linkProcedure(): Promise<void> {
+    const detail = this.history.data(), definition = this.associationSelected();
+    if (!detail?.procedureLinks || detail.procedureLinks.length >= 100 || !detail.canManage || detail.page !== 0 ||
+        detail !== this.associationDetail || detail.item.id !== this.selected() || !definition || definition.status !== 'APPLICABLE' ||
+        detail.procedureLinks.some(link => link.procedureId === definition.id) || !this.associationReviewed() ||
+        this.busy() || this.uncertain() || !this.session.current()?.staff) return;
+    this.clearAssociations();
+    await this.send('/api/ui/physical-items/' + detail.item.id + '/link', { procedureId: definition.id },
+      value => Boolean(guid(value, 'association receipt')), 'Association acknowledged. Checking the retained custody detail.', () => undefined);
+  }
   form = { fileIndex: '', boxReference: '', description: '', location: '' };
   private generation = 0;
   private waitForRefresh = false;
@@ -137,7 +229,7 @@ export class PhysicalCustody {
       this.id(); this.session.invalidation(); this.session.current()?.userId;
       untracked(() => {
         this.generation++; this.selected.set(null); this.historyPage.set(0); this.page.set(0); this.busy.set(false);
-        this.uncertain.set(false); this.waitForRefresh = false; this.message.set(''); this.clearForm(); this.changeLocation('');
+        this.uncertain.set(false); this.waitForRefresh = false; this.message.set(''); this.clearForm(); this.changeLocation(''); this.clearAssociations();
       });
     });
     effect(() => {
@@ -155,20 +247,20 @@ export class PhysicalCustody {
   refresh() {
     if (this.busy()) return;
     this.message.set('Inspect the refreshed records before starting another request.');
-    this.changeLocation('');
+    this.changeLocation(''); this.clearAssociations();
     this.register.reload();
     this.history.reload();
     this.waitForRefresh = this.uncertain();
   }
   choosePage(page: number) {
-    if (!this.busy() && page >= 0 && page <= 100000) { this.page.set(page); this.selected.set(null); this.changeLocation(''); }
+    if (!this.busy() && page >= 0 && page <= 100000) { this.page.set(page); this.selected.set(null); this.changeLocation(''); this.clearAssociations(); }
   }
   chooseHistoryPage(page: number) {
-    if (!this.busy() && page >= 0 && page <= 100000) { this.historyPage.set(page); this.changeLocation(''); }
+    if (!this.busy() && page >= 0 && page <= 100000) { this.historyPage.set(page); this.changeLocation(''); this.clearAssociations(); }
   }
   select(id: string) {
     if (!this.busy() && this.register.data()?.items.some(item => item.id === id)) {
-      this.changeLocation(''); this.historyPage.set(0); this.selected.set(id);
+      this.changeLocation(''); this.clearAssociations(); this.historyPage.set(0); this.selected.set(id);
     }
   }
   changeLocation(value: string) { this.destination.set(value); this.preview.set(null); this.reviewed.set(false); }
@@ -202,7 +294,7 @@ export class PhysicalCustody {
   }
   private async send(url: string, body: unknown, acknowledge: (v: unknown) => boolean, success: string, after: () => void) {
     const current = this.currentOwner();
-    this.busy.set(true);
+    this.clearAssociations(); this.busy.set(true);
     this.message.set('');
     try {
       const result = await this.api.command(url, body);

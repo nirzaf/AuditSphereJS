@@ -1704,6 +1704,64 @@ test('finance records partial and full fee milestone payments with a voucher for
             assert.deepEqual([finalManual.status,finalManual.publicationId,finalManual.applicabilityId,finalManual.contentHash],
               ['APPLICABLE',published.recordId,applied.recordId,authored.contentHash]);
             assert.ok(!Object.hasOwn(finalManual,'reviewedResultId')&&!Object.hasOwn(finalManual,'catalogueId'));
+            // 164: attach one actual custody item to the independently published and applicable native definition.
+            await withPbcDraftListener(async physicalLinkOrigin=>{
+              const physicalBase='/api/ui/engagements/'+engagementId+'/fieldwork/physical';
+              const physicalCall=(suffix:string,auth=pbcAuth,input?:object)=>fetch(physicalLinkOrigin+suffix,{
+                method:input?'POST':'GET',headers:{...auth,...(input?{'content-type':'application/json'}:{})},
+                ...(input?{body:JSON.stringify(input)}:{}),
+              });
+              const createPhysical=async(fileIndex:string)=>(await ok(await physicalCall(physicalBase,pbcAuth,{
+                fileIndex,boxReference:'Synthetic box 164',description:'Synthetic physical evidence location',location:'Intake cabinet',
+              }))).value;
+              await failure(await physicalCall('/api/ui/physical-items/'+randomUUID()+'/link',pbcAuth,{
+                procedureId:authored.definitionId,
+              }),403,'scope.denied');
+              const custodyLinkPower=await db.roleGrant.create({data:{...pbcScope,userId:pbcPreparerId,
+                capability:'NATIVE_PHYSICAL_CUSTODY',grantedBy:fixtureUser}});
+              try {
+                const physicalId=await createPhysical('SYN-DIRECT-164');
+                const detailPath=physicalBase+'/'+physicalId;
+                const attachPath='/api/ui/physical-items/'+physicalId+'/link';
+                const linkInput={procedureId:authored.definitionId};
+                const baseline=await ok(await physicalCall(detailPath));
+                assert.equal(baseline.nativePhysicalProcedureLinks,true);
+                assert.deepEqual(baseline.procedureLinks,[]);
+                await failure(await physicalCall(attachPath,planAuth,linkInput),403,'scope.denied');
+                await failure(await physicalCall(attachPath,pbcAuth,{procedureId:randomUUID()}),403,'scope.denied');
+                await failure(await physicalCall('/api/ui/physical-items/'+randomUUID()+'/link',pbcAuth,linkInput),403,'scope.denied');
+                const linkId=(await ok(await physicalCall(attachPath,pbcAuth,linkInput))).value;
+                assert.equal((await ok(await physicalCall(attachPath,pbcAuth,linkInput))).value,linkId);
+                const scopedLink=await db.nativePhysicalProcedureLink.findUniqueOrThrow({where:{id:linkId}});
+                assert.deepEqual([scopedLink.firmId,scopedLink.clientId,scopedLink.engagementId,scopedLink.itemId,
+                  scopedLink.definitionId,scopedLink.publicationId,scopedLink.applicabilityId,scopedLink.actorUserId],
+                [firmId,clientId,engagementId,physicalId,authored.definitionId,published.recordId,applied.recordId,pbcPreparerId]);
+                assert.equal(await db.nativePhysicalProcedureLink.count({where:{...pbcScope,itemId:physicalId}}),1);
+                const linked=await ok(await physicalCall(detailPath));
+                assert.deepEqual(linked.item,baseline.item);
+                assert.deepEqual(linked.movements,baseline.movements);
+                assert.deepEqual(linked.procedureLinks.map((row:{id:string;procedureId:string;code:string;title:string})=>
+                  [row.id,row.procedureId,row.code,row.title]),[[linkId,authored.definitionId,authoredInput.code,authoredInput.title]]);
+                if(process.env['RUN_NATIVE_PHYSICAL_LINK_BROWSER']==='1') {
+                  const browserItemId=await createPhysical('SYN-BROWSER-164');
+                  await new Promise<void>((done,reject)=>{
+                    const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                      env:{...process.env,NATIVE_PHYSICAL_LINK_ORIGIN:physicalLinkOrigin,NATIVE_PHYSICAL_LINK_ENGAGEMENT_ID:engagementId,
+                        NATIVE_PHYSICAL_LINK_STAFF_COOKIE:pbcAuth.cookie.split(';')[0],NATIVE_PHYSICAL_LINK_PROCEDURE_ID:authored.definitionId,
+                        NATIVE_PHYSICAL_LINK_PROCEDURE_CODE:authoredInput.code,NATIVE_PHYSICAL_LINK_ITEM_ID:browserItemId,
+                        NATIVE_PHYSICAL_LINK_FILE_INDEX:'SYN-BROWSER-164'},stdio:'inherit',
+                    });
+                    child.once('error',reject);
+                    child.once('exit',code=>code===0?done():reject(new Error('Native physical procedure link browser verification failed.')));
+                  });
+                }
+                await db.roleGrant.update({where:{id:custodyLinkPower.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+                await failure(await physicalCall(attachPath,pbcAuth,linkInput),403,'scope.denied');
+              } finally {
+                await db.roleGrant.updateMany({where:{id:custodyLinkPower.id,revokedAt:null},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+              }
+            });
+
             if(process.env['RUN_NATIVE_MANUAL_PROCEDURE_BROWSER']==='1'||process.env['RUN_NATIVE_MANUAL_RESULTS_BROWSER']==='1') {
               await new Promise<void>((done,reject)=>{
                 const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{

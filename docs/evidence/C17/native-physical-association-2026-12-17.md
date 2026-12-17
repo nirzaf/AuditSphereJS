@@ -1,0 +1,7 @@
+# Physical file association (17 December 2026)
+
+One partial original route: POST /api/ui/physical-items/{id}/link, accepting an exact procedureId and returning the retained link ID. This is a **descriptive association**, not proof that the physical file was checked, uploaded, accepted as evidence or moved.
+
+Eligible staff must hold both NATIVE_PHYSICAL_CUSTODY and the applicable supplemental author or publication authority in the same current activated engagement. Only a genuinely published and explicitly APPLICABLE supplemental definition is eligible. No legacy catalogue lookup or guessed procedure ID. The application locks the engagement, rechecks both grants and pins the exact definition, publication, applicability, actor and current generation. Same-pair recovery requires current access and returns the original immutable link. Custody history and item location are unchanged.
+
+The physical item detail shows authorized associations only. The eligible roster loads on demand. If a reply is lost the browser inspects current state rather than replaying the write. Verify with RUN_NATIVE_PHYSICAL_LINK_BROWSER, the authenticated fee-payments integration, a disposable PostgreSQL 18 migration and dump/restore, six focused Angular tests, the Bun suite and build, type, workflow, lint, contract and mapping checks. Synthetic fixtures only. No provider, full audit programme, evidence or release claim. Suspend by withdrawing current scoped grants, preserving every recorded association and movement.

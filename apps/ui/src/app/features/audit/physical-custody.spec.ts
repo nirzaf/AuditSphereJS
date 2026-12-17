@@ -19,6 +19,15 @@ describe('Scoped physical custody', () => {
     expect(() => custodyList({ ...scope, nativePhysicalCustodyOnly: false, items: [item] }, 'rows')).toThrow();
     expect(() => custodyList({ ...scope, items: [{ ...item, revision: '0' }] }, 'rows')).toThrow();
   });
+  it('requires distinct real procedure links under the explicit restricted read capability', () => {
+    const link = { id: actor, procedureId: moveId, code: 'MANUAL-SYN', title: 'Read files', linkedAt: createdAt };
+    expect(custodyDetail({ ...scope, item, movements }, 'detail').procedureLinks).toBeNull();
+    expect(custodyDetail({ ...scope, item, movements, nativePhysicalProcedureLinks: true, procedureLinks: [link] }, 'detail')
+      .procedureLinks).toEqual([link]);
+    expect(() => custodyDetail({ ...scope, item, movements, procedureLinks: [link] }, 'detail')).toThrow();
+    expect(() => custodyDetail({ ...scope, item, movements, nativePhysicalProcedureLinks: true,
+      procedureLinks: [link, { ...link, id }] }, 'detail')).toThrow();
+  });
   it('rejects missing or contradictory movement history', () => {
     expect(custodyDetail({ ...scope, item, movements }, 'detail').movements).toEqual(movements);
     expect(() => custodyDetail({ ...scope, item, movements: movements.slice(0, 1) }, 'detail')).toThrow();

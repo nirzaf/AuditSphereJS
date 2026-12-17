@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readPhysicalAssociations } from './native-physical-link.js';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { planningCapability, type Scope } from '../../platform/authorization.js';
@@ -94,7 +95,8 @@ export function physicalHistory(actor: Actor, key: string, itemKey: string, raw:
       (i > 0 && records[i-1].fromLocation !== movement.toLocation) ||
       (movement.fromLocation === null) !== (movement.revision === 1n)) ||
       (page === 0 && records[0]?.toLocation !== item.location)) throw blocked('Custody history is incomplete.');
-    return { item, hasMore: records.length > pageSize, movements: records.slice(0, pageSize).map(entry => ({
+    const links=page===0?await readPhysicalAssociations(tx,actor,ctx,itemId):{};
+    return { ...links, item, hasMore: records.length > pageSize, movements: records.slice(0, pageSize).map(entry => ({
       ...entry, revision: String(entry.revision), movedAt: entry.movedAt.toISOString(),
     })) };
   });
