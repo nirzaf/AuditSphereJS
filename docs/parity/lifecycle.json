@@ -1,0 +1,170 @@
+[
+  {
+    "step": "A",
+    "name": "Firm and access",
+    "status": "partial",
+    "evidence": "docs/evidence/C01/scoped-directory-search-2026-12-17.md",
+    "remaining": "Cross-role grants and live identity acceptance"
+  },
+  {
+    "step": "B",
+    "name": "Lead and proposal",
+    "status": "partial",
+    "evidence": "docs/evidence/C07/commercial-lifecycle-2026-12-16.md",
+    "remaining": "All service routes and revised offers"
+  },
+  {
+    "step": "C",
+    "name": "Client acceptance",
+    "status": "partial",
+    "evidence": "docs/evidence/C06/handoff.md",
+    "remaining": "Full annual continuance and exceptions"
+  },
+  {
+    "step": "D",
+    "name": "Engagement creation",
+    "status": "partial",
+    "evidence": "docs/evidence/C07/native-planning-workflow-2026-12-17.md",
+    "remaining": "All service routes and staffing handoffs"
+  },
+  {
+    "step": "E",
+    "name": "Risk fees and advance",
+    "status": "partial",
+    "evidence": "docs/evidence/C07/commercial-lifecycle-2026-12-16.md",
+    "remaining": "Complete independent clearance and billing exceptions"
+  },
+  {
+    "step": "F",
+    "name": "Activation and portal",
+    "status": "partial",
+    "evidence": "docs/evidence/C07/commercial-lifecycle-2026-12-16.md",
+    "remaining": "Invitation revocation and activation paths"
+  },
+  {
+    "step": "G",
+    "name": "Audit planning",
+    "status": "partial",
+    "evidence": "docs/evidence/C08/engagement-workflow-materiality-2026-12-16.md",
+    "remaining": "Complete adopted programme and staffing"
+  },
+  {
+    "step": "H",
+    "name": "Fieldwork",
+    "status": "partial",
+    "evidence": "docs/evidence/C17/supplemental-procedure-review-2026-12-17.md",
+    "remaining": "Complete assigned programme and exceptions"
+  },
+  {
+    "step": "I",
+    "name": "Manager and Partner review",
+    "status": "partial",
+    "evidence": "docs/parity/handoff/replacement-witness.md",
+    "remaining": "Independent review memorandum and quality gates"
+  },
+  {
+    "step": "J",
+    "name": "Sign and release",
+    "status": "unverified",
+    "evidence": "docs/parity/handoff/replacement-witness.md",
+    "remaining": "Authorized signed bytes and complete issue receipt"
+  },
+  {
+    "step": "K",
+    "name": "Freeze and archive",
+    "status": "unverified",
+    "evidence": "docs/parity/handoff/replacement-witness.md",
+    "remaining": "Authoritative freeze retention and restored archive"
+  },
+  {
+    "step": "L",
+    "name": "Annual continuance",
+    "status": "partial",
+    "evidence": "docs/evidence/C06/handoff.md",
+    "remaining": "Fresh annual engagement with independent continuance"
+  },
+  {
+    "step": "M",
+    "name": "Accounting intake",
+    "status": "partial",
+    "evidence": "docs/evidence/C09/handoff.md",
+    "remaining": "All books source types and period acceptance"
+  },
+  {
+    "step": "N",
+    "name": "Reconcile and adjust",
+    "status": "partial",
+    "evidence": "docs/evidence/C11/handoff.md",
+    "remaining": "Current reconciliations and adjustment decisions"
+  },
+  {
+    "step": "O",
+    "name": "Management and reviewer approval",
+    "status": "partial",
+    "evidence": "docs/evidence/C17/approved-statement-bytes-2026-12-17.md",
+    "remaining": "Full package approvals across statement types"
+  },
+  {
+    "step": "P",
+    "name": "Period close",
+    "status": "partial",
+    "evidence": "docs/evidence/C17/external-period-maintenance-2026-12-17.md",
+    "remaining": "Authoritative close and reopen decisions"
+  },
+  {
+    "step": "Q",
+    "name": "Financial delivery",
+    "status": "partial",
+    "evidence": "docs/parity/handoff/replacement-witness.md",
+    "remaining": "Authorized issue and delivery receipt"
+  },
+  {
+    "step": "R",
+    "name": "Roll forward",
+    "status": "partial",
+    "evidence": "docs/evidence/C17/external-period-maintenance-2026-12-17.md",
+    "remaining": "Closed predecessor to verified opening lineage"
+  },
+  {
+    "step": "S",
+    "name": "Group snapshots",
+    "status": "partial",
+    "evidence": "docs/evidence/C15/handoff.md",
+    "remaining": "All component snapshot versions and scope"
+  },
+  {
+    "step": "T",
+    "name": "Consolidate and eliminate",
+    "status": "partial",
+    "evidence": "docs/evidence/C15/handoff.md",
+    "remaining": "Independent elimination and exception review"
+  },
+  {
+    "step": "U",
+    "name": "Group approval and delivery",
+    "status": "partial",
+    "evidence": "docs/evidence/C15/handoff.md",
+    "remaining": "Approved issued group output and delivery"
+  },
+  {
+    "step": "V",
+    "name": "Group retention",
+    "status": "unverified",
+    "evidence": "docs/parity/handoff/replacement-witness.md",
+    "remaining": "Group issued archive and retention proof"
+  },
+  {
+    "step": "W",
+    "name": "Offboarding",
+    "status": "partial",
+    "evidence": "docs/evidence/C04/handoff.md",
+    "remaining": "Open work collections access and records disposition"
+  },
+  {
+    "step": "X",
+    "name": "Client archive and restore",
+    "status": "unverified",
+    "evidence": "docs/parity/handoff/replacement-witness.md",
+    "remaining": "Authorized exit and isolated verified restore"
+  }
+]

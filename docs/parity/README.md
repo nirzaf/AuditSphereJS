@@ -207,3 +207,7 @@ Progress is appended to `docs/parity/progress.md`.
 [CP-26](../evidence/C10/handoff.md) covers management acknowledgement of current figures on comparative packages after both periods pass independent cash review. Sealed comparative report approval still needs end-to-end evidence.
 
 [CP-27](../evidence/C10/handoff.md) covers management approval of a sealed 2030/2029 report, recovery after a lost response and stale access after the prior review changes. [CP-28](../evidence/C10/handoff.md) checks both cash approvals and sibling access loss for staff, clients and queued work. [CP-29](../evidence/C10/handoff.md) verifies formal decision recovery after grant changes. [CP-30](../evidence/C10/handoff.md) compares the nine-decision sequence with the running .NET domain tests.
+
+## A–X lifecycle register
+
+[The lifecycle register](lifecycle.json) maps each step in [the primary workflow](../../PRACTICE_MANAGEMENT_LIFECYCLE.md) to bounded evidence and remaining proof. Run `bun scripts/parity/lifecycle-register.ts` to check coverage and evidence links. The register's partial and unverified statuses are distinct from route coverage. Its validator checks structure and links, and cannot certify a business journey. Promote a step only with current end-to-end evidence covering its handoff and exceptions.
