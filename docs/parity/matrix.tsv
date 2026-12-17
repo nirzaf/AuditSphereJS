@@ -537,8 +537,8 @@ HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/investigations	mo
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/physical	modules/fieldwork/physical-custody-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual unlinked custody, reviewed exact-head movement only, no physical attestation - docs/evidence/C17/native-physical-custody-2026-12-17.md
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/program		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/program-options		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/sampling		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/sampling/preview		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/sampling	modules/fieldwork/native-tb-account-schedules-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: reviewed trial balance account schedule and key item selection only - docs/evidence/C17/key-item-balance-sampling-2026-12-17.md
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/sampling/preview	modules/fieldwork/native-tb-account-schedules-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: reviewed trial balance account schedule and key item selection only - docs/evidence/C17/key-item-balance-sampling-2026-12-17.md
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/schedule-intake/capture/actions		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/schedule-intake/capture/preview		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/schedule-intake/capture/receipts/{requestId}		No literal handler found	Unverified
@@ -847,7 +847,7 @@ HTTP	api/ui/selection-items	POST	/api/ui/selection-items/{id}/cut-off-test		No l
 HTTP	api/ui/selection-items	POST	/api/ui/selection-items/{id}/subsequent-match		No literal handler found	Unverified
 HTTP	api/ui/selection-items	POST	/api/ui/selection-items/{id}/tests		No literal handler found	Unverified
 HTTP	api/ui/selections	POST	/api/ui/selections/{id}/review		No literal handler found	Unverified
-HTTP	api/ui/selections	GET	/api/ui/selections/{id}/sample-set		No literal handler found	Unverified
+HTTP	api/ui/selections	GET	/api/ui/selections/{id}/sample-set	modules/fieldwork/native-tb-account-schedules-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: reviewed trial balance account schedule and key item selection only - docs/evidence/C17/key-item-balance-sampling-2026-12-17.md
 HTTP	api/ui/session	GET	/api/ui/session	platform/staff-session-controller.ts	Review behavior	Unverified
 HTTP	api/ui/sign-out	POST	/api/ui/sign-out	platform/staff-session-controller.ts	Review behavior	Unverified
 HTTP	api/ui/signatures	POST	/api/ui/signatures	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified

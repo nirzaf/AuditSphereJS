@@ -1078,7 +1078,7 @@
                   },
                   "capabilities": {
                     "minItems": 1,
-                    "maxItems": 91,
+                    "maxItems": 93,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -1105,6 +1105,8 @@
                         "NATIVE_DIFFERENCE_PREPARE",
                         "NATIVE_DIFFERENCE_REVIEW",
                         "NATIVE_DIFFERENCE_PARTNER",
+                        "NATIVE_TB_SCHEDULE_PREPARE",
+                        "NATIVE_TB_SCHEDULE_REVIEW",
                         "NATIVE_PBC_VERIFY_SIMULATED",
                         "NATIVE_WORKFLOW_SIMULATED_APPLICABILITY_PLAN",
                         "NATIVE_WORKFLOW_SIMULATED_APPLICABILITY_MANAGE",
@@ -1256,6 +1258,8 @@
                           "NATIVE_DIFFERENCE_PREPARE",
                           "NATIVE_DIFFERENCE_REVIEW",
                           "NATIVE_DIFFERENCE_PARTNER",
+                          "NATIVE_TB_SCHEDULE_PREPARE",
+                          "NATIVE_TB_SCHEDULE_REVIEW",
                           "NATIVE_PBC_VERIFY_SIMULATED",
                           "NATIVE_WORKFLOW_SIMULATED_APPLICABILITY_PLAN",
                           "NATIVE_WORKFLOW_SIMULATED_APPLICABILITY_MANAGE",

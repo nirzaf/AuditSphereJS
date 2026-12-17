@@ -306,6 +306,12 @@ try {
   await client.query('GRANT EXECUTE ON FUNCTION native_difference_grade_locked(uuid,uuid,uuid,uuid) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION native_difference_snapshot(uuid,uuid,uuid,uuid,boolean) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION native_difference_aggregate_preview(uuid,uuid,uuid,uuid,uuid,bigint,uuid,text,uuid,bigint,text) TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "NativeTbScheduleEvent", "NativeTbSampleItem" TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION native_tb_schedule_authority(uuid,uuid,uuid,uuid,uuid,bigint,text) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION native_tb_schedule_population(uuid,uuid,uuid) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION native_tb_schedule_procedure(uuid,uuid,uuid,uuid,uuid) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION native_tb_schedule_outcome(jsonb,numeric) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION native_tb_schedule_preview(uuid,uuid,uuid,uuid,uuid,bigint,uuid,text,bigint,jsonb) TO auditsphere_api');
   await client.query('GRANT SELECT ON "PortalMembership" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "NativePortalPasswordRotation", "NativePortalTermsConsent" TO auditsphere_api');
   await client.query('GRANT SELECT ON "PortalFirstSignInReceipt" TO auditsphere_api');

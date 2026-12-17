@@ -300,3 +300,4 @@ export { NativeSimulatedTaskApplicabilityUiController } from './modules/practice
 export { NativeAuditDifferencesUiController } from './modules/fieldwork/native-audit-differences-ui-controller.js';
 export { NativeDifferenceAggregateUiController } from './modules/fieldwork/native-difference-aggregate-ui-controller.js';
 export { NativeDifferencesAreaUiController } from './modules/fieldwork/native-differences-area-ui-controller.js';
+export { NativeTbAccountSchedulesUiController } from './modules/fieldwork/native-tb-account-schedules-ui-controller.js';

@@ -970,7 +970,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       class PbcDraftTestModule {}
       Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.PortalFinanceController, server.PortalPackageController, server.PortalAuthController,
         server.NativeSharedPbcStaffController, server.NativeSharedPbcPortalController,
-        server.NativePbcPdfPortalController, server.NativePbcPdfTransferController, server.NativePbcPdfStaffController, server.NativePbcDelegationPermitController, server.NativePbcTextDelegationController, server.NativeVerifiedPbcTransferUiController, server.NativeSimulatedTaskApplicabilityUiController, server.NativeAuditDifferencesUiController, server.NativeDifferenceAggregateUiController, server.NativeDifferencesAreaUiController, server.WorkflowTemplatesUiController,
+        server.NativePbcPdfPortalController, server.NativePbcPdfTransferController, server.NativePbcPdfStaffController, server.NativePbcDelegationPermitController, server.NativePbcTextDelegationController, server.NativeVerifiedPbcTransferUiController, server.NativeSimulatedTaskApplicabilityUiController, server.NativeAuditDifferencesUiController, server.NativeDifferenceAggregateUiController, server.NativeDifferencesAreaUiController, server.NativeTbAccountSchedulesUiController, server.WorkflowTemplatesUiController,
         server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
         WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeSupplementalCommandUiController, server.NativeSupplementalReviewPointOriginController, server.NativeSupplementalReviewPointController, server.NativeSupplementalReviewUiController, server.NativeInvestigationUiController, server.NativeQualitativeRiskUiController, server.PortfolioUiController, server.NativeManualNoteUiController, server.NativeVarianceUiController, server.NativeGoingConcernUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard,{provide:server.NATIVE_PBC_VERIFIED_TRANSFER_TEST_POLICY,useValue:{policyId:simulationPolicy262}}] })(PbcDraftTestModule);
       const previousFlag = process.env.WORKFLOW_EXPERIENCE_ENABLED;
@@ -2579,8 +2579,10 @@ test('finance records partial and full fee milestone payments with a voucher for
           await failure(await custody(itemPath),403,'scope.denied');
           await failure(await move({expectedRevision:'2'}),403,'scope.denied');
         });
+        // Each scenario uses the full HTTP policy. Share PostgreSQL state and real sessions, not
+        // a single IP's rolling request budget across unrelated suites on faster CI runners.
         // 159: exact supplemental procedure authority, independent publication, no catalogue or readiness claim.
-        {
+        await withPbcDraftListener(async pbcOrigin => {
           const manualRoot='/api/ui/engagements/'+engagementId+'/native-manual-procedures';
           const manualCall=(suffix='',auth=pbcAuth,body?:object,target=engagementId)=>fetch(
             pbcOrigin+manualRoot.replace(engagementId,target)+suffix,{
@@ -2748,10 +2750,10 @@ test('finance records partial and full fee milestone payments with a voucher for
               await db.roleGrant.update({where:{id:grant.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
           }
           await failure(await manualCall(),403,'scope.denied');
-        }
+        });
 
         // Exercise a real accepted TB, approved mapping and materiality before relying on supplemental results.
-        {
+        await withPbcDraftListener(async pbcOrigin => {
           const grants160=await Promise.all([
             ...['FIELDWORK_WRITE','ENGAGEMENT_READ'].map(capability=>db.roleGrant.create({data:{firmId,clientId,userId:pbcPreparerId,capability,grantedBy:fixtureUser}})),
             ...['FIELDWORK_FINALIZE','ENGAGEMENT_READ'].map(capability=>db.roleGrant.create({data:{firmId,clientId,userId:pbcReviewerId,capability,grantedBy:fixtureUser}})),
@@ -3355,6 +3357,145 @@ test('finance records partial and full fee milestone payments with a voucher for
                 }
                 await failure(await wire(origin179,planAuth),403,'scope.denied');
 
+                await withPbcDraftListener(async samplingOrigin => {
+                  const samplingProcedureId=await applicable165('MANUAL-TB-SAMPLE-204');
+                  const sourceDataset=await db.periodDataset.findUniqueOrThrow({where:{id:basis160.dataset}});
+                  const sourceAcceptance=await db.periodSourceDecision.findUniqueOrThrow({where:{datasetId:sourceDataset.id}});
+                  const originalSourceRows=await db.periodDatasetRow.findMany({where:{datasetId:sourceDataset.id},orderBy:{sourceLine:'asc'}});
+                  assert.deepEqual([sourceDataset.firmId,sourceDataset.clientId,sourceDataset.engagementId,sourceDataset.periodId,
+                    sourceDataset.importState,sourceDataset.currency,sourceDataset.rowCount,sourceAcceptance.acceptedByUserId,
+                    sourceAcceptance.entity],[firmId,clientId,engagementId,basis160.period,'SEALED','QAR',2,pbcReviewerId,'HQ']);
+                  assert.notEqual(sourceDataset.importedByUserId,sourceAcceptance.acceptedByUserId);
+                  assert.deepEqual(originalSourceRows.map(r=>[r.accountCode,r.accountName,r.amount.toFixed(6),r.currency]),
+                    [['001','Cash','100000.000000','QAR'],['002','Capital','-100000.000000','QAR']]);
+                  const authorizedMateriality=await db.materialityAssessment.findUniqueOrThrow({where:{id:basis160.assessed.result.resultId}});
+                  const sampleScope='/engagements/'+engagementId+'/fieldwork/sampling';
+                  type SamplingAuth=Record<string,string>;
+                  const sampleHttp=(path:string,auth:SamplingAuth|null=pbcAuth,body?:object,csrf=true)=>fetch(samplingOrigin+'/api/ui'+path,{
+                    method:body===undefined?'GET':'POST',
+                    headers:auth?{cookie:auth.cookie!,...(body===undefined?{}:{'content-type':'application/json',
+                      ...(csrf?{'x-xsrf-token':auth['x-xsrf-token']!}:{})})}:undefined,
+                    ...(body===undefined?{}:{body:JSON.stringify(body)}),
+                  });
+                  const nativeSchedules='/engagements/'+engagementId+'/native-tb-account-schedules';
+                  const ownership=[
+                    [pbcPreparerId,'NATIVE_TB_SCHEDULE_PREPARE'],[planManagerId,'NATIVE_TB_SCHEDULE_REVIEW'],
+                  ];
+                  await failure(await sampleHttp(nativeSchedules),403,'scope.denied');
+                  const scheduleCaps=await Promise.all(ownership.map(([userId,capability])=>db.roleGrant.create({
+                    data:{...pbcScope,userId:userId!,capability:capability!,grantedBy:fixtureUser},
+                  })));
+                  try {
+                    const previewSchedule=(actor:SamplingAuth,body:object)=>sampleHttp(nativeSchedules+'/preview',actor,body);
+                    const assented=(body:object,p:{reviewBasis:string;requestHash:string})=>({
+                      ...body,reviewBasis:p.reviewBasis,expectedRequestHash:p.requestHash,reviewed:true,
+                    });
+                    const nativeLookup=(requestId:string,requestHash:string,actor:SamplingAuth)=>sampleHttp(
+                      nativeSchedules+'/receipts/'+requestId+'?requestHash='+requestHash,actor).then(ok);
+                    const draft={requestId:randomUUID(),action:'PREPARE',expectedRevision:'0',
+                      fields:{rationale:'Synthetic independently accepted trial-balance account balances only; not transaction sampling.'}};
+                    await failure(await previewSchedule(planAuth,draft),403,'scope.denied');
+                    await failure(await sampleHttp(nativeSchedules.replace(engagementId,randomUUID())),403,'scope.denied');
+                    assert.equal((await sampleHttp(nativeSchedules,null)).status,401);
+                    const preview=(await ok(await previewSchedule(pbcAuth,draft))).value;
+                    assert.match(preview.requestHash,/^[a-f0-9]{64}$/);
+                    const assent=assented(draft,preview);
+                    assert.equal((await sampleHttp(nativeSchedules+'/actions',pbcAuth,assent,false)).status,403);
+                    assert.ok([400,409].includes((await sampleHttp(nativeSchedules+'/actions',pbcAuth,{...assent,expectedRequestHash:'f'.repeat(64)})).status));
+                    const schedule=(await ok(await sampleHttp(nativeSchedules+'/actions',pbcAuth,assent))).value;
+                    assert.equal(schedule.status,'RECONCILED');
+                    const scheduleId=schedule.scheduleId;
+                    assert.ok(scheduleId);
+                    assert.deepEqual((await ok(await sampleHttp(nativeSchedules+'/actions',pbcAuth,assent))).value,schedule);
+                    assert.equal((await nativeLookup(draft.requestId,preview.requestHash,pbcAuth)).found,true);
+                    assert.deepEqual(await nativeLookup(draft.requestId,preview.requestHash,planAuth),{found:false,receipt:null});
+
+                    const sampleDraft={requestId:randomUUID(),procedureId:samplingProcedureId,scheduleId,method:'KEY_ITEM',keyItemThreshold:'100000.000000',
+                      rationale:'Test exact high-exposure account balances, not transaction-level evidence or population completeness.'};
+                    assert.ok([400,409].includes((await sampleHttp(sampleScope+'/preview',pbcAuth,sampleDraft)).status));
+                    const approval={requestId:randomUUID(),action:'APPROVE',expectedRevision:'1',
+                      fields:{scheduleId,conclusion:'Independently reviewed the complete accepted two-row account-balance reconciliation.'}};
+                    await failure(await previewSchedule(pbcAuth,approval),403,'scope.denied');
+                    const approvalProof=(await ok(await previewSchedule(planAuth,approval))).value;
+                    const approved=(await ok(await sampleHttp(nativeSchedules+'/actions',planAuth,assented(approval,approvalProof)))).value;
+                    assert.deepEqual([approved.scheduleId,approved.status],[scheduleId,'APPROVED']);
+                    assert.equal((await nativeLookup(approval.requestId,approvalProof.requestHash,planAuth)).found,true);
+                    const scheduleRows=await db.nativeTbScheduleEvent.findMany({where:{...pbcScope,scheduleId},orderBy:{expectedRevision:'asc'}});
+                    assert.deepEqual(scheduleRows.map(r=>[r.action,r.expectedRevision,r.actorUserId,(r.receiptJson as {status:string}).status]),[['PREPARE',0n,pbcPreparerId,'RECONCILED'],['APPROVE',1n,planManagerId,'APPROVED']]);
+
+                    for(const threshold of ['100000.000001','0.000000','100000.0000001']){
+                      const response=await sampleHttp(sampleScope+'/preview',pbcAuth,{...sampleDraft,requestId:randomUUID(),keyItemThreshold:threshold});
+                      assert.ok([400,409].includes(response.status),await response.clone().text());
+                    }
+                    assert.equal((await sampleHttp(sampleScope+'/preview',pbcAuth,{...sampleDraft,method:'RANDOM',seed:1,sampleSize:1})).status,400);
+                    await failure(await sampleHttp(sampleScope+'/preview',pbcAuth,{...sampleDraft,procedureId:randomUUID()}),403,'scope.denied');
+                    await failure(await sampleHttp(sampleScope+'/preview',planAuth,sampleDraft),403,'scope.denied');
+                    const rendered=(await ok(await sampleHttp(sampleScope+'/preview',pbcAuth,sampleDraft))).value;
+                    assert.equal(rendered.nativeTbAccountSamplingOnly,true);
+                    assert.match(rendered.previewDigest,/^[a-f0-9]{64}$/);
+                    assert.match(rendered.sourceDigest,/^[a-f0-9]{64}$/);
+                    const outcome=rendered.outcome;
+                    assert.deepEqual([outcome.method,outcome.populationCount,outcome.selectedCount,outcome.populationSignedTotal,
+                      outcome.populationAbsoluteTotal,outcome.selectedAbsoluteTotal,outcome.coveragePercent,outcome.keyItemThreshold],
+                      ['KEY_ITEM',2,2,'0.000000','200000.000000','200000.000000','100.000000','100000.000000']);
+                    assert.deepEqual(outcome.items.map((i:{signedAmount:string;cumulativeAbsoluteAmount:string})=>[
+                      i.signedAmount,i.cumulativeAbsoluteAmount]),[['100000.000000','100000.000000'],['-100000.000000','200000.000000']]);
+                    const below=(await ok(await sampleHttp(sampleScope+'/preview',pbcAuth,{...sampleDraft,
+                      requestId:randomUUID(),keyItemThreshold:'99999.999999'}))).value;
+                    assert.equal(below.outcome.selectedCount,2);
+                    assert.notEqual(below.previewDigest,rendered.previewDigest);
+                    assert.notEqual((await sampleHttp(sampleScope,pbcAuth,sampleDraft)).status,200);
+                    assert.equal((await sampleHttp(sampleScope,pbcAuth,{...sampleDraft,expectedPreviewDigest:'f'.repeat(64),reviewed:true})).status,409);
+                    const exact={...sampleDraft,expectedPreviewDigest:rendered.previewDigest,reviewed:true};
+                    const selected=(await ok(await sampleHttp(sampleScope,pbcAuth,exact))).value;
+                    assert.deepEqual([selected.nativeTbAccountSamplingOnly,selected.selectedCount,selected.populationCount,
+                      selected.coveragePercent,selected.previewDigest],[true,2,2,'100.000000',rendered.previewDigest]);
+                    assert.ok(selected.selectionId);
+                    assert.deepEqual((await ok(await sampleHttp(sampleScope,pbcAuth,exact))).value,selected);
+                    assert.equal((await nativeLookup(sampleDraft.requestId,rendered.previewDigest,pbcAuth)).found,true);
+                    assert.deepEqual(await nativeLookup(sampleDraft.requestId,rendered.previewDigest,planAuth),{found:false,receipt:null});
+                    const sampleSetPath='/selections/'+selected.selectionId+'/sample-set';
+                    await failure(await sampleHttp(sampleSetPath.replace(selected.selectionId,randomUUID()),planAuth),403,'scope.denied');
+                    const pageOne=await ok(await sampleHttp(sampleSetPath+'?page=1&pageSize=1',planAuth));
+                    const pageTwo=await ok(await sampleHttp(sampleSetPath+'?page=2&pageSize=1',planAuth));
+                    const sampleSet=await ok(await sampleHttp(sampleSetPath+'?page=1&pageSize=100',planAuth));
+                    assert.deepEqual([sampleSet.selectionId,sampleSet.procedureId,sampleSet.status,sampleSet.selectedCount,sampleSet.selectedSignedTotal],
+                      [selected.selectionId,samplingProcedureId,'SUBMITTED',2,'0.000000']);
+                    assert.deepEqual(sampleSet.items.map((r:{signedAmount:string})=>r.signedAmount),['100000.000000','-100000.000000']);
+                    assert.deepEqual([...pageOne.items,...pageTwo.items],sampleSet.items);
+                    assert.ok(sampleSet.items.every((r:{selectionItemId:string;currency:string})=>typeof r.selectionItemId==='string'&&r.currency==='QAR'));
+                    const retainedSample=await db.nativeTbScheduleEvent.findUniqueOrThrow({where:{id:selected.selectionId}});
+                    assert.deepEqual([retainedSample.firmId,retainedSample.clientId,retainedSample.engagementId,
+                      retainedSample.action,retainedSample.scheduleId,retainedSample.procedureId,retainedSample.sourceDigest],
+                      [firmId,clientId,engagementId,'SAMPLE',scheduleId,samplingProcedureId,rendered.sourceDigest]);
+                    const retainedItems=await db.nativeTbSampleItem.findMany({where:{selectionId:selected.selectionId},orderBy:{ordinal:'asc'}});
+                    assert.equal(retainedItems.length,2);
+                    assert.deepEqual(retainedItems.map(r=>[r.id,r.sourceRowId,r.signedAmount.toFixed(6),
+                      r.cumulativeAbsoluteAmount.toFixed(6),r.currency]),
+                      [[sampleSet.items[0].selectionItemId,originalSourceRows[0]!.id,'100000.000000','100000.000000','QAR'],
+                        [sampleSet.items[1].selectionItemId,originalSourceRows[1]!.id,'-100000.000000','200000.000000','QAR']]);
+                    assert.deepEqual(outcome.items.map((i:{sourceRowId:string})=>i.sourceRowId),originalSourceRows.map(r=>r.id));
+                    if(process.env['RUN_NATIVE_TB_SAMPLING_BROWSER']==='1'){
+                      const browserProcedureId=await applicable165('MANUAL-TB-BROWSER-206');
+                      assert.notEqual(browserProcedureId,samplingProcedureId);
+                      await new Promise<void>((done,reject)=>{
+                        const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                          env:{...process.env,NATIVE_TB_SAMPLING_ORIGIN:samplingOrigin,NATIVE_TB_SAMPLING_ENGAGEMENT_ID:engagementId,
+                            NATIVE_TB_SAMPLING_PREPARER_COOKIE:pbcAuth.cookie,NATIVE_TB_SAMPLING_REVIEWER_COOKIE:planAuth.cookie,
+                            NATIVE_TB_SAMPLING_PROCEDURE_ID:browserProcedureId,NATIVE_TB_SAMPLING_SCHEDULE_ID:scheduleId},stdio:'inherit',
+                        });
+                        child.once('error',reject);
+                        child.once('exit',code=>code===0?done():reject(new Error('Native trial-balance account sampling browser verification failed.')));
+                      });
+                    }
+                  } finally {
+                    for(const cap of scheduleCaps) await db.roleGrant.update({where:{id:cap.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+                  }
+                  assert.deepEqual(await db.periodDataset.findUniqueOrThrow({where:{id:sourceDataset.id}}),sourceDataset);
+                  assert.deepEqual(await db.periodSourceDecision.findUniqueOrThrow({where:{id:sourceAcceptance.id}}),sourceAcceptance);
+                  assert.deepEqual(await db.periodDatasetRow.findMany({where:{datasetId:sourceDataset.id},orderBy:{sourceLine:'asc'}}),originalSourceRows);
+                  assert.deepEqual(await db.materialityAssessment.findUniqueOrThrow({where:{id:authorizedMateriality.id}}),authorizedMateriality);
+                });
                 if(process.env['RUN_NATIVE_PROCEDURE_COMMAND_BROWSER']==='1') {
                   const browserCode='MANUAL-BROWSER-CMD-165';
                   const browserDef=await applicable165(browserCode);
@@ -3651,7 +3792,7 @@ test('finance records partial and full fee milestone payments with a voucher for
           } finally {
             for(const cap of grants160) await db.roleGrant.update({where:{id:cap.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
           }
-        }
+        });
 
         // Native qualitative (not quantitative FSLI) risk; scoped staff, independent Partner and ranked owner.
         await withPbcDraftListener(async riskOrigin => {
@@ -3768,6 +3909,7 @@ test('finance records partial and full fee milestone payments with a voucher for
           await failure(await call172(root+'/preview',pbcReviewerAuth,{...first,requestId:randomUUID()}),403,'scope.denied');
         });
 
+        await withPbcDraftListener(async pbcOrigin => {
         const templateBase = '/api/ui/practice/workflow-templates';
         const planBase = '/api/ui/engagements/' + engagementId + '/task-plan';
         const call = (path: string, credentials: Record<string, string>, body?: object) => fetch(pbcOrigin + path, {
@@ -4258,6 +4400,7 @@ test('finance records partial and full fee milestone payments with a voucher for
           }
           await db.roleGrant.update({where:{id:forecastPower.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
           await failure(await fc(),403,'scope.denied');
+        });
         });
       }
       // Exact activated source fixture; retain its original planning stage after the independent PBC assertions above.
