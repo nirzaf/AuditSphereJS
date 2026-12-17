@@ -1,5 +1,7 @@
 # Pre-issue representation proof: integration claim
 
+**Order update:** [the closing-path delivery order](2026-12-17-closing-order.md) moves the two unpublished pre-issue migrations to 179–180 within the same reservation. This supersedes the numbering below, not its scope.
+
 Base: `2542769`. This is a future ownership boundary, not evidence of delivery. It follows the [receivables pilot](2026-12-17-receivables-pilot-claim.md).
 
 The integration maintainer reserves migrations `202612170192` and `202612170193`, the associated typed schema, restricted grants, local pre-issue representation adapters, focused staff and client panels, and their synthetic fee fixture. Distinguish a representation letter from an unsigned management letter. Require an approved, scoped template, separately established representative mandate, exact current accounting evidence, independent disclosure and current client acknowledgement of the retained digest. No automatic grants through staffing. Keep obligations not assessed visible.

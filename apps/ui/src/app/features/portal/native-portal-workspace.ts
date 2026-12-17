@@ -35,6 +35,7 @@ const root = obj({
   requests:(v:unknown,path:string)=>v===null?null:arr(portalTextRequestSummary,50)(v,path),
   hasMoreRequests:(v:unknown,path:string)=>v===null?null:bool(v,path),
   nativeDelegatedSummaries:(v:unknown,p:string)=>v===undefined||v===null?null:arr(delegatedSummary,100)(v,p),
+  nativeUnsignedManagementLettersAvailable:(v:unknown)=>v===true,
   nativePublishedJournalsAvailable:(v:unknown)=>v===true,
   packages:arr(packageSummary,50),asOfDateUtc:calendarDate,hasMorePackages:bool,packagePage:nat,packagePageSize:nat,
 });
@@ -60,7 +61,7 @@ export const decodeNativePortalWorkspace: Decoder<ReturnType<typeof root>> = (v,
 @Component({
   selector:'audit-native-portal-workspace', imports: [RouterLink, MatButtonModule, ...SHARED],
   template: `
-    <audit-page-header title="Client portal" description="Validated financial packages and explicitly shared management records. This workspace does not distribute audit deliverables." />
+    <audit-page-header title="Client portal" description="Validated financial packages and explicitly shared management records. This workspace does not distribute final audit deliverables." />
     <nav aria-label="Portal account"><a matButton routerLink="/portal/account">Portal account and terms</a></nav>
 
     <button matButton type="button" [disabled]="terms.loading() || packages.loading()" (click)="terms.reload()">Refresh portal workspace</button>
@@ -96,6 +97,9 @@ export const decodeNativePortalWorkspace: Decoder<ReturnType<typeof root>> = (v,
                 <p><a [routerLink]="['/portal/delegated-summaries',item.id]">{{item.summary}}</a> · due {{item.dueDate}}</p>
               } @empty {<p>No current summaries are available in this window.</p>}
             </section>
+          }
+          @if (page.nativeUnsignedManagementLettersAvailable) {
+            <p><a routerLink="/portal/unsigned-management-letters">Unsigned management letter drafts</a></p>
           }
           @if (page.nativePublishedJournalsAvailable) {
             <p><a routerLink="/portal/published-journals">Published adjustment journals</a></p>

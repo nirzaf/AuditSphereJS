@@ -7992,7 +7992,7 @@
       },
       "capabilities": {
         "minItems": 1,
-        "maxItems": 95,
+        "maxItems": 97,
         "type": "array",
         "items": {
           "type": "string",
@@ -8023,6 +8023,8 @@
             "NATIVE_TB_SCHEDULE_REVIEW",
             "NATIVE_TB_ITEM_LIMITATION_PREPARE",
             "NATIVE_TB_ITEM_LIMITATION_REVIEW",
+            "NATIVE_MANAGEMENT_LETTER_PREPARE",
+            "NATIVE_MANAGEMENT_LETTER_SHARE",
             "NATIVE_PBC_VERIFY_SIMULATED",
             "NATIVE_WORKFLOW_SIMULATED_APPLICABILITY_PLAN",
             "NATIVE_WORKFLOW_SIMULATED_APPLICABILITY_MANAGE",
@@ -8378,6 +8380,8 @@
             "NATIVE_TB_SCHEDULE_REVIEW",
             "NATIVE_TB_ITEM_LIMITATION_PREPARE",
             "NATIVE_TB_ITEM_LIMITATION_REVIEW",
+            "NATIVE_MANAGEMENT_LETTER_PREPARE",
+            "NATIVE_MANAGEMENT_LETTER_SHARE",
             "NATIVE_PBC_VERIFY_SIMULATED",
             "NATIVE_WORKFLOW_SIMULATED_APPLICABILITY_PLAN",
             "NATIVE_WORKFLOW_SIMULATED_APPLICABILITY_MANAGE",

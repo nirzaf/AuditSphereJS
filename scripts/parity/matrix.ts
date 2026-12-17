@@ -110,6 +110,7 @@ function suite(path: string, method?: string) {
   if (['/api/ui/engagements/{id}/fieldwork/sampling','/api/ui/engagements/{id}/fieldwork/sampling/preview','/api/ui/selections/{id}/sample-set'].includes(path)) return 'fee-payments';
   if (path === '/api/ui/selections/{id}/review') return 'fee-payments';
   if (['/api/ui/selection-items/{id}/tests','/api/ui/item-tests/{id}/review'].includes(path)) return 'fee-payments';
+  if (['/api/deliverables/{deliverableId}/download','/api/ui/deliverable-comments/{id}/resolve','/api/ui/deliverables/{id}/share','/api/ui/engagements/{id}/completion/reports','/api/ui/portal/documents','/api/ui/portal/documents/{id}/acknowledge','/api/ui/portal/documents/{id}/comment','/api/ui/portal/documents/{id}/comment-receipts/{requestId}'].includes(path)) return 'fee-payments';
   if (path.startsWith('/api/ui/procedures/{id}/commands/')) return 'fee-payments';
   if (path.startsWith('/api/ui/engagements/{id}/completion/subsequent-events')) return 'fee-payments';
   if (['/api/ui/portfolio', '/api/ui/portfolio/workspace'].includes(path)) return 'portfolio';
@@ -253,6 +254,7 @@ function evidence(path: string, method: string) {
   if (['/api/ui/engagements/{id}/fieldwork/sampling','/api/ui/engagements/{id}/fieldwork/sampling/preview','/api/ui/selections/{id}/sample-set'].includes(path)) return 'Partial: reviewed trial balance account schedule and key item selection only - docs/evidence/C17/key-item-balance-sampling-2026-12-17.md';
   if (path === '/api/ui/selections/{id}/review') return 'Partial: independent selection disposition for current reviewed TB balances - docs/evidence/C17/tb-account-selection-review-2026-12-17.md';
   if (['/api/ui/selection-items/{id}/tests','/api/ui/item-tests/{id}/review'].includes(path)) return 'Partial: reviewed limitation for selected trial balance rows only - docs/evidence/C17/tb-item-limitations-2026-12-17.md';
+  if (['/api/deliverables/{deliverableId}/download','/api/ui/deliverable-comments/{id}/resolve','/api/ui/deliverables/{id}/share','/api/ui/engagements/{id}/completion/reports','/api/ui/portal/documents','/api/ui/portal/documents/{id}/acknowledge','/api/ui/portal/documents/{id}/comment','/api/ui/portal/documents/{id}/comment-receipts/{requestId}'].includes(path)) return 'Partial: independently shared unsigned management letter drafts only - docs/evidence/C17/management-letter-2026-12-17.md';
   if (path.startsWith('/api/ui/procedures/{id}/commands/'))
     return 'Partial: current supplemental workpaper commands, retained manual references and independent approval only - docs/evidence/C17/supplemental-workpaper-commands-2026-12-17.md';
   if (path.startsWith('/api/ui/engagements/{id}/completion/subsequent-events'))

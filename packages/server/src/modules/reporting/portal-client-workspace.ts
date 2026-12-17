@@ -33,6 +33,7 @@ export async function portalClientWorkspace(token: string, query: unknown) {
   if (!isDeepStrictEqual(result, await readRequests())) throw new UiError(409, 'revision.stale');
   return {
     ...packages,
+    nativeUnsignedManagementLettersAvailable: true,
     ...result.delegated,
     ...(result.pbc.nativePortalTextPbcAvailable ? result.pbc : { requests: null, hasMoreRequests: null }),
   };

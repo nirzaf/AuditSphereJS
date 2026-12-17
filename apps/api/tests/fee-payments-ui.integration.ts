@@ -51,7 +51,22 @@ function syntheticPdf(label: string) {
   return Buffer.from(parts.join(''), 'ascii');
 }
 
-test('finance records partial and full fee milestone payments with a voucher for each payment and one settlement receipt', { timeout: process.env['RUN_ACTIVATION_BROWSER'] === '1' || process.env['RUN_PBC_DRAFT_BROWSER'] === '1' || process.env['RUN_DEFERRED_PBC_BROWSER'] === '1' || process.env['RUN_COMMUNICATIONS_BROWSER'] === '1' || process.env['RUN_SUBSEQUENT_EVENTS_BROWSER'] === '1' || process.env['RUN_OPENING_BALANCES_BROWSER'] === '1' ? 540_000 : process.platform === 'win32' ? 360_000 : 240_000 }, async () => {
+// Keep the existing isolated browser budget for explicitly requested Chromium witnesses.
+// A normal integration run keeps the ordinary Linux / Windows timeout.
+const withFeeBrowser = [
+  'RUN_ACTIVATION_BROWSER',
+  'RUN_PBC_DRAFT_BROWSER',
+  'RUN_DEFERRED_PBC_BROWSER',
+  'RUN_COMMUNICATIONS_BROWSER',
+  'RUN_SUBSEQUENT_EVENTS_BROWSER',
+  'RUN_OPENING_BALANCES_BROWSER',
+  'RUN_NATIVE_TB_SAMPLING_BROWSER',
+  'RUN_NATIVE_TB_SELECTION_REVIEW_BROWSER',
+  'RUN_NATIVE_TB_ITEM_LIMITATION_BROWSER',
+  'RUN_NATIVE_MANAGEMENT_LETTER_BROWSER',
+].some(flag => process.env[flag] === '1');
+
+test('finance records partial and full fee milestone payments with a voucher for each payment and one settlement receipt', { timeout: withFeeBrowser ? 540_000 : process.platform === 'win32' ? 360_000 : 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_fee_payments').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
@@ -638,6 +653,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       headers: { cookie: 'auditsphere_portal_session=' + token },
     });
     await failure(await get('portal/finance'), 401, 'session.unavailable');
+    let releasedFinanceCsrf = '';
     let parkedPbcClient: { sessionToken: string; csrfToken: string } | undefined;
     const primaryRequests192:string[]=[];
     const simulationPolicy262 = randomUUID();
@@ -873,6 +889,7 @@ test('finance records partial and full fee milestone payments with a voucher for
         }
       }
       if (membershipId !== staged.id) parkedPbcClient = { sessionToken: ready.sessionToken, csrfToken: ready.csrfToken };
+      else releasedFinanceCsrf = ready.csrfToken;
       return ready.sessionToken;
     };
     const clientToken = await openFinance(staged.id);
@@ -970,7 +987,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       class PbcDraftTestModule {}
       Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.PortalFinanceController, server.PortalPackageController, server.PortalAuthController,
         server.NativeSharedPbcStaffController, server.NativeSharedPbcPortalController,
-        server.NativePbcPdfPortalController, server.NativePbcPdfTransferController, server.NativePbcPdfStaffController, server.NativePbcDelegationPermitController, server.NativePbcTextDelegationController, server.NativeVerifiedPbcTransferUiController, server.NativeSimulatedTaskApplicabilityUiController, server.NativeAuditDifferencesUiController, server.NativeDifferenceAggregateUiController, server.NativeDifferencesAreaUiController, server.NativeTbAccountSchedulesUiController, server.NativeTbSelectionReviewUiController, server.NativeTbItemLimitationUiController, server.WorkflowTemplatesUiController,
+        server.NativePbcPdfPortalController, server.NativePbcPdfTransferController, server.NativePbcPdfStaffController, server.NativePbcDelegationPermitController, server.NativePbcTextDelegationController, server.NativeVerifiedPbcTransferUiController, server.NativeSimulatedTaskApplicabilityUiController, server.NativeAuditDifferencesUiController, server.NativeDifferenceAggregateUiController, server.NativeDifferencesAreaUiController, server.NativeTbAccountSchedulesUiController, server.NativeTbSelectionReviewUiController, server.NativeTbItemLimitationUiController, server.NativeManagementLetterStaffUiController, server.NativeManagementLetterArtifactController, server.NativeManagementLetterPortalController, server.WorkflowTemplatesUiController,
         server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
         WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeSupplementalCommandUiController, server.NativeSupplementalReviewPointOriginController, server.NativeSupplementalReviewPointController, server.NativeSupplementalReviewUiController, server.NativeInvestigationUiController, server.NativeQualitativeRiskUiController, server.PortfolioUiController, server.NativeManualNoteUiController, server.NativeVarianceUiController, server.NativeGoingConcernUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard,{provide:server.NATIVE_PBC_VERIFIED_TRANSFER_TEST_POLICY,useValue:{policyId:simulationPolicy262}}] })(PbcDraftTestModule);
       const previousFlag = process.env.WORKFLOW_EXPERIENCE_ENABLED;
@@ -980,7 +997,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       try {
         application = await NestFactory.create<NestFastifyApplication>(PbcDraftTestModule, createFastifyAdapter(), { logger: false });
         await configureHttpSecurity(application, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
-        application.setGlobalPrefix('api/v1', { exclude: ['api/ui/{*splat}', 'api/pbc/uploads/{*splat}'] });
+        application.setGlobalPrefix('api/v1', { exclude: ['api/ui/{*splat}', 'api/pbc/uploads/{*splat}', 'api/deliverables/{*splat}'] });
         await application.listen(0, '127.0.0.1');
         const address = application.getHttpServer().address();
         assert.ok(address && typeof address === 'object');
@@ -2345,6 +2362,238 @@ test('finance records partial and full fee milestone payments with a voucher for
           await failure(await add(),403,'scope.denied');
           await db.roleGrant.update({where:{id:designatePower.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
           assert.equal((await state(planAuth)).canDesignate,false);
+        });
+        await withPbcDraftListener(async letterOrigin=>{
+          assert.ok(parkedPbcClient);
+          const clientAuth210={cookie:'auditsphere_portal_session='+parkedPbcClient.sessionToken+
+            '; auditsphere_portal_csrf='+parkedPbcClient.csrfToken,'x-csrf-token':parkedPbcClient.csrfToken,origin:letterOrigin};
+          // Keep the released member's valid session and CSRF proof: this must reach the scope guard.
+          assert.equal(releasedFinanceCsrf.length,64);
+          const releasedAuth210={cookie:'auditsphere_portal_session='+clientToken+'; auditsphere_portal_csrf='+releasedFinanceCsrf,
+            'x-csrf-token':releasedFinanceCsrf,origin:letterOrigin};
+          const termsText210='Synthetic plain-text local portal terms for test 171.';
+          const terms210={NATIVE_PORTAL_TERMS_VERSION:'SYN-171',NATIVE_PORTAL_TERMS_TEXT:termsText210,
+            NATIVE_PORTAL_TERMS_SHA256:createHash('sha256').update(termsText210,'utf8').digest('hex')};
+          const restoreTerms210=Object.fromEntries(Object.keys(terms210).map(key=>[key,process.env[key]]));
+          Object.assign(process.env,terms210);
+          const consentReceipt=await db.portalFirstSignInReceipt.findFirstOrThrow({where:{portalUserId:participant.id}});
+          assert.deepEqual([consentReceipt.firmId,consentReceipt.clientId,consentReceipt.engagementId,consentReceipt.membershipId,consentReceipt.identityPath],
+            [firmId,clientId,engagementId,participantGrant.id,'UNOBSERVED']);
+          assert.ok(await db.engagementActivation.findFirst({where:pbcScope}));
+          type LetterAuth=Record<string,string>;
+          const letterHttp=(path:string,auth:LetterAuth|null=pbcAuth,body?:object,csrf=true,raw=false)=>fetch(
+            letterOrigin+(raw?'':'/api/ui')+path,{method:body===undefined?'GET':'POST',
+              headers:auth?{...auth,...(body===undefined?{}:{'content-type':'application/json'}),...(!csrf?{
+                'x-xsrf-token':'','x-csrf-token':''}:{})}:undefined,
+              ...(body===undefined?{}:{body:JSON.stringify(body)})});
+          const staffRoot='/engagements/'+engagementId+'/native-management-letter';
+          const originalReports='/engagements/'+engagementId+'/completion/reports';
+          const documents='/portal/documents';
+          const outboxBefore=await db.outboxEvent.count({where:pbcScope});
+          const notificationsBefore=await db.commercialNotification.count({where:{firmId}});
+          const staffCaps:{id:string}[]=[];
+          try {
+            await failure(await letterHttp(staffRoot),403,'scope.denied');
+            for(const [userId,capability] of [[pbcPreparerId,'NATIVE_FINDING_RESPOND'],[pbcPreparerId,'NATIVE_MANAGEMENT_LETTER_PREPARE'],
+              [planManagerId,'NATIVE_FINDING_DESIGNATE'],[planManagerId,'NATIVE_MANAGEMENT_LETTER_SHARE']] as const){
+              staffCaps.push(await db.roleGrant.create({data:{...pbcScope,userId,capability,grantedBy:fixtureUser}}));
+            }
+            const exactFinding210=async(label:string)=>{
+              const impactDescription='Synthetic '+label+' reporting control documentation was incomplete.';
+              const recommendation='Synthetic '+label+' retain the independently reviewed control documentation.';
+              const draft={findingType:'CONTROL_DEFICIENCY',impactDescription,monetaryAmount:null};
+              const finding=(await ok(await letterHttp('/engagements/'+engagementId+'/audit-plan/findings',pbcAuth,draft))).value;
+              const command='/findings/'+finding.findingId+'/commands';
+              const state=await ok(await letterHttp(command+'/state',planAuth));
+              assert.deepEqual([state.canDesignate,state.finding.revision,state.finding.engagementId],[true,'1',engagementId]);
+              const input={requestId:randomUUID(),expectedRevision:'1',reviewBasis:state.reviewBasis,
+                fields:{action:'DESIGNATE_MANAGEMENT_LETTER',response:null,designation:{recommendation}},
+                expectedRequestHash:null,reviewed:false};
+              const proof=(await ok(await letterHttp(command+'/preview',planAuth,input))).value;
+              const committed=(await ok(await letterHttp(command+'/actions',planAuth,{...input,reviewed:true,expectedRequestHash:proof.requestHash}))).value;
+              assert.deepEqual([committed.amendment.after.findingId,committed.amendment.after.letterDesignatedByUserId,
+                committed.amendment.after.letterRecommendation],[finding.findingId,planManagerId,recommendation]);
+              assert.ok(committed.amendment.after.letterDesignatedAt);
+              return {id:finding.findingId as string,impactDescription,recommendation};
+            };
+            const consent=await ok(await letterHttp('/portal/first-sign-in',clientAuth210));
+            assert.equal(consent.completed,true);
+            const ownedFinding=await exactFinding210('direct-210');
+            const initialRoster=await ok(await letterHttp(staffRoot,planAuth));
+            assert.deepEqual([initialRoster.nativeUnsignedManagementLetterOnly,initialRoster.engagementId,initialRoster.canShare],
+              [true,engagementId,true]);
+            await failure(await letterHttp(staffRoot.replace(engagementId,randomUUID()),planAuth),403,'scope.denied');
+            await failure(await letterHttp(documents,releasedAuth210),403,'scope.denied');
+            const hidden=await ok(await letterHttp(documents,clientAuth210));
+            assert.deepEqual([hidden.nativeUnsignedManagementLetterOnly,hidden.documents,hidden.signedLetters,hidden.bundles],
+              [true,[],null,null]);
+            const reviewedLetter=(body:object,proof:{reviewBasis:string;requestHash:string})=>({
+              ...body,reviewBasis:proof.reviewBasis,expectedRequestHash:proof.requestHash,reviewed:true,
+            });
+            const letterReceipt=(key:string,hash:string,actor:LetterAuth)=>letterHttp(staffRoot+'/receipts/'+key+'?requestHash='+hash,actor).then(ok);
+            const draft={requestId:randomUUID(),kind:'MANAGEMENT_LETTER'};
+            await failure(await letterHttp(staffRoot+'/preview',planAuth,draft),403,'scope.denied');
+            assert.equal((await letterHttp(originalReports,pbcAuth,{kind:'MANAGEMENT_LETTER'})).status,400);
+            assert.notEqual((await letterHttp(staffRoot+'/preview',pbcAuth,{...draft,kind:'INDEPENDENT_AUDITORS_REPORT'})).status,200);
+            const prep=(await ok(await letterHttp(staffRoot+'/preview',pbcAuth,draft))).value;
+            assert.match(prep.requestHash,/^[a-f0-9]{64}$/);
+            assert.match(prep.reviewBasis,/^[a-f0-9]{64}$/);
+            const draftRequest=reviewedLetter(draft,prep);
+            assert.equal((await letterHttp(originalReports,pbcAuth,draftRequest,false)).status,403);
+            assert.equal((await letterHttp(originalReports,pbcAuth,{...draftRequest,expectedRequestHash:'e'.repeat(64)})).status,409);
+            const generated=(await ok(await letterHttp(originalReports,pbcAuth,draftRequest))).value;
+            const deliverableId=generated.deliverableId;
+            assert.ok(deliverableId);
+            assert.deepEqual((await ok(await letterHttp(originalReports,pbcAuth,draftRequest))).value,generated);
+            assert.equal((await letterReceipt(draft.requestId,prep.requestHash,pbcAuth)).found,true);
+            assert.deepEqual(await letterReceipt(draft.requestId,prep.requestHash,planAuth),{found:false,receipt:null});
+            assert.equal((await ok(await letterHttp(documents,clientAuth210))).documents.length,0,'A generated internal draft is not visible without named reviewed disclosure.');
+            const rawStaff='/api/deliverables/'+deliverableId+'/download';
+            assert.equal((await letterHttp(rawStaff,clientAuth210,undefined,true,true)).status,401);
+            const document=await letterHttp(rawStaff,planAuth,undefined,true,true);
+            assert.equal(document.status,200,await document.clone().text());
+            assert.equal(document.headers.get('content-type'),'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+            assert.equal(document.headers.get('cache-control'),'private, no-store, no-transform');
+            assert.equal(document.headers.get('x-content-type-options'),'nosniff');
+            const exactBytes=Buffer.from(await document.arrayBuffer());
+            const digest=createHash('sha256').update(exactBytes).digest('hex');
+            const archive=server.unzip(exactBytes);assert.ok(archive);
+            assert.ok(archive?.has('[Content_Types].xml')&&archive.has('word/document.xml'));
+            const documentXml=archive.get('word/document.xml')!.toString('utf8');
+            assert.ok(documentXml.includes(ownedFinding.impactDescription)&&documentXml.includes(ownedFinding.recommendation));
+            assert.ok(![...archive.keys()].some(key=>/vbaProject|_xmlsignatures|word\/media/i.test(key)));
+            assert.ok(!/Independent Auditor.?s Report|Official firm seal/i.test(documentXml));
+            const shareDraft={requestId:randomUUID(),membershipId:participantGrant.id};
+            const shareBase='/deliverables/'+deliverableId;
+            await failure(await letterHttp(shareBase+'/native-share/preview',pbcAuth,shareDraft),403,'scope.denied');
+            assert.equal((await letterHttp(shareBase+'/native-share/preview',planAuth,{...shareDraft,membershipId:randomUUID()})).status,403);
+            const sharePreview=(await ok(await letterHttp(shareBase+'/native-share/preview',planAuth,shareDraft))).value;
+            const exactShare=reviewedLetter(shareDraft,sharePreview);
+            assert.equal((await letterHttp(shareBase+'/share',planAuth,shareDraft)).status,400);
+            const reviewId=(await ok(await letterHttp(shareBase+'/share',planAuth,exactShare))).value as string;
+            assert.ok(reviewId&&reviewId!==deliverableId);
+            assert.deepEqual(await ok(await letterHttp(shareBase+'/share',planAuth,exactShare)),{value:reviewId});
+            assert.equal((await letterReceipt(shareDraft.requestId,sharePreview.requestHash,planAuth)).found,true);
+            const visible=await ok(await letterHttp(documents,clientAuth210));
+            const portalRow=visible.documents.find((r:{reviewId:string})=>r.reviewId===reviewId);
+            assert.deepEqual([portalRow.reviewId,portalRow.deliverableId,portalRow.kind,portalRow.sha256,portalRow.acknowledgedAt,portalRow.comments,
+              visible.signedLetters,visible.bundles],[reviewId,deliverableId,'MANAGEMENT_LETTER',digest,null,[],null,null]);
+            const portalDownload=documents+'/'+reviewId+'/download';
+            assert.equal(portalRow.downloadPath,'/api/ui'+portalDownload);
+            await failure(await letterHttp(portalDownload,releasedAuth210),403,'scope.denied');
+            await failure(await letterHttp(documents+'/'+randomUUID()+'/download',clientAuth210),403,'scope.denied');
+            const delivered=await letterHttp(portalDownload,clientAuth210);
+            assert.equal(delivered.status,200,await delivered.clone().text());
+            assert.equal(delivered.headers.get('cache-control'),'private, no-store, no-transform');
+            assert.equal(delivered.headers.get('x-content-type-options'),'nosniff');
+            const receivedBytes=Buffer.from(await delivered.arrayBuffer());
+            assert.deepEqual(receivedBytes,exactBytes);
+            assert.equal(createHash('sha256').update(receivedBytes).digest('hex'),portalRow.sha256);
+            const memberDoc=documents+'/'+reviewId;
+            const comment={requestId:randomUUID(),body:'Synthetic client response asking for the wording to remain a draft.'};
+            const commentReceipt=memberDoc+'/comment-receipts/'+comment.requestId;
+            assert.equal((await letterHttp(memberDoc+'/comment',clientAuth210,comment,false)).status,403);
+            await failure(await letterHttp(memberDoc+'/comment',releasedAuth210,comment),403,'scope.denied');
+            const commentId=(await ok(await letterHttp(memberDoc+'/comment',clientAuth210,comment))).value as string;
+            assert.ok(commentId&&commentId!==reviewId);
+            assert.deepEqual(await ok(await letterHttp(memberDoc+'/comment',clientAuth210,comment)),{value:commentId});
+            assert.equal(await ok(await letterHttp(commentReceipt,clientAuth210)),commentId);
+            assert.equal(await ok(await letterHttp(memberDoc+'/comment-receipts/'+randomUUID(),clientAuth210)),null);
+            assert.equal((await letterHttp(memberDoc+'/comment',clientAuth210,{...comment,body:'Different comment with same identity.'})).status,409);
+            const acknowledge=memberDoc+'/acknowledge';
+            assert.equal((await letterHttp(acknowledge,clientAuth210,{sha256:digest,reviewed:true})).status,409);
+            const resolveBase='/deliverable-comments/'+commentId;
+            const resolve={requestId:randomUUID(),resolution:'Confirmed this is only an unsigned management-letter draft for review.'};
+            await failure(await letterHttp(resolveBase+'/native-resolve/preview',pbcAuth,resolve),403,'scope.denied');
+            const resolvedPreview=(await ok(await letterHttp(resolveBase+'/native-resolve/preview',planAuth,resolve))).value;
+            const exactResolution=reviewedLetter(resolve,resolvedPreview);
+            assert.equal((await letterHttp(resolveBase+'/resolve',planAuth,{...exactResolution,expectedRequestHash:'b'.repeat(64)})).status,409);
+            assert.deepEqual(await ok(await letterHttp(resolveBase+'/resolve',planAuth,exactResolution)),{value:true});
+            assert.deepEqual(await ok(await letterHttp(resolveBase+'/resolve',planAuth,exactResolution)),{value:true});
+            assert.equal((await letterReceipt(resolve.requestId,resolvedPreview.requestHash,planAuth)).found,true);
+            assert.equal((await letterHttp(acknowledge,clientAuth210,{sha256:'f'.repeat(64),reviewed:true})).status,409);
+            assert.equal((await letterHttp(acknowledge,clientAuth210,{sha256:digest,reviewed:false})).status,400);
+            assert.deepEqual(await ok(await letterHttp(acknowledge,clientAuth210,{sha256:digest,reviewed:true})),{value:true});
+            assert.deepEqual(await ok(await letterHttp(acknowledge,clientAuth210,{sha256:digest,reviewed:true})),{value:true});
+            assert.equal(await ok(await letterHttp(commentReceipt,clientAuth210)),commentId,'Own exact prior comment is recoverable after final acknowledgement.');
+            assert.equal((await letterHttp(memberDoc+'/comment',clientAuth210,{...comment,requestId:randomUUID()})).status,409);
+            const afterAck=(await ok(await letterHttp(documents,clientAuth210))).documents.find((r:{reviewId:string})=>r.reviewId===reviewId);
+            assert.ok(afterAck.acknowledgedAt);
+            assert.deepEqual(afterAck.comments,[{commentId,body:comment.body,bodySha256:createHash('sha256').update(comment.body,'utf8').digest('hex'),fromClient:true,resolution:resolve.resolution}]);
+            const retainedDraft210=await db.nativeManagementLetterDraft.findUniqueOrThrow({where:{id:deliverableId}});
+            assert.deepEqual([retainedDraft210.firmId,retainedDraft210.clientId,retainedDraft210.engagementId,
+              retainedDraft210.sha256,retainedDraft210.byteCount],
+              [firmId,clientId,engagementId,digest,exactBytes.byteLength]);
+            assert.deepEqual(Buffer.from(retainedDraft210.content),exactBytes);
+            assert.match(retainedDraft210.fileName,/\.docx$/i);
+            assert.match(retainedDraft210.sourceDigest,/^[a-f0-9]{64}$/);
+            assert.ok(JSON.stringify(retainedDraft210.sourceModel).includes(ownedFinding.id));
+            const share210=await db.nativeManagementLetterDisclosure.findFirstOrThrow({where:{reviewId,action:'SHARE'}});
+            assert.deepEqual([share210.reviewId,share210.draftId,share210.membershipId,share210.recipientUserId,
+              share210.consentReceiptId,share210.contentSha256,share210.termsDigest],
+              [reviewId,deliverableId,participantGrant.id,participant.id,consentReceipt.id,digest,terms210.NATIVE_PORTAL_TERMS_SHA256]);
+            const retainedComment=await db.nativeManagementLetterComment.findUniqueOrThrow({where:{id:commentId}});
+            assert.deepEqual([retainedComment.id,retainedComment.reviewId,retainedComment.actorUserId,retainedComment.requestId,
+              retainedComment.body,retainedComment.bodySha256],[commentId,reviewId,participant.id,comment.requestId,
+              comment.body,createHash('sha256').update(comment.body,'utf8').digest('hex')]);
+            assert.equal(await db.nativeManagementLetterResolution.count({where:{commentId}}),1);
+            assert.equal(await db.nativeManagementLetterComment.count({where:{reviewId}}),1);
+            const oldAcknowledgement=await db.nativeManagementLetterAcknowledgement.findFirstOrThrow({where:{reviewId}});
+            assert.equal(await db.nativeManagementLetterAcknowledgement.count({where:{reviewId}}),1);
+            assert.deepEqual([oldAcknowledgement.reviewId,oldAcknowledgement.actorUserId,oldAcknowledgement.sha256,oldAcknowledgement.reviewed],
+              [reviewId,participant.id,digest,true]);
+            const retractActor210=randomUUID();
+            await db.user.create({data:{id:retractActor210,email:'synthetic-letter-withdrawer@example.test',
+              displayName:'Synthetic independent withdrawal Partner',role:'APPROVER'}});
+            await db.membership.create({data:{...pbcScope,userId:retractActor210,role:'APPROVER'}});
+            await db.practiceStaffGradeAssignment.create({data:{firmId,userId:retractActor210,grade:'ENGAGEMENT_PARTNER',
+              effectiveFrom:new Date('2025-01-01'),assignedBy:fixtureUser}});
+            for(const capability of ['ENGAGEMENT_READ','FIELDWORK_WRITE','REVIEW_RESOLVE','NATIVE_MANAGEMENT_LETTER_SHARE']){
+              staffCaps.push(await db.roleGrant.create({data:{...pbcScope,userId:retractActor210,capability,grantedBy:fixtureUser}}));
+            }
+            const retractAuth210=await issuePbcStaff(retractActor210);
+            const withdrawBase=shareBase+'/native-withdraw';
+            const withdraw={requestId:randomUUID(),reviewId,reason:'Independently withdraw the exact local unsigned draft share; original acknowledgement is retained.'};
+            await failure(await letterHttp(withdrawBase+'/preview',planAuth,withdraw),403,'scope.denied');
+            const withdrawPreview=(await ok(await letterHttp(withdrawBase+'/preview',retractAuth210,withdraw))).value;
+            const exactWithdraw=reviewedLetter(withdraw,withdrawPreview);
+            assert.deepEqual(await ok(await letterHttp(withdrawBase,retractAuth210,exactWithdraw)),{value:true});
+            assert.deepEqual(await ok(await letterHttp(withdrawBase,retractAuth210,exactWithdraw)),{value:true});
+            const withdrawalReceipt=await letterReceipt(withdraw.requestId,withdrawPreview.requestHash,retractAuth210);
+            assert.deepEqual([withdrawalReceipt.found,withdrawalReceipt.receipt?.action,withdrawalReceipt.receipt?.status,
+              withdrawalReceipt.receipt?.reviewId,withdrawalReceipt.receipt?.deliverableId,withdrawalReceipt.receipt?.sha256],
+              [true,'WITHDRAW','WITHDRAWN',reviewId,deliverableId,digest]);
+            const withheld=await ok(await letterHttp(documents,clientAuth210));
+            assert.ok(!withheld.documents.some((x:{reviewId:string})=>x.reviewId===reviewId));
+            await failure(await letterHttp(portalDownload,clientAuth210),403,'scope.denied');
+            await failure(await letterHttp(commentReceipt,clientAuth210),403,'scope.denied');
+            assert.equal(await db.nativeManagementLetterDisclosure.count({where:{reviewId}}),2);
+            assert.deepEqual(await db.nativeManagementLetterAcknowledgement.findFirstOrThrow({where:{reviewId}}),oldAcknowledgement);
+            assert.deepEqual(await db.nativeManagementLetterDraft.findUniqueOrThrow({where:{id:deliverableId}}),retainedDraft210);
+            if(process.env['RUN_NATIVE_MANAGEMENT_LETTER_BROWSER']==='1'){
+              const browserFinding210=await exactFinding210('browser-214');
+              assert.notEqual(browserFinding210.id,ownedFinding.id,'A new independently designated finding creates the genuine distinct current draft basis.');
+              await new Promise<void>((done,reject)=>{
+                const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                  env:{...process.env,NATIVE_MANAGEMENT_LETTER_ORIGIN:letterOrigin,NATIVE_MANAGEMENT_LETTER_ENGAGEMENT_ID:engagementId,
+                    NATIVE_MANAGEMENT_LETTER_MAKER_COOKIE:pbcAuth.cookie,
+                    NATIVE_MANAGEMENT_LETTER_REVIEWER_COOKIE:planAuth.cookie,
+                    NATIVE_MANAGEMENT_LETTER_CLIENT_COOKIE:clientAuth210.cookie,
+                    NATIVE_MANAGEMENT_LETTER_FINDING_ID:browserFinding210.id,
+                    NATIVE_MANAGEMENT_LETTER_MEMBERSHIP_ID:participantGrant.id},stdio:'inherit',
+                });
+                child.once('error',reject);
+                child.once('exit',code=>code===0?done():reject(new Error('Native unsigned management-letter browser verification failed.')));
+              });
+            }
+            assert.equal(await db.outboxEvent.count({where:pbcScope}),outboxBefore);
+            assert.equal(await db.commercialNotification.count({where:{firmId}}),notificationsBefore);
+          } finally {
+            for(const grant of staffCaps)await db.roleGrant.update({where:{id:grant.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+            for(const [key,value] of Object.entries(restoreTerms210)){
+              if(value===undefined)delete process.env[key];else process.env[key]=value;
+            }
+          }
         });
         // 143: caller-declared population metadata remains pending; this does not verify evidence.
         await withPbcDraftListener(async populationOrigin => {

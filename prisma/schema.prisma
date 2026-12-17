@@ -192,6 +192,7 @@ model LeadActivity {
 
 /// Immutable Partner receipt and evidence for exactly one engagement.
 model EngagementActivation {
+  nativeLetterDrafts NativeManagementLetterDraft[]
   nativeTbScheduleEvents NativeTbScheduleEvent[] @relation("NativeTbScheduleActivation")
   nativeDifferenceEvents NativeAuditDifferenceEvent[] @relation("NativeDifferenceEventActivation")
   nativeDifferenceAggregates NativeDifferenceAggregateEvent[] @relation("NativeDifferenceAggregateActivation")
@@ -372,6 +373,9 @@ model Engagement {
 }
 
 model User {
+  nativeLetterDrafts NativeManagementLetterDraft[]
+  nativeLetterDisclosures NativeManagementLetterDisclosure[]
+  nativeLetterResolutions NativeManagementLetterResolution[]
   nativeTbItemLimitations NativeTbItemLimitationEvent[] @relation("NativeTbLimitationActor")
   nativeTbSelectionReviews NativeTbSelectionReview[] @relation("NativeTbSelectionReviewActor")
   nativeTbScheduleEvents NativeTbScheduleEvent[] @relation("NativeTbScheduleActor")
@@ -587,6 +591,9 @@ model User {
 /// Client identities are isolated from staff identity, membership and role grants.
 /// One client principal may have independently revocable memberships across engagements.
 model PortalUser {
+  nativeLetterDisclosures NativeManagementLetterDisclosure[]
+  nativeLetterComments NativeManagementLetterComment[]
+  nativeLetterAcknowledgements NativeManagementLetterAcknowledgement[]
   nativePbcDelegationPermitOwnerRows NativePbcDelegationPermit[] @relation("NativePbcDelegationPermitOwner")
   nativePbcDelegationPermitDelegateRows NativePbcDelegationPermit[] @relation("NativePbcDelegationPermitDelegate")
   nativePbcTextDelegationOwnerRows NativePbcTextDelegation[] @relation("NativePbcTextDelegationOwner")
@@ -611,6 +618,7 @@ model PortalUser {
 /// A CLIENT principal can only act within the explicitly bound engagement tuple.
 /// Payment/release/archive timestamps are written by their owning workflow gates.
 model PortalMembership {
+  nativeLetterDisclosures NativeManagementLetterDisclosure[]
   nativePbcDelegationPermitOwnerMemberRows NativePbcDelegationPermit[] @relation("NativePbcDelegationPermitOwnerMember")
   nativePbcDelegationPermitDelegateMemberRows NativePbcDelegationPermit[] @relation("NativePbcDelegationPermitDelegateMember")
   nativeSharedPbcEvents NativeSharedPbcEvent[]
@@ -8524,6 +8532,7 @@ model NativePortalPasswordRotation {
 }
 
 model NativePortalTermsConsent {
+  nativeLetterDisclosures NativeManagementLetterDisclosure[]
   nativePbcDelegationPermitOwnerTermsRows NativePbcDelegationPermit[] @relation("NativePbcDelegationPermitOwnerTerms")
   nativePbcDelegationPermitDelegateTermsRows NativePbcDelegationPermit[] @relation("NativePbcDelegationPermitDelegateTerms")
   nativePbcPdfUploads NativePbcPdfUpload[]
@@ -9425,4 +9434,129 @@ model NativeTbItemLimitationEvent {
   history NativeTbItemLimitationEvent[] @relation("NativeTbLimitationOrigin")
   @@unique([firmId,clientId,engagementId,id],map:"native_tb_limitation_event_scope")
   @@unique([firmId,clientId,engagementId,actorUserId,requestId],map:"native_tb_limitation_actor_request")
+}
+
+model NativeManagementLetterDraft {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  actorUserId String @db.Uuid
+  actorSessionId String @db.Uuid
+  requestId String @db.Uuid
+  activationId String @default("00000000-0000-0000-0000-000000000000") @db.Uuid
+  reviewBasis String @db.Char(64)
+  requestHash String @db.Char(64)
+  sourceDigest String @default("") @db.Char(64)
+  sha256 String @db.Char(64)
+  fileName String @default("") @db.VarChar(130)
+  version Int @default(0)
+  byteCount Int @default(0)
+  reviewed Boolean
+  actorEpoch BigInt
+  sourceModel Json @default("{}")
+  content Bytes
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  actor User @relation(fields:[actorUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  activation EngagementActivation @relation(fields:[firmId,clientId,engagementId,activationId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_letter_activation_fk")
+  disclosures NativeManagementLetterDisclosure[]
+  @@unique([firmId,clientId,engagementId,id],map:"native_letter_scope")
+  @@unique([firmId,clientId,engagementId,version],map:"native_letter_version")
+  @@unique([firmId,clientId,engagementId,sourceDigest],map:"native_letter_source")
+  @@unique([firmId,clientId,engagementId,actorUserId,requestId],map:"native_letter_actor_request")
+}
+
+model NativeManagementLetterDisclosure {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  draftId String @db.Uuid
+  reviewId String @default("00000000-0000-0000-0000-000000000000") @db.Uuid
+  membershipId String @default("00000000-0000-0000-0000-000000000000") @db.Uuid
+  recipientUserId String @default("00000000-0000-0000-0000-000000000000") @db.Uuid
+  consentReceiptId String @default("00000000-0000-0000-0000-000000000000") @db.Uuid
+  actorUserId String @db.Uuid
+  actorSessionId String @db.Uuid
+  requestId String @db.Uuid
+  action String @db.VarChar(8)
+  reason String? @db.VarChar(2000)
+  termsDigest String @default("") @db.Char(64)
+  reviewBasis String @db.Char(64)
+  requestHash String @db.Char(64)
+  contentSha256 String @default("") @db.Char(64)
+  membershipVersion Int @default(0)
+  reviewed Boolean
+  actorEpoch BigInt
+  receiptJson Json @default("{}")
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  actor User @relation(fields:[actorUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  member PortalMembership @relation(fields:[membershipId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  recipient PortalUser @relation(fields:[recipientUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  consent NativePortalTermsConsent @relation(fields:[consentReceiptId],references:[receiptId],onDelete:Restrict,onUpdate:NoAction)
+  draft NativeManagementLetterDraft @relation(fields:[firmId,clientId,engagementId,draftId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_letter_disclosure_draft")
+  origin NativeManagementLetterDisclosure @relation("NativeLetterOrigin",fields:[firmId,clientId,engagementId,reviewId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_letter_disclosure_origin")
+  later NativeManagementLetterDisclosure[] @relation("NativeLetterOrigin")
+  comments NativeManagementLetterComment[]
+  acknowledgements NativeManagementLetterAcknowledgement[]
+  @@unique([firmId,clientId,engagementId,id],map:"native_letter_disclosure_scope")
+  @@unique([firmId,clientId,engagementId,actorUserId,requestId],map:"native_letter_disclosure_request")
+}
+
+model NativeManagementLetterComment {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  reviewId String @db.Uuid
+  actorUserId String @db.Uuid
+  actorSessionId String @db.Uuid
+  requestId String @db.Uuid
+  body String @db.VarChar(4000)
+  bodySha256 String @default("") @db.Char(64)
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  actor PortalUser @relation(fields:[actorUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  review NativeManagementLetterDisclosure @relation(fields:[firmId,clientId,engagementId,reviewId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_letter_comment_review")
+  resolutions NativeManagementLetterResolution[]
+  @@unique([firmId,clientId,engagementId,id],map:"native_letter_comment_scope")
+  @@unique([firmId,actorUserId,requestId],map:"native_letter_comment_key")
+  @@index([firmId,clientId,engagementId,reviewId,createdAt,id],map:"native_letter_comments_scope")
+}
+
+model NativeManagementLetterResolution {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  commentId String @db.Uuid
+  actorUserId String @db.Uuid
+  actorSessionId String @db.Uuid
+  requestId String @db.Uuid
+  resolution String @db.VarChar(4000)
+  reviewBasis String @db.Char(64)
+  requestHash String @db.Char(64)
+  reviewed Boolean
+  actorEpoch BigInt
+  receiptJson Json @default("{}")
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  actor User @relation(fields:[actorUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  comment NativeManagementLetterComment @relation(fields:[firmId,clientId,engagementId,commentId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_letter_resolution_comment")
+  @@unique([commentId],map:"native_letter_resolution_once")
+  @@unique([firmId,clientId,engagementId,actorUserId,requestId],map:"native_letter_resolution_request")
+}
+
+model NativeManagementLetterAcknowledgement {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  reviewId String @db.Uuid
+  actorUserId String @db.Uuid
+  actorSessionId String @db.Uuid
+  sha256 String @db.Char(64)
+  reviewed Boolean
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  actor PortalUser @relation(fields:[actorUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  review NativeManagementLetterDisclosure @relation(fields:[firmId,clientId,engagementId,reviewId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_letter_ack_review")
+  @@unique([reviewId],map:"native_letter_ack_once")
 }

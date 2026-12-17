@@ -2,7 +2,7 @@ surface	area	method	path	target candidate	verification	scenario evidence
 HTTP		GET	/	platform/staff-session-controller.ts	Review apps/api/tests/staff-ui-session.integration.ts	Partial: same-origin staff navigation and exact-session sign-out; no portal routing - docs/evidence/C02/staff-entry-and-sign-out-2026-12-17.md
 HTTP	api/commercial/documents	GET	/api/commercial/documents/{documentId}/download	modules/commercial/commercial-document-download-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial - docs/evidence/T020/handoff.md
 HTTP	api/deliverable-bundles/{bundleId}	GET	/api/deliverable-bundles/{bundleId}/download		No literal handler found	Unverified
-HTTP	api/deliverables/{deliverableId}	GET	/api/deliverables/{deliverableId}/download		No literal handler found	Unverified
+HTTP	api/deliverables/{deliverableId}	GET	/api/deliverables/{deliverableId}/download	modules/fieldwork/native-management-letter-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: independently shared unsigned management letter drafts only - docs/evidence/C17/management-letter-2026-12-17.md
 HTTP	api/pbc/uploads	POST	/api/pbc/uploads/{uploadId}/chunks/{chunkIndex}	modules/practice/native-pbc-pdf-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: inspected local PDF bytes and parked transfer only - docs/evidence/C17/scoped-local-pbc-pdf-staging-2026-12-17.md
 HTTP	api/pbc/uploads	GET	/api/pbc/uploads/{uploadId}/download	modules/practice/native-pbc-pdf-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: inspected local PDF bytes and parked transfer only - docs/evidence/C17/scoped-local-pbc-pdf-staging-2026-12-17.md
 HTTP	api/representation-scans/{scanId}	GET	/api/representation-scans/{scanId}/download		No literal handler found	Unverified
@@ -404,8 +404,8 @@ HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/source	modules/fieldwork/period-u
 HTTP	api/ui/datasets	GET	/api/ui/datasets/{id}/source/acceptance	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C09/handoff.md
 HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/source/acceptance	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C09/handoff.md
 HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/source/export	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C09/handoff.md
-HTTP	api/ui/deliverable-comments	POST	/api/ui/deliverable-comments/{id}/resolve		No literal handler found	Unverified
-HTTP	api/ui/deliverables	POST	/api/ui/deliverables/{id}/share		No literal handler found	Unverified
+HTTP	api/ui/deliverable-comments	POST	/api/ui/deliverable-comments/{id}/resolve	modules/fieldwork/native-management-letter-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: independently shared unsigned management letter drafts only - docs/evidence/C17/management-letter-2026-12-17.md
+HTTP	api/ui/deliverables	POST	/api/ui/deliverables/{id}/share	modules/fieldwork/native-management-letter-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: independently shared unsigned management letter drafts only - docs/evidence/C17/management-letter-2026-12-17.md
 HTTP	api/ui/deliverables	POST	/api/ui/deliverables/{id}/sign		No literal handler found	Unverified
 HTTP	api/ui/deliverables	GET	/api/ui/deliverables/{id}/signature		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/audit-plan/commands/actions	modules/governance/planning-ui-controller.ts	Review behavior	Unverified
@@ -494,7 +494,7 @@ HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion/opening-balances
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion/opening-balances/state	modules/fieldwork/opening-balances-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual opening balances - docs/evidence/C17/native-opening-balances-2026-12-16.md
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/opinion		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/release-candidate		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/reports		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/reports	modules/fieldwork/native-management-letter-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: independently shared unsigned management letter drafts only - docs/evidence/C17/management-letter-2026-12-17.md
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/srm		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion/subsequent-events	modules/fieldwork/subsequent-events-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual subsequent events - docs/evidence/C17/native-subsequent-events-2026-12-16.md
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/subsequent-events/{eventId}/review	modules/fieldwork/subsequent-events-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual subsequent events - docs/evidence/C17/native-subsequent-events-2026-12-16.md
@@ -712,10 +712,10 @@ HTTP	api/ui/portal	GET	/api/ui/portal/activity	modules/commercial/portal-finance
 HTTP	api/ui/portal	GET	/api/ui/portal/branding	modules/commercial/portal-branding-controller.ts	Review apps/api/tests/portal-auth.integration.ts	Scoped branding and PNG reads - docs/evidence/C24/portal-branding-2026-12-16.md
 HTTP	api/ui/portal	GET	/api/ui/portal/branding/{profileId}/logo	modules/commercial/portal-branding-controller.ts	Review apps/api/tests/portal-auth.integration.ts	Scoped branding and PNG reads - docs/evidence/C24/portal-branding-2026-12-16.md
 HTTP	api/ui/portal	POST	/api/ui/portal/bundles/{id}/acknowledge		No literal handler found	Unverified
-HTTP	api/ui/portal	GET	/api/ui/portal/documents		No literal handler found	Unverified
-HTTP	api/ui/portal	POST	/api/ui/portal/documents/{id}/acknowledge		No literal handler found	Unverified
-HTTP	api/ui/portal	POST	/api/ui/portal/documents/{id}/comment		No literal handler found	Unverified
-HTTP	api/ui/portal	GET	/api/ui/portal/documents/{id}/comment-receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/portal	GET	/api/ui/portal/documents	modules/fieldwork/native-management-letter-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: independently shared unsigned management letter drafts only - docs/evidence/C17/management-letter-2026-12-17.md
+HTTP	api/ui/portal	POST	/api/ui/portal/documents/{id}/acknowledge	modules/fieldwork/native-management-letter-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: independently shared unsigned management letter drafts only - docs/evidence/C17/management-letter-2026-12-17.md
+HTTP	api/ui/portal	POST	/api/ui/portal/documents/{id}/comment	modules/fieldwork/native-management-letter-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: independently shared unsigned management letter drafts only - docs/evidence/C17/management-letter-2026-12-17.md
+HTTP	api/ui/portal	GET	/api/ui/portal/documents/{id}/comment-receipts/{requestId}	modules/fieldwork/native-management-letter-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: independently shared unsigned management letter drafts only - docs/evidence/C17/management-letter-2026-12-17.md
 HTTP	api/ui/portal	POST	/api/ui/portal/documents/{id}/signed-representation		No literal handler found	Unverified
 HTTP	api/ui/portal	GET	/api/ui/portal/finance	modules/commercial/portal-finance-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial - docs/evidence/T020/handoff.md
 HTTP	api/ui/portal	GET	/api/ui/portal/finance/agreements/{agreementId}/receipts	modules/commercial/portal-finance-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial - docs/evidence/T020/handoff.md

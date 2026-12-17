@@ -318,6 +318,15 @@ try {
   await client.query('GRANT SELECT, INSERT ON "NativeTbItemLimitationEvent" TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION native_tb_limitation_current(uuid,uuid,uuid,uuid,uuid) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION native_tb_limitation_preview(uuid,uuid,uuid,uuid,uuid,bigint,uuid,text,uuid,uuid,bigint,jsonb) TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "NativeManagementLetterDraft", "NativeManagementLetterDisclosure", "NativeManagementLetterComment", "NativeManagementLetterResolution", "NativeManagementLetterAcknowledgement" TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION native_management_letter_staff(uuid,uuid,uuid,uuid,uuid,bigint,text) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION native_management_letter_model(uuid,uuid,uuid) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION native_management_letter_draft_preview(uuid,uuid,uuid,uuid,uuid,bigint,uuid) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION native_management_letter_audience(uuid,uuid,uuid,uuid) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION native_management_letter_disclosure_preview(uuid,uuid,uuid,uuid,uuid,bigint,uuid,text,uuid,uuid,uuid,text) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION native_management_letter_visible(uuid,uuid,uuid,uuid,uuid,uuid) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION native_management_letter_client(uuid,uuid,uuid,uuid,uuid,uuid) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION native_management_letter_resolve_preview(uuid,uuid,uuid,uuid,uuid,bigint,uuid,uuid,text) TO auditsphere_api');
   await client.query('GRANT SELECT ON "PortalMembership" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "NativePortalPasswordRotation", "NativePortalTermsConsent" TO auditsphere_api');
   await client.query('GRANT SELECT ON "PortalFirstSignInReceipt" TO auditsphere_api');
