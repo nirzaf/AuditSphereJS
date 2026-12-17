@@ -249,8 +249,38 @@ function decodeAllocationCommandLookup(value: unknown): AllocationCommandLookup 
     lines, decision: r['decision'] as string | null, decisionReason: r['decisionReason'] as string | null } };
 }
 
+export interface NativeSettlementSetup { canPrepare: true; periodId: string; start: string; end: string; currency: string }
+export function validateNativeSettlementSetup(raw: unknown, currency: unknown): NativeSettlementSetup {
+  const s = raw as NativeSettlementSetup;
+  if (!s || s.canPrepare !== true || !guidPattern.test(s.periodId) || !isCanonicalDateOnly(s.start) ||
+      !isCanonicalDateOnly(s.end) || s.start > s.end || !/^[A-Z]{3}$/.test(s.currency) || s.currency !== currency)
+    throw new Error('Invalid native settlement setup');
+  return s;
+}
+const nativeMarker = (raw: unknown) => (raw as Record<string, unknown> | null)?.['nativeSettlementDraftOnly'] === true;
+export function retainedNativeSettlement(raw: unknown, journalId: string) {
+  const draft = (raw as Record<string, unknown> | null)?.['draft'] as Record<string, unknown> | undefined;
+  if (!draft || draft['journalId'] !== journalId || draft['status'] !== 'DRAFT' || draft['revision'] !== '1' ||
+      typeof draft['journalNumber'] !== 'string' || !draft['journalNumber'].trim() || typeof draft['description'] !== 'string' ||
+      typeof draft['postingDate'] !== 'string' || !isCanonicalDateOnly(draft['postingDate']) ||
+      !Array.isArray(draft['lines']) || draft['lines'].length !== 2) throw new Error('Invalid retained settlement draft');
+  let debit = 0n, credit = 0n;
+  const lines = draft['lines'].map((line, index) => {
+    if (!line || line.lineNumber !== index + 1 || typeof line.accountCode !== 'string' || !line.accountCode.trim() ||
+        typeof line.accountName !== 'string' || !line.accountName.trim() || typeof line.debit !== 'string' || typeof line.credit !== 'string' ||
+        !/^\d+\.\d{6}$/.test(line.debit) || !/^\d+\.\d{6}$/.test(line.credit)) throw new Error('Invalid settlement line');
+    const d = BigInt(micros(line.debit)), c = BigInt(micros(line.credit));
+    if ((d > 0n) === (c > 0n)) throw new Error('Invalid settlement direction');
+    debit += d; credit += c;
+    return { accountCode: String(line.accountCode), accountName: String(line.accountName), debit: String(line.debit), credit: String(line.credit) };
+  });
+  if (debit !== credit || debit === 0n || lines[0].accountCode === lines[1].accountCode) throw new Error('Unbalanced settlement draft');
+  return { journalNumber: draft['journalNumber'], postingDate: draft['postingDate'], description: draft['description'], lines };
+}
+
 @Component({ selector: 'audit-open-item-allocations', imports: [FormsModule, MatButtonModule], template: `
-  <section aria-label="Client receivables, payables and allocations">
+  <section [attr.aria-label]="nativeSettlement() ? 'Native manual settlement drafts' : 'Client receivables, payables and allocations'">
+    @if (!nativeSettlement()) {
     <h3>Receivables, payables and credit allocations</h3>
     <p>Balances are derived from posted client invoices, credits, and reviewed settlements. Recording a settlement creates a client ledger journal; it does not initiate or verify a bank payment.</p>
     @if (visibleRecoveries().length) { <section aria-label="Unconfirmed allocation command recovery"><h4>Unconfirmed allocation commands</h4>
@@ -288,15 +318,21 @@ function decodeAllocationCommandLookup(value: unknown): AllocationCommandLookup 
       @for (row of balances(); track row.openItemId) { <tr><td>{{ row.kind.replaceAll('_', ' ') }}</td><td>{{ row.counterpartyName }}</td><td>{{ row.sourceDocumentId }}</td><td>{{ row.dueDate ?? '—' }}</td><td>{{ row.currency }}</td><td>{{ row.originalAmount }}</td><td>{{ row.appliedAmount }}</td><td>{{ row.openAmount }}</td><td>{{ row.status }}</td></tr> }
       @empty { <tr><td colspan="9">No posted open items are available for this client, reporting period, and date.</td></tr> }
     </tbody></table></div>
+    }
+    @if (nativeSettlement() && error()) { <p role="alert">{{ error() }}</p> }
     <section aria-label="Record client settlement">
       <h4>Record a settlement already made</h4>
-      <p>Use this for a receipt or supplier payment completed outside AuditSphere. The journal will follow independent submission, review, and posting.</p>
+      <p>Use this for a receipt or supplier payment completed outside AuditSphere. @if (nativeSettlement()) { Draft only. No payment, posting, allocation or verification of bank activity. } @else { The journal will follow independent submission, review, and posting. }</p>
       @if (visibleSettlementRecoveries().length) { <section aria-label="Unconfirmed manual settlement draft">
         <p>A previous settlement request has an unknown outcome. Its original intent is locked until the originating preparer verifies and acknowledges the exact journal draft. A lookup miss does not prove the delayed request cannot commit.</p>
         @for (ref of visibleSettlementRecoveries(); track ref.commandId) { <article>
           <p>Command <code>{{ ref.commandId }}</code> · preview <code>{{ ref.previewDigest }}</code> · intent <code>{{ ref.intentHash }}</code></p>
           @if (settlementRecoveryMessage()[ref.commandId]; as message) { <p role="status">{{ message }}</p> }
           <button matButton type="button" [disabled]="settlementRecoveryBusy()[ref.commandId]" (click)="recoverSettlement(ref)">Check retained settlement draft</button>
+          @if (nativeSettlementDraft(); as draft) { <p>{{ draft.journalNumber }} · {{ draft.postingDate }} · {{ draft.description }}</p>
+            <ul aria-label="Retained settlement draft lines">@for (line of draft.lines; track line.accountCode) {
+              <li>{{ line.accountCode }} · {{ line.accountName }} · Debit {{ line.debit }} · Credit {{ line.credit }}</li>
+            }</ul> }
           @if (settlementRecoveryMatched()[ref.commandId]) { <button matButton type="button" (click)="acknowledgeSettlement(ref)">Acknowledge exact journal draft</button> }
         </article> }
       </section> }
@@ -316,9 +352,10 @@ function decodeAllocationCommandLookup(value: unknown): AllocationCommandLookup 
       <button matButton type="button" [disabled]="busy() || !settlementValid() || !settlementReviewed" (click)="previewSettlement()">Preview settlement journal</button>
       @if (settlementPreview(); as p) { <p role="status">{{ p.sourceKind.replaceAll('_', ' ') }} · {{ p.amount }} {{ p.currency }} · @if (p.sourceKind === 'SALES_RECEIPT') { Dr {{ p.cashAccountCode }} / Cr {{ p.controlAccountCode }} } @else { Dr {{ p.controlAccountCode }} / Cr {{ p.cashAccountCode }} } · reference {{ p.reference }}.</p>
         <button matButton type="button" [disabled]="busy() || !settlementReviewed" (click)="createSettlement()">Create draft for independent review</button> }
-      @if (settlementReceipt()) { <p role="status">Operational journal draft {{ settlementReceipt() }} was acknowledged. It is not posted and no bank payment was initiated. Continue in Client operational journals for independent review and posting.</p> }
+      @if (settlementReceipt()) { <p role="status">Operational journal draft {{ settlementReceipt() }} was acknowledged. It is not posted and no bank payment was initiated. @if (!nativeSettlement()) { Continue in Client operational journals for independent review and posting. }</p> }
       </fieldset>
     </section>
+    @if (!nativeSettlement()) {
     <section aria-label="Approved allocation history"><h4>Approved allocation history</h4>
       <p>Reverse an exact approved allocation line through a separate request and independent approval. The original evidence remains retained.</p>
       <button matButton type="button" [disabled]="busy() || historyBusy() || hasUnresolvedSubmission()" (click)="loadAllocationHistory(0)">Load approved allocations</button>
@@ -376,6 +413,7 @@ function decodeAllocationCommandLookup(value: unknown): AllocationCommandLookup 
       <label>Decision reason <input [(ngModel)]="reviewReason[p.submissionId]" [name]="'reason-' + p.submissionId" required maxlength="2000" /></label>
       <button matButton type="button" [disabled]="busy() || hasUnresolvedReview(p.submissionId) || !reviewAssented(p) || !reviewReason[p.submissionId]?.trim()" (click)="review(p, 'APPROVE')">Approve this exact allocation</button>
       <button matButton type="button" [disabled]="busy() || hasUnresolvedReview(p.submissionId) || !reviewAssented(p) || !reviewReason[p.submissionId]?.trim()" (click)="review(p, 'RETURN')">Return this exact allocation for correction</button></article> }</section> }
+    }
   </section>`,
   styles: `
     .allocation-fields { display:flex; flex-wrap:wrap; align-items:start; gap:1rem; min-inline-size:0; max-inline-size:100%; box-sizing:border-box; }
@@ -386,6 +424,8 @@ function decodeAllocationCommandLookup(value: unknown): AllocationCommandLookup 
 })
 export class OpenItemAllocations {
   readonly clientId = input.required<string>();
+  readonly nativeSettlement = input<NativeSettlementSetup | null>(null);
+  readonly nativeSettlementDraft = signal<ReturnType<typeof retainedNativeSettlement> | null>(null);
   readonly periods = input<{ id: string; code: string; startDate: string; endDate: string; currency: string }[]>([]);
   readonly balances = signal<OpenItem[]>([]); readonly pending = signal<PendingPreview[]>([]); readonly preview = signal<Preview | null>(null);
   readonly pendingLoadedFor = signal('');
@@ -418,8 +458,8 @@ export class OpenItemAllocations {
   private settlementPreviewRequest = '';
   private readonly inMemorySubmitBodies = new Map<string, Record<string, unknown>>();
   constructor() {
-    effect(() => { const client = this.clientId(); this.session.current(); this.session.invalidation();
-      if (client) untracked(() => { this.resetAllocationScope(); this.loadRecoveryReferences(); this.loadSettlementRecoveryReferences(); this.balances.set([]); this.reconciliation.set(null); this.load(); this.loadSettlementOptions(); });
+    effect(() => { const client = this.clientId(), native = this.nativeSettlement(); this.session.current(); this.session.invalidation();
+      if (client) untracked(() => { this.resetAllocationScope(); this.loadRecoveryReferences(); this.loadSettlementRecoveryReferences(); this.balances.set([]); this.reconciliation.set(null); this.nativeSettlementDraft.set(null); if (!native) this.load(); else this.settlementDate = ''; this.loadSettlementOptions(); });
       else untracked(() => this.loadSettlementOptions()); });
     this.destroyRef.onDestroy(() => { this.operation?.unsubscribe(); this.historyOperation?.unsubscribe(); this.settlementOptionsRequest++; });
   }
@@ -514,6 +554,7 @@ export class OpenItemAllocations {
             typeof result.receipt.journalId !== 'string' || !guidPattern.test(result.receipt.journalId) || result.receipt.outcome !== 'DRAFT') {
             finish('The retained record did not match this actor, client, command, and exact intent hash. The fence remains.', false); return;
           }
+          if (this.nativeSettlement()) this.nativeSettlementDraft.set(retainedNativeSettlement(raw, result.receipt.journalId));
           const matchedRef = { ...ref, journalId: result.receipt.journalId };
           if (!this.saveSettlementRecoveryReferences(this.settlementRecoveries().map(x => x.commandId === ref.commandId ? matchedRef : x))) {
             finish('The exact draft was found, but its receipt reference could not be retained. Keep the fence and retry recovery.', false); return;
@@ -806,6 +847,10 @@ export class OpenItemAllocations {
         if (!isCurrent()) return;
         try {
           const options = decodeSettlementOptions(value, postingDate, sourceKind);
+          const native = this.nativeSettlement();
+          if (native && (!nativeMarker(value) || options.periods.length !== 1 || !options.periods.every(period =>
+              period.id === native.periodId && period.currency === native.currency && period.startDate === native.start && period.endDate === native.end)))
+            throw new Error('Wrong native settlement period');
           this.settlementOptions.set(options);
           if (!options.periods.some(x => x.id === this.settlementPeriodId)) this.settlementPeriodId = options.periods[0]?.id ?? '';
           if (!options.counterparties.some(x => x.id === this.settlementPartyId)) this.settlementPartyId = '';
@@ -849,6 +894,7 @@ export class OpenItemAllocations {
         }
         const intentHash = response.headers.get('X-AuditSphere-Intent-Hash');
         try {
+          if (this.nativeSettlement() && !nativeMarker(response.body)) throw new Error('Wrong native settlement preview');
           const preview = decodeSettlementPreview(response.body, expected, intentHash ?? '');
           this.settlementPreview.set(preview); this.settlementPreviewRequest = JSON.stringify(body); this.busy.set(false);
         } catch {

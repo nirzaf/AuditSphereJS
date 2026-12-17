@@ -266,6 +266,7 @@ model EngagementHold {
 /// Engagement is scoped to a firm and one of that firm's clients. The composite foreign
 /// key means an engagement cannot point at another firm's client.
 model Engagement {
+ nativeSettlementSeat NativeManualSettlementDraft[] @relation("SettlementSeat")
   nativeOpenItemAllocationSubmissions NativeOpenItemAllocationSubmission[]
   nativeOpenItemAllocationDecisions NativeOpenItemAllocationDecision[]
   nativeOperationalCreditApprovals NativeOperationalCreditApproval[]
@@ -359,6 +360,7 @@ model Engagement {
 }
 
 model User {
+ nativeSettlementActor NativeManualSettlementDraft[] @relation("SettlementActor")
   nativeOpenItemAllocationSubmissions NativeOpenItemAllocationSubmission[]
   nativeOpenItemAllocationDecisions NativeOpenItemAllocationDecision[]
   nativeOperationalCreditApprovals NativeOperationalCreditApproval[]
@@ -2515,6 +2517,7 @@ model ClientAcceptanceClearance {
 /// Source AcceptanceDecision: a professional acceptance or continuance decision, or the Pending
 /// row that opens a continuance review. Append-only.
 model ClientAcceptanceDecision {
+ nativeSettlementMandate NativeManualSettlementDraft[] @relation("SettlementMandate")
  nativeOperationalInvoiceDrafts NativeOperationalInvoiceDraft[]
  native_opening_approval NativeOperationalOpeningApproval[]
  native_opening_balance NativeOperationalOpeningBalance[]
@@ -3812,6 +3815,7 @@ model PeriodSourceDecision {
 
 /// Client chart and dimensions for external accounting sources. Firm accounts remain in practice.
 model ClientLedgerChart {
+ nativeSettlementChart NativeManualSettlementDraft[] @relation("SettlementChart")
  nativeOperationalInvoiceDrafts NativeOperationalInvoiceDraft[]
  nativeOperationalOpeningBalances NativeOperationalOpeningBalance[]
   nativeOperationalJournalDrafts NativeOperationalJournalDraft[]
@@ -3841,6 +3845,9 @@ model ClientLedgerChart {
 }
 
 model ClientLedgerAccount {
+ nativeSettlementAccount NativeManualSettlementJournalLine[] @relation("SettlementAccount")
+ nativeSettlementCashaccount NativeManualSettlementDraft[] @relation("SettlementCashaccount")
+ nativeSettlementControlaccount NativeManualSettlementDraft[] @relation("SettlementControlaccount")
   nativeOperationalCreditOpenItems NativeOperationalCreditOpenItem[]
   nativeOperationalCreditJournalLines NativeOperationalCreditJournalLine[]
  nativeInvoiceOpenItems NativeOperationalInvoiceOpenItem[]
@@ -5601,6 +5608,7 @@ model AccountingProfileModeClaim {
 }
 
 model AccountingProfileRevision {
+ nativeSettlementProfile NativeManualSettlementDraft[] @relation("SettlementProfile")
  nativeOperationalInvoiceDrafts NativeOperationalInvoiceDraft[]
  native_opening_approval NativeOperationalOpeningApproval[]
  native_opening_balance NativeOperationalOpeningBalance[]
@@ -6934,6 +6942,7 @@ model NativeJournalRiskFlagPreparation {
 }
 
 model NativeBookkeepingCounterparty {
+ nativeSettlementParty NativeManualSettlementDraft[] @relation("SettlementParty")
   nativeOperationalCreditOpenItems NativeOperationalCreditOpenItem[]
  nativeInvoiceOpenItems NativeOperationalInvoiceOpenItem[]
  nativeOperationalInvoiceDrafts NativeOperationalInvoiceDraft[]
@@ -7030,6 +7039,7 @@ model NativeCounterpartyAmendmentDecision {
 }
 
 model NativeClientAccountRoleConfiguration {
+ nativeSettlementRole NativeManualSettlementDraft[] @relation("SettlementRole")
   nativeOperationalCreditOpenItems NativeOperationalCreditOpenItem[]
  nativeInvoiceOpenItems NativeOperationalInvoiceOpenItem[]
  invoiceSubmissions NativeOperationalInvoiceSubmission[]
@@ -7064,6 +7074,7 @@ model NativeClientAccountRoleConfiguration {
 }
 
 model NativeClientAccountRoleDecision {
+ nativeSettlementRoledecision NativeManualSettlementDraft[] @relation("SettlementRoledecision")
  invoiceSubmissions NativeOperationalInvoiceSubmission[]
   id String @id @db.Uuid
   firmId String @db.Uuid
@@ -7088,6 +7099,7 @@ model NativeClientAccountRoleDecision {
 }
 
 model NativeBookkeepingPeriod {
+ nativeSettlementPeriod NativeManualSettlementDraft[] @relation("SettlementPeriod")
   nativeOpenItemAllocationSubmissions NativeOpenItemAllocationSubmission[]
   nativeOperationalCreditOpenItems NativeOperationalCreditOpenItem[]
  nativeInvoiceOpenItems NativeOperationalInvoiceOpenItem[]
@@ -7952,4 +7964,77 @@ model NativeOpenItemAllocationKey {
  outcomeId String @unique @map("outcome_id") @db.Uuid
  @@id([firmId,clientId,actorId,commandId])
  @@map("native_open_item_allocation_keys")
+}
+
+model NativeManualSettlementDraft {
+ id String @db.Uuid @id
+ firmId String @db.Uuid
+ clientId String @db.Uuid
+ journalId String @db.Uuid @unique @default(dbgenerated("gen_random_uuid()"))
+ periodId String @db.Uuid
+ profileId String @db.Uuid @default("00000000-0000-0000-0000-000000000000")
+ profileRevision BigInt @default(0)
+ mandateId String @db.Uuid @default("00000000-0000-0000-0000-000000000000")
+ chartVersionId String @db.Uuid @default("00000000-0000-0000-0000-000000000000")
+ chartPublicationDigest String @db.Char(64) @default(dbgenerated("repeat('0'::text, 64)"))
+ controlRoleId String @db.Uuid @default("00000000-0000-0000-0000-000000000000")
+ controlRoleDecisionId String @db.Uuid @default("00000000-0000-0000-0000-000000000000")
+ controlAccountId String @db.Uuid @default("00000000-0000-0000-0000-000000000000")
+ cashAccountId String @db.Uuid @default("00000000-0000-0000-0000-000000000000")
+ counterpartyId String @db.Uuid
+ actorId String @db.Uuid
+ actorEpoch BigInt
+ authorityEngagementId String @db.Uuid
+ commandId String @db.Uuid
+ sourceKind String @db.VarChar(16)
+ journalNumber String @db.VarChar(100)
+ description String @db.VarChar(1000)
+ postingDate DateTime @db.Date
+ cashAccountCode String @db.VarChar(100)
+ currency String @db.VarChar(3) @default("ZZZ")
+ amount Decimal
+ reference String @db.VarChar(200)
+ normalizedReference String @default("")
+ evidenceReference String @db.VarChar(1000)
+ reviewed Boolean
+ status String @db.VarChar(8) @default("DRAFT")
+ revision BigInt @default(1)
+ previewDigest String @db.Char(64)
+ intentHash String @db.Char(64) @default(dbgenerated("repeat('0'::text, 64)"))
+ manifest Json @default("{}")
+ manifestHash String @db.Char(64) @default(dbgenerated("repeat('0'::text, 64)"))
+ createdAt DateTime @db.Timestamptz(6) @default(now())
+ period NativeBookkeepingPeriod @relation("SettlementPeriod",fields:[firmId,clientId,periodId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_settlement_period_fk")
+ party NativeBookkeepingCounterparty @relation("SettlementParty",fields:[firmId,clientId,counterpartyId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_settlement_party_fk")
+ profile AccountingProfileRevision @relation("SettlementProfile",fields:[firmId,clientId,profileId,profileRevision],references:[firmId,clientId,profileId,revision],onDelete:Restrict,onUpdate:NoAction,map:"native_settlement_profile_fk")
+ mandate ClientAcceptanceDecision @relation("SettlementMandate",fields:[firmId,clientId,mandateId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_settlement_mandate_fk")
+ chart ClientLedgerChart @relation("SettlementChart",fields:[firmId,clientId,chartVersionId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_settlement_chart_fk")
+ role NativeClientAccountRoleConfiguration @relation("SettlementRole",fields:[firmId,clientId,controlRoleId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_settlement_role_fk")
+ roleDecision NativeClientAccountRoleDecision @relation("SettlementRoledecision",fields:[controlRoleDecisionId],references:[id],onDelete:Restrict,onUpdate:NoAction,map:"native_settlement_role_decision_fk")
+ controlAccount ClientLedgerAccount @relation("SettlementControlaccount",fields:[firmId,clientId,chartVersionId,controlAccountId],references:[firmId,clientId,chartId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_settlement_control_fk")
+ cashAccount ClientLedgerAccount @relation("SettlementCashaccount",fields:[firmId,clientId,chartVersionId,cashAccountId],references:[firmId,clientId,chartId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_settlement_cash_fk")
+ seat Engagement @relation("SettlementSeat",fields:[firmId,clientId,authorityEngagementId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_settlement_seat_fk")
+ actor User @relation("SettlementActor",fields:[actorId],references:[id],onDelete:Restrict,onUpdate:NoAction,map:"native_settlement_draft_actorId_fkey")
+ lines NativeManualSettlementJournalLine[] @relation("SettlementDraft")
+ @@unique([firmId,clientId,id,chartVersionId],map:"native_settlement_draft_chart_scope")
+ @@unique([firmId,clientId,actorId,commandId],map:"native_settlement_command")
+ @@unique([firmId,clientId,sourceKind,normalizedReference],map:"native_settlement_reference")
+ @@unique([firmId,clientId,periodId,journalNumber],map:"native_settlement_journal_number")
+}
+
+model NativeManualSettlementJournalLine {
+ firmId String @db.Uuid
+ clientId String @db.Uuid
+ draftId String @db.Uuid
+ chartVersionId String @db.Uuid
+ lineNumber Int
+ accountId String @db.Uuid
+ accountCode String
+ accountName String
+ description String
+ debit Decimal @db.Decimal(19,6)
+ credit Decimal @db.Decimal(19,6)
+ draft NativeManualSettlementDraft @relation("SettlementDraft",fields:[firmId,clientId,draftId,chartVersionId],references:[firmId,clientId,id,chartVersionId],onDelete:Restrict,onUpdate:NoAction,map:"native_settlement_line_draft_fk")
+ account ClientLedgerAccount @relation("SettlementAccount",fields:[firmId,clientId,chartVersionId,accountId],references:[firmId,clientId,chartId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_settlement_line_account_fk")
+ @@id([draftId,lineNumber])
 }

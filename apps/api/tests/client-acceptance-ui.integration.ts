@@ -2198,6 +2198,102 @@ test('client acceptance answers, specialist reviews and continuance follow the s
           }
           await failure(await creditCall(saleCreditList),403,'scope.denied');
           await failure(await creditCall(purchaseCreditList,undefined,roleReader),403,'scope.denied');
+          // 151: retain existing real native principals; record completed external settlements as drafts only.
+          const settlementOrigin=await nativeListener();
+          const settlementBase=settlementOrigin+'/api/ui/'+accountingPath;
+          const settlement=(suffix:string,body?:object,auth=roleWriter,base=settlementBase)=>roleCall(suffix,body,auth,base);
+          const optionsPath='/manual-settlement-options?postingDate=2026-01-02&sourceKind=';
+          const draftPath='/manual-settlements';
+          const savedSettlementLedger=await nativeOkay(await nativeLedger(signedLedgerPath));
+          const savedSettlementBalances=await nativeOkay(await invoiceAssurance(balancesPath.replace('2026-01-01','2026-01-02')));
+          await failure(await settlement(optionsPath+'SALES_RECEIPT'),403,'scope.denied');
+          const manualSettlementPower=await roleGrant(fixtureUser,'NATIVE_MANUAL_SETTLEMENT_DRAFT');
+          try {
+            for (const [kind,party,wrongParty,cashDebit,controlDebit,control] of [
+              ['SALES_RECEIPT',invoiceCustomer,invoiceSupplier,true,false,'111'],
+              ['SUPPLIER_PAYMENT',invoiceSupplier,invoiceCustomer,false,true,'211'],
+            ] as const) {
+              const opts=await nativeOkay(await settlement(optionsPath+kind));
+              assert.ok(opts.periods.some((x:{id:string;currency:string})=>x.id===nativePeriodId&&x.currency==='QAR'));
+              assert.ok(opts.counterparties.some((x:{id:string})=>x.id===party));
+              assert.ok(!opts.counterparties.some((x:{id:string})=>x.id===wrongParty));
+              assert.ok(opts.cashAccounts.some((x:{accountCode:string})=>x.accountCode==='101'));
+              assert.ok(!opts.cashAccounts.some((x:{accountCode:string})=>['111','211'].includes(x.accountCode)));
+              await failure(await settlement(optionsPath+kind,undefined,roleReader),403,'scope.denied');
+              await failure(await settlement(optionsPath+kind,undefined,roleWriter,settlementBase.replace(nativeClient,randomUUID())),403,'scope.denied');
+              const amount='1.250001';
+              const request={commandId:randomUUID(),periodId:nativePeriodId,counterpartyId:party,sourceKind:kind,
+                journalNumber:'SYN-MANUAL-SETTLEMENT-'+kind,description:'Synthetic externally completed event, drafted only',
+                postingDate:'2026-01-02',cashAccountCode:'101',amount,reference:'SYN-EXT-SETTLEMENT-'+kind,
+                evidenceReference:'Synthetic external evidence reference',previewDigest:'',reviewed:false};
+              const recover='/manual-settlement-requests/'+request.commandId;
+              assert.deepEqual(await nativeOkay(await settlement(recover)),{found:false,clientId:nativeClient,
+                actorUserId:fixtureUser,commandId:request.commandId,intentHash:null,receipt:null,draft:null,nativeSettlementDraftOnly:true});
+              await failure(await settlement(draftPath+'/preview',{...request,counterpartyId:wrongParty}),400,'mapping.invalid');
+              await failure(await settlement(draftPath+'/preview',{...request,cashAccountCode:control}),400,'mapping.invalid');
+              const previewHttp=await settlement(draftPath+'/preview',request);
+              const intent=previewHttp.headers.get('X-AuditSphere-Intent-Hash');
+              assert.match(intent??'',/^[a-f0-9]{64}$/);
+              const preview=await nativeOkay(previewHttp);
+              assert.deepEqual([preview.clientId,preview.periodId,preview.counterpartyId,preview.sourceKind,preview.currency,
+                preview.amount,preview.controlAccountCode,preview.cashAccountCode],
+                [nativeClient,nativePeriodId,party,kind,'QAR',amount,control,'101']);
+              assert.match(preview.digest,/^[a-f0-9]{64}$/);
+              const save={...request,previewDigest:preview.digest,reviewed:true};
+              await failure(await settlement(draftPath,{...save,reviewed:false}),400,'request.invalid');
+              await failure(await settlement(draftPath,{...save,previewDigest:'0'.repeat(64)}),400,'revision.stale');
+              const receipt=await nativeOkay(await settlement(draftPath,save));
+              assert.deepEqual([receipt.commandId,receipt.outcome],[request.commandId,'DRAFT']);
+              assert.deepEqual(await nativeOkay(await settlement(draftPath,save)),receipt);
+              await failure(await settlement(draftPath,{...save,evidenceReference:'Changed retained evidence'}),400,'idempotency.conflict');
+              const recovery=await nativeOkay(await settlement(recover));
+              const {draft,...confirmation}=recovery;
+              assert.deepEqual(confirmation,{found:true,clientId:nativeClient,actorUserId:fixtureUser,commandId:request.commandId,
+                intentHash:intent,receipt,nativeSettlementDraftOnly:true});
+              assert.deepEqual([draft.journalId,draft.journalNumber,draft.description,draft.postingDate,draft.status,draft.revision],
+                [receipt.journalId,request.journalNumber,request.description,request.postingDate,'DRAFT','1']);
+              assert.deepEqual(draft.lines.map((entry:{lineNumber:number;accountCode:string;debit:string;credit:string})=>
+                [entry.lineNumber,entry.accountCode,entry.debit,entry.credit]),[
+                [1,cashDebit?'101':control,amount,'0.000000'],[2,cashDebit?control:'101','0.000000',amount]]);
+              await failure(await settlement(draftPath+'/preview',{...request,commandId:randomUUID(),
+                journalNumber:'SYN-OTHER-'+kind,reference:request.reference.toLowerCase()}),400,'idempotency.conflict');
+              const reviewerSettlementPower=await roleGrant(roleReviewer,'NATIVE_MANUAL_SETTLEMENT_DRAFT');
+              try {
+                assert.deepEqual(await nativeOkay(await settlement(recover,undefined,roleReader)),{found:false,clientId:nativeClient,
+                  actorUserId:roleReviewer,commandId:request.commandId,intentHash:null,receipt:null,draft:null,nativeSettlementDraftOnly:true});
+              } finally {
+                await db.roleGrant.update({where:{id:reviewerSettlementPower.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+              }
+              const stored=await db.nativeManualSettlementDraft.findUniqueOrThrow({where:{journalId:receipt.journalId},include:{lines:true}});
+              assert.deepEqual([stored.actorId,stored.periodId,stored.counterpartyId,stored.status,stored.revision,stored.amount.toFixed(6)],
+                [fixtureUser,nativePeriodId,party,'DRAFT',1n,amount]);
+              assert.equal(stored.lines.length,2);
+              for(const [code,debitSide] of [['101',cashDebit],[control,controlDebit]] as const) {
+                const line=stored.lines.find(l=>l.accountId===accountId(code));
+                assert.deepEqual([line?.debit.toFixed(6),line?.credit.toFixed(6)],debitSide?[amount,'0.000000']:['0.000000',amount]);
+              }
+              assert.equal(await db.nativeOperationalJournalDraft.count({where:{id:stored.journalId}}),0);
+            }
+            if(process.env['RUN_NATIVE_MANUAL_SETTLEMENT_BROWSER']==='1') {
+              await new Promise<void>((done,reject)=>{
+                const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                  env:{...process.env,NATIVE_MANUAL_SETTLEMENT_ORIGIN:settlementOrigin,NATIVE_MANUAL_SETTLEMENT_CLIENT_ID:nativeClient,
+                    NATIVE_MANUAL_SETTLEMENT_CLIENT_NAME:nativeClientName,NATIVE_MANUAL_SETTLEMENT_STAFF_COOKIE:cookie.split(';')[0],
+                    NATIVE_MANUAL_SETTLEMENT_PERIOD_ID:nativePeriodId,NATIVE_MANUAL_SETTLEMENT_CUSTOMER_ID:invoiceCustomer,
+                    NATIVE_MANUAL_SETTLEMENT_CUSTOMER_NAME:invoiceCustomerName,NATIVE_MANUAL_SETTLEMENT_SUPPLIER_ID:invoiceSupplier,
+                    NATIVE_MANUAL_SETTLEMENT_SUPPLIER_NAME:invoiceSupplierName,NATIVE_MANUAL_SETTLEMENT_CASH_ACCOUNT_CODE:'101',
+                    NATIVE_MANUAL_SETTLEMENT_POSTING_DATE:'2026-01-02',NATIVE_MANUAL_SETTLEMENT_AMOUNT:'1.250001'},stdio:'inherit',
+                });
+                child.once('error',reject);
+                child.once('exit',code=>code===0?done():reject(new Error('Native manual settlement browser verification failed.')));
+              });
+            }
+            assert.deepEqual(await nativeOkay(await nativeLedger(signedLedgerPath)),savedSettlementLedger);
+            assert.deepEqual(await nativeOkay(await invoiceAssurance(balancesPath.replace('2026-01-01','2026-01-02'))),savedSettlementBalances);
+          } finally {
+            await db.roleGrant.update({where:{id:manualSettlementPower.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+          }
+          await failure(await settlement(optionsPath+'SALES_RECEIPT'),403,'scope.denied');
           // Retain openItemReadPower through the 141 opt-in read-only reviewer browser, then revoke it.
           // Retain grants through the opt-in 135/136/138 browser invocation; revoke afterward.
           if (process.env['RUN_NATIVE_INVOICE_BROWSER'] === '1') {

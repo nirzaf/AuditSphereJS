@@ -22,7 +22,7 @@ import { ClientAccountRoles, decodeAccountRoleAuthority, type AccountRoleAuthori
 import { SalesInvoiceDrafts } from './sales-invoice-drafts';
 import { PurchaseInvoiceWorkflow } from './purchase-invoice-workflow';
 import { PurchaseCreditNoteWorkflow } from './purchase-credit-note-workflow';
-import { OpenItemAllocations } from './open-item-allocations';
+import { OpenItemAllocations, NativeSettlementSetup, validateNativeSettlementSetup } from './open-item-allocations';
 import { MatButtonModule } from '@angular/material/button';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { Subscription, timeout } from 'rxjs';
@@ -37,7 +37,7 @@ interface Book { id: string; periodId: string; revision: string; code: string; b
 interface Amendment { id: string; periodId: string; previousRevision: string; revision: string; reason: string; actorId: string; recordedAt: string }
 interface SourcePackage { id: string; hash: string; currency: string }
 interface Opening { id: string; periodId: string; priorPeriodId: string | null; sourcePackageId: string | null; sourceHash: string; priorClosing: string; currentOpening: string; residual: string; status: string; evidence: string; approvedBy: string | null; approvedAt: string | null; priorRevision: string | null; current: boolean; canReview: boolean; reviewBlocker: string | null; currentReviewId: string | null; currentReviewerId: string | null; currentReviewedAt: string | null }
-interface NativeBookkeepingSetup { allocationSetup?: AllocationSetup; creditNotes?: CreditSetup; openItemSetup?: NativeOpenItemSetup; invoiceReview?: NativeInvoiceReviewSetup; invoiceSetup?: NativeInvoiceSetup; openingSetup?: NativeOpeningSetup; periodSetup?: NativePeriodSetup; accountRoles?: AccountRoleAuthority; counterparties?: PartyAuthority; canCreate: boolean; acceptanceDecisionId: string | null; active: boolean }
+interface NativeBookkeepingSetup { settlementSetup?: NativeSettlementSetup; allocationSetup?: AllocationSetup; creditNotes?: CreditSetup; openItemSetup?: NativeOpenItemSetup; invoiceReview?: NativeInvoiceReviewSetup; invoiceSetup?: NativeInvoiceSetup; openingSetup?: NativeOpeningSetup; periodSetup?: NativePeriodSetup; accountRoles?: AccountRoleAuthority; counterparties?: PartyAuthority; canCreate: boolean; acceptanceDecisionId: string | null; active: boolean }
 interface Workspace { nativeBookkeepingSetup?: NativeBookkeepingSetup; clientId: string; name: string; profile: Profile | null; periods: Period[]; hasMorePeriods: boolean; books: Book[]; hasMoreBooks: boolean; amendments: Amendment[]; hasMoreAmendments: boolean; openingBridges: Opening[]; canReviewOpening: boolean }
 export interface Dimension { id: string; dimensionType: string; code: string; name: string; status: string; revision: number; createdAt: string }
 function record(value: unknown): Record<string, unknown> {
@@ -111,6 +111,11 @@ export function decodeWorkspace(value: unknown): Workspace {
       if (v['profile'] === null || record(v['profile'])['sourceMode'] !== 'NATIVE_BOOKKEEPING')
         throw new Error('Counterparty capabilities require a native profile');
       decodePartyAuthority(record(setup['counterparties']), setup['active'], true);
+    }
+    if ('settlementSetup' in setup) {
+      const profile = record(v['profile']);
+      if (profile['sourceMode'] !== 'NATIVE_BOOKKEEPING' || setup['active'] !== true) throw new Error('Invalid native settlement authority');
+      validateNativeSettlementSetup(setup['settlementSetup'], profile['currency']);
     }
     if ('openItemSetup' in setup) {
       if (v['profile'] === null || record(v['profile'])['sourceMode'] !== 'NATIVE_BOOKKEEPING') throw new Error('Invalid open-item scope');
@@ -272,6 +277,9 @@ function isProfileSaveAcknowledgement(value: unknown, profile: Profile | null): 
           }
           @if (w.nativeBookkeepingSetup?.invoiceSetup; as invoiceSetup) {
             <audit-native-invoice-drafts [clientId]="w.clientId" [setup]="invoiceSetup" [reviewSetup]="w.nativeBookkeepingSetup?.invoiceReview ?? null" />
+          }
+          @if (w.nativeBookkeepingSetup?.settlementSetup; as settlementSetup) {
+            <audit-open-item-allocations [clientId]="w.clientId" [nativeSettlement]="settlementSetup" />
           }
           @if (w.nativeBookkeepingSetup?.openItemSetup; as openItemSetup) {
             <audit-native-invoice-open-items [clientId]="w.clientId" [setup]="openItemSetup" />

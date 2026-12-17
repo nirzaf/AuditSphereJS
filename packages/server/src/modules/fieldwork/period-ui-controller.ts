@@ -21,6 +21,10 @@ import { nativeAllocationHistory,
   submitNativeAllocation,
   reviewNativeAllocationPreview,
   reviewNativeAllocation } from './native-linked-allocations.js';
+import { nativeSettlementOptions,
+  previewNativeSettlement,
+  draftNativeSettlement,
+  nativeSettlementReceipt } from './native-settlements.js';
 import { listNativeCredits, nativeCreditReceipt, previewNativeCredit, previewNativeCreditReturn,
   decideNativeCredit, submitNativeCredit } from './native-credit-notes.js';
 import { nativePurchaseHistory, nativeSalesLifecycle } from './native-invoice-history.js';
@@ -606,6 +610,36 @@ export class PeriodIntakeController {
   linkedAllocationReview(@Req() request: Request, @Param('clientId') client: string,
     @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => reviewNativeAllocation(request.staffActor, guid(client), body));
+  }
+
+  @Get('accounting/clients/:clientId/manual-settlement-options')
+  settlementOptions(@Req() request: Request, @Param('clientId') client: string,
+    @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => nativeSettlementOptions(request.staffActor, guid(client), query));
+  }
+
+  @Post('accounting/clients/:clientId/manual-settlements/preview')
+  @HttpCode(200)
+  settlementDraftPreview(@Req() request: Request, @Param('clientId') client: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, async () => {
+      const {view,intentHash} = await previewNativeSettlement(request.staffActor,guid(client),body);
+      reply.header('X-AuditSphere-Intent-Hash',intentHash);
+      return view;
+    });
+  }
+
+  @Post('accounting/clients/:clientId/manual-settlements')
+  @HttpCode(200)
+  retainSettlementDraft(@Req() request: Request, @Param('clientId') client: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => draftNativeSettlement(request.staffActor, guid(client), body));
+  }
+
+  @Get('accounting/clients/:clientId/manual-settlement-requests/:commandId')
+  settlementRequest(@Req() request: Request, @Param('clientId') client: string, @Param('commandId') target: string,
+    @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => nativeSettlementReceipt(request.staffActor, guid(client), guid(target), query));
   }
 
   @Get('accounting/clients/:clientId/open-item-balances')

@@ -99,6 +99,7 @@ function suite(path: string, method?: string) {
   if (path.startsWith('/api/ui/accounting/clients/{clientId}/purchase-credit-note') ||
       path.startsWith('/api/ui/accounting/clients/{clientId}/sales-credit-note-') ||
       path.startsWith('/api/ui/accounting/clients/{clientId}/sales-invoices/{invoiceId}/credit-notes')) return 'client-acceptance';
+  if (path.startsWith('/api/ui/accounting/clients/{clientId}/manual-settlement')) return 'client-acceptance';
   if (path.startsWith('/api/ui/accounting/clients/{clientId}/open-item-allocation')) return 'client-acceptance';
   if (path === '/api/ui/accounting/clients/{clientId}/open-item-balances' ||
       path === '/api/ui/accounting/clients/{clientId}/open-item-control-reconciliation') return 'client-acceptance';
@@ -225,6 +226,8 @@ function evidence(path: string, method: string) {
       path.startsWith('/api/ui/accounting/clients/{clientId}/sales-credit-note-') ||
       path.startsWith('/api/ui/accounting/clients/{clientId}/sales-invoices/{invoiceId}/credit-notes'))
     return 'Partial: linked native untaxed submission, independent credit review, signed posting, private receipt; no payment or external settlement - docs/evidence/C14/native-approved-credits-2026-12-17.md';
+  if (path.startsWith('/api/ui/accounting/clients/{clientId}/manual-settlement'))
+    return 'Partial: manual external event recorded as a two-line internal draft only, no verification, transfer, posting or settlement - docs/evidence/C14/native-manual-settlement-drafts-2026-12-17.md';
   if (path.startsWith('/api/ui/accounting/clients/{clientId}/open-item-allocation'))
     return 'Partial: one linked credit to its original invoice, partial reversal and independent approval, no other payment source - docs/evidence/C14/native-linked-open-item-allocations-2026-12-17.md';
   if (path === '/api/ui/accounting/clients/{clientId}/open-item-balances' ||
