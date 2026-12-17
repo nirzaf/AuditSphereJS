@@ -122,6 +122,9 @@ test('risk colours follow the published balance against approved TE and PM, are 
 
       // Clearance needs the Partner capability and a red, current assessment.
       await assert.rejects(clearRiskBand(managerId, engagementId, red.assessmentId, { note: 'Reviewed' }), /not granted/i);
+      await assert.rejects(clearRiskBand(partnerId, engagementId, red.assessmentId, { note: 'Reviewed' }), /Partner assignment/);
+      await db.practiceStaffGradeAssignment.create({ data: { firmId, userId: partnerId,
+        grade: 'ENGAGEMENT_PARTNER', effectiveFrom: new Date('2020-01-01'), assignedBy: managerId } });
       await assert.rejects(clearRiskBand(partnerId, engagementId, green.assessmentId, { note: 'Reviewed' }), /only to a red band/);
       const clearance = await clearRiskBand(partnerId, engagementId, red.assessmentId, { note: 'Reviewed with the engagement partner' }) as { clearanceId: string };
       assert.ok(clearance.clearanceId);
@@ -134,11 +137,11 @@ test('risk colours follow the published balance against approved TE and PM, are 
       // Owner assignment is constrained by the band's minimum rank and by segregation of duties.
       await assert.rejects(assignRiskOwner(managerId, engagementId, risk.riskId, { ownerUserId: partnerId, ownerStaffingLevel: 'StaffAssociate' }), /needs an owner at rank 3/);
       await assert.rejects(assignRiskOwner(managerId, engagementId, risk.riskId, { ownerUserId: managerId, ownerStaffingLevel: 'AuditManager' }), /cannot assign a risk to themselves/);
-      const assignment = await assignRiskOwner(managerId, engagementId, risk.riskId, { ownerUserId: partnerId, ownerStaffingLevel: 'AuditManager' }) as { assignmentId: string; band: string };
+      const assignment = await assignRiskOwner(managerId, engagementId, risk.riskId, { ownerUserId: preparerId, ownerStaffingLevel: 'AuditManager' }) as { assignmentId: string; band: string };
       assert.equal(assignment.band, 'RED');
       const evidenceAfterAssignment = () => db.$transaction(tx => lifecycleRiskEvidence(tx, scope));
       assert.deepEqual((await evidenceAfterAssignment()).unownedRiskIds, [risk.riskId], 'an assignment alone cannot establish current staffing');
-      await db.practiceStaffGradeAssignment.create({ data: { firmId, userId: partnerId,
+      await db.practiceStaffGradeAssignment.create({ data: { firmId, userId: preparerId,
         grade: 'AUDIT_MANAGER', effectiveFrom: new Date('2020-01-01'), assignedBy: managerId } });
       assert.deepEqual((await evidenceAfterAssignment()).unownedRiskIds, [], 'current manager grade qualifies for red');
 

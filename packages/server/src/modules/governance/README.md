@@ -60,3 +60,5 @@ Manual archive locking requires a recorded final-package release transition, an 
 Fieldwork submission rechecks the current independently approved materiality basis, including the publication and policy fingerprint. A replacement draft or stale basis blocks submission even if the engagement previously entered fieldwork. The separate complete workprogram gate remains required.
 
 Audit fieldwork, managerial review, report authorization and package release commands require the exact `FinancialStatementAudit` route. Other services need their own approved completion criteria. A missing legacy route cannot authorize an audit transition.
+
+Red risk clearance requires an effective Engagement Partner grade, an approver membership and a current scoped grant. Lifecycle reliance checks the grade and grant at the recorded decision date, preserving historical decisions after a later change of grade.
