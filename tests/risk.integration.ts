@@ -127,11 +127,21 @@ test('risk colours follow the published balance against approved TE and PM, are 
       assert.ok(clearance.clearanceId);
       await assert.rejects(clearRiskBand(partnerId, engagementId, red.assessmentId, { note: 'Again' }), /already cleared/);
 
+      const { lifecycleRiskEvidence } = await import('../packages/server/src/modules/governance/lifecycle-risk-evidence.js');
+      const scope = { firmId, clientId, engagementId };
+      const evidence = () => db.$transaction(tx => lifecycleRiskEvidence(tx, scope));
+
       // Owner assignment is constrained by the band's minimum rank and by segregation of duties.
       await assert.rejects(assignRiskOwner(managerId, engagementId, risk.riskId, { ownerUserId: partnerId, ownerStaffingLevel: 'StaffAssociate' }), /needs an owner at rank 3/);
       await assert.rejects(assignRiskOwner(managerId, engagementId, risk.riskId, { ownerUserId: managerId, ownerStaffingLevel: 'AuditManager' }), /cannot assign a risk to themselves/);
       const assignment = await assignRiskOwner(managerId, engagementId, risk.riskId, { ownerUserId: partnerId, ownerStaffingLevel: 'AuditManager' }) as { assignmentId: string; band: string };
       assert.equal(assignment.band, 'RED');
+      const evidenceAfterAssignment = () => db.$transaction(tx => lifecycleRiskEvidence(tx, scope));
+      assert.deepEqual((await evidenceAfterAssignment()).unownedRiskIds, [risk.riskId], 'an assignment alone cannot establish current staffing');
+      await db.practiceStaffGradeAssignment.create({ data: { firmId, userId: partnerId,
+        grade: 'AUDIT_MANAGER', effectiveFrom: new Date('2020-01-01'), assignedBy: managerId } });
+      assert.deepEqual((await evidenceAfterAssignment()).unownedRiskIds, [], 'current manager grade qualifies for red');
+
       // The database independently enforces the minimum rank.
       await assert.rejects(db.$executeRaw`INSERT INTO "RiskOwnerAssignment" (id,"riskId","assessmentId","ownerUserId","ownerStaffingLevel","assignedBy") VALUES (gen_random_uuid(), ${risk.riskId}::uuid, ${red.assessmentId}::uuid, ${partnerId}::uuid, 'StaffAssociate', ${managerId}::uuid)`, /needs an owner at rank/);
 
@@ -157,10 +167,7 @@ test('risk colours follow the published balance against approved TE and PM, are 
       assert.equal(risks[0].currentBand, 'RED');
       assert.equal(risks[0].cleared, true);
       assert.equal(risks[0].assessmentCount, 4);
-      const { lifecycleRiskEvidence } = await import('../packages/server/src/modules/governance/lifecycle-risk-evidence.js');
-      const scope = { firmId, clientId, engagementId };
-      const evidence = () => db.$transaction(tx => lifecycleRiskEvidence(tx, scope));
-      assert.deepEqual(await evidence(), { blockedRiskIds: [], clearanceIds: [clearance.clearanceId] });
+      assert.deepEqual(await evidence(), { blockedRiskIds: [], clearanceIds: [clearance.clearanceId], unownedRiskIds: [] });
       // A grant which begins after the clearance cannot authorize it retrospectively.
       const grant = await db.roleGrant.findFirstOrThrow({ where: { userId: partnerId, capability: 'RISK_PARTNER_CLEAR', engagementId } });
       await db.roleGrant.update({ where: { id: grant.id }, data: { grantedAt: new Date(Date.now() + 60_000) } });

@@ -247,6 +247,15 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
     const openReviewNotes = await client.reviewNote.count({ where: { engagementId: engagement.id, status: 'OPEN' } });
     if (openReviewNotes) fail('OPEN_REVIEW_NOTES', 'Resolve all open review notes before approving managerial review');
     else values.openReviewNotes = 0;
+    const riskEvidence = await lifecycleRiskEvidence(client, {
+      firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id,
+    });
+    if (riskEvidence.blockedRiskIds.length) fail('RED_RISK_CLEARANCE_MISSING',
+      'Current risk assessments and independently authorized Red risk clearances are required for managerial review');
+    if (riskEvidence.unownedRiskIds.length) fail('RISK_OWNERS_MISSING',
+      'Every Amber and Red risk needs a currently staffed owner at the required grade');
+    if (!riskEvidence.blockedRiskIds.length && !riskEvidence.unownedRiskIds.length)
+      values.riskClearanceIds = riskEvidence.clearanceIds;
     // These source-required records are owned by the pending workprogram, SRM and confirmation tasks.
     fail('WORKPROGRAM_SUBMISSIONS_MISSING', 'Assigned workprogram completion evidence is not yet implemented');
     fail('SRM_NOT_COMPILED', 'A current Summary Review Memorandum must be compiled before Partner approval');

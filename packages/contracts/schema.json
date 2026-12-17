@@ -4727,7 +4727,7 @@
               "type": "boolean"
             },
             "unmet": {
-              "maxItems": 24,
+              "maxItems": 25,
               "type": "array",
               "items": {
                 "type": "object",
@@ -4751,6 +4751,7 @@
                       "OPEN_REVIEW_NOTES",
                       "SRM_NOT_COMPILED",
                       "CRITICAL_CONFIRMATIONS_PENDING",
+                      "RISK_OWNERS_MISSING",
                       "RED_RISK_CLEARANCE_MISSING",
                       "REPORT_OPINION_MISSING",
                       "PARTNER_IMAGE_APPROVAL_MISSING",

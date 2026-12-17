@@ -50,3 +50,5 @@ Reviewed assessments require an explicit account from the approved materiality s
 ### Lifecycle risk clearance
 
 Report authorization checks the latest scoped risk assessment against the current approved planning basis. A Red assessment requires a distinct Partner clearance on that exact assessment and a scoped grant effective when the decision was recorded. A later materiality revision suspends reliance on earlier risk decisions. The lifecycle still requires separate opinion and signature-artwork approval evidence.
+
+Manager handover additionally checks that Amber and Red risks have an assignment to a currently staffed person at the minimum grade. A superseded assignment or changed staffing cannot satisfy this check. The separate programme, memorandum and confirmation gates remain required.
