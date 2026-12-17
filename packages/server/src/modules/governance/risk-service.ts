@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { planningTeam } from './planning-team.js';
 import { partnerAssignmentAt } from './partner-authority.js';
 import { validRiskClearance } from './risk-clearance-evidence.js';
+import { currentRiskOwner, riskOwnerLevel, riskStaffingRanks } from './risk-owner-level.js';
+export { riskOwnerLevel, riskStaffingRanks } from './risk-owner-level.js';
 import { planningBasis } from './planning-basis.js';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { db } from '../../platform/db.js';
@@ -11,20 +13,6 @@ import { withUnitOfWork, lockForUpdate, type UnitOfWork, type TransactionClient 
 import { assessRiskSchema, assignRiskOwnerSchema, clearRiskSchema, createRiskSchema } from '@auditsphere/contracts';
 import type { PaginationQuery } from '@auditsphere/contracts';
 import { minimumRiskOwnerRank, riskBand, reviewedRiskRuleVersion, riskBandRuleVersion } from './materiality.js';
-
-/** Staffing ranks used for the band's minimum-owner rule. */
-export const riskStaffingRanks: Record<string, number> = { StaffAssociate: 1, SeniorAuditor: 2, AuditManager: 3, EngagementPartner: 4 };
-
-// Map effective practice grades to the minimum responsibility level they meet.
-export function riskOwnerLevel(grade?: string) {
-  switch (grade) {
-    case 'ENGAGEMENT_PARTNER': return 'EngagementPartner';
-    case 'AUDIT_MANAGER': return 'AuditManager';
-    case 'AUDIT_SUPERVISOR': case 'AUDIT_SENIOR': return 'SeniorAuditor';
-    case 'AUDIT_ASSOCIATE': case 'AUDIT_JUNIOR': return 'StaffAssociate';
-    default: return null;
-  }
-}
 
 /**
  * Engagement risk register with an append-only band-assessment series and mandatory Partner
@@ -150,7 +138,9 @@ export async function planningRisk(tx: Tx, scope: Scope, riskId: string, approve
   if (!item?.significanceDecision || !item.assertion || !item.description || !item.drivers || !item.response) return null;
   const latest = item.assessments[0];
   const a = approvedId && latest?.materialityAssessmentId === approvedId ? latest : null;
-  const owner = a?.assignments[0], clearance = a ? await validRiskClearance(tx, scope, a) : null;
+  const team = a?.assignments[0] ? (await planningTeam(tx, scope)).team : [];
+  const owner = a ? currentRiskOwner(a.assignments[0], a, team)?.assignment : null;
+  const clearance = a ? await validRiskClearance(tx, scope, a) : null;
   return { riskId, area: item.title, assertion: item.assertion, description: item.description, drivers: item.drivers,
     significanceDecision: item.significanceDecision, response: item.response, controlsConsidered: item.controlsConsidered,
     assessmentId: a?.id ?? null, assessedByUserId: a?.assessedBy ?? null, assessmentRationale: a?.assessmentRationale ?? null,
@@ -238,6 +228,7 @@ export async function assignRiskOwner(actorId: string, engagementId: string, ris
 export async function currentRisks(engagementId: string, page: PaginationQuery = { offset: 0, limit: 50 }) {
   const engagement = await loadEngagement(engagementId);
   const plan = await planningBasis(db, engagementId);
+  const { team } = await planningTeam(db, firmScope(engagement));
   const risks = await db.riskItem.findMany({ where: { engagementId }, orderBy: { createdAt: 'asc' }, skip: page.offset, take: page.limit, include: {
     assessments: { orderBy: currentOrder, include: { clearances: true } },
     assignments: { orderBy: [{ assignedAt: 'desc' }, { id: 'desc' }] },
@@ -246,7 +237,7 @@ export async function currentRisks(engagementId: string, page: PaginationQuery =
   for (const risk of risks) {
     const latest = risk.assessments[0];
     const current = plan.ready && latest?.materialityAssessmentId === plan.assessment?.id ? latest : null;
-    const owner = risk.assignments[0] ?? null;
+    const owner = current ? currentRiskOwner(risk.assignments[0], current, team)?.assignment : null;
     result.push({
       riskId: risk.id, title: risk.title, // The publication client accepts at most 2,000 characters. Never truncate a professional judgement.
       description: risk.description && risk.description.length > 2000 ? 'See the audit plan for the full risk description.' : risk.description, createdAt: risk.createdAt,

@@ -2,8 +2,7 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import type { Scope } from '../../platform/authorization.js';
 import { planningBasis } from './planning-basis.js';
 import { planningTeam } from './planning-team.js';
-import { minimumRiskOwnerRank } from './materiality.js';
-import { riskOwnerLevel, riskStaffingRanks } from './risk-service.js';
+import { currentRiskOwner } from './risk-owner-level.js';
 import { validRiskClearance } from './risk-clearance-evidence.js';
 
 type Tx = Prisma.TransactionClient;
@@ -27,9 +26,7 @@ export async function lifecycleRiskEvidence(tx: Tx, scope: Scope) {
     }
     if (assessment.band !== 'GREEN') {
       const assignment = assessment.assignments[0];
-      const level = riskOwnerLevel(team.find(person => person.userId === assignment?.ownerUserId)?.level);
-      if (!assignment || assignment.assessmentId !== assessment.id || !level ||
-          riskStaffingRanks[level]! < minimumRiskOwnerRank(assessment.band)) unownedRiskIds.push(risk.id);
+      if (!currentRiskOwner(assignment, assessment, team)) unownedRiskIds.push(risk.id);
     }
     if (assessment.band !== 'RED') continue;
     const clearance = await validRiskClearance(tx, scope, assessment);

@@ -187,6 +187,7 @@ test('risk colours follow the published balance against approved TE and PM, are 
       assert.deepEqual(await evidence(), { blockedRiskIds: [], clearanceIds: [clearance.clearanceId], unownedRiskIds: [] });
       await db.engagementStaffAssignment.update({ where: { id: ownerStaffing.id }, data: { revokedAt: new Date(), revokedByUserId: managerId } });
       assert.deepEqual((await evidence()).unownedRiskIds, [risk.riskId], 'revoked staffing cannot satisfy handover');
+      assert.equal((await routing())?.ownerName, null, 'revoked staffing is not displayed as a current owner');
       // A grant which begins after the clearance cannot authorize it retrospectively.
       const grant = await db.roleGrant.findFirstOrThrow({ where: { userId: partnerId, capability: 'RISK_PARTNER_CLEAR', engagementId } });
       await db.roleGrant.update({ where: { id: grant.id }, data: { grantedAt: new Date(Date.now() + 60_000) } });
@@ -196,10 +197,6 @@ test('risk colours follow the published balance against approved TE and PM, are 
       await db.roleGrant.update({ where: { id: grant.id }, data: { grantedAt: grant.grantedAt } });
       const { partnerAssignmentAt } = await import('../packages/server/src/modules/governance/partner-authority.js');
       assert.equal(await db.$transaction(tx => partnerAssignmentAt(tx, scope, partnerId, new Date(partnerStaffing.assignedAt.getTime() - 1))), null);
-      const revokedAt = new Date(Date.now() + 1000);
-      await db.engagementStaffAssignment.update({ where: { id: partnerStaffing.id }, data: { revokedAt, revokedByUserId: managerId } });
-      assert.deepEqual((await evidence()).blockedRiskIds, [], 'later revocation preserves historical clearance');
-      assert.equal(await db.$transaction(tx => partnerAssignmentAt(tx, scope, partnerId, revokedAt)), null);
 
 
       // A valid assessment from another risk cannot be attached to this risk's assignment.
@@ -235,6 +232,11 @@ test('risk colours follow the published balance against approved TE and PM, are 
         { idempotencyKey: randomUUID() }), /newer materiality/);
       await approveMaterialityAssessment(partnerId, engagementId, replacement.assessmentId, { idempotencyKey: randomUUID() });
       await assert.rejects(clearRiskBand(partnerId, engagementId, critical.assessmentId, { note: 'Old approval' }), /Reassess/);
+      const revokedAt = new Date();
+      await db.engagementStaffAssignment.update({ where: { id: partnerStaffing.id }, data: { revokedAt, revokedByUserId: managerId } });
+      // Earlier decisions retain their historical authority after revocation.
+      assert.ok(await db.$transaction(tx => partnerAssignmentAt(tx, scope, partnerId, partnerStaffing.assignedAt)));
+      assert.equal(await db.$transaction(tx => partnerAssignmentAt(tx, scope, partnerId, revokedAt)), null);
       await assert.rejects(assignRiskOwner(managerId, engagementId, risk.riskId, {
         ownerUserId: partnerId, ownerStaffingLevel: 'AuditManager' }), /Reassess/);
       const refreshed = await assessRiskBand(managerId, engagementId, risk.riskId, {

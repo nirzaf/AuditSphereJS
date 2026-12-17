@@ -12,6 +12,7 @@ import { evaluatePracticalRounding, planningPolicy, reviewedRiskRuleVersion, ris
 import { sourceView } from './period-materiality.js';
 import { planningBasis } from './planning-basis.js';
 import { validRiskClearance } from './risk-clearance-evidence.js';
+import { currentRiskOwner } from './risk-owner-level.js';
 import { authorized, detail, lock } from './planning-commands.js';
 
 const selection = z.strictObject({ mappingId: z.uuid().toLowerCase().optional() });
@@ -27,13 +28,14 @@ async function peopleAndRisks(tx: Tx, scope: Scope, approvedId?: string) {
   const routeFor = async (item: (typeof items)[number]) => {
     const latest = item.assessments[0];
     const current = approvedId && latest?.materialityAssessmentId === approvedId ? latest : null;
-    const owner = current?.assignments[0], clearance = current ? await validRiskClearance(tx, scope, current) : null;
+    const owner = current ? currentRiskOwner(current.assignments[0], current, team) : null;
+    const clearance = current ? await validRiskClearance(tx, scope, current) : null;
     return { riskId: item.id, area: item.title, assertion: item.assertion ?? '', significanceDecision: item.significanceDecision ?? (current?.significant ? 'SIGNIFICANT' : 'NORMAL'),
       assessmentId: current?.id ?? null, assessedByUserId: current?.assessedBy ?? null, band: current?.band ?? null,
       likelihood: current?.likelihood ?? null, magnitude: current?.magnitude ?? null, fraudRisk: current?.fraudRisk ?? false,
       route: current ? riskRoute(current.band) : 'Assessment required.', partnerReviewRequired: current?.band === 'RED',
       partnerCleared: !!clearance, partnerName: clearance ? names.get(clearance.partnerId) ?? null : null,
-      ownerName: owner ? names.get(owner.ownerUserId) ?? null : null, ownerLevel: owner?.ownerStaffingLevel ?? null, criticalEstimate: current?.criticalEstimate ?? false,
+      ownerName: owner ? names.get(owner.assignment.ownerUserId) ?? null : null, ownerLevel: owner?.level ?? null, criticalEstimate: current?.criticalEstimate ?? false,
       accountCode: current?.accountCode ?? null, assessmentRationale: current?.assessmentRationale ?? null,
       identified: !!item.significanceDecision };
   };
