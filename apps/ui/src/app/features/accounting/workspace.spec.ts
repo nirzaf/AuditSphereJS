@@ -157,6 +157,17 @@ describe('Accounting workspace mode and period navigation', () => {
       (b as HTMLElement).textContent?.includes('Revalidate opening bridge')) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     expect(fixture.nativeElement.textContent).toContain('Original approval by / UTC');
+    const section = button.closest('section')!;
+    const checkbox = section.querySelector('input')!;
+    const reason = section.querySelector('textarea')!;
+    checkbox.click();
+    reason.value = 'Edited in the same frame';
+    reason.dispatchEvent(new Event('input'));
+    await settle(fixture);
+    expect(w.openingReviewed).toBe('');
+    expect(checkbox.checked).toBe(false);
+    expect(button.disabled).toBe(true);
+    w.openingReason = '';
     w.openingReviewed = bridge.id;
     w.approveOpening(selected);
     http.expectNone(request => request.method === 'POST');

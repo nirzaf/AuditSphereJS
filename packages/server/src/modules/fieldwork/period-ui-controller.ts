@@ -84,6 +84,8 @@ import { previewAction, executeAction, actionLookup, reconcileJournal, postRevie
 import { createPeriodJournal, journalQueue, journalReceipt, journalSource, previewJournal } from './period-journal.js';
 import { readTrialBalanceCurrencyReview } from './trial-balance-currency-review.js';
 import { readPeriodSource, exportPeriodSource } from './period-source.js';
+import { approveOpening } from './opening-review.js';
+import { rollforward, rollforwardSources } from './period-rollforward.js';
 import { createReportingPeriod, periodUpload, periodWorkspace, type IntakeForm } from './period-ui.js';
 
 type Request = { headers: Record<string, string | string[] | undefined>; staffActor: StaffSessionActor };
@@ -1757,6 +1759,24 @@ export class PeriodIntakeController {
   periodPbc(@Req() request: Request, @Param('id') id: string, @Query() query: Record<string, unknown>,
     @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => periodEvidence(request.staffActor, guid(id), 'pbc', query));
+  }
+
+  @Get('accounting/clients/:id/periods/:periodId/sources')
+  sourcesForOpening(@Req() request: Request, @Param('id') id: string, @Param('periodId') periodId: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => rollforwardSources(request.staffActor, guid(id), guid(periodId)));
+  }
+
+  @Post('accounting/clients/:id/opening-bridges/:bridgeId/approve')
+  @HttpCode(204)
+  reviewOpening(@Req() request: Request, @Param('id') id: string, @Param('bridgeId') bridgeId: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => approveOpening(request.staffActor, guid(id), guid(bridgeId), body));
+  }
+
+  @Post('accounting/clients/:id/rollforward')
+  @HttpCode(200)
+  rollForwardPeriod(@Req() request: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => rollforward(request.staffActor, guid(id), body));
   }
 
   @Post('accounting/clients/:id/periods')

@@ -444,9 +444,9 @@ function isProfileSaveAcknowledgement(value: unknown, profile: Profile | null): 
           @if (b.canReview && w.canReviewOpening) {
             @if (b.status === 'APPROVED') {
               <p>Review the retained amounts and source evidence against the corrected prior close. A new review preserves the original approval; it does not change opening amounts.</p>
-              <label>Opening revalidation reason<textarea [(ngModel)]="openingReason" (ngModelChange)="openingReviewed = ''" maxlength="2000"></textarea></label>
+              <label>Opening revalidation reason<textarea [(ngModel)]="openingReason" (ngModelChange)="openingReviewed = ''; openingCheck.checked = false" maxlength="2000"></textarea></label>
             }
-            <label><input type="checkbox" [checked]="openingReviewed === b.id" (change)="openingReviewed = $any($event.target).checked ? b.id : ''" /> I reviewed this opening bridge and exact source evidence.</label>
+            <label><input #openingCheck type="checkbox" [checked]="openingReviewed === b.id" (change)="openingReviewed = openingCheck.checked ? b.id : ''" /> I reviewed this opening bridge and exact source evidence.</label>
             <button matButton [disabled]="openingReviewed !== b.id || (b.status === 'APPROVED' && !openingReason.trim()) || saving() || writeBlocked()" (click)="approveOpening(b)">{{ b.status === 'APPROVED' ? 'Revalidate opening bridge' : 'Approve opening bridge' }}</button>
           }
         </section> }

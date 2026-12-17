@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
-import { planningCapability, type Scope } from '../../platform/authorization.js';
+import { planningCapability, roleCapabilityAllowed, type Scope } from '../../platform/authorization.js';
 import type { StaffSessionActor as Actor } from '../../platform/staff-session.js';
 import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import { UiError } from '../../platform/ui-errors.js';
@@ -29,6 +29,15 @@ const blocked = (message: string) => new UiError(400, 'gate.blocked', message);
 const stale = () => new UiError(409, 'revision.stale', 'Reload the package and select the current composition before deciding.');
 const conflict = () => new UiError(409, 'idempotency.conflict');
 
+export async function assignedPartner(tx: Prisma.TransactionClient, userId: string, scope: Scope) {
+  const at = new Date();
+  const member = await tx.membership.findFirst({ where: { ...scope, userId, role: 'APPROVER', user: { active: true } },
+    select: { role: true, user: { select: { role: true } } } });
+  return !!member && roleCapabilityAllowed(member.role, 'ADJUSTMENT_POST', member.user.role) &&
+    !!await tx.roleGrant.findFirst({ where: { ...scope, userId, capability: 'ADJUSTMENT_POST',
+      grantedAt: { lte: at }, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: at } }] }, select: { id: true } });
+}
+
 async function allowedStages(tx: Prisma.TransactionClient, actor: Actor, scope: Scope) {
   const allowed: string[] = [];
   if (!actor.staff) return allowed;
@@ -36,10 +45,7 @@ async function allowedStages(tx: Prisma.TransactionClient, actor: Actor, scope: 
   if (post || await planningCapability(tx, actor.userId, 'ADJUSTMENT_MANAGE', scope)) allowed.push(stages[0]);
   if (post) {
     allowed.push(stages[1]);
-    const at = new Date();
-    if (await tx.membership.findFirst({ where: { ...scope, userId: actor.userId, role: 'APPROVER' } }) &&
-        await tx.roleGrant.findFirst({ where: { ...scope, userId: actor.userId, capability: 'ADJUSTMENT_POST',
-          grantedAt: { lte: at }, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: at } }] } })) allowed.push(stages[2]);
+    if (await assignedPartner(tx, actor.userId, scope)) allowed.push(stages[2]);
   }
   return allowed;
 }

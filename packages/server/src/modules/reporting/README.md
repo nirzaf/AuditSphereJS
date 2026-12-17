@@ -110,3 +110,9 @@ For comparative pins, collect records for both packages ordered by package ID be
 New comparative presentation snapshots carry the comparative basis and evidence reference together. Both fields appear in the PDF, Word and Excel basis sections. Use client-appropriate evidence references because the sealed PDF is client-visible. Earlier immutable snapshots without these fields retain the original rendering behavior. Changing either cash review invalidates the sealed presentation for client access, even after a new approval.
 
 Comparative queue rows require current cash approval for both packages and reviewer access to both scopes. Loss of sibling access excludes the linked row while independent single-period work stays visible. See the statement-candidate fixture in period-intake-ui.integration.ts.
+
+Client period readiness is a read-only report. Every package must have a current partner assignment, effective approval chain and verified composition. A restricted scope cannot yield a partial clean report. Never use a cached readiness result to authorize a write.
+
+Period close and reopen lock the client and period and recheck the reviewed revision, session and posting authority. Close requires current package evidence. Reopen requires approver authority. The same transaction records scoped audit events and an immutable decision. Migration 202612160100 applies each decision to the preceding revision. Linked periods still require opening bridge evidence.
+
+For a linked successor, fieldwork checks the opening review in the close transaction. An absent approval blocks close. A corrected prior close invalidates an older approval, and the successor requires a new review against the exact current predecessor revision.

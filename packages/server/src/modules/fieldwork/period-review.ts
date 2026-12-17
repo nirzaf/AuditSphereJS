@@ -6,7 +6,7 @@ import { IntakeRefusal, type PeriodResult } from './period-intake.js';
 type Scope = { firmId: string; userId: string; generation: string; engagementId: string; clientId: string };
 type ReportingPeriod = {
   firmId: string; clientId: string; id: string; periodCode: string; startDate: string; endDate: string;
-  currency: string; basis: string; status: string;
+  currency: string; basis: string; status: string; revision: bigint;
 };
 type ImportedSource = {
   firmId: string; clientId: string; engagementId: string; periodId: string; rawFileSha256Hex: string;
@@ -18,8 +18,10 @@ const hash = (json: string) => createHash('sha256').update(json).digest('hex');
 // Preserve the reference anonymous object's property names and order. SessionEpoch is an Int64
 // JSON number, so emit its validated decimal representation without converting it to a JS number.
 function metadata(period: ReportingPeriod) {
+  // Keep the original digest for untouched periods. Reopening restores DRAFT but invalidates earlier assent.
+  const revision = period.revision === 1n ? '' : `,"Revision":${period.revision}`;
   return `{"Id":${jsonText(period.id)},"PeriodCode":${jsonText(period.periodCode)},"StartDate":${jsonText(period.startDate)},`
-    + `"EndDate":${jsonText(period.endDate)},"Currency":${jsonText(period.currency)},"Basis":${jsonText(period.basis)},"Status":${jsonText(period.status)}}`;
+    + `"EndDate":${jsonText(period.endDate)},"Currency":${jsonText(period.currency)},"Basis":${jsonText(period.basis)},"Status":${jsonText(period.status)}${revision}}`;
 }
 
 export const reportingPeriodDigest = (period: ReportingPeriod) => hash(metadata(period));

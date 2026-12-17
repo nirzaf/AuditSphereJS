@@ -22,7 +22,7 @@ const invalid = () => new UiError(400, 'request.invalid');
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 const reject = (message: string) => new UiError(400, 'import.rejected', message);
 const conflict = () => new UiError(400, 'import.duplicate', 'Equivalent content is already retained. Reconcile the existing source.');
-function date(raw: unknown) {
+export function date(raw: unknown) {
   if (typeof raw !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(raw) || raw.startsWith('0000')) throw invalid();
   const value = new Date(raw + 'T00:00:00Z');
   if (Number.isNaN(value.getTime()) || uiDate(value) !== raw) throw invalid();
