@@ -57,6 +57,8 @@ export const routes: Routes = [
     loadComponent: () => import('./features/acceptance/assessment-route').then(m => m.AssessmentRoute) },
   { path: 'app/assessments/:id', canActivate: [staffGuard], title: 'Client acceptance · AuditSphere',
     loadComponent: () => import('./features/acceptance/assessment-route').then(m => m.AssessmentRoute) },
+  { path: 'app/audit/independent-catalogue', canActivate: [staffGuard], title: 'Independent controlled catalogue · AuditSphere',
+    loadComponent: () => import('./features/audit/native-independent-catalogue').then(m => m.NativeIndependentCatalogue) },
   { path: 'app/audit/library', canActivate: [staffGuard], title: 'Audit program library · AuditSphere',
     loadComponent: () => import('./features/audit/library').then(m => m.AuditProgramLibrary) },
   { path: 'app/audit/populations/:id', canActivate: [staffGuard], title: 'Population · AuditSphere',

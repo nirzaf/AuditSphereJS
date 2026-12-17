@@ -84,6 +84,7 @@ const withFeeBrowser = [
   'RUN_NATIVE_REPRESENTATION_SCAN_BROWSER',
   'RUN_NATIVE_BANK_SCHEDULES_BROWSER',
   'RUN_NATIVE_BOOKED_SOURCE_BROWSER',
+  'RUN_NATIVE_INDEPENDENT_CATALOGUE_BROWSER',
   'RUN_NATIVE_BANK_RECONCILIATION_BROWSER',
   'RUN_NATIVE_TASK_DUE_EXECUTIONS_BROWSER',
   'RUN_NATIVE_GL_CUTOFF_BROWSER',
@@ -1011,7 +1012,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       class PbcDraftTestModule {}
       Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.PortalFinanceController, server.PortalPackageController, server.PortalAuthController,
         server.NativeSharedPbcStaffController, server.NativeSharedPbcPortalController,
-        server.NativePbcPdfPortalController, server.NativePbcPdfTransferController, server.NativePbcPdfStaffController, server.NativePbcDelegationPermitController, server.NativePbcTextDelegationController, server.NativeVerifiedPbcTransferUiController, server.NativeSimulatedTaskApplicabilityUiController, server.NativeAuditDifferencesUiController, server.NativeDifferenceAggregateUiController, server.NativeDifferencesAreaUiController, server.NativeTbAccountSchedulesUiController, server.NativeTbSelectionReviewUiController, server.NativeTbItemLimitationUiController, server.NativeManagementLetterStaffUiController, server.NativeManagementLetterArtifactController, server.NativeManagementLetterPortalController, server.NativeBankScheduleUiController, server.NativeBookedBankSourceUiController, server.NativeBankReconciliationUiController, server.NativeLocalTaskRemindersUiController, server.WorkflowReminderRulesUiController, server.NativeGlCutOffUiController, server.NativeRepresentationScanStaffUiController, server.NativeRepresentationScanPortalUiController, server.NativeRepresentationScanDownloadController, server.ResourcePlanningUiController, server.BudgetUiController, server.NativeRepresentationStaffUiController, server.NativeRepresentationPortalUiController, server.WorkflowTemplatesUiController,
+        server.NativePbcPdfPortalController, server.NativePbcPdfTransferController, server.NativePbcPdfStaffController, server.NativePbcDelegationPermitController, server.NativePbcTextDelegationController, server.NativeVerifiedPbcTransferUiController, server.NativeSimulatedTaskApplicabilityUiController, server.NativeAuditDifferencesUiController, server.NativeDifferenceAggregateUiController, server.NativeDifferencesAreaUiController, server.NativeTbAccountSchedulesUiController, server.NativeTbSelectionReviewUiController, server.NativeTbItemLimitationUiController, server.NativeManagementLetterStaffUiController, server.NativeManagementLetterArtifactController, server.NativeManagementLetterPortalController, server.NativeBankScheduleUiController, server.NativeControlledCatalogueUiController, server.NativeBookedBankSourceUiController, server.NativeBankReconciliationUiController, server.NativeLocalTaskRemindersUiController, server.WorkflowReminderRulesUiController, server.NativeGlCutOffUiController, server.NativeRepresentationScanStaffUiController, server.NativeRepresentationScanPortalUiController, server.NativeRepresentationScanDownloadController, server.ResourcePlanningUiController, server.BudgetUiController, server.NativeRepresentationStaffUiController, server.NativeRepresentationPortalUiController, server.WorkflowTemplatesUiController,
         server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
         WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeSupplementalCommandUiController, server.NativeSupplementalReviewPointOriginController, server.NativeSupplementalReviewPointController, server.NativeSupplementalReviewUiController, server.NativeInvestigationUiController, server.NativeQualitativeRiskUiController, server.PortfolioUiController, server.NativeManualNoteUiController, server.NativeVarianceUiController, server.NativeGoingConcernUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard,{provide:server.NATIVE_PBC_VERIFIED_TRANSFER_TEST_POLICY,useValue:{policyId:simulationPolicy262}},
         ...(options.scanPolicyId?[{provide:server.NATIVE_REPRESENTATION_SCAN_TEST_POLICY,useValue:{policyId:options.scanPolicyId}}]:[]),
@@ -5339,6 +5340,176 @@ test('finance records partial and full fee milestone payments with a voucher for
           await failure(await call(''), 403, 'scope.denied');
         });
       }
+        // 236–239: staff-only library of independent synthetic content, never an audit programme adoption.
+        await withPbcDraftListener(async catalogueOrigin => {
+          const catalogueMakerId=randomUUID(), cataloguePublisherId=randomUUID(), scopedOnlyId=randomUUID();
+          const otherCatalogueFirm=randomUUID(), otherCatalogueOwnerId=randomUUID();
+          await db.firm.create({data:{id:otherCatalogueFirm,name:'Synthetic other catalogue firm'}});
+          await db.user.createMany({data:[
+            {id:catalogueMakerId,email:'catalogue-maker-236@example.invalid',role:'APPROVER'},
+            {id:cataloguePublisherId,email:'catalogue-publisher-236@example.invalid',role:'APPROVER'},
+            {id:scopedOnlyId,email:'catalogue-scoped-236@example.invalid',role:'APPROVER'},
+            {id:otherCatalogueOwnerId,email:'catalogue-other-236@example.invalid',role:'APPROVER'},
+          ]});
+          const owners=[catalogueMakerId,cataloguePublisherId,scopedOnlyId,otherCatalogueOwnerId];
+          const now=Date.now();
+          await db.practiceStaffGradeAssignment.createMany({data:owners.map(userId=>({
+            firmId:userId===otherCatalogueOwnerId?otherCatalogueFirm:firmId,userId,grade:'ENGAGEMENT_PARTNER',
+            effectiveFrom:new Date(new Date(now-86_400_000).toISOString().slice(0,10)),assignedBy:fixtureUser,
+          }))});
+          await db.membership.create({data:{...pbcScope,userId:scopedOnlyId,role:'APPROVER'}});
+          const catalogueGrants=await Promise.all(owners.flatMap(userId=>
+            ['NATIVE_CONTROLLED_LIBRARY_READ','NATIVE_CONTROLLED_LIBRARY_MANAGE'].map(capability=>db.roleGrant.create({
+              data:{...(userId===scopedOnlyId?pbcScope:{firmId:userId===otherCatalogueOwnerId?otherCatalogueFirm:firmId}),
+                userId,capability,grantedBy:fixtureUser,reason:'Synthetic independent library authority only'},
+            }))));
+          // Keep a valid staff session after removing catalogue grants; authorization must return 403, not 401.
+          catalogueGrants.push(await db.roleGrant.create({data:{firmId,userId:cataloguePublisherId,
+            capability:'ENGAGEMENT_READ',grantedBy:fixtureUser,reason:'Synthetic staff session remains valid without catalogue access'}}));
+          const [catalogueMaker,cataloguePublisher,scopedOnly,otherCatalogueOwner]=await Promise.all(owners.map(issuePbcStaff));
+          const base236='/api/ui/audit/library';
+          const request236=(suffix='',auth:Record<string,string>=catalogueMaker,body?:object)=>{
+            const headers={...auth,...(body===undefined?{}:{'content-type':'application/json'})};
+            return fetch(catalogueOrigin+base236+suffix,{method:body===undefined?'GET':'POST',headers,
+              ...(body===undefined?{}:{body:JSON.stringify(body)})});
+          };
+          const rows236=[
+            {sourceProcedureId:'LOCAL-236-01',sectionNumber:1,sectionTitle:'Synthetic catalogue controls',ordinal:1,
+              sourceWording:'Count three blue sample tokens in a fictional inventory tray.'},
+            {sourceProcedureId:'LOCAL-236-02',sectionNumber:1,sectionTitle:'Synthetic catalogue controls',ordinal:2,
+              sourceWording:'Match the fictional tray label to its demo index.'},
+            {sourceProcedureId:'LOCAL-236-03',sectionNumber:2,sectionTitle:'Synthetic catalogue wrap-up',ordinal:1,
+              sourceWording:'Record the demo outcome without drawing an audit conclusion.'},
+          ];
+          const int236=(value:number)=>{const b=Buffer.alloc(4);b.writeInt32BE(value);return b;};
+          const str236=(value:string)=>{const b=Buffer.from(value,'utf8');return Buffer.concat([int236(b.length),b]);};
+          const sha236=(value:string|Buffer)=>createHash('sha256').update(value).digest('hex');
+          const manifestText236=JSON.stringify(rows236), sourceHash236=sha236(manifestText236);
+          const contentDigest236=sha236(Buffer.concat(rows236.flatMap(r=>[
+            str236(r.sourceProcedureId),int236(r.sectionNumber),str236(r.sectionTitle),int236(r.ordinal),str236(r.sourceWording),
+          ])));
+          const version236='AS-SYNTHETIC-DIRECT-236';
+          const prepare236={version:version236,sourceHash:sourceHash236,commandId:randomUUID(),reviewed:true};
+          const policy236={id:randomUUID(),firmId,programCode:'NATIVE-INDEPENDENT-SYNTHETIC-236',reference:'synthetic-approval-236',
+            sourceHash:sourceHash236,contentDigest:contentDigest236,effectiveFrom:new Date(now-300_000),
+            validUntil:new Date(now+86_400_000),manifestText:manifestText236,
+            authorizedByUserId:catalogueMakerId,reviewedByUserId:cataloguePublisherId};
+          try {
+            await failure(await request236('',pbcReviewerAuth),403,'scope.denied');
+            await failure(await request236('',scopedOnly),403,'scope.denied');
+            await failure(await request236(),404,'not.found');
+            const expectNoPolicy236=async()=>failure(await request236('',otherCatalogueOwner),404,'not.found');
+            await expectNoPolicy236();
+            const prior236=await db.nativeControlledCataloguePolicy.count({where:{firmId}});
+            // Provisioning uses the disposable database owner, not a catalogue route or an application permission.
+            await assert.rejects(db.nativeControlledCataloguePolicy.create({data:{...policy236,id:randomUUID(),
+              reference:'wrong-content-236',contentDigest:sha236('not the content')}}));
+            await assert.rejects(db.nativeControlledCataloguePolicy.create({data:{...policy236,id:randomUUID(),
+              reference:'expired-policy-236',effectiveFrom:new Date(now-86_400_000),validUntil:new Date(now-60_000)}}));
+            await assert.rejects(db.nativeControlledCataloguePolicy.create({data:{...policy236,id:randomUUID(),
+              reference:'self-approved-policy-236',reviewedByUserId:catalogueMakerId}}));
+            assert.equal(await db.nativeControlledCataloguePolicy.count({where:{firmId}}),prior236);
+            await db.nativeControlledCataloguePolicy.create({data:policy236});
+
+            const empty236=await ok(await request236());
+            assert.deepEqual([empty236.nativeIndependentCatalogueOnly,empty236.policy.id,empty236.policy.programCode,
+              empty236.policy.sourceHash,empty236.policy.contentDigest,empty236.canPrepare,empty236.versions],
+              [true,policy236.id,policy236.programCode,sourceHash236,contentDigest236,true,[]]);
+            const prepPath236='/versions/prepare';
+            await failure(await request236(prepPath236,pbcReviewerAuth,prepare236),403,'scope.denied');
+            await failure(await request236(prepPath236,catalogueMaker,{version:version236,sourceHash:sourceHash236}),400,'request.invalid');
+            const mismatch236=await request236(prepPath236,catalogueMaker,{...prepare236,sourceHash:sha236('different source')});
+            assert.equal(mismatch236.status,409,await mismatch236.clone().text());
+
+            const draft236=(await ok(await request236(prepPath236,catalogueMaker,prepare236))).value;
+            const versionId236=draft236.programVersionId as string;
+            assert.deepEqual([draft236.nativeIndependentCatalogueOnly,draft236.policy.id,draft236.commandId,draft236.version,
+              draft236.status,draft236.createdByUserId,draft236.approvedByUserId,draft236.procedureCount,draft236.sourceHash,
+              draft236.contentDigest],[true,policy236.id,prepare236.commandId,version236,'DRAFT',
+              catalogueMakerId,null,rows236.length,sourceHash236,contentDigest236]);
+            assert.deepEqual((await ok(await request236(prepPath236,catalogueMaker,prepare236))).value,draft236);
+            await failure(await request236(prepPath236,catalogueMaker,{...prepare236,version:'AS-CONFLICT-236'}),409,'idempotency.conflict');
+            const publishPath236='/versions/'+versionId236+'/publish';
+            const publish236={expectedContentDigest:contentDigest236,publicationReviewReference:'independent-version-review-236',
+              commandId:randomUUID(),reviewed:true};
+            const makerVersion236=await ok(await request236('?version='+version236));
+            const approverVersion236=await ok(await request236('?version='+version236,cataloguePublisher));
+            assert.deepEqual([makerVersion236.selectedVersion.programVersionId,makerVersion236.canPublishSelected,
+              approverVersion236.canPublishSelected],[versionId236,false,true]);
+            const sectionPath236='/'+versionId236+'/sections/1';
+            const draftSection236=await ok(await request236(sectionPath236,cataloguePublisher));
+            assert.deepEqual([draftSection236.nativeIndependentCatalogueOnly,draftSection236.sectionTitle,draftSection236.totalCount,
+              draftSection236.page,draftSection236.pageSize],[true,rows236[0].sectionTitle,2,1,100]);
+            assert.deepEqual(draftSection236.items.map((item:{sourceProcedureId:string;sourceWording:string;
+              applicabilityCondition:string|null;expectedEvidence:string|null})=>[
+              item.sourceProcedureId,item.sourceWording,item.applicabilityCondition,item.expectedEvidence]),
+              rows236.slice(0,2).map(r=>[r.sourceProcedureId,r.sourceWording,null,null]));
+            const searched236=await ok(await request236(sectionPath236+'?search=LOCAL-236-02',cataloguePublisher));
+            assert.deepEqual([searched236.totalCount,searched236.items[0].sourceProcedureId],[1,'LOCAL-236-02']);
+            const foreign236=await request236(sectionPath236,otherCatalogueOwner);
+            assert.ok([403,404].includes(foreign236.status),await foreign236.clone().text());
+            assert.ok(!(await foreign236.text()).includes(rows236[0].sourceWording));
+            await failure(await request236(publishPath236,catalogueMaker,publish236),403,'scope.denied');
+            await failure(await request236(publishPath236,cataloguePublisher,
+              {...publish236,expectedContentDigest:sha236('different content')}),409,'revision.stale');
+
+            const published236=(await ok(await request236(publishPath236,cataloguePublisher,publish236))).value;
+            assert.deepEqual([published236.programVersionId,published236.status,published236.createdByUserId,
+              published236.approvedByUserId,published236.publicationReviewReference,published236.contentDigest],
+              [versionId236,'PUBLISHED',catalogueMakerId,cataloguePublisherId,publish236.publicationReviewReference,contentDigest236]);
+            assert.deepEqual((await ok(await request236(publishPath236,cataloguePublisher,publish236))).value,published236);
+            const receipt236=await ok(await request236('/receipts/'+publish236.commandId,cataloguePublisher));
+            assert.deepEqual([receipt236.found,receipt236.receipt.actorUserId,receipt236.receipt.policyId,
+              receipt236.receipt.result.programVersionId,receipt236.receipt.result.status],
+              [true,cataloguePublisherId,policy236.id,versionId236,'PUBLISHED']);
+            const notOwned236=await ok(await request236('/receipts/'+publish236.commandId,catalogueMaker));
+            assert.deepEqual([notOwned236.found,notOwned236.receipt],[false,null]);
+            assert.equal(await db.nativeControlledCatalogueVersion.count({where:{firmId}}),1);
+            assert.equal(await db.nativeControlledCatalogueProcedure.count({where:{firmId}}),rows236.length);
+            assert.equal(await db.nativeControlledCatalogueCommand.count({where:{firmId}}),2);
+            await assert.rejects(db.$executeRaw`UPDATE "NativeControlledCataloguePolicy" SET "manifestText"='[]'
+              WHERE id=${policy236.id}::uuid`);
+            await assert.rejects(db.$executeRaw`DELETE FROM "NativeControlledCatalogueVersion" WHERE id=${versionId236}::uuid`);
+
+            if (process.env.RUN_NATIVE_INDEPENDENT_CATALOGUE_BROWSER==='1') {
+              await new Promise<void>((done,reject)=>{
+                const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                  stdio:'inherit',env:{...process.env,NATIVE_INDEPENDENT_CATALOGUE_ORIGIN:catalogueOrigin,
+                    NATIVE_INDEPENDENT_CATALOGUE_PREPARER_COOKIE:catalogueMaker.cookie,
+                    NATIVE_INDEPENDENT_CATALOGUE_PUBLISHER_COOKIE:cataloguePublisher.cookie,
+                    NATIVE_INDEPENDENT_CATALOGUE_VERSION:'AS-SYNTHETIC-BROWSER-236',
+                    NATIVE_INDEPENDENT_CATALOGUE_SOURCE_HASH:sourceHash236,
+                    NATIVE_INDEPENDENT_CATALOGUE_CONTENT_DIGEST:contentDigest236,
+                    NATIVE_INDEPENDENT_CATALOGUE_SECTION_NUMBER:'1',
+                    NATIVE_INDEPENDENT_CATALOGUE_SYNTHETIC_TITLE:rows236[0].sectionTitle},
+                });
+                child.once('error',reject);
+                child.once('exit',code=>code===0?done():reject(new Error('Native independent catalogue browser check failed.')));
+              });
+            }
+            await db.roleGrant.updateMany({where:{userId:cataloguePublisherId,capability:'NATIVE_CONTROLLED_LIBRARY_MANAGE',
+              firmId,clientId:null,engagementId:null,revokedAt:null},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+            assert.equal((await ok(await request236('',cataloguePublisher))).canPrepare,false);
+            await failure(await request236(publishPath236,cataloguePublisher,publish236),403,'scope.denied');
+            await db.roleGrant.updateMany({where:{userId:cataloguePublisherId,capability:'NATIVE_CONTROLLED_LIBRARY_READ',
+              firmId,clientId:null,engagementId:null,revokedAt:null},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+            await failure(await request236(sectionPath236,cataloguePublisher),403,'scope.denied');
+            const retainedCount236=await db.nativeControlledCatalogueCommand.count({where:{firmId}});
+            await db.nativeControlledCataloguePolicyRevocation.create({data:{firmId,policyId:policy236.id,
+              revokedByUserId:catalogueMakerId,reason:'Retire the isolated synthetic deployment policy.'}});
+            await failure(await request236(),404,'not.found');
+            const staleRead236=await request236(sectionPath236);
+            assert.equal(staleRead236.status,404,await staleRead236.clone().text());
+            assert.ok(!(await staleRead236.text()).includes(rows236[0].sourceWording));
+            const staleWrite236=await request236(prepPath236,catalogueMaker,{...prepare236,
+              version:'AS-WITHDRAWN-236',commandId:randomUUID()});
+            assert.equal(staleWrite236.status,404,await staleWrite236.clone().text());
+            assert.equal(await db.nativeControlledCatalogueCommand.count({where:{firmId}}),retainedCount236);
+          } finally {
+            await db.roleGrant.updateMany({where:{id:{in:catalogueGrants.map(g=>g.id)},revokedAt:null},
+              data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+          }
+        });
       // 215–221 deliberately LAST in the paid listener: actual accepted GL changes accountingGeneration.
       await withPbcDraftListener(async bankOrigin => {
         const bankBase = bankOrigin+'/api/ui';

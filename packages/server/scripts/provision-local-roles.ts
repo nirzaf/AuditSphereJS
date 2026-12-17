@@ -345,6 +345,7 @@ try {
   await client.query('GRANT EXECUTE ON FUNCTION native_bank_reconciliation_current(uuid,uuid,uuid,uuid) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION native_bank_reconciliation_state(uuid,uuid,uuid,uuid,uuid,bigint,uuid,boolean,boolean) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION native_bank_reconciliation_preview(uuid,uuid,uuid,uuid,uuid,bigint,uuid,text,bigint,text,jsonb) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_ctl_catalogue_read(uuid,uuid,uuid,bigint,text,uuid,int,text), public.native_ctl_catalogue_write(uuid,uuid,uuid,bigint,uuid,text,uuid,boolean,jsonb), public.native_ctl_catalogue_receipt(uuid,uuid,uuid,bigint,uuid) TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "NativeZeroOpeningBookedSourceApproval" TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION public.native_booked_source_authority(uuid,uuid,uuid,uuid,uuid,bigint) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION public.native_booked_source_flags() TO auditsphere_api');

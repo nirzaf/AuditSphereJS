@@ -16,14 +16,19 @@ const sectionShape = obj({ sectionNumber: int, sectionTitle: text, totalCount: n
   items: arr(obj({ procedureId: guid, sourceProcedureId: text, sectionNumber: int, sectionTitle: text, ordinal: int, sourceWording: text,
     applicabilityCondition: nullable(text), expectedEvidence: nullable(text) }), 1000) });
 
-export const decodeProgramLibrary: Decoder<ReturnType<typeof libraryShape>> = (raw, path) => {
+type ProgramLibrary = ReturnType<typeof libraryShape> & { nativeIndependentCatalogueOnly: boolean };
+
+export const decodeProgramLibrary: Decoder<ProgramLibrary> = (raw, path) => {
   const library = libraryShape(raw, path), selected = library.selectedVersion;
+  const marker = raw as { nativeIndependentCatalogueOnly?: unknown };
+  const nativeIndependentCatalogueOnly = marker.nativeIndependentCatalogueOnly === undefined
+    ? false : bool(marker.nativeIndependentCatalogueOnly, path + '.nativeIndependentCatalogueOnly');
   if (new Set(library.versions.map(v => v.programVersionId)).size !== library.versions.length ||
     new Set(library.sections.map(s => s.sectionNumber)).size !== library.sections.length ||
     library.sections.some(s => s.sectionNumber < 1 || s.sectionNumber > 20) ||
     (library.versions.length > 0) !== !!selected || (!selected && library.sections.length > 0) ||
     (selected && !library.versions.some(v => JSON.stringify(v) === JSON.stringify(selected)))) throw new Error(`${path}: inconsistent library selection`);
-  return library;
+  return { ...library, nativeIndependentCatalogueOnly };
 };
 export const decodeSectionPage: Decoder<ReturnType<typeof sectionShape>> = (raw, path) => {
   const page = sectionShape(raw, path);
@@ -41,7 +46,11 @@ export const decodeSectionPage: Decoder<ReturnType<typeof sectionShape>> = (raw,
     <a routerLink="/app">← Back to portfolio</a>
     <audit-page-header title="Audit program library" eyebrow="Audit methodology" description="The controlled versioned program template library. Published versions are immutable; changes require a new version." />
     <button matButton="outlined" (click)="refresh()">Refresh library</button>
-    @if (library()?.canPrepare) {
+    @if (library()?.nativeIndependentCatalogueOnly) {
+      <p>This is the independently authored catalogue. Use its separate review flow to draft or publish a version.</p>
+      <a routerLink="/app/audit/independent-catalogue">Open the independently authored catalogue</a>
+    }
+    @if (library()?.canPrepare && !library()?.nativeIndependentCatalogueOnly) {
       <section class="panel" aria-labelledby="prepare-heading">
         <h2 id="prepare-heading">Prepare controlled source version</h2>
         <p>The source wording is fixed to the verified upload. Preparation creates an immutable draft; it does not publish or establish professional acceptance.</p>
@@ -72,7 +81,7 @@ export const decodeSectionPage: Decoder<ReturnType<typeof sectionShape>> = (raw,
               <dt>Published</dt><dd>{{ s.approvedAt ? s.approvedAt.slice(0, 16).replace('T', ' ') : 'Not published' }}</dd>
               <dt>Approved by</dt><dd>{{ s.approvedByUserId ?? 'Not published' }}</dd>
               <dt>Review reference</dt><dd>{{ s.publicationReviewReference ?? 'Not recorded' }}</dd></dl>
-            @if (s.status === 'DRAFT' && s.contentDigest && l.canPublish) {
+            @if (s.status === 'DRAFT' && s.contentDigest && l.canPublish && !l.nativeIndependentCatalogueOnly) {
               <form class="inline-form" (submit)="$event.preventDefault(); publishSelected(s.programVersionId, s.contentDigest!)">
                 <label>Publication review reference <input name="publication-review-reference" [ngModel]="publicationReviewReference" (ngModelChange)="publicationReviewReference = $event" maxlength="200" required /></label>
                 <button matButton="filled" type="submit" [disabled]="commandBusy() || !publicationReviewReference.trim()">Publish reviewed version</button>
@@ -182,7 +191,7 @@ export class AuditProgramLibrary {
     this.invalidateRead(); this.refreshing.set(true); this.requested.set(null); this.refreshGeneration.update(n => n + 1);
   }
   async prepareVersionDraft(): Promise<void> {
-    if (!this.library()?.canPrepare || this.commandBusy() || !this.prepareVersion.trim()) return;
+    if (!this.library()?.canPrepare || this.library()?.nativeIndependentCatalogueOnly || this.commandBusy() || !this.prepareVersion.trim()) return;
     this.commandBusy.set(true); this.commandError.set('');
     try {
       const result = await this.api.command('/api/ui/audit/library/versions/prepare',
@@ -192,7 +201,7 @@ export class AuditProgramLibrary {
     } finally { this.commandBusy.set(false); }
   }
   async publishSelected(versionId: string, contentDigest: string): Promise<void> {
-    if (!this.library()?.canPublish || this.commandBusy() || !this.publicationReviewReference.trim()) return;
+    if (!this.library()?.canPublish || this.library()?.nativeIndependentCatalogueOnly || this.commandBusy() || !this.publicationReviewReference.trim()) return;
     this.commandBusy.set(true); this.commandError.set('');
     try {
       const result = await this.api.command(`/api/ui/audit/library/versions/${versionId}/publish`,

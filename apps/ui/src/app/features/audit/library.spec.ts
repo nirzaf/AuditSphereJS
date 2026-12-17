@@ -59,6 +59,9 @@ describe('Audit Program Library Contracts', () => {
     };
 
     const decoded = decodeProgramLibrary(raw, 'library');
+    expect(decoded.nativeIndependentCatalogueOnly).toBe(false);
+    expect(() => decodeProgramLibrary({ ...raw, nativeIndependentCatalogueOnly: 'true' }, 'library')).toThrow();
+    expect(decodeProgramLibrary({ ...raw, nativeIndependentCatalogueOnly: true }, 'library').nativeIndependentCatalogueOnly).toBe(true);
     expect(decoded.versions.length).toBe(1);
     expect(decoded.versions[0].programCode).toBe('CORE-AUDIT');
     expect(decoded.selectedVersion?.version).toBe('2026.1');
@@ -128,6 +131,26 @@ describe('Audit library read lifecycle', () => {
     }
   });
   afterEach(() => { http.verify({ ignoreCancelled: true }); TestBed.resetTestingModule(); });
+  it('routes independent catalogue writes to the reviewed workspace without sending a legacy command', async () => {
+    const l = library(), draft = { ...summary(), status: 'DRAFT', approvedByUserId: null,
+      publicationReviewReference: null, approvedAt: null };
+    page.refresh(); TestBed.tick();
+    http.expectOne('/api/ui/audit/library').flush({ ...l, canPrepare: true, canPublish: true,
+      versions: [draft], selectedVersion: draft, nativeIndependentCatalogueOnly: true });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('a[href="/app/audit/independent-catalogue"]')).not.toBeNull();
+    expect(fixture.nativeElement.textContent).not.toContain('Prepare source draft');
+    page.publicationReviewReference = 'Synthetic reviewed legacy form attempt';
+    await page.prepareVersionDraft();
+    await page.publishSelected(draft.programVersionId, hash64);
+    http.expectNone(r => r.method === 'POST');
+    page.refresh(); TestBed.tick();
+    http.expectOne('/api/ui/audit/library').flush({ ...l, canPrepare: true, canPublish: true,
+      versions: [draft], selectedVersion: draft });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('a[href="/app/audit/independent-catalogue"]')).toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('Prepare source draft');
+  });
   it('clears populated metadata and procedures after failed library root refresh and retries successfully', async () => {
     const browse = page.open(id1, 1, '');
     http.expectOne('/api/ui/audit/library/' + id1 + '/sections/1').flush(procedurePage());

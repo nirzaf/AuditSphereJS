@@ -7992,7 +7992,7 @@
       },
       "capabilities": {
         "minItems": 1,
-        "maxItems": 105,
+        "maxItems": 107,
         "type": "array",
         "items": {
           "type": "string",
@@ -8027,6 +8027,8 @@
             "NATIVE_MANAGEMENT_LETTER_SHARE",
             "NATIVE_BANK_SCHEDULE_PREPARE",
             "NATIVE_BANK_SCHEDULE_REVIEW",
+            "NATIVE_CONTROLLED_LIBRARY_READ",
+            "NATIVE_CONTROLLED_LIBRARY_MANAGE",
             "NATIVE_BANK_SOURCE_APPROVE",
             "NATIVE_GL_CUTOFF_PREPARE",
             "NATIVE_GL_CUTOFF_REVIEW",
@@ -8392,6 +8394,8 @@
             "NATIVE_MANAGEMENT_LETTER_SHARE",
             "NATIVE_BANK_SCHEDULE_PREPARE",
             "NATIVE_BANK_SCHEDULE_REVIEW",
+            "NATIVE_CONTROLLED_LIBRARY_READ",
+            "NATIVE_CONTROLLED_LIBRARY_MANAGE",
             "NATIVE_BANK_SOURCE_APPROVE",
             "NATIVE_GL_CUTOFF_PREPARE",
             "NATIVE_GL_CUTOFF_REVIEW",

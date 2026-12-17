@@ -310,6 +310,7 @@ export { NativeRepresentationStaffUiController, NativeRepresentationPortalUiCont
 export { NATIVE_REPRESENTATION_TEST_POLICY } from './modules/fieldwork/native-representation.js';
 export { NativeRepresentationScanStaffUiController, NativeRepresentationScanPortalUiController, NativeRepresentationScanDownloadController } from './modules/fieldwork/native-representation-scan-ui-controller.js';
 export { NATIVE_REPRESENTATION_SCAN_TEST_POLICY } from './modules/fieldwork/native-representation-scan.js';
+export { NativeControlledCatalogueUiController } from './modules/fieldwork/native-controlled-catalogue-ui-controller.js';
 export { NativeBankScheduleUiController, NativeBankReconciliationUiController } from './modules/fieldwork/native-bank-controls-ui-controller.js';
 export { NativeBookedBankSourceUiController } from './modules/fieldwork/native-booked-bank-source-ui-controller.js';
 export { NativeGlCutOffUiController } from './modules/fieldwork/native-gl-cutoff-ui-controller.js';

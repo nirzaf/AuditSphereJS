@@ -1,7 +1,7 @@
 // Local rehearsal only. No caller-supplied database URL is accepted.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -179,6 +179,134 @@ async function reminderAclAndRecovery(client: RehearsalClient, fixture: Awaited<
   assert.deepEqual([evidence[0].outcome.status,evidence[0].outcome.reasonCode,evidence[0].outcome.followUpTaskId,evidence[0].state],
     ['SUPPRESSED','rule-changed',null,'COMPLETED']);
   return evidence;
+}
+
+async function catalogueAcl(client: RehearsalClient) {
+  const tableNames = ['NativeControlledCataloguePolicy', 'NativeControlledCataloguePolicyRevocation',
+    'NativeControlledCatalogueVersion', 'NativeControlledCatalogueProcedure', 'NativeControlledCatalogueCommand'];
+  const roles = ['auditsphere_api', 'auditsphere_worker', 'auditsphere_report'] as const;
+  const acl = (await client.query(`SELECT grantee, name,
+    has_table_privilege(grantee,to_regclass(format('public.%I',name)),'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+      OR has_any_column_privilege(grantee,to_regclass(format('public.%I',name)),'SELECT,INSERT,UPDATE,REFERENCES') AS accessible
+    FROM unnest($1::text[]) AS r(grantee) CROSS JOIN unnest($2::text[]) AS t(name)`, [roles, tableNames])).rows;
+  assert.equal(acl.length, 15);
+  assert.ok(acl.every(row => row.accessible === false));
+  const publicEntryPoints = ['native_ctl_catalogue_read', 'native_ctl_catalogue_write', 'native_ctl_catalogue_receipt'];
+  const functions = (await client.query(`SELECT p.proname AS name,p.prosecdef,p.proconfig,
+    has_function_privilege('auditsphere_api',p.oid,'EXECUTE') AS api,
+    has_function_privilege('auditsphere_worker',p.oid,'EXECUTE') AS worker,
+    has_function_privilege('auditsphere_report',p.oid,'EXECUTE') AS report,
+    EXISTS (SELECT FROM aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) a
+      WHERE a.grantee=0 AND a.privilege_type='EXECUTE') AS public_execute
+    FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+    WHERE n.nspname='public' AND p.proname LIKE 'native!_ctl!_catalogue!_%' ESCAPE '!'`)).rows;
+  assert.ok(functions.length > publicEntryPoints.length);
+  assert.deepEqual(functions.filter(f => f.api).map(f => f.name).sort(), [...publicEntryPoints].sort());
+  for (const f of functions) {
+    assert.equal(f.public_execute, false);
+    assert.equal(f.worker, false);
+    assert.equal(f.report, false);
+    if (publicEntryPoints.includes(f.name)) {
+      assert.equal(f.prosecdef, true);
+      assert.ok(f.proconfig?.includes('search_path=pg_catalog'));
+    }
+  }
+}
+
+async function catalogueFixture(client: RehearsalClient) {
+  const firms=(await client.query<{ id: string }>('SELECT id FROM public."Firm" ORDER BY id')).rows;
+  assert.equal(firms.length,2);
+  const firm=firms[0]!.id, foreignFirm=firms[1]!.id;
+  const actors=Array.from({length:3},()=>({id:randomUUID(),session:randomUUID()}));
+  for (const [i,a] of actors.entries()) {
+    const f=i===2?foreignFirm:firm;
+    await client.query(`INSERT INTO public."User"(id,email,role) VALUES($1,$2,'APPROVER')`,[a.id,a.id+'@example.invalid']);
+    // This is valid account creation by the disposable database owner, not a grant path callable by the API.
+    await client.query(`INSERT INTO public."PracticeStaffGradeAssignment"(id,"firmId","userId",grade,"effectiveFrom","assignedBy")
+      VALUES($1,$2,$3,'ENGAGEMENT_PARTNER',CURRENT_DATE-1,$3)`,[randomUUID(),f,a.id]);
+    for (const capability of ['NATIVE_CONTROLLED_LIBRARY_READ','NATIVE_CONTROLLED_LIBRARY_MANAGE'])
+      await client.query(`INSERT INTO public."RoleGrant"(id,"userId","firmId",capability,"grantedBy","grantedAt")
+        VALUES($1,$2,$3,$4,$2,(clock_timestamp() AT TIME ZONE 'UTC')-interval '1 second')`,[randomUUID(),a.id,f,capability]);
+    await client.query(`INSERT INTO public."StaffSession"(id,"userId","tokenHash","createdAt","expiresAt")
+      VALUES($1,$2,$3,clock_timestamp() AT TIME ZONE 'UTC',(clock_timestamp() AT TIME ZONE 'UTC')+interval '2 hours')`,[a.session,a.id,randomBytes(32).toString('hex')]);
+  }
+  const row={sourceProcedureId:'LOCAL-REHEARSAL-01',sectionNumber:1,sectionTitle:'Fictional document control',ordinal:1,
+    sourceWording:'Count the three fictional samples and record the example.'};
+  const word=(value:string)=>{const b=Buffer.from(value,'utf8'), n=Buffer.alloc(4);n.writeInt32BE(b.length);return Buffer.concat([n,b]);};
+  const int=(value:number)=>{const p=Buffer.alloc(4);p.writeInt32BE(value);return p;};
+  const sha=(v:string|Buffer)=>createHash('sha256').update(v).digest('hex');
+  const text=JSON.stringify([row]), sourceHash=sha(text);
+  const contentDigest=sha(Buffer.concat([word(row.sourceProcedureId),int(row.sectionNumber),word(row.sectionTitle),int(row.ordinal),word(row.sourceWording)]));
+  const [maker, reviewer, foreign]=actors as [typeof actors[number],typeof actors[number],typeof actors[number]];
+  const id=randomUUID(), draftKey=randomUUID(), reviewKey=randomUUID();
+  await client.query(`INSERT INTO public."NativeControlledCataloguePolicy"
+    (id,"firmId","programCode",reference,"sourceHash","contentDigest","manifestText","effectiveFrom","validUntil","authorizedByUserId","reviewedByUserId")
+    VALUES($1,$2,'NATIVE-INDEPENDENT-REHEARSAL','synthetic-catalogue-rehearsal',$3,$4,$5,
+      clock_timestamp()-interval '1 minute',clock_timestamp()+interval '1 hour',$6,$7)`,
+  [id,firm,sourceHash,contentDigest,text,maker.id,reviewer.id]);
+  return { id,firm,foreignFirm,maker,reviewer,foreign,row,sourceHash,contentDigest,draftKey,reviewKey };
+}
+
+async function catalogueAdmission(client: RehearsalClient, f: Awaited<ReturnType<typeof catalogueFixture>>, fresh: boolean) {
+  const read='SELECT public.native_ctl_catalogue_read($1::uuid,$2::uuid,$3::uuid,$4::bigint,$5::text,$6::uuid,$7::int,$8::text) AS result';
+  const write='SELECT public.native_ctl_catalogue_write($1::uuid,$2::uuid,$3::uuid,$4::bigint,$5::uuid,$6::text,$7::uuid,$8::boolean,$9::jsonb) AS result';
+  const receipt='SELECT public.native_ctl_catalogue_receipt($1::uuid,$2::uuid,$3::uuid,$4::bigint,$5::uuid) AS result';
+  const actor=(a:typeof f.maker)=>[f.firm,a.id,a.session,0] as const;
+  const readArgs=[...actor(f.maker),'LIBRARY',null,null,null];
+  const result=async(sql:string,args:unknown[]) => (await client.query(sql,args)).rows[0].result;
+  await catalogueAcl(client);
+  for (const role of ['auditsphere_worker','auditsphere_report'] as const) await asReminderRole(client,role,async()=>{
+    await expectReminderSqlDenied(client,read,readArgs);
+    await expectReminderSqlDenied(client,'SELECT id FROM public."NativeControlledCataloguePolicy" LIMIT 1');
+  });
+  const retained=await asReminderRole(client,'auditsphere_api',async()=>{
+    await expectReminderSqlDenied(client,'SELECT "manifestText" FROM public."NativeControlledCataloguePolicy"');
+    await expectReminderSqlDenied(client,'INSERT INTO public."NativeControlledCataloguePolicy" DEFAULT VALUES');
+    await expectReminderSqlDenied(client,'INSERT INTO public."NativeControlledCataloguePolicyRevocation" DEFAULT VALUES');
+    await expectReminderSqlDenied(client,"SELECT public.native_ctl_catalogue_manifest('[]')");
+    await expectReminderSqlDenied(client,read,[...actor(f.foreign),'LIBRARY',null,null,null]);
+    await expectReminderSqlDenied(client,read,[f.foreignFirm,f.foreign.id,f.foreign.session,0,'LIBRARY',null,null,null],'P0002');
+    if (fresh) {
+      const initial=await result(read,readArgs);
+      assert.equal(initial.policy.id,f.id);assert.deepEqual(initial.versions,[]);
+      const prepare=[...actor(f.maker),f.draftKey,'PREPARE',null,true,{version:'SYNTHETIC-REHEARSAL',sourceHash:f.sourceHash}];
+      const draft=await result(write,prepare);
+      assert.equal(draft.status,'DRAFT');
+      assert.equal(draft.contentDigest,f.contentDigest);
+      assert.deepEqual(await result(write,prepare),draft);
+      const fields={programVersionId:draft.programVersionId,expectedContentDigest:f.contentDigest,
+        publicationReviewReference:'synthetic independent rehearsal review'};
+      await expectReminderSqlDenied(client,write,[...actor(f.maker),randomUUID(),'PUBLISH',draft.programVersionId,true,fields]);
+      const publication=await result(write,[...actor(f.reviewer),f.reviewKey,'PUBLISH',draft.programVersionId,true,fields]);
+      assert.equal(publication.status,'PUBLISHED');assert.equal(publication.approvedByUserId,f.reviewer.id);
+    }
+    const approved=await result(receipt,[...actor(f.reviewer),f.reviewKey]);
+    assert.equal(approved.found,true);
+    assert.equal(approved.receipt.result.status,'PUBLISHED');
+    assert.deepEqual(await result(receipt,[...actor(f.maker),f.reviewKey]),{found:false,receipt:null});
+    const library=await result(read,readArgs);
+    const section=await result(read,[...actor(f.reviewer),'SECTION',approved.receipt.result.programVersionId,1,null]);
+    assert.equal(library.selectedVersion.programVersionId,approved.receipt.result.programVersionId);
+    assert.equal(section.items.length,1);assert.equal(section.items[0].sourceWording,f.row.sourceWording);
+    assert.equal(section.items[0].applicabilityCondition,null);
+    return {approved,library,section};
+  });
+  await client.query('BEGIN');
+  try {
+    for (const table of ['NativeControlledCataloguePolicy','NativeControlledCatalogueVersion',
+      'NativeControlledCatalogueProcedure','NativeControlledCatalogueCommand','NativeControlledCataloguePolicyRevocation']) {
+      await expectReminderSqlDenied(client,`DELETE FROM public."${table}" WHERE false`,[],'P0001',/append-only/);
+    }
+    await client.query('COMMIT');
+  } catch (error) { await client.query('ROLLBACK'); throw error; }
+  const rowCounts=(await client.query(`SELECT
+    (SELECT count(*)::int FROM public."NativeControlledCataloguePolicy") AS policies,
+    (SELECT count(*)::int FROM public."NativeControlledCataloguePolicyRevocation") AS revocations,
+    (SELECT count(*)::int FROM public."NativeControlledCatalogueVersion") AS versions,
+    (SELECT count(*)::int FROM public."NativeControlledCatalogueProcedure") AS procedures,
+    (SELECT count(*)::int FROM public."NativeControlledCatalogueCommand") AS commands`)).rows[0];
+  assert.deepEqual(rowCounts,{policies:1,revocations:0,versions:1,procedures:1,commands:2});
+  return {retained,rowCounts};
 }
 
 try {
@@ -409,6 +537,8 @@ try {
   });
   const reminder = await connect(url, reminderFixture);
   const retainedReminder = await connect(url, client => reminderAclAndRecovery(client, reminder, true));
+  const catalogue = await connect(url, catalogueFixture);
+  const retainedCatalogue = await connect(url, client => catalogueAdmission(client, catalogue, true));
   await pg('pg_dump', '-U', user, '-Fc', '-f', '/tmp/after-reminders.dump', 'auditsphere');
   await pg('createdb', '-U', user, 'rehearsal_forward_restore');
   await pg('pg_restore', '-U', user, '--exit-on-error', '-d', 'rehearsal_forward_restore', '/tmp/after-reminders.dump');
@@ -416,6 +546,8 @@ try {
   forwardRestore.pathname = '/rehearsal_forward_restore';
   await connect(forwardRestore.href, async client => {
     assert.deepEqual(await reminderAclAndRecovery(client, reminder, false), retainedReminder);
+    // Reuse the forward dump in a fresh database. No new admission occurs during recovery.
+    assert.deepEqual(await catalogueAdmission(client, catalogue, false), retainedCatalogue);
   });
   await pg('createdb', '-U', user, 'rehearsal_restore');
   await pg('pg_restore', '-U', user, '--exit-on-error', '-d', 'rehearsal_restore', '/tmp/before.dump');
@@ -424,6 +556,7 @@ try {
   await connect(restored.href, async client => {
     assert.deepEqual(await snapshot(client), before.rows);
     assert.deepEqual(await history(client), before.migrations);
+    assert.equal((await client.query(`SELECT to_regclass('public."NativeControlledCatalogueCommand"') AS receipt`)).rows[0].receipt,null);
     assert.equal((await client.query(`SELECT to_regclass('"NativeTaskReminderRun"') AS receipt`)).rows[0].receipt, null);
     assert.equal((await client.query(`SELECT to_regclass('"EngagementDirectory"') AS receipt`)).rows[0].receipt, null);
   });

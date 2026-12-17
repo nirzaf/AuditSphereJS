@@ -11,6 +11,7 @@ datasource db {
 
 /// Firm is the top ownership boundary. Firm data must never be visible across firms.
 model Firm {
+  nativeControlledCataloguePolicies NativeControlledCataloguePolicy[]
   consolidationGroups ConsolidationGroup[]
   currencyConfigurations CurrencyConfiguration[]
   id                            String                                @id @default(uuid()) @db.Uuid
@@ -377,6 +378,11 @@ model Engagement {
 }
 
 model User {
+  nativeCataloguePoliciesAuthorized NativeControlledCataloguePolicy[] @relation("NativeCataloguePolicyAuthorizer")
+  nativeCataloguePoliciesReviewed NativeControlledCataloguePolicy[] @relation("NativeCataloguePolicyReviewer")
+  nativeCataloguePoliciesRevoked NativeControlledCataloguePolicyRevocation[] @relation("NativeCataloguePolicyRevoker")
+  nativeCatalogueVersionsCreated NativeControlledCatalogueVersion[] @relation("NativeCatalogueVersionCreator")
+  nativeCatalogueCommands NativeControlledCatalogueCommand[] @relation("NativeCatalogueCommandActor")
   nativeGlCutOffEvents NativeGlCutOffEvent[]
   nativeBankScheduleEvents NativeBankScheduleEvent[]
   nativeBankReconciliationEvents NativeBankReconciliationEvent[]
@@ -9952,4 +9958,90 @@ model NativeTaskReminderOutcome {
   finishedAt        DateTime @db.Timestamptz(6)
   run               NativeTaskReminderRun @relation(fields: [firmId, clientId, engagementId, operationId], references: [firmId, clientId, engagementId, id], onDelete: NoAction, onUpdate: NoAction)
   @@unique([firmId, clientId, engagementId, operationId])
+}
+
+model NativeControlledCataloguePolicy {
+  id                 String   @id @db.Uuid
+  firmId             String   @db.Uuid
+  programCode        String   @db.VarChar(64)
+  reference          String   @db.VarChar(160)
+  sourceHash         String   @db.Char(64)
+  contentDigest      String   @db.Char(64)
+  manifestText       String
+  effectiveFrom      DateTime @db.Timestamptz(6)
+  validUntil         DateTime @db.Timestamptz(6)
+  authorizedByUserId String   @db.Uuid
+  reviewedByUserId   String   @db.Uuid
+  installedAt        DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  @@unique([firmId, id])
+  firm               Firm     @relation(fields: [firmId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  authorizedBy       User     @relation("NativeCataloguePolicyAuthorizer", fields: [authorizedByUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  reviewedBy         User     @relation("NativeCataloguePolicyReviewer", fields: [reviewedByUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  revocation         NativeControlledCataloguePolicyRevocation?
+  versions           NativeControlledCatalogueVersion[]
+  @@unique([firmId, reference])
+  @@unique([firmId, sourceHash])
+}
+
+model NativeControlledCataloguePolicyRevocation {
+  firmId          String   @db.Uuid
+  policyId        String   @id @db.Uuid
+  revokedByUserId String   @db.Uuid
+  reason          String   @db.VarChar(200)
+  revokedAt       DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  policy          NativeControlledCataloguePolicy @relation(fields: [firmId, policyId], references: [firmId, id], onDelete: NoAction, onUpdate: NoAction)
+  revokedBy       User @relation("NativeCataloguePolicyRevoker", fields: [revokedByUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  @@unique([firmId, policyId])
+}
+
+model NativeControlledCatalogueVersion {
+  id              String   @id @db.Uuid
+  firmId          String   @db.Uuid
+  policyId        String   @db.Uuid
+  version         String   @db.VarChar(100)
+  versionKey      String   @db.VarChar(100)
+  createdByUserId String   @db.Uuid
+  createdAt       DateTime @db.Timestamptz(6)
+  @@unique([firmId, id])
+  policy          NativeControlledCataloguePolicy @relation(fields: [firmId, policyId], references: [firmId, id], onDelete: NoAction, onUpdate: NoAction)
+  createdBy       User @relation("NativeCatalogueVersionCreator", fields: [createdByUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  procedures      NativeControlledCatalogueProcedure[]
+  commands        NativeControlledCatalogueCommand[]
+  @@unique([firmId, policyId, id])
+  @@unique([firmId, policyId, versionKey])
+}
+
+model NativeControlledCatalogueProcedure {
+  @@unique([firmId,versionId,id], map: "native_ctl_catalogue_exact_template_key")
+  id                String @id @db.Uuid
+  firmId            String @db.Uuid
+  versionId         String @db.Uuid
+  sourceProcedureId String @db.VarChar(80)
+  sectionNumber     Int
+  sectionTitle      String @db.VarChar(200)
+  ordinal           Int
+  sourceWording     String
+  version           NativeControlledCatalogueVersion @relation(fields: [firmId, versionId], references: [firmId, id], onDelete: NoAction, onUpdate: NoAction)
+  @@unique([firmId, versionId, sourceProcedureId])
+  @@unique([firmId, versionId, sectionNumber, ordinal])
+}
+
+model NativeControlledCatalogueCommand {
+  @@unique([firmId,policyId,versionId,id], map: "native_ctl_catalogue_exact_publication_key")
+  id             String   @id @db.Uuid
+  firmId         String   @db.Uuid
+  policyId       String   @db.Uuid
+  versionId      String   @db.Uuid
+  action         String   @db.VarChar(10)
+  actorUserId    String   @db.Uuid
+  actorSessionId String   @db.Uuid
+  actorEpoch     BigInt
+  commandId      String   @db.Uuid
+  fields         Json
+  result         Json
+  recordedAt     DateTime @db.Timestamptz(6)
+  version        NativeControlledCatalogueVersion @relation(fields: [firmId, policyId, versionId], references: [firmId, policyId, id], onDelete: NoAction, onUpdate: NoAction)
+  actor          User @relation("NativeCatalogueCommandActor", fields: [actorUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  @@unique([firmId, actorUserId, commandId])
+  @@unique([firmId, versionId, action])
 }
