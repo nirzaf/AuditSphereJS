@@ -781,7 +781,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       class PbcDraftTestModule {}
       Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.WorkflowTemplatesUiController,
         server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
-        WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeSupplementalCommandUiController, server.NativeSupplementalReviewUiController, server.NativeInvestigationUiController, server.NativeQualitativeRiskUiController, server.PortfolioUiController, server.NativeManualNoteUiController, server.NativeVarianceUiController, server.NativeGoingConcernUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
+        WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeSupplementalCommandUiController, server.NativeSupplementalReviewPointOriginController, server.NativeSupplementalReviewPointController, server.NativeSupplementalReviewUiController, server.NativeInvestigationUiController, server.NativeQualitativeRiskUiController, server.PortfolioUiController, server.NativeManualNoteUiController, server.NativeVarianceUiController, server.NativeGoingConcernUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
       const previousFlag = process.env.WORKFLOW_EXPERIENCE_ENABLED;
       process.env.WORKFLOW_EXPERIENCE_ENABLED = 'true';
       let application: NestFastifyApplication | undefined;
@@ -2374,6 +2374,8 @@ test('finance records partial and full fee milestone payments with a voucher for
                 assert.deepEqual(detailed.evidence,[]);
                 assert.deepEqual(detailed.notes,[]);
                 assert.match(detailed.currentResult.evidenceDigest,/^[a-f0-9]{64}$/);
+                let reviewed165: {id:string;resultId:string;reviewId:string;workpaperId:string;procedureId:string;
+                  resultStatus:string;decision:string};
                 const inboxPower=await db.roleGrant.create({data:{firmId,userId:planManagerId,
                   capability:'NATIVE_PROCEDURE_INBOX',grantedBy:fixtureUser}});
                 try {
@@ -2408,7 +2410,7 @@ test('finance records partial and full fee milestone payments with a voucher for
                   decision:'REVIEWED',comment:'Independently reviewed the signed supplemental workpaper.'};
                 await failure(await wire(commands+'/preview',pbcAuth,review),403,'scope.denied');
                 const rp=(await ok(await wire(commands+'/preview',planAuth,review))).value;
-                const reviewed165=(await ok(await wire(commands+'/actions',planAuth,{...review,reviewed:true,expectedRequestHash:rp.requestHash}))).value;
+                reviewed165=(await ok(await wire(commands+'/actions',planAuth,{...review,reviewed:true,expectedRequestHash:rp.requestHash}))).value;
                 assert.deepEqual([reviewed165.procedureId,reviewed165.resultId,reviewed165.workpaperId,reviewed165.resultStatus,reviewed165.decision],
                   [procedureId,submitted165.resultId,submitted165.workpaperId,'REVIEWED','REVIEWED']);
                 assert.ok(reviewed165.reviewId);
@@ -2421,6 +2423,109 @@ test('finance records partial and full fee milestone payments with a voucher for
                   await db.roleGrant.update({where:{id:inboxPower.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
                 }
                 await failure(await wire(inboxPath,planAuth),403,'scope.denied');
+                // New reviewed inception on an actual separately reviewed signed native workpaper.
+                const reviewPointCapability = 'NATIVE_SUPPLEMENTAL_REVIEW_POINT';
+                const workpaperId179 = reviewed165.workpaperId;
+                assert.ok(workpaperId179);
+                const paper179 = await db.nativeSupplementalWorkpaper.findUniqueOrThrow({ where: { id: workpaperId179 } });
+                const origin179 = '/audit/native-supplemental-workpapers/' + workpaperId179 + '/review-points';
+                await failure(await wire(origin179, planAuth), 403, 'scope.denied');
+                const power179 = await db.roleGrant.create({ data: { ...pbcScope, userId: planManagerId,
+                  capability: reviewPointCapability, grantedBy: fixtureUser } });
+                try {
+                  const originState = await ok(await wire(origin179,planAuth));
+                  assert.deepEqual([originState.nativeSupplementalReviewPointsOnly,originState.workpaperId,originState.targetRevision,
+                    originState.canRaise,originState.items],[true,workpaperId179,'1',true,[]]);
+                  await failure(await wire(origin179.replace(workpaperId179,randomUUID()),planAuth),403,'scope.denied');
+                  await failure(await wire(origin179,pbcAuth),403,'scope.denied');
+                  const raiseDraft = {
+                    requestId:randomUUID(),expectedTargetRevision:'1',
+                    fields:{significant:true,comment:'Synthetic administrative review point on this reviewed signed workpaper.'},
+                    reviewed:false,
+                  };
+                  await failure(await wire(origin179+'/preview',planAuth,{...raiseDraft,expectedTargetRevision:'2'}),409,'generation.stale');
+                  const raisePreview = (await ok(await wire(origin179+'/preview',planAuth,raiseDraft))).value;
+                  assert.deepEqual([raisePreview.workpaperId,raisePreview.targetRevision,raisePreview.fields,raisePreview.canProceed],
+                    [workpaperId179,'1',raiseDraft.fields,true]);
+                  const raiseExact={...raiseDraft,reviewed:true,reviewBasis:raisePreview.reviewBasis,expectedRequestHash:raisePreview.requestHash};
+                  await failure(await wire(origin179,planAuth,raiseDraft),400,'request.invalid');
+                  const raised = (await ok(await wire(origin179,planAuth,raiseExact))).value;
+                  assert.deepEqual((await ok(await wire(origin179,planAuth,raiseExact))).value,raised);
+                  assert.deepEqual(await ok(await wire(origin179+'/receipts/'+raiseDraft.requestId+'?requestHash='+raisePreview.requestHash,planAuth)),
+                    {found:true,receipt:raised});
+                  await failure(await wire(origin179,planAuth,{...raiseExact,fields:{...raiseExact.fields,comment:'Changed exact review point'}}),409,'idempotency.conflict');
+                  const point = raised.reviewPoint;
+                  assert.deepEqual([point.targetKind,point.targetId,point.targetRevision,point.dispositionRevision,
+                    point.raisedByUserId,point.cleared,point.status,point.comment],
+                    ['workpaper',workpaperId179,'1','1',planManagerId,false,'BLOCKING',raiseDraft.fields.comment]);
+                  assert.equal((await ok(await wire(origin179,planAuth))).items[0].reviewPointId,point.reviewPointId);
+
+                  const root179='/reviews/'+point.reviewPointId;
+                  const commands179=root179+'/commands';
+                  await failure(await wire(root179,pbcAuth),403,'scope.denied');
+                  await failure(await wire('/reviews/'+randomUUID(),planAuth),403,'scope.denied');
+                  const detail179=await ok(await wire(root179,planAuth));
+                  assert.deepEqual([detail179.nativeSupplementalReviewPointsOnly,detail179.id,detail179.targetId,
+                    detail179.dispositionRevision,detail179.status,detail179.canChangeDisposition],
+                    [true,point.reviewPointId,workpaperId179,'1','BLOCKING',true]);
+                  const prepare179=async(action:'CLEAR'|'REOPEN')=>{
+                    const state=await ok(await wire(commands179+'/state',planAuth));
+                    assert.equal(state.nativeSupplementalReviewPointsOnly,true);
+                    assert.equal(state.canChangeDisposition,true);
+                    const request={requestId:randomUUID(),reviewBasis:state.reviewBasis,
+                      expectedDispositionRevision:state.reviewPoint.dispositionRevision,fields:{action},reviewed:false};
+                    const preview=(await ok(await wire(commands179+'/preview',planAuth,request))).value;
+                    assert.equal(preview.before.targetId,workpaperId179);
+                    assert.equal(preview.before.dispositionRevision,request.expectedDispositionRevision);
+                    assert.equal(preview.canProceed,true);
+                    return {request,preview,exact:{...request,reviewed:true,expectedRequestHash:preview.requestHash}};
+                  };
+                  const clear179=await prepare179('CLEAR');
+                  const stale179=await prepare179('CLEAR');
+                  await failure(await wire(commands179+'/actions',planAuth,clear179.request),400,'request.invalid');
+                  await failure(await wire(commands179+'/actions',planAuth,{...clear179.exact,expectedRequestHash:'a'.repeat(64)}),409,'generation.stale');
+                  const cleared179=(await ok(await wire(commands179+'/actions',planAuth,clear179.exact))).value;
+                  assert.deepEqual([cleared179.dispositionEvent.before.status,cleared179.dispositionEvent.after.status,
+                    cleared179.dispositionEvent.after.dispositionRevision],['BLOCKING','CLEARED','2']);
+                  assert.deepEqual((await ok(await wire(commands179+'/actions',planAuth,clear179.exact))).value,cleared179);
+                  await failure(await wire(commands179+'/actions',planAuth,stale179.exact),409,'generation.stale');
+                  const clearReceipt179=commands179+'/receipts/'+clear179.request.requestId+'?requestHash='+clear179.preview.requestHash;
+                  assert.deepEqual(await ok(await wire(clearReceipt179,planAuth)),{found:true,receipt:cleared179});
+                  await failure(await wire(clearReceipt179,pbcAuth),403,'scope.denied');
+
+                  const reopen179=await prepare179('REOPEN');
+                  const direct179={requestId:reopen179.exact.requestId,reviewBasis:reopen179.exact.reviewBasis,
+                    expectedRequestHash:reopen179.exact.expectedRequestHash,expectedDispositionRevision:'2',reviewed:true,cleared:false};
+                  await failure(await wire(root179+'/disposition',planAuth,{cleared:false,expectedDispositionRevision:'2'}),400,'request.invalid');
+                  assert.deepEqual(await ok(await wire(root179+'/disposition',planAuth,direct179)),{value:true});
+                  const reopenReceipt179=commands179+'/receipts/'+reopen179.request.requestId+'?requestHash='+reopen179.preview.requestHash;
+                  const recovered179=await ok(await wire(reopenReceipt179,planAuth));
+                  assert.deepEqual([recovered179.found,recovered179.receipt.dispositionEvent.before.status,
+                    recovered179.receipt.dispositionEvent.after.status,recovered179.receipt.dispositionEvent.after.dispositionRevision],
+                    [true,'CLEARED','BLOCKING','3']);
+                  assert.deepEqual((await ok(await wire(commands179+'/actions',planAuth,reopen179.exact))).value,recovered179.receipt);
+                  assert.equal((await ok(await wire(root179,planAuth))).dispositionRevision,'3');
+                  assert.deepEqual(await db.nativeSupplementalWorkpaper.findUniqueOrThrow({where:{id:workpaperId179}}),paper179);
+                  const reviewState179=await ok(await wire(commands+'/state',planAuth));
+                  assert.deepEqual([reviewState179.basis.latestResultId,reviewState179.basis.latestReviewId,reviewState179.basis.latestReviewDecision],
+                    [reviewed165.resultId,reviewed165.reviewId,'REVIEWED']);
+                  if(process.env['RUN_NATIVE_SUPPLEMENTAL_REVIEW_POINT_BROWSER']==='1') {
+                    await new Promise<void>((done,reject)=>{
+                      const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                        env:{...process.env,NATIVE_SUPPLEMENTAL_REVIEW_POINT_ORIGIN:procedureOrigin,
+                          NATIVE_SUPPLEMENTAL_REVIEW_POINT_ENGAGEMENT_ID:engagementId,NATIVE_SUPPLEMENTAL_REVIEW_POINT_PROCEDURE_ID:procedureId,
+                          NATIVE_SUPPLEMENTAL_REVIEW_POINT_WORKPAPER_ID:workpaperId179,
+                          NATIVE_SUPPLEMENTAL_REVIEW_POINT_REVIEWER_COOKIE:planAuth.cookie.split(';')[0]},stdio:'inherit',
+                      });
+                      child.once('error',reject);
+                      child.once('exit',code=>code===0?done():reject(new Error('Native supplemental review point browser verification failed.')));
+                    });
+                  }
+                } finally {
+                  await db.roleGrant.update({where:{id:power179.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+                }
+                await failure(await wire(origin179,planAuth),403,'scope.denied');
+
                 if(process.env['RUN_NATIVE_PROCEDURE_COMMAND_BROWSER']==='1') {
                   const browserCode='MANUAL-BROWSER-CMD-165';
                   const browserDef=await applicable165(browserCode);

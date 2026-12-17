@@ -1,5 +1,6 @@
 import { Component, DestroyRef, effect, inject, input, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { Api } from '../../core/api';
 import { SessionService } from '../../core/session';
@@ -26,6 +27,7 @@ const itemShape = obj({ ...provenance, code: str(39), title: str(200), wording: 
   reviewId: nullable(guid), submittedBy: nullable(guid), workPerformed: nullable(content.workPerformed),
   conclusion: nullable(content.conclusion), manualEvidence: nullable(evidence), evidenceDigest: nullable(sha256),
   state: oneOf('APPLICABLE', 'SUBMITTED', 'REVIEWED'),
+  nativeSupplementalReviewPointsOnly: (raw, path) => raw===undefined ? false : bool(raw,path),
   nativeWorkpaperCommand: (raw, path) => raw === undefined ? false : bool(raw, path),
   workpaperId: (raw, path) => raw === undefined ? null : nullable(guid)(raw, path),
   notes: (raw, path) => raw === undefined || raw === null ? null : notesShape(raw, path) });
@@ -50,6 +52,7 @@ export function decodeNativeManualResults(value: unknown, path: string) {
             !item.manualEvidence || !validEvidence(item.manualEvidence) || !item.evidenceDigest ||
             (item.state === 'REVIEWED') !== Boolean(item.reviewId)))) throw new Error('Invalid supplemental result scope or provenance');
   for (const item of read.items) {
+    if (item.nativeSupplementalReviewPointsOnly && (!item.nativeWorkpaperCommand||!item.workpaperId||!item.reviewId||item.state!=='REVIEWED')) throw new Error('Inconsistent reviewed workpaper point scope');
     if (item.nativeWorkpaperCommand && (!read.nativeSupplementalCommands || !item.resultId) ||
         item.workpaperId && !item.nativeWorkpaperCommand) throw new Error('Inconsistent supplemental command origin');
     const n = item.notes;
@@ -84,7 +87,7 @@ const sameEvidence = (a: Evidence, b: Evidence) =>
   a.length === b.length && a.every((row, i) => row.reference === b[i].reference && row.observation === b[i].observation);
 
 @Component({
-  selector: 'audit-native-manual-results', imports: [FormsModule, MatButtonModule, NativeSupplementalCommand],
+  selector: 'audit-native-manual-results', imports: [FormsModule, RouterLink, MatButtonModule, NativeSupplementalCommand],
   template: `
   <section class="panel" aria-label="Manual supplemental results">
     <h2>Manual supplemental results</h2>
@@ -103,6 +106,9 @@ const sameEvidence = (a: Evidence, b: Evidence) =>
               <h3>{{ item.code }} · {{ item.title }}</h3><p>{{ item.wording }}</p><p>Status: {{ item.state }}</p>
               @if (item.nativeWorkpaperCommand && item.workpaperId && item.resultId) {
                 <p>Retained workpaper <code>{{ item.workpaperId }}</code> · submission <code>{{ item.resultId }}</code></p>
+              }
+              @if (item.nativeSupplementalReviewPointsOnly && item.workpaperId) {
+                <p><a [routerLink]="['/app/engagements', page.engagementId, 'fieldwork', 'supplemental-workpapers', item.workpaperId, 'review-points']">Administrative review points</a></p>
               }
               @if (item.manualEvidence; as retainedEvidence) {
                 <p>Work performed: {{ item.workPerformed }}</p><p>Conclusion: {{ item.conclusion }}</p>

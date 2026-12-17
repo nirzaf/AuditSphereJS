@@ -268,6 +268,8 @@ try {
   await client.query('GRANT EXECUTE ON FUNCTION native_qualitative_risk_staff(uuid,uuid,uuid,uuid), native_qualitative_risk_context(uuid,uuid,uuid,uuid,uuid,bigint,text), native_qualitative_risk_preview(uuid,uuid,uuid,uuid,uuid,bigint,uuid,uuid,bigint,text,jsonb) TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "NativePortalJournalPublication", "NativePortalJournalRevocation", "NativePortalJournalDecision" TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION native_portal_journal_publication_preview(uuid,uuid,uuid,uuid,uuid,bigint,uuid,integer,uuid,uuid,text,uuid,text,text), native_portal_journal_current(uuid,uuid,uuid,uuid,uuid,uuid,uuid,text), native_portal_journal_decision_preview(uuid,uuid,uuid,uuid,uuid,uuid,uuid,text,uuid,text,text,text) TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "NativeSupplementalReviewPoint", "NativeSupplementalReviewPointEvent" TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION native_supplemental_point_authority(uuid,uuid,uuid,uuid,uuid,bigint), native_supplemental_point_workpaper(uuid,uuid,uuid,uuid,uuid), native_supplemental_point_raise_preview(uuid,uuid,uuid,uuid,uuid,bigint,uuid,uuid,bigint,boolean,text), native_supplemental_point_state(uuid,uuid,uuid,uuid,uuid,bigint,uuid), native_supplemental_point_disposition_preview(uuid,uuid,uuid,uuid,uuid,bigint,uuid,uuid,bigint,text,text) TO auditsphere_api');
   await client.query('GRANT SELECT ON "PortalMembership" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "NativePortalPasswordRotation", "NativePortalTermsConsent" TO auditsphere_api');
   await client.query('GRANT SELECT ON "PortalFirstSignInReceipt" TO auditsphere_api');

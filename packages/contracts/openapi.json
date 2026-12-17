@@ -1078,7 +1078,7 @@
                   },
                   "capabilities": {
                     "minItems": 1,
-                    "maxItems": 80,
+                    "maxItems": 81,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -1097,6 +1097,7 @@
                         "NATIVE_QUALITATIVE_RISK_PREPARE",
                         "NATIVE_QUALITATIVE_RISK_APPROVE",
                         "NATIVE_PORTAL_JOURNAL_PUBLISH",
+                        "NATIVE_SUPPLEMENTAL_REVIEW_POINT",
                         "RISK_PARTNER_CLEAR",
                         "REVIEW_RAISE",
                         "REVIEW_RESOLVE",
@@ -1237,6 +1238,7 @@
                           "NATIVE_QUALITATIVE_RISK_PREPARE",
                           "NATIVE_QUALITATIVE_RISK_APPROVE",
                           "NATIVE_PORTAL_JOURNAL_PUBLISH",
+                          "NATIVE_SUPPLEMENTAL_REVIEW_POINT",
                           "RISK_PARTNER_CLEAR",
                           "REVIEW_RAISE",
                           "REVIEW_RESOLVE",

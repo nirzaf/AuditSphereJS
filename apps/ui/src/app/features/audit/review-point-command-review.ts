@@ -14,7 +14,7 @@ import { reviewPointStatus } from './review-point-command-contracts';
       <div class="table-scroll"><table aria-label="Disposition before and proposed after"><thead><tr><th>Field</th><th>Persisted before</th><th>Proposed after</th></tr></thead><tbody>
         <tr><th scope="row">Disposition revision</th><td>{{ p.expectedDispositionRevision }}</td><td>{{ p.nextDispositionRevision }}</td></tr>
         <tr><th scope="row">Disposition</th><td>{{ p.before.status }}</td><td>{{ status(p.cleared, p.before.significant) }}</td></tr>
-        <tr><th scope="row">Significant point completion blocker</th><td>{{ p.before.significant && !p.before.cleared ? 'Yes' : 'No' }}</td><td>{{ p.before.significant && !p.cleared ? 'Yes' : 'No' }}</td></tr>
+        @if (!flow().nativeOnly) { <tr><th scope="row">Significant point completion blocker</th><td>{{ p.before.significant && !p.before.cleared ? 'Yes' : 'No' }}</td><td>{{ p.before.significant && !p.cleared ? 'Yes' : 'No' }}</td></tr> }
         <tr><th scope="row">Immutable target revision</th><td>{{ p.before.targetRevision }}</td><td>{{ p.before.targetRevision }}</td></tr>
       </tbody></table></div>
       <p>This records an administrative disposition by the executing operator. It does not establish independent review or a professional conclusion.</p>

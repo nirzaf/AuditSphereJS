@@ -53,6 +53,12 @@ export const routes: Routes = [
     loadComponent: () => import('./features/audit/workpaper').then(m => m.WorkpaperEditor) },
   { path: 'app/findings/:id', canActivate: [staffGuard], title: 'Finding · AuditSphere',
     loadComponent: () => import('./features/audit/records').then(m => m.FindingRecord) },
+  { path: 'app/engagements/:engagementId/fieldwork/supplemental-workpapers/:id/review-points', canActivate: [staffGuard],
+    title: 'Supplemental workpaper review points · AuditSphere', loadComponent: () =>
+      import('./features/audit/native-supplemental-review-points').then(m => m.NativeSupplementalReviewPoints) },
+  { path: 'app/engagements/:engagementId/fieldwork/supplemental-workpapers/:id/review-points/:pointId', canActivate: [staffGuard],
+    title: 'Supplemental workpaper review point · AuditSphere', loadComponent: () =>
+      import('./features/audit/native-supplemental-review-point-detail').then(m => m.NativeSupplementalReviewPointDetail) },
   { path: 'app/reviews/:id', canActivate: [staffGuard], title: 'Review point · AuditSphere',
     loadComponent: () => import('./features/audit/records').then(m => m.ReviewPointRecord) },
   { path: 'app/releases/:id', canActivate: [staffGuard], title: 'Release candidate · AuditSphere',

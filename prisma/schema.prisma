@@ -366,6 +366,8 @@ model Engagement {
 }
 
 model User {
+  nativeReviewPoints NativeSupplementalReviewPoint[]
+  nativeReviewPointEvents NativeSupplementalReviewPointEvent[]
   nativePortalJournalPublications NativePortalJournalPublication[]
   nativePortalJournalRevocations NativePortalJournalRevocation[]
   nativeQualitativeRiskEvents NativeQualitativeRiskEvent[]
@@ -8223,6 +8225,7 @@ model NativeManualProcedureDecision {
 }
 
 model NativeManualProcedureResult {
+  nativeReviewPoints NativeSupplementalReviewPoint[]
   sourceCommandId String? @unique @db.Uuid
   sourceCommand NativeSupplementalProcedureCommand? @relation(fields:[sourceCommandId],references:[id],onDelete:Restrict,onUpdate:NoAction)
   supplementalWorkpapers NativeSupplementalWorkpaper[]
@@ -8261,6 +8264,7 @@ model NativeManualProcedureResult {
 }
 
 model NativeManualProcedureResultReview {
+  nativeReviewPoints NativeSupplementalReviewPoint[]
   sourceCommandId String? @unique @db.Uuid
   sourceCommand NativeSupplementalProcedureCommand? @relation(fields:[sourceCommandId],references:[id],onDelete:Restrict,onUpdate:NoAction)
   nativeVarianceRevisions NativeVarianceRevision[]
@@ -8421,6 +8425,8 @@ model NativePhysicalProcedureLink {
 }
 
 model NativeSupplementalProcedureCommand {
+  submittedReviewPoints NativeSupplementalReviewPoint[] @relation("NativePointSubmission")
+  reviewedPoints NativeSupplementalReviewPoint[] @relation("NativePointReviewCommand")
   id String @id @db.Uuid
   firmId String @db.Uuid
   clientId String @db.Uuid
@@ -8450,6 +8456,7 @@ model NativeSupplementalProcedureCommand {
 }
 
 model NativeSupplementalWorkpaper {
+  nativeReviewPoints NativeSupplementalReviewPoint[]
   id String @id @db.Uuid
   firmId String @db.Uuid
   clientId String @db.Uuid
@@ -8625,4 +8632,76 @@ model NativePortalJournalRevisionAdmission {
   mode String
 
   @@id([firmId, clientId, engagementId, journalId, journalRevision])
+}
+
+model NativeSupplementalReviewPoint {
+  workpaper NativeSupplementalWorkpaper @relation(fields:[workpaperId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  submission NativeSupplementalProcedureCommand @relation("NativePointSubmission",fields:[submissionCommandId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  reviewCommand NativeSupplementalProcedureCommand @relation("NativePointReviewCommand",fields:[reviewCommandId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  actor User @relation(fields:[actorUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  result NativeManualProcedureResult @relation(fields:[firmId,clientId,engagementId,resultId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_point_result_fkey")
+  review NativeManualProcedureResultReview @relation(fields:[resultReviewId],references:[id],onDelete:Restrict,onUpdate:NoAction,map:"native_point_review_fkey")
+  events NativeSupplementalReviewPointEvent[]
+  id                   String   @id @db.Uuid
+  firmId               String   @db.Uuid
+  clientId             String   @db.Uuid
+  engagementId         String   @db.Uuid
+  workpaperId          String   @db.Uuid
+  resultId             String   @db.Uuid
+  resultReviewId       String   @db.Uuid
+  submissionCommandId  String   @db.Uuid
+  reviewCommandId      String   @db.Uuid
+  targetRevision       BigInt
+  workpaperSnapshotHash String  @db.Char(64)
+  planningHash         String   @db.Char(64)
+  evidenceDigest       String   @db.Char(64)
+  actorUserId          String   @db.Uuid
+  actorSessionId       String   @db.Uuid
+  actorEpoch           BigInt
+  requestId            String   @db.Uuid
+  significant          Boolean
+  comment              String   @db.VarChar(4000)
+  reviewed             Boolean
+  reviewBasis          String   @db.Char(64)
+  requestHash          String   @db.Char(64)
+  originSnapshot       Json
+  createdAt            DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+
+  @@unique([firmId, clientId, engagementId, id],map:"native_point_scope_key")
+  @@unique([firmId, actorUserId, requestId],map:"native_point_request_key")
+  @@index([firmId,clientId,engagementId,workpaperId,createdAt,id],map:"native_point_workpaper_search")
+}
+
+model NativeSupplementalReviewPointEvent {
+  actor User @relation(fields:[actorUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  point NativeSupplementalReviewPoint @relation(fields:[firmId,clientId,engagementId,reviewPointId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_point_event_origin_fkey")
+  id                          String   @id @db.Uuid
+  amendmentId                 String   @unique @db.Uuid
+  firmId                      String   @db.Uuid
+  clientId                    String   @db.Uuid
+  engagementId                String   @db.Uuid
+  reviewPointId               String   @db.Uuid
+  actorUserId                 String   @db.Uuid
+  actorSessionId              String   @db.Uuid
+  actorEpoch                  BigInt
+  requestId                   String   @db.Uuid
+  expectedDispositionRevision BigInt
+  dispositionRevision         BigInt
+  action                      String   @db.VarChar(6)
+  reviewed                    Boolean
+  reviewBasis                 String   @db.Char(64)
+  requestHash                 String   @db.Char(64)
+  preview                     Json
+  afterSnapshot               Json
+  createdAt                   DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+
+  @@unique([reviewPointId,dispositionRevision],map:"native_point_event_sequence")
+  @@unique([firmId,actorUserId,requestId],map:"native_point_event_request_key")
+}
+
+model NativeSupplementalReviewPointRequestKey {
+  firmId String @db.Uuid
+  actorUserId String @db.Uuid
+  requestId String @db.Uuid
+  @@id([firmId,actorUserId,requestId])
 }

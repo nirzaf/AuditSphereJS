@@ -6,6 +6,8 @@ import { PendingRequestReference, TabDrafts, pendingRequestReference } from '../
 import { ReviewPointAction, ReviewPointFields, ReviewPointPreview, ReviewPointReceipt, decodeReviewPointCommandState, decodeReviewPointFields, decodeReviewPointLookup,
   decodeReviewPointPreview, decodeReviewPointReceipt, reviewPointActions, sameReviewPointFields, sameReviewPointSnapshot, ReviewPointSnapshot } from './review-point-command-contracts';
 
+import { decodeSupplementalDispositionState } from './native-supplemental-review-point-contracts';
+
 type Pending = { reviewPointId: string; action: ReviewPointAction; reference: PendingRequestReference; clientId?: string; engagementId?: string; basis?: string };
 const unknown = 'The review point disposition command outcome is not confirmed. Look up the exact retained request; do not repeat blindly.';
 export class ReviewPointCommandState {
@@ -31,7 +33,8 @@ export class ReviewPointCommandState {
   private fingerprint = '';
   constructor(private readonly id: () => string | null, private readonly context: () => { id: string; engagementId: string; targetId: string; targetKind: string; targetRevision: string } | null,
     private readonly allowed: (action: ReviewPointAction) => boolean, private readonly reload: () => void,
-    private readonly accepted: (receipt: ReviewPointReceipt) => void = () => {}) {
+    private readonly accepted: (receipt: ReviewPointReceipt) => void = () => {},
+    private readonly options: {nativeOnly?:boolean;direct?:()=>boolean} = {}) {
     const params = inject(ActivatedRoute).paramMap.subscribe(() => this.invalidate());
     const route = inject(Router).events.subscribe(e => { if (e instanceof NavigationStart) this.invalidate(); });
     effect(() => {
@@ -53,8 +56,10 @@ export class ReviewPointCommandState {
   }
   inputChanged(): void { this.invalidate(false, false); }
   private ready() { return !this.destroyed && !!this.session.current()?.staff && !!this.id() && this.context()?.id === this.id(); }
+  get nativeOnly(){return this.options.nativeOnly===true;}
+  private stateDecoder(){return this.nativeOnly?decodeSupplementalDispositionState:decodeReviewPointCommandState;}
   canPrepare(action: ReviewPointAction): boolean {
-    return this.ready() && this.allowed(action) && !this.busy() && (!this.uncertain() || !this.storageUnavailable() && this.pending().length === 1 &&
+    return this.ready() && this.allowed(action) && !this.busy() && (!this.uncertain() || !this.nativeOnly && !this.storageUnavailable() && this.pending().length === 1 &&
       this.pending()[0].reviewPointId === this.id() && this.pending()[0].action === action && this.absent().includes(action));
   }
   private scope(id: string, action: ReviewPointAction, basis = '0'.repeat(64)) { return { entity: `review-point-command-request/${id}/${action}`, baseRevision: basis }; }
@@ -84,7 +89,7 @@ export class ReviewPointCommandState {
     const retained = this.pending().find(p => p.action === fields.action);
     this.invalidate(); const valid = this.ticket(), operation = ++this.operation, id = this.id()!, fingerprint = JSON.stringify(input()); this.busy.set(true);
     try {
-      const state = await this.api.get(this.base() + '/state', decodeReviewPointCommandState);
+      const state = await this.api.get(this.base() + '/state', this.stateDecoder());
       if (!valid()) return;
       if (state.reviewPoint.reviewPointId !== id || state.reviewPoint.engagementId !== this.context()?.engagementId || !this.targetMatches(state.reviewPoint)) throw new Error('Wrong review point scope');
       const permitted = state.canChangeDisposition;
@@ -103,6 +108,7 @@ export class ReviewPointCommandState {
   }
   async execute(): Promise<void> {
     const p = this.preview();
+    if (this.nativeOnly && this.uncertain()) return;
     if (!p?.canProceed || !this.ready() || !this.allowed(p.canonicalInput.action) || this.busy() || !this.reviewed() || !this.input || this.fingerprint !== JSON.stringify(this.input()) ||
       this.uncertain() && (this.storageUnavailable() || this.pending().length !== 1 || !this.pending().some(x => x.reviewPointId === this.id() && x.action === p.canonicalInput.action && x.reference.requestId === p.requestId && x.reference.requestHash === p.requestHash))) return;
     const pending: Pending = { reviewPointId: p.before.reviewPointId, clientId: p.before.clientId, engagementId: p.before.engagementId, action: p.canonicalInput.action, basis: p.reviewBasis,
@@ -111,12 +117,23 @@ export class ReviewPointCommandState {
     const valid = this.ticket(), operation = ++this.operation; let refresh = false;
     this.pending.set([pending]); this.executing = true; this.busy.set(true); this.reviewed.set(false); this.message.set('');
     try {
-      const result = await this.api.command(this.base() + '/actions', { requestId: p.requestId, expectedDispositionRevision: p.expectedDispositionRevision, reviewBasis: p.reviewBasis,
-        fields: p.canonicalInput, expectedRequestHash: p.requestHash, reviewed: true });
+      const direct = this.nativeOnly && this.options.direct?.()===true;
+      const command = { requestId:p.requestId,expectedDispositionRevision:p.expectedDispositionRevision,reviewBasis:p.reviewBasis,
+        expectedRequestHash:p.requestHash,reviewed:true };
+      const result=await this.api.command(direct?'/api/ui/reviews/'+this.id()+'/disposition':this.base()+'/actions',
+        direct?{...command,cleared:p.cleared}:{...command,fields:p.canonicalInput});
       if (!valid()) return;
       this.preview.set(null);
       if (!result.ok) { this.failed.set(true); this.message.set(result.message + ' ' + unknown); return; }
-      const receipt = decodeReviewPointReceipt(result.value, 'receipt'); if (!this.matches(receipt, pending, p.before.clientId, p.before.engagementId)) throw new Error('Wrong receipt');
+      let receipt:ReviewPointReceipt;
+      if (direct) {
+        if (result.value!==true) throw new Error('Unconfirmed disposition');
+        const lookup=await this.api.get(this.base()+'/receipts/'+p.requestId+'?requestHash='+p.requestHash,decodeReviewPointLookup);
+        if (!valid()) return;
+        if (!lookup.found||!lookup.receipt) throw new Error('No exact receipt');
+        receipt=lookup.receipt;
+      } else receipt=decodeReviewPointReceipt(result.value,'receipt');
+      if (!this.matches(receipt,pending,p.before.clientId,p.before.engagementId)) throw new Error('Wrong receipt');
       refresh = this.accept(receipt, pending);
     } catch { if (valid()) { this.failed.set(true); this.message.set(unknown); } }
     finally { if (operation === this.operation) { this.executing = false; this.busy.set(false); if (!valid() && !this.destroyed && !refresh) this.message.set(unknown); if (refresh) this.reload(); } }
@@ -141,10 +158,13 @@ export class ReviewPointCommandState {
       const lookup = await this.api.get(this.base() + '/receipts/' + pending.reference.requestId + '?requestHash=' + pending.reference.requestHash, decodeReviewPointLookup);
       if (!valid()) return;
       if (lookup.found !== !!lookup.receipt) throw new Error('Inconsistent lookup');
-      const state = await this.api.get(this.base() + '/state', decodeReviewPointCommandState);
+      const state = await this.api.get(this.base() + '/state', this.stateDecoder());
       if (!valid()) return;
       if (state.reviewPoint.reviewPointId !== pending.reviewPointId || state.reviewPoint.engagementId !== this.context()?.engagementId || !this.targetMatches(state.reviewPoint)) throw new Error('Wrong recovered scope');
-      if (!lookup.found) { this.absent.set([action]); this.message.set('No receipt was found at lookup time. A delayed command may still commit. Retain the identity and prepare a fresh same-request review before submitting again.'); return; }
+      if (!lookup.found) {
+        if(this.nativeOnly){this.message.set('No matching actor-owned receipt verified. Do not send the original request again.');return;}
+        this.absent.set([action]); this.message.set('No receipt was found at lookup time. A delayed command may still commit. Retain the identity and prepare a fresh same-request review before submitting again.'); return;
+      }
       if (!this.matches(lookup.receipt!, pending, state.reviewPoint.clientId, state.reviewPoint.engagementId)) throw new Error('Wrong recovered receipt');
       refresh = this.accept(lookup.receipt!, pending);
     } catch { if (valid()) { this.failed.set(true); this.message.set('Exact review point receipt lookup could not be verified. Keep the request identity and do not repeat blindly.'); } }

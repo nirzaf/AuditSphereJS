@@ -3,7 +3,7 @@ import { attachNotes } from './native-manual-note.js';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import type { NativeManualProcedureResult as Result, NativeManualProcedureResultReview as Review } from '../../generated/prisma/client.js';
-import type { Scope } from '../../platform/authorization.js';
+import { planningCapability, type Scope } from '../../platform/authorization.js';
 import { blocked, conflict, denied, stale, type CompletionActor as Actor, type CompletionTx as Tx } from './completion-authority.js';
 import { assent, digest, identifier, invalid, manualAvailable, manualCommand, manualRead, narrative, parse, pins } from './manual-audit-access.js';
 import { noOpenReviewNotes, supplementalPlanning } from './manual-result-planning.js';
@@ -28,6 +28,10 @@ export function planningManualResults(tx:Tx,actor:Actor,scope:Scope) {
 export function listManualResults(actor:Actor,key:string,query:unknown) {
   return manualRead(actor,key,query,powers,async(tx,ctx,access)=>{
     const current=await supplementalPlanning(tx,ctx);
+    // A single scoped availability check for the list. The item route independently
+    // replays the immutable workpaper, review command and current planning basis.
+    const showPoints = !!current && access.canReview && ctx.staffRole === 'APPROVER' && !ctx.obstacle &&
+      await planningCapability(tx,actor.userId,'NATIVE_SUPPLEMENTAL_REVIEW_POINT',ctx.scope);
     const exact=pins(ctx);
     const eligible=await tx.nativeManualProcedureDecision.findMany({
       where:{...exact,kind:'APPLICABLE'},orderBy:[{createdAt:'desc'},{id:'asc'}],take:101,
@@ -36,7 +40,7 @@ export function listManualResults(actor:Actor,key:string,query:unknown) {
           where:ctx.scope,select:{id:true,applicabilityId:true,publicationId:true,actorUserId:true,contentHash:true,
             sourceCommandId:true,supplementalWorkpapers:{select:{id:true,submissionCommandId:true,evidenceDigest:true}},
             previewJson:true,evidenceDigest:true,workPerformed:true,conclusion:true,manualEvidence:true,
-            review:{select:{id:true,actorUserId:true,evidenceDigest:true,contentHash:true}}}}},
+            review:{select:{id:true,actorUserId:true,evidenceDigest:true,contentHash:true,sourceCommandId:true}}}}},
       }},
     });
     if (eligible.length>100) throw blocked('Narrow the supplemental result register before display.');
@@ -59,6 +63,8 @@ export function listManualResults(actor:Actor,key:string,query:unknown) {
           (paper && (paper.submissionCommandId!==result.sourceCommandId || paper.evidenceDigest!==result.evidenceDigest)))) throw stale();
       return [{definitionId,publicationId,applicabilityId:id,code,title,wording,contentHash,
         nativeWorkpaperCommand:!!paper,workpaperId:paper?.id??null,
+        ...(showPoints && paper && reviewed?.sourceCommandId && result?.actorUserId !== actor.userId
+          ? { nativeSupplementalReviewPointsOnly: true } : {}),
         resultId:result?.id??null,reviewId:reviewed?.id??null,submittedBy:result?.actorUserId??null,
         workPerformed:result?.workPerformed??null,conclusion:result?.conclusion??null,
         manualEvidence:result?evidence.parse(result.manualEvidence):null,evidenceDigest:result?.evidenceDigest??null,

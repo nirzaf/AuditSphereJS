@@ -285,3 +285,4 @@ export { NativeSupplementalReviewUiController } from './modules/fieldwork/native
 export { NativeInvestigationUiController } from './modules/fieldwork/native-investigation-ui-controller.js';
 export { NativeQualitativeRiskUiController } from './modules/fieldwork/native-qualitative-risk-ui-controller.js';
 export { NativePortalJournalPublicationController, NativePortalJournalController } from './modules/fieldwork/native-portal-journal-controller.js';
+export { NativeSupplementalReviewPointOriginController, NativeSupplementalReviewPointController } from './modules/fieldwork/native-supplemental-review-point-controller.js';
