@@ -640,6 +640,7 @@ test('finance records partial and full fee milestone payments with a voucher for
     await failure(await get('portal/finance'), 401, 'session.unavailable');
     let parkedPbcClient: { sessionToken: string; csrfToken: string } | undefined;
     const primaryRequests192:string[]=[];
+    const simulationPolicy262 = randomUUID();
     let closedPrimaryRequest192: string | undefined;
     const openFinance = async (membershipId: string) => {
       const invitation = await server.issuePortalInvitation(membershipId);
@@ -969,9 +970,9 @@ test('finance records partial and full fee milestone payments with a voucher for
       class PbcDraftTestModule {}
       Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.PortalFinanceController, server.PortalPackageController, server.PortalAuthController,
         server.NativeSharedPbcStaffController, server.NativeSharedPbcPortalController,
-        server.NativePbcPdfPortalController, server.NativePbcPdfTransferController, server.NativePbcPdfStaffController, server.NativePbcDelegationPermitController, server.NativePbcTextDelegationController, server.WorkflowTemplatesUiController,
+        server.NativePbcPdfPortalController, server.NativePbcPdfTransferController, server.NativePbcPdfStaffController, server.NativePbcDelegationPermitController, server.NativePbcTextDelegationController, server.NativeVerifiedPbcTransferUiController, server.WorkflowTemplatesUiController,
         server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
-        WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeSupplementalCommandUiController, server.NativeSupplementalReviewPointOriginController, server.NativeSupplementalReviewPointController, server.NativeSupplementalReviewUiController, server.NativeInvestigationUiController, server.NativeQualitativeRiskUiController, server.PortfolioUiController, server.NativeManualNoteUiController, server.NativeVarianceUiController, server.NativeGoingConcernUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
+        WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeSupplementalCommandUiController, server.NativeSupplementalReviewPointOriginController, server.NativeSupplementalReviewPointController, server.NativeSupplementalReviewUiController, server.NativeInvestigationUiController, server.NativeQualitativeRiskUiController, server.PortfolioUiController, server.NativeManualNoteUiController, server.NativeVarianceUiController, server.NativeGoingConcernUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard,{provide:server.NATIVE_PBC_VERIFIED_TRANSFER_TEST_POLICY,useValue:{policyId:simulationPolicy262}}] })(PbcDraftTestModule);
       const previousFlag = process.env.WORKFLOW_EXPERIENCE_ENABLED;
       const previousPbcOrigin = process.env.WEB_ORIGIN;
       process.env.WORKFLOW_EXPERIENCE_ENABLED = 'true';
@@ -1287,6 +1288,177 @@ test('finance records partial and full fee milestone payments with a voucher for
 
           assert.equal(await db.nativeParkedPbcPdfTransfer.count({where:{...pbcScope,uploadId:uploadId185,state:'QUEUED',dispatchEnabled:false,contentSha256:wholeSha185}}),1);
           assert.equal(await db.outboxEvent.count({where:pbcScope}),outboxBefore182);
+
+          {
+            const root262 = '/pbc-requests/'+publishedId182+'/local-transfer';
+            const state262 = '/pbc-requests/'+publishedId182+'/state';
+            const verifyActor262 = {...pbcReviewerAuth,origin:pbcOrigin};
+            const preview262 = (body:object,auth:Record<string,string>=verifyActor262)=>pbcWire182(root262+'/preview',auth,body);
+            const inspect262 = ()=>pbcWire182(root262,verifyActor262).then(r=>ok(r));
+            const operationCount262 = () => db.$queryRaw<Array<{count:bigint}>>`SELECT count(*) FROM background_operations WHERE "firmId"=${firmId}::uuid AND "clientId"=${clientId}::uuid AND "engagementId"=${engagementId}::uuid`
+              .then(rows=>rows[0]!.count);
+            const approver262=randomUUID();
+            await db.user.create({data:{id:approver262,email:'simulation-admin-262@example.test',displayName:'Synthetic Simulation Administrator',role:'ADMIN'}});
+            await db.roleGrant.create({data:{firmId,userId:approver262,capability:'ENGAGEMENT_READ',grantedBy:fixtureUser}});
+            const verifierGrant262=await db.roleGrant.create({data:{...pbcScope,userId:pbcReviewerId,
+              capability:'NATIVE_PBC_VERIFY_SIMULATED',grantedBy:fixtureUser}});
+            const stagedRevision262=String(staged185.revision);
+            const pending262={requestId:randomUUID(),action:'VERIFY',expectedRevision:'2',reviewedUploadIntentId:uploadId185,
+              reviewedUploadRevision:stagedRevision262,reviewedContentSha256Hex:wholeSha185};
+            const prove262=async(body:object)=>{
+              const value=(await ok(await preview262(body))).value;
+              assert.equal(value.canProceed,true);
+              assert.match(value.reviewBasis,/^[0-9a-f]{64}$/);
+              assert.match(value.requestHash,/^[0-9a-f]{64}$/);
+              return value;
+            };
+            const attach262=(body:object,proof:{reviewBasis:string;requestHash:string})=>({...body,
+              reviewBasis:proof.reviewBasis,expectedRequestHash:proof.requestHash,reviewed:true});
+            const receipt262=(requestId:string,requestHash:string,auth=verifyActor262)=>
+              pbcWire182(root262+'/receipts/'+requestId+'?requestHash='+requestHash,auth);
+            const stateBody262=(input:typeof pending262,proof:{reviewBasis:string;requestHash:string})=>{
+              const {action,...fields}=input;
+              return attach262({...fields,state:action,clarificationReason:null},proof);
+            };
+            try {
+              const beforeOps262=await operationCount262();
+              assert.ok([403,404].includes((await pbcWire182(root262,verifyActor262)).status));
+              await db.$executeRaw`INSERT INTO "NativePbcSimulationPolicy" ("id","firmId","clientId","engagementId",
+                "termsDigest","approvedByUserId","validUntil") VALUES (${simulationPolicy262}::uuid,${firmId}::uuid,
+                ${clientId}::uuid,${engagementId}::uuid,${sourceTerms182.NATIVE_PORTAL_TERMS_SHA256},
+                ${approver262}::uuid,now()+interval '2 hours')`;
+              const stagedState262=await inspect262();
+              assert.deepEqual([stagedState262.state,stagedState262.revision,stagedState262.uploadId,
+                stagedState262.uploadRevision,stagedState262.contentSha256,stagedState262.verification],
+                ['STAGED','2',uploadId185,stagedRevision262,wholeSha185,null]);
+              const assertDenied262=async (response:Response, statuses:number[])=>{
+                assert.ok(statuses.includes(response.status),await response.clone().text());
+              };
+              await assertDenied262(await pbcWire182(root262,pbcAuth),[403]);
+              await assertDenied262(await pbcWire182(root262,parkedClient182),[401,403]);
+              await assertDenied262(await pbcWire182('/pbc-requests/'+randomUUID()+'/local-transfer',verifyActor262),[403,404]);
+              await assertDenied262(await preview262({...pending262,action:'UNDER_REVIEW'}),[409]);
+              await assertDenied262(await preview262({...pending262,reviewedUploadIntentId:randomUUID()}),[409]);
+              await assertDenied262(await preview262({...pending262,expectedRevision:'1'}),[409]);
+              const initialProof262=await prove262(pending262);
+              const pendingExecute262=attach262(pending262,initialProof262);
+              await assertDenied262(await pbcWire182(root262,{cookie:verifyActor262.cookie,origin:pbcOrigin},pendingExecute262),[403]);
+              await assertDenied262(await pbcWire182(root262,verifyActor262,{...pendingExecute262,reviewed:false}),[400]);
+              await assertDenied262(await pbcWire182(root262,verifyActor262,{...pendingExecute262,expectedRequestHash:'9'.repeat(64)}),[409]);
+              const hold262=await db.engagementHold.create({data:{id:randomUUID(),...pbcScope,kind:'PROFESSIONAL',
+                reason:'Synthetic transfer hold',createdAt:new Date()}});
+              try {await assertDenied262(await pbcWire182(root262,verifyActor262,pendingExecute262),[409]);}
+              finally {await db.engagementHold.update({where:{id:hold262.id},data:{releasedAt:new Date()}});}
+              assert.equal(await operationCount262(),beforeOps262);
+
+              // Only in this test database: alter the stored copy before its independent readback.
+              await db.$executeRawUnsafe(`CREATE FUNCTION test_tamper_native_simulated_pbc_262() RETURNS trigger LANGUAGE plpgsql AS
+                $$ BEGIN NEW.bytes = set_byte(NEW.bytes, 0, (get_byte(NEW.bytes, 0)+1)%256); RETURN NEW; END $$`);
+              try {
+                await db.$executeRawUnsafe(`CREATE TRIGGER "zz_test_tamper_native_simulated_pbc_262" BEFORE INSERT
+                  ON "NativeSimulatedPbcObject" FOR EACH ROW EXECUTE FUNCTION test_tamper_native_simulated_pbc_262()`);
+                const proof=await prove262(pending262);
+                await assertDenied262(await pbcWire182(root262,verifyActor262,attach262(pending262,proof)),[409]);
+                assert.deepEqual(await ok(await receipt262(pending262.requestId,proof.requestHash)),{found:false,receipt:null});
+                assert.equal((await inspect262()).state,'STAGED');
+                assert.equal(await operationCount262(),beforeOps262);
+                const rows=await db.$queryRaw<Array<{count:bigint}>>`SELECT count(*) FROM "NativeSimulatedPbcObject"
+                  WHERE "uploadId"=${uploadId185}::uuid`;
+                assert.equal(rows[0]!.count,0n);
+              } finally {
+                await db.$executeRawUnsafe(`DROP TRIGGER IF EXISTS "zz_test_tamper_native_simulated_pbc_262" ON "NativeSimulatedPbcObject"`);
+                await db.$executeRawUnsafe(`DROP FUNCTION test_tamper_native_simulated_pbc_262()`);
+              }
+
+              const transferProof262=await prove262(pending262);
+              const transferExecute262=attach262(pending262,transferProof262);
+              const received262=(await ok(await pbcWire182(root262,verifyActor262,transferExecute262))).value;
+              assert.deepEqual((await ok(await pbcWire182(root262,verifyActor262,transferExecute262))).value,received262);
+              assert.deepEqual(await ok(await receipt262(pending262.requestId,transferProof262.requestHash)),{found:true,receipt:received262});
+              await assertDenied262(await receipt262(pending262.requestId,'9'.repeat(64)),[409]);
+              assert.equal(await operationCount262(),beforeOps262+1n);
+              assert.equal((await inspect262()).state,'RECEIVED');
+
+              const receivedUploadRevision262=String(Number(stagedRevision262)+1);
+              const action262=(action:string,expectedRevision:string)=>({...pending262,requestId:randomUUID(),action,expectedRevision,
+                reviewedUploadRevision:receivedUploadRevision262});
+              const beforeReview262=action262('UNDER_REVIEW','3');
+              const noUnderReview262=action262('ACCEPTED','3');
+              await assertDenied262(await preview262(noUnderReview262),[409]);
+              const underProof262=await prove262(beforeReview262);
+              const underCmd262=stateBody262(beforeReview262,underProof262);
+              await assertDenied262(await pbcWire182(state262,verifyActor262,{...underCmd262,reviewedUploadIntentId:randomUUID()}),[409]);
+              await assertDenied262(await pbcWire182(state262,pbcAuth,underCmd262),[403]);
+              if(process.env['RUN_NATIVE_SIMULATED_PBC_REVIEW_BROWSER']==='1'){
+                await new Promise<void>((done,reject)=>{
+                  const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                    env:{...process.env,NATIVE_SIMULATED_PBC_REVIEW_ORIGIN:pbcOrigin,
+                      NATIVE_SIMULATED_PBC_REVIEW_ENGAGEMENT_ID:engagementId,NATIVE_SIMULATED_PBC_REVIEW_REVIEWER_COOKIE:pbcReviewerAuth.cookie,
+                      NATIVE_SIMULATED_PBC_REVIEW_PBC_REQUEST_ID:publishedId182,NATIVE_SIMULATED_PBC_REVIEW_UPLOAD_ID:uploadId185,
+                      NATIVE_SIMULATED_PBC_REVIEW_PDF_SHA256:wholeSha185},stdio:'inherit',
+                  });
+                  child.once('error',reject);
+                  child.once('exit',code=>code===0?done():reject(new Error('Native simulated PBC review browser verification failed.')));
+                });
+              } else {
+                assert.deepEqual(await ok(await pbcWire182(state262,verifyActor262,underCmd262)),{value:true});
+                assert.deepEqual(await ok(await pbcWire182(state262,verifyActor262,underCmd262)),{value:true});
+                assert.equal((await ok(await receipt262(beforeReview262.requestId,underProof262.requestHash))).found,true);
+                assert.equal((await inspect262()).state,'UNDER_REVIEW');
+                const accept262=action262('ACCEPTED','4');
+                const acceptProof262=await prove262(accept262);
+                const acceptCmd262=stateBody262(accept262,acceptProof262);
+                await assertDenied262(await pbcWire182(state262,verifyActor262,{...acceptCmd262,reviewedUploadRevision:stagedRevision262}),[409]);
+                await assertDenied262(await pbcWire182(state262,verifyActor262,{...acceptCmd262,reviewedContentSha256Hex:'a'.repeat(64)}),[409]);
+                assert.deepEqual(await ok(await pbcWire182(state262,verifyActor262,acceptCmd262)),{value:true});
+                assert.deepEqual(await ok(await pbcWire182(state262,verifyActor262,acceptCmd262)),{value:true});
+                assert.equal((await ok(await receipt262(accept262.requestId,acceptProof262.requestHash))).found,true);
+              }
+              const done262=await inspect262();
+              assert.deepEqual([done262.state,done262.revision,done262.uploadId,done262.uploadRevision,done262.contentSha256],
+                ['ACCEPTED','5',uploadId185,receivedUploadRevision262,wholeSha185]);
+              assert.equal(await operationCount262(),beforeOps262+1n);
+              const evidence262=await db.$queryRaw<Array<{id:string;action:string;state:string;revision:number;uploadRevision:number;
+                previousEventId:string|null;verificationId:string;objectId:string;operationId:string;contentSha256:string;
+                uploadId:string;actorUserId:string;actorSessionId:string}>>`SELECT id,action,state,revision,"uploadRevision",
+                "previousEventId","verificationId","objectId","operationId","contentSha256","uploadId","actorUserId","actorSessionId"
+                FROM "NativePbcVerifiedTransferEvent" WHERE "firmId"=${firmId}::uuid AND "clientId"=${clientId}::uuid
+                  AND "engagementId"=${engagementId}::uuid AND "pbcRequestId"=${publishedId182}::uuid ORDER BY revision`;
+              assert.deepEqual(evidence262.map(e=>[e.action,e.state,e.revision,String(e.uploadRevision),e.uploadId,e.contentSha256,e.actorUserId]),
+                [['VERIFY','RECEIVED',3],['UNDER_REVIEW','UNDER_REVIEW',4],['ACCEPTED','ACCEPTED',5]].map(x=>
+                  [...x,receivedUploadRevision262,uploadId185,wholeSha185,pbcReviewerId]));
+              const [v262,u262,a262]=evidence262;
+              assert.ok(v262&&u262&&a262);
+              assert.deepEqual(evidence262.map(e=>e.verificationId),[v262.id,v262.id,v262.id]);
+              assert.deepEqual(evidence262.map(e=>e.previousEventId),[null,v262.id,u262.id]);
+              assert.deepEqual([...new Set(evidence262.map(e=>e.operationId))],[v262.operationId]);
+              assert.deepEqual([...new Set(evidence262.map(e=>e.objectId))],[v262.objectId]);
+              const uploadOrigin262=await db.nativePbcPdfUpload.findUniqueOrThrow({where:{id:uploadId185}});
+              assert.notEqual(uploadOrigin262.portalUserId,a262.actorUserId);
+              const object262=await db.$queryRaw<Array<{bytes:Uint8Array;contentSha256:string;byteCount:number;policyId:string}>>`
+                SELECT bytes,"contentSha256","byteCount","policyId" FROM "NativeSimulatedPbcObject"
+                  WHERE id=${v262.objectId}::uuid AND "uploadId"=${uploadId185}::uuid`;
+              assert.equal(object262.length,1);
+              assert.deepEqual([object262[0]!.contentSha256,object262[0]!.byteCount,object262[0]!.policyId],
+                [wholeSha185,pdf185.byteLength,simulationPolicy262]);
+              assert.deepEqual(Buffer.from(object262[0]!.bytes),Buffer.from(pdf185));
+              const operation262=await db.backgroundOperation.findUniqueOrThrow({where:{id:v262.operationId}});
+              assert.deepEqual([operation262.firmId,operation262.clientId,operation262.engagementId,operation262.type,operation262.state],
+                [firmId,clientId,engagementId,'VerifySimulatedPbcTransfer.v1','COMPLETED']);
+              assert.deepEqual(operation262.result,{mode:'SIMULATED',objectId:v262.objectId,verificationId:v262.id,contentSha256:wholeSha185});
+              assert.ok(operation262.completedAt);
+              assert.equal(await db.nativeParkedPbcPdfTransfer.count({where:{...pbcScope,uploadId:uploadId185,state:'QUEUED',
+                dispatchEnabled:false,contentSha256:wholeSha185}}),1);
+              assert.equal(await db.outboxEvent.count({where:pbcScope}),outboxBefore182);
+              await db.$executeRaw`INSERT INTO "NativePbcSimulationPolicyRevocation" ("policyId","revokedByUserId")
+                VALUES (${simulationPolicy262}::uuid,${approver262}::uuid)`;
+              await assertDenied262(await pbcWire182(root262,verifyActor262),[403]);
+              await assertDenied262(await receipt262(pending262.requestId,transferProof262.requestHash),[403]);
+              assert.equal(await operationCount262(),beforeOps262+1n);
+            } finally {
+              await db.roleGrant.update({where:{id:verifierGrant262.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+            }
+          }
 
           if(process.env['RUN_NATIVE_PORTAL_PBC_UPLOAD_BROWSER']==='1'){
             const fieldsBrowser185={...fields182,description:'Separate synthetic approved request for browser-stage PDF.'};

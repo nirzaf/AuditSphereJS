@@ -101,6 +101,7 @@ function suite(path: string, method?: string) {
   if (path === '/api/ui/accounting/packages/{id}/presentation/export') return 'period-intake';
   if (path === '/api/ui/accounting/journals/{id}/instructions') return 'period-intake';
   if (['/api/ui/portal/requests/{id}/delegations','/api/ui/portal/requests/{id}/delegations/{delegationId}/revoke'].includes(path)) return 'fee-payments';
+  if (path === '/api/ui/pbc-requests/{id}/state') return 'fee-payments';
   if (path.startsWith('/api/ui/procedures/{id}/commands/')) return 'fee-payments';
   if (path.startsWith('/api/ui/engagements/{id}/completion/subsequent-events')) return 'fee-payments';
   if (['/api/ui/portfolio', '/api/ui/portfolio/workspace'].includes(path)) return 'portfolio';
@@ -235,6 +236,7 @@ function evidence(path: string, method: string) {
   if (path === '/api/ui/accounting/packages/{id}/presentation/export') return 'Partial: exact retained independently approved statement presentation only - docs/evidence/C17/approved-statement-bytes-2026-12-17.md';
   if (path === '/api/ui/accounting/journals/{id}/instructions') return 'Partial: current reviewed journal instructions only, no posting - docs/evidence/C17/reviewed-journal-instructions-2026-12-17.md';
   if (['/api/ui/portal/requests/{id}/delegations','/api/ui/portal/requests/{id}/delegations/{delegationId}/revoke'].includes(path)) return 'Partial: approved summary only for existing members, no thread or documents - docs/evidence/C17/primary-reviewed-pbc-delegation-2026-12-17.md';
+  if (path === '/api/ui/pbc-requests/{id}/state') return 'Partial: scoped, separately verified simulated PDF only; no live provider or external evidence - docs/evidence/C17/simulated-pbc-source-admission-2026-12-17.md';
   if (path.startsWith('/api/ui/procedures/{id}/commands/'))
     return 'Partial: current supplemental workpaper commands, retained manual references and independent approval only - docs/evidence/C17/supplemental-workpaper-commands-2026-12-17.md';
   if (path.startsWith('/api/ui/engagements/{id}/completion/subsequent-events'))

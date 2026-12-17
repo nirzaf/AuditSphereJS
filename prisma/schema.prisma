@@ -271,6 +271,7 @@ model EngagementHold {
 /// Engagement is scoped to a firm and one of that firm's clients. The composite foreign
 /// key means an engagement cannot point at another firm's client.
 model Engagement {
+  nativePbcSimulationPolicies NativePbcSimulationPolicy[]
   nativeManualProcedureDefinitions NativeManualProcedureDefinition[]
   workpaperReservations WorkpaperReservation[]
  nativeLedgerSourceCaptures NativeLedgerSourceCapture[]
@@ -368,6 +369,9 @@ model Engagement {
 }
 
 model User {
+  nativePbcSimulationPolicies NativePbcSimulationPolicy[] @relation("NativePbcSimulationPolicyApprover")
+  nativePbcSimulationPolicyRevocations NativePbcSimulationPolicyRevocation[] @relation("NativePbcSimulationPolicyRevoker")
+  nativePbcVerifiedTransferEvents NativePbcVerifiedTransferEvent[] @relation("NativePbcVerifiedTransferActor")
   nativePbcDelegationPermitReviewerRows NativePbcDelegationPermit[] @relation("NativePbcDelegationPermitReviewer")
   nativePbcPdfStages NativePbcPdfStage[] @relation("NativePbcPdfStager")
   nativeSharedPbcEvents NativeSharedPbcEvent[]
@@ -2119,6 +2123,7 @@ model AuditChainRecord {
 /// Durable worker state is committed together with its outbox event and originating business row.
 /// Provider calls with ambiguous outcomes move to UNKNOWN and are never silently re-delivered.
 model BackgroundOperation {
+  nativeVerifiedPbcTransferEvents NativePbcVerifiedTransferEvent[]
   packageBuild FinancialPackageBuild?
   ledgerProof ClientLedgerProof?
   periodDataset PeriodDataset?
@@ -8727,6 +8732,7 @@ model NativeSupplementalReviewPointRequestKey {
 }
 
 model NativeSharedPbcEvent {
+  nativeVerifiedTransferEvents NativePbcVerifiedTransferEvent[]
   nativePbcDelegationPermitsRows NativePbcDelegationPermit[] @relation("NativePbcDelegationPermits")
   nativePbcTextDelegationsRows NativePbcTextDelegation[] @relation("NativePbcTextDelegations")
   nativePbcPdfUploads NativePbcPdfUpload[]
@@ -8798,6 +8804,7 @@ model NativeParkedPbcNotification {
 }
 
 model NativePbcPdfUpload {
+  nativeSimulatedObjects NativeSimulatedPbcObject[]
   id String @id @db.Uuid
   firmId String @db.Uuid
   clientId String @db.Uuid
@@ -8853,6 +8860,7 @@ model NativePbcPdfChunk {
 }
 
 model NativePbcPdfStage {
+  nativeVerifiedTransferEvents NativePbcVerifiedTransferEvent[]
   uploadId String @id @db.Uuid
   stageId String @unique @db.Uuid
   staffUserId String @db.Uuid
@@ -9070,4 +9078,83 @@ model NativePbcDelegationOwnerKey {
   ownerUserId String @db.Uuid
   requestId String @db.Uuid
   @@id([firmId,ownerUserId,requestId])
+}
+
+model NativePbcSimulationPolicy {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  mode String @default("SIMULATED") @db.VarChar(12)
+  termsDigest String @db.Char(64)
+  approvedByUserId String @db.Uuid
+  approvedAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  validUntil DateTime @db.Timestamptz(6)
+  engagement Engagement @relation(fields:[firmId,clientId,engagementId],references:[firmId,clientId,id],onDelete:Restrict,onUpdate:NoAction)
+  approvedBy User @relation("NativePbcSimulationPolicyApprover",fields:[approvedByUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  revocation NativePbcSimulationPolicyRevocation?
+  objects NativeSimulatedPbcObject[]
+  @@unique([firmId,clientId,engagementId,id])
+}
+model NativePbcSimulationPolicyRevocation {
+  policyId String @id @db.Uuid
+  revokedAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  revokedByUserId String @db.Uuid
+  policy NativePbcSimulationPolicy @relation(fields:[policyId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  revokedBy User @relation("NativePbcSimulationPolicyRevoker",fields:[revokedByUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+}
+model NativeSimulatedPbcObject {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  policyId String @db.Uuid
+  uploadId String @unique @db.Uuid
+  byteCount Int
+  contentSha256 String @db.Char(64)
+  bytes Bytes
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  policy NativePbcSimulationPolicy @relation(fields:[firmId,clientId,engagementId,policyId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction)
+  upload NativePbcPdfUpload @relation(fields:[firmId,clientId,engagementId,uploadId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction)
+  events NativePbcVerifiedTransferEvent[]
+  @@unique([firmId,clientId,engagementId,policyId,uploadId,id])
+}
+model NativePbcVerifiedTransferEvent {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  policyId String @db.Uuid
+  pbcRequestId String @db.Uuid
+  uploadId String @db.Uuid
+  stageId String @db.Uuid
+  objectId String @db.Uuid
+  operationId String @db.Uuid
+  verificationId String @db.Uuid
+  previousEventId String? @db.Uuid
+  action String @db.VarChar(12)
+  state String @db.VarChar(12)
+  expectedRevision Int
+  revision Int
+  uploadRevision Int
+  actorUserId String @db.Uuid
+  actorSessionId String @db.Uuid
+  actorEpoch BigInt
+  requestId String @db.Uuid
+  contentSha256 String @db.Char(64)
+  reviewBasis String @db.Char(64)
+  requestHash String @db.Char(64)
+  binding Json
+  fields Json
+  createdAt DateTime @db.Timestamptz(6)
+  actor User @relation("NativePbcVerifiedTransferActor",fields:[actorUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  stage NativePbcPdfStage @relation(fields:[stageId],references:[stageId],onDelete:Restrict,onUpdate:NoAction)
+  previous NativePbcVerifiedTransferEvent? @relation("NativePbcVerifiedTransferPredecessor",fields:[previousEventId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  successors NativePbcVerifiedTransferEvent[] @relation("NativePbcVerifiedTransferPredecessor")
+  object NativeSimulatedPbcObject @relation(fields:[firmId,clientId,engagementId,policyId,uploadId,objectId],references:[firmId,clientId,engagementId,policyId,uploadId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_pbc_sim_event_object_fk")
+  request NativeSharedPbcEvent @relation(fields:[firmId,clientId,engagementId,pbcRequestId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_pbc_sim_event_request_fk")
+  operation BackgroundOperation @relation(fields:[firmId,clientId,engagementId,operationId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_pbc_sim_event_operation_fk")
+  @@unique([firmId,clientId,engagementId,pbcRequestId,revision])
+  @@unique([firmId,actorUserId,requestId])
+  @@index([firmId,pbcRequestId,revision(sort: Desc)],map:"native_pbc_sim_transfer_current")
 }

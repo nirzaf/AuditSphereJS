@@ -294,3 +294,5 @@ export { NativeSupplementalReviewPointOriginController, NativeSupplementalReview
 export { NativeSharedPbcStaffController, NativeSharedPbcPortalController } from './modules/practice/native-shared-pbc-controller.js';
 export { NativePbcPdfPortalController, NativePbcPdfTransferController, NativePbcPdfStaffController } from './modules/practice/native-pbc-pdf-controller.js';
 export { NativePbcDelegationPermitController, NativePbcTextDelegationController } from './modules/practice/native-pbc-text-delegation-controller.js';
+export { NativeVerifiedPbcTransferUiController } from './modules/practice/native-verified-pbc-transfer-ui-controller.js';
+export { NATIVE_PBC_VERIFIED_TRANSFER_TEST_POLICY } from './modules/practice/native-verified-pbc-transfer.js';

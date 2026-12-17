@@ -293,6 +293,7 @@ try {
   await client.query('GRANT EXECUTE ON FUNCTION public.native_pbc_delegate_summary_if_current(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,text) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION public.native_pbc_delegate_permit_available(uuid,uuid,uuid,uuid,uuid,uuid,uuid) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION public.native_pbc_delegate_owner_available(uuid,uuid,uuid,uuid,uuid,uuid) TO auditsphere_api');
+  await client.query("GRANT EXECUTE ON FUNCTION public.native_pbc_sim_state(uuid,uuid,uuid,uuid,bigint,uuid,text,text), public.native_pbc_sim_prepare(uuid,uuid,uuid,uuid,bigint,uuid,text,text,uuid,text,jsonb), public.native_pbc_sim_lookup(uuid,uuid,uuid,uuid,bigint,uuid,text,text,uuid,text), public.native_pbc_sim_run(uuid,uuid,uuid,uuid,bigint,uuid,text,text,uuid,text,jsonb,boolean,text,text) TO auditsphere_api");
   await client.query('GRANT SELECT ON "PortalMembership" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "NativePortalPasswordRotation", "NativePortalTermsConsent" TO auditsphere_api');
   await client.query('GRANT SELECT ON "PortalFirstSignInReceipt" TO auditsphere_api');
