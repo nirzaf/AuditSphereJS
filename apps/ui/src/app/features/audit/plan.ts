@@ -30,6 +30,9 @@ interface WorkpaperContext { engagementId: string; generation: number; actorKey:
       <p class="actions" aria-label="Audit plan navigation">
         <audit-status [value]="p.professionalWorkBlocked ? 'PLANNING_BLOCKED' : 'PLANNING_ACTIVE'" />
         <a [routerLink]="['/app/engagements', p.engagementId, 'audit-fieldwork']">Fieldwork control center</a>
+        @if (p.nativeGoingConcern && !p.professionalWorkBlocked) {
+          <a [routerLink]="['/app/engagements', p.engagementId, 'completion', 'going-concern']">Going-concern assessment</a>
+        }
         @if (p.nativePhysicalCustody) { <a [routerLink]="['/app/engagements', p.engagementId, 'physical']">Physical custody register</a> }
         <a routerLink="/app/audit/library">Program library</a>
         <a [routerLink]="['/app/engagements', p.engagementId, 'completion']">Completion checklist</a>

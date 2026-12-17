@@ -722,7 +722,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       class PbcDraftTestModule {}
       Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.WorkflowTemplatesUiController,
         server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
-        WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
+        WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeGoingConcernUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
       const previousFlag = process.env.WORKFLOW_EXPERIENCE_ENABLED;
       process.env.WORKFLOW_EXPERIENCE_ENABLED = 'true';
       let application: NestFastifyApplication | undefined;
@@ -1759,6 +1759,28 @@ test('finance records partial and full fee milestone payments with a voucher for
             const submit={...submission,reviewed:true,reviewBasis:submitPreview.reviewBasis};
             const submitted=await ok(await resultCall('/submit',pbcAuth,submit));
 
+            // A genuine submitted supplemental result, without independent review, is not evidence for this assessment.
+            await withPbcDraftListener(async goingOrigin => {
+              const path = goingOrigin + '/api/ui/engagements/' + engagementId + '/completion/going-concern-assessments';
+              const testGrant = await db.roleGrant.create({ data: { ...pbcScope, userId: pbcPreparerId,
+                capability: 'NATIVE_GOING_CONCERN_PREPARE', grantedBy: fixtureUser } });
+              try {
+                const day = '2027-01-17';
+                const state = await ok(await fetch(path + '/state?assessmentDate=' + day, { headers: pbcAuth }));
+                assert.equal(state.nativeReviewedManualEvidenceOnly, true);
+                assert.equal(state.canPrepare, true);
+                await failure(await fetch(path + '/prepare/preview', { method: 'POST',
+                  headers: { ...pbcAuth, 'content-type': 'application/json' },
+                  body: JSON.stringify({ requestId: randomUUID(), reviewBasis: state.reviewBasis, expectedRevision: '0',
+                    fields: { procedureId: null, assessmentDate: day, periodCoveredTo: '2027-12-31',
+                      forecastReviewOutcome: 'Synthetic scoped forecast observation.', materialUncertaintyIdentified: false,
+                      disclosureAdequate: true, currency: 'QAR', rationale: 'Synthetic evidence cannot be used before review.',
+                      evidenceReferences: ['SYNTHETIC-DIRECT-RESULT-160'] } }) }), 409, 'gate.blocked');
+                assert.equal(await db.nativeGoingConcernRevision.count({ where: pbcScope }), 0);
+              } finally {
+                await db.roleGrant.update({ where: { id: testGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+              }
+            });
             assert.deepEqual(await ok(await resultCall('/submit',pbcAuth,submit)),submitted);
             assert.deepEqual(await ok(await resultCall('/receipts/'+submission.requestId,planAuth)),{found:false,receipt:null});
             const review={requestId:randomUUID(),resultId:submitted.resultId,rationale:'Independently reviewed actual supplemental evidence.'};
@@ -1774,6 +1796,158 @@ test('finance records partial and full fee milestone payments with a voucher for
             const final=(await ok(await resultCall())).items.find((row:{resultId:string})=>row.resultId===submitted.resultId);
             assert.deepEqual([final.state,final.reviewId,final.manualEvidence],['REVIEWED',result160Reviewed.reviewId,submission.manualEvidence]);
 
+            // 161: source-shaped going-concern records based only on exact independently reviewed native evidence.
+            const goingMakerGrant = await db.roleGrant.create({ data: { ...pbcScope, userId: pbcPreparerId,
+              capability: 'NATIVE_GOING_CONCERN_PREPARE', grantedBy: fixtureUser } });
+            const goingReviewGrant = await db.roleGrant.create({ data: { ...pbcScope, userId: planManagerId,
+              capability: 'NATIVE_GOING_CONCERN_REVIEW', grantedBy: fixtureUser } });
+            const goingEvidenceReference = 'SYNTHETIC-DIRECT-RESULT-160';
+            const goingBase = '/engagements/' + engagementId + '/completion/going-concern-assessments';
+            try {
+              await withPbcDraftListener(async goingOrigin => {
+                const rpc = (suffix: string, auth: Record<string, string> = pbcAuth, body?: object, base = goingBase) =>
+                  fetch(goingOrigin + '/api/ui' + base + suffix, { method: body === undefined ? 'GET' : 'POST',
+                    headers: { ...auth, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+                    ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+                const day = '2027-01-17';
+                const state = (auth: Record<string, string> = pbcAuth, date = day) => rpc('/state?assessmentDate=' + date, auth).then(ok);
+                const fields = { procedureId: null, assessmentDate: day, periodCoveredTo: '2027-12-31',
+                  forecastReviewOutcome: 'Synthetic staff-recorded forecast review observation.',
+                  materialUncertaintyIdentified: false, disclosureAdequate: true, currency: 'QAR',
+                  rationale: 'Synthetic completion exercise; no forecast or opinion is being independently certified.',
+                  evidenceReferences: [goingEvidenceReference] };
+                const prepare = (basis: { reviewBasis: string; expectedRevision: string }, inputs: object = fields) =>
+                  ({ requestId: randomUUID(), expectedRevision: basis.expectedRevision, reviewBasis: basis.reviewBasis, fields: inputs });
+                const receiptLookup = (requestId: string, requestHash: string, auth: Record<string, string> = pbcAuth) =>
+                  rpc('/receipts/' + requestId + '?requestHash=' + requestHash, auth);
+                const before = await state();
+                assert.deepEqual([before.nativeReviewedManualEvidenceOnly, before.engagementId, before.clientId, before.assessmentDate,
+                  before.expectedRevision, before.record, before.canPrepare, before.canReview], [true, engagementId, clientId, day, '0', null, true, false]);
+                const reviewerBefore = await state(planAuth);
+                assert.equal(reviewerBefore.canPrepare, false);
+                assert.equal(reviewerBefore.canReview, false);
+                assert.notEqual(reviewerBefore.reviewBasis, before.reviewBasis);
+                await failure(await rpc('/state?assessmentDate=2027-02-30'), 400, 'request.invalid');
+                await failure(await rpc('/state?assessmentDate=' + day, pbcAuth,
+                  undefined, '/engagements/' + engagement + '/completion/going-concern-assessments'), 403, 'scope.denied');
+                await failure(await rpc('/prepare/preview', pbcAuth, prepare(before, { ...fields,
+                  periodCoveredTo: '2026-12-31' })), 400, 'request.invalid');
+                await failure(await rpc('/prepare/preview', pbcAuth, prepare(before, { ...fields,
+                  evidenceReferences: ['UNKNOWN-SYNTHETIC-161'] })), 409, 'gate.blocked');
+                await failure(await rpc('/prepare/preview', pbcAuth, prepare(before, { ...fields,
+                  procedureId: randomUUID() })), 400, 'request.invalid');
+                await failure(await rpc('/prepare/preview', planAuth, prepare(reviewerBefore)), 403, 'scope.denied');
+                const firstCommand = prepare(before);
+                const firstPreview = (await ok(await rpc('/prepare/preview', pbcAuth, firstCommand))).value;
+                assert.deepEqual([firstPreview.action, firstPreview.requestId, firstPreview.canProceed, firstPreview.currentRecord],
+                  ['PREPARE', firstCommand.requestId, true, null]);
+                const firstExecute = { ...firstCommand, expectedRequestHash: firstPreview.requestHash, reviewed: true };
+                await failure(await rpc('/prepare', { cookie: pbcAuth.cookie }, firstExecute), 403, 'csrf.invalid');
+                const first = (await ok(await rpc('/prepare', pbcAuth, firstExecute))).value;
+                assert.equal(first.actorId, pbcPreparerId);
+                assert.deepEqual([first.result.revision, first.result.reviewedRevision, first.result.reviewedByUserId,
+                  first.result.procedureId, first.result.conclusion, first.result.evidenceReferences],
+                  ['1', null, null, null, 'NO_MATERIAL_UNCERTAINTY', [goingEvidenceReference]]);
+                assert.deepEqual((await ok(await rpc('/prepare', pbcAuth, firstExecute))).value, first);
+                assert.deepEqual(await ok(await receiptLookup(first.requestId, first.requestHash)), { found: true, receipt: first });
+                assert.deepEqual(await ok(await receiptLookup(first.requestId, first.requestHash, planAuth)), { found: false, receipt: null });
+                const changedHash = (first.requestHash.startsWith('0') ? '1' : '0') + first.requestHash.slice(1);
+                await failure(await receiptLookup(first.requestId, changedHash), 409, 'idempotency.conflict');
+                await failure(await rpc('/prepare', pbcAuth, { ...firstExecute, fields: { ...fields, rationale: 'Changed intent.' } }),
+                  409, 'idempotency.conflict');
+                await failure(await rpc('/prepare/preview', pbcAuth, prepare(before)), 409, 'generation.stale');
+                const reviewPath = '/' + first.goingConcernAssessmentId + '/review';
+                const reviewState = await state(planAuth);
+                assert.deepEqual([reviewState.expectedRevision, reviewState.canReview, reviewState.record.id],
+                  ['1', true, first.goingConcernAssessmentId]);
+                const makerState = await state();
+                assert.equal(makerState.canReview, false);
+                const check = { requestId: randomUUID(), expectedRevision: '1', reviewBasis: reviewState.reviewBasis, fields: null };
+                await failure(await rpc(reviewPath + '/preview', pbcAuth, { ...check, reviewBasis: makerState.reviewBasis }), 403, 'scope.denied');
+                const reviewPreview = (await ok(await rpc(reviewPath + '/preview', planAuth, check))).value;
+                assert.deepEqual([reviewPreview.action, reviewPreview.canProceed, reviewPreview.currentRecord.id], ['REVIEW', true, first.goingConcernAssessmentId]);
+                const reviewExec = { ...check, expectedRequestHash: reviewPreview.requestHash, reviewed: true };
+                const reviewedReceipt = (await ok(await rpc(reviewPath, planAuth, reviewExec))).value;
+                assert.deepEqual([reviewedReceipt.actorId, reviewedReceipt.result.recordedByUserId, reviewedReceipt.result.reviewedByUserId,
+                  reviewedReceipt.result.revision, reviewedReceipt.result.reviewedRevision], [planManagerId, pbcPreparerId, planManagerId, '2', '1']);
+                assert.deepEqual((await ok(await rpc(reviewPath, planAuth, reviewExec))).value, reviewedReceipt);
+                assert.deepEqual(await ok(await receiptLookup(reviewedReceipt.requestId, reviewedReceipt.requestHash, planAuth)),
+                  { found: true, receipt: reviewedReceipt });
+                const makerAfterReview = await state();
+                const amendment = prepare(makerAfterReview, { ...fields, rationale: 'Synthetic amended assessment.', materialUncertaintyIdentified: true,
+                  disclosureAdequate: false });
+                const amendPreview = (await ok(await rpc('/prepare/preview', pbcAuth, amendment))).value;
+                const revised = (await ok(await rpc('/prepare', pbcAuth, { ...amendment, expectedRequestHash: amendPreview.requestHash, reviewed: true }))).value;
+                assert.deepEqual([revised.goingConcernAssessmentId, revised.result.revision, revised.result.reviewedByUserId, revised.result.reviewedRevision,
+                  revised.result.conclusion], [first.goingConcernAssessmentId, '3', null, null, 'INADEQUATE_DISCLOSURE']);
+                const blockedReview = await state(planAuth);
+                assert.equal(blockedReview.canReview, false);
+                assert.match(blockedReview.blockers.join(' '), /adequately disclosed/i);
+                const refused = { requestId: randomUUID(), reviewBasis: blockedReview.reviewBasis, expectedRevision: '3', fields: null };
+                const cannotProceed = (await ok(await rpc(reviewPath + '/preview', planAuth, refused))).value;
+                assert.equal(cannotProceed.canProceed, false);
+                await failure(await rpc(reviewPath, planAuth, { ...refused, expectedRequestHash: cannotProceed.requestHash, reviewed: true }),
+                  409, 'gate.blocked');
+                const rows = await db.nativeGoingConcernRevision.findMany({ where: { ...pbcScope, assessmentId: first.goingConcernAssessmentId },
+                  orderBy: { revision: 'asc' } });
+                assert.deepEqual(rows.map(row => [row.revision, row.action, row.actorUserId]),
+                  [[1n, 'PREPARE', pbcPreparerId], [2n, 'REVIEW', planManagerId], [3n, 'PREPARE', pbcPreparerId]]);
+                assert.equal(new Set(rows.map(row => row.resultId)).size, 1);
+                assert.equal(new Set(rows.map(row => row.resultReviewId)).size, 1);
+                assert.equal(new Set(rows.map(row => row.evidenceIdentityHash)).size, 1);
+                const anchored = await db.nativeManualProcedureResult.findUniqueOrThrow({ where: { id: rows[0]!.resultId } });
+                const anchoredReview = await db.nativeManualProcedureResultReview.findUniqueOrThrow({ where: { id: rows[0]!.resultReviewId } });
+                assert.equal(anchoredReview.resultId, anchored.id);
+                assert.notEqual(anchoredReview.actorUserId, anchored.actorUserId);
+                assert.deepEqual(anchored.manualEvidence, [{ reference: goingEvidenceReference,
+                  observation: (anchored.manualEvidence as Array<{ observation: string }>)[0]!.observation }]);
+                const { id: immutable } = rows[0]!;
+                await assert.rejects(db.nativeGoingConcernRevision.update({ where: { id: immutable }, data: { evidenceIdentityHash: 'c'.repeat(64) } }));
+                await assert.rejects(db.nativeGoingConcernRevision.delete({ where: { id: immutable } }));
+                assert.deepEqual(await ok(await receiptLookup(first.requestId, first.requestHash)), { found: true, receipt: first });
+                // A genuine new open review note invalidates native result eligibility without holding the engagement.
+                // The historical assessment commitment remains recoverable.
+                const noteGrant = await db.roleGrant.create({ data: { ...pbcScope, userId: pbcPreparerId,
+                  capability: 'REVIEW_RAISE', grantedBy: fixtureUser } });
+                try {
+                  const open = await server.raiseReviewNote(pbcPreparerId, engagementId, { workpackage: 'SYNTHETIC-161',
+                    body: 'Synthetic review note temporarily blocks proof currency.' });
+                  try {
+                    const report = await db.$queryRaw<{ current: boolean }[]>`
+                      SELECT native_manual_result_current(${firmId}::uuid,${clientId}::uuid,${engagementId}::uuid,${anchored.id}::uuid) AS "current"`;
+                    assert.equal(report[0]?.current, false);
+                    const candidate = await state(pbcAuth, '2027-01-19');
+                    assert.equal(candidate.canPrepare, false, 'An open note must prevent reliance on supplemental evidence.');
+                    await failure(await rpc('/prepare/preview', pbcAuth, prepare(candidate,
+                      { ...fields, assessmentDate: '2027-01-19' })), 409, 'gate.blocked');
+                    assert.deepEqual(await ok(await receiptLookup(first.requestId, first.requestHash)), { found: true, receipt: first });
+                  } finally {
+                    await server.resolveReviewNote(planManagerId, engagementId, open.noteId, {
+                      resolution: 'Synthetic currentness fixture independently resolved.' });
+                  }
+                } finally {
+                  await db.roleGrant.update({ where: { id: noteGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+                }
+              });
+              if (process.env['RUN_NATIVE_GOING_CONCERN_BROWSER'] === '1') {
+                await withPbcDraftListener(async goingOrigin => {
+                  await new Promise<void>((done, reject) => {
+                    const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts',
+                      'native-going-concern.live.ts'], { stdio: 'inherit', env: { ...process.env,
+                      NATIVE_GOING_CONCERN_ORIGIN: goingOrigin, NATIVE_GOING_CONCERN_ENGAGEMENT_ID: engagementId,
+                      NATIVE_GOING_CONCERN_REFERENCE: goingEvidenceReference,
+                      NATIVE_GOING_CONCERN_ASSESSMENT_DATE: '2027-01-18', NATIVE_GOING_CONCERN_MINIMUM_HORIZON: '2027-12-31',
+                      NATIVE_GOING_CONCERN_CURRENCY: 'QAR', NATIVE_GOING_CONCERN_PREPARER_COOKIE: pbcAuth.cookie.split(';')[0],
+                      NATIVE_GOING_CONCERN_REVIEWER_COOKIE: planAuth.cookie.split(';')[0] } });
+                    child.once('error', reject);
+                    child.once('exit', code => code === 0 ? done() : reject(new Error('Native going-concern browser check failed.')));
+                  });
+                });
+              }
+            } finally {
+              for (const grant of [goingMakerGrant, goingReviewGrant])
+                await db.roleGrant.update({ where: { id: grant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+            }
             if(process.env['RUN_NATIVE_MANUAL_RESULTS_BROWSER']==='1') {
               const browserDefinition=(await ok(await resultCall())).items.find((row:{code:string})=>row.code==='MANUAL-BROWSER-159');
               assert.ok(browserDefinition?.definitionId,'Run 159 browser prerequisite to create a distinct applicable procedure');

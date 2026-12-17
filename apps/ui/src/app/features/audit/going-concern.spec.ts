@@ -24,10 +24,11 @@ const blank: State = { engagementId: engagement, clientId: client, assessmentDat
 const reviewState: State = { ...blank, record, expectedRevision: record.revision, canPrepare: false, canReview: true };
 
 describe('native exact going-concern commands', () => {
-  function setup() {
+  function setup(native = false) {
     TestBed.configureTestingModule({ imports: [GoingConcern], providers: [provideHttpClient(), provideHttpClientTesting()] });
     const session = TestBed.inject(SessionService); session.current.set(sessionValue);
-    const fixture = TestBed.createComponent(GoingConcern); fixture.componentRef.setInput('engagementId', engagement); fixture.detectChanges();
+    const fixture = TestBed.createComponent(GoingConcern); fixture.componentRef.setInput('engagementId', engagement);
+    fixture.componentRef.setInput('reviewedManualEvidenceOnly', native); fixture.detectChanges();
     return { fixture, page: fixture.componentInstance, http: TestBed.inject(HttpTestingController), session };
   }
   type Setup = ReturnType<typeof setup>;
@@ -60,6 +61,23 @@ describe('native exact going-concern commands', () => {
     return req!;
   }
   afterEach(() => { TestBed.inject(HttpTestingController).verify(); TestBed.resetTestingModule(); vi.restoreAllMocks(); sessionStorage.clear(); });
+
+  it('fails closed without the native reviewed-evidence marker and never submits a procedure link in native mode', async () => {
+    const s = setup(true);
+    await load(s);
+    expect(s.page.state()).toBeNull();
+    expect(s.page.canPreview('PREPARE')).toBe(false);
+    await load(s, { ...blank, nativeReviewedManualEvidenceOnly: true } as State);
+    fill(s);
+    s.page.form.procedureId = id(8);
+    expect(s.fixture.nativeElement.querySelector('[name="gcProcedure"]')).toBeNull();
+    expect(s.fixture.nativeElement.textContent).toContain('Reviewed supplemental reference labels');
+    const task = s.page.preparePreview('PREPARE');
+    const request = s.http.expectOne(base + '/prepare/preview');
+    expect(request.request.body.fields.procedureId).toBeNull();
+    request.flush({ code: 'gate.blocked' }, { status: 400, statusText: 'Blocked' });
+    await task;
+  });
 
   it('leaves both professional choices unanswered and mounts a native exact-date form', async () => {
     const s = setup(); await load(s); fill(s);

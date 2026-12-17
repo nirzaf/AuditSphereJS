@@ -277,3 +277,4 @@ export { PhysicalCustodyUiController } from './modules/fieldwork/physical-custod
 export { NativePracticeForecastUiController } from './modules/practice/native-practice-forecast-ui-controller.js';
 export { NativeManualProcedureUiController } from './modules/fieldwork/native-manual-procedure-ui-controller.js';
 export { NativeManualResultUiController } from './modules/fieldwork/native-manual-result-ui-controller.js';
+export { NativeGoingConcernUiController } from './modules/fieldwork/native-going-concern-ui-controller.js';

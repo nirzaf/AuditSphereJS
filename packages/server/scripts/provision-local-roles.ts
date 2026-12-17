@@ -136,6 +136,10 @@ try {
   await client.query('GRANT EXECUTE ON FUNCTION public.native_manual_settlement_intent(uuid,uuid,uuid,bigint,uuid,text,jsonb) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION public.native_manual_settlement_preview(uuid,uuid,uuid,bigint,uuid,uuid,uuid,text,text,text,date,text,numeric,text,text) TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "NativeLedgerSourceCapture" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "NativeGoingConcernRevision" TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_going_concern_evidence(uuid,uuid,uuid,jsonb) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_going_concern_state(uuid,uuid,uuid,uuid,uuid,bigint,date) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_going_concern_preview(uuid,uuid,uuid,uuid,uuid,bigint,uuid,date,text,uuid,bigint,text,jsonb) TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "NativeManualProcedureResult" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "NativeManualProcedureResultReview" TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION public.native_manual_result_planning_basis(uuid,uuid,uuid) TO auditsphere_api');

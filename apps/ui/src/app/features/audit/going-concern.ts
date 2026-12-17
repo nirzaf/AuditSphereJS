@@ -1,4 +1,4 @@
-import { Component, DestroyRef, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { Component, computed, DestroyRef, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { Api } from '../../core/api';
@@ -39,6 +39,9 @@ function content(record: Fields) {
 export class GoingConcern {
   readonly engagementId = input.required<string>();
   readonly refreshed = output<void>();
+  readonly reviewedManualEvidenceOnly = input(false);
+  private readonly nativeEvidenceState = signal(false);
+  readonly nativeEvidence = computed(() => this.reviewedManualEvidenceOnly() || this.nativeEvidenceState());
   private readonly api = inject(Api);
   private readonly session = inject(SessionService);
   readonly state = signal<State | null>(null);
@@ -72,7 +75,7 @@ export class GoingConcern {
     return s?.staff && guidPattern.test(engagementId) ? { firmId: s.firmId.toLowerCase(), actorId: s.userId.toLowerCase(),
       actorEpoch: s.generation, engagementId } : null;
   }
-  private identity(): string { const o = this.owner(); return o ? JSON.stringify([o, this.session.invalidation()]) : ''; }
+  private identity(): string { const o = this.owner(); return o ? JSON.stringify([o, this.session.invalidation(), this.reviewedManualEvidenceOnly()]) : ''; }
   private key(): string { const o = this.owner(); return o ? `auditsphere-going-concern-pending-v1:${o.firmId}:${o.actorId}:${o.engagementId}` : ''; }
   private current(operation: number, context: string, date: string): boolean {
     return !this.destroyed && operation === this.operation && !!context && context === this.context &&
@@ -80,7 +83,7 @@ export class GoingConcern {
   }
   private invalidate(clearState: boolean): void {
     ++this.operation; this.intent = null; this.preview.set(null); this.assent = false; this.busy.set(false); this.error.set('');
-    if (clearState) this.state.set(null);
+    if (clearState) { this.state.set(null); this.nativeEvidenceState.set(false); }
   }
   selectionChanged(): void { this.invalidate(true); this.history.set(''); const date = this.form.assessmentDate; Object.assign(this.form, emptyForm(), { assessmentDate: date }); }
   inputsChanged(): void { this.invalidate(false); }
@@ -105,7 +108,7 @@ export class GoingConcern {
     this.form.assessmentDate = p.assessmentDate; this.selectionChanged(); await this.load();
   }
   private validRecord(r: RecordView, state: Pick<State, 'clientId' | 'engagementId' | 'assessmentDate'>): boolean {
-    return r.clientId.toLowerCase() === state.clientId.toLowerCase() && r.engagementId.toLowerCase() === state.engagementId.toLowerCase() &&
+    return (!this.nativeEvidence() || r.procedureId === null) && r.clientId.toLowerCase() === state.clientId.toLowerCase() && r.engagementId.toLowerCase() === state.engagementId.toLowerCase() &&
       r.assessmentDate === state.assessmentDate && validDate(r.assessmentDate) && validDate(r.periodCoveredTo) && r.periodCoveredTo >= r.assessmentDate &&
       long(r.revision) && (r.reviewedRevision === null || long(r.reviewedRevision)) &&
       (r.reviewedByUserId === null ? r.reviewedAt === null && r.reviewedRevision === null :
@@ -120,8 +123,17 @@ export class GoingConcern {
     this.invalidate(true);
     const op = this.operation, context = this.identity(); this.busy.set(true);
     try {
-      const state = await this.api.get(`${this.base()}/state?assessmentDate=${date}`, goingConcernState);
+      const result = await this.api.get(`${this.base()}/state?assessmentDate=${date}`, (raw, path) => {
+        const state = goingConcernState(raw, path);
+        const marker = (raw as Record<string, unknown>)['nativeReviewedManualEvidenceOnly'];
+        if (marker !== undefined && marker !== true || this.reviewedManualEvidenceOnly() && marker !== true)
+          throw new Error('Reviewed supplemental evidence scope is unavailable.');
+        return { state, native: marker === true };
+      });
       if (!this.current(op, context, date)) return false;
+      const { state } = result;
+      this.nativeEvidenceState.set(result.native);
+      if (result.native) this.form.procedureId = '';
       if (state.engagementId.toLowerCase() !== owner.engagementId || state.assessmentDate !== date || !long(state.expectedRevision) ||
         !hashPattern.test(state.reviewBasis) || state.expectedRevision !== (state.record?.revision ?? '0') ||
         state.record && !this.validRecord(state.record, state)) throw new Error('The exact assessment basis could not be verified.');
@@ -138,7 +150,7 @@ export class GoingConcern {
       !/^[A-Za-z]{3}$/.test(trim(f.currency)) || trim(f.procedureId) && !guidPattern.test(trim(f.procedureId)) ||
       evidence.length < 1 || evidence.length > 100 || evidence.some(x => x.length > 2000) || new Set(evidence).size !== evidence.length ||
       JSON.stringify(evidence).length > 20000) return null;
-    return { procedureId: trim(f.procedureId).toLowerCase() || null, assessmentDate: f.assessmentDate, periodCoveredTo: f.periodCoveredTo,
+    return { procedureId: this.nativeEvidence() ? null : trim(f.procedureId).toLowerCase() || null, assessmentDate: f.assessmentDate, periodCoveredTo: f.periodCoveredTo,
       forecastReviewOutcome: trim(f.forecastReviewOutcome), materialUncertaintyIdentified: f.materialUncertaintyIdentified === 'true',
       disclosureAdequate: f.disclosureAdequate === 'true', currency: trim(f.currency).toUpperCase(), rationale: trim(f.rationale), evidenceReferences: evidence };
   }

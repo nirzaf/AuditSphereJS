@@ -31,8 +31,8 @@ function translate(error: unknown): never {
 }
 
 export type ManualPowers = {
-  prepare: 'NATIVE_MANUAL_PROCEDURE_AUTHOR'|'NATIVE_MANUAL_RESULT_SUBMIT';
-  review: 'NATIVE_MANUAL_PROCEDURE_PUBLISH'|'NATIVE_MANUAL_RESULT_REVIEW';
+  prepare: 'NATIVE_MANUAL_PROCEDURE_AUTHOR'|'NATIVE_MANUAL_RESULT_SUBMIT'|'NATIVE_GOING_CONCERN_PREPARE';
+  review: 'NATIVE_MANUAL_PROCEDURE_PUBLISH'|'NATIVE_MANUAL_RESULT_REVIEW'|'NATIVE_GOING_CONCERN_REVIEW';
 };
 export const pins = (ctx: Context) => ({
   ...ctx.scope, activationId: ctx.activationId, engagementVersion: ctx.engagementVersion, inputGeneration: ctx.inputGeneration,
@@ -85,12 +85,12 @@ export async function manualRead<T>(actor: Actor, key: string, query: unknown, p
 
 // Previews deliberately take the same serialisation locks as the command.
 // The proof is computed from locked, current data, never from a client DTO.
-export async function manualCommand<T>(actor: Actor, key: string, powers: ManualPowers, review: boolean, operation: Work<T>) {
+export async function manualCommand<T>(actor: Actor, key: string, powers: ManualPowers, review: boolean|null, operation: Work<T>) {
   const id = parse(identifier,key);
   try {
     return await completionWrite(actor,id,async(tx,ctx)=>{
       const access = await permissions(tx,actor,ctx,powers);
-      if (!(review ? access.canReview : access.canPrepare)) throw denied();
+      if (review!==null && !(review ? access.canReview : access.canPrepare)) throw denied();
       const result = await operation(tx,ctx,access);
       await permissions(tx,actor,ctx,powers);
       return result;
