@@ -11,6 +11,7 @@ import { planningTeam } from './planning-team.js';
 import { evaluatePracticalRounding, planningPolicy, reviewedRiskRuleVersion, riskRoute } from './materiality.js';
 import { sourceView } from './period-materiality.js';
 import { planningBasis } from './planning-basis.js';
+import { validRiskClearance } from './risk-clearance-evidence.js';
 import { authorized, detail, lock } from './planning-commands.js';
 
 const selection = z.strictObject({ mappingId: z.uuid().toLowerCase().optional() });
@@ -23,10 +24,10 @@ async function peopleAndRisks(tx: Tx, scope: Scope, approvedId?: string) {
     include: { assessments: { orderBy: [{ assessedAt: 'desc' }, { id: 'desc' }], take: 1,
       include: { clearances: true, assignments: { orderBy: [{ assignedAt: 'desc' }, { id: 'desc' }], take: 1 } } } } });
   if (items.length > 2000) throw overflow();
-  const routing = items.map(item => {
+  const routeFor = async (item: (typeof items)[number]) => {
     const latest = item.assessments[0];
     const current = approvedId && latest?.materialityAssessmentId === approvedId ? latest : null;
-    const owner = current?.assignments[0], clearance = current?.clearances.find(c => c.partnerId !== current.assessedBy);
+    const owner = current?.assignments[0], clearance = current ? await validRiskClearance(tx, scope, current) : null;
     return { riskId: item.id, area: item.title, assertion: item.assertion ?? '', significanceDecision: item.significanceDecision ?? (current?.significant ? 'SIGNIFICANT' : 'NORMAL'),
       assessmentId: current?.id ?? null, assessedByUserId: current?.assessedBy ?? null, band: current?.band ?? null,
       likelihood: current?.likelihood ?? null, magnitude: current?.magnitude ?? null, fraudRisk: current?.fraudRisk ?? false,
@@ -35,7 +36,9 @@ async function peopleAndRisks(tx: Tx, scope: Scope, approvedId?: string) {
       ownerName: owner ? names.get(owner.ownerUserId) ?? null : null, ownerLevel: owner?.ownerStaffingLevel ?? null, criticalEstimate: current?.criticalEstimate ?? false,
       accountCode: current?.accountCode ?? null, assessmentRationale: current?.assessmentRationale ?? null,
       identified: !!item.significanceDecision };
-  });
+  };
+  const routing: Awaited<ReturnType<typeof routeFor>>[] = [];
+  for (const item of items) routing.push(await routeFor(item));
   const risks = items.map((item, i) => ({ id: item.id, accountArea: item.title, description: item.description ?? '',
     assertion: routing[i]!.assertion, severity: item.significanceDecision ? (item.significanceDecision === 'SIGNIFICANT' ? 'Significant' : 'Normal') : routing[i]!.band ?? 'UNASSESSED',
     status: routing[i]!.partnerCleared ? 'CLEARED' : item.significanceDecision ? 'IDENTIFIED' : 'OPEN' }));

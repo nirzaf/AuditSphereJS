@@ -150,7 +150,7 @@ export async function planningRisk(tx: Tx, scope: Scope, riskId: string, approve
   if (!item?.significanceDecision || !item.assertion || !item.description || !item.drivers || !item.response) return null;
   const latest = item.assessments[0];
   const a = approvedId && latest?.materialityAssessmentId === approvedId ? latest : null;
-  const owner = a?.assignments[0], clearance = a?.clearances.find(c => c.partnerId !== a.assessedBy);
+  const owner = a?.assignments[0], clearance = a ? await validRiskClearance(tx, scope, a) : null;
   return { riskId, area: item.title, assertion: item.assertion, description: item.description, drivers: item.drivers,
     significanceDecision: item.significanceDecision, response: item.response, controlsConsidered: item.controlsConsidered,
     assessmentId: a?.id ?? null, assessedByUserId: a?.assessedBy ?? null, assessmentRationale: a?.assessmentRationale ?? null,
