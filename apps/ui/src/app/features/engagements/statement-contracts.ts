@@ -132,8 +132,9 @@ const nativeDetail = obj({ basis, section: oneOf('profit', 'position'), destinat
   procedureCount: mustBeNull, procedurePage: mustBeNull, procedures: mustBeNull });
 export const decodeStatementPage = (value: unknown, path: string) => {
   const { nativeMappedBalancesOnly } = marker(value, path);
-  const p = nativeMappedBalancesOnly ? { ...nativePage(value, path), nativeMappedBalancesOnly: true as const }
-    : { ...pageShape(value, path), nativeMappedBalancesOnly: false as const };
+  const capabilities=obj({nativeStatementDrilldownAvailable:(v:unknown)=>v===true,nativeStatementExportAvailable:(v:unknown)=>v===true})(value,path);
+  const p = nativeMappedBalancesOnly ? { ...nativePage(value, path), ...capabilities, nativeMappedBalancesOnly: true as const }
+    : { ...pageShape(value, path), nativeStatementDrilldownAvailable:false,nativeStatementExportAvailable:false,nativeMappedBalancesOnly: false as const };
   if (
     p.pageSize !== 25 ||
     p.page < 1 ||

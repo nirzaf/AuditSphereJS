@@ -34,7 +34,14 @@
     <section class="panel" aria-label="Unadjusted mapped balances">
       <h2>Unadjusted mapped balances</h2>
       <p>These are raw balances from the independently reviewed mapping and accepted trial balance. They are not posted, reviewed or released financial statements.</p>
-      <p>Comparatives, audit procedures, risk assessments and statement export are unavailable in this view.</p>
+      @if (v.nativeStatementDrilldownAvailable || v.nativeStatementExportAvailable) {
+        <p>Comparatives, audit procedure evidence and risk assessments are unavailable in this view.</p>
+        @if (!stale() && !view.loading() && !detail.error()) {
+          <audit-native-statement-export [basis]="v.basis" [canDrilldown]="v.nativeStatementDrilldownAvailable" [canExport]="v.nativeStatementExportAvailable" />
+        }
+      } @else {
+        <p>Comparatives, audit procedures, risk assessments and statement export are unavailable in this view.</p>
+      }
       <p>{{ v.basis.periodStart }} to {{ v.basis.periodEnd }} · {{ v.basis.currency }} · Mapping version {{ v.basis.mappingVersion }}</p>
       <details><summary>Exact source and mapping identity</summary>
         <p>Dataset <code>{{ v.basis.datasetId }}</code> · revision {{ v.basis.datasetRevision }} · digest <code>{{ v.basis.datasetDigest }}</code></p>

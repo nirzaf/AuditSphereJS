@@ -29,7 +29,9 @@ test('Inspect real independently mapped trial-balance amounts without statement 
     const contexts = wait('contexts'), workspace = wait('workspace');
     await page.goto(app + '?section=position&mappingId=' + mapping);
     expect((await contexts).ok()).toBe(true);
-    expect((await workspace).ok()).toBe(true);
+    const initialView=await workspace;
+    expect(initialView.ok()).toBe(true);
+    const supportsExport=(await initialView.json()).nativeStatementExportAvailable===true;
     const native = page.getByRole('region', { name: 'Unadjusted mapped balances', exact: true });
     await expect(native).toContainText('not posted, reviewed or released financial statements');
     await expect(native).toContainText('9999999999999.999999');
@@ -48,7 +50,8 @@ test('Inspect real independently mapped trial-balance amounts without statement 
     await native.getByRole('button', { name: 'Split mapped balances', exact: true }).click();
     expect((await split).ok()).toBe(true);
     await expect(native).toContainText('9999999999999.999999');
-    await expect(page.getByRole('button', { name: /export|approve|release/i })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /approve|release/i })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Export full mapped statement CSV', exact: true })).toHaveCount(supportsExport?1:0);
     await expect(page.getByText(/Low \(Green\)|Assigned Staff|Review Status/)).toHaveCount(0);
     expect(writes).toEqual([]);
   } finally { await context.close(); }

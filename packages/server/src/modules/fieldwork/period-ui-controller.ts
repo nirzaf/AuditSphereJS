@@ -64,7 +64,7 @@ import {
 import { createReportingBook, periodEvidence, periodEvidenceIndex } from './period-evidence.js';
 import { proofWorkspace, proofPlan, proofReview, prepareProof, decideProof } from './ledger-proof.js';
 import { ledgerUpload } from './ledger-upload.js';
-import { readMappedBalances } from './statement-basis.js';
+import { exportMappedStatement, readMappedBalances, statementDrillDown } from './statement-basis.js';
 import { journalRiskAnalysis, recordJournalRisk } from './journal-risk.js';
 import { maxLedgerBytes } from './ledger-csv.js';
 import { ledgerCatalogue, ledgerSource, ledgerJournal } from './ledger-source.js';
@@ -1753,6 +1753,26 @@ export class PeriodIntakeController {
   @HttpCode(200)
   reconcileLedger(@Req() request: Upload, @Param('id') id: string, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => ledgerUpload(request.staffActor, guid(id), false, () => readUpload(request, false, true)));
+  }
+
+  @Get('engagements/:id/statements')
+  statementDrilldown(@Req() req: Request, @Param('id') id: string, @Query() query: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => statementDrillDown(req.staffActor, guid(id), query));
+  }
+
+  @Post('engagements/:id/statements/export')
+  @HttpCode(200)
+  async statementCsv(@Req() req: Request, @Param('id') id: string, @Query() query: unknown,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    const result = await this.respond(req, reply, () => exportMappedStatement(req.staffActor, guid(id), query, body));
+    reply.header('content-type', 'text/csv; charset=utf-8')
+      .header('content-disposition', `attachment; filename="${result.fileName}"`)
+      .header('x-statement-basis', result.revision)
+      .header('x-mapping-id', result.mappingId)
+      .header('x-engagement-id', result.engagementId)
+      .header('x-content-sha256', result.checksum);
+    return result.bytes;
   }
 
   @Get('engagements/:id/statements/contexts')

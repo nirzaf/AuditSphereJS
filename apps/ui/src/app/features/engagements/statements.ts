@@ -7,6 +7,7 @@ import { Api, routeGuid } from '../../core/api';
 import { SessionService } from '../../core/session';
 import { SHARED } from '../../core/ui';
 import { TrialBalanceSource } from './tb-source';
+import { NativeStatementExport } from './native-statement-export';
 import {
   decodeStatementPage,
   decodeStatementContexts,
@@ -19,7 +20,7 @@ import {
 
 @Component({
   selector: 'audit-statement-drilldown',
-  imports: [RouterLink, FormField, MatButtonModule, TrialBalanceSource, ...SHARED],
+  imports: [RouterLink, FormField, MatButtonModule, TrialBalanceSource, NativeStatementExport, ...SHARED],
   templateUrl: './statements.html',
   styleUrl: './statements.scss',
 })

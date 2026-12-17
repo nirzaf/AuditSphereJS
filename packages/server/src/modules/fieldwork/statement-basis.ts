@@ -11,7 +11,8 @@ import { DIGEST_VERSION, periodDatasetDigest } from './period-intake.js';
 import { digest } from './period-journal.js';
 import { reportingPeriodDigest } from './period-review.js';
 import { requireIntakeScope, type IntakeScope, VALIDATE_PERIOD } from './period-ui.js';
-import { nativeStatementContexts, nativeStatementContributions, nativeStatementWorkspace,
+import { nativeStatementDrilldown, nativeStatementExport, nativeStatementContexts,
+  nativeStatementContributions, nativeStatementWorkspace,
   projectNativeStatement, type NativeStatementContext } from './native-statement-review.js';
 
 type Tx = Prisma.TransactionClient;
@@ -153,7 +154,7 @@ async function project(tx: Tx, actor: Actor, scope: IntakeScope, m: Candidate, g
   return projectNativeStatement({ basis, accounts, allocations, destinations });
 }
 
-async function read(tx: Tx, actor: Actor, engagementId: string, q: ReturnType<typeof query>) {
+async function currentMappings(tx: Tx, actor: Actor, engagementId: string) {
   const scope = await authorize(tx, actor, engagementId);
   const { client, inputGeneration } = await accountingGeneration(tx, scope);
   if (client.status !== 'ACTIVE') throw denied();
@@ -166,6 +167,11 @@ async function read(tx: Tx, actor: Actor, engagementId: string, q: ReturnType<ty
     if (heads.get(cohort(m)) !== m.id) throw stale();
     return project(tx, actor, scope, m, inputGeneration);
   };
+  return { scope, inputGeneration, mappings, heads, load };
+}
+
+async function read(tx: Tx, actor: Actor, engagementId: string, q: ReturnType<typeof query>) {
+  const { scope, inputGeneration, mappings, heads, load } = await currentMappings(tx, actor, engagementId);
   if (q.kind === 'contexts') {
     const options: NativeStatementContext[] = [];
     const revisions: string[] = [];
@@ -193,7 +199,9 @@ async function read(tx: Tx, actor: Actor, engagementId: string, q: ReturnType<ty
       statementSection: q.statementSection, page: q.page }) };
   }
   if (q.section === 'split' && q.page !== 1) throw invalid();
-  return { scope, response: nativeStatementWorkspace(result, { section: q.section, page: q.page, filter: q.filter ?? null }) };
+  const workspace = nativeStatementWorkspace(result, { section: q.section, page: q.page, filter: q.filter ?? null });
+  return { scope, response: { ...workspace, nativeStatementDrilldownAvailable: heads.size === 1,
+    nativeStatementExportAvailable: true } };
 }
 
 export async function readMappedBalances(actor: Actor, engagementId: string, kind: Kind, raw: Record<string, unknown>) {
@@ -206,4 +214,35 @@ export async function readMappedBalances(actor: Actor, engagementId: string, kin
   const final = await authorize(db, actor, engagementId);
   if (!isDeepStrictEqual(final, fresh.scope)) throw denied();
   return fresh.response;
+}
+
+// A single, unambiguous current head is required for the original queryless
+// drill-down. Export may name a specific head, always with its reviewed revision.
+async function statementDocument<T>(actor: Actor, engagementId: string, mappingId: string | undefined,
+  revision: string | undefined, render: (projected: Awaited<ReturnType<typeof project>>) => T) {
+  const readDocument = () => db.$transaction(async tx => {
+    const { scope, heads, mappings, load } = await currentMappings(tx, actor, engagementId);
+    if (!mappingId && heads.size !== 1) throw blocked('Select one current statement context.');
+    const chosen = mappingId ? mappings.find(m => m.id === mappingId) : mappings[0];
+    if (!chosen) throw denied();
+    const basis = await load(chosen);
+    if (revision !== undefined && revision !== basis.basis.revision) throw stale();
+    return { scope, identity: basis.basis, document: render(basis) };
+  }, { isolationLevel: 'RepeatableRead', timeout: 15_000 });
+  const first = await readDocument();
+  const final = await readDocument();
+  if (!isDeepStrictEqual(first, final)) throw stale();
+  if (!isDeepStrictEqual(await authorize(db, actor, engagementId), final.scope)) throw denied();
+  return final.document;
+}
+
+export function statementDrillDown(actor: Actor, engagementId: string, raw: unknown) {
+  if (!z.strictObject({}).safeParse(raw).success) throw invalid();
+  return statementDocument(actor, engagementId, undefined, undefined, nativeStatementDrilldown);
+}
+
+export function exportMappedStatement(actor: Actor, engagementId: string, raw: unknown, body: unknown) {
+  const parsed = z.strictObject({ ...select, revision: z.string().regex(/^[0-9a-f]{64}$/) }).safeParse(body);
+  if (!parsed.success || !z.strictObject({}).safeParse(raw).success) throw invalid();
+  return statementDocument(actor, engagementId, parsed.data.mappingId, parsed.data.revision, nativeStatementExport);
 }

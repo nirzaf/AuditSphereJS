@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { Decimal6 } from '../src/platform/decimal6.js';
 import { test } from 'bun:test';
 import { UiError } from '../src/platform/ui-errors.js';
 import {
-  nativeStatementContexts, nativeStatementContributions, nativeStatementWorkspace, projectNativeStatement,
+  nativeStatementContexts, nativeStatementContributions, nativeStatementDrilldown, nativeStatementExport,
+  nativeStatementWorkspace, projectNativeStatement,
   type NativeStatementBasis,
 } from '../src/modules/fieldwork/native-statement-review.js';
 
@@ -111,4 +114,38 @@ test('refuses unsupported/inexact or incomplete basis data and does not invent c
   assert.equal(contexts[0]?.nativeMappedBalancesOnly, true);
   assert.equal('reviewerId' in (contexts[0] ?? {}), false);
   assert.throws(() => nativeStatementContexts([eligible, eligible]), refusal(409));
+});
+
+test('native unadjusted drill-down and CSV use exact complete rows and neutralize formula-like labels', () => {
+  const hostile = { ...base, accounts: base.accounts.map(account => ({ ...account,
+    accountName: account.accountCode === '10' ? '  =HYPERLINK("unsafe")' : account.accountCode === '20' ? 'A\tB' : account.accountName,
+  })) };
+  const projection = projectNativeStatement(hostile);
+  const drill = nativeStatementDrilldown(projection);
+  assert.equal(drill.basisRevision, basis.revision);
+  assert.equal(drill.profitOrLoss.total, '70.000000');
+  assert.equal(drill.financialPosition.total, '70.000000');
+  assert.deepEqual(drill.financialPosition.lines.map(line => [line.sourceAccounts, line.procedures]),
+    [[['10'],null],[['20'],null]]);
+  const first = nativeStatementExport(projection);
+  const rows = first.bytes.toString('utf8').split('\r\n');
+  assert.equal(rows.length, 6);
+  assert.equal(rows[0]?.split(',').length, 17);
+  assert.ok(rows[1]?.includes('"profit","SALES","INCOME"'));
+  assert.ok(rows[2]?.endsWith(',-20.000000,-20.000000,70.000000'));
+  assert.ok(rows[3]?.includes("\"'  =HYPERLINK(\"\"unsafe\"\")\""));
+  assert.ok(rows[4]?.includes("\"'A\tB\""));
+  assert.equal(rows[5], '');
+  assert.equal(first.checksum, createHash('sha256').update(first.bytes).digest('hex'));
+  assert.deepEqual(nativeStatementExport(projection), first);
+});
+
+test('an oversized UTF-8 statement CSV never returns a partial file', () => {
+  const projected = projectNativeStatement(base);
+  const group = projected.position.groups[0]!;
+  const huge = '字'.repeat(1900);
+  // Isolate byte accounting: logical character count is below the byte cap.
+  group.accounts = Array.from({ length: 1600 }, (_, index) => ({ ...group.accounts[0]!,
+    accountCode: 'C' + index, accountName: huge, amount: index === 0 ? group.amount : Decimal6.zero() }));
+  assert.throws(() => nativeStatementExport(projected), refusal(409));
 });

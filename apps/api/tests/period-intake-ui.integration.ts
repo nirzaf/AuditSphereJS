@@ -926,6 +926,68 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
       const foreignMapping = randomUUID();
       await refusal(await read(workspaceUrl + query({ ...exact, mappingId: foreignMapping })), 403, 'scope.denied');
       await refusal(await read(splitUrl + query({ mappingId: foreignMapping })), 403, 'scope.denied');
+      // The original bare drilldown returns only current, independently reviewed unadjusted lines.
+      const legacyDrill=await ok(await read(statements));
+      assert.deepEqual([legacyDrill.nativeUnadjustedStatementOnly,legacyDrill.engagementId,
+        legacyDrill.mappingVersionId,legacyDrill.mappingVersion,legacyDrill.datasetDigest,legacyDrill.currency,legacyDrill.balances],
+        [true,engagementId,mappingId,1,source.normalizedDatasetDigest,'QAR',true]);
+      assert.deepEqual(legacyDrill.financialPosition.lines.map((x:{destinationCode:string;statementSection:string;amount:string;sourceAccountCount:number;sourceAccounts:string[];procedures:null})=>
+        [x.destinationCode,x.statementSection,x.amount,x.sourceAccountCount,x.sourceAccounts,x.procedures]),
+        [['CASH','ASSETS','9999999999999.999999',1,['001'],null],['CAP','EQUITY','9999999999999.999999',1,['002'],null]]);
+      assert.equal(legacyDrill.financialPosition.total,'0.000000');
+      assert.deepEqual(legacyDrill.profitOrLoss.lines,[]);
+      await refusal(await read(statements.replace(engagementId,other)),403,'scope.denied');
+      await refusal(await read(statements,{}),401,'session.unavailable');
+      // The original CSV endpoint exports the actual current, independently reviewed mapped basis.
+      const exportPath=statements+'/export';
+      const exportBody={revision:position.basis.revision,mappingId};
+      // This is a read/export despite POST; don't synthesize reviewed mutation fields via the generic helper.
+      const csv188=(body:object,headers:Record<string,string>=xsrf,url=exportPath)=>fetch(url,{method:'POST',headers:{...headers,
+        'content-type':'application/json'},body:JSON.stringify(body)});
+      await refusal(await csv188({revision:'0'.repeat(64),mappingId}),409,'revision.stale');
+      await refusal(await csv188({...exportBody,mappingId:foreignMapping}),403,'scope.denied');
+      await refusal(await csv188(exportBody,xsrf,exportPath.replace(engagementId,other)),403,'scope.denied');
+      await refusal(await csv188(exportBody,{}),401,'session.unavailable');
+      await refusal(await csv188(exportBody,{cookie:xsrf.cookie}),403,'csrf.invalid');
+      const csvResponse188=await csv188(exportBody);
+      assert.equal(csvResponse188.status,200,await (csvResponse188.ok?Promise.resolve(''):csvResponse188.clone().text()));
+      assert.match(csvResponse188.headers.get('content-type')??'',/^text\/csv;\s*charset=utf-8/i);
+      assert.equal(csvResponse188.headers.get('cache-control'),'no-store');
+      assert.match(csvResponse188.headers.get('content-disposition')??'',/^attachment;/i);
+      assert.ok((csvResponse188.headers.get('content-disposition')??'').includes('auditsphere-statements-'+engagementId+'-'+mappingId+'.csv'));
+      assert.equal(csvResponse188.headers.get('x-statement-basis'),exportBody.revision);
+      assert.equal(csvResponse188.headers.get('x-mapping-id'),mappingId);
+      assert.equal(csvResponse188.headers.get('x-engagement-id'),engagementId);
+      const exported188bytes=Buffer.from(await csvResponse188.arrayBuffer());
+      assert.equal(csvResponse188.headers.get('x-content-sha256'),createHash('sha256').update(exported188bytes).digest('hex'));
+      const exported188=exported188bytes.toString('utf8');
+      const rows188=exported188.split('\r\n');
+      assert.deepEqual(rows188.slice(0,1),['engagement_id,mapping_id,mapping_version,dataset_id,dataset_digest,basis_revision,period_start,period_end,currency,statement,line,section,account_code,account_name,contribution,line_total,statement_total']);
+      assert.equal(rows188.at(-1),'');
+      assert.equal(rows188.length,4);
+      const csv188Prefix='"'+engagementId+'","'+mappingId+'","1","'+sourceId+'","'+source.normalizedDatasetDigest+'","'+
+        position.basis.revision+'","2025-01-01","2025-12-31","QAR","position",';
+      assert.equal(rows188[1],csv188Prefix+'"CASH","ASSETS","001","Cash",9999999999999.999999,9999999999999.999999,0.000000');
+      assert.equal(rows188[2],csv188Prefix+'"CAP","EQUITY","002","Capital",9999999999999.999999,9999999999999.999999,0.000000');
+      // Authorizations are actor-bound. The reviewer sees the same signed amounts only with a fresh personal basis.
+      await refusal(await csv188(exportBody,reviewer),409,'revision.stale');
+      const reviewDrill188=await ok(await read(statements,reviewer));
+      assert.match(reviewDrill188.basisRevision,/^[0-9a-f]{64}$/);
+      assert.notEqual(reviewDrill188.basisRevision,exportBody.revision);
+      const reviewExport188=await csv188({mappingId,revision:reviewDrill188.basisRevision},reviewer);
+      assert.equal(reviewExport188.status,200);
+      assert.equal(reviewExport188.headers.get('x-statement-basis'),reviewDrill188.basisRevision);
+      assert.equal(await reviewExport188.text(),exported188.replaceAll(exportBody.revision,reviewDrill188.basisRevision));
+      if (process.env['RUN_NATIVE_STATEMENT_EXPORT_BROWSER']==='1') {
+        await new Promise<void>((done,reject)=>{
+          const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+            env:{...process.env,NATIVE_STATEMENT_EXPORT_ORIGIN:statementsServer.origin,NATIVE_STATEMENT_EXPORT_ENGAGEMENT_ID:engagementId,
+              NATIVE_STATEMENT_EXPORT_STAFF_COOKIE:xsrf.cookie,NATIVE_STATEMENT_EXPORT_MAPPING_ID:mappingId},stdio:'inherit',
+          });
+          child.once('error',reject);
+          child.once('exit',code=>code===0?done():reject(new Error('Native mapped-statement export browser verification failed.')));
+        });
+      }
       if (process.env['RUN_STATEMENT_BASIS_BROWSER'] === '1') {
         const staffCookie = xsrf.cookie.split(';')[0]!;
         assert.match(staffCookie, /^auditsphere_session=.+$/);

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Decimal6 } from '../../platform/decimal6.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { packageLines, type Allocation, type Destination, type MappingAccount } from './mapping-plan.js';
@@ -194,4 +195,71 @@ export function nativeStatementContributions(projected: Projected,
       .map(account => ({ accountCode: account.accountCode, accountName: account.accountName, amount: account.amount.toFixed() })),
     procedureCount: null, procedurePage: null, procedures: null,
   };
+}
+
+// Drill-down and export use the complete current population; filters and
+// pagination are deliberately presentation-only, not accounting inputs.
+function sourceAccounts(line: Group) {
+  const byCode = new Map<string, AccountAmount>();
+  for (const contribution of line.accounts) {
+    const existing = byCode.get(contribution.accountCode);
+    if (existing && existing.accountName !== contribution.accountName) throw unavailable();
+    byCode.set(contribution.accountCode, { ...contribution,
+      amount: existing ? existing.amount.add(contribution.amount) : contribution.amount });
+  }
+  const rows = [...byCode.values()].sort((a,b) => ordinal(a.accountCode,b.accountCode));
+  if (!Decimal6.sum(rows.map(row => row.amount)).equals(line.amount)) throw unavailable();
+  return rows;
+}
+
+export function nativeStatementDrilldown(projected: Projected) {
+  const section = (view: Projected[Section]) => ({
+    title: view.title, totalLabel: view.totalLabel, total: view.currentTotal.toFixed(),
+    lines: view.groups.map(line => {
+      const codes = sourceAccounts(line).map(row => row.accountCode);
+      return { destinationCode: line.destinationCode, statementSection: line.statementSection,
+        auditArea: line.auditArea, amount: line.amount.toFixed(), sourceAccounts: codes,
+        sourceAccountCount: codes.length, procedures: null };
+    }),
+  });
+  const { engagementId, mappingId, mappingVersion, datasetDigest, currency, revision } = projected.basis;
+  return { nativeUnadjustedStatementOnly: true, engagementId, basisRevision: revision,
+    mappingVersionId: mappingId, mappingVersion, datasetDigest, currency, balances: projected.balances,
+    profitOrLoss: section(projected.profit), financialPosition: section(projected.position) };
+}
+
+const csvLimit = 8 * 1024 * 1024;
+const exportHeader = [
+  'engagement_id','mapping_id','mapping_version','dataset_id','dataset_digest','basis_revision',
+  'period_start','period_end','currency','statement','line','section','account_code','account_name',
+  'contribution','line_total','statement_total',
+].join(',') + '\r\n';
+function csvText(value: string) {
+  const guarded = /^[=+\-@]/u.test(value.trimStart()) || /[\t\r\n]/u.test(value);
+  return '"' + (guarded ? "'" : '') + value.replaceAll('"', '""') + '"';
+}
+
+export function nativeStatementExport(projected: Projected) {
+  const { basis } = projected;
+  const fields = [basis.engagementId,basis.mappingId,String(basis.mappingVersion),basis.datasetId,
+    basis.datasetDigest,basis.revision,basis.periodStart,basis.periodEnd,basis.currency];
+  const chunks = [exportHeader];
+  let length = Buffer.byteLength(exportHeader);
+  for (const section of ['profit','position'] as const) {
+    const total = projected[section].currentTotal.toFixed();
+    for (const line of projected[section].groups) {
+      const prefix = [...fields, section, line.destinationCode, line.statementSection].map(csvText).join(',');
+      for (const { accountCode,accountName,amount } of sourceAccounts(line)) {
+        const row = [prefix,csvText(accountCode),csvText(accountName),amount.toFixed(),line.amount.toFixed(),total].join(',') + '\r\n';
+        length += Buffer.byteLength(row);
+        if (length > csvLimit) throw new UiError(409, 'gate.blocked', 'The full statement CSV exceeds 8 MiB.');
+        chunks.push(row);
+      }
+    }
+  }
+  const bytes = Buffer.from(chunks.join(''), 'utf8');
+  if (bytes.length !== length) throw unavailable();
+  return { bytes, mappingId: basis.mappingId, revision: basis.revision, engagementId: basis.engagementId,
+    fileName: `auditsphere-statements-${basis.engagementId}-${basis.mappingId}.csv`,
+    checksum: createHash('sha256').update(bytes).digest('hex') };
 }
