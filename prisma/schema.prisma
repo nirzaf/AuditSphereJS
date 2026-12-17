@@ -266,6 +266,7 @@ model EngagementHold {
 /// Engagement is scoped to a firm and one of that firm's clients. The composite foreign
 /// key means an engagement cannot point at another firm's client.
 model Engagement {
+ nativeLedgerSourceCaptures NativeLedgerSourceCapture[]
  nativeSettlementSeat NativeManualSettlementDraft[] @relation("SettlementSeat")
   nativeOpenItemAllocationSubmissions NativeOpenItemAllocationSubmission[]
   nativeOpenItemAllocationDecisions NativeOpenItemAllocationDecision[]
@@ -7099,6 +7100,7 @@ model NativeClientAccountRoleDecision {
 }
 
 model NativeBookkeepingPeriod {
+ nativeLedgerSourceCaptures NativeLedgerSourceCapture[]
  nativeSettlementPeriod NativeManualSettlementDraft[] @relation("SettlementPeriod")
   nativeOpenItemAllocationSubmissions NativeOpenItemAllocationSubmission[]
   nativeOperationalCreditOpenItems NativeOperationalCreditOpenItem[]
@@ -8037,4 +8039,50 @@ model NativeManualSettlementJournalLine {
  draft NativeManualSettlementDraft @relation("SettlementDraft",fields:[firmId,clientId,draftId,chartVersionId],references:[firmId,clientId,id,chartVersionId],onDelete:Restrict,onUpdate:NoAction,map:"native_settlement_line_draft_fk")
  account ClientLedgerAccount @relation("SettlementAccount",fields:[firmId,clientId,chartVersionId,accountId],references:[firmId,clientId,chartId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_settlement_line_account_fk")
  @@id([draftId,lineNumber])
+}
+
+model NativeLedgerSourceCapture {
+ id String @db.Uuid @id
+ firmId String @db.Uuid
+ clientId String @db.Uuid
+ engagementId String @db.Uuid
+ actorId String @db.Uuid
+ actorEpoch BigInt
+ requestId String @db.Uuid
+ kind String @db.VarChar(2)
+ periodId String @db.Uuid
+ periodRevision BigInt
+ asOfDate DateTime @db.Date
+ legalEntityKey String
+ evidenceReference String
+ reviewed Boolean
+ reviewBasis String @db.Char(64)
+ allowActivityOnly Boolean @default(false)
+ trialBalanceCaptureId String? @db.Uuid
+ expectedTbSourceHash String? @db.Char(64)
+ profileId String @db.Uuid @default("00000000-0000-0000-0000-000000000000")
+ profileRevision BigInt @default(0)
+ mandateId String @db.Uuid @default("00000000-0000-0000-0000-000000000000")
+ currency String @db.VarChar(3) @default("")
+ activityOnly Boolean @default(false)
+ rawPostingSequence BigInt @default(0)
+ postingSequence BigInt @default(0)
+ openingId String? @db.Uuid
+ openingApprovalId String? @db.Uuid
+ openingManifestHash String? @db.Char(64)
+ sourceIdentityHash String @db.Char(64) @default("")
+ generatedRowsJson String @default("")
+ generatedRowsHash String @db.Char(64) @default("")
+ manifestJson String @default("")
+ manifestHash String @db.Char(64) @default("")
+ previewJson Json @default("{}")
+ rowCount Int @default(0)
+ transactionCount Int @default(0)
+ intentHash String @db.Char(64) @default("")
+ createdAt DateTime @db.Timestamptz(6) @default(now())
+ engagement Engagement @relation(fields:[firmId,clientId,engagementId],references:[firmId,clientId,id],onDelete:NoAction,onUpdate:NoAction)
+ period NativeBookkeepingPeriod @relation(fields:[firmId,clientId,periodId],references:[firmId,clientId,id],onDelete:NoAction,onUpdate:NoAction)
+ trialBalanceCapture NativeLedgerSourceCapture? @relation("NativeLedgerTbOrigin",fields:[trialBalanceCaptureId],references:[id],onDelete:NoAction,onUpdate:NoAction)
+ generalLedgerCaptures NativeLedgerSourceCapture[] @relation("NativeLedgerTbOrigin")
+ @@unique([firmId,actorId,requestId])
 }

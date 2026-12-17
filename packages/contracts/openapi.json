@@ -1078,7 +1078,7 @@
                   },
                   "capabilities": {
                     "minItems": 1,
-                    "maxItems": 62,
+                    "maxItems": 63,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -1118,6 +1118,7 @@
                         "NATIVE_OPEN_ITEM_ALLOCATE_PREPARE",
                         "NATIVE_OPEN_ITEM_ALLOCATE_REVIEW",
                         "NATIVE_MANUAL_SETTLEMENT_DRAFT",
+                        "NATIVE_LEDGER_CAPTURE",
                         "NATIVE_PRACTICE_FORECAST_READ",
                         "NATIVE_PHYSICAL_CUSTODY",
                         "NATIVE_CONFIRMATION_PREPARE",
@@ -1240,6 +1241,7 @@
                           "NATIVE_OPEN_ITEM_ALLOCATE_PREPARE",
                           "NATIVE_OPEN_ITEM_ALLOCATE_REVIEW",
                           "NATIVE_MANUAL_SETTLEMENT_DRAFT",
+                          "NATIVE_LEDGER_CAPTURE",
                           "NATIVE_PRACTICE_FORECAST_READ",
                           "NATIVE_PHYSICAL_CUSTODY",
                           "NATIVE_CONFIRMATION_PREPARE",

@@ -21,6 +21,17 @@ import { nativeAllocationHistory,
   submitNativeAllocation,
   reviewNativeAllocationPreview,
   reviewNativeAllocation } from './native-linked-allocations.js';
+import {
+  previewNativeTrialBalance,
+  sealNativeTrialBalance,
+  viewNativeTrialBalance,
+  nativeTrialBalanceArtifact,
+  previewNativeGeneralLedger,
+  sealNativeGeneralLedger,
+  viewNativeGeneralLedger,
+  nativeGeneralLedgerArtifact,
+  nativeLedgerCaptureReceipt,
+} from './native-ledger-captures.js';
 import { nativeSettlementOptions,
   previewNativeSettlement,
   draftNativeSettlement,
@@ -610,6 +621,64 @@ export class PeriodIntakeController {
   linkedAllocationReview(@Req() request: Request, @Param('clientId') client: string,
     @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => reviewNativeAllocation(request.staffActor, guid(client), body));
+  }
+
+  @Post('accounting/clients/:clientId/native-tb-sources/preview')
+  @HttpCode(200)
+  previewNativeTrialBalance(@Req() request: Request, @Param('clientId') client: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => previewNativeTrialBalance(request.staffActor, guid(client), body));
+  }
+
+  @Post('accounting/clients/:clientId/native-tb-sources/seal')
+  @HttpCode(200)
+  sealNativeTrialBalance(@Req() request: Request, @Param('clientId') client: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => sealNativeTrialBalance(request.staffActor, guid(client), body));
+  }
+
+  @Get('accounting/clients/:clientId/native-tb-sources/:datasetId')
+  viewNativeTrialBalance(@Req() request: Request, @Param('clientId') client: string, @Param('datasetId') target: string,
+    @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => viewNativeTrialBalance(request.staffActor, guid(client), guid(target), query));
+  }
+
+  @Get('accounting/clients/:clientId/native-tb-sources/:datasetId/artifact')
+  nativeTrialBalanceArtifact(@Req() request: Request, @Param('clientId') client: string, @Param('datasetId') target: string,
+    @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => nativeTrialBalanceArtifact(request.staffActor, guid(client), guid(target), query));
+  }
+
+  @Post('accounting/clients/:clientId/native-gl-sources/preview')
+  @HttpCode(200)
+  previewNativeGeneralLedger(@Req() request: Request, @Param('clientId') client: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => previewNativeGeneralLedger(request.staffActor, guid(client), body));
+  }
+
+  @Post('accounting/clients/:clientId/native-gl-sources/seal')
+  @HttpCode(200)
+  sealNativeGeneralLedger(@Req() request: Request, @Param('clientId') client: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => sealNativeGeneralLedger(request.staffActor, guid(client), body));
+  }
+
+  @Get('accounting/clients/:clientId/native-gl-sources/:importBatchId')
+  viewNativeGeneralLedger(@Req() request: Request, @Param('clientId') client: string, @Param('importBatchId') target: string,
+    @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => viewNativeGeneralLedger(request.staffActor, guid(client), guid(target), query));
+  }
+
+  @Get('accounting/clients/:clientId/native-gl-sources/:importBatchId/artifact')
+  nativeGeneralLedgerArtifact(@Req() request: Request, @Param('clientId') client: string, @Param('importBatchId') target: string,
+    @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => nativeGeneralLedgerArtifact(request.staffActor, guid(client), guid(target), query));
+  }
+
+  @Get('accounting/clients/:clientId/native-ledger-capture-requests/:requestId')
+  nativeLedgerCaptureReceipt(@Req() request: Request, @Param('clientId') client: string, @Param('requestId') target: string,
+    @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => nativeLedgerCaptureReceipt(request.staffActor, guid(client), guid(target), query));
   }
 
   @Get('accounting/clients/:clientId/manual-settlement-options')

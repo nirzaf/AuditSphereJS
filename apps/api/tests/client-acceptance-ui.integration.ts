@@ -2294,6 +2294,126 @@ test('client acceptance answers, specialist reviews and continuance follow the s
             await db.roleGrant.update({where:{id:manualSettlementPower.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
           }
           await failure(await settlement(optionsPath+'SALES_RECEIPT'),403,'scope.denied');
+          // 152–153 exact source capture, actual scoped native books and immutable artifact bytes.
+          const captureOrigin=await nativeListener();
+          const captureBase=captureOrigin+'/api/ui/'+accountingPath;
+          const captureCall=(suffix:string,body?:object,auth:Record<string,string>=roleWriter,base=captureBase)=>roleCall(suffix,body,auth,base);
+          const captureTb='/native-tb-sources',captureGl='/native-gl-sources';
+          const captureAsOf='2026-12-31';
+          const captureCommon={clientId:nativeClient,engagementId:nativeSeat,periodLedgerReviewed:true};
+          const captureTbBody={...captureCommon,requestId:randomUUID(),periodId:nativePeriodId,expectedPeriodRevision:'1',
+            asOfDate:captureAsOf,legalEntityKey:'SYNTHETIC-NATIVE-BOOKS-152',evidenceReference:'SYNTHETIC-DIRECT-NATIVE-TB-152',
+            reviewed:false,allowActivityOnly:!openingApprovedForLedger};
+          const captureLedgerBaseline=await nativeOkay(await nativeLedger(signedLedgerPath));
+          await failure(await captureCall(captureTb+'/preview',captureTbBody),403,'scope.denied');
+          const capturePower=await roleGrant(fixtureUser,'NATIVE_LEDGER_CAPTURE');
+          try {
+            await failure(await captureCall(captureTb+'/preview',captureTbBody,roleReader),403,'scope.denied');
+            await failure(await captureCall(captureTb+'/preview',captureTbBody,roleWriter,captureBase.replace(nativeClient,randomUUID())),403,'scope.denied');
+            if (!openingApprovedForLedger)
+              await failure(await captureCall(captureTb+'/preview',{...captureTbBody,allowActivityOnly:false}),400,'gate.blocked');
+            const tbPreview=(await nativeOkay(await captureCall(captureTb+'/preview',captureTbBody))).value;
+            assert.deepEqual([tbPreview.activityOnly,tbPreview.currency],[!openingApprovedForLedger,'QAR']);
+            assert.ok(tbPreview.rowCount>0);
+            const tbSave={...captureTbBody,reviewBasis:tbPreview.reviewBasis,reviewed:true};
+            const captureLookup=(id:string,kind:'TB'|'GL',auth:Record<string,string>=roleWriter)=>
+              captureCall('/native-ledger-capture-requests/'+id+'?kind='+kind,undefined,auth);
+            assert.deepEqual(await nativeOkay(await captureLookup(captureTbBody.requestId,'TB')),{found:false,receipt:null});
+            const captureHold=await db.engagementHold.create({data:{id:randomUUID(),firmId,clientId:nativeClient,
+              engagementId:nativeSeat,kind:'PROFESSIONAL',reason:'Synthetic exact capture hold',createdAt:new Date()}});
+            try {
+              const refused=await captureCall(captureTb+'/seal',tbSave);
+              assert.ok([400,409].includes(refused.status),await refused.clone().text());
+              assert.equal((await refused.json()).code,'gate.blocked');
+            } finally {await db.engagementHold.update({where:{id:captureHold.id},data:{releasedAt:new Date()}});}
+            const refreshedTb=(await nativeOkay(await captureCall(captureTb+'/preview',captureTbBody))).value;
+            const tbExact={...tbSave,reviewBasis:refreshedTb.reviewBasis};
+            const tbWrap=await nativeOkay(await captureCall(captureTb+'/seal',tbExact));
+            const tb=tbWrap.value;
+            assert.deepEqual([tb.clientId,tb.engagementId,tb.periodId,tb.asOfDate,tb.activityOnly,tb.isCurrent],
+              [nativeClient,nativeSeat,nativePeriodId,captureAsOf,!openingApprovedForLedger,true]);
+            assert.deepEqual(await nativeOkay(await captureCall(captureTb+'/seal',tbExact)),tbWrap);
+            assert.deepEqual(await nativeOkay(await captureLookup(captureTbBody.requestId,'TB')),{found:true,receipt:tbWrap});
+            assert.deepEqual(await nativeOkay(await captureCall(captureTb+'/'+tb.datasetId)),tb);
+            const assertCaptureArtifact=(artifact:{manifestJson:string;generatedRowsJson:string;manifestHash:string;generatedRowsHash:string;isCurrent:boolean},view:{manifestHash:string;generatedRowsHash:string})=>{
+              const digest=(value:string)=>createHash('sha256').update(value).digest('hex');
+              assert.deepEqual([digest(artifact.manifestJson),digest(artifact.generatedRowsJson),artifact.isCurrent],
+                [view.manifestHash,view.generatedRowsHash,true]);
+              assert.deepEqual([artifact.manifestHash,artifact.generatedRowsHash],[view.manifestHash,view.generatedRowsHash]);
+            };
+            assertCaptureArtifact(await nativeOkay(await captureCall(captureTb+'/'+tb.datasetId+'/artifact')),tb);
+            const glRequest={...captureCommon,requestId:randomUUID(),trialBalanceDatasetId:tb.datasetId,
+              expectedTrialBalanceSourceHash:tb.sourceIdentityHash,evidenceReference:'SYNTHETIC-DIRECT-NATIVE-GL-153',reviewed:false};
+            if(!openingApprovedForLedger) {
+              await failure(await captureCall(captureGl+'/preview',glRequest),400,'gate.blocked');
+            } else {
+              const glPreview=(await nativeOkay(await captureCall(captureGl+'/preview',glRequest))).value;
+              assert.equal(glPreview.trialBalanceDatasetId,tb.datasetId);
+              assert.ok(glPreview.lineCount>=2&&glPreview.transactionCount>0);
+              assert.equal(glPreview.totalDebit,glPreview.totalCredit);
+              assert.ok(glPreview.nativeOpening.openingId);
+              const glSave={...glRequest,reviewBasis:glPreview.reviewBasis,reviewed:true};
+              const glWrap=await nativeOkay(await captureCall(captureGl+'/seal',glSave));
+              const gl=glWrap.value;
+              assert.deepEqual([gl.trialBalanceDatasetId,gl.periodId,gl.isCurrent],[tb.datasetId,nativePeriodId,true]);
+              assert.deepEqual(await nativeOkay(await captureCall(captureGl+'/seal',glSave)),glWrap);
+              assert.deepEqual(await nativeOkay(await captureLookup(glRequest.requestId,'GL')),{found:true,receipt:glWrap});
+              assert.deepEqual(await nativeOkay(await captureCall(captureGl+'/'+gl.importBatchId)),gl);
+              assertCaptureArtifact(await nativeOkay(await captureCall(captureGl+'/'+gl.importBatchId+'/artifact')),gl);
+            }
+            const otherCapturePower=await roleGrant(roleReviewer,'NATIVE_LEDGER_CAPTURE');
+            try {assert.deepEqual(await nativeOkay(await captureLookup(captureTbBody.requestId,'TB',roleReader)),{found:false,receipt:null});}
+            finally {await db.roleGrant.update({where:{id:otherCapturePower.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});}
+            if(process.env['RUN_NATIVE_LEDGER_CAPTURE_BROWSER']==='1') {
+              assert.ok(openingApprovedForLedger,'Native capture browser needs an independently approved opening');
+              await new Promise<void>((done,reject)=>{
+                const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                  env:{...process.env,NATIVE_LEDGER_CAPTURE_ORIGIN:captureOrigin,NATIVE_LEDGER_CAPTURE_CLIENT_ID:nativeClient,
+                    NATIVE_LEDGER_CAPTURE_CLIENT_NAME:nativeClientName,NATIVE_LEDGER_CAPTURE_ENGAGEMENT_ID:nativeSeat,
+                    NATIVE_LEDGER_CAPTURE_PERIOD_ID:nativePeriodId,NATIVE_LEDGER_CAPTURE_STAFF_COOKIE:cookie.split(';')[0],
+                    NATIVE_LEDGER_CAPTURE_AS_OF:captureAsOf},stdio:'inherit',
+                });
+                child.once('error',reject);
+                child.once('exit',code=>code===0?done():reject(new Error('Native ledger capture browser verification failed.')));
+              });
+            }
+            assert.deepEqual(await nativeOkay(await nativeLedger(signedLedgerPath)),captureLedgerBaseline);
+            // Advance only the synthetic ledger after both seals. A retained source is historical,
+            // not a live query: preserve its original bytes but never claim it is still current.
+            const afterSeal=await nativeOkay(await captureCall(journalPath,{
+              ...journal,journalNumber:'NATIVE-HTTP-POST-AFTER-CAPTURE',
+            }));
+            const afterSealPath=journalPath+'/'+afterSeal.id;
+            const writerPreview=await nativeOkay(await captureCall(afterSealPath+'/preview'));
+            await nativeOkay(await captureCall(afterSealPath+'/submit',{
+              revision:'1',previewDigest:writerPreview.digest,reviewed:true,
+            }));
+            const afterSealReview=await nativeOkay(await captureCall(afterSealPath+'/preview',undefined,roleReader));
+            const afterSealPosted=await nativeOkay(await captureCall(afterSealPath+'/post',{
+              commandId:randomUUID(),revision:'2',previewDigest:afterSealReview.digest,reviewed:true,
+              reason:'Independent retained ledger freshness test after source capture',
+            },roleReader));
+            assert.equal(afterSealPosted.status,'POSTED');
+            const historical=await nativeOkay(await captureCall(captureTb+'/'+tb.datasetId+'/artifact'));
+            assert.equal(historical.isCurrent,false);
+            assert.ok(historical.currentnessBlocker);
+            assert.deepEqual([historical.generatedRowsHash,historical.manifestHash],[tb.generatedRowsHash,tb.manifestHash]);
+            assert.equal(createHash('sha256').update(historical.generatedRowsJson).digest('hex'),tb.generatedRowsHash);
+            await failure(await captureCall(captureGl+'/preview',{...glRequest,requestId:randomUUID()}),400,'gate.blocked');
+            if(openingApprovedForLedger) {
+              const retained=await nativeOkay(await captureLookup(glRequest.requestId,'GL'));
+              assert.equal(retained.found,true);
+              const glHistory=await nativeOkay(await captureCall(captureGl+'/'+retained.receipt.value.importBatchId+'/artifact'));
+              assert.equal(glHistory.isCurrent,false);
+              assert.ok(glHistory.currentnessBlocker);
+              assert.equal(createHash('sha256').update(glHistory.generatedRowsJson).digest('hex'),glHistory.generatedRowsHash);
+            }
+            assert.deepEqual(await nativeOkay(await nativeLedger(signedLedgerPath+'&postingSnapshotThrough='+
+              captureLedgerBaseline.postingSnapshotThrough)),captureLedgerBaseline);
+          } finally {
+            await db.roleGrant.update({where:{id:capturePower.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+          }
+          await failure(await captureCall(captureTb+'/preview',captureTbBody),403,'scope.denied');
           // Retain openItemReadPower through the 141 opt-in read-only reviewer browser, then revoke it.
           // Retain grants through the opt-in 135/136/138 browser invocation; revoke afterward.
           if (process.env['RUN_NATIVE_INVOICE_BROWSER'] === '1') {

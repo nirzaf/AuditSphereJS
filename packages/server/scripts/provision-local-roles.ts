@@ -135,6 +135,12 @@ try {
   await client.query('GRANT EXECUTE ON FUNCTION public.lock_native_manual_settlement_authority(uuid,uuid,uuid,bigint,uuid) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION public.native_manual_settlement_intent(uuid,uuid,uuid,bigint,uuid,text,jsonb) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION public.native_manual_settlement_preview(uuid,uuid,uuid,bigint,uuid,uuid,uuid,text,text,text,date,text,numeric,text,text) TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "NativeLedgerSourceCapture" TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_ledger_capture_authority(uuid,uuid,uuid,uuid,bigint) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_ledger_capture_basis(uuid,uuid,uuid,uuid,bigint,uuid,uuid,bigint,date,text,text,boolean) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_tb_capture_preview(uuid,uuid,uuid,uuid,bigint,uuid,uuid,bigint,date,text,text,boolean) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_gl_capture_preview(uuid,uuid,uuid,uuid,bigint,uuid,uuid,text,text) TO auditsphere_api');
+  await client.query('GRANT EXECUTE ON FUNCTION public.native_ledger_capture_current(uuid,uuid,uuid,uuid,bigint,uuid) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION public.native_credit_authority(uuid,uuid,uuid,bigint,boolean,uuid), public.lock_native_credit_authority(uuid,uuid,uuid,bigint,boolean,uuid), public.native_credit_intent(uuid,uuid,text,uuid,bigint,uuid,uuid,text,text,jsonb), public.build_native_credit_basis(uuid,uuid,text,uuid,uuid,bigint,uuid,text,uuid,date,text,text,jsonb,uuid), public.native_credit_submit_preview(uuid,uuid,text,uuid,uuid,bigint,uuid,text,uuid,date,text,text,jsonb), public.native_credit_return_preview(uuid,uuid,text,uuid,uuid,bigint) TO auditsphere_api');
   await client.query('GRANT EXECUTE ON FUNCTION public.native_operational_invoice_approve_intent(uuid,uuid,text,uuid,bigint,uuid,uuid,text,text,text), public.native_invoice_approval_power(uuid,uuid,uuid), public.next_native_operational_posting(uuid,uuid,uuid) TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "NativeOperationalInvoiceSubmission", "NativeOperationalInvoiceSubmissionLine", "NativeOperationalInvoiceReturn" TO auditsphere_api');
