@@ -311,7 +311,7 @@ const bankDetail = obj({ engagementId: guid, currentInputGeneration: nullable(ba
 const bankCommandItem = obj({ id: guid, stableItemId: text, itemType: oneOf('LEDGER', 'STATEMENT', 'TIMING', 'PROPOSED_CORRECTION'),
   signedAmount: dec, currency: text, description: text, sourceReference: text, evidenceReference: text,
   sourceScheduleId: nullable(guid), proposedJournalId: nullable(guid) });
-const bankCommandRecord = obj({ id: guid, clientId: guid, engagementId: guid, procedureId: nullable(guid),
+export const decodeBankReconciliationCommandRecord = obj({ id: guid, clientId: guid, engagementId: guid, procedureId: nullable(guid),
   ledgerScheduleId: guid, statementScheduleId: guid, asOfDate: date, currency: text, ledgerBalance: dec,
   statementBalance: dec, timingItemTotal: dec, proposedCorrectionTotal: dec, residual: dec,
   status: oneOf('RECONCILED', 'UNRECONCILED', 'APPROVED', 'CHANGES_REQUIRED'), inputGeneration: bankGeneration,
@@ -323,13 +323,13 @@ const bankValue = obj({ bankReconciliationId: guid, status: oneOf('RECONCILED', 
   currency: text, ledgerBalance: dec, statementBalance: dec, timingItemTotal: dec, proposedCorrectionTotal: dec, residual: dec });
 const bankCommandPreview = obj({ requestId: guid, action: oneOf('CREATE', 'REVIEW'), requestHash: sha256,
   reviewBasis: sha256, expectedGeneration: bankGeneration, canProceed: bool, blockers: arr(text, 50),
-  currentRecord: nullable(bankCommandRecord), calculated: nullable(bankValue), summary: text });
+  currentRecord: nullable(decodeBankReconciliationCommandRecord), calculated: nullable(bankValue), summary: text });
 const bankCommandReceipt = obj({ id: guid, clientId: guid, engagementId: guid, bankReconciliationId: guid,
   actorId: guid, actorEpoch: bankGeneration, requestId: guid, requestHash: sha256, reviewBasis: sha256,
-  action: oneOf('CREATE', 'REVIEW'), createdAt: instant, preview: bankCommandPreview, result: bankCommandRecord });
+  action: oneOf('CREATE', 'REVIEW'), createdAt: instant, preview: bankCommandPreview, result: decodeBankReconciliationCommandRecord });
 export const decodeBankReconciliationCommandState = obj({ engagementId: guid, clientId: guid,
   expectedGeneration: bankGeneration, reviewBasis: sha256, canCreate: bool, canReview: bool,
-  sources: arr(bankSourceOption, 200), record: nullable(bankCommandRecord), blockers: arr(text, 50) });
+  sources: arr(bankSourceOption, 200), record: nullable(decodeBankReconciliationCommandRecord), blockers: arr(text, 50) });
 export const decodeBankReconciliationCommandPreview = bankCommandPreview;
 export const decodeBankReconciliationCommandReceipt = bankCommandReceipt;
 export const decodeBankReconciliationCommandLookup = (raw: unknown, path: string) => {

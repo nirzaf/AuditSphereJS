@@ -192,6 +192,8 @@ model LeadActivity {
 
 /// Immutable Partner receipt and evidence for exactly one engagement.
 model EngagementActivation {
+  nativeBankScheduleEvents NativeBankScheduleEvent[]
+  nativeBankReconciliationEvents NativeBankReconciliationEvent[]
   nativeLetterDrafts NativeManagementLetterDraft[]
   nativeTbScheduleEvents NativeTbScheduleEvent[] @relation("NativeTbScheduleActivation")
   nativeDifferenceEvents NativeAuditDifferenceEvent[] @relation("NativeDifferenceEventActivation")
@@ -373,6 +375,8 @@ model Engagement {
 }
 
 model User {
+  nativeBankScheduleEvents NativeBankScheduleEvent[]
+  nativeBankReconciliationEvents NativeBankReconciliationEvent[]
   nativeLetterDrafts NativeManagementLetterDraft[]
   nativeLetterDisclosures NativeManagementLetterDisclosure[]
   nativeLetterResolutions NativeManagementLetterResolution[]
@@ -9749,4 +9753,70 @@ model NativeRepresentationScanVerification {
  reviewed Boolean
  verifiedAt DateTime @db.Timestamptz(6)
  receipt Json
+}
+
+model NativeBankScheduleEvent {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  activationId String @db.Uuid
+  actorUserId String @db.Uuid
+  actorSessionId String @db.Uuid
+  requestId String @db.Uuid
+  scheduleId String @db.Uuid
+  actorEpoch BigInt
+  action String @db.VarChar(20)
+  fields Json
+  reviewed Boolean
+  reviewBasis String @db.Char(64)
+  requestHash String @db.Char(64)
+  statementBytes Bytes?
+  sourceDigest String @db.Char(64)
+  sourceSnapshot Json
+  receiptJson Json
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  actor User @relation(fields:[actorUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  activation EngagementActivation @relation(fields:[firmId,clientId,engagementId,activationId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_bank_schedule_activation")
+  origin NativeBankScheduleEvent @relation("NativeBankScheduleOrigin",fields:[firmId,clientId,engagementId,scheduleId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_bank_schedule_origin")
+  later NativeBankScheduleEvent[] @relation("NativeBankScheduleOrigin")
+  ledgerControls NativeBankReconciliationEvent[] @relation("NativeBankLedgerControl")
+  statementControls NativeBankReconciliationEvent[] @relation("NativeBankStatementControl")
+  @@unique([firmId,clientId,engagementId,id],map:"native_bank_schedule_scope")
+  @@unique([firmId,clientId,engagementId,actorUserId,requestId],map:"native_bank_schedule_request")
+  @@index([firmId,clientId,engagementId,action,createdAt,id],map:"native_bank_schedule_scope_read")
+}
+
+model NativeBankReconciliationEvent {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  activationId String @db.Uuid
+  actorUserId String @db.Uuid
+  actorSessionId String @db.Uuid
+  requestId String @db.Uuid
+  reconciliationId String @db.Uuid
+  ledgerScheduleId String @db.Uuid
+  statementScheduleId String @db.Uuid
+  actorEpoch BigInt
+  action String @db.VarChar(7)
+  fields Json
+  reviewed Boolean
+  reviewBasis String @db.Char(64)
+  requestHash String @db.Char(64)
+  expectedGeneration BigInt
+  sourceFingerprint String @db.Char(64)
+  resultJson Json
+  receiptJson Json
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  actor User @relation(fields:[actorUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  activation EngagementActivation @relation(fields:[firmId,clientId,engagementId,activationId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_bank_reconciliation_activation")
+  origin NativeBankReconciliationEvent @relation("NativeBankReconciliationOrigin",fields:[firmId,clientId,engagementId,reconciliationId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_bank_reconciliation_origin")
+  later NativeBankReconciliationEvent[] @relation("NativeBankReconciliationOrigin")
+  ledger NativeBankScheduleEvent @relation("NativeBankLedgerControl",fields:[firmId,clientId,engagementId,ledgerScheduleId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_bank_reconciliation_ledger")
+  statement NativeBankScheduleEvent @relation("NativeBankStatementControl",fields:[firmId,clientId,engagementId,statementScheduleId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_bank_reconciliation_statement")
+  @@unique([firmId,clientId,engagementId,id],map:"native_bank_reconciliation_scope")
+  @@unique([firmId,clientId,engagementId,actorUserId,requestId],map:"native_bank_reconciliation_request")
+  @@index([firmId,clientId,engagementId,action,createdAt,id],map:"native_bank_reconciliation_scope_read")
 }

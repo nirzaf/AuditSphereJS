@@ -81,6 +81,8 @@ const withFeeBrowser = [
   'RUN_NATIVE_MANAGEMENT_LETTER_BROWSER',
   'RUN_NATIVE_UNSIGNED_REPRESENTATION_BROWSER',
   'RUN_NATIVE_REPRESENTATION_SCAN_BROWSER',
+  'RUN_NATIVE_BANK_SCHEDULES_BROWSER',
+  'RUN_NATIVE_BANK_RECONCILIATION_BROWSER',
 ].some(flag => process.env[flag] === '1');
 
 test('finance records partial and full fee milestone payments with a voucher for each payment and one settlement receipt', { timeout: withFeeBrowser ? 540_000 : process.platform === 'win32' ? 360_000 : 240_000 }, async () => {
@@ -1005,7 +1007,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       class PbcDraftTestModule {}
       Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.PortalFinanceController, server.PortalPackageController, server.PortalAuthController,
         server.NativeSharedPbcStaffController, server.NativeSharedPbcPortalController,
-        server.NativePbcPdfPortalController, server.NativePbcPdfTransferController, server.NativePbcPdfStaffController, server.NativePbcDelegationPermitController, server.NativePbcTextDelegationController, server.NativeVerifiedPbcTransferUiController, server.NativeSimulatedTaskApplicabilityUiController, server.NativeAuditDifferencesUiController, server.NativeDifferenceAggregateUiController, server.NativeDifferencesAreaUiController, server.NativeTbAccountSchedulesUiController, server.NativeTbSelectionReviewUiController, server.NativeTbItemLimitationUiController, server.NativeManagementLetterStaffUiController, server.NativeManagementLetterArtifactController, server.NativeManagementLetterPortalController, server.NativeRepresentationScanStaffUiController, server.NativeRepresentationScanPortalUiController, server.NativeRepresentationScanDownloadController, server.ResourcePlanningUiController, server.BudgetUiController, server.NativeRepresentationStaffUiController, server.NativeRepresentationPortalUiController, server.WorkflowTemplatesUiController,
+        server.NativePbcPdfPortalController, server.NativePbcPdfTransferController, server.NativePbcPdfStaffController, server.NativePbcDelegationPermitController, server.NativePbcTextDelegationController, server.NativeVerifiedPbcTransferUiController, server.NativeSimulatedTaskApplicabilityUiController, server.NativeAuditDifferencesUiController, server.NativeDifferenceAggregateUiController, server.NativeDifferencesAreaUiController, server.NativeTbAccountSchedulesUiController, server.NativeTbSelectionReviewUiController, server.NativeTbItemLimitationUiController, server.NativeManagementLetterStaffUiController, server.NativeManagementLetterArtifactController, server.NativeManagementLetterPortalController, server.NativeBankScheduleUiController, server.NativeBankReconciliationUiController, server.NativeRepresentationScanStaffUiController, server.NativeRepresentationScanPortalUiController, server.NativeRepresentationScanDownloadController, server.ResourcePlanningUiController, server.BudgetUiController, server.NativeRepresentationStaffUiController, server.NativeRepresentationPortalUiController, server.WorkflowTemplatesUiController,
         server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
         WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeSupplementalCommandUiController, server.NativeSupplementalReviewPointOriginController, server.NativeSupplementalReviewPointController, server.NativeSupplementalReviewUiController, server.NativeInvestigationUiController, server.NativeQualitativeRiskUiController, server.PortfolioUiController, server.NativeManualNoteUiController, server.NativeVarianceUiController, server.NativeGoingConcernUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard,{provide:server.NATIVE_PBC_VERIFIED_TRANSFER_TEST_POLICY,useValue:{policyId:simulationPolicy262}},
         ...(options.scanPolicyId?[{provide:server.NATIVE_REPRESENTATION_SCAN_TEST_POLICY,useValue:{policyId:options.scanPolicyId}}]:[]),
@@ -5116,6 +5118,364 @@ test('finance records partial and full fee milestone payments with a voucher for
           await failure(await call(''), 403, 'scope.denied');
         });
       }
+      // 215–221 deliberately LAST in the paid listener: actual accepted GL changes accountingGeneration.
+      await withPbcDraftListener(async bankOrigin => {
+        const bankBase = bankOrigin+'/api/ui';
+        const bankEngagement = '/engagements/'+engagementId;
+        const bankPeriodId=planningBasis160PeriodId, bankAsOf='2026-12-31', bankCode='001';
+        const bankPeriod=await db.clientReportingPeriod.findUniqueOrThrow({where:{id:bankPeriodId}});
+        assert.deepEqual([bankPeriod.firmId,bankPeriod.clientId,bankPeriod.periodCode,bankPeriod.currency,bankPeriod.status,
+          bankPeriod.endDate.toISOString().slice(0,10)],[firmId,clientId,'2026','QAR','DRAFT',bankAsOf]);
+        assert.equal(await db.clientReportingBook.count({where:{firmId,clientId,periodId:bankPeriodId}}),0);
+        const bankProfile=await db.accountingProfileRevision.findFirstOrThrow({where:{firmId,clientId},
+          orderBy:{revision:'desc'}});
+        assert.deepEqual([bankProfile.sourceMode,bankProfile.currency],['EXTERNAL_SOURCE','QAR']);
+        const bankTb=await db.periodSourceDecision.findFirstOrThrow({
+          where:{...pbcScope,periodId:bankPeriodId,currency:'QAR',entity:'HQ',dataset:{bookId:null}},
+          orderBy:{generation:'desc'},include:{dataset:{include:{rows:{where:{accountCode:bankCode,entity:'HQ'}}}}},
+        });
+        assert.notEqual(bankTb.acceptedByUserId,bankTb.dataset.importedByUserId);
+        assert.equal(bankTb.dataset.importState,'SEALED');
+        assert.deepEqual(bankTb.dataset.rows.map(row=>[row.currency,row.amount.toFixed(6)]),[['QAR','100000.000000']]);
+        assert.equal(await db.clientLedgerDecision.count({where:{...pbcScope,periodId:bankPeriodId}}),0);
+
+        const bankReviewerId=randomUUID();
+        await db.user.create({data:{id:bankReviewerId,email:'bank-control-reviewer-215@example.invalid',
+          displayName:'Synthetic Bank Control Reviewer',role:'APPROVER'}});
+        await db.membership.create({data:{...pbcScope,userId:bankReviewerId,role:'APPROVER'}});
+        await db.practiceStaffGradeAssignment.create({data:{firmId,userId:bankReviewerId,grade:'AUDIT_MANAGER',
+          effectiveFrom:new Date('2025-01-01'),assignedBy:fixtureUser}});
+        const bankAuth=await issuePbcStaff(bankReviewerId);
+        const bankGrant=(userId:string,capability:string)=>db.roleGrant.create({data:{
+          ...pbcScope,userId,capability,grantedBy:fixtureUser,
+        }});
+        const bankGrants=await Promise.all([
+          bankGrant(bankReviewerId,'ENGAGEMENT_READ'),bankGrant(bankReviewerId,'FIELDWORK_WRITE'),
+          bankGrant(bankReviewerId,'REVIEW_RESOLVE'),bankGrant(bankReviewerId,'FIELDWORK_FINALIZE'),
+          bankGrant(pbcPreparerId,'NATIVE_BANK_SCHEDULE_PREPARE'),
+          bankGrant(bankReviewerId,'NATIVE_BANK_SCHEDULE_REVIEW'),
+        ]);
+        const bankCall=(path:string,auth:Record<string,string>=pbcAuth,body?:unknown)=>fetch(bankBase+path,{
+          method:body===undefined?'GET':'POST',headers:{...auth,...(body===undefined?{}:{'content-type':'application/json'})},
+          ...(body===undefined?{}:{body:JSON.stringify(body)}),
+        });
+        const cashGL=(tag:string,amount:string)=>[
+          'PeriodCode,Entity,Currency,JournalId,LineId,DocumentNumber,PostingDate,SourceSystem,SourceUser,AccountCode,Debit,Credit,OriginalCurrency,OriginalAmount,FunctionalAmount',
+          '2026,HQ,QAR,'+tag+',A,GL-'+tag+','+bankAsOf+',ERP,Synthetic,001,'+amount+',0,QAR,'+amount+','+amount,
+          '2026,HQ,QAR,'+tag+',B,GL-'+tag+','+bankAsOf+',ERP,Synthetic,002,0,'+amount+',QAR,-'+amount+',-'+amount,
+        ].join('\n');
+        const bankGl=(mode:'preview'|'import',csv:string,proof?:{revision:string;fileSha256:string})=>{
+          const form=new FormData();
+          form.set('file',new Blob([csv],{type:'text/csv'}),'synthetic-general-ledger-215.csv');
+          if(proof) {
+            form.set('reviewed','true');form.set('revision',proof.revision);form.set('fileSha256',proof.fileSha256);
+          }
+          return fetch(bankBase+bankEngagement+'/general-ledger/'+mode,{method:'POST',headers:pbcAuth,body:form});
+        };
+        const acceptBankMovement=async(csv:string)=>{
+          const preview=(await ok(await bankGl('preview',csv))).value;
+          const fileDigest=sha256(Buffer.from(csv,'utf8'));
+          assert.equal(preview.fileSha256,fileDigest);
+          const imported=(await ok(await bankGl('import',csv,preview))).value;
+          const batch=await db.clientLedgerBatch.findUniqueOrThrow({where:{id:imported.importBatchId}});
+          assert.deepEqual([batch.firmId,batch.clientId,batch.engagementId,batch.periodId,batch.currency,batch.entity,batch.bookId,
+            batch.importState,batch.rawFileSha256,batch.importedByUserId,batch.rowCount],
+          [firmId,clientId,engagementId,bankPeriodId,'QAR','HQ',null,'SEALED',fileDigest,pbcPreparerId,2]);
+          const approval='/gl-sources/'+batch.id+'/acceptance';
+          const authorized=await ok(await bankCall(approval,bankAuth));
+          assert.equal(authorized.canAccept,true);
+          const importer=await ok(await bankCall(approval,pbcAuth));
+          assert.equal(importer.canAccept,false);
+          const acceptance={revision:authorized.revision,evidenceReference:'Synthetic independent ledger review '+batch.id,reviewed:true};
+          assert.equal((await bankCall(approval,bankAuth,{...acceptance,revision:importer.revision})).status,409);
+          assert.equal(await db.clientLedgerDecision.count({where:{batchId:batch.id}}),0);
+          const decisionId=(await ok(await bankCall(approval,bankAuth,acceptance))).value;
+          const decision=await db.clientLedgerDecision.findUniqueOrThrow({where:{id:decisionId}});
+          const selected=await ok(await bankCall(approval,bankAuth));
+          assert.deepEqual([decision.batchId,decision.acceptedByUserId,decision.sourceIdentityHash],
+            [batch.id,bankReviewerId,batch.normalizedDatasetDigest]);
+          assert.deepEqual([selected.selected.decisionId,selected.selected.importBatchId,selected.selected.trialBalanceDatasetId],
+            [decision.id,batch.id,null]);
+          return {batch,decision};
+        };
+        try {
+          const currentBankGl=await acceptBankMovement(cashGL('CAPITAL-215','100000.000000'));
+          const effectiveCash=await db.clientLedgerAccount.findFirstOrThrow({
+            where:{firmId,clientId,chartId:currentBankGl.batch.chartId,accountCode:bankCode},
+          });
+          assert.deepEqual([effectiveCash.stableIdentity,effectiveCash.accountType,effectiveCash.normalBalance,
+            effectiveCash.isPosting,effectiveCash.status],['FSA-CASH-160','ASSET','DEBIT',true,'ACTIVE']);
+          const bankGlCash=await db.clientLedgerLine.findMany({where:{batchId:currentBankGl.batch.id,accountCode:bankCode}});
+          assert.deepEqual(bankGlCash.map(row=>[row.debit.toFixed(6),row.credit.toFixed(6),row.functionalAmount.toFixed(6)]),
+            [['100000.000000','0.000000','100000.000000']]);
+          const statementAccountReference='SYN-ACCOUNT-CONTROL-215';
+          const statementCsv=Buffer.from([
+            'AS-BANK-STATEMENT-1,'+[bankPeriodId,bankCode,statementAccountReference,bankAsOf,'QAR'].join(','),
+            'valueDate,sourceReference,description,signedAmount',
+            bankAsOf+',OPENING,Opening balance,0.000000',
+            bankAsOf+',SYN-STATEMENT-TRANSFER-215,Independently declared synthetic credit,100000.000000',
+            bankAsOf+',CLOSING,Closing balance,100000.000000',
+          ].join('\n'),'utf8');
+          assert.notEqual(sha256(statementCsv),currentBankGl.batch.rawFileSha256);
+          const bankSchedules=bankEngagement+'/native-bank-schedules';
+          const recon=bankEngagement+'/fieldwork/bank-reconciliations';
+          const assertComparisonOnly=(value: Record<string,unknown>) => {
+            assert.equal(value.nativeBankReconciliationOnly,true);
+            assert.equal(value.openingVerified,false);
+            assert.equal(value.statementExternallyVerified,false);
+            assert.equal(value.bankConfirmationEligible,false);
+          };
+          const basicBankFields={periodId:bankPeriodId,accountCode:bankCode,asOfDate:bankAsOf};
+          const statementFields={...basicBankFields,statementAccountReference,
+            statementCsvBase64:statementCsv.toString('base64'),statementDigest:sha256(statementCsv)};
+          const scheduleIntent=(action:string,fields:object)=>({requestId:randomUUID(),action,fields});
+          const schedulePreview=async(input:ReturnType<typeof scheduleIntent>,auth=pbcAuth)=>
+            (await ok(await bankCall(bankSchedules+'/preview',auth,input))).value;
+          const exactCommand=(input:object,proof:{reviewBasis:string;requestHash:string})=>({
+            ...input,reviewBasis:proof.reviewBasis,expectedRequestHash:proof.requestHash,reviewed:true,
+          });
+          const scheduleExecute=async(input:object,proof:{reviewBasis:string;requestHash:string},auth=pbcAuth)=>
+            (await ok(await bankCall(bankSchedules,auth,exactCommand(input,proof)))).value;
+          const bankList=async()=>ok(await bankCall(bankSchedules,bankAuth));
+          const browserBank=async(flag:string,overrides:Record<string,string>={})=>{
+            await new Promise<void>((done,reject)=>{
+              const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                env:{...process.env,RUN_NATIVE_BANK_SCHEDULES_BROWSER:'0',RUN_NATIVE_BANK_RECONCILIATION_BROWSER:'0',[flag]:'1',
+                  NATIVE_BANK_ORIGIN:bankOrigin,NATIVE_BANK_ENGAGEMENT_ID:engagementId,NATIVE_BANK_PREPARER_COOKIE:pbcAuth.cookie,
+                  NATIVE_BANK_REVIEWER_COOKIE:bankAuth.cookie,NATIVE_BANK_PERIOD_ID:bankPeriodId,NATIVE_BANK_ACCOUNT_CODE:bankCode,
+                  NATIVE_BANK_AS_OF_DATE:bankAsOf,NATIVE_BANK_STATEMENT_ACCOUNT_REFERENCE:statementAccountReference,
+                  NATIVE_BANK_STATEMENT_CSV_BASE64:statementFields.statementCsvBase64,...overrides},
+                stdio:'inherit',
+              });
+              child.once('error',reject);
+              child.once('exit',code=>code===0?done():reject(new Error('Native bank control browser proof failed.')));
+            });
+          };
+          const initialBankList=await bankList();
+          assertComparisonOnly(initialBankList);
+          assert.equal(initialBankList.schedules.length,0);
+          assert.ok(initialBankList.eligiblePeriods.some((p:{periodId:string;accounts:{accountCode:string}[]})=>
+            p.periodId===bankPeriodId&&p.accounts.some(account=>account.accountCode===bankCode)));
+          assert.equal((await bankCall(bankSchedules,pbcReviewerAuth)).status,403);
+          assert.equal((await bankCall(bankSchedules.replace(engagementId,randomUUID()),bankAuth)).status,403);
+
+          // Account 002 is a real posting counterpart: accepted GL movement and
+          // accepted TB balance match exactly. Its approved classification is CAP,
+          // never CASH; therefore equality of the controls cannot admit it.
+          const counter=await db.clientLedgerAccount.findFirstOrThrow({where:{
+            firmId,clientId,chartId:currentBankGl.batch.chartId,accountCode:'002',
+          }});
+          assert.deepEqual([counter.accountType,counter.normalBalance,counter.isPosting,counter.status],['EQUITY','CREDIT',true,'ACTIVE']);
+          const counterLine=await db.clientLedgerLine.findFirstOrThrow({where:{
+            batchId:currentBankGl.batch.id,accountCode:'002',
+          }});
+          const selectedBankTb=await db.periodSourceDecision.findFirstOrThrow({where:{
+            firmId,clientId,engagementId,periodId:bankPeriodId,entity:'HQ',currency:'QAR',
+          },orderBy:{generation:'desc'}});
+          const counterTb=await db.periodDatasetRow.findFirstOrThrow({where:{datasetId:selectedBankTb.datasetId,accountCode:'002'}});
+          assert.deepEqual([counterLine.functionalAmount.toFixed(6),counterTb.amount.toFixed(6)],['-100000.000000','-100000.000000']);
+          const bankCashMap=await db.periodMapping.findFirstOrThrow({where:{
+            firmId,clientId,engagementId,decisionId:selectedBankTb.id,chartId:currentBankGl.batch.chartId,review:{isNot:null},
+          },orderBy:{version:'desc'},include:{review:true,allocations:true}});
+          assert.ok(bankCashMap.review&&bankCashMap.review.reviewedByUserId!==bankCashMap.createdByUserId);
+          assert.deepEqual(bankCashMap.allocations.filter(x=>['001','002'].includes(x.sourceAccountCode))
+            .sort((a,b)=>a.sourceAccountCode.localeCompare(b.sourceAccountCode)).map(x=>
+              [x.sourceAccountCode,x.destinationCode,x.statementSection,x.fraction.toFixed(6)]),
+          [['001','CASH','ASSETS','1.000000'],['002','CAP','EQUITY','1.000000']]);
+          assert.equal(initialBankList.eligiblePeriods.some((p:{periodId:string;accounts:{accountCode:string}[]})=>
+            p.periodId===bankPeriodId&&p.accounts.some(account=>account.accountCode==='002')),false);
+          const deniedCounter=scheduleIntent('PREPARE_LEDGER',{...basicBankFields,accountCode:'002'});
+          const badCounter=await bankCall(bankSchedules+'/preview',pbcAuth,deniedCounter);
+          assert.equal(badCounter.status,409);
+          assert.equal(await db.nativeBankScheduleEvent.count({where:{engagementId,requestId:deniedCounter.requestId}}),0);
+
+          const prepareLedger=scheduleIntent('PREPARE_LEDGER',basicBankFields);
+          const prepareStatement=scheduleIntent('PREPARE_STATEMENT',statementFields);
+          assert.equal((await bankCall(bankSchedules+'/preview',pbcAuth,{...prepareStatement,fields:{
+            ...statementFields,statementAccountReference:'SYN-OTHER-ACCOUNT',
+          }})).ok,false);
+          assert.equal((await bankCall(bankSchedules+'/preview',pbcAuth,{...prepareStatement,fields:{
+            ...statementFields,statementDigest:'0'.repeat(64),
+          }})).ok,false);
+          const inconsistentClosing=Buffer.from(statementCsv.toString('utf8').replace('Closing balance,100000.000000',
+            'Closing balance,100000.000001'),'utf8');
+          assert.equal((await bankCall(bankSchedules+'/preview',pbcAuth,{...prepareStatement,fields:{
+            ...statementFields,statementCsvBase64:inconsistentClosing.toString('base64'),statementDigest:sha256(inconsistentClosing),
+          }})).ok,false);
+          assert.equal((await bankList()).schedules.length,0);
+
+          if(process.env.RUN_NATIVE_BANK_SCHEDULES_BROWSER==='1') await browserBank('RUN_NATIVE_BANK_SCHEDULES_BROWSER');
+          else {
+            const approveSchedule=async(scheduleId:string)=>{
+              const approval=scheduleIntent('APPROVE',{scheduleId,conclusion:'Independently reviewed exact synthetic closing control.'});
+              assert.equal((await bankCall(bankSchedules+'/preview',pbcAuth,approval)).status,403);
+              const proof=await schedulePreview(approval,bankAuth);
+              assert.match(proof.requestHash,/^[a-f0-9]{64}$/);
+              const accepted=await scheduleExecute(approval,proof,bankAuth);
+              assert.deepEqual([accepted.scheduleId,accepted.status],[scheduleId,'APPROVED']);
+              const lookup=bankSchedules+'/receipts/'+approval.requestId+'?requestHash='+proof.requestHash;
+              const recovery=await ok(await bankCall(lookup,bankAuth));
+              assert.equal(recovery.found,true);
+              assert.equal(recovery.receipt.scheduleId,scheduleId);
+              const foreign=await bankCall(lookup,pbcAuth);
+              assert.ok(foreign.status===403||!(await ok(foreign)).found);
+            };
+            const ledgerPrepared=await schedulePreview(prepareLedger);
+            assert.match(ledgerPrepared.reviewBasis,/^[a-f0-9]{64}$/);
+            assert.equal((await bankCall(bankSchedules,pbcAuth,exactCommand(prepareLedger,
+              {...ledgerPrepared,requestHash:'0'.repeat(64)}))).status,409);
+            const ledger=await scheduleExecute(prepareLedger,ledgerPrepared);
+            assert.equal(ledger.status,'DRAFT');
+            await approveSchedule(ledger.scheduleId);
+            const statementPrepared=await schedulePreview(prepareStatement);
+            assert.match(statementPrepared.reviewBasis,/^[a-f0-9]{64}$/);
+            assert.equal(JSON.stringify(statementPrepared).includes(statementFields.statementCsvBase64),false);
+            const statement=await scheduleExecute(prepareStatement,statementPrepared);
+            assert.equal(statement.status,'DRAFT');
+            await approveSchedule(statement.scheduleId);
+          }
+
+          const approved=await bankList();
+          assertComparisonOnly(approved);
+          assert.equal(approved.schedules.length,2);
+          const approvedLedger=approved.schedules.find((row:{kind:string})=>row.kind==='BANK_LEDGER');
+          const approvedStatement=approved.schedules.find((row:{kind:string})=>row.kind==='BANK_STATEMENT');
+          assert.ok(approvedLedger&&approvedStatement);
+          assert.deepEqual([approvedLedger.status,approvedStatement.status],['APPROVED','APPROVED']);
+          const ledgerScheduleId=approvedLedger.scheduleId??approvedLedger.id;
+          const statementScheduleId=approvedStatement.scheduleId??approvedStatement.id;
+          assert.notEqual(ledgerScheduleId,statementScheduleId);
+          const scheduleRows=await db.$queryRaw<{
+            id:string;scheduleId:string;action:string;actorUserId:string;statementBytes:Uint8Array|null;sourceDigest:string;
+          }[]>`SELECT id,"scheduleId",action,"actorUserId","statementBytes","sourceDigest" FROM "NativeBankScheduleEvent"
+            WHERE "firmId"=${firmId}::uuid AND "clientId"=${clientId}::uuid AND "engagementId"=${engagementId}::uuid`;
+          assert.equal(scheduleRows.length,4);
+          const ledgerPrepareNative=scheduleRows.find(row=>row.scheduleId===ledgerScheduleId&&row.action==='PREPARE_LEDGER');
+          const statementPrepareNative=scheduleRows.find(row=>row.scheduleId===statementScheduleId&&row.action==='PREPARE_STATEMENT');
+          assert.ok(ledgerPrepareNative&&statementPrepareNative);
+          assert.equal(ledgerPrepareNative.actorUserId,pbcPreparerId);
+          assert.equal(statementPrepareNative.actorUserId,pbcPreparerId);
+          assert.equal(ledgerPrepareNative.statementBytes,null);
+          assert.ok(statementPrepareNative.statementBytes);
+          assert.deepEqual(Buffer.from(statementPrepareNative.statementBytes),statementCsv);
+          assert.match(ledgerPrepareNative.sourceDigest,/^[a-f0-9]{64}$/);
+          assert.match(statementPrepareNative.sourceDigest,/^[a-f0-9]{64}$/);
+          assert.notEqual(ledgerPrepareNative.sourceDigest,statementPrepareNative.sourceDigest);
+          assert.deepEqual(scheduleRows.filter(row=>row.action==='APPROVE').map(row=>[row.actorUserId,row.scheduleId])
+            .sort((a,b)=>a[1]!.localeCompare(b[1]!)),[ledgerScheduleId,statementScheduleId].sort().map(id=>[bankReviewerId,id]));
+          const sourceItems=[...approvedLedger.reconciliationItems,...approvedStatement.reconciliationItems];
+          assert.equal(sourceItems.length,2);
+          assert.deepEqual(sourceItems.map(row=>[row.itemType,row.signedAmount,row.sourceScheduleId]),
+            [['LEDGER','100000.000000',ledgerScheduleId],['STATEMENT','100000.000000',statementScheduleId]]);
+          assert.notEqual(sourceItems[0].stableItemId,sourceItems[1].stableItemId);
+
+          const beforeRecon=await ok(await bankCall(recon+'/command-state',pbcAuth));
+          assertComparisonOnly(beforeRecon);
+          assert.deepEqual([beforeRecon.engagementId,beforeRecon.clientId,beforeRecon.canCreate,beforeRecon.record],
+            [engagementId,clientId,true,null]);
+          const create={procedureId:null,ledgerScheduleId,statementScheduleId,asOfDate:bankAsOf,items:sourceItems};
+          const createCommand={requestId:randomUUID(),expectedGeneration:beforeRecon.expectedGeneration,
+            reviewBasis:beforeRecon.reviewBasis,create,review:null};
+          const wrongInputs={...create,items:[{...sourceItems[0],signedAmount:'99999.999999'},sourceItems[1]]};
+          const modified=await bankCall(recon+'/create/preview',pbcAuth,{...createCommand,create:wrongInputs});
+          assert.ok(!modified.ok||!(await ok(modified)).value.canProceed);
+          const createProof=(await ok(await bankCall(recon+'/create/preview',pbcAuth,createCommand))).value;
+          assert.equal(createProof.canProceed,true);
+          assert.equal(createProof.action,'CREATE');
+          assert.match(createProof.requestHash,/^[a-f0-9]{64}$/);
+          assert.equal((await bankCall(recon+'/create',pbcAuth,exactCommand(createCommand,
+            {...createProof,requestHash:'0'.repeat(64)}))).status,409);
+          assert.equal((await ok(await bankCall(recon+'?offset=0&limit=25',bankAuth))).total,0);
+
+          let reconciliationId:string;
+          if(process.env.RUN_NATIVE_BANK_RECONCILIATION_BROWSER==='1') {
+            await browserBank('RUN_NATIVE_BANK_RECONCILIATION_BROWSER',{NATIVE_BANK_LEDGER_SCHEDULE_ID:ledgerScheduleId,
+              NATIVE_BANK_STATEMENT_SCHEDULE_ID:statementScheduleId});
+            const reviewedPage=await ok(await bankCall(recon+'?offset=0&limit=25',bankAuth));
+            assert.equal(reviewedPage.rows.length,1);
+            reconciliationId=reviewedPage.rows[0].id;
+          } else {
+            const committed=(await ok(await bankCall(recon+'/create',pbcAuth,exactCommand(createCommand,createProof)))).value;
+            reconciliationId=committed.bankReconciliationId;
+            assert.equal(committed.actorId,pbcPreparerId);
+            assert.equal(committed.result.createdByUserId,pbcPreparerId);
+            assert.equal(committed.result.reviewedByUserId,null);
+            assert.equal(committed.result.procedureId,null);
+            assert.deepEqual((await ok(await bankCall(recon+'/create',pbcAuth,exactCommand(createCommand,createProof)))).value,committed);
+            const receipt=(action:string,id:string,hash:string)=>recon+'/receipts/'+id+'?requestHash='+hash+'&action='+action;
+            const ownCreate=await ok(await bankCall(receipt('CREATE',createCommand.requestId,createProof.requestHash),pbcAuth));
+            assert.equal(ownCreate.found,true);
+            assert.deepEqual(ownCreate.receipt,committed);
+            const nonCreator=await bankCall(receipt('CREATE',createCommand.requestId,createProof.requestHash),bankAuth);
+            assert.ok(nonCreator.status===403||!(await ok(nonCreator)).found);
+
+            const reviewRoot=recon+'/'+reconciliationId+'/review';
+            const reviewState=await ok(await bankCall(recon+'/command-state?reconciliationId='+reconciliationId,bankAuth));
+            assert.equal(reviewState.canReview,true);
+            const requestReview={requestId:randomUUID(),expectedGeneration:reviewState.expectedGeneration,
+              reviewBasis:reviewState.reviewBasis,create:null,review:{reconciliationId,decision:'APPROVED',
+                conclusion:'Independently reviewed matching synthetic closing controls, no external statement or opening assurance.'}};
+            const self=await bankCall(reviewRoot+'/preview',pbcAuth,requestReview);
+            assert.ok(!self.ok||!(await ok(self)).value.canProceed);
+            const reviewProof=(await ok(await bankCall(reviewRoot+'/preview',bankAuth,requestReview))).value;
+            assert.equal(reviewProof.canProceed,true);
+            const review=(await ok(await bankCall(reviewRoot,bankAuth,exactCommand(requestReview,reviewProof)))).value;
+            assert.equal(review.actorId,bankReviewerId);
+            assert.equal(review.result.reviewedByUserId,bankReviewerId);
+            const recovered=await ok(await bankCall(receipt('REVIEW',requestReview.requestId,reviewProof.requestHash),bankAuth));
+            assert.equal(recovered.found,true);
+            assert.deepEqual(recovered.receipt,review);
+            assert.deepEqual((await ok(await bankCall(reviewRoot,bankAuth,exactCommand(requestReview,reviewProof)))).value,review);
+          }
+
+          const reconList=await ok(await bankCall(recon+'?offset=0&limit=25',bankAuth));
+          assertComparisonOnly(reconList);
+          assert.deepEqual([reconList.total,reconList.rows[0].id,reconList.rows[0].status],[1,reconciliationId,'APPROVED']);
+          const reconDetail=await ok(await bankCall(recon+'/'+reconciliationId+'?offset=0&limit=100',bankAuth));
+          assertComparisonOnly(reconDetail);
+          assert.deepEqual([reconDetail.ledgerScheduleId,reconDetail.statementScheduleId,reconDetail.total],
+            [ledgerScheduleId,statementScheduleId,2]);
+          assert.deepEqual([reconDetail.reconciliation.createdByUserId,reconDetail.reconciliation.reviewedByUserId,
+            reconDetail.reconciliation.ledgerBalance,reconDetail.reconciliation.statementBalance,reconDetail.reconciliation.timingItemTotal,
+            reconDetail.reconciliation.proposedCorrectionTotal,reconDetail.reconciliation.residual],
+          [pbcPreparerId,bankReviewerId,'100000.000000','100000.000000','0.000000','0.000000','0.000000']);
+          assert.deepEqual(reconDetail.items.map((row:{stableItemId:string})=>row.stableItemId).sort(),
+            sourceItems.map(row=>row.stableItemId).sort());
+          assert.equal((await bankCall(recon.replace(engagementId,randomUUID()),bankAuth)).status,403);
+          assert.equal((await bankCall(recon+'/'+reconciliationId,pbcReviewerAuth)).status,403);
+          assert.equal((await bankCall(recon+'?limit=26',bankAuth)).status,400);
+
+          const persistedRecon=await db.$queryRaw<{
+            id:string;action:string;actorUserId:string;ledgerScheduleId:string;statementScheduleId:string;sourceFingerprint:string;
+          }[]>`SELECT id,action,"actorUserId","ledgerScheduleId","statementScheduleId","sourceFingerprint"
+            FROM "NativeBankReconciliationEvent" WHERE "firmId"=${firmId}::uuid AND "clientId"=${clientId}::uuid
+            AND "engagementId"=${engagementId}::uuid AND "reconciliationId"=${reconciliationId}::uuid ORDER BY action`;
+          assert.deepEqual(persistedRecon.map(row=>[row.action,row.actorUserId,row.ledgerScheduleId,row.statementScheduleId]),[
+            ['CREATE',pbcPreparerId,ledgerScheduleId,statementScheduleId],
+            ['REVIEW',bankReviewerId,ledgerScheduleId,statementScheduleId],
+          ]);
+          assert.match(persistedRecon[0]!.sourceFingerprint,/^[a-f0-9]{64}$/);
+          assert.equal(persistedRecon[0]!.sourceFingerprint,persistedRecon[1]!.sourceFingerprint);
+
+          // Current accepted GL is explicitly superseded by a real independently accepted mismatching source.
+          // Prior receipts and review rows survive, but no fresh comparison may fall back to the old source.
+          const newer=await acceptBankMovement(cashGL('CAPITAL-STALE-221','99999.000000'));
+          assert.notEqual(newer.decision.id,currentBankGl.decision.id);
+          assert.equal((await db.periodSourceDecision.findFirstOrThrow({
+            where:{...pbcScope,periodId:bankPeriodId,currency:'QAR',entity:'HQ',dataset:{bookId:null}},orderBy:{generation:'desc'},
+          })).id,bankTb.id);
+          assert.equal((await bankCall(recon+'/command-state?reconciliationId='+reconciliationId,bankAuth)).status,409);
+          const staleState=await ok(await bankCall(recon+'/command-state',bankAuth));
+          assert.equal(staleState.canCreate,false);
+          assert.equal(staleState.canReview,false);
+          assert.notEqual(staleState.expectedGeneration,beforeRecon.expectedGeneration);
+          assert.equal(await db.clientLedgerDecision.count({where:{...pbcScope,periodId:bankPeriodId}}),2);
+          // 222 confirmation-source discovery intentionally deferred. No booked amount or confirmation eligibility asserted.
+        } finally {
+          await db.roleGrant.updateMany({where:{id:{in:bankGrants.map(row=>row.id)},revokedAt:null},
+            data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+        }
+      });
       return command;
     });
     // AC-05. An approved recall withdraws current clearance without changing the historical activation.

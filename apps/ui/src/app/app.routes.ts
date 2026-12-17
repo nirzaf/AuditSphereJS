@@ -201,6 +201,8 @@ export const routes: Routes = [
     loadComponent: () => import('./features/audit/native-tb-account-sampling').then(m => m.NativeTbAccountSampling) },
   { path: 'app/engagements/:id/audit-fieldwork/tb-account-selection/:selectionId', canActivate: [staffGuard], title: 'Review account balance selection · AuditSphere',
     loadComponent: () => import('./features/audit/native-tb-selection-review').then(m => m.NativeTbSelectionReview) },
+  { path: 'app/engagements/:id/audit-fieldwork/bank-closing-controls', canActivate: [staffGuard], title: 'Bank closing controls · AuditSphere',
+    loadComponent: () => import('./features/audit/native-bank-controls').then(m => m.NativeBankControls) },
   { path: 'app/engagements/:id/audit-fieldwork', canActivate: [staffGuard], title: 'Audit fieldwork · AuditSphere',
     loadComponent: () => import('./features/audit/fieldwork').then(m => m.AuditFieldwork) },
   { path: 'app/engagements/:id/audit-plan/qualitative-risks', canActivate: [staffGuard], title: 'Qualitative risks · AuditSphere',

@@ -1078,7 +1078,7 @@
                   },
                   "capabilities": {
                     "minItems": 1,
-                    "maxItems": 100,
+                    "maxItems": 102,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -1111,6 +1111,8 @@
                         "NATIVE_TB_ITEM_LIMITATION_REVIEW",
                         "NATIVE_MANAGEMENT_LETTER_PREPARE",
                         "NATIVE_MANAGEMENT_LETTER_SHARE",
+                        "NATIVE_BANK_SCHEDULE_PREPARE",
+                        "NATIVE_BANK_SCHEDULE_REVIEW",
                         "NATIVE_REPRESENTATION_PREPARE",
                         "NATIVE_REPRESENTATION_DISCLOSE",
                         "NATIVE_REPRESENTATION_SCAN_VERIFY",
@@ -1271,6 +1273,8 @@
                           "NATIVE_TB_ITEM_LIMITATION_REVIEW",
                           "NATIVE_MANAGEMENT_LETTER_PREPARE",
                           "NATIVE_MANAGEMENT_LETTER_SHARE",
+                          "NATIVE_BANK_SCHEDULE_PREPARE",
+                          "NATIVE_BANK_SCHEDULE_REVIEW",
                           "NATIVE_REPRESENTATION_PREPARE",
                           "NATIVE_REPRESENTATION_DISCLOSE",
                           "NATIVE_REPRESENTATION_SCAN_VERIFY",
