@@ -36,6 +36,17 @@ export const decodeWorkpaperCommandSnapshot = obj({ workpaperId: guid, clientId:
   index: str(20000), title: str(20000), procedureId: nullable(guid), revision: positiveRevision, status: oneOf('WORKING', 'SUBMITTED_SNAPSHOT'),
   inputGeneration: positiveRevision, policyGeneration: positiveRevision, workPerformed: nullable(str(100000)),
   conclusion: nullable(str(20000)), submittedAt: nullable(instant), draft: nullable(decodeWorkpaperOwnedDraft) });
+const reservationShape = obj({ nativeWorkpaperOnly: bool, workpaperId: guid, lockId: nullable(guid),
+  heldByMe: bool, canAcquire: bool, canRelease: bool, writeBlocked: bool });
+export const decodeWorkpaperReservation: Decoder<ReturnType<typeof reservationShape>> = (value, path) => {
+  const r = reservationShape(value, path);
+  if (!r.nativeWorkpaperOnly || r.heldByMe && !r.lockId ||
+      r.canAcquire && (!!r.lockId || r.writeBlocked) || r.canRelease && !r.lockId ||
+      r.writeBlocked && !r.lockId || !!r.lockId && !r.heldByMe && !r.writeBlocked) {
+    throw new Error(`${path}: inconsistent workpaper reservation`);
+  }
+  return r;
+};
 const stateShape = obj({ workpaper: decodeWorkpaperCommandSnapshot, reviewBasis: sha256,
   canSaveDraft: bool, canDiscardDraft: bool, canSubmit: bool, blockers: arr(str(4000), 100) });
 export const decodeWorkpaperCommandState: Decoder<ReturnType<typeof stateShape>> = (value, path) => {

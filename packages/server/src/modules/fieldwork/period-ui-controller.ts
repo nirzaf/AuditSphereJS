@@ -47,6 +47,7 @@ import { accountingClients, accountingClient, saveAccountingProfile } from './ac
 import { currencyCatalogue, currencyDetail, createCurrencyConfiguration, addCurrencyRate, approveCurrencyConfiguration } from './currency-configuration.js';
 import { procedureWorkpaper, planningProcedures } from './procedure-workpaper.js';
 import { workpaperCommand, workpaperLookup, workpaperState } from './workpaper-commands.js';
+import { reserveWorkpaper, releaseWorkpaper } from './workpaper-reservations.js';
 import { workpaperRecord } from './workpaper-record.js';
 import { evidenceState, evidenceLookup, evidenceCommand } from './evidence-actions.js';
 import { inspectAnalysis, procedureResults } from './procedure-links.js';
@@ -1235,6 +1236,18 @@ export class PeriodIntakeController {
   evidenceState(@Req() req: Request, @Param('kind') kind: string, @Param('id') id: string,
     @Query('page') page: string, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(req, reply, () => evidenceState(req.staffActor, kind, guid(id), page));
+  }
+
+  @Post('engagements/:id/locks')
+  @HttpCode(200)
+  reserveWorkpaper(@Req() req: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => reserveWorkpaper(req.staffActor, guid(id), body));
+  }
+
+  @Post('locks/:id/release')
+  @HttpCode(200)
+  releaseWorkpaper(@Req() req: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(req, reply, () => releaseWorkpaper(req.staffActor, guid(id), body));
   }
 
   @Get('audit/workpapers/:id/commands/state')

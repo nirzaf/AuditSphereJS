@@ -266,6 +266,7 @@ model EngagementHold {
 /// Engagement is scoped to a firm and one of that firm's clients. The composite foreign
 /// key means an engagement cannot point at another firm's client.
 model Engagement {
+  workpaperReservations WorkpaperReservation[]
  nativeLedgerSourceCaptures NativeLedgerSourceCapture[]
  nativeSettlementSeat NativeManualSettlementDraft[] @relation("SettlementSeat")
   nativeOpenItemAllocationSubmissions NativeOpenItemAllocationSubmission[]
@@ -361,6 +362,8 @@ model Engagement {
 }
 
 model User {
+  workpaperReservations WorkpaperReservation[] @relation("WorkpaperReservationHolder")
+  workpaperReservationReleases WorkpaperReservationRelease[] @relation("WorkpaperReservationReleaseActor")
  nativeSettlementActor NativeManualSettlementDraft[] @relation("SettlementActor")
   nativeOpenItemAllocationSubmissions NativeOpenItemAllocationSubmission[]
   nativeOpenItemAllocationDecisions NativeOpenItemAllocationDecision[]
@@ -5441,6 +5444,7 @@ model RetainedAuditProcedure {
 }
 
 model WorkpaperCommand {
+  actorSessionId String? @db.Uuid
   sequence BigInt
   workpaperId String @db.Uuid
   content RetainedWorkpaperContent @relation(fields: [workpaperId], references: [workpaperId], onDelete: Restrict, onUpdate: NoAction)
@@ -5459,6 +5463,7 @@ model WorkpaperCommand {
 }
 
 model RetainedWorkpaperContent {
+  reservations WorkpaperReservation[]
   commands WorkpaperCommand[]
   workpaperId String @id @db.Uuid
   workpaper RetainedWorkpaper @relation(fields: [workpaperId], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -8085,4 +8090,37 @@ model NativeLedgerSourceCapture {
  trialBalanceCapture NativeLedgerSourceCapture? @relation("NativeLedgerTbOrigin",fields:[trialBalanceCaptureId],references:[id],onDelete:NoAction,onUpdate:NoAction)
  generalLedgerCaptures NativeLedgerSourceCapture[] @relation("NativeLedgerTbOrigin")
  @@unique([firmId,actorId,requestId])
+}
+
+model WorkpaperReservation {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  workpaperId String @db.Uuid
+  holderUserId String @db.Uuid
+  holderSessionId String @db.Uuid
+  holderEpoch BigInt
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  engagement Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict, onUpdate: NoAction)
+  content RetainedWorkpaperContent @relation(fields: [workpaperId], references: [workpaperId], onDelete: Restrict, onUpdate: NoAction)
+  holder User @relation("WorkpaperReservationHolder", fields: [holderUserId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  release WorkpaperReservationRelease?
+  @@unique([id, firmId, clientId, engagementId, workpaperId], map: "workpaper_reservation_exact_scope_key")
+  @@index([firmId, clientId, engagementId, workpaperId, createdAt], map: "workpaper_reservation_scope_history_idx")
+}
+
+model WorkpaperReservationRelease {
+  reservationId String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  workpaperId String @db.Uuid
+  actorUserId String @db.Uuid
+  actorSessionId String @db.Uuid
+  actorEpoch BigInt
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  reservation WorkpaperReservation @relation(fields: [reservationId, firmId, clientId, engagementId, workpaperId], references: [id, firmId, clientId, engagementId, workpaperId], onDelete: Restrict, onUpdate: NoAction, map: "workpaper_reservation_release_scope_fkey")
+  actor User @relation("WorkpaperReservationReleaseActor", fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  @@unique([reservationId, firmId, clientId, engagementId, workpaperId], map: "workpaper_reservation_release_scope_key")
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
@@ -376,12 +376,32 @@ test('workflow templates move from a Partner draft through independent review to
     const selfReview = await value(await evidencePlan(choose('testing', self)));
     assert.equal(selfReview.steps[0].evidenceRequirements[3].sourceState, 'SELF_REVIEW');
     assert.equal(selfReview.steps[0].evidenceRequirements[3].satisfied, false);
-    // A native submission with the retained result's revision is not another independent review.
-    await db.retainedWorkpaperContent.create({ data: { workpaperId: selfPaper, policyGeneration: 1n, record: {} } });
-    await db.workpaperCommand.create({ data: { workpaperId: selfPaper, sequence: 1n, firmId, actorId: preparer,
-      actorEpoch: '1', requestId: randomUUID(), requestHash: 'a'.repeat(64), action: 'SUBMIT',
-      draft: {}, submission: { revision: '1' }, receipt: {} } });
-    const submitted = await value(await evidencePlan(choose('testing', self)));
+    // Run the synthetic native submission under the same real session/scope as any newly retained command.
+    const nativeProcedureId=randomUUID(), nativePaperId=randomUUID();
+    await db.retainedAuditProcedure.create({data:{...procedure,id:nativeProcedureId,procedureCode:'BANK-NATIVE-03',
+      status:'IN_PROGRESS'}});
+    await db.retainedWorkpaper.create({data:{id:nativePaperId,procedureId:nativeProcedureId}});
+    await db.retainedProcedureResult.create({data:{...result,id:randomUUID(),workpaperId:nativePaperId,
+      procedureId:nativeProcedureId,reviewedByUserId:preparer}});
+    await db.retainedWorkpaperContent.create({data:{workpaperId:nativePaperId,policyGeneration:1n,record:{status:'WORKING'}}});
+    const {sessionToken:nativeToken}=await createStaffSession(preparer);
+    const nativeSession=await db.staffSession.findUniqueOrThrow({where:{tokenHash:createHash('sha256').update(nativeToken).digest('hex')}});
+    const epoch=await db.identitySessionRevocation.aggregate({where:{userId:preparer},_max:{revokedBefore:true}});
+    const priorNativeState=(await db.engagement.findUniqueOrThrow({where:{id:matching.id}})).state;
+    const nativeGrant=await db.roleGrant.create({data:{userId:preparer,capability:'FIELDWORK_WRITE',firmId,
+      clientId,engagementId:matching.id,grantedBy:fixtureUser}});
+    const nativeRead=await db.roleGrant.create({data:{userId:preparer,capability:'ENGAGEMENT_READ',firmId,
+      clientId,engagementId:matching.id,grantedBy:fixtureUser}});
+    try {
+      await db.engagement.update({where:{id:matching.id},data:{state:'PORTAL_ACTIVE_PLANNING'}});
+      await db.workpaperCommand.create({data:{workpaperId:nativePaperId,sequence:1n,firmId,actorId:preparer,
+        actorSessionId:nativeSession.id,actorEpoch:String(epoch._max.revokedBefore?.getTime()??0),
+        requestId:randomUUID(),requestHash:'a'.repeat(64),action:'SUBMIT',draft:{},submission:{revision:'1'},receipt:{}}});
+    } finally {
+      await db.engagement.update({where:{id:matching.id},data:{state:priorNativeState}});
+      await db.roleGrant.updateMany({where:{id:{in:[nativeGrant.id,nativeRead.id]}},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+    }
+    const submitted = await value(await evidencePlan(choose('testing', nativeProcedureId)));
     assert.equal(submitted.steps[0].evidenceRequirements[3].sourceState, 'WORKPAPER_SUBMITTED');
     assert.equal(submitted.steps[0].evidenceRequirements[3].satisfied, false);
     assert.notEqual(submitted.previewDigest, selfReview.previewDigest);

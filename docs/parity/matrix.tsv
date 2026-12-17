@@ -562,7 +562,7 @@ HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/holding-letter/dispatch		N
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/journal-risk/analyze	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial: read-only indicators on explicit GL flags - docs/evidence/C14/gl-journal-risk-2026-12-16.md
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/journal-risk/flags	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial: staff-recorded open ledger indicators - docs/evidence/C14/gl-risk-flags-2026-12-16.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/lifecycle	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: commercial stages 1-4 and early planning - docs/evidence/C07/commercial-lifecycle-2026-12-16.md and apps/api/tests/engagement-creation-ui.integration.ts
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/locks		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/locks	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial: workpaper editing only, no external document lock - docs/evidence/C17/native-workpaper-reservations-2026-12-17.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/manager-review		No literal handler found	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/milestones	modules/practice/statutory-milestones-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/milestones	modules/practice/statutory-milestones-ui-controller.ts	Review behavior	Unverified
@@ -677,7 +677,7 @@ HTTP	api/ui/library	GET	/api/ui/library/{id}	modules/practice/technical-library-
 HTTP	api/ui/library	POST	/api/ui/library/{id}/versions	modules/practice/technical-library-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/library	GET	/api/ui/library/search	modules/practice/technical-library-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/library	POST	/api/ui/library/versions/{versionId}/publish	modules/practice/technical-library-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/locks	POST	/api/ui/locks/{id}/release		No literal handler found	Unverified
+HTTP	api/ui/locks	POST	/api/ui/locks/{id}/release	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial: workpaper editing only, no external document lock - docs/evidence/C17/native-workpaper-reservations-2026-12-17.md
 HTTP	api/ui/materiality	POST	/api/ui/materiality/{assessmentId}/approve	modules/governance/planning-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial: current mapped period draft, independent approval only - docs/evidence/C09/materiality-approval-2026-12-16.md
 HTTP	api/ui/materiality	POST	/api/ui/materiality/{assessmentId}/rounding		No literal handler found	Unverified
 HTTP	api/ui/me	GET	/api/ui/me/profile	platform/ui-profile-controller.ts	Review behavior	Unverified

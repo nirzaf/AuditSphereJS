@@ -2759,6 +2759,88 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
             const paper = proofServer.origin + '/api/ui/audit/workpapers/' + workingId;
             const commands = paper + '/commands/';
             const state = async () => ok(await read(commands + 'state'));
+            // 157: reserving a real working paper never advances or bypasses its existing authority.
+            {
+              const failure=async(response:Response,status:number,code:string)=>{
+                assert.equal(response.status,status,await response.clone().text());
+                assert.equal((await response.json()).code,code);
+              };
+              const entitlement=(userId:string,capability:string)=>db.roleGrant.create({data:{...grant,engagementId,userId,capability}});
+              // Locks have their own exact wire body: the older write() helper adds reviewed:true.
+              const lockCommand=(url:string,body:object,headers=xsrf)=>fetch(url,{
+                method:'POST',headers:{...headers,'content-type':'application/json'},body:JSON.stringify(body),
+              });
+              const acquireUrl=proofServer.origin+'/api/ui/engagements/'+engagementId+'/locks';
+              const releaseUrl=(id:string)=>proofServer.origin+'/api/ui/locks/'+id+'/release';
+              const acquire=(auth=xsrf,paperId=workingId,scopeId=engagementId)=>
+                lockCommand(acquireUrl.replace(engagementId,scopeId),{documentKey:paperId},auth);
+              await failure(await acquire(),403,'scope.denied');
+              const reserveWriter=await entitlement(fixtureUser,'WORKPAPER_RESERVE');
+              const reserveReviewer=await entitlement(reviewerId,'WORKPAPER_RESERVE');
+              try {
+                await failure(await acquire(xsrf,papers[29]!.id),403,'scope.denied');
+                const paperBefore=await db.retainedWorkpaperContent.findUniqueOrThrow({where:{workpaperId:workingId}});
+                const beforeReservation=await state();
+                const savedBefore={expectedDraftRevision:'0',baseWorkpaperRevision:record.revision,
+                  baseInputGeneration:beforeReservation.workpaper.inputGeneration,basePolicyGeneration:'3',
+                  workPerformed:'Synthetic reservation exclusion',conclusion:'Unchanged'};
+                const check={requestId:randomUUID(),reviewed:false,fields:{action:'SAVE_DRAFT',save:savedBefore,discard:null,submit:null}};
+                const preLock=await ok(await write(commands+'prepare-save',check));
+                const originalReservation=(await ok(await acquire(reviewer))).value;
+                assert.match(originalReservation,/^[a-f0-9-]{36}$/i);
+                assert.equal((await ok(await acquire(reviewer))).value,originalReservation);
+                const physicalReservation=await db.workpaperReservation.findUniqueOrThrow({where:{id:originalReservation}});
+                assert.deepEqual([physicalReservation.workpaperId,physicalReservation.holderUserId],[workingId,reviewerId]);
+                await failure(await acquire(),409,'gate.blocked');
+                await failure(await lockCommand(releaseUrl(originalReservation),{}),403,'scope.denied');
+                const ownerToken=xsrf.cookie.match(/(?:^|; *)auditsphere_session=([^;]+)/)?.[1];
+                assert.ok(ownerToken);
+                const writerSession=await db.staffSession.findUniqueOrThrow({where:{
+                  tokenHash:createHash('sha256').update(ownerToken).digest('hex'),
+                }});
+                const writerEpoch=await db.identitySessionRevocation.aggregate({where:{userId:fixtureUser},_max:{revokedBefore:true}});
+                await assert.rejects(db.workpaperCommand.create({data:{workpaperId:workingId,sequence:1n,firmId,
+                  actorId:fixtureUser,actorSessionId:writerSession.id,actorEpoch:String(writerEpoch._max.revokedBefore?.getTime()??0),
+                  requestId:check.requestId,requestHash:preLock.value.requestHash,action:'SAVE_DRAFT',draft:savedBefore,receipt:{},
+                }}),/Workpaper is already reserved/);
+                assert.equal(await db.workpaperCommand.count({where:{workpaperId:workingId}}),0);
+                const blockedSave=await write(commands+'actions',{...check,expectedRequestHash:preLock.value.requestHash});
+                assert.equal(blockedSave.status,409,await blockedSave.clone().text());
+                assert.equal((await state()).canSaveDraft,false);
+                assert.deepEqual(await db.retainedWorkpaperContent.findUniqueOrThrow({where:{workpaperId:workingId}}),paperBefore);
+                assert.equal(await db.retainedWorkpaperDraft.count({where:{workpaperId:workingId}}),0);
+                assert.deepEqual(await ok(await lockCommand(releaseUrl(originalReservation),{},reviewer)),{value:true});
+                assert.deepEqual(await ok(await lockCommand(releaseUrl(originalReservation),{},reviewer)),{value:true});
+                const physicalRelease=await db.workpaperReservationRelease.findUniqueOrThrow({where:{reservationId:originalReservation}});
+                assert.equal(physicalRelease.actorUserId,reviewerId);
+                assert.equal((await state()).canSaveDraft,true);
+                const hold=await db.engagementHold.create({data:{...scope,id:randomUUID(),
+                  kind:'PROFESSIONAL',reason:'Synthetic reservation hold',createdAt:new Date()}});
+                try {
+                  const held=await acquire();
+                  assert.ok([400,409].includes(held.status),await held.clone().text());
+                  assert.equal((await held.json()).code,'gate.blocked');
+                  assert.equal((await state()).canSaveDraft,false);
+                } finally {await db.engagementHold.update({where:{id:hold.id},data:{releasedAt:new Date()}});}
+                assert.equal((await state()).canSaveDraft,true);
+                if(process.env['RUN_NATIVE_WORKPAPER_RESERVATION_BROWSER']==='1') {
+                  await new Promise<void>((done,reject)=>{
+                    const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                      env:{...process.env,NATIVE_WORKPAPER_RESERVATION_ORIGIN:proofServer.origin,
+                        NATIVE_WORKPAPER_RESERVATION_ENGAGEMENT_ID:engagementId,NATIVE_WORKPAPER_RESERVATION_WORKPAPER_ID:browserPaper,
+                        NATIVE_WORKPAPER_RESERVATION_STAFF_COOKIE:xsrf.cookie.split(';')[0],
+                        NATIVE_WORKPAPER_RESERVATION_OTHER_COOKIE:reviewer.cookie.split(';')[0]},stdio:'inherit',
+                    });
+                    child.once('error',reject);
+                    child.once('exit',code=>code===0?done():reject(new Error('Native workpaper reservation browser verification failed.')));
+                  });
+                }
+              } finally {
+                for(const cap of [reserveWriter,reserveReviewer])
+                  await db.roleGrant.update({where:{id:cap.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+              }
+              await failure(await acquire(),403,'scope.denied');
+            }
             const initial = await state();
             assert.equal(initial.canSaveDraft, true);
             const save = { expectedDraftRevision: '0', baseWorkpaperRevision: record.revision,

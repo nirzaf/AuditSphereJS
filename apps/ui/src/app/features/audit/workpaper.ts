@@ -5,13 +5,13 @@ import { firstValueFrom } from 'rxjs';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { Api, routeGuid } from '../../core/api';
-import { Decoder, arr, guid, instant, nullable, obj, str, text } from '../../core/decode';
+import { Decoder, arr, bool, guid, instant, nullable, obj, str, text } from '../../core/decode';
 import { UnsavedChangesDialog } from '../../core/unsaved-changes';
 import { SHARED } from '../../core/ui';
 import { SessionService } from '../../core/session';
 import { WorkpaperCommandState } from './workpaper-command-state';
 import { WorkpaperCommandReview } from './workpaper-command-review';
-import { WorkpaperAction, WorkpaperOwnedDraft, workpaperRevision } from './workpaper-command-contracts';
+import { WorkpaperAction, WorkpaperOwnedDraft, decodeWorkpaperCommandState, decodeWorkpaperReservation, workpaperRevision } from './workpaper-command-contracts';
 
 // Legacy detail numbers are accepted only while exact; command revisions stay strings throughout.
 const detailRevision: Decoder<string> = (value, path) => workpaperRevision(typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? String(value) : value, path);
@@ -23,10 +23,12 @@ const workpaperShape = obj({ id: guid, engagementId: guid, index: text, title: t
   linkedProcedureTitle: nullable(text), revision: detailRevision, status: text, workPerformed: nullable(str(100000)), conclusion: nullable(str(20000)), createdAt: instant, submittedAt: nullable(instant),
   submissions: arr(obj({ revision: detailRevision, submittedAt: instant, conclusion: nullable(text) }), 1000), draft,
   evidence: nullable(arr(evidenceItem, 1000)), physicalEvidence: nullable(arr(text, 1000)) });
-export const decodeWorkpaper: Decoder<ReturnType<typeof workpaperShape>> = (value, path) => {
+export const decodeWorkpaper: Decoder<ReturnType<typeof workpaperShape> & { nativeWorkpaperReservations: boolean }> = (value, path) => {
   const w = workpaperShape(value, path);
   if (w.draft.workpaperId !== w.id) throw new Error(`${path}: wrong draft workpaper identity`);
-  return w;
+  const raw = value as Record<string, unknown>;
+  return { ...w, nativeWorkpaperReservations: raw['nativeWorkpaperReservations'] === undefined
+    ? false : bool(raw['nativeWorkpaperReservations'], `${path}.nativeWorkpaperReservations`) };
 };
 type Draft = ReturnType<typeof draft>;
 const AUTOSAVE_MS = 750;
@@ -67,14 +69,43 @@ const AUTOSAVE_MS = 750;
         <div class="table-scroll"><table><thead><tr><th scope="col">Rev</th><th scope="col">Submitted at (UTC)</th><th scope="col">Conclusion</th></tr></thead>
           <tbody>@for (s of w.submissions; track s.revision) { <tr><td>{{ s.revision }}</td><td>{{ s.submittedAt.slice(0, 16).replace('T', ' ') }}</td><td>{{ s.conclusion }}</td></tr> }
           @empty { <tr><td colspan="3">No submission has been frozen for this workpaper yet.</td></tr> }</tbody></table></div></section>
+      @if (w.nativeWorkpaperReservations) {
+        <section class="panel" aria-labelledby="workpaper-reservation-heading">
+          <h2 id="workpaper-reservation-heading">Workpaper reservation</h2>
+          <p>Applies to writing in this workpaper only. It does not change archive or external file access.</p>
+          @if (reservationState.loading()) { <p role="status">Checking current reservation.</p> }
+          @if (reservationState.error()) { <p role="alert">Current reservation unavailable. Workpaper writing is disabled until it can be checked.</p> }
+          @if (reservation(); as r) {
+            <p role="status">{{ r.heldByMe ? 'Reserved by you' : r.lockId ? 'Reserved by another user' : 'Not reserved' }}</p>
+            @if (r.heldByMe && r.writeBlocked) {
+              <p>Writing is blocked by your reservation from an earlier session. Explicitly release it before writing.</p>
+            }
+            @if (r.canAcquire) {
+              <button matButton type="button" (click)="changeReservation('acquire')" [disabled]="!reservationActionReady()">Reserve workpaper</button>
+            }
+            @if (r.canRelease && r.heldByMe) {
+              <button matButton type="button" (click)="changeReservation('release')" [disabled]="!reservationActionReady()">Release reservation</button>
+            }
+            @if (r.canRelease && !r.heldByMe) {
+              <label><input type="checkbox" [checked]="reviewedReservationId() === r.lockId"
+                (change)="reviewedReservationId.set($any($event.target).checked ? r.lockId : null)" />
+                I reviewed this workpaper and intend to release another user's current reservation.</label>
+              <button matButton type="button" (click)="changeReservation('release')"
+                [disabled]="!reservationActionReady() || reviewedReservationId() !== r.lockId">Break reservation</button>
+            }
+          }
+          <button matButton type="button" (click)="refreshReservation()" [disabled]="reservationBusy()">Check reservation</button>
+          @if (reservationNotice()) { <p role="status">{{ reservationNotice() }}</p> }
+        </section>
+      }
       @if (w.status === 'WORKING') {
         <section class="panel"><h2>Working content</h2>
-          <label>Work performed <textarea name="work" rows="5" [(ngModel)]="work" (ngModelChange)="changed()" [readonly]="busy() || conflict() || uncertain() && !retryReadyForSave() && !freshSaveAwaitingFirstResponse()" required></textarea></label>
-          <label>Conclusion <textarea name="conclusion" rows="3" [(ngModel)]="conclusion" (ngModelChange)="changed()" [readonly]="busy() || conflict() || uncertain() && !retryReadyForSave() && !freshSaveAwaitingFirstResponse()" required></textarea></label>
+          <label>Work performed <textarea name="work" rows="5" [(ngModel)]="work" (ngModelChange)="changed()" [readonly]="reservationBlocksWrite() || busy() || conflict() || uncertain() && !retryReadyForSave() && !freshSaveAwaitingFirstResponse()" required></textarea></label>
+          <label>Conclusion <textarea name="conclusion" rows="3" [(ngModel)]="conclusion" (ngModelChange)="changed()" [readonly]="reservationBlocksWrite() || busy() || conflict() || uncertain() && !retryReadyForSave() && !freshSaveAwaitingFirstResponse()" required></textarea></label>
           <p class="actions">
-            <button matButton="outlined" (click)="save()" [disabled]="busy() || conflict() || uncertain() || saving()">Save draft</button>
-            <button matButton="outlined" (click)="discard()" [disabled]="busy() || conflict() || uncertain() || saving() || !state || state.draftRevision === '0'">Discard draft</button>
-            <button matButton="filled" (click)="submit()" [disabled]="busy() || conflict() || uncertain()">Submit for review</button>
+            <button matButton="outlined" (click)="save()" [disabled]="reservationBlocksWrite() || busy() || conflict() || uncertain() || saving()">Save draft</button>
+            <button matButton="outlined" (click)="discard()" [disabled]="reservationBlocksWrite() || busy() || conflict() || uncertain() || saving() || !state || state.draftRevision === '0'">Discard draft</button>
+            <button matButton="filled" (click)="submit()" [disabled]="reservationBlocksWrite() || busy() || conflict() || uncertain()">Submit for review</button>
             <button matButton="outlined" (click)="reload()" [disabled]="busy() || saving()">Refresh current target</button></p>
           <p role="status" aria-live="polite">{{ status() }}</p>
           <p><small>Drafts are saved on the server and survive a browser refresh. Submission waits for the last acknowledged draft and freezes that exact content; a changed target is refused without overwriting anything.</small></p>
@@ -132,6 +163,63 @@ export class WorkpaperEditor {
     if (w.id !== this.id()) throw new Error('Wrong returned workpaper identity');
     return w;
   }, 'The requested workpaper is unavailable in your current scope.');
+  readonly reservationState = this.api.resource(() => {
+    this.routeEpoch();
+    const w = this.wp.data();
+    return w && w.id === this.id() && w.nativeWorkpaperReservations ? `/api/ui/audit/workpapers/${w.id}/commands/state` : null;
+  }, (value, path) => {
+    const w = this.wp.data();
+    const state = decodeWorkpaperCommandState(value, path);
+    const r = decodeWorkpaperReservation((value as Record<string, unknown>)['reservation'], `${path}.reservation`);
+    if (!w || w.id !== this.id() || r.workpaperId !== w.id || state.workpaper.workpaperId !== w.id ||
+        state.workpaper.engagementId !== w.engagementId || state.workpaper.revision !== w.revision ||
+        state.workpaper.status !== w.status || r.writeBlocked && (state.canSaveDraft || state.canDiscardDraft || state.canSubmit))
+      throw new Error('Reservation state does not match the current workpaper');
+    return { owner: w, current: r };
+  });
+  readonly reservation = computed(() => {
+    const result = this.reservationState.data();
+    return result?.owner === this.wp.data() ? result?.current ?? null : null;
+  });
+  readonly reservationBusy = signal(false);
+  readonly reservationNotice = signal('');
+  readonly reviewedReservationId = signal<string | null>(null);
+  readonly reservationBlocksWrite = computed(() => {
+    const r = this.reservation();
+    return this.wp.data()?.nativeWorkpaperReservations === true &&
+      (this.reservationBusy() || !r || r.writeBlocked);
+  });
+  reservationActionReady(): boolean {
+    return this.session.current()?.staff === true && !!this.id() && !this.reservationBusy() &&
+      !this.busy() && !this.saving() && !this.uncertain();
+  }
+  refreshReservation(): void {
+    if (!this.reservationBusy()) { this.reviewedReservationId.set(null); this.reservationState.reload(); }
+  }
+  async changeReservation(action: 'acquire' | 'release'): Promise<void> {
+    const w = this.wp.data(), current = this.reservation(), actor = this.session.current();
+    if (!w || !current || !this.reservationActionReady() || w.id !== this.id()) return;
+    const lockId = current.lockId;
+    if (action === 'acquire' ? !current.canAcquire : !lockId || !current.canRelease ||
+        !current.heldByMe && this.reviewedReservationId() !== lockId) return;
+    const epoch = this.session.invalidation(), route = this.routeEpoch();
+    const stillCurrent = () => this.session.current() === actor && this.session.invalidation() === epoch &&
+      this.routeEpoch() === route && this.id() === w.id && this.wp.data() === w;
+    this.reviewedReservationId.set(null);
+    clearTimeout(this.timer);
+    this.reservationBusy.set(true);
+    this.reservationNotice.set('');
+    const result = await (action === 'acquire'
+      ? this.api.command<string>(`/api/ui/engagements/${w.engagementId}/locks`, { documentKey: w.id })
+      : this.api.command<boolean>(`/api/ui/locks/${lockId}/release`, {}));
+    if (!stillCurrent()) return;
+    const acknowledged = result.ok && (action === 'acquire' ? typeof result.value === 'string' &&
+      /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(result.value) : result.value === true);
+    this.reservationNotice.set(acknowledged ? 'Reservation response received. Checking current state.' :
+      'Reservation outcome was not confirmed. Check the current state before taking another action.');
+    this.reservationState.reload();
+    this.reservationBusy.set(false);
+  }
   state: Draft | null = null;
   readonly flow = new WorkpaperCommandState(this.id, this.wp.data, () => this.state);
   private readonly finalOpen = signal(false);
@@ -182,6 +270,8 @@ export class WorkpaperEditor {
         const sameActor = this.observedActor === actor && this.observedSessionInvalidation === invalidation;
         this.observedActor = actor; this.observedSessionInvalidation = invalidation;
         this.observedRouteId = routeId;
+        this.reservationBusy.set(false); this.reviewedReservationId.set(null);
+        if (changedRoute || !sameActor) this.reservationNotice.set('');
         if (changedRoute) { this.message.set(''); this.failed.set(false); this.dirty = false; }
         if (!w || !actor?.staff) {
           this.state = null;
@@ -199,6 +289,7 @@ export class WorkpaperEditor {
   }
   private resetLifetime(): void {
     this.routeEpoch.update(value => value + 1);
+    this.reservationBusy.set(false); this.reservationNotice.set(''); this.reviewedReservationId.set(null);
     ++this.operation; ++this.lifetime; ++this.finalOperation; clearTimeout(this.timer); this.pendingSave = null; this.saving.set(false); this.startingFreshSave.set(false);
     this.reviewDialog?.close(false); this.reviewDialog = null; this.finalOpen.set(false); this.navigationOpen.set(false);
     this.state = null; this.work = ''; this.conclusion = ''; this.dirty = false;
@@ -210,7 +301,7 @@ export class WorkpaperEditor {
   private report(ok: boolean, text: string): void { this.failed.set(!ok); this.message.set(text); }
   changed(): void {
     this.dirty = true; this.flow.inputChanged(); this.status.set('Unsaved changes'); clearTimeout(this.timer);
-    if (!this.uncertain() && !this.finalOpen() && !this.navigationOpen()) this.timer = setTimeout(() => void this.save(), AUTOSAVE_MS);
+    if (!this.reservationBlocksWrite() && !this.uncertain() && !this.finalOpen() && !this.navigationOpen()) this.timer = setTimeout(() => void this.save(), AUTOSAVE_MS);
   }
   private saveFields() {
     const w = this.wp.data(), s = this.state;
@@ -222,7 +313,7 @@ export class WorkpaperEditor {
   private async saveDraft(insideFinal: boolean): Promise<boolean> {
     clearTimeout(this.timer);
     if (this.saving()) return this.pendingSave ?? false;
-    if (!this.flow.ready() || this.wp.data()?.status !== 'WORKING' || !this.state || this.conflict() || this.uncertain() || this.flow.busy() || this.finalOpen() && !insideFinal) return false;
+    if (this.reservationBlocksWrite() || !this.flow.ready() || this.wp.data()?.status !== 'WORKING' || !this.state || this.conflict() || this.uncertain() || this.flow.busy() || this.finalOpen() && !insideFinal) return false;
     const valid = this.flow.ticket(), operation = ++this.operation, fields = this.saveFields(), work = this.work, conclusion = this.conclusion;
     this.startingFreshSave.set(true); this.saving.set(true); this.status.set('Saving…');
     this.pendingSave = (async () => {
@@ -341,12 +432,12 @@ export class WorkpaperEditor {
   }
   private async finalAction(action: WorkpaperAction, recovery = false): Promise<boolean> {
     clearTimeout(this.timer);
-    if (!this.flow.ready() || this.wp.data()?.status !== 'WORKING' || this.finalOpen() || this.flow.busy() && !this.saving() || this.conflict() || this.uncertain() && !recovery ||
+    if (this.reservationBlocksWrite() || !this.flow.ready() || this.wp.data()?.status !== 'WORKING' || this.finalOpen() || this.flow.busy() && !this.saving() || this.conflict() || this.uncertain() && !recovery ||
       recovery && !this.flow.canPrepare(action)) return false;
     this.finalOpen.set(true); const lifetime = this.lifetime, finalOperation = ++this.finalOperation;
     try {
       if (this.saving() && this.pendingSave) await this.pendingSave;
-      if (lifetime !== this.lifetime || this.uncertain() && !recovery) return false;
+      if (lifetime !== this.lifetime || this.reservationBlocksWrite() || this.uncertain() && !recovery) return false;
       if (action === 'SUBMIT' && this.dirty && !recovery && !(await this.saveDraft(true))) return false;
       if (lifetime !== this.lifetime) return false;
       const valid = this.flow.ticket();

@@ -116,6 +116,37 @@ describe('Workpaper authored-content and receipt protection', () => {
     expect(action.request.body.reviewed).toBe(true); action.flush({ value: commandReceipt(action.request.body) });
     expect(await result).not.toBeNull(); decisions.next(true); await settle();
   }
+  it('keeps writes disabled under another reservation and checks current state after a lost lock response', async () => {
+    const f = TestBed.createComponent(WorkpaperEditor);
+    f.detectChanges();
+    http.expectOne(readUrl).flush({ ...detail(), nativeWorkpaperReservations: true });
+    f.detectChanges();
+    TestBed.tick();
+    const state = (changes: object = {}) => ({
+      ...commandState(),
+      reservation: { nativeWorkpaperOnly: true, workpaperId: id1, lockId: null, heldByMe: false,
+        canAcquire: true, canRelease: false, writeBlocked: false, ...changes },
+    });
+    const c = f.componentInstance;
+    expect(c.reservationBlocksWrite()).toBe(true);
+    http.expectOne(base + '/state').flush(state());
+    expect(c.reservationBlocksWrite()).toBe(false);
+    const reserving = c.changeReservation('acquire');
+    const lock = http.expectOne(`/api/ui/engagements/${id2}/locks`);
+    expect(lock.request.body).toEqual({ documentKey: id1 });
+    lock.error(new ProgressEvent('error'));
+    await reserving;
+    const blocked = state({ lockId: id3, canAcquire: false, writeBlocked: true });
+    http.expectOne(base + '/state').flush({ ...blocked, canSaveDraft: false, canDiscardDraft: false, canSubmit: false });
+    f.detectChanges();
+    expect(c.reservationBlocksWrite()).toBe(true);
+    expect(await c.save()).toBe(false);
+    expect(f.nativeElement.textContent).toContain('Reserved by another user');
+    expect(f.nativeElement.textContent).toContain('Reservation outcome was not confirmed');
+    http.expectNone(`/api/ui/engagements/${id2}/locks`);
+    http.expectNone(base + '/actions');
+  });
+
   it('offers stay or acknowledged save inside the debounce and does not dispatch while staying', async () => {
     const c = open().componentInstance; c.work = 'Typed before navigation.'; c.changed();
     const stay = c.confirmNavigation(); decisions.next('keep'); expect(await stay).toBe(false);

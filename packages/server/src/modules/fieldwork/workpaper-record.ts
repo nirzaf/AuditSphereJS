@@ -88,7 +88,8 @@ export async function loadPaper(actor: StaffSessionActor, id: string, db: Prisma
 }
 
 export async function workpaperRecord(actor: StaffSessionActor, id: string) {
-  return (await root.$transaction(tx => loadPaper(actor, id, tx), { isolationLevel: 'ReadCommitted' })).view;
+  const {view} = await root.$transaction(tx => loadPaper(actor, id, tx), { isolationLevel: 'ReadCommitted' });
+  return {...view,nativeWorkpaperReservations:true};
 }
 
 export async function planningPapers(tx: Prisma.TransactionClient, actor: StaffSessionActor, engagementId: string) {

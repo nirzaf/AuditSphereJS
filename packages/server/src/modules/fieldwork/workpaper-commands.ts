@@ -7,6 +7,7 @@ import type { StaffSessionActor as Actor } from '../../platform/staff-session.js
 import { UiError } from '../../platform/ui-errors.js';
 import { blocked, conflict, denied, digest } from './period-journal.js';
 import { lockPeriodWork, requireIntakeScope } from './period-ui.js';
+import { reserved, workpaperReservationView } from './workpaper-reservations.js';
 import { loadPaper, revision } from './workpaper-record.js';
 
 type Tx = Prisma.TransactionClient;
@@ -43,10 +44,14 @@ async function state(tx: Tx, actor: Actor, id: string) {
   if (workpaper.status === 'WORKING' && !['PLANNED', 'IN_PROGRESS', 'CHANGES_REQUIRED'].includes(procedureStatus))
     blockers.push('The linked procedure is no longer open for preparation.');
   const d = workpaper.draft;
+  const reservation=await workpaperReservationView(tx,actor,{
+    firmId:actor.firmId,clientId:workpaper.clientId,engagementId:workpaper.engagementId,
+  },id,!blockers.length && workpaper.status==='WORKING');
+  if (reservation.writeBlocked) blockers.push('This workpaper is currently reserved for editing.');
   const working = !blockers.length && workpaper.status === 'WORKING';
   const active = working && d?.lifecycle === 'ACTIVE';
   const reviewBasis = digest({ firmId: actor.firmId, actor: actor.userId, epoch: actor.generation, workpaper, blockers });
-  return { workpaper, reviewBasis, blockers, canSaveDraft: working && d?.lifecycle !== 'CONSUMED' && d?.draftRevision !== max,
+  return { workpaper, reviewBasis, blockers, reservation, canSaveDraft: working && d?.lifecycle !== 'CONSUMED' && d?.draftRevision !== max,
     canDiscardDraft: active, canSubmit: active && !changed && workpaper.revision !== max };
 }
 
@@ -110,6 +115,7 @@ export async function workpaperCommand(actor: Actor, id: string, body: unknown,
       const prior = await original(tx, actor, id, requestId, requestHash);
       if (prior.found) return { value: prior.receipt };
     }
+    if (current.reservation.writeBlocked) throw reserved();
     const intent = { requestId, requestHash, canonicalInput: f };
     const active = d?.lifecycle === 'ACTIVE';
     if (save) {
@@ -152,7 +158,7 @@ export async function workpaperCommand(actor: Actor, id: string, body: unknown,
       preview, commandEvent: event };
     const previous = await tx.workpaperCommand.findFirst({ where: { workpaperId: id }, orderBy: { sequence: 'desc' }, select: { sequence: true } });
     await tx.workpaperCommand.create({ data: { workpaperId: id, sequence: (previous?.sequence ?? 0n) + 1n,
-      firmId, actorId, actorEpoch, requestId, requestHash, action, draft, ...(submission ? { submission } : {}), receipt } });
+      firmId, actorId, actorEpoch, actorSessionId: actor.sessionId, requestId, requestHash, action, draft, ...(submission ? { submission } : {}), receipt } });
     await tx.auditEvent.create({ data: { engagementId, actorId, action: 'WORKPAPER_' + action,
       payload: { workpaperId: id, receiptId: receipt.id, eventId: event.id, requestHash, requestId } } });
     return { value: receipt };
