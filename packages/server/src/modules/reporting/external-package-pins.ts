@@ -88,42 +88,47 @@ export async function externalDraftPackagePins(tx: Tx, actor: Actor, clientId: s
   return pins;
 }
 
-export async function hasVisibleSupersededExternalPackageApprovals(tx: Tx, actor: Actor, clientId: string, periodId: string,
-  period: { currency: string; startDate: Date; endDate: Date }) {
+export async function visibleExternalPackageApprovalBlocker(tx: Tx, actor: Actor, clientId: string, periodId: string,
+  period: { currency: string; startDate: Date; endDate: Date }): Promise<'returned' | 'superseded' | null> {
   try {
     const pins = await externalDraftPackagePins(tx, actor, clientId, periodId, period);
     // This is a positive-only finding, not an enumeration or coverage claim.
-    if (pins.length !== 1) return false;
+    if (pins.length !== 1) return null;
     const pkg = pins[0]!;
     const scope = { firmId: actor.firmId, clientId, engagementId: pkg.engagementId };
     const candidates = await tx.statementPin.findMany({ where: { packageId: pkg.id, package: { build: scope },
       predecessorId: { not: null }, composition: { isNot: null } }, take: 2, include: { composition: { select: { id: true } } } });
-    if (candidates.length !== 1) return false;
+    if (candidates.length !== 1) return null;
     const pin = candidates[0]!;
     const compositionId = pin.composition?.id;
-    if (!compositionId) return false;
+    if (!compositionId) return null;
     const presentation = await presentationContext(tx, actor, pkg.id, { layoutVersionId: pin.layoutId });
     const m = presentation.metadata;
     if (!presentation.validated || !isDeepStrictEqual(presentation.scope, scope) || m.packageId !== pkg.id ||
       m.packageCalculationHash !== pkg.calculationHash || String(presentation.generation) !== pkg.generation ||
       m.periodId !== periodId || m.bookId !== null || m.currency !== period.currency ||
       m.periodStart !== period.startDate.toISOString().slice(0, 10) || m.periodEnd !== period.endDate.toISOString().slice(0, 10) ||
-      !currentStatementPin(presentation, pin)) return false;
+      !currentStatementPin(presentation, pin)) return null;
     const exact = { packageId: pkg.id, compositionId };
     const latest = (stage: string) => tx.packageDecision.findFirst({ where: { ...exact, stage }, orderBy: { sequence: 'desc' },
       select: { sequence: true, decision: true, actorId: true, evidenceMode: true } });
     const [management, accounting, partner] = await Promise.all(
       ['MANAGEMENT_APPROVAL', 'ACCOUNTING_REVIEW', 'PARTNER_APPROVAL'].map(latest));
+    // Report an exact retained rework decision, never infer one from a missing approval.
+    const last = [management, accounting, partner].reduce((current, decision) =>
+      decision && (!current || decision.sequence > current.sequence) ? decision : current, null as typeof management);
+    if (last?.decision === 'CHANGES_REQUIRED' || last?.decision === 'REJECTED') return 'returned';
+
     if (management?.decision !== 'APPROVED' || accounting?.decision !== 'APPROVED' || partner?.decision !== 'APPROVED' ||
       accounting.evidenceMode !== 'SIGNED_IN' || partner.evidenceMode !== 'SIGNED_IN' ||
       !accounting.actorId || !partner.actorId || accounting.actorId === partner.actorId ||
-      !(accounting.sequence < partner.sequence && partner.sequence < management.sequence)) return false;
+      !(accounting.sequence < partner.sequence && partner.sequence < management.sequence)) return null;
     // Confirm there really was an earlier upstream approval ahead of both signed reviews.
     // Missing receipts, or a chain that never had two independent approvals, are unknown here.
-    return !!await tx.packageDecision.findFirst({ where: { ...exact, stage: 'MANAGEMENT_APPROVAL',
-      sequence: { lt: accounting.sequence }, decision: 'APPROVED' }, select: { id: true } });
+    return await tx.packageDecision.findFirst({ where: { ...exact, stage: 'MANAGEMENT_APPROVAL',
+      sequence: { lt: accounting.sequence }, decision: 'APPROVED' }, select: { id: true } }) ? 'superseded' : null;
   } catch (error) {
-    if (error instanceof UiError && [400, 403, 409].includes(error.getStatus())) return false;
+    if (error instanceof UiError && [400, 403, 409].includes(error.getStatus())) return null;
     throw error;
   }
 }

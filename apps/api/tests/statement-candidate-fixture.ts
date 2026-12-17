@@ -456,22 +456,30 @@ export async function exerciseStatementCandidate(f: Fixture) {
   const renewalGrant = process.env['RUN_QUEUE_WINDOW'] === '1' ? null : await db.roleGrant.create({ data: { firmId, clientId, engagementId: null, userId: reviewerId,
     capability: 'NATIVE_EXTERNAL_PERIOD_READ', grantedBy: fixtureUser, reason: 'Synthetic current-composition review renewal' } });
   const renewalPeriod = await db.clientReportingPeriod.findUniqueOrThrow({ where: { id: periodId } });
-  const assertRenewalBlocker = async (expectedBlocker: boolean) => {
+  const renewalRollForward = f.maintenanceBase + '/accounting/period-maintenance/clients/' + clientId +
+    '/state?action=ROLL_FORWARD&periodId=' + periodId;
+  const assertRenewalBlocker = async (expectedBlocker: boolean, expectedReturn = false) => {
     if (!renewalGrant) return;
     const view = await get(renewalReadiness, reviewer);
     const blockers: { code: string }[] = view.blockers;
     assert.equal(blockers.some(b => b.code === 'external-packages.superseded-approvals'), expectedBlocker);
+    assert.equal(blockers.some(b => b.code === 'external-packages.returned'), expectedReturn);
     assert.equal(blockers.some(b => b.code === 'period.additional-checks-unavailable'), true);
     assert.deepEqual([view.periodStatus, view.revision, view.canClose, view.canDecideClose, view.canReopen,
       view.readinessAssessmentAvailable], ['DRAFT', String(renewalPeriod.revision), false, false, false, false]);
     assert.equal(JSON.stringify(view).includes(sealed.value.id), false);
+    const rollForward = await get(renewalRollForward, reviewer);
+    assert.deepEqual([rollForward.periodStatus, rollForward.revision, rollForward.canProceed, rollForward.blockers],
+      ['DRAFT', String(renewalPeriod.revision), false, ['A closed reporting period is required.']]);
+    assert.deepEqual(rollForward.packages, [{ id: result.packageId, calculationHash: detail.calculationHash, currency: renewalPeriod.currency }]);
+    assert.equal(JSON.stringify(rollForward).includes(sealed.value.id), false);
     assert.deepEqual(await db.clientReportingPeriod.findUniqueOrThrow({ where: { id: periodId } }), renewalPeriod);
   };
   let changes: { value: string }, renewed: { value: string }, checked: { value: string }, last: { value: string };
   try {
     await assertRenewalBlocker(false);
     changes = await send(after({ ...management, decision: 'CHANGES_REQUIRED' }, approvedPartner.value)).then(ok);
-    await assertRenewalBlocker(false);
+    await assertRenewalBlocker(false, true);
     assert.deepEqual(await item(), { ...initial, managementDecision: 'CHANGES_REQUIRED' });
     renewed = await send(after(management, changes.value)).then(ok);
     await assertRenewalBlocker(true);
