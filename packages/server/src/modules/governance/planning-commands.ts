@@ -9,6 +9,7 @@ import { lockStaffSession, requireStaffSession } from '../../platform/staff-sess
 import { UiError } from '../../platform/ui-errors.js';
 import { runUnitOfWork, type TransactionClient as Tx } from '../../platform/unit-of-work.js';
 import { planningTeam } from './planning-team.js';
+import { partnerAssignmentAt } from './partner-authority.js';
 import { appendProcedureRisk, procedureRiskState, accountingGeneration, planningSources } from '../fieldwork/public.js';
 import { periodProposal, savePeriodAssessment, sourceView } from './period-materiality.js';
 import { isAuditManagerAt } from '../practice/public.js';
@@ -75,7 +76,12 @@ export async function lock(tx: Tx, actor: Actor, engagementId: string) {
 export async function authorized(tx: Tx, actor: Actor, scope: Scope, intent: string) {
   if (!action.safeParse(intent).success) return false;
   if (intent === 'LINK_PROCEDURE_RISK') return planningCapability(tx, actor.userId, 'FIELDWORK_WRITE', scope);
-  if (intent === 'CLEAR_RISK') return planningCapability(tx, actor.userId, 'RISK_PARTNER_CLEAR', scope);
+  if (intent === 'CLEAR_RISK') {
+    const at = new Date();
+    return await planningCapability(tx, actor.userId, 'RISK_PARTNER_CLEAR', scope, at) &&
+      !!await tx.membership.findFirst({ where: { ...scope, userId: actor.userId, role: 'APPROVER' }, select: { userId: true } }) &&
+      !!await partnerAssignmentAt(tx, scope, actor.userId, at);
+  }
   if (intent === 'ASSIGN_RISK_OWNER') {
     const at = new Date();
     return await planningCapability(tx, actor.userId, 'RISK_MANAGE', scope, at) &&

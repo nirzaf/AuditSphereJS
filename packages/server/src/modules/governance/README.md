@@ -68,3 +68,5 @@ Risk owner assignment checks the effective scoped staffing grade on both the leg
 Partner clearance and manual archive locking also require the exact engagement's effective Partner staffing assignment. Risk-clearance reliance checks the assignment interval at the decision instant, preserving a decision made before later revocation.
 
 The planning team requires an effective assignment on the exact engagement, a matching practice grade and membership role, and current scoped engagement read authority. A firm grade or membership alone cannot qualify a risk owner. Revocation removes the person from current owner eligibility and can block handover without changing historical decisions.
+
+Risk assignment, lifecycle reliance and both risk read paths validate the Partner clearance's grant and staffing at the recorded decision instant. The reviewed clearance action also requires a current Partner assignment before it is offered.
