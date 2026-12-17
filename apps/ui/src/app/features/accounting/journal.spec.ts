@@ -448,6 +448,8 @@ describe('Exact native journal editor and receipt recovery', () => {
       decidedByUserId: null, decidedAt: '2026-02-01T10:00:00Z' };
     const eligible = { ...v, canEdit: false, canSubmit: false, canExport: true, managementDecision: evidence };
     expect(decodeJournalReview(eligible).canExport).toBe(true);
+    expect(decodeJournalReview({...eligible,nativeReviewedJournalInstructions:true}).nativeReviewedJournalInstructions).toBe(true);
+    expect(()=>decodeJournalReview({...eligible,canExport:false,nativeReviewedJournalInstructions:true})).toThrow();
     expect(decodeJournalReview(v).canExport).toBeUndefined();
     for (const bad of [{ ...eligible, canExport: 'true' }, { ...eligible, blocker: 'Unavailable' },
       { ...eligible, managementDecision: null }, { ...eligible, managementDecision: { ...evidence, journalRevision: 2 } },

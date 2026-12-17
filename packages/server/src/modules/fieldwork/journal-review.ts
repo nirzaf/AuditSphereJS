@@ -104,7 +104,9 @@ export async function journalWorkspace(actor: Actor, journalId: string, page: st
   if (!/^[1-9][0-9]?$/.test(page)) throw new UiError(400, 'journal.invalid');
   const inspect = () => db.$transaction(async tx => {
     const current = await review(tx, actor, journalId, Number(page));
-    return { ...current.view, canExport: !!await instructionsFor(tx, actor, current) };
+    const canExport = !!await instructionsFor(tx, actor, current);
+    return canExport ? { ...current.view, canExport, nativeReviewedJournalInstructions: true as const } :
+      { ...current.view, canExport };
   }, { isolationLevel: 'RepeatableRead' });
   const first = await inspect();
   const last = await inspect();

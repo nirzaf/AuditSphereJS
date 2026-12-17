@@ -103,6 +103,7 @@ const view = obj({
   history: arr(decodeJournalReceipt, 25),
   managementDecision: nullable(decodeManagementDecision),
   canExport: (value, path) => value === undefined ? undefined : bool(value, path),
+  nativeReviewedJournalInstructions:(value,path)=>value===undefined?false:bool(value,path),
   sourceReflection: nullable(decodeSourceReflection),
   canReconcileReflection: bool,
   postBlocker: (value: unknown, path: string) => value === undefined ? null : nullable(str(2000))(value, path),
@@ -136,6 +137,7 @@ export function decodeJournalReview(raw: unknown, path = 'response') {
     (v.canPost && (v.status !== 'Submitted' || v.postBlocker !== null)) ||
     (v.canReverse && v.status !== 'Posted') ||
     (v.canReconcileReflection && v.status !== 'Posted') ||
+    (v.nativeReviewedJournalInstructions && v.canExport!==true) ||
     (v.canExport === true && (v.blocker !== null || v.managementDecision?.journalRevision !== v.revision ||
       v.managementDecision.evidenceMode !== 'OFFLINE' || v.managementDecision.decidedByUserId !== null ||
       !['ACCEPTED', 'PARTIAL'].includes(v.managementDecision.decision))) ||

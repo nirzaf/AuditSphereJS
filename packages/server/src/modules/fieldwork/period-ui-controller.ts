@@ -1505,6 +1505,16 @@ export class PeriodIntakeController {
     return this.respond(req, reply, () => journalWorkspace(req.staffActor, guid(id), page));
   }
 
+  // The original URL is a strict transport alias of the current reviewed instruction export.
+  // It never writes management, journal, ledger or posting state.
+  @Post('accounting/journals/:id/instructions')
+  @HttpCode(200)
+  async directJournalInstructions(@Req() req: Request, @Param('id') id: string, @Body() body: unknown,
+    @Res({ passthrough: true }) reply: Reply) {
+    reply.header('x-content-type-options', 'nosniff');
+    return this.instructions(req, id, body, reply);
+  }
+
   @Post('accounting/journals/:id/workspace/instructions')
   @HttpCode(200)
   async instructions(@Req() req: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {

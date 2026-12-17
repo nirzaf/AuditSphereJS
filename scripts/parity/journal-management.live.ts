@@ -11,6 +11,7 @@ test('Record offline partial management evidence once and recover the retained r
   const api = origin + '/api/ui/accounting/journals/' + id + '/management';
   const build = resolve('dist/ui/browser');
   const instructions = api.replace(/\/management$/, '/workspace/instructions');
+  const directInstructions=api.replace(/\/management$/,'/instructions');
   const exportRequested = process.env['RUN_JOURNAL_INSTRUCTIONS_BROWSER'] === '1';
   const reason = 'Partially accepted treatment, recorded as offline evidence.';
   const evidence = 'Synthetic offline management meeting reference';
@@ -29,7 +30,7 @@ test('Record offline partial management evidence once and recover the retained r
       const request = route.request();
       const address = new URL(request.url());
       if (address.origin !== origin || (request.method() !== 'GET' && (request.method() !== 'POST' ||
-          ![api, api + '/preview', ...(exportRequested ? [instructions] : [])].includes(request.url())))) return route.abort();
+          ![api, api + '/preview', ...(exportRequested ? [instructions,directInstructions] : [])].includes(request.url())))) return route.abort();
       if (!address.pathname.startsWith('/ui/')) return route.continue();
       const files = resolve(build, request.isNavigationRequest() ? 'index.html' : address.pathname.slice(4));
       return files.startsWith(build + sep) ? route.fulfill({ path: files }) : route.abort();
@@ -86,9 +87,10 @@ test('Record offline partial management evidence once and recover the retained r
         managementDecision: { decision: 'PARTIAL', evidenceMode: 'OFFLINE', journalRevision: before.revision } });
       expect(current.reviewBasis).toMatch(/^[0-9a-f]{64}$/);
       await page.goto(origin + '/ui/app/accounting/journals/' + id);
+      const expectedInstructions=current.nativeReviewedJournalInstructions===true?directInstructions:instructions;
       let captured: Buffer | undefined;
       let requested = 0;
-      await page.route(instructions, async route => {
+      await page.route(expectedInstructions, async route => {
         requested++;
         expect(route.request().method()).toBe('POST');
         expect(route.request().postDataJSON()).toEqual({ reviewBasis: current.reviewBasis });

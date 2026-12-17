@@ -3755,6 +3755,32 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
             assert.equal(response.headers.get('x-journal-revision'), String(before.revision));
             assert.equal(response.headers.get('x-journal-basis'), before.reviewBasis);
             const bytes = await response.text();
+            // Exact source route shape, requiring the same current reviewed basis as the existing native export.
+            const sourceInstructions191=(body:object,headers:Record<string,string>=reviewer, targetId=id)=>
+              fetch(technicalJournal(targetId)+'/instructions',{
+                method:'POST',headers:{...headers,'content-type':'application/json'},body:JSON.stringify(body),
+              });
+            await refuse(await sourceInstructions191({}),400,'request.invalid');
+            await refuse(await sourceInstructions191({reviewBasis:'0'.repeat(64)}),409,'revision.stale');
+            await refuse(await sourceInstructions191({reviewBasis:before.reviewBasis},{cookie:reviewer.cookie}),403,'csrf.invalid');
+            await refuse(await sourceInstructions191({reviewBasis:before.reviewBasis},reviewer,randomUUID()),403,'scope.denied');
+            const sourceFile191=await sourceInstructions191({reviewBasis:before.reviewBasis});
+            assert.equal(sourceFile191.status,200,await (sourceFile191.ok?Promise.resolve(''):sourceFile191.clone().text()));
+            assert.equal(sourceFile191.headers.get('x-journal-revision'),response.headers.get('x-journal-revision'));
+            assert.equal(sourceFile191.headers.get('content-disposition'),response.headers.get('content-disposition'));
+            assert.match(sourceFile191.headers.get('content-type')??'',/^text\/csv;\s*charset=utf-8/i);
+            assert.equal(await sourceFile191.text(),bytes);
+            if(decision==='ACCEPTED'&&process.env['RUN_NATIVE_JOURNAL_INSTRUCTIONS_BROWSER']==='1'){
+              await new Promise<void>((done,reject)=>{
+                const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                  env:{...process.env,NATIVE_JOURNAL_INSTRUCTIONS_ORIGIN:managementServer.origin,
+                    NATIVE_JOURNAL_INSTRUCTIONS_STAFF_COOKIE:reviewer.cookie,NATIVE_JOURNAL_INSTRUCTIONS_JOURNAL_ID:id},stdio:'inherit',
+                });
+                child.once('error',reject);
+                child.once('exit',code=>code===0?done():reject(new Error('Native exact journal instruction browser verification failed.')));
+              });
+            }
+
             assert.ok(bytes.length > 0 && Buffer.byteLength(bytes) <= 8 * 1024 * 1024);
             const [head, ...lines] = bytes.trim().split(/\r?\n/);
             assert.ok(head);
