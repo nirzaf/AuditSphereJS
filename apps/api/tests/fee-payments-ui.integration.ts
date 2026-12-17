@@ -638,6 +638,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       headers: { cookie: 'auditsphere_portal_session=' + token },
     });
     await failure(await get('portal/finance'), 401, 'session.unavailable');
+    let parkedPbcClient: { sessionToken: string; csrfToken: string } | undefined;
     const openFinance = async (membershipId: string) => {
       const invitation = await server.issuePortalInvitation(membershipId);
       const pending = await server.redeemPortalInvitation(invitation.token);
@@ -702,6 +703,7 @@ test('finance records partial and full fee milestone payments with a voucher for
           }
         }
       }
+      if (membershipId !== staged.id) parkedPbcClient = { sessionToken: ready.sessionToken, csrfToken: ready.csrfToken };
       return ready.sessionToken;
     };
     const clientToken = await openFinance(staged.id);
@@ -779,10 +781,12 @@ test('finance records partial and full fee milestone payments with a voucher for
     const pbcReviewerAuth = await issuePbcStaff(pbcReviewerId);
     async function withPbcDraftListener<T>(inspect: (pbcOrigin: string) => Promise<T>): Promise<T> {
       class PbcDraftTestModule {}
-      Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.WorkflowTemplatesUiController,
+      Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.PortalFinanceController, server.PortalPackageController, server.PortalAuthController,
+        server.NativeSharedPbcStaffController, server.NativeSharedPbcPortalController, server.WorkflowTemplatesUiController,
         server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
         WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeSupplementalCommandUiController, server.NativeSupplementalReviewPointOriginController, server.NativeSupplementalReviewPointController, server.NativeSupplementalReviewUiController, server.NativeInvestigationUiController, server.NativeQualitativeRiskUiController, server.PortfolioUiController, server.NativeManualNoteUiController, server.NativeVarianceUiController, server.NativeGoingConcernUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard] })(PbcDraftTestModule);
       const previousFlag = process.env.WORKFLOW_EXPERIENCE_ENABLED;
+      const previousPbcOrigin = process.env.WEB_ORIGIN;
       process.env.WORKFLOW_EXPERIENCE_ENABLED = 'true';
       let application: NestFastifyApplication | undefined;
       try {
@@ -792,9 +796,13 @@ test('finance records partial and full fee milestone payments with a voucher for
         await application.listen(0, '127.0.0.1');
         const address = application.getHttpServer().address();
         assert.ok(address && typeof address === 'object');
-        return await inspect(`http://127.0.0.1:${address.port}`);
+        const scopedOrigin = `http://127.0.0.1:${address.port}`;
+        process.env.WEB_ORIGIN = scopedOrigin;
+        return await inspect(scopedOrigin);
       } finally {
         try { await application?.close(); } finally {
+          if (previousPbcOrigin === undefined) delete process.env.WEB_ORIGIN;
+          else process.env.WEB_ORIGIN = previousPbcOrigin;
           if (previousFlag === undefined) delete process.env.WORKFLOW_EXPERIENCE_ENABLED;
           else process.env.WORKFLOW_EXPERIENCE_ENABLED = previousFlag;
         }
@@ -875,6 +883,130 @@ test('finance records partial and full fee milestone payments with a voucher for
         assert.equal(await db.nativePbcDraftCommunication.count({ where: pbcScope }), 2);
         assert.equal(await db.retainedPbcRequest.count({ where: pbcScope }), beforeRetained);
       }
+      // True paid activated 111 scope + already rotated existing participant, no new client identity.
+      assert.ok(parkedPbcClient);
+      const parkedClient182 = { cookie:'auditsphere_portal_session='+parkedPbcClient.sessionToken+
+        '; auditsphere_portal_csrf='+parkedPbcClient.csrfToken,
+        'x-csrf-token':parkedPbcClient.csrfToken,origin:pbcOrigin };
+      const releasedActor182 = { cookie:'auditsphere_portal_session='+clientToken };
+      const pbcWire182=(path:string,auth:Record<string,string>,body?:object)=>fetch(pbcOrigin+'/api/ui'+path,{
+        method:body===undefined?'GET':'POST',headers:{...auth,...(body===undefined?{}:{'content-type':'application/json'})},
+        ...(body===undefined?{}:{body:JSON.stringify(body)}),
+      });
+      const sourceTerms182={NATIVE_PORTAL_TERMS_VERSION:'SYN-171',
+        NATIVE_PORTAL_TERMS_TEXT:'Synthetic plain-text local portal terms for test 171.',
+        NATIVE_PORTAL_TERMS_SHA256:createHash('sha256').update('Synthetic plain-text local portal terms for test 171.','utf8').digest('hex')};
+      const earlierTerms182=Object.fromEntries(Object.keys(sourceTerms182).map(key=>[key,process.env[key]]));
+      const pub182=await db.roleGrant.create({data:{...pbcScope,userId:pbcReviewerId,capability:'NATIVE_PBC_PUBLISH',grantedBy:fixtureUser}});
+      Object.assign(process.env,sourceTerms182);
+      try {
+        const origin182='/engagements/'+engagementId;
+        const queue182=origin182+'/pbc';
+        const proposal182=origin182+'/native-shared-pbc-proposals';
+        const receipt182=(requestId:string,requestHash:string)=>origin182+'/native-shared-pbc-receipts/'+requestId+'?requestHash='+requestHash;
+        const outboxBefore182=await db.outboxEvent.count({where:pbcScope});
+        const oldRequests182=await db.retainedPbcRequest.count({where:pbcScope});
+        assert.deepEqual(await ok(await pbcWire182('/portal/first-sign-in',parkedClient182,
+          {acknowledged:true,termsDigest:sourceTerms182.NATIVE_PORTAL_TERMS_SHA256})),{value:true});
+        const termsReceipt182=await db.portalFirstSignInReceipt.findFirstOrThrow({where:{portalUserId:participant.id}});
+        assert.deepEqual([termsReceipt182.engagementId,termsReceipt182.membershipId,termsReceipt182.identityPath],
+          [engagementId,participantGrant.id,'UNOBSERVED']);
+        const initial182=await ok(await pbcWire182(queue182,pbcAuth));
+        assert.deepEqual([initial182.nativePortalTextPbcOnly,initial182.engagementId,initial182.canPropose,initial182.requests],
+          [true,engagementId,true,[]]);
+        assert.ok(initial182.clientOwners.some((r:{id:string;membershipId:string})=>r.id===participant.id&&r.membershipId===participantGrant.id));
+        assert.ok(initial182.reviewers.some((r:{id:string})=>r.id===pbcReviewerId));
+        const fields182={description:'Synthetic request for the exact engagement document reference.',
+          clientOwnerId:participant.id,membershipId:participantGrant.id,reviewerId:pbcReviewerId,
+          dueDate:'2027-03-31',requestedFormat:'Text only in this application lane'};
+        const draft182={...fields182,requestId:randomUUID(),reviewed:false};
+        await failure(await pbcWire182(proposal182,pbcAuth,draft182),400,'request.invalid');
+        const proposalPreview182=(await ok(await pbcWire182(proposal182+'/preview',pbcAuth,draft182))).value;
+        assert.equal(proposalPreview182.canProceed,true);
+        const reviewedDraft182={...draft182,reviewed:true,reviewBasis:proposalPreview182.reviewBasis,
+          expectedRequestHash:proposalPreview182.requestHash};
+        const proposed182=(await ok(await pbcWire182(proposal182,pbcAuth,reviewedDraft182))).value as string;
+        assert.match(proposed182,/^[a-f0-9-]{36}$/);
+        assert.deepEqual(await ok(await pbcWire182(proposal182,pbcAuth,reviewedDraft182)),{value:proposed182});
+        const proposalReceipt182=await ok(await pbcWire182(receipt182(draft182.requestId,proposalPreview182.requestHash),pbcAuth));
+        assert.deepEqual([proposalReceipt182.found,proposalReceipt182.receipt.proposalId,proposalReceipt182.receipt.pbcRequestId],[true,proposed182,null]);
+        assert.deepEqual(await ok(await pbcWire182(receipt182(draft182.requestId,proposalPreview182.requestHash),pbcReviewerAuth)),
+          {found:false,receipt:null});
+        // Neither staff preparation nor queue preview gives the client visibility.
+        await failure(await pbcWire182('/portal/requests/'+proposed182,parkedClient182),403,'scope.denied');
+        const publish182={...fields182,proposalId:proposed182,requestId:randomUUID(),reviewed:false};
+        const publishPreview182=origin182+'/native-shared-pbc-publication/preview';
+        await failure(await pbcWire182(publishPreview182,pbcAuth,publish182),403,'scope.denied');
+        await failure(await pbcWire182(queue182,pbcReviewerAuth,fields182),400,'request.invalid');
+        const publicationPreview182=(await ok(await pbcWire182(publishPreview182,pbcReviewerAuth,publish182))).value;
+        assert.deepEqual(publicationPreview182.fields,{...fields182,proposalId:proposed182});
+        const exactPublication182={...publish182,reviewed:true,reviewBasis:publicationPreview182.reviewBasis,
+          expectedRequestHash:publicationPreview182.requestHash};
+        const publishedId182=(await ok(await pbcWire182(queue182,pbcReviewerAuth,exactPublication182))).value as string;
+        assert.match(publishedId182,/^[a-f0-9-]{36}$/);
+        assert.deepEqual(await ok(await pbcWire182(queue182,pbcReviewerAuth,exactPublication182)),{value:publishedId182});
+        const publishReceipt182=await ok(await pbcWire182(receipt182(publish182.requestId,publicationPreview182.requestHash),pbcReviewerAuth));
+        assert.deepEqual([publishReceipt182.found,publishReceipt182.receipt.pbcRequestId,publishReceipt182.receipt.notificationState],
+          [true,publishedId182,'QUEUED_DISPATCH_DISABLED']);
+        assert.ok((await ok(await pbcWire182(queue182,pbcReviewerAuth))).requests.some((r:{id:string})=>r.id===publishedId182));
+        // Client-only original detail + paginated text history in this bounded no-attachment lane.
+        const clientPbc182='/portal/requests/'+publishedId182;
+        const history182=clientPbc182+'/history?uploadPage=0&conversationPage=0&pageSize=25';
+        await failure(await pbcWire182(clientPbc182,releasedActor182),403,'scope.denied');
+        await failure(await pbcWire182(clientPbc182,pbcAuth),401,'session.unavailable');
+        const detail182=await ok(await pbcWire182(clientPbc182,parkedClient182));
+        assert.deepEqual([detail182.id,detail182.objective,detail182.canReply,detail182.canUpload,detail182.canDelegate,detail182.notificationDispatchEnabled],
+          [publishedId182,fields182.description,true,false,false,false]);
+        const more182='/pbc-requests/'+publishedId182+'/more-files';
+        const draftMore182={body:'Synthetic follow-up asks only for an exact text reference.',requestId:randomUUID(),
+          expectedConversationRevision:publishReceipt182.receipt.conversationRevision,reviewed:false};
+        const previewMore182=(await ok(await pbcWire182(more182+'/preview',pbcReviewerAuth,draftMore182))).value;
+        const exactMore182={...draftMore182,reviewed:true,reviewBasis:previewMore182.reviewBasis,expectedRequestHash:previewMore182.requestHash};
+        await failure(await pbcWire182(more182,pbcReviewerAuth,draftMore182),400,'request.invalid');
+        assert.deepEqual(await ok(await pbcWire182(more182,pbcReviewerAuth,exactMore182)),{value:true});
+        const follow182=await ok(await pbcWire182(receipt182(draftMore182.requestId,previewMore182.requestHash),pbcReviewerAuth));
+        assert.deepEqual([follow182.found,follow182.receipt.pbcRequestId,follow182.receipt.notificationState],[true,publishedId182,'QUEUED_DISPATCH_DISABLED']);
+        const reply182={requestId:randomUUID(),body:'Synthetic client text response without file content.',
+          expectedConversationRevision:follow182.receipt.conversationRevision,reviewed:false};
+        const replyPreview182=(await ok(await pbcWire182(clientPbc182+'/reply/preview',parkedClient182,reply182))).value;
+        const exactReply182={...reply182,reviewed:true,reviewBasis:replyPreview182.reviewBasis,expectedRequestHash:replyPreview182.requestHash};
+        const response182=(await ok(await pbcWire182(clientPbc182+'/reply',parkedClient182,exactReply182))).value;
+        assert.deepEqual([response182.requestId,response182.pbcRequestId,response182.bodySha256],
+          [reply182.requestId,publishedId182,createHash('sha256').update(reply182.body,'utf8').digest('hex')]);
+        assert.deepEqual((await ok(await pbcWire182(clientPbc182+'/reply',parkedClient182,exactReply182))).value,response182);
+        const replyReceipt182=clientPbc182+'/reply-receipts/'+reply182.requestId;
+        assert.deepEqual(await ok(await pbcWire182(replyReceipt182,parkedClient182)),response182);
+        await failure(await pbcWire182(replyReceipt182,releasedActor182),403,'scope.denied');
+        const historyView182=await ok(await pbcWire182(history182,parkedClient182));
+        assert.deepEqual([historyView182.requestId,historyView182.uploadPage,historyView182.conversationPage,historyView182.pageSize],
+          [publishedId182,0,0,25]);
+        for(const body of [draftMore182.body,reply182.body]) {
+          assert.ok(historyView182.conversation.some((item:{body:string})=>item.body===body));
+        }
+        const parkedNotifications182=await db.nativeParkedPbcNotification.findMany({where:{...pbcScope,pbcRequestId:publishedId182}});
+        assert.equal(parkedNotifications182.length,2);
+        for(const row of parkedNotifications182) assert.deepEqual([row.recipientMembershipId,row.state,row.dispatchEnabled],
+          [participantGrant.id,'QUEUED',false]);
+        assert.equal(await db.outboxEvent.count({where:pbcScope}),outboxBefore182);
+        assert.equal(await db.retainedPbcRequest.count({where:pbcScope}),oldRequests182);
+        if(process.env['RUN_NATIVE_PORTAL_PBC_BROWSER']==='1'){
+          await new Promise<void>((done,reject)=>{
+            const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+              env:{...process.env,NATIVE_PORTAL_PBC_ORIGIN:pbcOrigin,NATIVE_PORTAL_PBC_ENGAGEMENT_ID:engagementId,
+                NATIVE_PORTAL_PBC_STAFF_COOKIE:pbcAuth.cookie,NATIVE_PORTAL_PBC_REVIEWER_COOKIE:pbcReviewerAuth.cookie,
+                NATIVE_PORTAL_PBC_CLIENT_COOKIE:parkedClient182.cookie,NATIVE_PORTAL_PBC_REVIEWER_ID:pbcReviewerId,
+                NATIVE_PORTAL_PBC_MEMBERSHIP_ID:participantGrant.id,NATIVE_PORTAL_PBC_CLIENT_OWNER_ID:participant.id},stdio:'inherit',
+            });
+            child.once('error',reject);
+            child.once('exit',code=>code===0?done():reject(new Error('Native parked PBC browser verification failed.')));
+          });
+          assert.equal(await db.outboxEvent.count({where:pbcScope}),outboxBefore182);
+        }
+      } finally {
+        for(const [key,value] of Object.entries(earlierTerms182)) if(value===undefined) delete process.env[key]; else process.env[key]=value;
+        await db.roleGrant.update({where:{id:pub182.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+      }
+
       // Typed plan execution with explicit PBC deferral retains a blocking task without creating or sending a request.
       {
         const planAuthorId = randomUUID(), planPublisherId = randomUUID(), planManagerId = randomUUID();

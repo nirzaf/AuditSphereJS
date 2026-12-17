@@ -184,11 +184,15 @@ test('client portal invitation, first reset, session isolation and payment gate 
     }, receiptData);
     await assert.rejects(db.portalFirstSignInReceipt.update({ where: { id: receipt.id }, data: { termsVersion: 'mutated' } }), /immutable/);
     await assert.rejects(db.portalFirstSignInReceipt.delete({ where: { id: receipt.id } }), /immutable/);
-    // The new FK stops single-table truncation before the statement trigger.
+    // A single-table attempt is rejected by the foreign key before a statement
+    // trigger runs. Include downstream journal and PBC dependants in the
+    // disposable database to exercise each original trigger, not just the FK.
     await assert.rejects(db.$executeRaw`TRUNCATE TABLE "PortalFirstSignInReceipt"`, /foreign key constraint/);
-    await assert.rejects(db.$executeRaw`TRUNCATE TABLE "PortalFirstSignInReceipt","NativePortalTermsConsent"`, /immutable/);
-    await assert.rejects(db.$executeRaw`TRUNCATE TABLE "NativePortalTermsConsent"`, /immutable/);
-    await assert.rejects(db.$executeRaw`TRUNCATE TABLE "NativePortalPasswordRotation","NativePortalTermsConsent"`, /immutable/);
+    await assert.rejects(db.$executeRaw`TRUNCATE TABLE "NativePortalTermsConsent"`, /foreign key constraint/);
+    const immutable = /Portal first-sign-in receipts are immutable/;
+    await assert.rejects(db.$executeRaw`TRUNCATE TABLE "PortalFirstSignInReceipt" CASCADE`, immutable);
+    await assert.rejects(db.$executeRaw`TRUNCATE TABLE "NativePortalTermsConsent" CASCADE`, immutable);
+    await assert.rejects(db.$executeRaw`TRUNCATE TABLE "NativePortalPasswordRotation" CASCADE`, immutable);
     assert.equal(await db.portalFirstSignInReceipt.count({ where: { firmId, portalUserId } }), 1);
     assert.equal((await branding()).status, 403, 'an ambiguous firm must not fall back to either profile');
     await db.portalMembership.update({ where: { id: foreignMembership.id }, data: { revokedAt: new Date() } });

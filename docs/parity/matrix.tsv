@@ -568,8 +568,8 @@ HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/milestones	modules/practice
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/milestones	modules/practice/statutory-milestones-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/milestones/calculate	modules/practice/statutory-milestones-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/onboarding-readiness	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial - docs/evidence/C07/handoff.md and apps/api/tests/engagement-letter-terms-ui.integration.ts
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/pbc		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/pbc		No literal handler found	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/pbc	modules/practice/native-shared-pbc-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: reviewed text requests, parked notifications and scoped client replies only - docs/evidence/C17/native-shared-pbc-text-2026-12-17.md
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/pbc	modules/practice/native-shared-pbc-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: reviewed text requests, parked notifications and scoped client replies only - docs/evidence/C17/native-shared-pbc-text-2026-12-17.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/planning	modules/practice/budget-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/progress	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/engagement-creation-ui.integration.ts	Partial: native audit tasks and early lifecycle gates - docs/evidence/C07/native-engagement-progress-2026-12-16.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/reconciliation-preparation	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - reporting books and scoped evidence - docs/evidence/C09/handoff.md
@@ -692,7 +692,7 @@ HTTP	api/ui/operations	GET	/api/ui/operations/commands/state		No literal handler
 HTTP	api/ui/operations	GET	/api/ui/operations/discovery	modules/microsoft365/administration-controller.ts	Review behavior	Partial - docs/evidence/C02/platform-2026-12-16.md and apps/api/tests/m365-tenant-connection.integration.ts
 HTTP	api/ui/operations	POST	/api/ui/operations/lift-quarantine		No literal handler found	Unverified
 HTTP	api/ui/opportunities	POST	/api/ui/opportunities/{id}/proposals	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/pbc-requests	POST	/api/ui/pbc-requests/{id}/more-files		No literal handler found	Unverified
+HTTP	api/ui/pbc-requests	POST	/api/ui/pbc-requests/{id}/more-files	modules/practice/native-shared-pbc-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: reviewed text requests, parked notifications and scoped client replies only - docs/evidence/C17/native-shared-pbc-text-2026-12-17.md
 HTTP	api/ui/pbc-requests	POST	/api/ui/pbc-requests/{id}/state		No literal handler found	Unverified
 HTTP	api/ui/pbc-uploads	POST	/api/ui/pbc-uploads/{id}/complete		No literal handler found	Unverified
 HTTP	api/ui/physical-items	POST	/api/ui/physical-items/{id}/link	modules/fieldwork/physical-custody-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: exact physical item association with applicable supplemental procedure only - docs/evidence/C17/native-physical-association-2026-12-17.md
@@ -720,12 +720,12 @@ HTTP	api/ui/portal	POST	/api/ui/portal/documents/{id}/signed-representation		No 
 HTTP	api/ui/portal	GET	/api/ui/portal/finance	modules/commercial/portal-finance-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial - docs/evidence/T020/handoff.md
 HTTP	api/ui/portal	GET	/api/ui/portal/finance/agreements/{agreementId}/receipts	modules/commercial/portal-finance-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial - docs/evidence/T020/handoff.md
 HTTP	api/ui/portal	POST	/api/ui/portal/first-sign-in	modules/commercial/portal-finance-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: explicitly configured local terms and verified fee activity only - docs/evidence/T020/portal-local-terms-activity-2026-12-17.md
-HTTP	api/ui/portal	GET	/api/ui/portal/requests/{id}		No literal handler found	Unverified
+HTTP	api/ui/portal	GET	/api/ui/portal/requests/{id}	modules/practice/native-shared-pbc-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: reviewed text requests, parked notifications and scoped client replies only - docs/evidence/C17/native-shared-pbc-text-2026-12-17.md
 HTTP	api/ui/portal	POST	/api/ui/portal/requests/{id}/delegations		No literal handler found	Unverified
 HTTP	api/ui/portal	POST	/api/ui/portal/requests/{id}/delegations/{delegationId}/revoke		No literal handler found	Unverified
-HTTP	api/ui/portal	GET	/api/ui/portal/requests/{id}/history		No literal handler found	Unverified
-HTTP	api/ui/portal	POST	/api/ui/portal/requests/{id}/reply		No literal handler found	Unverified
-HTTP	api/ui/portal	GET	/api/ui/portal/requests/{id}/reply-receipts/{requestId}		No literal handler found	Unverified
+HTTP	api/ui/portal	GET	/api/ui/portal/requests/{id}/history	modules/practice/native-shared-pbc-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: reviewed text requests, parked notifications and scoped client replies only - docs/evidence/C17/native-shared-pbc-text-2026-12-17.md
+HTTP	api/ui/portal	POST	/api/ui/portal/requests/{id}/reply	modules/practice/native-shared-pbc-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: reviewed text requests, parked notifications and scoped client replies only - docs/evidence/C17/native-shared-pbc-text-2026-12-17.md
+HTTP	api/ui/portal	GET	/api/ui/portal/requests/{id}/reply-receipts/{requestId}	modules/practice/native-shared-pbc-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: reviewed text requests, parked notifications and scoped client replies only - docs/evidence/C17/native-shared-pbc-text-2026-12-17.md
 HTTP	api/ui/portal	POST	/api/ui/portal/requests/{id}/uploads		No literal handler found	Unverified
 HTTP	api/ui/portal	POST	/api/ui/portal/requests/{id}/uploads/{uploadId}/resume		No literal handler found	Unverified
 HTTP	api/ui/portfolio	GET	/api/ui/portfolio	modules/practice/portfolio-ui-controller.ts	Review apps/api/tests/portfolio-ui.integration.ts	Partial: scoped client page and native counters - docs/evidence/C07/native-portfolio-page-2026-12-16.md

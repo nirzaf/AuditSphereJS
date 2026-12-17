@@ -52,6 +52,7 @@ export const decodePlan = obj({
   nativeGoingConcern: (value: unknown, path: string) => value === undefined ? false : bool(value, path),
   nativeManualResults: (value: unknown, path: string) => value === undefined ? false : bool(value, path),
   nativeSupplementalProcedures: (value: unknown, path: string) => value === undefined ? false : bool(value, path),
+  nativeSharedPbcAvailable:(v:unknown)=>v===true,
   nativePhysicalCustody: (value: unknown, path: string) => value === undefined ? false : bool(value, path),
   nativeDeclaredOnly: (value: unknown, path: string) => value === undefined ? false : bool(value, path),
   canRegisterPopulation: (value: unknown, path: string) => value === undefined ? false : bool(value, path),

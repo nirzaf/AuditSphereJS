@@ -6,6 +6,7 @@ import { arr, bool, date, guid, nat, obj, oneOf, str, type Decoder } from '../..
 import { SessionService } from '../../core/session';
 import { SHARED } from '../../core/ui';
 import { portalTermsState } from './native-portal-account';
+import { assertDistinct,portalTextRequestSummary } from '../engagements/portal-text-pbc-contracts';
 
 function literal<const T extends boolean | number | null>(expected: T): Decoder<T> {
   return (v,p) => { if (v !== expected) throw new Error(p + ': inconsistent native portal scope'); return expected; };
@@ -29,7 +30,9 @@ const packageSummary = obj({ id: guid, framework, periodStart: calendarDate, per
 const root = obj({
   nativeValidatedPackagesOnly: literal(true), engagementCount: literal(1),
   firstSignIn: obj({completed:literal(true),identityPath:oneOf('UNOBSERVED'),canComplete:literal(false),message:str(2000)}),
-  pendingOnboarding:literal(null),requests:literal(null),hasMoreRequests:literal(null),
+  pendingOnboarding:literal(null),nativePortalTextPbcAvailable:(v:unknown)=>v===true,
+  requests:(v:unknown,path:string)=>v===null?null:arr(portalTextRequestSummary,50)(v,path),
+  hasMoreRequests:(v:unknown,path:string)=>v===null?null:bool(v,path),
   nativePublishedJournalsAvailable:(v:unknown)=>v===true,
   packages:arr(packageSummary,50),asOfDateUtc:calendarDate,hasMorePackages:bool,packagePage:nat,packagePageSize:nat,
 });
@@ -40,15 +43,20 @@ export const decodeNativePortalWorkspace: Decoder<ReturnType<typeof root>> = (v,
       new Set(x.packages.map(item => item.id)).size !== x.packages.length ||
       x.packages.some(item => item.periodEnd < item.periodStart))
     throw new Error(p + ': invalid native package page');
+  if(x.nativePortalTextPbcAvailable){
+    if(!x.requests||x.hasMoreRequests===null||(x.hasMoreRequests&&x.requests.length!==50)||
+      x.requests.some(r=>r.periodEnd<r.periodStart||(r.canReply&&!r.canWrite)))throw new Error(p+': invalid exact portal request page');
+    assertDistinct(x.requests.map(r=>r.id),'assigned portal requests');
+  }else if(x.requests!==null||x.hasMoreRequests!==null)throw new Error(p+': unsupported portal request data');
   return x;
 };
 
 @Component({
   selector:'audit-native-portal-workspace', imports: [RouterLink, MatButtonModule, ...SHARED],
   template: `
-    <audit-page-header title="Client portal" description="Validated financial packages only. This workspace does not distribute audit deliverables." />
+    <audit-page-header title="Client portal" description="Validated financial packages and explicitly shared management records. This workspace does not distribute audit deliverables." />
     <nav aria-label="Portal account"><a matButton routerLink="/portal/account">Portal account and terms</a></nav>
-    <p>Document requests (PBC) are unavailable in this workspace.</p>
+
     <button matButton type="button" [disabled]="terms.loading() || packages.loading()" (click)="terms.reload()">Refresh portal workspace</button>
     <audit-state [loading]="terms.loading()" [error]="terms.error()" label="current portal access" />
     @if (terms.data(); as t) {
@@ -58,6 +66,22 @@ export const decodeNativePortalWorkspace: Decoder<ReturnType<typeof root>> = (v,
       } @else {
         <audit-state [loading]="packages.loading()" [error]="packages.error()" label="current validated financial packages" />
         @if (packages.data(); as page) {
+          @if (page.nativePortalTextPbcAvailable && page.requests; as requests) {
+            <section class="panel" aria-label="Text requests assigned to your portal membership">
+              <h2>Client portal text requests</h2>
+              <p>Only explicitly shared requests are listed. Files, uploads and delegation are unavailable here.</p>
+              @for (req of requests;track req.id) {
+                <p><a [routerLink]="['/portal/text-requests',req.id]">{{req.objective}}</a> · requested date {{req.dueDate}}</p>
+              } @empty {<p>No current text requests assigned to your portal membership on this page.</p>}
+              <nav aria-label="Text request pages">
+                <button matButton type="button" [disabled]="requestPage()===0||packages.loading()" (click)="goRequests(-1)">Previous requests</button>
+                <span aria-live="polite">Page {{requestPage()+1}}</span>
+                <button matButton type="button" [disabled]="!page.hasMoreRequests||requestPage()>=10000||packages.loading()" (click)="goRequests(1)">Next requests</button>
+              </nav>
+            </section>
+          } @else {
+            <p>Document requests (PBC) are unavailable in this workspace.</p>
+          }
           @if (page.nativePublishedJournalsAvailable) {
             <p><a routerLink="/portal/published-journals">Published adjustment journals</a></p>
           }
@@ -88,8 +112,14 @@ export class NativePortalWorkspace {
   });
   readonly terms = this.api.resource(() => this.scope() ? '/api/ui/portal/first-sign-in' : null, portalTermsState);
   private readonly page = linkedSignal({source: this.scope,computation: () => 0});
+  readonly requestPage=linkedSignal({source:this.scope,computation:()=>0});
+  goRequests(step:-1|1){
+    if(this.packages.loading()||!this.packages.data()?.nativePortalTextPbcAvailable||
+       step===1&&!this.packages.data()?.hasMoreRequests)return;
+    this.requestPage.update(current=>Math.min(10000,Math.max(0,current+step)));
+  }
   readonly packages = this.api.resource(() => this.scope() && this.terms.data()?.completed ?
-    '/api/ui/portal?page=0&pageSize=50&packagePage=' + this.page() + '&packagePageSize=10' : null, (v,p) => {
+    '/api/ui/portal?page='+this.requestPage()+'&pageSize=50&packagePage=' + this.page() + '&packagePageSize=10' : null, (v,p) => {
       const page = decodeNativePortalWorkspace(v,p);
       if (!this.terms.data()?.completed || page.packagePage !== this.page() || page.packagePageSize !== 10)
         throw new Error('Validated package page does not match current portal scope');

@@ -3,7 +3,8 @@ import { ApiExcludeController } from '@nestjs/swagger';
 import { portalFinanceSnapshot, portalSessionTokenFromCookieHeader, requirePortalCsrf } from '../../platform/portal-auth.js';
 import { csrfCookie, requireSameOrigin } from '../../platform/portal-auth-controller.js';
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
-import { clientDecision, clientPackage, clientPackageWorkspace, clientPdf, clientReceipt } from './portal-package.js';
+import { clientDecision, clientPackage, clientPdf, clientReceipt } from './portal-package.js';
+import { portalClientWorkspace } from './portal-client-workspace.js';
 
 type Request = { headers: { cookie?: string; origin?: string; 'x-csrf-token'?: string } };
 const token = (req: Request) => portalSessionTokenFromCookieHeader(req.headers.cookie) ?? '';
@@ -31,7 +32,7 @@ export class PortalPackageController {
   @Get()
   @Header('cache-control', 'no-store')
   workspace(@Req() req: Request, @Query() query: unknown) {
-    return clientPackageWorkspace(token(req), query);
+    return portalClientWorkspace(token(req), query);
   }
 
   @Get('accounting/packages/:id')

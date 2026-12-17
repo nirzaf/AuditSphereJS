@@ -90,3 +90,4 @@ export { MAX_DAY, dayOf, isoDay } from './resource-planning.js';
 export { nativeEngagementProgress } from './engagement-progress-query.js';
 
 export { engagementCommunicationTimeline, engagementActivity } from './engagement-communication-kernel.js';
+export { nativeSharedPbcHint, nativeSharedPbcPortalWorkspace } from './native-shared-pbc.js';

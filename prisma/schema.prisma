@@ -191,6 +191,7 @@ model LeadActivity {
 
 /// Immutable Partner receipt and evidence for exactly one engagement.
 model EngagementActivation {
+  nativeSharedPbcEvents NativeSharedPbcEvent[]
   nativeQualitativeRiskEvents NativeQualitativeRiskEvent[]
   nativeManualProcedureDefinitions NativeManualProcedureDefinition[] @relation("NativeManualProcedureDefinitionActivation")
   nativeManualProcedureDecisions NativeManualProcedureDecision[] @relation("NativeManualProcedureDecisionActivation")
@@ -366,6 +367,7 @@ model Engagement {
 }
 
 model User {
+  nativeSharedPbcEvents NativeSharedPbcEvent[]
   nativeReviewPoints NativeSupplementalReviewPoint[]
   nativeReviewPointEvents NativeSupplementalReviewPointEvent[]
   nativePortalJournalPublications NativePortalJournalPublication[]
@@ -569,6 +571,7 @@ model User {
 /// Client identities are isolated from staff identity, membership and role grants.
 /// One client principal may have independently revocable memberships across engagements.
 model PortalUser {
+  nativeSharedPbcEvents NativeSharedPbcEvent[]
   nativeJournalPublications NativePortalJournalPublication[]
   nativeJournalDecisions NativePortalJournalDecision[]
   nativePasswordRotation NativePortalPasswordRotation?
@@ -587,6 +590,8 @@ model PortalUser {
 /// A CLIENT principal can only act within the explicitly bound engagement tuple.
 /// Payment/release/archive timestamps are written by their owning workflow gates.
 model PortalMembership {
+  nativeSharedPbcEvents NativeSharedPbcEvent[]
+  nativeParkedPbcNotifications NativeParkedPbcNotification[]
   nativeJournalPublications NativePortalJournalPublication[]
   packageDecisions PackageDecision[]
   id               String                  @id @default(uuid()) @db.Uuid
@@ -8493,6 +8498,7 @@ model NativePortalPasswordRotation {
 }
 
 model NativePortalTermsConsent {
+  nativeSharedPbcEvents NativeSharedPbcEvent[]
   nativeJournalPublications NativePortalJournalPublication[]
   nativeJournalDecisions NativePortalJournalDecision[]
   receiptId String @id @db.Uuid
@@ -8704,4 +8710,71 @@ model NativeSupplementalReviewPointRequestKey {
   actorUserId String @db.Uuid
   requestId String @db.Uuid
   @@id([firmId,actorUserId,requestId])
+}
+
+model NativeSharedPbcEvent {
+  id                         String   @id @db.Uuid
+  firmId                     String   @db.Uuid
+  clientId                   String   @db.Uuid
+  engagementId               String   @db.Uuid
+  activationId               String   @db.Uuid
+  engagementVersion          Int
+  inputGeneration             BigInt
+  action                     String   @db.VarChar(12)
+  proposalId                 String   @db.Uuid
+  pbcRequestId               String?  @db.Uuid
+  publishedProposalId        String?  @unique @db.Uuid
+  conversationRevision       BigInt?
+  communicationId            String?  @unique @db.Uuid
+  recipientMembershipId      String   @db.Uuid
+  recipientMembershipVersion Int
+  recipientUserId            String   @db.Uuid
+  reviewerUserId             String   @db.Uuid
+  termsReceiptId             String   @db.Uuid
+  termsDigest                String   @db.Char(64)
+  actorKind                  String   @db.VarChar(6)
+  actorUserId                String   @db.Uuid
+  actorSessionId             String   @db.Uuid
+  actorEpoch                 BigInt
+  requestId                  String   @db.Uuid
+  reviewed                   Boolean
+  reviewBasis                String   @db.Char(64)
+  requestHash                String   @db.Char(64)
+  fields                     Json
+  bodySha256                 String?  @db.Char(64)
+  requestSnapshot            Json
+  createdAt                  DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+
+  activation EngagementActivation @relation(fields:[firmId,clientId,engagementId,activationId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_sh_pbc_activation_fk")
+  recipientMembership PortalMembership @relation(fields:[recipientMembershipId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  recipient PortalUser @relation(fields:[recipientUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  reviewer User @relation(fields:[reviewerUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  terms NativePortalTermsConsent @relation(fields:[termsReceiptId],references:[receiptId],onDelete:Restrict,onUpdate:NoAction)
+  proposal NativeSharedPbcEvent @relation("SharedProposal",fields:[firmId,clientId,engagementId,proposalId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_sh_pbc_proposal_fk")
+  proposalEvents NativeSharedPbcEvent[] @relation("SharedProposal")
+  request NativeSharedPbcEvent? @relation("SharedRequest",fields:[firmId,clientId,engagementId,pbcRequestId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_sh_pbc_request_fk")
+  requestEvents NativeSharedPbcEvent[] @relation("SharedRequest")
+  notifications NativeParkedPbcNotification[] @relation("SharedNotification")
+  requestNotifications NativeParkedPbcNotification[] @relation("RequestNotification")
+
+  @@unique([firmId,clientId,engagementId,id],map:"native_sh_pbc_scope_key")
+  @@unique([firmId,actorKind,actorUserId,requestId],map:"native_sh_pbc_actor_key")
+  @@unique([firmId,clientId,engagementId,pbcRequestId,conversationRevision],map:"native_sh_pbc_seq_key")
+  @@index([firmId,clientId,engagementId,recipientMembershipId,action],map:"native_sh_pbc_portal_queue_idx")
+}
+
+model NativeParkedPbcNotification {
+  recipient PortalMembership @relation(fields:[recipientMembershipId],references:[id], onDelete:Restrict, onUpdate:NoAction)
+  event NativeSharedPbcEvent @relation("SharedNotification",fields:[firmId,clientId,engagementId,eventId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction)
+  request NativeSharedPbcEvent @relation("RequestNotification",fields:[firmId,clientId,engagementId,pbcRequestId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction)
+  eventId              String   @id @db.Uuid
+  pbcRequestId         String   @db.Uuid
+  firmId               String   @db.Uuid
+  clientId             String   @db.Uuid
+  engagementId         String   @db.Uuid
+  recipientMembershipId String  @db.Uuid
+  channel              String   @default("EMAIL") @db.VarChar(5)
+  state                String   @default("QUEUED") @db.VarChar(6)
+  dispatchEnabled      Boolean  @default(false)
+  createdAt            DateTime @db.Timestamptz(6)
 }
