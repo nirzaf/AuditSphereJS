@@ -116,7 +116,7 @@ test('finance records partial and full fee milestone payments with a voucher for
 
     class BillingModule {}
     Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, FinanceUiController,
-      server.PortalFinanceController, server.PortalPackageController, server.CommercialDocumentDownloadController], providers: [StaffSessionGuard] })(BillingModule);
+      server.PortalFinanceController, server.PortalPackageController, server.CommercialDocumentDownloadController, server.PeriodIntakeController], providers: [StaffSessionGuard] })(BillingModule);
     const listen = async () => {
       const application = await NestFactory.create<NestFastifyApplication>(BillingModule, createFastifyAdapter(), { logger: false });
       await configureHttpSecurity(application, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
@@ -634,6 +634,94 @@ test('finance records partial and full fee milestone payments with a voucher for
     await failure(await get(progressPath), 409, 'progress.evidence-unsupported');
     // Restore the synthetic pending import so the later recall test depends on payment, not on an unrelated import.
     await db.tbImport.update({ where: { id: pendingImport.id }, data: { status: 'PARSING' } });
+
+    // A separate listener keeps these accounting requests out of the finance fixture's IP quota.
+    // Use real staff sessions and the ordinary importer/independent reviewer commands.
+    const sourceApi5 = await listen();
+    try {
+      const scope5 = { firmId, clientId, engagementId };
+      const importer5 = randomUUID(), reviewer5 = randomUUID();
+      await db.user.createMany({ data: [
+        { id: importer5, email: 'lifecycle-tb-preparer@example.test', role: 'PREPARER' },
+        { id: reviewer5, email: 'lifecycle-tb-reviewer@example.test', role: 'REVIEWER' },
+      ] });
+      await db.membership.createMany({ data: [
+        { ...scope5, userId: importer5, role: 'PREPARER' },
+        { ...scope5, userId: reviewer5, role: 'REVIEWER' },
+      ] });
+      const grant5 = { ...scope5, grantedBy: fixtureUser, reason: 'Synthetic lifecycle trial balance' };
+      await db.roleGrant.createMany({ data: [
+        { ...grant5, userId: importer5, capability: 'ENGAGEMENT_READ' },
+        { ...grant5, engagementId: null, userId: importer5, capability: 'FIELDWORK_WRITE' },
+        { ...grant5, userId: reviewer5, capability: 'ENGAGEMENT_READ' },
+        { ...grant5, userId: reviewer5, capability: 'FIELDWORK_FINALIZE' },
+      ] });
+      const staff5 = async (userId: string) => {
+        const { sessionToken } = await server.createStaffSession(userId);
+        const xsrf = server.staffXsrfToken(sessionToken);
+        return { cookie: 'auditsphere_session=' + sessionToken + '; XSRF-TOKEN=' + xsrf, 'x-xsrf-token': xsrf };
+      };
+      const importing5 = await staff5(importer5), reviewing5 = await staff5(reviewer5);
+      const read5 = (path: string, headers: Record<string, string> = { cookie }) =>
+        fetch(sourceApi5.origin + '/api/ui/' + path, { headers });
+      const write5 = (path: string, data: object, headers: Record<string, string>) =>
+        fetch(sourceApi5.origin + '/api/ui/' + path, { method: 'POST',
+          headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(data) });
+      const dates5 = await db.engagement.findUniqueOrThrow({ where: { id: engagementId },
+        select: { periodStart: true, periodEnd: true, currency: true } });
+      assert.ok(dates5.periodStart && dates5.periodEnd);
+      const start5 = dates5.periodStart.toISOString().slice(0, 10), end5 = dates5.periodEnd.toISOString().slice(0, 10);
+      const periodCode5 = 'STAGE5-EXTERNAL';
+      const { id: periodId5 } = await ok(await write5('accounting/clients/' + clientId + '/periods',
+        { code: periodCode5, start: start5, end: end5, currency: dates5.currency, basis: 'STATUTORY', reviewed: true }, importing5));
+      const retainedPeriod5 = await db.clientReportingPeriod.findUniqueOrThrow({ where: { id: periodId5 } });
+      assert.deepEqual([retainedPeriod5.status, retainedPeriod5.revision], ['DRAFT', 1n]);
+      const csv5 = [
+        'PeriodCode,Entity,AccountCode,AccountName,NetClosingBalance,Currency,MappingCode',
+        `${periodCode5},HQ,001,Cash,123.000001,${dates5.currency},`,
+        `${periodCode5},HQ,002,Capital,-123.000001,${dates5.currency},`,
+      ].join('\n');
+      const upload5 = (action: 'preview' | 'import', proof?: { revision: string; fileSha256: string }) => {
+        const form = new FormData();
+        form.set('file', new Blob([csv5], { type: 'text/csv' }), 'stage-five.csv');
+        if (proof) {
+          form.set('reviewed', 'true');
+          form.set('revision', proof.revision);
+          form.set('fileSha256', proof.fileSha256);
+        }
+        return fetch(sourceApi5.origin + '/api/ui/engagements/' + engagementId + '/tb-intake/' + action,
+          { method: 'POST', headers: importing5, body: form });
+      };
+      const preview5 = (await ok(await upload5('preview'))).value;
+      assert.equal(preview5.canImport, true);
+      const imported5 = (await ok(await upload5('import', preview5))).value.periods;
+      assert.equal(imported5.length, 1);
+      const datasetId5: string = imported5[0].datasetId;
+      assert.ok(datasetId5);
+      await server.validatePendingPeriods();
+      const acceptance5 = 'datasets/' + datasetId5 + '/source/acceptance';
+      const candidate5 = await ok(await read5(acceptance5, reviewing5));
+      assert.deepEqual([candidate5.periodId, candidate5.importState, candidate5.validationStatus, candidate5.balanced, candidate5.receipt, candidate5.canAccept],
+        [periodId5, 'SEALED', 'Accepted', true, null, true]);
+      const pending5 = await ok(await read5(lifecycle));
+      assert.equal(pending5.summary.stageIndex, 5);
+      assert.ok(pending5.summary.blockedReasons.includes('Trial balance intake and acceptance required'));
+      const assent5 = { revision: candidate5.revision, evidenceReference: 'Synthetic independent review 5', reviewed: true };
+      const accepted5: string = (await ok(await write5(acceptance5, assent5, reviewing5))).value;
+      const receipt5 = await db.periodSourceDecision.findUniqueOrThrow({ where: { id: accepted5 } });
+      assert.deepEqual([receipt5.datasetId, receipt5.periodId, receipt5.sourceIdentityHash, receipt5.acceptedByUserId],
+        [datasetId5, periodId5, candidate5.sourceHash, reviewer5]);
+      const ready5 = await ok(await read5(lifecycle));
+      assert.deepEqual([ready5.summary.stageIndex, ready5.summary.canonicalStage, ready5.summary.blockedReasons, ready5.summary.deepLink],
+        [5, 'PORTAL_ACTIVE_PLANNING', ['Materiality calculation and formal Partner planning approval required'], planningDetails.summary.deepLink]);
+      assert.equal(JSON.stringify(ready5).includes(datasetId5), false);
+      assert.equal(JSON.stringify(ready5).includes(accepted5), false);
+      assert.equal(await db.materialityAssessment.count({ where: scope5 }), 0);
+      assert.equal(await db.engagementTransition.count({ where: { engagementId, command: 'ACTIVATE_PORTAL' } }), 1);
+      assert.deepEqual(await db.clientReportingPeriod.findUniqueOrThrow({ where: { id: periodId5 } }), retainedPeriod5);
+    } finally {
+      await sourceApi5.application.close();
+    }
 
     await db.roleGrant.update({ where: { id: planningGrant.id }, data: { revokedAt: new Date(), revokedBy: colleague } });
     const restrictedProgress = await ok(await get(progressPath));

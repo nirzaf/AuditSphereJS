@@ -71,3 +71,9 @@ or deployment.
 
 The [native engagement tracker](native-engagement-progress-2026-12-16.md)
 uses the same scoped lifecycle evidence, with a separate task-work authorization.
+
+### Independently accepted trial balance during stage 5
+
+The [reference lifecycle](https://github.com/nirzaf/AuditSphere/blob/f79de08aeea38d7f080c02f94804ecea6064563d/src/AuditSphereOps.Application/Acceptance/EngagementLifecycleQuery.cs#L397-L418) distinguishes the trial-balance blocker from Partner materiality approval. The target can now clear the trial-balance blocker for a genuinely activated engagement in stage 5 with [one exact external no-book trial-balance context](https://github.com/nirzaf/AuditSphere/blob/f79de08aeea38d7f080c02f94804ecea6064563d/src/AuditSphereOps.Application/Acceptance/EngagementLifecycleQuery.cs#L592-L664). It checks the scoped period dates, entity and currency, the selected independent acceptance receipt, the sealed source digest and exact worker validation result. Other context types and later work are not inferred. The result contains no dataset or acceptance receipt identifier; the existing scoped detail rules still apply.
+
+In the [synthetic PostgreSQL 18.6 HTTP fixture](../../../apps/api/tests/fee-payments-ui.integration.ts), normal engagement activation preceded an ordinary CSV import and worker validation. Validation alone left the trial-balance blocker. A distinct authorized reviewer then accepted the exact source; only the trial-balance blocker cleared. The engagement stayed in stage 5, the accounting reporting period stayed `DRAFT` with its original revision, and Partner materiality approval was still required. The full finance fixture passed in 262.68 s using its existing hosted runner flags; no browser or live release is claimed. This is not accounting period activation or eligibility for schedule capture.

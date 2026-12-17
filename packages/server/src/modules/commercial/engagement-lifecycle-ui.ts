@@ -2,8 +2,10 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { activeGrants, planningCapability } from '../../platform/authorization.js';
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
+import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { uiServiceRoute } from '../../platform/ui-scope.js';
+import { lifecycleTrialBalanceAccepted } from '../fieldwork/public.js';
 import { canWorkOnEngagement, nativeEngagementProgress } from '../practice/public.js';
 import { commercialOnboardingCleared, paidAdvance } from './activation-evidence.js';
 import { isCurrentUnconditionalAcceptance } from './client-acceptance-ui.js';
@@ -51,7 +53,7 @@ async function snapshot(tx: Tx, actor: Actor, engagementId: string, requireWork 
   const scope = { firmId, clientId, engagementId };
   if (!await canRead(tx, actor, scope, at) || (requireWork && !await canWorkOnEngagement(tx, actor, scope))) throw denied();
   // Older records without an exact service and period remain unclassifiable.
-  const unsupportedReport = { scope, details: false, report: null };
+  const unsupportedReport = { scope, details: false, report: null, acceptedTrialBalance: false };
   if (!serviceRoute || !periodStart || !periodEnd || periodStart > periodEnd) return unsupportedReport;
   const activation = await tx.engagementActivation.findFirst({ where: scope, select: {
     id: true, actorId: true, engagementGeneration: true, resultGeneration: true, reviewBasis: true, activatedAt: true,
@@ -61,8 +63,8 @@ async function snapshot(tx: Tx, actor: Actor, engagementId: string, requireWork 
     return unsupportedReport;
 
   const details = await canViewDetails(tx, actor, at);
-  const project = (value: ReturnType<typeof summary>) => ({
-    scope, details, clientName: client.commercialName ?? client.legalName ?? client.name,
+  const project = (value: ReturnType<typeof summary>, acceptedTrialBalance = false) => ({
+    scope, details, acceptedTrialBalance, clientName: client.commercialName ?? client.legalName ?? client.name,
     periodStart: periodStart.toISOString().slice(0, 10), periodEnd: periodEnd.toISOString().slice(0, 10),
     report: {
       engagementId, clientId, clientName: client.legalName ?? client.name,
@@ -94,20 +96,20 @@ async function snapshot(tx: Tx, actor: Actor, engagementId: string, requireWork 
       // infer acceptance or approval from its presence, state, or mapping.
       tx.tbImport.findFirst({ where: { ...scope, status: { notIn: ['QUEUED', 'PARSING'] } }, select: { id: true } }),
       tx.balancePublication.findFirst({ where: scope, select: { id: true } }),
-      tx.periodDataset.findFirst({ where: scope, select: { id: true } }),
       tx.planningReceipt.findFirst({ where: scope, select: { requestId: true } }),
-      tx.periodSourceDecision.findFirst({ where: scope, select: { id: true } }),
       tx.materialityAssessment.findFirst({ where: scope, select: { id: true } }),
       tx.retainedAuditProcedure.findFirst({ where: scope, select: { id: true } }),
     ]);
     if (laterEvidence.some(Boolean)) return unsupportedReport;
+    const acceptedTrialBalance = details && await lifecycleTrialBalanceAccepted(tx, actor, scope, periodStart, periodEnd);
     const holds = details
       ? (await tx.engagementHold.findMany({ where: { ...scope, releasedAt: null }, select: { reason: true },
           orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 98 })).map(hold => `Open hold: ${hold.reason}`.slice(0, 2000))
       : [];
     return project(summary('PORTAL_ACTIVE_PLANNING', 'Portal Active & Planning', 5, [...holds,
-      'Trial balance intake and acceptance required', 'Materiality calculation and formal Partner planning approval required'],
-      'AuditManager', `/app/engagements/${engagementId}/audit-plan`));
+      ...(acceptedTrialBalance ? [] : ['Trial balance intake and acceptance required']),
+      'Materiality calculation and formal Partner planning approval required'],
+      'AuditManager', `/app/engagements/${engagementId}/audit-plan`), acceptedTrialBalance);
   }
 
   const proposal = await resolveProposal(tx, engagement);
@@ -188,6 +190,7 @@ export async function engagementLifecycle(actor: Actor, engagementId: string) {
   const at = new Date();
   if (!await canRead(db, actor, value.scope, at)) throw denied();
   if (!value.report) throw unsupported();
+  if (value.acceptedTrialBalance) await requireStaffSession(db, actor);
   if (!value.details || !await canViewDetails(db, actor, at)) {
     const { summary } = value.report;
     if (summary.blockedReasons.length) summary.blockedReasons = [restricted];
@@ -210,7 +213,7 @@ export async function progressSnapshot(tx: Tx, actor: Actor, engagementId: strin
   if (openHold && blockers.length) safeGates.push('An engagement hold remains open.');
   const workload = await nativeEngagementProgress(tx, scope, gates.length > 0);
   if (!workload) return { scope, result: null };
-  return { scope, result: { report, details: view.details, workload, gates, safeGates,
+  return { scope, result: { report, details: view.details, acceptedTrialBalance: view.acceptedTrialBalance, workload, gates, safeGates,
     clientName: view.clientName, periodStart: view.periodStart, periodEnd: view.periodEnd } };
 }
 

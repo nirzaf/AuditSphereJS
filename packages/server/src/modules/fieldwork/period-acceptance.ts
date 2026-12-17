@@ -6,6 +6,7 @@ import { hasCapability } from '../../platform/authorization.js';
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
+import { VALIDATE_PERIOD } from './period-ui.js';
 import { canEditTrialBalance } from './trial-balance-state.js';
 
 type Tx = Prisma.TransactionClient;
@@ -125,6 +126,57 @@ async function review(tx: Tx, actor: StaffSessionActor, scope: Scope, datasetId:
   };
   const revision = hash({ firmId, userId: actor.userId, epoch: actor.generation, client, engagement, period, authorized, value });
   return { authorized, generation, value: { ...value, revision } };
+}
+
+/** Existing no-book trial-balance selection, not a planning or period-state transition. */
+export async function lifecycleTrialBalanceAccepted(tx: Tx, actor: StaffSessionActor, scope: Scope, startDate: Date, endDate: Date) {
+  await readable(tx, actor, scope);
+  const [period, duplicate] = await tx.clientReportingPeriod.findMany({
+    where: { firmId: scope.firmId, clientId: scope.clientId, startDate, endDate },
+    select: { id: true, currency: true, status: true }, take: 2,
+  });
+  if (!period || duplicate || !['DRAFT', 'ACTIVE'].includes(period.status)) return false;
+
+  const datasets = { ...scope, periodId: period.id };
+  const first = await tx.periodDataset.findFirst({
+    where: datasets, orderBy: { id: 'asc' },
+    select: { rows: { select: { entity: true }, orderBy: { sourceLine: 'asc' }, take: 1 } },
+  });
+  const entity = first?.rows[0]?.entity;
+  if (!entity?.trim()) return false;
+  // Confirm one context across all datasets for the exact period, not merely the
+  // accepted ones. Do not select an arbitrary context or materialize account rows.
+  if (await tx.periodDataset.findFirst({
+    where: { ...datasets, OR: [
+      { bookId: { not: null } }, { currency: { not: period.currency } },
+      { rows: { none: {} } }, { rows: { some: { OR: [{ entity: { not: entity } }, { currency: { not: period.currency } }] } } },
+    ] }, select: { id: true },
+  })) return false;
+
+  const selected = await tx.periodSourceDecision.findFirst({
+    where: { ...datasets, currency: period.currency, entity, dataset: { bookId: null } },
+    orderBy: { generation: 'desc' },
+    select: { datasetId: true, sourceIdentityHash: true, acceptedByUserId: true,
+      dataset: { select: { firmId: true, clientId: true, engagementId: true, periodId: true, importState: true, currency: true,
+        revision: true, rowCount: true, importedByUserId: true, normalizedDatasetDigest: true,
+        operation: { select: { type: true, state: true, result: true } } } } },
+  });
+  if (!selected) return false;
+  const d = selected.dataset;
+  if (d.firmId !== scope.firmId || d.clientId !== scope.clientId || d.engagementId !== scope.engagementId || d.periodId !== period.id ||
+      d.currency !== period.currency || d.importState !== 'SEALED' || d.rowCount < 1 || d.revision < 1n ||
+      d.importedByUserId === selected.acceptedByUserId || !/^[0-9a-f]{64}$/.test(d.normalizedDatasetDigest) ||
+      d.normalizedDatasetDigest !== selected.sourceIdentityHash || d.operation.type !== VALIDATE_PERIOD || d.operation.state !== 'COMPLETED')
+    return false;
+
+  const r = d.operation.result;
+  if (!r || typeof r !== 'object' || Array.isArray(r) || r['datasetId'] !== selected.datasetId ||
+      r['revision'] !== d.revision.toString() || r['controlTotal'] !== '0.000000' ||
+      r['balanced'] !== true || r['validationStatus'] !== 'Accepted' || !Array.isArray(r['issues']) || r['issues'].length !== 0)
+    return false;
+  // Match the existing exact ValidateTrialBalance.v1 worker evidence envelope.
+  return r['digest'] === hash({ datasetId: r['datasetId'], revision: r['revision'], controlTotal: r['controlTotal'],
+    balanced: r['balanced'], validationStatus: r['validationStatus'], issues: r['issues'] });
 }
 
 type Kind = 'TB' | 'GL';
