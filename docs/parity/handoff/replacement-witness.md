@@ -23,3 +23,11 @@ Run against **one** synthetic engagement, period, active authority and current i
 4. **Archive and recover.** From the actual issued and completed engagement, select the approved records profile, custodian and retention policy. Build a pinned manifest, independently review the exact revision, export to an isolated store, restore into a clean environment and recompute every hash. Recheck access and retention, including legal holds. Missing bytes, broken ancestry and wrong-firm requests must fail. Prove external protection separately; a verification plan is not a verified copy.
 
 For every step retain actor role, clock, current revision, action outcome and negative checks without credentials or real client content. Mark a step as witnessed only after an authorized run joins the preceding identities end to end. No deployment or professional approval follows from this checklist.
+
+## Local byte-recovery rehearsal
+
+[The synthetic test](../../../apps/api/tests/synthetic-statement-recovery.ts) receives the three actual statement downloads from the C09 accounting fixture after approval. A disposable signing key signs an export manifest pinned to the decision, scope, revision and artefacts. A different disposable key signs a **simulated** issue receipt referring to that exact signature. Only the test owns those keys. Nothing is posted, released, sent or trusted outside the test.
+
+The test checks both public-key fingerprints against separate trust inputs, validates the inventory, restores into an empty temporary directory and compares all three byte streams and hashes. It rejects a different firm or approval decision, swapped keys, changed PDF bytes and a substituted receipt. Refused source verification must not create a second restore directory.
+
+This establishes a local replay of the byte chain. It does not qualify an auditor, certify a PDF, validate a real issuer, retain a production receipt or prove external protection, storage retention or operational recovery. Those steps above remain unverified.

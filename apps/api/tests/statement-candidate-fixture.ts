@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { exerciseSyntheticRecovery } from './synthetic-statement-recovery.js';
 import { createHash, randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 
@@ -484,6 +485,7 @@ export async function exerciseStatementCandidate(f: Fixture) {
     ['pdf','application/pdf','pdf'],['docx','application/vnd.openxmlformats-officedocument.wordprocessingml.document','word'],
     ['xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','excel'],
   ] as const;
+  const witnessFiles:Parameters<typeof exerciseSyntheticRecovery>[1][number][]=[];
   for(const [format,contentType,manifestKey] of ext190){
     const artifact=await db.statementArtifact.findUniqueOrThrow({where:{pinId_format:{pinId,format}},include:{render:true}});
     assert.equal(artifact.render.state,'COMPLETED');
@@ -499,8 +501,12 @@ export async function exerciseStatementCandidate(f: Fixture) {
     assert.equal(response.headers.get('x-content-type-options'),'nosniff');
     assert.equal(response.headers.get('x-statement-presentation-sha256'),hash);
     assert.ok((response.headers.get('content-disposition')??'').includes('auditsphere-statement-presentation-'+result.packageId+'-'+pinId.replaceAll('-','')+'.'+format));
-    assert.deepEqual(Buffer.from(await response.arrayBuffer()),Buffer.from(retained));
+    const downloaded=Buffer.from(await response.arrayBuffer());
+    assert.deepEqual(downloaded,Buffer.from(retained));
+    witnessFiles.push({format,renderId:artifact.render.id,sha256:hash,bytes:downloaded});
   }
+  await exerciseSyntheticRecovery({firmId,clientId,engagementId,packageId:result.packageId,decisionId:last.value,
+    pinId,compositionId:sealed.value.id,compositionDigest:expected},witnessFiles);
   assert.equal((await post(exactExport190,{format:'zip',layoutVersionId:currentPin190.layoutId},xsrf)).status,400);
   const unknownLayout190=await post(exactExport190,{format:'pdf',layoutVersionId:randomUUID()},xsrf);
   assert.ok([403,409].includes(unknownLayout190.status),await unknownLayout190.clone().text());
