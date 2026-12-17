@@ -406,11 +406,12 @@
             <legend>{{ question.code }} supporting document</legend>
             <label [for]="question.code + '-attachment'">Evidence file (PDF, Word, JPG or PNG, up to 10 MB)</label>
             <input [id]="question.code + '-attachment'" [name]="question.code + '-attachment'" type="file" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png"
+              [attr.aria-describedby]="evidenceFile(question) && !supportedEvidence(evidenceFile(question)!) ? question.code + '-attachment-error' : null"
               (change)="selectEvidenceFile(question, $event)" />
             @if (evidenceFile(question); as file) {
               <p>{{ file.name }} · {{ file.size }} bytes</p>
               @if (!supportedEvidence(file)) {
-                <p role="alert">Choose a nonempty PDF, Word, JPG or PNG file up to 10 MB.</p>
+                <p role="alert" [id]="question.code + '-attachment-error'">Choose a nonempty PDF, Word, JPG or PNG file up to 10 MB.</p>
               }
             }
             <button matButton type="button" [disabled]="!canUploadQuestionEvidence(question)"
@@ -421,8 +422,9 @@
                 [value]="evidenceSkipReason(question)" [disabled]="locked() || evidenceUploadBusy()"
                 (input)="setEvidenceSkipReason(question, $any($event.target).value)"></textarea>
               <button matButton type="button" [disabled]="!canSkipQuestionEvidence(question)"
+                [attr.aria-describedby]="question.code + '-defer-help'"
                 (click)="skipQuestionEvidence(question)">Skip for now</button>
-              <p>Skip for now records a deferral and saves any completed answer. Attach the required evidence before acceptance.</p>
+              <p [id]="question.code + '-defer-help'">Skip for now records a deferral and saves any completed answer. Attach the required evidence before acceptance.</p>
             }
           </fieldset>
         }

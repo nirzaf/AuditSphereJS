@@ -751,3 +751,10 @@ Microsoft directory search and binding, tenant user creation, guest invitation, 
 - Screened PDFs preview inline beside images; Word files stay downloads. Any question accepts an optional upload.
 - Kept: required evidence still blocks approval, with the deferral flow, per the stakeholder changes (D-P67).
 - Checks: 19 new unit tests; client-acceptance-ui and client-assessment-ui integration tests; unit 505/505; UI 2432/2432; tsc, lint and contracts clean.
+
+
+## 2026-12-17 · Acceptance checklist evidence journeys (Duet task 1)
+
+- Component tests now cover the three evidence requirements, deferral with a saved answer, a later attachment clearing the outstanding state, and keyboard return from the summary to the file input.
+- The deferral help text and the unsupported-file alert are announced with their controls. Claim and handoff: docs/parity/handoff/2026-12-17-acceptance-evidence-checklist.md.
+- Not performed: real-browser comparison at 390 px and 1440 px (no browser in this checkout).
