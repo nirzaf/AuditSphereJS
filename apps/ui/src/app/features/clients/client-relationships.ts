@@ -199,33 +199,14 @@ export class ClientRelationships {
       this.session.invalidation();
       const staff = this.session.current()?.staff;
       untracked(() => {
-        this.request?.unsubscribe();
-        this.hierarchyPageRequest?.unsubscribe();
-        this.candidateRequest?.unsubscribe();
-        this.hierarchy.set(null);
-        this.hierarchyPaging.set(false);
-        this.hierarchyPageError.set('');
-        this.routings.set(null);
-        this.clientWorkspace.set(null);
-        this.relationshipCandidates.set([]);
-        this.relationshipCandidateTotal.set(0);
-        this.relationshipCandidatePage.set(0);
-        this.error.set('');
-        this.relationshipCandidateError.set('');
-        this.routingResolution.set(null);
-        this.routingReview.set(null);
-        this.relationshipReview.set(null);
-        this.routingRevokeReview.set(null);
-        this.relationshipRevokeReview.set(null);
-        this.resetClientMaintenance();
-        this.resetDrafts();
-        this.loading.set(false);
+        this.clearClientWorkspace();
         if (staff && id) this.load();
       });
     });
 
     inject(DestroyRef).onDestroy(() => {
       this.destroyed = true;
+      this.maintenanceGeneration++;
       this.request?.unsubscribe();
       this.hierarchyPageRequest?.unsubscribe();
       this.candidateRequest?.unsubscribe();
@@ -284,25 +265,44 @@ export class ClientRelationships {
     });
   }
 
-  /** Removes previously authorized relationship rows once the server refuses this client or session. */
-  private clearAfterAuthorizationFailure(err: unknown): boolean {
-    const status = (err as { status?: unknown } | null)?.status;
-    if (status !== 401 && status !== 403) return false;
+  /** Discard sensitive view state. Pending writes stay in actor-scoped storage for receipt lookup only. */
+  private clearClientWorkspace(): void {
+    this.request?.unsubscribe();
+    this.hierarchyPageRequest?.unsubscribe();
     this.candidateRequest?.unsubscribe();
     this.hierarchy.set(null);
+    this.hierarchyPaging.set(false);
+    this.hierarchyPageError.set('');
     this.routings.set(null);
     this.clientWorkspace.set(null);
     this.relationshipCandidates.set([]);
     this.relationshipCandidateTotal.set(0);
     this.relationshipCandidatePage.set(0);
+    this.error.set('');
+    this.relationshipCandidateError.set('');
     this.routingResolution.set(null);
     this.routingReview.set(null);
     this.relationshipReview.set(null);
     this.routingRevokeReview.set(null);
     this.relationshipRevokeReview.set(null);
-    this.hierarchyPaging.set(false);
-    this.hierarchyPageError.set('');
+    this.resetClientMaintenance();
+    this.resetDrafts();
     this.loading.set(false);
+    this.contactPage.set(0);
+    this.relationshipCandidateLoading.set(false);
+    this.relationshipSearch.set('');
+    this.routingResolutionError.set('');
+    this.resolutionPurpose.set('COMMERCIAL');
+    for (const reasons of [this.routingReasons, this.relationshipReasons]) {
+      for (const key of Object.keys(reasons)) delete reasons[key];
+    }
+  }
+
+  /** Removes previously authorized relationship rows once the server refuses this client or session. */
+  private clearAfterAuthorizationFailure(err: unknown): boolean {
+    const status = (err as { status?: unknown } | null)?.status;
+    if (status !== 401 && status !== 403) return false;
+    this.clearClientWorkspace();
     const message = (err as { error?: { message?: unknown } }).error?.message;
     this.error.set(typeof message === 'string' && message.trim() ? message : status === 401
       ? 'Your session ended. Sign in again.'
@@ -446,8 +446,9 @@ export class ClientRelationships {
   async editClientProfile(): Promise<void> {
     if (this.profileBusy() || this.profileUncertain()) return;
     this.profileBusy.set(true);
+    const generation = this.maintenanceGeneration;
     await this.loadProfileMaintenanceState(true);
-    this.profileBusy.set(false);
+    if (generation === this.maintenanceGeneration) this.profileBusy.set(false);
   }
 
   setProfileField(field: keyof MaintenanceProfile, value: string): void {
@@ -507,7 +508,9 @@ export class ClientRelationships {
 
   async editClientContact(contactId: string): Promise<void> {
     const id = this.clientId()?.toLowerCase();
-    if (!id || !guidPattern.test(id) || !this.clientWorkspace()?.contacts.some(x => x.id === contactId) || this.contactBusy() || this.contactUncertain()) return;
+    const client = this.clientWorkspace();
+    if (!id || !guidPattern.test(id) || !client?.canManageContacts || !client.contacts.some(x => x.id === contactId) ||
+        this.contactBusy() || this.contactUncertain()) return;
     const generation = this.maintenanceGeneration;
     this.contactMaintenanceError.set('');
     this.contactBusy.set(true);
@@ -532,6 +535,7 @@ export class ClientRelationships {
   }
 
   async reviewClientProfile(): Promise<void> {
+    const generation = this.maintenanceGeneration;
     const state = this.profileMaintenanceState(), profile = this.profileDraft();
     if (!state || !profile || this.profileBusy() || this.profileUncertain()) return;
     this.profileBusy.set(true); this.profileMaintenanceError.set(''); this.profilePreview.set(null); this.profileReviewed.set(false);
@@ -543,6 +547,7 @@ export class ClientRelationships {
     const intent = { requestId: crypto.randomUUID(), reviewBasis: state.reviewBasis, profile: canonical };
     try {
       const result = await this.api.command(this.maintenanceUrl('PROFILE') + '/preview', intent);
+      if (generation !== this.maintenanceGeneration) return;
       if (!result.ok) { this.profileMaintenanceError.set(result.message); return; }
       const preview = decodeMaintenancePreview(result.value);
       if (preview.clientId !== state.clientId || preview.operationKind !== 'PROFILE' || preview.requestId !== intent.requestId ||
@@ -553,11 +558,14 @@ export class ClientRelationships {
       this.profileReviewFields = structuredClone(intent.profile);
       this.profilePreview.set(preview);
       this.profileMaintenanceMessage.set('Review the exact profile changes before saving.');
-    } catch (error) { this.profileMaintenanceError.set(error instanceof Error ? error.message : 'Profile review is unavailable.'); }
-    finally { this.profileBusy.set(false); }
+    } catch (error) {
+      if (generation === this.maintenanceGeneration)
+        this.profileMaintenanceError.set(error instanceof Error ? error.message : 'Profile review is unavailable.');
+    } finally { if (generation === this.maintenanceGeneration) this.profileBusy.set(false); }
   }
 
   async saveClientProfile(): Promise<void> {
+    const generation = this.maintenanceGeneration;
     const state = this.profileMaintenanceState(), preview = this.profilePreview(), intent = this.profileIntent;
     if (!state || !preview || !intent || !this.profileReviewed() || this.profileBusy() || this.profileUncertain() ||
         state.reviewBasis !== intent.reviewBasis || JSON.stringify(this.profileDraft()) !== JSON.stringify(this.profileReviewFields)) return;
@@ -566,6 +574,7 @@ export class ClientRelationships {
     this.profileBusy.set(true); this.profileReviewed.set(false);
     const result = await this.api.command(this.maintenanceUrl('PROFILE'), { requestId: intent.requestId, reviewBasis: intent.reviewBasis,
       profile: intent.profile, reviewed: true, expectedRequestHash: intent.requestHash });
+    if (generation !== this.maintenanceGeneration) return;
     if (!result.ok) {
       this.profileMaintenanceMessage.set(result.message);
       if (result.unknown) { this.profileUncertain.set(true); this.profileMaintenanceMessage.set(UNKNOWN_OUTCOME); }
@@ -584,6 +593,7 @@ export class ClientRelationships {
   }
 
   async reviewClientContact(): Promise<void> {
+    const generation = this.maintenanceGeneration;
     const state = this.contactMaintenanceState(), contact = this.contactDraft();
     if (!state || !contact || !state.contactId || this.contactBusy() || this.contactUncertain()) return;
     this.contactBusy.set(true); this.contactMaintenanceError.set(''); this.contactPreview.set(null); this.contactReviewed.set(false);
@@ -595,6 +605,7 @@ export class ClientRelationships {
     this.contactDraft.set(canonical);
     try {
       const result = await this.api.command(this.maintenanceUrl('CONTACT', state.contactId) + '/preview', intent);
+      if (generation !== this.maintenanceGeneration) return;
       if (!result.ok) { this.contactMaintenanceError.set(result.message); return; }
       const preview = decodeMaintenancePreview(result.value);
       if (preview.clientId !== state.clientId || preview.operationKind !== 'CONTACT' || preview.contactId !== state.contactId ||
@@ -605,11 +616,14 @@ export class ClientRelationships {
       this.contactReviewFields = structuredClone(intent.contact);
       this.contactPreview.set(preview);
       this.contactMaintenanceMessage.set('Review the exact contact changes and primary-contact effects before saving.');
-    } catch (error) { this.contactMaintenanceError.set(error instanceof Error ? error.message : 'Contact review is unavailable.'); }
-    finally { this.contactBusy.set(false); }
+    } catch (error) {
+      if (generation === this.maintenanceGeneration)
+        this.contactMaintenanceError.set(error instanceof Error ? error.message : 'Contact review is unavailable.');
+    } finally { if (generation === this.maintenanceGeneration) this.contactBusy.set(false); }
   }
 
   async saveClientContact(): Promise<void> {
+    const generation = this.maintenanceGeneration;
     const state = this.contactMaintenanceState(), preview = this.contactPreview(), intent = this.contactIntent;
     if (!state || !preview || !intent || !state.contactId || !this.contactReviewed() || this.contactBusy() || this.contactUncertain() ||
         state.reviewBasis !== intent.reviewBasis || JSON.stringify(this.contactDraft()) !== JSON.stringify(this.contactReviewFields)) return;
@@ -618,6 +632,7 @@ export class ClientRelationships {
     this.contactBusy.set(true); this.contactReviewed.set(false);
     const result = await this.api.command(this.maintenanceUrl('CONTACT', state.contactId), { requestId: intent.requestId,
       reviewBasis: intent.reviewBasis, contact: intent.contact, reviewed: true, expectedRequestHash: intent.requestHash });
+    if (generation !== this.maintenanceGeneration) return;
     if (!result.ok) {
       this.contactMaintenanceMessage.set(result.message);
       if (result.unknown) { this.contactUncertain.set(true); this.contactMaintenanceMessage.set(UNKNOWN_OUTCOME); }
@@ -658,9 +673,14 @@ export class ClientRelationships {
         else { this.contactReceiptAbsent.set(true); this.contactMaintenanceMessage.set('No receipt is retained yet. Keep this request reference and check again; the original command will not be resent automatically.'); }
       } else throw new Error('The retained result does not match this exact request.');
     } catch (error) {
+      if (generation !== this.maintenanceGeneration) return;
       const message = error instanceof Error ? error.message : 'Receipt verification is unavailable. Keep the request reference and retry the lookup.';
       if (kind === 'PROFILE') this.profileMaintenanceError.set(message); else this.contactMaintenanceError.set(message);
-    } finally { if (kind === 'PROFILE') this.profileBusy.set(false); else this.contactBusy.set(false); }
+    } finally {
+      if (generation === this.maintenanceGeneration) {
+        if (kind === 'PROFILE') this.profileBusy.set(false); else this.contactBusy.set(false);
+      }
+    }
   }
 
   acknowledgeClientMaintenance(kind: 'PROFILE' | 'CONTACT'): void {
@@ -901,15 +921,18 @@ export class ClientRelationships {
   async resolveRoutingPurpose(purpose: string): Promise<void> {
     const id = this.clientId()?.toLowerCase();
     if (!id || !guidPattern.test(id) || !this.purposes.some(x => x.value === purpose)) return;
+    const generation = this.maintenanceGeneration;
+    const current = () => !this.destroyed && generation === this.maintenanceGeneration &&
+      this.clientId().toLowerCase() === id && this.resolutionPurpose() === purpose;
     this.resolutionPurpose.set(purpose);
     this.routingResolution.set(null);
     this.routingResolutionError.set('');
     const query = new URLSearchParams({ purpose, asOfDate: new Date().toISOString().slice(0, 10) });
     try {
       const result = await this.api.get(`/api/ui/clients/${id}/routings/resolve?${query}`, resolutionDecoder);
-      if (!this.destroyed && this.clientId().toLowerCase() === id) this.routingResolution.set(result);
+      if (current()) this.routingResolution.set(result);
     } catch (error) {
-      if (!this.destroyed) this.routingResolutionError.set(error instanceof Error ? error.message : 'Recipient resolution is unavailable.');
+      if (current()) this.routingResolutionError.set(error instanceof Error ? error.message : 'Recipient resolution is unavailable.');
     }
   }
 

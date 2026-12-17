@@ -389,6 +389,120 @@ describe('ClientRelationships Component', () => {
       expect(refresh).toHaveBeenCalledTimes(status === 401 ? 1 : 0);
     });
 
+  function refuseParentPage(component: ClientRelationships): void {
+    component.hierarchy.set(decodeClientHierarchyPages({
+      ...mockHierarchyPages, parents: relationshipPage(mockHierarchy.parents, 51),
+    }));
+    component.changeHierarchyPage('parents', 1);
+    httpMock.expectOne(`/api/ui/clients/${clientId}/hierarchy-pages?parentsPage=1&subsidiariesPage=0&affiliatesPage=0&pageSize=50`)
+      .flush({}, { status: 403, statusText: 'Forbidden' });
+  }
+
+  it('drops open editors and ignores old contact and routing responses even after a same-client retry', async () => {
+    const fixture = TestBed.createComponent(ClientRelationships);
+    fixture.componentRef.setInput('clientId', clientId);
+    fixture.detectChanges();
+    flushWorkspace(httpMock, fixture);
+    await fixture.whenStable();
+    const component = fixture.componentInstance;
+    const url = `/api/ui/clients/${clientId}/contacts/${contactId}/maintenance`;
+    const opening = component.editClientContact(contactId);
+    httpMock.expectOne(url).flush(mockContactMaintenanceState);
+    await opening;
+    component.setContactField('fullName', 'Private unsaved name');
+    component.profileDraft.set({ ...mockProfileMaintenanceState.profile });
+    component.contactReviewed.set(true);
+    component.profileReviewed.set(true);
+    component.relationshipDraft.notes = 'Sensitive draft';
+    component.relationshipReasons[relId1] = 'Private reason';
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[name="maintenanceContactEmail"]')).toBeTruthy();
+
+    const oldContact = component.editClientContact(contactId);
+    const delayedContact = httpMock.expectOne(url);
+    const oldRouting = component.resolveRoutingPurpose('COMMERCIAL');
+    const delayedRouting = httpMock.expectOne(r => r.url.startsWith(`/api/ui/clients/${clientId}/routings/resolve?`));
+    refuseParentPage(component);
+    fixture.detectChanges();
+    expect(component.clientWorkspace()).toBeNull();
+    expect(component.profileDraft()).toBeNull();
+    expect(component.contactDraft()).toBeNull();
+    expect(component.contactMaintenanceState()).toBeNull();
+    expect(component.contactBusy()).toBe(false);
+    expect(component.contactReviewed()).toBe(false);
+    expect(component.profileReviewed()).toBe(false);
+    expect(component.relationshipDraft.notes).toBe('');
+    expect(component.relationshipReasons[relId1]).toBeUndefined();
+
+    component.load();
+    flushWorkspace(httpMock, fixture, [], 'COMMERCIAL', { ...mockClientWorkspace, contacts: [] });
+    delayedContact.flush(mockContactMaintenanceState);
+    delayedRouting.flush({ ...mockResolution, fullName: 'Old recipient' });
+    await Promise.all([oldContact, oldRouting]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(component.clientWorkspace()?.contacts).toEqual([]);
+    expect(component.contactDraft()).toBeNull();
+    expect(component.contactMaintenanceError()).toBe('');
+    expect(component.routingResolution()?.fullName).toBe(mockResolution.fullName);
+    expect(fixture.nativeElement.querySelector('[name="maintenanceContactEmail"]')).toBeNull();
+  });
+
+  it('keeps the pending write reference through denial and late success, then recovers by exact receipt without repeating the write', async () => {
+    const fixture = TestBed.createComponent(ClientRelationships);
+    fixture.componentRef.setInput('clientId', clientId);
+    fixture.detectChanges();
+    flushWorkspace(httpMock, fixture);
+    await fixture.whenStable();
+    const component = fixture.componentInstance;
+    const url = `/api/ui/clients/${clientId}/contacts/${contactId}/maintenance`;
+    const opening = component.editClientContact(contactId);
+    httpMock.expectOne(url).flush(mockContactMaintenanceState);
+    await opening;
+    component.setContactField('title', 'Updated title');
+    const reviewing = component.reviewClientContact();
+    const preview = httpMock.expectOne(url + '/preview');
+    const requestId = preview.request.body.requestId;
+    const reviewBasis = mockContactMaintenanceState.reviewBasis;
+    preview.flush({ value: { clientId, operationKind: 'CONTACT', contactId, requestId, reviewBasis,
+      requestHash: maintenanceRequestHash, beforeJson: '{}', afterJson: '{}', replacedPrimary: [], resultPrimary: [] } });
+    await reviewing;
+    component.contactReviewed.set(true);
+    const saving = component.saveClientContact();
+    const write = httpMock.expectOne({ method: 'POST', url });
+    const receipt = { id: relId2, clientId, contactId, operationKind: 'CONTACT', actorId: clientId,
+      actorEpoch: 1, requestId, requestHash: maintenanceRequestHash, reviewBasis, previousGeneration: '2',
+      resultGeneration: '3', beforeJson: '{}', afterJson: '{}', createdAt: '2026-01-01T00:00:00Z' };
+    refuseParentPage(component);
+    write.flush({ value: receipt });
+    await saving;
+    expect(component.clientWorkspace()).toBeNull();
+    expect(component.contactReceipt()).toBeNull();
+    expect(component.contactReviewValue('title')).toBeNull();
+    expect(component.contactPreview()).toBeNull();
+    expect(component.contactPending()).toBeNull();
+    httpMock.expectNone(r => r.url.startsWith(`/api/ui/clients/${clientId}`));
+
+    component.load();
+    flushWorkspace(httpMock, fixture);
+    await fixture.whenStable();
+    const reopening = component.editClientContact(contactId);
+    httpMock.expectOne(url).flush(mockContactMaintenanceState);
+    await reopening;
+    expect(component.contactUncertain()).toBe(true);
+    expect(component.contactPending()).toEqual({ requestId, requestHash: maintenanceRequestHash });
+    const lookup = component.reconcileClientMaintenance('CONTACT');
+    httpMock.expectOne({ method: 'GET', url: `${url}/receipts/${requestId}?requestHash=${maintenanceRequestHash}` })
+      .flush({ found: true, receipt });
+    await lookup;
+    expect(component.contactReceipt()?.id).toBe(relId2);
+    component.acknowledgeClientMaintenance('CONTACT');
+    flushWorkspace(httpMock, fixture);
+    await fixture.whenStable();
+    httpMock.expectNone({ method: 'POST', url });
+    expect(component.contactPending()).toBeNull();
+  });
+
   it('clears the prior client rows as soon as the client changes', async () => {
     const fixture = TestBed.createComponent(ClientRelationships);
     fixture.componentRef.setInput('clientId', clientId);
