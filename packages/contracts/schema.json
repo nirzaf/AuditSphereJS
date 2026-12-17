@@ -4727,7 +4727,7 @@
               "type": "boolean"
             },
             "unmet": {
-              "maxItems": 27,
+              "maxItems": 28,
               "type": "array",
               "items": {
                 "type": "object",
@@ -4761,7 +4761,8 @@
                       "FINAL_BUNDLE_MISSING",
                       "FINAL_INVOICE_MISSING",
                       "CLIENT_UPLOAD_FREEZE_MISSING",
-                      "ARCHIVE_DEADLINE_OR_PARTNER_LOCK_REQUIRED"
+                      "ARCHIVE_DEADLINE_OR_PARTNER_LOCK_REQUIRED",
+                      "AUDIT_SERVICE_ROUTE_REQUIRED"
                     ]
                   },
                   "message": {

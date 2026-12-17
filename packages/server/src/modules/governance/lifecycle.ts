@@ -160,10 +160,18 @@ async function terminalOutcome(client: LifecycleClient, engagementId: string) {
 }
 
 /** All transition predicates run against the locked transaction for commands and the same data for gate previews. */
-async function evaluateEvidence(client: LifecycleClient, engagement: { id: string; firmId: string; clientId: string }, command: LifecycleCommand, actorId?: string): Promise<LifecycleEvidence> {
+async function evaluateEvidence(client: LifecycleClient, engagement: { id: string; firmId: string; clientId: string; serviceRoute: string | null }, command: LifecycleCommand, actorId?: string): Promise<LifecycleEvidence> {
   const values: Record<string, unknown> = {};
   const unmet: LifecycleGateReason[] = [];
   const fail = (code: LifecycleGateCode, message: string) => unmet.push({ code, message });
+
+  // These gates use financial-statement audit planning and reporting evidence.
+  // Other services need their own approved completion criteria.
+  if (['START_FIELDWORK', 'SUBMIT_FOR_REVIEW', 'APPROVE_MANAGER_REVIEW', 'AUTHORIZE_FINAL_REPORT', 'RELEASE_FINAL_PACKAGE'].includes(command) &&
+      engagement.serviceRoute !== 'FinancialStatementAudit') {
+    fail('AUDIT_SERVICE_ROUTE_REQUIRED', 'This command requires the financial-statement audit route; use the approved service-specific workflow');
+    return { values, unmet };
+  }
 
   // Rework and rejection remain available to resolve a blocked engagement.
   // Every forward transition must respect the current scoped hold and client status.
@@ -329,7 +337,7 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
 }
 
 export async function lifecycleGates(engagementId: string, actorId?: string) {
-  const engagement = await db.engagement.findUnique({ where: { id: engagementId }, select: { id: true, firmId: true, clientId: true, state: true, version: true } });
+  const engagement = await db.engagement.findUnique({ where: { id: engagementId }, select: { id: true, firmId: true, clientId: true, serviceRoute: true, state: true, version: true } });
   if (!engagement) throw new NotFoundException('Engagement not found');
   const outcome = await terminalOutcome(db, engagementId);
   const commands = await Promise.all(permittedCommands(engagement.state, outcome).map(async (command) => {

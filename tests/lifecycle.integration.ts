@@ -33,7 +33,7 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       assert.equal(canApply('ISSUE_ENGAGEMENT_LETTER', 'DUAL_KEY_PENDING', 'PROSPECT_REJECTED'), false);
       await db.firm.create({ data: { id: firmId, name: 'Lifecycle firm' } });
       await db.client.create({ data: { id: clientId, firmId, name: 'Lifecycle client' } });
-      await db.engagement.create({ data: { id: engagementId, firmId, clientId, name: 'Lifecycle engagement', state: 'PORTAL_ACTIVE_PLANNING' } });
+      await db.engagement.create({ data: { id: engagementId, firmId, clientId, name: 'Lifecycle engagement', serviceRoute: 'FinancialStatementAudit', state: 'PORTAL_ACTIVE_PLANNING' } });
       // Membership and a legacy role string are not authorization: without a grant, no command runs.
       await assert.rejects(
         applyLifecycleCommand(engagementId, actorId, { command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('09') }),
@@ -160,6 +160,14 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       }), /CLIENT_ARCHIVED/);
       await db.client.update({ where: { id: clientId }, data: { status: 'ACTIVE' } });
 
+      const otherService = await db.engagement.create({ data: { firmId, clientId, name: 'Other service', serviceRoute: 'InternalAudit', state: 'PORTAL_ACTIVE_PLANNING' } });
+      await db.membership.create({ data: { userId: reviewerId, firmId, clientId, engagementId: otherService.id, role: 'REVIEWER' } });
+      await db.roleGrant.create({ data: { userId: reviewerId, capability: 'LIFECYCLE_COMMAND', firmId, clientId, engagementId: otherService.id, grantedBy: reviewerId, reason: 'Service route fixture' } });
+      assert.equal((await lifecycleGates(otherService.id)).commands[0]?.unmet[0]?.code, 'AUDIT_SERVICE_ROUTE_REQUIRED');
+      await assert.rejects(applyLifecycleCommand(otherService.id, reviewerId, {
+        command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: randomUUID(),
+      }), /AUDIT_SERVICE_ROUTE_REQUIRED/);
+
       const started = await applyLifecycleCommand(engagementId, reviewerId, { command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('01') });
       assert.deepEqual(started, { state: 'FIELDWORK_EXECUTION', version: 2 });
 
@@ -209,7 +217,7 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       );
 
       const managerEngagementId = '13131313-1313-4313-8313-131313131313';
-      await db.engagement.create({ data: { id: managerEngagementId, firmId, clientId, name: 'Manager review gates', state: 'MANAGERIAL_REVIEW' } });
+      await db.engagement.create({ data: { id: managerEngagementId, firmId, clientId, name: 'Manager review gates', serviceRoute: 'FinancialStatementAudit', state: 'MANAGERIAL_REVIEW' } });
       await db.membership.create({ data: { userId: reviewerId, firmId, clientId, engagementId: managerEngagementId, role: 'REVIEWER' } });
       await db.roleGrant.create({ data: { userId: reviewerId, capability: 'LIFECYCLE_COMMAND', firmId, clientId, engagementId: managerEngagementId, grantedBy: reviewerId, reason: 'review gate test' } });
       await db.reviewNote.create({ data: { firmId, clientId, engagementId: managerEngagementId, workpackage: 'Planning', body: 'Resolve before manager approval', raisedBy: actorId } });
@@ -246,7 +254,7 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
           id: matrixEngagementId,
           firmId,
           clientId,
-          name: `Transition guard matrix ${state}`,
+          name: `Transition guard matrix ${state}`, serviceRoute: 'FinancialStatementAudit',
           state,
         } });
         await db.membership.create({ data: {
@@ -303,7 +311,7 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
             id: commandEngagementId,
             firmId,
             clientId,
-            name: `Transition command ${command} from ${state}`,
+            name: `Transition command ${command} from ${state}`, serviceRoute: 'FinancialStatementAudit',
             state,
           } });
           await db.membership.create({ data: {
