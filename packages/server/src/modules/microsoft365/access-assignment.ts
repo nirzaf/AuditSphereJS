@@ -25,7 +25,8 @@ const mappings = new Map<string, Capability>([
 
 async function evaluate(tx: Prisma.TransactionClient, actor: StaffSessionActor, p: Proposal) {
   const { firmId } = actor;
-  const target = await tx.user.findFirst({ where: { id: p.userId, grants: { some: { firmId } } },
+  const target = await tx.user.findFirst({ where: { id: p.userId,
+    OR: [{ grants: { some: { firmId } } }, { firmIdentityBindings: { some: { firmId } } }] },
     select: { role: true, active: true, tenantId: true, entraObjectId: true,
       grants: { where: { firmId }, orderBy: { id: 'asc' }, take: 501 } } });
   if (!target) throw new UiError(403, 'scope.denied');

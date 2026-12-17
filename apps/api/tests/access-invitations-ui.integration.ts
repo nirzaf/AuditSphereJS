@@ -12,7 +12,7 @@ import { configureHttpSecurity, createFastifyAdapter } from '../src/http-securit
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
-test('reviewed access with invitation saves one copyable landing link per grant, records copies and first access', { timeout: process.platform === 'win32' ? 420_000 : 240_000 }, async () => {
+test('manual identity binding and reviewed access with invitation keep exact identities, copyable links, copies and first access', { timeout: process.platform === 'win32' ? 420_000 : 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_invitations').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
@@ -157,6 +157,52 @@ test('reviewed access with invitation saves one copyable landing link per grant,
       /must belong to its grant/);
     await assert.rejects(db.userAccessInvitation.create({ data: { id: randomUUID(), firmId, userId: sam, roleGrantId: grant.id,
       recipientEmail: 'x@example.test', destinationPath: 'https://elsewhere.example/', deliveryState: 'NOT_SENT', createdAt: new Date(), updatedAt: new Date() } }));
+
+    // Manual binding records one exact staff identity from an approved roster; it grants nothing.
+    const tenantId = randomUUID(), objectId = randomUUID();
+    const roster = { tenantId, subject: objectId, email: 'nina@example.test', displayName: 'Nina New', userKind: 'Staff', source: 'APPROVED_ROSTER' };
+    await failure(await post('access/bind-manual', { ...roster, source: 'SPREADSHEET' }), 400, 'roles.invalid',
+      'Record whether this exact identity came from an approved roster or a verified sign-in.');
+    await failure(await post('access/bind-manual', { ...roster, subject: 'not-an-object-id' }), 400, 'roles.invalid');
+    await failure(await post('access/bind-manual', { ...roster, email: 'Nina <nina@example.test>' }), 400, 'roles.invalid', 'The staff email is invalid.');
+    await failure(await post('access/bind-manual', { ...roster, userKind: 'Client' }), 400, 'roles.invalid');
+    await failure(await post('access/bind-manual', { ...roster, email: 'OLLY@example.TEST' }), 409, 'roles.identity-conflict');
+    assert.equal((await post('access/bind-manual', roster, false)).status, 403);
+    const bound = (await ok(await post('access/bind-manual', roster))).value;
+    const nina = await db.user.findUniqueOrThrow({ where: { id: bound.userId } });
+    assert.deepEqual([nina.email, nina.displayName, nina.role, nina.tenantId, nina.entraObjectId, nina.active],
+      ['nina@example.test', 'Nina New', 'PREPARER', tenantId, objectId, true]);
+    assert.equal(await db.roleGrant.count({ where: { userId: nina.id } }), 0);
+    // Binding the same identity again from a verified sign-in refreshes its details and keeps one identity.
+    const again = (await ok(await post('access/bind-manual', { ...roster, displayName: 'Nina Newton', source: 'VERIFIED_SIGN_IN' }))).value;
+    assert.equal(again.userId, nina.id);
+    assert.equal((await db.user.findUniqueOrThrow({ where: { id: nina.id } })).displayName, 'Nina Newton');
+    const bindings = await db.firmIdentityBinding.findMany({ where: { userId: nina.id }, orderBy: { boundAt: 'asc' } });
+    assert.deepEqual(bindings.map(b => [b.firmId, b.source, b.created, b.boundByUserId]),
+      [[firmId, 'APPROVED_ROSTER', true, fixtureUser], [firmId, 'VERIFIED_SIGN_IN', false, fixtureUser]]);
+    assert.equal(await db.securityEvent.count({ where: { action: 'IDENTITY_BOUND' } }), 2);
+    // The unassigned identity is listed for review in both views, and the reviewed assignment can now give it access.
+    workspace = await ok(await get('access'));
+    row = workspace.users.find((u: { userId: string }) => u.userId === nina.id);
+    assert.deepEqual([row.auditSphereStatus, row.access, row.createdBy, row.invitationStatus], ['NO_ACCESS', [], 'Ada Admin', 'NONE']);
+    assert.ok(workspace.disabledOrRevoked.some((u: { userId: string }) => u.userId === nina.id));
+    assert.ok(workspace.disabledOrRevoked.some((u: { userId: string }) => u.userId === sam));
+    assert.equal(await resolveStaffSession((await createStaffSession(nina.id)).sessionToken), null);
+    const ninaRequest = { ...request, userId: nina.id, reason: 'Roster staff joining the firm' };
+    const ninaPreview = (await ok(await post('access/preview', ninaRequest))).value;
+    assert.deepEqual(ninaPreview.review.blockingReasons, []);
+    const ninaGrant = (await ok(await post('access/assign', { request: { ...ninaRequest, confirmScopeExpansion: true }, reviewDigest: ninaPreview.digest, reviewed: true }))).value;
+    assert.equal((await db.roleGrant.findUniqueOrThrow({ where: { id: ninaGrant.grantId } })).userId, nina.id);
+    // Nobody binds their own identity, and a non-administrator cannot bind.
+    const ada = await db.user.update({ where: { id: fixtureUser }, data: { tenantId: randomUUID(), entraObjectId: randomUUID() } });
+    await failure(await post('access/bind-manual', { ...roster, tenantId: ada.tenantId, subject: ada.entraObjectId, email: 'ada@example.test' }), 400, 'roles.self-admin-change');
+    await db.user.update({ where: { id: fixtureUser }, data: { role: 'REVIEWER' } });
+    await failure(await post('access/bind-manual', { ...roster, tenantId: randomUUID(), subject: randomUUID(), email: 'zed@example.test' }), 403, 'scope.denied');
+    await db.user.update({ where: { id: fixtureUser }, data: { role: 'ADMIN' } });
+    await assert.rejects(db.$executeRaw`DELETE FROM "FirmIdentityBinding"`, /append-only/);
+    await assert.rejects(db.$executeRaw`UPDATE "FirmIdentityBinding" SET source = 'VERIFIED_SIGN_IN'`, /append-only/);
+    await assert.rejects(db.firmIdentityBinding.create({ data: { id: randomUUID(), firmId, userId: nina.id, tenantId: randomUUID(), objectId,
+      email: 'nina@example.test', displayName: 'Nina', source: 'APPROVED_ROSTER', created: false, boundByUserId: fixtureUser, boundAt: new Date() } }), /exact Microsoft identity/);
   } finally {
     await app?.close();
     await disconnect?.();

@@ -496,6 +496,7 @@ model User {
   entraObjectId                     String?                               @db.Uuid
   memberships                       Membership[]
   grants                            RoleGrant[]
+  firmIdentityBindings              FirmIdentityBinding[]
   sessionRevocations                IdentitySessionRevocation[]
   staffSessions                     StaffSession[]
   profile                           UserProfile?
@@ -8926,4 +8927,23 @@ model UserAccessInvitation {
 
   @@unique([firmId, roleGrantId], map: "UserAccessInvitation_firmId_roleGrantId_key")
   @@index([firmId, userId, createdAt], map: "UserAccessInvitation_firmId_userId_createdAt_idx")
+}
+
+/// Source EnsureUserAsync manual binding (D-P63): append-only evidence that a firm-wide Administrator recorded this exact
+/// Microsoft identity for the firm. It makes the person reviewable in the firm's access workspace; it grants nothing.
+model FirmIdentityBinding {
+  id            String   @id @db.Uuid
+  firmId        String   @db.Uuid
+  userId        String   @db.Uuid
+  user          User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  tenantId      String   @db.Uuid
+  objectId      String   @db.Uuid
+  email         String   @db.VarChar(320)
+  displayName   String   @db.VarChar(200)
+  source        String   @db.VarChar(20)
+  created       Boolean
+  boundByUserId String   @db.Uuid
+  boundAt       DateTime @db.Timestamptz(6)
+
+  @@index([firmId, userId, boundAt], map: "FirmIdentityBinding_firmId_userId_boundAt_idx")
 }

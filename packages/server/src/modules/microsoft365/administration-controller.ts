@@ -2,6 +2,7 @@ import { Body, Controller, Get, Header, HttpCode, Param, Post, Query, Req, UseFi
 import { revokeAccess } from './access-revocation.js';
 import { assignAccess, previewAccess } from './access-assignment.js';
 import { assignWithInvitation, copyableInvitation, markInvitationCopied } from './access-invitations.js';
+import { bindIdentity } from './identity-binding.js';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { StaffSessionGuard, staffStillSignedIn } from '../../platform/staff-session-controller.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
@@ -69,6 +70,14 @@ export class AdministrationController {
   async invitationCopied(@Req() request: Request, @Param('id') id: string) {
     if (!request.staffActor) throw new UiError(401, 'session.unavailable');
     return { value: await markInvitationCopied(request.staffActor, id) };
+  }
+
+  @Post('administration/access/bind-manual')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  async bindManual(@Req() request: Request, @Body() body: unknown) {
+    if (!request.staffActor) throw new UiError(401, 'session.unavailable');
+    return { value: await bindIdentity(request.staffActor, body) };
   }
 
   @Post('administration/access/revoke')

@@ -25,9 +25,12 @@ export function runtime(firmId: string, env: NodeJS.ProcessEnv = process.env) {
 
 export async function access(firmId: string, now = new Date()) {
   const [users, clients, engagements, clientGroups, revoked] = await db.$transaction([
-    db.user.findMany({ where: { grants: { some: { firmId } } }, orderBy: [{ displayName: 'asc' }, { id: 'asc' }], take: 2001,
+    db.user.findMany({ where: { OR: [{ grants: { some: { firmId } } }, { firmIdentityBindings: { some: { firmId } } }] },
+      orderBy: [{ displayName: 'asc' }, { id: 'asc' }], take: 2001,
       select: { id: true, displayName: true, email: true, active: true, role: true, tenantId: true, entraObjectId: true,
-        grants: { where: { firmId }, orderBy: [{ grantedAt: 'asc' }, { id: 'asc' }], take: 501 } } }),
+        grants: { where: { firmId }, orderBy: [{ grantedAt: 'asc' }, { id: 'asc' }], take: 501 },
+        firmIdentityBindings: { where: { firmId }, orderBy: [{ boundAt: 'asc' }, { id: 'asc' }], take: 1,
+          select: { boundAt: true, boundByUserId: true } } } }),
     db.client.findMany({ where: { firmId }, select: { id: true, name: true }, orderBy: { id: 'asc' }, take: 2001 }),
     db.engagement.findMany({ where: { firmId }, select: { id: true, name: true, clientId: true }, orderBy: { id: 'asc' }, take: 5001 }),
     db.consolidationGroup.findMany({ where: { firmId }, select: { id: true, name: true }, orderBy: { id: 'asc' }, take: 2001 }),
@@ -40,16 +43,18 @@ export async function access(firmId: string, now = new Date()) {
   const name = (id: string | null) => id && actors.get(id) || 'Unavailable';
   const invitations = await latestInvitations(firmId, users.map(u => u.id));
   const rows = users.map(user => {
-    const first = user.grants[0]!;
+    const grant = user.grants[0], bound = user.firmIdentityBindings[0];
+    const first = grant && (!bound || grant.grantedAt <= bound.boundAt)
+      ? { by: grant.grantedBy, at: grant.grantedAt } : { by: bound!.boundByUserId, at: bound!.boundAt };
     const access = user.grants.filter(g => !g.revokedAt && (!g.expiresAt || g.expiresAt > now)).map(g => ({
       grantId: g.id, role: user.role + ' · ' + g.capability, scopeKind: g.engagementId ? 'ENGAGEMENT' : g.clientId ? 'CLIENT' : 'FIRM_WIDE',
       clientId: g.clientId, engagementId: g.engagementId, groupId: null, grantedAt: g.grantedAt, expiresAt: g.expiresAt, groupGrant: false,
     }));
     return { userId: user.id, displayName: user.displayName || user.email, microsoftIdentity: user.email,
       tenantId: user.tenantId ?? 'Unbound', objectId: user.entraObjectId ?? 'Unbound', accountType: 'Staff (' + user.role + ')',
-      directoryStatus: 'NOT_VERIFIED', auditSphereStatus: !user.active ? 'DISABLED' : access.length ? 'ACTIVE' : 'NO_ACTIVE_GRANTS',
+      directoryStatus: 'NOT_VERIFIED', auditSphereStatus: !user.active ? 'DISABLED' : access.length ? 'ACTIVE' : 'NO_ACCESS',
       access, ...invitationState(invitations.get(user.id), access.map(a => a.grantId)), lastMicrosoftVerification: null, lastAuditSphereAccess: null,
-      createdBy: name(first.grantedBy), createdDate: first.grantedAt };
+      createdBy: name(first.by), createdDate: first.at, revoked: user.grants.some(g => g.revokedAt) };
   });
   const revocationReasons = new Map<string, string>();
   for (const { detail } of revoked) {
@@ -64,8 +69,10 @@ export async function access(firmId: string, now = new Date()) {
     ...(g.revokedAt ? [{ grantId: g.id, at: g.revokedAt, action: 'REVOKED', priorRole: role, newRole: 'None',
       reason: revocationReasons.get(g.id) ?? null, actor: name(g.revokedBy), source: 'RoleGrant' }] : [])];
   })).sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, 4000);
-  return { users: rows.filter(u => u.auditSphereStatus === 'ACTIVE'),
-    disabledOrRevoked: rows.filter(u => u.auditSphereStatus !== 'ACTIVE'), grantHistory,
+  // Source UserAccessWorkspaceQuery: every enabled identity is listed; the second view adds disabled, unassigned and revoked.
+  const shown = rows.map(({ revoked: _revoked, ...row }) => row);
+  return { users: shown.filter(u => u.auditSphereStatus !== 'DISABLED'),
+    disabledOrRevoked: shown.filter((u, i) => u.auditSphereStatus !== 'ACTIVE' || rows[i]!.revoked), grantHistory,
     clients: clients.map(c => ({ ...c, parentId: null })), clientGroups: clientGroups.map(c => ({ ...c, parentId: null })),
     engagements: engagements.map(e => ({ id: e.id, name: e.name, parentId: e.clientId })),
     operations: [], groups: [], history: [] };

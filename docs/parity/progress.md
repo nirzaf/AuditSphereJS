@@ -721,3 +721,7 @@ The source staffing routes are served: the plain `POST staffing` and `POST staff
 The source invitation routes are served: `POST administration/access/assign-invitation`, `GET administration/access/invitations/{id}` and `POST administration/access/invitations/{id}/copied`, which the existing role dialog and access page already call. They reuse the reviewed local assignment, so the digest, replay and grant rules are the same. Each grant gets one retained `UserAccessInvitation`, the landing link uses `WEB_ORIGIN`, copies are recorded as `ROLE_INVITATION_COPIED`, and the first signed-in request stamps first access. Differences are recorded as D-P62.
 
 `access-invitations-ui.integration.ts` (CI shard 6) covers refusals, the atomic grant and invitation, replay, the copyable link, copy evidence, first access, revocation and the table guard. The engagement staffing and Microsoft 365 tenant connection suites still pass.
+
+### 2026-12-17 · C02 — manual identity binding
+
+`POST administration/access/bind-manual`, which the access page's roster form already calls, is served. It records one exact staff identity in an append-only `FirmIdentityBinding`, grants nothing, and makes the identity reviewable for assignment. The access workspace now lists unassigned identities as NO_ACCESS and splits its two views as the source does. Differences are recorded as D-P63. The access invitation integration suite covers binding refusals, creation, rebinding, workspace listing, assignment of the bound identity, self-binding, authority and the table guard.

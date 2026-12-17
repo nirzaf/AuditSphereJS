@@ -51,7 +51,8 @@ export async function withGrantLock<T>(actor: StaffSessionActor, targetId: strin
     // Serialize administrator changes, including mutually concurrent revocations.
     await tx.$queryRaw`SELECT id FROM "Firm" WHERE id = ${firmId}::uuid FOR UPDATE`;
     await tx.$queryRaw`SELECT id FROM "User" u WHERE id IN (${userId}::uuid, ${targetId}::uuid)
-      AND EXISTS (SELECT 1 FROM "RoleGrant" g WHERE g."userId" = u.id AND g."firmId" = ${firmId}::uuid)
+      AND (EXISTS (SELECT 1 FROM "RoleGrant" g WHERE g."userId" = u.id AND g."firmId" = ${firmId}::uuid)
+        OR EXISTS (SELECT 1 FROM "FirmIdentityBinding" b WHERE b."userId" = u.id AND b."firmId" = ${firmId}::uuid))
       ORDER BY id FOR UPDATE`;
     await tx.$queryRaw`SELECT id FROM "RoleGrant" WHERE "firmId" = ${firmId}::uuid
       AND ("userId" = ${userId}::uuid OR "userId" = ${targetId}::uuid) ORDER BY id FOR UPDATE`;

@@ -216,7 +216,7 @@ HTTP	api/ui/accounting	GET	/api/ui/accounting/task-owners	modules/fieldwork/peri
 HTTP	api/ui/administration	GET	/api/ui/administration/access	modules/microsoft365/administration-controller.ts	Review behavior	Partial - docs/evidence/C02/platform-2026-12-16.md and apps/api/tests/m365-tenant-connection.integration.ts
 HTTP	api/ui/administration	POST	/api/ui/administration/access/assign	modules/microsoft365/administration-controller.ts	Review behavior	Partial - docs/evidence/C02/platform-2026-12-16.md and apps/api/tests/m365-tenant-connection.integration.ts
 HTTP	api/ui/administration	POST	/api/ui/administration/access/assign-invitation	modules/microsoft365/administration-controller.ts	Review behavior	Unverified
-HTTP	api/ui/administration	POST	/api/ui/administration/access/bind-manual		No literal handler found	Unverified
+HTTP	api/ui/administration	POST	/api/ui/administration/access/bind-manual	modules/microsoft365/administration-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	GET	/api/ui/administration/access/invitations/{id}	modules/microsoft365/administration-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/access/invitations/{id}/copied	modules/microsoft365/administration-controller.ts	Review behavior	Unverified
 HTTP	api/ui/administration	POST	/api/ui/administration/access/preview	modules/microsoft365/administration-controller.ts	Review behavior	Partial - docs/evidence/C02/platform-2026-12-16.md and apps/api/tests/m365-tenant-connection.integration.ts
