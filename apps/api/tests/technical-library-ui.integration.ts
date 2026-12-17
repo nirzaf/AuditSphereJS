@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
@@ -23,7 +23,7 @@ test('the technical library keeps versioned entries per audience, published by a
     Object.assign(process.env, env);
     const server = await import('@auditsphere/server');
     const {
-      db, fixtureUser, TechnicalLibraryUiController, StaffSessionController, StaffSignInController, StaffSessionGuard,
+      db, fixtureUser, createStaffSession, staffXsrfToken, TechnicalLibraryUiController, PortfolioUiController, StaffSessionController, StaffSignInController, StaffSessionGuard,
       createLibraryEntry, draftLibraryVersion, publishLibraryVersion, libraryCatalogue, openLibraryEntry, searchLibrary,
     } = server;
     disconnect = () => db.$disconnect();
@@ -58,7 +58,7 @@ test('the technical library keeps versioned entries per audience, published by a
 
     app = await NestFactory.create<NestFastifyApplication>((() => {
       class LibraryModule {}
-      Module({ controllers: [StaffSessionController, StaffSignInController, TechnicalLibraryUiController], providers: [StaffSessionGuard] })(LibraryModule);
+      Module({ controllers: [StaffSessionController, StaffSignInController, TechnicalLibraryUiController, ...(process.env['RUN_TECH_LIBRARY_BROWSER'] === '1' ? [PortfolioUiController] : [])], providers: [StaffSessionGuard] })(LibraryModule);
       return LibraryModule;
     })(), createFastifyAdapter(), { logger: false });
     await configureHttpSecurity(app as NestFastifyApplication, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
@@ -210,6 +210,29 @@ test('the technical library keeps versioned entries per audience, published by a
       contentSha256: sha('Skipped'), preparedByUserId: fixtureUser, preparedAt: new Date(),
     } }));
     await assert.rejects(db.technicalLibraryVersion.update({ where: { id: third }, data: { status: 'PUBLISHED', approvedByUserId: fixtureUser, publishedAt: new Date() } }));
+
+    if (process.env['RUN_TECH_LIBRARY_BROWSER'] === '1') {
+      // Use the existing disposable database and Nest server; no mocks and no separate DB startup.
+      const author = randomUUID(), publisher = randomUUID(), reader = randomUUID(), foreign = randomUUID();
+      const browserEnv: NodeJS.ProcessEnv = { ...process.env, TECH_LIBRARY_ORIGIN: origin };
+      for (const [label, userId, role, firm] of [
+        ['AUTHOR',author,'APPROVER',firmId], ['PUBLISHER',publisher,'APPROVER',firmId],
+        ['READER',reader,'PREPARER',firmId], ['FOREIGN',foreign,'APPROVER',otherFirm],
+      ] as const) {
+        await db.user.create({ data: { id: userId, email: userId + '@example.invalid', role } });
+        await grant(userId, {}, firm);
+        const { sessionToken } = await createStaffSession(userId);
+        browserEnv['TECH_LIBRARY_' + label + '_ID'] = userId;
+        browserEnv['TECH_LIBRARY_' + label + '_TOKEN'] = sessionToken;
+        browserEnv['TECH_LIBRARY_' + label + '_XSRF'] = staffXsrfToken(sessionToken);
+      }
+      await new Promise<void>((done, reject) => {
+        const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts', 'playwright', '--config',
+          'scripts/parity/technical-library.config.ts'], { env: browserEnv, stdio: 'inherit' });
+        child.once('error', reject);
+        child.once('exit', code => code === 0 ? done() : reject(new Error('Technical Library Chromium verification failed.')));
+      });
+    }
   } finally {
     await app?.close();
     await disconnect?.();
