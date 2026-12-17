@@ -1,4 +1,4 @@
-import { confirmationList, confirmationDetail, createConfirmation, createConfirmationBatch, recordConfirmationAction } from './native-manual-confirmations.js';
+import { confirmationList, confirmationDetail, createConfirmation, createConfirmationBatch, recordConfirmationAction, recordSourceConfirmationCriticality } from './native-manual-confirmations.js';
 import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
@@ -43,6 +43,14 @@ export class ManualConfirmationsUiController {
   createConfirmationBatch(@Req() request: Request, @Param('id') key: string,
     @Body() input: unknown, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, async () => ({ value: await createConfirmationBatch(request.staffActor, key, input) }));
+  }
+
+
+  @Post('confirmations/:caseId/criticality')
+  @HttpCode(200)
+  sourceCriticality(@Req() request: Request, @Param('caseId') caseId: string,
+    @Body() input: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, async () => ({ value: await recordSourceConfirmationCriticality(request.staffActor, caseId, input) }));
   }
 
   @Post('engagements/:id/confirmations/:caseId/actions')

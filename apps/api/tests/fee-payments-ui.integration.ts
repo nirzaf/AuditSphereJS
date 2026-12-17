@@ -1628,8 +1628,18 @@ test('finance records partial and full fee milestone payments with a voucher for
           assert.equal(manager.case.critical,false);
           await failure(await action({action:'CRITICALITY',reviewed:true,reviewToken:(await detail(pbcReviewerAuth)).reviewToken,
             critical:true,rationale:'Independent synthetic criticality'},pbcReviewerAuth),403,'scope.denied');
-          assert.deepEqual(await ok(await action({action:'CRITICALITY',reviewed:true,reviewToken:manager.reviewToken,
-            critical:true,rationale:'Independent synthetic criticality'},planAuth)),{value:true});
+          // Source-shaped reviewed criticality uses the same immutable native action.
+          const criticalPath = confirmationOrigin + '/api/ui/confirmations/' + caseId + '/criticality';
+          const directCritical = (url: string, actor: Record<string,string>, body: object) => fetch(url, { method: 'POST',
+            headers: { ...actor, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+          const criticalBody = { critical: true, rationale: 'Independent synthetic criticality',
+            reviewed: true, reviewToken: manager.reviewToken };
+          await failure(await directCritical(criticalPath, planAuth, { critical: true, rationale: criticalBody.rationale }), 400, 'request.invalid');
+          await failure(await directCritical(criticalPath, pbcReviewerAuth,
+            { ...criticalBody, reviewToken: (await detail(pbcReviewerAuth)).reviewToken }), 403, 'scope.denied');
+          await failure(await directCritical(criticalPath.replace(caseId, randomUUID()), planAuth, criticalBody), 403, 'scope.denied');
+          assert.deepEqual(await ok(await directCritical(criticalPath, planAuth, criticalBody)), { value: true });
+          await failure(await directCritical(criticalPath, planAuth, criticalBody), 409, 'revision.stale');
           const criticalProjection=await detail(planAuth);
           assert.deepEqual([criticalProjection.case.status,criticalProjection.case.critical,criticalProjection.case.criticalityRationale,
             criticalProjection.case.dispatchedAt,criticalProjection.dispatchReference,criticalProjection.bookedSource],

@@ -17,6 +17,7 @@ test('A staff preparer records an unsent confirmation and an independent reviewe
   const build = resolve('dist/ui/browser');
   const writes: string[] = [];
   const contexts: BrowserContext[] = [];
+  const detailBodies = new WeakMap<BrowserContext, unknown>();
   let id: string | undefined;
   const visit = async (person: 'prepare' | 'approve' | 'criticality', cookie: string): Promise<Page> => {
     const value = cookie.match(/^auditsphere_session=([^;\s=]+)$/)?.[1];
@@ -61,6 +62,8 @@ test('A staff preparer records an unsent confirmation and an independent reviewe
           expect(result).toMatchObject({ case: { id, monitoring: 'NOT_DISPATCHED', dispatchedAt: null }, dispatchReference: null,
             bookedSource: null, responses: null, alternatives: null, closure: null });
           reviewToken = result.reviewToken;
+          // Keep the validated body of the actual routed GET; Chromium can evict its protocol buffer on refresh.
+          detailBodies.set(context, result.case);
         } else reviewToken = result.createReviewToken;
         return route.fulfill({ response });
       }
@@ -97,11 +100,14 @@ test('A staff preparer records an unsent confirmation and an independent reviewe
 
     const reviewer = await visit('approve', approveCookie);
     const reviewedAction = async (page: Page, label: string) => {
+      detailBodies.delete(page.context());
       const ack = page.waitForResponse(r => r.request().method() === 'POST' && r.url() === base + '/' + id + '/actions');
       const refreshed = page.waitForResponse(r => r.request().method() === 'GET' && r.url() === base + '/' + id);
       await page.getByRole('button', { name: label, exact: true }).click();
       expect((await ack).ok()).toBe(true);
-      return (await (await refreshed).json()).case;
+      expect((await refreshed).ok()).toBe(true);
+      expect(detailBodies.has(page.context())).toBe(true);
+      return detailBodies.get(page.context());
     };
     const review = await openCase(reviewer);
     await review.getByRole('combobox', { name: 'Case action' }).selectOption('APPROVE');

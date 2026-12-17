@@ -346,7 +346,7 @@ HTTP	api/ui/commercial-settings	POST	/api/ui/commercial-settings/pricing-policy/
 HTTP	api/ui/commercial-settings	POST	/api/ui/commercial-settings/profile	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/commercial-settings	POST	/api/ui/commercial-settings/rules	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/commercial-settings	POST	/api/ui/commercial-settings/rules/{id}/deactivate	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/confirmations	POST	/api/ui/confirmations/{caseId}/criticality		No literal handler found	Unverified
+HTTP	api/ui/confirmations	POST	/api/ui/confirmations/{caseId}/criticality	modules/fieldwork/manual-confirmations-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: Reviewed criticality on native pre-dispatch cases only - docs/evidence/C17/criticality-direct-2026-12-17.md
 HTTP	api/ui/consolidation	GET	/api/ui/consolidation	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/consolidation-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
 HTTP	api/ui/consolidation	GET	/api/ui/consolidation/advanced/{scopeId}	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/advanced-consolidation-ui.integration.ts	Partial - docs/evidence/C15/handoff.md
 HTTP	api/ui/consolidation	POST	/api/ui/consolidation/advanced/{scopeId}/executions	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/advanced-consolidation-ui.integration.ts	Partial - docs/evidence/C15/handoff.md

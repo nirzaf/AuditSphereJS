@@ -231,3 +231,12 @@ export async function recordConfirmationAction(actor: Actor, key: string, caseKe
     return true;
   });
 }
+
+export async function recordSourceConfirmationCriticality(actor: Actor, caseKey: string, raw: unknown) {
+  const caseId=parse(guid,caseKey);
+  const body=parse(z.strictObject({critical:z.boolean(),rationale:text(4000),reviewed:z.literal(true),reviewToken:token}),raw);
+  if (!actor.staff) throw denied();
+  const row=await db.nativeManualConfirmationCase.findFirst({where:{id:caseId,firmId:actor.firmId},select:{engagementId:true}});
+  if (!row) throw denied();
+  return recordConfirmationAction(actor,row.engagementId,caseId,{action:'CRITICALITY',...body});
+}
