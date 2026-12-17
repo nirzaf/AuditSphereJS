@@ -1,5 +1,6 @@
 import { planningBasis } from './planning-basis.js';
 import { lifecycleRiskEvidence } from './lifecycle-risk-evidence.js';
+import { planningStaff } from '../practice/public.js';
 import { unresolvedReviewNotes } from '../fieldwork/public.js';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
@@ -297,7 +298,17 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
     else values.finalInvoice = { id: invoice.invoiceId, number: invoice.number, status: invoice.status };
     fail('CLIENT_UPLOAD_FREEZE_MISSING', 'Freeze client portal uploads as part of final package release');
   }
-  if (command === 'LOCK_ARCHIVE') values.lockReasonRequired = true;
+  if (command === 'LOCK_ARCHIVE') {
+    const release = await client.engagementTransition.findFirst({
+      where: { engagementId: engagement.id, command: 'RELEASE_FINAL_PACKAGE',
+        fromState: 'DELIVERABLE_RELEASE', toState: 'COMPLIANCE_COUNTDOWN' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { id: true },
+    });
+    if (!release) fail('ARCHIVE_DEADLINE_OR_PARTNER_LOCK_REQUIRED',
+      'A recorded final package release is required before the compliance archive can be locked');
+    else values.finalReleaseTransitionId = release.id;
+    values.lockReasonRequired = true;
+  }
 
   return { values, unmet };
 }
@@ -342,6 +353,14 @@ export async function applyLifecycleCommand(engagementId: string, actorId: strin
     if (definition.requiresReason && !body.reason) throw new BadRequestException('A reason is required for this command');
     const checked = await evaluateEvidence(tx, engagement, body.command);
     if (checked.unmet.length) throw new ConflictException(`${checked.unmet[0].code}: ${checked.unmet[0].message}`);
+    if (body.command === 'LOCK_ARCHIVE') {
+      const grades = await planningStaff(tx, scope.firmId, [actorId]);
+      const partner = grades.find(person => person.userId === actorId && person.grade === 'ENGAGEMENT_PARTNER');
+      if (!partner) {
+        throw new ConflictException('ARCHIVE_DEADLINE_OR_PARTNER_LOCK_REQUIRED: An effective engagement Partner assignment is required for manual locking');
+      }
+      checked.values.partnerGradeAssignmentId = partner.id;
+    }
     const evidence = checked.values;
     const changed = await tx.engagement.updateMany({
       where: { id: engagementId, state: engagement.state, version: body.expectedVersion },

@@ -54,3 +54,5 @@ Report authorization checks the latest scoped risk assessment against the curren
 Manager handover additionally checks that Amber and Red risks have an assignment to a currently staffed person at the minimum grade. A superseded assignment or changed staffing cannot satisfy this check. The separate programme, memorandum and confirmation gates remain required.
 
 Forward lifecycle commands recheck active engagement holds and client archival inside the transition transaction. Rejection and return for rework remain available under their existing authorization and reason checks.
+
+Manual archive locking requires a recorded final-package release transition, an effective Engagement Partner grade, the scoped lifecycle capability and approver role, and a reason. The lock records the release and grade assignment IDs. This is a prerequisite guard, not proof of signed bytes, automatic 60-day enforcement or complete archive retention. Final-package release remains blocked until its independent evidence is implemented.

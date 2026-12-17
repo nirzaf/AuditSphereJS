@@ -232,6 +232,7 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
         APPROVE_MANAGER_REVIEW: 'WORKPROGRAM_SUBMISSIONS_MISSING',
         AUTHORIZE_FINAL_REPORT: 'REPORT_OPINION_MISSING',
         RELEASE_FINAL_PACKAGE: 'SIGNED_LOR_MISSING',
+        LOCK_ARCHIVE: 'ARCHIVE_DEADLINE_OR_PARTNER_LOCK_REQUIRED',
       };
       for (const [stateIndex, state] of lifecycleStates.entries()) {
         const matrixEngagementId = randomUUID();
@@ -350,6 +351,21 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
           }
         }
       }
+
+      // A synthetic historical release lets the manual-lock authority boundary be tested
+      // independently of the still-blocked final-package workflow.
+      const archiveId = randomUUID();
+      await db.engagement.create({ data: { id: archiveId, firmId, clientId, name: 'Archive lock fixture', state: 'COMPLIANCE_COUNTDOWN' } });
+      await db.membership.create({ data: { userId: approverId, firmId, clientId, engagementId: archiveId, role: 'APPROVER' } });
+      await db.roleGrant.create({ data: { userId: approverId, capability: 'LIFECYCLE_COMMAND', firmId, clientId, engagementId: archiveId, grantedBy: approverId, reason: 'Archive fixture' } });
+      await db.engagementTransition.create({ data: { engagementId: archiveId, command: 'RELEASE_FINAL_PACKAGE', fromState: 'DELIVERABLE_RELEASE', toState: 'COMPLIANCE_COUNTDOWN', actorId: approverId, evidence: {}, version: 1 } });
+      const lock = { command: 'LOCK_ARCHIVE', expectedVersion: 1, idempotencyKey: randomUUID(), reason: 'Synthetic early lock' };
+      await assert.rejects(applyLifecycleCommand(archiveId, approverId, lock), /effective engagement Partner/);
+      await db.practiceStaffGradeAssignment.create({ data: { firmId, userId: approverId, grade: 'ENGAGEMENT_PARTNER', effectiveFrom: new Date('2000-01-01'), assignedBy: approverId } });
+      assert.deepEqual(await applyLifecycleCommand(archiveId, approverId, lock), { state: 'ARCHIVED_READ_ONLY', version: 2 });
+      assert.deepEqual(await applyLifecycleCommand(archiveId, approverId, lock), { state: 'ARCHIVED_READ_ONLY', version: 2 });
+      const locked = await db.engagementTransition.findFirstOrThrow({ where: { engagementId: archiveId, command: 'LOCK_ARCHIVE' } });
+      assert.ok((locked.evidence as { finalReleaseTransitionId?: string }).finalReleaseTransitionId);
 
       await db.engagement.update({ where: { id: engagementId }, data: { state: 'DUAL_KEY_PENDING', version: 5 } });
       const rejected = await applyLifecycleCommand(engagementId, approverId, { command: 'REJECT_PROSPECT', expectedVersion: 5, idempotencyKey: key('11'), reason: 'Client declined the engagement terms' });
