@@ -1,5 +1,6 @@
 import { arr, bool, dec, guid, nat, nullable, obj, oneOf, sha256, str } from '../../core/decode';
 import { decodeJournalReceipt, decodeManagementDecision } from './journal-contracts';
+import { decodePublishedJournalSnapshot, mustTrue } from './journal-portal-publication-contracts';
 const view = obj({
   journalId: guid,
   clientId: guid,
@@ -24,6 +25,7 @@ const view = obj({
   canDecide: bool,
   blocker: nullable(str(2000)),
   management: nullable(decodeManagementDecision),
+  nativeJournalPublicationAvailable: (v:unknown) => v===true,
 });
 export function decodeJournalManagement(raw: unknown, path = 'response') {
   const v = view(raw, path);
@@ -100,3 +102,21 @@ export const decodePortalJournals = obj({
   page: nat,
   hasMore: bool,
 });
+
+export function decodeNativePublishedJournalQueue(raw:unknown,path='response') {
+  const q=decodePortalJournals(raw,path);
+  obj({nativePublishedJournalOnly:mustTrue})(raw,path);
+  if(q.page>10000||(q.hasMore&&q.items.length!==25)||
+    new Set(q.items.map(row=>row.id)).size!==q.items.length||
+    q.items.some(i=>i.revision<1||!i.number.trim()||!i.purpose.trim()||i.status!=='Draft'||!/^[A-Z]{3}$/.test(i.currency)))
+    throw new Error('Unsupported published journal page');
+  return q;
+}
+export function decodeNativePublishedJournalManagement(raw:unknown,path='response') {
+  const snap=decodePublishedJournalSnapshot(raw,path);
+  const extra=obj({reviewBasis:sha256,canDecide:bool,blocker:nullable(str(2000)),management:nullable(decodeManagementDecision)})(raw,path);
+  if((extra.canDecide&&(extra.blocker||extra.management))||
+    (extra.management&&(extra.management.evidenceMode!=='SIGNED_IN'||!extra.management.decidedByUserId||
+      extra.management.journalRevision!==snap.revision))) throw new Error('Unsupported published management authority');
+  return {...snap,...extra,nativeJournalPublicationAvailable:false};
+}

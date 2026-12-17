@@ -64,7 +64,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     ].join(' ')], { timeout: 60000, stdio: 'pipe', env: { ...env, SERVICE_NAME: 'auditsphere-worker',
       DATABASE_URL: workerUrl.href, WORKER_DATABASE_URL: workerUrl.href, MIGRATION_DATABASE_URL: '' } });
     Object.assign(process.env, env);
-    const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController, PortfolioUiController, NativeInvestigationUiController, PeriodIntakeController, PlanningUiController, StatementLayoutController, FinancialPackageController, PortalPackageController, PortalFinanceController, PortalAuthController,
+    const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController, PortfolioUiController, NativeInvestigationUiController, PeriodIntakeController, PlanningUiController, StatementLayoutController, FinancialPackageController, PortalPackageController, PortalFinanceController, issuePortalInvitation, redeemPortalInvitation, completePortalFirstLogin, NativePortalJournalPublicationController, NativePortalJournalController, PortalAuthController,
       createStaffSession, staffXsrfToken, validatePendingPeriods, calculatePendingProofs } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
     const evidenceId = randomUUID(), stockId = randomUUID(), riskId = randomUUID(), analyticalId = randomUUID();
@@ -81,7 +81,7 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
     await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'ENGAGEMENT_READ' } });
     await db.roleGrant.create({ data: { ...grant, engagementId, capability: 'FIELDWORK_WRITE' } });
     class ModuleUnderTest {}
-    Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, PortfolioUiController, NativeInvestigationUiController, PeriodIntakeController, PlanningUiController, StatementLayoutController, FinancialPackageController, PortalPackageController, PortalFinanceController, PortalAuthController], providers: [StaffSessionGuard] })(ModuleUnderTest);
+    Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, PortfolioUiController, NativeInvestigationUiController, PeriodIntakeController, PlanningUiController, StatementLayoutController, FinancialPackageController, PortalPackageController, PortalFinanceController, NativePortalJournalPublicationController, NativePortalJournalController, PortalAuthController], providers: [StaffSessionGuard] })(ModuleUnderTest);
     const listen = async () => {
       const application = await NestFactory.create<NestFastifyApplication>(ModuleUnderTest, createFastifyAdapter(), { logger: false });
       await configureHttpSecurity(application, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
@@ -3723,6 +3723,145 @@ test('C09 accepts only reviewed current periods and reconciles durable exact sou
           const evidenceGrant = await db.roleGrant.create({ data: { ...grant, engagementId, userId: reviewerId,
             capability: 'ADJUSTMENT_MANAGEMENT_EVIDENCE' } });
           evidenceGrantId = evidenceGrant.id;
+          // Legacy-cohort integration boundary: admitted memberships are synthetic fixture inputs.
+          // This journey proves native credential rotation, terms, release and decision, not payment activation.
+          assert.equal(await db.clientPortalIntent.count({ where: { firmId, clientId } }), 0);
+          const portalJournalPublishGrant = await db.roleGrant.create({ data: { ...grant, engagementId,
+            userId: reviewerId, capability: 'NATIVE_PORTAL_JOURNAL_PUBLISH' } });
+          const termsKeys = ['WEB_ORIGIN','NATIVE_PORTAL_TERMS_VERSION','NATIVE_PORTAL_TERMS_TEXT','NATIVE_PORTAL_TERMS_SHA256'] as const;
+          const originalTerms = termsKeys.map(key => process.env[key]);
+          const termsText = 'Synthetic terms for the isolated portal journal publication fixture.';
+          const termsDigest = createHash('sha256').update(termsText, 'utf8').digest('hex');
+          process.env.NATIVE_PORTAL_TERMS_VERSION = 'synthetic-portal-journals-177';
+          process.env.NATIVE_PORTAL_TERMS_TEXT = termsText;
+          process.env.NATIVE_PORTAL_TERMS_SHA256 = termsDigest;
+          const portalJournalOrigin = managementServer.origin;
+          process.env.WEB_ORIGIN = portalJournalOrigin;
+          const queue = portalJournalOrigin + '/api/ui/portal/accounting/journals';
+          const termsEndpoint = portalJournalOrigin + '/api/ui/portal/first-sign-in';
+          const portalPost = (url: string, headers: Record<string,string>, body: object) =>
+            fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
+          const portalAccount = async (name: string) => {
+            const actor = await db.portalUser.create({ data: { email: name + '-' + randomUUID() + '@example.test' } });
+            const membership = await db.portalMembership.create({ data: {
+              firmId, clientId, engagementId, portalUserId: actor.id, advanceClearedAt: new Date(),
+            } });
+            const invitation = await issuePortalInvitation(membership.id);
+            const restricted = await redeemPortalInvitation(invitation.token);
+            const ready = await completePortalFirstLogin(restricted.sessionToken, restricted.csrfToken, randomUUID() + 'aA1!');
+            const headers = { cookie: 'auditsphere_portal_session=' + ready.sessionToken +
+              '; auditsphere_portal_csrf=' + ready.csrfToken, 'x-csrf-token': ready.csrfToken,
+              origin: portalJournalOrigin, 'content-type': 'application/json' };
+            return { actor, membership, headers };
+          };
+          try {
+            const recipient = await portalAccount('journal-recipient');
+            const otherRecipient = await portalAccount('journal-sibling');
+            await refuse(await read(queue, recipient.headers), 403, 'scope.denied');
+            assert.deepEqual(await ok(await portalPost(termsEndpoint, recipient.headers, { acknowledged: true, termsDigest })), { value: true });
+            assert.deepEqual(await ok(await portalPost(termsEndpoint, otherRecipient.headers, { acknowledged: true, termsDigest })), { value: true });
+            const signedJournal = await allocateManagementDraft('AJ-PORTAL-SIGNED');
+            const revokedJournal = await allocateManagementDraft('AJ-PORTAL-REVOKED');
+            const ownerDecisionUrl = queue + '/' + signedJournal;
+            const getQueue = (headers: Record<string,string>) => read(queue + '?page=0', headers).then(ok);
+            assert.deepEqual((await getQueue(recipient.headers)).items, []);
+            await refuse(await read(ownerDecisionUrl, recipient.headers), 403, 'scope.denied');
+            const publicationUrl = (id: string) => technicalJournal(id) + '/portal-publication';
+            const publicationBody = (action: 'PUBLISH' | 'REVOKE') => ({
+              action, requestId: randomUUID(), membershipId: recipient.membership.id,
+              expectedRevision: 1, rationale: 'Synthetic reviewed disclosure solely to the selected recipient.',
+              reviewed: false,
+            });
+            const previewPublish = async (id: string, action: 'PUBLISH' | 'REVOKE') => {
+              const url = publicationUrl(id);
+              const draft = publicationBody(action);
+              const preview = (await ok(await write(url + '/preview', draft, reviewer))).value;
+              assert.deepEqual([preview.journalId,preview.journalRevision,preview.membershipId,preview.action],
+                [id,1,recipient.membership.id,action]);
+              return { ...draft, reviewed: true, reviewBasis: preview.reviewBasis, expectedRequestHash: preview.requestHash };
+            };
+            const beforePublication = await ok(await read(publicationUrl(signedJournal), reviewer));
+            assert.equal(beforePublication.nativeJournalPublicationOnly, true);
+            assert.equal(beforePublication.publication, null);
+            assert.ok(beforePublication.recipients.some((r: {membershipId:string}) => r.membershipId === recipient.membership.id));
+            const publishBody = await previewPublish(signedJournal,'PUBLISH');
+            await refuse(await write(publicationUrl(signedJournal), { ...publishBody, reviewed: false }, reviewer), 400, 'request.invalid');
+            await refuse(await write(publicationUrl(signedJournal), publishBody, xsrf), 403, 'scope.denied');
+            const published = (await ok(await write(publicationUrl(signedJournal), publishBody, reviewer))).value;
+            assert.equal(published.membershipId, recipient.membership.id);
+            assert.deepEqual((await ok(await write(publicationUrl(signedJournal), publishBody, reviewer))).value, published);
+            const staffReceipt = publicationUrl(signedJournal) + '/receipts/' + publishBody.requestId +
+              '?requestHash=' + publishBody.expectedRequestHash;
+            assert.deepEqual(await ok(await read(staffReceipt, reviewer)), { found: true, receipt: published });
+            assert.equal(await db.nativePortalJournalPublication.count({ where: { journalId: signedJournal } }), 1);
+            const retainedPublication = await db.nativePortalJournalPublication.findUniqueOrThrow({ where: { id: published.publicationId } });
+            assert.deepEqual([retainedPublication.portalUserId,retainedPublication.membershipId,retainedPublication.termsDigest,
+              retainedPublication.sourceDecisionId,retainedPublication.actorUserId],
+              [recipient.actor.id,recipient.membership.id,termsDigest,
+                (await db.periodJournalCreation.findUniqueOrThrow({ where: { journalId: signedJournal } })).decisionId,reviewerId]);
+            assert.deepEqual((await getQueue(recipient.headers)).items.map((item: {id:string}) => item.id), [signedJournal]);
+            assert.deepEqual((await getQueue(otherRecipient.headers)).items, []);
+            await refuse(await read(ownerDecisionUrl, otherRecipient.headers), 403, 'scope.denied');
+            const current = await ok(await read(ownerDecisionUrl, recipient.headers));
+            assert.deepEqual([current.nativePublishedJournalOnly,current.internalEvidenceAvailable,current.evidenceMode,
+              current.journalId,current.revision,current.status,current.canDecide],
+              [true,false,'SIGNED_IN',signedJournal,1,'Draft',true]);
+            const decision = { requestId: randomUUID(), reviewBasis: current.reviewBasis, decision: 'PARTIAL',
+              reason: 'Synthetic client reviewed only the first line.', evidenceReference: 'Synthetic client attestation 178', reviewed: false };
+            const off = await view(signedJournal);
+            assert.equal(off.canDecide, false);
+            const offlineAttempt = managementBody(off,'ACCEPTED');
+            const offlinePreview = await write(path(signedJournal) + '/preview', offlineAttempt, reviewer);
+            if (offlinePreview.status === 403) await refuse(offlinePreview, 403, 'scope.denied');
+            else {
+              const rejectedPreview = (await ok(offlinePreview)).value;
+              assert.equal(rejectedPreview.canProceed, false);
+              assert.match(rejectedPreview.requestHash, /^[a-f0-9]{64}$/);
+              await refuse(await write(path(signedJournal), { ...offlineAttempt, reviewed: true }, reviewer), 400, 'gate.blocked');
+            }
+            const decisionPreview = (await ok(await portalPost(ownerDecisionUrl + '/preview', recipient.headers, decision))).value;
+            await refuse(await portalPost(ownerDecisionUrl + '/preview', otherRecipient.headers, decision), 403, 'scope.denied');
+            const exact = { ...decision, reviewed: true, expectedRequestHash: decisionPreview.requestHash };
+            await refuse(await portalPost(ownerDecisionUrl, { ...recipient.headers,'x-csrf-token':'wrong' }, exact), 403, 'access.denied');
+            await refuse(await portalPost(ownerDecisionUrl, recipient.headers, { ...exact, expectedRequestHash: 'a'.repeat(64) }), 409, 'revision.stale');
+            const confirmed = (await ok(await portalPost(ownerDecisionUrl, recipient.headers, exact))).value;
+            const clientReceipt = ownerDecisionUrl + '/receipts/' + decision.requestId + '?requestHash=' + exact.expectedRequestHash;
+            assert.deepEqual((await ok(await portalPost(ownerDecisionUrl, recipient.headers, exact))).value, confirmed);
+            assert.deepEqual(await ok(await read(clientReceipt, recipient.headers)), { found: true, receipt: confirmed });
+            await refuse(await read(clientReceipt, otherRecipient.headers), 403, 'scope.denied');
+            const result = await db.nativePortalJournalDecision.findUniqueOrThrow({ where: { publicationId: published.publicationId } });
+            assert.deepEqual([result.decision,result.portalUserId,result.termsReceiptId,result.requestId],
+              ['PARTIAL',recipient.actor.id,retainedPublication.termsReceiptId,decision.requestId]);
+            assert.equal(await db.nativeJournalManagementDecision.count({ where: { journalId: signedJournal } }), 0);
+            assert.equal(await db.periodJournalAction.count({ where: { journalId: signedJournal } }), 0);
+            assert.deepEqual(await db.adjustmentJournal.findUniqueOrThrow({ where: { id: signedJournal },
+              select: { status: true, version: true, nativePortalPublicationId: true } }),
+              { status: 'DRAFT', version: 1, nativePortalPublicationId: published.publicationId });
+            const revocationTarget = (await ok(await write(publicationUrl(revokedJournal),
+              await previewPublish(revokedJournal,'PUBLISH'), reviewer))).value;
+            assert.ok((await getQueue(recipient.headers)).items.some((item: {id:string}) => item.id === revokedJournal));
+            const revoked = (await ok(await write(publicationUrl(revokedJournal),
+              await previewPublish(revokedJournal,'REVOKE'), reviewer))).value;
+            assert.equal(revoked.publicationId, revocationTarget.publicationId);
+            await refuse(await read(queue + '/' + revokedJournal, recipient.headers), 403, 'scope.denied');
+            assert.equal(await db.nativePortalJournalRevocation.count({ where: { publicationId: revoked.publicationId } }), 1);
+            if (process.env['RUN_NATIVE_PORTAL_JOURNAL_BROWSER'] === '1') {
+              const browserJournal = await allocateManagementDraft('AJ-PORTAL-BROWSER');
+              await new Promise<void>((resolve,reject) => {
+                const child = spawn(process.execPath, ['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],
+                  {env:{...process.env,NATIVE_PORTAL_JOURNAL_ORIGIN:portalJournalOrigin,NATIVE_PORTAL_JOURNAL_JOURNAL_ID:browserJournal,
+                    NATIVE_PORTAL_JOURNAL_STAFF_COOKIE:reviewer.cookie,NATIVE_PORTAL_JOURNAL_CLIENT_COOKIE:recipient.headers.cookie,
+                    NATIVE_PORTAL_JOURNAL_MEMBERSHIP_ID:recipient.membership.id},stdio:'inherit'});
+                child.once('error',reject);
+                child.once('exit', code => code === 0 ? resolve() : reject(new Error('Native portal journal browser failed')));
+              });
+            }
+          } finally {
+            termsKeys.forEach((key,index) => { const previous=originalTerms[index]; if(previous===undefined) delete process.env[key]; else process.env[key]=previous; });
+            await db.roleGrant.update({ where: { id: portalJournalPublishGrant.id },
+              data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+          }
+
           const undecidedWorkspace = await technicalWorkspace(acceptedJournal);
           const exactExport = { reviewBasis: undecidedWorkspace.reviewBasis };
           await refuse(await instructions(acceptedJournal, exactExport, { ...reviewer, 'x-xsrf-token': '' }), 403, 'csrf.invalid');

@@ -80,7 +80,7 @@ describe('Separate native management response', () => {
       sessionStorage.clear();
     }
   });
-  async function open(client = false, withPendingWork = false) {
+  async function open(client = false, withPendingWork = false, native = false) {
     sessionStorage.clear();
     TestBed.configureTestingModule({
       imports: [JournalManagement],
@@ -92,6 +92,7 @@ describe('Separate native management response', () => {
           provide: ActivatedRoute,
           useValue: {
             paramMap: new BehaviorSubject(convertToParamMap({ id })),
+            snapshot: { data: { client } },
             data: new BehaviorSubject({ client }),
           },
         },
@@ -102,6 +103,7 @@ describe('Separate native management response', () => {
       firmId: id,
       generation: '1',
       staff: !client,
+      ...(native ? { nativePortalAccount: true } : {}),
     });
     const f = TestBed.createComponent(JournalManagement);
     f.detectChanges();
@@ -110,7 +112,9 @@ describe('Separate native management response', () => {
     const root = client
       ? '/api/ui/portal/accounting/journals/' + id
       : '/api/ui/accounting/journals/' + id + '/management';
-    http.expectOne(root).flush({ ...view, evidenceMode: client ? 'SIGNED_IN' : 'OFFLINE' });
+    http.expectOne(root).flush({ ...view, evidenceMode: client ? 'SIGNED_IN' : 'OFFLINE',
+      ...(native ? { nativePublishedJournalOnly: true, internalEvidenceAvailable: false,
+        reason: null, evidenceReference: null } : {}) });
     const finishUnrelatedWork = withPendingWork ? TestBed.inject(PendingTasks).add() : undefined;
     try {
       await Promise.resolve();
@@ -123,6 +127,12 @@ describe('Separate native management response', () => {
       finishUnrelatedWork?.();
     }
   }
+  it('keeps an existing journal URL on the published-only path for a native portal session', async () => {
+    const { c } = await open(true, false, true);
+    expect(c.nativePublishedClient).toBe(true);
+    expect(c.ws.data()?.evidenceReference).toBeNull();
+    expect(c.ws.data()?.reason).toBeNull();
+  });
   async function prepare(
     c: JournalManagement,
     http: HttpTestingController,

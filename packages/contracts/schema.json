@@ -7992,7 +7992,7 @@
       },
       "capabilities": {
         "minItems": 1,
-        "maxItems": 79,
+        "maxItems": 80,
         "type": "array",
         "items": {
           "type": "string",
@@ -8010,6 +8010,7 @@
             "RISK_MANAGE",
             "NATIVE_QUALITATIVE_RISK_PREPARE",
             "NATIVE_QUALITATIVE_RISK_APPROVE",
+            "NATIVE_PORTAL_JOURNAL_PUBLISH",
             "RISK_PARTNER_CLEAR",
             "REVIEW_RAISE",
             "REVIEW_RESOLVE",
@@ -8349,6 +8350,7 @@
             "RISK_MANAGE",
             "NATIVE_QUALITATIVE_RISK_PREPARE",
             "NATIVE_QUALITATIVE_RISK_APPROVE",
+            "NATIVE_PORTAL_JOURNAL_PUBLISH",
             "RISK_PARTNER_CLEAR",
             "REVIEW_RAISE",
             "REVIEW_RESOLVE",

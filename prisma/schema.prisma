@@ -366,6 +366,8 @@ model Engagement {
 }
 
 model User {
+  nativePortalJournalPublications NativePortalJournalPublication[]
+  nativePortalJournalRevocations NativePortalJournalRevocation[]
   nativeQualitativeRiskEvents NativeQualitativeRiskEvent[]
   nativeSupplementalProcedureCommands NativeSupplementalProcedureCommand[] @relation("NativeSupplementalProcedureCommandActor")
   nativeSupplementalWorkpapers NativeSupplementalWorkpaper[] @relation("NativeSupplementalWorkpaperCreator")
@@ -565,6 +567,8 @@ model User {
 /// Client identities are isolated from staff identity, membership and role grants.
 /// One client principal may have independently revocable memberships across engagements.
 model PortalUser {
+  nativeJournalPublications NativePortalJournalPublication[]
+  nativeJournalDecisions NativePortalJournalDecision[]
   nativePasswordRotation NativePortalPasswordRotation?
   id                 String                  @id @default(uuid()) @db.Uuid
   email              String                  @unique
@@ -581,6 +585,7 @@ model PortalUser {
 /// A CLIENT principal can only act within the explicitly bound engagement tuple.
 /// Payment/release/archive timestamps are written by their owning workflow gates.
 model PortalMembership {
+  nativeJournalPublications NativePortalJournalPublication[]
   packageDecisions PackageDecision[]
   id               String                  @id @default(uuid()) @db.Uuid
   portalUserId     String                  @db.Uuid
@@ -1536,6 +1541,8 @@ model ReviewNote {
 /// A client audit adjustment. Drafts are editable; a posted journal is immutable and is corrected
 /// only by a reversal journal. This is the client's book, never the firm's own ledger.
 model AdjustmentJournal {
+  nativePortalPublicationId String? @db.Uuid
+  nativePortalPublication NativePortalJournalPublication? @relation(fields:[nativePortalPublicationId],references:[id],onDelete:Restrict,onUpdate:NoAction)
   periodSource PeriodJournalCreation?
   @@unique([firmId, clientId, engagementId, id], map: "adjustment_scope_key")
   id                String                  @id @default(uuid()) @db.Uuid
@@ -3810,6 +3817,7 @@ model PeriodDatasetRow {
 
 /// Immutable reviewer receipt for an external trial balance. The period fixes basis and raw splits have no book.
 model PeriodSourceDecision {
+  nativePortalPublications NativePortalJournalPublication[]
   adjustmentPlans AdjustmentPlan[]
   journals PeriodJournalCreation[]
   mappings PeriodMapping[]
@@ -4311,6 +4319,7 @@ model StatementLayoutReceipt {
 }
 
 model PeriodJournalCreation {
+  nativePortalPublications NativePortalJournalPublication[]
   actions PeriodJournalAction[]
   reflections JournalReflection[]
   id                 String @id @db.Uuid
@@ -8477,6 +8486,8 @@ model NativePortalPasswordRotation {
 }
 
 model NativePortalTermsConsent {
+  nativeJournalPublications NativePortalJournalPublication[]
+  nativeJournalDecisions NativePortalJournalDecision[]
   receiptId String @id @db.Uuid
   portalUserId String @db.Uuid
   portalSessionId String @db.Uuid
@@ -8518,4 +8529,100 @@ model NativeQualitativeRiskEvent {
   @@unique([firmId,clientId,engagementId,riskId,id],map:"native_qual_risk_scope_id_key")
   @@unique([firmId,clientId,engagementId,riskId,revision],map:"native_qual_risk_scope_revision_key")
   @@unique([firmId,clientId,engagementId,actorUserId,requestId],map:"native_qual_risk_actor_request_key")
+}
+
+model NativePortalJournalPublication {
+  lockedJournals AdjustmentJournal[]
+  actor User @relation(fields:[actorUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  membership PortalMembership @relation(fields:[membershipId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  recipient PortalUser @relation(fields:[portalUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  consent NativePortalTermsConsent @relation(fields:[termsReceiptId],references:[receiptId],onDelete:Restrict,onUpdate:NoAction)
+  journal PeriodJournalCreation @relation(fields:[firmId,clientId,engagementId,journalId],references:[firmId,clientId,engagementId,journalId],onDelete:Restrict,onUpdate:NoAction,map:"native_publication_journal_fk")
+  source PeriodSourceDecision @relation(fields:[firmId,clientId,engagementId,sourceDecisionId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"native_publication_decision_fk")
+  revocations NativePortalJournalRevocation[]
+  decisions NativePortalJournalDecision[]
+  id                String   @id @db.Uuid
+  firmId            String   @db.Uuid
+  clientId          String   @db.Uuid
+  engagementId      String   @db.Uuid
+  journalId         String   @db.Uuid
+  journalRevision   Int
+  sourceDecisionId  String   @db.Uuid
+  membershipId      String   @db.Uuid
+  membershipVersion Int
+  portalUserId      String   @db.Uuid
+  termsReceiptId    String   @db.Uuid
+  termsDigest       String   @db.Char(64)
+  actorUserId       String   @db.Uuid
+  actorSessionId    String   @db.Uuid
+  actorEpoch        BigInt
+  requestId         String   @db.Uuid
+  rationale         String
+  reviewed          Boolean
+  reviewBasis       String   @db.Char(64)
+  requestHash       String   @db.Char(64)
+  snapshot          Json
+  createdAt         DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+
+  @@unique([firmId, clientId, engagementId, journalId, journalRevision], map:"portal_journal_publication_revision_key")
+  @@unique([firmId, clientId, engagementId, actorUserId, requestId], map:"portal_journal_publication_request_key")
+  @@unique([firmId, clientId, engagementId, id], map:"portal_journal_publication_scope_key")
+}
+
+model NativePortalJournalRevocation {
+  actor User @relation(fields:[actorUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  publication NativePortalJournalPublication @relation(fields:[firmId,clientId,engagementId,publicationId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction)
+  publicationId String   @id @db.Uuid
+  firmId        String   @db.Uuid
+  clientId      String   @db.Uuid
+  engagementId  String   @db.Uuid
+  actorUserId   String   @db.Uuid
+  actorSessionId String  @db.Uuid
+  actorEpoch    BigInt
+  requestId     String   @db.Uuid
+  rationale     String
+  reviewed      Boolean
+  reviewBasis   String   @db.Char(64)
+  requestHash   String   @db.Char(64)
+  createdAt     DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+
+  @@unique([firmId, clientId, engagementId, actorUserId, requestId], map:"portal_journal_revocation_request_key")
+}
+
+model NativePortalJournalDecision {
+  recipient PortalUser @relation(fields:[portalUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  consent NativePortalTermsConsent @relation(fields:[termsReceiptId],references:[receiptId],onDelete:Restrict,onUpdate:NoAction)
+  publication NativePortalJournalPublication @relation(fields:[firmId,clientId,engagementId,publicationId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction)
+  id                 String   @id @db.Uuid
+  actionId           String   @unique @db.Uuid
+  firmId             String   @db.Uuid
+  clientId           String   @db.Uuid
+  engagementId       String   @db.Uuid
+  publicationId      String   @unique @db.Uuid
+  portalUserId       String   @db.Uuid
+  portalSessionId    String   @db.Uuid
+  termsReceiptId     String   @db.Uuid
+  termsDigest        String   @db.Char(64)
+  requestId          String   @db.Uuid
+  reviewBasis        String   @db.Char(64)
+  requestHash        String   @db.Char(64)
+  decision           String   @db.VarChar(12)
+  reason             String
+  evidenceReference  String
+  reviewed           Boolean
+  createdAt          DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+
+  @@unique([firmId, portalUserId, requestId], map:"portal_journal_decision_request_key")
+}
+
+// Trigger-owned; grant no application table access.
+model NativePortalJournalRevisionAdmission {
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  journalId String @db.Uuid
+  journalRevision Int
+  mode String
+
+  @@id([firmId, clientId, engagementId, journalId, journalRevision])
 }

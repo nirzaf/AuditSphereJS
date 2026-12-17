@@ -1,6 +1,6 @@
 import { comparativeSource } from './package-comparative.js';
 import { supplementaryDigest } from './package-calculation.js';
-import { accountingGeneration } from '../fieldwork/public.js';
+import { accountingGeneration, nativePortalJournalWorkspaceHint } from '../fieldwork/public.js';
 import { packageValidationStatus } from './package-validation.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -143,13 +143,15 @@ export async function clientPackageWorkspace(token: string, query: unknown) {
         if (!(error instanceof PackageUnavailable)) throw error;
       }
     }
-    return { scope: { firmId, clientId, engagementId, portalUserId: session.portalUserId }, packages, sessionId: session.id };
+    const journalAccess = await nativePortalJournalWorkspaceHint(tx, { firmId, clientId, engagementId });
+    return { scope: { firmId, clientId, engagementId, portalUserId: session.portalUserId }, packages, sessionId: session.id, journalAccess };
   });
   const result = await read();
   if (!isDeepStrictEqual(result, await read())) throw stale();
   const start = packagePage * packagePageSize;
   return {
     nativeValidatedPackagesOnly: true, engagementCount: 1,
+    ...(result.journalAccess ? { nativePublishedJournalsAvailable: true } : {}),
     firstSignIn: { completed: true, identityPath: 'UNOBSERVED', canComplete: false, message: 'Current terms recorded.' },
     pendingOnboarding: null, requests: null, hasMoreRequests: null,
     packages: result.packages.slice(start, start + packagePageSize), asOfDateUtc,

@@ -1,5 +1,7 @@
 # AuditSphere → AuditSphereJS parity register
 
+Working in parallel? See the [current ownership and handoff note](handoff/parallel-work.md).
+
 **Status: CURRENT** · started 2026-12-14 · source `nirzaf/AuditSphere` `master` 583595d6 · destination `nirzaf/AuditSphereJS` `main`.
 
 This register replaces percentage claims with a per-capability record. It is the Phase 0 output recommended by the 2026-12-14 parity audit (`AuditSphereJS_vs_AuditSphere_Audit_2026-12-14.md`, supplied by the owner). Audit claims were re-checked against the code at the heads above; where this register and the audit differ, the register states what the code shows.

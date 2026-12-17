@@ -1,5 +1,7 @@
 # AuditSphereJS — Remaining-work agent pack (index)
 
+For concurrent parity work, check the [ownership and handoff note](parity/handoff/parallel-work.md) before editing.
+
 **Status: CURRENT** · task counts verified against the execution ledger on 2026-10-09; sections 2 and 3 were updated on 2026-10-08 for the STE Audit Management Tool specification v2.1 (`docs/requirements/CURRENT.md`).
 
 **Purpose:** the inputs an AI coding agent needs to finish AuditSphereJS, scoped to work that is **not done**. Completed tasks are listed once in section 4 so agents skip them; nothing else in `docs/plan/` describes them.

@@ -19,3 +19,4 @@ export { planningGoingConcern } from './native-going-concern.js';
 export { planningVariance } from './native-variance.js';
 export { planningInvestigations } from './native-investigation-read.js';
 export { qualitativeRiskAvailable } from './native-qualitative-risk.js';
+export { nativePortalJournalWorkspaceHint } from './native-portal-journal.js';

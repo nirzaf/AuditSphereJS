@@ -30,6 +30,7 @@ const root = obj({
   nativeValidatedPackagesOnly: literal(true), engagementCount: literal(1),
   firstSignIn: obj({completed:literal(true),identityPath:oneOf('UNOBSERVED'),canComplete:literal(false),message:str(2000)}),
   pendingOnboarding:literal(null),requests:literal(null),hasMoreRequests:literal(null),
+  nativePublishedJournalsAvailable:(v:unknown)=>v===true,
   packages:arr(packageSummary,50),asOfDateUtc:calendarDate,hasMorePackages:bool,packagePage:nat,packagePageSize:nat,
 });
 export const decodeNativePortalWorkspace: Decoder<ReturnType<typeof root>> = (v,p) => {
@@ -57,6 +58,9 @@ export const decodeNativePortalWorkspace: Decoder<ReturnType<typeof root>> = (v,
       } @else {
         <audit-state [loading]="packages.loading()" [error]="packages.error()" label="current validated financial packages" />
         @if (packages.data(); as page) {
+          @if (page.nativePublishedJournalsAvailable) {
+            <p><a routerLink="/portal/published-journals">Published adjustment journals</a></p>
+          }
           <section class="panel" aria-labelledby="native-portal-packages">
             <h2 id="native-portal-packages">Financial packages for management review</h2>
             @for (p of page.packages; track p.id) {

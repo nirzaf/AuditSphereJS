@@ -31,13 +31,16 @@ function command(actor: Actor, journalId: string, body: unknown, executing: bool
   return { requestId, reviewBasis, requestHash, decision, reason: reason.trim(), evidenceReference: evidenceReference.trim() };
 }
 
+import { nativeJournalPublicationHint, hasNativePortalJournalPublication } from './native-portal-journal.js';
+
 async function inspect(tx: Tx, actor: Actor, { view, scope, decisionId }: Current) {
   const writer = await authority(tx, actor, scope);
   const { clientId, engagementId, journalId, journalNumber, revision, status, purpose, datasetId, datasetRevision,
     datasetDigest, periodStart, periodEnd, currency, reason, evidenceReference, lines, totalDebit, totalCredit,
     managementDecision: management } = view;
   const { validated } = await retainedSource(tx, { view, scope, decisionId });
-  const blocker = view.blocker ?? (!writer ? 'Current authority to record offline evidence is required.'
+  const reserved = await hasNativePortalJournalPublication(tx, scope, journalId, revision);
+  const blocker = view.blocker ?? (reserved ? 'This exact revision is reserved for signed-in management evidence.' : !writer ? 'Current authority to record offline evidence is required.'
     : !validated ? 'The exact source must have a retained balanced validation and independent acceptance.'
     : status !== 'Draft' ? 'Management evidence requires the exact draft revision.'
     : management ? 'A decision is already retained for this revision. Corrections require a new linked journal.'
@@ -59,7 +62,8 @@ async function consistent<T>(actor: Actor, journalId: string, read: (tx: Tx, cur
 }
 
 export async function journalManagement(actor: Actor, journalId: string) {
-  return (await consistent(actor, journalId, (tx, current) => inspect(tx, actor, current))).view;
+  const view = (await consistent(actor, journalId, (tx, current) => inspect(tx, actor, current))).view;
+  return await nativeJournalPublicationHint(actor, journalId) ? { ...view, nativeJournalPublicationAvailable: true } : view;
 }
 
 export async function previewManagement(actor: Actor, journalId: string, body: unknown) {

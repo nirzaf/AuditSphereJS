@@ -18,8 +18,10 @@ import { SessionService } from '../../core/session';
 import { TabDrafts, pendingRequestReference, PendingRequestReference } from '../../core/tab-drafts';
 import { NavigationProtected, UnsavedChangesDialog } from '../../core/unsaved-changes';
 import { SHARED } from '../../core/ui';
+import { JournalPortalPublication } from './journal-portal-publication';
 import {
   decodeJournalManagement,
+  decodeNativePublishedJournalManagement,
   decodeManagementPreview,
   decodeManagementReceipt,
   decodeManagementLookup,
@@ -50,7 +52,7 @@ export class ClientDecisionNavigation {
 }
 @Component({
   selector: 'audit-journal-management',
-  imports: [RouterLink, FormField, MatButtonModule, ...SHARED],
+  imports: [RouterLink, FormField, MatButtonModule, JournalPortalPublication, ...SHARED],
   templateUrl: './journal-management.html',
   styleUrl: './journal.scss',
 })
@@ -60,13 +62,18 @@ export class JournalManagement implements NavigationProtected {
   private readonly drafts = inject(TabDrafts);
   private readonly dialog = inject(MatDialog);
   readonly id = routeGuid();
-  readonly client = toSignal(inject(ActivatedRoute).data.pipe(map((d) => d['client'] === true)), {
+  private readonly route=inject(ActivatedRoute);
+  get nativePublishedClient() {
+    return this.route.snapshot.data['nativePublishedJournal'] === true ||
+      (this.client() && this.session.current()?.nativePortalAccount === true);
+  }
+  readonly client = toSignal(this.route.data.pipe(map((d) => d['client'] === true)), {
     initialValue: false,
   });
   readonly ws = this.api.resource(
-    () => (this.id() ? this.base() : null),
+    () => (this.id() && (!this.nativePublishedClient || this.session.current()?.staff===false && this.session.current()?.nativePortalAccount) ? this.base() : null),
     (raw, path) => {
-      const v = decodeJournalManagement(raw, path);
+      const v=this.nativePublishedClient?decodeNativePublishedJournalManagement(raw,path):decodeJournalManagement(raw,path);
       if (v.journalId !== this.id() || v.evidenceMode !== (this.client() ? 'SIGNED_IN' : 'OFFLINE'))
         throw new Error('Wrong management context');
       return v;
@@ -92,6 +99,12 @@ export class JournalManagement implements NavigationProtected {
   private request: Intent | null = null;
   private checkedAbsent = false;
   private baseline = signal(JSON.stringify(empty()));
+  private readonly publicationBoundary=signal<string|null>(null);
+  readonly offlineDecisionHeld=computed(()=>!this.client()&&this.publicationBoundary()===this.id()+':'+this.ws.data()?.revision);
+  holdOfflineDecision(): void {
+    this.publicationBoundary.set(this.id()+':'+this.ws.data()?.revision);
+    this.preview.set(null);this.reviewed.set(false);
+  }
   readonly dirty = computed(() => JSON.stringify(this.model()) !== this.baseline());
   constructor() {
     effect(() => {
@@ -200,11 +213,11 @@ export class JournalManagement implements NavigationProtected {
     const v = this.ws.data(),
       g = this.generation;
     if (
-      !v?.canDecide ||
+      !v?.canDecide || this.offlineDecisionHeld() ||
       this.receipt() ||
       this.busy() ||
       !this.fields().valid() ||
-      (this.uncertain() && !this.checkedAbsent)
+      (this.uncertain() && (this.nativePublishedClient || !this.checkedAbsent))
     )
       return;
     this.preview.set(null);
@@ -278,7 +291,7 @@ export class JournalManagement implements NavigationProtected {
       r = this.request,
       g = this.generation;
     if (
-      !v?.canDecide ||
+      !v?.canDecide || this.offlineDecisionHeld() ||
       this.receipt() ||
       !p?.canProceed ||
       !r ||
@@ -296,7 +309,7 @@ export class JournalManagement implements NavigationProtected {
       this.drafts.save(this.scope(), this.model(), managementFields, true);
       this.drafts.save(this.scope(true), pending, pendingRequestReference, true);
     }
-    const result = await this.api.command(this.base(), { ...r, reviewed: true });
+    const result = await this.api.command(this.base(), { ...r, reviewed: true,...(this.nativePublishedClient?{expectedRequestHash:p.requestHash}:{}) });
     if (g !== this.generation) return;
     this.busy.set(false);
     this.preview.set(null);
@@ -349,10 +362,9 @@ export class JournalManagement implements NavigationProtected {
         this.message.set('Acknowledge this retained response before continuing.');
         this.failed.set(false);
       } else if (!r.found && !r.receipt) {
-        this.checkedAbsent = true;
-        this.message.set(
-          'No receipt found. Only a fresh preview of the identical intent may retry this request.',
-        );
+        this.checkedAbsent = !this.nativePublishedClient;
+        this.message.set(this.nativePublishedClient ? 'No matching receipt verified. Do not send the original request again.' :
+          'No receipt found. Only a fresh preview of the identical intent may retry this request.');
       } else throw new Error('Receipt does not match this response.');
     } catch (e) {
       if (g === this.generation) {

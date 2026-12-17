@@ -146,6 +146,7 @@ function suite(path: string, method?: string) {
   if (path === '/api/ui/engagements/{engagementId}/task-plan/pbc-drafts' ||
       path === '/api/ui/engagements/{engagementId}/task-plan/pbc-pack/preview') return 'fee-payments';
   if (path === '/api/ui/portal') return 'period-intake';
+  if (path === '/api/ui/portal/accounting/journals' || path.startsWith('/api/ui/portal/accounting/journals/')) return 'period-intake';
   if (portalFinance(path)) return 'fee-payments';
   if (path==='/api/ui/portal/activity' || path==='/api/ui/portal/first-sign-in') return 'fee-payments';
   if (['/api/ui/engagements/{engagementId}/task-plan/templates', '/api/ui/engagements/{engagementId}/task-plan/preview',
@@ -255,6 +256,7 @@ function evidence(path: string, method: string) {
   if (dimensionSchema(path)) return 'Partial - exact dimension drafts, independent publication and lookup - docs/evidence/C09/handoff.md';
   if (clientChart(path)) return 'Partial - chart publication and dimensions - docs/evidence/C09/handoff.md';
   if (path === '/api/ui/portal') return 'Partial: one current membership and validated financial packages only - docs/evidence/T020/portal-validated-package-list-2026-12-17.md';
+  if (path === '/api/ui/portal/accounting/journals' || path.startsWith('/api/ui/portal/accounting/journals/')) return 'Partial: one specifically published draft and signed-in decision only - docs/evidence/T020/portal-published-journals-2026-12-17.md';
   if (portalFinance(path)) return 'Partial - docs/evidence/T020/handoff.md';
   if (path==='/api/ui/portal/activity' || path==='/api/ui/portal/first-sign-in')
     return 'Partial: explicitly configured local terms and verified fee activity only - docs/evidence/T020/portal-local-terms-activity-2026-12-17.md';

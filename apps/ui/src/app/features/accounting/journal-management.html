@@ -1,4 +1,4 @@
-<a [routerLink]="client() ? '/portal' : '/app/accounting/journals'"
+<a [routerLink]="nativePublishedClient ? '/portal/published-journals' : client() ? '/portal' : '/app/accounting/journals'"
   >Back to {{ client() ? 'client portal' : 'adjustment journals' }}</a
 >
 <audit-page-header
@@ -26,8 +26,12 @@
       </dd>
       <dt>Period / currency</dt>
       <dd>{{ v.periodStart }} to {{ v.periodEnd }} · {{ v.currency }}</dd>
-      <dt>Proposed treatment / evidence</dt>
-      <dd>{{ v.reason }} · {{ v.evidenceReference }}</dd>
+      @if (nativePublishedClient) {
+        <dt>Publication scope</dt><dd>Exact sealed draft shared with your portal membership. Internal staff reasons and supporting evidence are not shared here.</dd>
+      } @else {
+        <dt>Proposed treatment / evidence</dt>
+        <dd>{{ v.reason }} · {{ v.evidenceReference }}</dd>
+      }
       <dt>Evidence mode</dt>
       <dd>
         {{
@@ -49,6 +53,9 @@
       <a [routerLink]="['/app/accounting/journals', v.journalId]">Open technical journal review</a>
     }
   </section>
+  @if (!client() && v.nativeJournalPublicationAvailable) {
+    <audit-journal-portal-publication [journalId]="v.journalId" [journalRevision]="v.revision" (publicationLock)="holdOfflineDecision()" />
+  }
   <section class="panel" aria-label="Management journal lines">
     <h2>Exact proposed lines</h2>
     <div class="table-scroll" tabindex="0" role="region" aria-label="Management line scroll area">
@@ -143,7 +150,10 @@
       </button>
     </section>
   }
-  @if (v.canDecide && !receipt()) {
+  @if (offlineDecisionHeld()) {
+    <p role="status">Offline recording is disabled for this revision while the portal publication outcome is checked.</p>
+  }
+  @if (v.canDecide && !receipt() && !offlineDecisionHeld()) {
     <section class="panel" aria-label="Management response editor">
       <h2>{{ client() ? 'Your management disposition' : 'Record offline management evidence' }}</h2>
       @if (!client()) {
