@@ -193,6 +193,29 @@ test('the technical library keeps versioned entries per audience, published by a
     assert.deepEqual((await searchLibrary(actor(ada), 'liability')).map(hit => hit.code), ['IFRS-16']);
     assert.deepEqual(await searchLibrary(actor(bea), 'guidance'), []);
 
+    // Literal search and the source's first-20 limit, through the real route. Codes are
+    // deliberately seeded in reverse order, and only one public title contains both symbols.
+    const publishFixtureEntry = async (data: Parameters<typeof entry>[0]) => {
+      const id = await value(await post('', entry(data)));
+      const draft = await db.technicalLibraryVersion.findFirstOrThrow({ where: { documentId: id, status: 'DRAFT' } });
+      assert.equal(await publishLibraryVersion(actor(cal), draft.id), true);
+    };
+    for (let n = 21; n >= 1; n--) {
+      await publishFixtureEntry({ code: 'LITERAL-' + String(n).padStart(2, '0'),
+        title: n === 21 ? 'Fictional %_ marker' : 'Fictional marker', category: 'FIRM_GUIDANCE',
+        body: 'Fictional sample family Zephyr.', sourceReference: 'Synthetic only' });
+    }
+    const publicLiteral = await ok(await get('/search?term=' + encodeURIComponent(' %_ ')));
+    assert.deepEqual(publicLiteral.map((hit: { code: string; version: number }) => [hit.code, hit.version]), [['LITERAL-21', 1]]);
+    assert.deepEqual(await ok(await get('/search?term=' + encodeURIComponent('%\\'))), []);
+    const first20 = await ok(await get('/search?term=ZePhYr'));
+    assert.deepEqual(first20.map((hit: { code: string }) => hit.code),
+      Array.from({ length: 20 }, (_, i) => 'LITERAL-' + String(i + 1).padStart(2, '0')));
+    await publishFixtureEntry({ code: 'LITERAL-PRIVATE', audience: 'PARTNERS_MANAGERS', title: 'Fictional %_ private',
+      category: 'FIRM_GUIDANCE', body: 'Synthetic restricted match', sourceReference: 'Synthetic only' });
+    assert.deepEqual((await searchLibrary(actor(sam), '%_')).map(hit => hit.code), ['LITERAL-21']);
+    assert.deepEqual(await searchLibrary(actor(pia, otherFirm), '%_'), []);
+
     // The database keeps entries unchanged and versions retained, published once and then superseded.
     const rejects = (work: Promise<unknown>) => assert.rejects(work, (error: unknown) => /retained|only published once|next draft/.test(String((error as Error).message)) || (console.error(error), false));
     await rejects(db.technicalLibraryDocument.update({ where: { id: isa }, data: { title: 'Renamed' } }));

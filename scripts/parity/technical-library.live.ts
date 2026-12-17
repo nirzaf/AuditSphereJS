@@ -89,7 +89,7 @@ async function publish(page: Page, revision: number, id: string, status = 200) {
 
 async function search(page: Page, term: string) {
   await page.getByLabel('Search', { exact: true }).fill(term);
-  return checkedResponse(page, root + '/search?term=' + term, 'GET', 200,
+  return checkedResponse(page, root + '/search?term=' + encodeURIComponent(term), 'GET', 200,
     () => page.getByRole('button', { name: 'Search library' }).click());
 }
 
@@ -103,6 +103,11 @@ test('Technical Library retains first publication, rotates search, and enforces 
   const foreign = await staff(browser, 'FOREIGN', id('FOREIGN'));
   let primaryFailure = false;
   try {
+    expect(await search(reader.page, '%_')).toEqual([expect.objectContaining({ code: 'LITERAL-21', version: 1 })]);
+    const literalResults = reader.page.getByRole('list', { name: 'Library results' });
+    await expect(literalResults.getByRole('link')).toHaveCount(1);
+    await expect(literalResults.getByRole('link', { name: 'LITERAL-21 — Fictional %_ marker' })).toBeVisible();
+    expect(await search(foreign.page, '%_')).toEqual([]);
     const doc = await create(author.page, code, title, v1, 'ALL_STAFF');
     const initial = await open(author.page, doc, heading);
     expect(initial.version).toMatchObject({ body: v1, status: 'DRAFT', version: 1, contentSha256: digest(v1) });

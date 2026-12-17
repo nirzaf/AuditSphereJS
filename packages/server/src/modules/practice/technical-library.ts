@@ -248,24 +248,23 @@ export async function searchLibrary(actor: LibraryActor, rawTerm: string): Promi
   return db.$transaction(async tx => {
     const audiences = audiencesFor(await libraryRole(actor, tx));
     if (audiences.length === 0) return [];
-    const match = { contains: term, mode: 'insensitive' as const };
-    const readable = { firmId: actor.firmId, audience: { in: audiences } };
-    const [allowed, named] = await Promise.all([
-      tx.technicalLibraryDocument.findMany({ where: readable, select: { id: true } }),
-      tx.technicalLibraryDocument.findMany({ where: { ...readable, OR: [{ title: match }, { code: match }] }, select: { id: true } }),
-    ]);
-    const versions = await tx.technicalLibraryVersion.findMany({
-      where: { firmId: actor.firmId, status: PUBLISHED, documentId: { in: allowed.map(row => row.id) }, OR: [{ body: match }, { documentId: { in: named.map(row => row.id) } }] },
-    });
-    const documents = await tx.technicalLibraryDocument.findMany({
-      where: { ...readable, id: { in: versions.map(row => row.documentId) } }, orderBy: { code: 'asc' }, take: 20,
-    });
-    return documents.map(document => {
-      const row = versions.find(version => version.documentId === document.id)!;
-      return {
-        documentId: document.id, code: document.code, title: document.title, category: document.category, version: row.version,
-        effectiveFrom: day(row.effectiveFrom), snippet: librarySnippet(row.body, term),
-      };
-    });
+    // Source searches literal substrings, not SQL wildcard patterns. Keep scope, sorting and
+    // the first-20 limit inside the same PostgreSQL query, before materializing large bodies.
+    const rows = await tx.$queryRaw<{
+      documentId: string; code: string; title: string; category: string;
+      version: number; effectiveFrom: Date; body: string;
+    }[]>`
+      SELECT d.id AS "documentId", d.code, d.title, d.category, v.version, v."effectiveFrom", v.body
+      FROM public."TechnicalLibraryDocument" AS d
+      JOIN public."TechnicalLibraryVersion" AS v ON (v."firmId", v."documentId") = (d."firmId", d.id)
+      WHERE d."firmId" = ${actor.firmId}::uuid AND d.audience IN (${Prisma.join(audiences)})
+        AND v.status = ${PUBLISHED}
+        AND (strpos(lower(d.title), lower(${term}::text)) > 0 OR strpos(lower(d.code), lower(${term}::text)) > 0
+          OR strpos(lower(v.body), lower(${term}::text)) > 0)
+      ORDER BY d.code ASC
+      LIMIT 20`;
+    return rows.map(({ effectiveFrom, body, ...row }) => ({
+      ...row, effectiveFrom: day(effectiveFrom), snippet: librarySnippet(body, term),
+    }));
   }, { isolationLevel: 'RepeatableRead' });
 }
