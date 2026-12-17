@@ -77,7 +77,7 @@ export async function engagementPlanReceipt(actor: StaffSessionActor, engagement
 
 /** Store task-only plans atomically. A requested owner change cannot reuse an earlier
  * key, even when a stale client resends the original digest with the changed body. */
-export async function executeEngagementPlan(actor: StaffSessionActor, engagementId: string, body: unknown) {
+export async function executeEngagementPlan(actor: StaffSessionActor, engagementId: string, body: unknown, simulationPolicyId?: string) {
   const { firmId } = actor;
   const { clientId } = await planScope(db, actor, engagementId);
   const scope = { firmId, clientId, engagementId };
@@ -108,7 +108,7 @@ export async function executeEngagementPlan(actor: StaffSessionActor, engagement
     await tx.$queryRaw`SELECT id FROM "WorkflowTemplate" WHERE "firmId" = ${firmId}::uuid AND id =
       (SELECT "templateId" FROM "WorkflowTemplateRevision" WHERE id = ${templateRevisionId}::uuid AND "firmId" = ${firmId}::uuid) FOR UPDATE`;
     await tx.$queryRaw`SELECT id FROM "WorkflowTemplateRevision" WHERE id = ${templateRevisionId}::uuid AND "firmId" = ${firmId}::uuid FOR UPDATE`;
-    const { view } = await inspectWorkflowPlan(tx, actor, engagementId, input);
+    const { view } = await inspectWorkflowPlan(tx, actor, engagementId, input, [], simulationPolicyId);
     if (view.alreadyInstantiated) throw conflict();
     if (view.previewDigest !== expectedPreviewDigest) throw stale();
     if (view.previewOnly || !view.canExecute) throw refusal('gate.blocked', 'This plan cannot be executed. Check its owners and engagement state.');
@@ -135,7 +135,7 @@ export async function executeEngagementPlan(actor: StaffSessionActor, engagement
       items.push({ receiptId, ...scope, templateRevisionId, templateStepId, workflowTaskBindingId: bindingId, workTaskId: taskId, ordinal: items.length + 1 });
     }
 
-    const end = await inspectWorkflowPlan(tx, actor, engagementId, input, items.map(item => item.workflowTaskBindingId));
+    const end = await inspectWorkflowPlan(tx, actor, engagementId, input, items.map(item => item.workflowTaskBindingId), simulationPolicyId);
     if (end.clientId !== clientId || end.view.previewDigest !== expectedPreviewDigest || !end.view.canExecute) throw stale();
     const issuedAt = new Date();
     await tx.workflowTaskPlanReceipt.create({ data: {
@@ -148,6 +148,20 @@ export async function executeEngagementPlan(actor: StaffSessionActor, engagement
       createdByUserId: actor.userId, createdAt: issuedAt,
     } });
     await tx.workflowTaskPlanReceiptItem.createMany({ data: items });
+    if (end.conditionalPin) {
+      if (!simulationPolicyId || items.length !== 1) throw stale();
+      const [linked] = await tx.$queryRaw<Array<{ id: string }>>`SELECT native_workflow_sim_link(
+        ${firmId}::uuid,${clientId}::uuid,${engagementId}::uuid,${actor.userId}::uuid,${actor.sessionId}::uuid,
+        ${BigInt(actor.generation)}::bigint,${templateRevisionId}::uuid,${simulationPolicyId}::uuid,
+        ${receiptId}::uuid,${executionInputDigest}) AS id`.catch((error: unknown): never => {
+          const meta = (error as { meta?: { code?: unknown; driverAdapterError?: { cause?: { originalCode?: unknown } } } } | null)?.meta;
+          const sqlState = meta?.driverAdapterError?.cause?.originalCode ?? meta?.code;
+          if (sqlState === '42501') throw denied();
+          if (sqlState === '40001' || sqlState === '23514') throw stale();
+          throw error;
+        });
+      if (!linked?.id) throw stale();
+    }
     if (end.edges.length) {
       const bindingFor = new Map(items.map(item => [item.templateStepId, item.workflowTaskBindingId]));
       const pins = end.edges.map(edge => {

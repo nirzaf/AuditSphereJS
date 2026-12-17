@@ -28,6 +28,11 @@ const previewInput = z.object({
   pbcOwners: z.array(pbcOwner).max(100).nullish(), evidenceSelections: z.array(evidenceSelection).max(800).nullish(),
   deferPbcDrafts: z.boolean().optional(),
 });
+const conditionalCompilePin = z.object({
+  policyId: guid, templateRevisionId: guid, templateStepId: guid,
+  templateContentDigest: z.string().regex(/^[0-9a-f]{64}$/),
+  conditionDigest: z.string().regex(/^[0-9a-f]{64}$/),
+}).strict();
 const unavailable = (reason: string) => refusal('workflow.plan-preview-unsupported', reason);
 const invalid = (reason: string) => refusal('workflow.plan-invalid', reason);
 
@@ -58,7 +63,7 @@ export async function planManagement(client: Client, actor: EngagementActor, sco
 // A preview and a prospective execution must inspect the same retained facts.
 // Ignore only the bindings created inside this transaction during its final recheck.
 export async function inspectWorkflowPlan(tx: Tx, actor: EngagementActor, engagementId: string,
-  input: z.infer<typeof previewInput>, pendingBindingIds: readonly string[] = []) {
+  input: z.infer<typeof previewInput>, pendingBindingIds: readonly string[] = [], simulationPolicyId?: string) {
   const engagement = await planScope(tx, actor, engagementId);
   const scope = { firmId: actor.firmId, clientId: engagement.clientId, engagementId };
 
@@ -185,11 +190,37 @@ export async function inspectWorkflowPlan(tx: Tx, actor: EngagementActor, engage
     steps: stepsView, engagementStatus: document ? 'Active' : engagement.state };
   const eligibleState = engagement.client.status !== 'ARCHIVED' && !engagement.holds.length &&
     (engagement.state === 'LEAD_INGESTION' || uiEngagementStatus(engagement.state) === 'Active');
+  // Only this explicit test-only pilot may instantiate a conditional task. The existing
+  // documented PBC and general evidence planning branches still reject conditional steps.
+  const conditional = steps.filter(step => step.applicabilityCondition !== null);
+  let conditionalPin: z.output<typeof conditionalCompilePin> | null = null;
+  if (simulationPolicyId && guid.safeParse(simulationPolicyId).success &&
+      (process.env.NODE_ENV === 'test' ||
+        (process.env.NODE_ENV === 'development' && process.env.DEV_AUTH_ENABLED === 'true' &&
+          process.env.NATIVE_PBC_LOCAL_SIMULATION_POLICY_ID?.toLowerCase() === simulationPolicyId)) &&
+      !document && !input.deferPbcDrafts && !input.pbcOwners?.length && !input.evidenceSelections?.length &&
+      revision.status === 'PUBLISHED' && engagement.serviceRoute === 'FinancialStatementAudit' && eligibleState &&
+      steps.length === 1 && conditional.length === 1 && !evidence.length && !edges.length) {
+    const step = conditional[0]!;
+    if (step.requiredTask && step.applicabilityCondition?.trim() && step.pbcRequestReference === null &&
+        step.pbcObjective === null && step.pbcEntityScope === null && step.pbcArea === null &&
+        step.pbcRequestedFormat === null && step.pbcControlTotals === null && step.pbcConfidentiality === null &&
+        step.pbcAcceptanceCriteria === null) {
+      const [row] = await tx.$queryRaw<Array<{ pin: unknown }>>`SELECT native_workflow_sim_compile_gate(
+        ${actor.firmId}::uuid,${scope.clientId}::uuid,${engagementId}::uuid,${actor.userId}::uuid,
+        ${revision.id}::uuid,${simulationPolicyId}::uuid) AS pin`;
+      const parsed = conditionalCompilePin.safeParse(row?.pin);
+      if (parsed.success && parsed.data.templateRevisionId === revision.id && parsed.data.templateStepId === step.id &&
+          parsed.data.templateContentDigest === revision.contentDigest &&
+          parsed.data.conditionDigest === createHash('sha256').update(step.applicabilityCondition, 'utf8').digest('hex'))
+        conditionalPin = parsed.data;
+    }
+  }
   const supported = document ? input.deferPbcDrafts === true && wanted.size === 1 : evidence.every(row => row.kind === 'CURRENT_MATERIALITY_APPROVED') &&
     edges.length <= MAX_EDGES && edges.every(edge => edge.dependencyType === 'TASK_COMPLETED') &&
     !input.deferPbcDrafts && !input.evidenceSelections?.length &&
-    steps.every(step => step.applicabilityCondition === null && step.pbcEntityScope === null && step.pbcArea === null &&
-      step.pbcRequestedFormat === null && step.pbcControlTotals === null && step.pbcConfidentiality === null && step.pbcAcceptanceCriteria === null);
+    (conditionalPin !== null || steps.every(step => step.applicabilityCondition === null && step.pbcEntityScope === null && step.pbcArea === null &&
+      step.pbcRequestedFormat === null && step.pbcControlTotals === null && step.pbcConfidentiality === null && step.pbcAcceptanceCriteria === null));
   // Never create a plan that pushes the complete engagement graph beyond its read limit.
   // Exclude only our own uncommitted inserts during the post-write check.
   const withinCapacity = !supported || !!previous || (
@@ -202,10 +233,12 @@ export async function inspectWorkflowPlan(tx: Tx, actor: EngagementActor, engage
     evidence.map(row => [row.id, row.templateStepId, row.requirementKey, row.kind]),
     edges.map(edge => [edge.id, edge.predecessorStepId, edge.successorStepId, edge.dependencyType]),
     engagement.serviceRoute, engagement.periodStart, engagement.periodEnd, eligibleState, withinCapacity, evidenceFingerprint, facts,
+    ...(conditionalPin ? ['native-simulated-conditional-plan.v1', conditionalPin] : []),
     ...(document ? ['native-deferred-pbc.v1', document.reviewBasis, ...(document.retained ? [document.retained.stamp] : [])] : []),
     roster.map(person => [person.userId, person.staffingLevel]), previous?.id ?? null, document?.retained ? true : !!input.deferPbcDrafts])).digest('hex');
-  return { clientId: engagement.clientId, edges, evidence, document, view: { ...facts, previewDigest, previewOnly: !supported,
+  return { clientId: engagement.clientId, edges, evidence, document, conditionalPin, view: { ...facts, previewDigest, previewOnly: !supported,
     ...(document ? { nativeDeferredPbc: true } : {}),
+    ...(conditionalPin ? { nativeSimulatedConditionalPlanOnly: true } : {}),
     ...(document?.retained ? { nativeDraftOnly: true } : {}),
     alreadyInstantiated: !!previous, existingTaskCount: previous?.taskCount ?? 0,
     templateUpdateNotice: previous && !sameRevision ? `Template updated; this engagement retains v${previous.templateVersion}. Explicit plan migration is not available yet.` : null,
@@ -213,13 +246,13 @@ export async function inspectWorkflowPlan(tx: Tx, actor: EngagementActor, engage
     pbcReviewers: document?.reviewers ?? [], canExecute, canCreatePbcDrafts: document?.canCreate ?? false } };
 }
 
-export async function previewEngagementWorkflowPlan(actor: EngagementActor, engagementId: string, body: unknown) {
+export async function previewEngagementWorkflowPlan(actor: EngagementActor, engagementId: string, body: unknown, simulationPolicyId?: string) {
   const { clientId, view } = await db.$transaction(async tx => {
     await planScope(tx, actor, engagementId);
-    return inspectWorkflowPlan(tx, actor, engagementId, parsePreview(body));
+    return inspectWorkflowPlan(tx, actor, engagementId, parsePreview(body), [], simulationPolicyId);
   }, { isolationLevel: 'RepeatableRead' });
-  if (view.nativeDeferredPbc) {
-    const fresh = await db.$transaction(tx => inspectWorkflowPlan(tx, actor, engagementId, parsePreview(body)),
+  if (view.nativeDeferredPbc || view.nativeSimulatedConditionalPlanOnly) {
+    const fresh = await db.$transaction(tx => inspectWorkflowPlan(tx, actor, engagementId, parsePreview(body), [], simulationPolicyId),
       { isolationLevel: 'RepeatableRead' });
     if (fresh.clientId !== clientId || fresh.view.previewDigest !== view.previewDigest)
       throw refusal('generation.stale', 'The engagement or document participants changed. Refresh the plan preview.');

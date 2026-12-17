@@ -155,6 +155,8 @@ export const routes: Routes = [
     loadComponent: () => import('./features/accounting/adjustment-plans').then(m => m.AdjustmentPlanQueue) },
   { path: 'app/accounting/differences', canActivate: [staffGuard], title: 'Audit differences · AuditSphere', data: { mode: 'differences' },
     loadComponent: () => import('./features/accounting/records').then(m => m.AccountingRecords) },
+  { path: 'app/engagements/:engagementId/workflow/tasks/:taskId/simulated-applicability', canActivate: [staffGuard], title: 'Simulated task applicability · AuditSphere',
+    loadComponent: () => import('./features/practice/native-simulated-task-applicability').then(m => m.NativeSimulatedTaskApplicability) },
   { path: 'app/engagements/:engagementId/workflow/tasks/:taskId', canActivate: [staffGuard], title: 'Workflow task · AuditSphere',
     loadComponent: () => import('./features/engagements/exact-workflow-task').then(m => m.ExactWorkflowTask) },
   { path: 'app/engagements/:id/pbc/drafts', canActivate: [staffGuard], title: 'Unsent PBC drafts · AuditSphere',

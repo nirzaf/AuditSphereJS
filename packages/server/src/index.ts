@@ -296,3 +296,4 @@ export { NativePbcPdfPortalController, NativePbcPdfTransferController, NativePbc
 export { NativePbcDelegationPermitController, NativePbcTextDelegationController } from './modules/practice/native-pbc-text-delegation-controller.js';
 export { NativeVerifiedPbcTransferUiController } from './modules/practice/native-verified-pbc-transfer-ui-controller.js';
 export { NATIVE_PBC_VERIFIED_TRANSFER_TEST_POLICY } from './modules/practice/native-verified-pbc-transfer.js';
+export { NativeSimulatedTaskApplicabilityUiController } from './modules/practice/native-simulated-task-applicability-ui-controller.js';

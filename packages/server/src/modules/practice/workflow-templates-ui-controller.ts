@@ -1,8 +1,9 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Optional, Param, Post, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { StaffSessionGuard, staffStillSignedIn as stillSignedIn } from '../../platform/staff-session-controller.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
+import { NATIVE_PBC_VERIFIED_TRANSFER_TEST_POLICY, nativePbcSimulationPolicyId, type NativePbcVerifiedTransferTestPolicy } from './native-verified-pbc-transfer.js';
 import { BillingRefusal } from './billing.js';
 import { createDeferredPlanDraft, engagementPlanReceipt, executeEngagementPlan, previewDeferredPlanPack } from './workflow-plan-execution.js';
 import { previewEngagementWorkflowPlan } from './workflow-plan-preview.js';
@@ -154,6 +155,12 @@ export class WorkflowTemplatesUiController {
 @UseGuards(StaffSessionGuard)
 @Controller('api/ui/engagements/:engagementId/task-plan')
 export class EngagementWorkflowPlanUiController {
+  constructor(@Optional() @Inject(NATIVE_PBC_VERIFIED_TRANSFER_TEST_POLICY)
+    private readonly simulationPolicy?: NativePbcVerifiedTransferTestPolicy) {}
+  private simulationPolicyId() {
+    return nativePbcSimulationPolicyId(this.simulationPolicy);
+  }
+
   @Post('preview')
   @HttpCode(200)
   async preview(@Req() request: UiRequest, @Param('engagementId') id: string, @Body() body: unknown,
@@ -161,7 +168,7 @@ export class EngagementWorkflowPlanUiController {
     enabled();
     reply.header('cache-control', 'no-store');
     const engagementId = guid(id), actor = actorOf(request);
-    const value = await read(request, actor, () => previewEngagementWorkflowPlan(actor, engagementId, body));
+    const value = await read(request, actor, () => previewEngagementWorkflowPlan(actor, engagementId, body, this.simulationPolicyId()));
     return { value };
   }
 
@@ -172,7 +179,7 @@ export class EngagementWorkflowPlanUiController {
     enabled();
     reply.header('cache-control', 'no-store');
     const engagementId = guid(id), actor = actorOf(request);
-    return command(() => executeEngagementPlan(actor, engagementId, body));
+    return command(() => executeEngagementPlan(actor, engagementId, body, this.simulationPolicyId()));
   }
 
   @Post('pbc-pack/preview')

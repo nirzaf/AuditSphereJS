@@ -115,7 +115,21 @@ try {
         has_table_privilege('auditsphere_worker',$1,'INSERT,UPDATE,DELETE,TRUNCATE') AS worker_write`, ['"' + table + '"']);
       assert.deepEqual(result.rows[0], { readable: true, insertable: true, mutable: false, report_write: false, worker_write: false }, table);
     }
+    // The team graph can identify an immutable required plan, but cannot read
+    // its policy/session identity or decision contents, or manufacture a link.
+    const planIdentity = await client.query<{ name: string }>(`SELECT attname AS name FROM pg_attribute
+      WHERE attrelid='"NativeSimulatedConditionalTaskPlan"'::regclass AND attnum>0 AND NOT attisdropped
+      AND has_column_privilege('auditsphere_api',attrelid,attnum,'SELECT')`);
+    assert.deepEqual(planIdentity.rows.map(row => row.name).sort(), ['id', 'firmId', 'clientId', 'engagementId', 'receiptId',
+      'templateRevisionId', 'templateStepId', 'bindingId', 'workTaskId', 'itemOrdinal'].sort());
     for (const roleName of ['auditsphere_api', 'auditsphere_report', 'auditsphere_worker']) {
+      const protectedPlan = await client.query(`SELECT
+        has_any_column_privilege($1::name,'"NativeSimulatedConditionalTaskPlan"','INSERT,UPDATE') OR
+        has_table_privilege($1::name,'"NativeSimulatedConditionalTaskPlan"','DELETE,TRUNCATE') OR
+        ($1::name<>'auditsphere_api' AND has_any_column_privilege($1::name,'"NativeSimulatedConditionalTaskPlan"','SELECT')) OR
+        has_any_column_privilege($1::name,'"NativeSimulatedTaskApplicabilityEvent"','SELECT,INSERT,UPDATE') OR
+        has_table_privilege($1::name,'"NativeSimulatedTaskApplicabilityEvent"','DELETE,TRUNCATE') AS exposed`, [roleName]);
+      assert.equal(protectedPlan.rows[0].exposed, false, roleName);
       const privateKeys = await client.query(`SELECT has_any_column_privilege($1::name,'"NativeJournalRequestKey"','SELECT,INSERT,UPDATE')
         OR has_table_privilege($1::name,'"NativeJournalRequestKey"','DELETE,TRUNCATE') AS exposed`, [roleName]);
       assert.equal(privateKeys.rows[0].exposed, false, roleName);

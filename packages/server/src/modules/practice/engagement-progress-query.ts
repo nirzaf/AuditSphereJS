@@ -87,13 +87,30 @@ export async function nativeWorkflowFacts(tx: Tx, scope: Scope) {
           pin.successorTemplateStepId !== to.templateStepId || pin.predecessorBindingId !== from.workflowTaskBindingId ||
           pin.successorBindingId !== to.workflowTaskBindingId || pin.createdByUserId !== receiptsById.get(pin.receiptId)?.createdByUserId) return null;
     }
+    // A simulation records no exemption, even after independent approval. Only
+    // the immutable plan identity belongs in the ordinary required-task graph.
+    // Do not consult the proposal, receipt content or mutable simulation policy.
+    const conditionalSteps = steps.filter(step => step.applicabilityCondition !== null);
+    const links = conditionalSteps.length === 0 ? [] : await tx.nativeSimulatedConditionalTaskPlan.findMany({
+      where: scope, take: MAX_TASKS + 1,
+      select: { receiptId: true, templateRevisionId: true, templateStepId: true, bindingId: true, workTaskId: true, itemOrdinal: true },
+    });
+    const attached = new Map(links.map(link => [link.templateStepId, link]));
+    if (links.length !== conditionalSteps.length || attached.size !== links.length) return null;
     const revisionsById = new Map(revisions.map(revision => [revision.id, revision]));
     const perReceipt = new Map<string, number>();
     for (const step of steps) {
       const item = byStep.get(step.id);
       if (!item || step.templateRevisionId !== item.templateRevisionId ||
-          step.applicabilityCondition !== null || step.pbcRequestReference !== null) return null;
+          step.pbcRequestReference !== null) return null;
       const receipt = receiptsById.get(item.receiptId);
+      if (step.applicabilityCondition !== null) {
+        const link = attached.get(step.id);
+        if (!link || !step.applicabilityCondition.trim() || !step.requiredTask || !receipt ||
+            receipt.taskCount !== 1 || receipt.pbcDraftsDeferred || link.receiptId !== receipt.id ||
+            link.templateRevisionId !== item.templateRevisionId || link.bindingId !== item.workflowTaskBindingId ||
+            link.workTaskId !== item.workTaskId || link.itemOrdinal !== item.ordinal) return null;
+      }
       if (receipt?.pbcDraftsDeferred) {
         if (receipt.taskCount !== 1 || !step.requiredTask || step.dueDateOffsetDays === null ||
             !step.pbcObjective || !step.pbcArea || !step.pbcEntityScope || !step.pbcRequestedFormat ||

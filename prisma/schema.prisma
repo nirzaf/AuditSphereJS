@@ -9158,3 +9158,76 @@ model NativePbcVerifiedTransferEvent {
   @@unique([firmId,actorUserId,requestId])
   @@index([firmId,pbcRequestId,revision(sort: Desc)],map:"native_pbc_sim_transfer_current")
 }
+
+// Models use exact scalar pins, like existing WorkflowTaskBinding/WorkflowTemplate.
+// Cross-table constraints and immutable scope gateways are defined in migration.sql.
+model NativeSimulatedConditionalTemplatePolicy {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  transferPolicyId String @db.Uuid
+  pbcRequestId String @db.Uuid
+  templateRevisionId String @db.Uuid
+  templateStepId String @db.Uuid
+  templateContentDigest String @db.Char(64)
+  conditionDigest String @db.Char(64)
+  proposerUserId String @db.Uuid
+  reviewerUserId String @db.Uuid
+  approvedByUserId String @db.Uuid
+  approvedAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  validUntil DateTime @db.Timestamptz(6)
+  @@unique([firmId,clientId,engagementId,transferPolicyId,templateRevisionId],map:"sim_cond_policy_template_key")
+  @@unique([firmId,clientId,engagementId,transferPolicyId,templateRevisionId,templateStepId,id],map:"sim_cond_policy_step_key")
+}
+model NativeSimulatedConditionalTemplateRevocation {
+  policyId String @id @db.Uuid
+  revokedByUserId String @db.Uuid
+  revokedAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+}
+model NativeSimulatedConditionalTaskPlan {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  policyId String @db.Uuid
+  transferPolicyId String @db.Uuid
+  receiptId String @unique @db.Uuid
+  templateRevisionId String @db.Uuid
+  templateStepId String @db.Uuid
+  bindingId String @unique @db.Uuid
+  workTaskId String @unique @db.Uuid
+  itemOrdinal Int
+  executionInputDigest String @db.Char(64)
+  actorUserId String @db.Uuid
+  actorSessionId String @db.Uuid
+  actorEpoch BigInt
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  @@unique([firmId,clientId,engagementId,workTaskId,id])
+}
+model NativeSimulatedTaskApplicabilityEvent {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  workTaskId String @db.Uuid
+  conditionalPlanId String @db.Uuid
+  proposalId String @db.Uuid
+  previousDecisionId String? @db.Uuid
+  sourceReceiptId String @db.Uuid
+  kind String @db.VarChar(10)
+  version BigInt
+  taskRevision BigInt
+  basisHash String @db.Char(64)
+  basisJson String
+  reason String @db.VarChar(1000)
+  idempotencyKey String @db.Uuid
+  requestDigest String @db.Char(64)
+  actorUserId String @db.Uuid
+  actorName String @db.VarChar(300)
+  actorSessionId String @db.Uuid
+  actorEpoch BigInt
+  occurredAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  @@unique([firmId,actorUserId,idempotencyKey])
+  @@index([conditionalPlanId,occurredAt(sort: Desc),id(sort: Desc)],map:"native_task_sim_history")
+}

@@ -102,6 +102,7 @@ function suite(path: string, method?: string) {
   if (path === '/api/ui/accounting/journals/{id}/instructions') return 'period-intake';
   if (['/api/ui/portal/requests/{id}/delegations','/api/ui/portal/requests/{id}/delegations/{delegationId}/revoke'].includes(path)) return 'fee-payments';
   if (path === '/api/ui/pbc-requests/{id}/state') return 'fee-payments';
+  if (path.startsWith('/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/applicability')) return 'fee-payments';
   if (path.startsWith('/api/ui/procedures/{id}/commands/')) return 'fee-payments';
   if (path.startsWith('/api/ui/engagements/{id}/completion/subsequent-events')) return 'fee-payments';
   if (['/api/ui/portfolio', '/api/ui/portfolio/workspace'].includes(path)) return 'portfolio';
@@ -237,6 +238,7 @@ function evidence(path: string, method: string) {
   if (path === '/api/ui/accounting/journals/{id}/instructions') return 'Partial: current reviewed journal instructions only, no posting - docs/evidence/C17/reviewed-journal-instructions-2026-12-17.md';
   if (['/api/ui/portal/requests/{id}/delegations','/api/ui/portal/requests/{id}/delegations/{delegationId}/revoke'].includes(path)) return 'Partial: approved summary only for existing members, no thread or documents - docs/evidence/C17/primary-reviewed-pbc-delegation-2026-12-17.md';
   if (path === '/api/ui/pbc-requests/{id}/state') return 'Partial: scoped, separately verified simulated PDF only; no live provider or external evidence - docs/evidence/C17/simulated-pbc-source-admission-2026-12-17.md';
+  if (path.startsWith('/api/ui/engagements/{engagementId}/workflow/tasks/{taskId}/applicability')) return 'Partial: conditional task decisions for a verified local simulation only; no task progress or external evidence - docs/evidence/C17/simulated-conditional-task-applicability-2026-12-17.md';
   if (path.startsWith('/api/ui/procedures/{id}/commands/'))
     return 'Partial: current supplemental workpaper commands, retained manual references and independent approval only - docs/evidence/C17/supplemental-workpaper-commands-2026-12-17.md';
   if (path.startsWith('/api/ui/engagements/{id}/completion/subsequent-events'))

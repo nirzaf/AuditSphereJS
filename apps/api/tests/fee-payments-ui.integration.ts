@@ -970,7 +970,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       class PbcDraftTestModule {}
       Module({ controllers: [NativePbcDraftUiController, StaffSessionController, server.PortalFinanceController, server.PortalPackageController, server.PortalAuthController,
         server.NativeSharedPbcStaffController, server.NativeSharedPbcPortalController,
-        server.NativePbcPdfPortalController, server.NativePbcPdfTransferController, server.NativePbcPdfStaffController, server.NativePbcDelegationPermitController, server.NativePbcTextDelegationController, server.NativeVerifiedPbcTransferUiController, server.WorkflowTemplatesUiController,
+        server.NativePbcPdfPortalController, server.NativePbcPdfTransferController, server.NativePbcPdfStaffController, server.NativePbcDelegationPermitController, server.NativePbcTextDelegationController, server.NativeVerifiedPbcTransferUiController, server.NativeSimulatedTaskApplicabilityUiController, server.WorkflowTemplatesUiController,
         server.EngagementWorkflowPlanUiController, server.WorkflowTasksUiController, server.WorkflowTaskQueueUiController,
         WorkspaceUiController, server.SubsequentEventsUiController, server.OpeningBalancesUiController, server.AnalyticalPreparationUiController, server.FindingsUiController, server.ManualConfirmationsUiController, server.PhysicalCustodyUiController, server.NativeSupplementalCommandUiController, server.NativeSupplementalReviewPointOriginController, server.NativeSupplementalReviewPointController, server.NativeSupplementalReviewUiController, server.NativeInvestigationUiController, server.NativeQualitativeRiskUiController, server.PortfolioUiController, server.NativeManualNoteUiController, server.NativeVarianceUiController, server.NativeGoingConcernUiController, server.PeriodIntakeController, server.NativeManualResultUiController, server.NativeManualProcedureUiController, server.NativePracticeForecastUiController, server.NativeTimeUiController, server.PlanningUiController], providers: [StaffSessionGuard,{provide:server.NATIVE_PBC_VERIFIED_TRANSFER_TEST_POLICY,useValue:{policyId:simulationPolicy262}}] })(PbcDraftTestModule);
       const previousFlag = process.env.WORKFLOW_EXPERIENCE_ENABLED;
@@ -1004,6 +1004,7 @@ test('finance records partial and full fee milestone payments with a voucher for
       fetch(pbcDraftUrl(pbcOrigin), { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
     let planningBasis160PeriodId = '';
+    let simulatedRequiredTaskId = '';
     const pbcCommand = await withPbcDraftListener(async pbcOrigin => {
       const portalSnapshot = await db.portalMembership.findUniqueOrThrow({ where: { id: current.id } });
       const beforeRetained = await db.retainedPbcRequest.count({ where: pbcScope });
@@ -1447,11 +1448,207 @@ test('finance records partial and full fee milestone payments with a voucher for
                 [firmId,clientId,engagementId,'VerifySimulatedPbcTransfer.v1','COMPLETED']);
               assert.deepEqual(operation262.result,{mode:'SIMULATED',objectId:v262.objectId,verificationId:v262.id,contentSha256:wholeSha185});
               assert.ok(operation262.completedAt);
+              let afterSimulationPolicyWithdrawal264:()=>Promise<void>=async()=>{};
+              {
+                // New genuine independent template and no PBC plan/defer, rules, or automatic completion.
+                const maker264=randomUUID(), reviewedBy264=randomUUID(), assigned264=randomUUID();
+                await db.user.createMany({data:[
+                  {id:maker264,email:'synthetic-applicability-manager-264@example.test',displayName:'Synthetic Scope Manager',role:'APPROVER'},
+                  {id:reviewedBy264,email:'synthetic-applicability-partner-264@example.test',displayName:'Synthetic Scope Partner',role:'APPROVER'},
+                  {id:assigned264,email:'synthetic-applicability-assignee-264@example.test',displayName:'Synthetic Task Assignee',role:'PREPARER'},
+                ]});
+                await db.membership.createMany({data:[
+                  {...pbcScope,userId:maker264,role:'APPROVER'}, {...pbcScope,userId:reviewedBy264,role:'APPROVER'},
+                  {...pbcScope,userId:assigned264,role:'PREPARER'},
+                ]});
+                await db.roleGrant.createMany({data:[
+                  ...[maker264,reviewedBy264].map(userId=>({firmId,userId,capability:'ENGAGEMENT_READ',grantedBy:fixtureUser})),
+                  ...[maker264,reviewedBy264,assigned264].flatMap(userId=>
+                    (userId===assigned264?['ENGAGEMENT_READ','FIELDWORK_WRITE']:['ENGAGEMENT_READ','FIELDWORK_WRITE','REVIEW_RESOLVE'])
+                    .map(capability=>({...pbcScope,userId,capability,grantedBy:fixtureUser}))),
+                ]});
+                await db.practiceStaffGradeAssignment.createMany({data:[
+                  {firmId,userId:maker264,grade:'AUDIT_MANAGER',effectiveFrom:new Date('2025-01-01'),assignedBy:fixtureUser},
+                  {firmId,userId:reviewedBy264,grade:'ENGAGEMENT_PARTNER',effectiveFrom:new Date('2025-01-01'),assignedBy:fixtureUser},
+                  {firmId,userId:assigned264,grade:'AUDIT_ASSOCIATE',effectiveFrom:new Date('2025-01-01'),assignedBy:fixtureUser},
+                ]});
+                const proposer264=await issuePbcStaff(maker264), confirmer264=await issuePbcStaff(reviewedBy264);
+                const assignee264=await issuePbcStaff(assigned264);
+                const templates264='/practice/workflow-templates', plans264='/engagements/'+engagementId+'/task-plan';
+                const stepKey264='synthetic-exact-condition';
+                const sourceCondition264='A separately specified synthetic scope applies to this period.';
+                const version264=(await ok(await pbcWire182(templates264+'/drafts',proposer264,{
+                  name:'Synthetic conditional task pilot',serviceRoute:'FinancialStatementAudit',steps:[{
+                    stableKey:stepKey264,title:'Synthetic scope applicability',instructions:'Review the exact accepted simulation evidence.',
+                    phase:'AUDIT_PLANNING',suggestedStaffingLevel:null,requiredTask:true,sortOrder:1,dueDateOffsetDays:null,
+                    dependsOnStepKeys:[],evidenceRequirements:[],applicabilityCondition:sourceCondition264,
+                  }],
+                }))).value as string;
+                const draft264=await db.workflowTemplateRevision.findFirstOrThrow({where:{firmId,id:version264}});
+                const versionPath264=templates264+'/'+draft264.templateId+'/revisions/'+version264;
+                await ok(await pbcWire182(versionPath264+'/review',confirmer264,{
+                  expectedRevision:1,rationale:'Independent synthetic conditional template review.',
+                }));
+                await ok(await pbcWire182(versionPath264+'/publish',confirmer264,{
+                  expectedRevision:2,rationale:'Publish the exact synthetic template after review.',
+                }));
+                const row264=await db.workflowTemplateRevision.findFirstOrThrow({where:{firmId,id:version264}});
+                const step264=await db.workflowTemplateStep.findFirstOrThrow({where:{firmId,templateRevisionId:version264,stableKey:stepKey264}});
+                assert.deepEqual([row264.status,row264.lastEditedByUserId,row264.reviewedByUserId,row264.publishedByUserId,
+                  step264.requiredTask,step264.applicabilityCondition],['PUBLISHED',maker264,reviewedBy264,reviewedBy264,true,sourceCondition264]);
+                const input264={templateRevisionId:version264,owners:[{stepKey:stepKey264,assigneeUserId:assigned264}]};
+                const allBefore264=(await ok(await pbcWire182(plans264+'/preview',proposer264,input264))).value;
+                assert.deepEqual([allBefore264.previewOnly,allBefore264.canExecute],[true,false]);
+                const retiredAfter264=await db.roleGrant.createMany({data:[
+                  ...[maker264,reviewedBy264].map(userId=>({...pbcScope,userId,
+                    capability:'NATIVE_WORKFLOW_SIMULATED_APPLICABILITY_MANAGE',grantedBy:fixtureUser})),
+                  {...pbcScope,userId:maker264,capability:'NATIVE_WORKFLOW_SIMULATED_APPLICABILITY_PLAN',grantedBy:fixtureUser},
+                ]});
+                assert.equal(retiredAfter264.count,3);
+                const compilePolicy264=randomUUID();
+                const conditionDigest264=createHash('sha256').update(sourceCondition264,'utf8').digest('hex');
+                await db.$executeRaw`INSERT INTO "NativeSimulatedConditionalTemplatePolicy" ("id","firmId","clientId","engagementId",
+                  "transferPolicyId","templateRevisionId","templateStepId","templateContentDigest","conditionDigest","pbcRequestId",
+                  "proposerUserId","reviewerUserId","approvedByUserId","validUntil") VALUES (
+                    ${compilePolicy264}::uuid,${firmId}::uuid,${clientId}::uuid,${engagementId}::uuid,${simulationPolicy262}::uuid,
+                    ${version264}::uuid,${step264.id}::uuid,${row264.contentDigest},${conditionDigest264},
+                    ${publishedId182}::uuid,${maker264}::uuid,${reviewedBy264}::uuid,${approver262}::uuid,now()+interval '1 hour')`;
+                const approvedPlan264=(await ok(await pbcWire182(plans264+'/preview',proposer264,input264))).value;
+                assert.deepEqual([approvedPlan264.nativeSimulatedConditionalPlanOnly,approvedPlan264.previewOnly,approvedPlan264.canExecute,
+                  approvedPlan264.steps[0].applicabilityCondition,approvedPlan264.steps[0].selectedAssigneeUserId],
+                  [true,false,true,sourceCondition264,assigned264]);
+                assert.notEqual(approvedPlan264.previewDigest,allBefore264.previewDigest);
+                const noCompile264=(await ok(await pbcWire182(plans264+'/preview',confirmer264,input264))).value;
+                assert.deepEqual([noCompile264.previewOnly,noCompile264.canExecute],[true,false]);
+                const exec264={...input264,expectedPreviewDigest:approvedPlan264.previewDigest,idempotencyKey:randomUUID()};
+                await assertDenied262(await pbcWire182(plans264+'/execute',proposer264,{...exec264,
+                  expectedPreviewDigest:allBefore264.previewDigest}),[409]);
+                // Only in the disposable fixture: omit the mandatory link and prove the entire plan rolls back.
+                const taskCount264=await db.workTask.count({where:pbcScope});
+                await db.$executeRawUnsafe(`CREATE FUNCTION test_missing_simulated_task_link_264() RETURNS trigger
+                  LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$`);
+                try {
+                  await db.$executeRawUnsafe(`CREATE TRIGGER test_missing_simulated_task_link_264 BEFORE INSERT
+                    ON "NativeSimulatedConditionalTaskPlan" FOR EACH ROW EXECUTE FUNCTION test_missing_simulated_task_link_264()`);
+                  await assertDenied262(await pbcWire182(plans264+'/execute',proposer264,exec264),[409]);
+                  assert.equal(await db.workTask.count({where:pbcScope}),taskCount264);
+                  assert.equal(await db.workflowTaskPlanReceipt.count({where:{...pbcScope,templateRevisionId:version264}}),0);
+                } finally {
+                  await db.$executeRawUnsafe(`DROP TRIGGER IF EXISTS test_missing_simulated_task_link_264 ON "NativeSimulatedConditionalTaskPlan"`);
+                  await db.$executeRawUnsafe(`DROP FUNCTION test_missing_simulated_task_link_264()`);
+                }
+                const plan264=(await ok(await pbcWire182(plans264+'/execute',proposer264,exec264))).value;
+                assert.deepEqual([plan264.taskCount,plan264.pbcDrafts],[1,[]]);
+                const [taskId264]=plan264.taskIds as string[];
+                assert.ok(taskId264);
+                simulatedRequiredTaskId = taskId264;
+                const item264=await db.workflowTaskPlanReceiptItem.findFirstOrThrow({where:{...pbcScope,receiptId:plan264.receiptId,
+                  templateRevisionId:version264,templateStepId:step264.id,workTaskId:taskId264}});
+                const binding264=await db.workflowTaskBinding.findFirstOrThrow({where:{...pbcScope,id:item264.workflowTaskBindingId}});
+                const taskBefore264=await db.workTask.findFirstOrThrow({where:{...pbcScope,id:taskId264}});
+                assert.deepEqual([binding264.requiredTask,binding264.assignmentSource,binding264.revision,taskBefore264.assigneeUserId,
+                  taskBefore264.status],[true,'TEMPLATE',1n,assigned264,'IN_PROGRESS']);
+                const bridge264=await db.$queryRaw<Array<{policyId:string;transferPolicyId:string;receiptId:string;bindingId:string;
+                  workTaskId:string;actorUserId:string}>>`SELECT "policyId","transferPolicyId","receiptId","bindingId","workTaskId","actorUserId"
+                    FROM "NativeSimulatedConditionalTaskPlan" WHERE "firmId"=${firmId}::uuid AND "workTaskId"=${taskId264}::uuid`;
+                assert.deepEqual(bridge264,[{policyId:compilePolicy264,transferPolicyId:simulationPolicy262,receiptId:plan264.receiptId,
+                  bindingId:binding264.id,workTaskId:taskId264,actorUserId:maker264}]);
+                const applicability264='/engagements/'+engagementId+'/workflow/tasks/'+taskId264+'/applicability';
+                const picked264=applicability264+'?sourceRequestId='+publishedId182;
+                const reveal264=async(auth=proposer264,resource=picked264)=>ok(await pbcWire182(resource,auth));
+                const read264=await reveal264();
+                assert.deepEqual([read264.nativeSimulatedTaskApplicabilityOnly,read264.affectsTaskProgress,read264.engagementId,
+                  read264.taskId,read264.taskRevision,read264.canPropose,read264.preview.sourceReceiptId],
+                  [true,false,engagementId,taskId264,'1',true,a262.id]);
+                assert.match(read264.preview.basisHash,/^[0-9a-f]{64}$/);
+                await assertDenied262(await pbcWire182(picked264,assignee264),[403]);
+                // A different request must be denied outright, not exposed as an unavailable preview.
+                await failure(await pbcWire182(applicability264+'?sourceRequestId='+randomUUID(),proposer264),403,'scope.denied');
+                const notReady264=await reveal264(proposer264,applicability264);
+                assert.equal(notReady264.canPropose,false);
+                assert.equal(notReady264.preview,null);
+                const assertActors264=async(slot:string[],full:string)=>assert.deepEqual(
+                  [...new Set(await db.roleGrant.findMany({where:{...pbcScope,userId:{in:slot},capability:full,revokedAt:null},
+                    select:{userId:true}}).then(rows=>rows.map(r=>r.userId)))].sort(),[...slot].sort());
+                await assertActors264([maker264,reviewedBy264],'NATIVE_WORKFLOW_SIMULATED_APPLICABILITY_MANAGE');
+                if(process.env['RUN_NATIVE_SIMULATED_TASK_APPLICABILITY_BROWSER']==='1'){
+                  await new Promise<void>((done,reject)=>{
+                    const child=spawn(process.execPath,['scripts/run-node-test-tool.ts','playwright','--config','scripts/parity/visual.config.ts'],{
+                      env:{...process.env,NATIVE_SIMULATED_TASK_APPLICABILITY_ORIGIN:pbcOrigin,
+                        NATIVE_SIMULATED_TASK_APPLICABILITY_ENGAGEMENT_ID:engagementId,NATIVE_SIMULATED_TASK_APPLICABILITY_TASK_ID:taskId264,
+                        NATIVE_SIMULATED_TASK_APPLICABILITY_PBC_REQUEST_ID:publishedId182,
+                        NATIVE_SIMULATED_TASK_APPLICABILITY_PROPOSER_COOKIE:proposer264.cookie,
+                        NATIVE_SIMULATED_TASK_APPLICABILITY_REVIEWER_COOKIE:confirmer264.cookie},stdio:'inherit',
+                    });
+                    child.once('error',reject);
+                    child.once('exit',code=>code===0?done():reject(new Error('Synthetic conditional task browser verification failed.')));
+                  });
+                }
+                const unchosen264=await reveal264();
+                const propose264={sourceReceiptId:a262.id,expectedTaskRevision:'1',expectedProposalId:unchosen264.latestProposalId,
+                  basisHash:unchosen264.preview.basisHash,reason:'Exact synthetic condition is not applicable in the retained scope.',
+                  idempotencyKey:randomUUID(),reviewed:true};
+                const proposals264=applicability264+'/proposals', decisions264=applicability264+'/decisions';
+                await assertDenied262(await pbcWire182(proposals264,assignee264,propose264),[403]);
+                await assertDenied262(await pbcWire182(proposals264,proposer264,{...propose264,sourceReceiptId:v262.id}),[403,409]);
+                await assertDenied262(await pbcWire182(proposals264,proposer264,{...propose264,expectedTaskRevision:'2'}),[409]);
+                await assertDenied262(await pbcWire182(proposals264,proposer264,{...propose264,reviewed:false}),[400]);
+                const proposed264=(await ok(await pbcWire182(proposals264,proposer264,propose264))).value;
+                assert.deepEqual((await ok(await pbcWire182(proposals264,proposer264,propose264))).value,proposed264);
+                assert.deepEqual(await reveal264(proposer264,applicability264+'/receipts/'+propose264.idempotencyKey),proposed264);
+                await assertDenied262(await pbcWire182(applicability264+'/receipts/'+propose264.idempotencyKey,confirmer264),[404]);
+                const review264=await reveal264(confirmer264);
+                assert.deepEqual([review264.canApprove,review264.proposal.isLatest,review264.proposal.basisCurrent,review264.proposal.decision],
+                  [true,true,true,null]);
+                const decide264={proposalId:proposed264.proposalId,expectedDecisionId:null,kind:'APPROVE',expectedTaskRevision:'1',
+                  basisHash:propose264.basisHash,reason:'Independent review of the exact retained simulated source.',
+                  idempotencyKey:randomUUID(),reviewed:true};
+                await assertDenied262(await pbcWire182(decisions264,proposer264,decide264),[403]);
+                const hold264=await db.engagementHold.create({data:{id:randomUUID(),...pbcScope,kind:'PROFESSIONAL',
+                  reason:'Synthetic conditional decision hold',createdAt:new Date()}});
+                try {await assertDenied262(await pbcWire182(decisions264,confirmer264,decide264),[409]);}
+                finally {await db.engagementHold.update({where:{id:hold264.id},data:{releasedAt:new Date()}});}
+                const approved264=(await ok(await pbcWire182(decisions264,confirmer264,decide264))).value;
+                assert.deepEqual(await reveal264(confirmer264,applicability264+'/receipts/'+decide264.idempotencyKey),approved264);
+                assert.equal((await reveal264(confirmer264)).proposal.decision.kind,'APPROVE');
+                const afterApproval264=await db.workTask.findUniqueOrThrow({where:{id:taskId264}});
+                assert.deepEqual([afterApproval264.status,afterApproval264.completedAt],[taskBefore264.status,null]);
+                assert.equal((await db.workflowTaskBinding.findUniqueOrThrow({where:{id:binding264.id}})).revision,1n);
+                const revoke264={...decide264,kind:'REVOKE',expectedDecisionId:approved264.decisionId,idempotencyKey:randomUUID(),
+                  reason:'Withdraw the independently reviewed conditional exclusion.'};
+                const revoked264=(await ok(await pbcWire182(decisions264,confirmer264,revoke264))).value;
+                const history264=await reveal264(confirmer264,applicability264+'/history');
+                assert.deepEqual(history264.items.slice(0,3).map((x:{id:string;kind:string})=>[x.id,x.kind]),
+                  [[revoked264.decisionId,'REVOKE'],[approved264.decisionId,'APPROVE'],[proposed264.proposalId,'PROPOSE']]);
+                assert.equal((await reveal264(confirmer264)).proposal.decision.kind,'REVOKE');
+                const events264=await db.$queryRaw<Array<{id:string;kind:string;sourceReceiptId:string;basisHash:string;
+                  actorUserId:string;workTaskId:string;previousDecisionId:string|null}>>`SELECT id,kind,"sourceReceiptId","basisHash",
+                  "actorUserId","workTaskId","previousDecisionId" FROM "NativeSimulatedTaskApplicabilityEvent"
+                  WHERE "firmId"=${firmId}::uuid AND "clientId"=${clientId}::uuid AND "engagementId"=${engagementId}::uuid
+                    AND "workTaskId"=${taskId264}::uuid AND "proposalId"=${proposed264.proposalId}::uuid ORDER BY "occurredAt",kind`;
+                assert.deepEqual(events264.map(e=>[e.id,e.kind,e.sourceReceiptId,e.basisHash,e.actorUserId,e.workTaskId,e.previousDecisionId]),
+                  [[proposed264.proposalId,'PROPOSE',a262.id,propose264.basisHash,maker264,taskId264,null],
+                    [approved264.decisionId,'APPROVE',a262.id,propose264.basisHash,reviewedBy264,taskId264,null],
+                    [revoked264.decisionId,'REVOKE',a262.id,propose264.basisHash,reviewedBy264,taskId264,approved264.decisionId]]);
+                const taskAfter264=await db.workTask.findUniqueOrThrow({where:{id:taskId264}});
+                assert.deepEqual([taskAfter264.status,taskAfter264.completedAt],[taskBefore264.status,null]);
+                assert.equal(await db.outboxEvent.count({where:pbcScope}),outboxBefore182);
+                afterSimulationPolicyWithdrawal264=async()=>{
+                  const blocked=await reveal264();
+                  assert.equal(blocked.canPropose,false);
+                  assert.equal(blocked.canApprove,false);
+                  assert.equal(blocked.preview.basisHash,null);
+                  const history=await reveal264(confirmer264,applicability264+'/history');
+                  assert.ok(history.items.some((x:{id:string})=>x.id===revoked264.decisionId));
+                };
+              }
+
               assert.equal(await db.nativeParkedPbcPdfTransfer.count({where:{...pbcScope,uploadId:uploadId185,state:'QUEUED',
                 dispatchEnabled:false,contentSha256:wholeSha185}}),1);
               assert.equal(await db.outboxEvent.count({where:pbcScope}),outboxBefore182);
               await db.$executeRaw`INSERT INTO "NativePbcSimulationPolicyRevocation" ("policyId","revokedByUserId")
                 VALUES (${simulationPolicy262}::uuid,${approver262}::uuid)`;
+              await afterSimulationPolicyWithdrawal264();
               await assertDenied262(await pbcWire182(root262,verifyActor262),[403]);
               await assertDenied262(await receipt262(pending262.requestId,transferProof262.requestHash),[403]);
               assert.equal(await operationCount262(),beforeOps262+1n);
@@ -3378,6 +3575,11 @@ test('finance records partial and full fee milestone payments with a voucher for
             ['IN_PROGRESS', true, 1, false]);
         }
         const queue = await ok(await call('/api/ui/work/tasks?view=TEAM&engagementFilterId=' + engagementId, planAuth));
+        assert.ok(simulatedRequiredTaskId);
+        const simulatedRequiredRow = queue.tasks.find((row: { taskId: string }) => row.taskId === simulatedRequiredTaskId);
+        assert.ok(simulatedRequiredRow, 'A withdrawn simulation cannot remove the still-required task or hide the team queue');
+        assert.deepEqual([simulatedRequiredRow.requiredTask, simulatedRequiredRow.taskStatus,
+          simulatedRequiredRow.applicabilityCondition, simulatedRequiredRow.pbcRequestId], [true, 'IN_PROGRESS', null, null]);
         const retainedRow = queue.tasks.find((row: { taskId: string }) => row.taskId === retainedTaskId);
         assert.deepEqual([retainedRow.unmetEvidencePrerequisites, retainedRow.canComplete], [1, false]);
         await assert.rejects(db.workTask.update({ where: { id: retainedTaskId },
