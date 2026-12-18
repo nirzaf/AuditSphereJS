@@ -4727,7 +4727,7 @@
               "type": "boolean"
             },
             "unmet": {
-              "maxItems": 33,
+              "maxItems": 34,
               "type": "array",
               "items": {
                 "type": "object",
@@ -4751,6 +4751,7 @@
                       "MATERIALITY_STALE",
                       "WORKPROGRAM_SUBMISSIONS_MISSING",
                       "OPEN_REVIEW_NOTES",
+                      "NATIVE_BANK_RECONCILIATION_REVIEW_REQUIRED",
                       "AUDIT_DIFFERENCES_REVIEW_REQUIRED",
                       "GOING_CONCERN_AMBIGUOUS",
                       "GOING_CONCERN_REVIEW_REQUIRED",

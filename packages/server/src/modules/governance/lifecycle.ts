@@ -1,7 +1,7 @@
 import { planningBasis } from './planning-basis.js';
 import { lifecycleRiskEvidence } from './lifecycle-risk-evidence.js';
 import { partnerAssignmentAt } from './partner-authority.js';
-import { nativeDifferenceCompletionEvidence, nativeGoingConcernCompletionEvidence, unresolvedReviewNotes } from '../fieldwork/public.js';
+import { nativeBankCompletionEvidence, nativeDifferenceCompletionEvidence, nativeGoingConcernCompletionEvidence, unresolvedReviewNotes } from '../fieldwork/public.js';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client.js';
@@ -164,6 +164,17 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
   const values: Record<string, unknown> = {};
   const unmet: LifecycleGateReason[] = [];
   const fail = (code: LifecycleGateCode, message: string) => unmet.push({ code, message });
+  const requireNativeBankCompletionEvidence = async () => {
+    const evidence = await nativeBankCompletionEvidence(client, {
+      firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id,
+    });
+    if (evidence.state === 'NATIVE_RECONCILIATIONS') {
+      if (evidence.pending) fail('NATIVE_BANK_RECONCILIATION_REVIEW_REQUIRED', 'Independently approve each current native bank reconciliation before managerial approval');
+      // Stale history remains visible to internal evidence reads. Without an approved
+      // predecessor/successor policy it cannot satisfy this proof or permanently block a new review.
+      if (!evidence.pending && !evidence.stale) values.nativeBankReconciliationReviews = evidence.reviews;
+    }
+  };
   const requireNativeGoingConcernEvidence = async () => {
     const evidence = await nativeGoingConcernCompletionEvidence(client, {
       firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id,
@@ -322,7 +333,7 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
       values.riskClearanceIds = riskEvidence.clearanceIds;
     await requireCurrentCompletionMateriality();
     const scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
-    // An ordinary scoped lifecycle read must not disclose audit-difference readiness.
+    // An ordinary scoped lifecycle read must not disclose professional review readiness.
     const reviewer = actorId && !locked ? await client.membership.findFirst({
       where: { ...scope, userId: actorId, role: { in: ['REVIEWER', 'APPROVER'] }, user: { active: true } },
       select: { userId: true },
@@ -330,6 +341,7 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
     if (locked || (reviewer && await hasCapability(client, reviewer.userId, 'LIFECYCLE_COMMAND', scope))) {
       await requireCurrentNativeDifferenceReview();
       await requireNativeGoingConcernEvidence();
+      await requireNativeBankCompletionEvidence();
     }
     // These source-required records are owned by the pending workprogram, SRM and confirmation tasks.
     fail('WORKPROGRAM_SUBMISSIONS_MISSING', 'Assigned workprogram completion evidence is not yet implemented');

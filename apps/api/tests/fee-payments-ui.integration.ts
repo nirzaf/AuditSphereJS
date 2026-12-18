@@ -5981,6 +5981,9 @@ test('finance records partial and full fee milestone payments with a voucher for
             [['LEDGER','100000.000000',ledgerScheduleId],['STATEMENT','100000.000000',statementScheduleId]]);
           assert.notEqual(sourceItems[0].stableItemId,sourceItems[1].stableItemId);
 
+          const {nativeBankCompletionEvidence}=await import('../../../packages/server/src/modules/fieldwork/public.js');
+          const completionBank=(scope=pbcScope)=>db.$transaction(tx=>nativeBankCompletionEvidence(tx,scope));
+          assert.deepEqual(await completionBank(),{state:'NO_NATIVE_RECONCILIATIONS'});
           const beforeRecon=await ok(await bankCall(recon+'/command-state',pbcAuth));
           assertComparisonOnly(beforeRecon);
           assert.deepEqual([beforeRecon.engagementId,beforeRecon.clientId,beforeRecon.canCreate,beforeRecon.record],
@@ -6013,6 +6016,8 @@ test('finance records partial and full fee milestone payments with a voucher for
             assert.equal(committed.result.createdByUserId,pbcPreparerId);
             assert.equal(committed.result.reviewedByUserId,null);
             assert.equal(committed.result.procedureId,null);
+            assert.deepEqual(await completionBank(),{state:'NATIVE_RECONCILIATIONS',reviews:[],pending:1,stale:0});
+
             assert.deepEqual((await ok(await bankCall(recon+'/create',pbcAuth,exactCommand(createCommand,createProof)))).value,committed);
             const receipt=(action:string,id:string,hash:string)=>recon+'/receipts/'+id+'?requestHash='+hash+'&action='+action;
             const ownCreate=await ok(await bankCall(receipt('CREATE',createCommand.requestId,createProof.requestHash),pbcAuth));
@@ -6068,6 +6073,12 @@ test('finance records partial and full fee milestone payments with a voucher for
           ]);
           assert.match(persistedRecon[0]!.sourceFingerprint,/^[a-f0-9]{64}$/);
           assert.equal(persistedRecon[0]!.sourceFingerprint,persistedRecon[1]!.sourceFingerprint);
+          assert.deepEqual(await completionBank(),{state:'NATIVE_RECONCILIATIONS',pending:0,stale:0,reviews:[{
+            reconciliationId,reviewId:persistedRecon[1]!.id,ledgerScheduleId,statementScheduleId,
+            sourceFingerprint:persistedRecon[1]!.sourceFingerprint,
+          }]});
+          assert.deepEqual(await completionBank({...pbcScope,clientId:randomUUID()}),{state:'NO_NATIVE_RECONCILIATIONS'});
+
 
           // 184 is a separate eligibility decision. Existing bank approvals never change.
           const bookedApprovalUserId=randomUUID();
@@ -6209,6 +6220,9 @@ test('finance records partial and full fee milestone payments with a voucher for
           assert.equal(staleState.canCreate,false);
           assert.equal(staleState.canReview,false);
           assert.notEqual(staleState.expectedGeneration,beforeRecon.expectedGeneration);
+          assert.deepEqual(await completionBank(),{state:'NATIVE_RECONCILIATIONS',reviews:[],pending:0,stale:1},
+            'A superseding accepted ledger withdraws current proof without dropping retained history.');
+
           assert.equal(await db.clientLedgerDecision.count({where:{...pbcScope,periodId:bankPeriodId}}),2);
             const supersededOption=await sourceDetail();
             assert.equal(supersededOption.reconciliationId,reconciliationId);
