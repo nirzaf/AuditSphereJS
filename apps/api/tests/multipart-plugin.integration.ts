@@ -30,7 +30,7 @@ describe('Fastify 5 multipart upload adapter', () => {
     assert.deepEqual(await response.json(), { filename: 'fixture.txt', mimetype: 'application/octet-stream', size: 7 });
   });
 
-  it('rejects content beyond the explicit per-file bound', async () => {
+  it('[AC-47] rejects content beyond the explicit per-file bound', async () => {
     const form = new FormData();
     form.append('file', new Blob(['123456789']), 'oversize.txt');
     const response = await fetch(`${address}/upload`, { method: 'POST', body: form });

@@ -83,7 +83,7 @@ async function startTestMalwareScanner() {
   return { server, port: address.port };
 }
 
-test('document upload sessions validate bytes and recheck authorization/workflow before attachment', { timeout: 120_000 }, async () => {
+test('[AC-47] document upload sessions validate bytes and recheck authorization/workflow before attachment', { timeout: 120_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_document_uploads').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   const originalFetch = globalThis.fetch;
   const originalEnv = new Map(['AUTH_PROVIDER', 'DEV_AUTH_ENABLED', 'DEV_AUTH_TOKEN', 'CLAMAV_HOST', 'CLAMAV_PORT'].map(name => [name, process.env[name]]));

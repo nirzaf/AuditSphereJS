@@ -348,8 +348,12 @@
       "note": "No committed test executes this scenario end to end. Related control evidence: SEC-02, M2-05 in the requirements crosswalk."
     },
     "AC-47": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: SEC-03, UX-01 in the requirements crosswalk."
+      "status": "Partial",
+      "note": "On the server, an upload is refused before a session exists when its declared size is over 15 MB or its type is unsupported (for example a macro-enabled workbook); multipart content beyond the per-file bound is refused while streaming; content that does not match its declared type or size, a PDF with active content or encryption, and a malware hit fail the session before any storage record or provider write; a scanner or provider outage fails closed; and multipart is refused on every route except the bound upload endpoint. Still open: following a stale link, editing through a network or revision failure without losing the draft, and keyboard, focus and status behaviour on those error paths have no test under this scenario.",
+      "evidence": [
+        "apps/api/tests/document-upload.integration.ts",
+        "apps/api/tests/multipart-plugin.integration.ts"
+      ]
     },
     "AC-48": {
       "status": "Unverified",
