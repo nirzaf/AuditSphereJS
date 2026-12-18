@@ -10,7 +10,7 @@ Each identifier is classified as Implemented and verified, Partial, Missing, Unv
 
 Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 165 procedures, 54 scenarios, 10 decisions). Modules, the 34 functional groups and the 7 phases are subsets of these and are not counted twice.
 
-- Implemented and verified: 6 of 314 applicable (1.9%)
+- Implemented and verified: 7 of 314 applicable (2.2%)
 - Partial: 233 (74.2%)
 
 | Family | Total | Implemented and verified | Partial | Missing | Unverified | Not applicable |
@@ -19,7 +19,7 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 | Control groups (ARCH, CTRL, M1–M5, SEC, OPS, UX) | 50 | 0 | 28 | 0 | 22 | 0 |
 | Canonical audit states | 11 | 0 | 11 | 0 | 0 | 0 |
 | Audit procedures (WF-01 to WF-20) | 165 | 0 | 165 | 0 | 0 | 0 |
-| Acceptance scenarios | 54 | 6 | 5 | 0 | 43 | 0 |
+| Acceptance scenarios | 54 | 7 | 5 | 0 | 42 | 0 |
 | Decision references | 10 | 0 | 0 | 0 | 10 | 0 |
 
 ## Coverage counts
@@ -64,7 +64,7 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 | AC-05 | M1-05, M5-03, ARCH-04 | Implemented and verified | `apps/api/tests/billing-fee-invoices-ui.integration.ts`<br>`apps/api/tests/fee-payments-ui.integration.ts` | Two finance users race for the same five QAR on PostgreSQL: one wins, the other is refused as over-allocation, and one allocation and one command receipt exist. An approved reversal restores the invoice balance while the allocation row stays as history, and a new request for the same receipt and invoice is refused under either actor, matching the source unique index. The fee-payments test shows an approved recall withdrawing current portal clearance without changing the past activation. |
 | AC-06 | M1-06, SEC-01 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M1-06, SEC-01 in the requirements crosswalk. |
 | AC-07 | M2-01, M2-07 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M2-01, M2-07 in the requirements crosswalk. |
-| AC-08 | M2-06 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M2-06 in the requirements crosswalk. |
+| AC-08 | M2-06 | Implemented and verified | `tests/risk.integration.ts`<br>`tests/materiality-persistence.integration.ts` | On PostgreSQL: a normalization that brings profit before tax to zero or below is refused and no zero or negative materiality row is written; normalization is stored and must be approved by a different holder of materiality authority; practical rounding beyond 5% is refused by the service and by a database check; a newer accepted balance version, and the same balances under a changed mapping, make the approved assessment stale and the planning evidence unsatisfied; a significant estimate below tolerable error is still rated red and needs Partner clearance. |
 | AC-09 | M2-02, M2-06 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M2-02, M2-06 in the requirements crosswalk. |
 | AC-10 | M2-03, SEC-01 | Implemented and verified | `apps/api/tests/audit-completion-gates-ui.integration.ts` | apps/api/tests/audit-completion-gates-ui.integration.ts (real completion services on PostgreSQL): an EQR decision is refused until the Partner records applicability; the reviewer cannot set it; the Manager reviewer is rejected as an ineligible engagement-team member; signing is blocked with no decision, after changes are requested and when the concurrence was for an earlier report version, and succeeds only after the assigned independent reviewer concurs with the current report. audit-release-archive-ui shows signing and AUTHORIZE_FINAL_REPORT waiting for the applicability decision. The Angular completion screen has no applicability control yet (UX parity tracked separately). |
 | AC-11 | M2-04, M5-01, UX-01 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M2-04, M5-01, UX-01 in the requirements crosswalk. |

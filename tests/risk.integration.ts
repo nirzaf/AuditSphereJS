@@ -16,7 +16,7 @@ const preparerId = '9a9a9a9a-9a9a-49a9-89a9-9a9a9a9a9a9a';
 const ownerId = 'abababab-abab-4bab-8bab-abababababab';
 const documentId = 'ab0b0b0b-ab0b-40b0-80b0-b0b0b0b0b0b0';
 
-test('risk colours follow the published balance against approved TE and PM, are append-only, and a red band needs current Partner clearance', { timeout: 240_000 }, async () => {
+test('[AC-08] risk colours follow the published balance against approved TE and PM, are append-only, and a red band needs current Partner clearance', { timeout: 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_risk').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   try {
     const uri = container.getConnectionUri();

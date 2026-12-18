@@ -142,8 +142,12 @@
       "note": "No committed test executes this scenario end to end. Related control evidence: M2-01, M2-07 in the requirements crosswalk."
     },
     "AC-08": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M2-06 in the requirements crosswalk."
+      "status": "Implemented and verified",
+      "note": "On PostgreSQL: a normalization that brings profit before tax to zero or below is refused and no zero or negative materiality row is written; normalization is stored and must be approved by a different holder of materiality authority; practical rounding beyond 5% is refused by the service and by a database check; a newer accepted balance version, and the same balances under a changed mapping, make the approved assessment stale and the planning evidence unsatisfied; a significant estimate below tolerable error is still rated red and needs Partner clearance.",
+      "evidence": [
+        "tests/materiality-persistence.integration.ts",
+        "tests/risk.integration.ts"
+      ]
     },
     "AC-09": {
       "status": "Unverified",
@@ -372,7 +376,7 @@
     },
     "D04": {
       "status": "Unverified",
-      "note": "Pending owner decision in the source register. Safe interim boundary to hold: Distinguish overall/performance/sample/trivial concepts and approve the exact existing-compatible rule. Preserve current approved percentages, ±5% rounding, unnormalized PBT and risk overrides; equality must not fall through an unclassified branch."
+      "note": "Pending owner decision in the source register. Safe interim boundary to hold: Distinguish overall/performance/sample/trivial concepts and approve the exact existing-compatible rule. Preserve current approved percentages, \u00b15% rounding, unnormalized PBT and risk overrides; equality must not fall through an unclassified branch."
     },
     "D05": {
       "status": "Unverified",

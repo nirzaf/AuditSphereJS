@@ -14,7 +14,7 @@ const documentId = 'd1d1d1d1-d1d1-41d1-81d1-d1d1d1d1d1d1';
 const preparerId = 'e2e2e2e2-e2e2-42e2-82e2-e2e2e2e2e2e2';
 const partnerId = 'f3f3f3f3-f3f3-43f3-83f3-f3f3f3f3f3f3';
 
-test('materiality assessments bind a published version, enforce segregation of duties and go stale', { timeout: 180_000 }, async () => {
+test('[AC-08] materiality assessments bind a published version, enforce segregation of duties and go stale', { timeout: 180_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_materiality').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   try {
     const uri = container.getConnectionUri();
@@ -67,13 +67,13 @@ test('materiality assessments bind a published version, enforce segregation of d
       await approveTaxonomyVersion(preparerId, engagementId, taxonomy.id, { expectedVersion: taxonomy.version });
 
       const importIdFor = (sequence: number) => `20000000-0000-4000-8000-0000000000${String(sequence).padStart(2, '0')}`;
-      const makePublished = async (sequence: number, revenue: string, expenses: string, cash: string, payables: string) => {
+      const makePublished = async (sequence: number, revenue: string, expenses: string, cash: string, payables: string, taxFsli = 'Corporate tax') => {
         const importId = importIdFor(sequence);
         await db.tbImport.create({ data: { id: importId, firmId, clientId, engagementId, documentId, sha256: String(sequence + 4).repeat(64).slice(0, 64), status: 'MAPPING_REQUIRED' } });
         await db.tbRow.createMany({ data: [
           { importId, position: 0, code: '4000', name: 'Revenue', fsli: 'Revenue', current: revenue, prior: '0.000000' },
           { importId, position: 1, code: '5000', name: 'Operating expenses', fsli: 'Operating expenses', current: expenses, prior: '0.000000' },
-          { importId, position: 2, code: '5100', name: 'Corporate tax', fsli: 'Corporate tax', current: '50000.000000', prior: '0.000000' },
+          { importId, position: 2, code: '5100', name: 'Corporate tax', fsli: taxFsli, current: '50000.000000', prior: '0.000000' },
           { importId, position: 3, code: '1000', name: 'Cash', fsli: 'Cash and equivalents', current: cash, prior: '0.000000' },
           { importId, position: 4, code: '2000', name: 'Payables', fsli: 'Trade payables', current: payables, prior: '0.000000' },
         ] });
@@ -184,6 +184,14 @@ test('materiality assessments bind a published version, enforce segregation of d
       await assert.rejects(calculateMaterialityAssessment(preparerId, engagementId, { benchmarkKind: 'REVENUE', ratePercent: '1', performancePercent: '75', trivialPercent: '5', normalizationAdjustments: [adjustment], idempotencyKey: randomUUID() }), /Only profit before tax/);
       await assert.rejects(calculateMaterialityAssessment(preparerId, engagementId, { benchmarkKind: 'PROFIT_BEFORE_TAX', ratePercent: '5', performancePercent: '75', trivialPercent: '3', roundedPlanningMateriality: '60000', idempotencyKey: randomUUID() }), /at most 5.000000%/);
       await assert.rejects(calculateMaterialityAssessment(preparerId, engagementId, { benchmarkKind: 'TOTAL_EXPENSES', ratePercent: '1', performancePercent: '75', trivialPercent: '5', idempotencyKey: randomUUID() }));
+      // [AC-08] A normalization that brings profit before tax to zero or below fails closed: no zero or
+      // negative materiality is recorded and the adjustment is not silently kept.
+      const countBeforeLoss = await db.materialityAssessment.count({ where: { engagementId } });
+      for (const amount of ['-1000000', '-1500000']) {
+        await assert.rejects(calculateMaterialityAssessment(preparerId, engagementId, { benchmarkKind: 'PROFIT_BEFORE_TAX', ratePercent: '5', performancePercent: '75', trivialPercent: '3', normalizationAdjustments: [{ ...adjustment, amount }], idempotencyKey: randomUUID() }), /not positive after normalization/);
+      }
+      assert.equal(await db.materialityAssessment.count({ where: { engagementId } }), countBeforeLoss);
+      assert.equal(await db.materialityAssessment.count({ where: { engagementId, planningMateriality: { lte: '0' } } }), 0);
       // The database enforces the same rules for any writer, not only this service.
       const constrained = { firmId, clientId, engagementId, publicationId: second.publicationId, taxonomyVersionId: taxonomy.id, benchmarkKind: 'REVENUE', sourceLineCount: 1, currency: 'QAR', benchmarkAmount: '2000000.000000', planningMateriality: '30000.000000', tolerableError: '15000.000000', sadThreshold: '1000.000000', ratePercent: '1.000000', performancePercent: '75.000000', trivialPercent: '5.000000', policyVersion: 'STE-MATERIALITY-2026.2', inputHash: 'b'.repeat(64), calculatedBy: preparerId };
       await assert.rejects(db.materialityAssessment.create({ data: { ...constrained, rawPlanningMateriality: '20000.000000' } }), /materiality_rounding_check/);
@@ -376,6 +384,17 @@ test('materiality assessments bind a published version, enforce segregation of d
       // An approved assessment is frozen; assessments are never deleted.
       await assert.rejects(db.$executeRaw`UPDATE "MaterialityAssessment" SET "planningMateriality" = 1 WHERE id = ${recalculated.assessmentId}::uuid`, /immutable/);
       await assert.rejects(db.$executeRaw`DELETE FROM "MaterialityAssessment" WHERE id = ${recalculated.assessmentId}::uuid`, /append-only/);
+
+      // [AC-08] The same balances under a changed mapping are a new accepted version: the approved
+      // assessment goes stale and the planning evidence is no longer satisfied until it is recalculated.
+      assert.equal((await latestMaterialityAssessment(engagementId)).stale, false);
+      const remapped = await makePublished(3, '-3000000.000000', '2000000.000000', '1200000.000000', '-250000.000000', 'Operating expenses');
+      assert.equal(remapped.sequence, 3);
+      const afterRemap = await latestMaterialityAssessment(engagementId);
+      assert.equal(afterRemap.stale, true);
+      assert.equal(afterRemap.status, 'APPROVED');
+      assert.equal(afterRemap.currentPublicationId, remapped.publicationId);
+      assert.equal((await previewMateriality()).evidence.satisfied, false);
 
       console.log('materiality bound to a published version, SoD enforced and staleness detected');
     } finally { await db.$disconnect(); }
