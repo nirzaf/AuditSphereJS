@@ -6,7 +6,7 @@ Migration numbers claimed, in order: `202612170167_operator_commands` and then `
 
 ## Landed: operator commands
 
-- Migration `202612170167_operator_commands`; `packages/server/src/modules/microsoft365/operation-commands.ts`; operation discovery, runtime and administration controller in the same module; quarantine check on the provisioning claim.
+- Migrations `202612170167_operator_commands` and `202612170189_operator_safety_bootstrap_definer` (the firm-creation trigger runs as the migration owner, so the API role needs no write access to safety state); `packages/server/src/modules/microsoft365/operation-commands.ts`; operation discovery, runtime and administration controller in the same module; quarantine check on the provisioning claim.
 - Tests: `packages/server/tests/operation-commands.test.ts`; `apps/api/tests/operator-commands-ui.integration.ts` (CI shard 6). Source mapping: D-P68.
 - Not performed: real-browser checks of the operations screen at 390 px and 1440 px (no browser in this checkout).
 

@@ -86,6 +86,14 @@ try {
   // API commands create durable operation intent in the same business transaction; workers
   // claim and transition it. Neither role can delete operation history.
   await client.query('GRANT SELECT, INSERT ON "background_operations" TO auditsphere_api');
+  // Reviewed operator commands (D-P68): the API re-arms or cancels exact operations and appends immutable evidence;
+  // firm safety rows are created by the bootstrap trigger, and the worker reads them before any provider call.
+  await client.query('GRANT UPDATE (state, "errorCode", "unknownCode", "failedAt", "attemptCount", "rearmedAt", "operatorRevision", "updatedAt", "cancelledAt", "cancellationDisposition") ON "background_operations" TO auditsphere_api');
+  await client.query('GRANT SELECT (id, "operationId", "completedAt", "failedAt", "dispatchClaimExpiresAt"), UPDATE ("failedAt", "lastDispatchErrorCode") ON "OutboxEvent" TO auditsphere_api');
+  await client.query('GRANT SELECT, UPDATE ("operatingMode", "deploymentEpoch", "recoveryEpoch", "updatedAt") ON "FirmOperationSafety" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT, UPDATE (findings, "approvedRestartAt", "approvedByUserId") ON "OperationRecoverySession" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "BackgroundOperationEvent", "OperatorCommandEvent", "OperatorCommandReceipt" TO auditsphere_api');
+  await client.query('GRANT SELECT ("firmId", "operatingMode") ON "FirmOperationSafety" TO auditsphere_worker');
   await client.query('GRANT SELECT, INSERT ON "IdentitySessionRevocation" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "SecurityEvent" TO auditsphere_api, auditsphere_worker');
   await client.query('GRANT SELECT, INSERT, UPDATE ON "CommercialProposal" TO auditsphere_api');
