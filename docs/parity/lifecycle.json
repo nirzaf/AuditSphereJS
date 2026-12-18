@@ -52,8 +52,8 @@
     "step": "H",
     "name": "Fieldwork",
     "status": "partial",
-    "evidence": "docs/evidence/C19/audit-completion-gates-2026-12-18.md",
-    "remaining": "Complete 165-procedure per-procedure catalogue and provider-backed uploads"
+    "evidence": "docs/evidence/C17/workprogram-catalogue-165-2026-12-18.md",
+    "remaining": "Provider-backed uploads and live Angular procedure-editor integration"
   },
   {
     "step": "I",

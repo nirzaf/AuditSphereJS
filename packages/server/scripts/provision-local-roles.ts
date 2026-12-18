@@ -431,6 +431,7 @@ try {
   await client.query('GRANT UPDATE (state, version) ON "Engagement" TO auditsphere_worker');
   await client.query('GRANT INSERT ON "EngagementTransition", "AuditEvent" TO auditsphere_worker');
   await client.query('GRANT SELECT ("firmId", "clientId", "engagementId", status), UPDATE (status) ON "RecordsArchive" TO auditsphere_worker');
+  await client.query('GRANT SELECT, INSERT ON "AuditWorkprogramAdoption", "AuditWorkprogramProcedure", "AuditWorkprogramProcedureEvent" TO auditsphere_api');
   let environment = readFileSync('.env', 'utf8');
   for (const [key, value] of Object.entries(settings)) {
     const pattern = new RegExp(`^${key}=.*$`, 'm');

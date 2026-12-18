@@ -335,3 +335,12 @@ export {
   reopenReportingPeriod,
   rollforwardReportingPeriod,
 } from './modules/fieldwork/client-period-lifecycle.js';
+export { WorkprogramUiController } from './modules/fieldwork/workprogram-ui-controller.js';
+export {
+  addAdHocProcedure,
+  adoptAuditWorkprogram,
+  getEngagementWorkprogram,
+  reviewProcedureWork,
+  setProcedureApplicability,
+  submitProcedureWork,
+} from './modules/fieldwork/workprogram-service.js';

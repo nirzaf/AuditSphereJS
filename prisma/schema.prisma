@@ -379,6 +379,9 @@ model Engagement {
   summaryReviewMemoranda      SummaryReviewMemorandum[]
   auditPartnerClearances      AuditPartnerClearance[]
   auditEqrDecisions           AuditEqrDecision[]
+  auditWorkprogramAdoptions   AuditWorkprogramAdoption[]
+  auditWorkprogramProcedures  AuditWorkprogramProcedure[]
+  auditWorkprogramProcedureEvents AuditWorkprogramProcedureEvent[]
 
   @@unique([firmId, clientId, id])
 }
@@ -10438,4 +10441,72 @@ model AuditEqrDecision {
 
   @@unique([engagementId, caseRevision])
   @@index([firmId, clientId, engagementId, caseRevision])
+}
+
+/// Append-only adoption record pinning the Revision 2.3 20-area / 165-procedure workprogram catalog.
+model AuditWorkprogramAdoption {
+  id              String   @id @db.Uuid
+  firmId          String   @db.Uuid
+  clientId        String   @db.Uuid
+  engagementId    String   @db.Uuid
+  catalogCode     String   @db.VarChar(64)
+  catalogVersion  Int
+  catalogSha256   String   @db.Char(64)
+  procedureCount  Int
+  adoptedByUserId String   @db.Uuid
+  adoptedAt       DateTime @default(now()) @db.Timestamptz(6)
+  version         Int
+  engagement      Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict)
+  procedures      AuditWorkprogramProcedure[]
+
+  @@unique([engagementId, version])
+  @@unique([firmId, clientId, engagementId, id])
+}
+
+/// Append-only engagement procedure entry (canonical WF-01-01..WF-20-10 or ad-hoc ADHOC-*).
+model AuditWorkprogramProcedure {
+  id              String   @id @db.Uuid
+  firmId          String   @db.Uuid
+  clientId        String   @db.Uuid
+  engagementId    String   @db.Uuid
+  adoptionId      String   @db.Uuid
+  procedureCode   String   @db.VarChar(32)
+  areaCode        String   @db.VarChar(16)
+  ordinal         Int
+  title           String   @db.VarChar(500)
+  duePhase        String   @db.VarChar(32)
+  isAdHoc         Boolean  @default(false)
+  createdByUserId String   @db.Uuid
+  createdAt       DateTime @default(now()) @db.Timestamptz(6)
+  engagement      Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict, map: "wp_proc_engagement_fk")
+  adoption        AuditWorkprogramAdoption @relation(fields: [firmId, clientId, engagementId, adoptionId], references: [firmId, clientId, engagementId, id], onDelete: Restrict, map: "wp_proc_adoption_fk")
+  events          AuditWorkprogramProcedureEvent[]
+
+  @@unique([adoptionId, procedureCode])
+  @@unique([firmId, clientId, engagementId, id])
+  @@index([firmId, clientId, engagementId, ordinal])
+}
+
+/// Append-only per-procedure tailoring, submission, and independent review events.
+model AuditWorkprogramProcedureEvent {
+  id                 String   @id @db.Uuid
+  firmId             String   @db.Uuid
+  clientId           String   @db.Uuid
+  engagementId       String   @db.Uuid
+  procedureId        String   @db.Uuid
+  revision           Int
+  eventKind          String   @db.VarChar(32)
+  applicability      String   @db.VarChar(20)
+  status             String   @db.VarChar(20)
+  workPerformed      String
+  evidenceReferences Json
+  conclusion         String
+  rationale          String
+  actorUserId        String   @db.Uuid
+  occurredAt         DateTime @default(now()) @db.Timestamptz(6)
+  engagement         Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict, map: "wp_proc_event_engagement_fk")
+  procedure          AuditWorkprogramProcedure @relation(fields: [firmId, clientId, engagementId, procedureId], references: [firmId, clientId, engagementId, id], onDelete: Restrict, map: "wp_proc_event_proc_fk")
+
+  @@unique([procedureId, revision])
+  @@index([firmId, clientId, engagementId, procedureId, revision])
 }

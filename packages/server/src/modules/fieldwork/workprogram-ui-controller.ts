@@ -1,0 +1,94 @@
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Req, UseFilters, UseGuards } from '@nestjs/common';
+import { ApiExcludeController } from '@nestjs/swagger';
+import type { StaffSessionActor } from '../../platform/staff-session.js';
+import { StaffSessionGuard, staffStillSignedIn } from '../../platform/staff-session-controller.js';
+import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
+import {
+  addAdHocProcedure,
+  adoptAuditWorkprogram,
+  getEngagementWorkprogram,
+  reviewProcedureWork,
+  setProcedureApplicability,
+  submitProcedureWork,
+} from './workprogram-service.js';
+
+type StaffRequest = { headers: Record<string, string | string[] | undefined>; staffActor?: StaffSessionActor };
+
+const actorOf = (request: StaffRequest) => {
+  if (!request.staffActor) throw new UiError(401, 'session.unavailable');
+  return request.staffActor;
+};
+
+async function runWithSessionCheck<T>(request: StaffRequest, actor: StaffSessionActor, work: Promise<T>): Promise<T> {
+  const result = await work;
+  await staffStillSignedIn(request, actor);
+  return result;
+}
+
+@ApiExcludeController()
+@UseFilters(UiErrorFilter)
+@UseGuards(StaffSessionGuard)
+@Controller('api/ui/engagements/:id/workprogram')
+export class WorkprogramUiController {
+  @Get()
+  @Header('Cache-Control', 'no-store')
+  get(@Req() request: StaffRequest, @Param('id') engagementId: string) {
+    const actor = actorOf(request);
+    return runWithSessionCheck(request, actor, getEngagementWorkprogram(actor.userId, engagementId));
+  }
+
+  @Post('adopt')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  adopt(@Req() request: StaffRequest, @Param('id') engagementId: string) {
+    const actor = actorOf(request);
+    return runWithSessionCheck(request, actor, adoptAuditWorkprogram(actor.userId, engagementId));
+  }
+
+  @Post('procedures/ad-hoc')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  addAdHoc(@Req() request: StaffRequest, @Param('id') engagementId: string, @Body() body: unknown) {
+    const actor = actorOf(request);
+    return runWithSessionCheck(request, actor, addAdHocProcedure(actor.userId, engagementId, body));
+  }
+
+  @Post('procedures/:code/applicability')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  applicability(
+    @Req() request: StaffRequest,
+    @Param('id') engagementId: string,
+    @Param('code') procedureCode: string,
+    @Body() body: unknown,
+  ) {
+    const actor = actorOf(request);
+    return runWithSessionCheck(request, actor, setProcedureApplicability(actor.userId, engagementId, procedureCode, body));
+  }
+
+  @Post('procedures/:code/submit')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  submit(
+    @Req() request: StaffRequest,
+    @Param('id') engagementId: string,
+    @Param('code') procedureCode: string,
+    @Body() body: unknown,
+  ) {
+    const actor = actorOf(request);
+    return runWithSessionCheck(request, actor, submitProcedureWork(actor.userId, engagementId, procedureCode, body));
+  }
+
+  @Post('procedures/:code/review')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  review(
+    @Req() request: StaffRequest,
+    @Param('id') engagementId: string,
+    @Param('code') procedureCode: string,
+    @Body() body: unknown,
+  ) {
+    const actor = actorOf(request);
+    return runWithSessionCheck(request, actor, reviewProcedureWork(actor.userId, engagementId, procedureCode, body));
+  }
+}

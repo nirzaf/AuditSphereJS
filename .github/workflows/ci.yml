@@ -105,6 +105,7 @@ jobs:
           id: browser
         - files: |
             apps/api/tests/audit-release-archive-ui.integration.ts
+            apps/api/tests/audit-workprogram-catalogue-ui.integration.ts
             apps/api/tests/client-period-lifecycle-ui.integration.ts
             apps/api/tests/client-relationships-ui.integration.ts
             apps/api/tests/commercial-documents-ui.integration.ts

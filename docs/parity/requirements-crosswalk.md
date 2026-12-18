@@ -22,25 +22,25 @@
 | M2-02 | Roles assignment and independent review | M2 | [L57](../requirements/CURRENT.md#L57) | C02 | AC-09, AC-22 | [Grant windows for cash reviews, settlements, partner templates and task assignments](../evidence/T021/handoff.md), broader role parity unverified |
 | M2-03 | Quality-review applicability | M2 | [L509](../requirements/CURRENT.md#L509) | C19 | AC-10 | Unverified |
 | M2-04 | Capacity calendar and deadlines | M2 | [L448](../requirements/CURRENT.md#L448) | C08 | AC-11 | Unverified |
-| M2-05 | Workspace and reusable templates | M2 | [L454](../requirements/CURRENT.md#L454) | C08 | AC-12, AC-46 | [Private taxonomy only](../evidence/T064/handoff.md) |
+| M2-05 | Workspace and reusable templates | M2 | [L454](../requirements/CURRENT.md#L454) | C08 | AC-12, AC-46 | [Private taxonomy only](../evidence/T064/handoff.md); [165-procedure Revision 2.3 template adoption & tailoring](../evidence/C17/workprogram-catalogue-165-2026-12-18.md) |
 | M2-06 | Materiality and risk policy | M2 | [L466](../requirements/CURRENT.md#L466) | C16 | AC-08, AC-09 | [Partial, policy and grant checks](../evidence/T088/handoff.md) and [staff plan, reviewed period calculations, stale routing and decision receipts](../evidence/T086/handoff.md), [reviewed risk identification, assessment, independent clearance and owner assignment](../evidence/T087/handoff.md) |
 | M2-07 | Planning approval and applicability | M2 | [L179](../requirements/CURRENT.md#L179) | C08 | AC-07, AC-29, AC-52 | Unverified |
 | M3-01 | TB and GL intake with accountable mapping | M3 | [L487](../requirements/CURRENT.md#L487) | C09 | AC-13, AC-14, AC-15, AC-16 | [Partial TB intake](../evidence/C09/handoff.md), [period mapping, allocation comparison and approval](../evidence/C10/handoff.md) |
 | M3-02 | Adjustments and the financial close bridge | M3 | [L264](../requirements/CURRENT.md#L264) | C11 | AC-17 | [Journal review, reversals and adjusted snapshots](../evidence/C11/handoff.md), management decisions open |
 | M3-03 | Authorized native client bookkeeping | M3 | [L485](../requirements/CURRENT.md#L485) | C12 | AC-18, AC-19 | [Period creation only](../evidence/C09/handoff.md) |
 | M3-04 | Reconciliations and movement schedules | M3 | [L487](../requirements/CURRENT.md#L487) | C13 | AC-20 | [Partial. Retained reconciliation and valuation inspection, valuation previews](../evidence/C09/handoff.md). Independent control and movement schedules remain open. |
-| M3-05 | Workprogram evidence and sampling | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | AC-12, AC-21 | [Reviewed procedure risk links and workpaper creation, inspection, drafting and submission](../evidence/C17/handoff.md). Sampling and programme execution remain unverified. |
-| M3-06 | PBC and controlled confirmations | M3 | [L520](../requirements/CURRENT.md#L520) | C18 | AC-23 | Unverified |
-| M3-07 | Review points and completion | M3 | [L509](../requirements/CURRENT.md#L509) | C19 | AC-22, AC-24 | Unverified |
+| M3-05 | Workprogram evidence and sampling | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | AC-12, AC-21 | [Reviewed procedure risk links and workpaper creation, inspection, drafting and submission](../evidence/C17/handoff.md); [complete 20-area / 165-procedure catalogue & execution](../evidence/C17/workprogram-catalogue-165-2026-12-18.md). Sampling covered by pure/unit tests. |
+| M3-06 | PBC and controlled confirmations | M3 | [L520](../requirements/CURRENT.md#L520) | C18 | AC-23 | [Critical manual confirmation completion clearance gate](../evidence/C19/audit-completion-gates-2026-12-18.md); external dispatch unverified |
+| M3-07 | Review points and completion | M3 | [L509](../requirements/CURRENT.md#L509) | C19 | AC-22, AC-24 | [Manager approval, SRM, Partner clearance, EQR concurrence & review notes](../evidence/C19/audit-completion-gates-2026-12-18.md) |
 | M3-08 | Group consolidation without component mutation | M3 | [L485](../requirements/CURRENT.md#L485) | C15 | AC-36, AC-37, AC-38 | [Partial internal package submission, restricted run, delivery and advanced execution evidence](../evidence/C15/handoff.md). Full scenarios unverified. |
 | M4-01 | Complete financial statement package | M4 | [L264](../requirements/CURRENT.md#L264) | C10 | AC-16, AC-26, AC-27, AC-29, AC-38 | [Allocation and layout vectors, primary statements, notes, equity and cash schedules, single-period draft presentation, publication, package calculation digests, worker-built drafts, retained canonical text, staff workbook, controlled workbook, Word and PDF download, period links, comparative selection, two-period source manifests and saved staff drafts, retained evidence index, reconciliation inspection, preparation safeguards and validation status, GL and FX digests, independent cash decisions, candidate promotion, three-format composition, nine-step staff decision chain with persisted predecessor checks and recovery after grant changes, paginated queue with both cash approvals and sibling access checks and signed-in client acknowledgement of single-period and comparative package figures and separate single-period and comparative sealed report approval, replay, specialist preparation, period revision history and retained input inspection](../evidence/C10/handoff.md), full package approval and release unverified |
 | M4-02 | Output formats and version identity | M4 | [L539](../requirements/CURRENT.md#L539) | C20 | AC-28 | Unverified |
-| M4-03 | Prerequisites before report signing | M4 | [L286](../requirements/CURRENT.md#L286) | C20 | AC-23, AC-25 | Unverified |
-| M4-04 | Opinion and report construction | M4 | [L529](../requirements/CURRENT.md#L529) | C20 | AC-26, AC-52 | Unverified |
-| M4-05 | Signature and seal contract | M4 | [L539](../requirements/CURRENT.md#L539) | C20 | AC-30 | Unverified |
-| M4-06 | Financial package fee note and final bundle sequence | M4 | [L539](../requirements/CURRENT.md#L539) | C20 | AC-31 | Unverified |
-| M4-07 | Release delivery and client freeze | M4 | [L286](../requirements/CURRENT.md#L286) | C20 | AC-32, AC-33 | Unverified |
-| M4-08 | Archive assembly retention and corrections | M4 | [L548](../requirements/CURRENT.md#L548) | C21 | AC-34, AC-35 | Unverified |
+| M4-03 | Prerequisites before report signing | M4 | [L286](../requirements/CURRENT.md#L286) | C20 | AC-23, AC-25 | [Completion gates, LOR verification & report authorization](../evidence/C19/audit-completion-gates-2026-12-18.md) |
+| M4-04 | Opinion and report construction | M4 | [L529](../requirements/CURRENT.md#L529) | C20 | AC-26, AC-52 | [Partner opinion recording & UI route](../evidence/C20/audit-sign-release-archive-2026-12-18.md) |
+| M4-05 | Signature and seal contract | M4 | [L539](../requirements/CURRENT.md#L539) | C20 | AC-30 | [D08 image signature & firm seal approval](../evidence/C20/audit-sign-release-archive-2026-12-18.md); external PAdES/HSM unverified |
+| M4-06 | Financial package fee note and final bundle sequence | M4 | [L539](../requirements/CURRENT.md#L539) | C20 | AC-31 | [Deliverable release & final 50% invoice check](../evidence/C20/audit-sign-release-archive-2026-12-18.md) |
+| M4-07 | Release delivery and client freeze | M4 | [L286](../requirements/CURRENT.md#L286) | C20 | AC-32, AC-33 | [Portal upload freeze & release manifest](../evidence/C20/audit-sign-release-archive-2026-12-18.md); live email delivery unverified |
+| M4-08 | Archive assembly retention and corrections | M4 | [L548](../requirements/CURRENT.md#L548) | C21 | AC-34, AC-35 | [Records archive, isolated SHA-256 restore & 60-day lock scheduler](../evidence/C20/compliance-archive-scheduler-2026-12-18.md); live Purview/SharePoint unverified |
 | M5-01 | Time budget and rate history | M5 | [L558](../requirements/CURRENT.md#L558) | C23 | AC-11, AC-39 | Unverified |
 | M5-02 | Financial metric definitions | M5 | [L558](../requirements/CURRENT.md#L558) | C23 | AC-39, AC-40 | Unverified |
 | M5-03 | Fee agreements invoice lifecycle and allocations | M5 | [L423](../requirements/CURRENT.md#L423) | C07 | AC-04, AC-05, AC-31, AC-41 | [Partial](../evidence/C07/handoff.md) |
@@ -54,26 +54,26 @@
 | OPS-03 | Backup restore and durable evidence | Shared | [L548](../requirements/CURRENT.md#L548) | C26 | AC-49 | [Synthetic PostgreSQL restore only](../evidence/C26/handoff.md) |
 | OPS-04 | Monitoring and support actions | Shared | [L68](../requirements/CURRENT.md#L68) | C26 | AC-48 | Unverified |
 | UX-01 | Usability and accessibility | Shared | [L42](../requirements/CURRENT.md#L42) | C01 | AC-11, AC-47, AC-51 | [Partial checks](progress.md) |
-| WF-01 | Planning & Risk Assessment | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 9 procedures | Unverified |
-| WF-02 | Cash & Bank | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 8 procedures | Unverified |
-| WF-03 | Trade Receivables | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 9 procedures | Unverified |
-| WF-04 | Inventory | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 8 procedures | Unverified |
-| WF-05 | Revenue / Sales | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 8 procedures | Unverified |
-| WF-06 | Purchases & Trade Payables | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 8 procedures | Unverified |
-| WF-07 | Fixed Assets | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 9 procedures | Unverified |
-| WF-08 | Expenses | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 9 procedures | Unverified |
-| WF-09 | Payroll | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 8 procedures | Unverified |
-| WF-10 | Loans & Borrowings | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 9 procedures | Unverified |
-| WF-11 | Equity / Share Capital | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 7 procedures | Unverified |
-| WF-12 | Related Parties | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 7 procedures | Unverified |
-| WF-13 | Tax & Statutory Liabilities | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 7 procedures | Unverified |
-| WF-14 | Journal Entries & Fraud | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 8 procedures | Unverified |
-| WF-15 | Analytical Review | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 8 procedures | Unverified |
-| WF-16 | Going Concern | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 9 procedures | Unverified |
-| WF-17 | Subsequent Events | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 8 procedures | Unverified |
-| WF-18 | Financial Statements & Disclosures | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 9 procedures | Unverified |
-| WF-19 | Audit Differences & Adjustments | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 7 procedures | Unverified |
-| WF-20 | Final Completion & Audit Report | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 10 procedures | Unverified |
+| WF-01 | Planning & Risk Assessment | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 9 procedures | [Partial (catalog & lifecycle API verified)](../evidence/C17/workprogram-catalogue-165-2026-12-18.md) |
+| WF-02 | Cash & Bank | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 8 procedures | [Partial (catalog & lifecycle API verified)](../evidence/C17/workprogram-catalogue-165-2026-12-18.md) |
+| WF-03 | Trade Receivables | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 9 procedures | [Partial (catalog & lifecycle API verified)](../evidence/C17/workprogram-catalogue-165-2026-12-18.md) |
+| WF-04 | Inventory | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 8 procedures | [Partial (catalog & lifecycle API verified)](../evidence/C17/workprogram-catalogue-165-2026-12-18.md) |
+| WF-05 | Revenue / Sales | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 8 procedures | [Partial (catalog & lifecycle API verified)](../evidence/C17/workprogram-catalogue-165-2026-12-18.md) |
+| WF-06 | Purchases & Trade Payables | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 8 procedures | [Partial (catalog & lifecycle API verified)](../evidence/C17/workprogram-catalogue-165-2026-12-18.md) |
+| WF-07 | Fixed Assets | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 9 procedures | [Partial (catalog & lifecycle API verified)](../evidence/C17/workprogram-catalogue-165-2026-12-18.md) |
+| WF-08 | Expenses | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 9 procedures | [Partial (catalog & lifecycle API verified)](../evidence/C17/workprogram-catalogue-165-2026-12-18.md) |
+| WF-09 | Payroll | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 8 procedures | [Partial (catalog & lifecycle API verified)](../evidence/C17/workprogram-catalogue-165-2026-12-18.md) |
+| WF-10 | Loans & Borrowings | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 9 procedures | [Partial (catalog & lifecycle API verified)](../evidence/C17/workprogram-catalogue-165-2026-12-18.md) |
+| WF-11 | Equity / Share Capital | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 7 procedures | [Partial (catalog & lifecycle API verified)](../evidence/C17/workprogram-catalogue-165-2026-12-18.md) |
+| WF-12 | Related Parties | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 7 procedures | [Partial (catalog & lifecycle API verified)](../evidence/C17/workprogram-catalogue-165-2026-12-18.md) |
+| WF-13 | Tax & Statutory Liabilities | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 7 procedures | [Partial (catalog & lifecycle API verified)](../evidence/C17/workprogram-catalogue-165-2026-12-18.md) |
+| WF-14 | Journal Entries & Fraud | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 8 procedures | [Partial (catalog & lifecycle API verified)](../evidence/C17/workprogram-catalogue-165-2026-12-18.md) |
+| WF-15 | Analytical Review | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 8 procedures | [Partial (catalog & lifecycle API verified)](../evidence/C17/workprogram-catalogue-165-2026-12-18.md) |
+| WF-16 | Going Concern | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 9 procedures | [Partial (catalog & lifecycle API verified)](../evidence/C17/workprogram-catalogue-165-2026-12-18.md) |
+| WF-17 | Subsequent Events | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 8 procedures | [Partial (catalog & lifecycle API verified)](../evidence/C17/workprogram-catalogue-165-2026-12-18.md) |
+| WF-18 | Financial Statements & Disclosures | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 9 procedures | [Partial (catalog & lifecycle API verified)](../evidence/C17/workprogram-catalogue-165-2026-12-18.md) |
+| WF-19 | Audit Differences & Adjustments | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 7 procedures | [Partial (catalog & lifecycle API verified)](../evidence/C17/workprogram-catalogue-165-2026-12-18.md) |
+| WF-20 | Final Completion & Audit Report | M3 | [L499](../requirements/CURRENT.md#L499) | C17 | 10 procedures | [Partial (catalog & lifecycle API verified)](../evidence/C17/workprogram-catalogue-165-2026-12-18.md) |
 
 ## Source scenario index
 

@@ -1,0 +1,295 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { Module } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
+
+const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
+
+test('Revision 2.3 20-area / 165-procedure audit workprogram adoption, tailoring, execution, independent review, ad-hoc insertion, and append-only DB triggers', { timeout: 240_000 }, async () => {
+  const container = await new PostgreSqlContainer('postgres:18.6')
+    .withDatabase('auditsphere_workprogram_165')
+    .withUsername('test_owner')
+    .withPassword(randomBytes(24).toString('hex'))
+    .start();
+  let app: NestFastifyApplication | undefined;
+  let disconnect: (() => Promise<void>) | undefined;
+
+  try {
+    const uri = container.getConnectionUri();
+    const env = {
+      ...process.env,
+      NODE_ENV: 'test',
+      SERVICE_NAME: 'integration',
+      DATABASE_URL: uri,
+      MIGRATION_DATABASE_URL: uri,
+      DEV_AUTH_ENABLED: 'true',
+      DEV_AUTH_TOKEN: 'wp-catalogue-token',
+      AUTH_PROVIDER: 'development',
+    };
+    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 60_000, stdio: 'pipe' });
+    Object.assign(process.env, env);
+
+    const {
+      db,
+      createStaffSession,
+      staffXsrfToken,
+      STAFF_SESSION_COOKIE,
+      STAFF_XSRF_COOKIE,
+      StaffSessionController,
+      StaffSignInController,
+      StaffSessionGuard,
+      WorkspaceUiController,
+      WorkprogramUiController,
+    } = await import('@auditsphere/server');
+    disconnect = () => db.$disconnect();
+
+    const firmId = randomUUID();
+    const otherFirmId = randomUUID();
+    const clientId = randomUUID();
+    const otherClientId = randomUUID();
+    const engagementId = randomUUID();
+    const preparerId = randomUUID();
+    const managerId = randomUUID();
+    const partnerId = randomUUID();
+    const outsiderId = randomUUID();
+    const pastGrant = new Date(Date.now() - 60_000);
+
+    await db.firm.createMany({ data: [{ id: firmId, name: 'WP Firm' }, { id: otherFirmId, name: 'Other Firm' }] });
+    await db.client.createMany({ data: [{ id: clientId, firmId, name: 'WP Client WLL' }, { id: otherClientId, firmId: otherFirmId, name: 'Other Client' }] });
+    await db.engagement.create({
+      data: {
+        id: engagementId,
+        firmId,
+        clientId,
+        name: 'FY2026 Full 165-Procedure Audit',
+        serviceRoute: 'FinancialStatementAudit',
+        state: 'PORTAL_ACTIVE_PLANNING',
+        version: 1,
+      },
+    });
+    await db.user.createMany({
+      data: [
+        { id: preparerId, email: 'prep@wp.test', displayName: 'Preparer', role: 'PREPARER' },
+        { id: managerId, email: 'mgr@wp.test', displayName: 'Manager', role: 'REVIEWER' },
+        { id: partnerId, email: 'partner@wp.test', displayName: 'Partner', role: 'APPROVER' },
+        { id: outsiderId, email: 'outsider@other.test', displayName: 'Outsider', role: 'APPROVER' },
+      ],
+    });
+    const scope = { firmId, clientId, engagementId };
+    await db.membership.createMany({
+      data: [
+        { userId: preparerId, ...scope, role: 'PREPARER' },
+        { userId: managerId, ...scope, role: 'REVIEWER' },
+        { userId: partnerId, ...scope, role: 'APPROVER' },
+      ],
+    });
+    await db.roleGrant.createMany({
+      data: [
+        { userId: preparerId, capability: 'PRACTICE_READ', firmId, grantedBy: partnerId, grantedAt: pastGrant, reason: 'session' },
+        { userId: preparerId, capability: 'ENGAGEMENT_READ', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'read' },
+        { userId: preparerId, capability: 'LIFECYCLE_COMMAND', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'work' },
+        { userId: managerId, capability: 'PRACTICE_READ', firmId, grantedBy: partnerId, grantedAt: pastGrant, reason: 'session' },
+        { userId: managerId, capability: 'ENGAGEMENT_READ', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'read' },
+        { userId: managerId, capability: 'LIFECYCLE_COMMAND', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'review' },
+        { userId: outsiderId, capability: 'PRACTICE_READ', firmId: otherFirmId, grantedBy: outsiderId, grantedAt: pastGrant, reason: 'outsider' },
+        { userId: outsiderId, capability: 'LIFECYCLE_COMMAND', firmId: otherFirmId, grantedBy: outsiderId, grantedAt: pastGrant, reason: 'outsider' },
+      ],
+    });
+
+    app = await NestFactory.create<NestFastifyApplication>((() => {
+      class WorkprogramModule {}
+      Module({
+        controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, WorkprogramUiController],
+        providers: [StaffSessionGuard],
+      })(WorkprogramModule);
+      return WorkprogramModule;
+    })(), createFastifyAdapter(), { logger: false });
+    await configureHttpSecurity(app, { NODE_ENV: 'test', WEB_ORIGIN: 'http://127.0.0.1:4200' });
+    await app.listen(0, '127.0.0.1');
+    const address = app.getHttpServer().address();
+    assert.ok(address && typeof address === 'object');
+    const origin = `http://127.0.0.1:${address.port}`;
+
+    const sessionHeadersFor = async (userId: string) => {
+      const { sessionToken } = await createStaffSession(userId);
+      const xsrf = staffXsrfToken(sessionToken);
+      return {
+        cookie: `${STAFF_SESSION_COOKIE}=${sessionToken}; ${STAFF_XSRF_COOKIE}=${xsrf}`,
+        'x-xsrf-token': xsrf,
+      };
+    };
+    const preparerHeaders = await sessionHeadersFor(preparerId);
+    const managerHeaders = await sessionHeadersFor(managerId);
+    const outsiderHeaders = await sessionHeadersFor(outsiderId);
+
+    const req = (path: string, headers: Record<string, string>, body?: unknown) =>
+      fetch(`${origin}${path}`, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: body === undefined ? headers : { ...headers, 'content-type': 'application/json' },
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      });
+    const base = `/api/ui/engagements/${engagementId}/workprogram`;
+
+    // 1. Cross-firm outsider refused
+    assert.equal((await req(base, outsiderHeaders)).status, 403);
+    assert.equal((await req(`${base}/adopt`, outsiderHeaders, {})).status, 403);
+
+    // 2. Preparer cannot adopt workprogram; Manager can adopt 20 areas / 165 procedures idempotently
+    assert.equal((await req(`${base}/adopt`, preparerHeaders, {})).status, 403);
+    const adoptRes = await req(`${base}/adopt`, managerHeaders, {});
+    assert.equal(adoptRes.status, 200, await adoptRes.clone().text());
+    const adopted = (await adoptRes.json()) as {
+      adoptionId: string; version: number; catalogCode: string; procedureCount: number; catalogSha256: string;
+    };
+    assert.equal(adopted.catalogCode, 'REV23-STD-AUDIT');
+    assert.equal(adopted.procedureCount, 165);
+    assert.equal(adopted.version, 1);
+
+    const replayAdopt = await req(`${base}/adopt`, managerHeaders, {});
+    assert.equal(replayAdopt.status, 200);
+    assert.equal(((await replayAdopt.json()) as { adoptionId: string }).adoptionId, adopted.adoptionId);
+
+    const initialRead = await req(base, preparerHeaders);
+    assert.equal(initialRead.status, 200);
+    const initialBody = (await initialRead.json()) as {
+      areas: { code: string; procedureCount: number }[];
+      procedures: { id: string; procedureCode: string; areaCode: string; duePhase: string; status: string }[];
+      phaseReadiness: {
+        totalCount: number;
+        releaseReady: boolean;
+        phases: Record<string, { totalCount: number; applicableCount: number; reviewedCount: number; openCount: number }>;
+      };
+    };
+    assert.equal(initialBody.areas.length, 20);
+    assert.equal(initialBody.procedures.length, 165);
+    assert.equal(initialBody.procedures[0]?.procedureCode, 'WF-01-01');
+    assert.equal(initialBody.procedures[164]?.procedureCode, 'WF-20-10');
+    assert.equal(initialBody.phaseReadiness.phases.PLANNING_APPROVAL.totalCount, 9);
+    assert.equal(initialBody.phaseReadiness.phases.FIELDWORK_SUBMISSION.totalCount, 113);
+    assert.equal(initialBody.phaseReadiness.phases.PRE_SIGNING_REVIEW.totalCount, 42);
+    assert.equal(initialBody.phaseReadiness.phases.POST_SIGNING_BEFORE_RELEASE.totalCount, 1);
+
+    // 3. Tailoring authority: Preparer cannot mark WF-01-09 NOT_APPLICABLE; Manager can
+    assert.equal(
+      (await req(`${base}/procedures/WF-01-09/applicability`, preparerHeaders, {
+        applicability: 'NOT_APPLICABLE',
+        rationale: 'Trying to skip audit strategy without manager authorization.',
+      })).status,
+      403,
+    );
+    const naRes = await req(`${base}/procedures/WF-01-09/applicability`, managerHeaders, {
+      applicability: 'NOT_APPLICABLE',
+      rationale: 'Consolidated group engagement covers overall strategy memorandum under group planning.',
+    });
+    assert.equal(naRes.status, 200);
+    assert.equal((await req(`${base}/procedures/WF-01-09/submit`, preparerHeaders, {
+      workPerformed: 'Attempting work on N/A step',
+      evidenceReferences: ['DOC-NA'],
+      conclusion: 'Should be rejected',
+    })).status, 409);
+
+    // 4. Submission, Return, Re-submission & Independent Review
+    const submit1 = await req(`${base}/procedures/WF-01-01/submit`, preparerHeaders, {
+      workPerformed: 'Obtained Commercial Registration extract and Articles of Association.',
+      evidenceReferences: ['CR-2026-001', 'AOA-2026'],
+      conclusion: 'Registration details verified against client file.',
+    });
+    assert.equal(submit1.status, 200);
+    assert.equal(((await submit1.json()) as { status: string }).status, 'SUBMITTED');
+
+    // Preparer cannot review own submission
+    assert.equal(
+      (await req(`${base}/procedures/WF-01-01/review`, preparerHeaders, {
+        decision: 'ACCEPT',
+        rationale: 'Self review attempt.',
+      })).status,
+      403,
+    );
+
+    // Manager returns WF-01-01 -> PREPARER re-submits -> Manager accepts
+    const returned = await req(`${base}/procedures/WF-01-01/review`, managerHeaders, {
+      decision: 'RETURN',
+      rationale: 'Attach Chamber of Commerce certificate renewal page.',
+    });
+    assert.equal(returned.status, 200);
+    assert.equal(((await returned.json()) as { status: string }).status, 'RETURNED');
+
+    const submit2 = await req(`${base}/procedures/WF-01-01/submit`, preparerHeaders, {
+      workPerformed: 'Attached CR extract, Articles of Association, and Chamber of Commerce renewal certificate.',
+      evidenceReferences: ['CR-2026-001', 'AOA-2026', 'COC-2026'],
+      conclusion: 'All statutory registration documents obtained and verified.',
+    });
+    assert.equal(submit2.status, 200);
+    assert.equal(((await submit2.json()) as { revision: number }).revision, 3);
+
+    const accepted = await req(`${base}/procedures/WF-01-01/review`, managerHeaders, {
+      decision: 'ACCEPT',
+      rationale: 'All registration documents and validity dates independently verified.',
+    });
+    assert.equal(accepted.status, 200);
+    const acceptedBody = (await accepted.json()) as { status: string; revision: number };
+    assert.equal(acceptedBody.status, 'REVIEWED');
+    assert.equal(acceptedBody.revision, 4);
+
+    // Reviewer self-review is blocked even with REVIEWER role
+    await req(`${base}/procedures/WF-02-01/submit`, managerHeaders, {
+      workPerformed: 'Obtained year-end bank reconciliation for QNB operating account.',
+      evidenceReferences: ['BANK-REC-QNB-2026'],
+      conclusion: 'Bank reconciliation obtained.',
+    });
+    const selfReviewRes = await req(`${base}/procedures/WF-02-01/review`, managerHeaders, {
+      decision: 'ACCEPT',
+      rationale: 'Same reviewer attempting to accept own submission.',
+    });
+    assert.equal(selfReviewRes.status, 409);
+    assert.equal((await selfReviewRes.json()).code, 'WORKPROGRAM_SELF_REVIEW_FORBIDDEN');
+
+    // 5. Ad-hoc step insertion preserves all 165 source procedures
+    const adhocRes = await req(`${base}/procedures/ad-hoc`, preparerHeaders, {
+      areaCode: 'WF-01',
+      procedureCode: 'ADHOC-QFC-01',
+      title: 'Inspect QFCRA regulatory standing letter for regulated entity.',
+      duePhase: 'PLANNING_APPROVAL',
+    });
+    assert.equal(adhocRes.status, 200, await adhocRes.clone().text());
+
+    const afterRead = await req(base, managerHeaders);
+    assert.equal(afterRead.status, 200);
+    const afterBody = (await afterRead.json()) as typeof initialBody;
+    assert.equal(afterBody.procedures.length, 166);
+    assert.equal(afterBody.phaseReadiness.phases.PLANNING_APPROVAL.totalCount, 10);
+    assert.equal(afterBody.phaseReadiness.phases.PLANNING_APPROVAL.applicableCount, 9);
+    assert.equal(afterBody.phaseReadiness.phases.PLANNING_APPROVAL.reviewedCount, 1);
+
+    // 6. Append-only PostgreSQL immutability triggers on all 3 tables
+    const wf01Proc = afterBody.procedures.find((p) => p.procedureCode === 'WF-01-01');
+    assert.ok(wf01Proc);
+    const latestEvent = await db.auditWorkprogramProcedureEvent.findFirstOrThrow({
+      where: { procedureId: wf01Proc.id },
+      orderBy: { revision: 'desc' },
+    });
+    await assert.rejects(
+      db.$executeRaw`UPDATE "AuditWorkprogramAdoption" SET "catalogCode" = 'TAMPERED' WHERE id = ${adopted.adoptionId}::uuid`,
+      /append-only/,
+    );
+    await assert.rejects(
+      db.$executeRaw`DELETE FROM "AuditWorkprogramProcedure" WHERE id = ${wf01Proc.id}::uuid`,
+      /append-only/,
+    );
+    await assert.rejects(
+      db.$executeRaw`UPDATE "AuditWorkprogramProcedureEvent" SET status = 'REVIEWED' WHERE id = ${latestEvent.id}::uuid`,
+      /append-only/,
+    );
+  } finally {
+    await disconnect?.();
+    await app?.close();
+    await container.stop();
+  }
+});
