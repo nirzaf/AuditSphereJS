@@ -13,7 +13,7 @@ const engagementId = 'c1c1c1c1-c1c1-41c1-81c1-c1c1c1c1c1c1';
 const secondEngagementId = 'c2c2c2c2-c2c2-42c2-82c2-c2c2c2c2c2c2';
 const actorId = 'd2d2d2d2-d2d2-42d2-82d2-d2d2d2d2d2d2';
 
-test('concurrent identical uploads produce one authoritative import and track the duplicate objects', { timeout: 120_000 }, async () => {
+test('[AC-14] concurrent identical uploads produce one authoritative import and track the duplicate objects', { timeout: 120_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_upload_race').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   try {
     const uri = container.getConnectionUri();

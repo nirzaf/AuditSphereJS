@@ -11,7 +11,7 @@ Each identifier is classified as Implemented and verified, Partial, Missing, Unv
 Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 165 procedures, 54 scenarios, 10 decisions). Modules, the 34 functional groups and the 7 phases are subsets of these and are not counted twice.
 
 - Implemented and verified: 7 of 314 applicable (2.2%)
-- Partial: 238 (75.8%)
+- Partial: 239 (76.1%)
 
 | Family | Total | Implemented and verified | Partial | Missing | Unverified | Not applicable |
 |---|---:|---:|---:|---:|---:|---:|
@@ -19,7 +19,7 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 | Control groups (ARCH, CTRL, M1–M5, SEC, OPS, UX) | 50 | 0 | 28 | 0 | 22 | 0 |
 | Canonical audit states | 11 | 0 | 11 | 0 | 0 | 0 |
 | Audit procedures (WF-01 to WF-20) | 165 | 0 | 165 | 0 | 0 | 0 |
-| Acceptance scenarios | 54 | 7 | 10 | 0 | 37 | 0 |
+| Acceptance scenarios | 54 | 7 | 11 | 0 | 36 | 0 |
 | Decision references | 10 | 0 | 0 | 0 | 10 | 0 |
 
 ## Coverage counts
@@ -70,7 +70,7 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 | AC-11 | M2-04, M5-01, UX-01 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M2-04, M5-01, UX-01 in the requirements crosswalk. |
 | AC-12 | M2-05, M3-05, CTRL-02 | Partial | `tests/acceptance-workprogram.integration.ts` | tests/acceptance-workprogram.integration.ts adopts the catalogue on PostgreSQL and proves all 165 source workflow IDs and areas are retained in source order, an ad-hoc step keeps them, re-adoption leaves the adoption unchanged, and N/A decisions need a reviewer with a rationale and are versioned events. Not yet exercised: publishing an updated library version and showing the prior adoption unchanged, because only catalogue version 1 exists. |
 | AC-13 | M3-01, ARCH-03 | Partial | `tests/period-validation.integration.ts`<br>`packages/server/tests/period-intake.test.ts` | On PostgreSQL the database refuses to create or seal a period source in another currency than its reporting period, in a closed period, with a row in another currency, unbalanced, spanning two legal entities, with a missing or extra row, empty, with a duplicate entity and account, or left unsealed, and leaves no partial rows or queued validation behind; accepted sources keep every row's original file line and the file hash. At preview, a period of another client, a closed period, a currency mismatch, two entities or any imbalance is refused with a message naming the period and the net difference. Still open: no end-to-end upload shows those refusal messages through the interface, and the older single-file trial balance upload is not exercised for a wrong currency. |
-| AC-14 | M3-01, ARCH-06 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M3-01, ARCH-06 in the requirements crosswalk. |
+| AC-14 | M3-01, ARCH-06 | Partial | `tests/upload-race.integration.ts`<br>`tests/period-source-acceptance.integration.ts` | On PostgreSQL, importing the same trial balance file again, or the same content re-exported as a different file, is refused; two identical imports racing each other leave exactly one source; and an import that stops part way leaves no rows, source or queued validation. A sealed replacement stays outside reporting until it is validated and accepted by someone other than the importer at the next accounting generation; until then the earlier accepted source stays current, and the acceptance receipt cannot be changed or deleted afterwards. Still open: the same path through the upload interface and the queued import worker, and the older single-file trial balance import beyond the concurrent identical upload test. |
 | AC-15 | M3-01 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M3-01 in the requirements crosswalk. |
 | AC-16 | M3-01, M4-01 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M3-01, M4-01 in the requirements crosswalk. |
 | AC-17 | M3-02 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M3-02 in the requirements crosswalk. |

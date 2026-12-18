@@ -183,8 +183,12 @@
       ]
     },
     "AC-14": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M3-01, ARCH-06 in the requirements crosswalk."
+      "status": "Partial",
+      "note": "On PostgreSQL, importing the same trial balance file again, or the same content re-exported as a different file, is refused; two identical imports racing each other leave exactly one source; and an import that stops part way leaves no rows, source or queued validation. A sealed replacement stays outside reporting until it is validated and accepted by someone other than the importer at the next accounting generation; until then the earlier accepted source stays current, and the acceptance receipt cannot be changed or deleted afterwards. Still open: the same path through the upload interface and the queued import worker, and the older single-file trial balance import beyond the concurrent identical upload test.",
+      "evidence": [
+        "tests/period-source-acceptance.integration.ts",
+        "tests/upload-race.integration.ts"
+      ]
     },
     "AC-15": {
       "status": "Unverified",
