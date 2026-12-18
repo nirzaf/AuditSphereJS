@@ -46,7 +46,7 @@ for (const name of verifyJobs) {
   );
   assert.match(
     job,
-    /uses: oven-sh\/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6[\s\S]*?bun-version: 1\.4\.5/,
+    /uses: oven-sh\/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6[\s\S]*?bun-version: 1\.5\.0/,
     `${name} must set up exact runtimes without installing or restoring a dependency cache`,
   );
   assert.doesNotMatch(

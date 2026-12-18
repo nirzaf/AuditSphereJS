@@ -5,7 +5,7 @@
   "rows": [
     {
       "name": "@angular/build",
-      "version": "22.2.1",
+      "version": "22.3.1",
       "engines": {
         "npm": "^6.11.0 || ^7.5.6 || >=8.0.0",
         "node": "^22.22.3 || ^24.15.0 || >=26.0.0",
@@ -21,7 +21,7 @@
         "ng-packagr": "^22.0.0",
         "typescript": ">=6.0 <6.1",
         "tailwindcss": "^2.0.0 || ^3.0.0 || ^4.0.0",
-        "@angular/ssr": "^22.2.1",
+        "@angular/ssr": "^22.3.1",
         "@angular/core": "^22.0.0",
         "@angular/compiler": "^22.0.0",
         "@angular/localize": "^22.0.0",
@@ -77,16 +77,16 @@
       },
       "license": "MIT",
       "deprecated": null,
-      "integrity": "sha512-VA8EkK5Y6sJbBFyn2x5jzd3KByh29DDpI7n6hucT0sK6YkMJEvsojPUWet9ifwF3OL+ZrGvxYlAHyZGKVlqw0g==",
-      "published": "2026-10-01T13:26:23.279Z",
-      "source": "https://registry.npmjs.org/%40angular%2Fbuild/22.2.1",
+      "integrity": "sha512-RRLnTil++4bPt6NXZhyJAkcaRJbJQ79Rp08jBJkVTQXT3UiG/eGiPAOF04j+hUh2wOsy/Quj9B3DKzFWRCl/yA==",
+      "published": "2026-12-09T20:34:29.663Z",
+      "source": "https://registry.npmjs.org/%40angular%2Fbuild/22.3.1",
       "repository": "git+https://github.com/angular/angular-cli.git",
       "scripts": {},
       "disposition": "EXISTING_PIN_REVIEWED_REQUIRES_TARGET_SMOKE"
     },
     {
       "name": "@angular/cli",
-      "version": "22.2.1",
+      "version": "22.3.1",
       "engines": {
         "npm": "^6.11.0 || ^7.5.6 || >=8.0.0",
         "node": "^22.22.3 || ^24.15.0 || >=26.0.0",
@@ -96,36 +96,36 @@
       "peerMeta": {},
       "license": "MIT",
       "deprecated": null,
-      "integrity": "sha512-tKMP68SZP+A9YCSRg0c+2e/+yWp7qiFrjCuQAomHK7owNaxHnLigAbra+8QA4xmWHoGaQk89NMmUPyA1BsBp8w==",
-      "published": "2026-10-01T13:28:30.262Z",
-      "source": "https://registry.npmjs.org/%40angular%2Fcli/22.2.1",
+      "integrity": "sha512-0mNxfP20K/tLJOOoL54dVczc1FTbK5fEct8LIDhNhZUGNs3S6vVPQa+7mFV/C4LZ0wBmuPYNyX2joHbEzGrd2Q==",
+      "published": "2026-12-09T20:36:05.293Z",
+      "source": "https://registry.npmjs.org/%40angular%2Fcli/22.3.1",
       "repository": "git+https://github.com/angular/angular-cli.git",
       "scripts": {},
       "disposition": "EXISTING_PIN_REVIEWED_REQUIRES_TARGET_SMOKE"
     },
     {
       "name": "@angular/common",
-      "version": "22.2.1",
+      "version": "22.3.3",
       "engines": {
         "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
       },
       "peers": {
         "rxjs": "^6.5.3 || ^7.4.0",
-        "@angular/core": "22.2.1"
+        "@angular/core": "22.3.3"
       },
       "peerMeta": {},
       "license": "MIT",
       "deprecated": null,
-      "integrity": "sha512-OqBH3EY4i8e3PvnYDugZGipSs1HWs2ZrqoClndKtFDS9mQULSSuLoxjG9nF1J/c+yUqhuyZlHjkXWS0n32pEfw==",
-      "published": "2026-09-30T18:37:18.989Z",
-      "source": "https://registry.npmjs.org/%40angular%2Fcommon/22.2.1",
+      "integrity": "sha512-MfxzPjvdgEt56hPJQyBHsBZeIF5v8stQTgpLptf000B/6mmt5LVI6R99d46qexEAmdaYCoIX7X4NMY+iZoNtlA==",
+      "published": "2026-12-09T23:50:57.375Z",
+      "source": "https://registry.npmjs.org/%40angular%2Fcommon/22.3.3",
       "repository": "git+https://github.com/angular/angular.git",
       "scripts": {},
       "disposition": "EXISTING_PIN_REVIEWED_REQUIRES_TARGET_SMOKE"
     },
     {
       "name": "@angular/compiler",
-      "version": "22.2.1",
+      "version": "22.3.3",
       "engines": {
         "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
       },
@@ -133,22 +133,22 @@
       "peerMeta": {},
       "license": "MIT",
       "deprecated": null,
-      "integrity": "sha512-KRSz0c/T5eEiFa+F1l9OppAebJj9pT8kU3ArBMlxR3v/vzhpCfuQsFVQ4xEFC7dEm3zZIdv9ASKAP6ocNC4D/Q==",
-      "published": "2026-09-30T18:37:22.607Z",
-      "source": "https://registry.npmjs.org/%40angular%2Fcompiler/22.2.1",
+      "integrity": "sha512-pCHuR0XN0wnB3v89LAip/Qvvjcec7XsqX2XadhmxhQhInNzRPrsN72HynciANWnANDBLcaQYPlLrhy/kioJ15A==",
+      "published": "2026-12-09T23:49:02.709Z",
+      "source": "https://registry.npmjs.org/%40angular%2Fcompiler/22.3.3",
       "repository": "git+https://github.com/angular/angular.git",
       "scripts": {},
       "disposition": "EXISTING_PIN_REVIEWED_REQUIRES_TARGET_SMOKE"
     },
     {
       "name": "@angular/compiler-cli",
-      "version": "22.2.1",
+      "version": "22.3.3",
       "engines": {
         "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
       },
       "peers": {
         "typescript": ">=6.0 <6.1",
-        "@angular/compiler": "22.2.1"
+        "@angular/compiler": "22.3.3"
       },
       "peerMeta": {
         "typescript": {
@@ -157,23 +157,23 @@
       },
       "license": "MIT",
       "deprecated": null,
-      "integrity": "sha512-Nh8sCBl0JF6x+H7/1hemY76JeTRC66EfMULT4B3ryF9srRSLYc6X6RfPRtYvrIyjgr6h3jZgrNHlV76wiJaOcA==",
-      "published": "2026-09-30T18:36:55.331Z",
-      "source": "https://registry.npmjs.org/%40angular%2Fcompiler-cli/22.2.1",
+      "integrity": "sha512-nPZavr03VG1vovF/FecCidIRgLLlu9BkD/4W2gwPwQ/Z+l7kXQaB50SeQICaDcFSOFbhgYT/eR47rmk9VlFu7w==",
+      "published": "2026-12-09T23:49:06.759Z",
+      "source": "https://registry.npmjs.org/%40angular%2Fcompiler-cli/22.3.3",
       "repository": "git+https://github.com/angular/angular.git",
       "scripts": {},
       "disposition": "EXISTING_PIN_REVIEWED_REQUIRES_TARGET_SMOKE"
     },
     {
       "name": "@angular/core",
-      "version": "22.2.1",
+      "version": "22.3.3",
       "engines": {
         "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
       },
       "peers": {
         "rxjs": "^6.5.3 || ^7.4.0",
         "zone.js": "~0.15.0 || ~0.16.0",
-        "@angular/compiler": "22.2.1"
+        "@angular/compiler": "22.3.3"
       },
       "peerMeta": {
         "zone.js": {
@@ -185,23 +185,23 @@
       },
       "license": "MIT",
       "deprecated": null,
-      "integrity": "sha512-a8WlYTRiaMPz1KvLE5xjeWrLyZUuQX8bh6Ak7zajUci9iWsTUQefschjSwP1WKlin3JhM3XjmsTEDyZvSLIfRg==",
-      "published": "2026-09-30T18:37:32.189Z",
-      "source": "https://registry.npmjs.org/%40angular%2Fcore/22.2.1",
+      "integrity": "sha512-ZjYy8TiFYBS+yXAut9zFMYUj4s5G6Mv3RoWztG+D9Ls8eD/a8wQML+cNLghiHWXOfWRr4nBe/c+U4xRdttTFEw==",
+      "published": "2026-12-09T23:50:13.712Z",
+      "source": "https://registry.npmjs.org/%40angular%2Fcore/22.3.3",
       "repository": "git+https://github.com/angular/angular.git",
       "scripts": {},
       "disposition": "EXISTING_PIN_REVIEWED_REQUIRES_TARGET_SMOKE"
     },
     {
       "name": "@angular/platform-browser",
-      "version": "22.2.1",
+      "version": "22.3.3",
       "engines": {
         "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
       },
       "peers": {
-        "@angular/core": "22.2.1",
-        "@angular/common": "22.2.1",
-        "@angular/animations": "22.2.1"
+        "@angular/core": "22.3.3",
+        "@angular/common": "22.3.3",
+        "@angular/animations": "22.3.3"
       },
       "peerMeta": {
         "@angular/animations": {
@@ -210,9 +210,9 @@
       },
       "license": "MIT",
       "deprecated": null,
-      "integrity": "sha512-KQ3oguemaSqyNP00yqEvPouY7NC4Lji+6S8yfjaWaUZjSth/GckpeP/Fo9HtMqd04y6MZ6lEb2hbQtTqFcSdEQ==",
-      "published": "2026-09-30T18:35:37.712Z",
-      "source": "https://registry.npmjs.org/%40angular%2Fplatform-browser/22.2.1",
+      "integrity": "sha512-JDBPFi8OWIFw6+2F2pe/KD7OG7DvXLS73pt4zO/KjBB31jBDGpIF+7W6L89LfNWtjjeAvyHfvx7c1TbatikMKQ==",
+      "published": "2026-12-09T23:48:47.176Z",
+      "source": "https://registry.npmjs.org/%40angular%2Fplatform-browser/22.3.3",
       "repository": "git+https://github.com/angular/angular.git",
       "scripts": {},
       "disposition": "EXISTING_PIN_REVIEWED_REQUIRES_TARGET_SMOKE"
@@ -666,23 +666,6 @@
       "disposition": "CANDIDATE_REVIEWED_NOT_EXECUTED"
     },
     {
-      "name": "tsx",
-      "version": "4.23.15",
-      "engines": {
-        "node": ">=18.0.0"
-      },
-      "peers": {},
-      "peerMeta": {},
-      "license": "MIT",
-      "deprecated": null,
-      "integrity": "sha512-Yiex1Ovn8z2xPpOWckIiysV1SSyRMY9BkLF++q0yKiDxCqRhosKfMg3janKkiLBwZ5c/YryloKwGZcrEmtwxKw==",
-      "published": "2026-09-20T07:22:17.792Z",
-      "source": "https://registry.npmjs.org/tsx/4.23.15",
-      "repository": "git+https://github.com/privatenumber/tsx.git",
-      "scripts": {},
-      "disposition": "EXISTING_PIN_REVIEWED_REQUIRES_TARGET_SMOKE"
-    },
-    {
       "name": "typescript",
       "version": "6.0.3",
       "engines": {
@@ -743,7 +726,7 @@
     },
     {
       "name": "vitest",
-      "version": "4.1.11",
+      "version": "4.1.12",
       "engines": {
         "node": "^20.0.0 || ^22.0.0 || >=24.0.0"
       },
@@ -751,15 +734,15 @@
         "vite": "^6.0.0 || ^7.0.0 || ^8.0.0",
         "jsdom": "*",
         "happy-dom": "*",
-        "@vitest/ui": "4.1.11",
+        "@vitest/ui": "4.1.12",
         "@types/node": "^20.0.0 || ^22.0.0 || >=24.0.0",
         "@edge-runtime/vm": "*",
         "@opentelemetry/api": "^1.9.0",
-        "@vitest/coverage-v8": "4.1.11",
-        "@vitest/browser-preview": "4.1.11",
-        "@vitest/coverage-istanbul": "4.1.11",
-        "@vitest/browser-playwright": "4.1.11",
-        "@vitest/browser-webdriverio": "4.1.11"
+        "@vitest/coverage-v8": "4.1.12",
+        "@vitest/browser-preview": "4.1.12",
+        "@vitest/coverage-istanbul": "4.1.12",
+        "@vitest/browser-playwright": "4.1.12",
+        "@vitest/browser-webdriverio": "^4.1.11"
       },
       "peerMeta": {
         "vite": {
@@ -801,9 +784,9 @@
       },
       "license": "MIT",
       "deprecated": null,
-      "integrity": "sha512-fhACrNXUidIbGSBr5FlbuBkO7VWC1ZyLl0DO4CU2DrQoAPxX84Ysxs+HeGQpii5lZWV1Q4gBZTTu49mF+A6Edw==",
-      "published": "2026-08-18T14:27:07.240Z",
-      "source": "https://registry.npmjs.org/vitest/4.1.11",
+      "integrity": "sha512-5eWdz2yb3ajxWF3C8C4TjkXl7FGm3n2E/VlazALrQHzK7nYMSGFnCZto0bbPNl77AwkOZVLk0YnBAejUu0NiWA==",
+      "published": "2026-10-15T14:51:24.991Z",
+      "source": "https://registry.npmjs.org/vitest/4.1.12",
       "repository": "git+https://github.com/vitest-dev/vitest.git",
       "scripts": {
         "dev": "NODE_OPTIONS=\"--max-old-space-size=8192\" rollup -c --watch -m inline",
@@ -813,15 +796,15 @@
     },
     {
       "name": "zod",
-      "version": "4.6.5",
+      "version": "4.6.6",
       "engines": {},
       "peers": {},
       "peerMeta": {},
       "license": "MIT",
       "deprecated": null,
-      "integrity": "sha512-v5l/aFXZQeai4awLbOpSoHecE9UiMrnfx75tEXLjNonXVARxQ5mOeipTjROUchszUNCqnE+hqAMujRsRHsut2Q==",
-      "published": "2026-09-13T23:25:14.644Z",
-      "source": "https://registry.npmjs.org/zod/4.6.5",
+      "integrity": "sha512-4UmzQUF5fxvfcYHlbjBmejU+w+hbDnWFx4aS8kBx7nPBHcO2SqPbpAG8snbdg+Xse4pRefR98hgjFgIMCI/UhA==",
+      "published": "2026-10-11T16:18:23.878Z",
+      "source": "https://registry.npmjs.org/zod/4.6.6",
       "repository": "git+https://github.com/colinhacks/zod.git",
       "scripts": {
         "test": "nub exec --node vitest run",
@@ -830,6 +813,203 @@
         "postbuild": "nub ../../scripts/write-stub-package-jsons.ts && nub exec --node biome check --write .",
         "test:watch": "nub exec --node vitest",
         "prepublishOnly": "nub ../../scripts/check-versions.ts"
+      },
+      "disposition": "EXISTING_PIN_REVIEWED_REQUIRES_TARGET_SMOKE"
+    },
+    {
+      "name": "bun-types",
+      "version": "1.5.0",
+      "engines": {},
+      "peers": {},
+      "peerMeta": {},
+      "license": "MIT",
+      "deprecated": null,
+      "integrity": "sha512-HRxf3tNMrtEtkN0nxmBQYyMGxXufB67mFDxuDqxjvBsPsl7w1sdegPZbB7m8I57YhK+wMCNQt3yaKI4NFATr6w==",
+      "published": "2026-12-18T22:11:05.624Z",
+      "source": "https://registry.npmjs.org/bun-types/1.5.0",
+      "repository": "git+https://github.com/oven-sh/bun.git",
+      "scripts": {
+        "fmt": "echo $(which biome) && biome format --write .",
+        "test": "tsc",
+        "build": "bun scripts/build.ts",
+        "prebuild": "echo $(pwd)"
+      },
+      "disposition": "EXISTING_PIN_REVIEWED_REQUIRES_TARGET_SMOKE"
+    },
+    {
+      "name": "@angular/cdk",
+      "version": "22.3.3",
+      "engines": {},
+      "peers": {
+        "rxjs": "^6.5.3 || ^7.4.0",
+        "@angular/core": "^22.0.0 || ^23.0.0",
+        "@angular/forms": "^22.0.0 || ^23.0.0",
+        "@angular/common": "^22.0.0 || ^23.0.0",
+        "@angular/platform-browser": "^22.0.0 || ^23.0.0"
+      },
+      "peerMeta": {},
+      "license": "MIT",
+      "deprecated": null,
+      "integrity": "sha512-7wJ0hccQYXigO5Nn1nPoARM4hoArWpK7jkJj0lxhIwel9SIxRkoKDu5kP6u7O2kw8EKe5R4TFVvRFQ75H+hh6A==",
+      "published": "2026-12-10T12:32:21.980Z",
+      "source": "https://registry.npmjs.org/%40angular%2Fcdk/22.3.3",
+      "repository": "git+https://github.com/angular/components.git",
+      "scripts": {},
+      "disposition": "EXISTING_PIN_REVIEWED_REQUIRES_TARGET_SMOKE"
+    },
+    {
+      "name": "@angular/forms",
+      "version": "22.3.3",
+      "engines": {
+        "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
+      },
+      "peers": {
+        "rxjs": "^6.5.3 || ^7.4.0",
+        "@angular/core": "22.3.3",
+        "@angular/common": "22.3.3",
+        "@angular/platform-browser": "22.3.3"
+      },
+      "peerMeta": {},
+      "license": "MIT",
+      "deprecated": null,
+      "integrity": "sha512-tazx+xehMf2jQXex+dl3jOo7yajUvJ0VLTfkI2wiq2+vmI9LEvs4VTlSBL12aGQnXkeazKOSDsnmhxARLbHU0w==",
+      "published": "2026-12-09T23:48:31.144Z",
+      "source": "https://registry.npmjs.org/%40angular%2Fforms/22.3.3",
+      "repository": "git+https://github.com/angular/angular.git",
+      "scripts": {},
+      "disposition": "EXISTING_PIN_REVIEWED_REQUIRES_TARGET_SMOKE"
+    },
+    {
+      "name": "@angular/material",
+      "version": "22.3.3",
+      "engines": {},
+      "peers": {
+        "rxjs": "^6.5.3 || ^7.4.0",
+        "@angular/cdk": "22.3.3",
+        "@angular/core": "^22.0.0 || ^23.0.0",
+        "@angular/forms": "^22.0.0 || ^23.0.0",
+        "@angular/common": "^22.0.0 || ^23.0.0",
+        "@angular/platform-browser": "^22.0.0 || ^23.0.0"
+      },
+      "peerMeta": {},
+      "license": "MIT",
+      "deprecated": null,
+      "integrity": "sha512-wdNnpMPqFynC0RROYLEZQCnrplUbqCfHWFb8JkrKKqsH+U34nb0bFBX2ZCa3Ii+WKHldUzCziXhrEipyg+4WRA==",
+      "published": "2026-12-10T12:33:38.162Z",
+      "source": "https://registry.npmjs.org/%40angular%2Fmaterial/22.3.3",
+      "repository": "git+https://github.com/angular/components.git",
+      "scripts": {},
+      "disposition": "CANDIDATE_REVIEWED_NOT_EXECUTED"
+    },
+    {
+      "name": "@angular/router",
+      "version": "22.3.3",
+      "engines": {
+        "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
+      },
+      "peers": {
+        "rxjs": "^6.5.3 || ^7.4.0",
+        "@angular/core": "22.3.3",
+        "@angular/common": "22.3.3",
+        "@angular/platform-browser": "22.3.3"
+      },
+      "peerMeta": {},
+      "license": "MIT",
+      "deprecated": null,
+      "integrity": "sha512-hSwL0BH5ooWURKyliALedDzbBGlMxir6xBGZXUGVE63DbuobtvXvpIdgDg27+xqAhKRqc/acL+qCpjDq+FMxlw==",
+      "published": "2026-12-09T23:50:20.960Z",
+      "source": "https://registry.npmjs.org/%40angular%2Frouter/22.3.3",
+      "repository": "git+https://github.com/angular/angular.git",
+      "scripts": {},
+      "disposition": "CANDIDATE_REVIEWED_NOT_EXECUTED"
+    },
+    {
+      "name": "rxjs",
+      "version": "7.8.2",
+      "engines": {},
+      "peers": {},
+      "peerMeta": {},
+      "license": "Apache-2.0",
+      "deprecated": null,
+      "integrity": "sha512-dhKf903U/PQZY6boNNtAGdWbG85WAbjT/1xYoZIC7FAY0yWapOBQVsVrDl58W86//e1VpMNBtRV4MaXfdMySFA==",
+      "published": "2025-02-22T03:00:42.711Z",
+      "source": "https://registry.npmjs.org/rxjs/7.8.2",
+      "repository": "git+https://github.com/reactivex/rxjs.git",
+      "scripts": {
+        "lint": "npm-run-all --parallel lint_*",
+        "test": "cross-env TS_NODE_PROJECT=tsconfig.mocha.json mocha --config spec/support/.mocharc.js \"spec/**/*-spec.ts\"",
+        "watch": "nodemon -w \"src/\" -w \"spec/\" -e ts -x npm test",
+        "compile": "tsc -b ./src/tsconfig.cjs.json ./src/tsconfig.cjs.spec.json ./src/tsconfig.esm.json ./src/tsconfig.esm5.json ./src/tsconfig.esm5.rollup.json ./src/tsconfig.types.json ./src/tsconfig.types.spec.json ./spec/tsconfig.json",
+        "dtslint": "tsc -b ./src/tsconfig.types.json && tslint -c spec-dtslint/tslint.json -p spec-dtslint/tsconfig.json \"spec-dtslint/**/*.ts\"",
+        "lint_src": "tslint -c tslint.json -p src/tsconfig.base.json \"src/**/*.ts\"",
+        "test:esm": "node spec/module-test-spec.mjs",
+        "changelog": "npx conventional-changelog-cli -p angular -i CHANGELOG.md -s",
+        "lint_spec": "tslint -c spec/tslint.json -p spec/tsconfig.json \"spec/**/*.ts\"",
+        "build:clean": "shx rm -rf ./dist",
+        "test:import": "ts-node ./integration/import/runner.ts",
+        "build:global": "node ./tools/make-umd-bundle.js && node ./tools/make-closure-core.js",
+        "publish_docs": "./publish_docs.sh",
+        "test:browser": "echo \"Browser test is not working currently\" && exit -1 && npm-run-all build:spec:browser && opn spec/support/mocha-browser-runner.html",
+        "build:package": "npm-run-all build:clean compile build:global && node ./tools/prepare-package.js && node ./tools/generate-alias.js",
+        "test:circular": "dependency-cruiser --validate .dependency-cruiser.json -x \"^node_modules\" dist/esm5",
+        "test:systemjs": "node integration/systemjs/systemjs-compatibility-spec.js",
+        "watch:dtslint": "nodemon -w \"src/\" -w \"spec-dtslint/\" -e ts -x npm run dtslint",
+        "prepublishOnly": "npm run build:package && npm run lint && npm run test && npm run test:circular && npm run dtslint && npm run test:side-effects",
+        "test:side-effects": "check-side-effects --test integration/side-effects/side-effects.json",
+        "build:spec:browser": "echo \"Browser test is not working currently\" && exit -1 && webpack --config spec/support/webpack.mocha.config.js",
+        "test:side-effects:update": "npm run test:side-effects -- --update"
+      },
+      "disposition": "EXISTING_PIN_REVIEWED_REQUIRES_TARGET_SMOKE"
+    },
+    {
+      "name": "tslib",
+      "version": "2.8.1",
+      "engines": {},
+      "peers": {},
+      "peerMeta": {},
+      "license": "0BSD",
+      "deprecated": null,
+      "integrity": "sha512-oJFu94HQb+KVduSUQL7wnpmqnfmLsOA/nAh6b6EH0wCEoK0/mPeXU6c3wKDV83MkOuHPRHtSXKKU99IBazS/2w==",
+      "published": "2024-10-31T22:42:48.624Z",
+      "source": "https://registry.npmjs.org/tslib/2.8.1",
+      "repository": "git+https://github.com/Microsoft/tslib.git",
+      "scripts": {},
+      "disposition": "CANDIDATE_REVIEWED_NOT_EXECUTED"
+    },
+    {
+      "name": "@azure/msal-browser",
+      "version": "5.24.0",
+      "engines": {
+        "node": ">=0.8.0"
+      },
+      "peers": {},
+      "peerMeta": {},
+      "license": "MIT",
+      "deprecated": null,
+      "integrity": "sha512-jS1stt81tslcVZi7fqVD+g6vr8w/IWqFl/vAB2dx/6EOroQDuCR4+z0o3C+d6a/GpLATvdoO+kwnDcYzsBXKQA==",
+      "published": "2026-10-02T19:44:39.968Z",
+      "source": "https://registry.npmjs.org/%40azure%2Fmsal-browser/5.24.0",
+      "repository": "git+https://github.com/AzureAD/microsoft-authentication-library-for-js.git",
+      "scripts": {
+        "lint": "eslint src --ext .ts",
+        "test": "jest",
+        "build": "npm run clean && npm run build:modules",
+        "clean": "shx rm -rf dist types lib",
+        "prepack": "npm run build:all",
+        "lint:fix": "npm run lint -- --fix",
+        "build:all": "cd ../.. && npm run build --workspace=@azure/msal-common --workspace=@azure/msal-browser",
+        "format:fix": "prettier --ignore-path .gitignore --write src test",
+        "build:debug": "npm run clean && cross-env MSAL_MINIFY_LOGS=false npm run build:modules",
+        "build:types": "tsc -p tsconfig.build.types.json",
+        "decode-logs": "node scripts/decode-logs.cjs",
+        "apiExtractor": "api-extractor run",
+        "format:check": "prettier --ignore-path .gitignore --check src test",
+        "build:modules": "rollup -c --strictDeprecations --bundleConfigAsCjs && npm run build:types",
+        "test:coverage": "jest --coverage",
+        "clean:coverage": "rimraf ../../.nyc_output/*",
+        "build:all:debug": "cd ../.. && cross-env MSAL_MINIFY_LOGS=false npm run build --workspace=@azure/msal-common --workspace=@azure/msal-browser",
+        "test:coverage:only": "npm run clean:coverage && npm run test:coverage",
+        "build:modules:watch": "rollup -cw --bundleConfigAsCjs"
       },
       "disposition": "EXISTING_PIN_REVIEWED_REQUIRES_TARGET_SMOKE"
     },
@@ -1117,15 +1297,15 @@
     },
     {
       "name": "fastify",
-      "version": "5.12.5",
+      "version": "5.12.6",
       "engines": {},
       "peers": {},
       "peerMeta": {},
       "license": "MIT",
       "deprecated": null,
-      "integrity": "sha512-OB2k1dlxs5/NAABqeKV2FUHkSD2BbENsCak8yULVcymn3fHIPDVa9TI3SDnJSWYSllZmSYuZXy2gTnsT+Sut1A==",
-      "published": "2026-09-16T07:37:06.302Z",
-      "source": "https://registry.npmjs.org/fastify/5.12.5",
+      "integrity": "sha512-XeErl1DDsxdbhE9RPRJ05iNnfMhHRHHewVNNAJXaGTOaCY4wHb6rEizphhgzBq5YQe4JyqQWPpGd+hLh2PXXJA==",
+      "published": "2026-10-13T06:50:58.498Z",
+      "source": "https://registry.npmjs.org/fastify/5.12.6",
       "repository": "git+https://github.com/fastify/fastify.git",
       "scripts": {
         "lint": "npm run lint:eslint",
@@ -1172,183 +1352,6 @@
         "start": "gulp start"
       },
       "disposition": "EXISTING_PIN_REVIEWED_REQUIRES_TARGET_SMOKE"
-    },
-    {
-      "name": "rxjs",
-      "version": "7.8.2",
-      "engines": {},
-      "peers": {},
-      "peerMeta": {},
-      "license": "Apache-2.0",
-      "deprecated": null,
-      "integrity": "sha512-dhKf903U/PQZY6boNNtAGdWbG85WAbjT/1xYoZIC7FAY0yWapOBQVsVrDl58W86//e1VpMNBtRV4MaXfdMySFA==",
-      "published": "2025-02-22T03:00:42.711Z",
-      "source": "https://registry.npmjs.org/rxjs/7.8.2",
-      "repository": "git+https://github.com/reactivex/rxjs.git",
-      "scripts": {
-        "lint": "npm-run-all --parallel lint_*",
-        "test": "cross-env TS_NODE_PROJECT=tsconfig.mocha.json mocha --config spec/support/.mocharc.js \"spec/**/*-spec.ts\"",
-        "watch": "nodemon -w \"src/\" -w \"spec/\" -e ts -x npm test",
-        "compile": "tsc -b ./src/tsconfig.cjs.json ./src/tsconfig.cjs.spec.json ./src/tsconfig.esm.json ./src/tsconfig.esm5.json ./src/tsconfig.esm5.rollup.json ./src/tsconfig.types.json ./src/tsconfig.types.spec.json ./spec/tsconfig.json",
-        "dtslint": "tsc -b ./src/tsconfig.types.json && tslint -c spec-dtslint/tslint.json -p spec-dtslint/tsconfig.json \"spec-dtslint/**/*.ts\"",
-        "lint_src": "tslint -c tslint.json -p src/tsconfig.base.json \"src/**/*.ts\"",
-        "test:esm": "node spec/module-test-spec.mjs",
-        "changelog": "npx conventional-changelog-cli -p angular -i CHANGELOG.md -s",
-        "lint_spec": "tslint -c spec/tslint.json -p spec/tsconfig.json \"spec/**/*.ts\"",
-        "build:clean": "shx rm -rf ./dist",
-        "test:import": "ts-node ./integration/import/runner.ts",
-        "build:global": "node ./tools/make-umd-bundle.js && node ./tools/make-closure-core.js",
-        "publish_docs": "./publish_docs.sh",
-        "test:browser": "echo \"Browser test is not working currently\" && exit -1 && npm-run-all build:spec:browser && opn spec/support/mocha-browser-runner.html",
-        "build:package": "npm-run-all build:clean compile build:global && node ./tools/prepare-package.js && node ./tools/generate-alias.js",
-        "test:circular": "dependency-cruiser --validate .dependency-cruiser.json -x \"^node_modules\" dist/esm5",
-        "test:systemjs": "node integration/systemjs/systemjs-compatibility-spec.js",
-        "watch:dtslint": "nodemon -w \"src/\" -w \"spec-dtslint/\" -e ts -x npm run dtslint",
-        "prepublishOnly": "npm run build:package && npm run lint && npm run test && npm run test:circular && npm run dtslint && npm run test:side-effects",
-        "test:side-effects": "check-side-effects --test integration/side-effects/side-effects.json",
-        "build:spec:browser": "echo \"Browser test is not working currently\" && exit -1 && webpack --config spec/support/webpack.mocha.config.js",
-        "test:side-effects:update": "npm run test:side-effects -- --update"
-      },
-      "disposition": "EXISTING_PIN_REVIEWED_REQUIRES_TARGET_SMOKE"
-    },
-    {
-      "name": "@angular/cdk",
-      "version": "22.2.1",
-      "engines": {},
-      "peers": {
-        "rxjs": "^6.5.3 || ^7.4.0",
-        "@angular/core": "^22.0.0 || ^23.0.0",
-        "@angular/forms": "^22.0.0 || ^23.0.0",
-        "@angular/common": "^22.0.0 || ^23.0.0",
-        "@angular/platform-browser": "^22.0.0 || ^23.0.0"
-      },
-      "peerMeta": {},
-      "license": "MIT",
-      "deprecated": null,
-      "integrity": "sha512-0vjlqYBbLif1EwHhKz2r4thTDvtRI2CKi2js9TzPRD0n4VlFUnAXaaW47s5TCCObIoYun6Bo1zZ0uPgwb+qEMw==",
-      "published": "2026-09-30T08:09:33.422Z",
-      "source": "https://registry.npmjs.org/%40angular%2Fcdk/22.2.1",
-      "repository": "git+https://github.com/angular/components.git",
-      "scripts": {},
-      "disposition": "EXISTING_PIN_REVIEWED_REQUIRES_TARGET_SMOKE"
-    },
-    {
-      "name": "@angular/forms",
-      "version": "22.2.1",
-      "engines": {
-        "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
-      },
-      "peers": {
-        "rxjs": "^6.5.3 || ^7.4.0",
-        "@angular/core": "22.2.1",
-        "@angular/common": "22.2.1",
-        "@angular/platform-browser": "22.2.1"
-      },
-      "peerMeta": {},
-      "license": "MIT",
-      "deprecated": null,
-      "integrity": "sha512-xHM+PhrvYDJ+edPxh6PWhkE99tXWbsMcxdXCWF6QcyByX+bsW2rVlNZ7dumOsUle9MYa8Yj0lZFACUWbwFw+4w==",
-      "published": "2026-09-30T18:38:37.838Z",
-      "source": "https://registry.npmjs.org/%40angular%2Fforms/22.2.1",
-      "repository": "git+https://github.com/angular/angular.git",
-      "scripts": {},
-      "disposition": "EXISTING_PIN_REVIEWED_REQUIRES_TARGET_SMOKE"
-    },
-    {
-      "name": "@angular/material",
-      "version": "22.2.1",
-      "engines": {},
-      "peers": {
-        "rxjs": "^6.5.3 || ^7.4.0",
-        "@angular/cdk": "22.2.1",
-        "@angular/core": "^22.0.0 || ^23.0.0",
-        "@angular/forms": "^22.0.0 || ^23.0.0",
-        "@angular/common": "^22.0.0 || ^23.0.0",
-        "@angular/platform-browser": "^22.0.0 || ^23.0.0"
-      },
-      "peerMeta": {},
-      "license": "MIT",
-      "deprecated": null,
-      "integrity": "sha512-qw+/aJBV4lqqoJgv1VBWbMBVnE7431SX0Mew1j7PO+s1UcTushbG7CIAEo1hwmRq3kyo4Qqch8+uzFq4R631HQ==",
-      "published": "2026-09-30T08:14:26.488Z",
-      "source": "https://registry.npmjs.org/%40angular%2Fmaterial/22.2.1",
-      "repository": "git+https://github.com/angular/components.git",
-      "scripts": {},
-      "disposition": "CANDIDATE_REVIEWED_NOT_EXECUTED"
-    },
-    {
-      "name": "@angular/router",
-      "version": "22.2.1",
-      "engines": {
-        "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
-      },
-      "peers": {
-        "rxjs": "^6.5.3 || ^7.4.0",
-        "@angular/core": "22.2.1",
-        "@angular/common": "22.2.1",
-        "@angular/platform-browser": "22.2.1"
-      },
-      "peerMeta": {},
-      "license": "MIT",
-      "deprecated": null,
-      "integrity": "sha512-HJfJ4yA1znKd9YFtbDOJfKmD12x0PhS7LkmYdWlJRu2WkQZRBVrdGKdmbvV5UvrqCRllVWKpzw1TIZJM69rlcw==",
-      "published": "2026-09-30T18:37:00.101Z",
-      "source": "https://registry.npmjs.org/%40angular%2Frouter/22.2.1",
-      "repository": "git+https://github.com/angular/angular.git",
-      "scripts": {},
-      "disposition": "CANDIDATE_REVIEWED_NOT_EXECUTED"
-    },
-    {
-      "name": "@azure/msal-browser",
-      "version": "5.24.0",
-      "engines": {
-        "node": ">=0.8.0"
-      },
-      "peers": {},
-      "peerMeta": {},
-      "license": "MIT",
-      "deprecated": null,
-      "integrity": "sha512-jS1stt81tslcVZi7fqVD+g6vr8w/IWqFl/vAB2dx/6EOroQDuCR4+z0o3C+d6a/GpLATvdoO+kwnDcYzsBXKQA==",
-      "published": "2026-10-02T19:44:39.968Z",
-      "source": "https://registry.npmjs.org/%40azure%2Fmsal-browser/5.24.0",
-      "repository": "git+https://github.com/AzureAD/microsoft-authentication-library-for-js.git",
-      "scripts": {
-        "lint": "eslint src --ext .ts",
-        "test": "jest",
-        "build": "npm run clean && npm run build:modules",
-        "clean": "shx rm -rf dist types lib",
-        "prepack": "npm run build:all",
-        "lint:fix": "npm run lint -- --fix",
-        "build:all": "cd ../.. && npm run build --workspace=@azure/msal-common --workspace=@azure/msal-browser",
-        "format:fix": "prettier --ignore-path .gitignore --write src test",
-        "build:debug": "npm run clean && cross-env MSAL_MINIFY_LOGS=false npm run build:modules",
-        "build:types": "tsc -p tsconfig.build.types.json",
-        "decode-logs": "node scripts/decode-logs.cjs",
-        "apiExtractor": "api-extractor run",
-        "format:check": "prettier --ignore-path .gitignore --check src test",
-        "build:modules": "rollup -c --strictDeprecations --bundleConfigAsCjs && npm run build:types",
-        "test:coverage": "jest --coverage",
-        "clean:coverage": "rimraf ../../.nyc_output/*",
-        "build:all:debug": "cd ../.. && cross-env MSAL_MINIFY_LOGS=false npm run build --workspace=@azure/msal-common --workspace=@azure/msal-browser",
-        "test:coverage:only": "npm run clean:coverage && npm run test:coverage",
-        "build:modules:watch": "rollup -cw --bundleConfigAsCjs"
-      },
-      "disposition": "EXISTING_PIN_REVIEWED_REQUIRES_TARGET_SMOKE"
-    },
-    {
-      "name": "tslib",
-      "version": "2.8.1",
-      "engines": {},
-      "peers": {},
-      "peerMeta": {},
-      "license": "0BSD",
-      "deprecated": null,
-      "integrity": "sha512-oJFu94HQb+KVduSUQL7wnpmqnfmLsOA/nAh6b6EH0wCEoK0/mPeXU6c3wKDV83MkOuHPRHtSXKKU99IBazS/2w==",
-      "published": "2024-10-31T22:42:48.624Z",
-      "source": "https://registry.npmjs.org/tslib/2.8.1",
-      "repository": "git+https://github.com/Microsoft/tslib.git",
-      "scripts": {},
-      "disposition": "CANDIDATE_REVIEWED_NOT_EXECUTED"
     },
     {
       "name": "@aws-sdk/client-s3",
@@ -1512,6 +1515,31 @@
       "disposition": "EXISTING_PIN_REVIEWED_REQUIRES_TARGET_SMOKE"
     },
     {
+      "name": "@socket.io/redis-adapter",
+      "version": "8.3.0",
+      "engines": {
+        "node": ">=10.0.0"
+      },
+      "peers": {
+        "socket.io-adapter": "^2.5.4"
+      },
+      "peerMeta": {},
+      "license": "MIT",
+      "deprecated": null,
+      "integrity": "sha512-ly0cra+48hDmChxmIpnESKrc94LjRL80TEmZVscuQ/WWkRP81nNj8W8cCGMqbI4L6NCuAaPRSzZF1a9GlAxxnA==",
+      "published": "2024-03-13T14:39:06.393Z",
+      "source": "https://registry.npmjs.org/%40socket.io%2Fredis-adapter/8.3.0",
+      "repository": "git+ssh://git@github.com/socketio/socket.io-redis-adapter.git",
+      "scripts": {
+        "compile": "rimraf ./dist && tsc",
+        "test": "npm run format:check && tsc && nyc mocha --bail --require ts-node/register test/test-runner.ts",
+        "format:check": "prettier --parser typescript --check 'lib/**/*.ts' 'test/**/*.ts'",
+        "format:fix": "prettier --parser typescript --write 'lib/**/*.ts' 'test/**/*.ts'",
+        "prepack": "npm run compile"
+      },
+      "disposition": "EXISTING_PIN_REVIEWED_REQUIRES_TARGET_SMOKE"
+    },
+    {
       "name": "bullmq",
       "version": "6.3.11",
       "engines": {
@@ -1632,6 +1660,52 @@
       "disposition": "EXISTING_PIN_REVIEWED_REQUIRES_TARGET_SMOKE"
     },
     {
+      "name": "exceljs",
+      "version": "4.4.0",
+      "engines": {
+        "node": ">=8.3.0"
+      },
+      "peers": {},
+      "peerMeta": {},
+      "license": "MIT",
+      "deprecated": null,
+      "integrity": "sha512-XctvKaEMaj1Ii9oDOqbW/6e1gXknSY4g/aLCDicOXqBE4M0nRWkUu0PTp++UPNzoFY12BNHMfs/VadKIS6llvg==",
+      "published": "2023-10-19T19:49:55.669Z",
+      "source": "https://registry.npmjs.org/exceljs/4.4.0",
+      "repository": "git+https://github.com/exceljs/exceljs.git",
+      "scripts": {
+        "lint": "eslint --format node_modules/eslint-friendly-formatter .",
+        "test": "npm run test:full",
+        "build": "grunt build",
+        "clean": "rm -rf build/ && rm -rf dist",
+        "lint:fix": "prettier-eslint --write $(pwd)'/**/*.js'",
+        "test:all": "npm run test:native && npm run test:es5",
+        "test:es5": "export EXCEL_BUILD=es5 && npm run test:full",
+        "benchmark": "node --expose-gc benchmark",
+        "test:dist": "mocha --require spec/config/setup spec/dist --recursive",
+        "test:full": "npm run build && npm run test:unit && npm run test:integration && npm run test:end-to-end && npm run test:jasmine",
+        "test:unit": "mocha --require spec/config/setup --require spec/config/setup-unit spec/unit --recursive",
+        "preversion": "npm run clean && npm run build && npm run test:version",
+        "clean-build": "npm run clean && npm run build",
+        "lint:staged": "lint-staged",
+        "postversion": "git push --no-verify && git push --tags --no-verify",
+        "test:manual": "node spec/manual/app.js",
+        "test:native": "npm run test:full",
+        "test:browser": "if [ ! -f .disable-test-browser ]; then npm run build && npm run test:jasmine; fi",
+        "test:jasmine": "grunt jasmine",
+        "test:version": "npm run build && npm run test:unit && npm run test:integration && npm run test:end-to-end && npm run test:browser && npm run test:dist",
+        "install-build": "npm install && grunt build",
+        "test:unit:es5": "export EXCEL_BUILD=es5 && npm run test:unit",
+        "benchmark:debug": "node --expose-gc --inspect-brk --trace-deopt benchmark",
+        "test:end-to-end": "mocha --require spec/config/setup spec/end-to-end --recursive",
+        "test:typescript": "mocha -r ts-node/register spec/typescript/**/*.spec.ts",
+        "test:integration": "mocha --require spec/config/setup spec/integration --recursive",
+        "test:end-to-end:es5": "export EXCEL_BUILD=es5 && npm run test:end-to-end",
+        "test:integration:es5": "export EXCEL_BUILD=es5 && npm run test:integration"
+      },
+      "disposition": "EXISTING_PIN_REVIEWED_REQUIRES_TARGET_SMOKE"
+    },
+    {
       "name": "ioredis",
       "version": "5.8.2",
       "engines": {
@@ -1738,8 +1812,40 @@
       "disposition": "CANDIDATE_REVIEWED_NOT_EXECUTED"
     },
     {
+      "name": "saxes",
+      "version": "6.0.0",
+      "engines": {
+        "node": ">=v12.22.7"
+      },
+      "peers": {},
+      "peerMeta": {},
+      "license": "ISC",
+      "deprecated": null,
+      "integrity": "sha512-xAg7SOnEhrm5zI3puOOKyy1OMcMlIJZYNJY7xLBwSze0UjhPLnWfj2GF2EpT0jmzaJKIWKHLsaSSajf35bcYnA==",
+      "published": "2021-11-07T19:06:31.264Z",
+      "source": "https://registry.npmjs.org/saxes/6.0.0",
+      "repository": "git+https://github.com/lddubeau/saxes.git",
+      "scripts": {
+        "tsc": "tsc",
+        "copy": "cp -p README.md build/dist && sed -e'/\"private\": true/d' package.json > build/dist/package.json",
+        "build": "npm run tsc && npm run copy",
+        "test": "npm run build && mocha --delay",
+        "lint": "eslint --ignore-path .gitignore '**/*.ts' '**/*.js'",
+        "lint-fix": "npm run lint -- --fix",
+        "posttest": "npm run lint",
+        "typedoc": "typedoc --tsconfig tsconfig.json --name saxes --out build/docs/ --listInvalidSymbolLinks --excludePrivate --excludeNotExported",
+        "build-docs": "npm run typedoc",
+        "gh-pages": "npm run build-docs && mkdir -p build && (cd build; rm -rf gh-pages; git clone .. --branch gh-pages gh-pages) && mkdir -p build/gh-pages/latest && find build/gh-pages/latest -type f -delete && cp -rp build/docs/* build/gh-pages/latest && find build/gh-pages -type d -empty -delete",
+        "self:publish": "cd build/dist && npm_config_tag=`simple-dist-tag` npm publish",
+        "version": "conventional-changelog -p angular -i CHANGELOG.md -s && git add CHANGELOG.md",
+        "postversion": "npm run test && npm run self:publish",
+        "postpublish": "git push origin --follow-tags"
+      },
+      "disposition": "EXISTING_PIN_REVIEWED_REQUIRES_TARGET_SMOKE"
+    },
+    {
       "name": "socket.io",
-      "version": "4.8.4",
+      "version": "4.8.3",
       "engines": {
         "node": ">=10.2.0"
       },
@@ -1747,9 +1853,9 @@
       "peerMeta": {},
       "license": "MIT",
       "deprecated": null,
-      "integrity": "sha512-9ZV9zg8vN8hO3Y25DhR7nUkJ1VDnBhq5O/JrXhFT9s6+F0gqytSASTHVfCFc2mJXaTfARroErplXlzFWwETZqQ==",
-      "published": "2026-09-25T08:51:53.015Z",
-      "source": "https://registry.npmjs.org/socket.io/4.8.4",
+      "integrity": "sha512-2Dd78bqzzjE6KPkD5fHZmDAKRNe3J15q+YHDrIsy9WEkqttc7GY+kT9OBLSMaPbQaEd0x1BjcmtMtXkfpc+T5A==",
+      "published": "2025-12-23T16:42:13.022Z",
+      "source": "https://registry.npmjs.org/socket.io/4.8.3",
       "repository": "git+https://github.com/socketio/socket.io.git",
       "scripts": {
         "test": "npm run format:check && npm run compile && npm run test:types && npm run test:unit",
@@ -1757,7 +1863,7 @@
         "prepack": "npm run compile",
         "test:unit": "nyc mocha --import=tsx --reporter spec --slow 200 --bail --timeout 10000 test/index.ts",
         "format:fix": "prettier --write \"lib/**/*.ts\" \"test/**/*.ts\"",
-        "test:types": "exit 0",
+        "test:types": "tsd",
         "format:check": "prettier --check \"lib/**/*.ts\" \"test/**/*.ts\""
       },
       "disposition": "CANDIDATE_REVIEWED_NOT_EXECUTED"
@@ -1795,23 +1901,19 @@
       "disposition": "CANDIDATE_REVIEWED_NOT_EXECUTED"
     },
     {
-      "name": "pnpm",
-      "version": "12.8.1",
-      "engines": {
-        "node": ">=18.*"
-      },
+      "name": "bun",
+      "version": "1.5.0",
+      "engines": {},
       "peers": {},
       "peerMeta": {},
       "license": "MIT",
       "deprecated": null,
-      "integrity": "sha512-9kupB1B/XOr+BsjTjmBS0BeURFgOwSed3Vv8EctIqoomRLZlmOB+dh2oSHKp/FfV+QK4f6SdAkGY1VhhKqu+RQ==",
-      "published": "2026-09-28T17:38:17.288Z",
-      "source": "https://registry.npmjs.org/pnpm/12.8.1",
-      "repository": "https://github.com/pnpm/pnpm",
+      "integrity": "sha512-fnjFwrqqG0tBFZJQAXa1ePCglq28xIWD/3dSw6yQgvmPhdlV5SCGUza6visx92X6PYy+4wiGOtRBlIwYjx3aGQ==",
+      "published": "2026-12-18T22:12:44.686Z",
+      "source": "https://registry.npmjs.org/bun/1.5.0",
+      "repository": "git+https://github.com/oven-sh/bun.git",
       "scripts": {
-        "preinstall": "node install.js",
-        "postinstall": "node install.js",
-        "bundle-node-gyp": "node scripts/bundle-node-gyp.mjs"
+        "postinstall": "node install.js"
       },
       "disposition": "CANDIDATE_REVIEWED_NOT_EXECUTED"
     }
