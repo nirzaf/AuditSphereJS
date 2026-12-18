@@ -422,23 +422,3 @@ Bun 1.4.5, PostgreSQL 18 and real worker on macOS arm64. Corrected a duplicate f
 ### CP-31 — 2026-12-16 — Scheduled cash review grant
 
 [T021](../T021/handoff.md) records the early authorization reproduction and correction. The sibling engagement fixture now checks a reviewer with uninterrupted read membership and a future replacement posting grant. Both the cash evidence and decision command were denied until the grant starts. Assignment changes after completed partner approval still require release checks.
-
-### CP-32 — 2026-12-16 — Current partner and composition at period readiness
-
-[C09 evidence](../C09/handoff.md) covers the 2029 signing candidate, current assignment and exact posting grant, all three retained byte digests and ordered approvals. Removing the approver assignment or moving the exact grant into the future blocks readiness without rewriting decisions. Release authorization remains open.
-
-### CP-33 · 2026-12-16 · Reviewed close and reopen
-
-The PostgreSQL journey passed concurrent close, authorized reopen and audit checks. Both Angular builds showed the amendment. See docs/evidence/C09/handoff.md for scope and remaining acceptance gates. Opening bridges and native journals remain pending.
-
-### CP-35 · 2026-12-16 · Period decision verification
-
-Four browser decisions across both Angular builds passed against the synthetic NestJS fixture with matching audit events. Two isolated restores passed, including the backup immediately before the decision migration. See docs/evidence/C09/handoff.md for the test boundaries. Opening bridges, native journals and deployment qualification remain open.
-
-### CP-36 · 2026-12-16 · Roll-forward
-
-Reviewed roll-forward now copies draft books and retains opening amounts and source evidence. Both Angular builds created a successor against NestJS. Independent bridge approval and revalidation remain pending. See docs/evidence/C09/handoff.md for scope and checks.
-
-### CP-37 · 2026-12-16 · Independent opening review
-
-Both Angular builds approved and revalidated opening evidence against NestJS. Linked close checked the corrected prior revision. The target also clears confirmation on immediate reason edits. See docs/evidence/C09/handoff.md for the reference discrepancy, legacy approval import gap and verification scope.

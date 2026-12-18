@@ -419,27 +419,3 @@ Base c7886da plus the staged package acknowledgement changes. bun --bun run veri
 ### 2026-12-16 — Scheduled workflow and finance access
 
 [T021](../T021/handoff.md) records three PostgreSQL regressions and the active client limit check. No external provider actions.
-
-### 2026-12-16 — Client period readiness
-
-[C09 evidence](../C09/handoff.md) records the read endpoint, partner authority checks, six .NET cases and two browser widths. No period close or deployment.
-
-### CP-33 · 2026-12-16 · Reviewed close and reopen
-
-The PostgreSQL journey passed concurrent close, authorized reopen and audit checks. Both Angular builds showed the amendment. See docs/evidence/C09/handoff.md for scope and remaining acceptance gates. Opening bridges and native journals remain pending.
-
-### CP-34 · 2026-12-16 · Stale upload review
-
-Reproduced acceptance of a pre-close trial balance after reopening. Both stale ledger and trial-balance imports now return 409 in the PostgreSQL journey. See docs/evidence/C09/handoff.md for the intentional source correction and remaining checks.
-
-### CP-35 · 2026-12-16 · Period decision verification
-
-Four browser decisions across both Angular builds passed against the synthetic NestJS fixture with matching audit events. Two isolated restores passed, including the backup immediately before the decision migration. See docs/evidence/C09/handoff.md for the test boundaries. Opening bridges, native journals and deployment qualification remain open.
-
-### CP-36 · 2026-12-16 · Roll-forward
-
-Reviewed roll-forward now copies draft books and retains opening amounts and source evidence. Both Angular builds created a successor against NestJS. Independent bridge approval and revalidation remain pending. See docs/evidence/C09/handoff.md for scope and checks.
-
-### CP-37 · 2026-12-16 · Independent opening review
-
-Both Angular builds approved and revalidated opening evidence against NestJS. Linked close checked the corrected prior revision. The target also clears confirmation on immediate reason edits. See docs/evidence/C09/handoff.md for the reference discrepancy, legacy approval import gap and verification scope.

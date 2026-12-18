@@ -30,8 +30,7 @@ try {
   await client.query('GRANT UPDATE (status, "canonicalDigest", "editVersion", "impactAcknowledged", "validatedAt", "publishedByUserId", "publishedAt") ON "ClientDimensionRevision" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "ClientLedgerChart", "ClientLedgerAccount", "ClientLedgerAlias", "ClientLedgerDimension" TO auditsphere_api');
   await client.query('GRANT UPDATE (status, "publishedByUserId", "publishedAt", "publicationDigest") ON "ClientLedgerChart" TO auditsphere_api');
-  await client.query('GRANT UPDATE (status, revision) ON "ClientReportingPeriod" TO auditsphere_api');
-  await client.query('GRANT SELECT, INSERT ON "ClientOpeningReview", "ClientOpeningBridge", "ClientPeriodDecision", "ClientReportingBook", "ClientReportingPeriod", "PeriodDataset", "PeriodDatasetRow", "PeriodSourceDecision" TO auditsphere_api');
+  await client.query('GRANT SELECT, INSERT ON "ClientReportingBook", "ClientReportingPeriod", "PeriodDataset", "PeriodDatasetRow", "PeriodSourceDecision" TO auditsphere_api');
   await client.query('GRANT UPDATE ("importState") ON "PeriodDataset" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "StatementLayout", "StatementLayoutReceipt" TO auditsphere_api');
   await client.query('GRANT UPDATE (status, revision, lines, "lineCount", "layoutHash", "publisherId", "publishedAt", "publishReason") ON "StatementLayout" TO auditsphere_api');

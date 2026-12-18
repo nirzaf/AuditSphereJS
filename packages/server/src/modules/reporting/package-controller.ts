@@ -1,4 +1,3 @@
-import { decidePeriod, periodReadiness } from './period-readiness.js';
 import { reviewPage, reviewQueue } from './package-review-queue.js';
 import { recordPackageDecision } from './package-decisions.js';
 import { composeStatement, promoteStatement, statementArtifact } from './statement-artifacts.js';
@@ -51,26 +50,6 @@ export class FinancialPackageController {
     reply.header('content-type', contentType);
     reply.header('content-disposition', 'attachment; filename="auditsphere-financial-package-' + packageId + '-r1.' + extension + '"');
     return bytes;
-  }
-
-  @Get('accounting/clients/:id/periods/:periodId/readiness')
-  @Header('cache-control', 'no-store')
-  readiness(@Req() req: Request, @Param('id') client: string, @Param('periodId') period: string) {
-    return this.respond(req, periodReadiness(req.staffActor, guid(client), guid(period)));
-  }
-
-  @Post('accounting/clients/:id/periods/:periodId/close')
-  @HttpCode(204)
-  @Header('cache-control', 'no-store')
-  closePeriod(@Req() req: Request, @Param('id') client: string, @Param('periodId') period: string, @Body() body: unknown) {
-    return this.respond(req, decidePeriod(req.staffActor, guid(client), guid(period), 'CLOSE', body));
-  }
-
-  @Post('accounting/clients/:id/periods/:periodId/reopen')
-  @HttpCode(204)
-  @Header('cache-control', 'no-store')
-  reopenPeriod(@Req() req: Request, @Param('id') client: string, @Param('periodId') period: string, @Body() body: unknown) {
-    return this.respond(req, decidePeriod(req.staffActor, guid(client), guid(period), 'REOPEN', body));
   }
 
   @Get('accounting/reviews')

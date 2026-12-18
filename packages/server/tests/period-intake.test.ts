@@ -54,7 +54,7 @@ describe('multi-period trial balance intake', () => {
 describe('multi-period engagement review', () => {
   const scope = { firmId: 'firm', userId: 'actor', generation: '2', engagementId: 'audit', clientId: 'client' };
   const period = { firmId: 'firm', clientId: 'client', id: 'fy26', periodCode: '2026',
-    startDate: '2026-01-01', endDate: '2026-12-31', currency: 'QAR', basis: 'ACCRUAL', status: 'OPEN', revision: 1n };
+    startDate: '2026-01-01', endDate: '2026-12-31', currency: 'QAR', basis: 'ACCRUAL', status: 'OPEN' };
   const file = read(cash, income);
   const existing = { ...scope, periodId: period.id, rawFileSha256Hex: file.periods[0].parsed!.rawFileSha256Hex,
     datasetId: 'import-42', importState: 'IMPORTED', validationStatus: 'PENDING', operationId: 'op', operationState: 'Queued' };
@@ -68,14 +68,6 @@ describe('multi-period engagement review', () => {
     expect(review.revision).toBe('58a36d9524be0e64849b8a9a2fe077f72f646760bafea017e3b45140f0ad7150');
     for (const generation of ['-1', '0.1', '1e2', '9223372036854775808'])
       expect(() => reviewIntake({ ...principal, generation }, file, [metadata], [])).toThrow('Invalid session generation');
-  });
-  it('invalidates a prior review across reopen cycles even when the period returns to draft', () => {
-    const review = (revision: bigint) => reviewIntake(scope, file, [{ ...period, status: 'DRAFT', revision }], []);
-    const original = review(1n), reopened = review(3n);
-    expect(reopened.canImport).toBe(true);
-    expect(reopened.revision).not.toBe(original.revision);
-    expect(reopened.periods[0].periodRevision).not.toBe(original.periods[0].periodRevision);
-    expect(review(9007199254740995n).revision).not.toBe(review(9007199254740997n).revision);
   });
   it('binds assent to scope, bytes and period metadata while reconciling validation progress', () => {
     const initial = reviewIntake(scope, file, [period], []);

@@ -40,9 +40,7 @@ const periodEvidence = (path: string) => path === '/api/ui/accounting/evidence' 
   path.startsWith('/api/ui/engagements/{id}/reconciliation-preparation') ||
   path === '/api/ui/accounting/reconciliations/{id}' ||
   path === '/api/ui/accounting/periods/{id}' || path === '/api/ui/accounting/periods/{id}/evidence' ||
-  /^\/api\/ui\/accounting\/clients\/\{id\}\/periods\/\{periodId\}\/(readiness|close|reopen|sources)$/.test(path) ||
-  path === '/api/ui/accounting/clients/{id}/opening-bridges/{bridgeId}/approve' ||
-  path === '/api/ui/accounting/clients/{id}/rollforward' || path === '/api/ui/accounting/clients/{id}/books' ||
+  path === '/api/ui/accounting/clients/{id}/books' ||
   /^\/api\/ui\/accounting\/periods\/\{id\}\/evidence\/(period-references|books|trial-balances|general-ledgers|completeness|specialist-schedules|tasks|reconciliations|pbc)$/.test(path);
 const ledgerProof = (path: string) => /^\/api\/ui\/(gl-sources\/\{id\}\/completeness(?:\/plan)?|gl-completeness\/\{id\}(?:\/review)?)$/.test(path);
 const periodJournal = (path: string) => path.startsWith('/api/ui/datasets/{id}/adjustment-plans') ||
