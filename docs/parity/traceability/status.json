@@ -337,15 +337,19 @@
       ]
     },
     "AC-44": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: SEC-01, ARCH-06 in the requirements crosswalk."
+      "status": "Partial",
+      "note": "Outbound mail is fenced by a claim token and version: once a send lease expires the message is conservatively marked unknown, a late provider answer cannot overwrite it, it is never replayed automatically, and only a user who currently holds the reconcile capability can record the remote outcome with evidence, which keeps an attempt and action history. Still open: no test revokes a role or identity after a message, publication or job is queued, and the mail dispatcher sends from the frozen snapshot without rechecking the requester's current authority at send time; Microsoft 365 publication workers are not exercised under this scenario.",
+      "evidence": [
+        "tests/notifications.integration.ts"
+      ]
     },
     "AC-45": {
       "status": "Partial",
-      "note": "On PostgreSQL, the same key with the same payload returns the stored outcome without repeating the provider call, even when the payload's keys arrive in another order; the same key with a different payload is refused with a conflict; identical retries racing each other make one call and store one outcome; a key is scoped to its engagement and action and current authority is rechecked before a replay. A crash before the provider call leaves nothing in progress, so the retry runs once. After a call whose result is unknown, the operation is held as unknown with a stable code, is never resent or completed as if confirmed, and its reason cannot be rewritten. Still open: reconciling an unknown operation against the provider and showing that status to staff, and the same behaviour for queued background operations through a real provider adapter.",
+      "note": "On PostgreSQL, the same key with the same payload returns the stored outcome without repeating the provider call, even when the payload's keys arrive in another order; the same key with a different payload is refused with a conflict; identical retries racing each other make one call and store one outcome; a key is scoped to its engagement and action and current authority is rechecked before a replay. A crash before the provider call leaves nothing in progress, so the retry runs once. After a call whose result is unknown, the operation is held as unknown with a stable code, is never resent or completed as if confirmed, and its reason cannot be rewritten. For outbound mail, an ambiguous provider answer is held as unknown, never replayed, and reconciled only by a user with the reconcile capability, with evidence. Still open: a reconciliation path for unknown command operations and queued background operations, and the same behaviour through a real provider adapter.",
       "evidence": [
         "tests/idempotency-outcomes.integration.ts",
-        "tests/idempotency.integration.ts"
+        "tests/idempotency.integration.ts",
+        "tests/notifications.integration.ts"
       ]
     },
     "AC-46": {

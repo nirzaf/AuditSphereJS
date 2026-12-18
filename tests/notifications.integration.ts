@@ -11,7 +11,7 @@ const jwt = (claims: Record<string, unknown>) => `e30.${Buffer.from(JSON.stringi
 const MAIL_TOKEN = jwt({ tid: MAIL.tenantId, appid: MAIL.clientId, aud: 'https://graph.microsoft.com' });
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
-test('role-routed notifications use durable snapshots, explicit retries and UNKNOWN reconciliation', { timeout: 120_000 }, async () => {
+test('[AC-44] [AC-45] role-routed notifications use durable snapshots, explicit retries and UNKNOWN reconciliation', { timeout: 120_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('notifications').withUsername('notifications_owner').withPassword(randomBytes(24).toString('hex')).start();
   try {
     const databaseUrl = container.getConnectionUri();
