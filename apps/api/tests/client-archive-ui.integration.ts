@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
@@ -15,12 +16,13 @@ test('client archive state is fenced by revision, reversible and recorded as app
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_archive').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
+  const tempDirs: string[] = [];
   try {
     const uri = container.getConnectionUri();
     const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-archive-token', AUTH_PROVIDER: 'development' };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: process.platform === 'win32' ? 180_000 : 45_000, stdio: 'pipe' });
     Object.assign(process.env, env);
-    const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController, updateClientProfile } = await import('@auditsphere/server');
+    const { db, fixtureUser, StaffSessionController, StaffSignInController, StaffSessionGuard, WorkspaceUiController, updateClientProfile, exportClientArchiveSnapshot, verifyAndRestoreClientArchiveSnapshot } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
 
     const firmId = randomUUID(), otherFirm = randomUUID();
@@ -181,7 +183,45 @@ test('client archive state is fenced by revision, reversible and recorded as app
     const viaProfile = await page(alpha);
     assert.equal(viaProfile.isArchived, true);
     assert.equal(viaProfile.lifecycleRevision, '3');
+
+    // Client archive retention export & isolated restore (Step X).
+    const staffActor = {
+      sessionId: randomUUID(),
+      userId: fixtureUser,
+      firmId,
+      generation: '0',
+      staff: true,
+      displayName: 'Partner',
+      email: 'partner@example.test',
+    };
+    await assert.rejects(exportClientArchiveSnapshot(staffActor, beta), /Access denied/);
+    await assert.rejects(exportClientArchiveSnapshot(staffActor, foreign), /Access denied/);
+    const exportedClient = await exportClientArchiveSnapshot(staffActor, alpha);
+    assert.equal(exportedClient.sha256, createHash('sha256').update(exportedClient.bytes).digest('hex'));
+    const okDir = mkdtempSync(join(tmpdir(), 'auditsphere-client-restore-ok-'));
+    tempDirs.push(okDir);
+    const restoredClient = verifyAndRestoreClientArchiveSnapshot(exportedClient.bytes, {
+      firmId, clientId: alpha, expectedSha256: exportedClient.sha256,
+    }, okDir);
+    assert.equal(restoredClient.archiveRevision, '3');
+    assert.equal(restoredClient.lifecycleEventCount, 3);
+    assert.equal(restoredClient.offboardingRecordCount, 1);
+    assert.equal(createHash('sha256').update(readFileSync(join(okDir, 'client-archive-snapshot.json'))).digest('hex'), exportedClient.sha256);
+
+    const badDir = mkdtempSync(join(tmpdir(), 'auditsphere-client-restore-bad-'));
+    tempDirs.push(badDir);
+    assert.throws(() => verifyAndRestoreClientArchiveSnapshot(exportedClient.bytes, {
+      firmId: otherFirm, clientId: alpha, expectedSha256: exportedClient.sha256,
+    }, badDir), /identity mismatch/);
+    assert.throws(() => verifyAndRestoreClientArchiveSnapshot(Buffer.from(exportedClient.bytes.toString() + ' '), {
+      firmId, clientId: alpha, expectedSha256: exportedClient.sha256,
+    }, badDir), /SHA-256 verification failed/);
+    assert.equal(readdirSync(badDir).length, 0);
+
+    await put(alpha, { isArchived: false, expectedRevision: '3' });
+    await assert.rejects(exportClientArchiveSnapshot(staffActor, alpha), /archived client is required/i);
   } finally {
+    for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
     await app?.close();
     await disconnect?.();
     await container.stop();

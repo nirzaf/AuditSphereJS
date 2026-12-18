@@ -1,0 +1,18 @@
+# C04 · Client archive snapshot export and isolated restore (18 December 2026)
+
+This is a bounded synthetic verification of **Step X (Client archive and restore)** in the [practice-management lifecycle](../../../PRACTICE_MANAGEMENT_LIFECYCLE.md), extending [client offboarding & lifecycle history](handoff.md) with verified snapshot export and isolated restore checks.
+
+## What is verified
+
+- **Archive-gated retention export:** [`exportClientArchiveSnapshot`](../../../packages/server/src/modules/commercial/client-archive-ui.ts) requires `clientPreparationScope` (refusing engagement-only and cross-firm actors with `403 scope.denied`) and an `ARCHIVED` client ending in an `ARCHIVED` `ClientLifecycleEvent` (refusing `ACTIVE` or restored clients with `409 gate.blocked`). Under `RepeatableRead` isolation, it exports `client-archive-snapshot.v1` containing the client identity, monotonic `ClientLifecycleEvent` history, and append-only `ClientOffboardingRecord` receipts with exact `SHA-256`.
+- **Isolated restore verification:** [`verifyAndRestoreClientArchiveSnapshot`](../../../packages/server/src/modules/commercial/client-archive-ui.ts) verifies the `SHA-256` digest, `client-archive-snapshot.v1` schema, `firmId`, `clientId`, strictly increasing `lifecycleEvents` revisions, and final `ARCHIVED` state before writing `client-archive-snapshot.json` into an isolated temporary directory.
+- **Reversibility & negative boundaries:** Restoring the client back to `ACTIVE` (`PUT /api/ui/clients/:id/archive-state`, revision `2`) blocks retention export again (`gate.blocked`), and wrong-firm or tampered snapshot bytes fail closed with zero files written to the restore directory.
+
+## Commands and observed results
+
+- `bun scripts/run-bun-tests.ts --integration apps/api/tests/client-archive-ui.integration.ts` — passed **1/1** in **17.70 s** (**19.07 s** wall) on Testcontainers PostgreSQL 18.6 + live NestJS/Fastify HTTP.
+
+## Explicit boundaries and non-claims
+
+- Uses synthetic firms, clients, and disposable Testcontainers PostgreSQL 18.6 only.
+- Does **not** verify live external access revocation, full non-finance offboarding checks (which still return `UNKNOWN` where unimplemented), or live tenant offboarding.

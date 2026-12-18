@@ -149,9 +149,9 @@
   {
     "step": "V",
     "name": "Group retention",
-    "status": "unverified",
-    "evidence": "docs/parity/handoff/replacement-witness.md",
-    "remaining": "Group issued archive and retention proof"
+    "status": "partial",
+    "evidence": "docs/evidence/C15/group-retention-restore-2026-12-18.md",
+    "remaining": "Live external custody, Purview retention, and multi-period group archive policy"
   },
   {
     "step": "W",
@@ -163,8 +163,8 @@
   {
     "step": "X",
     "name": "Client archive and restore",
-    "status": "unverified",
-    "evidence": "docs/parity/handoff/replacement-witness.md",
-    "remaining": "Authorized exit and isolated verified restore"
+    "status": "partial",
+    "evidence": "docs/evidence/C04/client-archive-restore-2026-12-18.md",
+    "remaining": "External access revocation, full non-finance offboarding checks, and live tenant exit"
   }
 ]

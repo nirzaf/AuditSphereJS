@@ -3,10 +3,14 @@ import { spawn } from 'node:child_process';
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { consolidationFixture } from './consolidation-fixture.js';
 
 test('intercompany matches preserve signed differences, gross exposure and independent review', async () => {
   const { db, firmId, other, clientId, maker, peer, foreign, fixtureUser, member, origin, close } = await consolidationFixture();
+  const tempDirs: string[] = [];
   try {
     const groupId = (await maker.ok('/groups', { code: 'IC', name: 'Intercompany' })).value;
     const buyer = await db.client.create({ data: { firmId, name: 'Subsidiary' } });
@@ -289,6 +293,26 @@ test('intercompany matches preserve signed differences, gross exposure and indep
       assert.match(file.headers.get('content-disposition') ?? '', /^attachment; filename="group-deliverable-/);
       assert.equal(await file.text(), built.deliverableJson);
     }
+    const { verifyAndRestoreGroupDeliverable } = await import('@auditsphere/server');
+    const archivedBytes = new Uint8Array(await (await maker.request(deliveries + '/issued/download')).arrayBuffer());
+    const restoreDir = mkdtempSync(join(tmpdir(), 'auditsphere-group-restore-ok-'));
+    tempDirs.push(restoreDir);
+    const restoredGroup = verifyAndRestoreGroupDeliverable(archivedBytes, {
+      firmId, groupId, scopeVersionId: scopeId, expectedSha256: built.deliverableSha256,
+    }, restoreDir);
+    assert.equal(restoredGroup.deliverableSha256, built.deliverableSha256);
+    assert.equal(restoredGroup.componentCount, 2);
+    assert.equal(restoredGroup.lineCount, 4);
+    assert.equal(createHash('sha256').update(readFileSync(join(restoreDir, 'group-deliverable.json'))).digest('hex'), built.deliverableSha256);
+    const badGroupDir = mkdtempSync(join(tmpdir(), 'auditsphere-group-restore-bad-'));
+    tempDirs.push(badGroupDir);
+    assert.throws(() => verifyAndRestoreGroupDeliverable(archivedBytes, {
+      firmId: other, groupId, scopeVersionId: scopeId, expectedSha256: built.deliverableSha256,
+    }, badGroupDir), /identity mismatch/);
+    assert.throws(() => verifyAndRestoreGroupDeliverable(Buffer.from(built.deliverableJson + ' '), {
+      firmId, groupId, scopeVersionId: scopeId, expectedSha256: built.deliverableSha256,
+    }, badGroupDir), /SHA-256 verification failed/);
+    assert.equal(readdirSync(badGroupDir).length, 0);
     assert.equal((await approveEntry(both)).status, 409);
     assert.equal((await maker.request(journals, { ...journal, journalNumber: 'STALE' })).status, 409);
     assert.equal((await peer.request(approve(remaining.matchId), review)).status, 409);
@@ -299,6 +323,7 @@ test('intercompany matches preserve signed differences, gross exposure and indep
     assert.equal(await db.securityEvent.count({ where: { action: 'consolidation.match.approved' } }), 4);
     assert.equal(await db.intercompanyMatch.count(), 5);
   } finally {
+    for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
     await close();
   }
 }, process.env['RUN_MATCH_BROWSER'] === '1' ? 180_000 : 120_000);

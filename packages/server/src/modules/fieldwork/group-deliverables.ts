@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { z } from 'zod';
 import type { GroupDeliverable, GroupDeliveryAction } from '../../generated/prisma/client.js';
 import type { StaffSessionActor as Actor } from '../../platform/staff-session.js';
@@ -117,3 +119,64 @@ export const readDelivery = (a: Actor, scopeId: string, id: string | null) => sc
   if (!row) throw denied();
   return receipt(row, ctx.scope.groupId);
 });
+
+const groupDeliverablePayloadSchema = z.object({
+  formatVersion: z.literal(formatVersion),
+  firmId: uuid,
+  groupId: uuid,
+  scopeVersionId: uuid,
+  runId: uuid,
+  runHash: digest,
+  components: z.array(z.unknown()),
+  lines: z.array(z.unknown()),
+});
+
+/**
+ * Isolated retention restore verifier for an archived group deliverable payload.
+ * Verifies SHA-256, formatVersion, firmId, groupId, and scopeVersionId BEFORE writing
+ * any file to `targetDir`.
+ */
+export function verifyAndRestoreGroupDeliverable(
+  deliverableBytes: Uint8Array,
+  expected: { firmId: string; groupId: string; scopeVersionId: string; expectedSha256: string },
+  targetDir: string,
+) {
+  const actualSha = createHash('sha256').update(deliverableBytes).digest('hex');
+  if (actualSha !== expected.expectedSha256.toLowerCase()) {
+    throw new Error('Group deliverable SHA-256 verification failed');
+  }
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(Buffer.from(deliverableBytes).toString('utf8'));
+  } catch {
+    throw new Error('Group deliverable payload is not valid UTF-8 JSON');
+  }
+  const parsed = groupDeliverablePayloadSchema.safeParse(parsedJson);
+  if (!parsed.success) {
+    throw new Error('Group deliverable schema validation failed');
+  }
+  const doc = parsed.data;
+  if (doc.firmId !== expected.firmId.toLowerCase() || doc.groupId !== expected.groupId.toLowerCase() || doc.scopeVersionId !== expected.scopeVersionId.toLowerCase()) {
+    throw new Error('Group deliverable firm, group, or scope identity mismatch');
+  }
+
+  const root = resolve(targetDir);
+  mkdirSync(root, { recursive: true });
+  writeFileSync(join(root, 'group-deliverable.json'), deliverableBytes);
+  const manifest = {
+    schemaVersion: 'group-retention-manifest.v1',
+    firmId: doc.firmId,
+    groupId: doc.groupId,
+    scopeVersionId: doc.scopeVersionId,
+    runId: doc.runId,
+    runHash: doc.runHash,
+    deliverableSha256: actualSha,
+    componentCount: doc.components.length,
+    lineCount: doc.lines.length,
+  };
+  writeFileSync(join(root, 'retention-manifest.json'), JSON.stringify(manifest, null, 2), 'utf8');
+  return {
+    ...manifest,
+    restoredFiles: ['group-deliverable.json', 'retention-manifest.json'] as const,
+  };
+}

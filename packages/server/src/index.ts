@@ -318,3 +318,5 @@ export { NativeGlCutOffUiController } from './modules/fieldwork/native-gl-cutoff
 export { RecordsArchiveUiController } from './modules/reporting/records-archive-ui-controller.js';
 export { approveReportSignature, issueAuditRelease, recordAuditOpinion } from './modules/reporting/audit-release.js';
 export { verifyAndRestoreArchiveExport } from './modules/reporting/records-archive.js';
+export { verifyAndRestoreGroupDeliverable } from './modules/fieldwork/group-deliverables.js';
+export { exportClientArchiveSnapshot, verifyAndRestoreClientArchiveSnapshot } from './modules/commercial/client-archive-ui.js';

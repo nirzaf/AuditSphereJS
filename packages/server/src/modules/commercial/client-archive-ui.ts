@@ -1,4 +1,8 @@
-import type { Prisma } from '../../generated/prisma/client.js';
+import { createHash } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { z } from 'zod';
+import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { clientPreparationScope } from '../../platform/ui-scope.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
@@ -66,4 +70,157 @@ export async function setClientArchiveState(actor: StaffSessionActor, clientId: 
       revision: event.revision.toString(),
     };
   });
+}
+
+const uuid = z.uuid().toLowerCase().refine((v) => v !== '00000000-0000-0000-0000-000000000000');
+const sha256Hex = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
+
+const clientArchiveSnapshotSchema = z.strictObject({
+  schemaVersion: z.literal('client-archive-snapshot.v1'),
+  firmId: uuid,
+  clientId: uuid,
+  status: z.literal('ARCHIVED'),
+  name: z.string().min(1),
+  legalName: z.string().nullable(),
+  commercialStatus: z.string().min(1),
+  inputGeneration: z.string().regex(/^\d+$/),
+  archiveRevision: z.string().regex(/^\d+$/),
+  lifecycleEvents: z.array(z.strictObject({
+    revision: z.string().regex(/^\d+$/),
+    eventKind: z.enum(['ARCHIVED', 'RESTORED']),
+    actorId: uuid,
+    occurredAt: z.string().min(1),
+  })).min(1),
+  offboardingRecords: z.array(z.strictObject({
+    id: uuid,
+    status: z.string().min(1),
+    readinessDigest: z.string().regex(/^[a-f0-9]{64}$/),
+    dispositionNotes: z.string(),
+    acknowledgedActionItems: z.array(z.string()),
+    decidedByUserId: uuid,
+    decidedAt: z.string().min(1),
+    requestKey: uuid,
+  })),
+});
+
+/**
+ * Export an immutable snapshot of an archived client's lifecycle history and
+ * offboarding review receipts for isolated retention verification.
+ */
+export async function exportClientArchiveSnapshot(actor: StaffSessionActor, clientId: string) {
+  if (!uuid.safeParse(clientId).success) throw new UiError(400, 'request.invalid');
+  if (!(await authorized(actor, clientId))) throw new UiError(403, 'scope.denied', 'Access denied.');
+
+  return db.$transaction(async (tx) => {
+    const [client, events, offboardingRecords] = await Promise.all([
+      tx.client.findFirst({
+        where: { id: clientId, firmId: actor.firmId },
+        select: { id: true, firmId: true, name: true, legalName: true, status: true, commercialStatus: true, inputGeneration: true },
+      }),
+      tx.clientLifecycleEvent.findMany({
+        where: { firmId: actor.firmId, clientId },
+        orderBy: { revision: 'asc' },
+        select: { revision: true, eventKind: true, actorId: true, occurredAt: true },
+      }),
+      tx.clientOffboardingRecord.findMany({
+        where: { firmId: actor.firmId, clientId },
+        orderBy: [{ decidedAt: 'asc' }, { id: 'asc' }],
+        select: { id: true, status: true, readinessDigest: true, dispositionNotes: true, acknowledgedActionItems: true, decidedByUserId: true, decidedAt: true, requestKey: true },
+      }),
+    ]);
+
+    if (!(await authorized(actor, clientId)) || !client || client.firmId !== actor.firmId) {
+      throw new UiError(403, 'scope.denied', 'Access denied.');
+    }
+    if (client.status !== 'ARCHIVED' || events.length === 0 || events.at(-1)?.eventKind !== 'ARCHIVED') {
+      throw new UiError(409, 'gate.blocked', 'An archived client is required before exporting an archive snapshot.');
+    }
+
+    const archiveRevision = events.at(-1)!.revision.toString();
+    const snapshot = {
+      schemaVersion: 'client-archive-snapshot.v1' as const,
+      firmId: client.firmId,
+      clientId: client.id,
+      status: 'ARCHIVED' as const,
+      name: client.name,
+      legalName: client.legalName,
+      commercialStatus: client.commercialStatus,
+      inputGeneration: client.inputGeneration.toString(),
+      archiveRevision,
+      lifecycleEvents: events.map((ev) => ({
+        revision: ev.revision.toString(),
+        eventKind: ev.eventKind as 'ARCHIVED' | 'RESTORED',
+        actorId: ev.actorId,
+        occurredAt: ev.occurredAt.toISOString(),
+      })),
+      offboardingRecords: offboardingRecords.map((rec) => ({
+        id: rec.id,
+        status: rec.status,
+        readinessDigest: rec.readinessDigest,
+        dispositionNotes: rec.dispositionNotes,
+        acknowledgedActionItems: rec.acknowledgedActionItems,
+        decidedByUserId: rec.decidedByUserId,
+        decidedAt: rec.decidedAt.toISOString(),
+        requestKey: rec.requestKey,
+      })),
+    };
+    const bytes = Buffer.from(JSON.stringify(snapshot, null, 2), 'utf8');
+    return {
+      bytes,
+      sha256: sha256Hex(bytes),
+      fileName: `client-archive-${client.id}-rev-${archiveRevision}.json`,
+    };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+}
+
+/**
+ * Isolated restore verifier for an exported client archive snapshot.
+ * Verifies SHA-256, firm/client identity, monotonic lifecycle events, and archived
+ * status BEFORE writing any file to `targetDir`.
+ */
+export function verifyAndRestoreClientArchiveSnapshot(
+  exportBytes: Uint8Array,
+  expected: { firmId: string; clientId: string; expectedSha256: string },
+  targetDir: string,
+) {
+  const actualSha = sha256Hex(exportBytes);
+  if (actualSha !== expected.expectedSha256.toLowerCase()) {
+    throw new Error('Client archive snapshot SHA-256 verification failed');
+  }
+  let rawJson: unknown;
+  try {
+    rawJson = JSON.parse(Buffer.from(exportBytes).toString('utf8'));
+  } catch {
+    throw new Error('Client archive snapshot is not valid UTF-8 JSON');
+  }
+  const parsed = clientArchiveSnapshotSchema.safeParse(rawJson);
+  if (!parsed.success) {
+    throw new Error('Client archive snapshot schema validation failed');
+  }
+  const doc = parsed.data;
+  if (doc.firmId !== expected.firmId.toLowerCase() || doc.clientId !== expected.clientId.toLowerCase()) {
+    throw new Error('Client archive snapshot firm or client identity mismatch');
+  }
+  let prevRevision = 0n;
+  for (const ev of doc.lifecycleEvents) {
+    const rev = BigInt(ev.revision);
+    if (rev <= prevRevision) {
+      throw new Error('Client archive lifecycle events are not strictly increasing');
+    }
+    prevRevision = rev;
+  }
+  if (prevRevision.toString() !== doc.archiveRevision || doc.lifecycleEvents.at(-1)?.eventKind !== 'ARCHIVED') {
+    throw new Error('Client archive snapshot does not end in an ARCHIVED revision');
+  }
+
+  const root = resolve(targetDir);
+  mkdirSync(root, { recursive: true });
+  writeFileSync(join(root, 'client-archive-snapshot.json'), exportBytes);
+  return {
+    clientId: doc.clientId,
+    archiveRevision: doc.archiveRevision,
+    lifecycleEventCount: doc.lifecycleEvents.length,
+    offboardingRecordCount: doc.offboardingRecords.length,
+    snapshotSha256: actualSha,
+  };
 }
