@@ -1,7 +1,15 @@
 import { planningBasis } from './planning-basis.js';
 import { lifecycleRiskEvidence } from './lifecycle-risk-evidence.js';
 import { partnerAssignmentAt } from './partner-authority.js';
-import { nativeBankCompletionEvidence, nativeDifferenceCompletionEvidence, nativeGoingConcernCompletionEvidence, unresolvedReviewNotes } from '../fieldwork/public.js';
+import {
+  describeGate,
+  evaluateWorkprogramGate,
+  loadWorkprogramReadiness,
+  nativeBankCompletionEvidence,
+  nativeDifferenceCompletionEvidence,
+  nativeGoingConcernCompletionEvidence,
+  unresolvedReviewNotes,
+} from '../fieldwork/public.js';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client.js';
@@ -428,6 +436,10 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
       values.signatureSpecimenId = reportEvidence.signatureApproval.signatureSpecimenId;
       values.firmSealSpecimenId = reportEvidence.signatureApproval.firmSealSpecimenId;
     }
+    // Revision 2.3 completion rule: review and completion procedures are reviewed before signing.
+    const signing = evaluateWorkprogramGate(await loadWorkprogramReadiness(client, scope), 'REPORT_SIGNING');
+    if (!signing.ready) fail('WORKPROGRAM_PRE_SIGNING_REVIEW_INCOMPLETE', describeGate('REPORT_SIGNING', signing));
+    else values.preSigningProceduresReviewed = signing.satisfiedCount;
   }
   if (command === 'RELEASE_FINAL_PACKAGE') {
     const scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
@@ -449,6 +461,9 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
     if (!releaseEvidence.release?.portalUploadsFrozenAt) {
       fail('CLIENT_UPLOAD_FREEZE_MISSING', 'Freeze client portal uploads as part of final package release');
     }
+    // By final release every adopted procedure is reviewed or excluded with a reviewed reason.
+    const accounted = evaluateWorkprogramGate(await loadWorkprogramReadiness(client, scope), 'FINAL_RELEASE');
+    if (!accounted.ready) fail('WORKPROGRAM_NOT_ACCOUNTED', describeGate('FINAL_RELEASE', accounted));
     if (releaseEvidence.hasVerifiedRepresentation && releaseEvidence.release && invoice) {
       values.releaseId = releaseEvidence.release.id;
       values.bundleManifestSha256 = releaseEvidence.release.bundleManifestSha256;

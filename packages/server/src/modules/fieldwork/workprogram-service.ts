@@ -68,6 +68,10 @@ async function lockAuditWorkprogramEngagement(tx: Prisma.TransactionClient, enga
   if (engagement.client.status === 'ARCHIVED') {
     throw new UiError(409, 'CLIENT_ARCHIVED', 'An active client record is required');
   }
+  // After final release the procedure record is frozen; corrections use linked archive amendments.
+  if (engagement.state === 'COMPLIANCE_COUNTDOWN' || engagement.state === 'ARCHIVED_READ_ONLY') {
+    throw new UiError(409, 'state.conflict', 'The workprogram is read-only after final release');
+  }
   const holds = await tx.engagementHold.count({
     where: { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id, releasedAt: null },
   });

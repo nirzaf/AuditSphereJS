@@ -4,7 +4,14 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { hasCapability, requireCapability, requireStaffRole, type Scope } from '../../platform/authorization.js';
 import { UiError } from '../../platform/ui-errors.js';
-import { criticalConfirmationCompletionEvidence, fieldworkCompletionSnapshot, unresolvedReviewNotes } from '../fieldwork/public.js';
+import {
+  criticalConfirmationCompletionEvidence,
+  describeGate,
+  evaluateWorkprogramGate,
+  fieldworkCompletionSnapshot,
+  loadWorkprogramReadiness,
+  unresolvedReviewNotes,
+} from '../fieldwork/public.js';
 import { partnerAssignmentAt, planningBasis } from '../governance/public.js';
 import { buildAuditBundleZip } from './audit-bundle-archive.js';
 
@@ -115,9 +122,6 @@ async function requireCurrentApprovedPlan(tx: Prisma.TransactionClient, engageme
  */
 export async function submitAuditWorkprogram(actorId: string, engagementId: string, input: unknown) {
   const body = parseOrThrow(submitAuditWorkprogramSchema, input);
-  if (body.submittedProcedureCount !== body.totalApplicableCount) {
-    throw new UiError(409, 'WORKPROGRAM_SUBMISSIONS_MISSING', 'All applicable procedures must be submitted before closing the workprogram');
-  }
 
   return db.$transaction(async (tx) => {
     const engagement = await lockAuditCompletionEngagement(tx, engagementId);
@@ -135,6 +139,22 @@ export async function submitAuditWorkprogram(actorId: string, engagementId: stri
     }
     const assessment = await requireCurrentApprovedPlan(tx, engagement.id);
 
+    // Counts come from the adopted procedures' latest events, never from the request body.
+    const readiness = await loadWorkprogramReadiness(tx, scope);
+    if (!readiness.adoption) {
+      throw new UiError(409, 'WORKPROGRAM_NOT_ADOPTED', 'Adopt the engagement workprogram before submitting it');
+    }
+    if (readiness.adoption.catalogCode !== body.programCode || readiness.adoption.catalogVersion !== body.programVersion) {
+      throw new UiError(409, 'WORKPROGRAM_SUBMISSION_STALE', 'The submitted programme is not the engagement\'s current adopted workprogram');
+    }
+    const gate = evaluateWorkprogramGate(readiness, 'FIELDWORK_SUBMISSION');
+    if (!gate.ready) {
+      throw new UiError(409, 'WORKPROGRAM_SUBMISSIONS_MISSING', describeGate('FIELDWORK_SUBMISSION', gate));
+    }
+    if (body.totalApplicableCount !== gate.applicableCount || body.submittedProcedureCount !== gate.satisfiedCount) {
+      throw new UiError(409, 'WORKPROGRAM_SUBMISSION_STALE', 'Procedure states changed; reload the workprogram and submit again');
+    }
+
     const latest = await tx.auditWorkprogramSubmission.findFirst({
       where: { engagementId: engagement.id },
       orderBy: { version: 'desc' },
@@ -151,6 +171,8 @@ export async function submitAuditWorkprogram(actorId: string, engagementId: stri
       programVersion: body.programVersion,
       submittedProcedureCount: body.submittedProcedureCount,
       totalApplicableCount: body.totalApplicableCount,
+      adoptionId: readiness.adoption.id,
+      procedureStateDigest: readiness.stateDigest,
       version,
     }));
 
@@ -224,6 +246,11 @@ export async function approveAuditWorkprogram(actorId: string, engagementId: str
     });
     if (!submission || submission.submittedProcedureCount !== submission.totalApplicableCount) {
       throw new UiError(409, 'WORKPROGRAM_SUBMISSIONS_MISSING', 'Submit the current workprogram set before recording Manager approval');
+    }
+    const readiness = await loadWorkprogramReadiness(tx, scope);
+    const reviewed = evaluateWorkprogramGate(readiness, 'MANAGER_REVIEW');
+    if (!reviewed.ready) {
+      throw new UiError(409, 'WORKPROGRAM_REVIEW_INCOMPLETE', describeGate('MANAGER_REVIEW', reviewed));
     }
     if (submission.submittedByUserId === actorId) {
       throw new UiError(409, 'WORKPROGRAM_SELF_APPROVAL_FORBIDDEN', 'Manager workprogram approval must be independent of the preparer');
@@ -645,6 +672,10 @@ export async function auditWorkprogramSubmissionEvidence(
   if (!submission || submission.totalApplicableCount <= 0 || submission.submittedProcedureCount !== submission.totalApplicableCount) {
     return { submission: null };
   }
+  // A later return or reopening of any planning or fieldwork procedure makes the submission stale.
+  if (!evaluateWorkprogramGate(await loadWorkprogramReadiness(client, scope), 'FIELDWORK_SUBMISSION').ready) {
+    return { submission: null };
+  }
 
   return { submission };
 }
@@ -658,7 +689,7 @@ export async function auditManagerReviewEvidence(
   scope: Scope,
   expectedMaterialityAssessmentId?: string,
 ) {
-  const [approval, srm, clearance, confirmations] = await Promise.all([
+  const [approval, srm, clearance, confirmations, readiness] = await Promise.all([
     client.auditWorkprogramApproval.findFirst({
       where: { firmId: scope.firmId, clientId: scope.clientId, engagementId: scope.engagementId },
       orderBy: { version: 'desc' },
@@ -686,10 +717,12 @@ export async function auditManagerReviewEvidence(
       select: { id: true, summaryReviewMemorandumId: true, criticalConfirmationsCleared: true },
     }),
     criticalConfirmationCompletionEvidence(client, scope),
+    loadWorkprogramReadiness(client, scope),
   ]);
 
   const validApproval = Boolean(
     approval &&
+    evaluateWorkprogramGate(readiness, 'MANAGER_REVIEW').ready &&
     approval.submission.totalApplicableCount > 0 &&
     approval.submission.submittedProcedureCount === approval.submission.totalApplicableCount &&
     approval.approvedByUserId !== approval.submission.submittedByUserId &&

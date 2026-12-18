@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { driveWorkprogram } from './integration/workprogram.js';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 const firmId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
@@ -421,6 +422,13 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       await db.membership.create({ data: { userId: approverId, firmId, clientId, engagementId: reportId, role: 'APPROVER' } });
       await db.roleGrant.create({ data: { userId: approverId, capability: 'LIFECYCLE_COMMAND', firmId, clientId,
         engagementId: reportId, grantedBy: reviewerId, reason: 'Report authority fixture' } });
+      // Procedure evidence is complete, so the gates below isolate Partner authority and report evidence.
+      await db.membership.create({ data: { userId: reviewerId, firmId, clientId, engagementId: reportId, role: 'REVIEWER' } });
+      await db.roleGrant.create({ data: { userId: reviewerId, capability: 'LIFECYCLE_COMMAND', firmId, clientId,
+        engagementId: reportId, grantedBy: approverId, reason: 'Report workprogram fixture' } });
+      await driveWorkprogram(await import('@auditsphere/server'), {
+        engagementId: reportId, preparerId: reviewerId, reviewerId: approverId, through: 'PRE_SIGNING_REVIEW',
+      });
       const authorizeReport = { command: 'AUTHORIZE_FINAL_REPORT', expectedVersion: 1, idempotencyKey: randomUUID() };
       const reportGate = async (asUser?: string) => {
         const gate = (await lifecycleGates(reportId, asUser)).commands.find((c) => c.command === 'AUTHORIZE_FINAL_REPORT');
@@ -448,7 +456,7 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       await seedAssessment(reportPublication.id, 'f', approverId, 'QAR', reportId);
       assert.deepEqual(await reportGate(approverId), ['REPORT_OPINION_MISSING', 'PARTNER_IMAGE_APPROVAL_MISSING'],
         'current materiality satisfies only its own prerequisite; the manager engagement’s open note does not leak');
-      await db.membership.create({ data: { userId: reviewerId, firmId, clientId, engagementId: reportId, role: 'REVIEWER' } });
+      // The reviewer's REVIEWER membership on this engagement was created for the workprogram fixture above.
       for (const [userId, capability] of [
         [reviewerId, 'REVIEW_RAISE'], [reviewerId, 'REVIEW_RESOLVE'], [approverId, 'REVIEW_RESOLVE'],
       ] as const) {

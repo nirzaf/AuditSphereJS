@@ -9,6 +9,7 @@ import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { driveWorkprogram } from '../../../tests/integration/workprogram.js';
 import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
@@ -313,6 +314,11 @@ test('deliverables sign/signature, bundle assembly, early compliance lock, linke
     assert.equal(sigCheck.signatureKind, 'VISUAL');
     assert.equal(sigCheck.state, 'NOT_CERTIFICATE_SIGNED');
     assert.match(sigCheck.thumbprintSha256, /^[a-f0-9]{64}$/);
+
+    // Every adopted procedure is submitted by the reviewer and independently reviewed by the partner.
+    await driveWorkprogram(await import('@auditsphere/server'), {
+      engagementId, preparerId: reviewerId, reviewerId: partnerId, through: 'POST_SIGNING_BEFORE_RELEASE',
+    });
 
     // Authorize final report -> DELIVERABLE_RELEASE
     await applyLifecycleCommand(engagementId, partnerId, {

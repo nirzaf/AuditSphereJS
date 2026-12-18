@@ -9,6 +9,7 @@ import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { driveWorkprogram } from '../../../tests/integration/workprogram.js';
 import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
@@ -764,12 +765,16 @@ test('manager-review, completion workspace, holding letter, release candidate/ch
     await uploadPng('/api/ui/firm-seal', png(120, 120));
 
     assert.equal((await req(`/api/ui/engagements/${engagementId}/fieldwork/program`, reviewerHeaders, {})).status, 200);
+    // Every adopted procedure is submitted and independently reviewed through the real services.
+    await driveWorkprogram(await import('@auditsphere/server'), {
+      engagementId, preparerId, reviewerId, through: 'POST_SIGNING_BEFORE_RELEASE',
+    });
     assert.equal((await req(`/api/ui/engagements/${engagementId}/completion/workprogram-submission`, preparerHeaders, {
-      programCode: 'REV23-STD-AUDIT', programVersion: 1, totalApplicableCount: 165, submittedProcedureCount: 165,
+      programCode: 'REV23-STD-AUDIT', programVersion: 1, totalApplicableCount: 122, submittedProcedureCount: 122,
     })).status, 200);
     await applyLifecycleCommand(engagementId, preparerId, { command: 'SUBMIT_FOR_REVIEW', expectedVersion: 1, idempotencyKey: randomUUID() });
     assert.equal((await req(`/api/ui/engagements/${engagementId}/completion/workprogram-approval`, reviewerHeaders, {
-      rationale: '165/165 reviewed independently',
+      rationale: '165 of 165 procedures reviewed independently',
     })).status, 200);
     const srmRes = await req(`/api/ui/engagements/${engagementId}/completion/srm`, reviewerHeaders, { recommendations: 'Clean FY2026.' });
     assert.equal(srmRes.status, 200, await srmRes.clone().text());

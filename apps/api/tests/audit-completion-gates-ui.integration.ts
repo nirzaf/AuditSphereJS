@@ -9,6 +9,7 @@ import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { driveWorkprogram } from '../../../tests/integration/workprogram.js';
 import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
@@ -308,19 +309,53 @@ test('audit workprogram completion, manager approval, SRM, critical confirmation
       applyLifecycleCommand(engagementId, preparerId, { command: 'SUBMIT_FOR_REVIEW', expectedVersion: 1, idempotencyKey: randomUUID() }),
       /WORKPROGRAM_SUBMISSIONS_MISSING/,
     );
-    const partialSubmission = await req(`${base}/workprogram-submission`, preparerHeaders, {
-      programCode: 'STE-FSA',
-      programVersion: 1,
-      totalApplicableCount: 5,
-      submittedProcedureCount: 4,
-    });
-    assert.equal(partialSubmission.status, 409);
-
-    const fullSubmissionRes = await req(`${base}/workprogram-submission`, preparerHeaders, {
-      programCode: 'STE-FSA',
+    const server = await import('@auditsphere/server');
+    // Nothing adopted yet: browser-supplied counts are never trusted.
+    const unadopted = await req(`${base}/workprogram-submission`, preparerHeaders, {
+      programCode: 'REV23-STD-AUDIT',
       programVersion: 1,
       totalApplicableCount: 5,
       submittedProcedureCount: 5,
+    });
+    assert.equal(unadopted.status, 409);
+    assert.equal((await unadopted.json()).code, 'WORKPROGRAM_NOT_ADOPTED');
+
+    // Planning and fieldwork procedures submitted by the preparer, except one left open.
+    const wp = await driveWorkprogram(server, {
+      engagementId, preparerId, reviewerId: managerId, through: 'FIELDWORK_SUBMISSION', mode: 'submit',
+      notApplicable: ['WF-04-05'], skip: ['WF-02-03'],
+    });
+    assert.equal(wp.applicableCount, 121);
+    const programme = { programCode: wp.catalogCode, programVersion: wp.catalogVersion };
+    const openProcedure = await req(`${base}/workprogram-submission`, preparerHeaders, {
+      ...programme, totalApplicableCount: 121, submittedProcedureCount: 121,
+    });
+    assert.equal(openProcedure.status, 409);
+    const openBody = (await openProcedure.json()) as { code: string; message: string };
+    assert.equal(openBody.code, 'WORKPROGRAM_SUBMISSIONS_MISSING');
+    assert.match(openBody.message, /WF-02-03/);
+    await server.submitProcedureWork(preparerId, engagementId, 'WF-02-03', {
+      workPerformed: 'Performed WF-02-03 against the finalized trial balance',
+      evidenceReferences: ['WP-WF-02-03'],
+      conclusion: 'WF-02-03 satisfactory',
+    });
+
+    // Counts that differ from the procedure evidence are refused as stale.
+    const staleCounts = await req(`${base}/workprogram-submission`, preparerHeaders, {
+      ...programme, totalApplicableCount: 5, submittedProcedureCount: 5,
+    });
+    assert.equal(staleCounts.status, 409);
+    assert.equal((await staleCounts.json()).code, 'WORKPROGRAM_SUBMISSION_STALE');
+    const wrongCatalogue = await req(`${base}/workprogram-submission`, preparerHeaders, {
+      programCode: 'STE-FSA', programVersion: 1, totalApplicableCount: 121, submittedProcedureCount: 121,
+    });
+    assert.equal(wrongCatalogue.status, 409);
+    assert.equal((await wrongCatalogue.json()).code, 'WORKPROGRAM_SUBMISSION_STALE');
+
+    const fullSubmissionRes = await req(`${base}/workprogram-submission`, preparerHeaders, {
+      ...programme,
+      totalApplicableCount: 121,
+      submittedProcedureCount: 121,
     });
     assert.equal(fullSubmissionRes.status, 200, await fullSubmissionRes.clone().text());
     const fullSubmission = (await fullSubmissionRes.json()) as { id: string; version: number };
@@ -340,8 +375,15 @@ test('audit workprogram completion, manager approval, SRM, critical confirmation
     // Self-approval by preparer is forbidden (role + independence)
     assert.equal((await req(`${base}/workprogram-approval`, preparerHeaders, { rationale: 'Self check' })).status, 403);
     // Suppose manager submitted? Verify workprogram approval by manager succeeds
+    // Manager approval waits for independent review of every submitted procedure.
+    const unreviewed = await req(`${base}/workprogram-approval`, managerHeaders, { rationale: 'Approve before review' });
+    assert.equal(unreviewed.status, 409);
+    assert.equal((await unreviewed.json()).code, 'WORKPROGRAM_REVIEW_INCOMPLETE');
+    await driveWorkprogram(server, {
+      engagementId, preparerId, reviewerId: managerId, through: 'FIELDWORK_SUBMISSION', mode: 'review', notApplicable: ['WF-04-05'],
+    });
     const mgrApprovalRes = await req(`${base}/workprogram-approval`, managerHeaders, {
-      rationale: 'All 5 applicable workprogram sections independently reviewed with tie-out to finalized TB.',
+      rationale: 'All 121 applicable workprogram procedures independently reviewed with tie-out to finalized TB.',
     });
     assert.equal(mgrApprovalRes.status, 200, await mgrApprovalRes.clone().text());
     const mgrApproval = (await mgrApprovalRes.json()) as { id: string };
@@ -512,6 +554,14 @@ test('audit workprogram completion, manager approval, SRM, critical confirmation
       opinionRecordId: opinion.id,
       expectedReportSha256: opinion.reportDigest,
       requestKey: randomUUID(),
+    });
+    // Report signing waits for the 42 pre-signing review procedures.
+    assert.ok(
+      (await lifecycleGates(engagementId, partnerId)).commands
+        .find((c) => c.command === 'AUTHORIZE_FINAL_REPORT')?.unmet.some((u) => u.code === 'WORKPROGRAM_PRE_SIGNING_REVIEW_INCOMPLETE'),
+    );
+    await driveWorkprogram(server, {
+      engagementId, preparerId, reviewerId: managerId, from: 'PRE_SIGNING_REVIEW', through: 'PRE_SIGNING_REVIEW',
     });
     assert.deepEqual(
       await applyLifecycleCommand(engagementId, partnerId, { command: 'AUTHORIZE_FINAL_REPORT', expectedVersion: 3, idempotencyKey: randomUUID() }),
@@ -688,6 +738,14 @@ test('audit workprogram completion, manager approval, SRM, critical confirmation
       expectedSignedReportSha256: signatureApproval.signedReportSha256,
       requestKey: randomUUID(),
     });
+    // Release waits for the post-signing procedure to be reviewed.
+    assert.ok(
+      (await lifecycleGates(engagementId, partnerId)).commands
+        .find((c) => c.command === 'RELEASE_FINAL_PACKAGE')?.unmet.some((u) => u.code === 'WORKPROGRAM_NOT_ACCOUNTED'),
+    );
+    await driveWorkprogram(server, {
+      engagementId, preparerId, reviewerId: managerId, from: 'POST_SIGNING_BEFORE_RELEASE', through: 'POST_SIGNING_BEFORE_RELEASE',
+    });
     assert.deepEqual(
       await applyLifecycleCommand(engagementId, partnerId, { command: 'RELEASE_FINAL_PACKAGE', expectedVersion: 4, idempotencyKey: randomUUID() }),
       { state: 'COMPLIANCE_COUNTDOWN', version: 5 },
@@ -700,6 +758,14 @@ test('audit workprogram completion, manager approval, SRM, critical confirmation
         reason: 'Partner early compliance lock after complete file assembly',
       }),
       { state: 'ARCHIVED_READ_ONLY', version: 6 },
+    );
+
+    // Procedure records are frozen after final release.
+    await assert.rejects(
+      server.submitProcedureWork(preparerId, engagementId, 'WF-01-01', {
+        workPerformed: 'Late change after release', evidenceReferences: ['WP-LATE'], conclusion: 'Changed',
+      }),
+      /read-only after final release/,
     );
 
     // 10. Append-only DB immutability triggers on all 5 new completion tables

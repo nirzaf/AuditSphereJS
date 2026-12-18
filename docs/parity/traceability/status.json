@@ -1,5 +1,5 @@
 {
-  "targetBase": "e49ccec",
+  "targetBase": "741b63b",
   "reviewedOn": "2026-12-18",
   "states": {
     "LEAD_INGESTION": {
@@ -44,34 +44,46 @@
     },
     "FIELDWORK_EXECUTION": {
       "status": "Partial",
-      "note": "Submission for review requires only a finalised trial balance. Revision 2.3 also requires every applicable fieldwork-due procedure to be submitted against its current version, which the lifecycle does not yet check.",
+      "note": "The workprogramme submission that SUBMIT_FOR_REVIEW requires is derived from the adopted procedures: every applicable planning and fieldwork procedure must have a SUBMITTED or REVIEWED latest event, and body counts that differ from that evidence are refused. START_FIELDWORK still does not require the nine planning procedures to be reviewed at planning approval.",
       "evidence": [
         "packages/server/src/modules/governance/lifecycle.ts",
-        "tests/lifecycle.integration.ts"
+        "tests/lifecycle.integration.ts",
+        "packages/server/src/modules/fieldwork/workprogram-readiness.ts",
+        "packages/server/tests/workprogram-readiness.test.ts",
+        "apps/api/tests/audit-completion-gates-ui.integration.ts"
       ]
     },
     "MANAGERIAL_REVIEW": {
       "status": "Partial",
-      "note": "A guarded lifecycle command reaches this state with recorded evidence (packages/server/src/modules/governance/lifecycle.ts). The Revision 2.3 exit evidence for this state is not yet proven in full, and the state is a stored column advanced only by guarded commands rather than a pure projection.",
+      "note": "Manager workprogramme approval and APPROVE_MANAGER_REVIEW require every applicable planning and fieldwork procedure to be independently reviewed in its latest revision. The state is still a stored column advanced only by guarded commands rather than a pure projection.",
       "evidence": [
         "packages/server/src/modules/governance/lifecycle.ts",
-        "tests/lifecycle.integration.ts"
+        "tests/lifecycle.integration.ts",
+        "packages/server/src/modules/fieldwork/workprogram-readiness.ts",
+        "packages/server/tests/workprogram-readiness.test.ts",
+        "apps/api/tests/audit-completion-gates-ui.integration.ts"
       ]
     },
     "PARTNER_APPROVAL": {
       "status": "Partial",
-      "note": "A guarded lifecycle command reaches this state with recorded evidence (packages/server/src/modules/governance/lifecycle.ts). The Revision 2.3 exit evidence for this state is not yet proven in full, and the state is a stored column advanced only by guarded commands rather than a pure projection.",
+      "note": "AUTHORIZE_FINAL_REPORT requires the 42 pre-signing review procedures (and all earlier applicable procedures) to be independently reviewed (WORKPROGRAM_PRE_SIGNING_REVIEW_INCOMPLETE). The state is still a stored column advanced only by guarded commands rather than a pure projection.",
       "evidence": [
         "packages/server/src/modules/governance/lifecycle.ts",
-        "tests/lifecycle.integration.ts"
+        "tests/lifecycle.integration.ts",
+        "packages/server/src/modules/fieldwork/workprogram-readiness.ts",
+        "packages/server/tests/workprogram-readiness.test.ts",
+        "apps/api/tests/audit-completion-gates-ui.integration.ts"
       ]
     },
     "DELIVERABLE_RELEASE": {
       "status": "Partial",
-      "note": "A guarded lifecycle command reaches this state with recorded evidence (packages/server/src/modules/governance/lifecycle.ts). The Revision 2.3 exit evidence for this state is not yet proven in full, and the state is a stored column advanced only by guarded commands rather than a pure projection.",
+      "note": "RELEASE_FINAL_PACKAGE requires every adopted procedure, including the post-signing procedure, to be reviewed or excluded with a reviewed reason (WORKPROGRAM_NOT_ACCOUNTED); procedure records are read-only after release. The state is still a stored column advanced only by guarded commands rather than a pure projection.",
       "evidence": [
         "packages/server/src/modules/governance/lifecycle.ts",
-        "tests/lifecycle.integration.ts"
+        "tests/lifecycle.integration.ts",
+        "packages/server/src/modules/fieldwork/workprogram-readiness.ts",
+        "packages/server/tests/workprogram-readiness.test.ts",
+        "apps/api/tests/audit-completion-gates-ui.integration.ts"
       ]
     },
     "COMPLIANCE_COUNTDOWN": {
@@ -331,7 +343,7 @@
     },
     "D04": {
       "status": "Unverified",
-      "note": "Pending owner decision in the source register. Safe interim boundary to hold: Distinguish overall/performance/sample/trivial concepts and approve the exact existing-compatible rule. Preserve current approved percentages, ±5% rounding, unnormalized PBT and risk overrides; equality must not fall through an unclassified branch."
+      "note": "Pending owner decision in the source register. Safe interim boundary to hold: Distinguish overall/performance/sample/trivial concepts and approve the exact existing-compatible rule. Preserve current approved percentages, \u00b15% rounding, unnormalized PBT and risk overrides; equality must not fall through an unclassified branch."
     },
     "D05": {
       "status": "Unverified",

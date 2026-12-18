@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { driveWorkprogram } from './integration/workprogram.js';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 const sha256 = (value: Uint8Array | string) => createHash('sha256').update(value).digest('hex');
@@ -100,6 +101,7 @@ test('60-day compliance archive deadline schedules on RELEASE_FINAL_PACKAGE, def
         { userId: partnerId, capability: 'ENGAGEMENT_READ', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'read' },
         { userId: partnerId, capability: 'LIFECYCLE_COMMAND', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'lifecycle' },
         { userId: partnerId, capability: 'MATERIALITY_APPROVE', ...scope, grantedBy: reviewerId, grantedAt: pastGrant, reason: 'materiality' },
+        { userId: reviewerId, capability: 'LIFECYCLE_COMMAND', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'workprogram' },
         { userId: billingId, capability: 'PRACTICE_MANAGE', firmId, grantedBy: partnerId, grantedAt: pastGrant, reason: 'billing' },
         { userId: billingId, capability: 'PRACTICE_POST', firmId, grantedBy: partnerId, grantedAt: pastGrant, reason: 'post' },
       ],
@@ -222,6 +224,10 @@ test('60-day compliance archive deadline schedules on RELEASE_FINAL_PACKAGE, def
       opinionRecordId: opinion.id,
       expectedReportSha256: opinion.reportDigest,
       requestKey: randomUUID(),
+    });
+    // Every adopted procedure is submitted by the reviewer and independently reviewed by the partner.
+    await driveWorkprogram(await import('@auditsphere/server'), {
+      engagementId, preparerId: reviewerId, reviewerId: partnerId, through: 'POST_SIGNING_BEFORE_RELEASE',
     });
     await applyLifecycleCommand(engagementId, partnerId, {
       command: 'AUTHORIZE_FINAL_REPORT',

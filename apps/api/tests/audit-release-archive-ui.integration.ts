@@ -10,6 +10,7 @@ import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { driveWorkprogram } from '../../../tests/integration/workprogram.js';
 import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
@@ -301,6 +302,11 @@ test('audit opinion, D08 signature approval, release, records archive build/revi
       profileVersion: 1,
     });
     assert.equal(preCreate.status, 409);
+
+    // Every adopted procedure is submitted by the reviewer and independently reviewed by the partner.
+    await driveWorkprogram(await import('@auditsphere/server'), {
+      engagementId, preparerId: reviewerId, reviewerId: partnerId, through: 'POST_SIGNING_BEFORE_RELEASE',
+    });
 
     // Gate check before opinion
     const beforeOpinionGates = (await lifecycleGates(engagementId, partnerId)).commands.find((c) => c.command === 'AUTHORIZE_FINAL_REPORT');
