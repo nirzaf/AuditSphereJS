@@ -1,0 +1,12 @@
+# Recheck unresolved review notes at Partner report authorization
+
+The .NET Revision 2.3 baseline [blocks completion while a review thread is unresolved](https://github.com/nirzaf/AuditSphere/blob/1f452b1068fc9efd1fe51c02a2d6eb97b07c2941/src/AuditSphereOps.Application/Audit/Fieldwork/AuditFieldworkService.Completion.cs#L60-L64), [includes review notes in the memorandum facts digest](https://github.com/nirzaf/AuditSphere/blob/1f452b1068fc9efd1fe51c02a2d6eb97b07c2941/src/AuditSphereOps.Application/Completion/AuditDeliverableService.cs#L170-L177) and [rechecks current facts and their blockers before Partner clearance](https://github.com/nirzaf/AuditSphere/blob/1f452b1068fc9efd1fe51c02a2d6eb97b07c2941/src/AuditSphereOps.Application/Completion/AuditDeliverableService.cs#L347-L365).
+
+AuditSphereJS initially read the unresolved-note evidence at Manager handoff only. The existing staffed-Partner report gate now reuses the exact firm/client/engagement evidence reader for both preview and command, after checking current Partner authority. The reader recognizes independently resolved historical notes and still counts unresolved native threads even when the anchor is no longer shown. Only the generic blocker is returned; note identities and contents are not included.
+
+The existing PostgreSQL lifecycle fixture opens a note through the real review service during Partner approval, verifies scoped denial and that the author cannot resolve it, then records a permitted separate actor's resolution through the existing service. It also verifies that another engagement's outstanding note does not block the report, unstaffed users see only the authority blocker, and the denied commands leave no transition, authorization event, or receipt.
+
+This is a prerequisite check only. It does not implement the full Summary Review Memorandum, opinion, signature-artwork approval process, archival evidence, or old-note reopening. It changes no route, contract, role policy, migration, or deployment.
+
+Local verification used Bun 1.4.5 and disposable PostgreSQL 18.6, with only container startup replaced by an isolated loopback instance. The original lifecycle suite passed 1/1 (8.86 seconds). PostgreSQL package bytes were verified against signed PGDG and Debian indexes.
+The existing independent review-note suite also passed 1/1 (6.31 seconds). The canonical affected check passed with both production Angular builds and 528 unit tests. ESLint on both changed TypeScript files, CI inventory, pinned skills, parity checks, contracts and OpenAPI all passed.

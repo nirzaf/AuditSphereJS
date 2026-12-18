@@ -324,6 +324,9 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
       values.unclearedRedRisks = 0;
       values.riskClearanceIds = riskEvidence.clearanceIds;
     }
+    const outstandingNotes = await unresolvedReviewNotes(client, scope);
+    if (outstandingNotes.length) fail('OPEN_REVIEW_NOTES', 'Resolve all review notes independently with authorized evidence before report authorization');
+    else values.openReviewNotes = 0;
     await requireCurrentCompletionMateriality();
     fail('REPORT_OPINION_MISSING', 'Select and approve the engagement-type-specific report opinion before authorization');
     fail('PARTNER_IMAGE_APPROVAL_MISSING', 'Record Partner approval bound to the report digest and approved signature-artwork version');
