@@ -50,7 +50,7 @@ function syntheticPdf(label: string) {
   return Buffer.from(parts.join(''), 'ascii');
 }
 
-test('finance issues, reviews, posts and sends the advance invoice of an accepted fee agreement, then records receipts, allocations and credit notes', { timeout: process.platform === 'win32' ? 420_000 : 240_000 }, async () => {
+test('[AC-05] finance issues, reviews, posts and sends the advance invoice of an accepted fee agreement, then records receipts, allocations and credit notes', { timeout: process.platform === 'win32' ? 420_000 : 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_billing').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
@@ -653,7 +653,8 @@ test('finance issues, reviews, posts and sends the advance invoice of an accepte
     await assert.rejects(db.billingCreditNote.update({ where: { id: creditId }, data: { amount: '1' } }));
     await assert.rejects(db.billingCommandReceipt.updateMany({ where: { requestId: firstReceipt }, data: { outcomeJson: '{}' } }));
 
-    // AC-05: independent finance users compete for the same five QAR. Either can win.
+    // [AC-05] Independent finance users compete for the same five QAR. Either can win.
+    const beforeRace = await server.invoiceWorkspace(actor(fixtureUser), invoiceId);
     const actors = [fixtureUser, checker];
     const requests = actors.map(() => ({ requestId: randomUUID(), invoiceId, amount: '5', reviewed: true }));
     const compete = (index: number) => server.allocateReceipt(actor(actors[index]), checkerReceipt, requests[index]);
@@ -669,12 +670,30 @@ test('finance issues, reviews, posts and sends the advance invoice of an accepte
     assert.deepEqual(applications.map(row => [row.id, row.invoiceId, row.amount.toFixed(6)]),
       [[success.value.allocationId, invoiceId, '5.000000']]);
     assert.equal(await db.billingCommandReceipt.count({ where: { firmId, requestId: { in: requests.map(item => item.requestId) } } }), 1);
+    const afterWin = await server.invoiceWorkspace(actor(fixtureUser), invoiceId);
+    assert.notEqual(afterWin.outstanding, beforeRace.outstanding);
     const recall = await server.requestAllocationReversal(actor(fixtureUser), success.value.allocationId,
       reversalBody({ amount: '5', reference: 'Cash returned' }));
     await server.reviewAllocationReversal(actor(checker), recall, decision);
     const afterRecall = await server.invoiceWorkspace(actor(fixtureUser), invoiceId);
     assert.equal(afterRecall.allocations.find(item => item.id === success.value.allocationId)?.appliedAfterReversals, '0.000000');
     assert.equal(await db.billingReceiptAllocation.count({ where: { firmId, receiptId: checkerReceipt } }), 1);
+    // The reversal restores the invoice balance; the accepted allocation and its reversal stay as history.
+    assert.equal(afterRecall.outstanding, beforeRace.outstanding);
+    assert.equal(afterRecall.allocated, beforeRace.allocated);
+    // A reversed pair is never posted twice: the source keeps one allocation per receipt and invoice, so a new request
+    // for the freed five is refused under either actor and the history stays one allocation with one approved reversal.
+    const again = [randomUUID(), randomUUID()].map(requestId => ({ requestId, invoiceId, amount: '5', reviewed: true }));
+    const reapplied = await Promise.allSettled(again.map((body, index) => server.allocateReceipt(actor(actors[index]), checkerReceipt, body)));
+    for (const item of reapplied) {
+      assert.ok(item.status === 'rejected');
+      refused('idempotency.conflict')(item.reason);
+    }
+    const unchanged = await server.invoiceWorkspace(actor(fixtureUser), invoiceId);
+    assert.deepEqual([unchanged.outstanding, unchanged.allocated], [beforeRace.outstanding, beforeRace.allocated]);
+    assert.equal(await db.billingReceiptAllocation.count({ where: { firmId, receiptId: checkerReceipt } }), 1);
+    assert.equal(await db.billingCommandReceipt.count({ where: { firmId, requestId: { in: again.map(item => item.requestId) } } }), 0);
+    assert.equal(await db.billingReceiptAllocationReversal.count({ where: { firmId, receiptAllocationId: success.value.allocationId } }), 1);
 
     // A revoked finance grant ends finance authority at once.
     await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: { in: ['PRACTICE_MANAGE', 'PRACTICE_POST'] } }, data: { revokedAt: new Date(), revokedBy: colleague } });

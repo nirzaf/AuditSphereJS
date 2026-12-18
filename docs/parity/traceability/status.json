@@ -126,8 +126,8 @@
       ]
     },
     "AC-05": {
-      "status": "Partial",
-      "note": "Tests show recall withdrawing clearance without changing history, and competing finance users on the same amount. The full scenario is not tagged.",
+      "status": "Implemented and verified",
+      "note": "Two finance users race for the same five QAR on PostgreSQL: one wins, the other is refused as over-allocation, and one allocation and one command receipt exist. An approved reversal restores the invoice balance while the allocation row stays as history, and a new request for the same receipt and invoice is refused under either actor, matching the source unique index. The fee-payments test shows an approved recall withdrawing current portal clearance without changing the past activation.",
       "evidence": [
         "apps/api/tests/fee-payments-ui.integration.ts",
         "apps/api/tests/billing-fee-invoices-ui.integration.ts"
@@ -366,7 +366,7 @@
     },
     "D04": {
       "status": "Unverified",
-      "note": "Pending owner decision in the source register. Safe interim boundary to hold: Distinguish overall/performance/sample/trivial concepts and approve the exact existing-compatible rule. Preserve current approved percentages, \u00b15% rounding, unnormalized PBT and risk overrides; equality must not fall through an unclassified branch."
+      "note": "Pending owner decision in the source register. Safe interim boundary to hold: Distinguish overall/performance/sample/trivial concepts and approve the exact existing-compatible rule. Preserve current approved percentages, ±5% rounding, unnormalized PBT and risk overrides; equality must not fall through an unclassified branch."
     },
     "D05": {
       "status": "Unverified",

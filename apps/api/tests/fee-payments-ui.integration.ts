@@ -90,7 +90,7 @@ const withFeeBrowser = [
   'RUN_NATIVE_GL_CUTOFF_BROWSER',
 ].some(flag => process.env[flag] === '1');
 
-test('[AC-04] finance records partial and full fee milestone payments with a voucher for each payment and one settlement receipt', hostedJobWatchdog && !withFeeBrowser ? {} : { timeout: withFeeBrowser ? 540_000 : process.platform === 'win32' ? 360_000 : 240_000 }, async () => {
+test('[AC-04] [AC-05] finance records partial and full fee milestone payments with a voucher for each payment and one settlement receipt', hostedJobWatchdog && !withFeeBrowser ? {} : { timeout: withFeeBrowser ? 540_000 : process.platform === 'win32' ? 360_000 : 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_fee_payments').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
@@ -6559,7 +6559,7 @@ test('[AC-04] finance records partial and full fee milestone payments with a vou
       });
       return command;
     });
-    // AC-05. An approved recall withdraws current clearance without changing the historical activation.
+    // [AC-05] An approved recall withdraws current clearance without changing the historical activation.
     await db.user.update({ where: { id: fixtureUser }, data: { role: 'BILLING' } });
     const reversal = (await ok(await post(`finance/allocations/${allocation.id}/reversals`, {
       amount: '0.01', reference: 'Recall 42', reason: 'Payment recalled by the bank', expectedRevision: 0, reviewed: true,
