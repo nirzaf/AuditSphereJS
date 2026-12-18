@@ -395,8 +395,12 @@
       "note": "No committed test executes this scenario end to end. Related control evidence: OPS-01, ARCH-02 in the requirements crosswalk."
     },
     "AC-54": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: ARCH-01 in the requirements crosswalk."
+      "status": "Partial",
+      "note": "Thirteen domain calculation modules (the six-decimal money type, sampling, journal risk, mapping totals, operational journal arithmetic, ledger completeness, materiality, period materiality, risk owner level, acceptance scoring, quotation arithmetic, practice analytics and engagement progress) are checked across their whole value-import graph for HTTP framework, provider, queue, storage, environment and database dependencies, and none has one. Invoice amounts are derived from the accepted contract on the server and a caller-supplied amount is refused. Still open: submitting forged role and gate values through the interface, the API and a worker for the same protected operation in one test, and showing that no worker can record a human approval.",
+      "evidence": [
+        "tests/domain-calculation-boundaries.test.ts",
+        "tests/commercial-onboarding.integration.ts"
+      ]
     }
   },
   "decisions": {

@@ -12,7 +12,7 @@ const key = () => randomUUID();
 type CommandResult = { id: string; kind?: string; status?: string; revision?: number; number?: number; amount?: string; proposalId?: string; proposalRevision?: number; contractFee?: string; dueOn?: string };
 const asRecord = (value: unknown): CommandResult => { assert.ok(value && typeof value === 'object' && !Array.isArray(value), 'command returned no record'); return value as CommandResult; };
 
-test('the commercial onboarding spine enforces the dual-key and advance gates end to end', { timeout: process.platform === 'win32' ? 360_000 : 180_000 }, async () => {
+test('[AC-54] the commercial onboarding spine enforces the dual-key and advance gates end to end', { timeout: process.platform === 'win32' ? 360_000 : 180_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('commercial').withUsername('owner').withPassword(randomBytes(24).toString('hex')).start();
   try {
     const uri = container.getConnectionUri();
