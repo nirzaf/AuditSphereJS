@@ -102,7 +102,8 @@ function zip(parts: string[][]) {
   for (const [path, text] of parts) {
     const name = Buffer.from(path, 'utf8');
     const body = Buffer.from(text, 'utf8');
-    // The pinned Bun runtime reproduces every v1 ZIP entry at level 8. Level 9 changes the digests.
+    // Bun 1.5's rewritten DEFLATE codec changes compressed bytes from the earlier Bun 1.4.5 fixture pack.
+    // Raw level 8 is deterministic on the pinned runtime; regenerate the manifest and XLSX fixtures together.
     const compressed = deflateRawSync(body, { level: 8 });
     const checksum = crc32(body);
     const localHeader = Buffer.alloc(30);

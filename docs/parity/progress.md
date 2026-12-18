@@ -774,3 +774,9 @@ Microsoft directory search and binding, tenant user creation, guest invitation, 
 - Re-arm and cancel cover Microsoft 365 workspace provisioning only; other kinds show why they are handled in their own workspace.
 - Checks: new unit and PostgreSQL integration tests; tenant connection, workspace provisioning and access invitation integration tests; unit 528/528; tsc, lint and contracts clean.
 - Not performed: real-browser layout at 390 px and 1440 px.
+
+## 2026-12-19 · Bun 1.5.0 runtime upgrade
+
+- Pinned `packageManager`, `engines.bun`, `bun-types` and the lockfile to Bun 1.5.0; all six CI setup steps and the Docker image digest now use 1.5.0. `bun-types@1.5.0` is an explicit `minimumReleaseAge` exception because the runtime and its types were published on 2026-12-18 inside the 24-hour age floor.
+- Bun 1.5's rewritten DEFLATE codec changes compressed bytes. Regenerated the three TB XLSX fixtures and their manifest digests only; the decompressed ZIP parts, CSV files, entry order and non-digest manifest fields are unchanged. See [the upgrade evidence](../evidence/T017/bun-1.5-upgrade-2026-12-19.md) and [T042](../evidence/T042/handoff.md).
+- Local macOS arm64 verification: `verify:affected` 566/566 tests and both Angular production builds, `test:unit` 566 Bun + 97 web tests, fixture `--check` 10 files / 5,171,052 bytes, CI-policy and install-policy checks, lint and `bun audit` (992 packages, no findings) passed. Hosted verification follows on the pushed commit.

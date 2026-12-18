@@ -28,8 +28,8 @@
     },
     {
       "filename": "balance-5000.xlsx",
-      "bytes": 111108,
-      "sha256": "62cfdab788a9a8b99c540e6a5a6d8920f656b54db146977886ea3b90d90a7680",
+      "bytes": 98034,
+      "sha256": "4ef46dfd15c953960a201b0efcdfa94752bb3bf4d80861b4f95d2a1f837861b5",
       "rows": 5000,
       "expectedCurrentNet": "0.00",
       "expectedPriorNet": "0.00",
@@ -74,8 +74,8 @@
     },
     {
       "filename": "balance-25000.xlsx",
-      "bytes": 552761,
-      "sha256": "fb53ea2e9e51b83e3596be063a68e78a119e914a3322986f7eee0b843c691293",
+      "bytes": 487134,
+      "sha256": "b7fa9774fbd9619e598dc03f7f47e77124774255a75e694a23aef10657c73711",
       "rows": 25000,
       "expectedCurrentNet": "0.00",
       "expectedPriorNet": "0.00",
@@ -120,8 +120,8 @@
     },
     {
       "filename": "balance-50000.xlsx",
-      "bytes": 1107557,
-      "sha256": "408ce4901d8c43f8e2659df1d159b8ebd99f698017dc66a2b96e024106963d86",
+      "bytes": 975609,
+      "sha256": "0573fbef7fe88020f22817052a8915b6dd2bb480a3dd785d4d67aa895dae9041",
       "rows": 50000,
       "expectedCurrentNet": "0.00",
       "expectedPriorNet": "0.00",
