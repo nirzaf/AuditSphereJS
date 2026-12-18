@@ -27,7 +27,7 @@ describe('audit sampling engine ported from the pinned source', () => {
     expect(outcome.selectedAbsoluteTotal.equals(Decimal6.from(item.expected.selectedAbsoluteTotal))).toBe(true);
   });
 
-  it('is reproducible from the seed and bounded by the sample size', () => {
+  it('[AC-21] is reproducible from the seed and bounded by the sample size', () => {
     const item = byId('random-seed-reproducible');
     const plan = { method: item.input.method, sampleSize: item.input.sampleSize, seed: item.input.seed };
     const first = selectSample(basePopulation(), plan);
@@ -63,7 +63,7 @@ describe('audit sampling engine ported from the pinned source', () => {
     expect(ids(outcome)).toEqual(ids(selectSample(basePopulation(), plan)));
   });
 
-  it('never selects zero-exposure rows and rejects invalid plans', () => {
+  it('[AC-21] never selects zero-exposure rows and rejects invalid plans', () => {
     const item = byId('zero-rows-excluded');
     const population = [...basePopulation(), { stableRowId: 'row-00', signedAmount: Decimal6.from('0') }];
     const outcome = selectSample(population, { method: 'KEY_ITEM', keyItemThreshold: Decimal6.from(item.input.keyItemThreshold) });
@@ -78,7 +78,7 @@ describe('audit sampling engine ported from the pinned source', () => {
     expect(() => selectSample([{ stableRowId: 'dup', signedAmount: Decimal6.from('10') }, { stableRowId: 'dup', signedAmount: Decimal6.from('20') }], { method: 'KEY_ITEM', keyItemThreshold: Decimal6.from('5') })).toThrow(/unique/);
   });
 
-  it('selects negative adjustments on absolute exposure while totals stay signed', () => {
+  it('[AC-21] selects negative adjustments on absolute exposure while totals stay signed', () => {
     const item = byId('negative-exposure-selection');
     const population = item.input.population.map(([stableRowId, amount]: [string, string]) => ({ stableRowId, signedAmount: Decimal6.from(amount) }));
     const outcome = selectSample(population, { method: 'KEY_ITEM', keyItemThreshold: Decimal6.from(item.input.keyItemThreshold) });
@@ -103,7 +103,7 @@ describe('D23 (DN-10): systematic random sampling with a recorded random start',
     expect(outcome.selectedCount).toBe(3);
   });
 
-  it('is reproducible from the seed and always selects distinct rows', () => {
+  it('[AC-21] is reproducible from the seed and always selects distinct rows', () => {
     for (let seed = 0; seed < 50; seed += 1) {
       const first = selectSample(population, { method: 'SYSTEMATIC', sampleSize: 4, seed }).items.map((item) => item.stableRowId);
       const again = selectSample(population, { method: 'SYSTEMATIC', sampleSize: 4, seed }).items.map((item) => item.stableRowId);

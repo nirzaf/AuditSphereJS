@@ -211,8 +211,11 @@
       "note": "No committed test executes this scenario end to end. Related control evidence: M3-04 in the requirements crosswalk."
     },
     "AC-21": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M3-05 in the requirements crosswalk."
+      "status": "Partial",
+      "note": "The sampling engine gives the same selection for the same population, plan and seed (including systematic sampling with a recorded start), a different seed draws differently, key items are always kept, zero-exposure rows are never selected, negative adjustments are selected on absolute exposure with signed totals kept, and an unsupported method, a missing seed, interval or threshold, a duplicate row identity, and empty or oversized samples are refused with a stated reason. Still open: no test shows a recorded sampling conclusion refused after the trial balance population changes; the native trial-balance sampling flow pins selections to the population's source digest in code, but that path is not yet exercised under this scenario.",
+      "evidence": [
+        "tests/sampling.test.ts"
+      ]
     },
     "AC-22": {
       "status": "Implemented and verified",
