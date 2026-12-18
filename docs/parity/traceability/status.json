@@ -203,8 +203,11 @@
       "note": "No committed test executes this scenario end to end. Related control evidence: M3-02 in the requirements crosswalk."
     },
     "AC-18": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M3-03 in the requirements crosswalk."
+      "status": "Partial",
+      "note": "On the server, once a client's native bookkeeping profile is active, an attempt to switch it to an external source is refused (gate.blocked) and the profile keeps one revision in native mode; an unbalanced first-period opening is refused before anything is saved (mapping.invalid); an opening that names a non-posting or control account is refused; and the opening needs an independent approver before it reaches the ledger. Still open: two concurrent activations of an external source for the same client book and period.",
+      "evidence": [
+        "apps/api/tests/client-acceptance-ui.integration.ts"
+      ]
     },
     "AC-19": {
       "status": "Unverified",

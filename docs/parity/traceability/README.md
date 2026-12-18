@@ -11,7 +11,7 @@ Each identifier is classified as Implemented and verified, Partial, Missing, Unv
 Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 165 procedures, 54 scenarios, 10 decisions). Modules, the 34 functional groups and the 7 phases are subsets of these and are not counted twice.
 
 - Implemented and verified: 7 of 314 applicable (2.2%)
-- Partial: 248 (79.0%)
+- Partial: 249 (79.3%)
 
 | Family | Total | Implemented and verified | Partial | Missing | Unverified | Not applicable |
 |---|---:|---:|---:|---:|---:|---:|
@@ -19,7 +19,7 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 | Control groups (ARCH, CTRL, M1–M5, SEC, OPS, UX) | 50 | 0 | 28 | 0 | 22 | 0 |
 | Canonical audit states | 11 | 0 | 11 | 0 | 0 | 0 |
 | Audit procedures (WF-01 to WF-20) | 165 | 0 | 165 | 0 | 0 | 0 |
-| Acceptance scenarios | 54 | 7 | 20 | 0 | 27 | 0 |
+| Acceptance scenarios | 54 | 7 | 21 | 0 | 26 | 0 |
 | Decision references | 10 | 0 | 0 | 0 | 10 | 0 |
 
 ## Coverage counts
@@ -74,7 +74,7 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 | AC-15 | M3-01 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M3-01 in the requirements crosswalk. |
 | AC-16 | M3-01, M4-01 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M3-01, M4-01 in the requirements crosswalk. |
 | AC-17 | M3-02 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M3-02 in the requirements crosswalk. |
-| AC-18 | M3-03 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M3-03 in the requirements crosswalk. |
+| AC-18 | M3-03 | Partial | `apps/api/tests/client-acceptance-ui.integration.ts` | On the server, once a client's native bookkeeping profile is active, an attempt to switch it to an external source is refused (gate.blocked) and the profile keeps one revision in native mode; an unbalanced first-period opening is refused before anything is saved (mapping.invalid); an opening that names a non-posting or control account is refused; and the opening needs an independent approver before it reaches the ledger. Still open: two concurrent activations of an external source for the same client book and period. |
 | AC-19 | M3-03, ARCH-04 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M3-03, ARCH-04 in the requirements crosswalk. |
 | AC-20 | M3-04 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M3-04 in the requirements crosswalk. |
 | AC-21 | M3-05 | Partial | `tests/sampling.test.ts` | The sampling engine gives the same selection for the same population, plan and seed (including systematic sampling with a recorded start), a different seed draws differently, key items are always kept, zero-exposure rows are never selected, negative adjustments are selected on absolute exposure with signed totals kept, and an unsupported method, a missing seed, interval or threshold, a duplicate row identity, and empty or oversized samples are refused with a stated reason. Still open: no test shows a recorded sampling conclusion refused after the trial balance population changes; the native trial-balance sampling flow pins selections to the population's source digest in code, but that path is not yet exercised under this scenario. |

@@ -16,7 +16,7 @@ import { assertQuestionnaireHttpContract } from '../../../packages/server/tests/
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
-test('client acceptance answers, specialist reviews and continuance follow the source rules', { timeout: process.platform === 'win32' ? 480_000 : 180_000 }, async () => {
+test('[AC-18] client acceptance answers, specialist reviews and continuance follow the source rules', { timeout: process.platform === 'win32' ? 480_000 : 180_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withStartupTimeout(process.platform === 'win32' ? 240_000 : 120_000).withDatabase('auditsphere_ui_client_acceptance').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
@@ -893,6 +893,9 @@ test('client acceptance answers, specialist reviews and continuance follow the s
           if (!browserPosted) {
             await failure(await prepareOpening({lines:[{...openingInput.lines[0],accountCode:'111'},openingInput.lines[1]]}),400,'gate.blocked');
             await failure(await prepareOpening({lines:[openingInput.lines[0],{...openingInput.lines[1],accountCode:'211'}]}),400,'gate.blocked');
+            // AC-18: an unbalanced opening is refused before anything is saved.
+            await failure(await prepareOpening({lines:[openingInput.lines[0],{...openingInput.lines[1],credit:'10.000000'}]}),400,'mapping.invalid');
+            assert.equal(await db.nativeOperationalOpeningBalance.count({ where: { firmId, clientId: nativeClient } }), 0);
           }
           let openingApprovedForLedger = false;
           if (browserPosted) {
