@@ -220,6 +220,7 @@ jobs:
             tests/acceptance-workprogram.integration.ts
             apps/api/tests/acceptance-task-gate-separation-ui.integration.ts
             apps/api/tests/acceptance-practice-economics-ui.integration.ts
+            apps/api/tests/acceptance-unsupported-route-ui.integration.ts
           id: 6
         - files: |
             apps/api/tests/advanced-consolidation-ui.integration.ts

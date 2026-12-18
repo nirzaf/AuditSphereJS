@@ -339,8 +339,11 @@
       ]
     },
     "AC-52": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M1-04, M2-07, M4-04 in the requirements crosswalk."
+      "status": "Partial",
+      "note": "On PostgreSQL: bookkeeping is absent from the route list and discovery refuses it; an unlisted-service approval records a decision only. Agreed-upon procedures and internal audit engagements are refused by every audit lifecycle command, workprogram adoption, partner clearance and EQR applicability with AUDIT_SERVICE_ROUTE_REQUIRED, progress gives no percentage, and no opinion, clearance, signature, release or transition exists. Still open: the completion read view, as in the source, shows the audit gates as pending for these routes instead of saying the route is unavailable, and the Angular screens were not checked.",
+      "evidence": [
+        "apps/api/tests/acceptance-unsupported-route-ui.integration.ts"
+      ]
     },
     "AC-53": {
       "status": "Unverified",

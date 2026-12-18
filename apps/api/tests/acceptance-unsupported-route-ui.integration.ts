@@ -1,0 +1,165 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { Module } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
+
+const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
+/**
+ * Revision 2.3 AC-52 (M1-04, M2-07, M4-04): a bookkeeping, agreed-upon procedures or internal audit service without an
+ * approved applicable profile is clearly unavailable on the audit route. Bookkeeping is not a catalogue route at all and
+ * can only be recorded as an unlisted service request; agreed-upon procedures and internal audit engagements can be
+ * discovered and contracted, but every financial-statement audit planning, completion, opinion and release gate refuses
+ * them, so no statutory opinion, signature or release exists and no gate is bypassed.
+ */
+test('[AC-52] unsupported service routes stay unavailable and never reach a statutory audit opinion', { timeout: 240_000 }, async () => {
+  const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_acceptance_ac52')
+    .withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
+  let app: NestFastifyApplication | undefined;
+  let disconnect: (() => Promise<void>) | undefined;
+  try {
+    const uri = container.getConnectionUri();
+    const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri,
+      DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-ac52-token', AUTH_PROVIDER: 'development' };
+    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 60_000, stdio: 'pipe' });
+    Object.assign(process.env, env);
+    const server = await import('@auditsphere/server');
+    const { db, fixtureUser, WorkspaceUiController, AuditCompletionUiController, WorkprogramUiController, StaffSessionController,
+      StaffSignInController, StaffSessionGuard, applyLifecycleCommand, lifecycleGates, decideUnlistedServiceRequest,
+      resolveEngagementLetterTemplate } = server;
+    disconnect = () => db.$disconnect();
+
+    // The signed-in user is a firm-wide Partner with commercial, lifecycle, fieldwork and read authority.
+    const firmId = randomUUID(), clientId = randomUUID(), reviewer = randomUUID();
+    await db.firm.create({ data: { id: firmId, name: 'Unsupported route firm' } });
+    await db.client.create({ data: { id: clientId, firmId, name: 'Unsupported route client WLL' } as never });
+    await db.user.createMany({ data: [
+      { id: fixtureUser, email: 'pia@ac52.test', displayName: 'Pia Partner', role: 'APPROVER' },
+      { id: reviewer, email: 'cai@ac52.test', displayName: 'Cai Commercial', role: 'APPROVER' },
+    ] });
+    for (const [userId, capability] of [[fixtureUser, 'COMMERCIAL_MANAGE'], [fixtureUser, 'LIFECYCLE_COMMAND'], [fixtureUser, 'FIELDWORK_WRITE'],
+      [fixtureUser, 'REVIEW_RESOLVE'], [fixtureUser, 'ENGAGEMENT_READ'], [reviewer, 'COMMERCIAL_MANAGE']] as const)
+      await db.roleGrant.create({ data: { userId, capability, firmId, grantedBy: fixtureUser, reason: 'AC-52 staffing' } as never });
+    const routes = ['AgreedUponProcedures', 'InternalAudit'] as const;
+    const engagements = new Map<string, { id: string; version: number }>();
+    for (const serviceRoute of routes) {
+      const created = await db.engagement.create({ data: {
+        firmId, clientId, name: `FY2026 ${serviceRoute}`, serviceRoute, state: 'PORTAL_ACTIVE_PLANNING',
+        periodStart: new Date('2026-01-01T00:00:00Z'), periodEnd: new Date('2026-12-31T00:00:00Z'),
+      } });
+      await db.membership.create({ data: { firmId, clientId, engagementId: created.id, userId: fixtureUser, role: 'APPROVER' } });
+      engagements.set(serviceRoute, { id: created.id, version: created.version });
+    }
+    const lead = await db.lead.create({ data: { firmId, source: 'REFERRAL', legalName: 'Prospect Trading WLL', status: 'QUALIFIED', createdBy: fixtureUser } });
+
+    class AcceptanceModule {}
+    Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, AuditCompletionUiController, WorkprogramUiController],
+      providers: [StaffSessionGuard] })(AcceptanceModule);
+    app = await NestFactory.create<NestFastifyApplication>(AcceptanceModule, createFastifyAdapter(), { logger: false });
+    await configureHttpSecurity(app, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
+    app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'auth/{*splat}'] });
+    await app.listen(0, '127.0.0.1');
+    const address = app.getHttpServer().address();
+    assert.ok(address && typeof address === 'object');
+    const origin = `http://127.0.0.1:${address.port}`;
+    const signIn = await fetch(`${origin}/auth/sign-in`, { redirect: 'manual' });
+    const jar = new Map(signIn.headers.getSetCookie().map(line => line.split(';')[0].split('=') as [string, string]));
+    const cookie = `auditsphere_session=${jar.get('auditsphere_session')}; XSRF-TOKEN=${jar.get('XSRF-TOKEN')}`;
+    const xsrf = { 'x-xsrf-token': jar.get('XSRF-TOKEN')! };
+    const get = (path: string) => fetch(`${origin}/api/ui/${path}`, { headers: { cookie } });
+    const post = (path: string, body: unknown) => fetch(`${origin}/api/ui/${path}`, {
+      method: 'POST', body: JSON.stringify(body), headers: { cookie, ...xsrf, 'content-type': 'application/json' },
+    });
+    const ok = async (response: Response) => {
+      assert.equal(response.status, 200, await response.clone().text());
+      return response.json();
+    };
+    const refused = async (response: Response, status: number, code: string) => {
+      const text = await response.text();
+      assert.equal(response.status, status, text);
+      assert.match(text, new RegExp(code));
+    };
+
+    // Bookkeeping is not offered: the lead workspace lists only the approved routes and discovery refuses it.
+    const workspace = await ok(await get(`leads/${lead.id}`));
+    assert.deepEqual(workspace.serviceRoutes.map((r: { serviceRoute: string }) => r.serviceRoute),
+      ['AgreedUponProcedures', 'FinancialStatementAudit', 'InternalAudit']);
+    const discovery = (serviceRoute: string) => ({
+      requestId: randomUUID(), serviceRoute, entityScope: 'Prospect Trading WLL standalone records.', periodStart: '2026-01-01', periodEnd: '2026-12-31',
+      prospectiveLegalName: 'Prospect Trading WLL', prospectiveRegistrationNumber: null, prospectiveJurisdiction: 'Qatar', entityScopeConfirmed: true,
+    });
+    await refused(await post(`leads/${lead.id}/opportunities`, discovery('Bookkeeping')), 400, 'crm.invalid');
+    assert.equal(await db.opportunity.count({ where: { firmId } }), 0);
+    assert.equal(resolveEngagementLetterTemplate('Bookkeeping'), null);
+
+    // It can only be recorded for review as an unlisted service. A supported route's own name is not "unlisted".
+    const unlisted = (requestedServiceName: string) => ({
+      requestId: randomUUID(), requestedServiceName, serviceSummary: 'Monthly bookkeeping for the trading company.',
+      prospectiveLegalName: 'Prospect Trading WLL', prospectiveRegistrationNumber: null, prospectiveJurisdiction: 'Qatar',
+      entityScope: 'Prospect Trading WLL standalone records.', periodStart: '2026-01-01', periodEnd: '2026-12-31',
+    });
+    await refused(await post(`leads/${lead.id}/unlisted-service-requests`, unlisted('AgreedUponProcedures')), 400, 'crm.service-request-invalid');
+    const request = await ok(await post(`leads/${lead.id}/unlisted-service-requests`, unlisted('Bookkeeping')));
+    // Even an approval for profile work records a decision only: no route, letter template, opportunity or engagement appears.
+    const reviewerActor = { sessionId: randomUUID(), userId: reviewer, firmId, generation: '1', staff: true, displayName: null, email: 'cai@ac52.test' };
+    await decideUnlistedServiceRequest(reviewerActor as never, request.id, {
+      requestId: randomUUID(), decision: 'APPROVE_FOR_PROFILE', rationale: 'Worth building an approved bookkeeping profile.' });
+    assert.equal(resolveEngagementLetterTemplate('Bookkeeping'), null);
+    await refused(await post(`leads/${lead.id}/opportunities`, discovery('Bookkeeping')), 400, 'crm.invalid');
+    assert.equal(await db.opportunity.count({ where: { firmId } }), 0);
+    assert.equal(await db.engagement.count({ where: { firmId } }), routes.length);
+
+    // Agreed-upon procedures and internal audit can be discovered commercially.
+    await ok(await post(`leads/${lead.id}/opportunities`, discovery('AgreedUponProcedures')));
+    assert.equal(await db.opportunity.count({ where: { firmId, serviceRoute: 'AgreedUponProcedures' } }), 1);
+
+    // Neither can use a financial-statement audit gate, page or command.
+    const auditCommands = ['START_FIELDWORK', 'SUBMIT_FOR_REVIEW', 'APPROVE_MANAGER_REVIEW', 'AUTHORIZE_FINAL_REPORT', 'RELEASE_FINAL_PACKAGE'];
+    for (const serviceRoute of routes) {
+      const { id, version } = engagements.get(serviceRoute)!;
+      const gates = await lifecycleGates(id, fixtureUser);
+      for (const command of auditCommands) {
+        const gate = gates.commands.find((g: { command: string }) => g.command === command);
+        if (gate) assert.ok(gate.unmet.some((u: { code: string }) => u.code === 'AUDIT_SERVICE_ROUTE_REQUIRED'), `${serviceRoute} ${command}`);
+      }
+      await assert.rejects(applyLifecycleCommand(id, fixtureUser, { command: 'START_FIELDWORK', expectedVersion: version, idempotencyKey: randomUUID() }),
+        /AUDIT_SERVICE_ROUTE_REQUIRED/);
+      // The firm catalogue is readable, but nothing is adopted for this engagement and adoption is refused.
+      const program = await ok(await get(`engagements/${id}/workprogram`));
+      assert.deepEqual([program.adoption, program.procedures.length, program.phaseReadiness.releaseReady], [null, 0, false]);
+      await refused(await post(`engagements/${id}/workprogram/adopt`, {}), 409, 'AUDIT_SERVICE_ROUTE_REQUIRED');
+      // The completion read view (as in the source) holds no opinion, clearance, release or signing readiness.
+      const completion = await ok(await get(`engagements/${id}/completion`));
+      assert.deepEqual([completion.opinion, completion.clearance, completion.release, completion.releaseCandidateId, completion.canPrepareRelease,
+        completion.partnerApproved, completion.reportSigning.ready, completion.deliverables.length],
+      [null, null, null, null, false, false, false, 0]);
+      await refused(await post(`engagements/${id}/completion/clearance`, { srmId: randomUUID(), keyRiskAreasComment: 'Attempted clearance.', notesComment: 'Attempted clearance.' }),
+        409, 'AUDIT_SERVICE_ROUTE_REQUIRED');
+      await refused(await post(`engagements/${id}/completion/eqr-applicability`, { required: false, rationale: 'Not a public-interest entity.', reviewerUserId: null, requestKey: randomUUID(), expectedVersion: 0 }),
+        409, 'AUDIT_SERVICE_ROUTE_REQUIRED');
+      // No progress percentage is invented for a route without supported evidence.
+      await refused(await get(`engagements/${id}/progress`), 409, 'progress.evidence-unsupported');
+      assert.deepEqual(await db.engagement.findUniqueOrThrow({ where: { id }, select: { state: true, version: true } }),
+        { state: 'PORTAL_ACTIVE_PLANNING', version });
+    }
+    // No opinion, clearance, signature, release candidate or transition exists for either engagement.
+    const ids = [...engagements.values()].map(e => e.id);
+    assert.deepEqual(await Promise.all([
+      db.auditOpinionRecord.count({ where: { engagementId: { in: ids } } }),
+      db.auditPartnerClearance.count({ where: { engagementId: { in: ids } } }),
+      db.auditReportSignatureApproval.count({ where: { engagementId: { in: ids } } }),
+      db.auditReleaseCandidate.count({ where: { engagementId: { in: ids } } }),
+      db.engagementTransition.count({ where: { engagementId: { in: ids } } }),
+    ]), [0, 0, 0, 0, 0]);
+  } finally {
+    await app?.close();
+    await disconnect?.();
+    await container.stop();
+  }
+});
