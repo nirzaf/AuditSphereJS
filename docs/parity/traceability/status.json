@@ -175,8 +175,12 @@
       ]
     },
     "AC-13": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M3-01, ARCH-03 in the requirements crosswalk."
+      "status": "Partial",
+      "note": "On PostgreSQL the database refuses to create or seal a period source in another currency than its reporting period, in a closed period, with a row in another currency, unbalanced, spanning two legal entities, with a missing or extra row, empty, with a duplicate entity and account, or left unsealed, and leaves no partial rows or queued validation behind; accepted sources keep every row's original file line and the file hash. At preview, a period of another client, a closed period, a currency mismatch, two entities or any imbalance is refused with a message naming the period and the net difference. Still open: no end-to-end upload shows those refusal messages through the interface, and the older single-file trial balance upload is not exercised for a wrong currency.",
+      "evidence": [
+        "tests/period-validation.integration.ts",
+        "packages/server/tests/period-intake.test.ts"
+      ]
     },
     "AC-14": {
       "status": "Unverified",

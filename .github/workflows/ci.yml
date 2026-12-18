@@ -223,6 +223,7 @@ jobs:
             apps/api/tests/acceptance-unsupported-route-ui.integration.ts
             apps/api/tests/acceptance-cross-firm-ids-ui.integration.ts
             apps/api/tests/acceptance-receivables-aging-ui.integration.ts
+            tests/period-validation.integration.ts
           id: 6
         - files: |
             apps/api/tests/advanced-consolidation-ui.integration.ts

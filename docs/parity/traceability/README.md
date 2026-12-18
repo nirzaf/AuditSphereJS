@@ -11,7 +11,7 @@ Each identifier is classified as Implemented and verified, Partial, Missing, Unv
 Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 165 procedures, 54 scenarios, 10 decisions). Modules, the 34 functional groups and the 7 phases are subsets of these and are not counted twice.
 
 - Implemented and verified: 7 of 314 applicable (2.2%)
-- Partial: 236 (75.2%)
+- Partial: 237 (75.5%)
 
 | Family | Total | Implemented and verified | Partial | Missing | Unverified | Not applicable |
 |---|---:|---:|---:|---:|---:|---:|
@@ -19,7 +19,7 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 | Control groups (ARCH, CTRL, M1–M5, SEC, OPS, UX) | 50 | 0 | 28 | 0 | 22 | 0 |
 | Canonical audit states | 11 | 0 | 11 | 0 | 0 | 0 |
 | Audit procedures (WF-01 to WF-20) | 165 | 0 | 165 | 0 | 0 | 0 |
-| Acceptance scenarios | 54 | 7 | 8 | 0 | 39 | 0 |
+| Acceptance scenarios | 54 | 7 | 9 | 0 | 38 | 0 |
 | Decision references | 10 | 0 | 0 | 0 | 10 | 0 |
 
 ## Coverage counts
@@ -69,7 +69,7 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 | AC-10 | M2-03, SEC-01 | Implemented and verified | `apps/api/tests/audit-completion-gates-ui.integration.ts` | apps/api/tests/audit-completion-gates-ui.integration.ts (real completion services on PostgreSQL): an EQR decision is refused until the Partner records applicability; the reviewer cannot set it; the Manager reviewer is rejected as an ineligible engagement-team member; signing is blocked with no decision, after changes are requested and when the concurrence was for an earlier report version, and succeeds only after the assigned independent reviewer concurs with the current report. audit-release-archive-ui shows signing and AUTHORIZE_FINAL_REPORT waiting for the applicability decision. The Angular completion screen has no applicability control yet (UX parity tracked separately). |
 | AC-11 | M2-04, M5-01, UX-01 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M2-04, M5-01, UX-01 in the requirements crosswalk. |
 | AC-12 | M2-05, M3-05, CTRL-02 | Partial | `tests/acceptance-workprogram.integration.ts` | tests/acceptance-workprogram.integration.ts adopts the catalogue on PostgreSQL and proves all 165 source workflow IDs and areas are retained in source order, an ad-hoc step keeps them, re-adoption leaves the adoption unchanged, and N/A decisions need a reviewer with a rationale and are versioned events. Not yet exercised: publishing an updated library version and showing the prior adoption unchanged, because only catalogue version 1 exists. |
-| AC-13 | M3-01, ARCH-03 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M3-01, ARCH-03 in the requirements crosswalk. |
+| AC-13 | M3-01, ARCH-03 | Partial | `tests/period-validation.integration.ts`<br>`packages/server/tests/period-intake.test.ts` | On PostgreSQL the database refuses to create or seal a period source in another currency than its reporting period, in a closed period, with a row in another currency, unbalanced, spanning two legal entities, with a missing or extra row, empty, with a duplicate entity and account, or left unsealed, and leaves no partial rows or queued validation behind; accepted sources keep every row's original file line and the file hash. At preview, a period of another client, a closed period, a currency mismatch, two entities or any imbalance is refused with a message naming the period and the net difference. Still open: no end-to-end upload shows those refusal messages through the interface, and the older single-file trial balance upload is not exercised for a wrong currency. |
 | AC-14 | M3-01, ARCH-06 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M3-01, ARCH-06 in the requirements crosswalk. |
 | AC-15 | M3-01 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M3-01 in the requirements crosswalk. |
 | AC-16 | M3-01, M4-01 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M3-01, M4-01 in the requirements crosswalk. |

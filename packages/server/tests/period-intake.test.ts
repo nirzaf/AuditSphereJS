@@ -83,7 +83,7 @@ describe('multi-period engagement review', () => {
     expect(reviewIntake(scope, file, [period], [{ ...existing, firmId: 'other' }]).periods[0].datasetId).toBeNull();
     expect(reviewIntake(scope, file, [period], [{ ...existing, rawFileSha256Hex: 'other' }]).periods[0].datasetId).toBeNull();
   });
-  it('requires every period to be in scope, open, single entity, currency matched and exactly balanced', () => {
+  it('[AC-13] requires every period to be in scope, open, single entity, currency matched and exactly balanced', () => {
     for (const invalid of [{ clientId: 'other' }, { firmId: 'other' }, { currency: 'USD' }, { status: 'CLOSED' }])
       expect(reviewIntake(scope, file, [{ ...period, ...invalid }], []).canImport).toBe(false);
     const review = reviewIntake(scope, read(cash, income, cash.replace('2026', '2025')), [period], []);
