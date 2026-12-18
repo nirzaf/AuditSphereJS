@@ -217,6 +217,7 @@ jobs:
             apps/api/tests/audit-deliverables-early-lock-amendments-ui.integration.ts
             apps/api/tests/workflow-templates-ui.integration.ts
             apps/api/tests/operator-commands-ui.integration.ts
+            tests/acceptance-workprogram.integration.ts
           id: 6
         - files: |
             apps/api/tests/advanced-consolidation-ui.integration.ts

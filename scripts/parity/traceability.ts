@@ -207,11 +207,14 @@ export function scenarioTags(): Map<string, string[]> {
   const tags = new Map<string, string[]>();
   for (const file of TEST_ROOTS.flatMap((r) => walk(join(ROOT, r)))) {
     const text = readFileSync(file, 'utf8');
-    for (const m of text.matchAll(/(?:test|it|describe)\(\s*['"`][^'"`]*?\[(AC-\d\d)\]/g)) {
-      const list = tags.get(m[1]!) ?? [];
-      const rel = relative(ROOT, file);
-      if (!list.includes(rel)) list.push(rel);
-      tags.set(m[1]!, list);
+    // A test title may carry several scenario tags, e.g. test('[AC-12] [AC-22] ...').
+    for (const title of text.matchAll(/(?:test|it|describe)\(\s*['"`]([^'"`]*)['"`]/g)) {
+      for (const m of title[1]!.matchAll(/\[(AC-\d\d)\]/g)) {
+        const list = tags.get(m[1]!) ?? [];
+        const rel = relative(ROOT, file);
+        if (!list.includes(rel)) list.push(rel);
+        tags.set(m[1]!, list);
+      }
     }
   }
   return tags;

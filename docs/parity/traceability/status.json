@@ -1,5 +1,5 @@
 {
-  "targetBase": "741b63b",
+  "targetBase": "582edb9",
   "reviewedOn": "2026-12-18",
   "states": {
     "LEAD_INGESTION": {
@@ -158,8 +158,11 @@
       "note": "No committed test executes this scenario end to end. Related control evidence: M2-04, M5-01, UX-01 in the requirements crosswalk."
     },
     "AC-12": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M2-05, M3-05, CTRL-02 in the requirements crosswalk."
+      "status": "Partial",
+      "note": "tests/acceptance-workprogram.integration.ts adopts the catalogue on PostgreSQL and proves all 165 source workflow IDs and areas are retained in source order, an ad-hoc step keeps them, re-adoption leaves the adoption unchanged, and N/A decisions need a reviewer with a rationale and are versioned events. Not yet exercised: publishing an updated library version and showing the prior adoption unchanged, because only catalogue version 1 exists.",
+      "evidence": [
+        "tests/acceptance-workprogram.integration.ts"
+      ]
     },
     "AC-13": {
       "status": "Unverified",
@@ -198,8 +201,11 @@
       "note": "No committed test executes this scenario end to end. Related control evidence: M3-05 in the requirements crosswalk."
     },
     "AC-22": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M3-07, M2-02 in the requirements crosswalk."
+      "status": "Implemented and verified",
+      "note": "tests/acceptance-workprogram.integration.ts runs submit, return with a mandatory comment, versioned preparer rework, refusal of the same preparer, of a reviewer who prepared the work and of a reviewer from another engagement, then independent acceptance; all four revisions with actors and comments are preserved and append-only. Scope: workprogramme procedures; review notes are covered separately in tests/review-notes.integration.ts.",
+      "evidence": [
+        "tests/acceptance-workprogram.integration.ts"
+      ]
     },
     "AC-23": {
       "status": "Unverified",
