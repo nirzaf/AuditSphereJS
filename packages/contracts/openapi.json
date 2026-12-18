@@ -16526,7 +16526,7 @@
                             "type": "boolean"
                           },
                           "unmet": {
-                            "maxItems": 36,
+                            "maxItems": 37,
                             "type": "array",
                             "items": {
                               "type": "object",
@@ -16569,7 +16569,8 @@
                                     "ARCHIVE_DEADLINE_OR_PARTNER_LOCK_REQUIRED",
                                     "AUDIT_SERVICE_ROUTE_REQUIRED",
                                     "WORKPROGRAM_PRE_SIGNING_REVIEW_INCOMPLETE",
-                                    "WORKPROGRAM_NOT_ACCOUNTED"
+                                    "WORKPROGRAM_NOT_ACCOUNTED",
+                                    "WORKPROGRAM_PLANNING_INCOMPLETE"
                                   ]
                                 },
                                 "message": {

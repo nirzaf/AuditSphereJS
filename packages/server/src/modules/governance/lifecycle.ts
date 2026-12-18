@@ -324,6 +324,11 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
         values.approvedMaterialityAssessmentId = approved.id;
         values.publicationId = latestPublication.id;
       }
+      // Revision 2.3: procedures due at planning approval are reviewed before assigned testing starts.
+      const readiness = await loadWorkprogramReadiness(client, { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id });
+      const planning = evaluateWorkprogramGate(readiness, 'PLANNING_APPROVAL');
+      if (!planning.ready) fail('WORKPROGRAM_PLANNING_INCOMPLETE', describeGate('PLANNING_APPROVAL', planning));
+      else values.planningProceduresReviewed = planning.satisfiedCount;
     } else {
       if (finalized) {
         const plan = await planningBasis(client, engagement.id);

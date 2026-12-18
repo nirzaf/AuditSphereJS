@@ -36,15 +36,17 @@
     },
     "PORTAL_ACTIVE_PLANNING": {
       "status": "Partial",
-      "note": "Starting fieldwork requires an accepted trial balance and approved materiality. Revision 2.3 also requires the nine planning-due procedures and Partner planning approval, which the lifecycle does not yet check.",
+      "note": "START_FIELDWORK requires an accepted trial balance, current independently approved materiality, and the nine procedures due at planning approval independently reviewed in their latest revision (WORKPROGRAM_PLANNING_INCOMPLETE). It is still not restricted to the assigned Partner: a staffed REVIEWER can start fieldwork, while Revision 2.3 asks for assigned Partner planning approval.",
       "evidence": [
         "packages/server/src/modules/governance/lifecycle.ts",
-        "tests/lifecycle.integration.ts"
+        "tests/lifecycle.integration.ts",
+        "packages/server/src/modules/fieldwork/workprogram-readiness.ts",
+        "packages/server/tests/workprogram-readiness.test.ts"
       ]
     },
     "FIELDWORK_EXECUTION": {
       "status": "Partial",
-      "note": "The workprogramme submission that SUBMIT_FOR_REVIEW requires is derived from the adopted procedures: every applicable planning and fieldwork procedure must have a SUBMITTED or REVIEWED latest event, and body counts that differ from that evidence are refused. START_FIELDWORK still does not require the nine planning procedures to be reviewed at planning approval.",
+      "note": "The workprogramme submission that SUBMIT_FOR_REVIEW requires is derived from the adopted procedures: every applicable planning and fieldwork procedure must have a SUBMITTED or REVIEWED latest event, and body counts that differ from that evidence are refused.",
       "evidence": [
         "packages/server/src/modules/governance/lifecycle.ts",
         "tests/lifecycle.integration.ts",

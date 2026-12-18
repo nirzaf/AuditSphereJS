@@ -24,3 +24,4 @@ No migration, schema or contract shape change. Request bodies keep their fields;
 - Verified on PostgreSQL 18.6: audit-completion-gates-ui, audit-completion-releases-bundles-ui, audit-release-archive-ui, audit-deliverables-early-lock-amendments-ui, compliance-archive-deadline, lifecycle, contracts and audit-workprogram-catalogue-ui.
 
 Still open: START_FIELDWORK does not yet require the nine planning procedures to be reviewed at planning approval.
+- Follow-up: `START_FIELDWORK` adds `WORKPROGRAM_PLANNING_INCOMPLETE` until the nine procedures due at planning approval are independently reviewed in their latest revision (tests/lifecycle.integration.ts covers an unreviewed procedure, submitted-not-reviewed and self-review).

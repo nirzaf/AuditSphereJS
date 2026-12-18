@@ -28,11 +28,20 @@ const fieldworkSubmitted = (phase: WorkprogramDuePhase): WorkprogramProcedureSta
 
 describe('workprogram gates derived from procedure evidence', () => {
   test('no adoption never satisfies any gate', () => {
-    for (const gate of ['FIELDWORK_SUBMISSION', 'MANAGER_REVIEW', 'REPORT_SIGNING', 'FINAL_RELEASE'] as const) {
+    for (const gate of ['PLANNING_APPROVAL', 'FIELDWORK_SUBMISSION', 'MANAGER_REVIEW', 'REPORT_SIGNING', 'FINAL_RELEASE'] as const) {
       const result = evaluateWorkprogramGate({ adoption: null, procedures: [] }, gate);
       expect(result.ready).toBe(false);
       expect(result.missingFromAdoption.length).toBeGreaterThan(0);
     }
+  });
+
+  test('planning approval needs the nine planning procedures reviewed, regardless of fieldwork', () => {
+    const reviewedPlanning = program((phase) => (phase === 'PLANNING_APPROVAL' ? 'REVIEWED' : 'OPEN'));
+    expect(evaluateWorkprogramGate({ adoption, procedures: reviewedPlanning }, 'PLANNING_APPROVAL'))
+      .toMatchObject({ ready: true, applicableCount: 9, satisfiedCount: 9, outstanding: [] });
+    const submittedPlanning = program((phase) => (phase === 'PLANNING_APPROVAL' ? 'SUBMITTED' : 'OPEN'));
+    expect(evaluateWorkprogramGate({ adoption, procedures: submittedPlanning }, 'PLANNING_APPROVAL'))
+      .toMatchObject({ ready: false, satisfiedCount: 0 });
   });
 
   test('fieldwork submission needs all 122 planning and fieldwork procedures submitted', () => {

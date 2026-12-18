@@ -16,6 +16,8 @@ export interface WorkprogramScope { readonly firmId: string; readonly clientId: 
  * applicable procedures must reach the named status before the lifecycle may pass it.
  */
 export const WORKPROGRAM_GATES = {
+  /** Planning approval: the nine planning procedures independently reviewed before fieldwork starts. */
+  PLANNING_APPROVAL: { phases: ['PLANNING_APPROVAL'], requires: 'REVIEWED' },
   /** Fieldwork exit: planning and fieldwork procedures submitted against current versions. */
   FIELDWORK_SUBMISSION: { phases: ['PLANNING_APPROVAL', 'FIELDWORK_SUBMISSION'], requires: 'SUBMITTED' },
   /** Manager review exit: planning and fieldwork procedures independently reviewed. */

@@ -146,6 +146,21 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       await seedAssessment(publication2.id, 'd');
       assert.equal(await ready(), true);
 
+      // Revision 2.3: the nine procedures due at planning approval are independently reviewed first.
+      const planningGate = async () => (await lifecycleGates(engagementId)).commands.find(g => g.command === 'START_FIELDWORK')?.unmet.map(u => u.code);
+      assert.deepEqual(await planningGate(), ['WORKPROGRAM_PLANNING_INCOMPLETE']);
+      const server = await import('@auditsphere/server');
+      await driveWorkprogram(server, { engagementId, preparerId: actorId, reviewerId, through: 'PLANNING_APPROVAL', skip: ['WF-01-09'] });
+      await assert.rejects(applyLifecycleCommand(engagementId, reviewerId, {
+        command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: randomUUID() }), /WORKPROGRAM_PLANNING_INCOMPLETE: 1 applicable procedures are not yet independently reviewed: WF-01-09/);
+      await server.submitProcedureWork(actorId, engagementId, 'WF-01-09', {
+        workPerformed: 'Planning memorandum prepared', evidenceReferences: ['WP-WF-01-09'], conclusion: 'Plan documented' });
+      assert.deepEqual(await planningGate(), ['WORKPROGRAM_PLANNING_INCOMPLETE'], 'submitted is not reviewed');
+      await assert.rejects(server.reviewProcedureWork(actorId, engagementId, 'WF-01-09', { decision: 'ACCEPT', rationale: 'Self review attempt' }),
+        /cannot be performed by the preparer|authorized staff role/);
+      await server.reviewProcedureWork(reviewerId, engagementId, 'WF-01-09', { decision: 'ACCEPT', rationale: 'Planning memorandum reviewed' });
+      assert.deepEqual(await planningGate(), []);
+
       const hold = await db.engagementHold.create({ data: { id: randomUUID(), firmId, clientId, engagementId,
         kind: 'LEGAL', reason: 'Synthetic hold', createdAt: new Date() } });
       const heldGate = (await lifecycleGates(engagementId)).commands.find(g => g.command === 'START_FIELDWORK');
@@ -503,7 +518,9 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
 
       const history = await db.engagementTransition.findMany({ where: { engagementId }, orderBy: { createdAt: 'asc' } });
       assert.deepEqual(history.map((row) => row.command), ['START_FIELDWORK', 'RETURN_FOR_REWORK', 'REJECT_PROSPECT']);
-      assert.equal(await db.auditEvent.count({ where: { engagementId } }), 3);
+      // The 19 planning workprogram events (adoption, submissions, reviews) are counted separately.
+      assert.equal(await db.auditEvent.count({ where: { engagementId, NOT: { action: { startsWith: 'AUDIT_WORKPROGRAM_' } } } }), 3);
+      assert.equal(await db.auditEvent.count({ where: { engagementId, action: { startsWith: 'AUDIT_WORKPROGRAM_' } } }), 19);
       await db.roleGrant.updateMany({ where: { userId: actorId, capability: 'LIFECYCLE_COMMAND' }, data: { revokedAt: new Date(), revokedBy: actorId } });
       await assert.rejects(applyLifecycleCommand(engagementId, actorId, { command: 'START_FIELDWORK', expectedVersion: 1, idempotencyKey: key('01') }), /not granted/i, 'revoked authority cannot replay an old receipt');
 
