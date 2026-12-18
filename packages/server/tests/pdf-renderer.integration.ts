@@ -89,7 +89,7 @@ test('a failed render cannot publish or mark a document version ready', async ()
   assert.equal(published, false);
 });
 
-test('statement PDF preserves saved values, references, warnings and an unapproved banner on each page', async () => {
+test('[AC-28] statement PDF preserves saved values, references, warnings and an unapproved banner on each page', async () => {
   const id = (i: number) => '00000000-0000-4000-8000-' + String(i).padStart(12, '0');
   const snapshot = Buffer.from(JSON.stringify({
     status: 'UNAPPROVED_DRAFT', canPin: false, displayDecimals: 0,

@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { consolidationFixture } from './consolidation-fixture.js';
 
-test('advanced execution binds approved components, exact method journal and independent reviews', async () => {
+test('[AC-38] advanced execution binds approved components, exact method journal and independent reviews without mutating component books', async () => {
   const { maker, peer, foreign, db, firmId, clientId, fixtureUser, member, origin, close } = await consolidationFixture();
   try {
     const { createGroupProfile, acceptGroupProfile } = await import('@auditsphere/server');
@@ -53,6 +53,16 @@ test('advanced execution binds approved components, exact method journal and ind
       return packId;
     }
     const packId = await prepare(scope, method);
+    // [AC-38] Capture component-book baseline before consolidation journals and runs
+    const snapshotComponentBooks = async () => ({
+      tbImports: await db.tbImport.count({ where: { clientId } }),
+      adjustments: await db.adjustmentJournal.count({ where: { clientId } }),
+      externalPack: await db.externalPack.findUniqueOrThrow({
+        where: { id: packId },
+        select: { rawSourceHash: true, normalizedSourceDigest: true, packDigest: true, lines: true },
+      }),
+    });
+    const componentBaseline = await snapshotComponentBooks();
     const journal = await maker.ok(scope + '/journals', { journalNumber: 'ADV-1', journalType: 'ASSET_TRANSFER_ELIMINATION',
       currency: 'QAR', evidenceReference: 'Transfer', lines: [
         { taxonomyCode: 'ASSET_TRANSFER_ELIMINATION', debit: 0, credit: 18, description: 'Transfer' },
@@ -157,6 +167,8 @@ test('advanced execution binds approved components, exact method journal and ind
     await peer.ok(approve((await nest(runHash)).value), {});
     await peer.ok(sign((await maker.ok(nested + '/executions', {})).value), {});
     assert.equal((await maker.ok(nested)).executions[0].status, 'APPROVED');
+    // [AC-38] Verify consolidation produced zero component-ledger mutation
+    assert.deepEqual(await snapshotComponentBooks(), componentBaseline);
     const later = await db.client.create({ data: { firmId, name: 'New member' } });
     await maker.ok(members, { ...membership, clientId: later.id });
     assert.equal((await maker.request(executions, {})).status, 409);

@@ -235,6 +235,7 @@ jobs:
             apps/api/tests/admin-m365-pbc-records-copies-ui.integration.ts
             apps/api/tests/acceptance-commercial-planning-ui.integration.ts
             apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts
+            apps/api/tests/acceptance-reporting-profiles-freeze-ui.integration.ts
             apps/api/tests/client-contact-maintenance-ui.integration.ts
             apps/api/tests/commercial-settings-ui.integration.ts
             apps/api/tests/document-download.integration.ts

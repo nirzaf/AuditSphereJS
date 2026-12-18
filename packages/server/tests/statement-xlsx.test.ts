@@ -30,7 +30,7 @@ const snapshot = Buffer.from(JSON.stringify({
 }));
 const input = { ...identity, snapshotHash: createHash('sha256').update(snapshot).digest('hex') };
 
-test('statement XLSX retains exact decimals as text, neutralizes formulas and preserves failed checks', async () => {
+test('[AC-28] statement XLSX retains exact decimals as text, neutralizes formulas and preserves failed checks', async () => {
   expect(() => renderStatementXlsx(snapshot, { ...input, sourceHash: '0'.repeat(64) })).toThrow();
   const { bytes } = renderStatementXlsx(snapshot, input);
   expect(renderStatementXlsx(snapshot, input).bytes).toEqual(bytes);
@@ -56,7 +56,7 @@ test('statement XLSX retains exact decimals as text, neutralizes formulas and pr
   expect(basis?.getCell('A14').value).toBe('Check BALANCE: FAIL — Open');
 });
 
-test('Word statements bind the snapshot, preserve unapproved evidence and use the same half-even units as Excel', () => {
+test('[AC-28] Word statements bind the snapshot, preserve unapproved evidence and use the same half-even units as Excel', () => {
   expect(() => renderStatementDocx(snapshot, { ...input, packageId: id(7) })).toThrow();
   const file = renderStatementDocx(snapshot, input);
   expect(renderStatementDocx(snapshot, input).sha256).toBe(file.sha256);

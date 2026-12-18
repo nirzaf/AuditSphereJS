@@ -50,7 +50,7 @@ function png(width: number, height: number, shade = 0x5c): Buffer {
   ]);
 }
 
-test('manager-review, completion workspace, holding letter, release candidate/checkpoint/issue, bundle download & portal ack', { timeout: 240_000 }, async () => {
+test('[AC-25] [AC-31] [AC-32] manager-review, completion workspace, holding letter, release candidate/checkpoint/issue, bundle download & portal ack', { timeout: 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6')
     .withDatabase('auditsphere_completion_releases_bundles')
     .withUsername('test_owner')

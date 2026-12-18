@@ -14,7 +14,7 @@ const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules
 const redisImage = 'redis:8.10@sha256:6f81e8915c60b065a524e6967e0ad1c639ba6efa84d669f823683ea04d9150ee';
 const csv = 'code,name,current,prior\n1000,Cash,125.50,100.00\n2000,Payables,-25.50,-20.00\n';
 
-test('durable outbox survives enqueue gaps and worker loss using PostgreSQL and Redis', { timeout: 180_000 }, async () => {
+test('[AC-49] durable outbox survives enqueue gaps and worker loss using PostgreSQL and Redis', { timeout: 180_000 }, async () => {
   const previousRedisUrl = process.env.REDIS_URL;
   const [postgres, redis] = await Promise.all([
     new PostgreSqlContainer('postgres:18.6')

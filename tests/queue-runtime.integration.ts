@@ -16,7 +16,7 @@ import {
 const redisImage = 'redis:8.10@sha256:6f81e8915c60b065a524e6967e0ad1c639ba6efa84d669f823683ea04d9150ee';
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-test('BullMQ producers fail fast, workers reconnect, failed jobs stay inspectable, and CPU jobs do not stall the API loop', { timeout: 90_000 }, async () => {
+test('[AC-48] BullMQ producers fail fast, workers reconnect, failed jobs stay inspectable, and CPU jobs do not stall the API loop', { timeout: 90_000 }, async () => {
   const redis = await new GenericContainer(redisImage)
     .withExposedPorts(6379)
     .withCommand(['redis-server', '--appendonly', 'yes', '--maxmemory-policy', 'noeviction'])

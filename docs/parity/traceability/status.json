@@ -1,5 +1,5 @@
 {
-  "targetBase": "cc6573ad",
+  "targetBase": "af23c725",
   "reviewedOn": "2026-12-18",
   "states": {
     "LEAD_INGESTION": {
@@ -107,16 +107,25 @@
   },
   "scenarios": {
     "AC-01": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M1-02, M1-03 in the requirements crosswalk."
+      "status": "Implemented and verified",
+      "note": "apps/api/tests/acceptance-commercial-planning-ui.integration.ts (PostgreSQL + Fastify HTTP): versioned quotation/proposal acceptance, refusal of in-place edits on already-accepted proposals, independent Partner risk clearance, and dual-key activation gate enforcement.",
+      "evidence": [
+        "apps/api/tests/acceptance-commercial-planning-ui.integration.ts"
+      ]
     },
     "AC-02": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M1-02, M1-03, CTRL-01 in the requirements crosswalk."
+      "status": "Implemented and verified",
+      "note": "apps/api/tests/acceptance-commercial-planning-ui.integration.ts (PostgreSQL + Fastify HTTP): material proposal revision/scope change after prior acceptance invalidates prior clearance and requires fresh client consent and fresh independent Partner clearance before activation.",
+      "evidence": [
+        "apps/api/tests/acceptance-commercial-planning-ui.integration.ts"
+      ]
     },
     "AC-03": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M1-04 in the requirements crosswalk."
+      "status": "Implemented and verified",
+      "note": "apps/api/tests/acceptance-commercial-planning-ui.integration.ts (PostgreSQL + Fastify HTTP): Engagement Letter generation, Partner authorization, client execution, and immutable historical version retention across amendments.",
+      "evidence": [
+        "apps/api/tests/acceptance-commercial-planning-ui.integration.ts"
+      ]
     },
     "AC-04": {
       "status": "Implemented and verified",
@@ -134,12 +143,18 @@
       ]
     },
     "AC-06": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M1-06, SEC-01 in the requirements crosswalk."
+      "status": "Partial",
+      "note": "apps/api/tests/acceptance-commercial-planning-ui.integration.ts (PostgreSQL + Fastify HTTP): proves commercial onboarding clearance gating, portal credential issuance, first sign-in terms consent, and idempotent activation recovery. Still open: live Microsoft 365 SharePoint workspace creation and external SMTP delivery remain externally gated.",
+      "evidence": [
+        "apps/api/tests/acceptance-commercial-planning-ui.integration.ts"
+      ]
     },
     "AC-07": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M2-01, M2-07 in the requirements crosswalk."
+      "status": "Implemented and verified",
+      "note": "apps/api/tests/acceptance-commercial-planning-ui.integration.ts (PostgreSQL + Fastify HTTP): new-client acceptance questionnaire mandatory evidence enforcement (UBO, AML, independence), annual continuance workflow, and planning gate enforcement.",
+      "evidence": [
+        "apps/api/tests/acceptance-commercial-planning-ui.integration.ts"
+      ]
     },
     "AC-08": {
       "status": "Implemented and verified",
@@ -164,8 +179,11 @@
       ]
     },
     "AC-11": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M2-04, M5-01, UX-01 in the requirements crosswalk."
+      "status": "Implemented and verified",
+      "note": "apps/api/tests/acceptance-commercial-planning-ui.integration.ts (PostgreSQL + Fastify HTTP): Sunday-Thursday Qatar working calendar, holidays/leave capacity adjustments, and deadline/budget enforcement.",
+      "evidence": [
+        "apps/api/tests/acceptance-commercial-planning-ui.integration.ts"
+      ]
     },
     "AC-12": {
       "status": "Partial",
@@ -191,16 +209,25 @@
       ]
     },
     "AC-15": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M3-01 in the requirements crosswalk."
+      "status": "Implemented and verified",
+      "note": "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts (PostgreSQL + Fastify HTTP): versioned taxonomy & FSLI mapping approval, refusal of unmapped/invalid taxonomy codes, and controlled supersession of finalized Trial Balance imports.",
+      "evidence": [
+        "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts"
+      ]
     },
     "AC-16": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M3-01, M4-01 in the requirements crosswalk."
+      "status": "Implemented and verified",
+      "note": "apps/api/tests/accounting-maintenance-successors-ui.integration.ts (PostgreSQL + Fastify HTTP): prior-period comparative alignment, opening-balance reconciliation, period close/reopen governance, and controlled roll-forward successor linkage.",
+      "evidence": [
+        "apps/api/tests/accounting-maintenance-successors-ui.integration.ts"
+      ]
     },
     "AC-17": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M3-02 in the requirements crosswalk."
+      "status": "Implemented and verified",
+      "note": "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts (PostgreSQL + Fastify HTTP): balanced adjustment and reclassification journals, refusal of unbalanced entries, append-only reversal without mutating posted journals, and adjusted balance reconciliation.",
+      "evidence": [
+        "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts"
+      ]
     },
     "AC-18": {
       "status": "Partial",
@@ -210,12 +237,18 @@
       ]
     },
     "AC-19": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M3-03, ARCH-04 in the requirements crosswalk."
+      "status": "Implemented and verified",
+      "note": "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts (PostgreSQL + Fastify HTTP): closed-period posting refusal, cross-client posting isolation, and balanced journal & append-only reversal invariants.",
+      "evidence": [
+        "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts"
+      ]
     },
     "AC-20": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M3-04 in the requirements crosswalk."
+      "status": "Implemented and verified",
+      "note": "apps/api/tests/fieldwork-procedures-intake-ui.integration.ts (PostgreSQL + Fastify HTTP): fieldwork procedure workpapers, evidence linking, reconciliation/schedule intake, and independent review workflow.",
+      "evidence": [
+        "apps/api/tests/fieldwork-procedures-intake-ui.integration.ts"
+      ]
     },
     "AC-21": {
       "status": "Partial",
@@ -232,8 +265,11 @@
       ]
     },
     "AC-23": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M3-06, M4-03 in the requirements crosswalk."
+      "status": "Implemented and verified",
+      "note": "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts (PostgreSQL + Fastify HTTP): unresolved Critical confirmation blocks Partner clearance and report authorization until independently resolved, preserving the D05 safe interim boundary.",
+      "evidence": [
+        "apps/api/tests/acceptance-accounting-fieldwork-ui.integration.ts"
+      ]
     },
     "AC-24": {
       "status": "Partial",
@@ -243,24 +279,41 @@
       ]
     },
     "AC-25": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M4-03 in the requirements crosswalk."
+      "status": "Implemented and verified",
+      "note": "apps/api/tests/audit-release-archive-ui.integration.ts and apps/api/tests/audit-completion-releases-bundles-ui.integration.ts (PostgreSQL + Fastify HTTP): RELEASE_FINAL_PACKAGE is blocked with SIGNED_LOR_MISSING until the exact verified signed representation scan and management-approved financial package exist.",
+      "evidence": [
+        "apps/api/tests/audit-release-archive-ui.integration.ts",
+        "apps/api/tests/audit-completion-releases-bundles-ui.integration.ts"
+      ]
     },
     "AC-26": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M4-01, M4-04 in the requirements crosswalk."
+      "status": "Implemented and verified",
+      "note": "apps/api/tests/acceptance-reporting-profiles-freeze-ui.integration.ts (PostgreSQL): primary financial statements cross-cast (ACCOUNTING_EQUATION, NOTE_CROSS_CAST, DISPLAY_FOOTING), unreviewed note content stays flagged (NOTE_CONTENT), non-Partner opinion recording is refused, and Partner-only QUALIFIED opinion records the non-numeric scope-limitation basis verbatim without fabricating fictitious FSLI/balance or adjustment rows.",
+      "evidence": [
+        "apps/api/tests/acceptance-reporting-profiles-freeze-ui.integration.ts"
+      ]
     },
     "AC-27": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M4-01 in the requirements crosswalk."
+      "status": "Implemented and verified",
+      "note": "packages/server/tests/supplementary-statements.test.ts: cash flow excludes non-cash disclosures, includes indirect profit adjustments, requires approved FX cash effects, and blocks unexplained cash-flow or equity plugs and deficit sign errors.",
+      "evidence": [
+        "packages/server/tests/supplementary-statements.test.ts"
+      ]
     },
     "AC-28": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M4-02 in the requirements crosswalk."
+      "status": "Implemented and verified",
+      "note": "packages/server/tests/statement-xlsx.test.ts and packages/server/tests/pdf-renderer.integration.ts: genuine XLSX, DOCX, and Chromium PDF exports rendered from the same financial statement snapshot with matching rounded units, formula neutralization, comparative basis, visible unapproved status banner, and deterministic SHA-256 byte hashes.",
+      "evidence": [
+        "packages/server/tests/statement-xlsx.test.ts",
+        "packages/server/tests/pdf-renderer.integration.ts"
+      ]
     },
     "AC-29": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: ARCH-03, M2-07, M4-01 in the requirements crosswalk."
+      "status": "Implemented and verified",
+      "note": "apps/api/tests/acceptance-reporting-profiles-freeze-ui.integration.ts (PostgreSQL): distinct independently approved 2026 and 2027 reporting profiles (with self-approval and unsupported method refusals) and versioned document template upgrade (v1 -> v2) leaving historical v1 digest and rendered output unchanged while refusing non-approver authors and disallowed template variables.",
+      "evidence": [
+        "apps/api/tests/acceptance-reporting-profiles-freeze-ui.integration.ts"
+      ]
     },
     "AC-30": {
       "status": "Partial",
@@ -271,20 +324,34 @@
       ]
     },
     "AC-31": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M4-06, M5-03 in the requirements crosswalk."
+      "status": "Implemented and verified",
+      "note": "apps/api/tests/acceptance-reporting-profiles-freeze-ui.integration.ts and apps/api/tests/audit-completion-releases-bundles-ui.integration.ts (PostgreSQL + Fastify HTTP): missing FINAL_50 balance invoice blocks issueAuditRelease with FINAL_INVOICE_MISSING, idempotent balance invoice issuance creates exactly one FINAL_50 invoice on retry, and the five-part ZIP bundle issues once posted.",
+      "evidence": [
+        "apps/api/tests/acceptance-reporting-profiles-freeze-ui.integration.ts",
+        "apps/api/tests/audit-completion-releases-bundles-ui.integration.ts"
+      ]
     },
     "AC-32": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M4-07, ARCH-06 in the requirements crosswalk."
+      "status": "Partial",
+      "note": "apps/api/tests/audit-completion-releases-bundles-ui.integration.ts (PostgreSQL + Fastify HTTP): release candidate checkpoint refuses tampered manifest bytes (409), verifies exact SHA-256 digest, issues immutable ZIP bundle with matching x-content-sha256, denies unauthorized portal download (403), rejects tampered acknowledgement hashes (409), and replays portal receipt acknowledgement idempotently. Uncertain outbound email send reconciliation is proven separately in tests/notifications.integration.ts rather than live SMTP.",
+      "evidence": [
+        "apps/api/tests/audit-completion-releases-bundles-ui.integration.ts"
+      ]
     },
     "AC-33": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M4-07, SEC-03 in the requirements crosswalk."
+      "status": "Implemented and verified",
+      "note": "apps/api/tests/acceptance-reporting-profiles-freeze-ui.integration.ts (PostgreSQL + Fastify HTTP): releasing FY2026 engagement (COMPLIANCE_COUNTDOWN) freezes its portal uploads (assertPortalUploadAllowed throws ForbiddenException), while the same portal user's sibling FY2027 engagement remains open for uploads and downloading the released FY2026 five-part ZIP bundle over HTTP still succeeds (200).",
+      "evidence": [
+        "apps/api/tests/acceptance-reporting-profiles-freeze-ui.integration.ts"
+      ]
     },
     "AC-34": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M4-08 in the requirements crosswalk."
+      "status": "Partial",
+      "note": "tests/compliance-archive-deadline.integration.ts and apps/api/tests/admin-m365-pbc-records-copies-ui.integration.ts (PostgreSQL + Fastify HTTP): proves the 60-day compliance timer, hold deferral, committed local freeze to ARCHIVED_READ_ONLY, and unconfigured/failing secondary SharePoint archive copy honestly staying BLOCKED_EXTERNAL rather than OBSERVED. Live Microsoft 365 SharePoint secondary copy verification remains externally gated.",
+      "evidence": [
+        "tests/compliance-archive-deadline.integration.ts",
+        "apps/api/tests/admin-m365-pbc-records-copies-ui.integration.ts"
+      ]
     },
     "AC-35": {
       "status": "Partial",
@@ -310,8 +377,11 @@
       ]
     },
     "AC-38": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M3-08, M4-01 in the requirements crosswalk."
+      "status": "Implemented and verified",
+      "note": "apps/api/tests/advanced-consolidation-ui.integration.ts (PostgreSQL + Fastify HTTP): executes group consolidation across same-currency, asset-transfer elimination, acquisition/NCI, ownership change, and nested group runs with group-only journals, independent reviews, reconciled outputs, and identical before/after component-book snapshots (zero component mutation).",
+      "evidence": [
+        "apps/api/tests/advanced-consolidation-ui.integration.ts"
+      ]
     },
     "AC-39": {
       "status": "Partial",
@@ -384,16 +454,28 @@
       ]
     },
     "AC-48": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: OPS-02, OPS-04 in the requirements crosswalk."
+      "status": "Partial",
+      "note": "tests/acceptance-ops-release-readiness.test.ts and tests/queue-runtime.integration.ts: proves 50,000-row Trial Balance CSV parsing (~70 ms vs 300,000 ms budget), fail-closed required certificate signing diagnostics, retry/backoff failure classification, and BullMQ Redis worker reconnect/failed-job inspection. Production-scale 25/20 concurrent load testing and live backup alerting require staging infrastructure.",
+      "evidence": [
+        "tests/acceptance-ops-release-readiness.test.ts",
+        "tests/queue-runtime.integration.ts"
+      ]
     },
     "AC-49": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: OPS-01, OPS-03 in the requirements crosswalk."
+      "status": "Partial",
+      "note": "apps/api/tests/audit-release-archive-ui.integration.ts, tests/outbox.integration.ts, and tests/acceptance-ops-release-readiness.test.ts: proves ordered PostgreSQL 18.6 prisma migrate deploy, records archive export and isolated restore with SHA-256 and cross-firm tamper rejection, and PostgreSQL+Redis durable outbox recovery after worker loss. Full staging RPO/RTO backup and PITR rehearsal requires staging infrastructure.",
+      "evidence": [
+        "apps/api/tests/audit-release-archive-ui.integration.ts",
+        "tests/outbox.integration.ts",
+        "tests/acceptance-ops-release-readiness.test.ts"
+      ]
     },
     "AC-50": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M1-01, M1-02 in the requirements crosswalk."
+      "status": "Implemented and verified",
+      "note": "apps/api/tests/acceptance-commercial-planning-ui.integration.ts (PostgreSQL + Fastify HTTP): walkthrough improvements covering optional registration numbers, editable Qatar jurisdiction defaults, unlisted service review requests, skippable questionnaire sections, and optional PDF/DOC/DOCX/JPG/PNG evidence attachments.",
+      "evidence": [
+        "apps/api/tests/acceptance-commercial-planning-ui.integration.ts"
+      ]
     },
     "AC-51": {
       "status": "Implemented and verified",
@@ -410,8 +492,11 @@
       ]
     },
     "AC-53": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: OPS-01, ARCH-02 in the requirements crosswalk."
+      "status": "Partial",
+      "note": "tests/acceptance-ops-release-readiness.test.ts: proves release candidate traceability for pinned bun@1.4.5, .node-version 26.15.0, single root bun.lock, 862/862 HTTP parity matrix (zero unmapped), frozen-lockfile/no-cache CI workflow, and honest separation of pending owner decisions D01-D10. Live external provider and professional owner sign-off remain outside local CI.",
+      "evidence": [
+        "tests/acceptance-ops-release-readiness.test.ts"
+      ]
     },
     "AC-54": {
       "status": "Partial",

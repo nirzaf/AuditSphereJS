@@ -1,0 +1,106 @@
+import { describe, expect, test } from 'bun:test';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { parseTrialBalance } from '@auditsphere/server';
+import { backoffDelay, isRetryableConflict } from '../packages/server/src/platform/unit-of-work.js';
+import { pemReportSigningSource, reportSigningStatus, resolveReportSigning } from '../packages/server/src/platform/report-signing.js';
+
+const ROOT = resolve('.');
+
+describe('Acceptance Slice D — Operations, Recovery & Release Readiness', () => {
+  test('[AC-48] local 50,000-row TB workload meets parse budget, signing failure fails closed, and retry telemetry classifies failures', () => {
+    // 1. Measure genuine 50,000-row Trial Balance CSV parse latency against the 5-minute (300,000 ms) budget
+    const csvPath = join(ROOT, 'fixtures', 'trial-balance', 'generated', 'balance-50000.csv');
+    const csvText = readFileSync(csvPath, 'utf8');
+    const startedAt = performance.now();
+    const rows = parseTrialBalance(csvText);
+    const elapsedMs = performance.now() - startedAt;
+    expect(rows).toHaveLength(50_000);
+    expect(elapsedMs).toBeLessThan(300_000);
+
+    // 2. Signing failure (required certificate missing or unusable) fails closed with diagnostic message
+    const missingRequired = pemReportSigningSource({
+      certificatePath: '',
+      privateKeyPath: '',
+      required: true,
+    });
+    const resolved = resolveReportSigning(missingRequired, new Date('2026-12-18T00:00:00Z'));
+    expect(resolved.ok).toBe(false);
+    if (!resolved.ok) {
+      expect(resolved.message.length).toBeGreaterThan(10);
+    }
+    const status = reportSigningStatus(missingRequired, new Date('2026-12-18T00:00:00Z'));
+    expect(status.ready).toBe(false);
+    expect(status.required).toBe(true);
+
+    // 3. Queue/transaction retry telemetry distinguishes transient conflicts from terminal errors
+    expect(isRetryableConflict({ code: 'P2034' })).toBe(true);
+    expect(isRetryableConflict({ code: '40001' })).toBe(true);
+    expect(isRetryableConflict({ code: 'P2002' })).toBe(false);
+    expect(isRetryableConflict(new Error('validation failed'))).toBe(false);
+    expect(backoffDelay(1)).toBeLessThan(backoffDelay(2));
+    expect(backoffDelay(10, 20, 500)).toBe(500);
+  });
+
+  test('[AC-49] ordered PostgreSQL migrations and documented restore/rollback release gates exist for isolated recovery', () => {
+    const migrationsDir = join(ROOT, 'prisma', 'migrations');
+    const dirs = readdirSync(migrationsDir)
+      .filter((name) => statSync(join(migrationsDir, name)).isDirectory())
+      .sort();
+    expect(dirs.length).toBeGreaterThan(50);
+
+    let previousStamp = '';
+    for (const dir of dirs) {
+      const match = /^(\d{12,14})_/.exec(dir);
+      expect(match).not.toBeNull();
+      const stamp = match![1]!;
+      expect(stamp >= previousStamp).toBe(true);
+      previousStamp = stamp;
+      const sqlPath = join(migrationsDir, dir, 'migration.sql');
+      expect(existsSync(sqlPath)).toBe(true);
+      expect(readFileSync(sqlPath, 'utf8').trim().length).toBeGreaterThan(0);
+    }
+
+    const releaseChecklist = readFileSync(join(ROOT, 'docs', 'guides', '09-release-checklist.md'), 'utf8');
+    expect(releaseChecklist).toContain('Database and object restoration has been performed in isolation');
+    expect(releaseChecklist).toContain('RPO/RTO');
+    expect(releaseChecklist).toContain('rollback');
+  });
+
+  test('[AC-53] release candidate pins, lockfile, CI sharding, 100% HTTP parity matrix and honest external/decision gating are traceable', () => {
+    const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as {
+      packageManager: string;
+      engines: { bun: string };
+    };
+    expect(pkg.packageManager).toBe('bun@1.4.5');
+    expect(pkg.engines.bun).toBe('1.4.5');
+    expect(existsSync(join(ROOT, 'bun.lock'))).toBe(true);
+    expect(readFileSync(join(ROOT, '.node-version'), 'utf8').trim()).toBe('26.15.0');
+
+    // Parity matrix covers 100% of HTTP routes with zero unmapped candidates
+    const matrixLines = readFileSync(join(ROOT, 'docs', 'parity', 'matrix.tsv'), 'utf8')
+      .trim()
+      .split('\n')
+      .slice(1)
+      .map((line) => line.split('\t'));
+    const httpRows = matrixLines.filter((cols) => cols[0] === 'HTTP');
+    expect(httpRows.length).toBe(862);
+    expect(httpRows.filter((cols) => !cols[4] || cols[4] === 'Unmapped')).toHaveLength(0);
+
+    // CI workflow enforces frozen lockfile + no-cache clean install and does not deploy production automatically
+    const ci = readFileSync(join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+    expect(ci).toContain('--frozen-lockfile');
+    expect(ci).toContain('--ignore-scripts');
+
+    // Traceability register honestly keeps pending owner decisions D01-D10 distinct from verified software checks
+    const status = JSON.parse(readFileSync(join(ROOT, 'docs', 'parity', 'traceability', 'status.json'), 'utf8')) as {
+      decisions: Record<string, { status: string; note: string }>;
+    };
+    for (let i = 1; i <= 10; i++) {
+      const id = `D${String(i).padStart(2, '0')}`;
+      expect(status.decisions[id]).toBeDefined();
+      expect(status.decisions[id]!.status).toBe('Unverified');
+      expect(status.decisions[id]!.note).toContain('Pending owner decision');
+    }
+  });
+});

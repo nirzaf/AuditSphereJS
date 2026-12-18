@@ -11,7 +11,7 @@ import { recordEqrApplicability } from './integration/eqr.js';
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 const sha256 = (value: Uint8Array | string) => createHash('sha256').update(value).digest('hex');
 
-test('60-day compliance archive deadline schedules on RELEASE_FINAL_PACKAGE, defers on hold, locks to ARCHIVED_READ_ONLY, and freezes reviewed archives', { timeout: 240_000 }, async () => {
+test('[AC-34] 60-day compliance archive deadline schedules on RELEASE_FINAL_PACKAGE, defers on hold, locks to ARCHIVED_READ_ONLY, and freezes reviewed archives', { timeout: 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6')
     .withDatabase('auditsphere_compliance_deadline')
     .withUsername('test_owner')

@@ -15,7 +15,7 @@ for (const [name, example] of Object.entries(cases)) {
   });
 }
 
-test('equity controls preserve deficit signs and distinguish missing data from zero', () => {
+test('[AC-27] equity controls preserve deficit signs and distinguish missing data from zero', () => {
   const line = { ...cases.paired.current.equityLines[0]!, openingAmount: '-5.000001', profitOrLossAmount: '2', closingAmount: '-3.000001' };
   const period = { equityLines: [line], balances: [
     { statementSection: 'EQUITY', amount: '5.000001' }, { statementSection: 'INCOME', amount: '-2' },
@@ -42,7 +42,7 @@ for (const [name, example] of Object.entries(cases)) {
   });
 }
 
-test('cash excludes noncash disclosures, includes indirect profit adjustments and requires approved FX', () => {
+test('[AC-27] cash excludes noncash disclosures, includes indirect profit adjustments and requires approved FX', () => {
   const line = (section: string, calculationRole: string, amount: string, isNonCash = false) => ({
     section, calculationRole, amount, isNonCash, activityCode: calculationRole, description: calculationRole, sourceResolved: true });
   const source = { ...cases.paired.current, cashBeginning: '0', cashEnding: '110.000001', cashFlowLines: [
