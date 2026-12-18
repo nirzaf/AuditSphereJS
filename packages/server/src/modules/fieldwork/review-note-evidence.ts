@@ -4,10 +4,18 @@ import type { Scope } from '../../platform/authorization.js';
 /** An unresolved thread on any revision blocks handover. A resolved label alone
  * cannot establish independent, authorized resolution. */
 export async function unresolvedReviewNotes(tx: Prisma.TransactionClient, scope: Scope) {
-  const notes = await tx.reviewNote.findMany({ where: scope, select: {
-    id: true, status: true, raisedBy: true, resolvedBy: true, resolvedAt: true, resolution: true,
-  } });
-  const blocked: string[] = [];
+  const [notes, anchored] = await Promise.all([
+    tx.reviewNote.findMany({ where: scope, select: {
+      id: true, status: true, raisedBy: true, resolvedBy: true, resolvedAt: true, resolution: true,
+    } }),
+    // Resolution events are immutable and admission validates the exact independent reviewer.
+    // Query all result revisions; a preparer response alone is not a resolution.
+    tx.nativeManualResultNote.findMany({
+      where: { ...scope, events: { none: { kind: 'RESOLVED' } } },
+      orderBy: { id: 'asc' }, select: { id: true },
+    }),
+  ]);
+  const blocked: string[] = anchored.map(note => note.id);
   for (const note of notes) {
     if (note.status !== 'RESOLVED' || !note.resolvedBy || note.resolvedBy === note.raisedBy ||
         !note.resolvedAt || !note.resolution?.trim()) {

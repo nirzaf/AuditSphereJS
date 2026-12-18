@@ -3176,6 +3176,9 @@ test('finance records partial and full fee milestone payments with a voucher for
               }
             });
             // 163: immutable typed notes on the exact submitted result; response does not satisfy independent review.
+            const { unresolvedReviewNotes } = await import('../../../packages/server/src/modules/fieldwork/public.js');
+            const noteBlockers = (scope = pbcScope) => db.$transaction(tx => unresolvedReviewNotes(tx, scope));
+            const existingNoteBlockers = new Set(await noteBlockers());
             await withPbcDraftListener(async noteOrigin=>{
               const noteWrite=(suffix:string,auth:Record<string,string>,body:object)=>fetch(noteOrigin+'/api/ui/review-notes'+suffix,{
                 method:'POST',headers:{...auth,'content-type':'application/json'},body:JSON.stringify(body),
@@ -3201,6 +3204,10 @@ test('finance records partial and full fee milestone payments with a voucher for
                 assert.deepEqual([anchor.resultId,anchor.resultRevision,anchor.field,anchor.excerpt,anchor.startOffset,anchor.actorUserId],
                   [submitted.resultId,1n,'WORK_PERFORMED',excerpt,submission.workPerformed.indexOf(excerpt),planManagerId]);
                 assert.notEqual(anchor.startOffset,[...submission.workPerformed.slice(0,anchor.startOffset)].length,'UTF-16 rather than code-point offset');
+                const openHandoffNotes = new Set([...existingNoteBlockers, initialNote]);
+                assert.deepEqual(new Set(await noteBlockers()), openHandoffNotes);
+                assert.deepEqual(await noteBlockers({ ...pbcScope, engagementId: randomUUID() }), []);
+                assert.deepEqual(await noteBlockers({ ...pbcScope, firmId: randomUUID() }), []);
                 const assertReviewBlocked=async()=>{
                   const response=await noteReviewTrial();
                   assert.equal(response.status,409,await response.clone().text());
@@ -3219,8 +3226,10 @@ test('finance records partial and full fee milestone payments with a voucher for
                 await failure(await noteWrite(events,pbcAuth,resolution),403,'scope.denied');
                 await failure(await noteWrite(events,planAuth,responseDraft),403,'scope.denied');
                 assert.deepEqual(await ok(await noteWrite(events,pbcAuth,responseDraft)),{value:true});
+                assert.deepEqual(new Set(await noteBlockers()), openHandoffNotes, 'A preparer reply does not clear manager handoff evidence');
                 await assertReviewBlocked();
                 assert.deepEqual(await ok(await noteWrite(events,planAuth,resolution)),{value:true});
+                assert.deepEqual(new Set(await noteBlockers()), existingNoteBlockers, 'Only independent resolution clears this handoff blocker');
                 const noteEvents=await db.nativeManualResultNoteEvent.findMany({where:{noteId:initialNote},orderBy:{ordinal:'asc'}});
                 assert.deepEqual(noteEvents.map(row=>[row.kind,row.actorUserId,row.body]),
                   [['RESPONSE',pbcPreparerId,responseDraft.body],['RESOLVED',planManagerId,resolution.body]]);
