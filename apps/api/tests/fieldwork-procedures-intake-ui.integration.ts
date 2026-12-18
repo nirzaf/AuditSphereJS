@@ -13,7 +13,7 @@ import { configureHttpSecurity, createFastifyAdapter } from '../src/http-securit
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 const sha256 = (value: Uint8Array | string) => createHash('sha256').update(value).digest('hex');
 
-test('Slice 7 fieldwork procedures (ad-hoc edit, tailor, evidence), subsequent-match & schedule-intake lifecycle', { timeout: 240_000 }, async () => {
+test('[AC-20] Slice 7 fieldwork procedures (ad-hoc edit, tailor, evidence), subsequent-match & schedule-intake lifecycle', { timeout: 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6')
     .withDatabase('auditsphere_fieldwork_proc_intake')
     .withUsername('test_owner')

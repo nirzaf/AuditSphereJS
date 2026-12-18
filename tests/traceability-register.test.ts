@@ -67,7 +67,7 @@ describe('Revision 2.3 traceability register', () => {
       ...status,
       scenarios: { ...status.scenarios, 'AC-03': { status: 'Implemented and verified' as const, note: 'claimed', evidence: [] } },
     };
-    const issues = problems(rev, forged);
+    const issues = problems(rev, forged, new Map());
     expect(issues).toContain('AC-03: verified without evidence');
     expect(issues).toContain('AC-03: verified but no test is tagged [AC-03]');
   });

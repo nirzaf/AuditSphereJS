@@ -220,7 +220,11 @@ export function scenarioTags(): Map<string, string[]> {
   return tags;
 }
 
-export function problems(rev: Rev23, status: StatusFile): string[] {
+export function problems(
+  rev: Rev23,
+  status: StatusFile,
+  tags: ReadonlyMap<string, readonly string[]> = scenarioTags(),
+): string[] {
   const issues: string[] = [];
   const lifecycle = readLifecycle();
   const actual = counts(rev, lifecycle.length);
@@ -263,7 +267,6 @@ export function problems(rev: Rev23, status: StatusFile): string[] {
     }
   }
 
-  const tags = scenarioTags();
   for (const [id, entry] of Object.entries(status.scenarios)) {
     if (entry.status !== 'Implemented and verified') continue;
     const tagged = tags.get(id) ?? [];
