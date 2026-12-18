@@ -14,11 +14,13 @@ export async function administratorRead<T>(actor: TenantActor, read: () => Promi
   return result;
 }
 
-export function runtime(firmId: string, env: NodeJS.ProcessEnv = process.env) {
+export function runtime(firmId: string, env: NodeJS.ProcessEnv = process.env,
+  safety: { operatingMode: string; deploymentEpoch: bigint } | null = null) {
   const environment = env.NODE_ENV === 'production' ? 'Production' : env.NODE_ENV === 'test' ? 'Test'
     : env.NODE_ENV === 'development' ? 'Development' : 'CUSTOM';
-  // There is no persisted deployment epoch in this database. Never infer a safe operating mode.
-  return { firmId, environment, safetyStateRecorded: false, operatingMode: null, deploymentEpoch: null,
+  // Report only the persisted firm safety state (D-P68). Never infer a safe operating mode when none is recorded.
+  return { firmId, environment, safetyStateRecorded: !!safety, operatingMode: safety?.operatingMode ?? null,
+    deploymentEpoch: safety?.deploymentEpoch.toString() ?? null,
     externalEffectsEnabled: env.NOTIFICATION_PROVIDER === 'graph' || env.STORAGE_PROVIDER === 'graph' || env.AUTH_PROVIDER === 'entra',
     simulationAdaptersAllowed: environment !== 'Production' && env.DEV_AUTH_ENABLED === 'true' };
 }

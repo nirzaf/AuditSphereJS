@@ -2174,6 +2174,9 @@ model BackgroundOperation {
   failedAt     DateTime?    @db.Timestamptz(6)
   cancelledAt  DateTime?    @db.Timestamptz(6)
   progressRows Int?
+  operatorRevision BigInt   @default(1)
+  rearmedAt    DateTime?    @db.Timestamptz(6)
+  cancellationDisposition String? @db.VarChar(2000)
   engagement   Engagement   @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict)
   outboxEvent  OutboxEvent?
 
@@ -10044,4 +10047,79 @@ model NativeControlledCatalogueCommand {
   actor          User @relation("NativeCatalogueCommandActor", fields: [actorUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   @@unique([firmId, actorUserId, commandId])
   @@unique([firmId, versionId, action])
+}
+
+/// Firm operating mode for background recovery (source firm_safety_states). Seeded for every firm by migration and on firm creation.
+model FirmOperationSafety {
+  firmId           String   @id @db.Uuid
+  operatingMode    String   @default("LOCAL_ONLY") @db.VarChar(30)
+  deploymentEpoch  BigInt   @default(1)
+  recoveryEpoch    BigInt   @default(0)
+  policyGeneration BigInt   @default(1)
+  updatedAt        DateTime @default(now()) @db.Timestamptz(6)
+}
+
+/// A restore's reconciliation record (source recovery_sessions). Findings change once, at restart approval.
+model OperationRecoverySession {
+  id                  String    @id @db.Uuid
+  firmId              String    @db.Uuid
+  restorePoint        String    @db.VarChar(500)
+  externalEpoch       BigInt
+  reconciliationScope String    @db.VarChar(2000)
+  findings            String    @db.VarChar(10000)
+  createdAt           DateTime  @db.Timestamptz(6)
+  approvedRestartAt   DateTime? @db.Timestamptz(6)
+  approvedByUserId    String?   @db.Uuid
+
+  @@unique([firmId, externalEpoch], map: "OperationRecoverySession_firmId_externalEpoch_key")
+}
+
+/// Append-only operator transition on a background operation (source operation_events for recovery).
+model BackgroundOperationEvent {
+  id             String   @id @db.Uuid
+  firmId         String   @db.Uuid
+  operationId    String   @db.Uuid
+  kind           String   @db.VarChar(100)
+  executorUserId String   @db.Uuid
+  occurredAt     DateTime @db.Timestamptz(6)
+
+  @@index([operationId, occurredAt], map: "BackgroundOperationEvent_operationId_occurredAt_idx")
+}
+
+/// Append-only before/after evidence of one reviewed operator command (source operator_command_events).
+model OperatorCommandEvent {
+  id                String   @id @db.Uuid
+  firmId            String   @db.Uuid
+  actorId           String   @db.Uuid
+  actorEpoch        BigInt
+  requestId         String   @db.Uuid
+  requestHash       String   @db.Char(64)
+  action            String   @db.VarChar(40)
+  operationId       String?  @db.Uuid
+  operationEventId  String?  @db.Uuid
+  recoverySessionId String?  @db.Uuid
+  beforeJson        String
+  afterJson         String
+  createdAt         DateTime @db.Timestamptz(6)
+
+  @@unique([firmId, actorId, requestId], map: "OperatorCommandEvent_firmId_actorId_requestId_key")
+  @@unique([firmId, actorId, id], map: "OperatorCommandEvent_firmId_actorId_id_key")
+}
+
+/// Immutable receipt binding a reviewed preview to its command event (source operator_command_receipts).
+model OperatorCommandReceipt {
+  id          String   @id @db.Uuid
+  firmId      String   @db.Uuid
+  actorId     String   @db.Uuid
+  actorEpoch  BigInt
+  requestId   String   @db.Uuid
+  requestHash String   @db.Char(64)
+  action      String   @db.VarChar(40)
+  eventId     String   @db.Uuid
+  inputJson   String
+  previewJson String
+  createdAt   DateTime @db.Timestamptz(6)
+
+  @@unique([firmId, actorId, requestId], map: "OperatorCommandReceipt_firmId_actorId_requestId_key")
+  @@unique([firmId, eventId], map: "OperatorCommandReceipt_firmId_eventId_key")
 }

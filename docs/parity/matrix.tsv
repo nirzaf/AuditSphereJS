@@ -683,14 +683,14 @@ HTTP	api/ui/materiality	POST	/api/ui/materiality/{assessmentId}/rounding	modules
 HTTP	api/ui/me	GET	/api/ui/me/profile	platform/ui-profile-controller.ts	Review behavior	Unverified
 HTTP	api/ui/me	PUT	/api/ui/me/profile	platform/ui-profile-controller.ts	Review behavior	Unverified
 HTTP	api/ui/operations	GET	/api/ui/operations	modules/microsoft365/administration-controller.ts	Review behavior	Partial - docs/evidence/C02/platform-2026-12-16.md and apps/api/tests/m365-tenant-connection.integration.ts
-HTTP	api/ui/operations	POST	/api/ui/operations/{id}/cancel		No literal handler found	Unverified
-HTTP	api/ui/operations	POST	/api/ui/operations/{id}/retry		No literal handler found	Unverified
-HTTP	api/ui/operations	POST	/api/ui/operations/commands/actions		No literal handler found	Unverified
-HTTP	api/ui/operations	POST	/api/ui/operations/commands/preview		No literal handler found	Unverified
-HTTP	api/ui/operations	GET	/api/ui/operations/commands/receipts/{requestId}		No literal handler found	Unverified
-HTTP	api/ui/operations	GET	/api/ui/operations/commands/state		No literal handler found	Unverified
+HTTP	api/ui/operations	POST	/api/ui/operations/{id}/cancel	modules/microsoft365/administration-controller.ts	Review behavior	Unverified
+HTTP	api/ui/operations	POST	/api/ui/operations/{id}/retry	modules/microsoft365/administration-controller.ts	Review behavior	Unverified
+HTTP	api/ui/operations	POST	/api/ui/operations/commands/actions	modules/microsoft365/administration-controller.ts	Review behavior	Unverified
+HTTP	api/ui/operations	POST	/api/ui/operations/commands/preview	modules/microsoft365/administration-controller.ts	Review behavior	Unverified
+HTTP	api/ui/operations	GET	/api/ui/operations/commands/receipts/{requestId}	modules/microsoft365/administration-controller.ts	Review behavior	Unverified
+HTTP	api/ui/operations	GET	/api/ui/operations/commands/state	modules/microsoft365/administration-controller.ts	Review behavior	Unverified
 HTTP	api/ui/operations	GET	/api/ui/operations/discovery	modules/microsoft365/administration-controller.ts	Review behavior	Partial - docs/evidence/C02/platform-2026-12-16.md and apps/api/tests/m365-tenant-connection.integration.ts
-HTTP	api/ui/operations	POST	/api/ui/operations/lift-quarantine		No literal handler found	Unverified
+HTTP	api/ui/operations	POST	/api/ui/operations/lift-quarantine	modules/microsoft365/administration-controller.ts	Review behavior	Unverified
 HTTP	api/ui/opportunities	POST	/api/ui/opportunities/{id}/proposals	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/pbc-requests	POST	/api/ui/pbc-requests/{id}/more-files	modules/practice/native-shared-pbc-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: reviewed text requests, parked notifications and scoped client replies only - docs/evidence/C17/native-shared-pbc-text-2026-12-17.md
 HTTP	api/ui/pbc-requests	POST	/api/ui/pbc-requests/{id}/state	modules/practice/native-verified-pbc-transfer-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: scoped, separately verified simulated PDF only; no live provider or external evidence - docs/evidence/C17/simulated-pbc-source-admission-2026-12-17.md

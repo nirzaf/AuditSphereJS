@@ -272,6 +272,7 @@ export { PortalPackageController } from './modules/reporting/portal-package-cont
 
 export { AdministrationController } from './modules/microsoft365/administration-controller.js';
 export { recordOversightAccess, OVERSIGHT_RESOURCE_KINDS, type OversightTarget } from './modules/microsoft365/oversight-access.js';
+export { beginRecoverySession, canonicalInput, eligibility, operationStatus, RETRYABLE_STATES } from './modules/microsoft365/operation-commands.js';
 
 export { FindingsUiController } from './modules/fieldwork/findings-ui-controller.js';
 

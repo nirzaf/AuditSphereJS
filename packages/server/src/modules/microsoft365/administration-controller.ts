@@ -9,6 +9,7 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
 import { access, administratorRead, catalogue, overview, runtime } from './administration.js';
 import { discover, operations } from './operation-discovery.js';
+import { commandExecute, commandLookup, commandPreview, commandState, firmSafety, reviewedAlias } from './operation-commands.js';
 import { TenantRefusal } from './tenant-administration.js';
 import { projectProgress } from './project-progress.js';
 import { oversightAccessPage } from './oversight-access.js';
@@ -100,7 +101,7 @@ export class AdministrationController {
 
   @Get('administration/runtime')
   @Header('Cache-Control', 'no-store')
-  runtime(@Req() request: Request) { return read(request, async actor => runtime(actor.firmId)); }
+  runtime(@Req() request: Request) { return read(request, async actor => runtime(actor.firmId, process.env, await firmSafety(actor.firmId))); }
 
   @Get('administration/access')
   @Header('Cache-Control', 'no-store')
@@ -121,4 +122,46 @@ export class AdministrationController {
   @Get('operations/discovery')
   @Header('Cache-Control', 'no-store')
   discovery(@Req() request: Request, @Query() query: unknown) { return read(request, actor => discover(actor.firmId, query)); }
+
+  @Get('operations/commands/state')
+  @Header('Cache-Control', 'no-store')
+  commandState(@Req() request: Request, @Query() query: unknown) { return read(request, actor => commandState(actor, query)); }
+
+  @Get('operations/commands/receipts/:requestId')
+  @Header('Cache-Control', 'no-store')
+  commandReceipt(@Req() request: Request, @Param('requestId') requestId: string, @Query() query: unknown) {
+    return read(request, actor => commandLookup(actor, requestId, query));
+  }
+
+  @Post('operations/commands/preview')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  async commandPreview(@Req() request: Request, @Body() body: unknown) { return { value: await read(request, actor => commandPreview(actor, body)) }; }
+
+  @Post('operations/commands/actions')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  async commandAction(@Req() request: Request, @Body() body: unknown) { return { value: await read(request, actor => commandExecute(actor, body)) }; }
+
+  // The legacy URLs stay as aliases, but never bypass the preview, fresh assent and receipt.
+  @Post('operations/lift-quarantine')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  async liftQuarantine(@Req() request: Request, @Body() body: unknown) {
+    return { value: await read(request, actor => reviewedAlias(actor, body, 'LIFT_QUARANTINE', null)) };
+  }
+
+  @Post('operations/:id/retry')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  async retryOperation(@Req() request: Request, @Param('id') id: string, @Body() body: unknown) {
+    return { value: await read(request, actor => reviewedAlias(actor, body, 'RETRY', id)) };
+  }
+
+  @Post('operations/:id/cancel')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  async cancelOperation(@Req() request: Request, @Param('id') id: string, @Body() body: unknown) {
+    return { value: await read(request, actor => reviewedAlias(actor, body, 'CANCEL', id)) };
+  }
 }

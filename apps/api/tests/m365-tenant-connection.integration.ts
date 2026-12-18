@@ -247,7 +247,7 @@ test('Microsoft 365 administration prepares only the configured tenant and saves
       assert.ok(!JSON.stringify(result).includes(outside.id));
       assert.ok(!JSON.stringify(result).includes('private-payload'));
       if (path === 'administration/access') assert.ok(result.users.some((u: { userId: string }) => u.userId === preparer.id));
-      if (path === 'administration/runtime') assert.equal(result.safetyStateRecorded, false);
+      if (path === 'administration/runtime') assert.deepEqual([result.safetyStateRecorded, result.operatingMode, result.deploymentEpoch], [true, 'LOCAL_ONLY', '1']);
       if (path === 'administration/overview') {
         assert.equal(result.tenantId, tenantId);
         assert.equal(result.progress.find((s: { key: string }) => s.key === 'consent').state, 'PENDING');

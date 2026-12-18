@@ -765,3 +765,12 @@ Microsoft directory search and binding, tenant user creation, guest invitation, 
 - Search shortcut and out-of-order responses are covered by component tests; no change to search.ts was needed.
 - Client hierarchy now drops previously authorized rows when a page or workspace read is refused (401 or 403) and keeps the last page on a transient failure. Handoff: docs/parity/handoff/2026-12-17-search-and-hierarchy.md.
 - Not performed: real-browser layout at 390 px and 1440 px.
+
+
+## 2026-12-18 · Operator commands for background operations (D-P68)
+
+- Administrators can preview, review and then re-arm, cancel, approve a recovery restart or lift quarantine, each with an immutable command event and receipt; the same request replays its receipt and changed intent is refused.
+- Firm safety state is now persisted for every firm, the runtime page reports it, and a quarantined firm makes no provisioning calls.
+- Re-arm and cancel cover Microsoft 365 workspace provisioning only; other kinds show why they are handled in their own workspace.
+- Checks: new unit and PostgreSQL integration tests; tenant connection, workspace provisioning and access invitation integration tests; unit 528/528; tsc, lint and contracts clean.
+- Not performed: real-browser layout at 390 px and 1440 px.

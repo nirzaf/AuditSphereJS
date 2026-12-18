@@ -392,6 +392,8 @@ async function claim(now: Date): Promise<Claim | null> {
       FROM background_operations o
       WHERE o."type" = ${PROVISION_WORKSPACE} AND o."state" = 'QUEUED'
         AND (o."attemptCount" = 0 OR o."updatedAt" <= ${new Date(now.getTime() - RETRY_AFTER_MS)})
+        -- A firm in recovery quarantine makes no provider calls until its restart is approved (D-P68).
+        AND NOT EXISTS (SELECT 1 FROM "FirmOperationSafety" s WHERE s."firmId" = o."firmId" AND s."operatingMode" <> 'LOCAL_ONLY')
       ORDER BY o."updatedAt", o."id" LIMIT 1 FOR UPDATE OF o SKIP LOCKED`;
     if (!row) return null;
     await tx.$executeRaw`UPDATE background_operations SET "attemptCount" = "attemptCount" + 1, "updatedAt" = ${now} WHERE "id" = ${row.id}::uuid`;

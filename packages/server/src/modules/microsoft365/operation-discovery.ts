@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { db } from '../../platform/db.js';
 import { UiError } from '../../platform/ui-errors.js';
 import type { Prisma } from '../../generated/prisma/client.js';
+import { RETRYABLE_STATES, firmSafety, nextAttemptAt, operationStatus } from './operation-commands.js';
 
 const statuses = ['PROVIDER_BLOCKED', 'DEAD_LETTER', 'AUTHORIZATION_BLOCKED', 'RESULT_UNCERTAIN'] as const;
 const guid = z.guid().toLowerCase().refine(x => x !== '00000000-0000-0000-0000-000000000000');
@@ -27,7 +28,8 @@ export function discoveryInput(firmId: string, raw: unknown) {
   return { state, operationId, anchor, size: Number(pageSize ?? 50) };
 }
 
-const select = { id: true, type: true, state: true, startedAt: true, attemptCount: true, errorCode: true, unknownCode: true } as const;
+const select = { id: true, type: true, state: true, startedAt: true, updatedAt: true, attemptCount: true, errorCode: true, unknownCode: true,
+  rearmedAt: true, cancellationDisposition: true } as const;
 type Row = Prisma.BackgroundOperationGetPayload<{ select: typeof select }>;
 const orderBy = [{ startedAt: 'desc' }, { id: 'desc' }] satisfies Prisma.BackgroundOperationOrderByWithRelationInput[];
 const authorization = ['AUTHORIZATION_DENIED', 'AUTHORIZATION_REVOKED', 'SCOPE_DENIED'];
@@ -44,17 +46,15 @@ function unresolved(state: typeof statuses[number] | null): Prisma.BackgroundOpe
 }
 export function summary(row: Row) {
   const code = row.state === 'UNKNOWN' ? row.unknownCode : row.errorCode;
-  const status = row.state === 'FAILED' ? authorization.includes(code ?? '') ? 'AUTHORIZATION_BLOCKED'
-    : provider.includes(code ?? '') ? 'PROVIDER_BLOCKED' : 'DEAD_LETTER'
-    : row.state === 'UNKNOWN' ? 'RESULT_UNCERTAIN' : row.state === 'RUNNING' ? 'CLAIMED'
-      : row.state === 'QUEUED' ? 'PENDING' : row.state;
-  return { id: row.id, kind: row.type, status, attemptCount: row.attemptCount, nextAttemptAt: null,
-    errorCode: code && /^[A-Z0-9_.:-]{1,120}$/.test(code) ? code : null, cancellationDisposition: null };
+  return { id: row.id, kind: row.type, status: operationStatus(row), attemptCount: row.attemptCount, nextAttemptAt: nextAttemptAt(row),
+    errorCode: code && /^[A-Z0-9_.:-]{1,120}$/.test(code) ? code : null, cancellationDisposition: row.cancellationDisposition };
 }
 export async function operations(firmId: string) {
+  const safety = await firmSafety(firmId);
+  if (!safety) throw new UiError(403, 'scope.denied');
   const rows = await db.backgroundOperation.findMany({ where: { firmId }, select, orderBy, take: 50 });
-  // Retry requires an independently reviewed recovery command. Never advertise automatic replay.
-  return { operatingMode: 'BACKGROUND_WORKER', retryableStates: [], operations: rows.map(summary) };
+  // Listing grants no authority: every re-arm still needs its own reviewed preview, assent and receipt.
+  return { operatingMode: safety.operatingMode, retryableStates: [...RETRYABLE_STATES], operations: rows.map(summary) };
 }
 export async function discover(firmId: string, raw: unknown) {
   const { operationId, state, anchor, size } = discoveryInput(firmId, raw);
