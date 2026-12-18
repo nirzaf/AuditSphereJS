@@ -301,7 +301,7 @@
     },
     "AC-43": {
       "status": "Partial",
-      "note": "On PostgreSQL over HTTP: another firm's client, engagement and lead identifiers are refused on 17 detail and preview reads, two previews, lead qualification and a cross-firm relationship, with no other-firm data or counts in any response; lead lists, counts and searches and the portfolio and pipeline pages show only the caller's firm. A technical administrator assigned as Partner with a lifecycle grant is refused the command, while the real Partner is judged on the professional gate. Still open: download, export and bulk paths are not swapped in this test.",
+      "note": "On PostgreSQL over HTTP: another firm's client, engagement and lead identifiers are refused on 18 detail, preview and list reads, two previews, lead qualification, a cross-firm relationship and a two-case bulk confirmation request, with no other-firm data or counts in any response and nothing stored; lead lists, counts and searches, the portfolio and pipeline pages and the portfolio CSV export show only the caller's firm. A technical administrator assigned as Partner with a lifecycle grant is refused the command, while the real Partner is judged on the professional gate. Still open: file download paths are not swapped in this test.",
       "evidence": [
         "apps/api/tests/acceptance-cross-firm-ids-ui.integration.ts"
       ]

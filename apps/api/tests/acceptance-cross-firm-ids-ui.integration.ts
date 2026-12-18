@@ -29,7 +29,7 @@ test('[AC-43] swapped firm, client and engagement identifiers are refused withou
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 60_000, stdio: 'pipe' });
     Object.assign(process.env, env);
     const server = await import('@auditsphere/server');
-    const { db, fixtureUser, WorkspaceUiController, StaffSessionController, StaffSignInController, StaffSessionGuard,
+    const { db, fixtureUser, WorkspaceUiController, PortfolioUiController, ManualConfirmationsUiController, StaffSessionController, StaffSignInController, StaffSessionGuard,
       applyLifecycleCommand } = server;
     disconnect = () => db.$disconnect();
 
@@ -62,7 +62,7 @@ test('[AC-43] swapped firm, client and engagement identifiers are refused withou
       grantedBy: fixtureUser, reason: 'AC-43 attempted elevation' } as never });
 
     class AcceptanceModule {}
-    Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController], providers: [StaffSessionGuard] })(AcceptanceModule);
+    Module({ controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, PortfolioUiController, ManualConfirmationsUiController], providers: [StaffSessionGuard] })(AcceptanceModule);
     app = await NestFactory.create<NestFastifyApplication>(AcceptanceModule, createFastifyAdapter(), { logger: false });
     await configureHttpSecurity(app, { NODE_ENV: 'test', WEB_ORIGIN: 'http://localhost:4200' });
     app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'auth/{*splat}'] });
@@ -132,6 +132,23 @@ test('[AC-43] swapped firm, client and engagement identifiers are refused withou
       assert.ok([200, 403, 409].includes(response.status), `${path}: ${text}`);
       clean(text, path);
     }
+
+    // Exports carry only the caller's firm, also when asked to search for the other firm.
+    for (const search of ['', SECRET]) {
+      const response = await post('portfolio/export', { search });
+      const text = await response.text();
+      assert.equal(response.status, 200, `portfolio/export: ${text}`);
+      clean(text, 'portfolio/export');
+      if (search === SECRET) assert.equal(response.headers.get('x-portfolio-clients'), '0');
+      if (search === '') assert.match(text, /Alpha Trading WLL/);
+    }
+    // A bulk confirmation request against the other firm's engagement is refused and stores nothing.
+    const batch = { areaCode: 'RECEIVABLES', currency: 'QAR', confirmationDate: '2026-12-31', reviewToken: 'a'.repeat(64), reviewed: true,
+      cases: [{ sourceRecordId: 'C-001', respondent: 'Customer One', contactValidationSource: 'Signed customer master', bookedAmount: '1000.00' },
+        { sourceRecordId: 'C-002', respondent: 'Customer Two', contactValidationSource: 'Signed customer master', bookedAmount: '2000.00' }] };
+    await refusedQuietly('confirmations/batch', await post(`engagements/${b.engagement}/confirmations/batch`, batch));
+    await refusedQuietly('confirmations', await get(`engagements/${b.engagement}/confirmations`));
+    assert.equal(await db.nativeManualConfirmationCase.count(), 0);
 
     // The other firm's records are unchanged by any of this.
     assert.deepEqual(await db.engagement.findUniqueOrThrow({ where: { id: b.engagement }, select: { state: true, version: true } }),
