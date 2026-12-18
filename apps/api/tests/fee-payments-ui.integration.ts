@@ -4131,6 +4131,9 @@ test('finance records partial and full fee milestone payments with a voucher for
                 for(const amount of ['0.000000','0.0000001','1e-6']){
                   assert.equal((await readWrite(root+'/preview',pbcAuth,prepare('DECLARE','0',{...signedFields,amount}))).status,400);
                 }
+                const {nativeDifferenceCompletionEvidence}=await import('../../../packages/server/src/modules/fieldwork/public.js');
+                const completionDifferenceBasis=(scope=pbcScope)=>db.$transaction(tx=>nativeDifferenceCompletionEvidence(tx,scope));
+                assert.deepEqual(await completionDifferenceBasis(),{state:'NO_NATIVE_DIFFERENCES'});
                 const initialEventCount=await db.nativeAuditDifferenceEvent.count({where:pbcScope});
                 const firstDraft=prepare('DECLARE','0',signedFields);
                 await failure(await readWrite(root+'/preview',planAuth,firstDraft),403,'scope.denied');
@@ -4141,6 +4144,8 @@ test('finance records partial and full fee milestone payments with a voucher for
                 assert.deepEqual([declared.action,declared.engagementId,declared.revision,declared.requestHash,declared.differenceId],
                   ['DECLARE',engagementId,'1',first.expectedRequestHash,declared.eventId]);
                 assert.ok(declared.differenceId);
+                assert.deepEqual(await completionDifferenceBasis(),{state:'CURRENT_REVIEW_REQUIRED'});
+                assert.deepEqual(await completionDifferenceBasis({...pbcScope,engagementId:randomUUID()}),{state:'NO_NATIVE_DIFFERENCES'});
                 assert.deepEqual((await ok(await readWrite(actions,pbcAuth,first))).value,declared);
                 assert.deepEqual(await ok(await readWrite(lookup(first),pbcAuth)),{found:true,receipt:declared});
                 assert.deepEqual(await ok(await readWrite(lookup(first),planAuth)),{found:false,receipt:null});
@@ -4237,6 +4242,8 @@ test('finance records partial and full fee milestone payments with a voucher for
                   await failure(await readWrite(reviewPreview(assessmentId),pbcAuth,draftReview),403,'scope.denied');
                   const staleAfterPopulationChange=await aggregateProof(reviewPreview(assessmentId),planAuth,draftReview);
                   assert.equal(staleAfterPopulationChange.proof.basis.populationHash,pinned.populationHash);
+                  assert.deepEqual(await completionDifferenceBasis(),{state:'CURRENT_REVIEW_REQUIRED'},
+                    'a retained preparation is not an independent decision');
                   // Actual newly declared and independently evaluated row changes the whole-population fingerprint.
                   const added=await reviewed(prepare('DECLARE','0',{...signedFields,amount:'0.010000',
                     description:'Synthetic subsequent exact-population change.'}),pbcAuth);
@@ -4263,6 +4270,24 @@ test('finance records partial and full fee milestone payments with a voucher for
                   const currentAggregate=await db.nativeDifferenceAggregateEvent.findMany({where:{...pbcScope,
                     assessmentId:next.auditAreaAssessmentId},orderBy:{revision:'asc'}});
                   assert.deepEqual(currentAggregate.map(x=>[x.action,x.revision]),[['PREPARE',1n],['REVIEW',2n]]);
+                  const proof=await db.$transaction(async tx=>{
+                    await tx.$queryRaw`SELECT id FROM "Engagement" WHERE id=${engagementId}::uuid FOR UPDATE`;
+                    return nativeDifferenceCompletionEvidence(tx,pbcScope,true);
+                  });
+                  assert.deepEqual(proof,{state:'CURRENT_REVIEW',review:{
+                    assessmentId:next.auditAreaAssessmentId,reviewId:currentAggregate[1]!.id,
+                    populationHash:replacement.proof.basis.populationHash,materialityAssessmentId,
+                  }});
+                  const revokeOnlyInTest=new Error('Rollback isolated authority change');
+                  const ratifyingGrant=grants.find(g=>g.userId===differencePartner&&g.capability==='NATIVE_DIFFERENCE_PARTNER');
+                  assert.ok(ratifyingGrant);
+                  await assert.rejects(db.$transaction(async tx=>{
+                    await tx.roleGrant.update({where:{id:ratifyingGrant.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+                    assert.deepEqual(await nativeDifferenceCompletionEvidence(tx,pbcScope),{state:'CURRENT_REVIEW_REQUIRED'});
+                    throw revokeOnlyInTest;
+                  }),error=>error===revokeOnlyInTest);
+                  assert.deepEqual(await completionDifferenceBasis(),proof);
+
                   const assessmentHistory=await ok(await readWrite(aggregate,planAuth));
                   assert.deepEqual(assessmentHistory.items.map((item:{current:boolean;revision:string;canReview:boolean})=>
                     [item.current,item.revision,item.canReview]),[[true,'2',false],[false,'1',false]]);

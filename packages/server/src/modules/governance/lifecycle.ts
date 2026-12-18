@@ -1,7 +1,7 @@
 import { planningBasis } from './planning-basis.js';
 import { lifecycleRiskEvidence } from './lifecycle-risk-evidence.js';
 import { partnerAssignmentAt } from './partner-authority.js';
-import { unresolvedReviewNotes } from '../fieldwork/public.js';
+import { nativeDifferenceCompletionEvidence, unresolvedReviewNotes } from '../fieldwork/public.js';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client.js';
@@ -160,10 +160,20 @@ async function terminalOutcome(client: LifecycleClient, engagementId: string) {
 }
 
 /** All transition predicates run against the locked transaction for commands and the same data for gate previews. */
-async function evaluateEvidence(client: LifecycleClient, engagement: { id: string; firmId: string; clientId: string; serviceRoute: string | null }, command: LifecycleCommand, actorId?: string): Promise<LifecycleEvidence> {
+async function evaluateEvidence(client: LifecycleClient, engagement: { id: string; firmId: string; clientId: string; serviceRoute: string | null }, command: LifecycleCommand, actorId?: string, locked = false): Promise<LifecycleEvidence> {
   const values: Record<string, unknown> = {};
   const unmet: LifecycleGateReason[] = [];
   const fail = (code: LifecycleGateCode, message: string) => unmet.push({ code, message });
+  const requireCurrentNativeDifferenceReview = async () => {
+    const evidence = await nativeDifferenceCompletionEvidence(client, {
+      firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id,
+    }, locked);
+    if (evidence.state === 'CURRENT_REVIEW_REQUIRED') {
+      fail('AUDIT_DIFFERENCES_REVIEW_REQUIRED', 'Independently review the aggregate of all current native audit differences before completing the audit');
+    } else if (evidence.state === 'CURRENT_REVIEW') {
+      values.nativeDifferenceAggregate = evidence.review;
+    }
+  };
   const requireCurrentCompletionMateriality = async () => {
     const plan = await planningBasis(client, engagement.id);
     if (!plan.assessment || !plan.independent) {
@@ -299,6 +309,14 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
     if (!riskEvidence.blockedRiskIds.length && !riskEvidence.unownedRiskIds.length)
       values.riskClearanceIds = riskEvidence.clearanceIds;
     await requireCurrentCompletionMateriality();
+    const scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
+    // An ordinary scoped lifecycle read must not disclose audit-difference readiness.
+    const reviewer = actorId && !locked ? await client.membership.findFirst({
+      where: { ...scope, userId: actorId, role: { in: ['REVIEWER', 'APPROVER'] }, user: { active: true } },
+      select: { userId: true },
+    }) : null;
+    if (locked || (reviewer && await hasCapability(client, reviewer.userId, 'LIFECYCLE_COMMAND', scope)))
+      await requireCurrentNativeDifferenceReview();
     // These source-required records are owned by the pending workprogram, SRM and confirmation tasks.
     fail('WORKPROGRAM_SUBMISSIONS_MISSING', 'Assigned workprogram completion evidence is not yet implemented');
     fail('SRM_NOT_COMPILED', 'A current Summary Review Memorandum must be compiled before Partner approval');
@@ -328,6 +346,7 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
     if (outstandingNotes.length) fail('OPEN_REVIEW_NOTES', 'Resolve all review notes independently with authorized evidence before report authorization');
     else values.openReviewNotes = 0;
     await requireCurrentCompletionMateriality();
+    await requireCurrentNativeDifferenceReview();
     fail('REPORT_OPINION_MISSING', 'Select and approve the engagement-type-specific report opinion before authorization');
     fail('PARTNER_IMAGE_APPROVAL_MISSING', 'Record Partner approval bound to the report digest and approved signature-artwork version');
   }
@@ -401,7 +420,7 @@ export async function applyLifecycleCommand(engagementId: string, actorId: strin
     }
     if (engagement.version !== body.expectedVersion) throw new ConflictException('Engagement changed; reload before saving');
     if (definition.requiresReason && !body.reason) throw new BadRequestException('A reason is required for this command');
-    const checked = await evaluateEvidence(tx, engagement, body.command, actorId);
+    const checked = await evaluateEvidence(tx, engagement, body.command, actorId, true);
     if (checked.unmet.length) throw new ConflictException(`${checked.unmet[0].code}: ${checked.unmet[0].message}`);
     const evidence = checked.values;
     const changed = await tx.engagement.updateMany({
