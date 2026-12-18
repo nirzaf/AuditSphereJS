@@ -29,7 +29,7 @@ function cookies(response: Response): Map<string, { value: string; attributes: s
   return jar;
 }
 
-test('Microsoft 365 administration prepares only the configured tenant and saves reviewed setup labels', { timeout: process.platform === 'win32' ? 480_000 : process.env['RUN_ADMIN_PROJECT_PROGRESS_BROWSER'] === '1' ? 270_000 : 150_000 }, async () => {
+test('[AC-46] Microsoft 365 administration prepares only the configured tenant and saves reviewed setup labels', { timeout: process.platform === 'win32' ? 480_000 : process.env['RUN_ADMIN_PROJECT_PROGRESS_BROWSER'] === '1' ? 270_000 : 150_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withStartupTimeout(process.platform === 'win32' ? 240_000 : 120_000).withDatabase('auditsphere_m365_tenant').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let issuer: Server | undefined;

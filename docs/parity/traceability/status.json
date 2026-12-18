@@ -353,8 +353,12 @@
       ]
     },
     "AC-46": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: SEC-02, M2-05 in the requirements crosswalk."
+      "status": "Partial",
+      "note": "Selected-site verification fails closed when the application holds a broader permission than Sites.Selected, when an unrelated site answers instead of denying access, when the control site is missing, and when Microsoft throttles the read; only the exact site, drive and root reads plus the unrelated-site denial record evidence and allow activation. Staff without firm administration are refused every setup, resource, template, provisioning and client-site route. The connection records only the configured tenant and refers to credentials by configuration name, and a placeholder client secret is refused at start-up. Still open: a token or consent from another tenant, provisioning into a site that is not assigned, a check that no API response carries provisioning credentials, and the documented limit on direct staff site rights.",
+      "evidence": [
+        "apps/api/tests/m365-selected-resources.integration.ts",
+        "apps/api/tests/m365-tenant-connection.integration.ts"
+      ]
     },
     "AC-47": {
       "status": "Partial",

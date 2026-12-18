@@ -33,7 +33,7 @@ function cookies(response: Response): Map<string, { value: string; attributes: s
 const accessToken = (claims: Record<string, unknown>) =>
   `${Buffer.from('{"alg":"RS256","typ":"JWT"}').toString('base64url')}.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.c2lnbmF0dXJl`;
 
-test('Microsoft 365 selected site checks the exact resources and an unrelated-site denial before activation', { timeout: 180_000 }, async () => {
+test('[AC-46] Microsoft 365 selected site checks the exact resources and an unrelated-site denial before activation', { timeout: 180_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_m365_resources').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let issuer: Server | undefined;
