@@ -364,18 +364,25 @@ const REPORTS: [string, string][] = [['AUDIT_FINDINGS_REPORT', 'Audit Findings R
 
         <h3>Audit opinion</h3>
         <div class="inline-form">
-          <label>Opinion <select name="op" [(ngModel)]="f.opinion">@for (t of w.opinionTypes; track t) { <option [value]="t">{{ label(t) }}</option> }</select></label>
-          @if (f.opinion !== 'UNMODIFIED') {
-            <label>Affected FSLI * <select name="focus" [(ngModel)]="f.focus" required><option value="">Select from the approved reporting taxonomy</option>
+          <label>Opinion <select name="op" [ngModel]="f.opinion" (ngModelChange)="selectOpinion($event)" [disabled]="!opinionScope()" required>
+            <option value="">Choose an opinion</option>
+            @for (t of availableOpinionTypes(); track t) { <option [value]="t">{{ label(t) }}</option> }
+          </select></label>
+          @if (f.opinion && f.opinion !== 'UNMODIFIED') {
+            <label>Affected FSLI * <select name="focus" [ngModel]="f.focus" (ngModelChange)="selectOpinionArea($event)" required><option value="">Select from the approved reporting taxonomy</option>
               @for (a of w.opinionAreas; track a.id) { <option [value]="a.id">{{ a.code }} — {{ a.name }}</option> }</select></label>
             @if (!w.opinionAreas.length) { <p role="alert">Approve the applicable reporting taxonomy before recording a modified opinion.</p> }
           }
         </div>
-        @if (f.opinion !== 'UNMODIFIED') {
+        @if (f.opinion && f.opinion !== 'UNMODIFIED') {
           <label>{{ f.opinion === 'QUALIFIED' ? 'Basis for Qualified Opinion' : f.opinion === 'ADVERSE' ? 'Basis for Adverse Opinion' : 'Basis for Disclaimer of Opinion' }}
             <textarea name="basis" [(ngModel)]="f.basis" rows="3" maxlength="4000" required></textarea></label>
         }
-        <button matButton="filled" (click)="send(base() + '/opinion', { opinionType: f.opinion, focusArea: f.focus || null, basis: f.basis || null }, label(f.opinion) + ' opinion recorded.')" [disabled]="cmd.busy()">Record opinion (Engagement Partner)</button>
+        @if (!opinionScope()) {
+          <p role="status" data-opinion-prerequisite>An offered Engagement Partner opinion and clearance of the current Summary Review Memorandum are required. A frozen file cannot be changed.</p>
+        }
+        <button matButton="filled" data-record-opinion (click)="recordOpinion()"
+          [disabled]="cmd.busy() || cmd.uncertain() || !opinionRequest()">Record opinion (Engagement Partner)</button>
         @if (w.opinion; as o) {
           @if (srm(w); as currentSrm) {
             @if (currentSrm.current && w.clearance?.summaryReviewMemorandumId === currentSrm.id && w.clearance.id === o.partnerClearanceId) {
@@ -573,8 +580,24 @@ export class EngagementCompletion {
     ? `/api/ui/engagements/${this.id()}/early-lock/readiness` : null), archiveReadiness, this.partnerOnlyMessage);
   early = { confirmed: false, rationale: '' };
   readonly reports = REPORTS;
-  f = { recommendations: '', risks: '', notes: '', opinion: 'UNMODIFIED', focus: '', basis: '', resolution: '', scanReason: '', scanReviewed: false,
+  f = { recommendations: '', risks: '', notes: '', opinion: '', focus: '', basis: '', resolution: '', scanReason: '', scanReviewed: false,
     statementsReviewed: false, amendment: '', lockKey: '', workprogramRationale: '', workprogramReviewed: false };
+
+  private readonly opinionProjectionOwner = signal<{ projection: Completion; viewer: string } | null>(null);
+  private opinionDraftScope: string | null = null;
+  private selectedOpinionArea: string | null = null;
+  readonly availableOpinionTypes = computed(() =>
+    [...new Set((this.ws.data()?.opinionTypes ?? []).filter((type) => Object.hasOwn(OPINION_LABELS, type)))]);
+  readonly opinionScope = computed(() => {
+    const w = this.ws.data(), owner = this.opinionProjectionOwner(), viewer = this.eqrContext();
+    if (!w || !viewer || !owner || owner.projection !== w || owner.viewer !== viewer ||
+        w.engagementId.toLowerCase() !== this.id() || !this.availableOpinionTypes().length || w.freeze?.state === 'FROZEN') return null;
+    const srm = this.srm(w), clearance = w.clearance;
+    if (!srm?.current || !clearance || clearance.summaryReviewMemorandumId !== srm.id || !/^[0-9a-f]{64}$/i.test(srm.contentSha256)) return null;
+    // This only binds the visible draft. The server must still establish professional authority and current Records writability.
+    return JSON.stringify([viewer, w.engagementId, srm.id, srm.version, srm.contentSha256,
+      clearance.id, clearance.partnerUserId, clearance.clearedAt, this.availableOpinionTypes()]);
+  });
 
   private readonly eqrReceipt = signal<{ context: string; decisionId: string } | null>(null);
   private receiptContext: string | null = null;
@@ -599,6 +622,50 @@ export class EngagementCompletion {
   }
   label(t: string): string { return OPINION_LABELS[t] ?? t; }
   srm(w: Completion) { return w.deliverables.filter((d) => d.kind === 'SUMMARY_REVIEW_MEMORANDUM').sort((a, b) => b.version - a.version)[0] ?? null; }
+  private clearOpinionDraft(): void {
+    this.opinionDraftScope = null;
+    this.selectedOpinionArea = null;
+    Object.assign(this.f, { opinion: '', focus: '', basis: '' });
+  }
+  selectOpinion(type: string): void {
+    this.clearOpinionDraft();
+    const scope = this.opinionScope();
+    if (!scope || !this.availableOpinionTypes().includes(type)) return;
+    this.f.opinion = type;
+    this.opinionDraftScope = scope;
+  }
+  private opinionAreaAt(id: string) {
+    const options = this.ws.data()?.opinionAreas.filter((area) => area.id === id) ?? [];
+    return options.length === 1 ? options[0] : null;
+  }
+  private opinionAreaKey(area: { id: string; code: string; name: string }) {
+    return JSON.stringify([area.id, area.code, area.name]);
+  }
+  selectOpinionArea(id: string): void {
+    this.f.focus = '';
+    this.selectedOpinionArea = null;
+    if (!this.opinionDraftScope || this.opinionScope() !== this.opinionDraftScope || this.f.opinion === 'UNMODIFIED') return;
+    const selected = this.opinionAreaAt(id);
+    if (!selected) return;
+    this.f.focus = selected.id;
+    this.selectedOpinionArea = this.opinionAreaKey(selected);
+  }
+  opinionRequest() {
+    const scope = this.opinionScope(), type = this.f.opinion;
+    if (!scope || scope !== this.opinionDraftScope || !this.availableOpinionTypes().includes(type)) return null;
+    if (type === 'UNMODIFIED') return { opinionType: type, focusArea: null, basis: null };
+    const selected = this.opinionAreaAt(this.f.focus), basis = serverTrim(this.f.basis);
+    if (!selected || this.opinionAreaKey(selected) !== this.selectedOpinionArea || !basis || basis.length > 4000) return null;
+    return { opinionType: type, focusArea: selected.id, basis };
+  }
+  async recordOpinion(): Promise<void> {
+    const request = this.opinionRequest(), viewer = this.eqrContext();
+    if (!request || !viewer || this.cmd.busy() || this.cmd.uncertain()) return;
+    const url = this.base() + '/opinion';
+    this.clearOpinionDraft();
+    await this.cmd.run(url, request, 'Opinion request accepted. Refreshing the recorded decision.');
+    if (this.eqrContext() === viewer) this.ws.reload();
+  }
   obtained(w: Completion): number { return w.representations.filter((r) => r.obtained).length; }
   filtered(t: NonNullable<Completion['trail']>) { const k = this.kind(); return k ? t.filter((e) => e.kind === k) : t; }
   applicableWorkprogrammes(basis: ReturnType<typeof fieldworkBasis>) { return basis.procedures.filter((p) => p.applicabilityStatus === 'APPLICABLE'); }
@@ -642,6 +709,15 @@ export class EngagementCompletion {
   private signatureRequest = 0;
   private signatureDestroyed = false;
   constructor() {
+    effect(() => {
+      const projection = this.ws.data(), viewer = this.eqrContext();
+      untracked(() => {
+        // Changing the session never assigns an older loaded response to the new viewer.
+        if (projection !== this.opinionProjectionOwner()?.projection)
+          this.opinionProjectionOwner.set(projection && viewer ? { projection, viewer } : null);
+        if (this.opinionDraftScope && this.opinionDraftScope !== this.opinionScope()) this.clearOpinionDraft();
+      });
+    });
     effect(() => {
       const id = this.id()?.toLowerCase() ?? '';
       const actor = this.varianceSession.current();

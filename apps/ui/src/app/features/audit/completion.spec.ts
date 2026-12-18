@@ -446,6 +446,113 @@ describe('Early compliance lock panel (STE 4.4.3)', () => {
     expect(host.querySelector('[data-current-opinion]')).toBeNull();
   });
 
+  const opinionUrl = `/api/ui/engagements/${id1}/completion/opinion`;
+  const opinionSrm = { ...validPayload.deliverables[0], id: id3, kind: 'SUMMARY_REVIEW_MEMORANDUM',
+    title: 'Summary Review Memorandum', version: 2, current: true, signed: false };
+  const opinionPayload = { ...validPayload, freeze: null, release: null, releaseCandidateId: null,
+    deliverables: [...validPayload.deliverables, opinionSrm], opinion: null,
+    clearance: { ...validPayload.clearance, summaryReviewMemorandumId: opinionSrm.id } };
+
+  it('starts with no opinion chosen and sends an explicitly selected clean opinion without prior modified fields', async () => {
+    const http = setup();
+    const f = load(http, opinionPayload);
+    const page = f.componentInstance;
+    const host = f.nativeElement as HTMLElement;
+    const selector = host.querySelector<HTMLSelectElement>('select[name="op"]')!;
+    const action = host.querySelector<HTMLButtonElement>('[data-record-opinion]')!;
+    expect(selector.value).toBe('');
+    expect(action.disabled).toBe(true);
+    await page.recordOpinion();
+    http.expectNone(opinionUrl);
+    selector.value = 'UNMODIFIED';
+    selector.dispatchEvent(new Event('change', { bubbles: true }));
+    f.detectChanges();
+    expect(action.disabled).toBe(false);
+    page.f.focus = id3;
+    page.f.basis = 'Not part of the clean decision';
+    const submitted = page.recordOpinion();
+    const request = http.expectOne(opinionUrl);
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({ opinionType: 'UNMODIFIED', focusArea: null, basis: null });
+    request.flush({ value: id2 });
+    await submitted;
+    http.expectOne(`/api/ui/engagements/${id1}/completion`).flush(opinionPayload);
+    f.detectChanges();
+    expect(action.disabled).toBe(true);
+  });
+
+  it.each([
+    ['no scoped Partner options', { opinionTypes: [] }],
+    ['a frozen file', { freeze: validPayload.freeze }],
+    ['an uncleared current memorandum', { clearance: null }],
+    ['a stale latest memorandum', { deliverables: [...validPayload.deliverables, { ...opinionSrm, current: false }] }],
+    ['a clearance on a different memorandum', { clearance: { ...validPayload.clearance, summaryReviewMemorandumId: id1 } }],
+  ] as const)('refuses to send an opinion with %s', async (_title, change) => {
+    const http = setup();
+    const f = load(http, { ...opinionPayload, ...change });
+    const host = f.nativeElement as HTMLElement;
+    expect(host.querySelector('[data-opinion-prerequisite]')).not.toBeNull();
+    expect(host.querySelector<HTMLButtonElement>('[data-record-opinion]')?.disabled).toBe(true);
+    f.componentInstance.selectOpinion('UNMODIFIED');
+    await f.componentInstance.recordOpinion();
+    http.expectNone(opinionUrl);
+  });
+
+  it('requires one offered financial statement line and valid basis for a modified opinion', async () => {
+    const http = setup();
+    const f = load(http, opinionPayload);
+    const page = f.componentInstance;
+    const action = (f.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('[data-record-opinion]')!;
+    page.selectOpinion('QUALIFIED');
+    page.selectOpinionArea(id2);
+    page.f.basis = 'Insufficient evidence for inventory.';
+    f.detectChanges();
+    expect(action.disabled).toBe(true);
+    await page.recordOpinion();
+    http.expectNone(opinionUrl);
+    page.selectOpinionArea(id3);
+    page.f.basis = 'X'.repeat(4001);
+    await page.recordOpinion();
+    http.expectNone(opinionUrl);
+    page.f.basis = '  Insufficient evidence for inventory.  ';
+    f.detectChanges();
+    expect(action.disabled).toBe(false);
+    const submitted = page.recordOpinion();
+    const request = http.expectOne(opinionUrl);
+    expect(request.request.body).toEqual({ opinionType: 'QUALIFIED', focusArea: id3, basis: 'Insufficient evidence for inventory.' });
+    request.flush({ value: id2 });
+    await submitted;
+    http.expectOne(`/api/ui/engagements/${id1}/completion`).flush(opinionPayload);
+    f.detectChanges();
+  });
+
+  it('requires a fresh choice after a replacement clearance and does not reuse a draft after a session change', async () => {
+    const http = setup();
+    const f = load(http, opinionPayload);
+    const page = f.componentInstance;
+    page.selectOpinion('UNMODIFIED');
+    expect(page.opinionRequest()).not.toBeNull();
+    page.ws.reload();
+    await page.recordOpinion();
+    http.expectNone(opinionUrl);
+    const refreshed = { ...opinionPayload, clearance: { ...opinionPayload.clearance, id: id2 } };
+    http.expectOne(`/api/ui/engagements/${id1}/completion`).flush(refreshed);
+    f.detectChanges();
+    await page.recordOpinion();
+    http.expectNone(opinionUrl);
+    page.selectOpinion('UNMODIFIED');
+    expect(page.opinionRequest()).not.toBeNull();
+    TestBed.inject(SessionService).current.set({ userId: id3, firmId: id2, generation: '2', staff: true });
+    page.selectOpinion('UNMODIFIED');
+    await page.recordOpinion();
+    http.expectNone(opinionUrl);
+    f.detectChanges();
+    http.expectOne(`/api/ui/engagements/${id1}/completion`).flush(refreshed);
+    http.expectOne(`/api/ui/engagements/${id1}/fieldwork`).flush(programBasis);
+    f.detectChanges();
+    expect(page.opinionRequest()).toBeNull();
+  });
+
   it('submits Manager rationale once and refreshes current approval and SRM state', async () => {
     const http = setup();
     const f = load(http, validPayload, { ...programBasis, procedures: [programBasis.procedures[0], programBasis.procedures[2]] });
