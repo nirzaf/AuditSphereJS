@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { consolidationFixture } from './consolidation-fixture.js';
 
-test('intercompany matches preserve signed differences, gross exposure and independent review', async () => {
+test('[AC-37] intercompany matches preserve signed differences, gross exposure and independent review', async () => {
   const { db, firmId, other, clientId, maker, peer, foreign, fixtureUser, member, origin, close } = await consolidationFixture();
   const tempDirs: string[] = [];
   try {

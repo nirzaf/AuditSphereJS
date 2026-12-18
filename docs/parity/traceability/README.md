@@ -11,7 +11,7 @@ Each identifier is classified as Implemented and verified, Partial, Missing, Unv
 Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 165 procedures, 54 scenarios, 10 decisions). Modules, the 34 functional groups and the 7 phases are subsets of these and are not counted twice.
 
 - Implemented and verified: 7 of 314 applicable (2.2%)
-- Partial: 245 (78.0%)
+- Partial: 247 (78.7%)
 
 | Family | Total | Implemented and verified | Partial | Missing | Unverified | Not applicable |
 |---|---:|---:|---:|---:|---:|---:|
@@ -19,7 +19,7 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 | Control groups (ARCH, CTRL, M1–M5, SEC, OPS, UX) | 50 | 0 | 28 | 0 | 22 | 0 |
 | Canonical audit states | 11 | 0 | 11 | 0 | 0 | 0 |
 | Audit procedures (WF-01 to WF-20) | 165 | 0 | 165 | 0 | 0 | 0 |
-| Acceptance scenarios | 54 | 7 | 17 | 0 | 30 | 0 |
+| Acceptance scenarios | 54 | 7 | 19 | 0 | 28 | 0 |
 | Decision references | 10 | 0 | 0 | 0 | 10 | 0 |
 
 ## Coverage counts
@@ -92,8 +92,8 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 | AC-33 | M4-07, SEC-03 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M4-07, SEC-03 in the requirements crosswalk. |
 | AC-34 | M4-08 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M4-08 in the requirements crosswalk. |
 | AC-35 | M4-08 | Partial | `tests/audit-chain.integration.ts`<br>`apps/api/tests/audit-release-archive-ui.integration.ts`<br>`apps/api/tests/audit-deliverables-early-lock-amendments-ui.integration.ts` | Restoring an archive export with altered bytes, or into another firm, fails with a hash or identity mismatch before any file is written; the audit chain reports a tampered event or checkpoint as invalid; opinion, signature approval, release, archive manifest and amendment records refuse updates and deletes, and an archive cannot move back from its locked status. A post-archive amendment is requested, independently approved (never by its own requester) and closed as linked history while the original archive stays frozen. Still open: altering bytes held in document storage and showing that hash failure to staff, and issuing a reissued or supplementary document that links to the version it corrects. |
-| AC-36 | M3-08 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M3-08 in the requirements crosswalk. |
-| AC-37 | M3-08 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M3-08 in the requirements crosswalk. |
+| AC-36 | M3-08 | Partial | `apps/api/tests/consolidation-ui.integration.ts` | On the server, a consolidation scope that asks for translation is refused until an approved rate set holds a closing rate for the translation date and an approved policy is named; a mismatched reporting currency, rate type or rate set is refused, and the database refuses an invalid currency basis; a stale group generation gives generation.stale; and an earlier scope whose perimeter changed shows a blocker and cannot be approved. Still open: an unsupported ownership case, an incompatible component period, and the precise input reason shown on the run screen. |
+| AC-37 | M3-08 | Partial | `apps/api/tests/intercompany-ui.integration.ts` | On the server, an intercompany match whose matched amount exceeds either side is refused; a partial match keeps its signed difference and the remaining gross unmatched exposure in the unresolved list; a match needs an independent reviewer and cannot be deleted; two elimination journals that would consume the same approved match race to one approval and one reservation, and a journal that would reuse an already reserved match is refused; approved elimination journals balance. Still open: the screen against the source and a side-by-side comparison with the .NET run on the same data. |
 | AC-38 | M3-08, M4-01 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M3-08, M4-01 in the requirements crosswalk. |
 | AC-39 | M5-01, M5-02 | Partial | `apps/api/tests/acceptance-practice-economics-ui.integration.ts` | apps/api/tests/acceptance-practice-economics-ui.integration.ts (practice analytics route on PostgreSQL): 80 billable hours against 100 available hours (13 Sunday-to-Thursday days less recorded leave) report 80% utilization and 80 period hours, and a department whose period is entirely leave reports no utilization figure. Not verified: time here has no no-charge or non-billable classification (docs/parity D-P23), so the 20 no-charge hours, their zero standard value and the 100-hour total cannot be recorded; and a charge-out rate is required on every entry, so the missing-rate case cannot arise. |
 | AC-40 | M5-02 | Implemented and verified | `apps/api/tests/acceptance-practice-economics-ui.integration.ts` | apps/api/tests/acceptance-practice-economics-ui.integration.ts (practice analytics route on PostgreSQL): a QAR 20,000 fee agreement on retained accepted proposal and approved quotation records, against 100 lifetime billable hours at QAR 250, reports lifetime standard value 25000.000000 and contracted fee less standard value -5000.000000; actual cost, profit and margin are null with costComplete false because no staff cost rate exists (D-P66); the published definition states the contribution is separate from firm ledger profit. |

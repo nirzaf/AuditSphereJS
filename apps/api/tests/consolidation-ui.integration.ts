@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { RATE_LIMIT_WINDOW_MS } from '../src/security-controls.js';
 import { consolidationFixture } from './consolidation-fixture.js';
 
-test('consolidation grants isolate effective membership history and serialize competing submissions', async () => {
+test('[AC-36] consolidation grants isolate effective membership history and serialize competing submissions', async () => {
   const { db, fixtureUser, firmId, other, clientId, member, maker, peer, foreign, origin, close } = await consolidationFixture();
   try {
     const group = { code: ' SYN ', name: ' Synthetic group ' };
