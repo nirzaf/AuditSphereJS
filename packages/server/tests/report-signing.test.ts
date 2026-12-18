@@ -33,7 +33,7 @@ function certificate(keys: { publicKey: KeyObject; privateKey: KeyObject }, opti
 }
 const source = (overrides: Partial<ReportSigningSource>): ReportSigningSource => ({ required: false, configured: true, load: () => { throw new Error('unused'); }, ...overrides });
 
-test('ADR-0016: no source, or an optional unconfigured one, keeps the visual signature; a required one with no paths fails closed', () => {
+test('[AC-30] ADR-0016: no source, or an optional unconfigured one, keeps the visual signature; a required one with no paths fails closed', () => {
   assert.deepEqual(resolveReportSigning(null, now), { ok: true, credential: null });
   const optional = reportSigningSourceFromEnv({});
   assert.deepEqual([optional.required, optional.configured], [false, false]);
@@ -47,7 +47,7 @@ test('ADR-0016: no source, or an optional unconfigured one, keeps the visual sig
   assert.deepEqual({ ...reportSigningStatus(required, now), message: '' }, { mode: 'CERTIFICATE', required: true, ready: false, subject: null, notAfter: null, message: '' });
 });
 
-test('ADR-0016: any configured certificate that cannot be used fails closed with the reason, never an image signature', () => {
+test('[AC-30] ADR-0016: any configured certificate that cannot be used fails closed with the reason, never an image signature', () => {
   const directory = mkdtempSync(join(tmpdir(), 'report-signing-'));
   const keys = rsa();
   const certificatePath = join(directory, 'signing.crt'), keyPath = join(directory, 'signing.key'), otherKey = join(directory, 'other.key');
@@ -98,7 +98,7 @@ test('ADR-0016: any configured certificate that cannot be used fails closed with
   assert.deepEqual(stale, { ok: false, message: 'The report-signing certificate is not valid today (valid 2026-01-01 to 2026-06-30). Renew it before signing.' });
 });
 
-test('a certificate-signed PDF verifies only while every byte is unchanged, and names its signer', () => {
+test('[AC-30] a certificate-signed PDF verifies only while every byte is unchanged, and names its signer', () => {
   const keys = rsa();
   const credential = { certificate: certificate(keys, { usage: [7, 0x80] }), privateKey: keys.privateKey };
   const evidence = reportCertificateEvidence(credential.certificate);

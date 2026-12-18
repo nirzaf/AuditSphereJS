@@ -11,7 +11,7 @@ Each identifier is classified as Implemented and verified, Partial, Missing, Unv
 Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 165 procedures, 54 scenarios, 10 decisions). Modules, the 34 functional groups and the 7 phases are subsets of these and are not counted twice.
 
 - Implemented and verified: 7 of 314 applicable (2.2%)
-- Partial: 235 (74.8%)
+- Partial: 236 (75.2%)
 
 | Family | Total | Implemented and verified | Partial | Missing | Unverified | Not applicable |
 |---|---:|---:|---:|---:|---:|---:|
@@ -19,7 +19,7 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 | Control groups (ARCH, CTRL, M1–M5, SEC, OPS, UX) | 50 | 0 | 28 | 0 | 22 | 0 |
 | Canonical audit states | 11 | 0 | 11 | 0 | 0 | 0 |
 | Audit procedures (WF-01 to WF-20) | 165 | 0 | 165 | 0 | 0 | 0 |
-| Acceptance scenarios | 54 | 7 | 7 | 0 | 40 | 0 |
+| Acceptance scenarios | 54 | 7 | 8 | 0 | 39 | 0 |
 | Decision references | 10 | 0 | 0 | 0 | 10 | 0 |
 
 ## Coverage counts
@@ -86,7 +86,7 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 | AC-27 | M4-01 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M4-01 in the requirements crosswalk. |
 | AC-28 | M4-02 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M4-02 in the requirements crosswalk. |
 | AC-29 | ARCH-03, M2-07, M4-01 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: ARCH-03, M2-07, M4-01 in the requirements crosswalk. |
-| AC-30 | M4-05 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M4-05 in the requirements crosswalk. |
+| AC-30 | M4-05 | Partial | `packages/server/tests/report-signing.test.ts` | Module level only: with no source, or an optional source with no paths, signing stays visual; a required source with no paths and every configured certificate that cannot be used (relative or missing path, mismatched key, not a certificate, expired or not yet valid, RSA under 2048 bits, non-RSA key, wrong key usage) fail closed whether optional or required; a certificate-signed PDF verifies as unchanged and reads as altered after any byte changes, content is appended or a second signature appears. Still open: the signed report is still a JSON record rather than a rendered PDF, so release, completion and verification do not use this module yet, and decision D06 on when certificate signing is mandatory is pending. |
 | AC-31 | M4-06, M5-03 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M4-06, M5-03 in the requirements crosswalk. |
 | AC-32 | M4-07, ARCH-06 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M4-07, ARCH-06 in the requirements crosswalk. |
 | AC-33 | M4-07, SEC-03 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M4-07, SEC-03 in the requirements crosswalk. |
