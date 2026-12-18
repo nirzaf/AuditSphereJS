@@ -1,0 +1,373 @@
+{
+  "targetBase": "e49ccec",
+  "reviewedOn": "2026-12-18",
+  "states": {
+    "LEAD_INGESTION": {
+      "status": "Partial",
+      "note": "A guarded lifecycle command reaches this state with recorded evidence (packages/server/src/modules/governance/lifecycle.ts). The Revision 2.3 exit evidence for this state is not yet proven in full, and the state is a stored column advanced only by guarded commands rather than a pure projection.",
+      "evidence": [
+        "packages/server/src/modules/governance/lifecycle.ts",
+        "tests/lifecycle.integration.ts"
+      ]
+    },
+    "PROPOSAL_GENERATION": {
+      "status": "Partial",
+      "note": "A guarded lifecycle command reaches this state with recorded evidence (packages/server/src/modules/governance/lifecycle.ts). The Revision 2.3 exit evidence for this state is not yet proven in full, and the state is a stored column advanced only by guarded commands rather than a pure projection.",
+      "evidence": [
+        "packages/server/src/modules/governance/lifecycle.ts",
+        "tests/lifecycle.integration.ts"
+      ]
+    },
+    "DUAL_KEY_PENDING": {
+      "status": "Partial",
+      "note": "A guarded lifecycle command reaches this state with recorded evidence (packages/server/src/modules/governance/lifecycle.ts). The Revision 2.3 exit evidence for this state is not yet proven in full, and the state is a stored column advanced only by guarded commands rather than a pure projection.",
+      "evidence": [
+        "packages/server/src/modules/governance/lifecycle.ts",
+        "tests/lifecycle.integration.ts"
+      ]
+    },
+    "ADVANCE_BILLING": {
+      "status": "Partial",
+      "note": "A guarded lifecycle command reaches this state with recorded evidence (packages/server/src/modules/governance/lifecycle.ts). The Revision 2.3 exit evidence for this state is not yet proven in full, and the state is a stored column advanced only by guarded commands rather than a pure projection.",
+      "evidence": [
+        "packages/server/src/modules/governance/lifecycle.ts",
+        "tests/lifecycle.integration.ts"
+      ]
+    },
+    "PORTAL_ACTIVE_PLANNING": {
+      "status": "Partial",
+      "note": "Starting fieldwork requires an accepted trial balance and approved materiality. Revision 2.3 also requires the nine planning-due procedures and Partner planning approval, which the lifecycle does not yet check.",
+      "evidence": [
+        "packages/server/src/modules/governance/lifecycle.ts",
+        "tests/lifecycle.integration.ts"
+      ]
+    },
+    "FIELDWORK_EXECUTION": {
+      "status": "Partial",
+      "note": "Submission for review requires only a finalised trial balance. Revision 2.3 also requires every applicable fieldwork-due procedure to be submitted against its current version, which the lifecycle does not yet check.",
+      "evidence": [
+        "packages/server/src/modules/governance/lifecycle.ts",
+        "tests/lifecycle.integration.ts"
+      ]
+    },
+    "MANAGERIAL_REVIEW": {
+      "status": "Partial",
+      "note": "A guarded lifecycle command reaches this state with recorded evidence (packages/server/src/modules/governance/lifecycle.ts). The Revision 2.3 exit evidence for this state is not yet proven in full, and the state is a stored column advanced only by guarded commands rather than a pure projection.",
+      "evidence": [
+        "packages/server/src/modules/governance/lifecycle.ts",
+        "tests/lifecycle.integration.ts"
+      ]
+    },
+    "PARTNER_APPROVAL": {
+      "status": "Partial",
+      "note": "A guarded lifecycle command reaches this state with recorded evidence (packages/server/src/modules/governance/lifecycle.ts). The Revision 2.3 exit evidence for this state is not yet proven in full, and the state is a stored column advanced only by guarded commands rather than a pure projection.",
+      "evidence": [
+        "packages/server/src/modules/governance/lifecycle.ts",
+        "tests/lifecycle.integration.ts"
+      ]
+    },
+    "DELIVERABLE_RELEASE": {
+      "status": "Partial",
+      "note": "A guarded lifecycle command reaches this state with recorded evidence (packages/server/src/modules/governance/lifecycle.ts). The Revision 2.3 exit evidence for this state is not yet proven in full, and the state is a stored column advanced only by guarded commands rather than a pure projection.",
+      "evidence": [
+        "packages/server/src/modules/governance/lifecycle.ts",
+        "tests/lifecycle.integration.ts"
+      ]
+    },
+    "COMPLIANCE_COUNTDOWN": {
+      "status": "Partial",
+      "note": "A guarded lifecycle command reaches this state with recorded evidence (packages/server/src/modules/governance/lifecycle.ts). The Revision 2.3 exit evidence for this state is not yet proven in full, and the state is a stored column advanced only by guarded commands rather than a pure projection.",
+      "evidence": [
+        "packages/server/src/modules/governance/lifecycle.ts",
+        "tests/lifecycle.integration.ts"
+      ]
+    },
+    "ARCHIVED_READ_ONLY": {
+      "status": "Partial",
+      "note": "A guarded lifecycle command reaches this state with recorded evidence (packages/server/src/modules/governance/lifecycle.ts). The Revision 2.3 exit evidence for this state is not yet proven in full, and the state is a stored column advanced only by guarded commands rather than a pure projection.",
+      "evidence": [
+        "packages/server/src/modules/governance/lifecycle.ts",
+        "tests/lifecycle.integration.ts"
+      ]
+    }
+  },
+  "scenarios": {
+    "AC-01": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M1-02, M1-03 in the requirements crosswalk."
+    },
+    "AC-02": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M1-02, M1-03, CTRL-01 in the requirements crosswalk."
+    },
+    "AC-03": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M1-04 in the requirements crosswalk."
+    },
+    "AC-04": {
+      "status": "Partial",
+      "note": "A fee-payment test shows that neither a posted invoice nor a short allocation clears the advance gate. The full scenario is not tagged.",
+      "evidence": [
+        "apps/api/tests/fee-payments-ui.integration.ts"
+      ]
+    },
+    "AC-05": {
+      "status": "Partial",
+      "note": "Tests show recall withdrawing clearance without changing history, and competing finance users on the same amount. The full scenario is not tagged.",
+      "evidence": [
+        "apps/api/tests/fee-payments-ui.integration.ts",
+        "apps/api/tests/billing-fee-invoices-ui.integration.ts"
+      ]
+    },
+    "AC-06": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M1-06, SEC-01 in the requirements crosswalk."
+    },
+    "AC-07": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M2-01, M2-07 in the requirements crosswalk."
+    },
+    "AC-08": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M2-06 in the requirements crosswalk."
+    },
+    "AC-09": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M2-02, M2-06 in the requirements crosswalk."
+    },
+    "AC-10": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M2-03, SEC-01 in the requirements crosswalk."
+    },
+    "AC-11": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M2-04, M5-01, UX-01 in the requirements crosswalk."
+    },
+    "AC-12": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M2-05, M3-05, CTRL-02 in the requirements crosswalk."
+    },
+    "AC-13": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M3-01, ARCH-03 in the requirements crosswalk."
+    },
+    "AC-14": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M3-01, ARCH-06 in the requirements crosswalk."
+    },
+    "AC-15": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M3-01 in the requirements crosswalk."
+    },
+    "AC-16": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M3-01, M4-01 in the requirements crosswalk."
+    },
+    "AC-17": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M3-02 in the requirements crosswalk."
+    },
+    "AC-18": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M3-03 in the requirements crosswalk."
+    },
+    "AC-19": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M3-03, ARCH-04 in the requirements crosswalk."
+    },
+    "AC-20": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M3-04 in the requirements crosswalk."
+    },
+    "AC-21": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M3-05 in the requirements crosswalk."
+    },
+    "AC-22": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M3-07, M2-02 in the requirements crosswalk."
+    },
+    "AC-23": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M3-06, M4-03 in the requirements crosswalk."
+    },
+    "AC-24": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M3-07, CTRL-01 in the requirements crosswalk."
+    },
+    "AC-25": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M4-03 in the requirements crosswalk."
+    },
+    "AC-26": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M4-01, M4-04 in the requirements crosswalk."
+    },
+    "AC-27": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M4-01 in the requirements crosswalk."
+    },
+    "AC-28": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M4-02 in the requirements crosswalk."
+    },
+    "AC-29": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: ARCH-03, M2-07, M4-01 in the requirements crosswalk."
+    },
+    "AC-30": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M4-05 in the requirements crosswalk."
+    },
+    "AC-31": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M4-06, M5-03 in the requirements crosswalk."
+    },
+    "AC-32": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M4-07, ARCH-06 in the requirements crosswalk."
+    },
+    "AC-33": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M4-07, SEC-03 in the requirements crosswalk."
+    },
+    "AC-34": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M4-08 in the requirements crosswalk."
+    },
+    "AC-35": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M4-08 in the requirements crosswalk."
+    },
+    "AC-36": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M3-08 in the requirements crosswalk."
+    },
+    "AC-37": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M3-08 in the requirements crosswalk."
+    },
+    "AC-38": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M3-08, M4-01 in the requirements crosswalk."
+    },
+    "AC-39": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M5-01, M5-02 in the requirements crosswalk."
+    },
+    "AC-40": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M5-02 in the requirements crosswalk."
+    },
+    "AC-41": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M5-03, M5-05 in the requirements crosswalk."
+    },
+    "AC-42": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M5-04, M5-05 in the requirements crosswalk."
+    },
+    "AC-43": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: SEC-01, ARCH-04 in the requirements crosswalk."
+    },
+    "AC-44": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: SEC-01, ARCH-06 in the requirements crosswalk."
+    },
+    "AC-45": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: ARCH-05, ARCH-06 in the requirements crosswalk."
+    },
+    "AC-46": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: SEC-02, M2-05 in the requirements crosswalk."
+    },
+    "AC-47": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: SEC-03, UX-01 in the requirements crosswalk."
+    },
+    "AC-48": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: OPS-02, OPS-04 in the requirements crosswalk."
+    },
+    "AC-49": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: OPS-01, OPS-03 in the requirements crosswalk."
+    },
+    "AC-50": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M1-01, M1-02 in the requirements crosswalk."
+    },
+    "AC-51": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: CTRL-02, UX-01 in the requirements crosswalk."
+    },
+    "AC-52": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: M1-04, M2-07, M4-04 in the requirements crosswalk."
+    },
+    "AC-53": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: OPS-01, ARCH-02 in the requirements crosswalk."
+    },
+    "AC-54": {
+      "status": "Unverified",
+      "note": "No committed test executes this scenario end to end. Related control evidence: ARCH-01 in the requirements crosswalk."
+    }
+  },
+  "decisions": {
+    "D01": {
+      "status": "Unverified",
+      "note": "Pending owner decision in the source register. Safe interim boundary to hold: Define financial-package publication separately from final client-bundle release; balance draft after published package and paid advance, finance approval/posting before bundle assembly. Preserve ADR-0007 and existing executed contracts; block ambiguous final bundles."
+    },
+    "D02": {
+      "status": "Unverified",
+      "note": "Pending owner decision in the source register. Safe interim boundary to hold: Align report/signature dates and assembly deadline under applicable rules; approve retention/holds and supplementary correction/reissue procedure. Keep the approved signature-based timer; flag earlier report-date deadline risk; no deletion or hidden reset."
+    },
+    "D03": {
+      "status": "Unverified",
+      "note": "Pending owner decision in the source register. Safe interim boundary to hold: Approve supported service routes, framework/edition/adoption, templates, disclosures and non-audit completion semantics; separate AUP from internal audit. Unsupported combinations remain unavailable; never fake an audit approval or opinion."
+    },
+    "D04": {
+      "status": "Unverified",
+      "note": "Pending owner decision in the source register. Safe interim boundary to hold: Distinguish overall/performance/sample/trivial concepts and approve the exact existing-compatible rule. Preserve current approved percentages, ±5% rounding, unnormalized PBT and risk overrides; equality must not fall through an unclassified branch."
+    },
+    "D05": {
+      "status": "Unverified",
+      "note": "Pending owner decision in the source register. Safe interim boundary to hold: Keep the present stricter release gate. Any alternative/opinion consequence requires precise reviewed policy. Critical nonresponse remains blocked; no generic override or silent downgrade."
+    },
+    "D06": {
+      "status": "Unverified",
+      "note": "Pending owner decision in the source register. Safe interim boundary to hold: Decide when certificate signing is mandatory and specify format, chain, expiry/revocation, validation, custody and legal acceptance. Required missing or any configured unusable certificate blocks; optional unconfigured alone permits visual-only. Make no implied PAdES/LTV claim."
+    },
+    "D07": {
+      "status": "Unverified",
+      "note": "Pending owner decision in the source register. Safe interim boundary to hold: Confirm advance recognition, credits/refunds/write-offs, revenue basis, actual-cost visibility and exact realization numerators without changing accepted contracts. Preserve ADR-0018; missing rates/cost figures stay unavailable; no charge-out-as-profit display."
+    },
+    "D08": {
+      "status": "Unverified",
+      "note": "Pending owner decision in the source register. Safe interim boundary to hold: Accept or explicitly narrow site-wide staff Full Control; agree production hosting/custody, provider permissions, load, RPO/RTO and acceptance owners. Preserve ADR-0006; claim no unverified external immutability or capacity."
+    },
+    "D09": {
+      "status": "Unverified",
+      "note": "Pending owner decision in the source register. Safe interim boundary to hold: Approve required-engagement criteria, independent reviewer eligibility, evidence and sign-date gate within existing governance/review. A required review without an eligible independent reviewer blocks signing."
+    },
+    "D10": {
+      "status": "Unverified",
+      "note": "Pending owner decision in the source register. Safe interim boundary to hold: Approve control/method, dates/policy alignment, acquisition/NCI/CTA treatment, FX rate bases and complex ownership handling. Unsupported cases stay explicit; no ownership-only or default-rate approximation."
+    }
+  },
+  "procedures": {
+    "default": {
+      "status": "Partial",
+      "note": "Text, order and due-at match the specification exactly, checked by tests/traceability-register.test.ts against the served catalogue. Engagement adoption, applicability, submission and review run through the shared workprogram service. Area-specific evidence and lifecycle gating are not proven for each procedure.",
+      "evidence": [
+        "packages/server/src/modules/fieldwork/workprogram-catalog.ts",
+        "packages/server/src/modules/fieldwork/workprogram-service.ts",
+        "tests/traceability-register.test.ts"
+      ]
+    },
+    "overrides": {}
+  }
+}

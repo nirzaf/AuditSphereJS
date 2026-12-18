@@ -1,0 +1,2043 @@
+{
+  "sourceSha": "1f452b1068fc9efd1fe51c02a2d6eb97b07c2941",
+  "spec": "docs/requirements/auditsphere-requirements-specification-complete-practice-management-current.md",
+  "modules": [
+    "M1",
+    "M2",
+    "M3",
+    "M4",
+    "M5"
+  ],
+  "controls": [
+    {
+      "id": "ARCH-01",
+      "title": "Runtime and dependency boundaries",
+      "family": "ARCH"
+    },
+    {
+      "id": "ARCH-02",
+      "title": "Version baseline and compatibility",
+      "family": "ARCH"
+    },
+    {
+      "id": "ARCH-03",
+      "title": "Financial ownership and reporting identity",
+      "family": "ARCH"
+    },
+    {
+      "id": "ARCH-04",
+      "title": "Relationships and database invariants",
+      "family": "ARCH"
+    },
+    {
+      "id": "ARCH-05",
+      "title": "Protected command contract",
+      "family": "ARCH"
+    },
+    {
+      "id": "ARCH-06",
+      "title": "Transactions and recoverable external effects",
+      "family": "ARCH"
+    },
+    {
+      "id": "CTRL-01",
+      "title": "Approval dependency and invalidation matrix",
+      "family": "CTRL"
+    },
+    {
+      "id": "CTRL-02",
+      "title": "Dashboard and task behavior",
+      "family": "CTRL"
+    },
+    {
+      "id": "M1-01",
+      "title": "Client profiles and communication routing",
+      "family": "M1"
+    },
+    {
+      "id": "M1-02",
+      "title": "Quotation and proposal versions",
+      "family": "M1"
+    },
+    {
+      "id": "M1-03",
+      "title": "Independent dual-key acceptance",
+      "family": "M1"
+    },
+    {
+      "id": "M1-04",
+      "title": "Engagement Letter and agreed terms",
+      "family": "M1"
+    },
+    {
+      "id": "M1-05",
+      "title": "Advance and activation handoff",
+      "family": "M1"
+    },
+    {
+      "id": "M1-06",
+      "title": "Onboarding outcomes and recovery",
+      "family": "M1"
+    },
+    {
+      "id": "M2-01",
+      "title": "Acceptance continuance and independence",
+      "family": "M2"
+    },
+    {
+      "id": "M2-02",
+      "title": "Roles assignment and independent review",
+      "family": "M2"
+    },
+    {
+      "id": "M2-03",
+      "title": "Quality-review applicability",
+      "family": "M2"
+    },
+    {
+      "id": "M2-04",
+      "title": "Capacity calendar and deadlines",
+      "family": "M2"
+    },
+    {
+      "id": "M2-05",
+      "title": "Workspace and reusable templates",
+      "family": "M2"
+    },
+    {
+      "id": "M2-06",
+      "title": "Materiality and risk policy",
+      "family": "M2"
+    },
+    {
+      "id": "M2-07",
+      "title": "Planning approval and applicability",
+      "family": "M2"
+    },
+    {
+      "id": "M3-01",
+      "title": "TB and GL intake with accountable mapping",
+      "family": "M3"
+    },
+    {
+      "id": "M3-02",
+      "title": "Adjustments and the financial close bridge",
+      "family": "M3"
+    },
+    {
+      "id": "M3-03",
+      "title": "Authorized native client bookkeeping",
+      "family": "M3"
+    },
+    {
+      "id": "M3-04",
+      "title": "Reconciliations and movement schedules",
+      "family": "M3"
+    },
+    {
+      "id": "M3-05",
+      "title": "Workprogram evidence and sampling",
+      "family": "M3"
+    },
+    {
+      "id": "M3-06",
+      "title": "PBC and controlled confirmations",
+      "family": "M3"
+    },
+    {
+      "id": "M3-07",
+      "title": "Review points and completion",
+      "family": "M3"
+    },
+    {
+      "id": "M3-08",
+      "title": "Group consolidation without component mutation",
+      "family": "M3"
+    },
+    {
+      "id": "M4-01",
+      "title": "Complete financial statement package",
+      "family": "M4"
+    },
+    {
+      "id": "M4-02",
+      "title": "Output formats and version identity",
+      "family": "M4"
+    },
+    {
+      "id": "M4-03",
+      "title": "Prerequisites before report signing",
+      "family": "M4"
+    },
+    {
+      "id": "M4-04",
+      "title": "Opinion and report construction",
+      "family": "M4"
+    },
+    {
+      "id": "M4-05",
+      "title": "Signature and seal contract",
+      "family": "M4"
+    },
+    {
+      "id": "M4-06",
+      "title": "Financial package fee note and final bundle sequence",
+      "family": "M4"
+    },
+    {
+      "id": "M4-07",
+      "title": "Release delivery and client freeze",
+      "family": "M4"
+    },
+    {
+      "id": "M4-08",
+      "title": "Archive assembly retention and corrections",
+      "family": "M4"
+    },
+    {
+      "id": "M5-01",
+      "title": "Time budget and rate history",
+      "family": "M5"
+    },
+    {
+      "id": "M5-02",
+      "title": "Financial metric definitions",
+      "family": "M5"
+    },
+    {
+      "id": "M5-03",
+      "title": "Fee agreements invoice lifecycle and allocations",
+      "family": "M5"
+    },
+    {
+      "id": "M5-04",
+      "title": "Firm ledger and period control",
+      "family": "M5"
+    },
+    {
+      "id": "M5-05",
+      "title": "Management reports and reconciliation",
+      "family": "M5"
+    },
+    {
+      "id": "SEC-01",
+      "title": "Session identity and authorization coverage",
+      "family": "SEC"
+    },
+    {
+      "id": "SEC-02",
+      "title": "Microsoft 365 and SharePoint boundaries",
+      "family": "SEC"
+    },
+    {
+      "id": "SEC-03",
+      "title": "Document privacy and safe handling",
+      "family": "SEC"
+    },
+    {
+      "id": "OPS-01",
+      "title": "Deployment and configuration",
+      "family": "OPS"
+    },
+    {
+      "id": "OPS-02",
+      "title": "Proposed operating envelope",
+      "family": "OPS"
+    },
+    {
+      "id": "OPS-03",
+      "title": "Backup restore and durable evidence",
+      "family": "OPS"
+    },
+    {
+      "id": "OPS-04",
+      "title": "Monitoring and support actions",
+      "family": "OPS"
+    },
+    {
+      "id": "UX-01",
+      "title": "Usability and accessibility",
+      "family": "UX"
+    }
+  ],
+  "states": [
+    {
+      "id": "LEAD_INGESTION",
+      "phase": 1,
+      "phaseName": "Onboarding",
+      "exitEvidence": "Validated minimum entity/contact details and scoped proposed service."
+    },
+    {
+      "id": "PROPOSAL_GENERATION",
+      "phase": 1,
+      "phaseName": "Onboarding",
+      "exitEvidence": "Approved exact proposal revision and evidenced email dispatch."
+    },
+    {
+      "id": "DUAL_KEY_PENDING",
+      "phase": 1,
+      "phaseName": "Onboarding",
+      "exitEvidence": "Current commercial acceptance and current unconditional assigned-Partner risk clearance; no blocking hold."
+    },
+    {
+      "id": "ADVANCE_BILLING",
+      "phase": 1,
+      "phaseName": "Onboarding",
+      "exitEvidence": "Authorized Engagement Letter/terms evidence, linked fee agreement, full 50% advance paid and allocated, activation command and required onboarding controls."
+    },
+    {
+      "id": "PORTAL_ACTIVE_PLANNING",
+      "phase": 2,
+      "phaseName": "Planning",
+      "exitEvidence": "Required provisioning evidenced; staffing, accepted TB/mapping, materiality and risk routing current; assigned Partner planning approval."
+    },
+    {
+      "id": "FIELDWORK_EXECUTION",
+      "phase": 3,
+      "phaseName": "Fieldwork",
+      "exitEvidence": "All applicable procedures assigned to fieldwork are submitted against current versions; exclusions/tailoring authorized. Later review/signing/release procedures are due at their own phase gates."
+    },
+    {
+      "id": "MANAGERIAL_REVIEW",
+      "phase": 4,
+      "phaseName": "Manager review",
+      "exitEvidence": "Independent review complete; all blocking notes resolved with reviewer acceptance; current SRM; required confirmations cleared under current policy."
+    },
+    {
+      "id": "PARTNER_APPROVAL",
+      "phase": 5,
+      "phaseName": "Partner sign-off",
+      "exitEvidence": "Partner review/clearance and opinion; required quality review; management-approved statements and verified signed representations; final report signed against the approved snapshot."
+    },
+    {
+      "id": "DELIVERABLE_RELEASE",
+      "phase": 6,
+      "phaseName": "Report and delivery",
+      "exitEvidence": "Five required items pinned, final fee note valid under the agreed sequence, authorized immutable bundle release and evidenced delivery disposition; portal upload fence committed."
+    },
+    {
+      "id": "COMPLIANCE_COUNTDOWN",
+      "phase": 7,
+      "phaseName": "Archive and close",
+      "exitEvidence": "Authorized early freeze or due freeze completes successfully. Secondary SharePoint observation is a separate condition, not inferred from the timer."
+    },
+    {
+      "id": "ARCHIVED_READ_ONLY",
+      "phase": 7,
+      "phaseName": "Archive and close",
+      "exitEvidence": "Terminal for the frozen engagement version; authorized read/export remains. Corrections use explicit linked amendments/reissues, never overwrite the original."
+    }
+  ],
+  "areas": [
+    {
+      "id": "WF-01",
+      "title": "Planning & Risk Assessment",
+      "count": 9,
+      "owners": [
+        "M2",
+        "M3"
+      ]
+    },
+    {
+      "id": "WF-02",
+      "title": "Cash & Bank",
+      "count": 8,
+      "owners": [
+        "M3"
+      ]
+    },
+    {
+      "id": "WF-03",
+      "title": "Trade Receivables",
+      "count": 9,
+      "owners": [
+        "M3"
+      ]
+    },
+    {
+      "id": "WF-04",
+      "title": "Inventory",
+      "count": 8,
+      "owners": [
+        "M3"
+      ]
+    },
+    {
+      "id": "WF-05",
+      "title": "Revenue / Sales",
+      "count": 8,
+      "owners": [
+        "M3"
+      ]
+    },
+    {
+      "id": "WF-06",
+      "title": "Purchases & Trade Payables",
+      "count": 8,
+      "owners": [
+        "M3"
+      ]
+    },
+    {
+      "id": "WF-07",
+      "title": "Fixed Assets",
+      "count": 9,
+      "owners": [
+        "M3"
+      ]
+    },
+    {
+      "id": "WF-08",
+      "title": "Expenses",
+      "count": 9,
+      "owners": [
+        "M3"
+      ]
+    },
+    {
+      "id": "WF-09",
+      "title": "Payroll",
+      "count": 8,
+      "owners": [
+        "M3"
+      ]
+    },
+    {
+      "id": "WF-10",
+      "title": "Loans & Borrowings",
+      "count": 9,
+      "owners": [
+        "M3"
+      ]
+    },
+    {
+      "id": "WF-11",
+      "title": "Equity / Share Capital",
+      "count": 7,
+      "owners": [
+        "M3",
+        "M4"
+      ]
+    },
+    {
+      "id": "WF-12",
+      "title": "Related Parties",
+      "count": 7,
+      "owners": [
+        "M2",
+        "M3",
+        "M4"
+      ]
+    },
+    {
+      "id": "WF-13",
+      "title": "Tax & Statutory Liabilities",
+      "count": 7,
+      "owners": [
+        "M3",
+        "M4"
+      ]
+    },
+    {
+      "id": "WF-14",
+      "title": "Journal Entries & Fraud",
+      "count": 8,
+      "owners": [
+        "M3"
+      ]
+    },
+    {
+      "id": "WF-15",
+      "title": "Analytical Review",
+      "count": 8,
+      "owners": [
+        "M3"
+      ]
+    },
+    {
+      "id": "WF-16",
+      "title": "Going Concern",
+      "count": 9,
+      "owners": [
+        "M3",
+        "M4"
+      ]
+    },
+    {
+      "id": "WF-17",
+      "title": "Subsequent Events",
+      "count": 8,
+      "owners": [
+        "M3",
+        "M4"
+      ]
+    },
+    {
+      "id": "WF-18",
+      "title": "Financial Statements & Disclosures",
+      "count": 9,
+      "owners": [
+        "M4"
+      ]
+    },
+    {
+      "id": "WF-19",
+      "title": "Audit Differences & Adjustments",
+      "count": 7,
+      "owners": [
+        "M3",
+        "M4"
+      ]
+    },
+    {
+      "id": "WF-20",
+      "title": "Final Completion & Audit Report",
+      "count": 10,
+      "owners": [
+        "M3",
+        "M4"
+      ]
+    }
+  ],
+  "procedures": [
+    {
+      "id": "WF-01-01",
+      "area": "WF-01",
+      "text": "Obtain company registration documents and basic company information.",
+      "dueAt": "Planning approval"
+    },
+    {
+      "id": "WF-01-02",
+      "area": "WF-01",
+      "text": "Obtain prior-year audited financial statements and audit report.",
+      "dueAt": "Planning approval"
+    },
+    {
+      "id": "WF-01-03",
+      "area": "WF-01",
+      "text": "Obtain current-year Trial Balance and draft financial statements.",
+      "dueAt": "Planning approval"
+    },
+    {
+      "id": "WF-01-04",
+      "area": "WF-01",
+      "text": "Agree opening balances with prior-year audited balances.",
+      "dueAt": "Planning approval"
+    },
+    {
+      "id": "WF-01-05",
+      "area": "WF-01",
+      "text": "Understand the nature of business, major revenue streams and accounting system.",
+      "dueAt": "Planning approval"
+    },
+    {
+      "id": "WF-01-06",
+      "area": "WF-01",
+      "text": "Identify significant account balances and transaction classes.",
+      "dueAt": "Planning approval"
+    },
+    {
+      "id": "WF-01-07",
+      "area": "WF-01",
+      "text": "Identify significant audit risks, fraud risks and areas involving management judgement.",
+      "dueAt": "Planning approval"
+    },
+    {
+      "id": "WF-01-08",
+      "area": "WF-01",
+      "text": "Determine materiality and performance materiality.",
+      "dueAt": "Planning approval"
+    },
+    {
+      "id": "WF-01-09",
+      "area": "WF-01",
+      "text": "Prepare the audit strategy and audit program.",
+      "dueAt": "Planning approval"
+    },
+    {
+      "id": "WF-02-01",
+      "area": "WF-02",
+      "text": "Obtain bank reconciliation for all bank accounts at year-end.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-02-02",
+      "area": "WF-02",
+      "text": "Agree bank ledger balances with the Trial Balance.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-02-03",
+      "area": "WF-02",
+      "text": "Agree bank reconciliation balances with year-end bank statements.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-02-04",
+      "area": "WF-02",
+      "text": "Obtain direct bank confirmations and reconcile confirmed balances.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-02-05",
+      "area": "WF-02",
+      "text": "Check outstanding cheques, deposits and other reconciling items.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-02-06",
+      "area": "WF-02",
+      "text": "Investigate old or unusual outstanding items.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-02-07",
+      "area": "WF-02",
+      "text": "Test selected bank transactions to supporting documents.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-02-08",
+      "area": "WF-02",
+      "text": "Review subsequent bank statements for unusual transactions.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-03-01",
+      "area": "WF-03",
+      "text": "Obtain the year-end receivable ageing report.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-03-02",
+      "area": "WF-03",
+      "text": "Agree total receivables and ageing to the GL/TB.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-03-03",
+      "area": "WF-03",
+      "text": "Review significant and overdue customer balances.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-03-04",
+      "area": "WF-03",
+      "text": "Send customer balance confirmations and investigate differences.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-03-05",
+      "area": "WF-03",
+      "text": "Perform alternative procedures for non-confirmed balances.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-03-06",
+      "area": "WF-03",
+      "text": "Test selected sales invoices to delivery documents and ledger.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-03-07",
+      "area": "WF-03",
+      "text": "Check subsequent customer collections through bank statements.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-03-08",
+      "area": "WF-03",
+      "text": "Perform/recalculate ECL and assess adequacy of provision.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-03-09",
+      "area": "WF-03",
+      "text": "Test sales and receivable cut-off around year-end.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-04-01",
+      "area": "WF-04",
+      "text": "Obtain the year-end inventory listing and agree it to the GL.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-04-02",
+      "area": "WF-04",
+      "text": "Attend/observe physical inventory count where applicable.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-04-03",
+      "area": "WF-04",
+      "text": "Perform auditor test counts and reconcile differences.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-04-04",
+      "area": "WF-04",
+      "text": "Check inventory quantities against count sheets/final listing.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-04-05",
+      "area": "WF-04",
+      "text": "Test inventory costs to purchase invoices or supporting records.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-04-06",
+      "area": "WF-04",
+      "text": "Review slow-moving, damaged and obsolete inventory.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-04-07",
+      "area": "WF-04",
+      "text": "Compare cost with NRV where applicable.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-04-08",
+      "area": "WF-04",
+      "text": "Test purchases and goods received around year-end for cut-off.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-05-01",
+      "area": "WF-05",
+      "text": "Obtain sales listing and reconcile total revenue to GL/TB.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-05-02",
+      "area": "WF-05",
+      "text": "Perform analytical review of monthly and annual sales.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-05-03",
+      "area": "WF-05",
+      "text": "Select sales samples based on value and risk.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-05-04",
+      "area": "WF-05",
+      "text": "Check invoices to customer orders/delivery documents.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-05-05",
+      "area": "WF-05",
+      "text": "Verify quantity, price, calculation and accounting entry.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-05-06",
+      "area": "WF-05",
+      "text": "Check selected subsequent receipts where relevant.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-05-07",
+      "area": "WF-05",
+      "text": "Review significant credit notes after year-end.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-05-08",
+      "area": "WF-05",
+      "text": "Perform revenue cut-off testing before and after year-end.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-06-01",
+      "area": "WF-06",
+      "text": "Obtain supplier ageing and reconcile it to the GL/TB.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-06-02",
+      "area": "WF-06",
+      "text": "Review significant, old and unusual supplier balances.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-06-03",
+      "area": "WF-06",
+      "text": "Obtain supplier confirmations and investigate differences.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-06-04",
+      "area": "WF-06",
+      "text": "Compare supplier statements with the company's payable ledger.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-06-05",
+      "area": "WF-06",
+      "text": "Test selected purchases to invoices, GRNs and purchase orders.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-06-06",
+      "area": "WF-06",
+      "text": "Check subsequent payments to identify outstanding liabilities.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-06-07",
+      "area": "WF-06",
+      "text": "Perform search for unrecorded liabilities.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-06-08",
+      "area": "WF-06",
+      "text": "Test purchase and payable cut-off around year-end.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-07-01",
+      "area": "WF-07",
+      "text": "Obtain the fixed asset register and reconcile it to the GL.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-07-02",
+      "area": "WF-07",
+      "text": "Agree opening balances with prior-year audited balances.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-07-03",
+      "area": "WF-07",
+      "text": "Test additions to invoices, payment records and approvals.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-07-04",
+      "area": "WF-07",
+      "text": "Determine whether expenditure is correctly capitalized.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-07-05",
+      "area": "WF-07",
+      "text": "Physically verify significant additions/assets where appropriate.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-07-06",
+      "area": "WF-07",
+      "text": "Test disposals to disposal documents and sale proceeds.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-07-07",
+      "area": "WF-07",
+      "text": "Recalculate depreciation for selected assets.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-07-08",
+      "area": "WF-07",
+      "text": "Check useful lives and depreciation method.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-07-09",
+      "area": "WF-07",
+      "text": "Review assets for impairment, damage or obsolescence.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-08-01",
+      "area": "WF-08",
+      "text": "Obtain detailed expense listing and reconcile to GL/TB.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-08-02",
+      "area": "WF-08",
+      "text": "Perform analytical review against prior year and budget where available.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-08-03",
+      "area": "WF-08",
+      "text": "Identify significant and unusual expense movements.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-08-04",
+      "area": "WF-08",
+      "text": "Select samples based on value and risk.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-08-05",
+      "area": "WF-08",
+      "text": "Check invoices and supporting documentation.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-08-06",
+      "area": "WF-08",
+      "text": "Check management approval and payment evidence.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-08-07",
+      "area": "WF-08",
+      "text": "Verify correct accounting classification.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-08-08",
+      "area": "WF-08",
+      "text": "Check whether any capital expenditure has been incorrectly expensed.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-08-09",
+      "area": "WF-08",
+      "text": "Perform expense cut-off testing.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-09-01",
+      "area": "WF-09",
+      "text": "Obtain annual/monthly payroll summary and reconcile to GL.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-09-02",
+      "area": "WF-09",
+      "text": "Select employees for detailed testing.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-09-03",
+      "area": "WF-09",
+      "text": "Check employment contracts and salary details.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-09-04",
+      "area": "WF-09",
+      "text": "Recalculate gross salary, allowances and deductions.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-09-05",
+      "area": "WF-09",
+      "text": "Agree selected salary payments to bank statements.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-09-06",
+      "area": "WF-09",
+      "text": "Test new employees and supporting employment documents.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-09-07",
+      "area": "WF-09",
+      "text": "Check terminated employees and final payments.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-09-08",
+      "area": "WF-09",
+      "text": "Review unusual changes in payroll or employee numbers.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-10-01",
+      "area": "WF-10",
+      "text": "Obtain loan/borrowing schedule and agree it to GL.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-10-02",
+      "area": "WF-10",
+      "text": "Agree opening balances to prior-year financial statements.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-10-03",
+      "area": "WF-10",
+      "text": "Obtain bank/financier confirmation.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-10-04",
+      "area": "WF-10",
+      "text": "Check new loans against agreements and bank receipts.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-10-05",
+      "area": "WF-10",
+      "text": "Check repayments against bank statements.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-10-06",
+      "area": "WF-10",
+      "text": "Recalculate interest expense and accrued interest.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-10-07",
+      "area": "WF-10",
+      "text": "Check current and non-current classification.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-10-08",
+      "area": "WF-10",
+      "text": "Review loan terms, security and covenant requirements where applicable.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-10-09",
+      "area": "WF-10",
+      "text": "Check subsequent repayments.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-11-01",
+      "area": "WF-11",
+      "text": "Obtain share capital and equity movement schedule.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-11-02",
+      "area": "WF-11",
+      "text": "Agree opening balances with prior-year audited FS.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-11-03",
+      "area": "WF-11",
+      "text": "Agree share capital to company/CR records.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-11-04",
+      "area": "WF-11",
+      "text": "Check additions, transfers or changes in shareholding.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-11-05",
+      "area": "WF-11",
+      "text": "Check dividend declarations and payments.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-11-06",
+      "area": "WF-11",
+      "text": "Reconcile retained earnings movement with profit/loss.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-11-07",
+      "area": "WF-11",
+      "text": "Agree closing equity balances to financial statements.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-12-01",
+      "area": "WF-12",
+      "text": "Obtain management's related-party listing.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-12-02",
+      "area": "WF-12",
+      "text": "Check directors, shareholders and key management records.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-12-03",
+      "area": "WF-12",
+      "text": "Review related-party transactions during the year.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-12-04",
+      "area": "WF-12",
+      "text": "Review significant related-party balances.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-12-05",
+      "area": "WF-12",
+      "text": "Confirm significant balances where appropriate.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-12-06",
+      "area": "WF-12",
+      "text": "Check whether transactions are properly recorded.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-12-07",
+      "area": "WF-12",
+      "text": "Verify required related-party disclosures in the financial statements.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-13-01",
+      "area": "WF-13",
+      "text": "Obtain tax returns and tax computations.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-13-02",
+      "area": "WF-13",
+      "text": "Reconcile tax balances with the GL/TB.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-13-03",
+      "area": "WF-13",
+      "text": "Check tax payments against bank statements.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-13-04",
+      "area": "WF-13",
+      "text": "Review outstanding tax liabilities and penalties.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-13-05",
+      "area": "WF-13",
+      "text": "Review correspondence with tax authorities.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-13-06",
+      "area": "WF-13",
+      "text": "Check tax provisions and current-year tax expense.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-13-07",
+      "area": "WF-13",
+      "text": "Check relevant tax disclosures in the financial statements.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-14-01",
+      "area": "WF-14",
+      "text": "Obtain journal entry listing for the audit period.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-14-02",
+      "area": "WF-14",
+      "text": "Identify unusual, manual and high-value journal entries.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-14-03",
+      "area": "WF-14",
+      "text": "Focus on journals posted close to year-end.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-14-04",
+      "area": "WF-14",
+      "text": "Select samples based on risk.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-14-05",
+      "area": "WF-14",
+      "text": "Check supporting documents and authorization.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-14-06",
+      "area": "WF-14",
+      "text": "Review unusual journals affecting revenue, expenses or reserves.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-14-07",
+      "area": "WF-14",
+      "text": "Check reversed or unusual post-year-end journals.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-14-08",
+      "area": "WF-14",
+      "text": "Document any fraud indicators or management override concerns.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-15-01",
+      "area": "WF-15",
+      "text": "Compare current-year results with prior year.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-15-02",
+      "area": "WF-15",
+      "text": "Analyse monthly revenue and expense trends.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-15-03",
+      "area": "WF-15",
+      "text": "Compare gross profit and net profit margins.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-15-04",
+      "area": "WF-15",
+      "text": "Analyse significant movements in major accounts.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-15-05",
+      "area": "WF-15",
+      "text": "Calculate relevant ratios and key performance indicators.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-15-06",
+      "area": "WF-15",
+      "text": "Review receivable, payable and inventory days where applicable.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-15-07",
+      "area": "WF-15",
+      "text": "Investigate significant or unexpected fluctuations.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-15-08",
+      "area": "WF-15",
+      "text": "Obtain management explanations and supporting evidence.",
+      "dueAt": "Fieldwork submission; review follows"
+    },
+    {
+      "id": "WF-16-01",
+      "area": "WF-16",
+      "text": "Obtain management's going-concern assessment.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-16-02",
+      "area": "WF-16",
+      "text": "Review current financial position and working capital.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-16-03",
+      "area": "WF-16",
+      "text": "Review cash flow forecasts.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-16-04",
+      "area": "WF-16",
+      "text": "Check expected cash inflows and major payments.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-16-05",
+      "area": "WF-16",
+      "text": "Review loan repayments and financing facilities.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-16-06",
+      "area": "WF-16",
+      "text": "Review losses, negative cash flows and overdue liabilities.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-16-07",
+      "area": "WF-16",
+      "text": "Assess significant assumptions used in forecasts.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-16-08",
+      "area": "WF-16",
+      "text": "Consider subsequent trading performance.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-16-09",
+      "area": "WF-16",
+      "text": "Document the auditor's conclusion.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-17-01",
+      "area": "WF-17",
+      "text": "Review post-year-end bank statements and transactions.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-17-02",
+      "area": "WF-17",
+      "text": "Review significant sales, purchases and payments after year-end.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-17-03",
+      "area": "WF-17",
+      "text": "Review board/management meeting minutes.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-17-04",
+      "area": "WF-17",
+      "text": "Check new loans, investments or major asset purchases.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-17-05",
+      "area": "WF-17",
+      "text": "Review litigation and significant legal developments.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-17-06",
+      "area": "WF-17",
+      "text": "Discuss significant events with management.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-17-07",
+      "area": "WF-17",
+      "text": "Determine whether events require adjustment or disclosure.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-17-08",
+      "area": "WF-17",
+      "text": "Ensure relevant events are reflected in the financial statements.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-18-01",
+      "area": "WF-18",
+      "text": "Agree final financial statements to the audited Trial Balance.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-18-02",
+      "area": "WF-18",
+      "text": "Check statement of financial position and profit/loss.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-18-03",
+      "area": "WF-18",
+      "text": "Check cash flow statement and statement of changes in equity.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-18-04",
+      "area": "WF-18",
+      "text": "Review accounting policies and significant estimates.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-18-05",
+      "area": "WF-18",
+      "text": "Check comparative figures with prior-year audited FS.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-18-06",
+      "area": "WF-18",
+      "text": "Check note disclosures and supporting schedules.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-18-07",
+      "area": "WF-18",
+      "text": "Check related-party, tax and going-concern disclosures.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-18-08",
+      "area": "WF-18",
+      "text": "Check subsequent-event disclosures.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-18-09",
+      "area": "WF-18",
+      "text": "Perform final financial statement consistency and mathematical review.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-19-01",
+      "area": "WF-19",
+      "text": "Record all identified audit differences.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-19-02",
+      "area": "WF-19",
+      "text": "Obtain management's response to proposed adjustments.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-19-03",
+      "area": "WF-19",
+      "text": "Recalculate the financial statement impact of each difference.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-19-04",
+      "area": "WF-19",
+      "text": "Update the adjusted and unadjusted misstatement schedule.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-19-05",
+      "area": "WF-19",
+      "text": "Compare total unadjusted differences with materiality.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-19-06",
+      "area": "WF-19",
+      "text": "Assess whether remaining differences affect the audit conclusion.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-19-07",
+      "area": "WF-19",
+      "text": "Ensure all agreed adjustments are posted and reflected in the final TB.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-20-01",
+      "area": "WF-20",
+      "text": "Ensure all audit sections are completed and cross-referenced.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-20-02",
+      "area": "WF-20",
+      "text": "Ensure all review points have been cleared.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-20-03",
+      "area": "WF-20",
+      "text": "Confirm all significant risks have been addressed.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-20-04",
+      "area": "WF-20",
+      "text": "Review audit differences and final materiality assessment.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-20-05",
+      "area": "WF-20",
+      "text": "Complete going-concern and subsequent-event procedures.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-20-06",
+      "area": "WF-20",
+      "text": "Complete financial statement disclosure checklist.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-20-07",
+      "area": "WF-20",
+      "text": "Obtain signed management representation letter.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-20-08",
+      "area": "WF-20",
+      "text": "Perform final analytical review.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-20-09",
+      "area": "WF-20",
+      "text": "Complete senior/manager/partner review.",
+      "dueAt": "Reviewed before report signing"
+    },
+    {
+      "id": "WF-20-10",
+      "area": "WF-20",
+      "text": "Finalize the auditor's report and signed financial statements.",
+      "dueAt": "After signing and before final release"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "AC-01",
+      "controls": [
+        "M1-02",
+        "M1-03"
+      ],
+      "scenario": "Test no key, one key, two current keys and a conditional/stale risk decision.",
+      "acceptance": "Letter is eligible only with both current valid keys; payment remains a separate gate."
+    },
+    {
+      "id": "AC-02",
+      "controls": [
+        "M1-02",
+        "M1-03",
+        "CTRL-01"
+      ],
+      "scenario": "Accept offer v1, then change fee/period/scope and dispatch v2.",
+      "acceptance": "v1 evidence remains; v1 acceptance cannot authorize v2 letter or activation."
+    },
+    {
+      "id": "AC-03",
+      "controls": [
+        "M1-04"
+      ],
+      "scenario": "Generate a letter, then materially change its terms without renewed client agreement.",
+      "acceptance": "No claim of executed/current terms; protected commencement remains blocked."
+    },
+    {
+      "id": "AC-04",
+      "controls": [
+        "M1-05",
+        "M5-03"
+      ],
+      "scenario": "QAR 20,000 fee: allocate QAR 9,999.99, then complete QAR 10,000 advance.",
+      "acceptance": "First attempt cannot activate; valid full allocation and other gates permit one activation receipt."
+    },
+    {
+      "id": "AC-05",
+      "controls": [
+        "M1-05",
+        "M5-03",
+        "ARCH-04"
+      ],
+      "scenario": "Two actors allocate the same available receipt; later reverse an accepted allocation.",
+      "acceptance": "No over-allocation or duplicate posting; current eligibility is reevaluated and past facts retained."
+    },
+    {
+      "id": "AC-06",
+      "controls": [
+        "M1-06",
+        "SEC-01"
+      ],
+      "scenario": "Provisioning partly succeeds; retry after failure; sign in with an unactivated client.",
+      "acceptance": "Reuse/reconcile existing identity/site; no duplicate access and no premature portal activation."
+    },
+    {
+      "id": "AC-07",
+      "controls": [
+        "M2-01",
+        "M2-07"
+      ],
+      "scenario": "Roll over a prior-year client with old approvals and a changed ownership/independence fact.",
+      "acceptance": "New consent/continuance/current plan required; prior-year sign-offs never become current."
+    },
+    {
+      "id": "AC-08",
+      "controls": [
+        "M2-06"
+      ],
+      "scenario": "Use negative/zero PBT, out-of-range rounding, changed mapping and a qualitative risk below threshold.",
+      "acceptance": "No negative materiality/hidden normalization; cap enforced; approvals stale; qualitative risk remains visible."
+    },
+    {
+      "id": "AC-09",
+      "controls": [
+        "M2-02",
+        "M2-06"
+      ],
+      "scenario": "Test TE/PM equality, Critical estimate, high inherent risk and wrong-seniority assignments.",
+      "acceptance": "Approved explicit boundaries classify every case; risk/seniority routing and independent review enforced."
+    },
+    {
+      "id": "AC-10",
+      "controls": [
+        "M2-03",
+        "SEC-01"
+      ],
+      "scenario": "Required EQR missing or assigned to an ineligible engagement-team member.",
+      "acceptance": "Report dating/signing blocked until eligible independent completion evidence exists."
+    },
+    {
+      "id": "AC-11",
+      "controls": [
+        "M2-04",
+        "M5-01",
+        "UX-01"
+      ],
+      "scenario": "Schedule Sunday–Thursday, recorded holiday/leave, conflicting allocations and changed deadline.",
+      "acceptance": "Capacity/dates use agreed calendars; conflicts visible; changes preserve earlier decisions."
+    },
+    {
+      "id": "AC-12",
+      "controls": [
+        "M2-05",
+        "M3-05",
+        "CTRL-02"
+      ],
+      "scenario": "Publish/adopt a template; update the library; inspect every source workflow ID.",
+      "acceptance": "All 165 original procedures retained; prior adoption unchanged; N/A decisions authorized and versioned."
+    },
+    {
+      "id": "AC-13",
+      "controls": [
+        "M3-01",
+        "ARCH-03"
+      ],
+      "scenario": "Upload balanced-but-wrong-client/period/currency TB and an unbalanced TB.",
+      "acceptance": "All rejected from accepted reporting data with actionable errors and original-file lineage."
+    },
+    {
+      "id": "AC-14",
+      "controls": [
+        "M3-01",
+        "ARCH-06"
+      ],
+      "scenario": "Repeat the same file/import command or crash before acceptance.",
+      "acceptance": "No duplicate financial population; prior source stays authoritative until an atomic acceptance."
+    },
+    {
+      "id": "AC-15",
+      "controls": [
+        "M3-01"
+      ],
+      "scenario": "Publish cyclic chart, missing account mapping or conflicting mappings.",
+      "acceptance": "Invalid publication blocked; every relevant posting account has one valid reviewed disposition."
+    },
+    {
+      "id": "AC-16",
+      "controls": [
+        "M3-01",
+        "M4-01"
+      ],
+      "scenario": "Opening balance differs from approved prior closing balance or comparative is restated.",
+      "acceptance": "Difference/restatement is explicit and reviewed; package cannot silently substitute figures."
+    },
+    {
+      "id": "AC-17",
+      "controls": [
+        "M3-02"
+      ],
+      "scenario": "Accept/post an adjustment and then import a TB already containing it; refuse another proposal.",
+      "acceptance": "Included adjustment affects reports once; refused item remains in unadjusted differences with conclusion."
+    },
+    {
+      "id": "AC-18",
+      "controls": [
+        "M3-03"
+      ],
+      "scenario": "Attempt native cutover with unbalanced openings or concurrent external-source activation.",
+      "acceptance": "Cutover fails safely; one source mode remains authoritative for the client book/period."
+    },
+    {
+      "id": "AC-19",
+      "controls": [
+        "M3-03",
+        "ARCH-04"
+      ],
+      "scenario": "Post/credit/reverse client invoices, over-allocate credits and post into a closed period.",
+      "acceptance": "Balanced atomic postings; no cross-client/excess settlement; closed-period control and immutable reversal history."
+    },
+    {
+      "id": "AC-20",
+      "controls": [
+        "M3-04"
+      ],
+      "scenario": "Load bank/AR/AP/asset/inventory schedules with unresolved differences.",
+      "acceptance": "Differences are preserved and reviewed; threshold/color never hides the reconciliation amount."
+    },
+    {
+      "id": "AC-21",
+      "controls": [
+        "M3-05"
+      ],
+      "scenario": "Reproduce sample with same inputs/seed, then alter population or include duplicate/negative units.",
+      "acceptance": "Selection reproducible; invalid/unsupported input handled explicitly; stale test conclusion blocked."
+    },
+    {
+      "id": "AC-22",
+      "controls": [
+        "M3-07",
+        "M2-02"
+      ],
+      "scenario": "Preparer submits, reviewer returns, preparer responds, and same preparer tries to approve.",
+      "acceptance": "Mandatory comments and versioned rework preserved; only eligible independent reviewer closes the point."
+    },
+    {
+      "id": "AC-23",
+      "controls": [
+        "M3-06",
+        "M4-03"
+      ],
+      "scenario": "Critical nonresponse, unreliable returned response and non-critical alternative procedures.",
+      "acceptance": "Critical rule remains enforced; response reliability/differences reviewed; no automatic clearance."
+    },
+    {
+      "id": "AC-24",
+      "controls": [
+        "M3-07",
+        "CTRL-01"
+      ],
+      "scenario": "Approve SRM, then alter a dependent procedure, mapping or source dataset.",
+      "acceptance": "Affected SRM/sign/release eligibility becomes stale; unrelated valid work and history remain."
+    },
+    {
+      "id": "AC-25",
+      "controls": [
+        "M4-03"
+      ],
+      "scenario": "Missing, late-dated, wrong-period or replaced LOR; unapproved final statements.",
+      "acceptance": "Final report dating/signing blocked; exact management-approved statement/representation versions required."
+    },
+    {
+      "id": "AC-26",
+      "controls": [
+        "M4-01",
+        "M4-04"
+      ],
+      "scenario": "Construct complete statements, modified opinion and relevant non-numeric notes.",
+      "acceptance": "Figures cross-cast; notes/applicability reviewed; wrong/pervasive opinion matter not forced into a fictitious FSLI."
+    },
+    {
+      "id": "AC-27",
+      "controls": [
+        "M4-01"
+      ],
+      "scenario": "Insert non-cash/FX/acquisition movement and attempt unexplained cash-flow/equity plug.",
+      "acceptance": "Supported bridges reconcile; unsupported plug or incomplete schedule blocks approval."
+    },
+    {
+      "id": "AC-28",
+      "controls": [
+        "M4-02"
+      ],
+      "scenario": "Export the same package to PDF/DOCX/XLSX and compare contents.",
+      "acceptance": "Genuine formats, matching numbers/notes/periods, visible status and correct layout; exact issued bytes retained."
+    },
+    {
+      "id": "AC-29",
+      "controls": [
+        "ARCH-03",
+        "M2-07",
+        "M4-01"
+      ],
+      "scenario": "Use distinct approved 2026 and 2027 reporting profiles and upgrade a template.",
+      "acceptance": "Effective editions apply by period/adoption; historical packages unchanged; unsupported combination blocked."
+    },
+    {
+      "id": "AC-30",
+      "controls": [
+        "M4-05"
+      ],
+      "scenario": "Test required missing certificate, optional unconfigured certificate and optional configured-but-unusable certificate.",
+      "acceptance": "Only optional unconfigured permits visual-only; all configured unusable material fails closed; altered digest fails validation."
+    },
+    {
+      "id": "AC-31",
+      "controls": [
+        "M4-06",
+        "M5-03"
+      ],
+      "scenario": "Financial package released with paid advance; retry balance-draft automation; leave invoice unposted.",
+      "acceptance": "One draft only; finance approval/posting remains distinct; bundle missing valid fee note stays blocked."
+    },
+    {
+      "id": "AC-32",
+      "controls": [
+        "M4-07",
+        "ARCH-06"
+      ],
+      "scenario": "Prepare bundle, alter an item, change recipient authority or timeout during send.",
+      "acceptance": "Changed bundle/recipient revalidated; released bytes immutable; uncertain send reconciled before retry."
+    },
+    {
+      "id": "AC-33",
+      "controls": [
+        "M4-07",
+        "SEC-03"
+      ],
+      "scenario": "Release one engagement while next year's bookkeeping/PBC remains separately authorized.",
+      "acceptance": "Released audit intake freezes; permitted downloads and unrelated authorized service periods behave correctly."
+    },
+    {
+      "id": "AC-34",
+      "controls": [
+        "M4-08"
+      ],
+      "scenario": "Advance timer without successful freeze, then retry freeze; fail secondary SharePoint copy.",
+      "acceptance": "Overdue status until committed local freeze; canonical state correct; external copy does not falsely show OBSERVED."
+    },
+    {
+      "id": "AC-35",
+      "controls": [
+        "M4-08"
+      ],
+      "scenario": "Alter stored bytes; attempt to edit archived evidence; issue authorized correction.",
+      "acceptance": "Hash failure visible; original cannot be overwritten; linked supplementary/reissue history preserves prior evidence."
+    },
+    {
+      "id": "AC-36",
+      "controls": [
+        "M3-08"
+      ],
+      "scenario": "Consolidate stale perimeter, incompatible period/policy, missing FX or unsupported ownership case.",
+      "acceptance": "Run blocked with precise input reason; no default-rate or ownership-only assumption."
+    },
+    {
+      "id": "AC-37",
+      "controls": [
+        "M3-08"
+      ],
+      "scenario": "Partially match intercompany exposures and try consuming the same source amount twice.",
+      "acceptance": "Remaining exposure tracked; duplicate/excess match rejected; approved eliminations balance."
+    },
+    {
+      "id": "AC-38",
+      "controls": [
+        "M3-08",
+        "M4-01"
+      ],
+      "scenario": "Run group consolidation and compare component books before/after.",
+      "acceptance": "No component mutation; group-only journals, CTA/NCI and report totals reconcile to approved inputs."
+    },
+    {
+      "id": "AC-39",
+      "controls": [
+        "M5-01",
+        "M5-02"
+      ],
+      "scenario": "80 billable and 20 no-charge approved hours; 100 available hours; missing rate or zero denominator.",
+      "acceptance": "Utilization 80%, total hours 100; no-charge has no standard value; unavailable metrics never fabricated."
+    },
+    {
+      "id": "AC-40",
+      "controls": [
+        "M5-02"
+      ],
+      "scenario": "QAR 20,000 fee and QAR 25,000 billable standard value; no internal cost-rate data.",
+      "acceptance": "Standard-fee contribution −QAR 5,000; not labeled accounting profit; actual cost unavailable."
+    },
+    {
+      "id": "AC-41",
+      "controls": [
+        "M5-03",
+        "M5-05"
+      ],
+      "scenario": "Age invoices at prior date before later receipts/credits; include all firm invoice types.",
+      "acceptance": "As-of amounts and due-date buckets reconcile to firm AR; client-bookkeeping invoices excluded."
+    },
+    {
+      "id": "AC-42",
+      "controls": [
+        "M5-04",
+        "M5-05"
+      ],
+      "scenario": "Post firm advance/expense/entered benefit provision/withdrawal under approved policy.",
+      "acceptance": "Balanced firm ledger and monthly comparators; no client/group postings or duplicate revenue recognition."
+    },
+    {
+      "id": "AC-43",
+      "controls": [
+        "SEC-01",
+        "ARCH-04"
+      ],
+      "scenario": "Swap firm/client/engagement IDs on list/count/search/preview/download/export/bulk paths.",
+      "acceptance": "All unauthorized access/relationships denied without data leakage; technical admin cannot act as Partner."
+    },
+    {
+      "id": "AC-44",
+      "controls": [
+        "SEC-01",
+        "ARCH-06"
+      ],
+      "scenario": "Revoke local role/identity after queueing; an old worker resumes after lease expiry.",
+      "acceptance": "Current authority and lease fencing prevent new unauthorized publication; prior remote effects retained for reconciliation."
+    },
+    {
+      "id": "AC-45",
+      "controls": [
+        "ARCH-05",
+        "ARCH-06"
+      ],
+      "scenario": "Same key/same payload, same key/different payload, crash before/after provider effect.",
+      "acceptance": "Prior receipt reused or payload conflict returned; one accepted local outcome and truthful remote status."
+    },
+    {
+      "id": "AC-46",
+      "controls": [
+        "SEC-02",
+        "M2-05"
+      ],
+      "scenario": "Wrong-tenant/site grant, unassigned site and API access to provisioner credentials.",
+      "acceptance": "Selected resource access denied; privileged capability isolated; direct staff site-right limitation documented."
+    },
+    {
+      "id": "AC-47",
+      "controls": [
+        "SEC-03",
+        "UX-01"
+      ],
+      "scenario": "Upload unsupported/oversized file, navigate stale link and edit during network/revision failure.",
+      "acceptance": "Safe errors/limits; no untrusted preview execution or lost draft; keyboard/focus/status usable."
+    },
+    {
+      "id": "AC-48",
+      "controls": [
+        "OPS-02",
+        "OPS-04"
+      ],
+      "scenario": "Run declared concurrent/import/report workload and cause sign, queue and backup failures.",
+      "acceptance": "Agreed measured targets met or honestly failed; progress/telemetry/alerts identify operational owner."
+    },
+    {
+      "id": "AC-49",
+      "controls": [
+        "OPS-01",
+        "OPS-03"
+      ],
+      "scenario": "Upgrade representative data and restore DB/documents/manifests in an isolated environment.",
+      "acceptance": "Migration/rollback constraints documented; restore meets adopted RPO/RTO and validates hashes, totals and safe job recovery."
+    },
+    {
+      "id": "AC-50",
+      "controls": [
+        "M1-01",
+        "M1-02"
+      ],
+      "scenario": "Duplicate client/profile merge proposal and revoked commercial recipient before dispatch.",
+      "acceptance": "Authorized merge preserves history; revised recipient authority checked at send; no group-membership access shortcut."
+    },
+    {
+      "id": "AC-51",
+      "controls": [
+        "CTRL-02",
+        "UX-01"
+      ],
+      "scenario": "Complete all ordinary tasks while payment, risk, evidence or professional gate remains blocked.",
+      "acceptance": "Dashboard shows separate task progress/gate readiness and refuses direct lifecycle advancement."
+    },
+    {
+      "id": "AC-52",
+      "controls": [
+        "M1-04",
+        "M2-07",
+        "M4-04"
+      ],
+      "scenario": "Choose bookkeeping/AUP/internal-audit service without an approved applicable profile.",
+      "acceptance": "Unsupported route clearly unavailable; never produce a fabricated statutory-audit opinion or gate bypass."
+    },
+    {
+      "id": "AC-53",
+      "controls": [
+        "OPS-01",
+        "ARCH-02"
+      ],
+      "scenario": "Inspect release evidence for commit, lockfiles, migrations, full suites and real external checks.",
+      "acceptance": "Same candidate traceable; fast CI/source presence do not substitute for release, provider or professional acceptance."
+    },
+    {
+      "id": "AC-54",
+      "controls": [
+        "ARCH-01"
+      ],
+      "scenario": "Submit forged role/gate values from the interface, request the same protected operation through an API and a worker, and inspect project dependencies.",
+      "acceptance": "Server-owned authorization and invariants apply on every path; workers cannot invent human approval; domain calculation code has no HTTP, provider or database dependency."
+    }
+  ],
+  "decisions": [
+    {
+      "id": "D01",
+      "title": "Package and balance-invoice sequence",
+      "owner": "Engagement Partner + finance owner + technical owner",
+      "status": "PENDING",
+      "boundary": "Define financial-package publication separately from final client-bundle release; balance draft after published package and paid advance, finance approval/posting before bundle assembly. Preserve ADR-0007 and existing executed contracts; block ambiguous final bundles."
+    },
+    {
+      "id": "D02",
+      "title": "Assembly clock retention and amendments",
+      "owner": "Qualified audit/records owner",
+      "status": "PENDING",
+      "boundary": "Align report/signature dates and assembly deadline under applicable rules; approve retention/holds and supplementary correction/reissue procedure. Keep the approved signature-based timer; flag earlier report-date deadline risk; no deletion or hidden reset."
+    },
+    {
+      "id": "D03",
+      "title": "Service and reporting profiles",
+      "owner": "Qualified audit/accounting owner",
+      "status": "PENDING",
+      "boundary": "Approve supported service routes, framework/edition/adoption, templates, disclosures and non-audit completion semantics; separate AUP from internal audit. Unsupported combinations remain unavailable; never fake an audit approval or opinion."
+    },
+    {
+      "id": "D04",
+      "title": "Materiality vocabulary and equality",
+      "owner": "Engagement methodology owner",
+      "status": "PENDING",
+      "boundary": "Distinguish overall/performance/sample/trivial concepts and approve the exact existing-compatible rule. Preserve current approved percentages, ±5% rounding, unnormalized PBT and risk overrides; equality must not fall through an unclassified branch."
+    },
+    {
+      "id": "D05",
+      "title": "Critical confirmation policy",
+      "owner": "Qualified audit owner",
+      "status": "PENDING",
+      "boundary": "Keep the present stricter release gate. Any alternative/opinion consequence requires precise reviewed policy. Critical nonresponse remains blocked; no generic override or silent downgrade."
+    },
+    {
+      "id": "D06",
+      "title": "Production signing assurance",
+      "owner": "Firm signing authority + qualified legal/professional owner + security owner",
+      "status": "PENDING",
+      "boundary": "Decide when certificate signing is mandatory and specify format, chain, expiry/revocation, validation, custody and legal acceptance. Required missing or any configured unusable certificate blocks; optional unconfigured alone permits visual-only. Make no implied PAdES/LTV claim."
+    },
+    {
+      "id": "D07",
+      "title": "Firm finance and metric policy",
+      "owner": "Finance owner",
+      "status": "PENDING",
+      "boundary": "Confirm advance recognition, credits/refunds/write-offs, revenue basis, actual-cost visibility and exact realization numerators without changing accepted contracts. Preserve ADR-0018; missing rates/cost figures stay unavailable; no charge-out-as-profit display."
+    },
+    {
+      "id": "D08",
+      "title": "External access and operating targets",
+      "owner": "Firm owner + tenant administrator + operations/security owner",
+      "status": "PENDING",
+      "boundary": "Accept or explicitly narrow site-wide staff Full Control; agree production hosting/custody, provider permissions, load, RPO/RTO and acceptance owners. Preserve ADR-0006; claim no unverified external immutability or capacity."
+    },
+    {
+      "id": "D09",
+      "title": "Quality-review applicability",
+      "owner": "Firm quality-management owner",
+      "status": "PENDING",
+      "boundary": "Approve required-engagement criteria, independent reviewer eligibility, evidence and sign-date gate within existing governance/review. A required review without an eligible independent reviewer blocks signing."
+    },
+    {
+      "id": "D10",
+      "title": "Supported consolidation cases",
+      "owner": "Qualified group-reporting owner",
+      "status": "PENDING",
+      "boundary": "Approve control/method, dates/policy alignment, acquisition/NCI/CTA treatment, FX rate bases and complex ownership handling. Unsupported cases stay explicit; no ownership-only or default-rate approximation."
+    }
+  ]
+}
