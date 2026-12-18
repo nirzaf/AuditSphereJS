@@ -62,6 +62,12 @@ import {
   reviewClientChart, publishClientChart, clientDimensions, addClientDimensions,
 } from './client-chart.js';
 import { createReportingBook, periodEvidence, periodEvidenceIndex } from './period-evidence.js';
+import {
+  activateReportingPeriod,
+  closeReportingPeriod,
+  reopenReportingPeriod,
+  rollforwardReportingPeriod,
+} from './client-period-lifecycle.js';
 import { proofWorkspace, proofPlan, proofReview, prepareProof, decideProof } from './ledger-proof.js';
 import { ledgerUpload } from './ledger-upload.js';
 import { exportMappedStatement, readMappedBalances, statementDrillDown } from './statement-basis.js';
@@ -1763,6 +1769,33 @@ export class PeriodIntakeController {
   @HttpCode(200)
   create(@Req() request: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => createReportingPeriod(request.staffActor, guid(id), body));
+  }
+
+  @Post('accounting/clients/:id/periods/:periodId/activate')
+  @HttpCode(200)
+  activatePeriod(@Req() request: Request, @Param('id') id: string, @Param('periodId') periodId: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => activateReportingPeriod(request.staffActor, guid(id), guid(periodId), body));
+  }
+
+  @Post('accounting/clients/:id/periods/:periodId/close')
+  @HttpCode(200)
+  closePeriod(@Req() request: Request, @Param('id') id: string, @Param('periodId') periodId: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => closeReportingPeriod(request.staffActor, guid(id), guid(periodId), body));
+  }
+
+  @Post('accounting/clients/:id/periods/:periodId/reopen')
+  @HttpCode(200)
+  reopenPeriod(@Req() request: Request, @Param('id') id: string, @Param('periodId') periodId: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => reopenReportingPeriod(request.staffActor, guid(id), guid(periodId), body));
+  }
+
+  @Post('accounting/clients/:id/rollforward')
+  @HttpCode(200)
+  rollforward(@Req() request: Request, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => rollforwardReportingPeriod(request.staffActor, guid(id), body));
   }
 
   @Post('engagements/:id/general-ledger/preview')

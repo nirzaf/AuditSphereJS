@@ -3794,6 +3794,9 @@ model ClientReportingPeriod {
   books ClientReportingBook[]
   ledgerImports ClientLedgerBatch[]
   datasets        PeriodDataset[]
+  lifecycleEvents ClientReportingPeriodEvent[]
+  rollforwardsAsPrior ClientPeriodRollforwardReceipt[] @relation("RollforwardPrior")
+  rollforwardAsSuccessor ClientPeriodRollforwardReceipt? @relation("RollforwardSuccessor")
   priorPeriod     ClientReportingPeriod?  @relation("ClientPeriodSequence", fields: [firmId, clientId, priorPeriodId], references: [firmId, clientId, id], onDelete: Restrict, onUpdate: NoAction)
   successors      ClientReportingPeriod[] @relation("ClientPeriodSequence")
   id              String   @id @default(uuid()) @db.Uuid
@@ -10277,4 +10280,48 @@ model RecordsArchiveManifestReview {
 
   @@unique([archiveId, requestKey])
   @@unique([manifestId])
+}
+
+/// Append-only lifecycle transition history for external client reporting periods (ACTIVATE, CLOSE, REOPEN).
+model ClientReportingPeriodEvent {
+  id             String   @id @db.Uuid
+  firmId         String   @db.Uuid
+  clientId       String   @db.Uuid
+  periodId       String   @db.Uuid
+  action         String   @db.VarChar(16)
+  fromStatus     String   @db.VarChar(20)
+  toStatus       String   @db.VarChar(20)
+  fromRevision   BigInt
+  toRevision     BigInt
+  actorUserId    String   @db.Uuid
+  reason         String   @db.VarChar(2000)
+  evidenceDigest String?  @db.Char(64)
+  requestKey     String   @db.Uuid
+  occurredAt     DateTime @db.Timestamptz(6)
+  period         ClientReportingPeriod @relation(fields: [firmId, clientId, periodId], references: [firmId, clientId, id], onDelete: Restrict)
+
+  @@unique([periodId, toRevision])
+  @@unique([periodId, requestKey])
+}
+
+/// Append-only roll-forward receipt linking a CLOSED predecessor period to its DRAFT successor.
+model ClientPeriodRollforwardReceipt {
+  id                String   @id @db.Uuid
+  firmId            String   @db.Uuid
+  clientId          String   @db.Uuid
+  priorPeriodId     String   @db.Uuid
+  successorPeriodId String   @unique @db.Uuid
+  priorRevision     BigInt
+  sourceHash        String   @db.Char(64)
+  priorClosing      Decimal  @db.Decimal(20, 6)
+  currentOpening    Decimal  @db.Decimal(20, 6)
+  evidence          String   @db.VarChar(2000)
+  sourcePackageId   String?  @db.Uuid
+  actorUserId       String   @db.Uuid
+  createdAt         DateTime @db.Timestamptz(6)
+  priorPeriod       ClientReportingPeriod @relation("RollforwardPrior", fields: [firmId, clientId, priorPeriodId], references: [firmId, clientId, id], onDelete: Restrict)
+  successorPeriod   ClientReportingPeriod @relation("RollforwardSuccessor", fields: [firmId, clientId, successorPeriodId], references: [firmId, clientId, id], onDelete: Restrict)
+
+  @@unique([firmId, clientId, priorPeriodId, successorPeriodId])
+  @@unique([firmId, clientId, successorPeriodId])
 }

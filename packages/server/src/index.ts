@@ -320,3 +320,9 @@ export { approveReportSignature, issueAuditRelease, recordAuditOpinion } from '.
 export { verifyAndRestoreArchiveExport } from './modules/reporting/records-archive.js';
 export { verifyAndRestoreGroupDeliverable } from './modules/fieldwork/group-deliverables.js';
 export { exportClientArchiveSnapshot, verifyAndRestoreClientArchiveSnapshot } from './modules/commercial/client-archive-ui.js';
+export {
+  activateReportingPeriod,
+  closeReportingPeriod,
+  reopenReportingPeriod,
+  rollforwardReportingPeriod,
+} from './modules/fieldwork/client-period-lifecycle.js';

@@ -108,8 +108,8 @@
     "step": "P",
     "name": "Period close",
     "status": "partial",
-    "evidence": "docs/evidence/C17/external-period-maintenance-2026-12-17.md",
-    "remaining": "Authoritative close and reopen decisions"
+    "evidence": "docs/evidence/C12/client-period-lifecycle-2026-12-18.md",
+    "remaining": "Native bookkeeping period close and full close-readiness across all package types"
   },
   {
     "step": "Q",
@@ -122,8 +122,8 @@
     "step": "R",
     "name": "Roll forward",
     "status": "partial",
-    "evidence": "docs/evidence/C17/external-period-maintenance-2026-12-17.md",
-    "remaining": "Closed predecessor to verified opening lineage"
+    "evidence": "docs/evidence/C12/client-period-lifecycle-2026-12-18.md",
+    "remaining": "Native bookkeeping roll-forward and automated opening-bridge approval"
   },
   {
     "step": "S",
