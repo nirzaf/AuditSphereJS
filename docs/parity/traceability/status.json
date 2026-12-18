@@ -150,8 +150,11 @@
       ]
     },
     "AC-09": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M2-02, M2-06 in the requirements crosswalk."
+      "status": "Partial",
+      "note": "On PostgreSQL: a balance equal to tolerable error is amber and one equal to planning materiality is red, a significant or critical estimate is red whatever its amount, the database refuses a band that does not follow from the stored balances, a red band needs a current Partner clearance, an owner must hold the rank the band needs and a manager cannot assign a risk to themselves. Still open: the boundaries rest on decision D04, which is not yet approved by the owner, and no separate high inherent risk rating case is exercised.",
+      "evidence": [
+        "tests/risk.integration.ts"
+      ]
     },
     "AC-10": {
       "status": "Implemented and verified",
@@ -379,7 +382,7 @@
     },
     "D04": {
       "status": "Unverified",
-      "note": "Pending owner decision in the source register. Safe interim boundary to hold: Distinguish overall/performance/sample/trivial concepts and approve the exact existing-compatible rule. Preserve current approved percentages, \u00b15% rounding, unnormalized PBT and risk overrides; equality must not fall through an unclassified branch."
+      "note": "Pending owner decision in the source register. Safe interim boundary to hold: Distinguish overall/performance/sample/trivial concepts and approve the exact existing-compatible rule. Preserve current approved percentages, ±5% rounding, unnormalized PBT and risk overrides; equality must not fall through an unclassified branch."
     },
     "D05": {
       "status": "Unverified",

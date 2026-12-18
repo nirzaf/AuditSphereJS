@@ -11,7 +11,7 @@ Each identifier is classified as Implemented and verified, Partial, Missing, Unv
 Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 165 procedures, 54 scenarios, 10 decisions). Modules, the 34 functional groups and the 7 phases are subsets of these and are not counted twice.
 
 - Implemented and verified: 7 of 314 applicable (2.2%)
-- Partial: 234 (74.5%)
+- Partial: 235 (74.8%)
 
 | Family | Total | Implemented and verified | Partial | Missing | Unverified | Not applicable |
 |---|---:|---:|---:|---:|---:|---:|
@@ -19,7 +19,7 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 | Control groups (ARCH, CTRL, M1–M5, SEC, OPS, UX) | 50 | 0 | 28 | 0 | 22 | 0 |
 | Canonical audit states | 11 | 0 | 11 | 0 | 0 | 0 |
 | Audit procedures (WF-01 to WF-20) | 165 | 0 | 165 | 0 | 0 | 0 |
-| Acceptance scenarios | 54 | 7 | 6 | 0 | 41 | 0 |
+| Acceptance scenarios | 54 | 7 | 7 | 0 | 40 | 0 |
 | Decision references | 10 | 0 | 0 | 0 | 10 | 0 |
 
 ## Coverage counts
@@ -65,7 +65,7 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 | AC-06 | M1-06, SEC-01 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M1-06, SEC-01 in the requirements crosswalk. |
 | AC-07 | M2-01, M2-07 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M2-01, M2-07 in the requirements crosswalk. |
 | AC-08 | M2-06 | Implemented and verified | `tests/risk.integration.ts`<br>`tests/materiality-persistence.integration.ts` | On PostgreSQL: a normalization that brings profit before tax to zero or below is refused and no zero or negative materiality row is written; normalization is stored and must be approved by a different holder of materiality authority; practical rounding beyond 5% is refused by the service and by a database check; a newer accepted balance version, and the same balances under a changed mapping, make the approved assessment stale and the planning evidence unsatisfied; a significant estimate below tolerable error is still rated red and needs Partner clearance. |
-| AC-09 | M2-02, M2-06 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M2-02, M2-06 in the requirements crosswalk. |
+| AC-09 | M2-02, M2-06 | Partial | `tests/risk.integration.ts` | On PostgreSQL: a balance equal to tolerable error is amber and one equal to planning materiality is red, a significant or critical estimate is red whatever its amount, the database refuses a band that does not follow from the stored balances, a red band needs a current Partner clearance, an owner must hold the rank the band needs and a manager cannot assign a risk to themselves. Still open: the boundaries rest on decision D04, which is not yet approved by the owner, and no separate high inherent risk rating case is exercised. |
 | AC-10 | M2-03, SEC-01 | Implemented and verified | `apps/api/tests/audit-completion-gates-ui.integration.ts` | apps/api/tests/audit-completion-gates-ui.integration.ts (real completion services on PostgreSQL): an EQR decision is refused until the Partner records applicability; the reviewer cannot set it; the Manager reviewer is rejected as an ineligible engagement-team member; signing is blocked with no decision, after changes are requested and when the concurrence was for an earlier report version, and succeeds only after the assigned independent reviewer concurs with the current report. audit-release-archive-ui shows signing and AUTHORIZE_FINAL_REPORT waiting for the applicability decision. The Angular completion screen has no applicability control yet (UX parity tracked separately). |
 | AC-11 | M2-04, M5-01, UX-01 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M2-04, M5-01, UX-01 in the requirements crosswalk. |
 | AC-12 | M2-05, M3-05, CTRL-02 | Partial | `tests/acceptance-workprogram.integration.ts` | tests/acceptance-workprogram.integration.ts adopts the catalogue on PostgreSQL and proves all 165 source workflow IDs and areas are retained in source order, an ad-hoc step keeps them, re-adoption leaves the adoption unchanged, and N/A decisions need a reviewer with a rationale and are versioned events. Not yet exercised: publishing an updated library version and showing the prior adoption unchanged, because only catalogue version 1 exists. |
