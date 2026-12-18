@@ -374,3 +374,23 @@ export {
   issueReleaseCandidate,
   verifyReleaseCheckpoint,
 } from './modules/reporting/audit-release-candidates.js';
+export { FieldworkProceduresAndIntakeUiController } from './modules/fieldwork/fieldwork-procedures-intake-ui-controller.js';
+export {
+  linkProcedureEvidence,
+  recordSelectionItemSubsequentMatch,
+  tailorAuditProcedure,
+  updateAdHocProcedureWording,
+} from './modules/fieldwork/fieldwork-procedure-actions.js';
+export {
+  executeScheduleIntakeCapture,
+  executeScheduleIntakeReview,
+  getScheduleIntakePbcHeaders,
+  listScheduleIntakeControlAccounts,
+  listScheduleIntakeOptions,
+  listScheduleIntakeReviewCandidates,
+  listScheduleIntakeReviewSourceRows,
+  lookupScheduleIntakeCaptureReceipt,
+  lookupScheduleIntakeReviewReceipt,
+  previewScheduleIntakeCapture,
+  previewScheduleIntakeReview,
+} from './modules/fieldwork/fieldwork-schedule-intake.js';

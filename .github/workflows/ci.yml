@@ -230,6 +230,7 @@ jobs:
         - files: |
             apps/api/tests/advanced-consolidation-ui.integration.ts
             apps/api/tests/audit-completion-releases-bundles-ui.integration.ts
+            apps/api/tests/fieldwork-procedures-intake-ui.integration.ts
             apps/api/tests/client-contact-maintenance-ui.integration.ts
             apps/api/tests/commercial-settings-ui.integration.ts
             apps/api/tests/document-download.integration.ts
