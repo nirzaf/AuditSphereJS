@@ -11,7 +11,7 @@ Each identifier is classified as Implemented and verified, Partial, Missing, Unv
 Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 165 procedures, 54 scenarios, 10 decisions). Modules, the 34 functional groups and the 7 phases are subsets of these and are not counted twice.
 
 - Implemented and verified: 7 of 314 applicable (2.2%)
-- Partial: 239 (76.1%)
+- Partial: 240 (76.4%)
 
 | Family | Total | Implemented and verified | Partial | Missing | Unverified | Not applicable |
 |---|---:|---:|---:|---:|---:|---:|
@@ -19,7 +19,7 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 | Control groups (ARCH, CTRL, M1–M5, SEC, OPS, UX) | 50 | 0 | 28 | 0 | 22 | 0 |
 | Canonical audit states | 11 | 0 | 11 | 0 | 0 | 0 |
 | Audit procedures (WF-01 to WF-20) | 165 | 0 | 165 | 0 | 0 | 0 |
-| Acceptance scenarios | 54 | 7 | 11 | 0 | 36 | 0 |
+| Acceptance scenarios | 54 | 7 | 12 | 0 | 35 | 0 |
 | Decision references | 10 | 0 | 0 | 0 | 10 | 0 |
 
 ## Coverage counts
@@ -101,7 +101,7 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 | AC-42 | M5-04, M5-05 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M5-04, M5-05 in the requirements crosswalk. |
 | AC-43 | SEC-01, ARCH-04 | Partial | `apps/api/tests/acceptance-cross-firm-ids-ui.integration.ts` | On PostgreSQL over HTTP: another firm's client, engagement and lead identifiers are refused on 18 detail, preview and list reads, two previews, lead qualification, a cross-firm relationship and a two-case bulk confirmation request, with no other-firm data or counts in any response and nothing stored; lead lists, counts and searches, the portfolio and pipeline pages and the portfolio CSV export show only the caller's firm. A technical administrator assigned as Partner with a lifecycle grant is refused the command, while the real Partner is judged on the professional gate. Still open: file download paths are not swapped in this test. |
 | AC-44 | SEC-01, ARCH-06 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: SEC-01, ARCH-06 in the requirements crosswalk. |
-| AC-45 | ARCH-05, ARCH-06 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: ARCH-05, ARCH-06 in the requirements crosswalk. |
+| AC-45 | ARCH-05, ARCH-06 | Partial | `tests/idempotency.integration.ts`<br>`tests/idempotency-outcomes.integration.ts` | On PostgreSQL, the same key with the same payload returns the stored outcome without repeating the provider call, even when the payload's keys arrive in another order; the same key with a different payload is refused with a conflict; identical retries racing each other make one call and store one outcome; a key is scoped to its engagement and action and current authority is rechecked before a replay. A crash before the provider call leaves nothing in progress, so the retry runs once. After a call whose result is unknown, the operation is held as unknown with a stable code, is never resent or completed as if confirmed, and its reason cannot be rewritten. Still open: reconciling an unknown operation against the provider and showing that status to staff, and the same behaviour for queued background operations through a real provider adapter. |
 | AC-46 | SEC-02, M2-05 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: SEC-02, M2-05 in the requirements crosswalk. |
 | AC-47 | SEC-03, UX-01 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: SEC-03, UX-01 in the requirements crosswalk. |
 | AC-48 | OPS-02, OPS-04 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: OPS-02, OPS-04 in the requirements crosswalk. |

@@ -336,8 +336,12 @@
       "note": "No committed test executes this scenario end to end. Related control evidence: SEC-01, ARCH-06 in the requirements crosswalk."
     },
     "AC-45": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: ARCH-05, ARCH-06 in the requirements crosswalk."
+      "status": "Partial",
+      "note": "On PostgreSQL, the same key with the same payload returns the stored outcome without repeating the provider call, even when the payload's keys arrive in another order; the same key with a different payload is refused with a conflict; identical retries racing each other make one call and store one outcome; a key is scoped to its engagement and action and current authority is rechecked before a replay. A crash before the provider call leaves nothing in progress, so the retry runs once. After a call whose result is unknown, the operation is held as unknown with a stable code, is never resent or completed as if confirmed, and its reason cannot be rewritten. Still open: reconciling an unknown operation against the provider and showing that status to staff, and the same behaviour for queued background operations through a real provider adapter.",
+      "evidence": [
+        "tests/idempotency-outcomes.integration.ts",
+        "tests/idempotency.integration.ts"
+      ]
     },
     "AC-46": {
       "status": "Unverified",

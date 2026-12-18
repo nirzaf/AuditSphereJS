@@ -14,7 +14,7 @@ function invoiceId(value: unknown): string {
   return value.id;
 }
 
-test('operation idempotency is durable, scoped, authorized and safe under concurrent payment retries', { timeout: 180_000 }, async () => {
+test('[AC-45] operation idempotency is durable, scoped, authorized and safe under concurrent payment retries', { timeout: 180_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('idempotency').withUsername('owner').withPassword(randomBytes(24).toString('hex')).start();
   const previousRedisUrl = process.env.REDIS_URL;
   try {

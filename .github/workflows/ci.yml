@@ -225,6 +225,7 @@ jobs:
             apps/api/tests/acceptance-receivables-aging-ui.integration.ts
             tests/period-validation.integration.ts
             tests/period-source-acceptance.integration.ts
+            tests/idempotency-outcomes.integration.ts
           id: 6
         - files: |
             apps/api/tests/advanced-consolidation-ui.integration.ts
