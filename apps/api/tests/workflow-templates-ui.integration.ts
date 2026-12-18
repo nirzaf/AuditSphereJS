@@ -1106,6 +1106,65 @@ test('workflow templates move from a Partner draft through independent review to
     await db.roleGrant.update({ where: { id: configurationGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
     await failure(await execute(winner), 403, 'scope.denied');
     assert.deepEqual(await ok(await receipt(winner.idempotencyKey)), { ...executed, replayed: true });
+
+    // A real prior task-plan receipt, not template publication alone, qualifies annual references.
+    const annualUrl = `${origin}/api/ui/clients/${clientId}/annual-engagement/${matching.id}`;
+    const annual = () => fetch(annualUrl, { headers: { cookie } });
+    await failure(await annual(), 403, 'scope.denied');
+    await db.roleGrant.create({ data: { userId: fixtureUser, capability: 'COMMERCIAL_MANAGE',
+      firmId, clientId, grantedBy: fixtureUser, reason: 'Reviewed annual preparation for this client' } });
+    const annualCreation = `${origin}/api/ui/clients/${clientId}/engagement-creation`;
+    const annualRead = await ok(await annual());
+    assert.deepEqual(annualRead.fields, {
+      serviceRoute: 'FinancialStatementAudit', serviceProfile: 'standard', periodStart: '2028-01-01', periodEnd: '2028-12-31',
+      annualSourceEngagementId: matching.id, annualTemplateRevisionId: executable,
+    });
+    const currentTemplate = await db.workflowTemplateRevision.findUniqueOrThrow({ where: { id: executable } });
+    assert.deepEqual(annualRead.taskTemplateSuggestions, [{
+      templateId: currentTemplate.templateId, revisionId: executable, version: 1, name: currentTemplate.name, contentDigest: currentTemplate.contentDigest,
+    }], 'An applied template from another engagement of this client must not be suggested');
+    assert.deepEqual(annualRead.copiedReferences.slice(4), [
+      `Published task template reference: revision ${executable}, version 1; review again before use`,
+      'Prior task-plan schedule basis: 2028-03-01; do not reuse as a current deadline',
+    ]);
+    assert.ok(annualRead.requiresFreshWork.includes('Reviewed task template and current-period schedule'));
+    const createAnnual = (suffix: string, body: object) => fetch(annualCreation + suffix, {
+      method: 'POST', body: JSON.stringify(body), headers: { cookie, ...xsrf, 'content-type': 'application/json' },
+    });
+    const reviewBasis = (await ok(await fetch(annualCreation, { headers: { cookie } }))).reviewBasis;
+    const annualRequest = { requestId: randomUUID(), reviewBasis, fields: annualRead.fields };
+    const oldPreview = await value(await createAnnual('/preview', annualRequest));
+    const appliedRoot = currentTemplate.templateId;
+    const newAnnualId = await createWorkflowTemplateDraft(actor(partner2), {
+      ...workflowTemplateDraftInput({ ...definition('Independently published annual version'), serviceRoute: 'FinancialStatementAudit' }),
+      templateId: appliedRoot,
+    });
+    await reviewWorkflowTemplate(actor(fixtureUser), appliedRoot, newAnnualId, 1, 'Independent current version review.');
+    await publishWorkflowTemplate(actor(fixtureUser), appliedRoot, newAnnualId, 2, 'Publish independent current version.');
+    await failure(await createAnnual('', { ...annualRequest, reviewed: true, expectedRequestHash: oldPreview.requestHash }), 409, 'generation.stale');
+    assert.equal(await db.engagementCreation.count({ where: { firmId, clientId } }), 0, 'The stale review cannot create a successor');
+    const refreshed = await ok(await annual());
+    assert.equal(refreshed.fields.annualTemplateRevisionId, newAnnualId);
+    assert.deepEqual(refreshed.taskTemplateSuggestions.map((option: { revisionId: string; version: number }) => [option.revisionId, option.version]),
+      [[newAnnualId, 2]], 'Suggest the current revision of the previously applied template, not its old revision');
+    const freshRequest = { ...annualRequest, requestId: randomUUID(), fields: refreshed.fields };
+    const nextPreview = await value(await createAnnual('/preview', freshRequest));
+    const nextReceipt = await value(await createAnnual('', { ...freshRequest, reviewed: true, expectedRequestHash: nextPreview.requestHash }));
+    assert.equal(nextReceipt.fields.annualTemplateRevisionId, newAnnualId);
+    const successor = await db.engagement.findUniqueOrThrow({ where: { id: nextReceipt.engagementId } });
+    assert.equal(successor.state, 'LEAD_INGESTION');
+    const successorScope = { firmId, clientId, engagementId: successor.id };
+    assert.deepEqual(await Promise.all([
+      db.workTask.count({ where: successorScope }), db.workflowTaskPlanReceipt.count({ where: successorScope }),
+      db.engagementMilestonePlan.count({ where: successorScope }), db.membership.count({ where: successorScope }),
+    ]), [0, 0, 0, 0], 'A reference creates no current-year tasks, schedule, or authority');
+    await archiveWorkflowTemplate(actor(fixtureUser), appliedRoot, 'Retire the applied template without rewriting history.');
+    const archivedAnnual = await ok(await annual());
+    assert.deepEqual(archivedAnnual.taskTemplateSuggestions, []);
+    assert.equal(archivedAnnual.fields.annualTemplateRevisionId, undefined);
+    assert.deepEqual(archivedAnnual.copiedReferences.slice(4), ['Prior task-plan schedule basis: 2028-03-01; do not reuse as a current deadline']);
+    const historic = await db.workflowTaskPlanReceipt.findUniqueOrThrow({ where: { id: executed.receiptId } });
+    assert.equal(historic.templateRevisionId, executable, 'Renewal preparation does not edit the historical receipt');
   } finally {
     await app?.close();
     await disconnect?.();

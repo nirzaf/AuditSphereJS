@@ -3,8 +3,8 @@ import { db } from '../../platform/db.js';
 import { UiError } from '../../platform/ui-errors.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import {
-  BillingRefusal, MAX_DAY, READ_ROLES, canReadEngagement, dayOf, engagementMilestones, holdsEngagementAuthority, isoDay,
-  type EngagementScope, type MilestonePlanView,
+  BillingRefusal, MAX_DAY, READ_ROLES, annualTaskPlanReferences, canReadEngagement, dayOf, engagementMilestones, holdsEngagementAuthority,
+  isCurrentAnnualTemplate, isoDay, lockAnnualTemplateRoot, type AnnualTemplateReference, type EngagementScope, type MilestonePlanView,
 } from '../practice/public.js';
 import { engagementCreationState, type EngagementCreationFields } from './engagement-creation-ui.js';
 
@@ -18,16 +18,13 @@ import { engagementCreationState, type EngagementCreationFields } from './engage
  * evidence is copied. Creation itself stays the reviewed engagement creation, which validates the annual
  * reference again (and locks it while creating).
  *
- * The source finds task template suggestions through the source engagement's task-plan receipts. The
- * task plan is not ported, so no engagement has a receipt: the suggestions are empty, no schedule basis is
- * listed, and a template revision in an annual request is refused as no longer current, as the source
- * answers for a source engagement without a receipt.
+ * The source engagement's applied task plans supply references only. Any current-period application,
+ * schedule, approval and professional work remain independently reviewed.
  */
 type Reader = Prisma.TransactionClient | typeof db;
 
 export type AnnualContactReference = { id: string; name: string; role: string; primary: boolean };
 export type AnnualMappingReference = { id: string; version: string; taxonomyVersion: string; periodStart: string; periodEnd: string };
-export type AnnualTemplateReference = { templateId: string; revisionId: string; version: number; name: string; contentDigest: string };
 export type AnnualMilestoneKind = 'FIELDWORK_START' | 'DRAFT_REPORT' | 'FINAL_REPORT' | 'STATUTORY_CUTOFF';
 export type AnnualMilestoneSuggestion = {
   kind: AnnualMilestoneKind; sourceDate: string; offsetDaysFromSourcePeriodEnd: number; suggestedDate: string | null;
@@ -155,8 +152,14 @@ export async function annualPreparationState(actor: StaffSessionActor, clientId:
   }
 
   const copiedReferences = ['Client identity', 'Service route', 'Service profile', 'Prior period calendar reference'];
-  const templates = currentTemplateReferences();
+  const { templates, dates } = await annualTaskPlanReferences({ firmId: actor.firmId, clientId, engagementId: sourceId }, source.serviceRoute!);
   if (templates.length === 1) fields = { ...fields, annualTemplateRevisionId: templates[0]!.revisionId };
+  for (const template of templates) {
+    copiedReferences.push(`Published task template reference: revision ${template.revisionId}, version ${template.version}; review again before use`);
+  }
+  for (const date of dates) {
+    copiedReferences.push(`Prior task-plan schedule basis: ${isoDay(dayOf(date))}; do not reuse as a current deadline`);
+  }
 
   const nextStart = new Date(`${fields.periodStart}T00:00:00Z`);
   const contacts = await db.clientContact.findMany({
@@ -198,14 +201,6 @@ export async function annualPreparationState(actor: StaffSessionActor, clientId:
   };
 }
 
-/**
- * Source CurrentTemplates: published, unarchived revisions for the source route of the templates whose task plans were
- * applied to the source engagement. Task plans are not ported (D-P49), so no source engagement has an applied plan.
- */
-function currentTemplateReferences(): AnnualTemplateReference[] {
-  return [];
-}
-
 const sameFields = (left: EngagementCreationFields, right: EngagementCreationFields) =>
   left.serviceRoute === right.serviceRoute && left.serviceProfile === right.serviceProfile && left.periodStart === right.periodStart &&
   left.periodEnd === right.periodEnd && left.annualSourceEngagementId === right.annualSourceEngagementId;
@@ -227,9 +222,10 @@ export async function validateAnnualReference(reader: Reader, actor: StaffSessio
   if (!suggested || !sameFields(suggested, fields)) throw new UiError(409, 'generation.stale', SOURCE_STALE);
   const revisionId = fields.annualTemplateRevisionId;
   if (!revisionId) return;
-  if (lock) {
-    const root = await (reader as Prisma.TransactionClient).$queryRaw<{ id: string }[]>`SELECT t.id FROM "WorkflowTemplate" t WHERE t."firmId" = ${actor.firmId}::uuid AND t.id = (SELECT r."templateId" FROM "WorkflowTemplateRevision" r WHERE r."firmId" = ${actor.firmId}::uuid AND r.id = ${revisionId}::uuid) FOR SHARE`;
-    if (!root.length) throw new UiError(409, 'generation.stale', TEMPLATE_CHANGED);
+  if (lock && !await lockAnnualTemplateRoot(reader, actor.firmId, revisionId)) {
+    throw new UiError(409, 'generation.stale', TEMPLATE_CHANGED);
   }
-  if (!currentTemplateReferences().some(template => template.revisionId === revisionId)) throw new UiError(409, 'generation.stale', TEMPLATE_NOT_CURRENT);
+  if (!await isCurrentAnnualTemplate(reader, { firmId: actor.firmId, clientId, engagementId: sourceId }, source.serviceRoute!, revisionId)) {
+    throw new UiError(409, 'generation.stale', TEMPLATE_NOT_CURRENT);
+  }
 }
