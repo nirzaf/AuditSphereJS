@@ -39,6 +39,7 @@ export { compileDocumentTemplatePreview, documentTemplateDigest, templatePreview
 export { prepareDocumentVersionDownload } from './platform/document-downloads.js';
 export { PdfRenderError, renderAndPublishPdf, renderTrustedPdf } from './platform/pdf-renderer.js';
 export * from './platform/report-signing.js';
+export * from './platform/pdf-signature-field.js';
 export { persistRenderedPdfVersion } from './platform/rendered-documents.js';
 export type { PersistedRenderedPdfVersion, RenderedPdfAuthorizer } from './platform/rendered-documents.js';
 export { initiateDocumentUpload, receiveDocumentUpload, finalizeDocumentUpload, getDocumentUploadSession } from './platform/document-uploads.js';

@@ -250,9 +250,10 @@
     },
     "AC-30": {
       "status": "Partial",
-      "note": "Module level only: with no source, or an optional source with no paths, signing stays visual; a required source with no paths and every configured certificate that cannot be used (relative or missing path, mismatched key, not a certificate, expired or not yet valid, RSA under 2048 bits, non-RSA key, wrong key usage) fail closed whether optional or required; a certificate-signed PDF verifies as unchanged and reads as altered after any byte changes, content is appended or a second signature appears. Still open: the signed report is still a JSON record rather than a rendered PDF, so release, completion and verification do not use this module yet, and decision D06 on when certificate signing is mandatory is pending.",
+      "note": "Module level only: with no source, or an optional source with no paths, signing stays visual; a required source with no paths and every configured certificate that cannot be used (relative or missing path, mismatched key, not a certificate, expired or not yet valid, RSA under 2048 bits, non-RSA key, wrong key usage) fail closed whether optional or required; an invisible locked signature field is added to a finished PDF as an incremental update that another PDF reader still opens, and a certificate-signed PDF verifies as unchanged and reads as altered after any byte changes, content is appended or a second signature appears. Still open: the signed report is still a JSON record rather than a rendered PDF, so release, completion and verification do not use this module yet, and decision D06 on when certificate signing is mandatory is pending.",
       "evidence": [
-        "packages/server/tests/report-signing.test.ts"
+        "packages/server/tests/report-signing.test.ts",
+        "packages/server/tests/pdf-signature-field.test.ts"
       ]
     },
     "AC-31": {
