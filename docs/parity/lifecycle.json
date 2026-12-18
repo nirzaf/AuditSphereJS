@@ -3,8 +3,8 @@
     "step": "A",
     "name": "Firm and access",
     "status": "partial",
-    "evidence": "docs/evidence/C01/scoped-directory-search-2026-12-17.md",
-    "remaining": "Cross-role grants and live identity acceptance"
+    "evidence": "docs/evidence/C17/admin-m365-pbc-records-copies-2026-12-18.md",
+    "remaining": "Live Microsoft Entra ID / Graph directory & managed-group provider acceptance"
   },
   {
     "step": "B",
@@ -52,8 +52,8 @@
     "step": "H",
     "name": "Fieldwork",
     "status": "partial",
-    "evidence": "docs/evidence/C17/workprogram-catalogue-165-2026-12-18.md",
-    "remaining": "Provider-backed uploads and live Angular procedure-editor integration"
+    "evidence": "docs/evidence/C17/fieldwork-procedures-intake-2026-12-18.md",
+    "remaining": "Live SharePoint provider-backed PBC uploads and live Playwright Angular procedure-editor journeys"
   },
   {
     "step": "I",
@@ -73,8 +73,8 @@
     "step": "K",
     "name": "Freeze and archive",
     "status": "partial",
-    "evidence": "docs/evidence/C20/deliverables-early-lock-amendments-2026-12-18.md",
-    "remaining": "Purview/SharePoint custody and live tenant retention"
+    "evidence": "docs/evidence/C17/admin-m365-pbc-records-copies-2026-12-18.md",
+    "remaining": "Live Purview retention labels and live SharePoint secondary archive upload/read-back"
   },
   {
     "step": "L",
@@ -108,8 +108,8 @@
     "step": "P",
     "name": "Period close",
     "status": "partial",
-    "evidence": "docs/evidence/C12/client-period-lifecycle-2026-12-18.md",
-    "remaining": "Native bookkeeping period close and full close-readiness across all package types"
+    "evidence": "docs/evidence/C17/accounting-maintenance-successors-2026-12-18.md",
+    "remaining": "Live end-to-end close verification across every native bookkeeping statement package variant"
   },
   {
     "step": "Q",
@@ -122,8 +122,8 @@
     "step": "R",
     "name": "Roll forward",
     "status": "partial",
-    "evidence": "docs/evidence/C12/client-period-lifecycle-2026-12-18.md",
-    "remaining": "Native bookkeeping roll-forward and automated opening-bridge approval"
+    "evidence": "docs/evidence/C17/accounting-maintenance-successors-2026-12-18.md",
+    "remaining": "Live Playwright multi-period roll-forward acceptance across native and external books"
   },
   {
     "step": "S",
