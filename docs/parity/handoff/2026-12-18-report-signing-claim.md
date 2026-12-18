@@ -19,3 +19,9 @@ No migration, schema, contract or route change in this step.
 ## Not claimed yet
 
 Wiring into `reporting/audit-release.ts`, `audit-completion.ts` and `audit-deliverables-amendments.ts` (Codex's recent files) needs the report itself to be a rendered PDF. Today the opinion record and the signed report are JSON payloads, while the source renders and stamps a PDF (`AuditDeliverableRenderer`). That rendering change will get its own claim.
+
+## Landed
+
+- The module and its unit tests landed with the exports above. The tests cover no source, optional and required unconfigured sources, load failures (relative path, one path only, missing file, mismatched key, not a certificate), expired, not-yet-valid, 1024-bit RSA, EC and wrong key-usage certificates, status text, evidence fields, and a signed PDF that verifies VALID and then reads ALTERED when a byte changes, content is appended, a second signature dictionary appears, the container verifies under another key, or the container is empty, and UNREADABLE for malformed hex or DER.
+- The detached CMS container was also checked by hand with `openssl cms -verify -binary -noverify`: it verifies over the original bytes and fails over changed ones.
+- AC-30 stays Missing until the signed report is a rendered, certificate-signed PDF and the completion workspace and verification route use this module.
