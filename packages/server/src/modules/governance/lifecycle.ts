@@ -12,6 +12,7 @@ import { hasCapability, requireCapability, requireStaffRole, type StaffRole } fr
 import { withUnitOfWork, type UnitOfWork } from '../../platform/unit-of-work.js';
 import { advanceInvoiceEvidence, finalInvoiceEvidence } from '../practice/public.js';
 import { acceptedInvoiceContract, hasClientAcceptanceEvidence } from '../commercial/public.js';
+import { auditFinalReleaseEvidence, auditReportAuthorizationEvidence } from '../reporting/public.js';
 
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 
@@ -373,18 +374,52 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
     else values.openReviewNotes = 0;
     await requireCurrentCompletionMateriality();
     await requireCurrentNativeDifferenceReview();
-    // The native workpaper proof binds the engagement version. Partner reliance after
-    // a Manager transition needs its own validated continuity proof, not a bypass.
-    fail('REPORT_OPINION_MISSING', 'Select and approve the engagement-type-specific report opinion before authorization');
-    fail('PARTNER_IMAGE_APPROVAL_MISSING', 'Record Partner approval bound to the report digest and approved signature-artwork version');
+    const reportEvidence = await auditReportAuthorizationEvidence(
+      client,
+      scope,
+      typeof values.approvedMaterialityAssessmentId === 'string' ? values.approvedMaterialityAssessmentId : undefined,
+    );
+    if (!reportEvidence.opinion) {
+      fail('REPORT_OPINION_MISSING', 'Select and approve the engagement-type-specific report opinion before authorization');
+      fail('PARTNER_IMAGE_APPROVAL_MISSING', 'Record Partner approval bound to the report digest and approved signature-artwork version');
+    } else if (!reportEvidence.signatureApproval) {
+      values.opinionRecordId = reportEvidence.opinion.id;
+      values.reportDigest = reportEvidence.opinion.reportDigest;
+      fail('PARTNER_IMAGE_APPROVAL_MISSING', 'Record Partner approval bound to the report digest and approved signature-artwork version');
+    } else {
+      values.opinionRecordId = reportEvidence.opinion.id;
+      values.reportDigest = reportEvidence.opinion.reportDigest;
+      values.signatureApprovalId = reportEvidence.signatureApproval.id;
+      values.signedReportSha256 = reportEvidence.signatureApproval.signedReportSha256;
+      values.signatureSpecimenId = reportEvidence.signatureApproval.signatureSpecimenId;
+      values.firmSealSpecimenId = reportEvidence.signatureApproval.firmSealSpecimenId;
+    }
   }
   if (command === 'RELEASE_FINAL_PACKAGE') {
-    fail('SIGNED_LOR_MISSING', 'A current engagement-matched signed LOR must be accepted before final release');
-    fail('FINAL_BUNDLE_MISSING', 'Generate and validate all required final deliverables before release');
-    const invoice = await finalInvoiceEvidence(client, engagement.id);
-    if (!invoice) fail('FINAL_INVOICE_MISSING', 'Issue the final 50% invoice before external bundle delivery');
-    else values.finalInvoice = { id: invoice.invoiceId, number: invoice.number, status: invoice.status };
-    fail('CLIENT_UPLOAD_FREEZE_MISSING', 'Freeze client portal uploads as part of final package release');
+    const scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
+    const [releaseEvidence, invoice] = await Promise.all([
+      auditFinalReleaseEvidence(client, scope),
+      finalInvoiceEvidence(client, engagement.id),
+    ]);
+    if (!releaseEvidence.hasVerifiedRepresentation) {
+      fail('SIGNED_LOR_MISSING', 'A current engagement-matched signed LOR must be accepted before final release');
+    }
+    if (!releaseEvidence.release) {
+      fail('FINAL_BUNDLE_MISSING', 'Generate and validate all required final deliverables before release');
+    }
+    if (!invoice) {
+      fail('FINAL_INVOICE_MISSING', 'Issue the final 50% invoice before external bundle delivery');
+    } else {
+      values.finalInvoice = { id: invoice.invoiceId, number: invoice.number, status: invoice.status };
+    }
+    if (!releaseEvidence.release?.portalUploadsFrozenAt) {
+      fail('CLIENT_UPLOAD_FREEZE_MISSING', 'Freeze client portal uploads as part of final package release');
+    }
+    if (releaseEvidence.hasVerifiedRepresentation && releaseEvidence.release && invoice) {
+      values.releaseId = releaseEvidence.release.id;
+      values.bundleManifestSha256 = releaseEvidence.release.bundleManifestSha256;
+      values.portalUploadsFrozenAt = releaseEvidence.release.portalUploadsFrozenAt.toISOString();
+    }
   }
   if (command === 'LOCK_ARCHIVE') {
     const release = await client.engagementTransition.findFirst({

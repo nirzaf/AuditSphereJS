@@ -20,3 +20,4 @@ export async function componentPackages(tx: Prisma.TransactionClient, scope: { f
 }
 export { comparativeOptions } from './package-comparative.js';
 export { externalDraftPackagePins, visibleExternalPackageApprovalBlocker } from './external-package-pins.js';
+export { auditFinalReleaseEvidence, auditReportAuthorizationEvidence } from './audit-release.js';

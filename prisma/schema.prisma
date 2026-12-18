@@ -373,6 +373,7 @@ model Engagement {
   clientAcceptanceDecisions  ClientAcceptanceDecision[]
   portalIntents              ClientPortalIntent[]
   feeAgreements              EngagementFeeAgreement[]
+  auditOpinionRecords        AuditOpinionRecord[]
 
   @@unique([firmId, clientId, id])
 }
@@ -3169,6 +3170,7 @@ model SignatureSpecimen {
   registeredAt DateTime  @db.Timestamptz(6)
   revokedAt    DateTime? @db.Timestamptz(6)
   documents    CommercialDocument[]
+  auditReportSignatureApprovals AuditReportSignatureApproval[]
 
   @@unique([firmId, id], map: "SignatureSpecimen_firmId_id_key")
 }
@@ -3185,6 +3187,7 @@ model FirmSealSpecimen {
   registeredBy       User     @relation("FirmSealSpecimenRegistrar", fields: [registeredByUserId], references: [id], onDelete: Restrict, map: "FirmSealSpecimen_registeredBy_fkey")
   registeredAt       DateTime @db.Timestamptz(6)
   documents          CommercialDocument[]
+  auditReportSignatureApprovals AuditReportSignatureApproval[]
 
   @@unique([firmId, id], map: "FirmSealSpecimen_firmId_id_key")
   @@unique([firmId, version], map: "FirmSealSpecimen_version_key")
@@ -10122,4 +10125,156 @@ model OperatorCommandReceipt {
 
   @@unique([firmId, actorId, requestId], map: "OperatorCommandReceipt_firmId_actorId_requestId_key")
   @@unique([firmId, eventId], map: "OperatorCommandReceipt_firmId_eventId_key")
+}
+
+/// Append-only audit opinion record (Step I->J prerequisite).
+model AuditOpinionRecord {
+  id                      String   @id @db.Uuid
+  firmId                  String   @db.Uuid
+  clientId                String   @db.Uuid
+  engagementId            String   @db.Uuid
+  serviceRoute            String   @db.VarChar(50)
+  opinionType             String   @db.VarChar(32)
+  basisOfOpinion          String
+  materialityAssessmentId String   @db.Uuid
+  reportDigest            String   @db.Char(64)
+  reportBytes             Bytes
+  recordedByUserId        String   @db.Uuid
+  recordedAt              DateTime @db.Timestamptz(6)
+  version                 Int
+  engagement              Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict)
+  signatureApprovals      AuditReportSignatureApproval[]
+
+  @@unique([engagementId, version])
+  @@unique([firmId, clientId, engagementId, id])
+}
+
+/// Append-only D08 image-signature and firm-seal approval bound to exact report bytes.
+model AuditReportSignatureApproval {
+  id                       String   @id @db.Uuid
+  firmId                   String   @db.Uuid
+  clientId                 String   @db.Uuid
+  engagementId             String   @db.Uuid
+  opinionRecordId          String   @db.Uuid
+  reportSha256             String   @db.Char(64)
+  partnerUserId            String   @db.Uuid
+  partnerStaffAssignmentId String   @db.Uuid
+  signatureSpecimenId      String   @db.Uuid
+  signatureSpecimenSha256  String   @db.Char(64)
+  firmSealSpecimenId       String   @db.Uuid
+  firmSealSha256           String   @db.Char(64)
+  signedReportBytes        Bytes
+  signedReportSha256       String   @db.Char(64)
+  approvedAt               DateTime @db.Timestamptz(6)
+  requestKey               String   @db.Uuid
+  opinionRecord            AuditOpinionRecord @relation(fields: [firmId, clientId, engagementId, opinionRecordId], references: [firmId, clientId, engagementId, id], onDelete: Restrict)
+  signatureSpecimen        SignatureSpecimen  @relation(fields: [firmId, signatureSpecimenId], references: [firmId, id], onDelete: Restrict)
+  firmSealSpecimen         FirmSealSpecimen   @relation(fields: [firmId, firmSealSpecimenId], references: [firmId, id], onDelete: Restrict)
+  releases                 AuditDeliverableRelease[]
+
+  @@unique([firmId, engagementId, requestKey])
+  @@unique([firmId, clientId, engagementId, id])
+}
+
+/// Append-only deliverable bundle release and portal upload freeze receipt (Step J).
+model AuditDeliverableRelease {
+  id                               String   @id @db.Uuid
+  firmId                           String   @db.Uuid
+  clientId                         String   @db.Uuid
+  engagementId                     String   @db.Uuid
+  signatureApprovalId              String   @db.Uuid
+  representationScanVerificationId String   @db.Uuid
+  finalInvoiceId                   String   @db.Uuid
+  bundleManifestJson               Json
+  bundleManifestSha256             String   @db.Char(64)
+  portalUploadsFrozenAt            DateTime @db.Timestamptz(6)
+  issuedByUserId                   String   @db.Uuid
+  issuedAt                         DateTime @db.Timestamptz(6)
+  requestKey                       String   @db.Uuid
+  signatureApproval                AuditReportSignatureApproval @relation(fields: [firmId, clientId, engagementId, signatureApprovalId], references: [firmId, clientId, engagementId, id], onDelete: Restrict)
+  recordsArchives                  RecordsArchive[]
+
+  @@unique([firmId, engagementId, requestKey])
+  @@unique([firmId, clientId, engagementId, id])
+}
+
+/// Records archive container for a released engagement (Step K); status advances monotonically OPEN -> BUILT -> REVIEWED -> FROZEN.
+model RecordsArchive {
+  id              String   @id @db.Uuid
+  firmId          String   @db.Uuid
+  clientId        String   @db.Uuid
+  engagementId    String   @db.Uuid
+  releaseId       String   @db.Uuid
+  profileId       String   @db.VarChar(64)
+  profileVersion  Int
+  status          String   @db.VarChar(32)
+  createdByUserId String   @db.Uuid
+  createdAt       DateTime @db.Timestamptz(6)
+  release         AuditDeliverableRelease @relation(fields: [firmId, clientId, engagementId, releaseId], references: [firmId, clientId, engagementId, id], onDelete: Restrict)
+  manifests       RecordsArchiveManifest[]
+  reviews         RecordsArchiveManifestReview[]
+
+  @@unique([firmId, engagementId, profileId, profileVersion])
+  @@unique([firmId, clientId, engagementId, id])
+}
+
+/// Append-only records archive manifest build (Step K).
+model RecordsArchiveManifest {
+  id                    String   @id @db.Uuid
+  firmId                String   @db.Uuid
+  clientId              String   @db.Uuid
+  engagementId          String   @db.Uuid
+  archiveId             String   @db.Uuid
+  manifestVersion       Int
+  commercialBundleId    String?  @db.Uuid
+  status                String   @db.VarChar(32)
+  completenessStatus    String   @db.VarChar(32)
+  completenessException String?
+  digest                String   @db.Char(64)
+  entryCount            Int
+  builtByUserId         String   @db.Uuid
+  builtAt               DateTime @db.Timestamptz(6)
+  requestKey            String   @db.Uuid
+  archive               RecordsArchive @relation(fields: [archiveId], references: [id], onDelete: Restrict)
+  entries               RecordsArchiveManifestEntry[]
+  reviews               RecordsArchiveManifestReview[]
+
+  @@unique([archiveId, manifestVersion])
+  @@unique([archiveId, requestKey])
+  @@unique([archiveId, id])
+}
+
+/// Append-only records archive manifest entry with immutable payload bytes and SHA-256 hash.
+model RecordsArchiveManifestEntry {
+  id           String @id @db.Uuid
+  manifestId   String @db.Uuid
+  ordinal      Int
+  entryKind    String @db.VarChar(64)
+  relativeName String @db.VarChar(255)
+  contentHash  String @db.Char(64)
+  byteCount    Int
+  payloadBytes Bytes
+  manifest     RecordsArchiveManifest @relation(fields: [manifestId], references: [id], onDelete: Restrict)
+
+  @@unique([manifestId, ordinal])
+}
+
+/// Append-only independent review of an exact built records archive manifest.
+model RecordsArchiveManifestReview {
+  id               String   @id @db.Uuid
+  firmId           String   @db.Uuid
+  clientId         String   @db.Uuid
+  engagementId     String   @db.Uuid
+  archiveId        String   @db.Uuid
+  manifestId       String   @db.Uuid
+  manifestVersion  Int
+  manifestDigest   String   @db.Char(64)
+  reviewedByUserId String   @db.Uuid
+  reviewedAt       DateTime @db.Timestamptz(6)
+  requestKey       String   @db.Uuid
+  archive          RecordsArchive         @relation(fields: [archiveId], references: [id], onDelete: Restrict)
+  manifest         RecordsArchiveManifest @relation(fields: [archiveId, manifestId], references: [archiveId, id], onDelete: Restrict)
+
+  @@unique([archiveId, requestKey])
+  @@unique([manifestId])
 }

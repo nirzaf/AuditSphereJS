@@ -1,0 +1,849 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, posix, resolve } from 'node:path';
+import { z } from 'zod';
+import { Prisma } from '../../generated/prisma/client.js';
+import { db } from '../../platform/db.js';
+import { hasCapability, type Scope } from '../../platform/authorization.js';
+import type { StaffSessionActor } from '../../platform/staff-session.js';
+import { lockStaffSession, requireStaffSession } from '../../platform/staff-session-lock.js';
+import { UiError } from '../../platform/ui-errors.js';
+
+const APPROVED_RECORDS_PROFILE = { profileId: 'FSA_STATUTORY_ARCHIVE', profileVersion: 1 } as const;
+const uuid = z.uuid().toLowerCase().refine((v) => v !== '00000000-0000-0000-0000-000000000000');
+const sha = z.string().regex(/^[a-f0-9]{64}$/);
+const sha256Hex = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
+
+const createArchiveBodySchema = z.strictObject({
+  clientId: uuid,
+  engagementId: uuid,
+  profileId: z.string().trim().min(1).max(64),
+  profileVersion: z.number().int().positive(),
+});
+
+const buildManifestBodySchema = z.strictObject({
+  commercialBundleId: uuid.nullable(),
+  requestKey: uuid,
+});
+
+const reviewManifestBodySchema = z.strictObject({
+  manifestId: uuid,
+  manifestVersion: z.number().int().positive(),
+  manifestDigest: sha,
+  requestKey: uuid,
+});
+
+const exportFileSchema = z.strictObject({
+  schemaVersion: z.literal('records-archive-export.v1'),
+  firmId: uuid,
+  clientId: uuid,
+  engagementId: uuid,
+  archiveId: uuid,
+  releaseId: uuid,
+  profileId: z.string().min(1),
+  profileVersion: z.number().int().positive(),
+  manifestId: uuid,
+  manifestVersion: z.number().int().positive(),
+  manifestDigest: sha,
+  reviewId: uuid,
+  reviewedByUserId: uuid,
+  reviewedAt: z.string().min(1),
+  entries: z.array(z.strictObject({
+    ordinal: z.number().int().positive(),
+    entryKind: z.string().min(1),
+    relativeName: z.string().min(1),
+    contentHash: sha,
+    byteCount: z.number().int().positive(),
+    payloadBase64: z.string().min(1),
+  })).min(1),
+});
+
+function manifestDigestFor(params: {
+  archiveId: string;
+  firmId: string;
+  clientId: string;
+  engagementId: string;
+  manifestVersion: number;
+  releaseId: string;
+  commercialBundleId: string | null;
+  entries: readonly { ordinal: number; entryKind: string; relativeName: string; contentHash: string; byteCount: number }[];
+}) {
+  return sha256Hex(JSON.stringify({
+    schemaVersion: 'records-manifest.v1',
+    archiveId: params.archiveId,
+    firmId: params.firmId,
+    clientId: params.clientId,
+    engagementId: params.engagementId,
+    manifestVersion: params.manifestVersion,
+    releaseId: params.releaseId,
+    commercialBundleId: params.commercialBundleId,
+    entries: params.entries.map((entry) => ({
+      ordinal: entry.ordinal,
+      entryKind: entry.entryKind,
+      relativeName: entry.relativeName,
+      contentHash: entry.contentHash,
+      byteCount: entry.byteCount,
+    })),
+  }));
+}
+
+function forbidden() {
+  return new UiError(403, 'scope.denied', 'The archive is not available in the current scope.');
+}
+
+async function authorizeEngagementRead(tx: Prisma.TransactionClient, actor: StaffSessionActor, engagementId: string) {
+  const parsedId = uuid.safeParse(engagementId);
+  if (!parsedId.success) throw new UiError(400, 'request.invalid', 'Provide a valid engagement ID.');
+  const engagement = await tx.engagement.findUnique({
+    where: { id: parsedId.data },
+    select: { id: true, firmId: true, clientId: true, serviceRoute: true, state: true },
+  });
+  if (!engagement || engagement.firmId !== actor.firmId) throw forbidden();
+  const scope: Scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
+  const [membership, canRead, canLifecycle] = await Promise.all([
+    tx.membership.findUnique({
+      where: { userId_engagementId: { userId: actor.userId, engagementId: engagement.id } },
+      select: { firmId: true, clientId: true, role: true },
+    }),
+    hasCapability(tx, actor.userId, 'ENGAGEMENT_READ', scope),
+    hasCapability(tx, actor.userId, 'LIFECYCLE_COMMAND', scope),
+  ]);
+  if (!membership || membership.firmId !== actor.firmId || membership.clientId !== engagement.clientId || !canRead) {
+    throw forbidden();
+  }
+  const canManageArchive = canLifecycle && (membership.role === 'APPROVER' || membership.role === 'REVIEWER');
+  return { engagement, scope, membership, canManageArchive };
+}
+
+async function authorizeArchiveScope(tx: Prisma.TransactionClient, actor: StaffSessionActor, archiveId: string) {
+  const parsedId = uuid.safeParse(archiveId);
+  if (!parsedId.success) throw new UiError(400, 'request.invalid', 'Provide a valid archive ID.');
+  const archive = await tx.recordsArchive.findUnique({
+    where: { id: parsedId.data },
+    select: { id: true, firmId: true, clientId: true, engagementId: true, releaseId: true, profileId: true, profileVersion: true, status: true, createdAt: true },
+  });
+  if (!archive || archive.firmId !== actor.firmId) throw forbidden();
+  const auth = await authorizeEngagementRead(tx, actor, archive.engagementId);
+  return { archive, ...auth };
+}
+
+/**
+ * Engagement archive handoff read (`GET /api/ui/engagements/:id/archive`).
+ * Only released engagements with both a persisted deliverable release and a
+ * `RELEASE_FINAL_PACKAGE` transition permit preparing an archive.
+ */
+export async function getEngagementArchiveHandoff(actor: StaffSessionActor, engagementId: string) {
+  return db.$transaction(async (tx) => {
+    await requireStaffSession(tx, actor);
+    const { engagement, canManageArchive } = await authorizeEngagementRead(tx, actor, engagementId);
+    const [archives, release, releaseTransition] = await Promise.all([
+      tx.recordsArchive.findMany({
+        where: { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: { id: true, profileId: true, profileVersion: true, status: true },
+      }),
+      tx.auditDeliverableRelease.findFirst({
+        where: { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id },
+        orderBy: [{ issuedAt: 'desc' }, { id: 'desc' }],
+        select: { id: true },
+      }),
+      tx.engagementTransition.findFirst({
+        where: { engagementId: engagement.id, command: 'RELEASE_FINAL_PACKAGE', fromState: 'DELIVERABLE_RELEASE', toState: 'COMPLIANCE_COUNTDOWN' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { id: true },
+      }),
+    ]);
+
+    const released = Boolean(release && releaseTransition);
+    const mappedArchives = archives.map((row) => ({
+      archiveId: row.id,
+      profileId: row.profileId,
+      profileVersion: row.profileVersion,
+      status: row.status === 'BUILT' ? 'MANIFEST_BUILT' : row.status,
+    }));
+
+    const hasProfileArchive = archives.some(
+      (row) => row.profileId === APPROVED_RECORDS_PROFILE.profileId && row.profileVersion === APPROVED_RECORDS_PROFILE.profileVersion,
+    );
+    let blockedReason: string | null = null;
+    if (!released) {
+      blockedReason = 'Complete final deliverable release before preparing a records archive.';
+    } else if (!canManageArchive && mappedArchives.length === 0) {
+      blockedReason = 'An authorized reviewer or partner is required to prepare a records archive.';
+    }
+
+    const canCreate = released && canManageArchive && !hasProfileArchive;
+    await requireStaffSession(tx, actor);
+    return {
+      engagementId: engagement.id,
+      clientId: engagement.clientId,
+      archives: mappedArchives,
+      profiles: canCreate ? [{ ...APPROVED_RECORDS_PROFILE }] : [],
+      canCreate,
+      blockedReason,
+    };
+  });
+}
+
+/**
+ * Create an engagement records archive (`POST /api/ui/records/archives`) bound to the
+ * actual released deliverable bundle.
+ */
+export async function createRecordsArchive(actor: StaffSessionActor, body: unknown) {
+  const parsed = createArchiveBodySchema.safeParse(body);
+  if (!parsed.success) throw new UiError(400, 'request.invalid', 'Provide a valid archive creation request.');
+  const input = parsed.data;
+
+  return db.$transaction(async (tx) => {
+    await lockStaffSession(tx, actor);
+    await tx.$queryRaw`SELECT id FROM "Engagement" WHERE id = ${input.engagementId}::uuid FOR UPDATE`;
+    const { engagement, canManageArchive } = await authorizeEngagementRead(tx, actor, input.engagementId);
+    if (engagement.clientId !== input.clientId || !canManageArchive) throw forbidden();
+
+    if (input.profileId !== APPROVED_RECORDS_PROFILE.profileId || input.profileVersion !== APPROVED_RECORDS_PROFILE.profileVersion) {
+      throw new UiError(409, 'gate.blocked', 'Select an approved records profile for this engagement.');
+    }
+
+    const [release, releaseTransition] = await Promise.all([
+      tx.auditDeliverableRelease.findFirst({
+        where: { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id },
+        orderBy: [{ issuedAt: 'desc' }, { id: 'desc' }],
+        select: { id: true },
+      }),
+      tx.engagementTransition.findFirst({
+        where: { engagementId: engagement.id, command: 'RELEASE_FINAL_PACKAGE', fromState: 'DELIVERABLE_RELEASE', toState: 'COMPLIANCE_COUNTDOWN' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { id: true },
+      }),
+    ]);
+    if (!release || !releaseTransition) {
+      throw new UiError(409, 'gate.blocked', 'A completed final deliverable release is required before preparing a records archive.');
+    }
+
+    const existing = await tx.recordsArchive.findUnique({
+      where: {
+        firmId_engagementId_profileId_profileVersion: {
+          firmId: engagement.firmId,
+          engagementId: engagement.id,
+          profileId: input.profileId,
+          profileVersion: input.profileVersion,
+        },
+      },
+      select: { id: true },
+    });
+    if (existing) {
+      return { archiveId: existing.id, created: false };
+    }
+
+    const created = await tx.recordsArchive.create({
+      data: {
+        id: randomUUID(),
+        firmId: engagement.firmId,
+        clientId: engagement.clientId,
+        engagementId: engagement.id,
+        releaseId: release.id,
+        profileId: input.profileId,
+        profileVersion: input.profileVersion,
+        status: 'OPEN',
+        createdByUserId: actor.userId,
+        createdAt: new Date(),
+      },
+      select: { id: true },
+    });
+
+    await tx.auditEvent.create({
+      data: {
+        engagementId: engagement.id,
+        actorId: actor.userId,
+        action: 'RECORDS_ARCHIVE_CREATED',
+        payload: {
+          archiveId: created.id,
+          releaseId: release.id,
+          profileId: input.profileId,
+          profileVersion: input.profileVersion,
+        },
+      },
+    });
+
+    return { archiveId: created.id, created: true };
+  });
+}
+
+/**
+ * Paginated archive detail read (`GET /api/ui/records/archives/:id`).
+ */
+export async function getRecordsArchive(actor: StaffSessionActor, archiveId: string, afterOrdinalRaw?: string) {
+  let afterOrdinal = 0;
+  if (afterOrdinalRaw !== undefined) {
+    if (!/^(0|[1-9][0-9]*)$/.test(afterOrdinalRaw)) throw new UiError(400, 'request.invalid', 'Invalid ordinal cursor.');
+    afterOrdinal = Number(afterOrdinalRaw);
+  }
+
+  return db.$transaction(async (tx) => {
+    await requireStaffSession(tx, actor);
+    const { archive, canManageArchive } = await authorizeArchiveScope(tx, actor, archiveId);
+    const [latestManifest, activeHoldCount] = await Promise.all([
+      tx.recordsArchiveManifest.findFirst({
+        where: { archiveId: archive.id },
+        orderBy: { manifestVersion: 'desc' },
+        include: { reviews: { take: 1 } },
+      }),
+      tx.engagementHold.count({
+        where: { firmId: archive.firmId, clientId: archive.clientId, engagementId: archive.engagementId, releasedAt: null },
+      }),
+    ]);
+
+    const entries = latestManifest ? await tx.recordsArchiveManifestEntry.findMany({
+      where: { manifestId: latestManifest.id, ordinal: { gt: afterOrdinal } },
+      orderBy: { ordinal: 'asc' },
+      take: 100,
+      select: { ordinal: true, entryKind: true, relativeName: true, contentHash: true, byteCount: true },
+    }) : [];
+
+    const totalEntryCount = latestManifest?.entryCount ?? 0;
+    const lastReturnedOrdinal = entries.at(-1)?.ordinal ?? null;
+    const remainingAfter = latestManifest ? await tx.recordsArchiveManifestEntry.count({
+      where: { manifestId: latestManifest.id, ordinal: { gt: lastReturnedOrdinal ?? afterOrdinal } },
+    }) : 0;
+    const nextOrdinal = remainingAfter > 0 ? lastReturnedOrdinal : null;
+
+    const review = latestManifest?.reviews[0] ?? null;
+    const manifestStatus = latestManifest ? (review ? 'REVIEWED' : latestManifest.status) : null;
+    const uiStatus = archive.status === 'BUILT' ? 'MANIFEST_BUILT' : archive.status;
+
+    const canBuild = canManageArchive && (!latestManifest || latestManifest.completenessStatus === 'INCOMPLETE');
+    const canReview = Boolean(
+      canManageArchive &&
+      uiStatus === 'MANIFEST_BUILT' &&
+      latestManifest &&
+      !review &&
+      manifestStatus === 'BUILT' &&
+      latestManifest.completenessStatus === 'COMPLETE' &&
+      latestManifest.builtByUserId !== actor.userId,
+    );
+    const canExport = Boolean(
+      latestManifest &&
+      review &&
+      manifestStatus === 'REVIEWED' &&
+      latestManifest.completenessStatus === 'COMPLETE',
+    );
+
+    await requireStaffSession(tx, actor);
+    return {
+      id: archive.id,
+      engagementId: archive.engagementId,
+      status: uiStatus,
+      createdAt: archive.createdAt.toISOString(),
+      profileId: archive.profileId,
+      profileVersion: archive.profileVersion,
+      manifestVersion: latestManifest?.manifestVersion ?? null,
+      manifestId: latestManifest?.id ?? null,
+      manifestStatus,
+      manifestDigest: latestManifest?.digest ?? null,
+      completenessStatus: latestManifest?.completenessStatus ?? null,
+      completenessException: latestManifest?.completenessException ?? null,
+      canBuild,
+      canReview,
+      canExport,
+      entries,
+      totalEntryCount,
+      nextOrdinal,
+      activeHoldCount,
+      observedProtection: null,
+      desiredLabel: null,
+      observedLabel: null,
+      actionState: null,
+      externalReference: null,
+      secondarySharePointCopy: null,
+    };
+  });
+}
+
+/**
+ * Commercial bundle list for archive build (`GET /api/ui/records/archives/:id/commercial-bundles`).
+ */
+export async function listArchiveCommercialBundles(actor: StaffSessionActor, archiveId: string, pageRaw?: string) {
+  let page = 0;
+  if (pageRaw !== undefined) {
+    if (!/^(0|[1-9][0-9]*)$/.test(pageRaw)) throw new UiError(400, 'request.invalid', 'Provide a valid page number.');
+    page = Number(pageRaw);
+  }
+  return db.$transaction(async (tx) => {
+    await requireStaffSession(tx, actor);
+    const { archive, canManageArchive } = await authorizeArchiveScope(tx, actor, archiveId);
+    if (!canManageArchive) throw forbidden();
+    await requireStaffSession(tx, actor);
+    return { archiveId: archive.id, engagementId: archive.engagementId, page, hasMore: false, bundles: [] };
+  });
+}
+
+/**
+ * Build a versioned, SHA-256-verified archive manifest from the engagement's immutable
+ * opinion report, D08 signed report, verified representation scan, and release bundle.
+ */
+export async function buildArchiveManifest(actor: StaffSessionActor, archiveId: string, body: unknown) {
+  const parsed = buildManifestBodySchema.safeParse(body);
+  if (!parsed.success || parsed.data.commercialBundleId !== null) {
+    throw new UiError(400, 'records-manifest.request.invalid', 'Provide a valid archive manifest build request.');
+  }
+  const input = parsed.data;
+
+  return db.$transaction(async (tx) => {
+    await lockStaffSession(tx, actor);
+    const parsedArchiveId = uuid.safeParse(archiveId);
+    if (!parsedArchiveId.success) throw new UiError(400, 'records-manifest.request.invalid', 'Provide a valid archive ID.');
+    await tx.$queryRaw`SELECT id FROM "RecordsArchive" WHERE id = ${parsedArchiveId.data}::uuid FOR UPDATE`;
+
+    const { archive, canManageArchive } = await authorizeArchiveScope(tx, actor, parsedArchiveId.data);
+    if (!canManageArchive) throw forbidden();
+
+    const replay = await tx.recordsArchiveManifest.findUnique({
+      where: { archiveId_requestKey: { archiveId: archive.id, requestKey: input.requestKey } },
+      select: {
+        id: true, archiveId: true, manifestVersion: true, status: true,
+        digest: true, entryCount: true, completenessStatus: true, commercialBundleId: true, builtByUserId: true,
+      },
+    });
+    if (replay) {
+      if (replay.builtByUserId !== actor.userId || replay.commercialBundleId !== input.commercialBundleId) {
+        throw new UiError(409, 'idempotency.conflict', 'Idempotency key reused for archive manifest build.');
+      }
+      return {
+        value: {
+          archiveId: replay.archiveId,
+          manifestId: replay.id,
+          manifestVersion: replay.manifestVersion,
+          status: replay.status,
+          digest: replay.digest,
+          entryCount: replay.entryCount,
+          completenessStatus: replay.completenessStatus,
+        },
+      };
+    }
+
+    const existing = await tx.recordsArchiveManifest.findFirst({
+      where: { archiveId: archive.id },
+      orderBy: { manifestVersion: 'desc' },
+      select: { manifestVersion: true, completenessStatus: true },
+    });
+    if (existing && existing.completenessStatus === 'COMPLETE') {
+      throw new UiError(409, 'state.conflict', 'A complete archive manifest already exists for this archive.');
+    }
+
+    const release = await tx.auditDeliverableRelease.findUnique({
+      where: { id: archive.releaseId },
+      include: {
+        signatureApproval: {
+          include: { opinionRecord: true },
+        },
+      },
+    });
+    const scanVerification = release ? await tx.nativeRepresentationScanVerification.findUnique({
+      where: { id: release.representationScanVerificationId },
+      select: { id: true, scanId: true, scanSha256: true, letterSha256: true, reviewed: true },
+    }) : null;
+    const scan = scanVerification ? await tx.nativeRepresentationScan.findUnique({
+      where: { id: scanVerification.scanId },
+      select: { id: true, content: true, scanSha256: true, letterSha256: true },
+    }) : null;
+
+    if (!release || !scanVerification?.reviewed || !scan ||
+        sha256Hex(release.signatureApproval.opinionRecord.reportBytes) !== release.signatureApproval.opinionRecord.reportDigest ||
+        sha256Hex(release.signatureApproval.signedReportBytes) !== release.signatureApproval.signedReportSha256 ||
+        sha256Hex(scan.content) !== scan.scanSha256 || scan.scanSha256 !== scanVerification.scanSha256) {
+      throw new UiError(409, 'gate.blocked', 'Released deliverable bytes failed integrity verification before manifest build.');
+    }
+
+    const bundleManifestBytes = Buffer.from(JSON.stringify(release.bundleManifestJson), 'utf8');
+    const rawEntries = [
+      {
+        ordinal: 1,
+        entryKind: 'AUDIT_OPINION',
+        relativeName: 'opinion/audit-opinion-report.json',
+        payloadBytes: Buffer.from(release.signatureApproval.opinionRecord.reportBytes),
+      },
+      {
+        ordinal: 2,
+        entryKind: 'SIGNED_REPORT',
+        relativeName: 'report/d08-signed-audit-report.json',
+        payloadBytes: Buffer.from(release.signatureApproval.signedReportBytes),
+      },
+      {
+        ordinal: 3,
+        entryKind: 'REPRESENTATION_SCAN',
+        relativeName: 'representation/signed-management-representation.pdf',
+        payloadBytes: Buffer.from(scan.content),
+      },
+      {
+        ordinal: 4,
+        entryKind: 'RELEASE_BUNDLE_MANIFEST',
+        relativeName: 'release/deliverable-release-bundle.json',
+        payloadBytes: bundleManifestBytes,
+      },
+    ].map((item) => ({
+      ...item,
+      contentHash: sha256Hex(item.payloadBytes),
+      byteCount: item.payloadBytes.byteLength,
+    }));
+
+    const manifestVersion = (existing?.manifestVersion ?? 0) + 1;
+    const digest = manifestDigestFor({
+      archiveId: archive.id,
+      firmId: archive.firmId,
+      clientId: archive.clientId,
+      engagementId: archive.engagementId,
+      manifestVersion,
+      releaseId: archive.releaseId,
+      commercialBundleId: null,
+      entries: rawEntries,
+    });
+
+    const manifestId = randomUUID();
+    const manifest = await tx.recordsArchiveManifest.create({
+      data: {
+        id: manifestId,
+        firmId: archive.firmId,
+        clientId: archive.clientId,
+        engagementId: archive.engagementId,
+        archiveId: archive.id,
+        manifestVersion,
+        commercialBundleId: null,
+        status: 'BUILT',
+        completenessStatus: 'COMPLETE',
+        completenessException: null,
+        digest,
+        entryCount: rawEntries.length,
+        builtByUserId: actor.userId,
+        builtAt: new Date(),
+        requestKey: input.requestKey,
+      },
+    });
+
+    await tx.recordsArchiveManifestEntry.createMany({
+      data: rawEntries.map((entry) => ({
+        id: randomUUID(),
+        manifestId: manifest.id,
+        ordinal: entry.ordinal,
+        entryKind: entry.entryKind,
+        relativeName: entry.relativeName,
+        contentHash: entry.contentHash,
+        byteCount: entry.byteCount,
+        payloadBytes: entry.payloadBytes,
+      })),
+    });
+
+    await tx.recordsArchive.update({
+      where: { id: archive.id },
+      data: { status: 'BUILT' },
+    });
+
+    await tx.auditEvent.create({
+      data: {
+        engagementId: archive.engagementId,
+        actorId: actor.userId,
+        action: 'RECORDS_ARCHIVE_MANIFEST_BUILT',
+        payload: {
+          archiveId: archive.id,
+          manifestId: manifest.id,
+          manifestVersion: manifest.manifestVersion,
+          digest: manifest.digest,
+          entryCount: manifest.entryCount,
+        },
+      },
+    });
+
+    return {
+      value: {
+        archiveId: archive.id,
+        manifestId: manifest.id,
+        manifestVersion: manifest.manifestVersion,
+        status: 'BUILT',
+        digest: manifest.digest,
+        entryCount: manifest.entryCount,
+        completenessStatus: 'COMPLETE',
+      },
+    };
+  });
+}
+
+/**
+ * Independent review of the exact built manifest (`POST /api/ui/records/archives/:id/review`).
+ * Re-verifies every stored payload SHA-256 and recomputes the manifest digest before approving.
+ */
+export async function reviewArchiveManifest(actor: StaffSessionActor, archiveId: string, body: unknown) {
+  const parsed = reviewManifestBodySchema.safeParse(body);
+  if (!parsed.success) {
+    throw new UiError(400, 'records-manifest.request.invalid', 'Provide a valid archive manifest review request.');
+  }
+  const input = parsed.data;
+
+  return db.$transaction(async (tx) => {
+    await lockStaffSession(tx, actor);
+    const parsedArchiveId = uuid.safeParse(archiveId);
+    if (!parsedArchiveId.success) throw new UiError(400, 'records-manifest.request.invalid', 'Provide a valid archive ID.');
+    await tx.$queryRaw`SELECT id FROM "RecordsArchive" WHERE id = ${parsedArchiveId.data}::uuid FOR UPDATE`;
+
+    const { archive, canManageArchive } = await authorizeArchiveScope(tx, actor, parsedArchiveId.data);
+    if (!canManageArchive) throw forbidden();
+
+    const replay = await tx.recordsArchiveManifestReview.findUnique({
+      where: { archiveId_requestKey: { archiveId: archive.id, requestKey: input.requestKey } },
+      include: { manifest: { select: { entryCount: true, completenessStatus: true } } },
+    });
+    if (replay) {
+      if (replay.manifestId !== input.manifestId || replay.manifestVersion !== input.manifestVersion ||
+          replay.manifestDigest !== input.manifestDigest || replay.reviewedByUserId !== actor.userId) {
+        throw new UiError(409, 'idempotency.conflict', 'Idempotency key reused for archive manifest review.');
+      }
+      return {
+        value: {
+          archiveId: replay.archiveId,
+          manifestId: replay.manifestId,
+          manifestVersion: replay.manifestVersion,
+          status: 'REVIEWED',
+          digest: replay.manifestDigest,
+          entryCount: replay.manifest.entryCount,
+          completenessStatus: replay.manifest.completenessStatus,
+        },
+      };
+    }
+
+    const latest = await tx.recordsArchiveManifest.findFirst({
+      where: { archiveId: archive.id },
+      orderBy: { manifestVersion: 'desc' },
+      include: {
+        entries: { orderBy: { ordinal: 'asc' } },
+        reviews: { take: 1 },
+      },
+    });
+
+    if (!latest || latest.id !== input.manifestId || latest.manifestVersion !== input.manifestVersion ||
+        latest.digest !== input.manifestDigest || latest.completenessStatus !== 'COMPLETE') {
+      throw new UiError(409, 'revision.stale', 'The archive manifest changed or is incomplete. Refresh before reviewing.');
+    }
+    if (latest.reviews.length > 0) {
+      throw new UiError(409, 'state.conflict', 'This manifest has already been reviewed.');
+    }
+    if (latest.builtByUserId === actor.userId) {
+      throw new UiError(409, 'gate.blocked', 'An independent reviewer distinct from the manifest builder must review the archive manifest.');
+    }
+
+    for (const entry of latest.entries) {
+      if (entry.byteCount !== entry.payloadBytes.byteLength || sha256Hex(entry.payloadBytes) !== entry.contentHash) {
+        throw new UiError(409, 'gate.blocked', 'Stored manifest entry bytes failed SHA-256 verification.');
+      }
+    }
+    const recomputedDigest = manifestDigestFor({
+      archiveId: archive.id,
+      firmId: archive.firmId,
+      clientId: archive.clientId,
+      engagementId: archive.engagementId,
+      manifestVersion: latest.manifestVersion,
+      releaseId: archive.releaseId,
+      commercialBundleId: latest.commercialBundleId,
+      entries: latest.entries,
+    });
+    if (recomputedDigest !== latest.digest) {
+      throw new UiError(409, 'gate.blocked', 'Manifest digest verification failed.');
+    }
+
+    const review = await tx.recordsArchiveManifestReview.create({
+      data: {
+        id: randomUUID(),
+        firmId: archive.firmId,
+        clientId: archive.clientId,
+        engagementId: archive.engagementId,
+        archiveId: archive.id,
+        manifestId: latest.id,
+        manifestVersion: latest.manifestVersion,
+        manifestDigest: latest.digest,
+        reviewedByUserId: actor.userId,
+        reviewedAt: new Date(),
+        requestKey: input.requestKey,
+      },
+    });
+
+    await tx.recordsArchive.update({
+      where: { id: archive.id },
+      data: { status: 'REVIEWED' },
+    });
+
+    await tx.auditEvent.create({
+      data: {
+        engagementId: archive.engagementId,
+        actorId: actor.userId,
+        action: 'RECORDS_ARCHIVE_MANIFEST_REVIEWED',
+        payload: {
+          archiveId: archive.id,
+          manifestId: latest.id,
+          manifestVersion: latest.manifestVersion,
+          manifestDigest: latest.digest,
+          reviewId: review.id,
+        },
+      },
+    });
+
+    return {
+      value: {
+        archiveId: archive.id,
+        manifestId: latest.id,
+        manifestVersion: latest.manifestVersion,
+        status: 'REVIEWED',
+        digest: latest.digest,
+        entryCount: latest.entryCount,
+        completenessStatus: latest.completenessStatus,
+      },
+    };
+  });
+}
+
+/**
+ * Read-only verified export of a reviewed, complete records archive (`GET /api/ui/records/archives/:id/export`).
+ */
+export async function exportRecordsArchive(actor: StaffSessionActor, archiveId: string) {
+  return db.$transaction(async (tx) => {
+    await requireStaffSession(tx, actor);
+    const { archive } = await authorizeArchiveScope(tx, actor, archiveId);
+    const latest = await tx.recordsArchiveManifest.findFirst({
+      where: { archiveId: archive.id },
+      orderBy: { manifestVersion: 'desc' },
+      include: {
+        entries: { orderBy: { ordinal: 'asc' } },
+        reviews: { take: 1 },
+      },
+    });
+    const review = latest?.reviews[0];
+    if (!latest || !review || latest.completenessStatus !== 'COMPLETE' ||
+        review.manifestDigest !== latest.digest || review.reviewedByUserId === latest.builtByUserId ||
+        (archive.status !== 'REVIEWED' && archive.status !== 'FROZEN')) {
+      throw new UiError(409, 'gate.blocked', 'An independently reviewed complete archive manifest is required before export.');
+    }
+
+    for (const entry of latest.entries) {
+      if (entry.byteCount !== entry.payloadBytes.byteLength || sha256Hex(entry.payloadBytes) !== entry.contentHash) {
+        throw new UiError(409, 'gate.blocked', 'Archive entry payload failed SHA-256 integrity check.');
+      }
+    }
+    const recomputedDigest = manifestDigestFor({
+      archiveId: archive.id,
+      firmId: archive.firmId,
+      clientId: archive.clientId,
+      engagementId: archive.engagementId,
+      manifestVersion: latest.manifestVersion,
+      releaseId: archive.releaseId,
+      commercialBundleId: latest.commercialBundleId,
+      entries: latest.entries,
+    });
+    if (recomputedDigest !== latest.digest) {
+      throw new UiError(409, 'gate.blocked', 'Archive manifest digest verification failed.');
+    }
+
+    const payload = {
+      schemaVersion: 'records-archive-export.v1' as const,
+      firmId: archive.firmId,
+      clientId: archive.clientId,
+      engagementId: archive.engagementId,
+      archiveId: archive.id,
+      releaseId: archive.releaseId,
+      profileId: archive.profileId,
+      profileVersion: archive.profileVersion,
+      manifestId: latest.id,
+      manifestVersion: latest.manifestVersion,
+      manifestDigest: latest.digest,
+      reviewId: review.id,
+      reviewedByUserId: review.reviewedByUserId,
+      reviewedAt: review.reviewedAt.toISOString(),
+      entries: latest.entries.map((entry) => ({
+        ordinal: entry.ordinal,
+        entryKind: entry.entryKind,
+        relativeName: entry.relativeName,
+        contentHash: entry.contentHash,
+        byteCount: entry.byteCount,
+        payloadBase64: Buffer.from(entry.payloadBytes).toString('base64'),
+      })),
+    };
+    const bytes = Buffer.from(JSON.stringify(payload, null, 2), 'utf8');
+    await requireStaffSession(tx, actor);
+    return {
+      bytes,
+      sha256: sha256Hex(bytes),
+      fileName: `records-archive-${archive.id}-v${latest.manifestVersion}.json`,
+    };
+  });
+}
+
+/**
+ * Isolated restore verifier for an exported records archive package.
+ * Verifies firm, archive identity, every entry SHA-256, and the manifest digest
+ * BEFORE creating or writing any file in `targetDir`.
+ */
+export function verifyAndRestoreArchiveExport(
+  exportBytes: Uint8Array,
+  expected: { firmId: string; archiveId: string },
+  targetDir: string,
+) {
+  let rawJson: unknown;
+  try {
+    rawJson = JSON.parse(Buffer.from(exportBytes).toString('utf8'));
+  } catch {
+    throw new Error('Archive export is not valid UTF-8 JSON');
+  }
+  const parsed = exportFileSchema.safeParse(rawJson);
+  if (!parsed.success) {
+    throw new Error('Archive export schema validation failed');
+  }
+  const doc = parsed.data;
+  if (doc.firmId !== expected.firmId || doc.archiveId !== expected.archiveId) {
+    throw new Error('Archive export firm or archive identity mismatch');
+  }
+
+  const root = resolve(targetDir);
+  const decodedEntries: { targetPath: string; relativeName: string; bytes: Buffer; contentHash: string }[] = [];
+
+  for (const entry of doc.entries) {
+    const cleanRel = posix.normalize(entry.relativeName);
+    if (!cleanRel || cleanRel.startsWith('/') || cleanRel.startsWith('..') || cleanRel.includes('\\')) {
+      throw new Error(`Unsafe archive entry path: ${entry.relativeName}`);
+    }
+    const bytes = Buffer.from(entry.payloadBase64, 'base64');
+    if (bytes.byteLength !== entry.byteCount || sha256Hex(bytes) !== entry.contentHash) {
+      throw new Error(`Entry hash or byte count mismatch for ${entry.relativeName}`);
+    }
+    const targetPath = resolve(root, cleanRel);
+    if (!targetPath.startsWith(root + '/') && targetPath !== root) {
+      throw new Error(`Path escapes restore directory: ${entry.relativeName}`);
+    }
+    decodedEntries.push({ targetPath, relativeName: cleanRel, bytes, contentHash: entry.contentHash });
+  }
+
+  const recomputedDigest = manifestDigestFor({
+    archiveId: doc.archiveId,
+    firmId: doc.firmId,
+    clientId: doc.clientId,
+    engagementId: doc.engagementId,
+    manifestVersion: doc.manifestVersion,
+    releaseId: doc.releaseId,
+    commercialBundleId: null,
+    entries: doc.entries,
+  });
+  if (recomputedDigest !== doc.manifestDigest) {
+    throw new Error('Archive export manifest digest verification failed');
+  }
+
+  for (const item of decodedEntries) {
+    mkdirSync(dirname(item.targetPath), { recursive: true });
+    writeFileSync(item.targetPath, item.bytes);
+  }
+
+  return {
+    archiveId: doc.archiveId,
+    manifestId: doc.manifestId,
+    manifestVersion: doc.manifestVersion,
+    manifestDigest: doc.manifestDigest,
+    restoredFiles: decodedEntries.map((item) => ({
+      relativeName: item.relativeName,
+      contentHash: item.contentHash,
+      byteCount: item.bytes.byteLength,
+    })),
+  };
+}

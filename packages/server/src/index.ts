@@ -315,3 +315,6 @@ export { NativeControlledCatalogueUiController } from './modules/fieldwork/nativ
 export { NativeBankScheduleUiController, NativeBankReconciliationUiController } from './modules/fieldwork/native-bank-controls-ui-controller.js';
 export { NativeBookedBankSourceUiController } from './modules/fieldwork/native-booked-bank-source-ui-controller.js';
 export { NativeGlCutOffUiController } from './modules/fieldwork/native-gl-cutoff-ui-controller.js';
+export { RecordsArchiveUiController } from './modules/reporting/records-archive-ui-controller.js';
+export { approveReportSignature, issueAuditRelease, recordAuditOpinion } from './modules/reporting/audit-release.js';
+export { verifyAndRestoreArchiveExport } from './modules/reporting/records-archive.js';

@@ -65,16 +65,16 @@
   {
     "step": "J",
     "name": "Sign and release",
-    "status": "unverified",
-    "evidence": "docs/parity/handoff/replacement-witness.md",
-    "remaining": "Authorized signed bytes and complete issue receipt"
+    "status": "partial",
+    "evidence": "docs/evidence/C20/audit-sign-release-archive-2026-12-18.md",
+    "remaining": "Upstream programme/SRM/confirmations, full 5-part bundle, and live delivery"
   },
   {
     "step": "K",
     "name": "Freeze and archive",
-    "status": "unverified",
-    "evidence": "docs/parity/handoff/replacement-witness.md",
-    "remaining": "Authoritative freeze retention and restored archive"
+    "status": "partial",
+    "evidence": "docs/evidence/C20/audit-sign-release-archive-2026-12-18.md",
+    "remaining": "Automated 60-day lock, Purview/SharePoint custody, and live retention"
   },
   {
     "step": "L",

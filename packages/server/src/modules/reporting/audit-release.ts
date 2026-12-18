@@ -1,0 +1,542 @@
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { createHash, randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import type { Prisma } from '../../generated/prisma/client.js';
+import { db } from '../../platform/db.js';
+import { hasCapability, requireCapability, requireStaffRole, type Scope } from '../../platform/authorization.js';
+import { unresolvedReviewNotes } from '../fieldwork/public.js';
+import { partnerAssignmentAt, planningBasis } from '../governance/public.js';
+import { finalInvoiceEvidence } from '../practice/public.js';
+
+type ReleaseClient = typeof db | Prisma.TransactionClient;
+
+const sha256Hex = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
+const uuid = z.uuid().toLowerCase().refine((v) => v !== '00000000-0000-0000-0000-000000000000');
+const sha = z.string().regex(/^[a-f0-9]{64}$/);
+
+export const recordAuditOpinionSchema = z.strictObject({
+  opinionType: z.enum(['UNMODIFIED', 'QUALIFIED', 'ADVERSE', 'DISCLAIMER']),
+  basisOfOpinion: z.string().trim().min(10).max(4000),
+});
+
+export const approveReportSignatureSchema = z.strictObject({
+  opinionRecordId: uuid,
+  expectedReportSha256: sha,
+  requestKey: uuid,
+});
+
+export const issueAuditReleaseSchema = z.strictObject({
+  signatureApprovalId: uuid,
+  expectedSignedReportSha256: sha,
+  requestKey: uuid,
+});
+
+async function requireActiveAuditPartner(tx: Prisma.TransactionClient, scope: Scope, actorId: string, action: string, at: Date) {
+  await requireCapability(tx, actorId, 'LIFECYCLE_COMMAND', scope);
+  await requireStaffRole(tx, actorId, ['APPROVER'], action, scope);
+  const [user, partner] = await Promise.all([
+    tx.user.findUnique({ where: { id: actorId }, select: { active: true, role: true } }),
+    partnerAssignmentAt(tx, scope, actorId, at),
+  ]);
+  if (!user?.active || user.role !== 'APPROVER' || !partner) {
+    throw new ConflictException('REPORT_PARTNER_AUTHORITY_REQUIRED: An active Engagement Partner assignment and APPROVER role are required');
+  }
+  return partner;
+}
+
+async function lockAuditEngagement(tx: Prisma.TransactionClient, engagementId: string) {
+  await tx.$queryRaw`SELECT id FROM "Engagement" WHERE id = ${engagementId}::uuid FOR UPDATE`;
+  const engagement = await tx.engagement.findUnique({
+    where: { id: engagementId },
+    select: { id: true, firmId: true, clientId: true, serviceRoute: true, state: true, version: true, client: { select: { status: true } } },
+  });
+  if (!engagement) throw new NotFoundException('Engagement not found');
+  if (engagement.serviceRoute !== 'FinancialStatementAudit') {
+    throw new ConflictException('AUDIT_SERVICE_ROUTE_REQUIRED: This command requires the financial-statement audit route');
+  }
+  if (engagement.client.status === 'ARCHIVED') {
+    throw new ConflictException('CLIENT_ARCHIVED: An active client record is required');
+  }
+  const holds = await tx.engagementHold.count({
+    where: { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id, releasedAt: null },
+  });
+  if (holds > 0) throw new ConflictException('ENGAGEMENT_HELD: Resolve the active engagement hold before continuing');
+  return { ...engagement, serviceRoute: 'FinancialStatementAudit' as const };
+}
+
+/**
+ * Record an engagement-type-specific audit opinion bound to the current approved materiality
+ * and deterministic canonical report bytes.
+ */
+export async function recordAuditOpinion(actorId: string, engagementId: string, input: unknown) {
+  const parsed = recordAuditOpinionSchema.safeParse(input);
+  if (!parsed.success) throw new BadRequestException(parsed.error.issues);
+  const body = parsed.data;
+
+  return db.$transaction(async (tx) => {
+    const engagement = await lockAuditEngagement(tx, engagementId);
+    const scope: Scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
+    const now = new Date();
+    await requireActiveAuditPartner(tx, scope, actorId, 'RECORD_AUDIT_OPINION', now);
+
+    if (engagement.state !== 'PARTNER_APPROVAL') {
+      throw new ConflictException(`Recording an audit opinion requires PARTNER_APPROVAL state (current: ${engagement.state})`);
+    }
+    const openNotes = await unresolvedReviewNotes(tx, scope);
+    if (openNotes.length > 0) {
+      throw new ConflictException('OPEN_REVIEW_NOTES: Resolve all review notes independently before recording the audit opinion');
+    }
+    const plan = await planningBasis(tx, engagement.id);
+    if (!plan.assessment || !plan.independent) {
+      throw new ConflictException('APPROVED_MATERIALITY_MISSING: Current independently approved materiality is required');
+    }
+    if (!plan.current) {
+      throw new ConflictException('MATERIALITY_STALE: Recalculate and approve materiality against the current source before recording the opinion');
+    }
+
+    const latest = await tx.auditOpinionRecord.findFirst({
+      where: { engagementId: engagement.id },
+      orderBy: { version: 'desc' },
+      select: { version: true },
+    });
+    const version = (latest?.version ?? 0) + 1;
+    const reportPayload = JSON.stringify({
+      schemaVersion: 'audit-report.v1',
+      firmId: engagement.firmId,
+      clientId: engagement.clientId,
+      engagementId: engagement.id,
+      serviceRoute: engagement.serviceRoute,
+      version,
+      opinionType: body.opinionType,
+      basisOfOpinion: body.basisOfOpinion,
+      materialityAssessmentId: plan.assessment.id,
+    });
+    const reportBytes = Buffer.from(reportPayload, 'utf8');
+    const reportDigest = sha256Hex(reportBytes);
+
+    const record = await tx.auditOpinionRecord.create({
+      data: {
+        id: randomUUID(),
+        firmId: engagement.firmId,
+        clientId: engagement.clientId,
+        engagementId: engagement.id,
+        serviceRoute: engagement.serviceRoute,
+        opinionType: body.opinionType,
+        basisOfOpinion: body.basisOfOpinion,
+        materialityAssessmentId: plan.assessment.id,
+        reportDigest,
+        reportBytes,
+        recordedByUserId: actorId,
+        recordedAt: now,
+        version,
+      },
+      select: {
+        id: true, version: true, opinionType: true, materialityAssessmentId: true,
+        reportDigest: true, recordedAt: true,
+      },
+    });
+
+    await tx.auditEvent.create({
+      data: {
+        engagementId: engagement.id,
+        actorId,
+        action: 'AUDIT_OPINION_RECORDED',
+        payload: {
+          opinionRecordId: record.id,
+          version: record.version,
+          opinionType: record.opinionType,
+          materialityAssessmentId: record.materialityAssessmentId,
+          reportDigest: record.reportDigest,
+        },
+      },
+    });
+
+    return record;
+  });
+}
+
+/**
+ * D08 image-signature and firm-seal Partner approval bound to the exact report bytes,
+ * active unrevoked signature specimen, and latest firm seal specimen.
+ * Records who approved which bytes; never claims a cryptographic PDF signature.
+ */
+export async function approveReportSignature(actorId: string, engagementId: string, input: unknown) {
+  const parsed = approveReportSignatureSchema.safeParse(input);
+  if (!parsed.success) throw new BadRequestException(parsed.error.issues);
+  const body = parsed.data;
+
+  return db.$transaction(async (tx) => {
+    const engagement = await lockAuditEngagement(tx, engagementId);
+    const scope: Scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
+    const now = new Date();
+    const partner = await requireActiveAuditPartner(tx, scope, actorId, 'APPROVE_REPORT_SIGNATURE', now);
+
+    const existing = await tx.auditReportSignatureApproval.findUnique({
+      where: { firmId_engagementId_requestKey: { firmId: engagement.firmId, engagementId: engagement.id, requestKey: body.requestKey } },
+      select: {
+        id: true, opinionRecordId: true, reportSha256: true, partnerUserId: true,
+        signatureSpecimenId: true, signatureSpecimenSha256: true,
+        firmSealSpecimenId: true, firmSealSha256: true,
+        signedReportSha256: true, approvedAt: true,
+      },
+    });
+    if (existing) {
+      if (existing.opinionRecordId !== body.opinionRecordId || existing.reportSha256 !== body.expectedReportSha256 || existing.partnerUserId !== actorId) {
+        throw new ConflictException('Idempotency key reused for report signature approval');
+      }
+      return existing;
+    }
+
+    if (engagement.state !== 'PARTNER_APPROVAL') {
+      throw new ConflictException(`Approving the report signature requires PARTNER_APPROVAL state (current: ${engagement.state})`);
+    }
+    const latestOpinion = await tx.auditOpinionRecord.findFirst({
+      where: { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id },
+      orderBy: { version: 'desc' },
+    });
+    if (!latestOpinion || latestOpinion.id !== body.opinionRecordId || latestOpinion.reportDigest !== body.expectedReportSha256) {
+      throw new ConflictException('REPORT_OPINION_MISSING: Current audit opinion matching the expected report digest is required');
+    }
+
+    const [specimen, seal] = await Promise.all([
+      tx.signatureSpecimen.findFirst({
+        where: { firmId: engagement.firmId, userId: actorId, revokedAt: null },
+        orderBy: { registeredAt: 'desc' },
+        select: { id: true, sha256: true },
+      }),
+      tx.firmSealSpecimen.findFirst({
+        where: { firmId: engagement.firmId },
+        orderBy: { version: 'desc' },
+        select: { id: true, sha256: true, version: true },
+      }),
+    ]);
+    if (!specimen || !seal) {
+      throw new ConflictException('PARTNER_IMAGE_APPROVAL_MISSING: Active Partner signature specimen and firm seal specimen are required');
+    }
+
+    const signedPayload = JSON.stringify({
+      schemaVersion: 'audit-signed-report.d08.v1',
+      assuranceMode: 'IMAGE_SIGNATURE_AND_FIRM_SEAL',
+      cryptographicPdfSignature: false,
+      firmId: engagement.firmId,
+      clientId: engagement.clientId,
+      engagementId: engagement.id,
+      opinionRecordId: latestOpinion.id,
+      opinionVersion: latestOpinion.version,
+      reportSha256: latestOpinion.reportDigest,
+      partnerUserId: actorId,
+      partnerStaffAssignmentId: partner.id,
+      signatureSpecimenId: specimen.id,
+      signatureSpecimenSha256: specimen.sha256,
+      firmSealSpecimenId: seal.id,
+      firmSealSha256: seal.sha256,
+      firmSealVersion: seal.version.toString(),
+    });
+    const signedReportBytes = Buffer.from(signedPayload, 'utf8');
+    const signedReportSha256 = sha256Hex(signedReportBytes);
+
+    const approval = await tx.auditReportSignatureApproval.create({
+      data: {
+        id: randomUUID(),
+        firmId: engagement.firmId,
+        clientId: engagement.clientId,
+        engagementId: engagement.id,
+        opinionRecordId: latestOpinion.id,
+        reportSha256: latestOpinion.reportDigest,
+        partnerUserId: actorId,
+        partnerStaffAssignmentId: partner.id,
+        signatureSpecimenId: specimen.id,
+        signatureSpecimenSha256: specimen.sha256,
+        firmSealSpecimenId: seal.id,
+        firmSealSha256: seal.sha256,
+        signedReportBytes,
+        signedReportSha256,
+        approvedAt: now,
+        requestKey: body.requestKey,
+      },
+      select: {
+        id: true, opinionRecordId: true, reportSha256: true, partnerUserId: true,
+        signatureSpecimenId: true, signatureSpecimenSha256: true,
+        firmSealSpecimenId: true, firmSealSha256: true,
+        signedReportSha256: true, approvedAt: true,
+      },
+    });
+
+    await tx.auditEvent.create({
+      data: {
+        engagementId: engagement.id,
+        actorId,
+        action: 'AUDIT_REPORT_SIGNATURE_APPROVED',
+        payload: {
+          signatureApprovalId: approval.id,
+          opinionRecordId: approval.opinionRecordId,
+          reportSha256: approval.reportSha256,
+          signatureSpecimenId: approval.signatureSpecimenId,
+          firmSealSpecimenId: approval.firmSealSpecimenId,
+          signedReportSha256: approval.signedReportSha256,
+        },
+      },
+    });
+
+    return approval;
+  });
+}
+
+/**
+ * Assemble and freeze the final deliverable release bundle after report authorization,
+ * verified signed management representation, and final 50% invoice evidence.
+ */
+export async function issueAuditRelease(actorId: string, engagementId: string, input: unknown) {
+  const parsed = issueAuditReleaseSchema.safeParse(input);
+  if (!parsed.success) throw new BadRequestException(parsed.error.issues);
+  const body = parsed.data;
+
+  return db.$transaction(async (tx) => {
+    const engagement = await lockAuditEngagement(tx, engagementId);
+    const scope: Scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
+    const now = new Date();
+    await requireActiveAuditPartner(tx, scope, actorId, 'ISSUE_AUDIT_RELEASE', now);
+
+    const existing = await tx.auditDeliverableRelease.findUnique({
+      where: { firmId_engagementId_requestKey: { firmId: engagement.firmId, engagementId: engagement.id, requestKey: body.requestKey } },
+      select: {
+        id: true, signatureApprovalId: true, representationScanVerificationId: true,
+        finalInvoiceId: true, bundleManifestSha256: true, portalUploadsFrozenAt: true, issuedAt: true, issuedByUserId: true,
+      },
+    });
+    if (existing) {
+      if (existing.signatureApprovalId !== body.signatureApprovalId || existing.issuedByUserId !== actorId) {
+        throw new ConflictException('Idempotency key reused for audit deliverable release');
+      }
+      return existing;
+    }
+
+    if (engagement.state !== 'DELIVERABLE_RELEASE') {
+      throw new ConflictException(`Issuing final deliverables requires DELIVERABLE_RELEASE state (current: ${engagement.state})`);
+    }
+    const openNotes = await unresolvedReviewNotes(tx, scope);
+    if (openNotes.length > 0) {
+      throw new ConflictException('OPEN_REVIEW_NOTES: Resolve all review notes before releasing final deliverables');
+    }
+
+    const latestOpinion = await tx.auditOpinionRecord.findFirst({
+      where: { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id },
+      orderBy: { version: 'desc' },
+      select: { id: true, version: true, reportDigest: true },
+    });
+    const approval = latestOpinion ? await tx.auditReportSignatureApproval.findUnique({
+      where: { id: body.signatureApprovalId },
+      select: {
+        id: true, firmId: true, clientId: true, engagementId: true, opinionRecordId: true,
+        reportSha256: true, signedReportSha256: true,
+      },
+    }) : null;
+    if (!latestOpinion || !approval || approval.firmId !== engagement.firmId || approval.clientId !== engagement.clientId ||
+        approval.engagementId !== engagement.id || approval.opinionRecordId !== latestOpinion.id ||
+        approval.reportSha256 !== latestOpinion.reportDigest || approval.signedReportSha256 !== body.expectedSignedReportSha256) {
+      throw new ConflictException('FINAL_BUNDLE_MISSING: Current signed report approval is required before release');
+    }
+
+    const verification = await tx.nativeRepresentationScanVerification.findFirst({
+      where: { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id, reviewed: true },
+      orderBy: [{ verifiedAt: 'desc' }, { id: 'desc' }],
+      select: { id: true, scanId: true, scanSha256: true, letterSha256: true },
+    });
+    const scan = verification ? await tx.nativeRepresentationScan.findUnique({
+      where: { id: verification.scanId },
+      select: { id: true, firmId: true, clientId: true, engagementId: true, scanSha256: true, letterSha256: true },
+    }) : null;
+    if (!verification || !scan || scan.firmId !== engagement.firmId || scan.clientId !== engagement.clientId ||
+        scan.engagementId !== engagement.id || scan.scanSha256 !== verification.scanSha256 || scan.letterSha256 !== verification.letterSha256) {
+      throw new ConflictException('SIGNED_LOR_MISSING: A current engagement-matched verified signed representation is required');
+    }
+
+    const invoice = await finalInvoiceEvidence(tx, engagement.id);
+    if (!invoice) {
+      throw new ConflictException('FINAL_INVOICE_MISSING: Issue the final 50% invoice before external bundle delivery');
+    }
+
+    const bundleManifest = {
+      schemaVersion: 'audit-release-bundle.v1',
+      firmId: engagement.firmId,
+      clientId: engagement.clientId,
+      engagementId: engagement.id,
+      opinionRecordId: latestOpinion.id,
+      opinionVersion: latestOpinion.version,
+      reportDigest: latestOpinion.reportDigest,
+      signatureApprovalId: approval.id,
+      signedReportSha256: approval.signedReportSha256,
+      representationScanVerificationId: verification.id,
+      representationScanId: scan.id,
+      representationScanSha256: scan.scanSha256,
+      finalInvoiceId: invoice.invoiceId,
+      finalInvoiceNumber: invoice.number,
+      portalUploadsFrozenAt: now.toISOString(),
+    };
+    const bundleManifestSha256 = sha256Hex(JSON.stringify(bundleManifest));
+
+    const release = await tx.auditDeliverableRelease.create({
+      data: {
+        id: randomUUID(),
+        firmId: engagement.firmId,
+        clientId: engagement.clientId,
+        engagementId: engagement.id,
+        signatureApprovalId: approval.id,
+        representationScanVerificationId: verification.id,
+        finalInvoiceId: invoice.invoiceId,
+        bundleManifestJson: bundleManifest,
+        bundleManifestSha256,
+        portalUploadsFrozenAt: now,
+        issuedByUserId: actorId,
+        issuedAt: now,
+        requestKey: body.requestKey,
+      },
+      select: {
+        id: true, signatureApprovalId: true, representationScanVerificationId: true,
+        finalInvoiceId: true, bundleManifestSha256: true, portalUploadsFrozenAt: true, issuedAt: true,
+      },
+    });
+
+    await tx.auditEvent.create({
+      data: {
+        engagementId: engagement.id,
+        actorId,
+        action: 'AUDIT_DELIVERABLE_RELEASED',
+        payload: {
+          releaseId: release.id,
+          signatureApprovalId: release.signatureApprovalId,
+          representationScanVerificationId: release.representationScanVerificationId,
+          finalInvoiceId: release.finalInvoiceId,
+          bundleManifestSha256: release.bundleManifestSha256,
+          portalUploadsFrozenAt: release.portalUploadsFrozenAt.toISOString(),
+        },
+      },
+    });
+
+    return release;
+  });
+}
+
+/**
+ * Governance facade read for `AUTHORIZE_FINAL_REPORT`: checks latest opinion against
+ * the current approved materiality assessment and verifies an active D08 image-signature
+ * approval bound to that exact opinion's report digest.
+ */
+export async function auditReportAuthorizationEvidence(
+  client: ReleaseClient,
+  scope: Scope,
+  expectedMaterialityAssessmentId?: string,
+) {
+  const opinion = await client.auditOpinionRecord.findFirst({
+    where: { firmId: scope.firmId, clientId: scope.clientId, engagementId: scope.engagementId },
+    orderBy: { version: 'desc' },
+    select: { id: true, version: true, reportDigest: true, materialityAssessmentId: true },
+  });
+  if (!opinion || (expectedMaterialityAssessmentId && opinion.materialityAssessmentId !== expectedMaterialityAssessmentId)) {
+    return { opinion: null, signatureApproval: null };
+  }
+
+  const approval = await client.auditReportSignatureApproval.findFirst({
+    where: {
+      firmId: scope.firmId,
+      clientId: scope.clientId,
+      engagementId: scope.engagementId,
+      opinionRecordId: opinion.id,
+      reportSha256: opinion.reportDigest,
+    },
+    orderBy: [{ approvedAt: 'desc' }, { id: 'desc' }],
+    select: {
+      id: true,
+      partnerUserId: true,
+      partnerStaffAssignmentId: true,
+      signatureSpecimenId: true,
+      signatureSpecimenSha256: true,
+      firmSealSpecimenId: true,
+      firmSealSha256: true,
+      signedReportSha256: true,
+      approvedAt: true,
+      signatureSpecimen: { select: { userId: true, revokedAt: true, sha256: true } },
+      firmSealSpecimen: { select: { sha256: true } },
+    },
+  });
+
+  if (!approval) {
+    return { opinion, signatureApproval: null };
+  }
+
+  const specimenValid =
+    approval.signatureSpecimen.userId === approval.partnerUserId &&
+    approval.signatureSpecimen.sha256 === approval.signatureSpecimenSha256 &&
+    (approval.signatureSpecimen.revokedAt === null || approval.signatureSpecimen.revokedAt > approval.approvedAt);
+  const sealValid = approval.firmSealSpecimen.sha256 === approval.firmSealSha256;
+  const partnerActive = await hasCapability(client, approval.partnerUserId, 'LIFECYCLE_COMMAND', scope, approval.approvedAt);
+
+  if (!specimenValid || !sealValid || !partnerActive) {
+    return { opinion, signatureApproval: null };
+  }
+
+  return {
+    opinion,
+    signatureApproval: {
+      id: approval.id,
+      signedReportSha256: approval.signedReportSha256,
+      signatureSpecimenId: approval.signatureSpecimenId,
+      firmSealSpecimenId: approval.firmSealSpecimenId,
+    },
+  };
+}
+
+/**
+ * Governance facade read for `RELEASE_FINAL_PACKAGE`: checks verified signed LOR
+ * and a matching deliverable release bundle + portal upload freeze.
+ */
+export async function auditFinalReleaseEvidence(client: ReleaseClient, scope: Scope) {
+  const [verification, latestOpinion] = await Promise.all([
+    client.nativeRepresentationScanVerification.findFirst({
+      where: { firmId: scope.firmId, clientId: scope.clientId, engagementId: scope.engagementId, reviewed: true },
+      orderBy: [{ verifiedAt: 'desc' }, { id: 'desc' }],
+      select: { id: true, scanId: true, scanSha256: true, letterSha256: true },
+    }),
+    client.auditOpinionRecord.findFirst({
+      where: { firmId: scope.firmId, clientId: scope.clientId, engagementId: scope.engagementId },
+      orderBy: { version: 'desc' },
+      select: { id: true, reportDigest: true },
+    }),
+  ]);
+
+  const scan = verification ? await client.nativeRepresentationScan.findUnique({
+    where: { id: verification.scanId },
+    select: { firmId: true, clientId: true, engagementId: true, scanSha256: true, letterSha256: true },
+  }) : null;
+
+  const hasVerifiedRepresentation = Boolean(
+    verification && scan &&
+    scan.firmId === scope.firmId &&
+    scan.clientId === scope.clientId &&
+    scan.engagementId === scope.engagementId &&
+    scan.scanSha256 === verification.scanSha256 &&
+    scan.letterSha256 === verification.letterSha256,
+  );
+
+  const release = latestOpinion ? await client.auditDeliverableRelease.findFirst({
+    where: {
+      firmId: scope.firmId,
+      clientId: scope.clientId,
+      engagementId: scope.engagementId,
+      signatureApproval: { opinionRecordId: latestOpinion.id, reportSha256: latestOpinion.reportDigest },
+    },
+    orderBy: [{ issuedAt: 'desc' }, { id: 'desc' }],
+    select: {
+      id: true,
+      representationScanVerificationId: true,
+      finalInvoiceId: true,
+      bundleManifestSha256: true,
+      portalUploadsFrozenAt: true,
+    },
+  }) : null;
+
+  return {
+    hasVerifiedRepresentation,
+    release: release && (!verification || release.representationScanVerificationId === verification.id) ? release : null,
+  };
+}

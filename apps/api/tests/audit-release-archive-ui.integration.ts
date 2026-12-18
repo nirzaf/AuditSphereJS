@@ -1,0 +1,975 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { deflateSync } from 'node:zlib';
+import { Module } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
+
+const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
+const sha256 = (value: Uint8Array | string) => createHash('sha256').update(value).digest('hex');
+
+function png(width: number, height: number, shade = 0x5a): Buffer {
+  const table = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (bytes: Buffer) => {
+    let c = 0xffffffff;
+    for (const b of bytes) c = table[(c ^ b) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type: string, body: Buffer) => {
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(body.length, 0);
+    head.write(type, 4, 'ascii');
+    const sum = Buffer.alloc(4);
+    sum.writeUInt32BE(crc(Buffer.concat([head.subarray(4), body])) >>> 0, 0);
+    return Buffer.concat([head, body, sum]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  const raw = Buffer.alloc(height * (1 + width * 4), shade);
+  for (let r = 0; r < height; r++) raw[r * (1 + width * 4)] = 0;
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(raw)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+test('audit opinion, D08 signature approval, release, records archive build/review/export and isolated restore', { timeout: 240_000 }, async () => {
+  const container = await new PostgreSqlContainer('postgres:18.6')
+    .withDatabase('auditsphere_release_archive')
+    .withUsername('test_owner')
+    .withPassword(randomBytes(24).toString('hex'))
+    .start();
+  let app: NestFastifyApplication | undefined;
+  let disconnect: (() => Promise<void>) | undefined;
+  const tempDirs: string[] = [];
+
+  try {
+    const uri = container.getConnectionUri();
+    const env = {
+      ...process.env,
+      NODE_ENV: 'test',
+      SERVICE_NAME: 'integration',
+      DATABASE_URL: uri,
+      MIGRATION_DATABASE_URL: uri,
+      DEV_AUTH_ENABLED: 'true',
+      DEV_AUTH_TOKEN: 'release-archive-token',
+      AUTH_PROVIDER: 'development',
+    };
+    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 60_000, stdio: 'pipe' });
+    Object.assign(process.env, env);
+
+    const {
+      approveFirmPostingPolicy,
+      issueInvoice,
+      db,
+      Decimal6,
+      materialityInputHash,
+      materialityPolicyVersion,
+      applyLifecycleCommand,
+      lifecycleGates,
+      raiseReviewNote,
+      resolveReviewNote,
+      recordAuditOpinion,
+      approveReportSignature,
+      issueAuditRelease,
+      verifyAndRestoreArchiveExport,
+      createStaffSession,
+      staffXsrfToken,
+      STAFF_SESSION_COOKIE,
+      STAFF_XSRF_COOKIE,
+      StaffSessionController,
+      StaffSignInController,
+      StaffSessionGuard,
+      WorkspaceUiController,
+      RecordsArchiveUiController,
+    } = await import('@auditsphere/server');
+    disconnect = () => db.$disconnect();
+
+    const firmId = randomUUID();
+    const otherFirmId = randomUUID();
+    const clientId = randomUUID();
+    const otherClientId = randomUUID();
+    const engagementId = randomUUID();
+    const partnerId = randomUUID();
+    const reviewerId = randomUUID();
+    const billingId = randomUUID();
+    const adminId = randomUUID();
+    const outsiderId = randomUUID();
+
+    await db.firm.createMany({ data: [{ id: firmId, name: 'Release Firm' }, { id: otherFirmId, name: 'Other Firm' }] });
+    await db.client.createMany({ data: [{ id: clientId, firmId, name: 'Release Client WLL' }, { id: otherClientId, firmId: otherFirmId, name: 'Other Client' }] });
+    await db.engagement.create({
+      data: {
+        id: engagementId,
+        firmId,
+        clientId,
+        name: 'FY2026 Audit',
+        serviceRoute: 'FinancialStatementAudit',
+        state: 'PARTNER_APPROVAL',
+        version: 1,
+      },
+    });
+    await db.user.createMany({
+      data: [
+        { id: partnerId, email: 'partner@release.test', displayName: 'Partner User', role: 'APPROVER' },
+        { id: reviewerId, email: 'reviewer@release.test', displayName: 'Reviewer User', role: 'REVIEWER' },
+        { id: billingId, email: 'billing@release.test', displayName: 'Billing User', role: 'BILLING' },
+        { id: adminId, email: 'admin@release.test', displayName: 'Admin User', role: 'ADMIN' },
+        { id: outsiderId, email: 'outsider@other.test', displayName: 'Outsider User', role: 'APPROVER' },
+      ],
+    });
+    await db.membership.createMany({
+      data: [
+        { userId: partnerId, firmId, clientId, engagementId, role: 'APPROVER' },
+        { userId: reviewerId, firmId, clientId, engagementId, role: 'REVIEWER' },
+        { userId: billingId, firmId, clientId, engagementId, role: 'BILLING' },
+      ],
+    });
+
+    const scope = { firmId, clientId, engagementId };
+    const pastGrant = new Date(Date.now() - 60_000);
+    await db.roleGrant.createMany({
+      data: [
+        { userId: partnerId, capability: 'PRACTICE_READ', firmId, grantedBy: partnerId, grantedAt: pastGrant, reason: 'firm session' },
+        { userId: partnerId, capability: 'ENGAGEMENT_READ', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'read' },
+        { userId: partnerId, capability: 'LIFECYCLE_COMMAND', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'lifecycle' },
+        { userId: partnerId, capability: 'MATERIALITY_APPROVE', ...scope, grantedBy: reviewerId, grantedAt: pastGrant, reason: 'materiality' },
+        { userId: partnerId, capability: 'REVIEW_RESOLVE', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'resolve notes' },
+        { userId: reviewerId, capability: 'PRACTICE_READ', firmId, grantedBy: partnerId, grantedAt: pastGrant, reason: 'firm session' },
+        { userId: reviewerId, capability: 'ENGAGEMENT_READ', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'read' },
+        { userId: reviewerId, capability: 'LIFECYCLE_COMMAND', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'lifecycle' },
+        { userId: reviewerId, capability: 'REVIEW_RAISE', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'raise notes' },
+        { userId: billingId, capability: 'PRACTICE_MANAGE', firmId, grantedBy: partnerId, grantedAt: pastGrant, reason: 'billing manage' },
+        { userId: billingId, capability: 'PRACTICE_POST', firmId, grantedBy: partnerId, grantedAt: pastGrant, reason: 'billing post' },
+        { userId: outsiderId, capability: 'PRACTICE_READ', firmId: otherFirmId, grantedBy: outsiderId, grantedAt: pastGrant, reason: 'other firm' },
+        { userId: outsiderId, capability: 'ENGAGEMENT_READ', firmId: otherFirmId, grantedBy: outsiderId, grantedAt: pastGrant, reason: 'other firm' },
+      ],
+    });
+
+    const partnerAssignmentId = randomUUID();
+    await db.practiceStaffGradeAssignment.create({
+      data: { firmId, userId: partnerId, grade: 'ENGAGEMENT_PARTNER', effectiveFrom: new Date('2020-01-01'), assignedBy: partnerId },
+    });
+    await db.engagementStaffAssignment.create({
+      data: {
+        id: partnerAssignmentId,
+        firmId,
+        clientId,
+        engagementId,
+        userId: partnerId,
+        staffingLevel: 'ENGAGEMENT_PARTNER',
+        membershipRole: 'APPROVER',
+        assignedAt: pastGrant,
+        assignedByUserId: reviewerId,
+      },
+    });
+
+    // Finalized TB, balance publication & approved materiality
+    const tbDoc = await db.document.create({
+      data: { engagementId, key: 'release/tb.csv', sha256: 'a'.repeat(64), filename: 'tb.csv' },
+    });
+    const tbImport = await db.tbImport.create({
+      data: { firmId, clientId, engagementId, documentId: tbDoc.id, sha256: 'a'.repeat(64), status: 'FINALIZED', rowCount: 2 },
+    });
+    const taxonomy = await db.taxonomyVersion.create({
+      data: { firmId, name: 'STE', version: 1, status: 'APPROVED', createdBy: reviewerId, approvedBy: partnerId, approvedAt: pastGrant },
+    });
+    const mappingApproval = await db.mappingApproval.create({
+      data: { firmId, clientId, engagementId, importId: tbImport.id, taxonomyVersionId: taxonomy.id, digest: 'b'.repeat(64), rowCount: 2, approvedBy: reviewerId },
+    });
+    const publication = await db.balancePublication.create({
+      data: {
+        firmId,
+        clientId,
+        engagementId,
+        importId: tbImport.id,
+        sequence: 1,
+        currency: 'QAR',
+        rowCount: 2,
+        digest: 'b'.repeat(64),
+        publishedBy: reviewerId,
+        mappingApprovalId: mappingApproval.id,
+        rows: {
+          create: [
+            { position: 0, code: '100', name: 'Cash', fsli: 'Cash', current: '2000000', prior: '0' },
+            { position: 1, code: '400', name: 'Revenue', fsli: 'Revenue', current: '-2000000', prior: '0' },
+          ],
+        },
+      },
+    });
+    const materiality = await db.materialityAssessment.create({
+      data: {
+        firmId,
+        clientId,
+        engagementId,
+        publicationId: publication.id,
+        taxonomyVersionId: taxonomy.id,
+        benchmarkKind: 'REVENUE',
+        sourceLineCount: 1,
+        currency: 'QAR',
+        benchmarkAmount: '2000000.000000',
+        planningMateriality: '20000.000000',
+        tolerableError: '15000.000000',
+        sadThreshold: '1000.000000',
+        ratePercent: '1.000000',
+        performancePercent: '75.000000',
+        trivialPercent: '5.000000',
+        calculatedAt: new Date(Date.now() - 10_000),
+        rawPlanningMateriality: '20000',
+        policyVersion: materialityPolicyVersion,
+        inputHash: materialityInputHash({
+          mappingVersionId: taxonomy.id,
+          datasetDigest: 'b'.repeat(64),
+          kind: 'REVENUE',
+          benchmarkAmount: Decimal6.from('2000000'),
+          normalization: [],
+          rawPlanningMateriality: Decimal6.from('20000'),
+          planningMateriality: Decimal6.from('20000'),
+          ratePercent: Decimal6.from('1'),
+          performancePercent: Decimal6.from('75'),
+          trivialPercent: Decimal6.from('5'),
+        }),
+        status: 'APPROVED',
+        calculatedBy: reviewerId,
+        approvedBy: partnerId,
+        approvedAt: new Date(Date.now() - 5_000),
+      },
+    });
+
+    // Boot NestJS HTTP server with real StaffSessionGuard + WorkspaceUiController + RecordsArchiveUiController
+    app = await NestFactory.create<NestFastifyApplication>((() => {
+      class ReleaseArchiveModule {}
+      Module({
+        controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, RecordsArchiveUiController],
+        providers: [StaffSessionGuard],
+      })(ReleaseArchiveModule);
+      return ReleaseArchiveModule;
+    })(), createFastifyAdapter(), { logger: false });
+    await configureHttpSecurity(app, { NODE_ENV: 'test', WEB_ORIGIN: 'http://127.0.0.1:4200' });
+    await app.listen(0, '127.0.0.1');
+    const address = app.getHttpServer().address();
+    assert.ok(address && typeof address === 'object');
+    const origin = `http://127.0.0.1:${address.port}`;
+
+    const sessionHeadersFor = async (userId: string) => {
+      const { sessionToken } = await createStaffSession(userId);
+      const xsrf = staffXsrfToken(sessionToken);
+      return {
+        cookie: `${STAFF_SESSION_COOKIE}=${sessionToken}; ${STAFF_XSRF_COOKIE}=${xsrf}`,
+        'x-xsrf-token': xsrf,
+      };
+    };
+    const partnerHeaders = await sessionHeadersFor(partnerId);
+    const reviewerHeaders = await sessionHeadersFor(reviewerId);
+    const outsiderHeaders = await sessionHeadersFor(outsiderId);
+
+    const req = (path: string, headers: Record<string, string>, body?: unknown) =>
+      fetch(`${origin}${path}`, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: body === undefined || body instanceof FormData ? headers : { ...headers, 'content-type': 'application/json' },
+        ...(body !== undefined ? { body: body instanceof FormData ? body : JSON.stringify(body) } : {}),
+      });
+
+    // Pre-release handoff is blocked
+    const preHandoff = await req(`/api/ui/engagements/${engagementId}/archive`, partnerHeaders);
+    assert.equal(preHandoff.status, 200);
+    const preHandoffJson = await preHandoff.json();
+    assert.equal(preHandoffJson.canCreate, false);
+    assert.deepEqual(preHandoffJson.profiles, []);
+    assert.match(preHandoffJson.blockedReason, /final deliverable release/i);
+
+    const preCreate = await req('/api/ui/records/archives', partnerHeaders, {
+      clientId,
+      engagementId,
+      profileId: 'FSA_STATUTORY_ARCHIVE',
+      profileVersion: 1,
+    });
+    assert.equal(preCreate.status, 409);
+
+    // Gate check before opinion
+    const beforeOpinionGates = (await lifecycleGates(engagementId, partnerId)).commands.find((c) => c.command === 'AUTHORIZE_FINAL_REPORT');
+    assert.deepEqual(beforeOpinionGates?.unmet.map((u) => u.code), ['REPORT_OPINION_MISSING', 'PARTNER_IMAGE_APPROVAL_MISSING']);
+    await assert.rejects(
+      applyLifecycleCommand(engagementId, partnerId, { command: 'AUTHORIZE_FINAL_REPORT', expectedVersion: 1, idempotencyKey: randomUUID() }),
+      /REPORT_OPINION_MISSING/,
+    );
+
+    // Record opinion -> now only PARTNER_IMAGE_APPROVAL_MISSING blocks authorization
+    const opinion = await recordAuditOpinion(partnerId, engagementId, {
+      opinionType: 'UNMODIFIED',
+      basisOfOpinion: 'Financial statements present fairly in all material respects under the approved materiality basis.',
+    });
+    assert.equal(opinion.materialityAssessmentId, materiality.id);
+    const afterOpinionGates = (await lifecycleGates(engagementId, partnerId)).commands.find((c) => c.command === 'AUTHORIZE_FINAL_REPORT');
+    assert.deepEqual(afterOpinionGates?.unmet.map((u) => u.code), ['PARTNER_IMAGE_APPROVAL_MISSING']);
+
+    // Register Partner PNG signature specimen & firm seal via UI endpoints
+    const uploadPng = async (path: string, bytes: Buffer) => {
+      const form = new FormData();
+      form.append('file', new Blob([new Uint8Array(bytes)], { type: 'image/png' }), 'specimen.png');
+      const res = await req(path, partnerHeaders, form);
+      assert.equal(res.status, 200, await res.clone().text());
+      return (await res.json()) as { value: string };
+    };
+    const sigRes = await uploadPng('/api/ui/signatures', png(220, 64));
+    const sealRes = await uploadPng('/api/ui/firm-seal', png(120, 120));
+
+    // D08 image-signature + seal approval bound to exact report bytes
+    const sigRequestKey = randomUUID();
+    const signatureApproval = await approveReportSignature(partnerId, engagementId, {
+      opinionRecordId: opinion.id,
+      expectedReportSha256: opinion.reportDigest,
+      requestKey: sigRequestKey,
+    });
+    assert.equal(signatureApproval.signatureSpecimenId, sigRes.value);
+    assert.equal(signatureApproval.firmSealSpecimenId, sealRes.value);
+    const sigReplay = await approveReportSignature(partnerId, engagementId, {
+      opinionRecordId: opinion.id,
+      expectedReportSha256: opinion.reportDigest,
+      requestKey: sigRequestKey,
+    });
+    assert.equal(sigReplay.id, signatureApproval.id);
+
+    // Open review note blocks AUTHORIZE_FINAL_REPORT until independently resolved
+    const note = await raiseReviewNote(reviewerId, engagementId, { workpackage: 'Completion', body: 'Verify footnote disclosure' });
+    await assert.rejects(
+      applyLifecycleCommand(engagementId, partnerId, { command: 'AUTHORIZE_FINAL_REPORT', expectedVersion: 1, idempotencyKey: randomUUID() }),
+      /OPEN_REVIEW_NOTES/,
+    );
+    await resolveReviewNote(partnerId, engagementId, note.id, { resolution: 'Verified against approved presentation.' });
+
+    // AUTHORIZE_FINAL_REPORT -> DELIVERABLE_RELEASE
+    const authRes = await applyLifecycleCommand(engagementId, partnerId, {
+      command: 'AUTHORIZE_FINAL_REPORT',
+      expectedVersion: 1,
+      idempotencyKey: randomUUID(),
+    });
+    assert.deepEqual(authRes, { state: 'DELIVERABLE_RELEASE', version: 2 });
+
+    // RELEASE_FINAL_PACKAGE is still blocked until verified LOR + final invoice + release bundle
+    await assert.rejects(
+      applyLifecycleCommand(engagementId, partnerId, { command: 'RELEASE_FINAL_PACKAGE', expectedVersion: 2, idempotencyKey: randomUUID() }),
+      /SIGNED_LOR_MISSING/,
+    );
+
+    // Seed verified NativeRepresentationScanVerification chain + FINAL_50 invoice
+    const portalUserId = randomUUID();
+    const portalMembershipId = randomUUID();
+    const firstSignInId = randomUUID();
+    const portalSessionId = randomUUID();
+    const oldPortalSessionId = randomUUID();
+    const acceptanceDecisionId = randomUUID();
+    const activationId = randomUUID();
+    const repPolicyId = randomUUID();
+    const mandateId = randomUUID();
+    const draftId = randomUUID();
+    const disclosureId = randomUUID();
+    const ackId = randomUUID();
+    const certId = randomUUID();
+    const certReviewId = randomUUID();
+    const staffChangeId = randomUUID();
+    const scanPolicyId = randomUUID();
+    const scanId = randomUUID();
+    const scanVerificationId = randomUUID();
+
+    await db.$transaction(async (tx) => {
+      await tx.portalUser.create({
+        data: { id: portalUserId, email: 'client@release.test', passwordHash: 'synthetic-hash', mustChangePassword: false, active: true },
+      });
+      await tx.portalMembership.create({
+        data: { id: portalMembershipId, portalUserId, firmId, clientId, engagementId, version: 1, advanceClearedAt: pastGrant },
+      });
+      await tx.portalSession.createMany({
+        data: [
+          {
+            id: oldPortalSessionId,
+            portalUserId,
+            tokenHash: sha256('old-portal-session'),
+            csrfHash: sha256('old-portal-csrf'),
+            mustChangePassword: true,
+            revokedAt: new Date(),
+            expiresAt: new Date(Date.now() + 3_600_000),
+          },
+          {
+            id: portalSessionId,
+            portalUserId,
+            tokenHash: sha256('new-portal-session'),
+            csrfHash: sha256('new-portal-csrf'),
+            mustChangePassword: false,
+            expiresAt: new Date(Date.now() + 3_600_000),
+          },
+        ],
+      });
+      await tx.nativePortalPasswordRotation.create({
+        data: { portalUserId, oldSessionId: oldPortalSessionId, newSessionId: portalSessionId },
+      });
+      await tx.portalFirstSignInReceipt.create({
+        data: { id: firstSignInId, firmId, clientId, engagementId, portalUserId, membershipId: portalMembershipId, termsVersion: 'v1' },
+      });
+      await tx.nativePortalTermsConsent.create({
+        data: { receiptId: firstSignInId, portalUserId, portalSessionId, membershipVersion: 1, termsDigest: '1'.repeat(64) },
+      });
+    });
+
+    const proposalId = randomUUID();
+    const proposalTokenId = randomUUID();
+    const presentedSnapshot = {
+      revision: 1,
+      service: 'FinancialStatementAudit',
+      periodStart: '2026-01-01',
+      periodEnd: '2026-12-31',
+      totalAmount: '50000.00',
+      currency: 'QAR',
+    };
+    const termsDigest = sha256(JSON.stringify(presentedSnapshot));
+    await db.commercialProposal.create({
+      data: {
+        id: proposalId,
+        firmId,
+        clientId,
+        engagementId,
+        service: 'FinancialStatementAudit',
+        periodStart: new Date('2026-01-01'),
+        periodEnd: new Date('2026-12-31'),
+        totalAmount: '50000.00',
+        currency: 'QAR',
+        status: 'ACCEPTED',
+        revision: 1,
+        presentedSnapshot,
+        clientResponse: {
+          acceptedByPortalUserId: portalUserId,
+          tokenId: proposalTokenId,
+          acceptedAt: pastGrant.toISOString(),
+          revision: 1,
+          termsDigest,
+        },
+        createdBy: partnerId,
+      },
+    });
+    await db.portalCredentialToken.create({
+      data: {
+        id: proposalTokenId,
+        portalUserId,
+        portalMembershipId,
+        tokenHash: sha256('proposal-acceptance-token'),
+        purpose: 'PROPOSAL_ACCEPTANCE',
+        expiresAt: new Date(Date.now() + 86400_000),
+        consumedAt: pastGrant,
+        proposalId,
+        proposalRevision: 1,
+        termsDigest,
+      },
+    });
+    await db.engagementLetterRecord.create({
+      data: {
+        firmId,
+        clientId,
+        engagementId,
+        proposalId,
+        letterText: 'ISA 210 engagement letter for FY2026 Financial Statement Audit',
+        issuedBy: partnerId,
+      },
+    });
+    await db.practiceAccount.createMany({
+      data: [
+        { firmId, code: '100', name: 'Cash and bank', kind: 'ASSET' },
+        { firmId, code: '120', name: 'Client receivables', kind: 'ASSET' },
+        { firmId, code: '200', name: 'Deferred engagement fees', kind: 'LIABILITY' },
+      ],
+    });
+    await db.practicePeriod.create({
+      data: { firmId, startsOn: new Date('2000-01-01T00:00:00.000Z'), endsOn: new Date('2100-12-31T00:00:00.000Z') },
+    });
+    await approveFirmPostingPolicy(billingId, engagementId, {
+      policyVersion: 'TEST-RELEASE-V1',
+      revenueTreatment: 'DEFERRED_UNTIL_RELEASE',
+      taxTreatment: 'NO_TAX',
+      idempotencyKey: randomUUID(),
+    });
+    await issueInvoice(billingId, engagementId, { idempotencyKey: randomUUID(), kind: 'ADVANCE_50', dueOn: '2026-12-31' });
+    const finalInvoice = (await issueInvoice(billingId, engagementId, {
+      idempotencyKey: randomUUID(),
+      kind: 'FINAL_50',
+      dueOn: '2027-01-15',
+    })) as { id: string };
+
+    await db.clientAcceptanceDecision.create({
+      data: {
+        id: acceptanceDecisionId,
+        firmId,
+        clientId,
+        engagementId,
+        decision: 'Accepted',
+        serviceRoute: 'FinancialStatementAudit',
+        generation: BigInt(1),
+        path: 'NEW_CLIENT',
+        rationale: 'Synthetic acceptance for release witness',
+        evaluationTemplateVersion: 'CE-1.1',
+        evaluationSnapshotDigest: 'c'.repeat(64),
+        decidedByUserId: partnerId,
+        decidedAt: pastGrant,
+      },
+    });
+    await db.engagementActivation.create({
+      data: {
+        id: activationId,
+        firmId,
+        clientId,
+        engagementId,
+        actorId: partnerId,
+        actorGeneration: '1',
+        requestId: randomUUID(),
+        requestHash: 'd'.repeat(64),
+        reviewBasis: 'e'.repeat(64),
+        acceptanceDecisionId,
+        acceptancePath: 'NEW_CLIENT',
+        clientGeneration: BigInt(1),
+        engagementGeneration: 1,
+        resultGeneration: 2,
+        activatedAt: pastGrant,
+        evidence: {},
+      },
+    });
+    const templateText = 'Management representation letter template for synthetic audit engagement verification and archival witness test.';
+    const templateSha256 = sha256(templateText);
+    const draftContent = Buffer.alloc(240, 0x41);
+    const draftSha256 = sha256(draftContent);
+    const scanPdf = Buffer.from('%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\nSigned by Client Representative\n%%EOF\n', 'utf8');
+    const scanSha256 = sha256(scanPdf);
+
+    await db.nativeRepresentationPolicy.create({
+      data: {
+        id: repPolicyId,
+        firmId,
+        clientId,
+        engagementId,
+        activationId,
+        templateText,
+        templateSha256,
+        templateVersion: 'LOCAL-REPRESENTATION-V1',
+        approvalReference: 'REP-POLICY-001',
+        approvalEvidenceSha256: '2'.repeat(64),
+        authoredByUserId: reviewerId,
+        approvedByUserId: partnerId,
+        validFrom: new Date(Date.now() - 3600_000),
+        validUntil: new Date(Date.now() + 86400_000),
+      },
+    });
+    await db.nativeRepresentationMandate.create({
+      data: {
+        id: mandateId,
+        firmId,
+        clientId,
+        engagementId,
+        policyId: repPolicyId,
+        membershipId: portalMembershipId,
+        membershipVersion: 1,
+        portalUserId,
+        termsReceiptId: firstSignInId,
+        termsDigest: '1'.repeat(64),
+        authorityReference: 'BOARD-MANDATE-001',
+        authorityEvidenceSha256: '3'.repeat(64),
+        approvedByUserId: partnerId,
+        validFrom: new Date(Date.now() - 3600_000),
+        validUntil: new Date(Date.now() + 86400_000),
+      },
+    });
+    await db.nativeRepresentationDraft.create({
+      data: {
+        id: draftId,
+        firmId,
+        clientId,
+        engagementId,
+        policyId: repPolicyId,
+        activationId,
+        version: 1,
+        artifactDate: new Date('2026-12-18'),
+        templateSha256,
+        sourceDigest: '4'.repeat(64),
+        sourceModel: { synthetic: true },
+        artifactSha256: draftSha256,
+        content: draftContent,
+        fileName: `representation-letter-${draftId}-v1.docx`,
+        actorUserId: reviewerId,
+        actorSessionId: randomUUID(),
+        actorEpoch: BigInt(1),
+        requestId: draftId,
+        reviewBasis: '5'.repeat(64),
+        requestHash: '6'.repeat(64),
+        receipt: { draftId },
+        createdAt: pastGrant,
+      },
+    });
+    await db.nativeRepresentationDisclosure.create({
+      data: {
+        id: disclosureId,
+        firmId,
+        clientId,
+        engagementId,
+        draftId,
+        mandateId,
+        membershipId: portalMembershipId,
+        membershipVersion: 1,
+        portalUserId,
+        termsReceiptId: firstSignInId,
+        artifactSha256: draftSha256,
+        sourceDigest: '4'.repeat(64),
+        actorUserId: reviewerId,
+        actorSessionId: randomUUID(),
+        actorEpoch: BigInt(1),
+        requestId: disclosureId,
+        reviewBasis: '7'.repeat(64),
+        requestHash: '8'.repeat(64),
+        receipt: { disclosureId },
+        createdAt: pastGrant,
+      },
+    });
+    await db.nativeRepresentationAcknowledgement.create({
+      data: {
+        id: ackId,
+        firmId,
+        clientId,
+        engagementId,
+        reviewId: disclosureId,
+        portalUserId,
+        portalSessionId,
+        artifactSha256: draftSha256,
+        reviewed: true,
+        createdAt: pastGrant,
+      },
+    });
+    await db.staffCertification.create({
+      data: {
+        id: certId,
+        firmId,
+        userId: partnerId,
+        name: 'Audit Partner License',
+        issuer: 'QFCRA',
+        recordedAt: pastGrant,
+        recordedByUserId: reviewerId,
+      },
+    });
+    await db.staffCertificationReview.create({
+      data: {
+        id: certReviewId,
+        firmId,
+        certificationId: certId,
+        revision: BigInt(1),
+        requestId: randomUUID(),
+        requestDigest: '9'.repeat(64),
+        subjectUserId: partnerId,
+        sourceName: 'Audit Partner License',
+        sourceIssuer: 'QFCRA',
+        sourceRecordedAt: pastGrant,
+        sourceRecordedByUserId: reviewerId,
+        sourceDigest: 'a'.repeat(64),
+        decision: 'VERIFIED',
+        reviewedByUserId: adminId,
+        reviewedAt: pastGrant,
+        evidenceReference: 'CERT-REF-1',
+        reason: 'Verified active partner qualification for archival witness',
+      },
+    });
+    await db.engagementStaffingChange.create({
+      data: {
+        id: staffChangeId,
+        firmId,
+        engagementId,
+        assignmentId: partnerAssignmentId,
+        targetUserId: partnerId,
+        actorId: reviewerId,
+        actorGeneration: '1',
+        requestId: randomUUID(),
+        action: 'ASSIGN',
+        requestHash: 'b'.repeat(64),
+        reviewBasis: 'c'.repeat(64),
+        previewJson: '{}',
+        createdAt: pastGrant,
+      },
+    });
+    await db.nativeRepresentationScanPolicy.create({
+      data: {
+        id: scanPolicyId,
+        firmId,
+        clientId,
+        engagementId,
+        representationPolicyId: repPolicyId,
+        mandateId,
+        assignmentId: partnerAssignmentId,
+        assignmentReceiptId: staffChangeId,
+        certificationId: certId,
+        certificationReviewId: certReviewId,
+        certificationSourceDigest: 'a'.repeat(64),
+        authorizedSignatory: 'Authorized Client Signatory',
+        signatoryAuthorityDigest: '3'.repeat(64),
+        approvedByUserId: partnerId,
+        validFrom: new Date(Date.now() - 3600_000),
+        validUntil: new Date(Date.now() + 86400_000),
+      },
+    });
+    await db.nativeRepresentationScan.create({
+      data: {
+        id: scanId,
+        firmId,
+        clientId,
+        engagementId,
+        policyId: scanPolicyId,
+        deliverableId: draftId,
+        reviewId: disclosureId,
+        acknowledgementId: ackId,
+        mandateId,
+        membershipId: portalMembershipId,
+        membershipVersion: 1,
+        consentReceiptId: firstSignInId,
+        actorPortalUserId: portalUserId,
+        actorPortalSessionId: portalSessionId,
+        letterSha256: draftSha256,
+        sourceDigest: '4'.repeat(64),
+        scanSha256,
+        signatory: 'Authorized Client Signatory',
+        content: scanPdf,
+        uploadedAt: pastGrant,
+      },
+    });
+    await db.nativeRepresentationScanVerification.create({
+      data: {
+        id: scanVerificationId,
+        firmId,
+        clientId,
+        engagementId,
+        scanId,
+        policyId: scanPolicyId,
+        assignmentId: partnerAssignmentId,
+        assignmentReceiptId: staffChangeId,
+        certificationId: certId,
+        certificationReviewId: certReviewId,
+        actorUserId: partnerId,
+        actorSessionId: randomUUID(),
+        actorEpoch: BigInt(0),
+        letterSha256: draftSha256,
+        scanSha256,
+        signatoryAuthorityDigest: '3'.repeat(64),
+        reason: 'Partner verified signed management representation scan against letter hash',
+        reviewed: true,
+        verifiedAt: new Date(),
+        receipt: { verificationId: scanVerificationId, scanSha256 },
+      },
+    });
+
+    // Issue deliverable release bundle + freeze portal uploads
+    const releaseReqKey = randomUUID();
+    const release = await issueAuditRelease(partnerId, engagementId, {
+      signatureApprovalId: signatureApproval.id,
+      expectedSignedReportSha256: signatureApproval.signedReportSha256,
+      requestKey: releaseReqKey,
+    });
+    assert.equal(release.finalInvoiceId, finalInvoice.id);
+    assert.equal(release.representationScanVerificationId, scanVerificationId);
+    const releaseReplay = await issueAuditRelease(partnerId, engagementId, {
+      signatureApprovalId: signatureApproval.id,
+      expectedSignedReportSha256: signatureApproval.signedReportSha256,
+      requestKey: releaseReqKey,
+    });
+    assert.equal(releaseReplay.id, release.id);
+
+    // RELEASE_FINAL_PACKAGE -> COMPLIANCE_COUNTDOWN
+    const releasedTransition = await applyLifecycleCommand(engagementId, partnerId, {
+      command: 'RELEASE_FINAL_PACKAGE',
+      expectedVersion: 2,
+      idempotencyKey: randomUUID(),
+    });
+    assert.deepEqual(releasedTransition, { state: 'COMPLIANCE_COUNTDOWN', version: 3 });
+
+    // Archive handoff now allows preparation
+    const handoff = await req(`/api/ui/engagements/${engagementId}/archive`, partnerHeaders);
+    assert.equal(handoff.status, 200);
+    const handoffJson = await handoff.json();
+    assert.equal(handoffJson.canCreate, true);
+    assert.deepEqual(handoffJson.profiles, [{ profileId: 'FSA_STATUTORY_ARCHIVE', profileVersion: 1 }]);
+
+    // Cross-firm outsider denied on archive routes
+    const outsiderHandoff = await req(`/api/ui/engagements/${engagementId}/archive`, outsiderHeaders);
+    assert.equal(outsiderHandoff.status, 403);
+
+    // Create archive + idempotent replay
+    const createRes = await req('/api/ui/records/archives', partnerHeaders, {
+      clientId,
+      engagementId,
+      profileId: 'FSA_STATUTORY_ARCHIVE',
+      profileVersion: 1,
+    });
+    assert.equal(createRes.status, 200, await createRes.clone().text());
+    const createdArchive = (await createRes.json()) as { archiveId: string; created: boolean };
+    assert.equal(createdArchive.created, true);
+
+    const createReplay = await req('/api/ui/records/archives', partnerHeaders, {
+      clientId,
+      engagementId,
+      profileId: 'FSA_STATUTORY_ARCHIVE',
+      profileVersion: 1,
+    });
+    assert.equal(createReplay.status, 200);
+    assert.deepEqual(await createReplay.json(), { archiveId: createdArchive.archiveId, created: false });
+
+    const archiveId = createdArchive.archiveId;
+    const bundleList = await req(`/api/ui/records/archives/${archiveId}/commercial-bundles?page=0`, partnerHeaders);
+    assert.equal(bundleList.status, 200);
+    assert.deepEqual(await bundleList.json(), { archiveId, engagementId, page: 0, hasMore: false, bundles: [] });
+
+    // Invalid build payload returns records-manifest.request.invalid
+    const badBuild = await req(`/api/ui/records/archives/${archiveId}/build`, partnerHeaders, { bad: true });
+    assert.equal(badBuild.status, 400);
+    assert.equal((await badBuild.json()).code, 'records-manifest.request.invalid');
+
+    // Build manifest + idempotent replay
+    const buildReqKey = randomUUID();
+    const buildRes = await req(`/api/ui/records/archives/${archiveId}/build`, partnerHeaders, {
+      commercialBundleId: null,
+      requestKey: buildReqKey,
+    });
+    assert.equal(buildRes.status, 200, await buildRes.clone().text());
+    const built = (await buildRes.json()).value as {
+      archiveId: string;
+      manifestId: string;
+      manifestVersion: number;
+      status: string;
+      digest: string;
+      entryCount: number;
+      completenessStatus: string;
+    };
+    assert.equal(built.archiveId, archiveId);
+    assert.equal(built.manifestVersion, 1);
+    assert.equal(built.status, 'BUILT');
+    assert.equal(built.entryCount, 4);
+    assert.equal(built.completenessStatus, 'COMPLETE');
+
+    const buildReplay = await req(`/api/ui/records/archives/${archiveId}/build`, partnerHeaders, {
+      commercialBundleId: null,
+      requestKey: buildReqKey,
+    });
+    assert.equal(buildReplay.status, 200);
+    assert.deepEqual((await buildReplay.json()).value, built);
+
+    // Builder cannot self-review
+    const partnerDetail = await (await req(`/api/ui/records/archives/${archiveId}`, partnerHeaders)).json();
+    assert.equal(partnerDetail.status, 'MANIFEST_BUILT');
+    assert.equal(partnerDetail.canReview, false);
+    const selfReview = await req(`/api/ui/records/archives/${archiveId}/review`, partnerHeaders, {
+      manifestId: built.manifestId,
+      manifestVersion: built.manifestVersion,
+      manifestDigest: built.digest,
+      requestKey: randomUUID(),
+    });
+    assert.equal(selfReview.status, 409);
+
+    // Independent reviewer sees canReview: true and completes review
+    const reviewerDetail = await (await req(`/api/ui/records/archives/${archiveId}`, reviewerHeaders)).json();
+    assert.equal(reviewerDetail.status, 'MANIFEST_BUILT');
+    assert.equal(reviewerDetail.canReview, true);
+    assert.equal(reviewerDetail.canExport, false);
+
+    const reviewReqKey = randomUUID();
+    const reviewRes = await req(`/api/ui/records/archives/${archiveId}/review`, reviewerHeaders, {
+      manifestId: built.manifestId,
+      manifestVersion: built.manifestVersion,
+      manifestDigest: built.digest,
+      requestKey: reviewReqKey,
+    });
+    assert.equal(reviewRes.status, 200, await reviewRes.clone().text());
+    const reviewed = (await reviewRes.json()).value;
+    assert.equal(reviewed.status, 'REVIEWED');
+
+    const reviewReplay = await req(`/api/ui/records/archives/${archiveId}/review`, reviewerHeaders, {
+      manifestId: built.manifestId,
+      manifestVersion: built.manifestVersion,
+      manifestDigest: built.digest,
+      requestKey: reviewReqKey,
+    });
+    assert.equal(reviewReplay.status, 200);
+    assert.deepEqual((await reviewReplay.json()).value, reviewed);
+
+    // Export and isolated restore verification
+    const exportRes = await req(`/api/ui/records/archives/${archiveId}/export`, partnerHeaders);
+    assert.equal(exportRes.status, 200);
+    const exportBytes = new Uint8Array(await exportRes.arrayBuffer());
+    assert.equal(exportRes.headers.get('x-content-sha256'), sha256(exportBytes));
+
+    const restoreDir = mkdtempSync(join(tmpdir(), 'auditsphere-restore-ok-'));
+    tempDirs.push(restoreDir);
+    const restored = verifyAndRestoreArchiveExport(exportBytes, { firmId, archiveId }, restoreDir);
+    assert.equal(restored.manifestDigest, built.digest);
+    assert.equal(restored.restoredFiles.length, 4);
+    for (const file of restored.restoredFiles) {
+      const diskBytes = readFileSync(join(restoreDir, file.relativeName));
+      assert.equal(sha256(diskBytes), file.contentHash);
+      assert.equal(diskBytes.byteLength, file.byteCount);
+    }
+
+    // Tampered export bytes and wrong firm fail closed BEFORE writing any file
+    const badRestoreDir = mkdtempSync(join(tmpdir(), 'auditsphere-restore-bad-'));
+    tempDirs.push(badRestoreDir);
+    assert.throws(
+      () => verifyAndRestoreArchiveExport(exportBytes, { firmId: otherFirmId, archiveId }, badRestoreDir),
+      /firm or archive identity mismatch/,
+    );
+    const parsedExport = JSON.parse(Buffer.from(exportBytes).toString('utf8'));
+    parsedExport.entries[0].payloadBase64 = Buffer.from('tampered').toString('base64');
+    assert.throws(
+      () => verifyAndRestoreArchiveExport(Buffer.from(JSON.stringify(parsedExport)), { firmId, archiveId }, badRestoreDir),
+      /hash or byte count mismatch/,
+    );
+    assert.equal(readdirSync(badRestoreDir).length, 0);
+
+    // Lock archive lifecycle -> ARCHIVED_READ_ONLY
+    const lockRes = await applyLifecycleCommand(engagementId, partnerId, {
+      command: 'LOCK_ARCHIVE',
+      expectedVersion: 3,
+      idempotencyKey: randomUUID(),
+      reason: 'Statutory engagement archive reviewed and retained',
+    });
+    assert.deepEqual(lockRes, { state: 'ARCHIVED_READ_ONLY', version: 4 });
+
+    // Append-only triggers reject updates and deletes
+    await assert.rejects(
+      db.$executeRaw`UPDATE "AuditOpinionRecord" SET "opinionType" = 'ADVERSE' WHERE id = ${opinion.id}::uuid`,
+      /append-only/,
+    );
+    await assert.rejects(
+      db.$executeRaw`DELETE FROM "AuditReportSignatureApproval" WHERE id = ${signatureApproval.id}::uuid`,
+      /append-only/,
+    );
+    await assert.rejects(
+      db.$executeRaw`UPDATE "AuditDeliverableRelease" SET "issuedByUserId" = ${reviewerId}::uuid WHERE id = ${release.id}::uuid`,
+      /append-only/,
+    );
+    await assert.rejects(
+      db.$executeRaw`UPDATE "RecordsArchive" SET status = 'OPEN' WHERE id = ${archiveId}::uuid`,
+      /Invalid RecordsArchive monotonic status transition/,
+    );
+    await assert.rejects(
+      db.$executeRaw`DELETE FROM "RecordsArchiveManifestEntry" WHERE "manifestId" = ${built.manifestId}::uuid`,
+      /append-only/,
+    );
+  } finally {
+    for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
+    await app?.close();
+    await disconnect?.();
+    await container.stop();
+  }
+});
