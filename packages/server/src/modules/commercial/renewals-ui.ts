@@ -1,5 +1,6 @@
+import { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
-import { clientPreparationScope, uiDate } from '../../platform/ui-scope.js';
+import { clientPreparationScope, firmCommercialAuthority, uiDate } from '../../platform/ui-scope.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 
@@ -12,8 +13,8 @@ import { UiError } from '../../platform/ui-errors.js';
  * Only engagements recorded with the source service fields (service route, service profile and
  * a one-year period) take part; older engagements cannot propose a successor.
  *
- * The prior fee is the agreed total of the source engagement's one accepted commercial proposal,
- * this application's counterpart to the source fee agreement; more than one reads as unknown.
+ * Historic fees are separate from engagement preparation. Only current firm commercial
+ * authority may read the prior engagement's single retained fee agreement.
  */
 export const RENEWAL_PAGE_SIZE = 25;
 export const RENEWAL_LOOKAHEAD_DAYS = 90;
@@ -58,20 +59,38 @@ function parseQuery(query: { search?: unknown; status?: unknown; page?: unknown 
 }
 
 export async function annualRenewals(actor: StaffSessionActor, query: { search?: unknown; status?: unknown; page?: unknown }, now = new Date()): Promise<RenewalPage> {
-  const { search, status, page } = parseQuery(query);
-  const scope = await clientPreparationScope(actor, now);
+  const location = parseQuery(query);
+  const snapshot = await db.$transaction(tx => readRenewals(tx, actor, location, now),
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+
+  // Recheck authority for every client consulted, including clients counted off this page.
+  // A withdrawn fee role must not allow a previously authorized snapshot to leave the API.
+  await db.$transaction(async tx => {
+    const at = new Date();
+    const scope = await clientPreparationScope(actor, at, tx);
+    if (!scope || snapshot.clients.some(id => !scope.clientIds.has(id)) ||
+        snapshot.view.canReadPriorFees && !await firmCommercialAuthority(actor, at, tx))
+      throw new UiError(403, 'scope.denied', DENIED);
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  return snapshot.view;
+}
+
+async function readRenewals(tx: Prisma.TransactionClient, actor: StaffSessionActor,
+  { search, status, page }: ReturnType<typeof parseQuery>, now: Date): Promise<{ clients: string[]; view: RenewalPage }> {
+  const scope = await clientPreparationScope(actor, now, tx);
   if (!scope) throw new UiError(403, 'scope.denied', DENIED);
+  const canReadPriorFees = await firmCommercialAuthority(actor, now, tx);
   const today = day(now.toISOString().slice(0, 10));
   const through = addDays(today, RENEWAL_LOOKAHEAD_DAYS);
   const asOfDate = uiDate(today), throughDate = uiDate(through);
 
   const term = search.toLowerCase();
-  const clients = (await db.client.findMany({
+  const clients = (await tx.client.findMany({
     where: { firmId: actor.firmId, id: { in: [...scope.clientIds] }, status: { not: 'ARCHIVED' } },
     select: { id: true, name: true },
   })).filter(c => !term || c.name.toLowerCase().includes(term) || (GUID.test(term) && c.id.toLowerCase() === term));
   const names = new Map(clients.map(c => [c.id, c.name]));
-  const engagements = await db.engagement.findMany({
+  const engagements = await tx.engagement.findMany({
     where: { firmId: actor.firmId, clientId: { in: [...names.keys()] } },
     select: { id: true, clientId: true, serviceRoute: true, serviceProfileId: true, periodStart: true, periodEnd: true },
   });
@@ -116,20 +135,25 @@ export async function annualRenewals(actor: StaffSessionActor, query: { search?:
   const rows = filtered.sort((a, b) => compare(a.nextPeriodStart, b.nextPeriodStart) || compare(a.clientName, b.clientName) || compare(a.sourceEngagementId, b.sourceEngagementId))
     .slice(page * RENEWAL_PAGE_SIZE, (page + 1) * RENEWAL_PAGE_SIZE);
 
-  const accepted = rows.length ? await db.commercialProposal.findMany({
-    where: { firmId: actor.firmId, engagementId: { in: rows.map(r => r.sourceEngagementId) }, status: 'ACCEPTED' },
-    select: { engagementId: true, clientId: true, totalAmount: true, currency: true },
+  const agreements = canReadPriorFees && rows.length ? await tx.engagementFeeAgreement.groupBy({
+    by: ['practiceClientId', 'engagementId'],
+    where: { firmId: actor.firmId, OR: rows.map(row => ({ practiceClientId: row.clientId, engagementId: row.sourceEngagementId })) },
+    _count: { _all: true },
+    _max: { agreedFee: true, currency: true },
   }) : [];
-  const items: RenewalRow[] = rows.map(row => {
-    const fees = accepted.filter(p => p.engagementId === row.sourceEngagementId && p.clientId === row.clientId);
-    return { ...row, priorFee: fees.length === 1 ? { amount: fees[0].totalAmount.toFixed(2), currency: fees[0].currency } : null };
-  });
+  const priorFees = new Map<string, NonNullable<RenewalRow['priorFee']>>();
+  for (const agreement of agreements) {
+    // The normal schema permits one link; incomplete or ambiguous historical inputs still read as unavailable.
+    const { agreedFee, currency } = agreement._max;
+    if (agreement._count._all === 1 && agreement.engagementId && agreedFee && currency)
+      priorFees.set(`${agreement.practiceClientId}:${agreement.engagementId}`, { amount: agreedFee.toFixed(6), currency });
+  }
+  const items: RenewalRow[] = rows.map(row => ({
+    ...row, priorFee: priorFees.get(`${row.clientId}:${row.sourceEngagementId}`) ?? null,
+  }));
 
-  // As in the source, the authority used for the page is evaluated again after the read.
-  const after = await clientPreparationScope(actor, new Date());
-  if (!after || items.some(item => !after.clientIds.has(item.clientId))) throw new UiError(403, 'scope.denied', DENIED);
-  return {
-    search, status, page, pageSize: RENEWAL_PAGE_SIZE, total: filtered.length, asOfDate, throughDate, canReadPriorFees: true,
+  return { clients: [...names.keys()], view: {
+    search, status, page, pageSize: RENEWAL_PAGE_SIZE, total: filtered.length, asOfDate, throughDate, canReadPriorFees,
     counts, items,
-  };
+  } };
 }

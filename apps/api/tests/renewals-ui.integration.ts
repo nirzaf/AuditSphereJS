@@ -46,7 +46,7 @@ test('annual renewals propose next periods only for clients with client-wide pre
     };
     const annual = (clientId: string, route: string, end: Date, role?: string) => engagement(clientId, route, new Date(end.getTime() - 364 * DAY), end, role);
     const alphaAudit = await annual(alpha, 'StatutoryAudit', at(-10));
-    await annual(alpha, 'StatutoryAudit', at(-375));
+    const olderAlphaAudit = await annual(alpha, 'StatutoryAudit', at(-375));
     const alphaTax = await engagement(alpha, 'TaxReview', new Date(at(20).getTime() - 365 * DAY), at(20));
     const alphaReview = await annual(alpha, 'ReviewEngagement', at(-1));
     await engagement(alpha, null, at(-365), at(-1));
@@ -63,6 +63,40 @@ test('annual renewals propose next periods only for clients with client-wide pre
     await db.commercialProposal.create({ data: { firmId, clientId: alpha, engagementId: alphaAudit, service: 'StatutoryAudit', periodStart: at(-374), periodEnd: at(-10), totalAmount: '12500.00', currency: 'QAR', status: 'ACCEPTED', createdBy: fixtureUser } });
     for (const amount of ['4000.00', '4100.00'])
       await db.commercialProposal.create({ data: { firmId, clientId: beta, engagementId: betaCompilation, service: 'Compilation', periodStart: at(-404), periodEnd: at(-40), totalAmount: amount, currency: 'QAR', status: 'ACCEPTED', createdBy: fixtureUser } });
+
+    // Retained history, not a reconstruction of consent. Keep the real uniqueness,
+    // scope and approved-quotation triggers installed in this disposable fixture.
+    async function retainedFee(clientId: string, engagementId: string, amount: string) {
+      const leadId = randomUUID(), opportunityId = randomUUID(), proposalId = randomUUID(), quotationVersionId = randomUUID();
+      const now = new Date(), offer = 'a'.repeat(64);
+      const { periodStart, periodEnd, serviceRoute } = await db.engagement.findUniqueOrThrow({
+        where: { id: engagementId }, select: { periodStart: true, periodEnd: true, serviceRoute: true },
+      });
+      assert.ok(periodStart && periodEnd && serviceRoute);
+      await db.lead.create({ data: { id: leadId, firmId, source: 'EMAIL', legalName: 'Synthetic renewal history',
+        status: 'QUALIFIED', createdBy: fixtureUser } });
+      await db.opportunity.create({ data: { id: opportunityId, firmId, leadId, serviceRoute, periodStart, periodEnd,
+        practiceClientId: clientId, entityScope: 'Synthetic retained renewal history' } });
+      await db.opportunityProposal.create({ data: {
+        id: proposalId, firmId, opportunityId, practiceClientId: clientId, revision: 1n, status: 'ACCEPTED',
+        serviceProfileId: 'standard', scope: 'Synthetic renewal scope', deliverables: 'Synthetic renewal output', exclusions: '', dependencies: '',
+        fee: amount, currency: 'QAR', periodStart, periodEnd, createdAt: now, sentAt: now, sentOfferSha256: offer,
+        responseAt: now, responseOfferSha256: offer, respondentName: 'Fixture respondent', respondentEmail: 'fixture@example.test',
+        responseChannel: 'EMAIL', responseEvidenceReference: 'Synthetic retained terms',
+      } });
+      await db.quotationVersion.create({ data: {
+        id: quotationVersionId, firmId, proposalId, revision: 1n, currency: 'QAR', lines: [{ description: 'Synthetic history' }],
+        complexityFactor: '1', riskPremiumPercent: '0', discountPercent: '0', nonStandardTerms: false, baseAmount: amount,
+        complexityAmount: '0', riskPremiumAmount: '0', discountAmount: '0', fee: amount, inputHash: 'b'.repeat(64),
+        status: 'APPROVED', requiredApprovals: [], createdByUserId: fixtureUser, createdAt: now, approvedAt: now,
+      } });
+      return db.engagementFeeAgreement.create({ data: {
+        id: randomUUID(), firmId, proposalId, quotationVersionId, practiceClientId: clientId, engagementId,
+        currency: 'QAR', agreedFee: amount, advancePercent: '50', createdByUserId: fixtureUser, createdAt: now,
+      } });
+    }
+    await retainedFee(alpha, alphaAudit, '13001.234567');
+    await retainedFee(alpha, olderAlphaAudit, '15500.654321');
 
     app = await NestFactory.create((() => {
       class RenewalsModule {}
@@ -87,16 +121,16 @@ test('annual renewals propose next periods only for clients with client-wide pre
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('cache-control'), 'no-store');
     assert.deepEqual(await response.json(), {
-      search: '', status: 'all', page: 0, pageSize: 25, total: 5, asOfDate: iso(today), throughDate: iso(at(90)), canReadPriorFees: true,
+      search: '', status: 'all', page: 0, pageSize: 25, total: 5, asOfDate: iso(today), throughDate: iso(at(90)), canReadPriorFees: false,
       counts: { overdue: 1, dueToday: 1, upcoming: 1, exists: 1, overlap: 1 },
       items: [
         row(beta, 'Beta Holdings', betaCompilation, 'Compilation', at(-40), 'OVERLAP'),
         row(beta, 'Beta Holdings', betaAudit, 'StatutoryAudit', at(-30), 'EXISTS'),
-        row(alpha, 'Alpha Trading', alphaAudit, 'StatutoryAudit', at(-10), 'OVERDUE', { amount: '12500.00', currency: 'QAR' }),
+        row(alpha, 'Alpha Trading', alphaAudit, 'StatutoryAudit', at(-10), 'OVERDUE'),
         row(alpha, 'Alpha Trading', alphaReview, 'ReviewEngagement', at(-1), 'DUE_TODAY'),
         row(alpha, 'Alpha Trading', alphaTax, 'TaxReview', at(20), 'UPCOMING'),
       ],
-    }, 'engagement-only grants, a role without preparation authority and archived clients add no rows; two accepted proposals read as no fee');
+    }, 'engagement-only grants, a role without preparation authority and archived clients add no rows; preparation scope does not expose fees');
 
     const overdue = await (await get('?status=OVERDUE')).json();
     assert.deepEqual([overdue.total, overdue.items.map((i: { sourceEngagementId: string }) => i.sourceEngagementId)], [1, [alphaAudit]]);
@@ -109,7 +143,19 @@ test('annual renewals propose next periods only for clients with client-wide pre
 
     // A firm-wide grant covers every client where the membership role permits preparation.
     const firmWide = await grant({});
-    assert.deepEqual((await (await get()).json()).items.map((i: { clientName: string }) => i.clientName).filter((n: string) => n.startsWith('Gamma')), ['Gamma Engagement Only']);
+    const feePage = await (await get()).json();
+    assert.equal(feePage.canReadPriorFees, true);
+    assert.deepEqual(feePage.items.map((i: { clientName: string }) => i.clientName).filter((n: string) => n.startsWith('Gamma')), ['Gamma Engagement Only']);
+    assert.deepEqual(feePage.items.filter((i: { priorFee: unknown }) => i.priorFee).map((i: { sourceEngagementId: string; priorFee: unknown }) =>
+      [i.sourceEngagementId, i.priorFee]), [[alphaAudit, { amount: '13001.234567', currency: 'QAR' }]],
+    'use the exact prior agreement, not the accepted proposal, older agreement, or other proposals');
+    assert.equal((await (await get('?page=1')).json()).canReadPriorFees, true);
+
+    await db.roleGrant.update({ where: { id: firmWide.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
+    const remaining = await (await get()).json();
+    assert.equal(remaining.total, 5, 'client preparation remains available after firm fee access is withdrawn');
+    assert.equal(remaining.canReadPriorFees, false);
+    assert.ok(remaining.items.every((i: { priorFee: unknown }) => i.priorFee === null));
     await db.roleGrant.updateMany({ where: { userId: fixtureUser, capability: 'COMMERCIAL_MANAGE' }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
     assert.ok(firmWide.id);
     const denied = await get();

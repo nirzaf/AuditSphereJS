@@ -98,6 +98,24 @@ describe('Portfolio workspace and navigation contracts', () => {
     expect(document.activeElement).toBe(root.querySelector('#renewal-results'));
   });
 
+  it('keeps renewal preparation visible without exposing fees when fee access is unavailable', () => {
+    const location = portfolioLocation(key => key === 'view' ? 'renewals' : null);
+    if (location?.view !== 'renewals') throw new Error('Missing renewal location');
+    TestBed.configureTestingModule({ imports: [AnnualRenewals],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()] });
+    TestBed.inject(SessionService).current.set({ userId: id, firmId: id, generation: '1', staff: true });
+    const fixture = TestBed.createComponent(AnnualRenewals);
+    fixture.componentRef.setInput('location', location);
+    TestBed.tick();
+    TestBed.inject(HttpTestingController).expectOne('/api/ui/portfolio/renewals?search=&status=all&page=0')
+      .flush({ ...renewal, canReadPriorFees: false, items: [{ ...renewal.items[0], priorFee: null }] });
+    TestBed.tick();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.textContent).toContain('Prepare next period');
+    expect(root.textContent).not.toContain('Prior agreed fee');
+    expect(root.textContent).not.toContain('10000.1250');
+  });
+
   it('keeps focus inside the deadline calendar while a different page loads', () => {
     const location = portfolioLocation(key => key === 'view' ? 'deadlines' : key === 'page' ? '1' : null);
     if (location?.view !== 'deadlines') throw new Error('Missing deadline location');
