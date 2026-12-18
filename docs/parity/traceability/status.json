@@ -284,8 +284,13 @@
       "note": "No committed test executes this scenario end to end. Related control evidence: M4-08 in the requirements crosswalk."
     },
     "AC-35": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M4-08 in the requirements crosswalk."
+      "status": "Partial",
+      "note": "Restoring an archive export with altered bytes, or into another firm, fails with a hash or identity mismatch before any file is written; the audit chain reports a tampered event or checkpoint as invalid; opinion, signature approval, release, archive manifest and amendment records refuse updates and deletes, and an archive cannot move back from its locked status. A post-archive amendment is requested, independently approved (never by its own requester) and closed as linked history while the original archive stays frozen. Still open: altering bytes held in document storage and showing that hash failure to staff, and issuing a reissued or supplementary document that links to the version it corrects.",
+      "evidence": [
+        "apps/api/tests/audit-release-archive-ui.integration.ts",
+        "apps/api/tests/audit-deliverables-early-lock-amendments-ui.integration.ts",
+        "tests/audit-chain.integration.ts"
+      ]
     },
     "AC-36": {
       "status": "Unverified",

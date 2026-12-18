@@ -11,7 +11,7 @@ Each identifier is classified as Implemented and verified, Partial, Missing, Unv
 Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 165 procedures, 54 scenarios, 10 decisions). Modules, the 34 functional groups and the 7 phases are subsets of these and are not counted twice.
 
 - Implemented and verified: 7 of 314 applicable (2.2%)
-- Partial: 241 (76.8%)
+- Partial: 242 (77.1%)
 
 | Family | Total | Implemented and verified | Partial | Missing | Unverified | Not applicable |
 |---|---:|---:|---:|---:|---:|---:|
@@ -19,7 +19,7 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 | Control groups (ARCH, CTRL, M1–M5, SEC, OPS, UX) | 50 | 0 | 28 | 0 | 22 | 0 |
 | Canonical audit states | 11 | 0 | 11 | 0 | 0 | 0 |
 | Audit procedures (WF-01 to WF-20) | 165 | 0 | 165 | 0 | 0 | 0 |
-| Acceptance scenarios | 54 | 7 | 13 | 0 | 34 | 0 |
+| Acceptance scenarios | 54 | 7 | 14 | 0 | 33 | 0 |
 | Decision references | 10 | 0 | 0 | 0 | 10 | 0 |
 
 ## Coverage counts
@@ -91,7 +91,7 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 | AC-32 | M4-07, ARCH-06 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M4-07, ARCH-06 in the requirements crosswalk. |
 | AC-33 | M4-07, SEC-03 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M4-07, SEC-03 in the requirements crosswalk. |
 | AC-34 | M4-08 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M4-08 in the requirements crosswalk. |
-| AC-35 | M4-08 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M4-08 in the requirements crosswalk. |
+| AC-35 | M4-08 | Partial | `tests/audit-chain.integration.ts`<br>`apps/api/tests/audit-release-archive-ui.integration.ts`<br>`apps/api/tests/audit-deliverables-early-lock-amendments-ui.integration.ts` | Restoring an archive export with altered bytes, or into another firm, fails with a hash or identity mismatch before any file is written; the audit chain reports a tampered event or checkpoint as invalid; opinion, signature approval, release, archive manifest and amendment records refuse updates and deletes, and an archive cannot move back from its locked status. A post-archive amendment is requested, independently approved (never by its own requester) and closed as linked history while the original archive stays frozen. Still open: altering bytes held in document storage and showing that hash failure to staff, and issuing a reissued or supplementary document that links to the version it corrects. |
 | AC-36 | M3-08 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M3-08 in the requirements crosswalk. |
 | AC-37 | M3-08 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M3-08 in the requirements crosswalk. |
 | AC-38 | M3-08, M4-01 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M3-08, M4-01 in the requirements crosswalk. |

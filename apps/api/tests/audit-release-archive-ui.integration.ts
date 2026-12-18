@@ -51,7 +51,7 @@ function png(width: number, height: number, shade = 0x5a): Buffer {
   ]);
 }
 
-test('audit opinion, D08 signature approval, release, records archive build/review/export and isolated restore', { timeout: 240_000 }, async () => {
+test('[AC-35] audit opinion, D08 signature approval, release, records archive build/review/export and isolated restore', { timeout: 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6')
     .withDatabase('auditsphere_release_archive')
     .withUsername('test_owner')

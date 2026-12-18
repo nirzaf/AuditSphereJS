@@ -50,7 +50,7 @@ function png(width: number, height: number, shade = 0x5c): Buffer {
   ]);
 }
 
-test('deliverables sign/signature, bundle assembly, early compliance lock, linked post-archive amendments, and fieldwork program routes', { timeout: 240_000 }, async () => {
+test('[AC-35] deliverables sign/signature, bundle assembly, early compliance lock, linked post-archive amendments, and fieldwork program routes', { timeout: 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6')
     .withDatabase('auditsphere_deliverables_early_lock')
     .withUsername('test_owner')
