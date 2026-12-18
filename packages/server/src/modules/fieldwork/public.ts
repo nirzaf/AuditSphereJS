@@ -24,3 +24,4 @@ export { unresolvedReviewNotes } from './review-note-evidence.js';
 export { nativeDifferenceCompletionEvidence } from './completion-difference-evidence.js';
 export { nativeGoingConcernCompletionEvidence } from './completion-going-concern-evidence.js';
 export { nativeBankCompletionEvidence } from './completion-bank-evidence.js';
+export { criticalConfirmationCompletionEvidence } from './completion-confirmations-evidence.js';

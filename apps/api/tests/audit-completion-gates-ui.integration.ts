@@ -1,0 +1,731 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { deflateSync } from 'node:zlib';
+import { Module } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
+
+const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
+const sha256 = (value: Uint8Array | string) => createHash('sha256').update(value).digest('hex');
+
+function png(width: number, height: number, shade = 0x4c): Buffer {
+  const table = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (bytes: Buffer) => {
+    let c = 0xffffffff;
+    for (const b of bytes) c = table[(c ^ b) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type: string, body: Buffer) => {
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(body.length, 0);
+    head.write(type, 4, 'ascii');
+    const sum = Buffer.alloc(4);
+    sum.writeUInt32BE(crc(Buffer.concat([head.subarray(4), body])) >>> 0, 0);
+    return Buffer.concat([head, body, sum]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  const raw = Buffer.alloc(height * (1 + width * 4), shade);
+  for (let r = 0; r < height; r++) raw[r * (1 + width * 4)] = 0;
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(raw)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+test('audit workprogram completion, manager approval, SRM, critical confirmations, EQR concurrence, and full lifecycle completion', { timeout: 240_000 }, async () => {
+  const container = await new PostgreSqlContainer('postgres:18.6')
+    .withDatabase('auditsphere_completion_gates')
+    .withUsername('test_owner')
+    .withPassword(randomBytes(24).toString('hex'))
+    .start();
+  let app: NestFastifyApplication | undefined;
+  let disconnect: (() => Promise<void>) | undefined;
+
+  try {
+    const uri = container.getConnectionUri();
+    const env = {
+      ...process.env,
+      NODE_ENV: 'test',
+      SERVICE_NAME: 'integration',
+      DATABASE_URL: uri,
+      MIGRATION_DATABASE_URL: uri,
+      DEV_AUTH_ENABLED: 'true',
+      DEV_AUTH_TOKEN: 'completion-gates-token',
+      AUTH_PROVIDER: 'development',
+    };
+    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 60_000, stdio: 'pipe' });
+    Object.assign(process.env, env);
+
+    const {
+      approveFirmPostingPolicy,
+      issueInvoice,
+      db,
+      Decimal6,
+      materialityInputHash,
+      materialityPolicyVersion,
+      applyLifecycleCommand,
+      lifecycleGates,
+      raiseReviewNote,
+      resolveReviewNote,
+      approveReportSignature,
+      issueAuditRelease,
+      createStaffSession,
+      staffXsrfToken,
+      STAFF_SESSION_COOKIE,
+      STAFF_XSRF_COOKIE,
+      StaffSessionController,
+      StaffSignInController,
+      StaffSessionGuard,
+      WorkspaceUiController,
+      AuditCompletionUiController,
+    } = await import('@auditsphere/server');
+    disconnect = () => db.$disconnect();
+
+    const firmId = randomUUID();
+    const otherFirmId = randomUUID();
+    const clientId = randomUUID();
+    const otherClientId = randomUUID();
+    const engagementId = randomUUID();
+    const preparerId = randomUUID();
+    const managerId = randomUUID();
+    const partnerId = randomUUID();
+    const eqrId = randomUUID();
+    const billingId = randomUUID();
+    const adminId = randomUUID();
+    const outsiderId = randomUUID();
+
+    await db.firm.createMany({ data: [{ id: firmId, name: 'Completion Firm' }, { id: otherFirmId, name: 'Other Firm' }] });
+    await db.client.createMany({ data: [{ id: clientId, firmId, name: 'Completion Client WLL' }, { id: otherClientId, firmId: otherFirmId, name: 'Other Client' }] });
+    await db.engagement.create({
+      data: {
+        id: engagementId,
+        firmId,
+        clientId,
+        name: 'FY2026 Full Completion Audit',
+        serviceRoute: 'FinancialStatementAudit',
+        state: 'FIELDWORK_EXECUTION',
+        version: 1,
+      },
+    });
+    await db.user.createMany({
+      data: [
+        { id: preparerId, email: 'preparer@completion.test', displayName: 'Fieldwork Preparer', role: 'PREPARER' },
+        { id: managerId, email: 'manager@completion.test', displayName: 'Audit Manager', role: 'REVIEWER' },
+        { id: partnerId, email: 'partner@completion.test', displayName: 'Engagement Partner', role: 'APPROVER' },
+        { id: eqrId, email: 'eqr@completion.test', displayName: 'Independent EQR Reviewer', role: 'APPROVER' },
+        { id: billingId, email: 'billing@completion.test', displayName: 'Billing Officer', role: 'BILLING' },
+        { id: adminId, email: 'admin@completion.test', displayName: 'Firm Admin', role: 'ADMIN' },
+        { id: outsiderId, email: 'outsider@other.test', displayName: 'Other Firm Partner', role: 'APPROVER' },
+      ],
+    });
+    await db.membership.createMany({
+      data: [
+        { userId: preparerId, firmId, clientId, engagementId, role: 'PREPARER' },
+        { userId: managerId, firmId, clientId, engagementId, role: 'REVIEWER' },
+        { userId: partnerId, firmId, clientId, engagementId, role: 'APPROVER' },
+        { userId: eqrId, firmId, clientId, engagementId, role: 'APPROVER' },
+        { userId: billingId, firmId, clientId, engagementId, role: 'BILLING' },
+      ],
+    });
+
+    const scope = { firmId, clientId, engagementId };
+    const pastGrant = new Date(Date.now() - 60_000);
+    await db.roleGrant.createMany({
+      data: [
+        { userId: preparerId, capability: 'PRACTICE_READ', firmId, grantedBy: partnerId, grantedAt: pastGrant, reason: 'session' },
+        { userId: preparerId, capability: 'ENGAGEMENT_READ', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'read' },
+        { userId: preparerId, capability: 'LIFECYCLE_COMMAND', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'submit' },
+        { userId: managerId, capability: 'PRACTICE_READ', firmId, grantedBy: partnerId, grantedAt: pastGrant, reason: 'session' },
+        { userId: managerId, capability: 'ENGAGEMENT_READ', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'read' },
+        { userId: managerId, capability: 'LIFECYCLE_COMMAND', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'review' },
+        { userId: managerId, capability: 'REVIEW_RAISE', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'raise' },
+        { userId: partnerId, capability: 'PRACTICE_READ', firmId, grantedBy: partnerId, grantedAt: pastGrant, reason: 'session' },
+        { userId: partnerId, capability: 'ENGAGEMENT_READ', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'read' },
+        { userId: partnerId, capability: 'LIFECYCLE_COMMAND', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'approve' },
+        { userId: partnerId, capability: 'MATERIALITY_APPROVE', ...scope, grantedBy: managerId, grantedAt: pastGrant, reason: 'materiality' },
+        { userId: partnerId, capability: 'REVIEW_RESOLVE', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'resolve' },
+        { userId: eqrId, capability: 'PRACTICE_READ', firmId, grantedBy: partnerId, grantedAt: pastGrant, reason: 'session' },
+        { userId: eqrId, capability: 'ENGAGEMENT_READ', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'read' },
+        { userId: eqrId, capability: 'LIFECYCLE_COMMAND', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'eqr' },
+        { userId: billingId, capability: 'PRACTICE_MANAGE', firmId, grantedBy: partnerId, grantedAt: pastGrant, reason: 'billing manage' },
+        { userId: billingId, capability: 'PRACTICE_POST', firmId, grantedBy: partnerId, grantedAt: pastGrant, reason: 'billing post' },
+        { userId: outsiderId, capability: 'PRACTICE_READ', firmId: otherFirmId, grantedBy: outsiderId, grantedAt: pastGrant, reason: 'outsider' },
+        { userId: outsiderId, capability: 'LIFECYCLE_COMMAND', firmId: otherFirmId, grantedBy: outsiderId, grantedAt: pastGrant, reason: 'outsider' },
+      ],
+    });
+
+    const partnerAssignmentId = randomUUID();
+    await db.practiceStaffGradeAssignment.create({
+      data: { firmId, userId: partnerId, grade: 'ENGAGEMENT_PARTNER', effectiveFrom: new Date('2020-01-01'), assignedBy: partnerId },
+    });
+    await db.engagementStaffAssignment.create({
+      data: {
+        id: partnerAssignmentId,
+        firmId,
+        clientId,
+        engagementId,
+        userId: partnerId,
+        staffingLevel: 'ENGAGEMENT_PARTNER',
+        membershipRole: 'APPROVER',
+        assignedAt: pastGrant,
+        assignedByUserId: managerId,
+      },
+    });
+
+    // Finalized TB + approved materiality
+    const tbDoc = await db.document.create({
+      data: { engagementId, key: 'completion/tb.csv', sha256: 'a'.repeat(64), filename: 'tb.csv' },
+    });
+    const tbImport = await db.tbImport.create({
+      data: { firmId, clientId, engagementId, documentId: tbDoc.id, sha256: 'a'.repeat(64), status: 'FINALIZED', rowCount: 2 },
+    });
+    const taxonomy = await db.taxonomyVersion.create({
+      data: { firmId, name: 'STE', version: 1, status: 'APPROVED', createdBy: managerId, approvedBy: partnerId, approvedAt: pastGrant },
+    });
+    const mappingApproval = await db.mappingApproval.create({
+      data: { firmId, clientId, engagementId, importId: tbImport.id, taxonomyVersionId: taxonomy.id, digest: 'b'.repeat(64), rowCount: 2, approvedBy: managerId },
+    });
+    const publication = await db.balancePublication.create({
+      data: {
+        firmId,
+        clientId,
+        engagementId,
+        importId: tbImport.id,
+        sequence: 1,
+        currency: 'QAR',
+        rowCount: 2,
+        digest: 'b'.repeat(64),
+        publishedBy: preparerId,
+        mappingApprovalId: mappingApproval.id,
+        rows: {
+          create: [
+            { position: 0, code: '100', name: 'Cash', fsli: 'Cash', current: '2000000', prior: '0' },
+            { position: 1, code: '400', name: 'Revenue', fsli: 'Revenue', current: '-2000000', prior: '0' },
+          ],
+        },
+      },
+    });
+    await db.materialityAssessment.create({
+      data: {
+        firmId,
+        clientId,
+        engagementId,
+        publicationId: publication.id,
+        taxonomyVersionId: taxonomy.id,
+        benchmarkKind: 'REVENUE',
+        sourceLineCount: 1,
+        currency: 'QAR',
+        benchmarkAmount: '2000000.000000',
+        planningMateriality: '20000.000000',
+        tolerableError: '15000.000000',
+        sadThreshold: '1000.000000',
+        ratePercent: '1.000000',
+        performancePercent: '75.000000',
+        trivialPercent: '5.000000',
+        calculatedAt: new Date(Date.now() - 10_000),
+        rawPlanningMateriality: '20000',
+        policyVersion: materialityPolicyVersion,
+        inputHash: materialityInputHash({
+          mappingVersionId: taxonomy.id,
+          datasetDigest: 'b'.repeat(64),
+          kind: 'REVENUE',
+          benchmarkAmount: Decimal6.from('2000000'),
+          normalization: [],
+          rawPlanningMateriality: Decimal6.from('20000'),
+          planningMateriality: Decimal6.from('20000'),
+          ratePercent: Decimal6.from('1'),
+          performancePercent: Decimal6.from('75'),
+          trivialPercent: Decimal6.from('5'),
+        }),
+        status: 'APPROVED',
+        calculatedBy: preparerId,
+        approvedBy: partnerId,
+        approvedAt: new Date(Date.now() - 5_000),
+      },
+    });
+
+    app = await NestFactory.create<NestFastifyApplication>((() => {
+      class CompletionGatesModule {}
+      Module({
+        controllers: [StaffSessionController, StaffSignInController, WorkspaceUiController, AuditCompletionUiController],
+        providers: [StaffSessionGuard],
+      })(CompletionGatesModule);
+      return CompletionGatesModule;
+    })(), createFastifyAdapter(), { logger: false });
+    await configureHttpSecurity(app, { NODE_ENV: 'test', WEB_ORIGIN: 'http://127.0.0.1:4200' });
+    await app.listen(0, '127.0.0.1');
+    const address = app.getHttpServer().address();
+    assert.ok(address && typeof address === 'object');
+    const origin = `http://127.0.0.1:${address.port}`;
+
+    const sessionHeadersFor = async (userId: string) => {
+      const { sessionToken } = await createStaffSession(userId);
+      const xsrf = staffXsrfToken(sessionToken);
+      return {
+        cookie: `${STAFF_SESSION_COOKIE}=${sessionToken}; ${STAFF_XSRF_COOKIE}=${xsrf}`,
+        'x-xsrf-token': xsrf,
+      };
+    };
+    const preparerHeaders = await sessionHeadersFor(preparerId);
+    const managerHeaders = await sessionHeadersFor(managerId);
+    const partnerHeaders = await sessionHeadersFor(partnerId);
+    const eqrHeaders = await sessionHeadersFor(eqrId);
+    const outsiderHeaders = await sessionHeadersFor(outsiderId);
+
+    const req = (path: string, headers: Record<string, string>, body?: unknown) =>
+      fetch(`${origin}${path}`, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: body === undefined || body instanceof FormData ? headers : { ...headers, 'content-type': 'application/json' },
+        ...(body !== undefined ? { body: body instanceof FormData ? body : JSON.stringify(body) } : {}),
+      });
+    const base = `/api/ui/engagements/${engagementId}/completion`;
+
+    // 1. Cross-firm outsider refused
+    assert.equal((await req(`${base}/eqr-review-basis`, outsiderHeaders)).status, 403);
+    assert.equal(
+      (await req(`${base}/workprogram-submission`, outsiderHeaders, { programCode: 'STE', programVersion: 1, totalApplicableCount: 2, submittedProcedureCount: 2 })).status,
+      403,
+    );
+
+    // 2. SUBMIT_FOR_REVIEW blocked until complete workprogram submitted
+    await assert.rejects(
+      applyLifecycleCommand(engagementId, preparerId, { command: 'SUBMIT_FOR_REVIEW', expectedVersion: 1, idempotencyKey: randomUUID() }),
+      /WORKPROGRAM_SUBMISSIONS_MISSING/,
+    );
+    const partialSubmission = await req(`${base}/workprogram-submission`, preparerHeaders, {
+      programCode: 'STE-FSA',
+      programVersion: 1,
+      totalApplicableCount: 5,
+      submittedProcedureCount: 4,
+    });
+    assert.equal(partialSubmission.status, 409);
+
+    const fullSubmissionRes = await req(`${base}/workprogram-submission`, preparerHeaders, {
+      programCode: 'STE-FSA',
+      programVersion: 1,
+      totalApplicableCount: 5,
+      submittedProcedureCount: 5,
+    });
+    assert.equal(fullSubmissionRes.status, 200, await fullSubmissionRes.clone().text());
+    const fullSubmission = (await fullSubmissionRes.json()) as { id: string; version: number };
+    assert.equal(fullSubmission.version, 1);
+
+    const submitted = await applyLifecycleCommand(engagementId, preparerId, {
+      command: 'SUBMIT_FOR_REVIEW',
+      expectedVersion: 1,
+      idempotencyKey: randomUUID(),
+    });
+    assert.deepEqual(submitted, { state: 'MANAGERIAL_REVIEW', version: 2 });
+
+    // 3. APPROVE_MANAGER_REVIEW blocked by approval, SRM, and confirmation clearance
+    const initialMgrGates = (await lifecycleGates(engagementId, managerId)).commands.find((c) => c.command === 'APPROVE_MANAGER_REVIEW');
+    assert.deepEqual(initialMgrGates?.unmet.map((u) => u.code), ['WORKPROGRAM_SUBMISSIONS_MISSING', 'SRM_NOT_COMPILED', 'CRITICAL_CONFIRMATIONS_PENDING']);
+
+    // Self-approval by preparer is forbidden (role + independence)
+    assert.equal((await req(`${base}/workprogram-approval`, preparerHeaders, { rationale: 'Self check' })).status, 403);
+    // Suppose manager submitted? Verify workprogram approval by manager succeeds
+    const mgrApprovalRes = await req(`${base}/workprogram-approval`, managerHeaders, {
+      rationale: 'All 5 applicable workprogram sections independently reviewed with tie-out to finalized TB.',
+    });
+    assert.equal(mgrApprovalRes.status, 200, await mgrApprovalRes.clone().text());
+    const mgrApproval = (await mgrApprovalRes.json()) as { id: string };
+    assert.ok(mgrApproval.id);
+
+    // 4. Open review note blocks SRM compilation until independently resolved
+    const note = await raiseReviewNote(managerId, engagementId, { workpackage: 'Completion', body: 'Resolve cash cut-off tie-out' });
+    const blockedSrm = await req(`${base}/srm`, managerHeaders, { recommendations: 'Unmodified once resolved' });
+    assert.equal(blockedSrm.status, 409);
+    assert.equal((await blockedSrm.json()).code, 'OPEN_REVIEW_NOTES');
+    await resolveReviewNote(partnerId, engagementId, note.id, { resolution: 'Verified bank cut-off schedule.' });
+
+    const srmRes = await req(`${base}/srm`, managerHeaders, {
+      recommendations: 'No uncorrected misstatements above SAD threshold. Recommend UNMODIFIED opinion.',
+    });
+    assert.equal(srmRes.status, 200, await srmRes.clone().text());
+    const srm = (await srmRes.json()) as { id: string; version: number; contentSha256: string };
+    assert.equal(srm.version, 1);
+
+    // 5. Partner clearance refused if critical confirmations marked false
+    const unclearedRes = await req(`${base}/clearance`, partnerHeaders, {
+      srmId: srm.id,
+      keyRiskAreasComment: 'Revenue cutoff tested',
+      notesComment: 'Disclosures checked',
+      criticalConfirmationsCleared: false,
+    });
+    assert.equal(unclearedRes.status, 409);
+    assert.equal((await unclearedRes.json()).code, 'CRITICAL_CONFIRMATIONS_PENDING');
+
+    // Non-partner (manager) cannot record Partner clearance
+    assert.equal((await req(`${base}/clearance`, managerHeaders, { srmId: srm.id })).status, 403);
+
+    const clearanceRes = await req(`${base}/clearance`, partnerHeaders, {
+      srmId: srm.id,
+      keyRiskAreasComment: 'Revenue recognition and cash cut-off reviewed and cleared.',
+      notesComment: 'IFRS/statutory disclosures reconciled.',
+    });
+    assert.equal(clearanceRes.status, 200, await clearanceRes.clone().text());
+    const clearance = (await clearanceRes.json()) as { id: string; criticalConfirmationsCleared: boolean };
+    assert.equal(clearance.criticalConfirmationsCleared, true);
+
+    // 6. APPROVE_MANAGER_REVIEW now succeeds -> PARTNER_APPROVAL
+    const afterMgr = await applyLifecycleCommand(engagementId, managerId, {
+      command: 'APPROVE_MANAGER_REVIEW',
+      expectedVersion: 2,
+      idempotencyKey: randomUUID(),
+    });
+    assert.deepEqual(afterMgr, { state: 'PARTNER_APPROVAL', version: 3 });
+
+    // 7. Partner records audit opinion using exact UI payload from completion.ts
+    const opinionRes = await req(`${base}/opinion`, partnerHeaders, {
+      opinionType: 'UNMODIFIED',
+      focusArea: null,
+      basis: null,
+    });
+    assert.equal(opinionRes.status, 200, await opinionRes.clone().text());
+    const opinion = (await opinionRes.json()) as { id: string; reportDigest: string };
+
+    // 8. EQR basis + independence + idempotency + concurrency checks
+    const basisRes = await req(`${base}/eqr-review-basis`, eqrHeaders);
+    assert.equal(basisRes.status, 200, await basisRes.clone().text());
+    const basis = (await basisRes.json()) as {
+      caseRevision: number;
+      factsDigest: string;
+      reportDeliverableId: string | null;
+      reportSha256: string | null;
+    };
+    assert.equal(basis.caseRevision, 0);
+    assert.equal(basis.reportDeliverableId, opinion.id);
+    assert.equal(basis.reportSha256, opinion.reportDigest);
+
+    // Partner cannot perform EQR (self-review)
+    const partnerEqr = await req(`${base}/eqr-decision`, partnerHeaders, {
+      status: 'CONCURRED',
+      notes: 'Partner trying to concur on own file',
+      findingsDiscussed: true,
+      requestKey: randomUUID(),
+      expectedCaseRevision: basis.caseRevision,
+      expectedFactsDigest: basis.factsDigest,
+      expectedReportDeliverableId: basis.reportDeliverableId,
+      expectedReportSha256: basis.reportSha256,
+    });
+    assert.equal(partnerEqr.status, 409);
+    assert.equal((await partnerEqr.json()).code, 'EQR_INDEPENDENCE_REQUIRED');
+
+    // Manager cannot perform EQR (compiled SRM / approved workprogram)
+    const mgrEqr = await req(`${base}/eqr-decision`, managerHeaders, {
+      status: 'CONCURRED',
+      notes: 'Manager trying EQR',
+      findingsDiscussed: true,
+      requestKey: randomUUID(),
+      expectedCaseRevision: basis.caseRevision,
+      expectedFactsDigest: basis.factsDigest,
+      expectedReportDeliverableId: basis.reportDeliverableId,
+      expectedReportSha256: basis.reportSha256,
+    });
+    assert.equal(mgrEqr.status, 409);
+    assert.equal((await mgrEqr.json()).code, 'EQR_INDEPENDENCE_REQUIRED');
+
+    // Independent EQR reviewer cannot CONCUR without findingsDiscussed=true
+    const unDiscussEqr = await req(`${base}/eqr-decision`, eqrHeaders, {
+      status: 'CONCURRED',
+      notes: 'Not discussed yet',
+      findingsDiscussed: false,
+      requestKey: randomUUID(),
+      expectedCaseRevision: basis.caseRevision,
+      expectedFactsDigest: basis.factsDigest,
+      expectedReportDeliverableId: basis.reportDeliverableId,
+      expectedReportSha256: basis.reportSha256,
+    });
+    assert.equal(unDiscussEqr.status, 409);
+
+    const eqrKey = randomUUID();
+    const eqrRes = await req(`${base}/eqr-decision`, eqrHeaders, {
+      status: 'CONCURRED',
+      notes: 'Independent EQR review completed and discussed with Engagement Partner.',
+      findingsDiscussed: true,
+      requestKey: eqrKey,
+      expectedCaseRevision: basis.caseRevision,
+      expectedFactsDigest: basis.factsDigest,
+      expectedReportDeliverableId: basis.reportDeliverableId,
+      expectedReportSha256: basis.reportSha256,
+    });
+    assert.equal(eqrRes.status, 200, await eqrRes.clone().text());
+    const eqrDecisionId = ((await eqrRes.json()) as { value: string }).value;
+    assert.match(eqrDecisionId, /^[0-9a-f-]{36}$/);
+
+    // Exact replay is idempotent
+    const eqrReplay = await req(`${base}/eqr-decision`, eqrHeaders, {
+      status: 'CONCURRED',
+      notes: 'Independent EQR review completed and discussed with Engagement Partner.',
+      findingsDiscussed: true,
+      requestKey: eqrKey,
+      expectedCaseRevision: basis.caseRevision,
+      expectedFactsDigest: basis.factsDigest,
+      expectedReportDeliverableId: basis.reportDeliverableId,
+      expectedReportSha256: basis.reportSha256,
+    });
+    assert.equal(eqrReplay.status, 200);
+    assert.equal(((await eqrReplay.json()) as { value: string }).value, eqrDecisionId);
+
+    // Stale expectedCaseRevision is rejected
+    const staleEqr = await req(`${base}/eqr-decision`, eqrHeaders, {
+      status: 'IN_PROGRESS',
+      notes: 'Stale revision retry',
+      findingsDiscussed: false,
+      requestKey: randomUUID(),
+      expectedCaseRevision: basis.caseRevision,
+      expectedFactsDigest: basis.factsDigest,
+      expectedReportDeliverableId: basis.reportDeliverableId,
+      expectedReportSha256: basis.reportSha256,
+    });
+    assert.equal(staleEqr.status, 409);
+    assert.equal((await staleEqr.json()).code, 'EQR_BASIS_CHANGED');
+
+    // 9. Continue full lifecycle through AUTHORIZE_FINAL_REPORT -> RELEASE_FINAL_PACKAGE -> LOCK_ARCHIVE
+    const uploadPng = async (path: string, bytes: Buffer) => {
+      const form = new FormData();
+      form.append('file', new Blob([new Uint8Array(bytes)], { type: 'image/png' }), 'specimen.png');
+      const res = await req(path, partnerHeaders, form);
+      assert.equal(res.status, 200, await res.clone().text());
+      return (await res.json()) as { value: string };
+    };
+    await uploadPng('/api/ui/signatures', png(220, 64));
+    await uploadPng('/api/ui/firm-seal', png(120, 120));
+
+    const signatureApproval = await approveReportSignature(partnerId, engagementId, {
+      opinionRecordId: opinion.id,
+      expectedReportSha256: opinion.reportDigest,
+      requestKey: randomUUID(),
+    });
+    assert.deepEqual(
+      await applyLifecycleCommand(engagementId, partnerId, { command: 'AUTHORIZE_FINAL_REPORT', expectedVersion: 3, idempotencyKey: randomUUID() }),
+      { state: 'DELIVERABLE_RELEASE', version: 4 },
+    );
+
+    // Seed verified LOR + FINAL_50 invoice
+    const portalUserId = randomUUID();
+    const portalMembershipId = randomUUID();
+    const firstSignInId = randomUUID();
+    const portalSessionId = randomUUID();
+    const oldPortalSessionId = randomUUID();
+    const acceptanceDecisionId = randomUUID();
+    const activationId = randomUUID();
+    const repPolicyId = randomUUID();
+    const mandateId = randomUUID();
+    const draftId = randomUUID();
+    const disclosureId = randomUUID();
+    const ackId = randomUUID();
+    const certId = randomUUID();
+    const certReviewId = randomUUID();
+    const staffChangeId = randomUUID();
+    const scanPolicyId = randomUUID();
+    const scanId = randomUUID();
+    const scanVerificationId = randomUUID();
+
+    await db.$transaction(async (tx) => {
+      await tx.portalUser.create({
+        data: { id: portalUserId, email: 'client@completion.test', passwordHash: 'synthetic-hash', mustChangePassword: false, active: true },
+      });
+      await tx.portalMembership.create({
+        data: { id: portalMembershipId, portalUserId, firmId, clientId, engagementId, version: 1, advanceClearedAt: pastGrant },
+      });
+      await tx.portalSession.createMany({
+        data: [
+          { id: oldPortalSessionId, portalUserId, tokenHash: sha256('old-sess'), csrfHash: sha256('old-csrf'), mustChangePassword: true, revokedAt: new Date(), expiresAt: new Date(Date.now() + 3_600_000) },
+          { id: portalSessionId, portalUserId, tokenHash: sha256('new-sess'), csrfHash: sha256('new-csrf'), mustChangePassword: false, expiresAt: new Date(Date.now() + 3_600_000) },
+        ],
+      });
+      await tx.nativePortalPasswordRotation.create({ data: { portalUserId, oldSessionId: oldPortalSessionId, newSessionId: portalSessionId } });
+      await tx.portalFirstSignInReceipt.create({ data: { id: firstSignInId, firmId, clientId, engagementId, portalUserId, membershipId: portalMembershipId, termsVersion: 'v1' } });
+      await tx.nativePortalTermsConsent.create({ data: { receiptId: firstSignInId, portalUserId, portalSessionId, membershipVersion: 1, termsDigest: '1'.repeat(64) } });
+    });
+
+    const proposalId = randomUUID();
+    const proposalTokenId = randomUUID();
+    const presentedSnapshot = { revision: 1, service: 'FinancialStatementAudit', periodStart: '2026-01-01', periodEnd: '2026-12-31', totalAmount: '50000.00', currency: 'QAR' };
+    const termsDigest = sha256(JSON.stringify(presentedSnapshot));
+    await db.commercialProposal.create({
+      data: {
+        id: proposalId, firmId, clientId, engagementId, service: 'FinancialStatementAudit',
+        periodStart: new Date('2026-01-01'), periodEnd: new Date('2026-12-31'), totalAmount: '50000.00', currency: 'QAR', status: 'ACCEPTED', revision: 1,
+        presentedSnapshot, clientResponse: { acceptedByPortalUserId: portalUserId, tokenId: proposalTokenId, acceptedAt: pastGrant.toISOString(), revision: 1, termsDigest },
+        createdBy: partnerId,
+      },
+    });
+    await db.portalCredentialToken.create({
+      data: {
+        id: proposalTokenId, portalUserId, portalMembershipId, tokenHash: sha256('prop-tok'), purpose: 'PROPOSAL_ACCEPTANCE',
+        expiresAt: new Date(Date.now() + 86400_000), consumedAt: pastGrant, proposalId, proposalRevision: 1, termsDigest,
+      },
+    });
+    await db.engagementLetterRecord.create({
+      data: { firmId, clientId, engagementId, proposalId, letterText: 'ISA 210 engagement letter', issuedBy: partnerId },
+    });
+    await db.practiceAccount.createMany({
+      data: [
+        { firmId, code: '100', name: 'Cash', kind: 'ASSET' },
+        { firmId, code: '120', name: 'Receivables', kind: 'ASSET' },
+        { firmId, code: '200', name: 'Deferred revenue', kind: 'LIABILITY' },
+      ],
+    });
+    await db.practicePeriod.create({ data: { firmId, startsOn: new Date('2000-01-01T00:00:00.000Z'), endsOn: new Date('2100-12-31T00:00:00.000Z') } });
+    await approveFirmPostingPolicy(billingId, engagementId, { policyVersion: 'TEST-COMPLETION-V1', revenueTreatment: 'DEFERRED_UNTIL_RELEASE', taxTreatment: 'NO_TAX', idempotencyKey: randomUUID() });
+    await issueInvoice(billingId, engagementId, { idempotencyKey: randomUUID(), kind: 'ADVANCE_50', dueOn: '2026-12-31' });
+    await issueInvoice(billingId, engagementId, { idempotencyKey: randomUUID(), kind: 'FINAL_50', dueOn: '2027-01-15' });
+
+    await db.clientAcceptanceDecision.create({
+      data: {
+        id: acceptanceDecisionId, firmId, clientId, engagementId, decision: 'Accepted', serviceRoute: 'FinancialStatementAudit',
+        generation: BigInt(1), path: 'NEW_CLIENT', rationale: 'Accepted', evaluationTemplateVersion: 'CE-1.1', evaluationSnapshotDigest: 'c'.repeat(64),
+        decidedByUserId: partnerId, decidedAt: pastGrant,
+      },
+    });
+    await db.engagementActivation.create({
+      data: {
+        id: activationId, firmId, clientId, engagementId, actorId: partnerId, actorGeneration: '1', requestId: randomUUID(),
+        requestHash: 'd'.repeat(64), reviewBasis: 'e'.repeat(64), acceptanceDecisionId, acceptancePath: 'NEW_CLIENT',
+        clientGeneration: BigInt(1), engagementGeneration: 1, resultGeneration: 2, activatedAt: pastGrant, evidence: {},
+      },
+    });
+    const templateText = 'Management representation letter template for synthetic audit engagement completion gate verification test.';
+    const templateSha256 = sha256(templateText);
+    const draftContent = Buffer.alloc(240, 0x42);
+    const draftSha256 = sha256(draftContent);
+    const scanPdf = Buffer.from('%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\nSigned\n%%EOF\n', 'utf8');
+    const scanSha256 = sha256(scanPdf);
+    await db.nativeRepresentationPolicy.create({
+      data: {
+        id: repPolicyId, firmId, clientId, engagementId, activationId, templateText, templateSha256, templateVersion: 'LOCAL-REPRESENTATION-V1',
+        approvalReference: 'REP-POLICY-001', approvalEvidenceSha256: '2'.repeat(64), authoredByUserId: managerId, approvedByUserId: partnerId,
+        validFrom: new Date(Date.now() - 3600_000), validUntil: new Date(Date.now() + 86400_000),
+      },
+    });
+    await db.nativeRepresentationMandate.create({
+      data: {
+        id: mandateId, firmId, clientId, engagementId, policyId: repPolicyId, membershipId: portalMembershipId, membershipVersion: 1,
+        portalUserId, termsReceiptId: firstSignInId, termsDigest: '1'.repeat(64), authorityReference: 'BOARD-MANDATE-001', authorityEvidenceSha256: '3'.repeat(64),
+        approvedByUserId: partnerId, validFrom: new Date(Date.now() - 3600_000), validUntil: new Date(Date.now() + 86400_000),
+      },
+    });
+    await db.nativeRepresentationDraft.create({
+      data: {
+        id: draftId, firmId, clientId, engagementId, policyId: repPolicyId, activationId, version: 1, artifactDate: new Date('2026-12-18'),
+        templateSha256, sourceDigest: '4'.repeat(64), sourceModel: { synthetic: true }, artifactSha256: draftSha256, content: draftContent,
+        fileName: `representation-letter-${draftId}-v1.docx`, actorUserId: managerId, actorSessionId: randomUUID(), actorEpoch: BigInt(1), requestId: draftId,
+        reviewBasis: '5'.repeat(64), requestHash: '6'.repeat(64), receipt: { draftId }, createdAt: pastGrant,
+      },
+    });
+    await db.nativeRepresentationDisclosure.create({
+      data: {
+        id: disclosureId, firmId, clientId, engagementId, draftId, mandateId, membershipId: portalMembershipId, membershipVersion: 1,
+        portalUserId, termsReceiptId: firstSignInId, artifactSha256: draftSha256, sourceDigest: '4'.repeat(64),
+        actorUserId: managerId, actorSessionId: randomUUID(), actorEpoch: BigInt(1), requestId: disclosureId,
+        reviewBasis: '7'.repeat(64), requestHash: '8'.repeat(64), receipt: { disclosureId }, createdAt: pastGrant,
+      },
+    });
+    await db.nativeRepresentationAcknowledgement.create({
+      data: { id: ackId, firmId, clientId, engagementId, reviewId: disclosureId, portalUserId, portalSessionId, artifactSha256: draftSha256, reviewed: true, createdAt: pastGrant },
+    });
+    await db.staffCertification.create({
+      data: { id: certId, firmId, userId: partnerId, name: 'CPA License', issuer: 'QFCRA', recordedAt: pastGrant, recordedByUserId: managerId },
+    });
+    await db.staffCertificationReview.create({
+      data: {
+        id: certReviewId, firmId, certificationId: certId, revision: BigInt(1), requestId: randomUUID(), requestDigest: '9'.repeat(64),
+        subjectUserId: partnerId, sourceName: 'CPA License', sourceIssuer: 'QFCRA', sourceRecordedAt: pastGrant, sourceRecordedByUserId: managerId,
+        sourceDigest: 'a'.repeat(64), decision: 'VERIFIED', reviewedByUserId: adminId, reviewedAt: pastGrant, evidenceReference: 'CERT-1', reason: 'Verified',
+      },
+    });
+    await db.engagementStaffingChange.create({
+      data: {
+        id: staffChangeId, firmId, engagementId, assignmentId: partnerAssignmentId, targetUserId: partnerId, actorId: managerId,
+        actorGeneration: '1', requestId: randomUUID(), action: 'ASSIGN', requestHash: 'b'.repeat(64), reviewBasis: 'c'.repeat(64), previewJson: '{}', createdAt: pastGrant,
+      },
+    });
+    await db.nativeRepresentationScanPolicy.create({
+      data: {
+        id: scanPolicyId, firmId, clientId, engagementId, representationPolicyId: repPolicyId, mandateId, assignmentId: partnerAssignmentId,
+        assignmentReceiptId: staffChangeId, certificationId: certId, certificationReviewId: certReviewId, certificationSourceDigest: 'a'.repeat(64),
+        authorizedSignatory: 'Authorized Client Signatory', signatoryAuthorityDigest: '3'.repeat(64), approvedByUserId: partnerId,
+        validFrom: new Date(Date.now() - 3600_000), validUntil: new Date(Date.now() + 86400_000),
+      },
+    });
+    await db.nativeRepresentationScan.create({
+      data: {
+        id: scanId, firmId, clientId, engagementId, policyId: scanPolicyId, deliverableId: draftId, reviewId: disclosureId,
+        acknowledgementId: ackId, mandateId, membershipId: portalMembershipId, membershipVersion: 1, consentReceiptId: firstSignInId,
+        actorPortalUserId: portalUserId, actorPortalSessionId: portalSessionId, letterSha256: draftSha256, sourceDigest: '4'.repeat(64),
+        scanSha256, signatory: 'Authorized Client Signatory', content: scanPdf, uploadedAt: pastGrant,
+      },
+    });
+    await db.nativeRepresentationScanVerification.create({
+      data: {
+        id: scanVerificationId, firmId, clientId, engagementId, scanId, policyId: scanPolicyId, assignmentId: partnerAssignmentId,
+        assignmentReceiptId: staffChangeId, certificationId: certId, certificationReviewId: certReviewId, actorUserId: partnerId,
+        actorSessionId: randomUUID(), actorEpoch: BigInt(0), letterSha256: draftSha256, scanSha256, signatoryAuthorityDigest: '3'.repeat(64),
+        reason: 'Verified LOR scan', reviewed: true, verifiedAt: new Date(), receipt: { verificationId: scanVerificationId },
+      },
+    });
+
+    await issueAuditRelease(partnerId, engagementId, {
+      signatureApprovalId: signatureApproval.id,
+      expectedSignedReportSha256: signatureApproval.signedReportSha256,
+      requestKey: randomUUID(),
+    });
+    assert.deepEqual(
+      await applyLifecycleCommand(engagementId, partnerId, { command: 'RELEASE_FINAL_PACKAGE', expectedVersion: 4, idempotencyKey: randomUUID() }),
+      { state: 'COMPLIANCE_COUNTDOWN', version: 5 },
+    );
+    assert.deepEqual(
+      await applyLifecycleCommand(engagementId, partnerId, {
+        command: 'LOCK_ARCHIVE',
+        expectedVersion: 5,
+        idempotencyKey: randomUUID(),
+        reason: 'Partner early compliance lock after complete file assembly',
+      }),
+      { state: 'ARCHIVED_READ_ONLY', version: 6 },
+    );
+
+    // 10. Append-only DB immutability triggers on all 5 new completion tables
+    await assert.rejects(
+      db.$executeRaw`UPDATE "AuditWorkprogramSubmission" SET "programCode" = 'TAMPERED' WHERE id = ${fullSubmission.id}::uuid`,
+      /append-only/,
+    );
+    await assert.rejects(
+      db.$executeRaw`DELETE FROM "AuditWorkprogramApproval" WHERE id = ${mgrApproval.id}::uuid`,
+      /append-only/,
+    );
+    await assert.rejects(
+      db.$executeRaw`UPDATE "SummaryReviewMemorandum" SET recommendations = 'TAMPERED' WHERE id = ${srm.id}::uuid`,
+      /append-only/,
+    );
+    await assert.rejects(
+      db.$executeRaw`DELETE FROM "AuditPartnerClearance" WHERE id = ${clearance.id}::uuid`,
+      /append-only/,
+    );
+    await assert.rejects(
+      db.$executeRaw`UPDATE "AuditEqrDecision" SET status = 'CHANGES_REQUESTED' WHERE id = ${eqrDecisionId}::uuid`,
+      /append-only/,
+    );
+  } finally {
+    await disconnect?.();
+    await app?.close();
+    await container.stop();
+  }
+});

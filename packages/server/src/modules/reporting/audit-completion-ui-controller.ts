@@ -1,0 +1,105 @@
+import { Body, Controller, Get, HttpCode, Header, Param, Post, Req, UseFilters, UseGuards } from '@nestjs/common';
+import { ApiExcludeController } from '@nestjs/swagger';
+import type { StaffSessionActor } from '../../platform/staff-session.js';
+import { StaffSessionGuard, staffStillSignedIn } from '../../platform/staff-session-controller.js';
+import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
+import {
+  approveAuditWorkprogram,
+  compileSummaryReviewMemorandum,
+  getEqrReviewBasis,
+  recordEqrDecision,
+  recordPartnerClearance,
+  submitAuditWorkprogram,
+} from './audit-completion.js';
+import { recordAuditOpinion } from './audit-release.js';
+
+type StaffRequest = { headers: Record<string, string | string[] | undefined>; staffActor?: StaffSessionActor };
+
+const actorOf = (request: StaffRequest) => {
+  if (!request.staffActor) throw new UiError(401, 'session.unavailable');
+  return request.staffActor;
+};
+
+async function runWithSessionCheck<T>(request: StaffRequest, actor: StaffSessionActor, work: Promise<T>): Promise<T> {
+  const result = await work;
+  await staffStillSignedIn(request, actor);
+  return result;
+}
+
+function normalizeOpinionInput(body: unknown): unknown {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return body;
+  const obj = body as Record<string, unknown>;
+  if ('basisOfOpinion' in obj) return body;
+  if ('opinionType' in obj) {
+    const opinionType = obj.opinionType;
+    const rawBasis = typeof obj.basis === 'string' ? obj.basis.trim() : '';
+    const focusArea = typeof obj.focusArea === 'string' && obj.focusArea.trim() ? `[FSLI ${obj.focusArea.trim()}] ` : '';
+    const basisOfOpinion =
+      opinionType === 'UNMODIFIED' && rawBasis.length < 10
+        ? 'Unmodified audit opinion issued in accordance with ISA 700 based on cleared completion evidence.'
+        : `${focusArea}${rawBasis}`.trim();
+    return { opinionType, basisOfOpinion };
+  }
+  return body;
+}
+
+@ApiExcludeController()
+@UseFilters(UiErrorFilter)
+@UseGuards(StaffSessionGuard)
+@Controller('api/ui/engagements/:id/completion')
+export class AuditCompletionUiController {
+  @Post('workprogram-submission')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  submitWorkprogram(@Req() request: StaffRequest, @Param('id') engagementId: string, @Body() body: unknown) {
+    const actor = actorOf(request);
+    return runWithSessionCheck(request, actor, submitAuditWorkprogram(actor.userId, engagementId, body));
+  }
+
+  @Post('workprogram-approval')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  approveWorkprogram(@Req() request: StaffRequest, @Param('id') engagementId: string, @Body() body: unknown) {
+    const actor = actorOf(request);
+    return runWithSessionCheck(request, actor, approveAuditWorkprogram(actor.userId, engagementId, body));
+  }
+
+  @Post('srm')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  compileSrm(@Req() request: StaffRequest, @Param('id') engagementId: string, @Body() body: unknown) {
+    const actor = actorOf(request);
+    return runWithSessionCheck(request, actor, compileSummaryReviewMemorandum(actor.userId, engagementId, body));
+  }
+
+  @Post('clearance')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  recordClearance(@Req() request: StaffRequest, @Param('id') engagementId: string, @Body() body: unknown) {
+    const actor = actorOf(request);
+    return runWithSessionCheck(request, actor, recordPartnerClearance(actor.userId, engagementId, body));
+  }
+
+  @Get('eqr-review-basis')
+  @Header('Cache-Control', 'no-store')
+  eqrBasis(@Req() request: StaffRequest, @Param('id') engagementId: string) {
+    const actor = actorOf(request);
+    return runWithSessionCheck(request, actor, getEqrReviewBasis(actor.userId, engagementId));
+  }
+
+  @Post('eqr-decision')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  async eqrDecision(@Req() request: StaffRequest, @Param('id') engagementId: string, @Body() body: unknown) {
+    const actor = actorOf(request);
+    return { value: await runWithSessionCheck(request, actor, recordEqrDecision(actor.userId, engagementId, body)) };
+  }
+
+  @Post('opinion')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  opinion(@Req() request: StaffRequest, @Param('id') engagementId: string, @Body() body: unknown) {
+    const actor = actorOf(request);
+    return runWithSessionCheck(request, actor, recordAuditOpinion(actor.userId, engagementId, normalizeOpinionInput(body)));
+  }
+}

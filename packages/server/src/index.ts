@@ -317,6 +317,15 @@ export { NativeBookedBankSourceUiController } from './modules/fieldwork/native-b
 export { NativeGlCutOffUiController } from './modules/fieldwork/native-gl-cutoff-ui-controller.js';
 export { RecordsArchiveUiController } from './modules/reporting/records-archive-ui-controller.js';
 export { approveReportSignature, issueAuditRelease, recordAuditOpinion } from './modules/reporting/audit-release.js';
+export { AuditCompletionUiController } from './modules/reporting/audit-completion-ui-controller.js';
+export {
+  approveAuditWorkprogram,
+  compileSummaryReviewMemorandum,
+  getEqrReviewBasis,
+  recordEqrDecision,
+  recordPartnerClearance,
+  submitAuditWorkprogram,
+} from './modules/reporting/audit-completion.js';
 export { verifyAndRestoreArchiveExport } from './modules/reporting/records-archive.js';
 export { verifyAndRestoreGroupDeliverable } from './modules/fieldwork/group-deliverables.js';
 export { exportClientArchiveSnapshot, verifyAndRestoreClientArchiveSnapshot } from './modules/commercial/client-archive-ui.js';

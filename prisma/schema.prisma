@@ -374,6 +374,11 @@ model Engagement {
   portalIntents              ClientPortalIntent[]
   feeAgreements              EngagementFeeAgreement[]
   auditOpinionRecords        AuditOpinionRecord[]
+  auditWorkprogramSubmissions AuditWorkprogramSubmission[]
+  auditWorkprogramApprovals   AuditWorkprogramApproval[]
+  summaryReviewMemoranda      SummaryReviewMemorandum[]
+  auditPartnerClearances      AuditPartnerClearance[]
+  auditEqrDecisions           AuditEqrDecision[]
 
   @@unique([firmId, clientId, id])
 }
@@ -10324,4 +10329,113 @@ model ClientPeriodRollforwardReceipt {
 
   @@unique([firmId, clientId, priorPeriodId, successorPeriodId])
   @@unique([firmId, clientId, successorPeriodId])
+}
+
+/// Append-only record of full assigned workprogram procedure submission (Step H/I prerequisite).
+model AuditWorkprogramSubmission {
+  id                      String   @id @db.Uuid
+  firmId                  String   @db.Uuid
+  clientId                String   @db.Uuid
+  engagementId            String   @db.Uuid
+  materialityAssessmentId String   @db.Uuid
+  programCode             String   @db.VarChar(80)
+  programVersion          Int
+  submittedProcedureCount Int
+  totalApplicableCount    Int
+  submissionDigest        String   @db.Char(64)
+  submittedByUserId       String   @db.Uuid
+  submittedAt             DateTime @default(now()) @db.Timestamptz(6)
+  version                 Int
+  engagement              Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict)
+  approvals               AuditWorkprogramApproval[]
+
+  @@unique([engagementId, version])
+  @@unique([firmId, clientId, engagementId, id])
+  @@index([firmId, clientId, engagementId, version])
+}
+
+/// Append-only independent Manager approval of the submitted workprogram set (Step I).
+model AuditWorkprogramApproval {
+  id                      String   @id @db.Uuid
+  firmId                  String   @db.Uuid
+  clientId                String   @db.Uuid
+  engagementId            String   @db.Uuid
+  workprogramSubmissionId String   @db.Uuid
+  rationale               String   @db.VarChar(2000)
+  approvedByUserId        String   @db.Uuid
+  approvedAt              DateTime @default(now()) @db.Timestamptz(6)
+  version                 Int
+  engagement              Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict)
+  submission              AuditWorkprogramSubmission @relation(fields: [firmId, clientId, engagementId, workprogramSubmissionId], references: [firmId, clientId, engagementId, id], onDelete: Restrict)
+  memoranda               SummaryReviewMemorandum[]
+
+  @@unique([engagementId, version])
+  @@unique([firmId, clientId, engagementId, id])
+  @@index([firmId, clientId, engagementId, version])
+}
+
+/// Append-only Summary Review Memorandum (SRM) compiled before Partner clearance (Step I).
+model SummaryReviewMemorandum {
+  id                      String   @id @db.Uuid
+  firmId                  String   @db.Uuid
+  clientId                String   @db.Uuid
+  engagementId            String   @db.Uuid
+  workprogramApprovalId   String   @db.Uuid
+  materialityAssessmentId String   @db.Uuid
+  recommendations         String
+  contentSha256           String   @db.Char(64)
+  compiledByUserId        String   @db.Uuid
+  compiledAt              DateTime @default(now()) @db.Timestamptz(6)
+  version                 Int
+  engagement              Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict)
+  workprogramApproval     AuditWorkprogramApproval @relation(fields: [firmId, clientId, engagementId, workprogramApprovalId], references: [firmId, clientId, engagementId, id], onDelete: Restrict)
+  clearances              AuditPartnerClearance[]
+
+  @@unique([engagementId, version])
+  @@unique([firmId, clientId, engagementId, id])
+  @@index([firmId, clientId, engagementId, version])
+}
+
+/// Append-only Partner clearance of SRM and critical confirmation returns (Step I).
+model AuditPartnerClearance {
+  id                           String   @id @db.Uuid
+  firmId                       String   @db.Uuid
+  clientId                     String   @db.Uuid
+  engagementId                 String   @db.Uuid
+  summaryReviewMemorandumId    String   @db.Uuid
+  keyRiskAreasComment          String   @db.VarChar(2000)
+  notesComment                 String   @db.VarChar(2000)
+  criticalConfirmationsCleared Boolean  @default(true)
+  clearedConfirmationCount     Int      @default(0)
+  partnerUserId                String   @db.Uuid
+  clearedAt                    DateTime @default(now()) @db.Timestamptz(6)
+  version                      Int
+  engagement                   Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict)
+  srm                          SummaryReviewMemorandum @relation(fields: [firmId, clientId, engagementId, summaryReviewMemorandumId], references: [firmId, clientId, engagementId, id], onDelete: Restrict)
+
+  @@unique([engagementId, version])
+  @@unique([firmId, clientId, engagementId, id])
+  @@index([firmId, clientId, engagementId, version])
+}
+
+/// Append-only independent Engagement Quality Review (EQR) decision (Step I).
+model AuditEqrDecision {
+  id                  String   @id @db.Uuid
+  firmId              String   @db.Uuid
+  clientId            String   @db.Uuid
+  engagementId        String   @db.Uuid
+  requestKey          String   @unique @db.Uuid
+  caseRevision        Int
+  factsDigest         String   @db.Char(64)
+  reportDeliverableId String?  @db.Uuid
+  reportSha256        String?  @db.Char(64)
+  status              String   @db.VarChar(32)
+  notes               String
+  findingsDiscussed   Boolean
+  reviewerUserId      String   @db.Uuid
+  decidedAt           DateTime @default(now()) @db.Timestamptz(6)
+  engagement          Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict)
+
+  @@unique([engagementId, caseRevision])
+  @@index([firmId, clientId, engagementId, caseRevision])
 }

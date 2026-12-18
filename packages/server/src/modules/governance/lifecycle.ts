@@ -12,7 +12,12 @@ import { hasCapability, requireCapability, requireStaffRole, type StaffRole } fr
 import { withUnitOfWork, type UnitOfWork } from '../../platform/unit-of-work.js';
 import { advanceInvoiceEvidence, finalInvoiceEvidence } from '../practice/public.js';
 import { acceptedInvoiceContract, hasClientAcceptanceEvidence } from '../commercial/public.js';
-import { auditFinalReleaseEvidence, auditReportAuthorizationEvidence } from '../reporting/public.js';
+import {
+  auditFinalReleaseEvidence,
+  auditManagerReviewEvidence,
+  auditReportAuthorizationEvidence,
+  auditWorkprogramSubmissionEvidence,
+} from '../reporting/public.js';
 
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 
@@ -313,8 +318,16 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
         else if (!plan.current) fail('MATERIALITY_STALE', 'The approved planning basis is stale; refresh it before submitting fieldwork');
         else values.approvedMaterialityAssessmentId = plan.assessment?.id;
       }
-      // T091 owns versioned workprogram instances and the complete assigned-procedure submission predicate.
-      fail('WORKPROGRAM_SUBMISSIONS_MISSING', 'Every assigned workprogram procedure must be submitted before manager review can begin');
+      const wpEv = await auditWorkprogramSubmissionEvidence(
+        client,
+        { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id },
+        typeof values.approvedMaterialityAssessmentId === 'string' ? values.approvedMaterialityAssessmentId : undefined,
+      );
+      if (!wpEv.submission) {
+        fail('WORKPROGRAM_SUBMISSIONS_MISSING', 'Every assigned workprogram procedure must be submitted before manager review can begin');
+      } else {
+        values.workprogramSubmissionId = wpEv.submission.id;
+      }
     }
   }
   if (command === 'APPROVE_MANAGER_REVIEW') {
@@ -344,10 +357,26 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
       await requireNativeGoingConcernEvidence();
       await requireNativeBankCompletionEvidence();
     }
-    // These source-required records are owned by the pending workprogram, SRM and confirmation tasks.
-    fail('WORKPROGRAM_SUBMISSIONS_MISSING', 'Assigned workprogram completion evidence is not yet implemented');
-    fail('SRM_NOT_COMPILED', 'A current Summary Review Memorandum must be compiled before Partner approval');
-    fail('CRITICAL_CONFIRMATIONS_PENDING', 'Critical confirmation returns must be recorded before Partner approval');
+    const completionEv = await auditManagerReviewEvidence(
+      client,
+      scope,
+      typeof values.approvedMaterialityAssessmentId === 'string' ? values.approvedMaterialityAssessmentId : undefined,
+    );
+    if (!completionEv.workprogramApproval) {
+      fail('WORKPROGRAM_SUBMISSIONS_MISSING', 'Assigned workprogram completion and independent Manager approval are required before Partner approval');
+    } else {
+      values.workprogramApprovalId = completionEv.workprogramApproval.id;
+    }
+    if (!completionEv.srm) {
+      fail('SRM_NOT_COMPILED', 'A current Summary Review Memorandum must be compiled before Partner approval');
+    } else {
+      values.srmId = completionEv.srm.id;
+    }
+    if (!completionEv.criticalConfirmationsCleared) {
+      fail('CRITICAL_CONFIRMATIONS_PENDING', 'Critical confirmation returns must be cleared before Partner approval');
+    } else if (completionEv.clearance) {
+      values.partnerClearanceId = completionEv.clearance.id;
+    }
   }
   if (command === 'AUTHORIZE_FINAL_REPORT') {
     const scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };

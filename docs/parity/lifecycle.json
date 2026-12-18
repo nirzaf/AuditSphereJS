@@ -52,22 +52,22 @@
     "step": "H",
     "name": "Fieldwork",
     "status": "partial",
-    "evidence": "docs/evidence/C17/supplemental-procedure-review-2026-12-17.md",
-    "remaining": "Complete assigned programme and exceptions"
+    "evidence": "docs/evidence/C19/audit-completion-gates-2026-12-18.md",
+    "remaining": "Complete 165-procedure per-procedure catalogue and provider-backed uploads"
   },
   {
     "step": "I",
     "name": "Manager and Partner review",
     "status": "partial",
-    "evidence": "docs/parity/handoff/replacement-witness.md",
-    "remaining": "Independent review memorandum and quality gates"
+    "evidence": "docs/evidence/C19/audit-completion-gates-2026-12-18.md",
+    "remaining": "Automatic EQR applicability rules and per-procedure review sign-off across all 165 items"
   },
   {
     "step": "J",
     "name": "Sign and release",
     "status": "partial",
     "evidence": "docs/evidence/C20/audit-sign-release-archive-2026-12-18.md",
-    "remaining": "Upstream programme/SRM/confirmations, full 5-part bundle, and live delivery"
+    "remaining": "Full 5-part bundle export/receipts and live external delivery"
   },
   {
     "step": "K",
