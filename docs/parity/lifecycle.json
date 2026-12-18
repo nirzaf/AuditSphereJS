@@ -73,8 +73,8 @@
     "step": "K",
     "name": "Freeze and archive",
     "status": "partial",
-    "evidence": "docs/evidence/C20/audit-sign-release-archive-2026-12-18.md",
-    "remaining": "Automated 60-day lock, Purview/SharePoint custody, and live retention"
+    "evidence": "docs/evidence/C20/compliance-archive-scheduler-2026-12-18.md",
+    "remaining": "Purview/SharePoint custody and live tenant retention"
   },
   {
     "step": "L",

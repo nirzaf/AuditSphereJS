@@ -22,3 +22,4 @@ export { comparativeOptions } from './package-comparative.js';
 export { externalDraftPackagePins, visibleExternalPackageApprovalBlocker } from './external-package-pins.js';
 export { auditFinalReleaseEvidence, auditReportAuthorizationEvidence } from './audit-release.js';
 export { auditManagerReviewEvidence, auditWorkprogramSubmissionEvidence } from './audit-completion.js';
+export { freezeReviewedArchivesForEngagement } from './records-archive.js';

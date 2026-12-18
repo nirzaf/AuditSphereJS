@@ -155,6 +155,7 @@ jobs:
             tests/adjustments.integration.ts
             tests/audit-chain.integration.ts
             tests/authorization.integration.ts
+            tests/compliance-archive-deadline.integration.ts
             tests/database.integration.ts
             tests/tb-validation-progress.integration.ts
           id: 4

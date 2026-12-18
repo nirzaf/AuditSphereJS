@@ -847,3 +847,23 @@ export function verifyAndRestoreArchiveExport(
     })),
   };
 }
+
+/**
+ * Transitions reviewed RecordsArchive containers for a locked engagement from REVIEWED -> FROZEN.
+ * Keeps RecordsArchive table ownership inside reporting while callable from governance's 60-day lock.
+ */
+export async function freezeReviewedArchivesForEngagement(
+  tx: Prisma.TransactionClient,
+  scope: { firmId: string; clientId: string; engagementId: string },
+): Promise<number> {
+  const result = await tx.recordsArchive.updateMany({
+    where: {
+      firmId: scope.firmId,
+      clientId: scope.clientId,
+      engagementId: scope.engagementId,
+      status: 'REVIEWED',
+    },
+    data: { status: 'FROZEN' },
+  });
+  return result.count;
+}

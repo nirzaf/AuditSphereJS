@@ -47,7 +47,7 @@ export { recordAuditEvent, recordSecurityEvent, redactValue, redactedMarker } fr
 export type { AuditEventInput, SecurityEventInput } from './platform/audit.js';
 export { FieldworkController } from './modules/fieldwork/controller.js';
 export { GovernanceController } from './modules/governance/controller.js';
-export { applyLifecycleCommand, lifecycleHistory, lifecycleGates, transitions, permittedCommands, canApply } from './modules/governance/lifecycle.js';
+export { applyLifecycleCommand, lifecycleHistory, lifecycleGates, transitions, permittedCommands, canApply, COMPLIANCE_ARCHIVE_LOCK_EVENT, COMPLIANCE_ARCHIVE_LOCK_DAYS, enforceComplianceArchiveDeadline } from './modules/governance/lifecycle.js';
 export { deriveBenchmark, validateMateriality, evaluatePracticalRounding, calculateMateriality, materialityInputHash, riskBand, minimumRiskOwnerRank, riskRoute, materialityBenchmarks, materialityPolicyVersion, riskBandRuleVersion, roundingPolicyMessage, practicalRoundingLimitPercent } from './modules/governance/materiality.js';
 export { AnalyticalPreparationUiController } from './modules/fieldwork/analytical-preparation-ui-controller.js';
 export { OpeningBalancesUiController } from './modules/fieldwork/opening-balances-ui-controller.js';

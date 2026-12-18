@@ -17,7 +17,12 @@ import {
   auditManagerReviewEvidence,
   auditReportAuthorizationEvidence,
   auditWorkprogramSubmissionEvidence,
+  freezeReviewedArchivesForEngagement,
 } from '../reporting/public.js';
+import { scheduleDeadline, type ScheduledDeadlineContext } from '../../platform/scheduler.js';
+
+export const COMPLIANCE_ARCHIVE_LOCK_EVENT = 'compliance.archive_lock_60d';
+export const COMPLIANCE_ARCHIVE_LOCK_DAYS = 60;
 
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 
@@ -534,7 +539,7 @@ export async function applyLifecycleCommand(engagementId: string, actorId: strin
       ].join('\n');
       await tx.engagementLetterRecord.create({ data: { firmId: engagement.firmId, clientId: engagement.clientId, engagementId, proposalId: key1.id, letterText, issuedBy: actorId } });
     }
-    await tx.engagementTransition.create({
+    const transition = await tx.engagementTransition.create({
       data: {
         engagementId,
         command: body.command,
@@ -546,6 +551,23 @@ export async function applyLifecycleCommand(engagementId: string, actorId: strin
         version: engagement.version,
       },
     });
+    if (definition.to === 'COMPLIANCE_COUNTDOWN') {
+      const dueAt = new Date(transition.createdAt.getTime() + COMPLIANCE_ARCHIVE_LOCK_DAYS * 24 * 60 * 60 * 1000);
+      await scheduleDeadline(tx, {
+        firmId: engagement.firmId,
+        clientId: engagement.clientId,
+        engagementId,
+        idempotencyKey: `compliance-archive-lock-60d:${engagementId}:v${engagement.version}`,
+        eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT,
+        classification: 'ENFORCEMENT',
+        dueAt,
+        payload: {
+          engagementId,
+          finalReleaseTransitionId: transition.id,
+          releasedAt: transition.createdAt.toISOString(),
+        },
+      });
+    }
     await tx.auditEvent.create({ data: { engagementId, actorId, action: `LIFECYCLE_${body.command}`, payload: { from: engagement.state, to: definition.to, reason: body.reason ?? null, ...evidence } } });
     const result = { state: definition.to, version: engagement.version + 1, ...(definition.terminalOutcome ? { terminalOutcome: definition.terminalOutcome } : {}) };
     await tx.commandReceipt.create({ data: { key: body.idempotencyKey, engagementId, actorId, hash, result } });
@@ -561,4 +583,100 @@ export async function lifecycleHistory(engagementId: string) {
     terminalOutcome(db, engagementId),
   ]);
   return { state: engagement.state, version: engagement.version, terminalOutcome: outcome, permittedCommands: permittedCommands(engagement.state, outcome), history };
+}
+
+/**
+ * Enforces the ISA 230 / M4-08 60-day compliance archive lock when a scheduled deadline becomes due.
+ * Transitions eligible COMPLIANCE_COUNTDOWN engagements to ARCHIVED_READ_ONLY, records an immutable
+ * EngagementTransition and AuditEvent, and freezes any REVIEWED RecordsArchive containers.
+ */
+export async function enforceComplianceArchiveDeadline(context: ScheduledDeadlineContext) {
+  const { client: tx, deadline, now } = context;
+  await tx.$queryRaw`SELECT id FROM "Engagement" WHERE id = ${deadline.engagementId}::uuid FOR UPDATE`;
+  const engagement = await tx.engagement.findUnique({
+    where: { id: deadline.engagementId },
+    select: { id: true, firmId: true, clientId: true, state: true, version: true },
+  });
+  if (!engagement) {
+    return { outcome: 'ENGAGEMENT_MISSING' };
+  }
+  if (engagement.state === 'ARCHIVED_READ_ONLY') {
+    return { outcome: 'ALREADY_ARCHIVED', state: engagement.state, version: engagement.version };
+  }
+  if (engagement.state !== 'COMPLIANCE_COUNTDOWN') {
+    return { outcome: 'STATE_NOT_ELIGIBLE', state: engagement.state, version: engagement.version };
+  }
+  if (now.getTime() < deadline.dueAt.getTime()) {
+    return { outcome: 'NOT_YET_DUE', dueAt: deadline.dueAt.toISOString() };
+  }
+  const openHolds = await tx.engagementHold.count({
+    where: {
+      firmId: engagement.firmId,
+      clientId: engagement.clientId,
+      engagementId: engagement.id,
+      releasedAt: null,
+    },
+  });
+  if (openHolds > 0) {
+    return { outcome: 'DEFERRED_ENGAGEMENT_HOLD', state: engagement.state, version: engagement.version };
+  }
+  const release = await tx.engagementTransition.findFirst({
+    where: {
+      engagementId: engagement.id,
+      command: 'RELEASE_FINAL_PACKAGE',
+      fromState: 'DELIVERABLE_RELEASE',
+      toState: 'COMPLIANCE_COUNTDOWN',
+    },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    select: { id: true, actorId: true },
+  });
+  if (!release) {
+    return { outcome: 'RELEASE_TRANSITION_MISSING' };
+  }
+
+  const changed = await tx.engagement.updateMany({
+    where: { id: engagement.id, state: 'COMPLIANCE_COUNTDOWN', version: engagement.version },
+    data: { state: 'ARCHIVED_READ_ONLY', version: { increment: 1 } },
+  });
+  if (changed.count !== 1) {
+    throw new ConflictException('Engagement changed before scheduled compliance archive lock');
+  }
+
+  const evidence = {
+    scheduledDeadlineId: deadline.id,
+    dueAt: deadline.dueAt.toISOString(),
+    enforcedAt: now.toISOString(),
+    finalReleaseTransitionId: release.id,
+  };
+  await tx.engagementTransition.create({
+    data: {
+      engagementId: engagement.id,
+      command: 'LOCK_ARCHIVE',
+      fromState: 'COMPLIANCE_COUNTDOWN',
+      toState: 'ARCHIVED_READ_ONLY',
+      actorId: release.actorId,
+      reason: 'Automated 60-day compliance archive lock (ISA 230 / M4-08)',
+      evidence: evidence as Prisma.InputJsonValue,
+      version: engagement.version,
+    },
+  });
+  await tx.auditEvent.create({
+    data: {
+      engagementId: engagement.id,
+      actorId: release.actorId,
+      action: 'LIFECYCLE_LOCK_ARCHIVE_SCHEDULED',
+      payload: { from: 'COMPLIANCE_COUNTDOWN', to: 'ARCHIVED_READ_ONLY', ...evidence },
+    },
+  });
+  const frozenArchives = await freezeReviewedArchivesForEngagement(tx, {
+    firmId: engagement.firmId,
+    clientId: engagement.clientId,
+    engagementId: engagement.id,
+  });
+  return {
+    outcome: 'ARCHIVED_READ_ONLY',
+    engagementId: engagement.id,
+    version: engagement.version + 1,
+    frozenArchives,
+  };
 }

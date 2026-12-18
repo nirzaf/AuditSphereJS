@@ -17,6 +17,7 @@ import { validatePendingPeriods } from './modules/fieldwork/period-validation.js
 import { createTrialBalanceImportProcessor } from './modules/fieldwork/import-worker.js';
 import { dispatchPendingOutbox } from './platform/outbox.js';
 import { createScheduledDeadlineProcessor, enqueueDueDeadlines } from './platform/scheduler.js';
+import { COMPLIANCE_ARCHIVE_LOCK_EVENT, enforceComplianceArchiveDeadline } from './modules/governance/lifecycle.js';
 import { configuredGraphMailProvider, dispatchPendingNotifications } from './platform/notifications.js';
 import { feeInvoiceAutomationPolicy } from './platform/fee-invoice-automation-config.js';
 import { feeInvoiceDiscovery, runFeeInvoiceDrafts } from './modules/commercial/fee-invoice-drafting.js';
@@ -100,7 +101,10 @@ export async function runWorker() {
   worker.on('completed', () => metrics.recordQueueOutcome('tb-import', 'completed'));
   worker.on('stalled', () => metrics.recordQueueOutcome('tb-import', 'stalled'));
 
-  const deadlineProcessorCore = createScheduledDeadlineProcessor({}, () => app.get(CLOCK).now());
+  const deadlineProcessorCore = createScheduledDeadlineProcessor(
+    { [COMPLIANCE_ARCHIVE_LOCK_EVENT]: enforceComplianceArchiveDeadline },
+    () => app.get(CLOCK).now(),
+  );
   const deadlineProcessor = (job: Parameters<typeof deadlineProcessorCore>[0]) =>
     runWithCorrelationId(job.data.correlationId ?? job.data.outboxEventId, () => deadlineProcessorCore(job));
   const deadlineWorker = new Worker('scheduled-deadlines', deadlineProcessor, {
