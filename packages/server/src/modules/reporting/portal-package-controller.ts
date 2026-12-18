@@ -5,6 +5,7 @@ import { csrfCookie, requireSameOrigin } from '../../platform/portal-auth-contro
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
 import { clientDecision, clientPackage, clientPdf, clientReceipt } from './portal-package.js';
 import { portalClientWorkspace } from './portal-client-workspace.js';
+import { acknowledgePortalBundle } from './audit-deliverables-amendments.js';
 
 type Request = { headers: { cookie?: string; origin?: string; 'x-csrf-token'?: string } };
 const token = (req: Request) => portalSessionTokenFromCookieHeader(req.headers.cookie) ?? '';
@@ -65,5 +66,12 @@ export class PortalPackageController {
     reply.header('content-disposition', 'attachment; filename="' + file.name + '"');
     reply.header('x-statement-composition-pdf-sha256', file.digest);
     return file.bytes;
+  }
+
+  @Post('bundles/:id/acknowledge')
+  @HttpCode(200)
+  @Header('cache-control', 'no-store')
+  async acknowledgeBundle(@Req() req: Request, @Param('id') id: string, @Body() body: unknown) {
+    return { value: await acknowledgePortalBundle(await commandToken(req), id.toLowerCase(), body) };
   }
 }

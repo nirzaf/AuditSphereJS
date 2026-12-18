@@ -6,6 +6,7 @@ import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
 import {
   approveAuditWorkprogram,
   compileSummaryReviewMemorandum,
+  getAuditCompletionWorkspace,
   getEqrReviewBasis,
   recordEqrDecision,
   recordPartnerClearance,
@@ -48,6 +49,13 @@ function normalizeOpinionInput(body: unknown): unknown {
 @UseGuards(StaffSessionGuard)
 @Controller('api/ui/engagements/:id/completion')
 export class AuditCompletionUiController {
+  @Get()
+  @Header('Cache-Control', 'no-store')
+  completion(@Req() request: StaffRequest, @Param('id') engagementId: string) {
+    const actor = actorOf(request);
+    return runWithSessionCheck(request, actor, getAuditCompletionWorkspace(actor.userId, engagementId));
+  }
+
   @Post('workprogram-submission')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')

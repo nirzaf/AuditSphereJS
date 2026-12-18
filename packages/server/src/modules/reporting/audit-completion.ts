@@ -4,8 +4,9 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { hasCapability, requireCapability, requireStaffRole, type Scope } from '../../platform/authorization.js';
 import { UiError } from '../../platform/ui-errors.js';
-import { criticalConfirmationCompletionEvidence, unresolvedReviewNotes } from '../fieldwork/public.js';
+import { criticalConfirmationCompletionEvidence, fieldworkCompletionSnapshot, unresolvedReviewNotes } from '../fieldwork/public.js';
 import { partnerAssignmentAt, planningBasis } from '../governance/public.js';
+import { buildAuditBundleZip } from './audit-bundle-archive.js';
 
 type CompletionClient = typeof db | Prisma.TransactionClient;
 
@@ -718,4 +719,592 @@ export async function auditManagerReviewEvidence(
     clearance: criticalConfirmationsCleared && clearance ? { id: clearance.id } : null,
     criticalConfirmationsCleared,
   };
+}
+
+const OPINION_LABELS: Record<string, string> = {
+  UNMODIFIED: 'Clean (unmodified)',
+  QUALIFIED: 'Qualified',
+  ADVERSE: 'Adverse',
+  DISCLAIMER: 'Disclaimer of opinion',
+};
+
+const OPINION_TYPES = ['UNMODIFIED', 'QUALIFIED', 'ADVERSE', 'DISCLAIMER'] as const;
+
+/**
+ * Returns the Manager review readiness summary matching `decodeManagerReview` in
+ * `apps/ui/src/app/features/audit/fieldwork-contracts.ts`.
+ */
+export async function getManagerReviewSummary(actorId: string, engagementId: string) {
+  const idParsed = uuid.safeParse(engagementId);
+  if (!idParsed.success) throw new UiError(400, 'request.invalid', 'Invalid engagement ID');
+
+  return db.$transaction(async (tx) => {
+    const engagement = await tx.engagement.findUnique({
+      where: { id: idParsed.data },
+      select: { id: true, firmId: true, clientId: true, state: true },
+    });
+    if (!engagement) throw new UiError(404, 'not.found', 'Engagement not found');
+    const scope: Scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
+
+    const member = await tx.membership.findFirst({
+      where: { ...scope, userId: actorId, user: { active: true } },
+      select: { userId: true },
+    });
+    if (!member || !await hasCapability(tx, actorId, 'ENGAGEMENT_READ', scope)) {
+      throw new UiError(403, 'access.denied', 'Engagement read access is required to view manager review readiness.');
+    }
+
+    const [fw, srm, clearance] = await Promise.all([
+      fieldworkCompletionSnapshot(tx, scope),
+      tx.summaryReviewMemorandum.findFirst({
+        where: scope,
+        orderBy: [{ version: 'desc' }, { id: 'desc' }],
+        select: { id: true, version: true, compiledAt: true },
+      }),
+      tx.auditPartnerClearance.findFirst({
+        where: scope,
+        orderBy: [{ version: 'desc' }, { id: 'desc' }],
+        select: { id: true, summaryReviewMemorandumId: true },
+      }),
+    ]);
+
+    const blockers: { code: string; label: string; count: number }[] = [];
+    if (fw.proceduresNeedingReview > 0) {
+      blockers.push({ code: 'procedures-needing-review', label: 'Workprogram procedures need independent review', count: fw.proceduresNeedingReview });
+    }
+    if (fw.itemTestsNeedingReview > 0) {
+      blockers.push({ code: 'item-tests-needing-review', label: 'Manual procedure results need review', count: fw.itemTestsNeedingReview });
+    }
+    if (fw.selectionsNeedingReview > 0) {
+      blockers.push({ code: 'selections-needing-review', label: 'Sample selections need independent review', count: fw.selectionsNeedingReview });
+    }
+    if (fw.unresolvedReviewThreads > 0) {
+      blockers.push({ code: 'unresolved-review-threads', label: 'Unresolved review notes remain open', count: fw.unresolvedReviewThreads });
+    }
+    if (fw.openConfirmations > 0) {
+      blockers.push({ code: 'open-confirmations', label: 'External confirmations remain open', count: fw.openConfirmations });
+    }
+    if (fw.bankReconciliationsNeedingApproval > 0) {
+      blockers.push({ code: 'bank-reconciliation-unapproved', label: 'Bank reconciliation needs approval', count: fw.bankReconciliationsNeedingApproval });
+    }
+    if (fw.unevaluatedDifferences > 0) {
+      blockers.push({ code: 'unevaluated-differences', label: 'Audit difference aggregate requires current review', count: fw.unevaluatedDifferences });
+    }
+
+    const summaryReviewMemorandumState =
+      clearance && srm && clearance.summaryReviewMemorandumId === srm.id
+        ? 'CLEARED'
+        : srm
+          ? 'COMPILED'
+          : 'NOT_GENERATED';
+
+    const completionReady = blockers.length === 0;
+    const partnerHandoffReady = completionReady && srm !== null;
+
+    return {
+      engagementId: engagement.id,
+      completionReady,
+      partnerHandoffReady,
+      applicableProcedures: fw.applicableProcedures,
+      proceduresNeedingReview: fw.proceduresNeedingReview,
+      itemTestsNeedingReview: fw.itemTestsNeedingReview,
+      selectionsNeedingReview: fw.selectionsNeedingReview,
+      unresolvedReviewThreads: fw.unresolvedReviewThreads,
+      openConfirmations: fw.openConfirmations,
+      bankReconciliationsNeedingApproval: fw.bankReconciliationsNeedingApproval,
+      unevaluatedDifferences: fw.unevaluatedDifferences,
+      summaryReviewMemorandumState,
+      summaryReviewMemorandumVersion: srm?.version ?? null,
+      summaryReviewMemorandumGeneratedAt: srm?.compiledAt.toISOString() ?? null,
+      blockers,
+    };
+  });
+}
+
+/**
+ * Returns the full Audit Completion Workspace projection matching `decodeCompletion` in
+ * `apps/ui/src/app/features/audit/completion.ts`.
+ */
+export async function getAuditCompletionWorkspace(actorId: string, engagementId: string) {
+  const idParsed = uuid.safeParse(engagementId);
+  if (!idParsed.success) throw new UiError(400, 'request.invalid', 'Invalid engagement ID');
+
+  return db.$transaction(async (tx) => {
+    const engagement = await tx.engagement.findUnique({
+      where: { id: idParsed.data },
+      select: { id: true, firmId: true, clientId: true, serviceRoute: true, state: true, version: true },
+    });
+    if (!engagement) throw new UiError(404, 'not.found', 'Engagement not found');
+    const scope: Scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
+
+    const member = await tx.membership.findFirst({
+      where: { ...scope, userId: actorId, role: { in: ['PREPARER', 'REVIEWER', 'APPROVER'] }, user: { active: true } },
+      select: { role: true },
+    });
+    if (!member || !await hasCapability(tx, actorId, 'ENGAGEMENT_READ', scope)) {
+      throw new UiError(403, 'access.denied', 'Engagement staff scope is required to view completion status.');
+    }
+
+    const [
+      fw,
+      submission,
+      approval,
+      srm,
+      clearance,
+      eqr,
+      opinion,
+      signatureApproval,
+      releases,
+      candidates,
+      pkgBuild,
+      archive,
+      amendments,
+      holdingLetter,
+      specimens,
+      seal,
+      auditEvents,
+      managerEvidence,
+    ] = await Promise.all([
+      fieldworkCompletionSnapshot(tx, scope),
+      tx.auditWorkprogramSubmission.findFirst({
+        where: scope,
+        orderBy: [{ version: 'desc' }, { id: 'desc' }],
+        select: { id: true, submittedByUserId: true, totalApplicableCount: true, submittedProcedureCount: true, submittedAt: true },
+      }),
+      tx.auditWorkprogramApproval.findFirst({
+        where: scope,
+        orderBy: [{ version: 'desc' }, { id: 'desc' }],
+        select: { id: true, workprogramSubmissionId: true, approvedByUserId: true, approvedAt: true },
+      }),
+      tx.summaryReviewMemorandum.findFirst({
+        where: scope,
+        orderBy: [{ version: 'desc' }, { id: 'desc' }],
+        select: { id: true, workprogramApprovalId: true, compiledByUserId: true, compiledAt: true },
+      }),
+      tx.auditPartnerClearance.findFirst({
+        where: scope,
+        orderBy: [{ version: 'desc' }, { id: 'desc' }],
+        select: { id: true, summaryReviewMemorandumId: true, partnerUserId: true, clearedAt: true, criticalConfirmationsCleared: true },
+      }),
+      tx.auditEqrDecision.findFirst({
+        where: scope,
+        orderBy: [{ caseRevision: 'desc' }, { id: 'desc' }],
+        select: { status: true, reviewerUserId: true, decidedAt: true },
+      }),
+      tx.auditOpinionRecord.findFirst({
+        where: scope,
+        orderBy: [{ version: 'desc' }, { id: 'desc' }],
+        select: {
+          id: true,
+          opinionType: true,
+          basisOfOpinion: true,
+          reportDigest: true,
+          reportBytes: true,
+          recordedByUserId: true,
+          recordedAt: true,
+          version: true,
+        },
+      }),
+      tx.auditReportSignatureApproval.findFirst({
+        where: scope,
+        orderBy: [{ approvedAt: 'desc' }, { id: 'desc' }],
+        select: {
+          id: true,
+          opinionRecordId: true,
+          reportSha256: true,
+          signedReportBytes: true,
+          signedReportSha256: true,
+          approvedAt: true,
+        },
+      }),
+      tx.auditDeliverableRelease.findMany({
+        where: scope,
+        orderBy: [{ issuedAt: 'desc' }, { id: 'desc' }],
+        take: 100,
+        select: {
+          id: true,
+          firmId: true,
+          clientId: true,
+          engagementId: true,
+          signatureApprovalId: true,
+          representationScanVerificationId: true,
+          finalInvoiceId: true,
+          bundleManifestJson: true,
+          bundleManifestSha256: true,
+          portalUploadsFrozenAt: true,
+          issuedByUserId: true,
+          issuedAt: true,
+        },
+      }),
+      tx.auditReleaseCandidate.findMany({
+        where: scope,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: 5,
+        include: {
+          checkpoints: { orderBy: [{ verifiedAt: 'desc' }, { id: 'desc' }], take: 1 },
+        },
+      }),
+      tx.financialPackageBuild.findFirst({
+        where: scope,
+        orderBy: [{ operationId: 'desc' }],
+        select: {
+          operationId: true,
+          operation: { select: { state: true } },
+          package: {
+            select: {
+              id: true,
+              calculationHash: true,
+              packageDecisions: {
+                orderBy: [{ sequence: 'asc' }],
+                take: 100,
+                select: {
+                  id: true,
+                  packageId: true,
+                  requestHash: true,
+                  compositionId: true,
+                  stage: true,
+                  decision: true,
+                  evidenceMode: true,
+                  evidenceReference: true,
+                  actorId: true,
+                  decidedAt: true,
+                  sequence: true,
+                },
+              },
+            },
+          },
+        },
+      }),
+      tx.recordsArchive.findFirst({
+        where: scope,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { id: true, status: true, createdAt: true },
+      }),
+      tx.auditArchiveAmendment.findMany({
+        where: scope,
+        orderBy: [{ requestedAt: 'asc' }, { id: 'asc' }],
+        take: 500,
+        include: { events: true },
+      }),
+      tx.auditHoldingLetter.findFirst({
+        where: scope,
+        orderBy: [{ issuedAt: 'desc' }, { id: 'desc' }],
+        select: { id: true, deliverableId: true, issuedAt: true, outstandingCount: true },
+      }),
+      tx.signatureSpecimen.findFirst({
+        where: { firmId: scope.firmId, revokedAt: null },
+        orderBy: [{ registeredAt: 'desc' }],
+        select: { id: true },
+      }),
+      tx.firmSealSpecimen.findFirst({
+        where: { firmId: scope.firmId },
+        orderBy: [{ registeredAt: 'desc' }],
+        select: { id: true },
+      }),
+      tx.auditEvent.findMany({
+        where: { engagementId: engagement.id },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: 200,
+        select: { id: true, actorId: true, action: true, createdAt: true, payload: true },
+      }),
+      auditManagerReviewEvidence(tx, scope),
+    ]);
+
+    const workprogramCurrent = Boolean(managerEvidence.workprogramApproval && submission && approval && approval.workprogramSubmissionId === submission.id);
+    const hasApprovedWorkprogram = Boolean(approval);
+    const canApproveWorkprogram = Boolean(
+      submission &&
+      submission.submittedByUserId !== actorId &&
+      ['REVIEWER', 'APPROVER'].includes(member.role) &&
+      !workprogramCurrent,
+    );
+
+    const gates = [
+      {
+        name: 'Workprogram Approval',
+        status: workprogramCurrent ? 'COMPLETED' : 'PENDING',
+        tone: workprogramCurrent ? 'positive' : 'neutral',
+        authority: approval?.approvedByUserId ?? null,
+        date: approval?.approvedAt.toISOString() ?? null,
+      },
+      {
+        name: 'Summary Review Memorandum',
+        status: managerEvidence.srm ? 'COMPLETED' : 'PENDING',
+        tone: managerEvidence.srm ? 'positive' : 'neutral',
+        authority: srm?.compiledByUserId ?? null,
+        date: srm?.compiledAt.toISOString() ?? null,
+      },
+      {
+        name: 'Partner Review',
+        status: managerEvidence.clearance ? 'COMPLETED' : 'PENDING',
+        tone: managerEvidence.clearance ? 'positive' : 'neutral',
+        authority: clearance?.partnerUserId ?? null,
+        date: clearance?.clearedAt.toISOString() ?? null,
+      },
+      {
+        name: 'Engagement Quality Review',
+        status: eqr?.status ?? 'NOT_STARTED',
+        tone: eqr?.status === 'CONCURRED' ? 'positive' : eqr?.status === 'CHANGES_REQUESTED' ? 'warning' : 'neutral',
+        authority: eqr?.reviewerUserId ?? null,
+        date: eqr?.decidedAt.toISOString() ?? null,
+      },
+    ];
+
+    const pkg = pkgBuild?.package ?? null;
+    const packageReviews = (pkg?.packageDecisions ?? []).map((d) => ({
+      id: d.id,
+      financialPackageId: d.packageId,
+      packageRevision: d.sequence,
+      packageGeneration: 1,
+      packageHash: pkg?.calculationHash ?? '',
+      financialPackageArtifactId: d.compositionId ?? d.id,
+      artifactVersion: String(d.sequence),
+      artifactSha256Hex: d.requestHash,
+      presentationRevisionId: null,
+      presentationCompositionId: d.compositionId,
+      compositionManifestDigest: null,
+      stage: d.stage,
+      decision: d.decision,
+      evidenceMode: d.evidenceMode,
+      evidenceReference: d.evidenceReference,
+      decidedByUserId: d.actorId,
+      decidedAt: d.decidedAt.toISOString(),
+      sequence: d.sequence,
+    }));
+
+    const latestCandidate = candidates[0] ?? null;
+    const latestCheckpoint = latestCandidate?.checkpoints[0] ?? null;
+    const matchingRelease = latestCandidate?.releaseId
+      ? releases.find((r) => r.id === latestCandidate.releaseId) ?? null
+      : null;
+
+    const releaseObj = latestCandidate
+      ? {
+          candidateId: latestCandidate.id,
+          candidateStatus: latestCandidate.status === 'ISSUED' ? ('ISSUED' as const) : ('READY' as const),
+          targetKind: latestCandidate.targetKind,
+          targetRevision: latestCandidate.targetRevision,
+          candidateRevision: latestCandidate.revision,
+          manifestDigest: latestCandidate.manifestDigest,
+          candidateCreatedAt: latestCandidate.createdAt.toISOString(),
+          checkpointId: latestCheckpoint?.id ?? null,
+          checkpointState: latestCheckpoint ? ('VERIFIED' as const) : ('ABSENT' as const),
+          checkpointVerifiedAt: latestCheckpoint?.verifiedAt.toISOString() ?? null,
+          checkpointMatchesCandidate: Boolean(
+            latestCheckpoint && latestCheckpoint.manifestDigest === latestCandidate.manifestDigest,
+          ),
+          checkpointReadBackMatchesManifest: Boolean(
+            latestCheckpoint && latestCheckpoint.manifestDigest === latestCandidate.manifestDigest,
+          ),
+          releaseId: matchingRelease?.id ?? null,
+          releasedAt: matchingRelease?.issuedAt.toISOString() ?? null,
+          releaseCheckpointId: latestCheckpoint?.id ?? null,
+          releaseManifestDigest: matchingRelease?.bundleManifestSha256 ?? null,
+          releaseMatchesCandidate: Boolean(
+            matchingRelease && latestCandidate.status === 'ISSUED',
+          ),
+          issueState:
+            latestCandidate.status === 'ISSUED'
+              ? ('ISSUED' as const)
+              : ('NOT_ISSUED' as const),
+          deliveryDisposition: 'AWAITING_AUTHORIZATION_OR_CONFIGURATION' as const,
+        }
+      : null;
+
+    const deliverables: {
+      id: string;
+      kind: string;
+      title: string;
+      version: number;
+      signed: boolean;
+      current: boolean;
+      contentSha256: string;
+      createdAt: string;
+      signatureKind: 'NONE' | 'VISUAL' | 'CERTIFICATE';
+      certificateSubject: string | null;
+    }[] = [];
+    if (opinion) {
+      const signedThisOpinion = Boolean(signatureApproval && signatureApproval.opinionRecordId === opinion.id);
+      deliverables.push({
+        id: opinion.id,
+        kind: 'AUDIT_REPORT',
+        title: `Independent Auditor's Report (${OPINION_LABELS[opinion.opinionType] ?? opinion.opinionType})`,
+        version: opinion.version,
+        signed: signedThisOpinion,
+        current: true,
+        contentSha256: signedThisOpinion && signatureApproval ? signatureApproval.signedReportSha256 : opinion.reportDigest,
+        createdAt: opinion.recordedAt.toISOString(),
+        signatureKind: signedThisOpinion ? 'VISUAL' : 'NONE',
+        certificateSubject: null,
+      });
+    }
+    for (const [index, ml] of fw.managementLetterDeliverables.entries()) {
+      deliverables.push({
+        id: ml.id,
+        kind: 'MANAGEMENT_LETTER',
+        title: ml.title,
+        version: ml.version,
+        signed: false,
+        current: index === 0,
+        contentSha256: ml.contentSha256,
+        createdAt: ml.createdAt,
+        signatureKind: 'NONE',
+        certificateSubject: null,
+      });
+    }
+
+    const bundleBlockers: string[] = [];
+    if (!opinion) bundleBlockers.push('Partner audit opinion has not been recorded.');
+    if (!signatureApproval) bundleBlockers.push('D08 Partner signature image and firm seal approval are pending.');
+    if (!fw.signedLetters.some((s) => s.verified)) bundleBlockers.push('Verified signed Letter of Representation is pending.');
+
+    const bundleEntries = releases.map((rel) => {
+      const built = buildAuditBundleZip({
+        id: rel.id,
+        firmId: rel.firmId,
+        clientId: rel.clientId,
+        engagementId: rel.engagementId,
+        signatureApprovalId: rel.signatureApprovalId,
+        representationScanVerificationId: rel.representationScanVerificationId,
+        finalInvoiceId: rel.finalInvoiceId,
+        bundleManifestJson: rel.bundleManifestJson,
+        bundleManifestSha256: rel.bundleManifestSha256,
+        portalUploadsFrozenAt: rel.portalUploadsFrozenAt,
+        issuedByUserId: rel.issuedByUserId,
+        issuedAt: rel.issuedAt,
+        signedReportBytes: signatureApproval?.signedReportBytes ?? opinion?.reportBytes ?? Buffer.alloc(0),
+        signedReportSha256: signatureApproval?.signedReportSha256 ?? opinion?.reportDigest ?? '',
+        reportSha256: signatureApproval?.reportSha256 ?? opinion?.reportDigest ?? '',
+        opinionType: opinion?.opinionType,
+      });
+      return {
+        id: rel.id,
+        sha256: built.sha256,
+        assembledAt: rel.issuedAt.toISOString(),
+      };
+    });
+
+    const latestSignedAt = signatureApproval?.approvedAt ?? opinion?.recordedAt ?? null;
+    const freezeObj = latestSignedAt
+      ? (() => {
+          const dueAt = new Date(latestSignedAt.getTime() + 60 * 86_400_000);
+          const isFrozen = engagement.state === 'ARCHIVED_READ_ONLY' || archive?.status === 'FROZEN';
+          const daysRemaining = Math.max(0, Math.ceil((dueAt.getTime() - Date.now()) / 86_400_000));
+          return {
+            state: isFrozen ? 'FROZEN' : 'SCHEDULED',
+            reportSignedAt: latestSignedAt.toISOString(),
+            dueAt: dueAt.toISOString(),
+            frozenAt: isFrozen ? archive?.createdAt.toISOString() ?? dueAt.toISOString() : null,
+            externalReadOnly: isFrozen ? 'BLOCKED_EXTERNAL' : 'SCHEDULED',
+            daysRemaining,
+            amendments: amendments.map((a) => {
+              const approvedEv = a.events.find((e) => e.kind === 'APPROVED') ?? null;
+              const closedEv = a.events.find((e) => e.kind === 'CLOSED') ?? null;
+              return {
+                id: a.id,
+                reason: a.reason,
+                openedAt: approvedEv?.occurredAt.toISOString() ?? null,
+                closedAt: closedEv?.occurredAt.toISOString() ?? null,
+              };
+            }),
+          };
+        })()
+      : null;
+
+    const locks = releases.map((rel) => ({
+      id: rel.id,
+      documentKey: 'PORTAL_UPLOADS_FROZEN',
+      lockedBy: rel.issuedByUserId,
+      lockedAt: rel.portalUploadsFrozenAt.toISOString(),
+    }));
+
+    const trail = auditEvents.map((ev) => ({
+      at: ev.createdAt.toISOString(),
+      kind: ev.action,
+      actor: ev.actorId ?? engagement.id,
+      description: ev.action.replace(/_/g, ' '),
+      entityId: ev.id,
+    }));
+
+    return {
+      engagementId: engagement.id,
+      gates,
+      representations: fw.representations,
+      packageId: pkg?.id ?? null,
+      packageStatus: pkgBuild?.operation.state ?? 'NOT_BUILT',
+      packageEvidence: pkg
+        ? { current: true, message: `Financial package ${pkg.calculationHash.slice(0, 12)} retained.` }
+        : null,
+      packageReviews,
+      partnerApproved: Boolean(managerEvidence.clearance),
+      eqrStatus: eqr?.status ?? 'NOT_REQUIRED',
+      releaseCandidateId: latestCandidate?.id ?? null,
+      release: releaseObj,
+      canPrepareRelease: Boolean(pkg && opinion && signatureApproval && !latestCandidate),
+      confirmations: fw.confirmations,
+      deliverables,
+      clearance: clearance
+        ? {
+            id: clearance.id,
+            summaryReviewMemorandumId: clearance.summaryReviewMemorandumId,
+            partnerUserId: clearance.partnerUserId,
+            clearedAt: clearance.clearedAt.toISOString(),
+          }
+        : null,
+      opinion: opinion && clearance
+        ? {
+            id: opinion.id,
+            partnerClearanceId: clearance.id,
+            decidedByUserId: opinion.recordedByUserId,
+            decidedAt: opinion.recordedAt.toISOString(),
+            opinionType: opinion.opinionType,
+            label: OPINION_LABELS[opinion.opinionType] ?? opinion.opinionType,
+            focusArea: null,
+          }
+        : null,
+      opinionAreas: [{ id: engagement.id, code: 'GEN', name: 'General Audit' }],
+      shared: fw.sharedLetters,
+      signedLetters: fw.signedLetters,
+      bundles: { blockers: bundleBlockers, bundles: bundleEntries },
+      opinionTypes: [...OPINION_TYPES],
+      freeze: freezeObj,
+      freezeDays: 60,
+      trail,
+      trailCoverageNote: 'Append-only audit trail recorded in PostgreSQL for this engagement.',
+      locks,
+      holdingLetter: holdingLetter
+        ? {
+            deliverableId: holdingLetter.deliverableId,
+            issuedAt: holdingLetter.issuedAt.toISOString(),
+            outstandingCount: holdingLetter.outstandingCount,
+            state: 'DISPATCHED',
+            message: `Holding letter dispatched for ${holdingLetter.outstandingCount} outstanding confirmation(s).`,
+          }
+        : fw.openConfirmations > 0
+          ? {
+              deliverableId: null,
+              issuedAt: null,
+              outstandingCount: fw.openConfirmations,
+              state: 'PENDING',
+              message: `${fw.openConfirmations} open confirmation(s) pending holding letter notice.`,
+            }
+          : null,
+      workprogramApproval: {
+        hasApproval: hasApprovedWorkprogram,
+        isCurrent: workprogramCurrent,
+        approvedAt: approval?.approvedAt.toISOString() ?? null,
+        canApprove: canApproveWorkprogram,
+      },
+      reportSigning: {
+        mode: 'VISUAL' as const,
+        required: true,
+        ready: Boolean(specimens && seal),
+        subject: null,
+        notAfter: null,
+        message: specimens && seal
+          ? 'D08 Partner signature specimen and approved firm seal registered (visual signature mode; no external PAdES certificate configured).'
+          : 'Register both a Partner signature specimen PNG and an official firm seal PNG before signing.',
+      },
+    };
+  });
 }

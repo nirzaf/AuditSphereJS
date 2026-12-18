@@ -347,12 +347,26 @@ export {
 } from './modules/fieldwork/workprogram-service.js';
 export { EarlyLockUiController } from './modules/governance/early-lock-ui-controller.js';
 export { executeEarlyLock, getEarlyLockReadiness } from './modules/governance/early-lock.js';
-export { AuditDeliverablesAndAmendmentsUiController } from './modules/reporting/audit-deliverables-amendments-ui-controller.js';
 export {
+  AuditDeliverablesAndAmendmentsUiController,
+  DeliverableBundlesDownloadController,
+} from './modules/reporting/audit-deliverables-amendments-ui-controller.js';
+export {
+  acknowledgePortalBundle,
   approveArchiveAmendment,
   assembleAuditBundle,
   closeArchiveAmendment,
+  dispatchHoldingLetter,
+  downloadDeliverableBundleForPortal,
+  downloadDeliverableBundleForStaff,
   requestArchiveAmendment,
   signAuditDeliverable,
   verifyAuditDeliverableSignature,
 } from './modules/reporting/audit-deliverables-amendments.js';
+export { getAuditCompletionWorkspace, getManagerReviewSummary } from './modules/reporting/audit-completion.js';
+export {
+  createReleaseCandidate,
+  getReleaseCandidate,
+  issueReleaseCandidate,
+  verifyReleaseCheckpoint,
+} from './modules/reporting/audit-release-candidates.js';

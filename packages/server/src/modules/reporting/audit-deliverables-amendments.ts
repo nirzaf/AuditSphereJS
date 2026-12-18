@@ -3,8 +3,11 @@ import { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { db } from '../../platform/db.js';
 import { hasCapability, requireCapability, requireStaffRole, type Scope } from '../../platform/authorization.js';
+import { portalReleasedBundleSnapshot } from '../../platform/portal-auth.js';
 import { UiError } from '../../platform/ui-errors.js';
+import { fieldworkCompletionSnapshot } from '../fieldwork/public.js';
 import { partnerAssignmentAt } from '../governance/public.js';
+import { buildAuditBundleZip } from './audit-bundle-archive.js';
 import { approveReportSignature, issueAuditRelease } from './audit-release.js';
 
 const sha256Hex = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
@@ -12,6 +15,16 @@ const uuid = z.uuid().toLowerCase().refine((v) => v !== '00000000-0000-0000-0000
 
 export const assembleAuditBundleSchema = z.strictObject({
   statementsReviewed: z.literal(true),
+});
+
+export const dispatchHoldingLetterSchema = z.strictObject({
+  requestKey: uuid.optional(),
+});
+
+export const acknowledgePortalBundleSchema = z.strictObject({
+  contentSha256: z.string().regex(/^[a-f0-9]{64}$/),
+  manifestSha256: z.string().regex(/^[a-f0-9]{64}$/),
+  received: z.literal(true),
 });
 
 export const requestArchiveAmendmentSchema = z.strictObject({
@@ -305,5 +318,254 @@ export async function closeArchiveAmendment(actorId: string, amendmentId: string
     });
 
     return event;
+  });
+}
+
+/**
+ * Records an append-only Audit Holding Letter notice summarizing unresolved external
+ * confirmation cases for an engagement (`POST /api/ui/engagements/:id/holding-letter/dispatch`).
+ */
+export async function dispatchHoldingLetter(actorId: string, engagementId: string, input: unknown = {}): Promise<string> {
+  const idParsed = uuid.safeParse(engagementId);
+  if (!idParsed.success) throw new UiError(400, 'request.invalid', 'Invalid engagement ID');
+  const body = parseOrThrow(dispatchHoldingLetterSchema, input ?? {});
+  const requestKey = body.requestKey ?? randomUUID();
+
+  return db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Engagement" WHERE id = ${idParsed.data}::uuid FOR UPDATE`;
+    const engagement = await tx.engagement.findUnique({
+      where: { id: idParsed.data },
+      select: {
+        id: true, firmId: true, clientId: true, serviceRoute: true,
+        client: { select: { status: true } },
+      },
+    });
+    if (!engagement) throw new UiError(404, 'not.found', 'Engagement not found');
+    if (engagement.serviceRoute !== 'FinancialStatementAudit') {
+      throw new UiError(409, 'AUDIT_SERVICE_ROUTE_REQUIRED', 'Holding letters require the financial-statement audit route');
+    }
+    if (engagement.client.status === 'ARCHIVED') {
+      throw new UiError(409, 'CLIENT_ARCHIVED', 'An active client record is required');
+    }
+
+    const holds = await tx.engagementHold.count({
+      where: { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id, releasedAt: null },
+    });
+    if (holds > 0) {
+      throw new UiError(409, 'ENGAGEMENT_HELD', 'Resolve active engagement holds before dispatching a holding letter');
+    }
+
+    const scope: Scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
+    try {
+      await requireCapability(tx, actorId, 'LIFECYCLE_COMMAND', scope);
+      await requireStaffRole(tx, actorId, ['REVIEWER', 'APPROVER'], 'DISPATCH_HOLDING_LETTER', scope);
+    } catch (err) {
+      throw new UiError(403, 'access.denied', err instanceof Error ? err.message : 'Authorization failed');
+    }
+
+    const existing = await tx.auditHoldingLetter.findUnique({
+      where: { firmId_engagementId_requestKey: { firmId: engagement.firmId, engagementId: engagement.id, requestKey } },
+      select: { id: true, issuedByUserId: true },
+    });
+    if (existing) {
+      if (existing.issuedByUserId !== actorId) {
+        throw new UiError(409, 'idempotency.conflict', 'Holding letter request key belongs to a different user.');
+      }
+      return existing.id;
+    }
+
+    const snapshot = await fieldworkCompletionSnapshot(tx, scope);
+    if (snapshot.openConfirmations === 0) {
+      throw new UiError(409, 'HOLDING_LETTER_NOT_REQUIRED', 'No outstanding external confirmations require a holding letter.');
+    }
+
+    const contentSha256 = sha256Hex(JSON.stringify({
+      engagementId: engagement.id,
+      outstandingConfirmationIds: snapshot.outstandingConfirmationIds,
+      outstandingCount: snapshot.openConfirmations,
+    }));
+
+    const letter = await tx.auditHoldingLetter.create({
+      data: {
+        id: randomUUID(),
+        firmId: engagement.firmId,
+        clientId: engagement.clientId,
+        engagementId: engagement.id,
+        deliverableId: randomUUID(),
+        outstandingCount: snapshot.openConfirmations,
+        confirmationCaseIds: snapshot.outstandingConfirmationIds,
+        contentSha256,
+        issuedByUserId: actorId,
+        requestKey,
+      },
+      select: { id: true },
+    });
+
+    await tx.auditEvent.create({
+      data: {
+        engagementId: engagement.id,
+        actorId,
+        action: 'AUDIT_HOLDING_LETTER_DISPATCHED',
+        payload: {
+          holdingLetterId: letter.id,
+          outstandingCount: snapshot.openConfirmations,
+          contentSha256,
+        },
+      },
+    });
+
+    return letter.id;
+  });
+}
+
+async function loadReleaseBundleArchive(tx: Prisma.TransactionClient, bundleId: string) {
+  const release = await tx.auditDeliverableRelease.findUnique({
+    where: { id: bundleId },
+    include: {
+      signatureApproval: {
+        select: {
+          signedReportBytes: true,
+          signedReportSha256: true,
+          reportSha256: true,
+          opinionRecord: { select: { opinionType: true } },
+        },
+      },
+    },
+  });
+  if (!release) throw new UiError(404, 'not.found', 'Deliverable bundle not found.');
+
+  const built = buildAuditBundleZip({
+    id: release.id,
+    firmId: release.firmId,
+    clientId: release.clientId,
+    engagementId: release.engagementId,
+    signatureApprovalId: release.signatureApprovalId,
+    representationScanVerificationId: release.representationScanVerificationId,
+    finalInvoiceId: release.finalInvoiceId,
+    bundleManifestJson: release.bundleManifestJson,
+    bundleManifestSha256: release.bundleManifestSha256,
+    portalUploadsFrozenAt: release.portalUploadsFrozenAt,
+    issuedByUserId: release.issuedByUserId,
+    issuedAt: release.issuedAt,
+    signedReportBytes: release.signatureApproval.signedReportBytes,
+    signedReportSha256: release.signatureApproval.signedReportSha256,
+    reportSha256: release.signatureApproval.reportSha256,
+    opinionType: release.signatureApproval.opinionRecord.opinionType,
+  });
+
+  return { release, built };
+}
+
+/**
+ * Downloads the deterministic five-part final audit deliverable ZIP bundle for an
+ * authorized staff member (`ENGAGEMENT_READ` on the bundle's engagement).
+ */
+export async function downloadDeliverableBundleForStaff(actorId: string, bundleId: string) {
+  const idParsed = uuid.safeParse(bundleId);
+  if (!idParsed.success) throw new UiError(400, 'request.invalid', 'Invalid bundle ID');
+
+  return db.$transaction(async (tx) => {
+    const { release, built } = await loadReleaseBundleArchive(tx, idParsed.data);
+    const scope: Scope = { firmId: release.firmId, clientId: release.clientId, engagementId: release.engagementId };
+    const member = await tx.membership.findFirst({
+      where: { ...scope, userId: actorId, user: { active: true } },
+      select: { userId: true },
+    });
+    if (!member || !await hasCapability(tx, actorId, 'ENGAGEMENT_READ', scope)) {
+      throw new UiError(403, 'access.denied', 'Deliverable bundle is outside your authorized scope.');
+    }
+    return built;
+  });
+}
+
+/**
+ * Downloads the deterministic five-part final audit deliverable ZIP bundle for an
+ * authenticated portal user with an active grant on the bundle's engagement.
+ */
+export async function downloadDeliverableBundleForPortal(portalToken: string, bundleId: string) {
+  const idParsed = uuid.safeParse(bundleId);
+  if (!idParsed.success) throw new UiError(400, 'request.invalid', 'Invalid bundle ID');
+
+  return portalReleasedBundleSnapshot(portalToken, async (tx, grants) => {
+    const { release, built } = await loadReleaseBundleArchive(tx, idParsed.data);
+    const grant = grants.find(
+      (g) => g.firmId === release.firmId && g.clientId === release.clientId && g.engagementId === release.engagementId,
+    );
+    if (!grant) {
+      throw new UiError(403, 'scope.denied', 'Deliverable bundle is unavailable for this portal session.');
+    }
+    return built;
+  });
+}
+
+/**
+ * Records a portal user's receipt acknowledgment against exact ZIP + manifest SHA-256 hashes
+ * (`POST /api/ui/portal/bundles/:id/acknowledge`).
+ */
+export async function acknowledgePortalBundle(portalToken: string, bundleId: string, input: unknown): Promise<string> {
+  const idParsed = uuid.safeParse(bundleId);
+  if (!idParsed.success) throw new UiError(400, 'request.invalid', 'Invalid bundle ID');
+  const body = parseOrThrow(acknowledgePortalBundleSchema, input);
+
+  return portalReleasedBundleSnapshot(portalToken, async (tx, grants, session) => {
+    const { release, built } = await loadReleaseBundleArchive(tx, idParsed.data);
+    const grant = grants.find(
+      (g) => g.firmId === release.firmId && g.clientId === release.clientId && g.engagementId === release.engagementId,
+    );
+    if (!grant) {
+      throw new UiError(403, 'scope.denied', 'Bundle acknowledgment is unavailable for this portal session.');
+    }
+
+    if (built.sha256 !== body.contentSha256 || release.bundleManifestSha256 !== body.manifestSha256) {
+      throw new UiError(409, 'revision.stale', 'Bundle hashes do not match the current released deliverable bundle.');
+    }
+
+    const existing = await tx.portalBundleAcknowledgment.findUnique({
+      where: {
+        firmId_bundleId_portalUserId: {
+          firmId: release.firmId,
+          bundleId: release.id,
+          portalUserId: session.portalUserId,
+        },
+      },
+      select: { id: true, contentSha256: true, manifestSha256: true },
+    });
+    if (existing) {
+      if (existing.contentSha256 !== body.contentSha256 || existing.manifestSha256 !== body.manifestSha256) {
+        throw new UiError(409, 'idempotency.conflict', 'This bundle has already been acknowledged with different hashes.');
+      }
+      return existing.id;
+    }
+
+    const ack = await tx.portalBundleAcknowledgment.create({
+      data: {
+        id: randomUUID(),
+        firmId: release.firmId,
+        clientId: release.clientId,
+        engagementId: release.engagementId,
+        bundleId: release.id,
+        portalUserId: session.portalUserId,
+        contentSha256: body.contentSha256,
+        manifestSha256: body.manifestSha256,
+      },
+      select: { id: true },
+    });
+
+    await tx.auditEvent.create({
+      data: {
+        engagementId: release.engagementId,
+        actorKind: 'PORTAL',
+        actorId: session.portalUserId,
+        action: 'PORTAL_BUNDLE_ACKNOWLEDGED',
+        payload: {
+          bundleId: release.id,
+          acknowledgmentId: ack.id,
+          contentSha256: body.contentSha256,
+          manifestSha256: body.manifestSha256,
+        },
+      },
+    });
+
+    return ack.id;
   });
 }

@@ -63,7 +63,7 @@ export async function configureHttpSecurity(app: NestFastifyApplication, config:
   await app.register(helmet, { contentSecurityPolicy: config.NODE_ENV === 'production' });
   await app.register(multipart, { limits: { fileSize: 15_000_000, files: 1, fields: 0, parts: 1 } });
   // /api/ui, /api/setup and /auth are the ported AuditSphere UI's same-origin contract (docs/parity/README.md).
-  app.setGlobalPrefix('api/v1', { exclude: ['/', 'health', 'health/{*splat}', 'api/ui/{*splat}', 'api/pbc/uploads/{*splat}', 'api/deliverables/{*splat}', { path: 'api/representation-scans/:scanId/download', method: RequestMethod.GET }, 'api/setup/{*splat}', 'api/commercial/{*splat}', 'auth/{*splat}'] });
+  app.setGlobalPrefix('api/v1', { exclude: ['/', 'health', 'health/{*splat}', 'api/ui/{*splat}', 'api/pbc/uploads/{*splat}', 'api/deliverables/{*splat}', 'api/deliverable-bundles/{*splat}', { path: 'api/representation-scans/:scanId/download', method: RequestMethod.GET }, 'api/setup/{*splat}', 'api/commercial/{*splat}', 'auth/{*splat}'] });
   app.useGlobalFilters(new ApiProblemExceptionFilter());
   app.enableShutdownHooks();
   const fastify = app.getHttpAdapter().getInstance();

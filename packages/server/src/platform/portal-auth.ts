@@ -294,3 +294,52 @@ export async function requirePortalCsrf(token: string, csrf: string) {
   const { csrfHash } = await resolvePortalSession(token);
   if (!equalHex(csrfHash, digest(csrf))) throw new ForbiddenException('Invalid portal security token');
 }
+
+async function releasedBundleIdentity(tx: TransactionClient, token: string) {
+  if (!token) throw credentialError();
+  const session = await tx.portalSession.findFirst({
+    where: {
+      tokenHash: digest(token), revokedAt: null, expiresAt: { gt: new Date() },
+      mustChangePassword: false, portalUser: { active: true, mustChangePassword: false },
+    },
+    select: { id: true, portalUserId: true, expiresAt: true, createdAt: true },
+  });
+  if (!session) throw credentialError();
+  const grants = await tx.portalMembership.findMany({
+    where: {
+      portalUserId: session.portalUserId,
+      advanceClearedAt: { not: null },
+      revokedAt: null,
+      archivedAt: null,
+      engagement: { client: { status: { not: 'ARCHIVED' } } },
+    },
+    select: { id: true, version: true, firmId: true, clientId: true, engagementId: true },
+    orderBy: { id: 'asc' },
+  });
+  if (new Set(grants.map(g => g.firmId)).size > 1) throw new ForbiddenException('Released deliverables unavailable.');
+  return { session, grants };
+}
+
+/**
+ * D02 released deliverable bundle access: permits active client portal memberships
+ * whose uploads were frozen (`releasedAt` set) or transitioned into countdown/archive
+ * to download and acknowledge their released final bundle, still fencing revocation.
+ */
+export async function portalReleasedBundleSnapshot<T>(
+  token: string,
+  read: (
+    tx: TransactionClient,
+    grants: Awaited<ReturnType<typeof releasedBundleIdentity>>['grants'],
+    session: Awaited<ReturnType<typeof releasedBundleIdentity>>['session'],
+  ) => Promise<T>,
+) {
+  const options = { isolationLevel: 'RepeatableRead' as const, timeout: 30_000 };
+  const { identity, result } = await db.$transaction(async tx => {
+    const identity = await releasedBundleIdentity(tx, token);
+    const result = await read(tx, identity.grants, identity.session);
+    return { identity, result };
+  }, options);
+  const current = await db.$transaction(tx => releasedBundleIdentity(tx, token), options);
+  if (JSON.stringify(identity) !== JSON.stringify(current)) throw new ForbiddenException('Released deliverables unavailable.');
+  return result;
+}

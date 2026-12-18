@@ -384,6 +384,10 @@ model Engagement {
   auditWorkprogramProcedureEvents AuditWorkprogramProcedureEvent[]
   auditArchiveAmendments          AuditArchiveAmendment[]
   auditArchiveAmendmentEvents     AuditArchiveAmendmentEvent[]
+  auditHoldingLetters             AuditHoldingLetter[]
+  auditReleaseCandidates          AuditReleaseCandidate[]
+  auditReleaseCheckpoints         AuditReleaseCheckpoint[]
+  portalBundleAcknowledgments       PortalBundleAcknowledgment[]
 
   @@unique([firmId, clientId, id])
 }
@@ -10206,6 +10210,8 @@ model AuditDeliverableRelease {
   requestKey                       String   @db.Uuid
   signatureApproval                AuditReportSignatureApproval @relation(fields: [firmId, clientId, engagementId, signatureApprovalId], references: [firmId, clientId, engagementId, id], onDelete: Restrict)
   recordsArchives                  RecordsArchive[]
+  portalAcknowledgments            PortalBundleAcknowledgment[]
+  releaseCandidates                AuditReleaseCandidate[]
 
   @@unique([firmId, engagementId, requestKey])
   @@unique([firmId, clientId, engagementId, id])
@@ -10544,4 +10550,87 @@ model AuditArchiveAmendmentEvent {
 
   @@unique([amendmentId, kind])
   @@index([firmId, clientId, engagementId, amendmentId])
+}
+
+/// Append-only audit holding letter dispatch record (pending critical confirmations notice).
+model AuditHoldingLetter {
+  id                    String   @id @db.Uuid
+  firmId                String   @db.Uuid
+  clientId              String   @db.Uuid
+  engagementId          String   @db.Uuid
+  deliverableId         String   @db.Uuid
+  outstandingCount      Int
+  confirmationCaseIds   Json
+  contentSha256         String   @db.Char(64)
+  issuedByUserId        String   @db.Uuid
+  issuedAt              DateTime @default(now()) @db.Timestamptz(6)
+  requestKey            String   @db.Uuid
+  engagement            Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict, map: "audit_holding_letter_eng_fk")
+
+  @@unique([firmId, engagementId, requestKey], map: "audit_holding_letter_req_key")
+  @@index([firmId, clientId, engagementId, issuedAt], map: "audit_holding_letter_eng_idx")
+}
+
+/// Mutable optimistic-versioned release candidate for final package/deliverable release verification.
+model AuditReleaseCandidate {
+  id                 String   @id @db.Uuid
+  firmId             String   @db.Uuid
+  clientId           String   @db.Uuid
+  engagementId       String   @db.Uuid
+  financialPackageId String   @db.Uuid
+  targetKind         String   @db.VarChar(40)
+  targetRevision     Int
+  revision           Int
+  status             String   @db.VarChar(32)
+  manifestDigest     String   @db.Char(64)
+  preflightReady     Boolean  @default(false)
+  releaseId          String?  @db.Uuid
+  createdByUserId    String   @db.Uuid
+  createdAt          DateTime @default(now()) @db.Timestamptz(6)
+  issuedAt           DateTime? @db.Timestamptz(6)
+  engagement         Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict, map: "audit_rel_candidate_eng_fk")
+  release            AuditDeliverableRelease? @relation(fields: [firmId, clientId, engagementId, releaseId], references: [firmId, clientId, engagementId, id], onDelete: Restrict, map: "audit_rel_candidate_release_fk")
+  checkpoints        AuditReleaseCheckpoint[]
+
+  @@unique([firmId, clientId, engagementId, id], map: "audit_rel_candidate_scope_key")
+  @@index([firmId, clientId, engagementId, createdAt], map: "audit_rel_candidate_eng_idx")
+}
+
+/// Append-only verified checkpoint bound to exact release candidate revision and manifest bytes.
+model AuditReleaseCheckpoint {
+  id                String   @id @db.Uuid
+  firmId            String   @db.Uuid
+  clientId          String   @db.Uuid
+  engagementId      String   @db.Uuid
+  candidateId       String   @db.Uuid
+  candidateRevision Int
+  manifestDigest    String   @db.Char(64)
+  manifestByteCount Int
+  state             String   @db.VarChar(32)
+  authorizedByUserId String  @db.Uuid
+  verifiedAt        DateTime @default(now()) @db.Timestamptz(6)
+  requestKey        String   @db.Uuid
+  engagement        Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict, map: "audit_rel_ckpt_eng_fk")
+  candidate         AuditReleaseCandidate @relation(fields: [firmId, clientId, engagementId, candidateId], references: [firmId, clientId, engagementId, id], onDelete: Restrict, map: "audit_rel_ckpt_cand_fk")
+
+  @@unique([firmId, candidateId, requestKey], map: "audit_rel_ckpt_req_key")
+  @@index([firmId, clientId, engagementId, candidateId, verifiedAt], map: "audit_rel_ckpt_cand_idx")
+}
+
+/// Append-only client portal acknowledgment for an exact five-part final deliverable bundle.
+model PortalBundleAcknowledgment {
+  id             String   @id @db.Uuid
+  firmId         String   @db.Uuid
+  clientId       String   @db.Uuid
+  engagementId   String   @db.Uuid
+  bundleId       String   @db.Uuid
+  portalUserId   String   @db.Uuid
+  contentSha256  String   @db.Char(64)
+  manifestSha256 String   @db.Char(64)
+  acknowledgedAt DateTime @default(now()) @db.Timestamptz(6)
+  engagement     Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict, map: "portal_bundle_ack_eng_fk")
+  bundle         AuditDeliverableRelease @relation(fields: [firmId, clientId, engagementId, bundleId], references: [firmId, clientId, engagementId, id], onDelete: Restrict, map: "portal_bundle_ack_rel_fk")
+
+  @@unique([firmId, bundleId, portalUserId], map: "portal_bundle_ack_user_key")
+  @@index([firmId, clientId, engagementId, bundleId], map: "portal_bundle_ack_bundle_idx")
 }

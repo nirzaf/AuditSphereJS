@@ -1,0 +1,917 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { deflateSync } from 'node:zlib';
+import { Module } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { configureHttpSecurity, createFastifyAdapter } from '../src/http-security.js';
+
+const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
+const sha256 = (value: Uint8Array | string) => createHash('sha256').update(value).digest('hex');
+
+function png(width: number, height: number, shade = 0x5c): Buffer {
+  const table = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (bytes: Buffer) => {
+    let c = 0xffffffff;
+    for (const b of bytes) c = table[(c ^ b) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type: string, body: Buffer) => {
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(body.length, 0);
+    head.write(type, 4, 'ascii');
+    const sum = Buffer.alloc(4);
+    sum.writeUInt32BE(crc(Buffer.concat([head.subarray(4), body])) >>> 0, 0);
+    return Buffer.concat([head, body, sum]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  const raw = Buffer.alloc(height * (1 + width * 4), shade);
+  for (let r = 0; r < height; r++) raw[r * (1 + width * 4)] = 0;
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(raw)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+test('manager-review, completion workspace, holding letter, release candidate/checkpoint/issue, bundle download & portal ack', { timeout: 240_000 }, async () => {
+  const container = await new PostgreSqlContainer('postgres:18.6')
+    .withDatabase('auditsphere_completion_releases_bundles')
+    .withUsername('test_owner')
+    .withPassword(randomBytes(24).toString('hex'))
+    .start();
+  let app: NestFastifyApplication | undefined;
+  let disconnect: (() => Promise<void>) | undefined;
+
+  try {
+    const uri = container.getConnectionUri();
+    const env = {
+      ...process.env,
+      NODE_ENV: 'test',
+      SERVICE_NAME: 'integration',
+      DATABASE_URL: uri,
+      MIGRATION_DATABASE_URL: uri,
+      DEV_AUTH_ENABLED: 'true',
+      DEV_AUTH_TOKEN: 'completion-bundles-token',
+      AUTH_PROVIDER: 'development',
+    };
+    execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 60_000, stdio: 'pipe' });
+    Object.assign(process.env, env);
+
+    const {
+      approveFirmPostingPolicy,
+      applyLifecycleCommand,
+      db,
+      Decimal6,
+      issueInvoice,
+      materialityInputHash,
+      materialityPolicyVersion,
+      recordAuditOpinion,
+      createStaffSession,
+      staffXsrfToken,
+      STAFF_SESSION_COOKIE,
+      STAFF_XSRF_COOKIE,
+      StaffSessionController,
+      StaffSignInController,
+      StaffSessionGuard,
+      WorkspaceUiController,
+      FieldworkProgramUiController,
+      AuditCompletionUiController,
+      AuditDeliverablesAndAmendmentsUiController,
+      DeliverableBundlesDownloadController,
+      ManualConfirmationsUiController,
+      PortalPackageController,
+      PORTAL_SESSION_COOKIE,
+    } = await import('@auditsphere/server');
+    disconnect = () => db.$disconnect();
+
+    const firmId = randomUUID();
+    const clientId = randomUUID();
+    const engagementId = randomUUID();
+    const otherEngagementId = randomUUID();
+    const preparerId = randomUUID();
+    const partnerId = randomUUID();
+    const reviewerId = randomUUID();
+    const billingId = randomUUID();
+    const adminId = randomUUID();
+    const pastGrant = new Date(Date.now() - 60_000);
+    const scope = { firmId, clientId, engagementId };
+
+    await db.firm.create({ data: { id: firmId, name: 'Completion Releases Firm' } });
+    await db.client.create({ data: { id: clientId, firmId, name: 'Completion Client WLL' } });
+    await db.engagement.createMany({
+      data: [
+        {
+          id: engagementId,
+          firmId,
+          clientId,
+          name: 'FY2026 Completion & Releases Audit',
+          serviceRoute: 'FinancialStatementAudit',
+          state: 'FIELDWORK_EXECUTION',
+          version: 1,
+          periodStart: new Date('2026-01-01'),
+          periodEnd: new Date('2026-12-31'),
+          currency: 'QAR',
+        },
+        {
+          id: otherEngagementId,
+          firmId,
+          clientId,
+          name: 'Isolated Engagement',
+          serviceRoute: 'FinancialStatementAudit',
+          state: 'FIELDWORK_EXECUTION',
+          version: 1,
+        },
+      ],
+    });
+    await db.user.createMany({
+      data: [
+        { id: preparerId, email: 'prep@comp.test', displayName: 'Preparer User', role: 'PREPARER' },
+        { id: reviewerId, email: 'reviewer@comp.test', displayName: 'Reviewer User', role: 'REVIEWER' },
+        { id: partnerId, email: 'partner@comp.test', displayName: 'Partner User', role: 'APPROVER' },
+        { id: billingId, email: 'billing@comp.test', displayName: 'Billing User', role: 'BILLING' },
+        { id: adminId, email: 'admin@comp.test', displayName: 'Admin User', role: 'ADMIN' },
+      ],
+    });
+    await db.membership.createMany({
+      data: [
+        { userId: preparerId, ...scope, role: 'PREPARER' },
+        { userId: reviewerId, ...scope, role: 'REVIEWER' },
+        { userId: partnerId, ...scope, role: 'APPROVER' },
+        { userId: billingId, ...scope, role: 'BILLING' },
+      ],
+    });
+    await db.roleGrant.createMany({
+      data: [
+        { userId: preparerId, capability: 'PRACTICE_READ', firmId, grantedBy: partnerId, grantedAt: pastGrant, reason: 'session' },
+        { userId: preparerId, capability: 'ENGAGEMENT_READ', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'read' },
+        { userId: preparerId, capability: 'LIFECYCLE_COMMAND', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'work' },
+        { userId: preparerId, capability: 'FIELDWORK_WRITE', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'fw' },
+        { userId: preparerId, capability: 'NATIVE_CONFIRMATION_PREPARE', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'conf-prep' },
+        { userId: reviewerId, capability: 'PRACTICE_READ', firmId, grantedBy: partnerId, grantedAt: pastGrant, reason: 'session' },
+        { userId: reviewerId, capability: 'ENGAGEMENT_READ', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'read' },
+        { userId: reviewerId, capability: 'LIFECYCLE_COMMAND', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'work' },
+        { userId: reviewerId, capability: 'FIELDWORK_WRITE', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'fw' },
+        { userId: reviewerId, capability: 'NATIVE_CONFIRMATION_APPROVE', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'conf-app' },
+        { userId: partnerId, capability: 'PRACTICE_READ', firmId, grantedBy: partnerId, grantedAt: pastGrant, reason: 'session' },
+        { userId: partnerId, capability: 'ENGAGEMENT_READ', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'read' },
+        { userId: partnerId, capability: 'LIFECYCLE_COMMAND', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'lifecycle' },
+        { userId: partnerId, capability: 'FIELDWORK_WRITE', ...scope, grantedBy: partnerId, grantedAt: pastGrant, reason: 'fw' },
+        { userId: partnerId, capability: 'NATIVE_CONFIRMATION_APPROVE', ...scope, grantedBy: reviewerId, grantedAt: pastGrant, reason: 'conf-app' },
+        { userId: partnerId, capability: 'NATIVE_CONFIRMATION_CRITICALITY', ...scope, grantedBy: reviewerId, grantedAt: pastGrant, reason: 'conf-crit' },
+        { userId: partnerId, capability: 'MATERIALITY_APPROVE', ...scope, grantedBy: reviewerId, grantedAt: pastGrant, reason: 'materiality' },
+        { userId: billingId, capability: 'PRACTICE_MANAGE', firmId, grantedBy: partnerId, grantedAt: pastGrant, reason: 'billing' },
+        { userId: billingId, capability: 'PRACTICE_POST', firmId, grantedBy: partnerId, grantedAt: pastGrant, reason: 'post' },
+      ],
+    });
+
+    const partnerAssignmentId = randomUUID();
+    await db.practiceStaffGradeAssignment.create({
+      data: { firmId, userId: partnerId, grade: 'ENGAGEMENT_PARTNER', effectiveFrom: new Date('2020-01-01'), assignedBy: partnerId },
+    });
+    await db.engagementStaffAssignment.create({
+      data: {
+        id: partnerAssignmentId,
+        ...scope,
+        userId: partnerId,
+        staffingLevel: 'ENGAGEMENT_PARTNER',
+        membershipRole: 'APPROVER',
+        assignedAt: pastGrant,
+        assignedByUserId: reviewerId,
+      },
+    });
+
+    // TB + Materiality + FinancialPackage
+    const tbDoc = await db.document.create({
+      data: { engagementId, key: 'comp/tb.csv', sha256: 'a'.repeat(64), filename: 'tb.csv' },
+    });
+    const tbImport = await db.tbImport.create({
+      data: { ...scope, documentId: tbDoc.id, sha256: 'a'.repeat(64), status: 'FINALIZED', rowCount: 2 },
+    });
+    const taxonomy = await db.taxonomyVersion.create({
+      data: {
+        firmId, name: 'STE', version: 1, status: 'DRAFT', createdBy: reviewerId,
+        lines: {
+          create: [
+            { code: '100', label: 'Cash', statementSection: 'ASSETS', sortOrder: 1 },
+            { code: '400', label: 'Revenue', statementSection: 'INCOME', sortOrder: 2 },
+          ],
+        },
+      },
+    });
+    await db.taxonomyVersion.update({
+      where: { id: taxonomy.id },
+      data: { status: 'APPROVED', approvedBy: partnerId, approvedAt: pastGrant },
+    });
+    const mappingApproval = await db.mappingApproval.create({
+      data: { ...scope, importId: tbImport.id, taxonomyVersionId: taxonomy.id, digest: 'b'.repeat(64), rowCount: 2, approvedBy: reviewerId },
+    });
+    const publication = await db.balancePublication.create({
+      data: {
+        ...scope,
+        importId: tbImport.id,
+        sequence: 1,
+        currency: 'QAR',
+        rowCount: 2,
+        digest: 'b'.repeat(64),
+        publishedBy: reviewerId,
+        mappingApprovalId: mappingApproval.id,
+        rows: {
+          create: [
+            { position: 0, code: '100', name: 'Cash', fsli: 'Cash', current: '2000000', prior: '0' },
+            { position: 1, code: '400', name: 'Revenue', fsli: 'Revenue', current: '-2000000', prior: '0' },
+          ],
+        },
+      },
+    });
+    await db.materialityAssessment.create({
+      data: {
+        ...scope,
+        publicationId: publication.id,
+        taxonomyVersionId: taxonomy.id,
+        benchmarkKind: 'REVENUE',
+        sourceLineCount: 1,
+        currency: 'QAR',
+        benchmarkAmount: '2000000.000000',
+        planningMateriality: '20000.000000',
+        tolerableError: '15000.000000',
+        sadThreshold: '1000.000000',
+        ratePercent: '1.000000',
+        performancePercent: '75.000000',
+        trivialPercent: '5.000000',
+        calculatedAt: new Date(Date.now() - 10_000),
+        rawPlanningMateriality: '20000',
+        policyVersion: materialityPolicyVersion,
+        inputHash: materialityInputHash({
+          mappingVersionId: taxonomy.id,
+          datasetDigest: 'b'.repeat(64),
+          kind: 'REVENUE',
+          benchmarkAmount: Decimal6.from('2000000'),
+          normalization: [],
+          rawPlanningMateriality: Decimal6.from('20000'),
+          planningMateriality: Decimal6.from('20000'),
+          ratePercent: Decimal6.from('1'),
+          performancePercent: Decimal6.from('75'),
+          trivialPercent: Decimal6.from('5'),
+        }),
+        status: 'APPROVED',
+        calculatedBy: reviewerId,
+        approvedBy: partnerId,
+        approvedAt: new Date(Date.now() - 5_000),
+      },
+    });
+
+    // Portal users, acceptance, billing, activation, verified LOR
+    const portalUserId = randomUUID();
+    const otherPortalUserId = randomUUID();
+    const portalMembershipId = randomUUID();
+    const otherMembershipId = randomUUID();
+    const firstSignInId = randomUUID();
+    const portalSessionId = randomUUID();
+    const oldPortalSessionId = randomUUID();
+    const acceptanceDecisionId = randomUUID();
+    const activationId = randomUUID();
+    const repPolicyId = randomUUID();
+    const mandateId = randomUUID();
+    const draftId = randomUUID();
+    const disclosureId = randomUUID();
+    const ackId = randomUUID();
+    const certId = randomUUID();
+    const certReviewId = randomUUID();
+    const staffChangeId = randomUUID();
+    const scanPolicyId = randomUUID();
+    const scanId = randomUUID();
+    const scanVerificationId = randomUUID();
+
+    const portalSessionSecret = 'portal-session-secret-6';
+    const portalCsrfSecret = 'a'.repeat(64);
+    const otherPortalSecret = 'other-portal-secret-6';
+
+    await db.$transaction(async (tx) => {
+      await tx.portalUser.createMany({
+        data: [
+          { id: portalUserId, email: 'client@comp.test', passwordHash: 'synthetic', mustChangePassword: false, active: true },
+          { id: otherPortalUserId, email: 'other@comp.test', passwordHash: 'synthetic', mustChangePassword: false, active: true },
+        ],
+      });
+      await tx.portalMembership.createMany({
+        data: [
+          { id: portalMembershipId, portalUserId, ...scope, version: 1, advanceClearedAt: pastGrant },
+          { id: otherMembershipId, portalUserId: otherPortalUserId, firmId, clientId, engagementId: otherEngagementId, version: 1, advanceClearedAt: pastGrant },
+        ],
+      });
+      await tx.portalSession.createMany({
+        data: [
+          { id: oldPortalSessionId, portalUserId, tokenHash: sha256('old-s-comp'), csrfHash: sha256('old-c-comp'), mustChangePassword: true, revokedAt: new Date(), expiresAt: new Date(Date.now() + 3_600_000) },
+          { id: portalSessionId, portalUserId, tokenHash: sha256(portalSessionSecret), csrfHash: sha256(portalCsrfSecret), mustChangePassword: false, expiresAt: new Date(Date.now() + 3_600_000) },
+          { id: randomUUID(), portalUserId: otherPortalUserId, tokenHash: sha256(otherPortalSecret), csrfHash: sha256('other-c-comp'), mustChangePassword: false, expiresAt: new Date(Date.now() + 3_600_000) },
+        ],
+      });
+      await tx.nativePortalPasswordRotation.create({ data: { portalUserId, oldSessionId: oldPortalSessionId, newSessionId: portalSessionId } });
+      await tx.portalFirstSignInReceipt.create({ data: { id: firstSignInId, ...scope, portalUserId, membershipId: portalMembershipId, termsVersion: 'v1' } });
+      await tx.nativePortalTermsConsent.create({ data: { receiptId: firstSignInId, portalUserId, portalSessionId, membershipVersion: 1, termsDigest: '1'.repeat(64) } });
+    });
+
+    const proposalId = randomUUID();
+    const proposalTokenId = randomUUID();
+    const presentedSnapshot = { revision: 1, service: 'FinancialStatementAudit', periodStart: '2026-01-01', periodEnd: '2026-12-31', totalAmount: '50000.00', currency: 'QAR' };
+    const termsDigest = sha256(JSON.stringify(presentedSnapshot));
+    await db.commercialProposal.create({
+      data: {
+        id: proposalId, ...scope, service: 'FinancialStatementAudit', periodStart: new Date('2026-01-01'), periodEnd: new Date('2026-12-31'),
+        totalAmount: '50000.00', currency: 'QAR', status: 'ACCEPTED', revision: 1, presentedSnapshot,
+        clientResponse: { acceptedByPortalUserId: portalUserId, tokenId: proposalTokenId, acceptedAt: pastGrant.toISOString(), revision: 1, termsDigest },
+        createdBy: partnerId,
+      },
+    });
+    await db.portalCredentialToken.create({
+      data: {
+        id: proposalTokenId, portalUserId, portalMembershipId, tokenHash: sha256('prop-tok-comp'), purpose: 'PROPOSAL_ACCEPTANCE',
+        expiresAt: new Date(Date.now() + 86400_000), consumedAt: pastGrant, proposalId, proposalRevision: 1, termsDigest,
+      },
+    });
+    await db.engagementLetterRecord.create({
+      data: { ...scope, proposalId, letterText: 'ISA 210 engagement letter', issuedBy: partnerId },
+    });
+    await db.practiceAccount.createMany({
+      data: [
+        { firmId, code: '100', name: 'Cash', kind: 'ASSET' },
+        { firmId, code: '120', name: 'Receivables', kind: 'ASSET' },
+        { firmId, code: '200', name: 'Deferred revenue', kind: 'LIABILITY' },
+      ],
+    });
+    await db.practicePeriod.create({ data: { firmId, startsOn: new Date('2000-01-01T00:00:00.000Z'), endsOn: new Date('2100-12-31T00:00:00.000Z') } });
+    await approveFirmPostingPolicy(billingId, engagementId, { policyVersion: 'TEST-COMP-V1', revenueTreatment: 'DEFERRED_UNTIL_RELEASE', taxTreatment: 'NO_TAX', idempotencyKey: randomUUID() });
+    await issueInvoice(billingId, engagementId, { idempotencyKey: randomUUID(), kind: 'ADVANCE_50', dueOn: '2026-12-31' });
+    await issueInvoice(billingId, engagementId, { idempotencyKey: randomUUID(), kind: 'FINAL_50', dueOn: '2027-01-15' });
+
+    await db.clientAcceptanceDecision.create({
+      data: {
+        id: acceptanceDecisionId, ...scope, decision: 'Accepted', serviceRoute: 'FinancialStatementAudit',
+        generation: BigInt(1), path: 'NEW_CLIENT', rationale: 'Accepted', evaluationTemplateVersion: 'CE-1.1',
+        evaluationSnapshotDigest: 'c'.repeat(64), decidedByUserId: partnerId, decidedAt: pastGrant,
+      },
+    });
+    await db.engagementActivation.create({
+      data: {
+        id: activationId, ...scope, actorId: partnerId, actorGeneration: '1', requestId: randomUUID(),
+        requestHash: 'd'.repeat(64), reviewBasis: 'e'.repeat(64), acceptanceDecisionId, acceptancePath: 'NEW_CLIENT',
+        clientGeneration: BigInt(1), engagementGeneration: 1, resultGeneration: 2, activatedAt: pastGrant, evidence: {},
+      },
+    });
+
+    // Seed validated FinancialPackage with real PeriodDataset -> PeriodMapping -> AdjustedSnapshot lineage
+    const repPeriodId = randomUUID();
+    const chartId = randomUUID();
+    const dsOpId = randomUUID();
+    const datasetId = randomUUID();
+    const decisionId = randomUUID();
+    const mappingId = randomUUID();
+    const planId = randomUUID();
+    const snapId = randomUUID();
+    const pkgOpId = randomUUID();
+    const packageId = randomUUID();
+    await db.clientReportingPeriod.create({
+      data: {
+        id: repPeriodId, firmId, clientId, periodCode: 'FY2026', startDate: new Date('2026-01-01'), endDate: new Date('2026-12-31'),
+        currency: 'QAR', basis: 'ACCRUAL', status: 'DRAFT', createdByUserId: partnerId, createdAt: pastGrant,
+      },
+    });
+    await db.clientLedgerChart.create({
+      data: {
+        id: chartId, firmId, clientId, version: 1, sourceScope: 'STATUTORY',
+        effectiveFrom: new Date('2026-01-01'), status: 'DRAFT', createdByUserId: preparerId, createdAt: pastGrant,
+      },
+    });
+    await db.clientLedgerAccount.create({
+      data: {
+        id: randomUUID(), firmId, clientId, chartId, stableIdentity: '100', accountCode: '100',
+        accountName: 'Cash', accountType: 'ASSET', normalBalance: 'DEBIT', isPosting: true,
+        status: 'ACTIVE', createdByUserId: preparerId, createdAt: pastGrant,
+      },
+    });
+    await db.clientLedgerChart.update({
+      where: { id: chartId },
+      data: { status: 'APPROVED', publishedAt: pastGrant, publishedByUserId: partnerId, publicationDigest: sha256('pub-chart') },
+    });
+    await db.backgroundOperation.createMany({
+      data: [
+        { id: dsOpId, ...scope, type: 'ValidateTrialBalance.v1', state: 'QUEUED' },
+        { id: pkgOpId, ...scope, type: 'BuildFinancialPackage.v1', state: 'QUEUED' },
+      ],
+    });
+    await db.$transaction(async (tx) => {
+      const canonicalCsv = 'code,name,amount\n100,Cash,100000\n400,Revenue,-100000\n';
+      const rawFileSha256Hex = sha256(canonicalCsv);
+      await tx.periodDataset.create({
+        data: {
+          id: datasetId, ...scope, periodId: repPeriodId, operationId: dsOpId,
+          sourceFileSha256: rawFileSha256Hex, rawFileSha256Hex,
+          normalizedDatasetDigest: 'b'.repeat(64), digestVersion: 'tb-csv-normalized.v3',
+          sourceLayout: 'SIGNED_NET', importProfileVersion: 'tb-signed-net.v1',
+          reviewRevision: 'c'.repeat(64), periodRevision: 'd'.repeat(64),
+          importState: 'LOADING', canonicalCsv,
+          formulaEvidence: [], currency: 'QAR', rowCount: 2, importedAt: pastGrant, importedByUserId: preparerId,
+        },
+      });
+      await tx.periodDatasetRow.createMany({
+        data: [
+          { id: randomUUID(), datasetId, sourceLine: 2, entity: 'MAIN', accountCode: '100', accountName: 'Cash', amount: '100000.000000', currency: 'QAR' },
+          { id: randomUUID(), datasetId, sourceLine: 3, entity: 'MAIN', accountCode: '400', accountName: 'Revenue', amount: '-100000.000000', currency: 'QAR' },
+        ],
+      });
+      await tx.periodDataset.update({ where: { id: datasetId }, data: { importState: 'SEALED' } });
+    });
+    await db.backgroundOperation.update({
+      where: { id: dsOpId },
+      data: {
+        state: 'COMPLETED',
+        completedAt: pastGrant,
+        result: { datasetId, revision: '1', digest: 'b'.repeat(64), validationStatus: 'Accepted', balanced: true },
+      },
+    });
+    await db.periodSourceDecision.create({
+      data: {
+        id: decisionId, ...scope, datasetId, periodId: repPeriodId, currency: 'QAR', entity: 'MAIN',
+        sourceIdentityHash: 'b'.repeat(64), reviewRevision: 'c'.repeat(64), evidenceReference: 'TB-2026',
+        acceptedByUserId: partnerId, generation: 1n, createdAt: pastGrant,
+      },
+    });
+    await db.$transaction(async (tx) => {
+      await tx.periodMapping.create({
+        data: {
+          id: mappingId, ...scope, decisionId, allocationCount: 2, chartId, taxonomyId: taxonomy.id, version: 1, generation: 1n,
+          requestId: randomUUID(), requestHash: sha256('map-req'), reviewRevision: 'c'.repeat(64),
+          createdByUserId: preparerId, createdAt: pastGrant,
+        },
+      });
+      await tx.periodMappingAllocation.createMany({
+        data: [
+          { mappingId, sourceAccountCode: '100', destinationCode: '100', statementSection: 'ASSETS', fraction: '1.000000', rationale: 'Cash', residualPolicy: 'LAST_DESTINATION' },
+          { mappingId, sourceAccountCode: '400', destinationCode: '400', statementSection: 'INCOME', fraction: '1.000000', rationale: 'Revenue', residualPolicy: 'LAST_DESTINATION' },
+        ],
+      });
+    });
+    await db.periodMappingReview.create({
+      data: { mappingId, reviewedByUserId: reviewerId, reviewedAt: pastGrant, reviewRevision: 'c'.repeat(64) },
+    });
+    await db.adjustmentPlan.create({
+      data: {
+        id: planId, ...scope, actorId: preparerId, actorEpoch: '1', requestId: randomUUID(),
+        requestHash: sha256('plan-req'), reviewBasis: 'c'.repeat(64), reason: 'Final plan',
+        evidenceReference: 'PLAN-1', createdAt: pastGrant, decisionId, members: [],
+      },
+    });
+    const balances = [
+      { accountCode: '100', amount: '100000.000000' },
+      { accountCode: '400', amount: '-100000.000000' },
+    ];
+    await db.adjustedSnapshot.create({
+      data: {
+        id: snapId, ...scope, actorId: preparerId, actorEpoch: '1', requestId: randomUUID(),
+        requestHash: sha256('snap-req'), reviewBasis: 'c'.repeat(64), reason: 'Snapshot',
+        evidenceReference: 'SNAP-1', createdAt: pastGrant, planId,
+        membershipDigest: 'f'.repeat(64),
+        resultHash: sha256('100|100000.000000\n400|-100000.000000'),
+        debits: '100000.000000', credits: '100000.000000', appliedCount: 0, balances,
+      },
+    });
+    await db.financialPackageBuild.create({
+      data: {
+        operationId: pkgOpId, ...scope, actorId: preparerId, mappingId, planId, generation: 1n,
+        requestHash: sha256('pkg-req'),
+        request: {
+          mappingVersionId: mappingId, adjustmentPlanId: planId,
+          framework: 'IFRS', periodStart: '2026-01-01', periodEnd: '2026-12-31', templateVersion: 1,
+        },
+      },
+    });
+    const calcHash = sha256('pkg-calc-2026');
+    await db.$transaction(async (tx) => {
+      await tx.financialPackage.create({
+        data: {
+          id: packageId, operationId: pkgOpId, calculationHash: calcHash, currency: 'QAR',
+          lines: [{ lineCode: '100', amount: '100000.000000' }],
+          statementTotals: [{ section: 'ASSETS', amount: '100000.000000' }],
+          validations: [{ code: 'TRIAL_BALANCE', status: 'PASSED' }],
+          cashFlow: [],
+        },
+      });
+      await tx.backgroundOperation.update({
+        where: { id: pkgOpId },
+        data: { state: 'COMPLETED', completedAt: pastGrant, result: { id: packageId, calculationHash: calcHash } },
+      });
+    });
+
+    // Seed verified signed LOR
+    const templateText = 'Management representation letter template for completion, release candidates, and final deliverable bundles.';
+    const templateSha256 = sha256(templateText);
+    const draftContent = Buffer.alloc(240, 0x44);
+    const draftSha256 = sha256(draftContent);
+    const scanPdf = Buffer.from('%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\nSigned\n%%EOF\n', 'utf8');
+    const scanSha256 = sha256(scanPdf);
+    await db.nativeRepresentationPolicy.create({
+      data: {
+        id: repPolicyId, ...scope, activationId, templateText, templateSha256, templateVersion: 'LOCAL-REPRESENTATION-V1',
+        approvalReference: 'REP-POLICY-001', approvalEvidenceSha256: '2'.repeat(64), authoredByUserId: reviewerId, approvedByUserId: partnerId,
+        validFrom: new Date(Date.now() - 3600_000), validUntil: new Date(Date.now() + 86400_000),
+      },
+    });
+    await db.nativeRepresentationMandate.create({
+      data: {
+        id: mandateId, ...scope, policyId: repPolicyId, membershipId: portalMembershipId, membershipVersion: 1,
+        portalUserId, termsReceiptId: firstSignInId, termsDigest: '1'.repeat(64), authorityReference: 'BOARD-MANDATE-001',
+        authorityEvidenceSha256: '3'.repeat(64), approvedByUserId: partnerId,
+        validFrom: new Date(Date.now() - 3600_000), validUntil: new Date(Date.now() + 86400_000),
+      },
+    });
+    await db.nativeRepresentationDraft.create({
+      data: {
+        id: draftId, ...scope, policyId: repPolicyId, activationId, version: 1, artifactDate: new Date('2026-12-18'),
+        templateSha256, sourceDigest: '4'.repeat(64), sourceModel: { title: 'FY2026 Letter of Representation' }, artifactSha256: draftSha256, content: draftContent,
+        fileName: `representation-letter-${draftId}-v1.docx`, actorUserId: reviewerId, actorSessionId: randomUUID(), actorEpoch: BigInt(1),
+        requestId: draftId, reviewBasis: '5'.repeat(64), requestHash: '6'.repeat(64), receipt: { draftId }, createdAt: pastGrant,
+      },
+    });
+    await db.nativeRepresentationDisclosure.create({
+      data: {
+        id: disclosureId, ...scope, draftId, mandateId, membershipId: portalMembershipId, membershipVersion: 1,
+        portalUserId, termsReceiptId: firstSignInId, artifactSha256: draftSha256, sourceDigest: '4'.repeat(64),
+        actorUserId: reviewerId, actorSessionId: randomUUID(), actorEpoch: BigInt(1), requestId: disclosureId,
+        reviewBasis: '7'.repeat(64), requestHash: '8'.repeat(64), receipt: { disclosureId }, createdAt: pastGrant,
+      },
+    });
+    await db.nativeRepresentationAcknowledgement.create({
+      data: { id: ackId, ...scope, reviewId: disclosureId, portalUserId, portalSessionId, artifactSha256: draftSha256, reviewed: true, createdAt: pastGrant },
+    });
+    await db.staffCertification.create({
+      data: { id: certId, firmId, userId: partnerId, name: 'CPA', issuer: 'QFCRA', recordedAt: pastGrant, recordedByUserId: reviewerId },
+    });
+    await db.staffCertificationReview.create({
+      data: {
+        id: certReviewId, firmId, certificationId: certId, revision: BigInt(1), requestId: randomUUID(), requestDigest: '9'.repeat(64),
+        subjectUserId: partnerId, sourceName: 'CPA', sourceIssuer: 'QFCRA', sourceRecordedAt: pastGrant, sourceRecordedByUserId: reviewerId,
+        sourceDigest: 'a'.repeat(64), decision: 'VERIFIED', reviewedByUserId: adminId, reviewedAt: pastGrant, evidenceReference: 'CERT-1', reason: 'Verified',
+      },
+    });
+    await db.engagementStaffingChange.create({
+      data: {
+        id: staffChangeId, firmId, engagementId, assignmentId: partnerAssignmentId, targetUserId: partnerId, actorId: reviewerId,
+        actorGeneration: '1', requestId: randomUUID(), action: 'ASSIGN', requestHash: 'b'.repeat(64), reviewBasis: 'c'.repeat(64), previewJson: '{}', createdAt: pastGrant,
+      },
+    });
+    await db.nativeRepresentationScanPolicy.create({
+      data: {
+        id: scanPolicyId, ...scope, representationPolicyId: repPolicyId, mandateId, assignmentId: partnerAssignmentId,
+        assignmentReceiptId: staffChangeId, certificationId: certId, certificationReviewId: certReviewId, certificationSourceDigest: 'a'.repeat(64),
+        authorizedSignatory: 'Authorized Client Signatory', signatoryAuthorityDigest: '3'.repeat(64), approvedByUserId: partnerId,
+        validFrom: new Date(Date.now() - 3600_000), validUntil: new Date(Date.now() + 86400_000),
+      },
+    });
+    await db.nativeRepresentationScan.create({
+      data: {
+        id: scanId, ...scope, policyId: scanPolicyId, deliverableId: draftId, reviewId: disclosureId, acknowledgementId: ackId,
+        mandateId, membershipId: portalMembershipId, membershipVersion: 1, consentReceiptId: firstSignInId,
+        actorPortalUserId: portalUserId, actorPortalSessionId: portalSessionId, letterSha256: draftSha256, sourceDigest: '4'.repeat(64),
+        scanSha256, signatory: 'Authorized Client Signatory', content: scanPdf, uploadedAt: pastGrant,
+      },
+    });
+    await db.nativeRepresentationScanVerification.create({
+      data: {
+        id: scanVerificationId, ...scope, scanId, policyId: scanPolicyId, assignmentId: partnerAssignmentId, assignmentReceiptId: staffChangeId,
+        certificationId: certId, certificationReviewId: certReviewId, actorUserId: partnerId, actorSessionId: randomUUID(), actorEpoch: BigInt(0),
+        letterSha256: draftSha256, scanSha256, signatoryAuthorityDigest: '3'.repeat(64),
+        reason: 'Verified signed management representation scan', reviewed: true,
+        verifiedAt: new Date(), receipt: { verificationId: scanVerificationId },
+      },
+    });
+
+    // Seed ClientPortalIntent for manual confirmation HTTP routes
+    const leadId = randomUUID();
+    const oppId = randomUUID();
+    const oppPropId = randomUUID();
+    const contactId = randomUUID();
+    await db.clientContact.create({
+      data: { id: contactId, firmId, clientId, name: 'CFO Contact', email: 'cfo@comp.test', role: 'CFO_FD', isPrimary: true, clientPrimary: true, createdBy: partnerId },
+    });
+    await db.lead.create({
+      data: { id: leadId, firmId, source: 'REFERRAL', legalName: 'Completion Client WLL', createdBy: partnerId },
+    });
+    await db.opportunity.create({
+      data: {
+        id: oppId, firmId, leadId, acceptanceClientId: clientId, practiceClientId: clientId,
+        serviceRoute: 'FinancialStatementAudit', entityScope: 'Completion Client WLL',
+        periodStart: new Date('2026-01-01'), periodEnd: new Date('2026-12-31'),
+      },
+    });
+    await db.opportunityProposal.create({
+      data: {
+        id: oppPropId, firmId, opportunityId: oppId, practiceClientId: clientId,
+        revision: 1n, status: 'ACCEPTED', serviceProfileId: 'FinancialStatementAudit',
+        scope: 'Statutory Audit', exclusions: 'None', deliverables: 'Audit Report',
+        dependencies: 'Trial Balance', fee: '50000.000000', currency: 'QAR',
+        periodStart: new Date('2026-01-01'), periodEnd: new Date('2026-12-31'), createdAt: pastGrant,
+        preparedByUserId: reviewerId, approvedByUserId: partnerId, approvedAt: pastGrant,
+        sentAt: pastGrant, sentOfferSha256: sha256('offer'),
+        responseAt: pastGrant, responseOfferSha256: sha256('offer'),
+        respondentName: 'CFO Contact', respondentEmail: 'cfo@comp.test', responseChannel: 'EMAIL',
+      },
+    });
+    await db.clientPortalIntent.create({
+      data: {
+        id: randomUUID(), firmId, clientId, clientContactId: contactId, recipientEmail: 'cfo@comp.test',
+        sourceProposalId: oppPropId, state: 'READY_TO_INVITE', activatedEngagementId: engagementId,
+        createdAt: pastGrant, updatedAt: pastGrant,
+      },
+    });
+
+    app = await NestFactory.create<NestFastifyApplication>((() => {
+      class CompletionBundleTestModule {}
+      Module({
+        controllers: [
+          StaffSessionController,
+          StaffSignInController,
+          WorkspaceUiController,
+          FieldworkProgramUiController,
+          AuditCompletionUiController,
+          AuditDeliverablesAndAmendmentsUiController,
+          DeliverableBundlesDownloadController,
+          ManualConfirmationsUiController,
+          PortalPackageController,
+        ],
+        providers: [StaffSessionGuard],
+      })(CompletionBundleTestModule);
+      return CompletionBundleTestModule;
+    })(), createFastifyAdapter(), { logger: false });
+    const originPort = { value: '' };
+    await configureHttpSecurity(app, { NODE_ENV: 'test', WEB_ORIGIN: 'http://127.0.0.1:4200' });
+    await app.listen(0, '127.0.0.1');
+    const address = app.getHttpServer().address();
+    assert.ok(address && typeof address === 'object');
+    const origin = `http://127.0.0.1:${address.port}`;
+    originPort.value = origin;
+    process.env.WEB_ORIGIN = origin;
+
+    const sessionHeadersFor = async (userId: string) => {
+      const { sessionToken } = await createStaffSession(userId);
+      const xsrf = staffXsrfToken(sessionToken);
+      return {
+        cookie: `${STAFF_SESSION_COOKIE}=${sessionToken}; ${STAFF_XSRF_COOKIE}=${xsrf}`,
+        'x-xsrf-token': xsrf,
+      };
+    };
+    const partnerHeaders = await sessionHeadersFor(partnerId);
+    const reviewerHeaders = await sessionHeadersFor(reviewerId);
+    const preparerHeaders = await sessionHeadersFor(preparerId);
+
+    const req = (path: string, headers: Record<string, string>, body?: unknown) =>
+      fetch(`${origin}${path}`, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: body === undefined || body instanceof FormData ? headers : { ...headers, 'content-type': 'application/json' },
+        ...(body !== undefined ? { body: body instanceof FormData ? body : JSON.stringify(body) } : {}),
+      });
+
+    // 0. Register 1 open confirmation case via real PostgreSQL context + materialization trigger
+    const [{ ctx: confRegCtx }] = await db.$queryRaw<{
+      ctx: { createReviewToken: string; activationId: string; engagementVersion: number; inputGeneration: string };
+    }[]>`SELECT public.native_confirmation_register_context(${firmId}::uuid, ${clientId}::uuid, ${engagementId}::uuid, ${preparerId}::uuid, 0::bigint) AS ctx`;
+    await db.nativeManualConfirmationRegistration.create({
+      data: {
+        id: randomUUID(),
+        ...scope,
+        activationId: confRegCtx.activationId,
+        engagementVersion: Number(confRegCtx.engagementVersion),
+        inputGeneration: BigInt(confRegCtx.inputGeneration),
+        actorId: preparerId,
+        actorEpoch: 0n,
+        areaCode: 'RECEIVABLES',
+        currency: 'QAR',
+        confirmationDate: new Date('2026-12-31'),
+        reviewToken: confRegCtx.createReviewToken,
+        reviewed: true,
+        items: [{
+          sourceRecordId: 'AR-001',
+          bookedAmount: '25000.000000',
+          respondent: 'Gulf Trading Co.',
+          contactValidationSource: 'Commercial Registry',
+        }],
+      },
+    });
+    const { id: caseId } = await db.nativeManualConfirmationCase.findFirstOrThrow({ where: scope });
+
+    // 1. Manager Review read
+    const mrBefore = await req(`/api/ui/engagements/${engagementId}/manager-review`, reviewerHeaders);
+    assert.equal(mrBefore.status, 200, await mrBefore.clone().text());
+    const mrBody = await mrBefore.json() as {
+      engagementId: string; completionReady: boolean; openConfirmations: number; blockers: { code: string; count: number }[];
+    };
+    assert.equal(mrBody.engagementId, engagementId);
+    assert.equal(mrBody.openConfirmations, 1);
+    assert.equal(mrBody.completionReady, false);
+    assert.ok(mrBody.blockers.some((b) => b.code === 'open-confirmations' && b.count === 1));
+
+    // 2. Holding letter dispatch -> succeeds with 1 open confirmation
+    const hlRes = await req(`/api/ui/engagements/${engagementId}/holding-letter/dispatch`, reviewerHeaders, {});
+    assert.equal(hlRes.status, 200, await hlRes.clone().text());
+    const hlPayload = await hlRes.json() as { value: string };
+    assert.match(hlPayload.value, /^[0-9a-f-]{36}$/);
+
+    // Clear the open confirmation -> holding letter dispatch now blocked 409
+    const [{ ctx: caseCtx }] = await db.$queryRaw<{
+      ctx: { reviewToken: string; activationId: string; engagementVersion: number; inputGeneration: string };
+    }[]>`SELECT public.native_confirmation_case_context(${firmId}::uuid, ${clientId}::uuid, ${engagementId}::uuid, ${caseId}::uuid, ${partnerId}::uuid, 0::bigint) AS ctx`;
+    await db.nativeManualConfirmationAction.create({
+      data: {
+        id: randomUUID(),
+        ...scope,
+        caseId,
+        activationId: caseCtx.activationId,
+        engagementVersion: Number(caseCtx.engagementVersion),
+        inputGeneration: BigInt(caseCtx.inputGeneration),
+        actorId: partnerId,
+        actorEpoch: 0n,
+        reviewToken: caseCtx.reviewToken,
+        reviewed: true,
+        action: 'APPROVE',
+        critical: null,
+        rationale: null,
+      },
+    });
+    assert.equal((await req(`/api/ui/engagements/${engagementId}/holding-letter/dispatch`, reviewerHeaders, {})).status, 409);
+
+    // 3. Advance workflow to DELIVERABLE_RELEASE with signed opinion
+    const uploadPng = async (path: string, bytes: Buffer) => {
+      const form = new FormData();
+      form.append('file', new Blob([new Uint8Array(bytes)], { type: 'image/png' }), 'specimen.png');
+      const res = await req(path, partnerHeaders, form);
+      assert.equal(res.status, 200, await res.clone().text());
+    };
+    await uploadPng('/api/ui/signatures', png(220, 64));
+    await uploadPng('/api/ui/firm-seal', png(120, 120));
+
+    assert.equal((await req(`/api/ui/engagements/${engagementId}/fieldwork/program`, reviewerHeaders, {})).status, 200);
+    assert.equal((await req(`/api/ui/engagements/${engagementId}/completion/workprogram-submission`, preparerHeaders, {
+      programCode: 'REV23-STD-AUDIT', programVersion: 1, totalApplicableCount: 165, submittedProcedureCount: 165,
+    })).status, 200);
+    await applyLifecycleCommand(engagementId, preparerId, { command: 'SUBMIT_FOR_REVIEW', expectedVersion: 1, idempotencyKey: randomUUID() });
+    assert.equal((await req(`/api/ui/engagements/${engagementId}/completion/workprogram-approval`, reviewerHeaders, {
+      rationale: '165/165 reviewed independently',
+    })).status, 200);
+    const srmRes = await req(`/api/ui/engagements/${engagementId}/completion/srm`, reviewerHeaders, { recommendations: 'Clean FY2026.' });
+    assert.equal(srmRes.status, 200, await srmRes.clone().text());
+    const srm = await srmRes.json() as { id: string };
+    assert.equal((await req(`/api/ui/engagements/${engagementId}/completion/clearance`, partnerHeaders, {
+      srmId: srm.id, keyRiskAreasComment: 'Clear', notesComment: 'Clear', criticalConfirmationsCleared: true,
+    })).status, 200);
+
+    await applyLifecycleCommand(engagementId, partnerId, { command: 'APPROVE_MANAGER_REVIEW', expectedVersion: 2, idempotencyKey: randomUUID() });
+
+    const opinion = await recordAuditOpinion(partnerId, engagementId, {
+      opinionType: 'UNMODIFIED',
+      basisOfOpinion: 'Financial statements present fairly under the approved materiality basis.',
+    });
+    assert.equal((await req(`/api/ui/deliverables/${opinion.id}/sign`, partnerHeaders, {})).status, 200);
+    await applyLifecycleCommand(engagementId, partnerId, { command: 'AUTHORIZE_FINAL_REPORT', expectedVersion: 3, idempotencyKey: randomUUID() });
+
+    // 4. Prepare Release Candidate -> Read /releases/:id -> Checkpoint (bad 409, good 200) -> Issue Release
+    const rcCreate = await req(`/api/ui/engagements/${engagementId}/completion/release-candidate`, partnerHeaders, { packageId });
+    assert.equal(rcCreate.status, 200, await rcCreate.clone().text());
+    const { value: candidateId } = await rcCreate.json() as { value: string };
+
+    const rcDetailRes = await req(`/api/ui/releases/${candidateId}`, reviewerHeaders);
+    assert.equal(rcDetailRes.status, 200);
+    const rcDetail = await rcDetailRes.json() as {
+      id: string; status: string; revision: number; manifestDigest: string; checkpoint: { state: string }; preflightReady: boolean;
+    };
+    assert.equal(rcDetail.id, candidateId);
+    assert.equal(rcDetail.status, 'READY');
+    assert.equal(rcDetail.preflightReady, true);
+
+    const badCkpt = await req(`/api/ui/releases/${candidateId}/checkpoint`, partnerHeaders, {
+      expectedCandidateRevision: rcDetail.revision,
+      authorizedReleaseKey: 'REL-2026',
+      manifestDigest: rcDetail.manifestDigest,
+      manifestBytesBase64: Buffer.from('tampered', 'utf8').toString('base64'),
+    });
+    assert.equal(badCkpt.status, 409);
+
+    const sigRow = await db.auditReportSignatureApproval.findFirstOrThrow({ where: { engagementId }, orderBy: { approvedAt: 'desc' } });
+    const manifestBytes = Buffer.from(JSON.stringify({
+      schemaVersion: 'release-candidate-manifest.v1',
+      firmId, clientId, engagementId, packageId, targetRevision: 1,
+      calculationHash: sha256('pkg-calc-2026'),
+      opinionId: opinion.id, reportDigest: opinion.reportDigest,
+      signatureApprovalId: sigRow.id, signedReportSha256: sigRow.signedReportSha256,
+      scanVerificationId,
+    }), 'utf8');
+    assert.equal(sha256(manifestBytes), rcDetail.manifestDigest);
+
+    const goodCkpt = await req(`/api/ui/releases/${candidateId}/checkpoint`, partnerHeaders, {
+      expectedCandidateRevision: rcDetail.revision,
+      authorizedReleaseKey: 'REL-2026',
+      manifestDigest: rcDetail.manifestDigest,
+      manifestBytesBase64: manifestBytes.toString('base64'),
+    });
+    assert.equal(goodCkpt.status, 200, await goodCkpt.clone().text());
+
+    const rcVerified = await (await req(`/api/ui/releases/${candidateId}`, reviewerHeaders)).json() as { revision: number; checkpoint: { state: string } };
+    assert.equal(rcVerified.checkpoint.state, 'VERIFIED');
+    assert.equal(rcVerified.revision, 2);
+
+    const issueRes = await req(`/api/ui/releases/${candidateId}/issue`, partnerHeaders, {
+      expectedRevision: rcVerified.revision,
+      manifestDigest: rcDetail.manifestDigest,
+      releaseKey: 'REL-2026',
+    });
+    assert.equal(issueRes.status, 200, await issueRes.clone().text());
+    const { value: bundleId } = await issueRes.json() as { value: string };
+
+    // 5. Inspect Full Completion Workspace (`GET /api/ui/engagements/:id/completion`)
+    const completionRes = await req(`/api/ui/engagements/${engagementId}/completion`, reviewerHeaders);
+    assert.equal(completionRes.status, 200, await completionRes.clone().text());
+    const comp = await completionRes.json() as {
+      engagementId: string;
+      partnerApproved: boolean;
+      holdingLetter: { state: string; outstandingCount: number } | null;
+      release: { candidateStatus: string; issueState: string; releaseId: string | null } | null;
+      bundles: { blockers: string[]; bundles: { id: string; sha256: string }[] } | null;
+      freeze: { state: string } | null;
+    };
+    assert.equal(comp.engagementId, engagementId);
+    assert.equal(comp.partnerApproved, true);
+    assert.equal(comp.holdingLetter?.state, 'DISPATCHED');
+    assert.equal(comp.release?.candidateStatus, 'ISSUED');
+    assert.equal(comp.release?.issueState, 'ISSUED');
+    assert.equal(comp.release?.releaseId, bundleId);
+    assert.equal(comp.bundles?.bundles.length, 1);
+    const bundleSha256 = comp.bundles!.bundles[0]!.sha256;
+
+    // 6. Staff + Portal Download of Five-Part ZIP Bundle & Portal Receipt Acknowledgment
+    const staffDl = await req(`/api/deliverable-bundles/${bundleId}/download`, reviewerHeaders);
+    assert.equal(staffDl.status, 200, await staffDl.clone().text());
+    assert.equal(staffDl.headers.get('content-type'), 'application/zip');
+    assert.equal(staffDl.headers.get('x-content-sha256'), bundleSha256);
+    const dlBytes = new Uint8Array(await staffDl.arrayBuffer());
+    assert.equal(dlBytes[0], 0x50); // 'P'
+    assert.equal(dlBytes[1], 0x4b); // 'K'
+    assert.equal(sha256(dlBytes), bundleSha256);
+
+    const portalHeaders = {
+      origin,
+      cookie: `${PORTAL_SESSION_COOKIE}=${encodeURIComponent(portalSessionSecret)}; auditsphere_portal_csrf=${portalCsrfSecret}`,
+      'x-csrf-token': portalCsrfSecret,
+    };
+    const portalDl = await req(`/api/deliverable-bundles/${bundleId}/download`, portalHeaders);
+    assert.equal(portalDl.status, 200);
+    assert.equal(sha256(new Uint8Array(await portalDl.arrayBuffer())), bundleSha256);
+
+    const otherPortalDl = await req(`/api/deliverable-bundles/${bundleId}/download`, {
+      cookie: `${PORTAL_SESSION_COOKIE}=${encodeURIComponent(otherPortalSecret)}`,
+    });
+    assert.equal(otherPortalDl.status, 403);
+
+    const releaseRow = await db.auditDeliverableRelease.findUniqueOrThrow({ where: { id: bundleId } });
+    const badAck = await req(`/api/ui/portal/bundles/${bundleId}/acknowledge`, portalHeaders, {
+      contentSha256: '0'.repeat(64),
+      manifestSha256: releaseRow.bundleManifestSha256,
+      received: true,
+    });
+    assert.equal(badAck.status, 409);
+
+    const goodAck = await req(`/api/ui/portal/bundles/${bundleId}/acknowledge`, portalHeaders, {
+      contentSha256: bundleSha256,
+      manifestSha256: releaseRow.bundleManifestSha256,
+      received: true,
+    });
+    assert.equal(goodAck.status, 200, await goodAck.clone().text());
+    const ackPayload = await goodAck.json() as { value: string };
+    assert.match(ackPayload.value, /^[0-9a-f-]{36}$/);
+
+    // Idempotent replay with same hashes returns same acknowledgment ID
+    const replayAck = await req(`/api/ui/portal/bundles/${bundleId}/acknowledge`, portalHeaders, {
+      contentSha256: bundleSha256,
+      manifestSha256: releaseRow.bundleManifestSha256,
+      received: true,
+    });
+    assert.equal(replayAck.status, 200);
+    assert.equal(((await replayAck.json()) as { value: string }).value, ackPayload.value);
+  } finally {
+    await app?.close();
+    await disconnect?.();
+    await container.stop();
+  }
+});

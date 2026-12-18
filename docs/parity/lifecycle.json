@@ -66,8 +66,8 @@
     "step": "J",
     "name": "Sign and release",
     "status": "partial",
-    "evidence": "docs/evidence/C20/deliverables-early-lock-amendments-2026-12-18.md",
-    "remaining": "Release candidate/issue routes, live PAdES/HSM signing, and live external client delivery"
+    "evidence": "docs/evidence/C20/completion-releases-bundles-2026-12-18.md",
+    "remaining": "Live PAdES/HSM signing and live external email/client delivery"
   },
   {
     "step": "K",

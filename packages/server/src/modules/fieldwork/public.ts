@@ -25,3 +25,4 @@ export { nativeDifferenceCompletionEvidence } from './completion-difference-evid
 export { nativeGoingConcernCompletionEvidence } from './completion-going-concern-evidence.js';
 export { nativeBankCompletionEvidence } from './completion-bank-evidence.js';
 export { criticalConfirmationCompletionEvidence } from './completion-confirmations-evidence.js';
+export { fieldworkCompletionSnapshot } from './completion-snapshot.js';
