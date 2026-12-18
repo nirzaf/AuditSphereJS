@@ -338,8 +338,9 @@
     },
     "AC-44": {
       "status": "Partial",
-      "note": "Outbound mail is fenced by a claim token and version: once a send lease expires the message is conservatively marked unknown, a late provider answer cannot overwrite it, it is never replayed automatically, and only a user who currently holds the reconcile capability can record the remote outcome with evidence, which keeps an attempt and action history. Still open: no test revokes a role or identity after a message, publication or job is queued, and the mail dispatcher sends from the frozen snapshot without rechecking the requester's current authority at send time; Microsoft 365 publication workers are not exercised under this scenario.",
+      "note": "When the preparer's grants are revoked after a financial package build or a ledger completeness proof is queued, the real worker re-evaluates current authority and fails the operation with an authority-changed code and no result, and the revoked user loses the related reads. Outbound mail is fenced by a claim token and version: once a send lease expires the message is conservatively marked unknown, a late provider answer cannot overwrite it, it is never replayed automatically, and only a user who currently holds the reconcile capability can record the remote outcome with evidence, which keeps an attempt and action history. Still open: an identity (not only a role) revoked after queueing, an old worker resuming after its lease expired on a publication job, and the role-routed mail dispatcher, which sends from its frozen snapshot without rechecking the requester's current authority at send time (the pinned source rechecks recipient authority for commercial mail); Microsoft 365 publication workers are not exercised under this scenario.",
       "evidence": [
+        "apps/api/tests/period-intake-ui.integration.ts",
         "tests/notifications.integration.ts"
       ]
     },

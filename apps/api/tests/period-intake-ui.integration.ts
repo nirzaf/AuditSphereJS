@@ -14,7 +14,7 @@ import { configureHttpSecurity, createFastifyAdapter } from '../src/http-securit
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 
-test('C09 accepts only reviewed current periods and reconciles durable exact sources', { timeout: process.platform === 'win32' ? 420_000 : 180_000 }, async () => {
+test('[AC-44] C09 accepts only reviewed current periods and reconciles durable exact sources', { timeout: process.platform === 'win32' ? 420_000 : 180_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6')
     .withStartupTimeout(process.platform === 'win32' ? 240_000 : 120_000)
     .withDatabase('auditsphere').withUsername('test_owner')
