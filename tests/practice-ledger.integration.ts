@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
-test('firm practice ledger enforces scope, balanced posting, period locks, immutable lines and exact reversals', { timeout: 120_000 }, async () => {
+test('[AC-42] firm practice ledger enforces scope, balanced posting, period locks, immutable lines and exact reversals', { timeout: 120_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('practice_ledger').withUsername('owner').withPassword(randomBytes(24).toString('hex')).start();
   try {
     const uri = container.getConnectionUri();

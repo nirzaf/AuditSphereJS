@@ -13,7 +13,7 @@ import { configureHttpSecurity, createFastifyAdapter } from '../src/http-securit
 const cli = resolve('node_modules/prisma', JSON.parse(readFileSync('node_modules/prisma/package.json', 'utf8')).bin.prisma);
 const sha256 = (value: Uint8Array) => createHash('sha256').update(value).digest('hex');
 
-test('the firm trial balance reads opening, movement and closing balances, operating P&L, a monthly series and paged activity from one snapshot, and exports it as CSV', { timeout: process.platform === 'win32' ? 420_000 : 240_000 }, async () => {
+test('[AC-42] the firm trial balance reads opening, movement and closing balances, operating P&L, a monthly series and paged activity from one snapshot, and exports it as CSV', { timeout: process.platform === 'win32' ? 420_000 : 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_firm_tb').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;

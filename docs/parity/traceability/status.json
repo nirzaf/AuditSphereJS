@@ -332,8 +332,13 @@
       ]
     },
     "AC-42": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M5-04, M5-05 in the requirements crosswalk."
+      "status": "Partial",
+      "note": "On the server, the firm practice ledger posts only balanced journals within its own scope and open periods, keeps posted lines immutable, reverses them exactly, posts a partner withdrawal only to its equity account, and never creates a client audit adjustment; an end-of-service accrual posts only under a Partner-confirmed treatment and the basis a person entered; firm expenses post only after independent review; and the firm trial balance gives opening, movement and closing balances with a monthly profit and loss series from one snapshot. The revenue treatment used in the test is a test policy, because decision D07 is still pending. Still open: posting a firm advance end to end and proving no duplicate revenue recognition against client billing.",
+      "evidence": [
+        "tests/practice-ledger.integration.ts",
+        "apps/api/tests/firm-end-of-service-ui.integration.ts",
+        "apps/api/tests/firm-trial-balance-ui.integration.ts"
+      ]
     },
     "AC-43": {
       "status": "Partial",
