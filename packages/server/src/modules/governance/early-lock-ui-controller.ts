@@ -1,0 +1,40 @@
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Req, UseFilters, UseGuards } from '@nestjs/common';
+import { ApiExcludeController } from '@nestjs/swagger';
+import type { StaffSessionActor } from '../../platform/staff-session.js';
+import { StaffSessionGuard, staffStillSignedIn } from '../../platform/staff-session-controller.js';
+import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
+import { executeEarlyLock, getEarlyLockReadiness } from './early-lock.js';
+
+type StaffRequest = { headers: Record<string, string | string[] | undefined>; staffActor?: StaffSessionActor };
+
+const actorOf = (request: StaffRequest) => {
+  if (!request.staffActor) throw new UiError(401, 'session.unavailable');
+  return request.staffActor;
+};
+
+async function runWithSessionCheck<T>(request: StaffRequest, actor: StaffSessionActor, work: Promise<T>): Promise<T> {
+  const result = await work;
+  await staffStillSignedIn(request, actor);
+  return result;
+}
+
+@ApiExcludeController()
+@UseFilters(UiErrorFilter)
+@UseGuards(StaffSessionGuard)
+@Controller('api/ui/engagements/:id/early-lock')
+export class EarlyLockUiController {
+  @Get('readiness')
+  @Header('Cache-Control', 'no-store')
+  readiness(@Req() request: StaffRequest, @Param('id') engagementId: string) {
+    const actor = actorOf(request);
+    return runWithSessionCheck(request, actor, getEarlyLockReadiness(actor.userId, engagementId));
+  }
+
+  @Post()
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  lock(@Req() request: StaffRequest, @Param('id') engagementId: string, @Body() body: unknown) {
+    const actor = actorOf(request);
+    return runWithSessionCheck(request, actor, executeEarlyLock(actor.userId, engagementId, body));
+  }
+}

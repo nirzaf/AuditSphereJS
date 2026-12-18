@@ -382,6 +382,8 @@ model Engagement {
   auditWorkprogramAdoptions   AuditWorkprogramAdoption[]
   auditWorkprogramProcedures  AuditWorkprogramProcedure[]
   auditWorkprogramProcedureEvents AuditWorkprogramProcedureEvent[]
+  auditArchiveAmendments          AuditArchiveAmendment[]
+  auditArchiveAmendmentEvents     AuditArchiveAmendmentEvent[]
 
   @@unique([firmId, clientId, id])
 }
@@ -10509,4 +10511,37 @@ model AuditWorkprogramProcedureEvent {
 
   @@unique([procedureId, revision])
   @@index([firmId, clientId, engagementId, procedureId, revision])
+}
+
+/// Append-only post-archive supplementary record request (Step K / M4-08); never mutates the frozen original archive.
+model AuditArchiveAmendment {
+  id                String   @id @db.Uuid
+  firmId            String   @db.Uuid
+  clientId          String   @db.Uuid
+  engagementId      String   @db.Uuid
+  reason            String   @db.VarChar(2000)
+  requestedByUserId String   @db.Uuid
+  requestedAt       DateTime @default(now()) @db.Timestamptz(6)
+  engagement        Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict, map: "audit_archive_amendment_engagement_fk")
+  events            AuditArchiveAmendmentEvent[]
+
+  @@unique([firmId, clientId, engagementId, id])
+  @@index([firmId, clientId, engagementId, requestedAt])
+}
+
+/// Append-only approval and close events for an AuditArchiveAmendment.
+model AuditArchiveAmendmentEvent {
+  id           String   @id @db.Uuid
+  firmId       String   @db.Uuid
+  clientId     String   @db.Uuid
+  engagementId String   @db.Uuid
+  amendmentId  String   @db.Uuid
+  kind         String   @db.VarChar(20)
+  actorUserId  String   @db.Uuid
+  occurredAt   DateTime @default(now()) @db.Timestamptz(6)
+  engagement   Engagement @relation(fields: [firmId, clientId, engagementId], references: [firmId, clientId, id], onDelete: Restrict, map: "audit_archive_amendment_ev_eng_fk")
+  amendment    AuditArchiveAmendment @relation(fields: [firmId, clientId, engagementId, amendmentId], references: [firmId, clientId, engagementId, id], onDelete: Restrict, map: "audit_archive_amendment_event_fk")
+
+  @@unique([amendmentId, kind])
+  @@index([firmId, clientId, engagementId, amendmentId])
 }

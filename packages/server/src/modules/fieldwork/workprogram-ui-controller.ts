@@ -7,6 +7,7 @@ import {
   addAdHocProcedure,
   adoptAuditWorkprogram,
   getEngagementWorkprogram,
+  listWorkprogramOptions,
   reviewProcedureWork,
   setProcedureApplicability,
   submitProcedureWork,
@@ -90,5 +91,34 @@ export class WorkprogramUiController {
   ) {
     const actor = actorOf(request);
     return runWithSessionCheck(request, actor, reviewProcedureWork(actor.userId, engagementId, procedureCode, body));
+  }
+}
+
+@ApiExcludeController()
+@UseFilters(UiErrorFilter)
+@UseGuards(StaffSessionGuard)
+@Controller('api/ui/engagements/:id/fieldwork')
+export class FieldworkProgramUiController {
+  @Get('program-options')
+  @Header('Cache-Control', 'no-store')
+  options(@Req() request: StaffRequest, @Param('id') engagementId: string) {
+    const actor = actorOf(request);
+    return runWithSessionCheck(request, actor, listWorkprogramOptions(actor.userId, engagementId));
+  }
+
+  @Post('program')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  adopt(@Req() request: StaffRequest, @Param('id') engagementId: string) {
+    const actor = actorOf(request);
+    return runWithSessionCheck(request, actor, adoptAuditWorkprogram(actor.userId, engagementId));
+  }
+
+  @Post('ad-hoc')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  addAdHoc(@Req() request: StaffRequest, @Param('id') engagementId: string, @Body() body: unknown) {
+    const actor = actorOf(request);
+    return runWithSessionCheck(request, actor, addAdHocProcedure(actor.userId, engagementId, body));
   }
 }

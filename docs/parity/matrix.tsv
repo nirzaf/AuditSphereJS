@@ -268,8 +268,8 @@ HTTP	api/ui/administration	GET	/api/ui/administration/pbc-storage/commands/state
 HTTP	api/ui/administration	GET	/api/ui/administration/project-progress	modules/microsoft365/administration-controller.ts	Review apps/api/tests/m365-tenant-connection.integration.ts	Partial: protected JS ledger cards, not accounting-module or audit-phase parity - docs/evidence/C02/project-progress-publication.md
 HTTP	api/ui/administration	GET	/api/ui/administration/role-catalogue	modules/microsoft365/administration-controller.ts	Review behavior	Partial - docs/evidence/C02/platform-2026-12-16.md and apps/api/tests/m365-tenant-connection.integration.ts
 HTTP	api/ui/administration	GET	/api/ui/administration/runtime	modules/microsoft365/administration-controller.ts	Review behavior	Partial - docs/evidence/C02/platform-2026-12-16.md and apps/api/tests/m365-tenant-connection.integration.ts
-HTTP	api/ui/amendments	POST	/api/ui/amendments/{id}/approve		No literal handler found	Unverified
-HTTP	api/ui/amendments	POST	/api/ui/amendments/{id}/close		No literal handler found	Unverified
+HTTP	api/ui/amendments	POST	/api/ui/amendments/{id}/approve	modules/reporting/audit-deliverables-amendments-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/amendments	POST	/api/ui/amendments/{id}/close	modules/reporting/audit-deliverables-amendments-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/area-assessments	POST	/api/ui/area-assessments/{id}/review	modules/fieldwork/native-difference-aggregate-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: native uncorrected differences over explicit independent materiality ratification - docs/evidence/C17/uncorrected-difference-assessment-2026-12-17.md
 HTTP	api/ui/assessments	GET	/api/ui/assessments/{id}	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/assessments	GET	/api/ui/assessments/{id}/decision	modules/commercial/workspace-ui-controller.ts	Review behavior	Unverified
@@ -406,8 +406,8 @@ HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/source/acceptance	modules/fieldw
 HTTP	api/ui/datasets	POST	/api/ui/datasets/{id}/source/export	modules/fieldwork/period-ui-controller.ts	Review apps/api/tests/period-intake-ui.integration.ts	Partial - docs/evidence/C09/handoff.md
 HTTP	api/ui/deliverable-comments	POST	/api/ui/deliverable-comments/{id}/resolve	modules/fieldwork/native-management-letter-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: independently shared unsigned management letter drafts only - docs/evidence/C17/management-letter-2026-12-17.md
 HTTP	api/ui/deliverables	POST	/api/ui/deliverables/{id}/share	modules/fieldwork/native-management-letter-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: unsigned management letter and representation draft on the approved synthetic cohort; no opinion or independent report - docs/evidence/C17/unsigned-representation-2026-12-17.md
-HTTP	api/ui/deliverables	POST	/api/ui/deliverables/{id}/sign		No literal handler found	Unverified
-HTTP	api/ui/deliverables	GET	/api/ui/deliverables/{id}/signature		No literal handler found	Unverified
+HTTP	api/ui/deliverables	POST	/api/ui/deliverables/{id}/sign	modules/reporting/audit-deliverables-amendments-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/deliverables	GET	/api/ui/deliverables/{id}/signature	modules/reporting/audit-deliverables-amendments-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/audit-plan/commands/actions	modules/governance/planning-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{engagementId}/audit-plan/commands/preview	modules/governance/planning-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{engagementId}/audit-plan/commands/receipts/{requestId}	modules/governance/planning-ui-controller.ts	Review behavior	Unverified
@@ -450,7 +450,7 @@ HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/activation-review	modules/
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/activation-review/preview	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial - docs/evidence/C07/handoff.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/activation-review/receipts/{requestId}	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial - docs/evidence/C07/handoff.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/activity	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: scoped operational task, correspondence and commercial events only - docs/evidence/C07/native-engagement-activity-2026-12-17.md
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/amendments		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/amendments	modules/reporting/audit-deliverables-amendments-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/analytical-preparation	modules/fieldwork/analytical-preparation-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual draft and retained receipts - docs/evidence/C14/analytical-preparation-2026-12-16.md
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/analytical-preparation	modules/fieldwork/analytical-preparation-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual draft and retained receipts - docs/evidence/C14/analytical-preparation-2026-12-16.md
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/analytical-preparation/preview	modules/fieldwork/analytical-preparation-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual draft and retained receipts - docs/evidence/C14/analytical-preparation-2026-12-16.md
@@ -475,7 +475,7 @@ HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/communication-register	mod
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/communication-register/receipts/{requestId}	modules/practice/communication-register-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/communications	modules/commercial/workspace-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: recorded dispatch and commercial notifications only; excludes PBC and deliverables - docs/evidence/C07/native-engagement-communications-2026-12-16.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion		No literal handler found	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/bundle		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/bundle	modules/reporting/audit-deliverables-amendments-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/clearance	modules/reporting/audit-completion-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/completion/eqr-decision	modules/reporting/audit-completion-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/completion/eqr-review-basis	modules/reporting/audit-completion-ui-controller.ts	Review behavior	Unverified
@@ -518,10 +518,10 @@ HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/confirmations/bank-sources	
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/confirmations/bank-sources/{reconciliationId}	modules/fieldwork/native-booked-bank-source-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: independently approved zero-opening booked amounts only - docs/evidence/C17/booked-bank-source-2026-12-17.md
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/confirmations/batch	modules/fieldwork/manual-confirmations-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manually declared nonbank cases, independent approval and criticality only, never dispatch - docs/evidence/C17/manual-confirmations-2026-12-17.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/deadline-reminders	modules/practice/statutory-milestones-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/early-lock		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/early-lock/readiness		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/early-lock	modules/governance/early-lock-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/early-lock/readiness	modules/governance/early-lock-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork	modules/fieldwork/period-ui-controller.ts	Review behavior	Unverified
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/ad-hoc		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/ad-hoc	modules/fieldwork/workprogram-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	PUT	/api/ui/engagements/{id}/fieldwork/ad-hoc/{procedureId}		No literal handler found	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/aggregate	modules/fieldwork/native-difference-aggregate-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: native uncorrected differences over explicit independent materiality ratification - docs/evidence/C17/uncorrected-difference-assessment-2026-12-17.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/areas/{areaCode}/summary	modules/fieldwork/native-differences-area-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: exact reviewed section 19 differences without procedural coverage - docs/evidence/C17/audit-differences-area-2026-12-17.md
@@ -535,8 +535,8 @@ HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/bank-reconciliat
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/bank-reconciliations/receipts/{requestId}	modules/fieldwork/native-bank-controls-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: reviewed same-date closing control matches only - docs/evidence/C17/bank-closing-controls-2026-12-17.md
 HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/investigations	modules/fieldwork/native-investigation-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: recorded native journal flags and current analytical movements only; additional period-intake HTTP proof - docs/evidence/C17/investigation-read-2026-12-17.md
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/physical	modules/fieldwork/physical-custody-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: manual unlinked custody, reviewed exact-head movement only, no physical attestation - docs/evidence/C17/native-physical-custody-2026-12-17.md
-HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/program		No literal handler found	Unverified
-HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/program-options		No literal handler found	Unverified
+HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/program	modules/fieldwork/workprogram-ui-controller.ts	Review behavior	Unverified
+HTTP	api/ui/engagements	GET	/api/ui/engagements/{id}/fieldwork/program-options	modules/fieldwork/workprogram-ui-controller.ts	Review behavior	Unverified
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/sampling	modules/fieldwork/native-tb-account-schedules-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: reviewed trial balance account schedule and key item selection only - docs/evidence/C17/key-item-balance-sampling-2026-12-17.md
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/sampling/preview	modules/fieldwork/native-tb-account-schedules-ui-controller.ts	Review apps/api/tests/fee-payments-ui.integration.ts	Partial: reviewed trial balance account schedule and key item selection only - docs/evidence/C17/key-item-balance-sampling-2026-12-17.md
 HTTP	api/ui/engagements	POST	/api/ui/engagements/{id}/fieldwork/schedule-intake/capture/actions		No literal handler found	Unverified

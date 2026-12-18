@@ -335,12 +335,24 @@ export {
   reopenReportingPeriod,
   rollforwardReportingPeriod,
 } from './modules/fieldwork/client-period-lifecycle.js';
-export { WorkprogramUiController } from './modules/fieldwork/workprogram-ui-controller.js';
+export { WorkprogramUiController, FieldworkProgramUiController } from './modules/fieldwork/workprogram-ui-controller.js';
 export {
   addAdHocProcedure,
   adoptAuditWorkprogram,
   getEngagementWorkprogram,
+  listWorkprogramOptions,
   reviewProcedureWork,
   setProcedureApplicability,
   submitProcedureWork,
 } from './modules/fieldwork/workprogram-service.js';
+export { EarlyLockUiController } from './modules/governance/early-lock-ui-controller.js';
+export { executeEarlyLock, getEarlyLockReadiness } from './modules/governance/early-lock.js';
+export { AuditDeliverablesAndAmendmentsUiController } from './modules/reporting/audit-deliverables-amendments-ui-controller.js';
+export {
+  approveArchiveAmendment,
+  assembleAuditBundle,
+  closeArchiveAmendment,
+  requestArchiveAmendment,
+  signAuditDeliverable,
+  verifyAuditDeliverableSignature,
+} from './modules/reporting/audit-deliverables-amendments.js';

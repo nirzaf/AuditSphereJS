@@ -93,6 +93,42 @@ async function requireScopedWorkprogramAuthority(
 }
 
 /**
+ * Returns the authorized Revision 2.3 standard workprogramme catalogue option for an engagement.
+ */
+export async function listWorkprogramOptions(actorId: string, engagementId: string) {
+  const idParsed = uuid.safeParse(engagementId);
+  if (!idParsed.success) throw new UiError(400, 'request.invalid', 'Invalid engagement ID');
+
+  return db.$transaction(async (tx) => {
+    const engagement = await tx.engagement.findUnique({
+      where: { id: idParsed.data },
+      select: { id: true, firmId: true, clientId: true },
+    });
+    if (!engagement) throw new UiError(404, 'not.found', 'Engagement not found');
+    const scope: Scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
+    const member = await tx.membership.findFirst({
+      where: { ...scope, userId: actorId, user: { active: true } },
+      select: { userId: true },
+    });
+    if (!member || !await hasCapability(tx, actorId, 'ENGAGEMENT_READ', scope)) {
+      throw new UiError(403, 'access.denied', 'Engagement read access is required');
+    }
+
+    return {
+      options: [
+        {
+          programCode: WORKPROGRAM_CATALOG_CODE,
+          version: WORKPROGRAM_CATALOG_VERSION,
+          sourceHash: workprogramCatalogDigest(),
+          areaCount: WORKPROGRAM_AREAS.length,
+          procedureCount: WORKPROGRAM_PROCEDURES.length,
+        },
+      ],
+    };
+  });
+}
+
+/**
  * Adopts the complete Revision 2.3 20-area / 165-procedure audit programme onto an audit
  * engagement, pinning its SHA-256 catalog digest. Re-calling on the current version is idempotent.
  */

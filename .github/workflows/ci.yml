@@ -214,6 +214,7 @@ jobs:
             apps/api/tests/m365-workspace-provisioning.integration.ts
             apps/api/tests/annual-engagement-ui.integration.ts
             apps/api/tests/audit-completion-gates-ui.integration.ts
+            apps/api/tests/audit-deliverables-early-lock-amendments-ui.integration.ts
             apps/api/tests/workflow-templates-ui.integration.ts
             apps/api/tests/operator-commands-ui.integration.ts
           id: 6

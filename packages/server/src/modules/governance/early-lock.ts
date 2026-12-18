@@ -1,0 +1,151 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { db } from '../../platform/db.js';
+import { hasCapability, type Scope } from '../../platform/authorization.js';
+import { UiError } from '../../platform/ui-errors.js';
+import { freezeReviewedArchivesForEngagement } from '../reporting/public.js';
+import { applyLifecycleCommand, COMPLIANCE_ARCHIVE_LOCK_EVENT } from './lifecycle.js';
+import { partnerAssignmentAt } from './partner-authority.js';
+
+const sha256Hex = (value: string) => createHash('sha256').update(value).digest('hex');
+const uuid = z.uuid().toLowerCase().refine((v) => v !== '00000000-0000-0000-0000-000000000000');
+const sha = z.string().regex(/^[a-f0-9]{64}$/);
+
+export const executeEarlyLockSchema = z.strictObject({
+  expectedRevision: z.union([z.string().regex(/^\d+$/), z.number().int().min(1)]),
+  partnerConfirmed: z.literal(true),
+  rationale: z.string().trim().min(1).max(2000),
+  archiveReadinessDigest: sha,
+});
+
+/**
+ * Evaluates early-lock readiness for an assigned Engagement Partner in COMPLIANCE_COUNTDOWN
+ * matching the `archiveReadiness` decoder in `apps/ui/src/app/features/audit/completion.ts`.
+ */
+export async function getEarlyLockReadiness(actorId: string, engagementId: string) {
+  const idParsed = uuid.safeParse(engagementId);
+  if (!idParsed.success) throw new UiError(400, 'request.invalid', 'Invalid engagement ID');
+
+  return db.$transaction(async (tx) => {
+    const engagement = await tx.engagement.findUnique({
+      where: { id: idParsed.data },
+      select: { id: true, firmId: true, clientId: true, state: true, version: true },
+    });
+    if (!engagement) throw new UiError(404, 'not.found', 'Engagement not found');
+
+    const scope: Scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
+    const now = new Date();
+    const [membership, partner, hasCap] = await Promise.all([
+      tx.membership.findFirst({
+        where: { ...scope, userId: actorId, role: 'APPROVER', user: { active: true, role: 'APPROVER' } },
+        select: { userId: true },
+      }),
+      partnerAssignmentAt(tx, scope, actorId, now),
+      hasCapability(tx, actorId, 'LIFECYCLE_COMMAND', scope, now),
+    ]);
+    if (!membership || !partner || !hasCap) {
+      throw new UiError(403, 'access.denied', 'Only the Engagement Partner in scope can review archive readiness for an early lock.');
+    }
+
+    const [openHolds, deadline, releaseTransition] = await Promise.all([
+      tx.engagementHold.count({ where: { ...scope, releasedAt: null } }),
+      tx.scheduledDeadline.findFirst({
+        where: { ...scope, eventType: COMPLIANCE_ARCHIVE_LOCK_EVENT },
+        orderBy: { createdAt: 'desc' },
+      }),
+      tx.engagementTransition.findFirst({
+        where: {
+          engagementId: engagement.id,
+          command: 'RELEASE_FINAL_PACKAGE',
+          fromState: 'DELIVERABLE_RELEASE',
+          toState: 'COMPLIANCE_COUNTDOWN',
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { id: true },
+      }),
+    ]);
+
+    const blockers: string[] = [];
+    if (engagement.state === 'ARCHIVED_READ_ONLY') {
+      blockers.push('The audit file is already locked read-only.');
+    } else if (engagement.state !== 'COMPLIANCE_COUNTDOWN') {
+      blockers.push('The engagement is not currently in COMPLIANCE_COUNTDOWN.');
+    }
+    if (!releaseTransition) {
+      blockers.push('Final package release transition has not been recorded.');
+    }
+    if (!deadline) {
+      blockers.push('60-day compliance archive deadline has not been scheduled.');
+    }
+    if (openHolds > 0) {
+      blockers.push('Resolve all active legal or engagement holds before early locking.');
+    }
+
+    const freezeId = deadline?.id ?? engagement.id;
+    const dueAt = (deadline?.dueAt ?? new Date(now.getTime() + 60 * 24 * 60 * 60 * 1000)).toISOString();
+    const archiveReadinessDigest = blockers.length === 0
+      ? sha256Hex(JSON.stringify({
+        engagementId: engagement.id,
+        revision: engagement.version,
+        freezeId,
+        dueAt,
+      }))
+      : null;
+
+    return {
+      freezeId,
+      revision: engagement.version,
+      state: engagement.state === 'ARCHIVED_READ_ONLY' ? 'FROZEN' : 'SCHEDULED',
+      dueAt,
+      archiveReadinessDigest,
+      blockers,
+    };
+  });
+}
+
+/**
+ * Applies Partner early compliance lock after verifying expected revision and readiness digest,
+ * transitioning COMPLIANCE_COUNTDOWN -> ARCHIVED_READ_ONLY and freezing any REVIEWED archives.
+ */
+export async function executeEarlyLock(actorId: string, engagementId: string, input: unknown) {
+  const parsed = executeEarlyLockSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new UiError(400, 'request.invalid', parsed.error.issues.map((i) => i.message).join('; '));
+  }
+  const body = parsed.data;
+  const readiness = await getEarlyLockReadiness(actorId, engagementId);
+
+  if (
+    readiness.blockers.length > 0 ||
+    !readiness.archiveReadinessDigest ||
+    String(readiness.revision) !== String(body.expectedRevision) ||
+    readiness.archiveReadinessDigest !== body.archiveReadinessDigest
+  ) {
+    throw new UiError(409, 'generation.stale', 'Archive readiness changed; refresh before locking.');
+  }
+
+  const locked = await applyLifecycleCommand(engagementId, actorId, {
+    command: 'LOCK_ARCHIVE',
+    expectedVersion: readiness.revision,
+    idempotencyKey: randomUUID(),
+    reason: body.rationale,
+  });
+
+  const frozenArchives = await db.$transaction(async (tx) => {
+    const engagement = await tx.engagement.findUniqueOrThrow({
+      where: { id: engagementId },
+      select: { firmId: true, clientId: true },
+    });
+    return freezeReviewedArchivesForEngagement(tx, {
+      firmId: engagement.firmId,
+      clientId: engagement.clientId,
+      engagementId,
+    });
+  });
+
+  const lockedObj = (locked && typeof locked === 'object' && !Array.isArray(locked) ? locked : {}) as Record<string, unknown>;
+  return {
+    ...lockedObj,
+    frozenArchives,
+  };
+}
