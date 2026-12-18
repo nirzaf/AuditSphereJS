@@ -375,6 +375,26 @@ test('client reporting period lifecycle: activate, close, reopen, rollforward an
     assert.equal(reopenJson.toStatus, 'ACTIVE');
     assert.equal(reopenJson.toRevision, '4');
 
+    const fy26Source = await seedAcceptedSourceFor(rolled.id, '2026');
+    // Read-only legacy history: a balanced generic proof and a different reviewer
+    // still identify only the trial balance, not an independent control population.
+    const historicalId = randomUUID();
+    const historicalAmounts = {
+      sourceTotal: '1000.000000', glTotal: '1000.000000', residual: '0.000000',
+      sourceHash: fy26Source.normHash, inputGeneration: 1n, createdByUserId: reviewerId, createdAt: new Date(),
+    };
+    await db.retainedReconciliation.create({ data: {
+      ...historicalAmounts, id: historicalId, firmId, clientId, engagementId, periodId: rolled.id,
+      area: 'BANK', trialBalanceDatasetId: fy26Source.datasetId, accountSelection: '100-2026',
+      asOfDate: new Date('2026-12-31'), agingBasis: 'POSTING', agingBucketRuleVersion: '1',
+      status: 'APPROVED', revision: 1n, reviewedByUserId: approverId, reviewedAt: new Date(),
+    } });
+    await db.retainedReconciliationProof.create({ data: {
+      ...historicalAmounts, id: randomUUID(), reconciliationId: historicalId, formulaVersion: 'retained.v1',
+      itemsSignedTotal: '0.000000', isReconciled: true, itemCount: 0, itemManifestDigest: sha256('[]'),
+    } });
+
+    // The retained successor record does not block closing the predecessor again.
     // Close again (revision 4 -> 5), then activate FY2026 -> reopening FY2025 is now blocked
     const recloseRes = await post(closePath, approverHeaders, {
       expectedRevision: '4',
@@ -384,7 +404,6 @@ test('client reporting period lifecycle: activate, close, reopen, rollforward an
     assert.equal(recloseRes.status, 200);
     assert.equal((await recloseRes.json()).toRevision, '5');
 
-    await seedAcceptedSourceFor(rolled.id, '2026');
     const act26Res = await post(`/api/ui/accounting/clients/${clientId}/periods/${rolled.id}/activate`, reviewerHeaders, {
       expectedRevision: '1',
       reason: 'Activate FY2026 successor period',
@@ -399,6 +418,24 @@ test('client reporting period lifecycle: activate, close, reopen, rollforward an
     });
     assert.equal(blockedReopen.status, 409);
     assert.equal((await blockedReopen.json()).code, 'gate.blocked');
+
+    const closeAction = { actorId: approverId, action: 'accounting.period.closed' };
+    const priorCloseAuditCount = await db.securityEvent.count({ where: closeAction });
+    const close26 = await post(`/api/ui/accounting/clients/${clientId}/periods/${rolled.id}/close`, approverHeaders, {
+      expectedRevision: '2',
+      reason: 'Close FY2026 with source-only retained reconciliation',
+      requestKey: randomUUID(),
+    });
+    assert.equal(close26.status, 409, await close26.clone().text());
+    const close26Failure = await close26.json();
+    assert.equal(close26Failure.code, 'gate.blocked');
+    assert.match(close26Failure.message, /distinct independent control source/);
+    const after26 = await db.clientReportingPeriod.findUniqueOrThrow({ where: { id: rolled.id } });
+    assert.equal(after26.status, 'ACTIVE');
+    assert.equal(after26.revision, 2n);
+    assert.equal(await db.clientReportingPeriodEvent.count({ where: { periodId: rolled.id, action: 'CLOSE' } }), 0);
+    assert.equal(await db.securityEvent.count({ where: closeAction }), priorCloseAuditCount);
+    assert.equal((await db.retainedReconciliation.findUniqueOrThrow({ where: { id: historicalId } })).status, 'APPROVED');
 
     // Database triggers enforce monotonic lifecycle and append-only event/receipt tables
     await assert.rejects(

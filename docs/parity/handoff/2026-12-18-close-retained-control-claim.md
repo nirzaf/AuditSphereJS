@@ -1,0 +1,11 @@
+# 18 December 2026: controlled-close source-only reconciliation
+
+Claimed against AuditSphereJS `e49ccec609912789404e28963c7a97978ac2add6` by the integration maintainer. Owned paths are `packages/server/src/modules/fieldwork/client-period-lifecycle.ts` and `apps/api/tests/client-period-lifecycle-ui.integration.ts`.
+
+Revision 2.3 [source close](https://github.com/nirzaf/AuditSphere/blob/1f452b1068fc9efd1fe51c02a2d6eb97b07c2941/src/AuditSphereOps.Application/Accounting/ClientAccounting/ClientAccountingService.Periods.cs#L188-L198) refuses both unresolved and approved source-only generic reconciliations. The latter lack the identity of a distinct independent control. AuditSphereJS's retained [inspection](../../../packages/server/src/modules/fieldwork/reconciliation-inspection.ts) also establishes that an approved label, independent historical reviewer or a zero residual cannot prove that control. Native bank reconciliation is a separate domain and is not part of this change.
+
+Verify a normal close of the prior period with no matching row, and a real authenticated successor-period close with an imported approved source-only proof, which must leave the period, prior receipt and security/audit history unchanged. No broad close-package acceptance, current roll-forward authority, signed delivery, production, or route credit.
+
+## Evidence
+
+On 18 December 2026 the unchanged handler returned HTTP 200 and appended an ACTIVE-to-CLOSED receipt for a synthetic successor with a balanced approved source-only record. The modified handler returned HTTP 409 (`gate.blocked`) for the same scenario, leaving the ACTIVE revision, closing receipts, event counts and retained source record unchanged. The unchanged predecessor still closed normally with the successor's retained record present. The complete C12 integration file passed on PostgreSQL 18.6 in 5.96 seconds using the same Prisma migrations and real Nest/Fastify handler. The cloud computer has no Docker; only the disposable PostgreSQL provisioning used a local loopback adapter instead of Testcontainers. Hosted checks keep Testcontainers unchanged. No delivery, period-package authority or replacement parity was verified by this check.

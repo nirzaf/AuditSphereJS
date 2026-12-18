@@ -214,7 +214,7 @@ export async function activateReportingPeriod(
 /**
  * Authoritatively close an ACTIVE reporting period (`ACTIVE -> CLOSED`), requiring
  * Partner (`APPROVER`) authority, zero active engagement holds, accepted source
- * decision, and zero unapproved retained reconciliations for the period.
+ * decision, and no retained generic reconciliations without an independent control source.
  */
 export async function closeReportingPeriod(
   actor: StaffSessionActor,
@@ -266,15 +266,16 @@ export async function closeReportingPeriod(
       throw new UiError(409, 'gate.blocked', `Only an ACTIVE reporting period can be closed (current: ${period.status}).`);
     }
 
-    const [activeHolds, acceptedSources, unapprovedReconciliations] = await Promise.all([
+    const [activeHolds, acceptedSources, retainedReconciliations] = await Promise.all([
       tx.engagementHold.count({ where: { firmId: actor.firmId, clientId, releasedAt: null } }),
       tx.periodSourceDecision.findMany({
         where: { firmId: actor.firmId, clientId, periodId },
         orderBy: { generation: 'asc' },
         select: { id: true, sourceIdentityHash: true },
       }),
-      tx.retainedReconciliation.count({
-        where: { firmId: actor.firmId, clientId, periodId, status: { not: 'APPROVED' } },
+      tx.retainedReconciliation.groupBy({
+        by: ['status'],
+        where: { firmId: actor.firmId, clientId, periodId },
       }),
     ]);
 
@@ -284,8 +285,13 @@ export async function closeReportingPeriod(
     if (acceptedSources.length === 0) {
       throw new UiError(409, 'gate.blocked', 'An independently accepted source decision is required before closing the reporting period.');
     }
-    if (unapprovedReconciliations > 0) {
+    if (retainedReconciliations.some(({ status }) => status !== 'APPROVED')) {
       throw new UiError(409, 'gate.blocked', 'Approve all retained reconciliations for this reporting period before closing.');
+    }
+    if (retainedReconciliations.length) {
+      // A retained generic approval still has no independent control population.
+      throw new UiError(409, 'gate.blocked',
+        'An approved generic reconciliation has no retained identity for a distinct independent control source; current period close is blocked.');
     }
 
     const evidenceDigest = sha256Hex(JSON.stringify({
