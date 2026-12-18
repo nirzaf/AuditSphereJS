@@ -49,7 +49,7 @@ function png(width: number, height: number, shade = 0x4c): Buffer {
   ]);
 }
 
-test('audit workprogram completion, manager approval, SRM, critical confirmations, EQR concurrence, and full lifecycle completion', { timeout: 240_000 }, async () => {
+test('[AC-24] audit workprogram completion, manager approval, SRM, critical confirmations, EQR concurrence, and full lifecycle completion', { timeout: 240_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6')
     .withDatabase('auditsphere_completion_gates')
     .withUsername('test_owner')
@@ -555,6 +555,24 @@ test('audit workprogram completion, manager approval, SRM, critical confirmation
       expectedReportSha256: opinion.reportDigest,
       requestKey: randomUUID(),
     });
+    // AC-24: amending a reviewed procedure after manager approval and SRM reopens signing eligibility
+    // for that procedure only; earlier revisions remain and an independent re-review restores it.
+    await server.submitProcedureWork(preparerId, engagementId, 'WF-02-03', {
+      workPerformed: 'Amended the reconciliation for a late-identified uncleared deposit',
+      evidenceReferences: ['WP-WF-02-03', 'BANK-REC-QNB-2026-R2'],
+      conclusion: 'Reconciliation agreed after amendment',
+    });
+    const reopened = (await lifecycleGates(engagementId, partnerId)).commands
+      .find((c) => c.command === 'AUTHORIZE_FINAL_REPORT')?.unmet.find((u) => u.code === 'WORKPROGRAM_PRE_SIGNING_REVIEW_INCOMPLETE');
+    assert.match(reopened?.message ?? '', /^43 applicable procedures are not yet independently reviewed: WF-02-03, /);
+    await server.reviewProcedureWork(managerId, engagementId, 'WF-02-03', { decision: 'ACCEPT', rationale: 'Re-reviewed the amended reconciliation' });
+    assert.deepEqual(
+      (await db.auditWorkprogramProcedureEvent.findMany({
+        where: { engagementId, procedure: { procedureCode: 'WF-02-03' } }, orderBy: { revision: 'asc' }, select: { eventKind: true },
+      })).map((e) => e.eventKind),
+      ['SUBMIT_WORK', 'REVIEW_ACCEPT', 'SUBMIT_WORK', 'REVIEW_ACCEPT'],
+    );
+
     // Report signing waits for the 42 pre-signing review procedures.
     assert.ok(
       (await lifecycleGates(engagementId, partnerId)).commands

@@ -212,8 +212,11 @@
       "note": "No committed test executes this scenario end to end. Related control evidence: M3-06, M4-03 in the requirements crosswalk."
     },
     "AC-24": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: M3-07, CTRL-01 in the requirements crosswalk."
+      "status": "Partial",
+      "note": "apps/api/tests/audit-completion-gates-ui.integration.ts amends a reviewed procedure after manager approval and SRM: report signing is blocked naming that procedure, the other procedures stay reviewed, all revisions remain, and an independent re-review restores eligibility. Not yet shown: the SRM record itself marked stale, and the mapping or source-dataset change path.",
+      "evidence": [
+        "apps/api/tests/audit-completion-gates-ui.integration.ts"
+      ]
     },
     "AC-25": {
       "status": "Unverified",

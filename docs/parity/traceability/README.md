@@ -11,7 +11,7 @@ Each identifier is classified as Implemented and verified, Partial, Missing, Unv
 Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 165 procedures, 54 scenarios, 10 decisions). Modules, the 34 functional groups and the 7 phases are subsets of these and are not counted twice.
 
 - Implemented and verified: 1 of 314 applicable (0.3%)
-- Partial: 231 (73.6%)
+- Partial: 232 (73.9%)
 
 | Family | Total | Implemented and verified | Partial | Missing | Unverified | Not applicable |
 |---|---:|---:|---:|---:|---:|---:|
@@ -19,7 +19,7 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 | Control groups (ARCH, CTRL, M1–M5, SEC, OPS, UX) | 50 | 0 | 28 | 0 | 22 | 0 |
 | Canonical audit states | 11 | 0 | 11 | 0 | 0 | 0 |
 | Audit procedures (WF-01 to WF-20) | 165 | 0 | 165 | 0 | 0 | 0 |
-| Acceptance scenarios | 54 | 1 | 3 | 0 | 50 | 0 |
+| Acceptance scenarios | 54 | 1 | 4 | 0 | 49 | 0 |
 | Decision references | 10 | 0 | 0 | 0 | 10 | 0 |
 
 ## Coverage counts
@@ -80,7 +80,7 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 | AC-21 | M3-05 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M3-05 in the requirements crosswalk. |
 | AC-22 | M3-07, M2-02 | Implemented and verified | `tests/acceptance-workprogram.integration.ts` | tests/acceptance-workprogram.integration.ts runs submit, return with a mandatory comment, versioned preparer rework, refusal of the same preparer, of a reviewer who prepared the work and of a reviewer from another engagement, then independent acceptance; all four revisions with actors and comments are preserved and append-only. Scope: workprogramme procedures; review notes are covered separately in tests/review-notes.integration.ts. |
 | AC-23 | M3-06, M4-03 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M3-06, M4-03 in the requirements crosswalk. |
-| AC-24 | M3-07, CTRL-01 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M3-07, CTRL-01 in the requirements crosswalk. |
+| AC-24 | M3-07, CTRL-01 | Partial | `apps/api/tests/audit-completion-gates-ui.integration.ts` | apps/api/tests/audit-completion-gates-ui.integration.ts amends a reviewed procedure after manager approval and SRM: report signing is blocked naming that procedure, the other procedures stay reviewed, all revisions remain, and an independent re-review restores eligibility. Not yet shown: the SRM record itself marked stale, and the mapping or source-dataset change path. |
 | AC-25 | M4-03 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M4-03 in the requirements crosswalk. |
 | AC-26 | M4-01, M4-04 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M4-01, M4-04 in the requirements crosswalk. |
 | AC-27 | M4-01 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M4-01 in the requirements crosswalk. |
