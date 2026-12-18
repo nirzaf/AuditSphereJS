@@ -10,7 +10,7 @@ Each identifier is classified as Implemented and verified, Partial, Missing, Unv
 
 Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 165 procedures, 54 scenarios, 10 decisions). Modules, the 34 functional groups and the 7 phases are subsets of these and are not counted twice.
 
-- Implemented and verified: 2 of 314 applicable (0.6%)
+- Implemented and verified: 3 of 314 applicable (1.0%)
 - Partial: 232 (73.9%)
 
 | Family | Total | Implemented and verified | Partial | Missing | Unverified | Not applicable |
@@ -19,7 +19,7 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 | Control groups (ARCH, CTRL, M1–M5, SEC, OPS, UX) | 50 | 0 | 28 | 0 | 22 | 0 |
 | Canonical audit states | 11 | 0 | 11 | 0 | 0 | 0 |
 | Audit procedures (WF-01 to WF-20) | 165 | 0 | 165 | 0 | 0 | 0 |
-| Acceptance scenarios | 54 | 2 | 4 | 0 | 48 | 0 |
+| Acceptance scenarios | 54 | 3 | 4 | 0 | 47 | 0 |
 | Decision references | 10 | 0 | 0 | 0 | 10 | 0 |
 
 ## Coverage counts
@@ -107,7 +107,7 @@ Denominator: 314 identifiers (24 lifecycle steps, 50 control groups, 11 states, 
 | AC-48 | OPS-02, OPS-04 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: OPS-02, OPS-04 in the requirements crosswalk. |
 | AC-49 | OPS-01, OPS-03 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: OPS-01, OPS-03 in the requirements crosswalk. |
 | AC-50 | M1-01, M1-02 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M1-01, M1-02 in the requirements crosswalk. |
-| AC-51 | CTRL-02, UX-01 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: CTRL-02, UX-01 in the requirements crosswalk. |
+| AC-51 | CTRL-02, UX-01 | Implemented and verified | `apps/api/tests/acceptance-task-gate-separation-ui.integration.ts` | apps/api/tests/acceptance-task-gate-separation-ui.integration.ts (real staff session, workflow task and engagement progress routes on PostgreSQL): a Financial Statement Audit still at lead intake has every ordinary task completed through the task command; the progress dashboard reports 3 of 3 tasks complete but caps the percentage at 99 with gateOpen true, keeps the professional acceptance gate in its gate list and makes that gate the next action; an open hold adds a separate gate without changing the task figures; no transition is written and the engagement state and version are unchanged; lifecycle gates report OPEN_PROPOSAL not ready and a direct OPEN_PROPOSAL or START_FIELDWORK command is refused. The Angular workbench separates the two facts (engagement-workflow.html), but the seven-phase workflow route still serves only the active-planning projection. |
 | AC-52 | M1-04, M2-07, M4-04 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: M1-04, M2-07, M4-04 in the requirements crosswalk. |
 | AC-53 | OPS-01, ARCH-02 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: OPS-01, ARCH-02 in the requirements crosswalk. |
 | AC-54 | ARCH-01 | Unverified | — | No committed test executes this scenario end to end. Related control evidence: ARCH-01 in the requirements crosswalk. |

@@ -326,8 +326,11 @@
       "note": "No committed test executes this scenario end to end. Related control evidence: M1-01, M1-02 in the requirements crosswalk."
     },
     "AC-51": {
-      "status": "Unverified",
-      "note": "No committed test executes this scenario end to end. Related control evidence: CTRL-02, UX-01 in the requirements crosswalk."
+      "status": "Implemented and verified",
+      "note": "apps/api/tests/acceptance-task-gate-separation-ui.integration.ts (real staff session, workflow task and engagement progress routes on PostgreSQL): a Financial Statement Audit still at lead intake has every ordinary task completed through the task command; the progress dashboard reports 3 of 3 tasks complete but caps the percentage at 99 with gateOpen true, keeps the professional acceptance gate in its gate list and makes that gate the next action; an open hold adds a separate gate without changing the task figures; no transition is written and the engagement state and version are unchanged; lifecycle gates report OPEN_PROPOSAL not ready and a direct OPEN_PROPOSAL or START_FIELDWORK command is refused. The Angular workbench separates the two facts (engagement-workflow.html), but the seven-phase workflow route still serves only the active-planning projection.",
+      "evidence": [
+        "apps/api/tests/acceptance-task-gate-separation-ui.integration.ts"
+      ]
     },
     "AC-52": {
       "status": "Unverified",

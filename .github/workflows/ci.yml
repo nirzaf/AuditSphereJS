@@ -218,6 +218,7 @@ jobs:
             apps/api/tests/workflow-templates-ui.integration.ts
             apps/api/tests/operator-commands-ui.integration.ts
             tests/acceptance-workprogram.integration.ts
+            apps/api/tests/acceptance-task-gate-separation-ui.integration.ts
           id: 6
         - files: |
             apps/api/tests/advanced-consolidation-ui.integration.ts
