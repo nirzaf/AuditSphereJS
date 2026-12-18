@@ -1,7 +1,7 @@
 import { planningBasis } from './planning-basis.js';
 import { lifecycleRiskEvidence } from './lifecycle-risk-evidence.js';
 import { partnerAssignmentAt } from './partner-authority.js';
-import { nativeDifferenceCompletionEvidence, unresolvedReviewNotes } from '../fieldwork/public.js';
+import { nativeDifferenceCompletionEvidence, nativeGoingConcernCompletionEvidence, unresolvedReviewNotes } from '../fieldwork/public.js';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client.js';
@@ -164,6 +164,18 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
   const values: Record<string, unknown> = {};
   const unmet: LifecycleGateReason[] = [];
   const fail = (code: LifecycleGateCode, message: string) => unmet.push({ code, message });
+  const requireNativeGoingConcernEvidence = async () => {
+    const evidence = await nativeGoingConcernCompletionEvidence(client, {
+      firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id,
+    });
+    if (evidence.state === 'AMBIGUOUS_NATIVE_ASSESSMENTS') {
+      fail('GOING_CONCERN_AMBIGUOUS', 'More than one native going-concern assessment exists; no governing assessment can be inferred');
+    } else if (evidence.state === 'ONE_NATIVE_ASSESSMENT') {
+      if (!evidence.review) fail('GOING_CONCERN_REVIEW_REQUIRED', 'An independent review of the exact current going-concern evidence is required');
+      if (evidence.horizon !== 'MET') fail('GOING_CONCERN_HORIZON_INSUFFICIENT', 'Going-concern evidence must cover at least 12 months after the reporting period ends');
+      if (evidence.review && evidence.horizon === 'MET') values.nativeGoingConcernReview = evidence.review;
+    }
+  };
   const requireCurrentNativeDifferenceReview = async () => {
     const evidence = await nativeDifferenceCompletionEvidence(client, {
       firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id,
@@ -315,8 +327,10 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
       where: { ...scope, userId: actorId, role: { in: ['REVIEWER', 'APPROVER'] }, user: { active: true } },
       select: { userId: true },
     }) : null;
-    if (locked || (reviewer && await hasCapability(client, reviewer.userId, 'LIFECYCLE_COMMAND', scope)))
+    if (locked || (reviewer && await hasCapability(client, reviewer.userId, 'LIFECYCLE_COMMAND', scope))) {
       await requireCurrentNativeDifferenceReview();
+      await requireNativeGoingConcernEvidence();
+    }
     // These source-required records are owned by the pending workprogram, SRM and confirmation tasks.
     fail('WORKPROGRAM_SUBMISSIONS_MISSING', 'Assigned workprogram completion evidence is not yet implemented');
     fail('SRM_NOT_COMPILED', 'A current Summary Review Memorandum must be compiled before Partner approval');
@@ -347,6 +361,8 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
     else values.openReviewNotes = 0;
     await requireCurrentCompletionMateriality();
     await requireCurrentNativeDifferenceReview();
+    // The native workpaper proof binds the engagement version. Partner reliance after
+    // a Manager transition needs its own validated continuity proof, not a bypass.
     fail('REPORT_OPINION_MISSING', 'Select and approve the engagement-type-specific report opinion before authorization');
     fail('PARTNER_IMAGE_APPROVAL_MISSING', 'Record Partner approval bound to the report digest and approved signature-artwork version');
   }

@@ -3279,6 +3279,9 @@ test('finance records partial and full fee milestone payments with a voucher for
             const goingReviewGrant = await db.roleGrant.create({ data: { ...pbcScope, userId: planManagerId,
               capability: 'NATIVE_GOING_CONCERN_REVIEW', grantedBy: fixtureUser } });
             const goingEvidenceReference = 'SYNTHETIC-DIRECT-RESULT-160';
+            const {nativeGoingConcernCompletionEvidence}=await import('../../../packages/server/src/modules/fieldwork/public.js');
+            const governingConcern=(scope=pbcScope)=>db.$transaction(tx=>nativeGoingConcernCompletionEvidence(tx,scope));
+            assert.deepEqual(await governingConcern(),{state:'NO_NATIVE_ASSESSMENT'});
             const goingBase = '/engagements/' + engagementId + '/completion/going-concern-assessments';
             try {
               await withPbcDraftListener(async goingOrigin => {
@@ -3325,6 +3328,7 @@ test('finance records partial and full fee milestone payments with a voucher for
                 assert.deepEqual([first.result.revision, first.result.reviewedRevision, first.result.reviewedByUserId,
                   first.result.procedureId, first.result.conclusion, first.result.evidenceReferences],
                   ['1', null, null, null, 'NO_MATERIAL_UNCERTAINTY', [goingEvidenceReference]]);
+                assert.deepEqual(await governingConcern(),{state:'ONE_NATIVE_ASSESSMENT',horizon:'MET',review:null});
                 assert.deepEqual((await ok(await rpc('/prepare', pbcAuth, firstExecute))).value, first);
                 assert.deepEqual(await ok(await receiptLookup(first.requestId, first.requestHash)), { found: true, receipt: first });
                 assert.deepEqual(await ok(await receiptLookup(first.requestId, first.requestHash, planAuth)), { found: false, receipt: null });
@@ -3350,13 +3354,51 @@ test('finance records partial and full fee milestone payments with a voucher for
                 assert.deepEqual((await ok(await rpc(reviewPath, planAuth, reviewExec))).value, reviewedReceipt);
                 assert.deepEqual(await ok(await receiptLookup(reviewedReceipt.requestId, reviewedReceipt.requestHash, planAuth)),
                   { found: true, receipt: reviewedReceipt });
+                const retainedConcernReview=await db.nativeGoingConcernRevision.findUniqueOrThrow({where:{id:reviewedReceipt.id}});
+                const currentConcern={state:'ONE_NATIVE_ASSESSMENT',horizon:'MET',review:{
+                  assessmentId:first.goingConcernAssessmentId,reviewId:reviewedReceipt.id,reviewRevision:'2',
+                  conclusion:'NO_MATERIAL_UNCERTAINTY',periodCoveredTo:'2027-12-31',minimumHorizon:'2027-12-31',
+                  evidenceIdentityHash:retainedConcernReview.evidenceIdentityHash,
+                }};
+                assert.deepEqual(await governingConcern(),currentConcern);
+                assert.deepEqual(await governingConcern({...pbcScope,firmId:randomUUID()}),{state:'NO_NATIVE_ASSESSMENT'});
+                const rollbackVersionChange=new Error('Rollback isolated engagement version change');
+                await assert.rejects(db.$transaction(async tx=>{
+                  await tx.engagement.update({where:{id:engagementId},data:{version:{increment:1}}});
+                  assert.deepEqual(await nativeGoingConcernCompletionEvidence(tx,pbcScope),
+                    {state:'ONE_NATIVE_ASSESSMENT',horizon:'MET',review:null},
+                    'Retained review evidence cannot be reused automatically after an engagement version change.');
+                  throw rollbackVersionChange;
+                }), error=>error===rollbackVersionChange);
+                assert.deepEqual(await governingConcern(),currentConcern);
+
+                const nextNoteGrant=await db.roleGrant.create({data:{...pbcScope,userId:pbcPreparerId,
+                  capability:'REVIEW_RAISE',grantedBy:fixtureUser}});
+                try {
+                  const open=await server.raiseReviewNote(pbcPreparerId,engagementId,{
+                    workpackage:'SYNTHETIC-161-COMPLETION',body:'Open question invalidates the reviewed supporting evidence.'});
+                  try {
+                    assert.deepEqual(await governingConcern(),{state:'ONE_NATIVE_ASSESSMENT',horizon:'MET',review:null});
+                    assert.deepEqual(await ok(await receiptLookup(reviewedReceipt.requestId,reviewedReceipt.requestHash,planAuth)),
+                      {found:true,receipt:reviewedReceipt});
+                  } finally {
+                    await server.resolveReviewNote(planManagerId,engagementId,open.noteId,{
+                      resolution:'Authorized independent reviewer resolved the evidence question.'});
+                  }
+                  assert.deepEqual(await governingConcern(),currentConcern);
+                } finally {
+                  await db.roleGrant.update({where:{id:nextNoteGrant.id},data:{revokedAt:new Date(),revokedBy:fixtureUser}});
+                }
+
                 const makerAfterReview = await state();
-                const amendment = prepare(makerAfterReview, { ...fields, rationale: 'Synthetic amended assessment.', materialUncertaintyIdentified: true,
-                  disclosureAdequate: false });
+                const amendment = prepare(makerAfterReview, { ...fields, periodCoveredTo:'2027-12-30',
+                  rationale: 'Synthetic amended assessment.', materialUncertaintyIdentified: true, disclosureAdequate: false });
                 const amendPreview = (await ok(await rpc('/prepare/preview', pbcAuth, amendment))).value;
                 const revised = (await ok(await rpc('/prepare', pbcAuth, { ...amendment, expectedRequestHash: amendPreview.requestHash, reviewed: true }))).value;
                 assert.deepEqual([revised.goingConcernAssessmentId, revised.result.revision, revised.result.reviewedByUserId, revised.result.reviewedRevision,
                   revised.result.conclusion], [first.goingConcernAssessmentId, '3', null, null, 'INADEQUATE_DISCLOSURE']);
+                assert.deepEqual(await governingConcern(),{state:'ONE_NATIVE_ASSESSMENT',horizon:'SHORT',review:null});
+
                 const blockedReview = await state(planAuth);
                 assert.equal(blockedReview.canReview, false);
                 assert.match(blockedReview.blockers.join(' '), /adequately disclosed/i);
@@ -3405,6 +3447,15 @@ test('finance records partial and full fee milestone payments with a voucher for
                 } finally {
                   await db.roleGrant.update({ where: { id: noteGrant.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
                 }
+                const competingDate='2027-01-20';
+                const competitor=prepare(await state(pbcAuth,competingDate),{...fields,assessmentDate:competingDate});
+                const competingPreview=(await ok(await rpc('/prepare/preview',pbcAuth,competitor))).value;
+                const competing=(await ok(await rpc('/prepare',pbcAuth,{
+                  ...competitor,expectedRequestHash:competingPreview.requestHash,reviewed:true}))).value;
+                assert.notEqual(competing.goingConcernAssessmentId,first.goingConcernAssessmentId);
+                assert.equal(competing.result.revision,'1');
+                assert.deepEqual(await governingConcern(),{state:'AMBIGUOUS_NATIVE_ASSESSMENTS'},
+                  'Never prefer the other record merely because its record-local revision is larger.');
               });
               if (process.env['RUN_NATIVE_GOING_CONCERN_BROWSER'] === '1') {
                 await withPbcDraftListener(async goingOrigin => {

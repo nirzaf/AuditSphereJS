@@ -4727,7 +4727,7 @@
               "type": "boolean"
             },
             "unmet": {
-              "maxItems": 30,
+              "maxItems": 33,
               "type": "array",
               "items": {
                 "type": "object",
@@ -4752,6 +4752,9 @@
                       "WORKPROGRAM_SUBMISSIONS_MISSING",
                       "OPEN_REVIEW_NOTES",
                       "AUDIT_DIFFERENCES_REVIEW_REQUIRED",
+                      "GOING_CONCERN_AMBIGUOUS",
+                      "GOING_CONCERN_REVIEW_REQUIRED",
+                      "GOING_CONCERN_HORIZON_INSUFFICIENT",
                       "SRM_NOT_COMPILED",
                       "CRITICAL_CONFIRMATIONS_PENDING",
                       "RISK_OWNERS_MISSING",

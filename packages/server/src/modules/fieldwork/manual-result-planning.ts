@@ -15,7 +15,7 @@ const planning = z.object({
   accountingGeneration:z.string(),
 }).passthrough();
 
-export async function supplementalPlanning(tx:Tx,ctx:Context) {
+export async function supplementalPlanning(tx:Tx,ctx:Pick<Context,'scope'|'periodStart'|'periodEnd'|'currency'>) {
   const {firmId, clientId, engagementId}=ctx.scope;
   const [row]=await tx.$queryRaw<{snapshot:unknown}[]>`
     SELECT native_manual_result_planning_basis(${firmId}::uuid,${clientId}::uuid,${engagementId}::uuid) AS snapshot
