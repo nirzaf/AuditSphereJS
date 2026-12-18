@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { Controller, Module, Post, Req, UseFilters, UseGuards } from '@nestjs/common';
@@ -22,16 +23,39 @@ function cookies(response: Response): Map<string, string> {
 }
 
 test('the ported UI cookie session signs in, reports identity, enforces XSRF, honours revocation and signs out', { timeout: 120_000 }, async () => {
-  const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_ui_session').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
+  const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
   let disconnect: (() => Promise<void>) | undefined;
   try {
     const uri = container.getConnectionUri();
     const env = { ...process.env, NODE_ENV: 'test', SERVICE_NAME: 'integration', DATABASE_URL: uri, MIGRATION_DATABASE_URL: uri, DEV_AUTH_ENABLED: 'true', DEV_AUTH_TOKEN: 'ui-session-token', AUTH_PROVIDER: 'development' };
     execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { env, timeout: 45_000, stdio: 'pipe' });
-    Object.assign(process.env, env);
+    // Do not let the schema-owner fixture hide permissions that a real signed-in request needs.
+    const apiUrl = new URL(uri);
+    assert.ok(['localhost', '127.0.0.1'].includes(apiUrl.hostname));
+    apiUrl.username = 'auditsphere_api';
+    apiUrl.password = randomBytes(32).toString('hex');
+    const roleDir = mkdtempSync(resolve(tmpdir(), 'staff-session-roles-'));
+    const roleEnv = resolve(roleDir, '.env');
+    writeFileSync(roleEnv, '', { flag: 'wx', mode: 0o600 });
+    try {
+      execFileSync(process.execPath, [resolve('packages/server/scripts/provision-local-roles.ts')], {
+        cwd: roleDir, stdio: 'pipe', timeout: 45_000,
+        env: { ...env, DOTENV_CONFIG_PATH: roleEnv, DATABASE_URL: apiUrl.href, WORKER_DATABASE_URL: '', REPORT_DATABASE_URL: '' },
+      });
+    } finally {
+      unlinkSync(roleEnv);
+      rmdirSync(roleDir);
+    }
+    Object.assign(process.env, { ...env, DATABASE_URL: apiUrl.href, MIGRATION_DATABASE_URL: '' });
     const { db, fixtureUser, StaffRootController, StaffSessionController, StaffSignInController, StaffSessionGuard, UiErrorFilter } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
+    const [runtime] = await db.$queryRaw<{ account: string; superuser: boolean; reassign: boolean; remove: boolean }[]>`
+      SELECT current_user::text AS account, rolsuper AS superuser,
+        has_column_privilege(current_user, 'public."UserAccessInvitation"', 'roleGrantId', 'UPDATE') AS reassign,
+        has_table_privilege(current_user, 'public."UserAccessInvitation"', 'DELETE,TRUNCATE') AS remove
+      FROM pg_roles WHERE rolname = current_user`;
+    assert.deepEqual(runtime, { account: 'auditsphere_api', superuser: false, reassign: false, remove: false });
 
     const firmId = randomUUID();
     await db.firm.create({ data: { id: firmId, name: 'UI session firm' } });

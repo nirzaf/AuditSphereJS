@@ -375,6 +375,9 @@ try {
   await client.query('GRANT EXECUTE ON FUNCTION lock_local_portal_terms_membership(uuid,uuid,uuid,uuid,uuid,integer) TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT, UPDATE ON "PortalCredentialToken", "PortalSession" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT, UPDATE ON "StaffSession" TO auditsphere_api');
+  // Every current staff session reconciles first access against its active invitation (D-P62).
+  // The session callback only reads scope/order and stamps two timestamps; no invitation administration is granted here.
+  await client.query('GRANT SELECT (id, "firmId", "userId", "roleGrantId", "createdAt", "firstAccessAt", "updatedAt"), UPDATE ("firstAccessAt", "updatedAt") ON "UserAccessInvitation" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT, UPDATE ON "UserProfile" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "EngagementCreation" TO auditsphere_api');
   await client.query('GRANT SELECT, INSERT ON "ClientLifecycleEvent" TO auditsphere_api');
