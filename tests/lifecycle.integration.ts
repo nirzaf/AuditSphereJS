@@ -244,7 +244,7 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
         START_FIELDWORK: 'FINALIZED_TRIAL_BALANCE_MISSING',
         SUBMIT_FOR_REVIEW: 'FINALIZED_TRIAL_BALANCE_MISSING',
         APPROVE_MANAGER_REVIEW: 'WORKPROGRAM_SUBMISSIONS_MISSING',
-        AUTHORIZE_FINAL_REPORT: 'REPORT_OPINION_MISSING',
+        AUTHORIZE_FINAL_REPORT: 'REPORT_PARTNER_AUTHORITY_REQUIRED',
         RELEASE_FINAL_PACKAGE: 'SIGNED_LOR_MISSING',
         LOCK_ARCHIVE: 'ARCHIVE_DEADLINE_OR_PARTNER_LOCK_REQUIRED',
       };
@@ -385,6 +385,40 @@ test('guarded lifecycle commands reject invalid paths, enforce evidence and stay
       assert.deepEqual(await applyLifecycleCommand(archiveId, approverId, lock), { state: 'ARCHIVED_READ_ONLY', version: 2 });
       const locked = await db.engagementTransition.findFirstOrThrow({ where: { engagementId: archiveId, command: 'LOCK_ARCHIVE' } });
       assert.ok((locked.evidence as { finalReleaseTransitionId?: string }).finalReleaseTransitionId);
+
+      // The existing fixture Partner is staffed on the archive engagement, not this one.
+      // A firm grade, live command grant and APPROVER membership still cannot authorize this report.
+      const reportId = randomUUID(), assignmentId = randomUUID();
+      await db.engagement.create({ data: { id: reportId, firmId, clientId, serviceRoute: 'FinancialStatementAudit',
+        name: 'Independent report authority fixture only', state: 'PARTNER_APPROVAL' } });
+      await db.membership.create({ data: { userId: approverId, firmId, clientId, engagementId: reportId, role: 'APPROVER' } });
+      await db.roleGrant.create({ data: { userId: approverId, capability: 'LIFECYCLE_COMMAND', firmId, clientId,
+        engagementId: reportId, grantedBy: reviewerId, reason: 'Report authority fixture' } });
+      const authorizeReport = { command: 'AUTHORIZE_FINAL_REPORT', expectedVersion: 1, idempotencyKey: randomUUID() };
+      const reportGate = async (asUser?: string) => {
+        const gate = (await lifecycleGates(reportId, asUser)).commands.find((c) => c.command === 'AUTHORIZE_FINAL_REPORT');
+        assert.ok(gate);
+        assert.equal(gate.ready, false);
+        return gate.unmet.map((reason) => reason.code);
+      };
+      assert.deepEqual(await reportGate(), ['REPORT_PARTNER_AUTHORITY_REQUIRED']);
+      assert.deepEqual(await reportGate(approverId), ['REPORT_PARTNER_AUTHORITY_REQUIRED']);
+      await assert.rejects(applyLifecycleCommand(reportId, approverId, authorizeReport), /REPORT_PARTNER_AUTHORITY_REQUIRED/);
+
+      await db.engagementStaffAssignment.create({ data: { id: assignmentId, firmId, clientId, engagementId: reportId,
+        userId: approverId, staffingLevel: 'ENGAGEMENT_PARTNER', membershipRole: 'APPROVER',
+        assignedAt: new Date(), assignedByUserId: reviewerId } });
+      assert.deepEqual(await reportGate(approverId), ['REPORT_OPINION_MISSING', 'PARTNER_IMAGE_APPROVAL_MISSING'],
+        'the correctly staffed Partner reaches, but does not satisfy, the independent opinion and version-bound approval gates');
+      await assert.rejects(applyLifecycleCommand(reportId, approverId, authorizeReport), /REPORT_OPINION_MISSING/);
+
+      await db.engagementStaffAssignment.update({ where: { id: assignmentId }, data: { revokedAt: new Date(), revokedByUserId: reviewerId } });
+      assert.deepEqual(await reportGate(approverId), ['REPORT_PARTNER_AUTHORITY_REQUIRED']);
+      await assert.rejects(applyLifecycleCommand(reportId, approverId, authorizeReport), /REPORT_PARTNER_AUTHORITY_REQUIRED/);
+      assert.deepEqual(await db.engagement.findUniqueOrThrow({ where: { id: reportId }, select: { state: true, version: true } }),
+        { state: 'PARTNER_APPROVAL', version: 1 });
+      assert.equal(await db.engagementTransition.count({ where: { engagementId: reportId } }), 0);
+      assert.equal(await db.commandReceipt.count({ where: { key: authorizeReport.idempotencyKey } }), 0);
 
       await db.engagement.update({ where: { id: engagementId }, data: { state: 'DUAL_KEY_PENDING', version: 5 } });
       const rejected = await applyLifecycleCommand(engagementId, approverId, { command: 'REJECT_PROSPECT', expectedVersion: 5, idempotencyKey: key('11'), reason: 'Client declined the engagement terms' });

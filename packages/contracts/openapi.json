@@ -16526,7 +16526,7 @@
                             "type": "boolean"
                           },
                           "unmet": {
-                            "maxItems": 28,
+                            "maxItems": 29,
                             "type": "array",
                             "items": {
                               "type": "object",
@@ -16554,6 +16554,7 @@
                                     "CRITICAL_CONFIRMATIONS_PENDING",
                                     "RISK_OWNERS_MISSING",
                                     "RED_RISK_CLEARANCE_MISSING",
+                                    "REPORT_PARTNER_AUTHORITY_REQUIRED",
                                     "REPORT_OPINION_MISSING",
                                     "PARTNER_IMAGE_APPROVAL_MISSING",
                                     "SIGNED_LOR_MISSING",

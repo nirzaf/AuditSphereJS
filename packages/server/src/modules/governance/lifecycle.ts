@@ -292,9 +292,19 @@ async function evaluateEvidence(client: LifecycleClient, engagement: { id: strin
     fail('CRITICAL_CONFIRMATIONS_PENDING', 'Critical confirmation returns must be recorded before Partner approval');
   }
   if (command === 'AUTHORIZE_FINAL_REPORT') {
-    const riskEvidence = await lifecycleRiskEvidence(client, {
-      firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id,
-    });
+    const scope = { firmId: engagement.firmId, clientId: engagement.clientId, engagementId: engagement.id };
+    const at = new Date();
+    const membership = actorId ? await client.membership.findFirst({
+      where: { ...scope, userId: actorId, role: 'APPROVER', user: { active: true, role: 'APPROVER' } },
+      select: { userId: true },
+    }) : null;
+    const partner = actorId && membership ? await partnerAssignmentAt(client, scope, actorId, at) : null;
+    if (!actorId || !partner || !await hasCapability(client, actorId, 'LIFECYCLE_COMMAND', scope, at)) {
+      fail('REPORT_PARTNER_AUTHORITY_REQUIRED', 'An effective engagement Partner assignment and scoped approval authority are required for report authorization');
+      return { values, unmet };
+    }
+    values.partnerStaffAssignmentId = partner.id;
+    const riskEvidence = await lifecycleRiskEvidence(client, scope);
     if (riskEvidence.blockedRiskIds.length) fail('RED_RISK_CLEARANCE_MISSING',
       'Current risk assessments and independently authorized Red risk clearances are required before report authorization');
     else {
