@@ -251,22 +251,32 @@ CREATE TRIGGER "fw_sched_rev_immutable"
   BEFORE UPDATE OR DELETE ON "FieldworkScheduleIntakeReview"
   FOR EACH ROW EXECUTE FUNCTION prevent_transition_mutation();
 
-GRANT SELECT, INSERT ON
-  "AuditProcedureTailoring",
-  "AuditProcedureEvidence",
-  "AuditSelectionSubsequentMatch",
-  "FieldworkScheduleSourceReceipt",
-  "FieldworkScheduleIntake",
-  "FieldworkScheduleIntakeRow",
-  "FieldworkScheduleIntakeReview"
-  TO auditsphere_api;
+-- Fresh databases migrate before db:roles. Keep the existing upgrade grants
+-- for roles already provisioned; db:roles applies exactly the same grants later.
+DO $fieldwork_grants$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'auditsphere_api') THEN
+    GRANT SELECT, INSERT ON
+      "AuditProcedureTailoring",
+      "AuditProcedureEvidence",
+      "AuditSelectionSubsequentMatch",
+      "FieldworkScheduleSourceReceipt",
+      "FieldworkScheduleIntake",
+      "FieldworkScheduleIntakeRow",
+      "FieldworkScheduleIntakeReview"
+      TO auditsphere_api;
+  END IF;
 
-GRANT SELECT ON
-  "AuditProcedureTailoring",
-  "AuditProcedureEvidence",
-  "AuditSelectionSubsequentMatch",
-  "FieldworkScheduleSourceReceipt",
-  "FieldworkScheduleIntake",
-  "FieldworkScheduleIntakeRow",
-  "FieldworkScheduleIntakeReview"
-  TO auditsphere_report;
+  IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'auditsphere_report') THEN
+    GRANT SELECT ON
+      "AuditProcedureTailoring",
+      "AuditProcedureEvidence",
+      "AuditSelectionSubsequentMatch",
+      "FieldworkScheduleSourceReceipt",
+      "FieldworkScheduleIntake",
+      "FieldworkScheduleIntakeRow",
+      "FieldworkScheduleIntakeReview"
+      TO auditsphere_report;
+  END IF;
+END;
+$fieldwork_grants$;
