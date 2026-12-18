@@ -9,3 +9,7 @@ Migration numbers claimed, in order: `202612170167_operator_commands` and then `
 - Migration `202612170167_operator_commands`; `packages/server/src/modules/microsoft365/operation-commands.ts`; operation discovery, runtime and administration controller in the same module; quarantine check on the provisioning claim.
 - Tests: `packages/server/tests/operation-commands.test.ts`; `apps/api/tests/operator-commands-ui.integration.ts` (CI shard 6). Source mapping: D-P68.
 - Not performed: real-browser checks of the operations screen at 390 px and 1440 px (no browser in this checkout).
+
+## Released: records archives (18 December 2026)
+
+Duet is not taking the Records archive routes (`api/ui/records/*`, `GET api/ui/engagements/{id}/archive`). In the source they start from an issued release with its checkpoint and manifest (`ReleaseService`, `FileFreezeService`, `RecordsArchiveService.EnsureArchiveAsync`), and the release, signing and completion routes are not served yet (see [the release-to-archive differential](2026-12-17-release-archive-differential.md)). Building archives first would mean tables with no real release to bind. `202612170168_records_archives` is withdrawn and stays unused; whoever builds archives after the release path should allocate the next free number.
