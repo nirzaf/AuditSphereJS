@@ -35,6 +35,7 @@ type Item = ReturnType<typeof itemShape>;
 const page = obj({ nativeManualResultsOnly: bool, engagementId: guid, canSubmit: bool, canReview: bool, planningReady: bool, unavailablePriorResults: nat,
   nativeSupplementalCommands: (raw, path) => raw === undefined ? false : bool(raw, path),
   nativeAnchoredNotes: (raw, path) => raw === undefined ? false : bool(raw, path),
+  unresolvedHiddenNotes: (raw, path) => raw === undefined ? 0 : nat(raw, path),
   items: arr(itemShape, 1000) });
 function validEvidence(rows: Evidence): boolean {
   return rows.length > 0 && rows.every(r => r.reference.trim() === r.reference && r.observation.trim() === r.observation &&
@@ -43,7 +44,8 @@ function validEvidence(rows: Evidence): boolean {
 }
 export function decodeNativeManualResults(value: unknown, path: string) {
   const read = page(value, path);
-  if (!read.nativeManualResultsOnly || new Set(read.items.map(item => item.definitionId)).size !== read.items.length ||
+  if (!read.nativeManualResultsOnly || (!read.nativeAnchoredNotes && read.unresolvedHiddenNotes > 0) ||
+      new Set(read.items.map(item => item.definitionId)).size !== read.items.length ||
       read.items.some(item => !item.code.startsWith('MANUAL-') || !item.title.trim() || !item.wording.trim() ||
         (item.state === 'APPLICABLE'
           ? [item.resultId, item.reviewId, item.submittedBy, item.workPerformed, item.conclusion, item.manualEvidence, item.evidenceDigest]
@@ -97,6 +99,9 @@ const sameEvidence = (a: Evidence, b: Evidence) =>
     @if (workspace.data(); as page) {
       @if (page.unavailablePriorResults > 0) {
         <p role="status">{{ page.unavailablePriorResults }} prior supplemental results are not on the current planning basis. They are not shown as current. New work requires a new approved definition.</p>
+      }
+      @if (page.unresolvedHiddenNotes > 0) {
+        <p role="status">Open notes on results outside this view: {{ page.unresolvedHiddenNotes }}. They still block manager handoff and cannot be resolved here.</p>
       }
       @if (!page.planningReady) { <p>Verified planning prerequisites are not current. Result actions are unavailable.</p> }
       <fieldset [disabled]="busy() || !!pending()">

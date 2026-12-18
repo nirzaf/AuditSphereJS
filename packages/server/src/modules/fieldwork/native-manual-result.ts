@@ -70,9 +70,16 @@ export function listManualResults(actor:Actor,key:string,query:unknown) {
         manualEvidence:result?evidence.parse(result.manualEvidence):null,evidenceDigest:result?.evidenceDigest??null,
         state:reviewed?'REVIEWED':result?'SUBMITTED':'APPLICABLE'}];
     });
+    // These same unresolved threads already block manager handoff. Explain that
+    // blocker without exposing hidden result or note identities, bodies, or actions.
+    const visibleIds=items.flatMap(item=>item.resultId?[item.resultId]:[]);
+    const unresolvedHiddenNotes=await tx.nativeManualResultNote.count({
+      where:{...ctx.scope,...(visibleIds.length ? {resultId:{notIn:visibleIds}} : {}),
+        events:{none:{kind:'RESOLVED'}}},
+    });
     const planningReady=!!current;
     return {...envelope(ctx.scope.engagementId),planningReady,nativeAnchoredNotes:true,nativeSupplementalCommands:true,
-      items:await attachNotes(tx,ctx,actor,items),unavailablePriorResults,
+      items:await attachNotes(tx,ctx,actor,items),unavailablePriorResults,unresolvedHiddenNotes,
       canSubmit:planningReady&&access.canPrepare,
       canReview:planningReady&&access.canReview&&await noOpenReviewNotes(tx,ctx)};
   });

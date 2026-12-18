@@ -8,6 +8,15 @@ const item = { definitionId: id, publicationId: id, applicabilityId: id, content
   workPerformed: null, conclusion: null, manualEvidence: null, evidenceDigest: null, state: 'APPLICABLE' };
 const read = { nativeManualResultsOnly: true, engagementId: id, canSubmit: true, canReview: false, planningReady: true, unavailablePriorResults: 0 };
 describe('Native manual supplemental result scope', () => {
+  it('accepts a scoped count without exposing or enabling historical note actions', () => {
+    const prior = { ...read, nativeAnchoredNotes: true, planningReady: false, canSubmit: false, items: [] };
+    expect(decodeNativeManualResults(prior, 'test').unresolvedHiddenNotes).toBe(0);
+    expect(decodeNativeManualResults({ ...prior, unresolvedHiddenNotes: 1 }, 'test')).toMatchObject({
+      unresolvedHiddenNotes: 1, planningReady: false, canSubmit: false, canReview: false, items: [],
+    });
+    expect(() => decodeNativeManualResults({ ...prior, unresolvedHiddenNotes: -1 }, 'test')).toThrow();
+    expect(() => decodeNativeManualResults({ ...prior, nativeAnchoredNotes: false, unresolvedHiddenNotes: 1 }, 'test')).toThrow();
+  });
   it('refuses a workpaper-backed command flag on an unsubmitted definition', () => {
     expect(() => decodeNativeManualResults({ ...read, nativeSupplementalCommands: true,
       items: [{ ...item, nativeWorkpaperCommand: true }] }, 'test')).toThrow();

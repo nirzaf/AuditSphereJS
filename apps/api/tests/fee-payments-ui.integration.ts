@@ -6177,7 +6177,7 @@ test('finance records partial and full fee milestone payments with a voucher for
           assert.deepEqual([cutoffCashAccount.stableIdentity,cutoffCashAccount.status,cutoffCashAccount.isPosting],
             ['FSA-CASH-160','ACTIVE',true]);
           const [currentPlanning]=await db.$queryRaw<{basis:{assessmentId:string;sourceDecisionId:string;datasetId:string;
-            accountingGeneration:string}|null}[]>`SELECT native_manual_result_planning_basis(
+            accountingGeneration:string;mappingId:string;mappingVersion:number;datasetDigest:string}|null}[]>`SELECT native_manual_result_planning_basis(
               ${firmId}::uuid,${clientId}::uuid,${engagementId}::uuid) AS basis`;
           assert.ok(currentPlanning?.basis);
           assert.deepEqual([currentPlanning.basis.sourceDecisionId,currentPlanning.basis.datasetId],[bankTb.id,bankTb.datasetId]);
@@ -6398,6 +6398,65 @@ test('finance records partial and full fee milestone payments with a voucher for
                 FROM "NativeGlCutOffEvent" WHERE id=${cutoffScheduleId}::uuid`;
               assert.equal(BigInt(physical!.revision)+1n,BigInt(revision));
               assert.equal(physical!.sourceDigest,scheduleProof.sourceDigest);
+            }
+
+            // A genuine materiality recalculation can obsolete retained evidence, but cannot resolve an existing note.
+            const noteGrants=await Promise.all([
+              bankGrant(pbcPreparerId,'NATIVE_MANUAL_RESULT_SUBMIT'),bankGrant(cutoffReviewerId,'NATIVE_MANUAL_RESULT_REVIEW'),
+              bankGrant(cutoffReviewerId,'NATIVE_MANUAL_NOTE_REVIEW'),bankGrant(pbcReviewerId,'MATERIALITY_MANAGE'),
+            ]);
+            try{
+              const definition=await freshApplicableCutoff('MANUAL-NOTE-BASIS-DRIFT');
+              const resultPath=bankEngagement+'/native-manual-results';
+              const request={requestId:randomUUID(),definitionId:definition.procedureId,applicabilityId:definition.applicabilityId,
+                workPerformed:'Compared retained chart amounts to the approved planning baseline.',
+                conclusion:'The synthetic source matches the current baseline.',
+                manualEvidence:[{reference:'SYN-NOTE-BASIS',observation:'Independently reviewed synthetic balance inputs.'}]};
+              const submittedProof=await ok(await bankCall(resultPath+'/submit/preview',pbcAuth,request));
+              const retained=await ok(await bankCall(resultPath+'/submit',pbcAuth,
+                {...request,reviewed:true,reviewBasis:submittedProof.reviewBasis}));
+              const body='Inspect the retained synthetic statement before financial handoff.';
+              const noteId=(await ok(await bankCall('/review-notes',cutoffReviewerAuth,
+                {resultId:retained.resultId,field:'WORK_PERFORMED',excerpt:'retained chart amounts',body}))).value as string;
+              const open=await db.nativeManualResultNote.findUniqueOrThrow({where:{id:noteId}});
+              const visible=await ok(await bankCall(resultPath,cutoffReviewerAuth));
+              assert.ok(visible.items.some((item:{resultId:string;notes:{items:{id:string;status:string}[]}})=>
+                item.resultId===retained.resultId && item.notes.items.some(note=>note.id===noteId && note.status==='OPEN')));
+              const basis=currentPlanning.basis!;
+              const pins={mappingId:basis.mappingId,expectedDatasetId:basis.datasetId,
+                expectedMappingVersion:String(basis.mappingVersion),expectedDatasetDigest:basis.datasetDigest};
+              const plan=bankEngagement+'/audit-plan/commands';
+              const state=await ok(await bankCall(plan+'/state?action=CALCULATE_MATERIALITY&'+new URLSearchParams(pins),pbcReviewerAuth));
+              assert.equal(state.canProceed,true);
+              const calculation={requestId:randomUUID(),reviewBasis:state.reviewBasis,reviewed:false,expectedRequestHash:null,fields:{
+                action:'CALCULATE_MATERIALITY',round:null,approve:null,createRisk:null,assessRisk:null,assignRiskOwner:null,
+                clearRisk:null,linkProcedureRisk:null,calculate:{...pins,benchmarkKind:'TOTAL_ASSETS',destinationCode:null,
+                  ratePercent:'0.8',performancePercent:'75',trivialPercent:'5',
+                  rationale:'A new reviewed calculation request leaves the previous assessment as historical evidence.',
+                  qualitativeConsiderations:'Synthetic retained review note; no professional conclusion.',
+                },
+              }};
+              const reviewed=(await ok(await bankCall(plan+'/preview',pbcReviewerAuth,calculation))).value;
+              const draft=(await ok(await bankCall(plan+'/actions',pbcReviewerAuth,{
+                ...calculation,reviewed:true,expectedRequestHash:reviewed.requestHash,fields:reviewed.canonicalInput,
+              }))).value;
+              assert.equal(draft.result.materiality.state,'DRAFT');
+              assert.notEqual(draft.result.resultId,basis.assessmentId);
+              const hidden=await ok(await bankCall(resultPath,cutoffReviewerAuth));
+              assert.equal(hidden.planningReady,false);
+              assert.equal(hidden.unresolvedHiddenNotes,visible.unresolvedHiddenNotes+1);
+              const wire=JSON.stringify(hidden);
+              for(const privateValue of [body,noteId,retained.resultId,request.workPerformed]) assert.equal(wire.includes(privateValue),false);
+              await failure(await bankCall(resultPath.replace(engagementId,randomUUID()),cutoffReviewerAuth),403,'scope.denied');
+              await failure(await bankCall('/review-notes/'+noteId+'/events',cutoffReviewerAuth,{kind:'RESOLVED',body:'Recorded after basis drift.'}),
+                409,'generation.stale');
+              assert.deepEqual(await db.nativeManualResultNote.findUniqueOrThrow({where:{id:noteId}}),open);
+              assert.equal(await db.nativeManualResultNoteEvent.count({where:{...pbcScope,noteId}}),0);
+              const {unresolvedReviewNotes}=await import('../../../packages/server/src/modules/fieldwork/public.js');
+              assert.ok((await db.$transaction(tx=>unresolvedReviewNotes(tx,pbcScope))).includes(noteId));
+            }finally{
+              await db.roleGrant.updateMany({where:{id:{in:noteGrants.map(row=>row.id)},revokedAt:null},
+                data:{revokedAt:new Date(),revokedBy:fixtureUser}});
             }
           } finally {
             await db.roleGrant.updateMany({where:{id:{in:cutoffGrants.map(row=>row.id)},revokedAt:null},
